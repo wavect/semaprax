@@ -28,12 +28,6 @@ impl<'a> HirValidator<'a> {
             ));
         }
         self.validate_type(&function.return_type)?;
-        if function.return_type.is_compiler_byte_option() {
-            return Err(hir_error(format!(
-                "function `{}` cannot author Option<u8>; that widening is reserved to byte_get results",
-                function.id
-            )));
-        }
         let permits = self.functions.permits_borrowed(self.program);
         for effect in &function.effects {
             if !permits.contains(effect.as_str()) {
@@ -113,12 +107,6 @@ impl<'a> HirValidator<'a> {
             }
             self.insert_value(&param.id)?;
             self.validate_type(&param.ty)?;
-            if param.ty.is_compiler_byte_option() {
-                return Err(hir_error(format!(
-                    "parameter `{}` cannot author compiler-owned Option<u8>",
-                    param.id
-                )));
-            }
             self.validate_declared_ownership(&param.ty, param.ownership)?;
             if param.ty == ResolvedType::SliceU8
                 && (param.ownership != OwnershipMode::Borrow

@@ -103,7 +103,12 @@ v4.
 
 `stdout_write` and `stderr_write` append to distinct invocation-owned semantic
 transcripts. At most one write per channel executes on a path, and their
-combined staged bytes are at most 65,536. Writes are observable only after the
+combined staged bytes are at most 65,536. A write over that budget, such as one
+of a longer owned text, ends the command with `semaprax.command-output.v1`
+code 1, whatever the length: nothing is published and every live owner is
+released. The interpreter and native C report the same status. Core Wasm refuses
+the programs that can build such a value (`SPX-W110`, `SPX-W115`, `SPX-W116`).
+Writes are observable only after the
 root result and all cleanup settle successfully. Consumers retrieve both
 channels atomically as one semantic envelope and clear both after retrieval.
 

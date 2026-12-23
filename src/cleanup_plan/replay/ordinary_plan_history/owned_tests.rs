@@ -71,7 +71,7 @@ fn original_owned_option_remains_an_exact_unadmitted_residual_control() {
     assert_eq!(errors.len(), 2, "{diagnostics:?}");
     for (diagnostic, message) in errors.iter().zip([
         "`?` with a live resource binding is not supported yet",
-        "Option `?` accepts only direct `i64` or `bool` source and enclosing payloads",
+        "Option `?` accepts only direct Copy scalar source and enclosing payloads",
     ]) {
         assert_eq!(diagnostic.code, "SPX-T218");
         assert_eq!(diagnostic.severity, crate::diagnostic::Severity::Error);

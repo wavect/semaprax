@@ -66,3 +66,60 @@ fn a_move_or_change_of_the_viewed_text_stays_refused() {
         assert_eq!(refused(statements), code, "{statements}");
     }
 }
+
+const MAP_READS: &str = r#"module test.reads_beside_map_loans;
+
+@id("v.sized")
+fn sized(m: borrow Map<i64, i64>, more: i64) -> i64
+{
+    i64_from_usize(map_len(m)) * 10 + more
+}
+
+@id("v.named")
+fn named(m: borrow Map<string, i64>, more: i64) -> i64
+{
+    i64_from_usize(map_len(m)) * 10 + more
+}
+
+@id("v.numbers")
+fn numbers() -> i64
+{
+    let mut m: Map<i64, i64> = map_new(4usize);
+    map_set(m, 1, 5);
+    map_set(m, 2, 7);
+    let found = if map_has(m, 9) { 1 } else { 0 };
+    sized(m, map_get_or(m, 1, 3)) + sized(m, if map_has(m, 9) { 1 } else { found }) + sized(m, m[2])
+}
+
+@id("v.words")
+fn words() -> i64
+{
+    let mut m: Map<string, i64> = map_new(4usize);
+    map_set(m, "a", 4);
+    let lent = named(m, m["a"]) + named(m, i64_from_usize(map_len(m)));
+    map_set(m, "b", 1);
+    lent + relent(m)
+}
+
+@id("v.relent")
+fn relent(m: borrow Map<string, i64>) -> i64
+{
+    named(m, 1) + named(m, 2)
+}
+"#;
+
+/// The call borrows the map for all its arguments; a read of it inside a later
+/// argument is no conflict, as it already was for a declared function.
+#[test]
+fn map_reads_stand_beside_a_borrow_of_the_map_in_one_call() {
+    super::text_contracts::assert_outcomes(
+        MAP_READS,
+        &[("v.numbers", "numbers", "72"), ("v.words", "words", "68")],
+    );
+    let moved = MAP_READS.replace(
+        "named(m, m[\"a\"])",
+        "named(m, taken(m))",
+    ) + "\n@id(\"v.taken\")\nfn taken(m: own Map<string, i64>) -> i64\n{\n    i64_from_usize(map_len(m))\n}\n";
+    let refused = semaprax::check(&moved, "maps.spx").unwrap_err();
+    assert_eq!(refused[0].code, "SPX-T265");
+}

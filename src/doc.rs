@@ -22,7 +22,7 @@ use crate::ast::{
 use crate::diagnostic::quote_json;
 use crate::format::comments::{Comments, Placement};
 use crate::format::{
-    write_escaped, write_joined, write_record_literal_delimited_expr, write_type,
+    write_escaped, write_joined, write_record_literal_delimited_expr, write_test_input, write_type,
     write_type_parameters,
 };
 use crate::graph;
@@ -242,9 +242,27 @@ fn write_params(output: &mut String, params: &[Param]) {
     output.push_str(") -> ");
 }
 
+/// The declared inputs of a test, one canonical attribute each.
+fn test_inputs(function: &Function) -> Vec<String> {
+    let items = function
+        .test_inputs()
+        .map_or(&[][..], |inputs| &inputs.items);
+    items
+        .iter()
+        .map(|input| {
+            let mut text = String::new();
+            write_test_input(&mut text, input);
+            text
+        })
+        .collect()
+}
+
 fn write_function_header(output: &mut String, function: &Function, indent: &str) {
     if function.explicit_id {
         write_id_line(output, &function.stable_id, indent);
+    }
+    for input in test_inputs(function) {
+        writeln!(output, "{indent}{input}").unwrap();
     }
     write!(output, "{indent}fn {}", function.name).unwrap();
     write_type_parameters(output, &function.type_parameters);
@@ -361,6 +379,7 @@ fn function_entry(function: &Function, placement: &Placement, kind: &'static str
         values: vec![type_text(&function.return_type)],
     });
     push_fact(&mut facts, "Effects", function.effects.clone());
+    push_fact(&mut facts, "Test inputs", test_inputs(function));
     push_fact(
         &mut facts,
         "Requires",

@@ -9,6 +9,8 @@ mod compiler_prelude;
 #[cfg(test)]
 pub(in crate::hir) mod legacy_nominal_before;
 mod profile_diagnostics;
+mod retained_closure;
+pub(crate) use retained_closure::link_retained_closure;
 mod stdin_stream;
 mod stream_collection_record;
 mod stream_nested_outcome;
@@ -150,6 +152,7 @@ fn link_scalar_workspace_impl(
                             ))
                         || record_invariants::is_linked_function(&parts.types, function)
                         || generic_result::concrete_signature(function)
+                        || generic_result::copy_signature(function)
                         || generic_collection::concrete_signature(function)
                         || (generic_variant::concrete_signature(&parts.types, function)
                             && function
@@ -225,7 +228,7 @@ fn link_scalar_workspace_impl(
             .iter()
             .flat_map(|parts| &parts.function_templates)
             .any(generic_result::profile);
-    let (mut declarations, mut compiler_types) =
+    let (mut declarations, compiler_types) =
         compiler_prelude::selected_for_scalar(&functions, parts.as_ref(), uses_owned_result)?;
     match &parts {
         Some(parts) => {
@@ -256,6 +259,25 @@ fn link_scalar_workspace_impl(
             }
         }
     }
+    assemble(
+        module,
+        entrypoint,
+        import_effects,
+        (declarations, compiler_types),
+        functions,
+        parts,
+    )
+}
+
+/// Complete the index, rebuild every cleanup fact and validate the program.
+fn assemble(
+    module: String,
+    entrypoint: DeclarationId,
+    import_effects: BTreeSet<String>,
+    (mut declarations, mut compiler_types): (DeclarationIndex, Vec<ResolvedTypeDeclaration>),
+    functions: Vec<ResolvedFunction>,
+    parts: Option<LinkedScalarProjectParts>,
+) -> Result<ResolvedProgram, Diagnostic> {
     if !declarations.populate_type_facts() {
         return Err(link_error(
             "workspace scalar linker could not construct scalar type facts",

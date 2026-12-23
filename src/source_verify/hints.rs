@@ -393,6 +393,7 @@ fn nearest_function_name(
             crate::str_ops::BYTE_AT_NAME,
             crate::str_ops::CHAR_AT_NAME,
             crate::host_io_ops::STDOUT_WRITE_NAME,
+            crate::clock_ops::NAME,
             crate::command_io_ops::ARGS_LEN_NAME,
             crate::command_io_ops::ARG_UTF8_NAME,
             crate::command_io_ops::STDIN_READ_NAME,
@@ -616,9 +617,17 @@ pub(super) fn argument_view_help(name: &str, expected: &Type, actual: &Type) -> 
             "`str_byte_at(view, index)` reads a view: it takes a `usize` and returns `Option<u8>`"
                 .to_owned()
         }
-        (Type::String, Type::Str) => {
+        (Type::String, Type::Str)
+            if crate::string_ops::by_name(name).is_some()
+                || crate::map_ops::by_name(name).is_some() =>
+        {
             format!("`{name}` takes a `string`; copy the view with `string_from_str(view)`")
         }
+        (Type::String, Type::Str) => format!(
+            "a view `x` stays with its owner and `{name}` takes a `string` of its own: declare \
+             the parameter `borrow str` if `{name}` only reads the text, or copy the view at the \
+             call with `string_from_str(x)`"
+        ),
         (Type::I32 | Type::U8 | Type::Usize, Type::I64) => format!(
             "integer literals are `i64` unless suffixed; pass a `{expected}` value such as \
              `1{expected}`, since there are no numeric conversions"
@@ -781,13 +790,15 @@ fn mentions_string(ty: &Type) -> bool {
 /// `Option<usize>`: a generic Copy type instantiated with an integer that only
 /// `i64` can carry. Names the two conversions that round-trip it.
 pub(super) fn generic_scalar_argument_help(name: &str, arguments: &[Type]) -> Option<String> {
+    let outcome = matches!(name, "Option" | "Result");
     let converted = arguments.iter().find_map(|argument| match argument {
+        _ if outcome => None,
         Type::Usize => Some(("usize", "i64_from_usize", "usize_from_i64")),
         Type::U8 => Some(("u8", "i64_from_u8", "u8_from_i64")),
         _ => None,
     });
     let Some((scalar, widen, narrow)) = converted else {
-        return (matches!(name, "Option" | "Result") && arguments.iter().any(mentions_string)).then(|| {
+        return (outcome && arguments.iter().any(mentions_string)).then(|| {
             "owned text is admitted as `Option<string>`, or as a `Result` of `string` with `string` or one Copy scalar; for any other payload, declare a variant with a case per outcome"
                 .to_owned()
         });
@@ -1071,7 +1082,7 @@ pub(super) fn equality_types_help(
 pub(super) fn moved_resource_help(ty: &Type, name: &str) -> String {
     match ty {
         Type::String => format!(
-            "owning calls consume `string`; if an application helper only reads the text, change its parameter to `borrow str` and pass `string_as_str({name})` before the first move; otherwise, provide a distinct owned string at each consuming call"
+            "owning calls consume `string`; if an application helper only reads the text, change its parameter to `borrow str` and pass `string_as_str({name})` before the first move; otherwise, provide a distinct owned string at each consuming call: `string_from_str(string_as_str({name}))` is a copy"
         ),
         Type::Bytes => {
             "`own` parameters consume `Bytes`; pass `bytes_as_slice(name)` to a `borrow \

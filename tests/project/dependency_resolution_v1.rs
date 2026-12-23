@@ -320,7 +320,7 @@ fn resolve_usage_and_help_are_exact() {
     assert!(help.status.success());
     assert_eq!(
         String::from_utf8(help.stdout).unwrap(),
-        "Usage:\n  semaprax resolve [<dir>|semaprax.toml] --target <native64|wasm32> --cache <dir> [--write|--verify] [--max-bytes N]\n  semaprax resolve [<dir>|semaprax.toml] --target <native64|wasm32> --cache <dir> --review <baseline-manifest> --baseline-cache <dir> [--strict] [--max-bytes N]\n"
+        "Usage:\n  semaprax resolve [<dir>|semaprax.toml] --target <native64|wasm32> --cache <dir> [--write|--verify] [--index <index.json>] [--as-of <YYYY-MM-DD>] [--max-bytes N]\n  semaprax resolve [<dir>|semaprax.toml] --target <native64|wasm32> --cache <dir> --review <baseline-manifest> --baseline-cache <dir> [--baseline-index <index.json>] [--index <index.json>] [--as-of <YYYY-MM-DD>] [--strict] [--max-bytes N]\n"
     );
 }
 

@@ -1,6 +1,6 @@
 //! Filesystem I/O v1 lowering for the aggregate Wasm emitter.
 
-use super::super::filesystem_ops as boundary;
+use super::super::{declared_io, filesystem_ops as boundary};
 use super::*;
 
 const INVALID_PATH: i32 = crate::filesystem_ops::INVALID_PATH as i32;
@@ -102,7 +102,7 @@ impl Emitter<'_> {
                     if call.operation == Op::FileList {
                         super::super::filesystem_v2::LIST
                     } else {
-                        boundary::READ_IMPORT
+                        declared_io::file_function(boundary::READ_IMPORT)
                     },
                 );
             }
@@ -130,9 +130,9 @@ impl Emitter<'_> {
                 write_u32(
                     self.output,
                     if call.operation == Op::FileWriteAtomic {
-                        super::super::filesystem_v2::WRITE_ATOMIC
+                        declared_io::file_function(super::super::filesystem_v2::WRITE_ATOMIC)
                     } else {
-                        boundary::WRITE_NEW_IMPORT
+                        declared_io::file_function(boundary::WRITE_NEW_IMPORT)
                     },
                 );
             }
@@ -190,7 +190,7 @@ impl Emitter<'_> {
             self.output.push(0x10);
             write_u32(
                 self.output,
-                super::super::command_io::OWNED_BYTES_VALIDATE_IMPORT,
+                declared_io::function(super::super::command_io::OWNED_BYTES_VALIDATE_IMPORT),
             );
             self.emit_command_failure_if(
                 &expr.id,
@@ -408,18 +408,27 @@ impl Emitter<'_> {
         expression: &ExpressionId,
     ) -> Result<(), Diagnostic> {
         self.output.push(0x23);
-        write_u32(self.output, boundary::OPERATION_COUNT_GLOBAL);
+        write_u32(
+            self.output,
+            declared_io::file_global(boundary::OPERATION_COUNT_GLOBAL),
+        );
         self.output.push(0x42);
         write_i64(self.output, crate::filesystem_ops::MAX_OPERATIONS as i64);
         self.output.push(0x5a);
         self.emit_filesystem_failure_if_code(expression, CAPACITY_EXCEEDED)?;
         self.output.push(0x23);
-        write_u32(self.output, boundary::OPERATION_COUNT_GLOBAL);
+        write_u32(
+            self.output,
+            declared_io::file_global(boundary::OPERATION_COUNT_GLOBAL),
+        );
         self.output.push(0x42);
         write_i64(self.output, 1);
         self.output.push(0x7c);
         self.output.push(0x24);
-        write_u32(self.output, boundary::OPERATION_COUNT_GLOBAL);
+        write_u32(
+            self.output,
+            declared_io::file_global(boundary::OPERATION_COUNT_GLOBAL),
+        );
 
         self.get_scalar(charge);
         self.output.push(0x42);
@@ -427,7 +436,10 @@ impl Emitter<'_> {
         self.output.push(0x56);
         self.emit_filesystem_failure_if_code(expression, CAPACITY_EXCEEDED)?;
         self.output.push(0x23);
-        write_u32(self.output, boundary::BYTE_COUNT_GLOBAL);
+        write_u32(
+            self.output,
+            declared_io::file_global(boundary::BYTE_COUNT_GLOBAL),
+        );
         self.output.push(0x42);
         write_i64(self.output, crate::filesystem_ops::MAX_TOTAL_BYTES as i64);
         self.get_scalar(charge);
@@ -435,11 +447,17 @@ impl Emitter<'_> {
         self.output.push(0x56);
         self.emit_filesystem_failure_if_code(expression, CAPACITY_EXCEEDED)?;
         self.output.push(0x23);
-        write_u32(self.output, boundary::BYTE_COUNT_GLOBAL);
+        write_u32(
+            self.output,
+            declared_io::file_global(boundary::BYTE_COUNT_GLOBAL),
+        );
         self.get_scalar(charge);
         self.output.push(0x7c);
         self.output.push(0x24);
-        write_u32(self.output, boundary::BYTE_COUNT_GLOBAL);
+        write_u32(
+            self.output,
+            declared_io::file_global(boundary::BYTE_COUNT_GLOBAL),
+        );
         Ok(())
     }
 
@@ -450,7 +468,10 @@ impl Emitter<'_> {
         self.output.push(0x20);
         write_u32(self.output, self.plan.status);
         self.output.push(0x24);
-        write_u32(self.output, boundary::STATUS_GLOBAL);
+        write_u32(
+            self.output,
+            declared_io::file_global(boundary::STATUS_GLOBAL),
+        );
         self.emit_failure_cleanup(expression, StatusLane::OperationFailure)?;
         self.output.push(0x0c);
         write_u32(

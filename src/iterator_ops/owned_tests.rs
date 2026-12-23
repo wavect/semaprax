@@ -138,10 +138,9 @@ fn owned_iterator_unused_generic_fixed_payload_stays_outside_template_profile() 
     let checked = crate::check(source, "owned-template.spx").unwrap();
     let errors = crate::hir::resolve(&checked).unwrap_err();
     assert!(
-        errors.iter().any(|error| error.code == "SPX-H006"
-            && error
-                .message
-                .contains("invalid direct-scalar signature slot")),
+        errors.iter().any(|error| error.code == "SPX-T226"
+            && error.span.is_some()
+            && error.message.contains("a value of type `Iter<Bytes>`")),
         "{errors:?}"
     );
 }

@@ -57,6 +57,10 @@ of the same file that declares a map result, or another such name. Nothing is
 inferred from a later use. A function of the file, or an import, that is named
 `map_insert`, `map_contains` or `map_contains_key` keeps its own meaning.
 
+A call may lend a map and read it in another argument, as in
+`total(counts, counts["a"])`: a read leaves the map in place. Moving it there
+stays refused.
+
 ## A missing key
 
 `m[key]` fails when `m` has no such key, with code 2 of the status domain of

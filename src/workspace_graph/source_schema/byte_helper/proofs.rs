@@ -11,6 +11,7 @@ pub(in crate::workspace_graph) struct Proofs<'a> {
     cursor: Option<Box<crate::loop_calls::byte_writer::ProofCursor<'a>>>,
     walk: Option<Box<Walk<'a>>>,
     work: usize,
+    pub(in crate::workspace_graph::source_schema) linked: lexical_closure::Linked,
     #[cfg(test)]
     pub(super) proof_count: usize,
 }
@@ -26,6 +27,7 @@ impl<'a> Proofs<'a> {
             cursor: None,
             walk: None,
             work: crate::cache_codec::MAX_NODES,
+            linked: lexical_closure::Linked::default(),
             #[cfg(test)]
             proof_count: 0,
         }

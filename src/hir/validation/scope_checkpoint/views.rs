@@ -304,10 +304,6 @@ impl Ids for IdSnapshot {
 /// The IDs a join has to look at, in order. A subtree that the joined scopes
 /// still share with the scope before the branches holds equal bindings, and a
 /// settled one also has no place to normalize, so the join leaves it as it is.
-#[expect(
-    clippy::large_enum_variant,
-    reason = "bounded inline borrowed AVL cursor preserves allocation-free scope joins"
-)]
 pub(in crate::hir::validation) enum ChangedIds<'a> {
     All(IdIter<'a>),
     Changed(TreeIter<'a>, [&'a Scope; 2]),

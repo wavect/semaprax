@@ -59,8 +59,8 @@ calls, and `t.f = v;` assigns `{ let #value = v; let #record = Name { ...,
 f: #value }; #value }`, whose literal is checked. Evaluation order is
 unchanged: initializers still run in authored order and the assigned value runs
 before any field is read. `#` cannot occur in a source identifier, so the
-synthesized names never collide. Every backend that executes a program
-therefore enforces the clauses through its ordinary call and contract path: the
+synthesized names never collide. Every backend that executes a program,
+also one that prints, therefore enforces the clauses through its ordinary call and contract path: the
 reference interpreter, native C (`run --native` prints
 `requires <clause> in <record id>#invariant` with the field values), and Core
 Wasm (`spx_contract_fail`). The semantic graph carries the clauses as the

@@ -96,7 +96,7 @@ impl HirValidator<'_> {
                             || ((!matches!(arguments.as_slice(), [ResolvedType::U8 | ResolvedType::Usize])
                                 || declaration.as_str() != crate::prelude::OPTION_ID)
                                 && arguments.iter().any(|argument| {
-                                    !matches!(argument, ResolvedType::I64 | ResolvedType::Bool)
+                                    !crate::hir::variant_argument(declaration, argument)
                                 })
                                 && !admitted_owned_byte_prelude_instance(declaration, arguments)
                                 && !(ResolvedImportResultKind::is_owned_container_type(
@@ -319,7 +319,7 @@ impl HirValidator<'_> {
                                 && (!matches!(arguments.as_slice(), [ResolvedType::U8 | ResolvedType::Usize])
                                     || declaration.as_str() != crate::prelude::OPTION_ID)
                                 && arguments.iter().any(|argument| {
-                                    !matches!(argument, ResolvedType::I64 | ResolvedType::Bool)
+                                    !crate::hir::variant_argument(declaration, argument)
                                 })))
                     {
                         return Err(hir_error(format!(

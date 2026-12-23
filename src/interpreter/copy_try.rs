@@ -1,6 +1,6 @@
 //! Closed interpreter lowering for Copy `Result`/`Option` postfix `?`.
 //!
-//! The verifier admits only direct `i64`/`bool` payloads here, so neither the
+//! The verifier admits only direct Copy scalar payloads here, so neither the
 //! carrier nor the residual owns a cleanup-plan leaf. The residual leaves
 //! through the same `Flow::Residual` edge as owned `?`: `call_frame_inner`
 //! stages it as the function result, then checks every `ensures` clause.
@@ -12,7 +12,7 @@ use crate::prelude::{
 };
 
 /// Type arguments of one compiler-owned carrier whose payloads are all direct
-/// `i64` or `bool`.
+/// Copy scalars.
 fn copy_carrier<'a>(ty: &'a ResolvedType, id: &str) -> Option<&'a [ResolvedType]> {
     let ResolvedType::Nominal {
         declaration,
@@ -24,7 +24,7 @@ fn copy_carrier<'a>(ty: &'a ResolvedType, id: &str) -> Option<&'a [ResolvedType]
     (declaration.as_str() == id
         && arguments
             .iter()
-            .all(|argument| matches!(argument, ResolvedType::I64 | ResolvedType::Bool)))
+            .all(|argument| hir::is_scalar_resolved_type(argument)))
     .then_some(arguments)
 }
 
@@ -100,6 +100,33 @@ fn copy_residual(
     })))
 }
 
+/// The ordinary carrier of a compact byte or integer read. Only a `match`
+/// directly over such a call reads the compact form.
+pub(super) fn named_carrier(ty: &ResolvedType, value: Value) -> Result<Value, Flow> {
+    let payload = match value {
+        Value::OptionU8(byte) => byte.map(Value::Uint8),
+        Value::OptionI64(integer) => integer.map(Value::Int),
+        other => return Ok(other),
+    };
+    if copy_carrier(ty, OPTION_ID).is_none() {
+        return Err(Flow::Guard("compact Option result has another type"));
+    }
+    let case = if payload.is_some() {
+        OPTION_SOME_ID
+    } else {
+        OPTION_NONE_ID
+    };
+    Ok(Value::Variant(Arc::new(OwnedVariantValue {
+        ty: ty.clone(),
+        variant: hir::DeclarationId::new(OPTION_ID),
+        case: hir::DeclarationId::new(case),
+        fields: payload
+            .map(|value| (hir::DeclarationId::new(OPTION_SOME_VALUE_ID), value))
+            .into_iter()
+            .collect(),
+    })))
+}
+
 impl Evaluator<'_> {
     pub(super) fn evaluate_copy_try(
         &mut self,
@@ -144,15 +171,6 @@ impl Evaluator<'_> {
         };
         let carrier = match self.evaluate(operand, environment, depth)? {
             Value::Variant(carrier) if carrier.ty == operand.ty => carrier,
-            // `string_to_i64` is the one producer of the compact carrier.
-            Value::OptionI64(value)
-                if failure.1.is_none() && expression.ty == ResolvedType::I64 =>
-            {
-                return match value {
-                    Some(value) => Ok(Value::Int(value)),
-                    None => Err(copy_residual(residual_type, failure.0, BTreeMap::new())),
-                };
-            }
             _ => {
                 return Err(Flow::Guard(
                     "Copy postfix `?` carrier disagrees with its operand",
@@ -183,8 +201,11 @@ impl Evaluator<'_> {
         };
         if carrier.case == *success.0 {
             return match (payload, &expression.ty) {
-                (Some((_, value @ Value::Int(_))), ResolvedType::I64)
-                | (Some((_, value @ Value::Bool(_))), ResolvedType::Bool) => Ok(value),
+                (Some((_, value)), ty)
+                    if hir::is_scalar_resolved_type(ty) && self.value_has_type(&value, ty) =>
+                {
+                    Ok(value)
+                }
                 _ => Err(Flow::Guard(
                     "Copy postfix `?` payload disagrees with its success type",
                 )),
@@ -195,5 +216,23 @@ impl Evaluator<'_> {
             failure.0,
             payload.into_iter().collect(),
         ))
+    }
+
+    /// The scrutinee of a `match`, where a compact read needs no carrier.
+    pub(super) fn evaluate_scrutinee(
+        &mut self,
+        scrutinee: &ResolvedExpr,
+        environment: &mut Environment,
+        depth: usize,
+    ) -> Result<Value, Flow> {
+        if !matches!(scrutinee.kind, ResolvedExprKind::Call { .. }) {
+            return self.evaluate(scrutinee, environment, depth);
+        }
+        self.begin_expression(scrutinee, depth)?;
+        let outcome = self.evaluate_call_expression(scrutinee, environment, depth);
+        if matches!(outcome, Err(Flow::Failure(_))) {
+            self.site_failure(scrutinee);
+        }
+        outcome
     }
 }

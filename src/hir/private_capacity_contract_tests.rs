@@ -413,11 +413,11 @@ fn cleanup_capacity_covers_conditional_parameters_and_active_finalize_cases() {
             },
             lifecycle_id: DeclarationId::new("drop"),
             guard_flag: crate::cleanup::LivenessFlagId(0),
-            active_case: Some(VariantCaseGuard {
+            active_case: Some(Box::new(VariantCaseGuard {
                 storage: StorageId::Temporary(id.clone()),
                 variant: DeclarationId::new("variant"),
                 case: DeclarationId::new("case"),
-            }),
+            })),
         }],
         continuation: ExitContinuation::ReturnUnit,
     }];
@@ -429,7 +429,8 @@ fn cleanup_capacity_covers_conditional_parameters_and_active_finalize_cases() {
         + entry.cases[0].live_places[0].projections.capacity()
             * std::mem::size_of::<DeclarationId>()
         + plan.exits.capacity() * std::mem::size_of::<ExitTarget>()
-        + plan.exits[0].finalize_in_order.capacity() * std::mem::size_of::<FinalizeAction>();
+        + plan.exits[0].finalize_in_order.capacity() * std::mem::size_of::<FinalizeAction>()
+        + std::mem::size_of::<VariantCaseGuard>();
     let census = crate::private_capacity_contract::cleanup_plan_owned_capacity;
     assert_eq!(
         census(&plan),

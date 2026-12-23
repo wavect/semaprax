@@ -106,16 +106,13 @@ pub(super) fn render_toolkit(
     wasm_sha256: &str,
     wasm_byte_length: usize,
     program: &crate::hir::ResolvedProgram,
-    closure: &std::collections::BTreeSet<crate::hir::DeclarationId>,
+    closure: &super::Closure,
     literal_format: bool,
 ) -> String {
-    // Admission already authenticated this monomorphic executable closure.
-    // Borrow its functions: unrelated HIR, proofs, instances and declarations
-    // neither need a second allocation nor contribute host imports.
-    let selected = program
-        .functions
-        .iter()
-        .filter(|function| closure.contains(&function.id));
+    // Admission already authenticated this executable closure. Borrow its
+    // functions: unrelated HIR, proofs, instances and declarations neither
+    // need a second allocation nor contribute host imports.
+    let selected = closure.functions(program);
     let (operations, uses_byte_get) =
         crate::wasm::aggregate::text_toolkit::selected_functions(selected.clone());
     let writes_output = crate::wasm::aggregate::text_output::selected(selected.clone());

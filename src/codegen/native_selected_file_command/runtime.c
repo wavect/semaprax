@@ -1,6 +1,6 @@
 static __attribute__((unused)) void spx_selected_file_output_table_v1(void) {
-    (void)&spx_host_command_stdout_write_v1;
-    (void)&spx_host_command_stderr_write_v1;
+    (void)&spx_host_command_stdout_write_checked_v1;
+    (void)&spx_host_command_stderr_write_checked_v1;
 }
 #if !defined(_WIN32)
 #include <errno.h>

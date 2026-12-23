@@ -121,7 +121,8 @@ Still refused:
 
 - a write in a loop condition or in a call cycle, also through a call
   (`SPX-T269`);
-- a method call in a loop body, whether or not the method writes (`SPX-T252`);
+- a method in a loop body when the receiver's class holds more than Copy
+  scalars ([rule](WHILE-LOOPS-V1.md#class-methods), `SPX-T252`);
 - `stdout_write` next to an authored `stdout_append` on one path (`SPX-T269`);
 - repeated writes in a file whose `main` does not print, and in a
   `source-command.v1` Project. `source-command.resource-output.v1` admits them.
@@ -136,15 +137,31 @@ its output it prints the value of `main` on its own line, like a program without
 permits, and exits with 0. With a further command permit, the value of `main`
 is the exit status instead.
 
-On Core Wasm, the
-[`text-toolkit-v1` web package](WASM-TEXT-TOOLKIT-V1.md#program-output) runs
-programs that print:
+`build --target web` builds a file whose permits are only
+`process.stdout.write` and `process.stderr.write`:
+
+```sh
+semaprax build app.spx --target web -o web
+```
+
+The page shows stderr, stdout and the value of `main`. A program that loads the
+package reads the bytes of the last call with `output()`; after a failed call
+they are empty:
+
+```js
+const { instance, output } = await instantiateBytes(bytes);
+const value = instance.exports.semaprax_main();
+const { stdout, stderr } = output();
+```
+
+To call functions other than `main`, use the
+[`text-toolkit-v1` web package](WASM-TEXT-TOOLKIT-V1.md#program-output):
 
 ```sh
 semaprax build app.spx --target web --profile text-toolkit-v1 --export app.main -o web
 ```
 
-The module has no console access. A successful `call` returns the bytes, and the
+Neither module has console access. In this package, a successful `call` returns the bytes, and the
 page or the Node program publishes them, stderr first:
 
 ```js
@@ -156,18 +173,21 @@ if (outcome.kind === 'success') {
 ```
 
 `outcome.value` is the value of the function; the caller decides whether to
-print it. Order, budget and the rule for failed runs are the same. One text over
-the budget, however long, ends with `semaprax.command-output.v1` code 1 on every
-engine. A module holds at most 16 MiB of text at a time and builds at most
-64 MiB; beyond that it ends with the capacity outcome `live_bytes` or
-`cumulative_bytes`. `println(text)` holds the text three times.
+print it. Order, budget and the rule for failed runs are the same, also for
+writes in functions that a loop calls. One text over the budget, however long,
+ends with `semaprax.command-output.v1` code 1 on every engine. By default a
+module holds at most 16 MiB of text at a time and builds at most 64 MiB; beyond
+that it ends with the capacity outcome `live_bytes` or `cumulative_bytes`. An
+embedder can [lower these limits](WASM-TEXT-TOOLKIT-V1.md#program-output).
+`println(text)` holds the text three times.
 
 Still refused on Core Wasm:
 
-- every other package, with `SPX-W116` and help that names this profile;
-- functions with effects other than `fs.read`, `process.stderr.write` and
+- every other package, a file with further permits, `List`, and a file with
+  owned resource exports, with `SPX-W116` and help that names both packages;
+- in the profile, functions with effects other than `fs.read`, `process.stderr.write` and
   `process.stdout.write`, such as `args_len` (`SPX-W111`);
-- values outside the profile, such as `Vec` and a name bound to a static
+- in the profile, values outside it, such as `Vec` and a name bound to a static
   `str"..."` (`SPX-W111`).
 
 The owning gates are `language::println`, `language::printing_programs` and

@@ -2435,6 +2435,7 @@ impl WorkspaceGraphBuild {
                         }
                     }
                     ty if hir::is_scalar_resolved_type(ty) => {}
+                    ty if hir::generic_result::copy_outcome(ty) => {}
                     _ => return false,
                 }
             }
@@ -5176,7 +5177,7 @@ fn signature_type_is_admitted(
                         )
                 })
         }
-        Type::Named { .. } => false,
+        Type::Named { .. } => prelude::ast_copy_outcome(ty),
     }
 }
 
@@ -5330,7 +5331,7 @@ fn exposed_type_reference_is_directly_imported(
                     })
                 })
         }
-        Type::Named { .. } => false,
+        Type::Named { .. } => prelude::ast_copy_outcome(ty),
     }
 }
 

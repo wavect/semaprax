@@ -20,6 +20,10 @@ impl<'a> OrdinaryView<'a> {
             _ => Ok(()),
         }
     }
+    /// Whether construction only counts the finalizers of its failure exits.
+    pub(in crate::cleanup_plan::build) fn counts_finalizers(self) -> bool {
+        matches!(self, Self::Construction(index) if index.counts_finalizers())
+    }
     pub(super) fn has(
         self,
         program: &ResolvedProgram,

@@ -77,8 +77,8 @@ the test when they fail. A test without a declared result, `fn test_<name>()
 - The parser rewrites them, and `fmt` prints the explicit `if`. A Project runs
   only canonical source, so run `semaprax fmt <project>` before `semaprax test`,
   as for any other shorthand. `assert_eq` accepts what `!=` accepts.
-- Inside a loop an assertion is a `return` from that loop. Profiles that refuse
-  such a `return` in a Project (`SPX-G410`) refuse the assertion too.
+- Inside a loop an assertion is a `return` from that loop, and Projects admit it
+  as they admit [every other exit](LEXICAL-STRUCTURED-EXITS-V1.md#exits-in-a-project-module).
 - Elsewhere they are refused with `SPX-P106`. An ordinary function has no result
   that means failure to its caller. Use `requires` for what a caller owes and
   `ensures` for what the function promises. `main` and helpers with parameters
@@ -150,7 +150,9 @@ Design and rules:
   module's `permit`. The runner has no provider for the real files,
   environment, stdin or arguments: the interpreter reads a map in memory, and
   the generated C holds the text as constants and calls no function that opens
-  a file or reads the environment. A path is never looked up on disk.
+  a file or reads the environment. The Wasm module holds it as data segments and
+  imports no function for files, environment, stdin or arguments. A path is
+  never looked up on disk.
 - **Nothing is read silently.** A test that uses arguments, stdin or the
   environment without declaring it is `SPX-P131`. A read of another file fails
   the test: ``read the undeclared file "b.txt"; add `@given_file("b.txt", "…")` to
@@ -172,8 +174,13 @@ Design and rules:
 `semaprax test <file.spx>` runs every case of one file. In a Project, once one
 function of the test module declares inputs, `main` and all its cases run on
 declared inputs only, so none of them needs, or gets, real access. Both accept
-`--target native`, which compiles one program for each test, and give equal
-results. The Project's profile still decides which effects its modules may
+`--target native` and `--target wasm`, which compile one program for each test,
+and give equal results. Wasm tests run in Node, found on `PATH`, without the
+caller's environment; the native time limits apply to them. `--target wasm` runs
+a Project's tests the same way when none declares inputs; a test there that needs
+arguments, stdin or the environment is then `SPX-P131`. A program
+with a `Vec`, `Box` or `List` is refused there with `SPX-F118`; run its tests on
+another engine. The Project's profile still decides which effects its modules may
 permit; a `source-command.v1` Project needs no native target for such a test.
 Projects with `--case`, `--affected-by`, `--coverage` or `--list`, and the
 larger source-command profiles, answer `SPX-F118`.
@@ -184,8 +191,23 @@ with `target`, `passed`, and `tests`; each test has `stable_id`, `name`,
 `fuel_exhausted`, `call_depth_exceeded` or `stopped`), `result`, `failure`,
 `stdout`, `stderr` and the written `files`.
 
-A clock is not covered, because no built-in operation reads one. The semantic
-graph does not record these attributes. For the host's own checks, a
+The attributes are part of the test's text wherever the compiler shows it. `fmt`
+keeps them and their order. The semantic graph lists
+them in source order under `test_inputs`, with `"authority":"none"`: `tests`
+has one `function` identity with its `attributes`, each an `attribute` name and
+its `values`. A module without them keeps its graph bytes. Checked HIR does not
+carry them, because they change no meaning outside `semaprax test`, and so the
+Project graph, which is built from it, does not list them. `semaprax doc` shows
+them in the signature and as the `Test inputs` fact.
+
+### A given clock
+
+No attribute declares a time yet, so a test that uses
+[`clock.read`](TEXT-TOOLKIT-V1.md#read-the-clock) is `SPX-P131`. A Rust runner
+supplies one fixed time with `declared_inputs::tests_at`: every test that uses
+`clock.read` then reads that number on both engines, and never the real clock.
+Projects do not admit `clock.read`;
+[pass the time in](TEXT-TOOLKIT-V1.md#time-in-a-project) instead. For the host's own checks, a
 [file allowlist](HOSTED-COMMAND-BUDGETS-V1.md) narrows real reads, and
 `--record` replays them.
 

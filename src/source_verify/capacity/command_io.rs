@@ -80,7 +80,8 @@ pub(super) fn flow(
                 conservative_payload_bytes: crate::network_io_ops::MAX_CHUNK_BYTES,
             })
         }
-        ResolvedHostCommandOperation::EnvLen
+        ResolvedHostCommandOperation::ClockRead
+        | ResolvedHostCommandOperation::EnvLen
         | ResolvedHostCommandOperation::EnvNameUtf8
         | ResolvedHostCommandOperation::EnvValueUtf8
         | ResolvedHostCommandOperation::FileWriteNew

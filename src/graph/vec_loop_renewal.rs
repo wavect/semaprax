@@ -39,7 +39,7 @@ pub(crate) fn graph_schema_from_parts_and_instances_with_renewal_authority(
     f: &(impl crate::hir::items::ItemSource<ResolvedFunction> + ?Sized),
     x: &(impl crate::hir::items::ItemSource<hir::ResolvedFunctionTemplate> + ?Sized),
     n: &[hir::ResolvedFunctionInstance],
-    renewal_authority: Option<&dyn Fn(&ResolvedFunction) -> bool>,
+    renewal_authority: Option<&dyn super::RetainedAuthority>,
 ) -> Result<&'static str, Diagnostic> {
     let previous = match renewal_authority {
         None => super::stdin_stream::graph_schema_from_parts_and_instances(i, t, f, x, n),
@@ -58,8 +58,10 @@ pub(crate) fn graph_schema_from_parts_and_instances_with_renewal_authority(
         if f.iter()
             .chain(n.iter().map(|i| &i.function))
             .any(|function| {
-                renewal_authority
-                    .map_or_else(|| requires(function), |authority| authority(function))
+                renewal_authority.map_or_else(
+                    || requires(function),
+                    |authority| authority.renews(function),
+                )
             })
         {
             if previous == "semaprax.graph.v67" {

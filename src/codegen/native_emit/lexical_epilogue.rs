@@ -114,27 +114,30 @@ impl<'a, O: COutput> CEmitter<'a, O> {
     /// outside the language, as by a command budget. The plan holds no failure
     /// exit for such a point.
     pub(super) fn emit_unplanned_failure_check(&mut self) -> Result<(), Diagnostic> {
-        if !self.exact_terminal_routes() {
-            return self.emit_operation_failure_check();
-        }
+        let exact = self.exact_terminal_routes();
         let plan = &self.function.cleanup_plan;
         let mut exits = (plan.exits.iter())
             .filter(|exit| plan.lexical_block_in_context(self.cleanup_resume, exit.from));
         let cleanup = match self.bytes_plan {
-            Some(bytes) => bytes.unplanned_finalizers(exits)?,
-            None if exits.all(|exit| exit.finalize_in_order.is_empty()) => String::new(),
+            Some(bytes) => bytes.unplanned_finalizers(exits, !exact)?,
+            None if !exact || exits.all(|exit| exit.finalize_in_order.is_empty()) => String::new(),
             None => {
                 return Err(backend_error(
                     "native terminal route lacks physical cleanup slots",
                 ))
             }
         };
+        if !exact && cleanup.is_empty() {
+            return self.emit_operation_failure_check();
+        }
         self.line("if (spx_status != SPX_STATUS_SUCCESS) {");
         self.indent += 1;
         for line in cleanup.lines() {
             self.line(line);
         }
-        self.line("spx_canonical_cleanup_done = true;");
+        if exact {
+            self.line("spx_canonical_cleanup_done = true;");
+        }
         self.line("goto spx_epilogue;");
         self.indent -= 1;
         self.line("}");

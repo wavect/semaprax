@@ -21,6 +21,7 @@ mod command_io;
 #[cfg(any(test, feature = "unstable-wit-component-harness"))]
 mod component_status;
 mod data_exports;
+pub(crate) mod declared_io;
 pub(crate) mod environment_io;
 mod filesystem_ops;
 mod filesystem_v2;
@@ -53,6 +54,7 @@ mod owned_data_exports;
 mod owned_data_public;
 mod owned_vec_web;
 pub(crate) mod partition_package;
+mod printing_web;
 pub(crate) mod process_io;
 mod public_generic_provider;
 #[cfg(any(test, feature = "unstable-wit-component-harness"))]
@@ -1083,6 +1085,7 @@ pub fn emit_line_command_policy(
     aggregate::emit_language_command_io(program, &plan)
 }
 
+pub(crate) use command_io::emit_declared_test;
 pub use command_io::emit_line_command_frames;
 pub use network_io::emit_language_network_io_v1;
 fn emit_resolved_module_internal(
@@ -1176,8 +1179,10 @@ fn emit_resolved_module_internal(
         if has_public_profile {
             if !scalar_exports.is_empty()
                 && text_exports.is_empty()
-                && has_authored_aggregate
-                && concrete_variants.is_empty()
+                && (has_authored_aggregate || !concrete_variants.is_empty())
+                && concrete_variants
+                    .layouts()
+                    .all(|layout| hir::generic_result::copy_outcome(&layout.instance))
             {
                 return aggregate::emit_scalar_exports_with_static_text(
                     program,
@@ -2118,11 +2123,12 @@ pub fn build_web(program: &Program, output: &Path) -> Result<(), Diagnostic> {
             .find(|item| item.severity.is_error())
             .unwrap_or_else(|| Diagnostic::io("SPX-W100", "HIR resolution failed"))
     })?;
-    if let Some(refusal) = aggregate::text_output::refusal(&resolved) {
-        return Err(refusal);
-    }
+    let writes_output = aggregate::text_output::writes(&resolved);
     let owned_plans = owned::plan(&resolved)?;
-    if uses_scalar_strings(&resolved)? {
+    if writes_output && !aggregate::text_output::web_admits(&resolved, !owned_plans.is_empty()) {
+        return Err(aggregate::text_output::refusal(&resolved).expect("the program writes output"));
+    }
+    if !writes_output && uses_scalar_strings(&resolved)? {
         return Err(Diagnostic::io(
             "SPX-W116",
             "legacy scalar Web packages do not supply the required String runtime imports",
@@ -2131,7 +2137,11 @@ pub fn build_web(program: &Program, output: &Path) -> Result<(), Diagnostic> {
             "for standalone scalar String source, use --profile internal-strings-v1 with admitted scalar exports; aggregate String programs use the aggregate Web lowering",
         ));
     }
-    let wasm_bytes = emit_resolved_module(&resolved)?;
+    let wasm_bytes = if writes_output {
+        aggregate::text_output::emit_web(&resolved)?
+    } else {
+        emit_resolved_module(&resolved)?
+    };
     let uses_owned_vec = web_import_inventory::admit(&wasm_bytes, !owned_plans.is_empty())?;
     let runtime_exports = owned_plans
         .iter()
@@ -2143,6 +2153,11 @@ pub fn build_web(program: &Program, output: &Path) -> Result<(), Diagnostic> {
         runtime = owned_vec_web::splice(&runtime);
     }
     runtime = live_entries::raise(runtime, &resolved, uses_owned_vec);
+    let mut page = browser_html().to_owned();
+    if writes_output {
+        runtime = printing_web::splice(&runtime);
+        page = printing_web::page(&page);
+    }
     let runtime = runtime
         .replace(
             "__SEMAPRAX_OWNED_EXPORTS__",
@@ -2177,12 +2192,7 @@ pub fn build_web(program: &Program, output: &Path) -> Result<(), Diagnostic> {
                 "SPX-I303",
                 "browser runtime",
             ),
-            (
-                "index.html",
-                browser_html().as_bytes(),
-                "SPX-I304",
-                "web entry page",
-            ),
+            ("index.html", page.as_bytes(), "SPX-I304", "web entry page"),
             (
                 "package.json",
                 b"{\"private\":true,\"type\":\"module\"}\n",

@@ -2,7 +2,7 @@
 //! and native C11 publish the bytes that a successful call returns (#2958).
 
 use super::owned_string_loops_v1::support::Fixture;
-use super::printing_programs::{main_with, printing, RECORDS, REPEATED};
+use super::printing_programs::{main_with, printing, HELPERS, RECORDS, REPEATED};
 use crate::backend_tools::command_available;
 use semaprax::wasm::{self, internal_strings::build_toolkit_web_from_source};
 use serde_json::Value;
@@ -40,6 +40,60 @@ for(let wait=0;wait<500&&found.get('#call-form')===undefined;wait++)await new Pr
 found.get('#call-form').on.submit({preventDefault(){}});
 process.stdout.write(found.get('#transcript').textContent);
 "#;
+
+/// Calls `semaprax_main` of the default package three times on one instance and
+/// prints the same lines as `LOADER`.
+const MAIN: &str = r#"import {readFile} from 'node:fs/promises';
+import {webcrypto} from 'node:crypto';
+if(globalThis.crypto===undefined)Object.defineProperty(globalThis,'crypto',{value:webcrypto});
+const {instantiateBytes,semanticStatus}=await import('./semaprax.js');
+const {instance,output}=await instantiateBytes(await readFile('./app.wasm'));
+const text=value=>new TextDecoder('utf-8',{fatal:true}).decode(value);
+for(let call=0;call<3;call++){
+  let line;
+  try{
+    const value=String(instance.exports.semaprax_main()),{stdout,stderr}=output();
+    line={kind:'success',value,stdout:text(stdout),stderr:text(stderr)};
+  }catch(error){
+    const status=semanticStatus(error),{stdout,stderr}=output();
+    if(status===null)throw error;
+    line={kind:'failure',failure:`${status.domain_id} ${status.code}`,stdout:text(stdout)||null,stderr:text(stderr)||null};
+  }
+  console.log(JSON.stringify(line));
+}
+"#;
+
+/// The script of the default page, with the one browser object it uses.
+const DEFAULT_PAGE: &str = r#"import {readFile} from 'node:fs/promises';
+import {webcrypto} from 'node:crypto';
+if(globalThis.crypto===undefined)Object.defineProperty(globalThis,'crypto',{value:webcrypto});
+const result={};
+globalThis.document={querySelector:()=>result};
+globalThis.fetch=async()=>new Response(await readFile('./app.wasm'));
+const script=(await readFile('./index.html','utf8')).split('<script type="module">')[1].split('</script>')[0];
+const {writeFile}=await import('node:fs/promises');
+await writeFile('./page.mjs',script);
+await import('./page.mjs');
+process.stdout.write(result.value);
+"#;
+
+fn main_package<T>(source: &str, check: impl FnOnce(&Path) -> T) -> T {
+    let fixture = Fixture::new(source);
+    let output = fixture.root.join("web");
+    let program = semaprax::parse(source, Path::new("printing.spx")).unwrap();
+    wasm::build_web(&program, &output).unwrap_or_else(|error| panic!("{error:?}\n{source}"));
+    let result = check(&output);
+    std::fs::remove_dir_all(&output).unwrap();
+    fixture.cleanup();
+    result
+}
+
+fn main_calls(source: &str) -> Vec<Value> {
+    main_package(source, |web| node(web, MAIN, &[]))
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect()
+}
 
 fn package<T>(source: &str, ids: &[&str], check: impl FnOnce(&Path) -> T) -> T {
     let fixture = Fixture::new(source);
@@ -103,7 +157,8 @@ fn prints(source: &str, value: i64, stdout: &str) {
         );
     }
     if command_available("node") {
-        for outcome in calls(source, &["main"], &["main"; 3]) {
+        let toolkit = calls(source, &["main"], &["main"; 3]);
+        for outcome in toolkit.into_iter().chain(main_calls(source)) {
             assert_eq!(outcome["kind"], "success", "{outcome}\n{source}");
             assert_eq!(outcome["value"], value.to_string(), "{source}");
             assert_eq!(outcome["stdout"], stdout, "{source}");
@@ -121,7 +176,8 @@ fn fails(source: &str, texts: [&str; 2], failure: &str) {
         assert!(stderr.contains(text), "native={native}: {stderr}");
     }
     if command_available("node") {
-        for outcome in calls(source, &["main"], &["main"; 3]) {
+        let toolkit = calls(source, &["main"], &["main"; 3]);
+        for outcome in toolkit.into_iter().chain(main_calls(source)) {
             assert_eq!(outcome["failure"], failure, "{outcome}\n{source}");
             assert_eq!(outcome["stdout"], Value::Null, "{source}");
             assert_eq!(outcome["stderr"], Value::Null, "{source}");
@@ -174,6 +230,33 @@ fn the_output_budget_agrees_on_every_engine() {
     fails(&lines(65), [OVER_BUDGET; 2], "semaprax.command-output.v1 1");
 }
 
+/// The appends run in functions below the loop, so no single call and no single
+/// pass is over the budget; only the sum of the nested ones is (#2957).
+#[test]
+fn nested_appends_share_the_budget_on_every_engine() {
+    let text = "x".repeat(509);
+    let twice = "@id(\"p.twice\")\nfn twice(text: borrow str)\n    uses { process.stdout.write }\n{\n    for i in 0..2 {\n        each(text);\n    }\n}\n\n";
+    let lines = |count: usize, more: &str| {
+        main_with(
+            "process.stdout.write",
+            &format!("{HELPERS}{twice}"),
+            &format!("    let line = \"{text}\";\n    for i in 0..{count} {{\n        twice(string_as_str(line));\n    }}\n{more}    0"),
+        )
+    };
+    let full = format!("<{text}>\n").repeat(128);
+    assert_eq!(full.len(), 65_536);
+    prints(&lines(64, ""), 0, &full);
+    for source in [
+        lines(65, ""),
+        // One more byte, written by `main` itself.
+        lines(64, "    println(\"\");\n"),
+        // The failing append is the first of its pass.
+        lines(63, "    println(\"\");\n    twice(string_as_str(line));\n"),
+    ] {
+        fails(&source, [OVER_BUDGET; 2], "semaprax.command-output.v1 1");
+    }
+}
+
 #[test]
 fn a_failure_after_output_publishes_nothing_on_every_engine() {
     let division = "    println(\"first\");\n    let zero = 0;\n    let bad = 1 / zero;\n    println(\"second\");\n    0";
@@ -203,7 +286,8 @@ fn both_channels_leave_in_one_successful_call() {
         );
     }
     if command_available("node") {
-        for outcome in calls(&small, &["main"], &["main"; 2]) {
+        let toolkit = calls(&small, &["main"], &["main"; 2]);
+        for outcome in toolkit.into_iter().chain(main_calls(&small)) {
             assert_eq!(outcome["stdout"], "e\ne\n");
             assert_eq!(outcome["stderr"], "e");
         }
@@ -314,6 +398,84 @@ fn every_text_size_ends_with_a_status_on_every_engine() {
     );
 }
 
+/// The larger defaults of a printing module give way to every limit that the
+/// embedder sets, also to one that is the default of other modules.
+#[test]
+fn an_embedder_lowers_the_limits_of_a_printing_module() {
+    use wasm::internal_strings::{emit_text_toolkit_module, InternalStringOptions};
+    let long = format!("{}    println(text);\n    0", sized(1 << 20));
+    let source = main_with(
+        "process.stdout.write",
+        "@id(\"p.short\")\nfn short() -> i64\n    uses { process.stdout.write }\n{\n    println(\"kept\");\n    0\n}\n\n",
+        &long,
+    );
+    let program = semaprax::check(&source, "limits.spx").unwrap();
+    let options = InternalStringOptions::default();
+    for (options, limits, failure) in [
+        (
+            options,
+            [16_777_216, 16_777_216, 67_108_864],
+            "semaprax.command-output.v1 1",
+        ),
+        (
+            InternalStringOptions {
+                max_string_bytes: Some(65_536),
+                ..options
+            },
+            [65_536, 16_777_216, 67_108_864],
+            "value_bytes",
+        ),
+        (
+            InternalStringOptions {
+                max_live_bytes: Some(1_048_576),
+                ..options
+            },
+            [1_048_576, 1_048_576, 67_108_864],
+            "live_bytes",
+        ),
+        (
+            InternalStringOptions {
+                max_cumulative_bytes: Some(262_144),
+                ..options
+            },
+            [16_777_216, 16_777_216, 262_144],
+            "cumulative_bytes",
+        ),
+    ] {
+        let ids = ["main", "p.short"].map(str::to_owned);
+        let module = emit_text_toolkit_module(&program, &ids, options).unwrap();
+        let [string, live, cumulative] = limits;
+        let shown = format!("\"max_string_bytes\":{string},\"max_live_bytes\":{live},\"max_cumulative_bytes\":{cumulative},");
+        assert!(
+            module.descriptor().contains(&shown),
+            "{}",
+            module.descriptor()
+        );
+        if !command_available("node") {
+            continue;
+        }
+        let fixture = Fixture::new(&source);
+        let directory = fixture.root.join("module");
+        std::fs::create_dir(&directory).unwrap();
+        std::fs::write(directory.join("app.wasm"), module.wasm_bytes()).unwrap();
+        std::fs::write(directory.join("runtime.mjs"), module.runtime_source()).unwrap();
+        let script = LOADER.replace("./semaprax.js", "./runtime.mjs");
+        let found = node(&directory, &script, &["main", "p.short", "main", "p.short"]);
+        for (index, line) in found.lines().enumerate() {
+            let outcome: Value = serde_json::from_str(line).unwrap();
+            if index % 2 == 0 {
+                assert_eq!(outcome["failure"], failure, "{outcome}");
+                assert_eq!(outcome["stdout"], Value::Null, "{outcome}");
+            } else {
+                assert_eq!(outcome["stdout"], "kept\n", "{outcome}");
+            }
+        }
+        assert_eq!(found.lines().count(), 4);
+        std::fs::remove_dir_all(&directory).unwrap();
+        fixture.cleanup();
+    }
+}
+
 /// The bytes of a text in a list have no limit of their own either.
 #[test]
 fn a_long_list_element_ends_with_a_status() {
@@ -394,8 +556,85 @@ fn the_package_page_shows_the_output_of_a_call() {
     });
 }
 
-/// Packages without this entry refuse the program and name the one that has
-/// it; effects outside the profile stay refused by name.
+/// Vectors, maps and named static views print from the default package, which needs no profile.
+#[test]
+fn the_default_package_prints_values_outside_the_toolkit() {
+    let helpers = "@id(\"p.join\")\nfn join(items: borrow Vec<string>) -> string\n{\n    let mut text = \"\";\n    for item in items {\n        text += item + \";\";\n    }\n    text\n}\n\n";
+    let body = "    let fixed = str\"static\";\n    println(fixed);\n    let names: Vec<string> = [\"b\", \"a\"];\n    println(join(names));\n    let mut seen: Map<string, i64> = map_new(4usize);\n    seen[\"k\"] = 5;\n    let five = seen[\"k\"];\n    let numbers = [1, 2, 3];\n    for n in numbers {\n        println(string_from_i64(n) + \"/\" + string_from_i64(n * five));\n    }\n    seen[\"k\"]";
+    let source = main_with("process.stdout.write", helpers, body);
+    let expected = "static\nb;a;\n1/5\n2/10\n3/15\n";
+    for native in engines() {
+        assert_eq!(
+            run(&source, native),
+            (Some(0), format!("{expected}5\n"), String::new()),
+            "native={native}"
+        );
+    }
+    if !command_available("node") {
+        return;
+    }
+    for outcome in main_calls(&source) {
+        assert_eq!(outcome["value"], "5", "{outcome}");
+        assert_eq!(outcome["stdout"], expected, "{outcome}");
+    }
+    main_package(&source, |web| {
+        assert_eq!(node(web, DEFAULT_PAGE, &[]), format!("{expected}5"));
+    });
+}
+
+/// The checks of a record's `requires` clauses are functions the compiler adds.
+/// A program that prints reaches them too.
+#[test]
+fn a_printing_program_checks_record_invariants_on_every_engine() {
+    let records = "@id(\"p.span\")\nrecord Span {\n    @id(\"p.span.low\")\n    low: i64,\n    @id(\"p.span.high\")\n    high: i64,\n}\n    requires low <= high\n\n";
+    let source = |end: i64| {
+        main_with(
+            "process.stdout.write",
+            records,
+            &format!("    println(\"first\");\n    let mut span = Span {{ low: 1, high: 4 }};\n    span.low = {end};\n    let next = span with {{ high: 9 }};\n    println(string_from_i64(next.high - next.low));\n    span.low"),
+        )
+    };
+    let short = semaprax::parse(&source(3), Path::new("printing.spx")).unwrap();
+    let canonical = semaprax::format::canonical(&short);
+    let again = semaprax::parse(&canonical, Path::new("printing.spx")).unwrap();
+    let graph = |program| semaprax::graph::to_json(program).unwrap();
+    assert_eq!(graph(&short), graph(&again));
+    let broken = source(5);
+    for native in engines() {
+        assert_eq!(
+            run(&canonical, native),
+            (Some(0), "first\n6\n3\n".to_owned(), String::new()),
+            "native={native}"
+        );
+        let (code, stdout, stderr) = run(&broken, native);
+        assert_eq!((code, stdout.as_str()), (Some(1), ""), "native={native}");
+        assert!(stderr.contains("requires low <= high"), "{stderr}");
+    }
+    if command_available("node") {
+        for outcome in main_calls(&canonical) {
+            assert_eq!(outcome["value"], "3", "{outcome}");
+            assert_eq!(outcome["stdout"], "first\n6\n", "{outcome}");
+        }
+        for outcome in main_calls(&broken) {
+            assert_eq!(outcome["failure"], "semaprax.contract.v1 1", "{outcome}");
+            assert_eq!(outcome["stdout"], Value::Null, "{outcome}");
+        }
+    }
+}
+
+/// A program that prints nothing keeps the loader without output.
+#[test]
+fn a_silent_program_gets_no_output_entry() {
+    main_package(&printing("    7"), |web| {
+        let loader = std::fs::read_to_string(web.join("semaprax.js")).unwrap();
+        assert!(!loader.contains("rogramOutput"));
+        let page = std::fs::read_to_string(web.join("index.html")).unwrap();
+        assert!(!page.contains("output()"));
+    });
+}
+
+/// Packages that cannot publish the output refuse the program and name the
+/// ones that can; effects outside the profile stay refused by name.
 #[test]
 fn refused_packages_name_the_profile_that_prints() {
     let source = printing("    println(\"hi\");\n    0");
@@ -403,8 +642,14 @@ fn refused_packages_name_the_profile_that_prints() {
     let fixture = Fixture::new(&source);
     let output = fixture.root.join("refused");
     let exports = ["main".to_owned()];
+    let arguments = main_with(
+        "process.args.read, process.stdout.write",
+        "",
+        "    let count = args_len();\n    println(\"hi\");\n    0",
+    );
+    let arguments = semaprax::parse(&arguments, Path::new("printing.spx")).unwrap();
     for error in [
-        wasm::build_web(&program, &output).unwrap_err(),
+        wasm::build_web(&arguments, &output).unwrap_err(),
         wasm::build_web_with_scalar_exports(&program, &output, &exports).unwrap_err(),
     ] {
         assert_eq!(error.code, "SPX-W116");
@@ -446,6 +691,156 @@ fn refused_packages_name_the_profile_that_prints() {
         assert_eq!(error.code, "SPX-W111", "{error:?}");
         if let Some(part) = help {
             assert!(error.help.unwrap().contains(part), "{source}");
+        }
+    }
+}
+
+/// Methods that print, take text and return text, called from a loop.
+#[test]
+fn methods_in_loops_print_on_every_engine() {
+    let classes = r#"@id("p.pen")
+class Pen {
+    @id("p.pen.width")
+    width: i64,
+
+    @id("p.pen.wrap")
+    fn wrap(self: Pen, text: string) -> string
+    {
+        "<" + text + ">"
+    }
+
+    @id("p.pen.fits")
+    fn fits(self: Pen, text: borrow str) -> bool
+    {
+        string_len(string_from_str(text)) < self.width
+    }
+
+    @id("p.pen.put")
+    fn put(self: Pen, text: borrow str) -> i64
+        uses { process.stdout.write }
+    {
+        println(text);
+        self.width
+    }
+}
+
+@id("p.brush")
+class Brush : Pen {
+    @id("p.brush.coats")
+    coats: i64,
+
+    @id("p.brush.paint")
+    fn paint(self: Brush, text: borrow str) -> i64
+        uses { process.stdout.write }
+    {
+        let mut sum = 0;
+        for i in 0..self.coats {
+            sum += super.put(text);
+        }
+        sum
+    }
+}
+
+"#;
+    let source = |body: &str| main_with("process.stdout.write", classes, body);
+    prints(
+        &source("    let pen = Pen { width: 6 };\n    let mut text = \"a\";\n    let mut sum = 0;\n    while pen.fits(string_as_str(text)) {\n        sum += pen.put(string_as_str(text));\n        text = pen.wrap(text);\n    }\n    println(text);\n    sum"),
+        18,
+        "a\n<a>\n<<a>>\n<<<a>>>\n",
+    );
+    // The budget is the one of the call.
+    let line = "x".repeat(1023);
+    let lines = |count: usize| {
+        source(&format!("    let pen = Pen {{ width: 0 }};\n    let line = \"{line}\";\n    let mut sum = 0;\n    for i in 0..{count} {{\n        sum += pen.put(string_as_str(line));\n    }}\n    sum"))
+    };
+    prints(&lines(64), 0, &format!("{line}\n").repeat(64));
+    fails(&lines(65), [OVER_BUDGET; 2], "semaprax.command-output.v1 1");
+    // Inherited methods and `super`.
+    prints(
+        &source("    let brush = Brush { width: 2, coats: 2 };\n    let text = \"b\";\n    let mut sum = 0;\n    for i in 0..2 {\n        sum += brush.put(string_as_str(text)) + brush.paint(string_as_str(text));\n    }\n    sum"),
+        12,
+        &"b\n".repeat(6),
+    );
+}
+
+/// A clause of an inherited method, one behind `super` and an overflow behind
+/// `super` have one status on the interpreter, C11 and Core Wasm.
+#[test]
+fn failures_in_inherited_methods_agree_on_every_engine() {
+    let classes = r#"@id("p.gauge")
+class Gauge {
+    @id("p.gauge.top")
+    top: i64,
+
+    @id("p.gauge.set")
+    fn set(self: Gauge, to: i64) -> i64
+        requires to < 5
+        ensures result <= self.top
+    {
+        to + 1
+    }
+
+    @id("p.gauge.grow")
+    fn grow(self: Gauge, by: i64) -> i64
+    {
+        self.top + by
+    }
+}
+
+@id("p.dial")
+class Dial : Gauge {
+    @id("p.dial.step")
+    step: i64,
+
+    @id("p.dial.set")
+    fn set(self: Dial, to: i64) -> i64
+    {
+        super.set(to * self.step)
+    }
+
+    @id("p.dial.grow")
+    fn grow(self: Dial, by: i64) -> i64
+    {
+        super.grow(by) + self.step
+    }
+}
+
+@id("p.plain")
+class Plain : Gauge {
+    @id("p.plain.n")
+    n: i64,
+}
+
+"#;
+    let max = i64::MAX;
+    for (value, call, texts, status) in [
+        (
+            "Plain { top: 9, n: 1 }".to_owned(),
+            "set(I + 4)",
+            ["requires to < 5"; 2],
+            "semaprax.contract.v1 1",
+        ),
+        (
+            "Dial { top: 3, step: 2 }".to_owned(),
+            "set(I + 1)",
+            ["ensures result <= self.top"; 2],
+            "semaprax.contract.v1 2",
+        ),
+        (
+            format!("Dial {{ top: {max}, step: 2 }}"),
+            "grow(I)",
+            ARITHMETIC,
+            "semaprax.arithmetic.v1 1",
+        ),
+    ] {
+        let once = call.replace('I', "1");
+        let looped = call.replace('I', "i");
+        for body in [
+            format!("    let it = {value};\n    println(\"x\");\n    it.{once}"),
+            format!("    let it = {value};\n    println(\"x\");\n    let mut sum = 0;\n    for i in 0..3 {{\n        sum = it.{looped};\n    }}\n    sum"),
+        ] {
+            let source = main_with("process.stdout.write", classes, &body);
+            fails(&source, texts, status);
         }
     }
 }

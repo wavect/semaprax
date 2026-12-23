@@ -1,5 +1,5 @@
 //! A binding may name the `Option<u8>` that `byte_get` and `str_byte_at`
-//! return. No other spelling creates or carries that instance.
+//! return, and construct or pass one itself.
 
 use std::path::Path;
 
@@ -41,19 +41,19 @@ fn an_annotated_byte_option_runs_like_an_inferred_one() {
 }
 
 #[test]
-fn other_spellings_of_a_byte_option_stay_refused() {
+fn other_carriers_of_a_byte_option_stay_refused() {
     let main = |statements: &str| {
         format!("module app.byteopt;\n@id(\"app.main\")\nfn main() -> i64\n{{\n    {statements}\n    0\n}}\n")
     };
     for (source, code) in [
-        (main("let a: Option<u8> = Some(1u8);"), "SPX-T223"),
-        (main("let a: Option<u8> = None;"), "SPX-T223"),
+        (main("let a: Option<u8> = Some(1);"), "SPX-T215"),
+        (main("let a: Option<Option<u8>> = None;"), "SPX-T223"),
         (
             main("let text = str\"a\";\n    let a: Option<usize> = str_byte_at(text, 0usize);"),
             "SPX-T232",
         ),
         (
-            "module app.byteopt;\n@id(\"app.f\")\nfn f(o: Option<u8>) -> i64\n{\n    0\n}\n@id(\"app.main\")\nfn main() -> i64\n{\n    0\n}\n"
+            "module app.byteopt;\n@id(\"app.f\")\nfn f(o: Option<Option<u8>>) -> i64\n{\n    0\n}\n@id(\"app.main\")\nfn main() -> i64\n{\n    0\n}\n"
                 .to_owned(),
             "SPX-T223",
         ),
@@ -64,5 +64,34 @@ fn other_spellings_of_a_byte_option_stay_refused() {
             diagnostics.iter().any(|item| item.code == code),
             "{code}: {diagnostics:?}\n{source}"
         );
+    }
+}
+
+#[test]
+fn an_authored_byte_option_runs_like_a_received_one() {
+    let source = r#"module app.byteopt;
+
+@id("app.read")
+fn read(byte: Option<u8>) -> i64
+{
+    match byte { Option::Some { value: v } => i64_from_u8(v), Option::None {} => 1000, }
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    let text = str"a";
+    let some: Option<u8> = Some(5u8);
+    let none: Option<u8> = None;
+    read(some) + read(none) + read(str_byte_at(text, 0usize))
+}
+"#;
+    for native in [false, true] {
+        if native && !command_available("clang") {
+            continue;
+        }
+        let output = crate::probes::run_cli(source, "byteopt-authored", native);
+        assert!(output.status.success(), "native={native}: {output:?}");
+        assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "1102");
     }
 }

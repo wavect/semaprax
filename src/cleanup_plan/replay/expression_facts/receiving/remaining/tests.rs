@@ -138,11 +138,11 @@ fn complete_finalizer_receivers_keep_duplicate_lifecycle_case_and_guard_priority
                 .push(DeclarationId::new("unknown.λ\0🙂projection"));
             cases.push(path);
             let mut conditional = exit.finalize_in_order.clone();
-            conditional[0].active_case = Some(crate::cleanup_plan::VariantCaseGuard {
+            conditional[0].active_case = Some(Box::new(crate::cleanup_plan::VariantCaseGuard {
                 storage: first.source.storage.clone(),
                 variant: DeclarationId::new("foreign.λ\0🙂variant"),
                 case: DeclarationId::new("foreign.λ\0🙂case"),
-            });
+            }));
             cases.push(conditional);
             for actions in cases {
                 let old = crate::cleanup_plan::replay::validate_finalizer_actions(

@@ -60,16 +60,37 @@ impl<'a, O: COutput> CEmitter<'a, O> {
     }
 }
 
+/// Whether C can take this carrier before every record: one without a payload,
+/// or one that a record holds by value and that holds no record itself.
+fn is_independent(
+    variant: &crate::variant_layout::VariantLayout,
+    records: &[&crate::aggregate_layout::AggregateLayout],
+) -> bool {
+    !variant.has_payload()
+        || (variant
+            .cases
+            .iter()
+            .flat_map(|case| &case.fields)
+            .all(|field| !matches!(field.ty, crate::hir::ResolvedType::Nominal { .. }))
+            && records
+                .iter()
+                .flat_map(|record| &record.fields)
+                .any(|field| field.ty == variant.instance))
+}
+
 /// Complete independent leaf carriers before records embed them by value.
 pub(super) fn emit_independent_variants(
     output: &mut impl COutput,
     program: &hir::ResolvedProgram,
     resource_abi: &crate::codegen::native_resource::NativeResourceAbi,
     variants: &[&crate::variant_layout::VariantLayout],
+    records: &[&crate::aggregate_layout::AggregateLayout],
+    emitted: &mut std::collections::BTreeSet<hir::ResolvedType>,
 ) -> Result<(), Diagnostic> {
     for variant in variants {
-        if !variant.has_payload() {
+        if is_independent(variant, records) {
             super::emit_variant_declaration(output, program, resource_abi, variant)?;
+            emitted.insert(variant.instance.clone());
         }
     }
     Ok(())

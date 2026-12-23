@@ -417,7 +417,8 @@ pub fn emit_hir_c_with_line_command_frames(
     }
     crate::interpreter::hosted_budget::validate_command_frames(program, command_id, budget)?;
     let command = super::validate_line_profile(program, command_id)?;
-    super::native_emit::emit_framed_line(program, command, budget, *policy)
+    let source = super::native_emit::emit_framed_line(program, command, budget, *policy)?;
+    super::native_clock::attach(program, source)
 }
 
 /// Emit a budgeted line command with explicit post-settlement release rules.

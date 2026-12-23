@@ -19,6 +19,8 @@ mod project;
 mod repair;
 #[path = "lint/review.rs"]
 mod review;
+#[path = "lint/unread.rs"]
+mod unread;
 #[path = "lint/usage.rs"]
 mod usage;
 #[path = "lint/vacuous.rs"]
@@ -113,9 +115,11 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
     };
     let module = CheckedModule::from(&resolved);
     let flows = flow::alone(CheckedModule::from(&resolved));
-    let findings = findings(&program, &module, &flows);
+    let unread = unread_alone(&program, &resolved);
+    let findings = findings(&program, &module, &flows, &unread);
     let total = findings.len();
-    let warnings = warnings(&program, findings, &flows, &[&program.path], MAX_SHOWN);
+    let paths = [program.path.as_str()];
+    let warnings = warnings(&program, findings, &flows, &unread, &paths, MAX_SHOWN);
     let shown = warnings.len();
     let omitted = total - shown;
     report_all(&warnings, json);
@@ -145,6 +149,7 @@ fn warnings(
     program: &Program,
     findings: Findings,
     flows: &BTreeMap<Location, flow::Flow>,
+    unread: &BTreeMap<Location, unread::Unread>,
     paths: &[&str],
     limit: usize,
 ) -> Vec<Diagnostic> {
@@ -156,6 +161,7 @@ fn warnings(
             let warning = match rule {
                 Rule::Environment => flows.get(&location(span)).map(|flow| flow.warning(paths)),
                 Rule::Copy => copies.get(&location(span)).map(copies::Copy::warning),
+                Rule::Unread => unread.get(&location(span)).map(unread::Unread::warning),
                 _ => None,
             };
             warning
@@ -173,6 +179,7 @@ enum Rule {
     Environment,
     Copy,
     Vacuous,
+    Unread,
 }
 
 impl Rule {
@@ -201,6 +208,9 @@ impl Rule {
             }
             Self::Copy => {
                 Diagnostic::warning("SPX-LINT011", "a loop copies one text in every pass", span)
+            }
+            Self::Unread => {
+                Diagnostic::warning("SPX-LINT014", "a computed value is never read", span)
             }
             Self::Read => {
                 Diagnostic::warning("SPX-LINT002", "an underscore-prefixed local is read", span)
@@ -322,13 +332,24 @@ fn location(span: Span) -> Location {
 /// The findings of a standalone file.
 fn collect(program: &Program, resolved: &hir::ResolvedProgram) -> Findings {
     let flows = flow::alone(resolved.into());
-    findings(program, &resolved.into(), &flows)
+    let unread = unread_alone(program, resolved);
+    findings(program, &resolved.into(), &flows, &unread)
+}
+
+/// The unread values of a standalone file.
+fn unread_alone(
+    program: &Program,
+    resolved: &hir::ResolvedProgram,
+) -> BTreeMap<Location, unread::Unread> {
+    let modules = [CheckedModule::from(resolved)];
+    unread::collect(program, &modules[0], &unread::Functions::new(&modules))
 }
 
 fn findings(
     program: &Program,
     checked: &CheckedModule<'_>,
     flows: &BTreeMap<Location, flow::Flow>,
+    unread: &BTreeMap<Location, unread::Unread>,
 ) -> Findings {
     let mut findings = Findings::new();
     let mut names = BTreeSet::new();
@@ -404,6 +425,9 @@ fn findings(
     }
     for (key, span) in vacuous::collect(program, checked) {
         findings.insert((key, Rule::Vacuous), (Rule::Vacuous, span));
+    }
+    for (key, value) in unread {
+        findings.insert((*key, Rule::Unread), (Rule::Unread, value.span));
     }
     // Every review consumer binds a finding to its authored function.
     let accepted = flow::accepted(program);

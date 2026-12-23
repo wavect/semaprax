@@ -149,7 +149,7 @@ fn render_entry(output: &mut String, entry: &Entry, dropped: usize) {
     let header = entry
         .signature
         .lines()
-        .find(|line| !line.trim_start().starts_with("@id("))
+        .find(|line| !line.trim_start().starts_with('@'))
         .unwrap_or_default();
     let header = header.trim_end_matches([' ', '{', '}', ';']);
     write!(output, "{}", terminal_field(header)).unwrap();

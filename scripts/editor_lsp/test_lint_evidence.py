@@ -185,6 +185,18 @@ class Evidence(unittest.TestCase):
         self.assertEqual(doc["findings"][0]["subject"], "view")
 
     @unittest.skipUnless(os.environ.get("SPX"), "SPX compiler path not set")
+    def test_live_unread_values_name_the_local_or_the_call(self):
+        self.compiler = Path(os.environ["SPX"]).resolve()
+        source = b"""module lint;
+@id("valid") fn valid(n: i64) -> bool ensures result == (n > 0) { n > 0 }
+@id("app.main") fn main() -> i64 { let ok = valid(1); valid(2); 0 }
+"""
+        doc, rows = self.check(source)
+        self.assertIsNotNone(doc, rows)
+        self.assertEqual([r["code"] for r in rows], ["SPX-LINT014"] * 2)
+        self.assertEqual([f["subject"] for f in doc["findings"]], ["ok", "valid"])
+
+    @unittest.skipUnless(os.environ.get("SPX"), "SPX compiler path not set")
     def test_live_all_rules_and_incomplete_coverage(self):
         self.compiler = Path(os.environ["SPX"]).resolve()
         source = """module lint;

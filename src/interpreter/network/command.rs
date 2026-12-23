@@ -144,6 +144,7 @@ pub(crate) fn evaluate_resolved_network_command(
             .collect(),
         stdin: Arc::from(stdin),
         stdin_consumed: false,
+        clock_ms: None,
         hosted_budget: None,
     };
     let mut evaluator = Evaluator {

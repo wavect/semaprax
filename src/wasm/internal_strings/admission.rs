@@ -1,11 +1,12 @@
 //! Closed selection and iterative work admission before recursive lowering.
 
-use super::{error, Export, PreparedSelection};
+use super::{error, Closure, Export, PreparedSelection};
 use crate::diagnostic::Diagnostic;
 use crate::hir::{
     self, IdentityOrigin, OwnershipMode, ResolvedExprKind, ResolvedFunction, ResolvedProgram,
     ResolvedStatement, ResolvedType, ValueId,
 };
+use crate::loop_calls::resolved_copy_class as copy_class;
 use crate::wasm::aggregate::text_output;
 use std::collections::BTreeSet;
 
@@ -92,36 +93,15 @@ fn prepare_profile(
             result: function.return_type.clone(),
         });
     }
-    let calls = crate::call_index::PersistentCallIndex::build(program)?;
-    let mut closure = BTreeSet::new();
-    let mut pending = exports.iter().map(|export| &export.id).collect::<Vec<_>>();
-    while let Some(id) = pending.pop() {
-        if !closure.insert(id.clone()) {
-            continue;
-        }
-        if closure.len() > 256 {
-            return Err(error("standalone String closure exceeds 256 functions"));
-        }
-        let children = calls
-            .calls_by_owner()
-            .get(id)
-            .ok_or_else(|| error("standalone String callee is absent"))?;
-        pending.extend(children.iter().filter(|id| !closure.contains(*id)));
-    }
-    let literal_format = crate::literal_format::functions_use(
-        program
-            .functions
-            .iter()
-            .filter(|function| closure.contains(&function.id)),
-    );
+    let closure = Closure::reach(program, exports.iter().map(|export| &export.id))?;
+    let literal_format = crate::literal_format::functions_use(closure.functions(program));
+    let declared = (program.functions.iter())
+        .map(|function| &function.id)
+        .collect::<BTreeSet<_>>();
     let mut nodes = 0usize;
     let mut literals = BTreeSet::new();
     let mut literal_bytes = 0usize;
-    for function in program
-        .functions
-        .iter()
-        .filter(|function| closure.contains(&function.id))
-    {
+    for function in closure.functions(program) {
         let owned_string_roots = owned_string_roots(function);
         if !replacements && crate::string_ops::replacement::requires(function) {
             return Err(error(
@@ -285,7 +265,9 @@ fn prepare_profile(
                 ResolvedExprKind::ArrayU8(_)
                 | ResolvedExprKind::RepeatArrayU8 { .. }
                     if copy_variants => {}
-                ResolvedExprKind::ConstructRecord { .. } if toolkit && (hir::is_admitted_copy_aggregate_variant_field(&program.declarations, &expression.ty) || hir::owned_text_record::admitted(&expression.ty, &program.declarations)) => {}
+                ResolvedExprKind::ConstructRecord { .. } if toolkit && (hir::is_admitted_copy_aggregate_variant_field(&program.declarations, &expression.ty) || copy_class(&program.declarations, &expression.ty) || hir::owned_text_record::admitted(&expression.ty, &program.declarations)) => {}
+                ResolvedExprKind::Upcast { source }
+                    if toolkit && copy_class(&program.declarations, &source.ty) && copy_class(&program.declarations, &expression.ty) => {}
                 ResolvedExprKind::ConstructVariant { .. }
                     if copy_variants && (crate::variant_guards::copy_variant(&program.declarations, &expression.ty) || toolkit && hir::is_admitted_owned_string_variant(&program.declarations, &expression.ty)) => {}
                 // The shared lowering takes the owned path only when both the
@@ -333,6 +315,14 @@ fn prepare_profile(
                         && crate::map_ops::by_id(callee.as_str()).and_then(|op| op.type_signature(type_arguments))
                             .is_some_and(|(params, result)| result == expression.ty && params.len() == args.len()
                                 && params.iter().zip(args).all(|(ty, arg)| ty == &arg.ty)) => {}
+                ResolvedExprKind::Call { instance: Some(instance), .. } => {
+                    if !toolkit || !closure.contains_instance(instance) {
+                        return Err(error(
+                            "standalone String expression is outside the closed profile",
+                        )
+                        .with_help("a call of a generic function needs `--profile text-toolkit-v1`; otherwise write the function for one type"));
+                    }
+                }
                 ResolvedExprKind::Call {
                     callee,
                     instance,
@@ -340,7 +330,7 @@ fn prepare_profile(
                     ..
                 } if instance.is_none()
                     && type_arguments.is_empty()
-                    && (closure.contains(callee)
+                    && (declared.contains(callee)
                         || crate::string_ops::by_id(callee.as_str()).is_some_and(|op| op != crate::string_ops::StringOp::FromUtf8)
                         || toolkit && matches!(crate::str_ops::by_id(callee.as_str()), Some(crate::str_ops::StrOp::LenBytes | crate::str_ops::StrOp::CharAt))
                         || copy_variants && matches!(crate::byte_ops::by_id(callee.as_str()), Some(crate::byte_ops::ByteOp::Len | crate::byte_ops::ByteOp::Get))) => {}
@@ -592,6 +582,7 @@ fn signature_type(
                 || hir::is_admitted_owned_string_variant(&program.declarations, ty)
                 || crate::variant_guards::copy_variant(&program.declarations, ty)
                 || hir::is_admitted_copy_aggregate_variant_field(&program.declarations, ty)
+                || copy_class(&program.declarations, ty)
                 || crate::map_ops::is_collection(ty)
                 || hir::owned_text_record::admitted(ty, &program.declarations))
         || toolkit && matches!(ty, ResolvedType::F64 | ResolvedType::Str)

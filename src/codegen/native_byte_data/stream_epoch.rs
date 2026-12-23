@@ -11,9 +11,12 @@ use crate::codegen::COutput;
 pub(super) fn emit_runtime(output: &mut impl COutput) {
     output.push_str(STREAM_EPOCH_PREFIX_C);
     output.push_str(BYTE_DATA_ALLOCATORS_C);
-    output.push_str(BYTE_DATA_OPERATIONS_C);
+    output.push_str(&super::long_views(BYTE_DATA_OPERATIONS_C, LONG_VIEW));
     output.push_str(BYTE_DATA_DROP_C);
 }
+
+/// Checks a view of any length, epoch first.
+pub(super) const LONG_VIEW: &str = "spx_slice_u8_require_text_view_valid";
 
 const STREAM_EPOCH_PREFIX_C: &str = r#"#include <stddef.h>
 #include <stdlib.h>
@@ -74,6 +77,12 @@ static __attribute__((unused)) void spx_slice_u8_require_owned_view_valid(spx_sl
     spx_slice_u8_require_shape(value);
 }
 
+/* A view of an owned String has no length bound of its own. */
+static __attribute__((unused)) void spx_slice_u8_require_text_view_valid(spx_slice_u8_v1 value) {
+    spx_slice_u8_require_current_epoch(value);
+    spx_slice_u8_require_shape(value);
+}
+
 static __attribute__((unused)) uint64_t spx_slice_u8_charge_root(
     uint64_t charged, spx_slice_u8_v1 value
 ) {
@@ -85,7 +94,7 @@ static __attribute__((unused)) uint64_t spx_slice_u8_charge_root(
 }
 
 static __attribute__((unused)) uint64_t spx_byte_len(spx_slice_u8_v1 value) {
-    spx_slice_u8_require_owned_view_valid(value);
+    spx_slice_u8_require_text_view_valid(value);
     return value.len;
 }
 
@@ -96,7 +105,7 @@ static __attribute__((unused)) spx_status_token spx_byte_range_v1(
     uint64_t end,
     spx_slice_u8_v1 *result_out
 ) {
-    spx_slice_u8_require_owned_view_valid(value);
+    spx_slice_u8_require_text_view_valid(value);
     if (result_out == NULL) {
         spx_runtime_invariant_failure("byte range result carrier is unavailable");
     }
@@ -169,7 +178,7 @@ mod tests {
         source.push('\n');
         super::super::emit_stream_epoch_runtime(&mut source);
         source.push('\n');
-        crate::codegen::native_host_output::emit_language_command_runtime(&mut source);
+        crate::codegen::native_host_output::emit_stream_command_runtime(&mut source);
         source.push_str(body);
         std::fs::write(&c_path, source).unwrap();
         let compiled = Command::new("clang")
@@ -258,7 +267,8 @@ mod tests {
     spx_slice_u8_v1 view = { .ptr = &byte, .len = UINT64_C(1), .epoch = &epoch, .captured_epoch = UINT64_C(1) };
     struct spx_command_output_staging_v1 staging = {0};
     struct spx_context context = { .target_state = &staging };
-    (void)spx_host_command_stdout_write_v1(&context, view);
+    uint64_t written = UINT64_C(0);
+    (void)spx_host_command_stdout_write_checked_v1(&context, view, &written);
     return 0;
 }"#,
             r#"int main(void) {

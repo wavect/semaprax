@@ -167,6 +167,9 @@ two. The second module imports the base class:
 use type @id("till.till") from till.till as Till;
 ```
 
+A module that imports a derived class imports its base class too; otherwise the
+refusal names the missing `use type` line.
+
 `check`, `run` and `test` accept both forms, and the interpreter, native C11 and
 Core Wasm agree. Only the scalar Project profile links classes across modules.
 See [Workspace Semantic Graph v1](WORKSPACE-SEMANTIC-GRAPH-V1.md#classes-that-extend-a-class)

@@ -147,13 +147,13 @@ pub(super) fn emit_hir_c_with_receiving(
         native_host_output::emit_line_command_runtime(&mut output);
         native_command_io::emit_line_runtime(&mut output);
     } else if output_profile.is_stdin_stream() {
-        native_host_output::emit_language_command_runtime(&mut output);
+        native_host_output::emit_stream_command_runtime(&mut output);
         native_command_io::emit_runtime(&mut output);
         crate::codegen::native_stdin_stream::emit_runtime(&mut output);
         crate::codegen::native_stdin_stream::emit_command_helper_table(&mut output);
     } else if output_profile == NativeOutputProfile::LanguageCommandIo {
         native_host_output::emit_language_command_runtime(&mut output);
-        native_command_io::emit_runtime(&mut output);
+        native_command_io::emit_line_runtime(&mut output);
     } else if output_profile == NativeOutputProfile::SourceSelectedFileResourceCommand {
         crate::codegen::native_selected_file_command::emit_resource_runtime(&mut output);
     } else if output_profile == NativeOutputProfile::SourceSelectedFileCommand {

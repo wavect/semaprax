@@ -50,6 +50,25 @@ pub(super) fn admitted_type(program: &ResolvedProgram, ty: &ResolvedType) -> boo
         })
 }
 
+/// A `match` on a scalar, a Copy record, or a Copy `Option` or `Result`.
+pub(super) fn selects_copy_value(
+    mode: hir::ResolvedMatchMode,
+    scrutinee: &ResolvedExpr,
+    arms: &[hir::ResolvedMatchArm],
+    integer_profile: bool,
+) -> bool {
+    use hir::ResolvedMatchPattern as Pattern;
+    let scalar = internal_scalar_type(&scrutinee.ty, integer_profile);
+    let outcome = hir::generic_result::copy_outcome(&scrutinee.ty);
+    mode == hir::ResolvedMatchMode::Value
+        && arms.iter().all(|arm| match &arm.pattern {
+            Pattern::Literal(_) | Pattern::Binding(_) | Pattern::Or(_) => scalar,
+            Pattern::Wildcard => true,
+            Pattern::Record { .. } => !scalar && !outcome,
+            Pattern::Variant { .. } => outcome,
+        })
+}
+
 struct Body<'a> {
     program: &'a ResolvedProgram,
     function: &'a DeclarationId,
@@ -67,13 +86,14 @@ impl Body<'_> {
 
     fn value(&self, ty: &ResolvedType, ownership: OwnershipMode) -> Result<(), Diagnostic> {
         if ownership == OwnershipMode::Value
-            && (internal_scalar_type(ty, self.integer_profile) || admitted_type(self.program, ty))
+            && (internal_value_type(ty, self.integer_profile) || admitted_type(self.program, ty))
         {
             return Ok(());
         }
         Err(self.refuse(
             format_args!("uses a value of type `{}`", ty.identity_key()),
-            "a web export may use Copy scalars, and records and classes that hold only those; \
+            "a web export may use Copy scalars, `Option` and `Result` of Copy scalars, and records \
+             and classes that hold only Copy scalars; \
              keep other values in functions that no export and no `main` reaches",
         ))
     }
@@ -85,20 +105,11 @@ impl Body<'_> {
         scrutinee: &ResolvedExpr,
         arms: &[hir::ResolvedMatchArm],
     ) -> Result<(), Diagnostic> {
-        use hir::ResolvedMatchPattern as Pattern;
-        let scalar = internal_scalar_type(&scrutinee.ty, self.integer_profile);
-        let admitted = mode == hir::ResolvedMatchMode::Value
-            && arms.iter().all(|arm| match &arm.pattern {
-                Pattern::Literal(_) | Pattern::Binding(_) | Pattern::Or(_) => scalar,
-                Pattern::Wildcard => true,
-                Pattern::Record { .. } => !scalar,
-                Pattern::Variant { .. } => false,
-            });
-        if admitted {
+        if selects_copy_value(mode, scrutinee, arms, self.integer_profile) {
             return Ok(());
         }
         Err(self.refuse(
-            "matches a value that is neither a scalar nor a Copy record",
+            "matches a value that is neither a scalar nor a Copy record, `Option` or `Result`",
             "match on a scalar, for example on one field of the record",
         ))
     }
@@ -133,6 +144,9 @@ impl Body<'_> {
                 | ResolvedExprKind::If { .. }
                 | ResolvedExprKind::LexicalExit { .. }
                 | ResolvedExprKind::ConstructRecord { .. }
+                | ResolvedExprKind::ConstructVariant { .. }
+                | ResolvedExprKind::Try { .. }
+                | ResolvedExprKind::TryOption { .. }
                 | ResolvedExprKind::UpdateRecord { .. }
                 | ResolvedExprKind::Project { .. }
                 | ResolvedExprKind::Upcast { .. } => {}

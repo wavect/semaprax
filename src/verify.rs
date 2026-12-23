@@ -9,7 +9,17 @@ use crate::diagnostic::Diagnostic;
 
 /// Verify parsed source while preserving the established diagnostic contract.
 pub fn verify(program: &Program) -> Vec<Diagnostic> {
-    without_main_warning(program, crate::source_verify::verify(program))
+    let mut diagnostics = crate::source_verify::verify(program);
+    // Reports and editors stop here without resolving, so the one refusal that
+    // needs the class of a receiver joins the source diagnostics.
+    let mut errors = diagnostics.iter().filter(|item| item.severity.is_error());
+    let library = match (errors.next(), errors.next()) {
+        (None, _) => false,
+        (Some(only), None) if only.code == "SPX-T105" => true,
+        _ => return without_main_warning(program, diagnostics),
+    };
+    diagnostics.extend(crate::hir::loop_method_refusal(program, library));
+    without_main_warning(program, diagnostics)
 }
 
 /// [`crate::hir::analyze`] with the diagnostics of [`verify`].

@@ -698,7 +698,7 @@ fn standalone_toolkit_collection_string_quota_refusal_settles_prior_owners() {
         &program,
         &["app.quota", "app.record", "app.variant", "app.scalar"].map(str::to_owned),
         InternalStringOptions {
-            max_cumulative_bytes: 4,
+            max_cumulative_bytes: Some(4),
             ..Default::default()
         },
     )

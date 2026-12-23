@@ -160,6 +160,7 @@ pub(in crate::workspace_graph) fn rewrite_with_layout(
     if crate::stdin_stream_ops::ast_is_reader(ty)
         || crate::map_ops::ast_collection(ty)
         || crate::vec_ops::ast_copy_vec(ty)
+        || crate::prelude::ast_copy_outcome(ty)
     {
         return Ok(());
     }

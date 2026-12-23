@@ -32,6 +32,7 @@ mod native_capability_authority;
 mod native_capability_token;
 mod native_cleanup;
 mod native_cleanup_emit;
+mod native_clock;
 mod native_command;
 mod native_command_io;
 mod native_declared_inputs;
@@ -58,6 +59,7 @@ mod native_selected_file_command;
 #[cfg(any(test, feature = "unstable-native-host-internal"))]
 mod native_settlement_derivation;
 mod native_source_command;
+pub use native_source_command::emit_c_with_source_command;
 mod native_source_resource_command;
 #[cfg_attr(
     not(test),
@@ -208,19 +210,6 @@ pub fn emit_c_with_stdout_transcript(program: &Program) -> Result<String, Diagno
         NativeOutputProfile::StdoutTranscript,
         None,
     )
-}
-
-/// Resolve source and emit a single-file command-line program
-/// (`docs/TEXT-TOOLKIT-V1.md`): a process whose `main` receives argv, stages
-/// stdout and stderr, reads text files below the invocation directory when it
-/// permits `fs.read`, and exits with `main`'s result. A program that permits
-/// only `process.stdout.write` prints that result after its output instead.
-pub fn emit_c_with_source_command(program: &Program) -> Result<String, Diagnostic> {
-    let resolved = hir::resolve(program).map_err(first_backend_diagnostic)?;
-    crate::source_command::validate_single_file_authority(&resolved)?;
-    reject_native_rust_for_native(&resolved)?;
-    let labels = contract_labels(program, &resolved);
-    emit_hir_c_with_labels(&resolved, &labels, NativeOutputProfile::SourceCommand, None)
 }
 
 /// Emit a linked SourceCommand closure using the checked native process adapter.
@@ -474,7 +463,8 @@ fn emit_line_profile(
     profile: NativeOutputProfile,
 ) -> Result<String, Diagnostic> {
     let command = validate_line_profile(program, command_id)?;
-    emit_hir_c_with_labels(program, &HashMap::new(), profile, Some(command))
+    let source = emit_hir_c_with_labels(program, &HashMap::new(), profile, Some(command))?;
+    native_clock::attach(program, source)
 }
 
 fn validate_line_profile<'a>(
@@ -489,7 +479,7 @@ fn validate_line_profile<'a>(
         crate::command_io_ops::STDIN_READ_EFFECT,
         crate::host_io_ops::STDOUT_WRITE_EFFECT,
     ];
-    if program.permits.as_slice() != required_permits {
+    if crate::clock_ops::without_clock(&program.permits) != required_permits {
         return Err(backend_error(
             "line command requires the exact canonical command-I/O permit inventory",
         ));

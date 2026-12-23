@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 
 RUNTIME = Path(__file__).resolve().parents[2] / "src/wasm/browser_runtime.js"
-RUNTIME_SHA256 = "60189d043cc976a759564ffa9433a29a53e018735cac23ef435f382e3bc57d8a"
+RUNTIME_SHA256 = "4784753db9742d4a58d5ff1daa0604c66aee7402a75bb5af296a06fd838c2c4c"
 I64, BOOL = 0x7E, 0x7F
 NAMES = {I64: "i64", BOOL: "bool"}
 BINARY = (bytes([I64, I64]), I64)
@@ -260,14 +260,52 @@ process.stdout.write(JSON.stringify(outcome));
 """
 
 
+# What `src/wasm/live_entries.rs` adds to the template for every program: a bound
+# on the text and bytes held at once. A Kernel-0 program holds none.
+PAYLOAD_BOUND = [
+    (
+        b', "owned-byte-entry");\n',
+        b"",
+        b"  const maxLiveBytes = 67108864;\n  let liveBytes = 0;\n",
+    ),
+    (
+        b"    if (entries.size >= maxLiveEntries) throw new Error("
+        b'"SEMAPRAX owned Bytes live entry limit exceeded");\n',
+        b"",
+        b"    if (bytes.byteLength > maxLiveBytes - liveBytes) throw new Error("
+        b'"SEMAPRAX owned Bytes live byte limit exceeded");\n',
+    ),
+    (
+        b"      if (bytes.byteLength > 16777216 || entries.size >= maxLiveEntries ",
+        b"",
+        b"|| bytes.byteLength > maxLiveBytes - liveBytes ",
+    ),
+    (b"    entries.set(token, owned);\n", b"", b"    liveBytes += owned.byteLength;\n"),
+    (
+        b"      ",
+        b"resolve(decoded);\n      entries.delete(decoded.token);\n",
+        b"liveBytes -= resolve(decoded).byteLength;\n"
+        b"      entries.delete(decoded.token);\n",
+    ),
+]
+
+
+def expected_runtime(template, raw):
+    """The runtime file the compiler writes beside the module `raw`."""
+    for before, old, new in PAYLOAD_BOUND:
+        need(template.count(before + old) == 1, "runtime marker")
+        template = template.replace(before + old, before + new)
+    return template.replace(
+        b"__SEMAPRAX_OWNED_EXPORTS__", b"Object.freeze({})"
+    ).replace(b"__SEMAPRAX_WASM_SHA256__", hashlib.sha256(raw).hexdigest().encode())
+
+
 def runtime_bytes(module, raw):
     template = RUNTIME.read_bytes()
     need(
         hashlib.sha256(template).hexdigest() == RUNTIME_SHA256, "runtime template drift"
     )
-    expected = template.replace(
-        b"__SEMAPRAX_OWNED_EXPORTS__", b"Object.freeze({})"
-    ).replace(b"__SEMAPRAX_WASM_SHA256__", hashlib.sha256(raw).hexdigest().encode())
+    expected = expected_runtime(template, raw)
     path = module.with_name("semaprax.js")
     need(path.is_file() and not path.is_symlink(), "regular emitted runtime")
     with path.open("rb") as stream:

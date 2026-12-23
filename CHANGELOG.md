@@ -29,6 +29,38 @@
 - The `struct` help prints a record form with its own `@id`, which verifies
   without `SPX-S108`; the map loop help reads `for (k, v) in m { … }`, names
   that do not collide with the `key` and `value` of the neighbouring lines.
+
+## References in Projects with language operations (2026-12-23)
+
+- `query <project> references`, `check <manifest> --editor-project` and the call
+  hierarchy of a Project work when a function calls an operation of the language,
+  such as `len`; they gave no result. See
+  [references](docs/PROJECT-REFERENCES-V1.md) (#3000).
+
+## Graph nonclaims for imported generics (2026-12-23)
+
+- A graph with an import of a generic function or type said
+  `no_generic_cross_file_composition`. It now selects Workspace graph v7 or Project
+  graph v8, lists the imports and names what stays excluded; Context, Impact and
+  Review over it are v2. A graph without such an import keeps its bytes. See
+  [the schemas](docs/WORKSPACE-SEMANTIC-GRAPH-V1.md#imports-of-generic-declarations) (#3000).
+
+## References in Projects with generic functions (2026-12-23)
+
+- `query <project> references`, `check <manifest> --editor-project` and the call
+  hierarchy of a Project work when a module declares generic functions; they gave
+  no result. A generic function is one target for all of its instances. See
+  [references](docs/PROJECT-REFERENCES-V1.md) (#3000).
+
+## Generic functions called from another module (2026-12-23)
+
+- `use function` may import a generic function over scalars and its type
+  parameters whose body calls only operations of the language; it was `SPX-G172`.
+  See [the rules](docs/WORKSPACE-SEMANTIC-GRAPH-V1.md#generic-functions-of-another-module) (#3000).
+- A web export of a scalar Project or file may reach generic functions whose
+  instances are scalar; it was `SPX-W115`. See
+  [scalar exports](docs/WASM-SCALAR-EXPORTS-V1.md) (#3000).
+
 ## Decimals, one environment variable, foreign names (2026-12-23)
 
 - `string_format` takes `{:.2}` (0 to 9 decimals of an `f64`, rounded half up in
@@ -38,6 +70,10 @@
 - `env_get_or(name, fallback)` reads one environment variable by its name in a
   test with `@given_env`. See
   [the operations](docs/BOUNDED-ENVIRONMENT-IO-V1.md#operations) (#3019).
+- `string_to_f64(text)` reads a decimal number as an `Option<f64>`, the nearest
+  `f64` on every engine. It is a provided function like `string_split`. See
+  [more provided functions](docs/TEXT-TOOLKIT-V1.md#more-provided-functions)
+  (#3019).
 - An unknown function with a name from another language, such as `fs_read_utf8`,
   `getenv`, `to_fixed`, `parse_int` or `char_is_digit`, and a path such as
   `std::env::var(…)` name the form to write (#3019).
@@ -102,6 +138,17 @@
   See [`decreases` clauses](docs/PROPERTY-TESTS-V1.md#decreases-clauses) (#3013).
 - `SPX-LINT018` uses the declared measure instead of the text of the arguments, so
   it finds `f(i + 0 * i + 1 - 1)` under `decreases i`.
+
+## Help for operators and vectors of `T` in a generic function (2026-12-23)
+
+- `SPX-T208` for `<`, `<=`, `>`, `>=`, `+`, `-`, `*`, `/` or `%` on a value of
+  a type parameter gains a help line: the scalar types that lack the operator,
+  that `==` and `!=` work on `T`, and the function to write once per type.
+- `SPX-T224` for a parameter `Vec<T>` or `borrow Vec<T>` gains the admitted
+  form `own Vec<T>` and the form for one element type, `borrow Vec<i64>`. The
+  `SPX-O001` and `SPX-O118` rows that the same parameter caused in the checks
+  of the body for each scalar type are no longer listed.
+- No admission changes: a generic body is still checked for every scalar type.
 
 ## Refusals that depend on an inferred type (2026-12-23)
 

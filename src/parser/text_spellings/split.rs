@@ -10,8 +10,8 @@
 //!
 //! The function spelling brings its function in from the tokens. The method
 //! spelling does so only where `method_calls` reads the receiver as text,
-//! which the parse decides: such a file is parsed a second time with the
-//! function. Every token of a provided function has the span of the call that
+//! which the parse decides: such a file is parsed again with the function,
+//! and once more for each function that a typed result then brings in. Every token of a provided function has the span of the call that
 //! brought it in, so a failure inside it points at that call.
 
 use std::sync::{Arc, Mutex};
@@ -171,6 +171,7 @@ fn functions() -> impl Iterator<Item = Function> {
         .chain(super::joined::FUNCTIONS)
         .chain(super::replace::FUNCTIONS)
         .chain(super::char_classes::FUNCTIONS)
+        .chain(super::number::FUNCTIONS)
 }
 
 /// The method calls that one parse read where the method means a provided
@@ -226,8 +227,8 @@ pub(in crate::parser) fn provide(mut tokens: Vec<Token>, path: &str) -> (Vec<Tok
 }
 
 impl Provided {
-    /// The tokens to parse again, when the parse read a method call on text
-    /// whose function the file does not hold yet.
+    /// The tokens to parse again, when the parse read a method call whose
+    /// function the file does not hold yet. `None` ends the rounds.
     pub(in crate::parser) fn again(&mut self, methods: &Methods, path: &str) -> Option<Vec<Token>> {
         let mut tokens = self.pending.take()?;
         let calls = methods.0.lock().ok()?.clone();
@@ -245,7 +246,12 @@ impl Provided {
                 added = true;
             }
         }
-        added.then_some(tokens)
+        if !added {
+            return None;
+        }
+        // A later parse may read a method that this one could not type.
+        self.pending = Some(tokens.clone());
+        Some(tokens)
     }
 
     /// Leave the file's own tokens: editor tools search them by source offset.

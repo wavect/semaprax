@@ -1,6 +1,6 @@
 //! Internal ordinary calls over explicitly imported resource-free byte records.
 //! Public Project descriptors and scalar linker signatures remain independent.
-use super::diagnostics::PROJECT_SIGNATURE_HELP;
+use super::diagnostics::{GENERIC_FUNCTION_HELP, PROJECT_SIGNATURE_HELP};
 use super::*;
 mod text_collections;
 
@@ -395,18 +395,13 @@ pub(super) fn validate_imported_function_with_registry<'a>(
         layouts.as_ref().expect("initialized caller layout")
     };
     let function = target.function.expect("function target carries a function");
-    let transparent_vec_wrapper = programs
+    let copied_body = programs
         .iter()
         .find(|program| program.module == target.module)
-        .is_some_and(|program| crate::vec_ops::source_wrapper(program, function).is_some());
-    let transparent_box_wrapper = programs
-        .iter()
-        .find(|program| program.module == target.module)
-        .is_some_and(|program| crate::box_ops::source_wrapper(program, function).is_some());
+        .is_some_and(|provider| generic_function_import::admitted(caller, provider, function));
     if crate::stdin_stream_ops::ast_forward_signature(function)
         || reader_inspection_signature(function)
-        || transparent_vec_wrapper
-        || transparent_box_wrapper
+        || copied_body
         || admitted_with_layout(caller, target, authored, programs, layout)
     {
         return Ok(());
@@ -455,6 +450,8 @@ pub(super) fn validate_imported_function_with_registry<'a>(
             });
         if let Some(help) = missing {
             diagnostic.with_help(help)
+        } else if !function.type_parameters.is_empty() {
+            diagnostic.with_help(GENERIC_FUNCTION_HELP)
         } else if scalar_help {
             diagnostic.with_help(PROJECT_SIGNATURE_HELP)
         } else {

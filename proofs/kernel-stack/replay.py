@@ -28,6 +28,7 @@ PARTS = [
     ),
 ]
 CASES = "add allcmp calls choice countdown divide entry first lazy locals mixed mul neg ordered rem second signed sub".split()
+TARGET = ("--target", "wasm", "--certify")
 FUEL = 256
 LIMIT = 1 << 20
 
@@ -272,7 +273,8 @@ def build(args, root, i, source):
     graph = run(work, args.compiler, "graph", path.name)
     parsed = json.loads(graph, object_pairs_hook=unique)
     program = reify(parsed)
-    run(work, args.compiler, "build", path.name, "--target", "wasm", "-o", "web")
+    # The Lean model covers arithmetic as calls of the host imports only.
+    run(work, args.compiler, "build", path.name, *TARGET, "-o", "web")
     module = work / "web/app.wasm"
     runtime = module.with_name("semaprax.js")
     raw = read(module)

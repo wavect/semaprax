@@ -71,3 +71,28 @@ fn a_negative_count_and_an_empty_fill_are_contract_failures() {
         );
     }
 }
+
+/// A provided function types the name whose method brings in the next one:
+/// no `let` needs a spelled type, and nothing is called that the file lacks.
+#[test]
+fn provided_functions_chain_through_method_spellings() {
+    let source = printing(
+        "    let text = \"a b c\";\n    let parts = text.split(\" \");\n    \
+         println(parts.join(\"+\"));\n    let rows = \"p\\nq\".lines();\n    \
+         let joined: string = rows.join(\"/\");\n    println(joined);\n    \
+         println(string_join(string_split(\"x,y\", \",\"), \"-\"));\n    \
+         let keys = \"k l\".split(\" \");\n    let mut n = 0;\n    for key in keys {\n        \
+         n = n + string_len(key);\n    }\n    n",
+    );
+    let program = parse(&source, Path::new("joined.spx")).unwrap();
+    let text = format::canonical(&program);
+    for name in ["string_split", "string_lines", "string_join"] {
+        assert_eq!(text.matches(&format!("fn {name}(")).count(), 1, "{text}");
+    }
+    let errors: Vec<_> = semaprax::verify::verify(&program)
+        .into_iter()
+        .filter(|item| item.severity.is_error())
+        .collect();
+    assert!(errors.is_empty(), "{errors:?}");
+    prints(&source, 2, "a+b+c\np/q\nx-y\n");
+}

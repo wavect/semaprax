@@ -54,9 +54,9 @@ are the [`editor-buffer hierarchy`](EDITOR-HIERARCHY-V1.md) projection of each
 module; in a project a parent or child may be in another module.
 
 The bounds of those projections apply. A call hierarchy needs an `@id` on every
-function and gives `null` for a program with generic functions, function values
-or, in a project of several files, class methods. An item stays valid after an
-edit, because it names the function by its identity.
+function and gives `null` for a program with function values, for a single file
+with generic functions or, in a project of several files, class methods. An item
+stays valid after an edit, because it names the function by its identity.
 A quick fix is applied to a copy first. It is offered only when the result passes
 the check, its own finding is gone and every other finding is unchanged. The other
 rules need a decision and have no quick fix. A project shows more findings here

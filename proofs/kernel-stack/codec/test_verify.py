@@ -58,8 +58,7 @@ class CheckedFile(unittest.TestCase):
             self.compiler,
             "build",
             source.name,
-            "--target",
-            "wasm",
+            *v.r.TARGET,
             "-o",
             "web",
         )

@@ -15,7 +15,7 @@ Never weaken or delete a contract, test or expected value to make a check pass; 
 
 - Spell the type of a `let` that holds text, a float or a list: `let text: string = …;`, `let words: Vec<string> = ["a"];`. Loops, methods and `println` need it.
 - `semaprax run file.spx -- in.txt` passes arguments: `arg_utf8(0usize)`, `file_read_text(path)`; stdin: `string_from_utf8(bytes_as_slice(input))` after `let input = stdin_read();`.
-- Not in a single file: `string_replace`, `string_split`, `string_lines`, `char_is_digit`, `{:.2}`. Use `string_find(text, " ", start)` with `string_slice`, `i64_from_char(c)`, `i64_from_f64(x * 100.0 + 0.5)`.
+- Text: `text.split(",")`, `string_lines(text)`, `rows.join("|")`, `string_pad_left("7", 3, "0")`. Not in a single file: `string_replace`, `char_is_digit`, `{:.2}`. Use `string_find(text, " ", start)` with `string_slice`, `i64_from_char(c)`, `i64_from_f64(x * 100.0 + 0.5)`.
 - `Vec<Vec<i64>>`: `vec_cell<Vec<i64>>(grid, r, c)`, `vec_row_len<Vec<i64>>(grid, r)`; a row is no value.
 - Generic bodies only pass `T` on: no operator on `T`, no `Vec<T>` parameter; write `max_i64` instead.
 - `Map` values are scalars or `string`, never records: `map_new<string, i64>(16usize)`, `m = map_add(m, key, 1);`, `m.len()`. Sort: `vec_sort_by<Row>(rows, "price:asc")`.

@@ -125,6 +125,11 @@ The schemas and digest domains are:
 | Impact | `semaprax.workspace-semantic-impact.v1` | `semaprax.workspace-semantic-impact.artifact-digest.v1\0` |
 | Review | `semaprax.workspace-semantic-review.v1` | `semaprax.workspace-semantic-review.artifact-digest.v1\0` |
 
+Over a graph that [imports a generic declaration](WORKSPACE-SEMANTIC-GRAPH-V1.md#imports-of-generic-declarations)
+the schemas are `semaprax.workspace-semantic-context.v2`,
+`semaprax.workspace-semantic-impact.v2` and `semaprax.workspace-semantic-review.v2`.
+They differ from v1 only in the nonclaims; the digest domains stay.
+
 Every artifact is compact canonical UTF-8 JSON without a terminal LF. Its
 `artifact_digest` is lowercase `sha256:` plus 64 hex digits over
 `domain || u64_le(payload.len) || payload`, where `payload` is the exact top
@@ -290,6 +295,10 @@ Each then appends the same exact ordered eleven strings:
 13. `no_incremental_cache_persistence_or_repository_index`
 14. `no_recovery_rollback_cleanup_gc_or_durability_guarantee`
 15. `no_external_consumer_compatibility`
+
+In the v2 schemas, items 1 to 4 of the
+[generic import nonclaims](WORKSPACE-SEMANTIC-GRAPH-V1.md#imports-of-generic-declarations)
+replace item 5.
 
 ## Authority and evidence status
 

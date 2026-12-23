@@ -141,6 +141,7 @@ failure inside one is reported at the call. Every text parameter is a
 | `string_repeat(text, count)` | `text` `count` times | 308 |
 | `string_pad_left(text, width, fill)` | `fill` in front as often as it fits into `width` characters | 478 |
 | `string_pad_right(text, width, fill)` | `fill` behind, counted the same way | 460 |
+| `string_to_f64(text)` | the `Option<f64>` a decimal number spells | 2,357 |
 
 The bytes are those of the function as `fmt` writes it for module `app.t`; a
 longer module name adds its length once.
@@ -155,10 +156,18 @@ longer module name adds its length once.
 - `string_repeat` with a negative `count` and a pad with an empty `fill` fail
   with `semaprax.contract.v1` code 1. A result over the
   [longest text](#longest-text) fails as `string_concat` does.
+- The calls chain without a spelled type: `let parts = text.split(" ");` and
+  then `parts.join("+")`, or `string_join(string_split(text, ","), "-")`. A
+  `for` reads a name, so write `let parts = text.split(" ");` before
+  `for part in parts { … }` (`SPX-T284` otherwise).
 - To read a number, `string_to_i64(text)` is the compiler-owned function: an
   `Option<i64>` that is `None` unless the text is an optional `-` and digits.
-  The help for `text.parse()`, `parse_int(text)` and their kin names it. There
-  is no text-to-`f64` function.
+  The help for `text.parse()`, `parse_int(text)` and their kin names it.
+- `string_to_f64(text)` reads an optional `-`, digits, and optionally a point
+  with 1 to 54 digits. The digits before the point are an `i64`. The value is
+  the nearest `f64`, the even one of two equally near, which is what the same
+  digits mean as a literal. `None` answers every other text: `""`, `.5`, `5.`,
+  `+1`, `1e5`, `NaN`, a space, a longer fraction. No exponent is read.
 
 ### Replace and character classes
 

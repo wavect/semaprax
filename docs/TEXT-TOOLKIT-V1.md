@@ -155,6 +155,10 @@ longer module name adds its length once.
 - `string_repeat` with a negative `count` and a pad with an empty `fill` fail
   with `semaprax.contract.v1` code 1. A result over the
   [longest text](#longest-text) fails as `string_concat` does.
+- The calls chain without a spelled type: `let parts = text.split(" ");` and
+  then `parts.join("+")`, or `string_join(string_split(text, ","), "-")`. A
+  `for` reads a name, so write `let parts = text.split(" ");` before
+  `for part in parts { … }` (`SPX-T284` otherwise).
 - To read a number, `string_to_i64(text)` is the compiler-owned function: an
   `Option<i64>` that is `None` unless the text is an optional `-` and digits.
   The help for `text.parse()`, `parse_int(text)` and their kin names it. There

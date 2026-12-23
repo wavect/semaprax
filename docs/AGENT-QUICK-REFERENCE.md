@@ -792,7 +792,7 @@ ABI escape. End chunk borrows before Next (`SPX-T265`); exact acyclic
 Native v27 starter: `semaprax new <dir> --template stdin-stream-data`.
 
 Pure single-file `run`: `semaprax.interpret.v1`, then internal Strings for owned
-`string` parameters/results (`SPX-F102`).
+`string` parameters/results (`SPX-F102`). Both refuse: ordinary diagnostic.
 Retry JSON `schema`: `semaprax.interpret.internal-strings.v1`. Permit-selected
 command/stdout skip fallback. [Strings][internal-strings].
 
@@ -851,7 +851,7 @@ fn main() -> i64
 `nums.txt` lines `4`, ` 5 `, `x`, `10`: `lines: 4`, `sum: 19`, exit 0;
 no args: stderr usage, exit 2. `arg_utf8(i)` may be passed directly; copy with
 `string_from_str` for flags. Loop `string_to_i64` cases:
-`Option::Some { value }`/`Option::None {}`. Bytes: `string_byte_at(s, i) == 32` checks space allocation-free.
+`Option::Some { value }`/`Option::None {}`. `string_byte_at(s, i) == 32`: a space, no allocation.
 
 ## String-keyed maps
 

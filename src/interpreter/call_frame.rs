@@ -78,7 +78,9 @@ impl Evaluator<'_> {
         self.set_trace_phase(ResolvedTracePhase::Requires);
         for (index, clause) in function.requires.iter().enumerate() {
             self.charge()?;
+            let outer = std::mem::replace(&mut self.in_contract, true);
             let checked = self.evaluate(clause, &mut frame, depth);
+            self.in_contract = outer;
             super::contract_trace::record(
                 function.id.as_str(),
                 "requires",
@@ -103,7 +105,10 @@ impl Evaluator<'_> {
             }
         }
         self.set_trace_phase(ResolvedTracePhase::Body);
-        let mut value = match self.evaluate(&function.body, &mut frame, depth) {
+        let outer = std::mem::replace(&mut self.in_contract, false);
+        let evaluated = self.evaluate(&function.body, &mut frame, depth);
+        self.in_contract = outer;
+        let mut value = match evaluated {
             Ok(value) | Err(Flow::Residual(value)) => value,
             Err(Flow::Lexical(lexical_control::ExitFlow::Return {
                 target,
@@ -149,7 +154,9 @@ impl Evaluator<'_> {
         self.set_trace_phase(ResolvedTracePhase::Ensures);
         for (index, clause) in function.ensures.iter().enumerate() {
             self.charge()?;
+            let outer = std::mem::replace(&mut self.in_contract, true);
             let checked = self.evaluate(clause, &mut frame, depth);
+            self.in_contract = outer;
             super::contract_trace::record(
                 function.id.as_str(),
                 "ensures",

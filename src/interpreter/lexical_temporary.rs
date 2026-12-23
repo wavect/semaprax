@@ -98,6 +98,7 @@ impl Evaluator<'_> {
         &self,
         operation: crate::string_ops::StringOp,
         arguments: &[ResolvedExpr],
+        reads: crate::string_ops::conditions::Reads<'_>,
         values: &mut [Value],
         environment: &mut Environment,
     ) -> Result<(), Flow> {
@@ -105,7 +106,10 @@ impl Evaluator<'_> {
             return Ok(());
         }
         for (index, (argument, value)) in arguments.iter().zip(values).enumerate() {
-            if operation.param_ownership(index) != hir::OwnershipMode::Borrow {
+            // An operand read in place left its owner where it was.
+            if operation.param_ownership(index) != hir::OwnershipMode::Borrow
+                || reads.contains(index)
+            {
                 continue;
             }
             self.retain_completed_string_value(argument, value, environment)?;

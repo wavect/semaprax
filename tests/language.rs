@@ -299,6 +299,8 @@ mod stream_text_command;
 
 #[path = "language/owned_string_records_v1.rs"]
 mod owned_string_records_v1;
+#[path = "language/string_operand_reads.rs"]
+mod string_operand_reads;
 #[path = "language/string_ordering.rs"]
 mod string_ordering;
 

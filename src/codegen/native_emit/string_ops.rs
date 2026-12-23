@@ -63,6 +63,10 @@ impl<'a, O: COutput> CEmitter<'a, O> {
         // canonical region finalizer selects their cleanup.
         let mut arguments = Vec::with_capacity(args.len());
         for (index, argument) in args.iter().enumerate() {
+            if let Some(view) = self.emit_view_operand(argument)? {
+                arguments.push(view);
+                continue;
+            }
             let value = self.emit_expr(argument)?;
             self.require_type(
                 &value.ty,
@@ -92,7 +96,9 @@ impl<'a, O: COutput> CEmitter<'a, O> {
         } else {
             self.temporary(&op.return_type())?
         };
-        if !self.emit_checked_string_operation(op, &arguments, &temporary, expression)? {
+        if !self.emit_checked_string_operation(op, &arguments, &temporary, expression)?
+            && !self.emit_view_read(op, &arguments, &temporary)?
+        {
             match op {
                 crate::string_ops::StringOp::Take => {
                     let input = &arguments[0].code;

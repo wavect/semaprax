@@ -144,7 +144,11 @@ pub(super) fn finish_call_states(
                 "deferred success call-commit observation",
             )?;
         }
-        if expression.ownership == OwnershipMode::Own
+        // A `str` view read in place completes its conversion without an owner.
+        let reads_view = work.string_condition_reads.contains(&expression.id)
+            && crate::string_ops::conditions::view_source(expression).is_some();
+        if !reads_view
+            && expression.ownership == OwnershipMode::Own
             && type_needs_drop(program, function, &expression.ty)?
         {
             let destination = temporary_place(expression, work)?;

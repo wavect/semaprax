@@ -68,6 +68,7 @@ mod string_append;
 mod string_collections;
 mod string_ops;
 mod string_ordering;
+mod string_reads;
 mod string_views;
 mod symbols;
 mod text_toolkit;
@@ -360,6 +361,9 @@ fn emit_native_prelude_inner(
         && text_toolkit::program_uses_text_toolkit(program, strings.include_instances)
     {
         output.push_str(text_toolkit::RUNTIME_C);
+    }
+    if string_reads::program_reads_views(program, strings.include_instances) {
+        output.push_str(string_reads::RUNTIME_C);
     }
     map_collections::emit_runtime(output, program, strings);
     if needs_borrowed_str {

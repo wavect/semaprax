@@ -450,6 +450,10 @@ impl Emitter<'_> {
         for (parameter_index, (argument, expected)) in
             args.iter().zip(operation.param_types()).enumerate()
         {
+            if let Some(view) = self.emit_view_operand(argument)? {
+                values.push(view);
+                continue;
+            }
             let value = self.emit_expr(argument)?;
             require_type(value_type(&value), expected, "String operation argument")?;
             if operation.consumes_arguments() {

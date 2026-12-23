@@ -97,14 +97,19 @@ Sources: [AILANG](../../docs/AILANG-SEVENTH-REVIEW.md),
   takes about four times as long. With those three copies removed by hand from
   the generated C, the program prints the same answer in about 20 ms, with
   344 million instructions in place of 45,930 million.
+  Fixed after this measurement: a named text or view is read in place, and
+  `line_parse` takes about 10 ms of CPU time.
 - **Wasm calls JavaScript for each checked operation.** Addition, subtraction,
   multiplication and remainder are imported functions, as are vector and byte
   reads. In `nested_loops` those calls take about three quarters of the time. A
   hand-written Wasm loop with inline overflow checks gives the same answer in
   about 340 ms, process start excluded.
+  Fixed after this measurement for programs without vectors, bytes or records:
+  `nested_loops` takes 0.47 seconds and `recursion` 0.33.
 - **The interpreter copies text on append.** `string_concat` copies its input
   and then builds the joined text. Going from 300,000 to 600,000 appends raised
   the time from 5.5 to 26.6 seconds.
+  Fixed after this measurement: 200,000 appends went from 28.4 to 0.3 seconds.
 - **Each compiler process verifies its own integer printer.** The source digest
   uses the canonical formatter, which first replays embedded renderer programs.
   This takes about 55 ms of CPU time in every `check`, build and run of a program

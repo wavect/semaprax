@@ -415,8 +415,7 @@ pub(super) fn emit_with_control(
                         _ => 0x9a,
                     });
                 } else {
-                    output.push(0x10);
-                    write_u32(output, 5);
+                    checked_i64::negate(output, layout.i64_scratch)?;
                 }
             }
             UnaryOp::Not => {
@@ -757,11 +756,9 @@ pub(super) fn emit_with_control(
                 ));
             }
             match op {
-                BinaryOp::Add => call_import(output, 0),
-                BinaryOp::Sub => call_import(output, 1),
-                BinaryOp::Mul => call_import(output, 2),
-                BinaryOp::Div => call_import(output, 3),
-                BinaryOp::Rem => call_import(output, 4),
+                BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Rem => {
+                    checked_i64::binary(output, *op, layout.i64_scratch)?;
+                }
                 BinaryOp::Eq | BinaryOp::Ne => {
                     output.push(match (&left.ty, op) {
                         (ResolvedType::I64 | ResolvedType::Usize, BinaryOp::Eq) => 0x51,

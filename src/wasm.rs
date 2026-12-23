@@ -17,6 +17,7 @@ use std::io::Write;
 use std::path::Path;
 mod aggregate;
 mod arithmetic;
+mod checked_i64;
 mod command_io;
 #[cfg(any(test, feature = "unstable-wit-component-harness"))]
 mod component_status;
@@ -749,6 +750,8 @@ struct LocalLayout<'a> {
     /// Portable usize arithmetic stages two semantic-u64 operands without
     /// reinterpreting them as host- or pointer-width integers.
     usize_scratch: Option<(u32, u32)>,
+    /// Checked i64 arithmetic computes its result inside the module.
+    i64_scratch: Option<checked_i64::Scratch>,
     /// Refutable Match v1: one staging local per scalar match expression,
     /// keyed by expression identity. The scrutinee evaluates once here and
     /// every arm test re-reads it.
@@ -1882,6 +1885,7 @@ fn emit_resolved_module_internal(
             wide_scratch: [0; 2],
             u8_scratch: None,
             usize_scratch: None,
+            i64_scratch: None,
             match_scratch: HashMap::new(),
             function_scratch: HashMap::new(),
             function_tables: function_table_indexes.clone(),
@@ -1933,6 +1937,17 @@ fn emit_resolved_module_internal(
             layout.declarations.push(ResolvedType::Usize);
             layout.declarations.push(ResolvedType::Usize);
             layout.usize_scratch = Some((left_index, left_index + 1));
+        }
+        if function
+            .requires
+            .iter()
+            .chain(std::iter::once(&function.body))
+            .chain(&function.ensures)
+            .any(checked_i64::contains)
+        {
+            let first = function.params.len() as u32 + layout.declarations.len() as u32;
+            layout.declarations.extend([const { ResolvedType::I64 }; 3]);
+            layout.i64_scratch = Some([first, first + 1, first + 2]);
         }
         value_indexes.extend(layout.lets.iter().map(|(id, index)| (id.clone(), *index)));
         value_indexes.insert(function.result_id.clone(), result_local);

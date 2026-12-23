@@ -127,8 +127,10 @@ pub mod retained_call;
 mod scalar_profile;
 mod semantic_work;
 pub(crate) mod source_command;
+mod string_append;
 mod string_conditions;
 mod string_operations;
+mod string_reads;
 mod value_types;
 use api_admission::{
     owned_utf8_api_result_matches, public_api_argument_matches, public_api_parameter_type_matches,
@@ -3543,8 +3545,9 @@ fn execute_prepared_hosted_command(
         failure_detail: None,
         resumption: resumable::Resumption::Refused,
         semantic: Default::default(),
-        string_condition_reads: Default::default(),
+        in_contract: false,
         self_tail: Default::default(),
+        string_appends: Default::default(),
         checked_allocation: None,
         observer: observation::recorder(),
     };
@@ -4009,8 +4012,10 @@ struct Evaluator<'a> {
     failure_detail: Option<FailureDetail>,
     resumption: resumable::Resumption,
     semantic: semantic_work::SemanticMeter,
-    string_condition_reads: BTreeSet<hir::ExpressionId>,
+    /// Whether a contract clause, not a function body, is being evaluated.
+    in_contract: bool,
     self_tail: HashMap<usize, call_frame::SelfTailSites>,
+    string_appends: HashMap<usize, bool>,
     checked_allocation: Option<checked_allocation::Invocation<'a>>,
     observer: Option<Box<observation::Recorder>>,
 }
@@ -4078,8 +4083,9 @@ impl Evaluator<'_> {
             failure_detail: None,
             resumption: resumable::Resumption::Refused,
             semantic: Default::default(),
-            string_condition_reads: Default::default(),
+            in_contract: false,
             self_tail: Default::default(),
+            string_appends: Default::default(),
             checked_allocation: None,
             observer: None,
         }
@@ -5529,8 +5535,9 @@ fn main() -> i64 { 0 }
                 failure_detail: None,
                 resumption: resumable::Resumption::Refused,
                 semantic: Default::default(),
-                string_condition_reads: Default::default(),
+                in_contract: false,
                 self_tail: Default::default(),
+                string_appends: Default::default(),
                 checked_allocation: None,
                 observer: None,
             };
@@ -5623,8 +5630,9 @@ fn inspect(value: borrow Either<Bytes, Bytes>) -> i64 {
                 failure_detail: None,
                 resumption: resumable::Resumption::Refused,
                 semantic: Default::default(),
-                string_condition_reads: Default::default(),
+                in_contract: false,
                 self_tail: Default::default(),
+                string_appends: Default::default(),
                 checked_allocation: None,
                 observer: None,
             };

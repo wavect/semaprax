@@ -4,7 +4,7 @@
 //! impact use, taken over the linked test closure. Every other declaration a
 //! function or type mentions in its checked form (signature and value types,
 //! constants, contracts, function values, imports) is an edge too. A target
-//! this cannot follow selects the whole suite.
+//! this cannot follow selects the whole suite. A law is a case too.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -16,9 +16,10 @@ use crate::hir::ResolvedProgram;
 /// What one `--affected-by` request runs.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AffectedTests {
-    /// Stable IDs of the named cases that can reach a requested declaration.
+    /// Stable IDs of the named cases and laws that can reach a requested
+    /// declaration.
     pub cases: Vec<String>,
-    /// Named cases the test module declares.
+    /// Named cases the test module declares, and laws of the Project.
     pub available: usize,
     /// Why nothing may be left out; the suite `main` and every case then run.
     pub whole_suite: Option<&'static str>,
@@ -145,7 +146,7 @@ fn reaches(edges: &Edges, from: &str, targets: &BTreeSet<String>, stop: &BTreeSe
 }
 
 impl ProjectRevision {
-    /// The named test cases that can reach any of `ids`.
+    /// The named test cases and laws that can reach any of `ids`.
     pub fn affected_test_cases(&self, ids: &[String]) -> Result<AffectedTests, Vec<Diagnostic>> {
         let program = self.test_program();
         let declared = declared(self)?;
@@ -185,10 +186,21 @@ impl ProjectRevision {
         let available: Vec<&str> = cases::case_selection(self, program, module)
             .map(|function| function.id.as_str())
             .collect();
+        let law_sources = self.law_sources()?;
+        let laws: Vec<&str> = law_sources
+            .iter()
+            .flat_map(|source| &source.functions)
+            .filter(|function| function.is_law())
+            .map(|law| law.stable_id.as_str())
+            .collect();
         let whole = |reason| {
             Ok(AffectedTests {
-                cases: available.iter().map(|id| (*id).to_owned()).collect(),
-                available: available.len(),
+                cases: available
+                    .iter()
+                    .chain(&laws)
+                    .map(|id| (*id).to_owned())
+                    .collect(),
+                available: available.len() + laws.len(),
                 whole_suite: Some(reason),
             })
         };
@@ -198,18 +210,42 @@ impl ProjectRevision {
         let Ok(index) = PersistentCallIndex::build(program) else {
             return whole("the call graph of the test closure is unavailable");
         };
-        let edges = edges(program, &index);
+        let mut edges = edges(program, &index);
         let case_ids: BTreeSet<&str> = available.iter().copied().collect();
         if reaches(&edges, program.entrypoint.as_str(), &targets, &case_ids) {
             return whole("the suite entry reaches it outside the named cases");
         }
+        let mut cases: Vec<String> = available
+            .iter()
+            .filter(|case| reaches(&edges, case, &targets, &BTreeSet::new()))
+            .map(|id| (*id).to_owned())
+            .collect();
+        // The entry program holds the laws of the modules that no test reaches.
+        let holds = |program: &ResolvedProgram, law: &str| {
+            program.functions.iter().any(|f| f.id.as_str() == law)
+        };
+        let entry = self.entry_program();
+        let mut entry_followed = false;
+        if laws.iter().any(|law| !holds(program, law)) {
+            if let Ok(index) = PersistentCallIndex::build(entry) {
+                entry_followed = true;
+                for (owner, callees) in self::edges(entry, &index) {
+                    edges.entry(owner).or_default().extend(callees);
+                }
+            }
+        }
+        // A law that neither program holds cannot be followed, so it runs.
+        cases.extend(
+            laws.iter()
+                .filter(|law| {
+                    let followed = holds(program, law) || (entry_followed && holds(entry, law));
+                    !followed || reaches(&edges, law, &targets, &BTreeSet::new())
+                })
+                .map(|id| (*id).to_owned()),
+        );
         Ok(AffectedTests {
-            cases: available
-                .iter()
-                .filter(|case| reaches(&edges, case, &targets, &BTreeSet::new()))
-                .map(|id| (*id).to_owned())
-                .collect(),
-            available: available.len(),
+            cases,
+            available: available.len() + laws.len(),
             whole_suite: None,
         })
     }

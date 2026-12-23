@@ -1135,5 +1135,8 @@ fn a_project_samples_its_laws() {
         let report: Value = serde_json::from_slice(&json.stdout).unwrap();
         assert!(report.get("laws").is_none());
         assert!(String::from_utf8_lossy(&json.stderr).contains(message));
+        let native = fixture.cli(&["test", "semaprax.toml", "--target", "native"]);
+        assert!(String::from_utf8_lossy(&native.stderr)
+            .contains("note: the laws of this Project are sampled only without --target\n"));
     }
 }

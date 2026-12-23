@@ -106,3 +106,35 @@ fn a_file_that_declares_the_name_keeps_its_function() {
         "{text}"
     );
 }
+
+/// Only a receiver the source spells as text brings a function in.
+#[test]
+fn a_method_of_another_value_brings_nothing_in() {
+    let source = "module test.p;\n@id(\"p.pick\")\nfn pick(value: i64) -> i64\n{\n    \
+                  value.split(1) + value.lines()\n}\n@id(\"main\")\nfn main() -> i64\n{\n    0\n}\n";
+    let program = parse(source, Path::new("split.spx")).unwrap();
+    let text = format::canonical(&program);
+    assert!(!text.contains("fn string_split("), "{text}");
+    assert!(!text.contains("fn string_lines("), "{text}");
+    assert!(text.contains("value.split(1)"), "{text}");
+}
+
+/// A failure inside a provided function is reported at the call.
+#[test]
+fn a_provided_function_stands_at_the_call_that_brought_it_in() {
+    let source = printing(
+        "    let text = \"a b\";\n    let parts = text.split(\" \");\n    \
+         println(string_from_i64(i64_from_usize(parts.len())));\n    0",
+    );
+    let program = parse(&source, Path::new("split.spx")).unwrap();
+    let provided = program
+        .functions
+        .iter()
+        .find(|function| function.name == "string_split")
+        .expect("the method call on a text brings the function in");
+    let line = 1 + source[..source.find("text.split").unwrap()]
+        .matches('\n')
+        .count();
+    assert_eq!(provided.name_span.line, line, "{source}");
+    prints(&source, 0, "2\n");
+}

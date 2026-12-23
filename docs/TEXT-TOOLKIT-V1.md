@@ -104,13 +104,28 @@ operations they use:
 | text over the [longest text](#longest-text) | the status of the copy the function makes |
 
 Each call copies the text once and reads it twice, so the work grows with the
-length of the text and the number of fields. `fmt` writes a provided function
-into the file, like every parse-level spelling; from then on it is the file's
-own. A failure or diagnostic inside a provided function that the file does not
-yet hold is reported at the end of the file. A file that declares its own
-`string_split` or `string_lines` keeps its meaning, and `text.split(x)` then
-calls that function. The name of a method of a class, `value.split(x)`, also
-brings the function into the file, where it stays unused.
+length of the text and the number of fields.
+
+`fmt` writes a provided function into the file, like every parse-level
+spelling; from then on it is the file's own and is read with the file. The
+canonical text of `string_split` is about 860 bytes and that of `string_lines`
+about 830, plus the module name in each identity (measured for module `app.t`;
+no tokenizer was at hand for a token count). A file that is never formatted
+holds only the call.
+
+The function spelling brings its function in wherever the file calls the name
+and neither declares nor imports it. The method spelling does so only where
+the source spells the receiver as text: a `string` or `str` name, a literal, or
+a call the parser already types, the rule of `v.len()` in
+[Method Calls v1](METHOD-CALLS-V1.md). A method `split` or `lines` of a class,
+or of a value whose type the parser does not read, is left alone, and the
+verifier names `string_split(text, sep)` where the receiver turns out to be
+text. A file that declares its own `string_split` or `string_lines` keeps its
+meaning, and `text.split(x)` then calls that function.
+
+Until `fmt` has written it, every part of a provided function has the place of
+the call that brought it in, the first one in the file. A failure inside it,
+such as the empty separator, is reported at that call.
 
 ### Longest text
 

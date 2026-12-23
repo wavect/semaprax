@@ -374,6 +374,17 @@ impl Parser {
         self.certain_text(value) == Some(Text::Owned)
     }
 
+    /// The text a function or method of this file returns, by its declared
+    /// result: `string` is owned and `str` is a view.
+    fn declared_text(&self, name: &str) -> Option<Text> {
+        if self.strings.returns(&self.tokens, name, "string").is_some() {
+            return Some(Text::Owned);
+        }
+        self.strings
+            .returns(&self.tokens, name, "str")
+            .map(|_| Text::View)
+    }
+
     /// The text `value` certainly is from what the source spells.
     pub(super) fn certain_text(&self, value: &Expr) -> Option<Text> {
         match &value.kind {
@@ -392,10 +403,18 @@ impl Parser {
                 if VIEW_CALLS.contains(&name.as_str()) {
                     return Some(Text::View);
                 }
-                (STRING_CALLS.contains(&name.as_str())
-                    || self.strings.returns(&self.tokens, name, "string").is_some())
-                .then_some(Text::Owned)
+                if STRING_CALLS.contains(&name.as_str()) {
+                    return Some(Text::Owned);
+                }
+                self.declared_text(name)
             }
+            // A method of a class of this file, by the result every `fn` of
+            // that name in the file declares.
+            ExprKind::MethodCall {
+                method,
+                type_arguments,
+                ..
+            } if type_arguments.is_empty() => self.declared_text(method),
             // A block that ends in a call is what that call is, as the canonical
             // text of `string_from_f64(x)` spells it.
             ExprKind::Block { tail, .. } if matches!(tail.kind, ExprKind::Call { .. }) => {

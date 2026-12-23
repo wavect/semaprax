@@ -283,7 +283,7 @@ fn main() -> i64
   `SPX-E101`; a missing `uses` is `SPX-E102`.
 - A statement `match` may have arms without a value:
   `match o { Some(n) => { total += n; }, None => bad += 1, }`; `()` and `{}`
-  do nothing ([Pattern Sugar](PATTERN-SUGAR-V1.md)).
+  do nothing; a block arm needs no `,` ([Pattern Sugar](PATTERN-SUGAR-V1.md)).
 - `match` on scalars needs a final catch-all arm (`_` or a binding) without a
   guard, else `SPX-T257`.
 

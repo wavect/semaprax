@@ -9,18 +9,37 @@
 //! A function is left out only when a parse of the shorter text prints the
 //! very text that holds it, so a function that the author changed, moved or
 //! commented stays, and so does one that the rest of the file does not call.
+//! `println` and `eprintln` are kept by the same check (`printed_lines`).
 
 use crate::ast::Program;
 use crate::lexer::Comments;
 
-/// `full`, the text of `program` with every function, without each provided
-/// function that the parser brings in again. `written` is the text with every
-/// function of a source, `None` when that source does not parse.
+/// `full`, the text of `program` with every function and every write, as the
+/// shortest text that is read as the same program: without each provided
+/// function that the parser brings in again, and with `println` where a block
+/// spells one. `written` is the text with everything of a source, `None` when
+/// that source does not parse.
 pub(crate) fn left_out(
     program: &Program,
     comments: &Comments,
     full: String,
     written: impl Fn(&str) -> Option<String>,
+) -> String {
+    let explicit = full.clone();
+    let short = without_provided(program, comments, full, &written);
+    // First with `println(name)` for a copied name, then with the copy spelled.
+    [true, false]
+        .into_iter()
+        .filter_map(|named| super::printed_lines::spelled(&short, named))
+        .find(|lines| written(lines).as_deref() == Some(explicit.as_str()))
+        .unwrap_or(short)
+}
+
+fn without_provided(
+    program: &Program,
+    comments: &Comments,
+    full: String,
+    written: &impl Fn(&str) -> Option<String>,
 ) -> String {
     let provided: Vec<bool> = program
         .functions

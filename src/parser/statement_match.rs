@@ -9,7 +9,12 @@
 //! that does end with a value keeps an integer literal or a lexical exit and
 //! otherwise discards the value as the expression statement `{ value; 0 }`, so
 //! arms never disagree on the discarded type. The `;` after the closing `}` is
-//! optional. Canonical text is the explicit value `match` followed by `;`,
+//! optional. A `match` whose arms all end with a value is such a statement too
+//! when another item of the block follows its `}` with no `;` between, as in
+//! `match parsed { Some(n) => show(n), None => show(0), }` and then `total`:
+//! that text was a syntax error before. A block arm may leave out its `,`, the
+//! way `Some(n) => { total += n; }` is written elsewhere; the canonical text
+//! has it. Canonical text is the explicit value `match` followed by `;`,
 //! which parses back to the same normalized program: resolution, exhaustiveness,
 //! both verifiers, cleanup plans, the semantic graph, the interpreter, and
 //! native and Wasm code see exactly the `match` they already admit.
@@ -175,7 +180,7 @@ impl Parser {
     pub(super) fn statement_arm(&mut self, arms: &mut Arms) -> Result<Expr, Diagnostic> {
         if !arms.scanned {
             arms.scanned = true;
-            arms.statement = self.valueless_arm_follows();
+            arms.statement = self.valueless_arm_follows() || self.item_follows_match();
         }
         if self.at_unit_literal(self.cursor) {
             let open = self.bump().span;
@@ -264,6 +269,51 @@ impl Parser {
             },
         };
         Ok(block(vec![statement], zero(span), span))
+    }
+
+    /// The `,` that ends a match arm. An arm that is a block may leave it out.
+    pub(super) fn arm_comma(&mut self, value: Option<&Expr>) -> Result<(), Diagnostic> {
+        let block = value.is_some_and(|value| matches!(value.kind, ExprKind::Block { .. }))
+            && self.kind_at(self.cursor.saturating_sub(1)) == Some(&TokenKind::RBrace);
+        if block && !self.at(&TokenKind::Comma) && self.begins_item(self.cursor) {
+            return Ok(());
+        }
+        self.expect(&TokenKind::Comma, "`,` after match arm")?;
+        Ok(())
+    }
+
+    /// Whether the token at `index` can only begin something new, a pattern
+    /// or a block item, or close the block: no operator continues a value
+    /// with a name or a literal.
+    fn begins_item(&self, index: usize) -> bool {
+        match self.kind_at(index) {
+            Some(TokenKind::Ident(word)) => word != "as",
+            Some(TokenKind::Int(_) | TokenKind::String(_) | TokenKind::Char(_)) => true,
+            Some(TokenKind::RBrace) => true,
+            _ => false,
+        }
+    }
+
+    /// Whether another item of the block follows the `}` of the `match` whose
+    /// first arm value stands at the cursor, with no `;` between.
+    fn item_follows_match(&self) -> bool {
+        let mut depth = 0usize;
+        let mut index = self.cursor;
+        loop {
+            match self.kind_at(index) {
+                Some(TokenKind::LParen | TokenKind::LBracket | TokenKind::LBrace) => depth += 1,
+                Some(TokenKind::RParen | TokenKind::RBracket | TokenKind::RBrace) => {
+                    if depth == 0 {
+                        break;
+                    }
+                    depth -= 1;
+                }
+                Some(TokenKind::Eof) | None => return false,
+                _ => {}
+            }
+            index += 1;
+        }
+        self.kind_at(index + 1) != Some(&TokenKind::RBrace) && self.begins_item(index + 1)
     }
 
     fn at_unit_literal(&self, index: usize) -> bool {
@@ -364,12 +414,13 @@ impl Parser {
         None
     }
 
-    /// Whether the `{` at `open` begins a block arm, one its `,` follows, that
-    /// ends without a value.
+    /// Whether the `{` at `open` begins a block arm, one that its `,` or the
+    /// next arm follows, that ends without a value.
     fn valueless_block_arm(&mut self, open: usize) -> bool {
         self.kind_at(open) == Some(&TokenKind::LBrace)
             && self.closing_bracket(open).is_some_and(|close| {
-                self.kind_at(close + 1) == Some(&TokenKind::Comma) && self.valueless_block(open)
+                (self.kind_at(close + 1) == Some(&TokenKind::Comma) || self.begins_item(close + 1))
+                    && self.valueless_block(open)
             })
     }
 

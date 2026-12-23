@@ -164,16 +164,13 @@ else {{ if(value!=INT64_MAX) return 92; const struct spx_normalized_status *stat
             ));
             let web = fixture.root.join("web");
             if internal_strings {
-                // The same owning source contains Bytes and private String
-                // helpers: it belongs to the explicit private HIR route, not
-                // the nominal-free standalone String/public Web profiles.
-                assert_eq!(
-                    wasm::build_web(&selected, &web).unwrap_err().code,
-                    "SPX-W116"
-                );
-                assert!(!web.exists());
+                // Bytes beside text take the aggregate lowering, whose imports
+                // the default Web package supplies.
+                wasm::build_web(&selected, &web).unwrap();
                 let resolved = semaprax::hir::resolve(&selected).unwrap();
                 let bytes = wasm::emit_resolved_module(&resolved).unwrap();
+                assert_eq!(std::fs::read(web.join("app.wasm")).unwrap(), bytes);
+                std::fs::remove_dir_all(&web).unwrap();
                 wasmparser::Validator::new().validate_all(&bytes).unwrap();
                 let path = fixture.write("private-strings.wasm", bytes);
                 let (domain, code, value) = if let Some(value) = observation.strip_prefix("ok|") {

@@ -1,3 +1,12 @@
+## Remainders of the exit status rule (2026-12-23)
+
+- A single file that reads standard input may `println` repeatedly, also in
+  loops; it was `SPX-T269` (#3018).
+- `main` returning a value outside `0..=255` in a command-line program is
+  reported with the position of `main` on both engines.
+- `run --profile fused-construction-v1 --native` ends a run-time failure with
+  status 1, like the other `run` routes.
+
 ## One exit status for a failed run; single files read stdin (2026-12-23)
 
 - `semaprax run <file> --native` ends a run-time failure with status 1, as

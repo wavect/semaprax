@@ -381,13 +381,21 @@ Outcomes:
   times the given one, up to 160,000,000) and names the steps it needs. Runs
   with effects are not repeated and name only the budget;
 - `{"kind":"call_depth_exceeded"}` at the fixed call-depth ceiling of 256
-  SPX frames. A [self tail call](SELF-TAIL-CALLS-V1.md) reuses its frame. A
-  call that could outgrow the evaluation stack, inside many deeply nested
-  expressions of an unoptimized build, ends the same way.
+  SPX frames. A [self tail call](SELF-TAIL-CALLS-V1.md) reuses its frame, and a
+  function with a [large frame](SELF-TAIL-CALLS-V1.md#functions-with-a-large-frame)
+  counts as several. A call that could outgrow the evaluation stack has the same
+  outcome kind. For a person, the first case reads `exceeded the 256-frame
+  call-depth limit`, and the second `ran out of evaluation stack space at call
+  depth N, before the 256-frame limit`.
 
-Evaluation runs on a dedicated fixed-size-stack thread so the depth ceiling
-is reachable without native stack exhaustion; this changes nothing about the
-output bytes.
+Evaluation runs on a thread with 512 MiB of reserved stack so that the depth
+ceiling is reachable: 256 calls inside expressions of 100 levels fit even in an
+unoptimized build. The reservation is address space; only pages a program
+reaches use memory. On a host that refuses it, for example with a low `ulimit
+-v`, the thread gets 64 MiB, and a call in deep expressions can run out of stack
+space earlier. This changes nothing else about the output bytes. An embedder
+that evaluates a program with effects does so on its own thread, and should give
+that thread `interpreter::evaluation_stack_bytes()`.
 
 ## Replay verification
 

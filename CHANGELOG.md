@@ -83,6 +83,18 @@
   [beside calls, records and imports](docs/WORKSPACE-SEMANTIC-GRAPH-V1.md#return-beside-calls-records-and-imports);
   before, `check` failed with `SPX-G410` (#2985).
 
+## One call-depth rule bounds native stack and live vectors (2026-12-23)
+
+- A function with many hundred values counts as [several of the 256
+  frames](docs/SELF-TAIL-CALLS-V1.md#functions-with-a-large-frame) on every
+  engine, so deep recursion ends with `semaprax.runtime.v1` code 1 and no longer
+  overflows the native host stack (#2993).
+- Native code no longer stops at [64 live vectors](docs/NESTED-VEC-V1.md) with
+  `semaprax.vec.v1` code 3; no engine limits their number.
+- The interpreter names [stack space and the depth
+  reached](docs/INTERPRETER-V1.md) when that ends a call, not the 256-frame
+  limit, and takes a 64 MiB stack on a host that refuses 512 MiB.
+
 ## Long texts in the default Web package (2026-12-23)
 
 - A printing program built with [`--target web`](docs/PRINTLN-V1.md#engines)

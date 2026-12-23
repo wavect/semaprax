@@ -44,6 +44,32 @@ the two alternatives: tail position or a [`while` loop](WHILE-LOOPS-V1.md).
 - An interpreter trace reports the restarted call at the same depth.
 - Canonical source and the semantic graph keep the authored call.
 
+## Functions with a large frame
+
+A native frame lives on the host stack, where 256 calls of a function with
+thousands of values would not fit. Such a function counts as several frames, by
+the same number on every engine, so the call that ends with
+`semaprax.runtime.v1` code 1 does not depend on the engine or the host.
+
+`hir::call_units` estimates the frame from the resolved function: every
+parameter, `let`, pattern binding and computed value with its size, not literals
+and not reads of scalars. One frame covers 24 KiB of that estimate, and a
+function counts as at most 256 frames. Each `let` of an `i64` sum takes 32 bytes
+and a call that builds a `string` about 64, so a function below about 750 such
+values counts as one frame.
+
+| Function | Frames | Nested calls below `main` |
+| --- | --- | --- |
+| 500 live `i64` values and their sum | 1 | 255 |
+| 1,000 | 2 | 127 |
+| 2,000 | 4 | 63 |
+
+The 256 frames are at most 6 MiB of the estimate. A native program therefore
+needs a host stack of 8 MiB, the default of a main thread on macOS and Linux. A
+library caller on a smaller thread stack, or a Windows program with its 1 MiB
+default, must reserve as much. A JavaScript host has its own stack limit and
+reports it with its own error.
+
 ## Implementation
 
 `hir::self_tail::sites` alone decides which calls qualify. After call-depth
@@ -58,4 +84,4 @@ A [separate theorem](../proofs/kernel-stack/README.md#self-tail-calls) proves
 for that model that the restart loop and the ordinary call have the same
 results. It does not check compiler output.
 
-The owning gate is `language::self_tail_calls`.
+The owning gates are `language::self_tail_calls` and `useful_data::call_limits`.

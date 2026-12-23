@@ -3,6 +3,16 @@ use super::*;
 
 /// Addresses of the running function's self tail calls, when it has any.
 pub(super) type SelfTailSites = Option<Arc<[usize]>>;
+/// How many frames one activation takes, and its self tail calls.
+type FrameFacts = (u32, SelfTailSites);
+
+#[derive(Default)]
+pub(super) struct FrameFactCache {
+    /// By function address: every function outlives its evaluator.
+    known: HashMap<usize, FrameFacts>,
+    /// Frames the active calls take beyond one each.
+    pub(super) extra: usize,
+}
 
 impl Evaluator<'_> {
     /// Runs one frame. A self tail call restarts it with new parameters, so it
@@ -13,7 +23,7 @@ impl Evaluator<'_> {
         mut values: Vec<(ValueId, Value)>,
         depth: usize,
     ) -> Result<Value, Flow> {
-        let sites = self.self_tail_sites(function);
+        let sites = self.frame_facts(function).1;
         let mut entry = depth == 0;
         loop {
             match self.call_frame_iteration(function, values, depth, entry, &sites) {
@@ -26,17 +36,20 @@ impl Evaluator<'_> {
         }
     }
 
-    fn self_tail_sites(&mut self, function: &ResolvedFunction) -> SelfTailSites {
-        self.self_tail
+    pub(super) fn frame_facts(&mut self, function: &ResolvedFunction) -> FrameFacts {
+        let declarations = self.declarations;
+        self.frame_facts
+            .known
             .entry(function as *const ResolvedFunction as usize)
             .or_insert_with(|| {
                 let sites = hir::self_tail::sites(function);
-                (!sites.is_empty()).then(|| {
+                let sites = (!sites.is_empty()).then(|| {
                     sites
                         .into_iter()
                         .map(|site| site as *const ResolvedExpr as usize)
                         .collect()
-                })
+                });
+                (hir::call_units::call_units(declarations, function), sites)
             })
             .clone()
     }

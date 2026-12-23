@@ -16,9 +16,9 @@ use super::prepared::{
     PreparedCancellation, PreparedResolvedEvaluation, PreparedResolvedEvaluationOutcome,
 };
 use super::{
-    admitted_resolved_functions, guard_error, option_error, resolved_signature_is_admitted,
-    scan_closure, selection_error, Evaluator, Flow, FunctionLookup, Value, EVALUATION_STACK_BYTES,
-    MAX_STEPS_LIMIT, REASON_AUTOMATIC_IDENTITY, REASON_UNSUPPORTED_CALLEE,
+    admitted_resolved_functions, evaluation_stack_bytes, guard_error, option_error,
+    resolved_signature_is_admitted, scan_closure, selection_error, Evaluator, Flow, FunctionLookup,
+    Value, MAX_STEPS_LIMIT, REASON_AUTOMATIC_IDENTITY, REASON_UNSUPPORTED_CALLEE,
     REASON_UNSUPPORTED_RESULT_TYPE,
 };
 
@@ -344,12 +344,14 @@ fn evaluate_resolved_i64_function_traced(
     let closure_functions =
         super::closures::checked_functions(program).map_err(|error| vec![error])?;
     let observed = super::observation::current();
+    let refusal = super::evaluation_stack::current();
     std::thread::scope(|scope| {
         let worker = std::thread::Builder::new()
             .name("semaprax-resolved-evaluate".to_owned())
-            .stack_size(EVALUATION_STACK_BYTES)
+            .stack_size(evaluation_stack_bytes())
             .spawn_scoped(scope, || {
                 super::observation::adopt(observed);
+                super::evaluation_stack::adopt(refusal);
                 if let Some((limit, bytes)) = trace_limit {
                     super::contract_trace::begin(limit, bytes);
                 }

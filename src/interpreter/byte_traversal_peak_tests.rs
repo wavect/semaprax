@@ -39,7 +39,7 @@ fn run(length: usize, traverse: bool) -> (i64, Metrics) {
         .unwrap();
     std::thread::scope(|scope| {
         std::thread::Builder::new()
-            .stack_size(super::EVALUATION_STACK_BYTES)
+            .stack_size(super::evaluation_stack_bytes())
             .spawn_scoped(scope, || {
                 let closure_functions = checked_functions(&program).unwrap();
                 let (value, metrics) = measure(|| {

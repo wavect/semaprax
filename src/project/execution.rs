@@ -290,11 +290,13 @@ pub(super) fn execute_cancellable(
         entry_id,
         interpreter::ResolvedFunctionProfile::for_project(snapshot.manifest.project_profile()),
     )?;
+    let refusal = interpreter::shared_refusal();
     let evaluated = std::thread::scope(|scope| {
         let worker = std::thread::Builder::new()
             .name("semaprax-resolved-cancellable".to_owned())
-            .stack_size(interpreter::EVALUATION_STACK_BYTES)
+            .stack_size(interpreter::evaluation_stack_bytes())
             .spawn_scoped(scope, || {
+                interpreter::adopt_refusal(refusal);
                 interpreter::evaluate_prepared_resolved_zero_arg_i64(
                     program,
                     &prepared,

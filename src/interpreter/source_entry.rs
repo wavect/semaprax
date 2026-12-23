@@ -85,11 +85,13 @@ fn execute_source(
     let entry = entry_id.to_owned();
     let options = *options;
     let observed = super::observation::current();
+    let refusal = super::evaluation_stack::current();
     let thread = std::thread::Builder::new()
         .name("semaprax-source-entry".to_owned())
-        .stack_size(super::EVALUATION_STACK_BYTES)
+        .stack_size(super::evaluation_stack_bytes())
         .spawn(move || {
             super::observation::adopt(observed);
+            super::evaluation_stack::adopt(refusal);
             let mode = super::EntryMode::AutomaticMain;
             match &text {
                 Some((text, bytes)) => super::interpret_source_on_current_thread(

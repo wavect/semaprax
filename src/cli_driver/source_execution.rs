@@ -737,9 +737,8 @@ fn run_source_command(
         (None, ResolvedEvaluationOutcome::CallDepthExceeded) => {
             if !options.json {
                 eprintln!(
-                    "single-file execution exceeded the {}-frame call-depth limit\n{}",
-                    interpreter::MAX_CALL_DEPTH,
-                    interpreter::CALL_DEPTH_HELP
+                    "{}",
+                    interpreter::call_depth_refusal("single-file execution")
                 );
             }
             Err(1)
@@ -843,7 +842,7 @@ pub(super) fn run_network_project(options: &cli::execution::NetworkRunOptions) -
             Err(1)
         }
         CommandEvaluationOutcome::CallDepthExceeded => {
-            eprintln!("network command exceeded the call-depth limit");
+            eprintln!("{}", interpreter::call_depth_refusal("network command"));
             Err(1)
         }
         CommandEvaluationOutcome::GuardError(detail) => {
@@ -934,10 +933,8 @@ pub(crate) fn interpretation_text(
             Ok(Err(text))
         }
         Some("fuel_exhausted") => Ok(Err(exhausted())),
-        Some("call_depth_exceeded") => Ok(Err(format!(
-            "single-file execution exceeded the {}-frame call-depth limit\n{}",
-            interpreter::MAX_CALL_DEPTH,
-            interpreter::CALL_DEPTH_HELP
+        Some("call_depth_exceeded") => Ok(Err(interpreter::call_depth_refusal(
+            "single-file execution",
         ))),
         _ => Err(Diagnostic::io(
             "SPX-F106",
@@ -1026,9 +1023,8 @@ pub(super) fn publish_interpreted_stdout(
         ResolvedEvaluationOutcome::CallDepthExceeded => {
             if !json {
                 eprintln!(
-                    "single-file execution exceeded the {}-frame call-depth limit\n{}",
-                    interpreter::MAX_CALL_DEPTH,
-                    interpreter::CALL_DEPTH_HELP
+                    "{}",
+                    interpreter::call_depth_refusal("single-file execution")
                 );
             }
             Err(1)

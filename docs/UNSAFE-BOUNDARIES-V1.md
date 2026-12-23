@@ -41,6 +41,9 @@ unsafe {
 - The audit annotation follows the existing attribute syntax pattern
   (`@id("...")`); it must appear immediately before the `unsafe` keyword, its
   summary must be a non-empty string literal, and it is recorded verbatim.
+- `@audit("reason")` in front of one call instead of `unsafe` is no boundary: it
+  [accepts an intended output](LINT-V1.md#accept-an-intended-output) for the lint
+  and needs no permit.
 - The body parses as an ordinary block: zero or more `let`/assignment/unsafe
   statements plus the one required final value expression. Bindings declared
   inside do not escape; mutation of outer `let mut` locals is visible after
@@ -78,7 +81,7 @@ diagnostics, graphs, and cleanup plans.
 | --- | --- |
 | `SPX-N101` | Module contains an unsafe block without declaring `permit { unsafe }`. |
 | `SPX-N102` | Unsafe block lacks the mandatory `@audit("...")` summary annotation. |
-| `SPX-N103` | `@audit` summary is not a non-empty string literal. |
+| `SPX-N103` | `@audit` summary is not a non-empty string literal, or what follows is neither `unsafe` nor one call. |
 | `SPX-N104` | Unsafe block body produces a non-scalar or non-Copy value. |
 | `SPX-N105` | Unsafe boundary statement inside a contract expression (`requires`/`ensures` stay pure). |
 

@@ -852,6 +852,20 @@ fn collect_expected_edges_impl<const VISIT_EMPTY_CALL_IMPORTS: bool>(
                 }
             }
             TypeDeclarationKind::Class { fields, .. } => {
+                if let Some(parent) = &declaration.extends {
+                    let path =
+                        budgeted_format(format_args!("type.{}.extends", declaration.stable_id));
+                    collect_type_reference_edge(
+                        program,
+                        &declaration.stable_id,
+                        parent,
+                        &path,
+                        declaration_type_uses,
+                        module_paths,
+                        authored,
+                        edges,
+                    )?;
+                }
                 for (index, field) in fields.iter().enumerate() {
                     collect_type_reference_edge(
                         program,

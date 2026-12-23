@@ -31,7 +31,7 @@ pub use session_protocol::{
     SessionProtocolDeclaration, SessionProtocolFollowsClause, SessionProtocolKind,
     SessionProtocolName, SessionProtocolNext, SessionProtocolTerminal, SessionProtocolTransition,
 };
-pub use statement_if::{BranchTail, LetSyntax, StatementIfSyntax};
+pub use statement_if::{AuditedCall, BranchTail, LetSyntax, StatementIfSyntax};
 pub use test_inputs::{FunctionAnnex, TestInput, TestInputKind, TestInputs};
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]

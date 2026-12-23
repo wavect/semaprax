@@ -6,14 +6,15 @@
 //! of one value with itself keeps the rule silent.
 use super::{location, Location, Program, Span};
 use semaprax::ast::{BinaryOp as B, UnaryOp};
-use semaprax::hir::{ResolvedExpr, ResolvedExprKind as E, ResolvedProgram, ResolvedType};
+use semaprax::hir::{ResolvedExpr, ResolvedExprKind as E, ResolvedType};
+use semaprax::project::CheckedModule;
 use std::collections::BTreeMap;
 
-pub(super) fn collect(program: &Program, resolved: &ResolvedProgram) -> BTreeMap<Location, Span> {
-    let by_id: BTreeMap<_, _> = resolved
+pub(super) fn collect(program: &Program, checked: &CheckedModule<'_>) -> BTreeMap<Location, Span> {
+    let by_id: BTreeMap<_, _> = checked
         .functions
         .iter()
-        .map(|f| (f.id.as_str(), f))
+        .map(|f| (f.id.as_str(), *f))
         .collect();
     let mut found = BTreeMap::new();
     for function in &program.functions {

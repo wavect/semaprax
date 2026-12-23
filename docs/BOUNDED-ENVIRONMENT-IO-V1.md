@@ -23,7 +23,8 @@ The compiler-owned operations are:
 | `env_value_utf8(index)` | `core.host.env-value-utf8` | fallible borrowed `str` | `process.environment.read` |
 
 The opt-in [`SPX-LINT010`](LINT-V1.md#environment-text-that-reaches-an-output)
-warns about direct writes of a name or value inside the reading function.
+warns when a name or value reaches an output, also through functions of the file.
+In a Project it follows the imported wrappers below as well.
 
 The source-authored `std.env` package provides the wrappers in the private
 `environment-io.v1` profile. Its focused conformance and backend checks are

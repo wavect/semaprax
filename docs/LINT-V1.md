@@ -4,13 +4,14 @@ Status: Command reference.
 
 Audience: SEMAPRAX developers and agent tooling authors.
 
-Run an explicit lint pass when reviewing a standalone module.
+Run an explicit lint pass when reviewing a standalone module or a Project.
 
 ```sh
 semaprax check example.spx --lint
 semaprax check example.spx --lint --json
 semaprax check example.spx --lint --fatal-warnings --json
 semaprax check example.spx --lint --fix-plan --json
+semaprax check my-project --lint --fatal-warnings
 ```
 
 The pass runs ordinary source verification and HIR resolution first.
@@ -29,7 +30,7 @@ underscore-prefixed local. Both are separate opt-in routes.
 | `SPX-LINT001` | An intermediate Copy scalar expression statement discards an inert value. | Use the result or remove that statement. |
 | `SPX-LINT002` | An authored local with a leading underscore has a direct read. | If the read is intentional, rename the binding and its uses. |
 | `SPX-LINT003` | An immutable local initialized with a scalar literal has no references. | Use the binding or add a leading underscore for an intentional unused value. |
-| `SPX-LINT010` | Text read from the environment reaches an output of the same function. | Check whether the value may be shown. See [environment text](#environment-text-that-reaches-an-output). |
+| `SPX-LINT010` | Text read from the environment reaches an output, directly or through functions of the file or Project. | Check whether the value may be shown. See [environment text](#environment-text-that-reaches-an-output). |
 | `SPX-LINT011` | A loop copies the whole of one text in every pass. | Copy it once before the loop. See [repeated copies](#a-text-copied-in-every-pass). |
 | `SPX-LINT012` | A contract clause holds for every value, so no result can falsify it. | State what the function requires or promises, or remove the clause. See [vacuous contracts](#contract-clauses-that-constrain-nothing). |
 
@@ -44,8 +45,10 @@ a division by zero or an overflowing operation.
 The second rule pairs authored let spans and variable references with
 resolved binding identities. It reports the first direct read in source
 order for each local, even when two disjoint blocks use the same name.
-The bare `_` binding is exempt. Parameters, generated temporaries,
-assignment targets and unread locals are exempt. Existing shadowing errors
+The bare `_` binding is exempt. Parameters, assignment targets and unread
+locals are exempt, and so is every name of the form `_if1`: the parser gives such
+names to the locals behind `println`, tuples, `for` and other constructs, and
+`fmt` can write them out. Existing shadowing errors
 still use their ordinary compiler diagnostics.
 
 The third rule uses a conservative function-wide source census. It requires
@@ -68,34 +71,68 @@ does not assign special runtime meaning to the underscore prefix.
 
 ### Environment text that reaches an output
 
-`SPX-LINT010` warns when text from `env_value_utf8` or `env_name_utf8` is written
-in the function that read it. The warning stands at the write and names the read
-with its line and column:
+`SPX-LINT010` warns when text from `env_value_utf8` or `env_name_utf8` is written.
+The warning says whether the text is a value or only a name, and names the read
+with its line and column. It stands at the write or, when another function writes
+an argument, at the call that passes the text:
 
 ```text
-warning[SPX-LINT010]: text from `env_value_utf8` at 7:17 reaches standard output through `stdout_write`
+warning[SPX-LINT010]: environment value from `env_value_utf8` at 7:17 reaches standard output through `stdout_write`
+warning[SPX-LINT010]: environment name from `env_name_utf8` at 9:16 reaches standard output through `log`, which leads to `stdout_write` at 20:5
 ```
 
 | Followed | Outputs |
 | --- | --- |
-| `let`, assignment, `+`, `+=` and `string_concat`, `format`, text and byte views, slices, trimmed copies, byte copies and ranges, single bytes and characters, number conversions, the results of `if` and `match` | the data of `stdout_write`, `stdout_append`, `println`, `stderr_write`, `stderr_append`, `file_write_new`, `file_write_atomic`, `file_write_atomic_checked`, `net_send` and `https_post` |
+| `let`, assignment, `+`, `+=` and `string_concat`, `format`, text and byte views, slices, trimmed copies, byte copies and ranges, single bytes and characters, number conversions, record fields and variant payloads, `?`, the results of `if` and `match` | the data of `stdout_write`, `stdout_append`, `println`, `stderr_write`, `stderr_append`, `file_write_new`, `file_write_atomic`, `file_write_atomic_checked`, `net_send` and `https_post` |
 
 An assignment replaces what a binding held. A length, a comparison, a search or
 a condition on the value is no flow, and neither is `env_len()`. A path, host or
 URL is a destination and stays unreported.
 
+Each field of a record is followed alone: with `Entry { label: "id", value: secret }`,
+writing `entry.label` is no finding. Setting a field replaces what it held.
+
+Calls are followed in both directions, also through several functions, recursion
+and concrete instances of generic functions. Each function has a summary: which
+parameters its result contains, the first value and the first name it returns
+from the environment, and which parameters it writes with which operation. In a
+[Project](#projects-and-files-with-imports) calls to imported functions are
+followed the same way, those of `std.env`, `std.io` and other dependencies
+included. A position in another module is written with its path:
+
+```text
+warning[SPX-LINT010]: environment value from `env_value_utf8` at src/log.spx:29:17 reaches standard output through `stdout_append`
+```
+
 **Silence is no proof.** The rule does not see:
 
-- calls to other functions, in either direction, including the `std.env`
-  wrappers and a helper that writes its argument;
-- records, variants you construct, vectors, maps, boxes and closures;
+- a flow that ends inside a dependency, which its own Project has to check;
+- vectors, maps, boxes, closures and calls through a function value;
+- outputs in the bodies of class methods, native Rust imports;
 - arithmetic on the value's bytes or numbers;
 - what a condition reveals, such as writing `on` when the value equals `debug`;
-- a URL, path or host, and the input of a started process;
-- Projects, because this command reads one standalone module.
+- a URL, path or host, and the input of a started process.
 
-There is no way to accept a single finding yet. An intended output keeps its
-warning, and `--fatal-warnings` keeps failing on it.
+#### Accept an intended output
+
+Put `@audit("reason")` before the statement that writes, or before the call that
+passes the text to a function that writes:
+
+```text
+@audit("the prefix setting is public") println(prefix);
+@audit("shown on request") let written = stdout_write(bytes);
+```
+
+The statement must be that one call, ended with `;`. The reason must not be empty
+(`SPX-N103`). It covers only this call: other writes of the same text keep their
+finding, and a reason inside a helper does not accept what its callers pass.
+
+The finding then no longer counts, also for `--fatal-warnings`. `--review` and
+`--fix-plan` list the reason under `accepted`, with `subject` null where the rule
+sees no environment text at that call. A reason needs no permit and grants none:
+checking and generated code are the same without it. `semaprax graph` lists it
+under `audited_calls`. It is not an [`unsafe` boundary](UNSAFE-BOUNDARIES-V1.md),
+which uses the same attribute in front of `unsafe { ... }`.
 
 ### A text copied in every pass
 
@@ -131,11 +168,32 @@ a contract. Generic functions and class methods are not read. A literal `true`
 clause is the review rule `SPX-LINT009` instead. There is no edit and no way to
 accept one finding.
 
+## Projects and files with imports
+
+`semaprax check <project> --lint` accepts a directory or its `semaprax.toml`. The
+Project must pass its ordinary check first. The rules 001 to 003 and 010 to 012
+then read every source that the manifest lists, whether or not `main` reaches it.
+Sources of dependencies are followed but not reported. At most 64 warnings are
+shown for the whole Project, sorted by source path, each with the path of its
+source. Ordinary compiler warnings are not part of this report.
+
+The final row has the Project revision and the count for each source:
+
+```json
+{"status":"verified","path":"/work/demo/semaprax.toml","revision":"sha256:…","lint":{"schema":"semaprax.lint.v1","total":3,"shown":3,"omitted":0,"modules":[{"path":"src/app.spx","total":3},{"path":"src/log.spx","total":0}]}}
+```
+
+A file with imports is read through the nearest `semaprax.toml` above it that
+lists the file, and only its own findings are reported. Without such a manifest it
+is refused with `SPX-G172`, as by the ordinary check. `--fatal-warnings` and
+`--json` work in both forms. `--review`, `--fix-plan`, `--fix-preview` and the
+rename routes still take one standalone file.
+
 ## Limits and output
 
 Supply a regular source file of at most 1 MiB at the input metadata check.
 Keep it stable for the duration of the invocation. The path is limited to
-1,024 UTF-8 bytes. Directories, `semaprax.toml`, missing files, paths
+1,024 UTF-8 bytes. A directory without `semaprax.toml`, missing files, paths
 beginning with a hyphen and unsupported argument combinations are refused.
 Use the explicit order shown above. `--fatal-warnings`, `--fix-plan` and
 `--fix-preview` are mutually exclusive. The advisory, fatal and planning
@@ -270,8 +328,11 @@ reviewed function inventory. Each finding has a code, function ID,
 one-based line, half-open byte range and subject. The subject is the
 binding name, clause kind, missing contract category or a digest of a
 discarded expression's exact bytes. For rule 010 it names the read and the
-write, such as `env_value_utf8 to stdout_write`. For rule 011 it is the name of
-the copied text. Repeated occurrences remain separate.
+write, such as `env_value_utf8 to stdout_write`. The member `accepted` exists
+only when the file [accepts an output](#accept-an-intended-output); each row names
+the function, the reason and the call. To refuse new acceptances in a review, use
+[`--no-new-accepted`](../scripts/verification_audit/LINT_DELTA.md). For rule 011
+the subject is the name of the copied text. Repeated occurrences remain separate.
 
 Brief `semaprax.lint-review-brief.v1` retains counts, coverage and source
 digest. Its `evidence` hashes the full JSON including its final newline.

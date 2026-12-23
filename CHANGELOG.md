@@ -212,6 +212,10 @@
 
 ## Unneeded effects, refused arguments and lost code (2026-12-23)
 
+## Lint warnings in the editor (2026-12-23)
+
+- [`semaprax lsp`](docs/LANGUAGE-SERVER-V1.md) shows the warnings of `check --lint`
+  for files and Projects, and offers the checked edits as quick fixes.
 - `check --lint` reports [effects that nothing needs](docs/LINT-V1.md#an-effect-that-nothing-needs)
   (`SPX-LINT019`), literal arguments that a contract refuses (`SPX-LINT020`), and
   replaced values, equal branches and repeated conditions (`SPX-LINT021`) (#2991).

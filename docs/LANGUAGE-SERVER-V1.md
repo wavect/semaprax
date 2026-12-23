@@ -22,7 +22,8 @@ vim.lsp.enable('semaprax')
 | --- | --- |
 | `initialize`, `shutdown`, `exit` | The exit status is 0 after `shutdown` and 1 otherwise. |
 | `textDocument/didOpen`, `didChange`, `didClose`, `didSave` | Each change carries the complete text. |
-| `textDocument/publishDiagnostics` | The diagnostics of `semaprax check`, with their help after `help:` and [related locations](DIAGNOSTIC-WRITER-V1.md#related-locations) in `relatedInformation`. A burst of edits is checked once. |
+| `textDocument/publishDiagnostics` | The diagnostics of `semaprax check`, with their help after `help:` and [related locations](DIAGNOSTIC-WRITER-V1.md#related-locations) in `relatedInformation`. A burst of edits is checked once. A file or project without errors also shows the warnings of [`semaprax check --lint`](LINT-V1.md), with the same codes and texts. |
+| `textDocument/codeAction` | A `quickfix` for each [`SPX-LINT001`, `SPX-LINT002` and `SPX-LINT003`](LINT-V1.md) finding in the range that has a mechanical edit. |
 | `textDocument/formatting` | One edit to canonical source with comments kept, as `semaprax fmt` writes it. |
 | `textDocument/hover` | The declaration with its `@id`, effects and contracts, then its leading comments. |
 | `textDocument/definition` | The declaration of a function, type, case, field, method, parameter or local name, or of a persistent ID in `@id("...")`. |
@@ -56,6 +57,10 @@ The bounds of those projections apply. A call hierarchy needs an `@id` on every
 function and gives `null` for a program with generic functions, function values
 or, in a project of several files, class methods. An item stays valid after an
 edit, because it names the function by its identity.
+A quick fix is applied to a copy first. It is offered only when the result passes
+the check, its own finding is gone and every other finding is unchanged. The other
+rules need a decision and have no quick fix. A project shows more findings here
+than on the command line, which stops at 64.
 
 ## Project files
 
@@ -85,7 +90,7 @@ session continues. That message may have been an edit, so the server stops
 answering for open documents until their text arrives again. A document over
 its limit gets a warning instead of a check.
 
-Completion, references, rename and code actions are not part of this version.
+Completion, references and rename are not part of this version.
 The [Python adapter](../scripts/editor_lsp/README.md) provides them from a
 source checkout.
 
@@ -97,3 +102,5 @@ oversized input, and a project with unsaved changes. Its `hierarchy` tests
 compare every function and class of one project with the editor projections, and
 `scripts/editor_lsp/test_server_agreement_live.py` compares the call hierarchy
 with the one of the Python adapter.
+oversized input, a project with unsaved changes, and the lint warnings of a file
+and a project beside the output of `semaprax check --lint --json`.

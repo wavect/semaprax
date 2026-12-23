@@ -62,6 +62,25 @@ pub(super) fn session_review(
     .ok()
 }
 
+/// The warnings that `check --lint` prints for a standalone file after the
+/// ordinary diagnostics, at most `limit`, and how many there are.
+pub(super) fn file(
+    program: &Program,
+    resolved: &hir::ResolvedProgram,
+    limit: usize,
+) -> (Vec<Diagnostic>, usize) {
+    let flows = flow::alone(resolved.into());
+    let advice = advice_alone(program, resolved);
+    let findings = findings(program, &resolved.into(), &flows, &advice);
+    let total = findings.len();
+    let paths = [program.path.as_str()];
+    let shown = warnings(program, findings, &flows, &advice, &paths, limit);
+    (shown, total)
+}
+
+pub(super) use project::{fixes as project_fixes, warnings as project_warnings};
+pub(super) use repair::{file_fixes, Fix};
+
 pub(super) fn selected(args: &[String]) -> bool {
     args.get(2).is_some_and(|s| s == "--lint")
 }
@@ -129,13 +148,7 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
     let Some(resolved) = analysis.resolved else {
         return Err(1);
     };
-    let module = CheckedModule::from(&resolved);
-    let flows = flow::alone(CheckedModule::from(&resolved));
-    let advice = advice_alone(&program, &resolved);
-    let findings = findings(&program, &module, &flows, &advice);
-    let total = findings.len();
-    let paths = [program.path.as_str()];
-    let warnings = warnings(&program, findings, &flows, &advice, &paths, MAX_SHOWN);
+    let (warnings, total) = file(&program, &resolved, MAX_SHOWN);
     let shown = warnings.len();
     let omitted = total - shown;
     report_all(&warnings, json);

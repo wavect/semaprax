@@ -95,6 +95,8 @@
 - `println`, `stdout_write` and `stderr_write` may
   [repeat](docs/PRINTLN-V1.md#repeated-writes) on one path and in loop bodies,
   with 65,536 bytes per run (#2930).
+- A loop body may call functions that print. One text over 65,536 bytes fails
+  with `semaprax.command-output.v1` on both engines (#2957).
 
 ## Contract changes in assurance-diff (2026-12-22)
 

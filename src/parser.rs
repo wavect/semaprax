@@ -1597,7 +1597,7 @@ impl Parser {
                 return Err(diagnostic);
             }
             self.expect(&TokenKind::FatArrow, "`=>` after match pattern")?;
-            let value = arm_value(self)?;
+            let value = arm_value(self).map_err(Self::match_arm_help)?;
             let pattern_end = guard
                 .as_ref()
                 .map_or(pattern.span(), |guard| pattern.span().merge(guard.span));

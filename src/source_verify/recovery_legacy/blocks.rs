@@ -419,7 +419,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                                         "SPX-U105",
                                         crate::hir::copy_record_collection::REASSIGNMENT_REFUSAL,
                                         value.span,
-                                    ));
+                                    ).with_help(crate::hir::copy_record_collection::REASSIGNMENT_HELP));
                                 }
                             }
                             if mutable && owned_reopen {

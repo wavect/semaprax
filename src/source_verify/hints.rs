@@ -30,6 +30,9 @@ mod text_methods;
 pub(super) const PROJECT_IMPORTS_HELP: &str = "this module imports other modules, so check it \
                                               through the project that owns it: `semaprax check \
                                               <project-dir>` or its `semaprax.toml`";
+/// `?` beside an owned text, and a float handed to `string_format`.
+pub(super) const LIVE_OWNER_TRY_HELP: &str = "take the text as `borrow str` parameters, or `match` each Result; `?` works in a function that owns no `string`";
+pub(super) const FORMAT_VALUE_HELP: &str = "format a float through integers: `let tenths = i64_from_f64(x * 10.0);` then `string_format(\"{}.{}\", tenths / 10, tenths % 10)`; convert other values with their `string_from_…` function";
 pub(super) const LIBRARY_MODULE_HELP: &str = "a module without `fn main() -> i64` is a library \
                                              module: check it through the project that owns it with \
                                              `semaprax check <project-dir>`, or add `main` to run \
@@ -802,9 +805,13 @@ pub(super) fn generic_scalar_argument_help(name: &str, arguments: &[Type]) -> Op
         _ => None,
     });
     let Some((scalar, widen, narrow)) = converted else {
-        return (outcome && arguments.iter().any(mentions_string)).then(|| {
-            "owned text is admitted as `Option<string>`, or as a `Result` of `string` with `string` or one Copy scalar; for any other payload, declare a variant with a case per outcome"
-                .to_owned()
+        return outcome.then(|| {
+            let help = if arguments.iter().any(mentions_string) {
+                "owned text is admitted as `Option<string>`, or as a `Result` of `string` with `string` or one Copy scalar; for any other payload, declare a variant with a case per outcome"
+            } else {
+                "`Option` and `Result` carry Copy scalars or `string`; for a record or another payload, declare a variant with a case per outcome, such as `Ok { point: Point }` and `Err { code: i64 }`"
+            };
+            help.to_owned()
         });
     };
     let range = if scalar == "usize" {

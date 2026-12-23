@@ -11,6 +11,8 @@ pub(crate) struct DocOptions {
     pub(crate) input: PathBuf,
     pub(crate) json: bool,
     pub(crate) module: Option<String>,
+    /// `--contracts`: signatures, contracts and descriptions only.
+    contracts: bool,
     query: Option<Query>,
     /// `--max-bytes` without a query selects the budgeted overview.
     overview: bool,
@@ -23,6 +25,7 @@ pub(crate) fn parse(args: &[String]) -> Result<DocOptions, u8> {
     let mut input = None;
     let mut json = false;
     let mut module = None;
+    let mut contracts = false;
     let mut query = None;
     let mut max_bytes = None;
     let mut args = args.iter();
@@ -65,6 +68,7 @@ pub(crate) fn parse(args: &[String]) -> Result<DocOptions, u8> {
                         .clone(),
                 );
             }
+            "--contracts" if !contracts => contracts = true,
             "--json" if !json => json = true,
             "--json" => {
                 eprintln!("duplicate doc option --json");
@@ -85,6 +89,10 @@ pub(crate) fn parse(args: &[String]) -> Result<DocOptions, u8> {
         eprintln!("{USAGE}");
         2
     })?;
+    if contracts && (query.is_some() || max_bytes.is_some()) {
+        eprintln!("doc --contracts prints the complete contracts view; omit --id, --links and --max-bytes");
+        return Err(2);
+    }
     let overview = max_bytes.is_some() && query.is_none();
     if overview && json {
         eprintln!("doc --max-bytes prints a text overview; omit --json, or omit --max-bytes for the complete JSON document");
@@ -94,6 +102,7 @@ pub(crate) fn parse(args: &[String]) -> Result<DocOptions, u8> {
         input,
         json,
         module,
+        contracts,
         query,
         overview,
         max_bytes: max_bytes.unwrap_or(lookup::DEFAULT_BYTES),
@@ -129,7 +138,9 @@ pub(crate) fn run(options: DocOptions, report: impl Fn(&[Diagnostic]) -> u8) -> 
         let output = semaprax::project::with_authenticated_project(&input, |snapshot| {
             let revision = snapshot.retain_revision();
             let module = options.module.as_deref();
-            if options.overview {
+            if options.contracts {
+                doc::contracts::project(&revision, module, options.json)
+            } else if options.overview {
                 doc::overview::project(&revision, module, options.max_bytes)
             } else {
                 doc::project::render(&revision, module, options.json)
@@ -165,7 +176,9 @@ pub(crate) fn run(options: DocOptions, report: impl Fn(&[Diagnostic]) -> u8) -> 
     if diagnostics.iter().any(|item| item.severity.is_error()) {
         return Err(report(&diagnostics));
     }
-    let output = if options.overview {
+    let output = if options.contracts {
+        doc::contracts::file(&doc::document(&program, &comments), options.json)
+    } else if options.overview {
         doc::overview::file(
             &options.input.to_string_lossy(),
             doc::document(&program, &comments),
@@ -195,6 +208,11 @@ mod tests {
         assert_eq!(options.input, PathBuf::from("source.spx"));
         assert!(options.json);
         assert!(parse(&strings(&["source.spx", "--json"])).unwrap().json);
+        assert!(
+            parse(&strings(&["source.spx", "--contracts"]))
+                .unwrap()
+                .contracts
+        );
         assert_eq!(
             parse(&strings(&[
                 "semaprax.toml",
@@ -222,6 +240,9 @@ mod tests {
             &["--unknown", "source.spx"][..],
             &["source.spx", "extra"][..],
             &["source.spx", "--json", "--json"][..],
+            &["source.spx", "--contracts", "--contracts"][..],
+            &["source.spx", "--contracts", "--links"][..],
+            &["source.spx", "--contracts", "--max-bytes", "64"][..],
         ] {
             assert!(parse(&strings(malformed)).is_err(), "{malformed:?}");
         }

@@ -5,7 +5,11 @@ description: Write, check, run and fix SEMAPRAX programs. Use for .spx files, se
 
 # SEMAPRAX
 
-Run `semaprax fmt <file> && semaprax run <file>`, fix the first diagnostic at its line and column, and follow its `help:` line. For a code without one: `semaprax help diagnostic <code>`.
+Run `semaprax fmt <file> && semaprax run <file>`, fix the first diagnostic and follow its `help:` line. For a code without one: `semaprax help diagnostic <code>`.
+
+## Contracts
+
+Never weaken or delete a contract, test or expected value to make a check pass; if the contract is wrong, say so and change it explicitly. After `check` passes, break the body in one way that violates the contract, confirm a test or contract catches it, then restore it. Review: `semaprax doc <path> --contracts`.
 
 ## Source
 

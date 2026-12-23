@@ -37,6 +37,10 @@
 - `properties <file> --strict` exits with status 1 when a function is deferred
   or a case ends with `call_depth_exceeded`. See
   [Property Tests v1](docs/PROPERTY-TESTS-V1.md#sample-domain).
+- `properties --guided` admits the same functions and takes `i32`, `u8` and
+  `usize` parameters beside `i64` and `bool`; stated domains cover those
+  types in the bulk report too. `--mutate-results` keeps its `i64` and `bool`
+  limit.
 
 ## Tests with several answers and expected calls (2026-12-23)
 

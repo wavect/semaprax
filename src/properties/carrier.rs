@@ -70,16 +70,30 @@ pub(super) fn calling_program(program: &Program, function: &Function) -> Option<
     Cases::new(&calling).filter(|cases| cases.admits(CASE_ID))
 }
 
-fn literal(expression: &Expr) -> Option<i64> {
+fn literal(expression: &Expr) -> Option<i128> {
     match &expression.kind {
-        ExprKind::Int(value) => Some(*value),
+        ExprKind::Int(value) => Some(i128::from(*value)),
+        ExprKind::Int32(value) => Some(i128::from(*value)),
+        ExprKind::Uint8(value) => Some(i128::from(*value)),
+        ExprKind::Usize(value) => Some(i128::from(*value)),
         ExprKind::Unary {
             op: UnaryOp::Neg,
             value,
             ..
-        } => literal(value)?.checked_neg(),
+        } => literal(value).map(|value| -value),
         _ => None,
     }
+}
+
+/// Every value of an integer type that states domains.
+fn range(ty: &Type) -> Option<(i128, i128)> {
+    Some(match ty {
+        Type::I64 => (i128::from(i64::MIN), i128::from(i64::MAX)),
+        Type::I32 => (i128::from(i32::MIN), i128::from(i32::MAX)),
+        Type::U8 => (0, i128::from(u8::MAX)),
+        Type::Usize => (0, i128::from(u64::MAX)),
+        _ => return None,
+    })
 }
 
 fn names(expression: &Expr, name: &str) -> bool {
@@ -87,11 +101,14 @@ fn names(expression: &Expr, name: &str) -> bool {
 }
 
 /// The closed interval that the `requires` clauses of `function` state for its
-/// `i64` parameter `name`: comparisons of the name with an integer literal,
-/// alone or joined by `&&`. `None` unless they state both ends, so a one-sided
-/// guard such as `x > 0` keeps the full-range sample.
-pub(super) fn domain(function: &Function, name: &str) -> Option<(i64, i64)> {
-    let (mut low, mut high) = (i64::MIN, i64::MAX);
+/// `i64`, `i32`, `u8` or `usize` parameter `name`: comparisons of the name with
+/// an integer literal, alone or joined by `&&`. `None` unless they state both
+/// ends, so a one-sided guard such as `x > 0` keeps the full-range sample. The
+/// lower end of `u8` and `usize` is zero without a clause.
+pub(super) fn domain(function: &Function, name: &str) -> Option<(i128, i128)> {
+    let param = function.params.iter().find(|param| param.name == name)?;
+    let (least, most) = range(&param.ty)?;
+    let (mut low, mut high) = (least, most);
     let mut pending: Vec<&Expr> = function.requires.iter().collect();
     while let Some(clause) = pending.pop() {
         let ExprKind::Binary {
@@ -125,9 +142,9 @@ pub(super) fn domain(function: &Function, name: &str) -> Option<(i64, i64)> {
         };
         match op {
             BinaryOp::Ge => low = low.max(bound),
-            BinaryOp::Gt => low = low.max(bound.saturating_add(1)),
+            BinaryOp::Gt => low = low.max(bound + 1),
             BinaryOp::Le => high = high.min(bound),
-            BinaryOp::Lt => high = high.min(bound.saturating_sub(1)),
+            BinaryOp::Lt => high = high.min(bound - 1),
             BinaryOp::Eq => {
                 low = low.max(bound);
                 high = high.min(bound);
@@ -135,22 +152,31 @@ pub(super) fn domain(function: &Function, name: &str) -> Option<(i64, i64)> {
             _ => {}
         }
     }
-    (low != i64::MIN && high != i64::MAX && low <= high).then_some((low, high))
+    ((low != least || least == 0) && high != most && low <= high).then_some((low, high))
 }
 
 /// `value` inside the stated interval. A fixed first case keeps its value or
 /// takes the nearer end; the first two sampled cases are the two ends, and
 /// every later one is spread over the whole interval.
-pub(super) fn place(value: i64, (low, high): (i64, i64), sampled: Option<usize>) -> i64 {
-    match sampled {
-        None => value.clamp(low, high),
+pub(super) fn place(value: Value, (low, high): (i128, i128), sampled: Option<usize>) -> Value {
+    let (exact, bits) = match &value {
+        Value::Int(n) => (i128::from(*n), *n as u64),
+        Value::Int32(n) => (i128::from(*n), u64::from(*n as u32)),
+        Value::Uint8(n) => (i128::from(*n), u64::from(*n)),
+        Value::Usize(n) => (i128::from(*n), *n),
+        _ => return value,
+    };
+    let placed = match sampled {
+        None => exact.clamp(low, high),
         Some(0) => low,
         Some(1) => high,
-        Some(_) => {
-            let width = i128::from(high) - i128::from(low) + 1;
-            let offset = i128::from(value as u64) % width;
-            (i128::from(low) + offset) as i64
-        }
+        Some(_) => low + i128::from(bits) % (high - low + 1),
+    };
+    match value {
+        Value::Int(_) => Value::Int(placed as i64),
+        Value::Int32(_) => Value::Int32(placed as i32),
+        Value::Uint8(_) => Value::Uint8(placed as u8),
+        _ => Value::Usize(placed as u64),
     }
 }
 

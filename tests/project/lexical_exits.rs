@@ -9,7 +9,7 @@ use semaprax::codegen;
 use std::fs;
 use std::process::Command;
 
-/// Exits next to a record with an invariant, calls and owned text.
+/// Exits next to a record with an invariant and calls.
 const APP: &str = r#"module shop.app;
 
 @id("shop.row")
@@ -54,14 +54,14 @@ fn grade(n: i64) -> i64
 }
 
 @id("shop.grown")
-fn grown(size: usize) -> i64
+fn grown(size: i64) -> i64
 {
-    let mut text = "";
+    let mut length = 0;
     loop {
-        if string_len(text) >= size { break; }
-        text += "ab";
+        if length >= size { break; }
+        length += 2;
     }
-    i64_from_usize(string_len(text))
+    length
 }
 
 @id("shop.fixed")
@@ -85,7 +85,7 @@ fn main() -> i64
         round += 1;
         if first(10, 50) == round { break; }
     }
-    round + odd(20) * 10 + grade(0) * 1000 + grade(10) * 1000000 + grown(5usize) * 10000000
+    round + odd(20) * 10 + grade(0) * 1000 + grade(10) * 1000000 + grown(5) * 10000000
 }
 "#;
 
@@ -93,13 +93,14 @@ const EXPORTS: &str = "\"shop.first\", \"shop.fixed\", \"shop.grade\", \"shop.od
 const RETURNED: i64 = 64_100_164;
 
 #[test]
-fn lexical_exits_beside_records_calls_and_text_run_in_a_plain_project() {
+fn lexical_exits_beside_records_and_calls_run_in_a_plain_project() {
     let fixture = project("project-lexical-exits", APP, MAIN, EXPORTS);
     let root = fixture.root.path();
     let source = || fs::read_to_string(root.join("src/app.spx")).unwrap();
     let canonical = source();
-    for command in ["check", "run", "test", "fmt"] {
-        let output = cli(root, &[command]);
+    for arguments in [&["check"][..], &["run"], &["test"], &["fmt", "."]] {
+        let command = arguments[0];
+        let output = cli(root, arguments);
         assert!(output.status.success(), "{command}: {}", stderr(&output));
         if command == "run" {
             assert_eq!(stdout(&output).trim(), RETURNED.to_string());
@@ -138,25 +139,85 @@ for (const [name, values, value] of calls) {
     assert!(node.status.success(), "{}", stderr(&node));
 }
 
+const TEXT_APP: &str = r#"module shop.app;
+
+@id("shop.grown")
+fn grown(size: i64) -> i64
+{
+    let mut text = "";
+    loop {
+        if string_len(text) >= size { break; }
+        text += "ab";
+    }
+    string_len(text)
+}
+
+@id("shop.fixed")
+fn fixed() -> i64
+{
+    47
+}
+"#;
+
+const TEXT_MAIN: &str = r#"module shop.main;
+use function @id("shop.grown") from shop.app as grown;
+
+@id("shop.main")
+fn main() -> i64
+{
+    let mut total = 0;
+    for size in 0..9 {
+        let length = grown(size);
+        if length > 6 { return total * 10 + length; }
+        total += length;
+    }
+    0
+}
+"#;
+
+/// The exits release the text that is still owned: 0 + 2 + 2 + 4 + 4 + 6 + 6
+/// is 24, then size 7 leaves with a text of eight bytes.
+#[test]
+fn lexical_exits_beside_owned_text_run_in_a_plain_project() {
+    let fixture = project(
+        "project-lexical-text",
+        TEXT_APP,
+        TEXT_MAIN,
+        "\"shop.fixed\"",
+    );
+    let root = fixture.root.path();
+    for command in ["check", "run"] {
+        let output = cli(root, &[command]);
+        assert!(output.status.success(), "{command}: {}", stderr(&output));
+        if command == "run" {
+            assert_eq!(stdout(&output).trim(), "248");
+        }
+    }
+    semaprax::project::with_authenticated_project(&root.join("semaprax.toml"), |snapshot| {
+        let c = codegen::emit_hir_c(snapshot.entry_program()).map_err(|error| vec![error])?;
+        compile_and_run_c(&c, root, "-O2", "248");
+        Ok(())
+    })
+    .unwrap();
+}
+
 /// The exits are admitted, not their checks: a wrong one is still refused.
 #[test]
 fn a_wrong_lexical_exit_in_a_project_module_is_refused() {
     for (label, from, to, code) in [
         (
             "outside",
-            "if i > 7 { break; }\n        total += i;\n    }\n",
-            "total += i;\n    }\n    if n > 7 { break; }\n",
-            "SPX-",
+            "    0 - 1\n",
+            "    if n > 7 { break; }\n    0 - 1\n",
+            "SPX-T313",
         ),
-        ("type", "return row.count;", "return true;", "SPX-T"),
+        ("type", "return row.count;", "return true;", "SPX-T103"),
     ] {
         let fixture = project("project-lexical-refused", APP, MAIN, EXPORTS);
         let path = fixture.root.join("src/app.spx");
-        fs::write(
-            &path,
-            crate::cli_fixture::replace_exactly_once(APP, from, to),
-        )
-        .unwrap();
+        let current = fs::read_to_string(&path).unwrap();
+        let changed = crate::cli_fixture::replace_exactly_once(&current, from, to);
+        fs::write(&path, changed).unwrap();
         let checked = cli(fixture.root.path(), &["check"]);
         assert!(!checked.status.success(), "{label}");
         let report = stderr(&checked);

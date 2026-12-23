@@ -176,5 +176,12 @@ It formats temporary copies, checks and runs every marked example, compares
 output, and verifies links and chapter navigation. `--structure-only` skips the
 compiler. Unmarked snippets are not run.
 
+### Compare two versions
+
+`semaprax test before.spx --against after.spx` runs each test of the first file in
+both files, on its declared inputs, and reports the first effect call or result
+that differs. `--allow <case-id>:<position>:<operation>:<changed|added|removed>`
+accepts one intended difference; the report prints the option to use.
+
 References: [Project Test Cases v1](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/PROJECT-TEST-CASES-V1.md),
 [Property-Test Generation v1](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/PROPERTY-TESTS-V1.md).

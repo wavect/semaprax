@@ -351,6 +351,13 @@ impl Evaluator<'_> {
         } else {
             0
         };
+        super::effect_trace::note(crate::command_io_ops::name(call.operation), || {
+            if crate::environment_ops::is_lookup(call.operation) {
+                vec![super::effect_trace::EffectOperand::Number(index as u64)]
+            } else {
+                Vec::new()
+            }
+        });
         let state = self
             .command_input
             .as_ref()

@@ -225,6 +225,10 @@ fn help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot() {
             "semaprax test <file.spx> [--json|--summary] [--max-steps N] [--target native|wasm [--native-timeout-ms N]]\n",
             "",
         ),
+        (
+            "semaprax test <before.spx> --against <after.spx> [--allow <case-id>:<position>:<operation>:<changed|added|removed>]... [--max-steps N] [--json]\n",
+            "",
+        ),
     ] {
         assert_eq!(stdout.matches(current).count(), 1);
         stdout = stdout.replacen(current, previous, 1);

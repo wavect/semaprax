@@ -214,6 +214,61 @@ supplies one fixed time with `declared_inputs::tests_at`: every test that uses
 [file allowlist](HOSTED-COMMAND-BUDGETS-V1.md) narrows real reads, and
 `--record` replays them.
 
+### Compare two versions
+
+```sh
+semaprax test before.spx --against after.spx
+```
+
+This runs each test of the first file in both files, on its declared inputs, and
+compares the effect calls in the order they are made, then the test's result
+(#3016). Tests are paired by `@id`. A test can call the function of interest, or
+`main`, and needs no expected value: `@expect_…` attributes and the pass rule are
+not judged here.
+
+```text
+differs app.test_ann:
+  before, call 3: stdout_write("Ann")
+  after, call 3: returned 0
+  if intended: --allow 'app.test_ann:3:stdout_write:removed'
+agrees app.test_empty: 3 calls
+1 of 2 cases agree
+```
+
+A call is its operation, named as in a
+[recording](HOSTED-COMMAND-BUDGETS-V1.md), and its operands: the bytes written,
+the path and limit of a read, the index of an argument. The report shows the
+first call that differs in each test. Later calls of that test are not judged.
+
+`--allow <case-id>:<position>:<operation>:<change>` accepts one intended
+difference in one test and may be repeated, at most 256 times:
+
+| Change | Meaning | Position, from 1 |
+| --- | --- | --- |
+| `changed` | Both versions make the call, with other operands. For another result, the operation is `result`. | In the first version |
+| `added` | Only the second version makes the call. | In the second version |
+| `removed` | Only the first version makes the call. | In the first version |
+
+After an accepted difference the comparison continues, so a moved call needs one
+`added` and one `removed`. An exception that accepted nothing is an error, unless
+its test did not agree.
+
+A test is `incomplete` when the second file lacks it or declares other inputs, or
+when a run exceeds `--max-steps`, reads an undeclared file or makes more than
+4,096 calls. The exit status is 0 only when every test agrees and every
+exception was used; otherwise 1, and 2 for a wrong option. A test that is only in
+the second file is listed and does not fail the run.
+
+`--json` prints `semaprax.effect-comparison.v1` with `passed`, `cases`,
+`only_after` and `unused_exceptions`. Each case has `stable_id`, `status`
+(`agrees`, `differs` or `incomplete`) and `calls` and `allowed`, or `before`,
+`after` and `allow`, or `reason`.
+
+The comparison uses the interpreter and takes two single files, not Projects.
+Agreement covers the declared inputs only. A file operation refused before it
+reaches the declared files, such as one with an invalid path, shows only in the
+result.
+
 ## Human report
 
 `semaprax test` prints exactly one of:

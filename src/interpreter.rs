@@ -81,6 +81,7 @@ pub mod partition_source;
 use construction_fusion::{BorrowedSliceValue, OwnedBytesValue};
 mod static_text;
 use static_text::{BorrowedRoot, Utf8Backing};
+pub mod effect_trace;
 pub(crate) mod environment;
 mod evaluate_control;
 mod evaluate_remaining;
@@ -4037,6 +4038,11 @@ impl Evaluator<'_> {
         effect: hosted_budget::CommandEffect,
         call: impl FnOnce() -> command_journal::JournalCall,
     ) -> Result<(), Flow> {
+        // Declared inputs have no budget and no journal.
+        if effect_trace::is_active() {
+            effect_trace::note_journaled(call());
+            return Ok(());
+        }
         if let Some(meter) = self
             .command_input
             .as_mut()

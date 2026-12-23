@@ -1,3 +1,16 @@
+## Compare the effect calls of two versions (2026-12-23)
+
+- `semaprax test before.spx --against after.spx` runs each test of the first file
+  in both, on its declared inputs, and reports the first effect call or result
+  that differs. `--allow <case-id>:<position>:<operation>:<change>` accepts one
+  intended difference; an unused one is an error. See
+  [compare two versions](docs/PROJECT-TEST-CASES-V1.md#compare-two-versions)
+  (#3016).
+- `semaprax assurance-diff` has an `effects` member: per function, the effects
+  and effect calls added or removed, and whether equal calls changed order. It
+  does not change `ci_status`. See
+  [Assurance Policy v1](docs/ASSURANCE-POLICY-V1.md) (#3016).
+
 ## One exit status for a failed run; single files read stdin (2026-12-23)
 
 - `semaprax run <file> --native` ends a run-time failure with status 1, as

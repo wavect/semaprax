@@ -1,0 +1,232 @@
+//! `semaprax test <file> --against <file>`: every test case of the first file in
+//! both versions, on its declared inputs, comparing their ordered effect calls.
+use super::*;
+use semaprax::declared_inputs::effects::{compare, Exception, Verdict};
+use semaprax::declared_inputs::{self, DeclaredTest};
+use semaprax::diagnostic::terminal_field;
+use semaprax::hir::ResolvedProgram;
+use serde_json::{json, Value};
+use std::path::PathBuf;
+
+const USAGE: &str = "usage: semaprax test <before.spx> --against <after.spx> [--allow <case-id>:<position>:<operation>:<changed|added|removed>]... [--max-steps N] [--json]";
+/// The most `--allow` options of one run.
+const MAX_EXCEPTIONS: usize = 256;
+
+struct Options {
+    before: PathBuf,
+    after: PathBuf,
+    exceptions: Vec<Exception>,
+    max_steps: usize,
+    json: bool,
+}
+
+fn refuse(message: &str) -> u8 {
+    eprintln!("{message}\n{USAGE}");
+    2
+}
+
+fn parse(args: &[String]) -> Result<Options, u8> {
+    let (mut before, mut after, mut steps, mut json) = (None, None, None, false);
+    let mut exceptions = Vec::new();
+    let mut rest = args.iter();
+    while let Some(argument) = rest.next() {
+        let mut value = || {
+            rest.next()
+                .ok_or_else(|| refuse(&format!("test option `{argument}` requires a value")))
+        };
+        let repeated = match argument.as_str() {
+            "--against" => after.replace(PathBuf::from(value()?)).is_some(),
+            "--max-steps" => {
+                let text = value()?;
+                let number = text
+                    .parse()
+                    .ok()
+                    .filter(|number: &usize| number.to_string() == *text)
+                    .filter(|number| (1..=interpreter::MAX_STEPS_LIMIT).contains(number))
+                    .ok_or_else(|| {
+                        refuse(&format!(
+                            "test option `--max-steps` requires an integer between 1 and {}",
+                            interpreter::MAX_STEPS_LIMIT
+                        ))
+                    })?;
+                steps.replace(number).is_some()
+            }
+            "--allow" => {
+                let text = value()?;
+                let exception = Exception::parse(text).ok_or_else(|| {
+                    refuse(&format!(
+                        "cannot read the exception {}",
+                        terminal_field(text)
+                    ))
+                })?;
+                let repeated = exceptions.contains(&exception);
+                exceptions.push(exception);
+                repeated
+            }
+            "--json" => std::mem::replace(&mut json, true),
+            option if option.starts_with('-') => {
+                return Err(refuse(&format!(
+                    "test option {} does not go with `--against`",
+                    terminal_field(option)
+                )))
+            }
+            path => before.replace(PathBuf::from(path)).is_some(),
+        };
+        if repeated {
+            return Err(refuse(&format!(
+                "{} is given twice",
+                terminal_field(argument)
+            )));
+        }
+    }
+    if exceptions.len() > MAX_EXCEPTIONS {
+        return Err(refuse("too many `--allow` options"));
+    }
+    let (Some(before), Some(after)) = (before, after) else {
+        return Err(refuse("name two source files"));
+    };
+    if !before.is_file() || !after.is_file() {
+        return Err(refuse("`--against` compares two source files"));
+    }
+    Ok(Options {
+        before,
+        after,
+        exceptions,
+        max_steps: steps.unwrap_or(interpreter::DEFAULT_MAX_STEPS),
+        json,
+    })
+}
+
+fn load(path: &Path, json: bool) -> Result<(ResolvedProgram, Vec<DeclaredTest>), u8> {
+    let (program, _) = source_execution::checked_with_text(path, json)?;
+    let tests = declared_inputs::tests(&program, false).map_err(|errors| report(&errors, json))?;
+    let resolved = hir::resolve(&program).map_err(|errors| report(&errors, json))?;
+    Ok((resolved, tests))
+}
+
+/// The status of a case, its JSON members and its lines for a person.
+fn describe(verdict: Verdict) -> (&'static str, Value, String) {
+    match verdict {
+        Verdict::Agrees { calls, allowed } => (
+            "agrees",
+            json!({ "calls": calls, "allowed": allowed }),
+            if allowed == 0 {
+                format!(" {calls} calls")
+            } else {
+                format!(" {calls} calls, {allowed} allowed differences")
+            },
+        ),
+        Verdict::Differs(found) => {
+            let allow: Vec<String> = found.exceptions.iter().map(Exception::text).collect();
+            let options: Vec<String> = allow
+                .iter()
+                .map(|item| format!("--allow '{item}'"))
+                .collect();
+            let text = format!(
+                "\n  before, call {}: {}\n  after, call {}: {}\n  if intended: {}",
+                found.before_position,
+                found.before,
+                found.after_position,
+                found.after,
+                terminal_field(&options.join(" "))
+            );
+            let witness = json!({
+                "before": { "position": found.before_position, "call": found.before },
+                "after": { "position": found.after_position, "call": found.after },
+                "allow": allow,
+            });
+            ("differs", witness, text)
+        }
+        Verdict::Incomplete(reason) => {
+            let text = format!(" {}", terminal_field(&reason));
+            ("incomplete", json!({ "reason": reason }), text)
+        }
+    }
+}
+
+pub(super) fn run(args: &[String]) -> Result<(), u8> {
+    let options = parse(args)?;
+    let (before, cases) = load(&options.before, options.json)?;
+    let (after, others) = load(&options.after, options.json)?;
+    if cases.is_empty() {
+        eprintln!("the first file has no `fn test_<name>() -> i64` with an explicit `@id`");
+        return Err(1);
+    }
+    let mut used = vec![false; options.exceptions.len()];
+    let mut rows = Vec::new();
+    let mut lines = String::new();
+    let mut agreeing = 0;
+    for case in &cases {
+        let id = case.stable_id();
+        let other = others.iter().find(|other| other.stable_id() == id);
+        let verdict = match other {
+            None => Verdict::Incomplete("the second version has no such test".to_owned()),
+            Some(other) if !case.same_inputs(other) => {
+                Verdict::Incomplete("the second version declares other inputs".to_owned())
+            }
+            Some(other) => compare(
+                (&before, case),
+                (&after, other),
+                options.max_steps,
+                &options.exceptions,
+                &mut used,
+            )
+            .map_err(|errors| report(&errors, options.json))?,
+        };
+        let (status, mut row, text) = describe(verdict);
+        if status == "agrees" {
+            agreeing += 1;
+        } else {
+            // Its later calls were not judged, so its exceptions may be needed.
+            for (used, exception) in used.iter_mut().zip(&options.exceptions) {
+                *used |= exception.case == id;
+            }
+        }
+        row["stable_id"] = json!(id);
+        row["status"] = json!(status);
+        rows.push(row);
+        lines.push_str(&format!("{status} {}:{text}\n", terminal_field(id)));
+    }
+    let unused: Vec<String> = options
+        .exceptions
+        .iter()
+        .zip(&used)
+        .filter(|(_, used)| !**used)
+        .map(|(exception, _)| exception.text())
+        .collect();
+    let new: Vec<&str> = others
+        .iter()
+        .map(DeclaredTest::stable_id)
+        .filter(|id| cases.iter().all(|case| case.stable_id() != *id))
+        .collect();
+    let passed = agreeing == cases.len() && unused.is_empty();
+    if options.json {
+        println!(
+            "{}",
+            json!({
+                "schema": "semaprax.effect-comparison.v1",
+                "passed": passed,
+                "cases": rows,
+                "only_after": new,
+                "unused_exceptions": unused,
+            })
+        );
+    } else {
+        print!("{lines}");
+        for id in &new {
+            println!(
+                "not compared {}: only in the second version",
+                terminal_field(id)
+            );
+        }
+        for exception in &unused {
+            println!("unused exception {}", terminal_field(exception));
+        }
+        println!("{agreeing} of {} cases agree", cases.len());
+    }
+    if passed {
+        Ok(())
+    } else {
+        Err(1)
+    }
+}

@@ -67,7 +67,8 @@ pub(crate) enum CapacityFlow {
         source: TranscriptSource,
     },
     /// Runtime-bounded transcript publication. Unlike the legacy write
-    /// operations, an append may execute repeatedly; the command runtime owns
+    /// operations, an append may execute repeatedly, also through a call from a
+    /// loop body; the command runtime owns
     /// the exact cumulative `MAX_COMBINED_TRANSCRIPT_BYTES` check.
     StdoutAppend {
         site: String,
@@ -281,7 +282,6 @@ struct TranscriptPath {
     stderr_sites: u64,
     stdout_append_sites: u64,
     stderr_append_sites: u64,
-    indirect_append_sites: u64,
     sources: Vec<TranscriptSource>,
 }
 
@@ -886,21 +886,6 @@ fn fold_flow(
                 )),
                 CapacityFlow::Call { callee, .. } => {
                     let summary = &summaries[callee];
-                    let mut transcript_paths = summary.transcript_paths.clone();
-                    for path in &mut transcript_paths {
-                        let direct = path
-                            .stdout_append_sites
-                            .checked_add(path.stderr_append_sites)
-                            .ok_or_else(|| {
-                                transcript_error(function, "append site count overflowed")
-                            })?;
-                        path.indirect_append_sites = path
-                            .indirect_append_sites
-                            .checked_add(direct)
-                            .ok_or_else(|| {
-                                transcript_error(function, "indirect append site count overflowed")
-                            })?;
-                    }
                     values.push((
                         summary.active_array_call_path_bytes,
                         AllocationSummary {
@@ -910,7 +895,7 @@ fn fold_flow(
                             fused: summary.fused_backing_events,
                         },
                         TranscriptSummary {
-                            paths: transcript_paths,
+                            paths: summary.transcript_paths.clone(),
                         },
                     ));
                 }
@@ -950,7 +935,6 @@ fn fold_flow(
                                 stderr_sites: 0,
                                 stdout_append_sites: 0,
                                 stderr_append_sites: 0,
-                                indirect_append_sites: 0,
                                 sources: vec![*source],
                             }],
                         },
@@ -966,7 +950,6 @@ fn fold_flow(
                                 stderr_sites: 1,
                                 stdout_append_sites: 0,
                                 stderr_append_sites: 0,
-                                indirect_append_sites: 0,
                                 sources: vec![*source],
                             }],
                         },
@@ -981,7 +964,6 @@ fn fold_flow(
                             stderr_sites: 0,
                             stdout_append_sites: 1,
                             stderr_append_sites: 0,
-                            indirect_append_sites: 0,
                             sources: Vec::new(),
                         }],
                     },
@@ -995,7 +977,6 @@ fn fold_flow(
                             stderr_sites: 0,
                             stdout_append_sites: 0,
                             stderr_append_sites: 1,
-                            indirect_append_sites: 0,
                             sources: Vec::new(),
                         }],
                     },
@@ -1137,14 +1118,14 @@ fn fold_flow(
                             witnesses::loop_output(component, function, inputs, "condition");
                         return Err(selected);
                     }
-                    if body.paths.iter().any(|path| {
-                        path.stdout_sites != 0
-                            || path.stderr_sites != 0
-                            || path.indirect_append_sites != 0
-                    }) {
+                    if body
+                        .paths
+                        .iter()
+                        .any(|path| path.stdout_sites != 0 || path.stderr_sites != 0)
+                    {
                         let mut selected = transcript_error(
                             function,
-                            "a while body may contain only direct runtime-bounded append output",
+                            "a while body may contain only runtime-bounded append output",
                         );
                         let component = match node {
                             CapacityFlow::Loop { body, .. }
@@ -1238,12 +1219,6 @@ fn sequence_transcripts(
                         .checked_add(suffix.stderr_append_sites)
                         .ok_or_else(|| {
                             transcript_error(function, "stderr_append site count overflowed")
-                        })?,
-                    indirect_append_sites: prefix
-                        .indirect_append_sites
-                        .checked_add(suffix.indirect_append_sites)
-                        .ok_or_else(|| {
-                            transcript_error(function, "indirect append site count overflowed")
                         })?,
                     sources,
                 });

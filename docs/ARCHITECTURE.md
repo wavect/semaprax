@@ -608,7 +608,10 @@ opt-in [contract trace](INTERPRETER-V1.md#optional-contract-trace) worker.
 [Failure locations](INTERPRETER-V1.md#locate-a-failed-contract) use that
 same evaluator. `src/interpreter/failure_site.rs` checks the failing frame
 against the observed status and converts the retained span to byte and
-UTF-16 positions. [Suite coverage](../scripts/verification_audit/SUITE.md)
+UTF-16 positions. `src/interpreter/failure_detail.rs` also keeps the innermost
+expression and operands of [other faults](INTERPRETER-V1.md#locate-a-run-time-fault);
+`src/cli_driver/source_execution/native_fault.rs` replays an effect-free
+native failure for them. [Suite coverage](../scripts/verification_audit/SUITE.md)
 counts complete, passing observations per root and computes the smallest
 subset preserving those counts up to the requested threshold.
 
@@ -3163,7 +3166,9 @@ owns the following legacy Web import-inventory admission: `build_web` emits the
 module in memory and refuses, with `SPX-W131` before output creation, any import
 the generated loader does not link on its selected branch.
 `src/wasm/owned_vec_web.rs` adds the owned-payload Vec imports of
-`src/wasm/owned_vec_runtime.js` to the loader of a module that needs them. Raw emission and
+`src/wasm/owned_vec_runtime.js` to the loader of a module that needs them.
+`src/wasm/live_entries.rs` raises the loader's live-value limit for a program
+that `wasm/aggregate/owned_stack/live_entries` finds can hold more. Raw emission and
 successful String-free legacy packages whose imports the loader supplies stay
 unchanged. See [Standalone internal String Web
 package v1](WASM-INTERNAL-STRINGS-WEB-V1.md#local-validation-record) for selected

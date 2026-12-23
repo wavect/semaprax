@@ -29,6 +29,7 @@ underscore-prefixed local. Both are separate opt-in routes.
 | `SPX-LINT001` | An intermediate Copy scalar expression statement discards an inert value. | Use the result or remove that statement. |
 | `SPX-LINT002` | An authored local with a leading underscore has a direct read. | If the read is intentional, rename the binding and its uses. |
 | `SPX-LINT003` | An immutable local initialized with a scalar literal has no references. | Use the binding or add a leading underscore for an intentional unused value. |
+| `SPX-LINT010` | Text read from the environment reaches an output of the same function. | Check whether the value may be shown. See [environment text](#environment-text-that-reaches-an-output). |
 
 The first rule checks parser-marked [scalar expression statements](SCALAR-EXPRESSION-STATEMENTS-V1.md)
 in function bodies. It recognizes scalar literals and plain scalar variable
@@ -55,13 +56,44 @@ operations, direct calls, ordinary blocks, assignments, `if` and `while`
 are in scope. An unsupported form such as a projection, pattern or
 closure suppresses this rule for the entire containing function.
 
-All three rules are conservative. They inspect bodies of top-level functions,
+The rules 001 to 003 are conservative. They inspect bodies of top-level functions,
 including nested blocks. The binding rule uses resolved ordinary functions
 and available concrete instances. Uninstantiated templates, hidden
 lowering operations, projections, implicit captures and separately scoped
 closure bodies can escape this analysis. No findings is a statement about
-these three checks alone. A flagged use may be intentional. The language
+these checks alone. A flagged use may be intentional. The language
 does not assign special runtime meaning to the underscore prefix.
+
+### Environment text that reaches an output
+
+`SPX-LINT010` warns when text from `env_value_utf8` or `env_name_utf8` is written
+in the function that read it. The warning stands at the write and names the read
+with its line and column:
+
+```text
+warning[SPX-LINT010]: text from `env_value_utf8` at 7:17 reaches standard output through `stdout_write`
+```
+
+| Followed | Outputs |
+| --- | --- |
+| `let`, assignment, `+`, `+=` and `string_concat`, `format`, text and byte views, slices, trimmed copies, byte copies and ranges, single bytes and characters, number conversions, the results of `if` and `match` | the data of `stdout_write`, `stdout_append`, `println`, `stderr_write`, `stderr_append`, `file_write_new`, `file_write_atomic`, `file_write_atomic_checked`, `net_send` and `https_post` |
+
+An assignment replaces what a binding held. A length, a comparison, a search or
+a condition on the value is no flow, and neither is `env_len()`. A path, host or
+URL is a destination and stays unreported.
+
+**Silence is no proof.** The rule does not see:
+
+- calls to other functions, in either direction, including the `std.env`
+  wrappers and a helper that writes its argument;
+- records, variants you construct, vectors, maps, boxes and closures;
+- arithmetic on the value's bytes or numbers;
+- what a condition reveals, such as writing `on` when the value equals `debug`;
+- a URL, path or host, and the input of a started process;
+- Projects, because this command reads one standalone module.
+
+There is no way to accept a single finding yet. An intended output keeps its
+warning, and `--fatal-warnings` keeps failing on it.
 
 ## Limits and output
 
@@ -75,7 +107,7 @@ modes allow an optional final `--json` flag.
 
 The advisory and fatal modes emit ordinary compiler diagnostics first,
 then up to 64 lint warnings ordered by source byte range and code. The cap applies
-only to the three lint rules. Human diagnostics go to stderr with the
+only to the lint rules. Human diagnostics go to stderr with the
 verified summary and warning counts on stdout. In JSON mode stdout
 contains one JSON object per line. Each advisory uses the compiler's
 existing diagnostic fields, including `code`, `severity`, `message`,
@@ -130,6 +162,7 @@ original bytes in array order. Manual rows carry a review `reason`.
 | --- | --- | --- |
 | `SPX-LINT001` | Delete an isolated inert statement line including its semicolon, indentation and line ending. | `requires_isolated_line` for comments, shared lines or ambiguous delimiters. |
 | `SPX-LINT002` | None. | `requires_rename` because the declaration and its reads need coordinated edits. |
+| `SPX-LINT010` | None. | `requires_decision` because only the author knows whether the value may be shown. |
 | `SPX-LINT003` | Insert one underscore before the name of the unused literal local. | `name_collision` if the new spelling occurs anywhere in the file, including comments. `reserved_name` protects generated discard names. |
 
 Every proposed batch must parse, verify and resolve again. Compiler
@@ -165,8 +198,8 @@ semaprax check example.spx --lint --review --json
 ```
 
 All four forms run the same checks over a stable standalone snapshot.
-Use the exact flag order shown. Review includes rules 001–003 above
-and adds these advisory distinctions.
+Use the exact flag order shown. Review includes rules 001–003 and 010
+above and adds these advisory distinctions.
 
 | Code | Finding |
 | --- | --- |
@@ -198,7 +231,8 @@ ID or skipped usage analysis makes the function incomplete. Inspect
 reviewed function inventory. Each finding has a code, function ID,
 one-based line, half-open byte range and subject. The subject is the
 binding name, clause kind, missing contract category or a digest of a
-discarded expression's exact bytes. Repeated occurrences remain separate.
+discarded expression's exact bytes. For rule 010 it names the read and the
+write, such as `env_value_utf8 to stdout_write`. Repeated occurrences remain separate.
 
 Brief `semaprax.lint-review-brief.v1` retains counts, coverage and source
 digest. Its `evidence` hashes the full JSON including its final newline.

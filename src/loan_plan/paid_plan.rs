@@ -424,7 +424,10 @@ fn reject_cfg_overlaps_paid<N: paid_live::Membership>(
                     drafts,
                     live,
                     expression.span,
-                )?;
+                )
+                .or_else(|refused| {
+                    call_arguments::text_read(program, &cfg.expressions, expression, refused)
+                })?;
             }
         }
         if let ResolvedExprKind::Block { statements, .. }

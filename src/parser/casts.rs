@@ -94,10 +94,6 @@ pub(super) fn spelled(ty: &Type) -> &'static str {
         .map_or("this type", |(name, _)| name)
 }
 
-pub(super) fn is_scalar(ty: &Type) -> bool {
-    SCALARS.iter().any(|(_, scalar)| scalar == ty)
-}
-
 impl Parser {
     /// Any `as Type` after `value`. It binds tighter than every binary operator
     /// and looser than a unary one.
@@ -185,6 +181,9 @@ impl Parser {
                 type_arguments,
                 ..
             } => return self.scalar_result(name, type_arguments),
+            ExprKind::Block { tail, .. } if matches!(tail.kind, ExprKind::Call { .. }) => {
+                return self.scalar_type(tail);
+            }
             _ => return None,
         })
     }

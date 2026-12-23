@@ -9,6 +9,12 @@ use std::sync::Arc;
 use super::*;
 use crate::filesystem_provider::FileProvider;
 
+/// One single write larger than the output budget. The profiles whose inputs
+/// bound every slice keep it as an evaluation guard. A command-line program
+/// can build a longer text, so there it is the failure of the appends.
+pub(super) const STDOUT_OVER_BUDGET: &str = "stdout transcript exceeds verified capacity";
+pub(super) const OUTPUT_OVER_BUDGET: &str = "combined command transcript exceeds verified capacity";
+
 /// The settled result of one command-line invocation. Both transcripts are
 /// empty unless `main` returned.
 pub(crate) struct SourceCommandEvaluation {
@@ -141,6 +147,11 @@ pub(crate) fn evaluate_resolved_source_command(
             "command-line entry returned a non-i64 value".to_owned(),
         ),
         Err(Flow::Failure(status)) => ResolvedEvaluationOutcome::LanguageFailure(status),
+        Err(Flow::Guard(STDOUT_OVER_BUDGET | OUTPUT_OVER_BUDGET)) => {
+            ResolvedEvaluationOutcome::LanguageFailure(normalize_command_output(
+                crate::command_io_ops::OUTPUT_CAPACITY_EXCEEDED,
+            ))
+        }
         Err(Flow::Exhausted) => ResolvedEvaluationOutcome::FuelExhausted,
         Err(Flow::DepthExceeded) => ResolvedEvaluationOutcome::CallDepthExceeded,
         Err(Flow::Cancelled { .. }) => ResolvedEvaluationOutcome::GuardError(

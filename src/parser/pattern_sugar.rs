@@ -26,6 +26,28 @@ impl Parser {
             .is_some_and(|token| token.kind == *kind)
     }
 
+    /// Bounded While-Loops v1: `while <condition> { <body> }`. The condition
+    /// excludes record literals exactly like `if` conditions; the body is an
+    /// ordinary block whose discarded value is checked by the verifier.
+    pub(super) fn while_statement(&mut self) -> Result<Statement, Diagnostic> {
+        if self.at_loop() {
+            return self.loop_statement();
+        }
+        let start = self.keyword("while")?.span;
+        // Each pass evaluates the condition again.
+        let outer = self.strings.enter_loop(self.cursor);
+        let condition = self.expression_with_record_literals(0, false);
+        self.strings.loop_start = outer;
+        let condition = condition?;
+        let body = self.loop_body("`while` body")?;
+        let span = start.merge(body.span);
+        Ok(Statement::While {
+            condition: Box::new(condition),
+            body: Box::new(body),
+            span,
+        })
+    }
+
     /// `loop { body }` is `while true { body }`.
     pub(super) fn loop_statement(&mut self) -> Result<Statement, Diagnostic> {
         let start = self.bump().span;

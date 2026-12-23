@@ -30,6 +30,7 @@ _MESSAGES = {
     "SPX-LINT007": "No contracts declared. Consider specifying the expected result.",
     "SPX-LINT008": "Preconditions alone leave the result unspecified. Consider an ensures clause.",
     "SPX-LINT009": "A literal true contract imposes no constraint. Review this clause.",
+    "SPX-LINT010": "Environment text reaches an output. Check whether the value may be shown.",
     "SPX-LINT-INCOMPLETE": "Lint coverage is incomplete. Check skipped functions and implicit IDs.",
     "SPX-LINT-UNAVAILABLE": "Checked lint unavailable. Review this snapshot with the standalone compiler.",
 }
@@ -75,6 +76,12 @@ def _subject(code, subject, raw, owner):
             raw == b"true"
             or (raw.startswith(b"(") and raw.endswith(b")") and b"true" in raw)
         )
+    elif code == "SPX-LINT010":
+        require(
+            re.fullmatch(
+                r"env_(?:name|value)_utf8(?:\+env_value_utf8)? to [a-z_]+", subject
+            )
+        )
     elif code in ("SPX-LINT007", "SPX-LINT008"):
         require(owner["persistent"] and raw != b"main")
         require(subject == ("contract" if code == "SPX-LINT007" else "ensures"))
@@ -111,7 +118,7 @@ def _validate(raw, source, index):
     for finding in findings:
         _fields(finding, "code function subject start end line")
         code, key, subject = finding["code"], finding["function"], finding["subject"]
-        require(type(code) is str and re.fullmatch(r"SPX-LINT00[1-9]", code))
+        require(type(code) is str and re.fullmatch(r"SPX-LINT0(?:0[1-9]|10)", code))
         require(
             type(key) is str and key in functions and type(subject) is str and subject
         )

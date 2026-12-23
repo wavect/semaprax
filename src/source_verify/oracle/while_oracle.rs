@@ -372,7 +372,7 @@ pub(in crate::source_verify) fn reject_with_scratch(
                         program,
                         "SPX-T252",
                         format!(
-                            "call `{name}` is not admitted in loop bodies; use scalar/text signatures with read-only input effects. For output, build one string in the loop and write it once afterwards"
+                            "call `{name}` is not admitted in loop bodies; use scalar/text signatures whose effects only read arguments, files or the environment, or write stdout or stderr"
                         ),
                         expression.span,
                     ));

@@ -58,7 +58,8 @@ all staged String argument drops to the existing 262,144 cleanup-action bound.
 The browser host recognizes that exact private import in the authenticated
 module and admits up to 64 live owned byte entries for this selected shape, so
 all 32 owned fields and the worker's scratch owners fit. Earlier modules keep
-their 16-entry host bound. An explicit smaller host limit remains a checked
+their 16-entry host bound, and a program that can hold more values gets a
+[derived limit](WASM-SCALAR-EXPORTS-V1.md#live-owned-values). An explicit smaller host limit remains a checked
 resource policy and can trigger `semaprax.string-format.v1/1` after commit.
 
 The first admission is monomorphic ordinary functions, including blocks,

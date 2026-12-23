@@ -19,6 +19,9 @@ pub(crate) fn execute_held(
     )
     .map_err(|error| report(&[error], options.json))?;
     if let Some(selection) = &options.test_selection {
+        if !selection.affected_by.is_empty() {
+            return execute_affected(manifest_path, selection, options, &execution_options);
+        }
         let (output, passed) = project::with_authenticated_project(manifest_path, |snapshot| {
             let (mut output, passed) = snapshot.select_test_cases(
                 &selection.cases,
@@ -157,7 +160,10 @@ pub(crate) fn execute_held(
                         semaprax::interpreter::CALL_DEPTH_HELP
                     ),
                 };
-                eprint!("{line}\n{}", failure_text(execution.failure()));
+                eprint!(
+                    "{line}\n{}",
+                    failure_text(execution.failure(), execution.fault())
+                );
             }
             Err(1)
         }
@@ -169,6 +175,68 @@ pub(crate) fn execute_held(
             result
         }
         _ => unreachable!("validated project execution command"),
+    }
+}
+
+/// `test --affected-by`: run the named cases that can reach a target, or the
+/// whole suite when cases cannot stand for it. Stderr counts what was left out.
+fn execute_affected(
+    manifest_path: &Path,
+    selection: &super::execution::TestSelection,
+    options: &super::execution::ExecutionOptions,
+    execution_options: &project::ProjectExecutionOptions,
+) -> Result<(), u8> {
+    let outcome = project::with_authenticated_project(manifest_path, |snapshot| {
+        let revision = snapshot.retain_revision();
+        if let Some(expected) = &selection.revision {
+            // Refuses a stale revision before anything is evaluated.
+            revision.select_test_cases(&[], Some(expected), execution_options)?;
+        }
+        let affected = revision.affected_test_cases(&selection.affected_by)?;
+        if let Some(reason) = affected.whole_suite {
+            eprintln!("affected: the whole suite runs and 0 test cases are left out: {reason}");
+            let execution = snapshot.execute_test(execution_options)?;
+            return Ok(Err(execution));
+        }
+        eprintln!(
+            "affected: {} of {} test cases selected, {} left out",
+            affected.cases.len(),
+            affected.available,
+            affected.available - affected.cases.len()
+        );
+        let (mut output, passed) =
+            revision.run_affected_test_cases(&affected.cases, execution_options)?;
+        if selection.lines || options.summary {
+            output = project_selection(
+                &output,
+                execution_options.max_bytes,
+                selection.lines,
+                options.summary,
+            )?;
+        }
+        Ok(Ok((output, passed)))
+    })
+    .map_err(|errors| {
+        let errors = super::manifest_hint::hint_missing_manifest(errors, manifest_path);
+        report(&errors, options.json)
+    })?;
+    match outcome {
+        Ok((output, passed)) => {
+            if !output.is_empty() {
+                println!("{output}");
+            }
+            if passed == Some(false) {
+                Err(1)
+            } else {
+                Ok(())
+            }
+        }
+        Err(execution) => {
+            if options.json {
+                println!("{}", execution.envelope());
+            }
+            report_test(&execution, options.json, options.summary)
+        }
     }
 }
 
@@ -289,7 +357,8 @@ fn skipped_note(skipped: &project::SkippedTestCase) -> String {
 
 /// The human test report. `main` and every named case must return zero; each
 /// failing closure is listed by stable identity with its outcome, and a
-/// contract failure adds the violated clause and the call's arguments.
+/// contract failure adds the violated clause and the call's arguments. Any
+/// other language failure adds the expression, its operands and its position.
 fn report_test(execution: &project::ProjectExecution, json: bool, summary: bool) -> Result<(), u8> {
     let main_failed = !matches!(
         execution.outcome(),
@@ -366,7 +435,7 @@ fn failure_report(
             "failed {}: {}\n{}{}",
             execution.stable_id(),
             outcome_text(execution.outcome()),
-            failure_text(execution.failure()),
+            failure_text(execution.failure(), execution.fault()),
             decision_text(execution.decision())
         ));
     }
@@ -375,7 +444,7 @@ fn failure_report(
             "failed {}: {}\n{}{}",
             case.stable_id(),
             outcome_text(case.outcome()),
-            failure_text(case.failure()),
+            failure_text(case.failure(), case.fault()),
             decision_text(case.decision())
         ));
     }
@@ -452,13 +521,26 @@ fn decision_text(decision: Option<&project::ProjectTestDecision>) -> String {
     report
 }
 
-/// Two indented lines naming the violated clause and the call's arguments, or
-/// nothing when the outcome carries no contract detail.
-fn failure_text(failure: Option<&project::ProjectContractFailure>) -> String {
+/// Indented lines naming the violated clause and the call's arguments, or the
+/// failing expression and its operands, or nothing without failure detail.
+fn failure_text(
+    failure: Option<&project::ProjectContractFailure>,
+    fault: Option<&project::ProjectRuntimeFault>,
+) -> String {
+    use super::super::source_execution::contract_detail;
     let Some(failure) = failure else {
-        return String::new();
+        return fault.map_or_else(String::new, |fault| {
+            contract_detail::fault_lines(
+                &fault.function_id,
+                fault.operands.as_deref(),
+                fault
+                    .source
+                    .as_ref()
+                    .map(|(path, located)| (path.as_str(), located)),
+            )
+        });
     };
-    super::super::source_execution::contract_detail::lines(
+    contract_detail::lines(
         failure.phase,
         &failure.clause,
         &failure.function_id,

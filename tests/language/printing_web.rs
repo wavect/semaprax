@@ -1,0 +1,451 @@
+//! Programs that print, in the real web package under Node: the interpreter
+//! and native C11 publish the bytes that a successful call returns (#2958).
+
+use super::owned_string_loops_v1::support::Fixture;
+use super::printing_programs::{main_with, printing, RECORDS, REPEATED};
+use crate::backend_tools::command_available;
+use semaprax::wasm::{self, internal_strings::build_toolkit_web_from_source};
+use serde_json::Value;
+use std::path::Path;
+use std::process::Command;
+
+/// Loads the published package as a Node program does, calls `ids` in order on
+/// one instance and prints one JSON line per outcome.
+const LOADER: &str = r#"import {readFile} from 'node:fs/promises';
+import {webcrypto} from 'node:crypto';
+if(globalThis.crypto===undefined)Object.defineProperty(globalThis,'crypto',{value:webcrypto});
+const {instantiate}=await import('./semaprax.js');
+const bytes=new Uint8Array(await readFile('./app.wasm'));
+const imports=WebAssembly.Module.imports(await WebAssembly.compile(bytes));
+if(imports.filter(item=>item.name==='output_write').length!==1)throw Error('output import');
+const api=await instantiate(bytes);
+const text=value=>value===undefined?null:new TextDecoder('utf-8',{fatal:true}).decode(value);
+for(const id of process.argv.slice(2)){
+  const {kind,value,domain,code,cause,stdout,stderr}=api.call(id);
+  console.log(JSON.stringify({kind,value:String(value),failure:domain===undefined?cause:`${domain} ${code}`,stdout:text(stdout),stderr:text(stderr)}));
+}
+"#;
+
+/// The page of the package with the few browser objects it uses. Submits the
+/// form and prints the transcript.
+const PAGE: &str = r#"import {readFile} from 'node:fs/promises';
+import {webcrypto} from 'node:crypto';
+if(globalThis.crypto===undefined)Object.defineProperty(globalThis,'crypto',{value:webcrypto});
+const found=new Map();
+const element=()=>({selectedIndex:0,on:{},append(){},replaceChildren(){},addEventListener(name,act){this.on[name]=act}});
+globalThis.document={createElement:element,querySelector(name){if(!found.has(name))found.set(name,element());return found.get(name)}};
+globalThis.fetch=async path=>new Response(await readFile(path));
+await import('./app.js');
+for(let wait=0;wait<500&&found.get('#call-form')===undefined;wait++)await new Promise(done=>setTimeout(done,10));
+found.get('#call-form').on.submit({preventDefault(){}});
+process.stdout.write(found.get('#transcript').textContent);
+"#;
+
+fn package<T>(source: &str, ids: &[&str], check: impl FnOnce(&Path) -> T) -> T {
+    let fixture = Fixture::new(source);
+    let output = fixture.root.join("web");
+    let ids: Vec<String> = ids.iter().map(|id| (*id).to_owned()).collect();
+    build_toolkit_web_from_source(&fixture.source, &output, &ids)
+        .unwrap_or_else(|errors| panic!("{errors:?}\n{source}"));
+    let result = check(&output);
+    std::fs::remove_dir_all(&output).unwrap();
+    fixture.cleanup();
+    result
+}
+
+fn node(directory: &Path, script: &str, arguments: &[&str]) -> String {
+    std::fs::write(directory.join("probe.mjs"), script).unwrap();
+    let output = Command::new("node")
+        .current_dir(directory)
+        .arg("probe.mjs")
+        .args(arguments)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout).unwrap()
+}
+
+/// The outcomes of calling `ids` in order on one instance.
+fn calls(source: &str, exports: &[&str], ids: &[&str]) -> Vec<Value> {
+    let lines = package(source, exports, |web| node(web, LOADER, ids));
+    lines
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect()
+}
+
+fn run(source: &str, native: bool) -> (Option<i32>, String, String) {
+    let output = crate::probes::run_cli(source, "printing-web", native);
+    (
+        output.status.code(),
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
+    )
+}
+
+fn engines() -> Vec<bool> {
+    let native = command_available("clang").then_some(true);
+    std::iter::once(false).chain(native).collect()
+}
+
+/// `main` prints the same bytes on every engine, and again on each call.
+fn prints(source: &str, value: i64, stdout: &str) {
+    for native in engines() {
+        // A program that may only print also prints the value of `main`.
+        assert_eq!(
+            run(source, native),
+            (Some(0), format!("{stdout}{value}\n"), String::new()),
+            "native={native}\n{source}"
+        );
+    }
+    if command_available("node") {
+        for outcome in calls(source, &["main"], &["main"; 3]) {
+            assert_eq!(outcome["kind"], "success", "{outcome}\n{source}");
+            assert_eq!(outcome["value"], value.to_string(), "{source}");
+            assert_eq!(outcome["stdout"], stdout, "{source}");
+            assert_eq!(outcome["stderr"], "", "{source}");
+        }
+    }
+}
+
+/// `main` fails the same way on every engine and publishes nothing.
+fn fails(source: &str, texts: [&str; 2], failure: &str) {
+    for native in engines() {
+        let (code, stdout, stderr) = run(source, native);
+        assert_eq!((code, stdout.as_str()), (Some(1), ""), "native={native}");
+        let text = texts[usize::from(native)];
+        assert!(stderr.contains(text), "native={native}: {stderr}");
+    }
+    if command_available("node") {
+        for outcome in calls(source, &["main"], &["main"; 3]) {
+            assert_eq!(outcome["failure"], failure, "{outcome}\n{source}");
+            assert_eq!(outcome["stdout"], Value::Null, "{source}");
+            assert_eq!(outcome["stderr"], Value::Null, "{source}");
+        }
+    }
+}
+
+fn lines(count: usize) -> String {
+    printing(&format!(
+        "    let line = \"{}\";\n    for i in 0..{count} {{\n        println(line);\n    }}\n    0",
+        "x".repeat(1023)
+    ))
+}
+
+const ARITHMETIC: [&str; 2] = ["semaprax.arithmetic.v1", "checked arithmetic failure"];
+const OVER_BUDGET: &str = "semaprax.command-output.v1";
+
+#[test]
+fn printed_lines_agree_on_every_engine() {
+    prints(&printing("    println(\"hi é\");\n    0"), 0, "hi é\n");
+    prints(
+        &printing("    println(\"one\");\n    println(\"two\");\n    println(\"\");\n    println(\"three\");\n    7"),
+        7,
+        "one\ntwo\n\nthree\n",
+    );
+    prints(
+        &main_with(
+            "process.stdout.write",
+            RECORDS,
+            "    let view = \"=\";\n    println(line(\"sum\", string_as_str(view), Point { x: 1, y: 2 }));\n    0",
+        ),
+        0,
+        "sum=3\n",
+    );
+    // A loop, writers called from `main`, and explicit writes of a named view.
+    prints(REPEATED, 0, "start\n0\n1\none2\na=1\nb=2\nlarge\ntotal 6\n");
+    // Array bytes are guest memory, not text.
+    prints(
+        &printing("    let bytes = [111u8, 107u8];\n    let view = array_as_slice(bytes);\n    let count = stdout_write(view);\n    0"),
+        0,
+        "ok",
+    );
+}
+
+#[test]
+fn the_output_budget_agrees_on_every_engine() {
+    let full = format!("{}\n", "x".repeat(1023)).repeat(64);
+    assert_eq!(full.len(), 65_536);
+    prints(&lines(64), 0, &full);
+    fails(&lines(65), [OVER_BUDGET; 2], "semaprax.command-output.v1 1");
+}
+
+#[test]
+fn a_failure_after_output_publishes_nothing_on_every_engine() {
+    let division = "    println(\"first\");\n    let zero = 0;\n    let bad = 1 / zero;\n    println(\"second\");\n    0";
+    fails(&printing(division), ARITHMETIC, "semaprax.arithmetic.v1 4");
+    let contract = printing("    println(\"first\");\n    1").replace(
+        "    uses { process.stdout.write }\n",
+        "    uses { process.stdout.write }\n    ensures result == 0\n",
+    );
+    fails(&contract, ["ensures"; 2], "semaprax.contract.v1 2");
+}
+
+/// Both channels share the budget, and the failing write may be on stderr.
+#[test]
+fn both_channels_leave_in_one_successful_call() {
+    let both = |text: &str| {
+        main_with(
+            "process.stderr.write, process.stdout.write",
+            "",
+            &format!("    let note = \"{text}\";\n    println(note);\n    println(note);\n    let bytes = str_as_bytes(string_as_str(note));\n    let count = stderr_write(bytes);\n    0"),
+        )
+    };
+    let (small, large) = (both("e"), both(&"e".repeat(30_000)));
+    for native in engines() {
+        assert_eq!(
+            run(&small, native),
+            (Some(0), "e\ne\n".to_owned(), "e".to_owned())
+        );
+    }
+    if command_available("node") {
+        for outcome in calls(&small, &["main"], &["main"; 2]) {
+            assert_eq!(outcome["stdout"], "e\ne\n");
+            assert_eq!(outcome["stderr"], "e");
+        }
+    }
+    fails(&large, [OVER_BUDGET; 2], "semaprax.command-output.v1 1");
+}
+
+/// A single write has no failure exit in the cleanup plan, yet it fails like
+/// repeated ones, releases its owners and leaves the module usable.
+#[test]
+fn one_text_over_the_limit_fails_on_every_engine() {
+    let long = |count: usize| {
+        printing(&format!(
+            "    let mut text = \"\";\n    for i in 0..{count} {{\n        text += \"{}\";\n    }}\n    text += \"{}\";\n    println(text);\n    0",
+            "x".repeat(1024),
+            "y".repeat(1023)
+        ))
+    };
+    prints(
+        &long(63),
+        0,
+        &format!("{}{}\n", "x".repeat(63 * 1024), "y".repeat(1023)),
+    );
+    let over = long(63).replace("println(text)", "text += \"z\";\n    println(text)");
+    let status = "semaprax.command-output.v1 1";
+    fails(&over, [OVER_BUDGET; 2], status);
+    fails(
+        &long(100).replace("    0\n", "    string_len(text)\n"),
+        [OVER_BUDGET; 2],
+        status,
+    );
+    // An explicit write, on either channel, beside another live owner.
+    for (permit, call) in [
+        ("process.stdout.write", "stdout_write"),
+        ("process.stderr.write, process.stdout.write", "stderr_write"),
+    ] {
+        let source = main_with(
+            permit,
+            "",
+            &format!("    let kept = \"kept\";\n    let mut text = \"\";\n    for i in 0..70 {{\n        text += \"{}\";\n    }}\n    let count = {call}(str_as_bytes(string_as_str(text)));\n    string_len(kept)", "x".repeat(1024)),
+        );
+        fails(&source, [OVER_BUDGET; 2], status);
+    }
+    // A long text that is not written is an ordinary value.
+    let unwritten = long(100).replace(
+        "println(text);\n    0",
+        "println(\"ok\");\n    string_len(text)",
+    );
+    prints(&unwritten, 100 * 1024 + 1023, "ok\n");
+}
+
+/// Statements that build `text` with exactly `length` bytes by doubling it.
+fn sized(length: usize) -> String {
+    let doublings = length.ilog2();
+    format!(
+        "    let mut text = \"x\";\n    for i in 0..{doublings} {{\n        let twin = string_from_str(string_as_str(text));\n        text += twin;\n    }}\n    text += \"{}\";\n",
+        "x".repeat(length - (1 << doublings))
+    )
+}
+
+/// Every size a program can build ends in a checked outcome (#2977).
+#[test]
+fn every_text_size_ends_with_a_status_on_every_engine() {
+    let both = "process.stderr.write, process.stdout.write";
+    for (permit, call, newline) in [
+        ("process.stdout.write", "println(text);", 1),
+        (
+            "process.stdout.write",
+            "let count = stdout_write(str_as_bytes(string_as_str(text)));",
+            0,
+        ),
+        (
+            both,
+            "let count = stderr_write(str_as_bytes(string_as_str(text)));",
+            0,
+        ),
+    ] {
+        let program =
+            |length| main_with(permit, "", &format!("{}    {call}\n    0", sized(length)));
+        let exact = program(65_536 - newline);
+        let written = "x".repeat(65_536 - newline) + &"\n".repeat(newline);
+        if permit == both {
+            for native in engines() {
+                let expected = (Some(0), String::new(), written.clone());
+                assert_eq!(run(&exact, native), expected, "native={native}");
+            }
+            if command_available("node") {
+                let outcome = &calls(&exact, &["main"], &["main"])[0];
+                assert_eq!(outcome["stderr"], written);
+            }
+        } else {
+            prints(&exact, 0, &written);
+        }
+        for length in [65_537 - newline, 1 << 20, 1 << 21] {
+            fails(
+                &program(length),
+                [OVER_BUDGET; 2],
+                "semaprax.command-output.v1 1",
+            );
+        }
+    }
+    // Reading a long text as bytes is not a write.
+    let read = "    let view = string_as_str(text);\n    let bytes = str_as_bytes(view);\n    println(\"ok\");\n    i64_from_usize(byte_len(bytes))";
+    prints(
+        &printing(&format!("{}{read}", sized(1 << 21))),
+        1 << 21,
+        "ok\n",
+    );
+}
+
+/// The bytes of a text in a list have no limit of their own either.
+#[test]
+fn a_long_list_element_ends_with_a_status() {
+    for (length, over) in [(65_536, false), (1 << 18, true)] {
+        let source = printing(&format!(
+            "{}    let rows: Vec<string> = [text];\n    let count = stdout_write(str_as_bytes(rows[0usize]));\n    0",
+            sized(length)
+        ));
+        for native in engines() {
+            let (code, stdout, stderr) = run(&source, native);
+            assert_eq!(code, Some(i32::from(over)), "native={native}: {stderr}");
+            assert_eq!(stdout.is_empty(), over, "native={native}");
+            assert_eq!(
+                stderr.contains(OVER_BUDGET),
+                over,
+                "native={native}: {stderr}"
+            );
+        }
+    }
+}
+
+/// One instance keeps no byte of an earlier call, whether it succeeded,
+/// failed in the source or exceeded the budget.
+#[test]
+fn one_instance_starts_every_call_with_empty_output() {
+    if !command_available("node") {
+        return;
+    }
+    let source = main_with(
+        "process.stdout.write",
+        &format!(
+            "@id(\"p.fail\")\nfn fail(zero: i64) -> i64\n    uses {{ process.stdout.write }}\n{{\n    println(\"lost\");\n    1 / zero\n}}\n\n@id(\"p.divide\")\nfn divide() -> i64\n    uses {{ process.stdout.write }}\n{{\n    fail(0)\n}}\n\n@id(\"p.over\")\nfn over() -> bool\n    uses {{ process.stdout.write }}\n{{\n    let line = \"{}\";\n    for i in 0..70 {{\n        println(line);\n    }}\n    true\n}}\n\n",
+            "x".repeat(1023)
+        ),
+        "    println(\"kept\");\n    println(string_from_i64(2));\n    0",
+    );
+    let order = ["main", "p.divide", "main", "p.over", "main", "main"];
+    let found = calls(&source, &["main", "p.divide", "p.over"], &order);
+    let found: Vec<_> = found
+        .iter()
+        .map(|outcome| outcome["stdout"].as_str().or(outcome["failure"].as_str()))
+        .collect();
+    let kept = Some("kept\n2\n");
+    assert_eq!(
+        found,
+        [
+            kept,
+            Some("semaprax.arithmetic.v1 4"),
+            kept,
+            Some("semaprax.command-output.v1 1"),
+            kept,
+            kept
+        ]
+    );
+}
+
+#[test]
+fn the_package_page_shows_the_output_of_a_call() {
+    let source = main_with(
+        "process.stderr.write, process.stdout.write",
+        "",
+        "    println(\"out\");\n    println(\"more\");\n    let note = \"err\";\n    let bytes = str_as_bytes(string_as_str(note));\n    let count = stderr_write(bytes);\n    3",
+    );
+    package(&source, &["main"], |web| {
+        let read = |name: &str| std::fs::read_to_string(web.join(name)).unwrap();
+        let capabilities = "\"capabilities\":[\"process.stderr.write\",\"process.stdout.write\"]";
+        assert!(read("semaprax.manifest.json").contains(capabilities));
+        assert!(read("semaprax.internal-strings.json").contains(capabilities));
+        let declarations = read("semaprax.d.ts");
+        assert!(declarations.contains("stdout: Uint8Array; stderr: Uint8Array"));
+        assert!(declarations.contains("'semaprax.command-output.v1'"));
+        if command_available("node") {
+            assert_eq!(
+                node(web, PAGE, &[]),
+                "err\nout\nmore\n{\n  \"kind\": \"success\",\n  \"value\": \"3\"\n}"
+            );
+        }
+    });
+}
+
+/// Packages without this entry refuse the program and name the one that has
+/// it; effects outside the profile stay refused by name.
+#[test]
+fn refused_packages_name_the_profile_that_prints() {
+    let source = printing("    println(\"hi\");\n    0");
+    let program = semaprax::parse(&source, Path::new("printing.spx")).unwrap();
+    let fixture = Fixture::new(&source);
+    let output = fixture.root.join("refused");
+    let exports = ["main".to_owned()];
+    for error in [
+        wasm::build_web(&program, &output).unwrap_err(),
+        wasm::build_web_with_scalar_exports(&program, &output, &exports).unwrap_err(),
+    ] {
+        assert_eq!(error.code, "SPX-W116");
+        let help = error.help.unwrap();
+        assert!(
+            help.contains("--profile text-toolkit-v1 --export"),
+            "{help}"
+        );
+    }
+    assert!(!output.exists());
+    fixture.cleanup();
+
+    // Each stays refused before any module exists.
+    for (permits, body, help) in [
+        (
+            "process.args.read, process.stdout.write",
+            "    let count = args_len();\n    println(\"hi\");\n    0",
+            Some("`process.args.read`"),
+        ),
+        (
+            "process.stdout.write",
+            "    let fixed = str\"static\";\n    println(fixed);\n    0",
+            None,
+        ),
+        (
+            "process.stdout.write",
+            "    let names: Vec<string> = vec_of<string>(\"a\", \"b\");\n    println(vec_str_at(names, 1usize));\n    0",
+            None,
+        ),
+    ] {
+        let source = main_with(permits, "", body);
+        let program = semaprax::parse(&source, Path::new("printing.spx")).unwrap();
+        let error = wasm::internal_strings::emit_text_toolkit_module(
+            &program,
+            &exports,
+            Default::default(),
+        )
+        .unwrap_err();
+        assert_eq!(error.code, "SPX-W111", "{error:?}");
+        if let Some(part) = help {
+            assert!(error.help.unwrap().contains(part), "{source}");
+        }
+    }
+}

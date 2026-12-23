@@ -147,3 +147,30 @@ failure or exhausted fuel counts as a failure and exits 1. Selected
 summaries accept `--if-revision` and omit unrelated skipped helpers.
 The full report remains available through JSON. Summary cannot be combined
 with `--list`, `--json`, `--lines`, `--brief` or a native target.
+
+## Run what a change can reach
+
+```sh
+semaprax test --affected-by calculator.add --summary
+```
+
+`--affected-by <stable-id>` (up to 64 times) runs the named cases that can
+reach any of the declarations. Reachability uses the call index of
+`query --called-by` and impact over the linked test closure, and also follows
+everything a function or type mentions: signature and value types, constants,
+contracts, record invariants, function values and imports from other modules.
+A field or case stands for its type; a type or interface includes its methods
+and members.
+
+Stderr says how many cases were left out. Stdout keeps the existing shapes:
+`--lines` rows by default, `--summary`, or the `--json`
+`semaprax.project-test-selection.v1` record. With no case to run, the record
+has `selected` 0 and `passed` true.
+
+The whole suite runs, with the ordinary `semaprax test` output, when cases
+cannot stand for it: the suite `main` reaches a target without going through a
+named case (including a module without cases), or the declaration kind is not
+tracked, such as a protocol or implementation. An identity that no
+declaration has is `SPX-F117` and names the nearest stable ID. The option does
+not combine with `--case`, `--list`, `--lines`, `--brief`, `--coverage` or a
+native target. The owning gate is `project::developer_loop::affected`.

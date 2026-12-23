@@ -10,7 +10,7 @@
 //! the iteration ends. A consumed or returned `Vec<string>` settles the same way: its
 //! elements and buffer are one owner in the region. Exact compiler-owned
 //! Copy-scalar Vec parameters may be borrowed without transferring their
-//! owner. Declared read-only input effects are allowed. A consumed outer
+//! owner. Declared read-only input effects and output effects are allowed. A consumed outer
 //! binding still changes ownership liveness inside the loop and keeps its
 //! existing diagnostic. Calls of generic functions repeat only when nothing
 //! owned crosses them.
@@ -88,7 +88,10 @@ pub(crate) fn resolved_renewal_view(ty: &ResolvedType) -> bool {
     matches!(ty, ResolvedType::SliceU8 | ResolvedType::Str)
 }
 
-/// User loop calls may repeat only these already-declared read authorities.
+/// User loop calls may repeat only these already-declared authorities: reads,
+/// and writes of the staged stdout and stderr. The capacity analysis still
+/// refuses a repeated `stdout_write`/`stderr_write`, which cannot fail; only
+/// the appends, whose runtime checks the whole invocation, may repeat.
 /// The normal effect checker still requires the caller and module to grant
 /// each effect; this predicate does not confer authority.
 pub(crate) fn effects_admitted(effects: &[String]) -> bool {
@@ -99,6 +102,8 @@ pub(crate) fn effects_admitted(effects: &[String]) -> bool {
                 | crate::filesystem_ops::READ_EFFECT
                 | crate::environment_ops::EFFECT
                 | crate::clock_ops::EFFECT
+                | crate::host_io_ops::STDOUT_WRITE_EFFECT
+                | crate::command_io_ops::STDERR_WRITE_EFFECT
         )
     })
 }

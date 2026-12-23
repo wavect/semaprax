@@ -151,27 +151,10 @@ impl PlanBuilder<'_> {
     ) -> Result<Vec<FinalizeAction>, Diagnostic> {
         let storages: BTreeSet<_> = regions
             .iter()
-            .flat_map(|region| self.regions[region.0 as usize].slots.iter().cloned())
+            .flat_map(|region| &self.regions[region.0 as usize].slots)
             .collect();
-        let finalizers = self.finalizers_for(state, |place| storages.contains(&place.storage));
+        let finalizers = self.leave_storages(state, &storages);
         self.require_completed_lexical_finalizers(&finalizers)?;
-
-        let flags = state
-            .live_order
-            .iter()
-            .chain(
-                state
-                    .conditional_variants
-                    .iter()
-                    .flat_map(|variant| variant.cases.iter().flat_map(|(_, flags)| flags)),
-            )
-            .filter(|flag| storages.contains(&self.leaves[flag].place.storage))
-            .copied()
-            .collect();
-        state.remove(&flags);
-        state
-            .conditional_variants
-            .retain(|variant| !storages.contains(&variant.root.storage));
         Ok(finalizers)
     }
 

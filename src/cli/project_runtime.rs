@@ -5,6 +5,8 @@ use std::path::Path;
 use semaprax::diagnostic::Diagnostic;
 use semaprax::project;
 
+use super::super::declared_tests;
+
 pub(crate) fn execute_held(
     command: &str,
     manifest_path: &Path,
@@ -19,6 +21,9 @@ pub(crate) fn execute_held(
     )
     .map_err(|error| report(&[error], options.json))?;
     if let Some(selection) = &options.test_selection {
+        if !selection.affected_by.is_empty() {
+            return execute_affected(manifest_path, selection, options, &execution_options);
+        }
         let (output, passed) = project::with_authenticated_project(manifest_path, |snapshot| {
             let (mut output, passed) = snapshot.select_test_cases(
                 &selection.cases,
@@ -49,74 +54,93 @@ pub(crate) fn execute_held(
         };
     }
     let mut needed_steps = None;
-    let (execution, command_note, coverage) =
-        project::with_authenticated_project(manifest_path, |snapshot| {
-            let command_note = if command == "run"
-                && matches!(
-                    snapshot.manifest().project_profile(),
-                    project::ProjectProfile::UsefulDataCommandV2
-                        | project::ProjectProfile::LanguageCommandIoV1
-                        | project::ProjectProfile::StdinStreamCommandIoV1
-                        | project::ProjectProfile::StdinStreamCommandIoV2
-                        | project::ProjectProfile::StdinStreamTextCommandIoV1
-                        | project::ProjectProfile::StdinStreamDataCommandIoV1
-                        | project::ProjectProfile::StdinStreamDataCommandIoV2
-                        | project::ProjectProfile::StdinStreamOwnedDataCommandIoV1
-                        | project::ProjectProfile::StdinStreamCollectionRecordCommandIoV1
-                        | project::ProjectProfile::StdinStreamNestedOutcomeCommandIoV1
-                        | project::ProjectProfile::LineCommandIoV1
-                        | project::ProjectProfile::NetworkCommandIoV1
-                        | project::ProjectProfile::HttpsCommandIoV1
-                ) {
-                snapshot.manifest().command().map(|command_id| {
-                    (
-                        snapshot.entry_program().entrypoint.as_str().to_owned(),
-                        command_id.to_owned(),
-                        snapshot.manifest().project_profile().is_stdin_stream(),
-                    )
-                })
-            } else {
-                None
-            };
-            if options.coverage {
-                let (execution, coverage) = snapshot.retain_revision().execute_test_with_coverage(
-                    &execution_options,
-                    options.max_bytes.unwrap_or(project::DEFAULT_COVERAGE_BYTES),
+    let mut declared = Vec::new();
+    let completed = project::with_authenticated_project(manifest_path, |snapshot| {
+        if command == "test" && !options.coverage {
+            if let Some(tests) = snapshot.declared_tests()? {
+                declared = declared_tests::run(
+                    snapshot.test_program(),
+                    tests,
+                    options.max_steps,
+                    None,
+                    snapshot.root(),
+                    |detail| {
+                        let (failure, fault) = snapshot.declared_test_detail(detail);
+                        failure_text(failure.as_ref(), fault.as_ref())
+                    },
                 )?;
-                return Ok((execution, command_note, Some(coverage)));
+                return Ok(None);
             }
-            let execution = match command {
-                "run" => snapshot.execute_entry(&execution_options),
-                "test" => snapshot.execute_test(&execution_options),
-                _ => unreachable!("validated project execution command"),
-            }?;
-            // An entry run is effect-free and deterministic: measure what it needs.
-            if command == "run"
-                && !options.json
-                && matches!(
-                    execution.outcome(),
-                    project::ProjectExecutionOutcome::FuelExhausted
+        }
+        let command_note = if command == "run"
+            && matches!(
+                snapshot.manifest().project_profile(),
+                project::ProjectProfile::UsefulDataCommandV2
+                    | project::ProjectProfile::LanguageCommandIoV1
+                    | project::ProjectProfile::StdinStreamCommandIoV1
+                    | project::ProjectProfile::StdinStreamCommandIoV2
+                    | project::ProjectProfile::StdinStreamTextCommandIoV1
+                    | project::ProjectProfile::StdinStreamDataCommandIoV1
+                    | project::ProjectProfile::StdinStreamDataCommandIoV2
+                    | project::ProjectProfile::StdinStreamOwnedDataCommandIoV1
+                    | project::ProjectProfile::StdinStreamCollectionRecordCommandIoV1
+                    | project::ProjectProfile::StdinStreamNestedOutcomeCommandIoV1
+                    | project::ProjectProfile::LineCommandIoV1
+                    | project::ProjectProfile::NetworkCommandIoV1
+                    | project::ProjectProfile::HttpsCommandIoV1
+            ) {
+            snapshot.manifest().command().map(|command_id| {
+                (
+                    snapshot.entry_program().entrypoint.as_str().to_owned(),
+                    command_id.to_owned(),
+                    snapshot.manifest().project_profile().is_stdin_stream(),
                 )
-            {
-                if let Some(steps) = super::step_budget::measurement(execution_options.max_steps) {
-                    let limits =
-                        project::ProjectExecutionOptions::new(execution_options.max_bytes, steps)
-                            .map_err(|error| vec![error])?;
-                    let measured = semaprax::interpreter::observation::unobserved(|| {
-                        snapshot.execute_entry(&limits)
-                    })?;
-                    needed_steps = Some(match measured.outcome() {
-                        project::ProjectExecutionOutcome::FuelExhausted => Err(steps),
-                        _ => Ok(measured.steps_used()),
-                    });
-                }
+            })
+        } else {
+            None
+        };
+        if options.coverage {
+            let (execution, coverage) = snapshot.retain_revision().execute_test_with_coverage(
+                &execution_options,
+                options.max_bytes.unwrap_or(project::DEFAULT_COVERAGE_BYTES),
+            )?;
+            return Ok(Some((execution, command_note, Some(coverage))));
+        }
+        let execution = match command {
+            "run" => snapshot.execute_entry(&execution_options),
+            "test" => snapshot.execute_test(&execution_options),
+            _ => unreachable!("validated project execution command"),
+        }?;
+        // An entry run is effect-free and deterministic: measure what it needs.
+        if command == "run"
+            && !options.json
+            && matches!(
+                execution.outcome(),
+                project::ProjectExecutionOutcome::FuelExhausted
+            )
+        {
+            if let Some(steps) = super::step_budget::measurement(execution_options.max_steps) {
+                let limits =
+                    project::ProjectExecutionOptions::new(execution_options.max_bytes, steps)
+                        .map_err(|error| vec![error])?;
+                let measured = semaprax::interpreter::observation::unobserved(|| {
+                    snapshot.execute_entry(&limits)
+                })?;
+                needed_steps = Some(match measured.outcome() {
+                    project::ProjectExecutionOutcome::FuelExhausted => Err(steps),
+                    _ => Ok(measured.steps_used()),
+                });
             }
-            Ok((execution, command_note, None))
-        })
-        .map_err(|errors| {
-            let errors = super::manifest_hint::hint_missing_manifest(errors, manifest_path);
-            report(&errors, options.json)
-        })?;
+        }
+        Ok(Some((execution, command_note, None)))
+    })
+    .map_err(|errors| {
+        let errors = super::manifest_hint::hint_missing_manifest(errors, manifest_path);
+        report(&errors, options.json)
+    })?;
+    let Some((execution, command_note, coverage)) = completed else {
+        return declared_tests::publish(&declared, options);
+    };
 
     if !options.json {
         if let Some((entry_id, command_id, streaming)) = command_note {
@@ -172,6 +196,68 @@ pub(crate) fn execute_held(
             result
         }
         _ => unreachable!("validated project execution command"),
+    }
+}
+
+/// `test --affected-by`: run the named cases that can reach a target, or the
+/// whole suite when cases cannot stand for it. Stderr counts what was left out.
+fn execute_affected(
+    manifest_path: &Path,
+    selection: &super::execution::TestSelection,
+    options: &super::execution::ExecutionOptions,
+    execution_options: &project::ProjectExecutionOptions,
+) -> Result<(), u8> {
+    let outcome = project::with_authenticated_project(manifest_path, |snapshot| {
+        let revision = snapshot.retain_revision();
+        if let Some(expected) = &selection.revision {
+            // Refuses a stale revision before anything is evaluated.
+            revision.select_test_cases(&[], Some(expected), execution_options)?;
+        }
+        let affected = revision.affected_test_cases(&selection.affected_by)?;
+        if let Some(reason) = affected.whole_suite {
+            eprintln!("affected: the whole suite runs and 0 test cases are left out: {reason}");
+            let execution = snapshot.execute_test(execution_options)?;
+            return Ok(Err(execution));
+        }
+        eprintln!(
+            "affected: {} of {} test cases selected, {} left out",
+            affected.cases.len(),
+            affected.available,
+            affected.available - affected.cases.len()
+        );
+        let (mut output, passed) =
+            revision.run_affected_test_cases(&affected.cases, execution_options)?;
+        if selection.lines || options.summary {
+            output = project_selection(
+                &output,
+                execution_options.max_bytes,
+                selection.lines,
+                options.summary,
+            )?;
+        }
+        Ok(Ok((output, passed)))
+    })
+    .map_err(|errors| {
+        let errors = super::manifest_hint::hint_missing_manifest(errors, manifest_path);
+        report(&errors, options.json)
+    })?;
+    match outcome {
+        Ok((output, passed)) => {
+            if !output.is_empty() {
+                println!("{output}");
+            }
+            if passed == Some(false) {
+                Err(1)
+            } else {
+                Ok(())
+            }
+        }
+        Err(execution) => {
+            if options.json {
+                println!("{}", execution.envelope());
+            }
+            report_test(&execution, options.json, options.summary)
+        }
     }
 }
 

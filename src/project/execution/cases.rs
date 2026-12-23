@@ -149,7 +149,7 @@ pub(super) enum CaseRun {
 }
 
 /// Project the interpreter's frame detail onto the retained sources.
-pub(super) fn contract_failure(
+pub(in crate::project) fn contract_failure(
     snapshot: &ProjectRevision,
     detail: &ContractFailureDetail,
 ) -> ProjectContractFailure {
@@ -162,6 +162,17 @@ pub(super) fn contract_failure(
                 .sources
                 .iter()
                 .find(|source| source.path() == function.path)
+        })
+        .or_else(|| {
+            // A record clause fails in the synthesized `#invariant` function.
+            // No other module can import that record, so one source names it.
+            let record = detail.function_id.strip_suffix("#invariant")?;
+            let attribute = format!("@id(\"{record}\")");
+            let mut declaring = snapshot
+                .sources
+                .iter()
+                .filter(|source| source.source().contains(&attribute));
+            declaring.next().filter(|_| declaring.next().is_none())
         })
         .and_then(|source| source.source().get(span.start..span.end))
         .map(|text| text.trim().to_owned())
@@ -186,7 +197,7 @@ pub(super) fn contract_failure(
 }
 
 /// Project the interpreter's fault detail onto the retained sources.
-pub(super) fn runtime_fault(
+pub(in crate::project) fn runtime_fault(
     snapshot: &ProjectRevision,
     detail: &RuntimeFaultDetail,
 ) -> ProjectRuntimeFault {

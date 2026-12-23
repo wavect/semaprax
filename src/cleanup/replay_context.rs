@@ -71,16 +71,14 @@ pub(crate) trait ReplayContext {
         instance: Option<&FunctionInstanceId>,
     ) -> Option<&ResolvedFunction> {
         match instance {
-            None => self
-                .functions()
-                .iter()
-                .find(|function| function.id == *callee),
-            Some(id) => self
-                .function_instances()
-                .iter()
-                .find(|candidate| candidate.id == *id && candidate.template == *callee)
-                .map(|candidate| &candidate.function),
+            None => crate::program_scope::function(self.functions(), callee),
+            Some(id) => {
+                crate::program_scope::function_instance(self.function_instances(), id, callee)
+            }
         }
+    }
+    fn type_declaration(&self, id: &DeclarationId) -> Option<&ResolvedTypeDeclaration> {
+        crate::program_scope::type_declaration(self.types(), id)
     }
 }
 impl ReplayContext for ResolvedProgram {

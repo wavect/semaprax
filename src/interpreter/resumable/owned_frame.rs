@@ -188,7 +188,7 @@ pub(crate) fn admit_owned_frame_argument(
 fn scalar_valid(ty: &ResolvedType, value: &ArgumentValue) -> bool {
     if matches!(
         value,
-        ArgumentValue::BorrowedStr(_) | ArgumentValue::BorrowedSlice(_)
+        ArgumentValue::BorrowedStr(_) | ArgumentValue::BorrowedSlice(_) | ArgumentValue::ListI64(_)
     ) {
         return false;
     }

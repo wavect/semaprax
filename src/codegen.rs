@@ -35,9 +35,11 @@ mod native_cleanup_emit;
 mod native_clock;
 mod native_command;
 mod native_command_io;
+mod native_declared_inputs;
 pub use native_command_io::{
     emit_hir_c_with_line_command_frames, emit_hir_c_with_line_command_policy,
 };
+pub(crate) use native_declared_inputs::emit_hir_c_with_declared_inputs;
 #[cfg(test)]
 mod native_conformance;
 #[cfg(test)]
@@ -57,6 +59,7 @@ mod native_selected_file_command;
 #[cfg(any(test, feature = "unstable-native-host-internal"))]
 mod native_settlement_derivation;
 mod native_source_command;
+pub use native_source_command::emit_c_with_source_command;
 mod native_source_resource_command;
 #[cfg_attr(
     not(test),
@@ -207,21 +210,6 @@ pub fn emit_c_with_stdout_transcript(program: &Program) -> Result<String, Diagno
         NativeOutputProfile::StdoutTranscript,
         None,
     )
-}
-
-/// Resolve source and emit a single-file command-line program
-/// (`docs/TEXT-TOOLKIT-V1.md`): a process whose `main` receives argv, stages
-/// stdout and stderr, reads text files below the invocation directory when it
-/// permits `fs.read`, and exits with `main`'s result. A program that permits
-/// only `process.stdout.write` prints that result after its output instead.
-pub fn emit_c_with_source_command(program: &Program) -> Result<String, Diagnostic> {
-    let resolved = hir::resolve(program).map_err(first_backend_diagnostic)?;
-    crate::source_command::validate_single_file_authority(&resolved)?;
-    reject_native_rust_for_native(&resolved)?;
-    let labels = contract_labels(program, &resolved);
-    let source =
-        emit_hir_c_with_labels(&resolved, &labels, NativeOutputProfile::SourceCommand, None)?;
-    native_clock::attach(&resolved, source)
 }
 
 /// Emit a linked SourceCommand closure using the checked native process adapter.

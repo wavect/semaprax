@@ -485,8 +485,8 @@ impl Resolver<'_, '_> {
                                     )
                                 })?;
                             let target = self
-                                .source_functions()
-                                .find(|function| function.payload().stable_id == template.as_str())
+                                .source_functions_with_id(template.as_str())
+                                .next()
                                 .ok_or_else(|| {
                                     self.error(
                                         "SPX-H003",
@@ -622,13 +622,12 @@ impl Resolver<'_, '_> {
                                 )
                             })?;
                         let template_record = matches!(function, FunctionExecutionId::Monomorphic(owner)
-                        if self.source_functions().any(|candidate|
-                            candidate.payload().stable_id == owner.as_str() && !candidate.payload().type_parameters.is_empty())
+                        if self.source_functions_with_id(owner.as_str()).any(|candidate| !candidate.payload().type_parameters.is_empty())
                         && super::type_reachability::is_nested_owned_byte_record_template(
                             &self.declarations,
                             &ResolvedType::Nominal { declaration: record.clone(), arguments: arguments.clone() },
                             owner,
-                            self.source_functions().find(|candidate| candidate.payload().stable_id == owner.as_str()).map_or(0, |candidate| candidate.payload().type_parameters.len()),
+                            self.source_functions_with_id(owner.as_str()).next().map_or(0, |candidate| candidate.payload().type_parameters.len()),
                         ));
                         if arguments.len() != parameters.len()
                             || (!template_record

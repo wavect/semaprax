@@ -1,6 +1,9 @@
 //! One source-bound, non-executing review. The advisory CLI and the
 //! original repair policy retain their original inventory and limits.
-use super::{collect, graph, hir, repair, report, usage, ExprKind, Program, Rule, Span};
+use super::{
+    collect, copies, flow, graph, hir, location, repair, report, usage, ExprKind, Program, Rule,
+    Span,
+};
 use semaprax::audit_capsule::sha256_digest;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -40,6 +43,8 @@ fn inventory<'a>(
         .iter()
         .map(|f| (f.id.as_str(), f))
         .collect();
+    let flows = flow::alone(resolved.into());
+    let copies = copies::collect(program);
     let mut existing = collect(program, resolved);
     if existing.len() > MAX_FINDINGS {
         return Err("finding_limit");
@@ -78,6 +83,12 @@ fn inventory<'a>(
             let subject = if rule == Rule::Discard {
                 // Inert expressions can include long comments. Bound their keys.
                 sha256_digest(text.as_bytes())
+            } else if rule == Rule::Environment {
+                let flow = flows.get(&location(span)).ok_or("missing_finding")?;
+                flow.subject()
+            } else if rule == Rule::Copy {
+                let copy = copies.get(&location(span)).ok_or("missing_finding")?;
+                copy.name.clone()
             } else {
                 text.to_owned()
             };
@@ -108,6 +119,10 @@ fn inventory<'a>(
                 if matches!(clause.kind, ExprKind::Bool(true)) {
                     add("SPX-LINT009", phase.into(), clause.span)?;
                 }
+                let key = (location(clause.span), Rule::Vacuous);
+                if existing.remove(&key).is_some() {
+                    add("SPX-LINT012", phase.into(), clause.span)?;
+                }
             }
         }
     }
@@ -116,6 +131,23 @@ fn inventory<'a>(
     }
     findings.sort();
     Ok((functions, findings, incomplete))
+}
+
+/// Every `@audit("reason")` in front of a call, in source order. `subject` is
+/// null where the rule sees no environment text at that call.
+pub(super) fn accepted(program: &Program, resolved: &hir::ResolvedProgram) -> Vec<Value> {
+    let accepted = flow::accepted(program);
+    if accepted.is_empty() {
+        return Vec::new();
+    }
+    let flows = flow::alone(resolved.into());
+    accepted
+        .iter()
+        .map(|(key, call)| {
+            json!({"function":call.function,"subject":flows.get(key).map(flow::Flow::subject),
+                "reason":call.reason,"line":call.span.line,"start":call.span.start,"end":call.span.end})
+        })
+        .collect()
 }
 
 pub(super) fn run(path: &Path, mode: Mode) -> Result<(), u8> {
@@ -152,6 +184,7 @@ pub(super) fn render(
     mode: Mode,
 ) -> Result<String, &'static str> {
     let (functions, findings, incomplete) = inventory(program, resolved, source)?;
+    let accepted = accepted(program, resolved);
     let mut counts = BTreeMap::new();
     let rows: Vec<_> = findings
         .iter()
@@ -163,10 +196,13 @@ pub(super) fn render(
             })
         })
         .collect();
-    let full = json!({"schema":"semaprax.lint-review.v1","authority":"none",
+    let mut full = json!({"schema":"semaprax.lint-review.v1","authority":"none",
         "source":sha256_digest(source.as_bytes()),"revision":graph::revision(program),
         "functions":functions,"complete":incomplete==0,"compiler_warnings":warnings,
         "total":rows.len(),"counts":counts,"findings":rows});
+    if !accepted.is_empty() {
+        full["accepted"] = json!(accepted);
+    }
     let raw = format!("{full}\n");
     if raw.len() > 1 << 20 {
         return Err("report_limit");
@@ -191,9 +227,20 @@ pub(super) fn render(
                         "SPX-LINT007" => "no contracts".into(),
                         "SPX-LINT008" => "no ensures".into(),
                         "SPX-LINT009" => format!("{} true", f.subject),
+                        "SPX-LINT010" => format!("environment text {}", f.subject),
+                        "SPX-LINT011" => format!("repeated copy {}", f.subject),
+                        "SPX-LINT012" => format!("{} holds always", f.subject),
                         _ => return Err("unknown_rule"),
                     };
                     text.push_str(&format!("{}@{} {label}\n", f.line, f.start));
+                }
+                for row in &accepted {
+                    let subject = row["subject"].as_str().unwrap_or("nothing found");
+                    // The JSON form of a reason has no control characters.
+                    text.push_str(&format!(
+                        "{}@{} accepted {subject} {}\n",
+                        row["line"], row["start"], row["reason"]
+                    ));
                 }
             }
             text

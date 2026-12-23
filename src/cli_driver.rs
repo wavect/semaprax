@@ -21,6 +21,8 @@ mod check_batch;
 mod cli;
 #[path = "cli_driver/context_dispatch.rs"]
 mod context_dispatch;
+#[path = "cli_driver/declared_tests.rs"]
+mod declared_tests;
 #[path = "cli_driver/doc_examples.rs"]
 mod doc_examples;
 #[path = "cli_driver/graph_batch.rs"]
@@ -178,6 +180,7 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
         }
         CommandId::Check if check_batch::selected(&args[1..]) => check_batch::run(&args[1..]),
         CommandId::Check if matrix::selected(&args) => matrix::run(&args, host.is_some()),
+        CommandId::Check if contract_verdict::selected(&args) => contract_verdict::run(&args),
         CommandId::Check if diagnostic_pages::selected(&args) => diagnostic_pages::run(&args),
         CommandId::Check if doc_examples::selected(&args) => doc_examples::run(&args),
         CommandId::Check if lint::selected(&args) => lint::run(&args),
@@ -188,18 +191,20 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
             let path = match options.input {
                 cli::project::CheckInput::Source(path) => path,
                 cli::project::CheckInput::Project(manifest_path) => {
-                    let (name, revision) = project::with_authenticated_project_reporting(
+                    let (name, revision, warnings) = project::with_authenticated_project_reporting(
                         &manifest_path,
                         |snapshot| {
                             snapshot.check()?;
                             Ok((
                                 snapshot.manifest().name().to_owned(),
                                 snapshot.project_revision().to_owned(),
+                                cli::project_lock::contract_warnings(snapshot),
                             ))
                         },
                         |errors| cli::manifest_hint::hint_missing_manifest(errors, &manifest_path),
                     )
                     .map_err(|failure| report_workspace(&failure, json))?;
+                    report_all(&warnings, json);
                     if json {
                         println!(
                             "{{\"status\":\"verified\",\"name\":{},\"revision\":{}}}",
@@ -781,13 +786,16 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
         }
         CommandId::Test => {
             let options = cli::execution::parse_test(&args[1..])?;
-            let cli::execution::ExecutionInput::Project(manifest_path) = &options.input else {
-                unreachable!("project test parser rejects source inputs")
-            };
-            if let Some(limits) = options.native_test {
-                native_test::execute(manifest_path, limits, options.json)
-            } else {
-                cli::project_runtime::execute_held("test", manifest_path, &options)
+            match &options.input {
+                cli::execution::ExecutionInput::Source(path) => {
+                    declared_tests::run_source(path, &options)
+                }
+                cli::execution::ExecutionInput::Project(path) if options.native_test.is_some() => {
+                    native_test::execute(path, &options)
+                }
+                cli::execution::ExecutionInput::Project(path) => {
+                    cli::project_runtime::execute_held("test", path, &options)
+                }
             }
         }
         CommandId::Fmt => {

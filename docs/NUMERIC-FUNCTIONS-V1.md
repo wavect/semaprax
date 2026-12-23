@@ -4,7 +4,7 @@ Audience: language users, agent authors, and compiler contributors.
 
 Status: bounded implementation with focused local interpreter, native C11
 (O0 and O2), and scalar and aggregate Core Wasm verification in
-`tests/language/integer_profiles/`. No hosted evidence is claimed.
+`tests/language/integer_profiles/`. No hosted evidence is claimed. The bit operators are parse-level spellings.
 
 Numeric Functions v1 adds compiler-owned scalar functions. The
 [bit operators](#bit-operators) are a second spelling of the `i64` functions.

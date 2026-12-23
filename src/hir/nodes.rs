@@ -629,6 +629,17 @@ pub struct ResolvedTypeDeclaration {
     pub span: Span,
 }
 
+impl ResolvedTypeDeclaration {
+    /// The members of a record or class, including those a class inherits.
+    pub(crate) fn member_count(&self) -> usize {
+        match &self.kind {
+            ResolvedTypeDeclarationKind::Record { fields }
+            | ResolvedTypeDeclarationKind::Class { fields, .. } => fields.len(),
+            _ => 0,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ResolvedTypeParameterDeclaration {
     pub name: String,

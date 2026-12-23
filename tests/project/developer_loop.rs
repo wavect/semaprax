@@ -381,6 +381,8 @@ fn runtime_status_arithmetic_explanation_preserves_machine_envelopes() {
     assert_eq!(before, inventory(&fixture.root));
 }
 
+#[path = "developer_loop/affected.rs"]
+mod affected;
 /// A fault names the module it happened in, which is not the entry or the test
 /// module here, with the operands and the position of the expression.
 #[test]
@@ -424,6 +426,8 @@ fn a_fault_in_another_module_is_located_in_that_module() {
 
 #[path = "developer_loop/selection.rs"]
 mod selection;
+#[path = "developer_loop/verdict.rs"]
+mod verdict;
 
 const DECIDED_CASES: &str = r#"
 @id("calculator.tests.test_a")

@@ -34,7 +34,7 @@ fn has_follows(program: &Program) -> bool {
     program
         .functions
         .iter()
-        .any(|function| function.follows.is_some())
+        .any(|function| function.session_follows().is_some())
 }
 
 /// Attach `follows` bindings to an already rendered graph document, which

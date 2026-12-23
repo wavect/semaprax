@@ -99,7 +99,6 @@ impl Evaluator<'_> {
                         Value::BorrowedSlice(BorrowedSliceValue::whole(place.root.clone(), bytes)),
                     ),
                     (crate::byte_ops::ByteOp::StrAsBytes, Value::BorrowedStr(value)) => {
-                        string_slot::validate_slice_extent(&value.bytes)?;
                         Ok(Value::BorrowedSlice(BorrowedSliceValue::from_view(
                             value.invocation_root,
                             value.bytes,
@@ -351,9 +350,7 @@ impl Evaluator<'_> {
                         .ok_or(Flow::Guard("command transcript length overflowed"))?;
                     if combined > crate::command_io_ops::MAX_OUTPUT_BYTES as usize {
                         if matches!(call.operation, Operation::StderrWrite) {
-                            return Err(Flow::Guard(
-                                "combined command transcript exceeds verified capacity",
-                            ));
+                            return Err(Flow::Guard(source_command::OUTPUT_OVER_BUDGET));
                         }
                         return Err(Flow::Failure(normalize_command_output(
                             crate::command_io_ops::OUTPUT_CAPACITY_EXCEEDED,
@@ -858,9 +855,12 @@ impl Evaluator<'_> {
             ResolvedExprKind::Project { .. } => {
                 self.evaluate_copy_projection(expression, environment, depth)
             }
-            ResolvedExprKind::Upcast { .. } | ResolvedExprKind::NativeRustImportCall(_) => Err(
-                Flow::Guard("aggregate/import/match shape reached evaluation"),
-            ),
+            ResolvedExprKind::Upcast { .. } => {
+                self.evaluate_copy_upcast(expression, environment, depth)
+            }
+            ResolvedExprKind::NativeRustImportCall(_) => Err(Flow::Guard(
+                "aggregate/import/match shape reached evaluation",
+            )),
             ResolvedExprKind::Binary { .. }
             | ResolvedExprKind::If { .. }
             | ResolvedExprKind::Call { .. }

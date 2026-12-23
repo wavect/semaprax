@@ -196,8 +196,8 @@ fn resolve_element(
 ) -> Result<ResolvedType, Diagnostic> {
     if let FunctionExecutionId::Monomorphic(owner) = function {
         if let Some(candidate) = resolver
-            .source_functions()
-            .find(|candidate| candidate.payload().stable_id == owner.as_str())
+            .source_functions_with_id(owner.as_str())
+            .next()
             .filter(|candidate| {
                 crate::box_ops::source_wrapper_ref(resolver.program, candidate) == Some(op)
                     || crate::source_verify::generic_collection_profile(candidate.payload())

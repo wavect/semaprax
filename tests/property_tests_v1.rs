@@ -219,8 +219,8 @@ fn effectful(value: i64) -> i64
     uses { clock.read }
 { value + 1 }
 
-@id("probe.stringy")
-fn stringy(value: string) -> string { value }
+@id("probe.paired")
+fn paired(value: Pair) -> i64 { value.left }
 
 @id("probe.constructs")
 fn constructs(value: i64) -> i64 {
@@ -258,9 +258,9 @@ fn main() -> i64 { 0 }
     let expected: &[(&str, &str)] = &[
         ("generic", "generic_function"),
         ("effectful", "declared_effects"),
-        // Widening admitted the seven Copy scalars, so the closed
-        // `unsupported_parameter_type` probe uses `string`.
-        ("stringy", "unsupported_parameter_type"),
+        // Every scalar and `string` are generated now, so the closed
+        // `unsupported_parameter_type` probe takes a record.
+        ("paired", "unsupported_parameter_type"),
         ("constructs", "record_construction"),
         ("maybe", "unsupported_result_type"),
         ("branching", "variant_construction"),
@@ -504,7 +504,8 @@ fn witness_budgets_admission_and_source_binding() {
         }
     }
     assert_eq!(
-        witness_fixture("(x: usize) -> usize ensures result == x { x }", 1)["outcome"],
+        // `usize` is generated now; a list of another element type is not.
+        witness_fixture("(x: borrow Vec<u8>) -> bool ensures result { true }", 1)["outcome"],
         "deferred"
     );
     assert_eq!(

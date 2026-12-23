@@ -19,7 +19,10 @@ const REPLAY_TEXT_BYTES: u64 = 16 * 1024 * 1024;
 /// Lines for standard error after a native failure, or nothing for a failure
 /// that already names its place (a contract) or has none.
 pub(super) fn location(path: &Path, text: &str, program: &Program, exit: u8) -> String {
-    if !matches!(exit, ARITHMETIC_EXIT | OPERATION_EXIT) {
+    // A program that prints runs in the command-line profile, whose failures
+    // all leave with status 1.
+    let prints = semaprax::source_command::prints_only(&program.permits);
+    if !matches!(exit, ARITHMETIC_EXIT | OPERATION_EXIT) && !(prints && exit == 1) {
         return String::new();
     }
     if !program.permits.is_empty() {

@@ -5,8 +5,8 @@
     {
       "source": "src/hir/validation.rs",
       "current": {
-        "length": 402028,
-        "sha256": "05411ea3247ed2e58d7e0090a4f05209c6083de8e07af3d8defd9ec4bd91800c"
+        "length": 402690,
+        "sha256": "c98cc65dd2d6b2a78f75f9dfc91e926ba185fae9f8ddcfcac44497e7ff8ed71a"
       },
       "before": {
         "length": 402658,
@@ -17,8 +17,8 @@
     {
       "source": "src/hir/validation/lexical_exit.rs",
       "current": {
-        "length": 49690,
-        "sha256": "34000196b76eac82438e2df5a5fbd04cea79a6ec79a3dde87135373eef368c02"
+        "length": 49694,
+        "sha256": "b220ea30581de6d2c729daf9c691da84b2ac3b356a8f2f200c54e2d36f8424bb"
       },
       "before": {
         "length": 48536,
@@ -89,5 +89,109 @@
       "sha256": "ad1f66cb2df03e4e8534a0ea447904155c8ee53e66b1c3d6d4165916c4a7a82d",
       "archive": "e/ad1f66cb2df03e4e8534a0ea447904155c8ee53e66b1c3d6d4165916c4a7a82d"
     }
+  },
+  "retained_pre_loop_state_refresh": {
+    "source": "src/hir/validation.rs",
+    "current": {
+      "length": 402690,
+      "sha256": "c98cc65dd2d6b2a78f75f9dfc91e926ba185fae9f8ddcfcac44497e7ff8ed71a"
+    },
+    "before": {
+      "length": 402028,
+      "sha256": "05411ea3247ed2e58d7e0090a4f05209c6083de8e07af3d8defd9ec4bd91800c",
+      "archive": "e/05411ea3247ed2e58d7e0090a4f05209c6083de8e07af3d8defd9ec4bd91800c"
+    },
+    "edits": [
+      {
+        "start": 1145,
+        "end": 1161,
+        "current": "mod loop_state;\n",
+        "before": ""
+      },
+      {
+        "start": 13396,
+        "end": 13491,
+        "current": "                )\n                .map_err(|refusal| refusal.refused_at(function.body.span))?;\n",
+        "before": "                )?;\n"
+      },
+      {
+        "start": 16927,
+        "end": 17023,
+        "current": "            )\n            .map_err(|refusal| refusal.refused_at(instance.function.body.span))?;\n",
+        "before": "            )?;\n"
+      },
+      {
+        "start": 171204,
+        "end": 171268,
+        "current": "                    if !loop_state::preserved(&entry, &scope) {\n",
+        "before": "                    if scope != entry {\n"
+      },
+      {
+        "start": 172948,
+        "end": 173100,
+        "current": "                    if !super::lexical_exit::returns_only(body)\n                        && !loop_state::preserved(&entry, &after)\n                    {\n",
+        "before": "                    if !super::lexical_exit::returns_only(body) && after != entry {\n"
+      },
+      {
+        "start": 183506,
+        "end": 183669,
+        "current": "                        iterator_loops::reopen_string(&mut scope, &binding.id)\n                            .map_err(|refusal| refusal.refused_at(assigned.span))?;\n",
+        "before": "                        iterator_loops::reopen_string(&mut scope, &binding.id)?;\n"
+      },
+      {
+        "start": 184289,
+        "end": 184449,
+        "current": "                        string_replacement::reopen(&mut scope, &binding.id)\n                            .map_err(|refusal| refusal.refused_at(assigned.span))?;\n",
+        "before": "                        string_replacement::reopen(&mut scope, &binding.id)?;\n"
+      },
+      {
+        "start": 186367,
+        "end": 186457,
+        "current": "                                || !validator.is_reassignable_copy(&target.ty, assigned))\n",
+        "before": "                                || !crate::hir::is_scalar_resolved_type(&target.ty))\n"
+      },
+      {
+        "start": 186952,
+        "end": 187046,
+        "current": "                                    crate::hir::copy_record_collection::REASSIGNMENT_REFUSAL,\n",
+        "before": "                                    \"explicit mutation v1 supports only scalar Copy values\",\n"
+      },
+      {
+        "start": 322006,
+        "end": 322191,
+        "current": "                                iterator_loops::reopen_string(&mut block_scope, &binding.id)\n                                    .map_err(|refusal| refusal.refused_at(assigned.span))?;\n",
+        "before": "                                iterator_loops::reopen_string(&mut block_scope, &binding.id)?;\n"
+      },
+      {
+        "start": 322383,
+        "end": 322565,
+        "current": "                                string_replacement::reopen(&mut block_scope, &binding.id)\n                                    .map_err(|refusal| refusal.refused_at(assigned.span))?;\n",
+        "before": "                                string_replacement::reopen(&mut block_scope, &binding.id)?;\n"
+      },
+      {
+        "start": 324903,
+        "end": 324996,
+        "current": "                                        || !self.is_reassignable_copy(&target.ty, assigned))\n",
+        "before": "                                        || !crate::hir::is_scalar_resolved_type(&target.ty))\n"
+      },
+      {
+        "start": 325640,
+        "end": 325742,
+        "current": "                                            crate::hir::copy_record_collection::REASSIGNMENT_REFUSAL,\n",
+        "before": "                                            \"explicit mutation v1 supports only scalar Copy values\",\n"
+      },
+      {
+        "start": 329440,
+        "end": 329524,
+        "current": "                            if !loop_state::preserved(&entry_scope, &block_scope) {\n",
+        "before": "                            if block_scope != entry_scope {\n"
+      },
+      {
+        "start": 330188,
+        "end": 330274,
+        "current": "                                && !loop_state::preserved(&entry_scope, &block_scope)\n",
+        "before": "                                && block_scope != entry_scope\n"
+      }
+    ]
   }
 }

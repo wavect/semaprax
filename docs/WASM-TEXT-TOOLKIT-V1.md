@@ -96,6 +96,45 @@ with prefix-before-extension ordering. Borrowed-to-owned conversion copies.
 File reads preserve the existing path grammar and operation/reservation/file
 bounds and validate the complete file as UTF-8 before publishing an owner.
 
+## Program output
+
+A function may write with `stdout_write`, `stderr_write`, `stdout_append`,
+`stderr_append` and [`println`](PRINTLN-V1.md). When a selected function
+declares `process.stdout.write` or `process.stderr.write`, the module gets one
+more import, `output_write(bytes: i64, flags: i32) -> i32`, after the selected
+text operations. The descriptor and the manifest list the effects under
+`capabilities`. The import is the only way out for these bytes; neither the
+module nor the runtime touches a console. Other modules keep their exact bytes.
+
+| Flag | Meaning |
+| --- | --- |
+| 1 | stderr instead of stdout |
+| 2 | `bytes` is a fixed-array view in guest memory instead of a String token |
+
+The runtime copies each write into a buffer of the running call. Both channels
+share 65,536 bytes. A write over the budget gets wire status 72, which is
+`semaprax.command-output.v1` code 1, and the call releases its owners. An append
+takes its exit in the cleanup plan; a plain write has none and uses the exit of a
+refused allocation.
+
+One text may be longer than the budget, so that the write is what fails. In
+these modules each default limit is therefore replaced by the hard bound:
+16,777,216 for `max_live_bytes`, 67,108,864 for `max_cumulative_bytes`, and
+`max_live_bytes` for `max_string_bytes`. More text ends with the capacity
+outcomes `value_bytes`, `live_bytes` or `cumulative_bytes`. A limit that is not
+the default stays in force.
+
+A success outcome of such a module is `{kind, value, stdout, stderr}`, with two
+fresh `Uint8Array` values. The runtime adds them after the exported function,
+its contracts and its cleanup succeeded and the arena settled. Every other
+outcome drops the bytes, and the next call starts empty. The host writes stderr
+before stdout; the generated page shows both above the outcome.
+
+`str_as_bytes(text)` written in place is admitted for a live owned String,
+proved by its loan, and for a `str` parameter. The gate is
+`tests/language/printing_web.rs`; its page test uses a stub of the browser
+objects, not a browser.
+
 ## Ownership, budgets, and gates
 
 The standalone arena authenticates positive opaque tokens and exact extents;

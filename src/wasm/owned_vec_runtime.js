@@ -1,4 +1,4 @@
-// Owned-payload Vec imports of the generated Web loader. `build_web` splices
+// Vec imports of the generated Web loader. `build_web` splices
 // this source into `browser_runtime.js` only for a module that imports it.
 // Every handle is a one-generation authority: a successful consuming operation
 // retires it, and a zero result means nothing was consumed.
@@ -16,12 +16,20 @@ function createOwnedVecImports({ decode, resolve, allocate, release, output }) {
   const bytesOf = word => resolve(decode(word));
   // A leaf descriptor packs one byte per field, type code in the high nibble
   // and storage slot in the low nibble. Codes 1..8 are scalars, 9 is Bytes and
-  // 10 is String.
+  // 10 is String. A row that is itself a scalar Vec is code 11 in slot 0,
+  // followed by the element tag of that row.
   const shapes = new Map();
   const fields = shape => {
     const known = shapes.get(shape);
     if (known !== undefined) return known;
-    const list = [];
+    const list = [], nested = BigInt.asUintN(64, shape);
+    if ((nested & 255n) === 0xb0n) {
+      const cell = Number(nested >> 8n);
+      if (cell < 1 || cell > 8) invariant("descriptor");
+      const row = { list: [{ code: 11, slot: 0, cell }], tag: 11, limit: MAX_CAPACITY };
+      shapes.set(shape, row);
+      return row;
+    }
     let seen = 0, owned = 0;
     for (let raw = BigInt.asUintN(64, shape); raw !== 0n; raw >>= 8n) {
       const code = Number(raw & 255n) >> 4, slot = Number(raw & 15n);
@@ -57,7 +65,10 @@ function createOwnedVecImports({ decode, resolve, allocate, release, output }) {
   };
   const inside = (index, value) => typeof index === "bigint" && index >= 0n && index < BigInt(value.values.length);
   const dropRow = (row, shape) => {
-    for (const { code, slot } of fields(shape).list) if (code >= 9 && row[slot] !== 0n) release(row[slot]);
+    for (const { code, slot } of fields(shape).list) {
+      if (code === 11) vectors.delete(row[slot]);
+      else if (code >= 9 && row[slot] !== 0n) release(row[slot]);
+    }
   };
   const dropValues = value => {
     if (value.shape !== undefined) for (const row of value.values) dropRow(row, value.shape);
@@ -72,9 +83,10 @@ function createOwnedVecImports({ decode, resolve, allocate, release, output }) {
         if (word !== 0n) invariant("spare word");
         continue;
       }
-      const { code, slot } = list[position];
+      const { code, slot, cell } = list[position];
       if (code >= 9 && word !== 0n) {
-        bytesOf(word);
+        if (code === 11) vector(word, cell);
+        else bytesOf(word);
         if (seen.has(word)) invariant("distinct owner");
         seen.add(word);
       }
@@ -102,6 +114,38 @@ function createOwnedVecImports({ decode, resolve, allocate, release, output }) {
     for (let index = 0; index < bound; index++) if (a[index] !== b[index]) return a[index] - b[index];
     return a.length - b.length;
   };
+  const copyOf = value => mint(vectors, { tag: value.tag, capacity: value.capacity, values: [...value.values] });
+  // A Copy record vector is a tag-1 carrier of consecutive field words. Its
+  // descriptor is bound beside the words, never as `shape`: it owns nothing.
+  const strideOf = shape => {
+    const list = [];
+    let seen = 0;
+    for (let raw = BigInt.asUintN(64, shape); raw !== 0n; raw >>= 8n) {
+      const code = Number(raw & 255n) >> 4, slot = Number(raw & 15n);
+      if (code < 1 || code > 8 || slot > 7 || (seen & (1 << slot)) !== 0) invariant("Copy descriptor");
+      seen |= 1 << slot;
+      list.push({ code, slot });
+    }
+    if (list.length === 0 || seen !== (1 << list.length) - 1) invariant("Copy descriptor");
+    return list;
+  };
+  const rowsOf = (handle, identity, shape) => {
+    const value = vectors.get(handle);
+    if (value === undefined || value.tag !== 1) {
+      const owned = leaves(handle, identity, shape);
+      return { value: owned, list: fields(shape).list, rows: owned.values };
+    }
+    if (value.copyShape !== shape || value.copyIdentity !== identity) invariant("Copy descriptor");
+    const list = strideOf(shape), rows = [];
+    if (value.values.length % list.length !== 0) invariant("Copy stride");
+    for (let at = 0; at < value.values.length; at += list.length) rows.push(value.values.slice(at, at + list.length));
+    return { value, list, rows };
+  };
+  const nestedRow = (handle, identity, shape, index) => {
+    const value = leaves(handle, identity, shape), [field] = fields(shape).list;
+    if (field.code !== 11 || !inside(index, value)) invariant("nested row");
+    return vector(value.values[Number(index)][0], field.cell).values;
+  };
   const cursorOf = (handle, cursor, identity, shape) => {
     const state = iterators.get(handle);
     if (state === undefined || state.cursor !== cursor || state.identity !== identity || state.shape !== shape) {
@@ -109,7 +153,7 @@ function createOwnedVecImports({ decode, resolve, allocate, release, output }) {
     }
     return state;
   };
-  return {
+  const payload = {
     spx_vec_with_capacity_v2: (tag, capacity) => {
       if (tag < 1 || tag > 9) invariant("element tag");
       if (capacity < 0n || capacity > MAX_CAPACITY) return 0n;
@@ -177,7 +221,8 @@ function createOwnedVecImports({ decode, resolve, allocate, release, output }) {
       const target = output(offset, 64), row = value.values[Number(index)], { list } = fields(shape);
       for (let position = 0; position < 8; position++) {
         const field = list[position], word = field === undefined ? 0n : row[field.slot];
-        const copied = field !== undefined && field.code >= 9 && word !== 0n ? allocate(bytesOf(word)) : word;
+        const copied = field === undefined || field.code < 9 || word === 0n ? word
+          : field.code === 11 ? copyOf(vector(word, field.cell)) : allocate(bytesOf(word));
         target.setBigInt64(position * 8, BigInt.asIntN(64, copied), true);
       }
       return 0;
@@ -243,5 +288,84 @@ function createOwnedVecImports({ decode, resolve, allocate, release, output }) {
       iterators.delete(handle);
       for (let index = Number(cursor); index < state.rows.length; index++) dropRow(state.rows[index], shape);
     },
+    spx_vec_leaf_row_len_v1: (handle, identity, shape, index) =>
+      BigInt(nestedRow(handle, identity, shape, index).length),
+    spx_vec_leaf_cell_v1: (handle, identity, shape, index, column) => {
+      const cells = nestedRow(handle, identity, shape, index);
+      if (column < 0n || column >= BigInt(cells.length)) invariant("nested column");
+      return cells[Number(column)];
+    },
+    spx_vec_sort_v3: (handle, tag) => {
+      const value = vector(handle, tag);
+      if (tag > 8) invariant("element tag");
+      value.values.sort((left, right) => compare(left, right, tag));
+      return renew(handle, value);
+    },
+    // Policy zero binds the descriptor of a Copy record vector and keeps its
+    // handle. Any other policy lists one byte per key: position + 1, then the
+    // descending bit.
+    spx_vec_sort_by_v1: (handle, identity, shape, policy) => {
+      if (policy === 0n) {
+        const value = vector(handle, 1);
+        if (value.values.length % strideOf(shape).length !== 0) invariant("Copy stride");
+        if (value.copyShape !== undefined && (value.copyShape !== shape || value.copyIdentity !== identity)) {
+          invariant("Copy descriptor");
+        }
+        value.copyIdentity = identity;
+        value.copyShape = shape;
+        return handle;
+      }
+      const { value, list, rows } = rowsOf(handle, identity, shape), keys = [];
+      for (let raw = BigInt.asUintN(64, policy); raw !== 0n; raw >>= 8n) {
+        const key = Number(raw & 255n), field = list[(key >> 1) - 1];
+        if (field === undefined || keys.some(known => known.slot === field.slot)) invariant("sort key");
+        keys.push({ ...field, sign: (key & 1) === 0 ? 1 : -1 });
+      }
+      rows.sort((left, right) => {
+        for (const { code, slot, sign } of keys) {
+          const order = compare(left[slot], right[slot], code);
+          if (order !== 0) return order * sign;
+        }
+        return 0;
+      });
+      value.values = value.tag === 1 ? rows.flat() : rows;
+      return renew(handle, value);
+    },
+    spx_vec_unique_by_v1: (handle, identity, shape, position) => {
+      const { list, rows } = rowsOf(handle, identity, shape), field = list[Number(position)];
+      if (field === undefined || field.code === 6 || field.code === 7 || field.code === 9) invariant("unique key");
+      const keys = rows.map(row => row[field.slot]).sort((left, right) => compare(left, right, field.code));
+      return keys.every((key, index) => index === 0 || compare(keys[index - 1], key, field.code) !== 0) ? 1 : 0;
+    },
+    spx_vec_update_field_v1: (handle, identity, shape, index, position, word) => {
+      const value = leaves(handle, identity, shape), field = fields(shape).list[Number(position)];
+      if (field === undefined || field.code > 8) invariant("update field");
+      if (!inside(index, value)) return 0n;
+      value.values[Number(index)][field.slot] = word;
+      return renew(handle, value);
+    },
+  };
+  // A program whose vectors hold only scalars imports the unversioned names.
+  // Their operations are the same, without the owned `Bytes` element.
+  const scalar = tag => {
+    if (tag < 1 || tag > 8) invariant("scalar element tag");
+  };
+  return {
+    ...payload,
+    spx_vec_with_capacity: (tag, capacity) => {
+      scalar(tag);
+      return payload.spx_vec_with_capacity_v2(tag, capacity);
+    },
+    spx_vec_push: (handle, tag, word) => {
+      scalar(tag);
+      return payload.spx_vec_push_v2(handle, tag, word);
+    },
+    spx_vec_len: payload.spx_vec_len_v2,
+    spx_vec_capacity: payload.spx_vec_capacity_v2,
+    spx_vec_get: payload.spx_vec_get_v2,
+    spx_vec_drop: payload.spx_vec_drop_v2,
+    spx_vec_reserve_exact: payload.spx_vec_reserve_exact_v2,
+    spx_vec_set: payload.spx_vec_set_v2,
+    spx_vec_clear: payload.spx_vec_clear_v2,
   };
 }

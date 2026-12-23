@@ -29,6 +29,7 @@ mod agent_instances;
 mod agent_query;
 mod agent_render;
 use agent_render::Selection;
+mod audited_calls;
 mod byte_buffer_renewal;
 mod byte_partition;
 pub use byte_partition::{to_partition_json, verify_partition_json};
@@ -128,6 +129,7 @@ pub fn to_json(program: &Program) -> Result<String, Vec<Diagnostic>> {
         .and_then(|graph| session_protocol_decl::attach(program, &resolved, graph))
         .and_then(|graph| session_protocol_follows::attach(program, graph))
         .and_then(|graph| agent_execution::attach(program, graph))
+        .map(|graph| audited_calls::attach(program, graph))
         .map_err(|diagnostic| vec![diagnostic])
 }
 

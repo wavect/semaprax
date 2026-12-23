@@ -30,8 +30,9 @@ semaprax properties <file> [--max-cases N] [--max-functions N] [--max-bytes N] [
 
 A function is admitted only when it is monomorphic, declares no effects, has
 only by-value direct parameters over the admitted Copy-scalar types
-(`i64`, `i32`, `u8`, `char`, `f32`, `f64`, `bool`), and returns one of those
-types. Every other function is reported as `deferred` with one closed reason:
+(`i64`, `i32`, `u8`, `char`, `f32`, `f64`, `bool`), or `usize`, `string`,
+`borrow str` or `Vec<i64>` parameters, and returns one of these types except
+`str` ([Text and lists](#text-and-lists)). Every other function is reported as `deferred` with one closed reason:
 `generic_function`, `declared_effects`, `unsupported_parameter_mode`,
 `unsupported_parameter_type`, `unsupported_result_type`, or the first
 unsupported construct found by the pre-case scan (`record_construction`,
@@ -48,8 +49,8 @@ the first cases use a fixed boundary lattice per parameter (`0`, `±1`, `±2`,
 named escapes, and `\u{10ffff}` for `char`; finite literals
 `0.0`, `±1.0`, `±2.0`, `±3.0`, `f32::MIN`, `f32::MAX`, `±0.5` for `f32` and
 the analogous `f64` set; `true`, `false` for `bool`),
-and later cases draw full-range samples from independent xorshift64* streams
-seeded through splitmix64 mixing of `(base seed, authored function index,
+and later cases draw full-range samples from independent splitmix64 streams
+seeded by mixing `(base seed, authored function index,
 parameter position)`. Sampled floats are constructed from exact 24-bit
 (`f32`) and 53-bit (`f64`) magnitudes scaled by a power of two, so every
 generated float is finite by construction.
@@ -101,6 +102,43 @@ their exact big-endian IEEE-754 bit pattern — the same convention the
 interpreter's envelopes use — so `-0.0`, infinities, and NaN results stay
 distinguishable without relying on any platform's decimal formatting.
 
+## Text and lists
+
+`borrow str`, `string`, `usize` and `Vec<i64>` parameters (lists owned or
+borrowed) are generated. A record or other list parameter stays deferred.
+
+- The first cases use fixed texts and lists. The texts include the empty text,
+  characters of two, three and four bytes, NUL, quotes, a combining character
+  and 64 bytes of `a`. The first integers of the scalar lattice then fall inside
+  those characters when used as an index. The lists include the empty one and
+  ones whose sum overflows. A `str` is always valid UTF-8, so no invalid bytes
+  are generated.
+- Later cases draw up to 16 characters from a small alphabet, or up to 16
+  integers. In such a function every other sampled `i64` lies in `-2..=18`,
+  where an index or a count usually is.
+- A `usize` is `0`, `1`, `2`, `3` or one of the three largest values first. Every
+  other sampled one is at most 18, the rest cover the full range.
+- These functions run in the reference interpreter, so a case computes what
+  `run` computes, for every body the interpreter admits. A function over scalars
+  changes to it at the first text, list or `usize` in its body.
+- A callee's postconditions are checked here. A false one is the runtime reason
+  `callee_ensures_violated`.
+- One case may use 20,000 steps and build 1 MiB of text. More is the runtime
+  reason `case_limit`, and the search continues. A checked failure outside
+  arithmetic is reported as its status, `domain/code`.
+- A counterexample is reduced before it is reported, with at most 256 probes,
+  under the [reduction rules](PROPERTY-WITNESS-V1.md#search-and-reduction).
+
+The report spells a text as a JSON string, which `semaprax interpret --arg`
+takes unchanged for a `str` or a `string`, a size as its literal, such as `3usize`, and a list
+as its literal, such as `[1, -2]`. A list has the
+capacity of that literal, its length. The same call fails the same clause in the
+interpreter and in native code. The schema is unchanged.
+
+Until 2026-12-23 the samples of a scalar parameter repeated after eight draws.
+A report whose cases go beyond the fixed values can therefore differ from an
+older one with the same seed.
+
 ## Widening — full Copy-scalar surface (2026-08-24)
 
 Generation and admission widened from `i64`/`bool` to the full seven-type
@@ -128,6 +166,7 @@ tranche does not move any completion-matrix status.
 cargo test --locked -p semaprax --lib properties::
 cargo test --locked -p semaprax --test property_tests_v1 -- --test-threads=1
 cargo test --locked -p semaprax --all-features --test language property_widen:: -- --test-threads=1
+cargo test --locked -p semaprax --test language -- property_data::
 ```
 
 For an opt-in single-function reduction and exact replay, see [Property witnesses](PROPERTY-WITNESS-V1.md).

@@ -8,6 +8,7 @@ use crate::diagnostic::Diagnostic;
 use crate::source_verify::binding::Binding;
 use crate::source_verify::diagnostics::{error, reject_native_unit_value};
 use crate::source_verify::oracle::check_expr;
+use crate::source_verify::place::same_ownership;
 use crate::source_verify::type_table::TypeTable;
 use std::collections::HashMap;
 
@@ -72,11 +73,10 @@ pub(super) fn check_while_statement(
     names.sort();
     for name in names {
         let before = &baseline[name];
-        if variables.get(name).is_none_or(|now| {
-            now.availability != before.availability
-                || now.moved_places != before.moved_places
-                || now.definitely_partial != before.definitely_partial
-        }) {
+        if variables
+            .get(name)
+            .is_none_or(|now| !same_ownership(now, before))
+        {
             diagnostics.push(error(
                 program,
                 "SPX-T252",
@@ -105,11 +105,7 @@ pub(super) fn check_while_statement(
     }
     for (name, before) in &baseline {
         let drifted = match variables.get(name) {
-            Some(now) => {
-                now.availability != before.availability
-                    || now.moved_places != before.moved_places
-                    || now.definitely_partial != before.definitely_partial
-            }
+            Some(now) => !same_ownership(now, before),
             None => true,
         };
         if drifted {
@@ -376,7 +372,7 @@ pub(in crate::source_verify) fn reject_with_scratch(
                         program,
                         "SPX-T252",
                         format!(
-                            "call `{name}` is not admitted in loop bodies; use scalar/text signatures with read-only input effects. For output, build one string in the loop and write it once afterwards"
+                            "call `{name}` is not admitted in loop bodies; use scalar/text signatures whose effects only read arguments, files or the environment, or write stdout or stderr"
                         ),
                         expression.span,
                     ));

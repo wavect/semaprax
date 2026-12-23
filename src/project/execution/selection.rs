@@ -43,6 +43,28 @@ impl ProjectRevision {
         if requested.len() != ids.len() {
             return Err(refusal("test selection repeats a stable ID"));
         }
+        self.evaluate_selection(&requested, ids.is_empty(), options)
+    }
+
+    /// Run the cases `affected_test_cases` chose. None is an empty run, not
+    /// discovery, and the explicit selection limit does not apply.
+    pub fn run_affected_test_cases(
+        &self,
+        ids: &[String],
+        options: &ProjectExecutionOptions,
+    ) -> Result<(String, Option<bool>), Vec<Diagnostic>> {
+        ProjectExecutionOptions::new(options.max_bytes, options.max_steps)
+            .map_err(|error| vec![error])?;
+        let requested = ids.iter().map(String::as_str).collect();
+        self.evaluate_selection(&requested, false, options)
+    }
+
+    fn evaluate_selection(
+        &self,
+        requested: &BTreeSet<&str>,
+        list: bool,
+        options: &ProjectExecutionOptions,
+    ) -> Result<(String, Option<bool>), Vec<Diagnostic>> {
         let program = self.test_program();
         let module = self.manifest().test_module();
         if program.module != module {
@@ -51,7 +73,7 @@ impl ProjectRevision {
             )]);
         }
         let available: Vec<_> = cases::case_selection(self, program, module).collect();
-        let executed = if requested.is_empty() {
+        let executed = if list {
             Vec::new()
         } else {
             // Validate the entire selection before evaluating any case.
@@ -65,6 +87,7 @@ impl ProjectRevision {
                     "test selection requires exact named case IDs from --list",
                 ));
             }
+            self.refuse_declared_tests()?;
             source_command::require_interpreter(self.manifest().project_profile())
                 .map_err(|error| vec![error])?;
             match cases::run_selected(self, program, selected.into_iter(), options, None)? {
@@ -76,7 +99,6 @@ impl ProjectRevision {
                 }
             }
         };
-        let list = requested.is_empty();
         let passed = (!list).then(|| executed.iter().all(ProjectTestCase::passed));
         let (output, overflowed) = with_limit(options.max_bytes, || {
             let (rows, skipped) = if list {

@@ -74,6 +74,10 @@ pub struct ContractFailureDetail {
     pub clause_span: Span,
     /// The call's parameters in declaration order with their rendered values.
     pub arguments: Vec<ContractArgument>,
+    /// Whether the failing frame is the call the evaluation started with.
+    pub(crate) entry: bool,
+    /// The result that a failed `ensures` clause of that call saw.
+    pub(crate) result: Option<String>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -170,8 +174,18 @@ impl Evaluator<'_> {
             clause_id: clause.id.as_str().to_owned(),
             clause_span: clause.span,
             arguments,
+            entry: false,
+            result: None,
         }));
         Flow::Failure(normalize_contract(phase))
+    }
+
+    /// Mark the failure just recorded as the evaluated call's own.
+    pub(super) fn entry_failure(&mut self, result: Option<&Value>) {
+        if let Some(FailureDetail::Contract(detail)) = &mut self.failure_detail {
+            detail.entry = true;
+            detail.result = result.map(result_text);
+        }
     }
 
     /// Keep the operands of an operation that is about to fail. A language
@@ -245,6 +259,23 @@ impl Evaluator<'_> {
                 owner.clone_into(&mut fault.function_id);
             }
         }
+    }
+}
+
+/// Longest text or list result rendered with its payload.
+const MAX_RESULT_TEXT: usize = 1024;
+
+/// Render a result exactly where it is a scalar, a short text or a short list.
+fn result_text(value: &Value) -> String {
+    match value {
+        Value::String(text) if text.len() <= MAX_RESULT_TEXT => {
+            super::ArgumentValue::BorrowedStr(text.clone()).render()
+        }
+        Value::Vec(list) if list.values.len() <= MAX_RESULT_TEXT / 8 => {
+            let items: Vec<_> = list.values.iter().map(value_text).collect();
+            format!("[{}]", items.join(", "))
+        }
+        _ => super::rendered_scalar(value).map_or_else(|| value_text(value), |(_, text)| text),
     }
 }
 

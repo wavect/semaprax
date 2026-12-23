@@ -22,6 +22,10 @@ The compiler-owned operations are:
 | `env_name_utf8(index)` | `core.host.env-name-utf8` | fallible borrowed `str` | `process.environment.read` |
 | `env_value_utf8(index)` | `core.host.env-value-utf8` | fallible borrowed `str` | `process.environment.read` |
 
+The opt-in [`SPX-LINT010`](LINT-V1.md#environment-text-that-reaches-an-output)
+warns when a name or value reaches an output, also through functions of the file.
+In a Project it follows the imported wrappers below as well.
+
 The source-authored `std.env` package provides the wrappers in the private
 `environment-io.v1` profile. Its focused conformance and backend checks are
 part of the hosted-green interpreter, native C11, and Core Wasm release corpus.

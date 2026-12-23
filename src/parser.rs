@@ -1,10 +1,10 @@
 use crate::ast::{
     BinaryOp, Expr, ExprKind, FieldDeclaration, FieldInitializer, FieldTarget, Function,
-    ImportDeclaration, ImportFailure, ImportResult, InterfaceDeclaration, MatchArm, ModuleUse,
-    ModuleUseKind, Param, ParamMode, Program, ProtocolDeclaration, ProtocolImplementation,
-    ProtocolImplementationMember, ProtocolMethod, ResourceLifecycleDeclaration,
-    ResourceLifecycleKind, Span, Statement, TypeDeclaration, TypeDeclarationKind, UnaryOp,
-    VariantCaseDeclaration, YieldsClause,
+    FunctionAnnex, ImportDeclaration, ImportFailure, ImportResult, InterfaceDeclaration, MatchArm,
+    ModuleUse, ModuleUseKind, Param, ParamMode, Program, ProtocolDeclaration,
+    ProtocolImplementation, ProtocolImplementationMember, ProtocolMethod,
+    ResourceLifecycleDeclaration, ResourceLifecycleKind, Span, Statement, TypeDeclaration,
+    TypeDeclarationKind, UnaryOp, VariantCaseDeclaration, YieldsClause,
 };
 use crate::diagnostic::Diagnostic;
 use crate::lexer::{Token, TokenKind};
@@ -48,8 +48,10 @@ mod signed_minimum;
 mod statement_if;
 mod static_text;
 mod string_plus;
+mod test_inputs;
 mod text_for;
 mod text_match;
+mod text_operands;
 mod tuples;
 mod types;
 mod vec_constructor;
@@ -121,8 +123,11 @@ impl Parser {
                 ));
             }
             let stable_id = self.stable_id_attribute()?;
+            let inputs = self.test_inputs()?;
             self.skip_visibility();
-            if self.at_keyword("agent") {
+            if !inputs.is_empty() {
+                functions.push(self.test_function(&module, stable_id, inputs)?);
+            } else if self.at_keyword("agent") {
                 agents.push(self.agent(&module, &mut functions, stable_id)?);
             } else if self.at_keyword("resource") {
                 types.push(self.resource(&module, stable_id)?);
@@ -320,10 +325,7 @@ impl Parser {
         }
         let (attribute, _) = self.ident("attribute name")?;
         if attribute != "id" {
-            return Err(self.error_here(
-                "SPX-P102",
-                format!("unknown attribute `@{attribute}`; only `@id` is supported"),
-            ));
+            return Err(self.unknown_attribute(&attribute));
         }
         self.expect(&TokenKind::LParen, "`(` after @id")?;
         let id = match &self.bump().kind {
@@ -838,7 +840,9 @@ impl Parser {
         } else {
             None
         };
-        let follows = self.session_protocol_follows_clause()?.map(Box::new);
+        let follows = self
+            .session_protocol_follows_clause()?
+            .map(|clause| Box::new(FunctionAnnex::Follows(clause)));
         let mut requires = Vec::new();
         let mut ensures = Vec::new();
         self.declare_contract_names(&params, &return_type);
@@ -1142,7 +1146,10 @@ impl Parser {
                     .span;
                 let span = expression.span.merge(end);
                 self.map_call(&mut name, &mut type_arguments, &mut args, span)?;
-                expression = if name == "vec_of" {
+                let text = self.text_operands(&mut name, &mut args, span);
+                expression = if let Some(text) = text {
+                    self.name_views(text)
+                } else if name == "vec_of" {
                     self.vec_constructor(type_arguments, args, span)?
                 } else if let Some(write) = (name == println::NAME)
                     .then(|| self.println(&args, span))
@@ -1150,14 +1157,14 @@ impl Parser {
                 {
                     write
                 } else {
-                    Expr {
+                    self.name_views(Expr {
                         kind: ExprKind::Call {
                             name,
                             type_arguments,
                             args,
                         },
                         span,
-                    }
+                    })
                 };
                 continue;
             }
@@ -1222,10 +1229,10 @@ impl Parser {
             let span = start.merge(end);
             if method_type_arguments.is_empty() {
                 if let Some(known) = self.known_method(&expression, &field, &args, span) {
-                    return Ok(known);
+                    return Ok(self.name_views(known));
                 }
             }
-            return Ok(Expr {
+            return Ok(self.name_views(Expr {
                 kind: ExprKind::MethodCall {
                     receiver: Box::new(expression),
                     method: field,
@@ -1234,7 +1241,7 @@ impl Parser {
                     args,
                 },
                 span,
-            });
+            }));
         }
         if !method_type_arguments.is_empty() {
             return Err(self.error_previous(
@@ -1428,25 +1435,8 @@ impl Parser {
         })
     }
 
-    /// Bounded While-Loops v1: `while <condition> { <body> }`. The condition
-    /// excludes record literals exactly like `if` conditions; the body is an
-    /// ordinary block whose discarded value is checked by the verifier.
-    fn while_statement(&mut self) -> Result<Statement, Diagnostic> {
-        if self.at_loop() {
-            return self.loop_statement();
-        }
-        let start = self.keyword("while")?.span;
-        let condition = self.expression_with_record_literals(0, false)?;
-        let body = self.loop_body("`while` body")?;
-        let span = start.merge(body.span);
-        Ok(Statement::While {
-            condition: Box::new(condition),
-            body: Box::new(body),
-            span,
-        })
-    }
-
-    /// Unsafe Boundary Mechanics v1: an unsafe boundary statement is
+    /// `@audit("<reason>")` in front of one call records why the call is
+    /// intended (`audited_call`). An unsafe boundary statement is
     /// `@audit("<summary>") unsafe { ... }`. The audit attribute is mandatory
     /// (`SPX-N102`) and its summary must be a non-empty string (`SPX-N103`);
     /// the body is parsed as an ordinary block.
@@ -1499,7 +1489,10 @@ impl Parser {
             )
             .at_path(&self.path));
         }
-        self.keyword("unsafe")?;
+        if !self.at_keyword("unsafe") {
+            return self.audited_call(audit, attribute_span.merge(audit_end));
+        }
+        self.bump();
         let body = self.block("unsafe block body")?;
         let span = attribute_span.merge(body.span);
         Ok(Statement::Unsafe {

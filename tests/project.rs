@@ -93,6 +93,8 @@ mod backend_equivalence;
 mod borrowed_bytes_call_interpreter;
 #[path = "project/cache_fixture.rs"]
 mod cache_fixture;
+#[path = "project/class_inheritance.rs"]
+mod class_inheritance;
 #[path = "project/class_project.rs"]
 mod class_project;
 #[path = "project/command_argument_borrow.rs"]
@@ -101,6 +103,8 @@ mod command_argument_borrow;
 mod command_fixture;
 #[path = "project/concrete_generic_project_prerequisites.rs"]
 mod concrete_generic_project_prerequisites;
+#[path = "project/contract_lock_v1.rs"]
+mod contract_lock_v1;
 #[path = "project/cxx_owned_data_package.rs"]
 mod cxx_owned_data_package;
 #[path = "project/dependency_fixture.rs"]
@@ -164,6 +168,8 @@ mod manifest_v6;
 mod manifest_v7;
 #[path = "project/manifest_v8.rs"]
 mod manifest_v8;
+#[path = "project/method_imports.rs"]
+mod method_imports;
 #[path = "project/native_law_v1.rs"]
 mod native_law_v1;
 #[path = "project/native_publication.rs"]
@@ -222,6 +228,8 @@ mod project_lock_v1;
 mod project_runtime;
 #[path = "project/public_generic_wasm_provider.rs"]
 mod public_generic_wasm_provider;
+#[path = "project/record_invariants.rs"]
+mod record_invariants;
 #[path = "project/resource_free_record_evolution.rs"]
 mod resource_free_record_evolution;
 #[path = "project/retained_owned_api.rs"]
@@ -232,6 +240,8 @@ mod ri13_m3;
 mod scaffold;
 #[path = "project/scaffold_cli.rs"]
 mod scaffold_cli;
+#[path = "project/scalar_web_records.rs"]
+mod scalar_web_records;
 #[path = "project/scalar_wit_interface.rs"]
 mod scalar_wit_interface;
 #[path = "project/semantic_cache.rs"]
@@ -260,6 +270,8 @@ mod standard_library;
 mod std_mem;
 #[path = "project/test_coverage.rs"]
 mod test_coverage;
+#[path = "project/type_imports.rs"]
+mod type_imports;
 #[path = "project/v10_recipe_consumer.rs"]
 mod v10_recipe_consumer;
 #[path = "project/v1_ci_contract.rs"]

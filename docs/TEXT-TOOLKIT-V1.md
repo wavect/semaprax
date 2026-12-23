@@ -3,8 +3,8 @@
 Audience: language users, agent authors, and compiler contributors.
 
 Status: Partial — implemented for the reference interpreter and generated C11
-(`run`, `run --native`, `build --target native`). Every Core Wasm lane refuses
-the family with one stable diagnostic (`SPX-W116`). It builds on
+(`run`, `run --native`, `build --target native`). On Core Wasm, the
+[`text-toolkit-v1` web profile](WASM-TEXT-TOOLKIT-V1.md) runs it. It builds on
 [Owned String Loops v1](OWNED-STRING-LOOPS-V1.md) and the
 [string operations](STRING-OPS-V1.md).
 
@@ -202,7 +202,7 @@ tests and the web profiles do not admit `clock.read`.
 | --- | --- |
 | Reference interpreter | Executes all six; the command-line route uses a read-only scoped provider rooted at the current directory (Unix). |
 | Native C11 | Executes all six in length-delimited String profiles; `file_read_text` only in the command-line profile (`SPX-B103` elsewhere). |
-| Core Wasm (every lane) | `SPX-W116` before any operand is emitted. |
+| Core Wasm | The [`text-toolkit-v1` web profile](WASM-TEXT-TOOLKIT-V1.md) runs them, also in [programs that print](PRINTLN-V1.md#engines). Lanes without it refuse. |
 
 ## Evidence
 

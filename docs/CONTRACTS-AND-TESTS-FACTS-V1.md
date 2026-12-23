@@ -157,3 +157,38 @@ cargo test --locked -p semaprax --test workspace \
 The gate establishes only the bounded association and declared inventory in
 this document. It does not establish contract proof, coverage, test execution,
 test results, or any authority.
+
+## Contract verdict
+
+```sh
+semaprax check <project> --contract-verdict [--json]
+```
+
+This command composes existing routes over one held Project revision and
+writes nothing: the Project check, every `requires`, `ensures` and record
+invariant clause of the project sources, property sampling, the tests and
+`lock --verify`. It adds no prover, so **no clause is ever reported as proved**:
+types, effects and ownership are what is checked statically.
+
+| Clause status | Meaning |
+| --- | --- |
+| `run_time` | Only the run-time guard stands. The clause held in passing tests or on sampled inputs, which is evidence and no proof. |
+| `not_checked` | This command never evaluated it. |
+| `counterexample` | A test or a property sample violated it. |
+
+| Verdict | Meaning | Exit |
+| --- | --- | --- |
+| `counterexample` | A clause was violated. | 1 |
+| `failed` | The tests failed or `semaprax.lock` disagrees. | 1 |
+| `incomplete` | No `semaprax.lock`, tests that this profile cannot interpret, a `test_` function that is not a case, or a clause that was not checked. | 1 |
+| `not_proved` | Every part ran; the clauses rest on run-time guards. | 0 |
+| `no_contracts` | Every part ran and there is no clause. | 0 |
+
+Property sampling reads one source at a time and defers a function it cannot
+evaluate, for example one that calls another module; only the tests speak for
+it then, and only for functions they called while all of them passed. The
+human report starts every `run_time` row with `sampled, not proved:`.
+Generic and method clauses are listed too. A Project that fails its check
+prints its diagnostics and no verdict. `--json` prints one
+`semaprax.project-contract-verdict.v1` object. The owning gate is
+`project::developer_loop::verdict`.

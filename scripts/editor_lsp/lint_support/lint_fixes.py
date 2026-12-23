@@ -13,7 +13,11 @@ from wire import decode, require
 _DISCARD = "SPX-LINT001"
 _RENAME = "SPX-LINT002"
 _UNUSED = "SPX-LINT003"
-_REPAIRABLE = {_DISCARD, _RENAME, _UNUSED}
+# Always manual, but counted by the compiler plan.
+_FLOW = "SPX-LINT010"
+_COPY = "SPX-LINT011"
+_VACUOUS = "SPX-LINT012"
+_REPAIRABLE = {_DISCARD, _RENAME, _UNUSED, _FLOW, _COPY, _VACUOUS}
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 
 
@@ -110,6 +114,7 @@ def _checked_edits(plan, mode, source, keys, available, index):
     fields = {"schema", "source", "revision", "edits", "candidate", "status"}
     if mode == "fix":
         fields.update(("total", "manual"))
+        fields.update({"accepted"} & plan.keys())
     require(type(plan) is dict and set(plan) == fields)
     require(plan["schema"] == f"semaprax.lint-{mode}.v1" and plan["status"] == "ready")
     require(

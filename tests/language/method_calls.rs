@@ -288,8 +288,42 @@ fn push_keeps_the_capacity_failure() {
         }
         let short = run(&source("v.push(3);"), native);
         assert!(!short.0 && short.1.contains("semaprax.vec.v1"), "{short:?}");
-        assert_eq!(short, run(&source("v = vec_push<i64>(v, 3);"), native));
+        let explicit = run(&source("v = vec_push<i64>(v, 3);"), native);
+        assert!(!explicit.0, "{explicit:?}");
+        assert_eq!(
+            crate::probes::failure_meaning(&short.1),
+            crate::probes::failure_meaning(&explicit.1)
+        );
+        if !native {
+            assert!(short.1.contains("fault: v.push(3)"), "{short:?}");
+            assert!(
+                explicit.1.contains("fault: vec_push<i64>(v, 3)"),
+                "{explicit:?}"
+            );
+        }
     }
+}
+
+/// A `push` on one path needs no `else`, whatever owner was named after the
+/// vector, and `return` or `break` may leave beside it.
+#[test]
+fn push_may_run_on_one_path_only() {
+    let source = |start: i64| {
+        format!(
+            "module test.p;\n@id(\"grow\")\nfn grow(n: i64, tail: string) -> i64\n{{\n    let mut names: Vec<string> = vec_with_capacity<string>(4usize);\n    let mut sizes = vec_with_capacity<i64>(4usize);\n    let mut word = \"ab\";\n    if n == 0 {{ names.push(\"first\"); }}\n    if tail.contains(\"t\") {{ names.push(tail); }}\n    if names.is_empty() {{ return 0 - 1; }}\n    word = word + \"c\";\n    if word.contains(\"c\") && n < 2 {{ let size = string_len(word); sizes.push(size); names.push(word); }}\n    i64_from_usize(names.len()) * 10 + i64_from_usize(sizes.len())\n}}\n@id(\"main\")\nfn main() -> i64\n{{\n    grow({start}, \"tail\") * 1000 + grow(2, \"x\") + grow(1, \"t\")\n}}\n"
+        )
+    };
+    // 3 names and 1 size, then the early return, then 2 names and 1 size.
+    agree(&source(0), "31020");
+    agree(&source(2), "10020");
+    // The copy that a read makes lives as long as the statement.
+    let crossing = source(0).replace(
+        "let size = string_len(word); sizes.push(size)",
+        "sizes.push(string_len(word))",
+    );
+    let (accepted, message) = run(&crossing, false);
+    assert!(!accepted && message.contains("SPX-H006"), "{message}");
+    assert!(message.contains("let n = string_len(s);"), "{message}");
 }
 
 #[test]

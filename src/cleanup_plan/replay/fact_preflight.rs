@@ -51,7 +51,9 @@ macro_rules! with_program_backing {
 
 macro_rules! with_program_status_backing {
     ($program:ident, $full:ident, $budget:ident, $functions:expr, $owner:ident, $first:ident; $continuation:block) => {{
+        // The enumerating bounds share one pool, paid by the program.
         let mut total = 0usize;
+        let mut largest = (0usize, None);
         let mut first = None;
         for function in $functions {
             first.get_or_insert(function);
@@ -70,14 +72,20 @@ macro_rules! with_program_status_backing {
                     "cleanup replay program-wide skeleton-work preflight overflowed",
                 )
             })?;
-            if total > MAX_REPLAY_WORK_UNITS {
+            if function_upper > largest.0 {
+                largest = (function_upper, Some(function));
+            }
+            if function_upper > MAX_REPLAY_WORK_UNITS {
                 return Err(replay_error(
                     function,
-                    "cleanup replay program-wide skeleton-work preflight exceeds the global budget",
+                    "cleanup replay skeleton-work preflight exceeds the global budget",
                 ));
             }
         }
         if let Some($first) = first {
+            if total > $budget.remaining {
+                return Err(program_refusal(largest.1.unwrap_or($first)));
+            }
             $budget.reserve_skeleton($first, total)?;
             $budget.reserve_bytes(
                 $first,
@@ -95,6 +103,47 @@ macro_rules! with_program_status_backing {
     }};
 }
 
+/// Units every program has in addition to `MAX_REPLAY_WORK_UNITS`, for each byte
+/// of its written function bodies. An instance of a generic function adds none.
+const WORK_PER_BYTE: usize = 2_048;
+
+fn program_refusal(function: &ResolvedFunction) -> Diagnostic {
+    replay_error(function, "program-wide cleanup work budget exhausted")
+}
+
+/// What the program has left. One function takes at most the fixed limit.
+struct ProgramWork<'a> {
+    left: usize,
+    largest: (usize, Option<&'a ResolvedFunction>),
+}
+impl<'a> ProgramWork<'a> {
+    fn check(
+        &mut self,
+        function: &'a ResolvedFunction,
+        budget: &mut ReplayBudget,
+        replay: impl FnOnce(&mut ReplayBudget) -> Result<(), Diagnostic>,
+    ) -> Result<(), Diagnostic> {
+        let given = self.left.min(MAX_REPLAY_WORK_UNITS);
+        budget.remaining = given;
+        let result = replay(budget);
+        let used = given - budget.remaining;
+        self.left -= used;
+        if used > self.largest.0 {
+            self.largest = (used, Some(function));
+        }
+        result.map_err(|refusal| {
+            if given < MAX_REPLAY_WORK_UNITS
+                && refusal
+                    .message
+                    .contains("cleanup replay work budget exhausted")
+            {
+                return program_refusal(self.largest.1.unwrap_or(function));
+            }
+            refusal
+        })
+    }
+}
+
 pub(in crate::cleanup_plan) fn validate_program_context(
     program: &dyn crate::cleanup::ReplayContext,
 ) -> Result<(), Diagnostic> {
@@ -104,7 +153,10 @@ pub(in crate::cleanup_plan) fn validate_program_context(
             "allocation replay requires the held complete program",
         )
     })?;
+    let _scope = crate::program_scope::enter(full);
     let mut budget = ReplayBudget::new();
+    budget.remaining =
+        crate::cleanup_plan::work_limit::allowance(full, MAX_REPLAY_WORK_UNITS, WORK_PER_BYTE);
     let helpers = ordinary_renewals::index(full, &mut budget)?;
     with_program_status_backing!(program, full, budget,
         program.functions().iter().chain(program.function_instances().iter().map(|instance| &instance.function)),
@@ -113,6 +165,7 @@ pub(in crate::cleanup_plan) fn validate_program_context(
         "invocation status backing acquisition and receiving")?;
     let mut status_backing = expression_facts::receiving::StatusBacking::acquire(full, first_status_function, &mut budget)?;
     let mut continuations = continuation_storage::Storage::for_program(full, &mut budget)?;
+    let mut work = ProgramWork { left: budget.remaining, largest: (0, None) };
     #[cfg(test)]
     let mut diagnostic_ordinal = 0usize;
     for function in program.functions() {
@@ -124,18 +177,21 @@ pub(in crate::cleanup_plan) fn validate_program_context(
         };
         #[cfg(feature = "unstable-workflow-profiling")]
         let _paid_structure = budget.paid_phase(PaidPhase::ReplayStructure);
-        expression_facts::receiving::validate_structure_with_status_backing(
-            program,
-            function,
-            &mut budget,
-            Some(&helpers),
-            Some(&mut continuations),
-            &mut fact_backing,
-            &mut status_backing,
-        )?;
-        if !status_backing.complete_into(program, function, &mut budget) {
-            return Err(status_backing.take_error());
-        }
+        work.check(function, &mut budget, |budget| {
+            expression_facts::receiving::validate_structure_with_status_backing(
+                program,
+                function,
+                budget,
+                Some(&helpers),
+                Some(&mut continuations),
+                &mut fact_backing,
+                &mut status_backing,
+            )?;
+            if !status_backing.complete_into(program, function, budget) {
+                return Err(status_backing.take_error());
+            }
+            Ok(())
+        })?;
     }
     #[cfg(test)]
     let mut diagnostic_instance = 0usize;
@@ -149,18 +205,21 @@ pub(in crate::cleanup_plan) fn validate_program_context(
         };
         #[cfg(feature = "unstable-workflow-profiling")]
         let _paid_structure = budget.paid_phase(PaidPhase::ReplayStructure);
-        expression_facts::receiving::validate_structure_with_status_backing(
-            program,
-            &instance.function,
-            &mut budget,
-            Some(&helpers),
-            Some(&mut continuations),
-            &mut fact_backing,
-            &mut status_backing,
-        )?;
-        if !status_backing.complete_into(program, &instance.function, &mut budget) {
-            return Err(status_backing.take_error());
-        }
+        work.check(&instance.function, &mut budget, |budget| {
+            expression_facts::receiving::validate_structure_with_status_backing(
+                program,
+                &instance.function,
+                budget,
+                Some(&helpers),
+                Some(&mut continuations),
+                &mut fact_backing,
+                &mut status_backing,
+            )?;
+            if !status_backing.complete_into(program, &instance.function, budget) {
+                return Err(status_backing.take_error());
+            }
+            Ok(())
+        })?;
     }
     Ok(())
     })

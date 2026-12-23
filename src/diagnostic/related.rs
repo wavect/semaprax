@@ -8,7 +8,10 @@
 
 use super::{terminal_field, writer::quoted, Diagnostic};
 use crate::ast::Span;
+use std::collections::BTreeMap;
 use std::fmt;
+use std::num::NonZeroU32;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 /// Shown locations per diagnostic, so that a report stays cheap to read.
 pub const MAX_RELATED: usize = 2;
@@ -21,6 +24,143 @@ pub struct RelatedLocation {
     /// Persistent identity of the function that owns the location, which a
     /// project may declare in another file. The verifier cannot name that file.
     pub(crate) owner: Option<String>,
+}
+
+/// The locations of one diagnostic, kept beside it under a four-byte key.
+///
+/// `docs/ARCHITECTURE.md` ("Related locations live outside the diagnostic")
+/// explains why. The key fits into the padding after `severity`; a diagnostic
+/// without a location holds no key and never locks.
+///
+/// Each value owns its key alone. A clone gets a new key for the same list, and
+/// a drop removes the entry, so no value can reach the list of another one.
+/// `mem::forget` leaves an unreachable entry, as it does with any allocation.
+/// No output shows a key or walks the table.
+pub struct RelatedLocations(NonZeroU32);
+
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(
+    std::mem::size_of::<Diagnostic>() == 136,
+    "a larger Diagnostic changes the published builder bytes of every program: see \
+     `Related locations live outside the diagnostic` in docs/ARCHITECTURE.md"
+);
+
+/// Lists under keys. Keys count up. After the last one they start again at 1
+/// and pass over every key in use; a removed key has no holder left.
+///
+/// Public only for the integration tests of the wrap.
+#[doc(hidden)]
+pub struct Table<T>(Mutex<Kept<T>>);
+
+struct Kept<T> {
+    last: NonZeroU32,
+    lists: BTreeMap<NonZeroU32, Arc<Vec<T>>>,
+}
+
+impl<T> Table<T> {
+    pub const fn starting_after(last: NonZeroU32) -> Self {
+        Self(Mutex::new(Kept {
+            last,
+            lists: BTreeMap::new(),
+        }))
+    }
+
+    /// Every change is one map operation and lists are cloned, changed and
+    /// dropped without the lock, so a poisoned lock still guards a whole table.
+    fn lock(&self) -> MutexGuard<'_, Kept<T>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn insert(&self, list: Arc<Vec<T>>) -> NonZeroU32 {
+        let mut kept = self.lock();
+        let mut key = kept.last;
+        loop {
+            key = key.checked_add(1).unwrap_or(NonZeroU32::MIN);
+            if !kept.lists.contains_key(&key) {
+                break;
+            }
+        }
+        kept.last = key;
+        kept.lists.insert(key, list);
+        key
+    }
+
+    pub fn get(&self, key: NonZeroU32) -> Arc<Vec<T>> {
+        let found = self.lock().lists.get(&key).cloned();
+        found.unwrap_or_default()
+    }
+
+    fn replace(&self, key: NonZeroU32, list: Arc<Vec<T>>) {
+        let previous = self.lock().lists.insert(key, list);
+        drop(previous);
+    }
+
+    pub fn remove(&self, key: NonZeroU32) {
+        let removed = self.lock().lists.remove(&key);
+        drop(removed);
+    }
+
+    /// Continue as after the last key.
+    pub fn wrap(&self) {
+        self.lock().last = NonZeroU32::MAX;
+    }
+
+    /// Show the number of entries to `look` while the lock is held. `look` must
+    /// not use the table.
+    pub fn inspect<R>(&self, look: impl FnOnce(usize) -> R) -> R {
+        let kept = self.lock();
+        look(kept.lists.len())
+    }
+}
+
+static KEPT: Table<RelatedLocation> = Table::starting_after(NonZeroU32::MIN);
+
+/// [`Table::inspect`] on the table of this process. For leak checks.
+#[doc(hidden)]
+pub fn inspect<R>(look: impl FnOnce(usize) -> R) -> R {
+    KEPT.inspect(look)
+}
+
+impl RelatedLocations {
+    fn new(locations: Vec<RelatedLocation>) -> Self {
+        Self(KEPT.insert(Arc::new(locations)))
+    }
+
+    pub(crate) fn to_vec(&self) -> Vec<RelatedLocation> {
+        KEPT.get(self.0).to_vec()
+    }
+
+    pub(crate) fn update(&mut self, change: impl FnOnce(&mut Vec<RelatedLocation>)) {
+        let mut locations = self.to_vec();
+        change(&mut locations);
+        KEPT.replace(self.0, Arc::new(locations));
+    }
+}
+
+impl Clone for RelatedLocations {
+    fn clone(&self) -> Self {
+        Self(KEPT.insert(KEPT.get(self.0)))
+    }
+}
+
+impl Drop for RelatedLocations {
+    fn drop(&mut self) {
+        KEPT.remove(self.0);
+    }
+}
+
+impl PartialEq for RelatedLocations {
+    fn eq(&self, other: &Self) -> bool {
+        self.to_vec() == other.to_vec()
+    }
+}
+
+impl Eq for RelatedLocations {}
+
+impl fmt::Debug for RelatedLocations {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.to_vec().fmt(out)
+    }
 }
 
 impl RelatedLocation {
@@ -45,15 +185,19 @@ impl Diagnostic {
     pub(crate) fn with_related(mut self, mut location: RelatedLocation) -> Self {
         if location.span.line != 0 {
             location.path.clone_from(&self.path);
-            self.related.push(location);
+            match &mut self.related {
+                Some(related) => related.update(|locations| locations.push(location)),
+                None => self.related = Some(RelatedLocations::new(vec![location])),
+            }
         }
         self
     }
 
     /// The locations every output shows, in order.
-    pub fn shown_related(&self) -> impl Iterator<Item = &RelatedLocation> {
+    pub fn shown_related(&self) -> impl Iterator<Item = RelatedLocation> + '_ {
         self.related
             .iter()
+            .flat_map(RelatedLocations::to_vec)
             .filter(|location| {
                 location.path != self.path
                     || self.span.map(|span| span.line) != Some(location.span.line)
@@ -113,8 +257,9 @@ impl fmt::Debug for Diagnostic {
             .field("path", &self.path)
             .field("span", &self.span)
             .field("help", &self.help);
-        if !self.related.is_empty() {
-            fields.field("related", &self.related);
+        let related = self.related.as_ref().map(RelatedLocations::to_vec);
+        if let Some(related) = related.filter(|related| !related.is_empty()) {
+            fields.field("related", &related);
         }
         fields.finish()
     }

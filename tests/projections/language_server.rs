@@ -279,6 +279,27 @@ fn language_server_answers_with_utf16_positions() {
     session.stop();
 }
 
+/// A debug server ends with a failure when a check leaves a location behind.
+#[test]
+fn language_server_keeps_no_related_location_between_checks() {
+    let mut session = Session::start(None);
+    let source = |value: &str| {
+        format!("module demo;\n@id(\"demo.main\")\nfn main() -> i64 {{\n    let total: i64 =\n        {value};\n    total\n}}\n")
+    };
+    let broken = source("false");
+    session.open(URI, &broken);
+    for version in 0..100 {
+        let report = session.change(URI, 2 * version + 2, &broken);
+        let related = &report[0]["relatedInformation"];
+        assert_eq!(related.as_array().unwrap().len(), 1, "{report}");
+        assert_eq!(related[0]["message"], "`total` is declared here");
+        assert_eq!(related[0]["location"]["range"]["start"]["line"], 3);
+        let report = session.change(URI, 2 * version + 3, &source("7"));
+        assert_eq!(report, json!([]));
+    }
+    session.stop();
+}
+
 #[test]
 fn language_server_formats_the_sent_text() {
     let mut session = Session::start(None);

@@ -213,6 +213,17 @@ pub(in crate::wasm) fn emit(
             &mut type_indexes,
         )
     });
+    let writes_output = toolkit && text_output::selected(functions.iter().copied());
+    let output_type = writes_output.then(|| {
+        intern_type(
+            Signature {
+                params: vec![I64, I32],
+                results: vec![I32],
+            },
+            &mut types,
+            &mut type_indexes,
+        )
+    });
     let collection_import_count = if collection_types.is_some() {
         map_collections::IMPORT_COUNT
     } else {
@@ -225,7 +236,8 @@ pub(in crate::wasm) fn emit(
             0
         }
         + collection_import_count;
-    let selected_import_count = selected_import_count + u32::from(toolkit_byte_get);
+    let selected_import_count =
+        selected_import_count + u32::from(toolkit_byte_get) + u32::from(writes_output);
     let mut function_types = Vec::new();
     for function in &functions {
         let mut params = function
@@ -293,6 +305,12 @@ pub(in crate::wasm) fn emit(
                 IMPORT_COUNT + 3 + offset as u32,
             );
         }
+        if writes_output {
+            text_output::insert_index(
+                &mut function_indexes,
+                IMPORT_COUNT + 3 + toolkit_types.len() as u32,
+            );
+        }
     }
     if collection_types.is_some() {
         map_collections::insert_indexes(
@@ -330,6 +348,14 @@ pub(in crate::wasm) fn emit(
                 *ty,
             );
         }
+    }
+    if let Some(ty) = output_type {
+        function_import(
+            &mut section_bytes,
+            "semaprax.internal-strings.v1",
+            text_output::IMPORT_NAME,
+            ty,
+        );
     }
     if let Some(types) = collection_types {
         map_collections::emit_imports(&mut section_bytes, types);
@@ -485,7 +511,7 @@ impl FunctionPlan {
 
 impl Emitter<'_> {
     /// Host mint refusal can occur between any two source transitions. At
-    /// status 11, only the canonical flags still set in this frame own values.
+    /// status 11, and after a plain write over the output budget, only the canonical flags still set in this frame own values.
     /// This also covers a staged argument while evaluating its later sibling.
     pub(super) fn emit_string_capacity_cleanup(&mut self) -> Result<(), Diagnostic> {
         let count = self.plan.capacity_cleanup_count();
@@ -514,7 +540,9 @@ impl Emitter<'_> {
         actions.reverse();
         self.output.push(0x20);
         write_u32(self.output, self.plan.status);
-        self.output.extend([0x41, 11, 0x46, 0x04, 0x40]); // status == 11
+        self.output.extend([0x41, 11, 0x46]); // status == 11
+        self.or_status_over_output_budget();
+        self.output.extend([0x04, 0x40]);
         self.emit_cleanup_actions(&actions)?;
         self.output.push(0x0b);
         Ok(())

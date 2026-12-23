@@ -481,8 +481,8 @@ variant Choice {
     Number { value: i64, },
 }
 
-@id("t.stringy")
-fn stringy(value: string) -> string { value }
+@id("t.paired")
+fn paired(value: Pair) -> i64 { value.left }
 
 @id("t.generic")
 fn generic<T>(value: T) -> T { value }
@@ -517,7 +517,8 @@ fn main() -> i64 { 0 }
     let path = write_source("closed-shapes", source);
     let report = generate_value(&path, &PropertyTestOptions::default());
     let expected: &[(&str, &str)] = &[
-        ("stringy", "unsupported_parameter_type"),
+        // `string` is generated now, so a record is the closed probe.
+        ("paired", "unsupported_parameter_type"),
         ("generic", "generic_function"),
         ("effectful", "declared_effects"),
         ("constructs", "record_construction"),

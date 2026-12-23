@@ -25,7 +25,7 @@ use super::Parser;
 struct Writes {
     stdout: usize,
     stderr: usize,
-    /// A write written directly inside a loop body.
+    /// A write in a loop body, or in a function called from one.
     looped: bool,
 }
 
@@ -55,11 +55,14 @@ impl Writes {
     }
 }
 
+/// A name, and whether it names class methods. Methods of several classes share
+/// their name and count as the largest.
+type Callee<'a> = (bool, &'a str);
+
 struct Census<'a> {
-    /// Functions and class methods by name; a shared name counts its largest.
-    functions: BTreeMap<&'a str, Vec<&'a Function>>,
+    functions: BTreeMap<Callee<'a>, Vec<&'a Function>>,
     /// `None` while a function is being counted, so a call cycle ends.
-    known: BTreeMap<&'a str, Option<Writes>>,
+    known: BTreeMap<Callee<'a>, Option<Writes>>,
     /// Open calls, bounded by [`MAX_CALLS`].
     calls: usize,
 }
@@ -68,11 +71,17 @@ struct Census<'a> {
 const MAX_CALLS: usize = 256;
 
 impl<'a> Census<'a> {
-    fn function(&mut self, name: &str) -> Writes {
-        let Some((&name, functions)) = self.functions.get_key_value(name) else {
+    fn call(&mut self, callee: Callee<'a>, in_loop: bool) -> Writes {
+        let mut writes = self.function(callee);
+        writes.looped |= in_loop && writes.any();
+        writes
+    }
+
+    fn function(&mut self, name: Callee<'a>) -> Writes {
+        let Some(functions) = self.functions.get(&name) else {
             return Writes::default();
         };
-        if let Some(known) = self.known.get(name) {
+        if let Some(known) = self.known.get(&name) {
             return known.unwrap_or_default();
         }
         if self.calls == MAX_CALLS {
@@ -134,12 +143,12 @@ impl<'a> Census<'a> {
                         stderr: 1,
                         looped: in_loop,
                     },
-                    name => self.function(name),
+                    name => self.call((false, name), in_loop),
                 };
                 writes = writes.then(write);
             }
             ExprKind::MethodCall { method, .. } | ExprKind::SuperMethod { method, .. } => {
-                writes = writes.then(self.function(method));
+                writes = writes.then(self.call((true, method), in_loop));
             }
             _ => {}
         }
@@ -164,9 +173,11 @@ fn methods(program: &Program) -> impl Iterator<Item = &Function> {
 
 /// Whether `main` prints and some function writes repeatedly.
 fn repeats(program: &Program, appended: bool) -> bool {
-    let mut functions = BTreeMap::<&str, Vec<&Function>>::new();
-    for function in program.functions.iter().chain(methods(program)) {
-        functions.entry(&function.name).or_default().push(function);
+    let mut functions = BTreeMap::<Callee, Vec<&Function>>::new();
+    let declared = program.functions.iter().map(|function| (false, function));
+    for (method, function) in declared.chain(methods(program).map(|item| (true, item))) {
+        let callee = (method, function.name.as_str());
+        functions.entry(callee).or_default().push(function);
     }
     let names: Vec<_> = functions.keys().copied().collect();
     let mut census = Census {
@@ -174,7 +185,7 @@ fn repeats(program: &Program, appended: bool) -> bool {
         known: BTreeMap::new(),
         calls: 0,
     };
-    if !census.function("main").any() {
+    if !census.function((false, "main")).any() {
         return false;
     }
     appended

@@ -53,6 +53,8 @@ pub(crate) struct ExecutionOptions {
 
 #[derive(Debug, Eq, PartialEq)]
 pub(crate) struct TestSelection {
+    /// `--affected-by` targets; when present the named cases that can reach one run.
+    pub(crate) affected_by: Vec<String>,
     pub(crate) brief: bool,
     pub(crate) lines: bool,
     pub(crate) cases: Vec<String>,
@@ -197,6 +199,7 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
     let mut brief = false;
     let mut lines = false;
     let mut cases = Vec::new();
+    let mut affected_by: Vec<String> = Vec::new();
     let mut revision = None;
     let mut native_timing = false;
     let mut native_timeout_ms = None;
@@ -296,6 +299,19 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
                     return Err(2);
                 }
                 cases.push(id.to_owned());
+                index += 2;
+            }
+            "--affected-by" if command == "test" => {
+                let id = option_value(args, index, command, argument)?;
+                if affected_by.len() >= semaprax::project::ProjectRevision::MAX_SELECTED_TESTS
+                    || id.is_empty()
+                    || id.len() > semaprax::project::MAX_STABLE_ID_BYTES
+                    || affected_by.iter().any(|seen| seen == id)
+                {
+                    eprintln!("test --affected-by requires at most 64 distinct bounded stable IDs");
+                    return Err(2);
+                }
+                affected_by.push(id.to_owned());
                 index += 2;
             }
             "--if-revision" if command == "test" && revision.is_none() => {
@@ -414,6 +430,9 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
         (Some(path), None) => match resolve_positional(path) {
             path if is_project_manifest(&path) => ExecutionInput::Project(path),
             path if allow_source => ExecutionInput::Source(path),
+            path if path.extension().is_some_and(|extension| extension == "spx") => {
+                ExecutionInput::Source(path)
+            }
             path if path.extension().is_none() => ExecutionInput::Project(path),
             _ => {
                 eprintln!("{command} requires a Project v1 semaprax.toml manifest");
@@ -559,7 +578,7 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
             || brief
             || list
             || native_test.is_some()
-            || (revision.is_some() && cases.is_empty()))
+            || (revision.is_some() && cases.is_empty() && affected_by.is_empty()))
     {
         eprintln!("test --summary requires interpreter execution and cannot combine with list, json, brief or lines");
         return Err(2);
@@ -574,13 +593,26 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
             || brief
             || list
             || !cases.is_empty()
+            || !affected_by.is_empty()
             || revision.is_some()
             || native_test.is_some())
     {
         eprintln!("test --coverage runs the whole interpreted suite and prints text; it combines only with --summary, --max-steps and --max-bytes");
         return Err(2);
     }
-    let test_selection = if list || !cases.is_empty() || revision.is_some() || brief || lines {
+    let test_selection = if !affected_by.is_empty() {
+        if list || !cases.is_empty() || brief || lines || native_test.is_some() {
+            eprintln!("test --affected-by combines only with --summary or --json, --if-revision, --max-steps and --max-bytes, without a native target");
+            return Err(2);
+        }
+        Some(TestSelection {
+            affected_by,
+            cases,
+            revision,
+            brief,
+            lines: !summary && !json,
+        })
+    } else if list || !cases.is_empty() || revision.is_some() || brief || lines {
         if (!summary && json == lines)
             || (lines && brief)
             || list != cases.is_empty()
@@ -590,6 +622,7 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
             return Err(2);
         }
         Some(TestSelection {
+            affected_by,
             cases,
             revision,
             brief,
@@ -598,6 +631,16 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
     } else {
         None
     };
+    if command == "test"
+        && matches!(input, ExecutionInput::Source(_))
+        && (test_selection.is_some()
+            || coverage
+            || max_bytes.is_some()
+            || native_test.is_some_and(|limits| limits.collection_record_pure))
+    {
+        eprintln!("test <file.spx> combines only with --json, --summary, --max-steps, and --target native with its limits");
+        return Err(2);
+    }
     Ok(ExecutionOptions {
         command_policy,
         test_selection,
@@ -818,7 +861,12 @@ mod tests {
                 arguments: Vec::new(),
             }
         );
-        assert!(parse_test(&strings(&["legacy.spx"])).is_err());
+        assert_eq!(
+            parse_test(&strings(&["legacy.spx"])).unwrap().input,
+            ExecutionInput::Source(PathBuf::from("legacy.spx"))
+        );
+        assert!(parse_test(&strings(&["legacy.txt"])).is_err());
+        assert!(parse_test(&strings(&["legacy.spx", "--coverage"])).is_err());
         assert_eq!(
             parse_test(&strings(&["missing-project"])).unwrap().input,
             ExecutionInput::Project(PathBuf::from("missing-project"))

@@ -40,7 +40,7 @@ impl ByteFailure {
             path: None,
             span: None,
             help: None,
-            related: Vec::new(),
+            related: None,
         }
     }
 }
@@ -1073,7 +1073,7 @@ mod byte_failure_tests {
                 path: None,
                 span: None,
                 help: None,
-                related: Vec::new(),
+                related: None,
             };
             let json = diagnostic.json();
             let pointer = diagnostic.message.as_ptr();

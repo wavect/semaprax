@@ -112,6 +112,7 @@ mod owned_try;
 mod owned_vec;
 mod prepared;
 mod projected_string_view;
+pub(crate) mod property_case;
 mod public_api_argument;
 mod row_loan;
 mod string_slot;
@@ -362,6 +363,8 @@ pub enum ArgumentValue {
     Bool(bool),
     BorrowedStr(String),
     BorrowedSlice(Vec<u8>),
+    /// A generated `Vec<i64>`; no command-line literal spells one.
+    ListI64(Vec<i64>),
 }
 
 impl ArgumentValue {
@@ -377,10 +380,11 @@ impl ArgumentValue {
             Self::Bool(_) => "bool",
             Self::BorrowedStr(_) => "str",
             Self::BorrowedSlice(_) => "Slice<u8>",
+            Self::ListI64(_) => "Vec<i64>",
         }
     }
 
-    fn render(&self) -> String {
+    pub(crate) fn render(&self) -> String {
         match self {
             Self::Int(value) => value.to_string(),
             // Suffixed widths always render with their explicit suffix: bare
@@ -398,6 +402,7 @@ impl ArgumentValue {
             }
             Self::BorrowedSlice(value) => serde_json::to_string(value)
                 .expect("byte arrays always serialize as canonical JSON"),
+            Self::ListI64(value) => format!("{value:?}"),
         }
     }
 }
@@ -2196,7 +2201,10 @@ fn interpret_source_on_current_thread(
         select_function(&program, function_token)?
     };
     let automatic_main = source_entry::admit_automatic(function, mode == EntryMode::AutomaticMain);
-    if let Some(reason) = admission_with_entry_policy(function, automatic_main) {
+    // `interpret` also passes and returns owned text; the failure-site and
+    // internal-strings reports keep their scalar boundary.
+    let owned_text = mode == EntryMode::Explicit && matches!(profile, SourceProfile::Legacy);
+    if let Some(reason) = admission_with_entry_policy(function, automatic_main, owned_text) {
         return Err(vec![selection_error(
             reason,
             format!("function `{}`", function.name),
@@ -2223,7 +2231,7 @@ fn interpret_source_on_current_thread(
 
     // The source boundary remains scalar/borrow-only on both entry routes.
     let mut admitted = admitted_resolved_functions_with_profile(&resolved, profile);
-    source_entry::include_entry(&mut admitted, entry, automatic_main);
+    source_entry::include_entry(&mut admitted, entry, automatic_main || owned_text);
     // A failure-site report names the failing function by its identity, so
     // that route keeps every reachable identity explicit.
     if mode != EntryMode::FailureSite {
@@ -2298,11 +2306,15 @@ fn interpret_source_on_current_thread(
         .iter()
         .enumerate()
         .map(|(index, (name, value))| {
+            let type_text = match function.params[index].ty {
+                Type::String => "string",
+                _ => value.type_text(),
+            };
             bformat!(
                 "{{\"index\":{},\"name\":{},\"type\":{},\"value\":{}}}",
                 index,
                 quote_json(name),
-                quote_json(value.type_text()),
+                quote_json(type_text),
                 quote_json(&value.render()),
             )
         })
@@ -2389,10 +2401,15 @@ fn select_function<'a>(program: &'a Program, token: &str) -> Result<&'a Function
 
 #[cfg(test)]
 fn admission(function: &Function) -> Option<&'static str> {
-    admission_with_entry_policy(function, false)
+    admission_with_entry_policy(function, false, false)
 }
 
-fn admission_with_entry_policy(function: &Function, automatic_main: bool) -> Option<&'static str> {
+fn admission_with_entry_policy(
+    function: &Function,
+    automatic_main: bool,
+    owned_text: bool,
+) -> Option<&'static str> {
+    let by_value = |ty: &Type| is_admitted_scalar(ty) || (owned_text && *ty == Type::String);
     if !function.explicit_id && !automatic_main {
         return Some(REASON_AUTOMATIC_IDENTITY);
     }
@@ -2406,7 +2423,7 @@ fn admission_with_entry_policy(function: &Function, automatic_main: bool) -> Opt
         return Some(REASON_DECLARES_YIELDS);
     }
     for param in &function.params {
-        let admitted = (param.mode == ParamMode::Value && is_admitted_scalar(&param.ty))
+        let admitted = (param.mode == ParamMode::Value && by_value(&param.ty))
             || (param.mode == ParamMode::Borrow && matches!(param.ty, Type::Str | Type::SliceU8));
         if !admitted && param.mode != ParamMode::Value {
             return Some(REASON_UNSUPPORTED_PARAMETER_MODE);
@@ -2415,15 +2432,15 @@ fn admission_with_entry_policy(function: &Function, automatic_main: bool) -> Opt
             return Some(REASON_UNSUPPORTED_PARAMETER_TYPE);
         }
     }
-    if !is_admitted_scalar(&function.return_type) {
+    if !by_value(&function.return_type) {
         return Some(REASON_UNSUPPORTED_RESULT_TYPE);
     }
     None
 }
 
 /// The widened direct scalar boundary: exactly the primitive scalar types the
-/// engine already evaluates; strings, records, variants, and generics stay
-/// outside the profile.
+/// engine already evaluates; records, variants, and generics stay outside the
+/// profile, and an owned `string` is admitted by `interpret` alone.
 fn is_admitted_scalar(ty: &Type) -> bool {
     matches!(
         ty,
@@ -2709,7 +2726,7 @@ fn bind_arguments(
                 | (Type::F32, ArgumentValue::Float32(_))
                 | (Type::F64, ArgumentValue::Float64(_))
                 | (Type::Bool, ArgumentValue::Bool(_))
-                | (Type::Str, ArgumentValue::BorrowedStr(_))
+                | (Type::Str | Type::String, ArgumentValue::BorrowedStr(_))
                 | (Type::SliceU8, ArgumentValue::BorrowedSlice(_))
         );
         if !type_matches {
@@ -2773,6 +2790,11 @@ fn scan_closure(
                 } else {
                     Err(reject_scan(expression, REASON_RECORD_PROJECTION))
                 }
+            }
+            ResolvedExprKind::Upcast { .. }
+                if copy_projection::upcast_admitted(program, expression) =>
+            {
+                Ok(())
             }
             ResolvedExprKind::Upcast { .. } => {
                 Err(reject_scan(expression, REASON_RECORD_PROJECTION))
@@ -3742,8 +3764,9 @@ struct OutcomeJson {
     json: String,
 }
 
-fn returned_outcome(value: &Value) -> OutcomeJson {
-    let (type_text, rendered) = match value {
+/// The type and canonical rendering of a scalar result.
+fn rendered_scalar(value: &Value) -> Option<(&'static str, String)> {
+    Some(match value {
         Value::Int(value) => ("i64", value.to_string()),
         // Suffixed widths always render with their explicit suffix so each
         // canonical rendering replays uniquely against the closed grammars.
@@ -3757,7 +3780,19 @@ fn returned_outcome(value: &Value) -> OutcomeJson {
         Value::Float32(value) => ("f32", format!("{:08x}", value.to_bits())),
         Value::Float64(value) => ("f64", format!("{:016x}", value.to_bits())),
         Value::Bool(value) => ("bool", value.to_string()),
-        other => unreachable!("admitted boundary types keep results on scalars, found {other:?}"),
+        _ => return None,
+    })
+}
+
+fn returned_outcome(value: &Value) -> OutcomeJson {
+    let (type_text, rendered) = match value {
+        Value::String(text) => (
+            "string",
+            serde_json::to_string(text).expect("Rust strings always serialize as JSON"),
+        ),
+        _ => rendered_scalar(value).unwrap_or_else(|| {
+            unreachable!("admitted boundary types keep results on scalars, found {value:?}")
+        }),
     };
     OutcomeJson {
         kind: OUTCOME_RETURNED,
@@ -4302,11 +4337,19 @@ impl Evaluator<'_> {
                         bytes: Arc::<[u8]>::from(inner.as_bytes()).into(),
                     })
                 }
+                (ResolvedType::String, ArgumentValue::BorrowedStr(inner)) => {
+                    Value::String(inner.clone())
+                }
                 (ResolvedType::SliceU8, ArgumentValue::BorrowedSlice(inner)) => {
                     Value::BorrowedSlice(BorrowedSliceValue::whole(
                         param.id.clone(),
                         Arc::from(inner.as_slice()),
                     ))
+                }
+                (ty, ArgumentValue::ListI64(inner))
+                    if crate::vec_ops::resolved_vec_matches(ty, &ResolvedType::I64) =>
+                {
+                    owned_vec::i64_list(inner)
                 }
                 _ => return Err(Flow::Guard("argument/parameter binding mismatch")),
             };
@@ -4855,6 +4898,7 @@ fn verify_envelope_with_profile(envelope: &str, profile: SourceProfile) -> Resul
                 type_text @ ("i64" | "i32" | "u8" | "usize" | "char" | "f32" | "f64" | "bool"
                 | "str" | "Slice<u8>"),
             ) => type_text,
+            Some("string") if matches!(profile, SourceProfile::Legacy) => "string",
             _ => {
                 return Err(consistency_error(
                     "argument type is outside the canonical interpreter boundary".to_owned(),
@@ -4960,6 +5004,7 @@ fn verify_envelope_with_profile(envelope: &str, profile: SourceProfile) -> Resul
                     Some(type_text @ ("i64" | "i32" | "u8" | "usize" | "char" | "f32" | "f64" | "bool")) => {
                         type_text
                     }
+                    Some("string") if matches!(profile, SourceProfile::Legacy) => "string",
                     _ => return Err(consistency_error(
                         "returned outcome type must be one of i64, i32, u8, usize, char, f32, f64, bool"
                             .to_owned(),
@@ -5042,6 +5087,10 @@ fn canonical_scalar_value_matches(type_text: &str, value_text: &str) -> bool {
             Ok(ArgumentValue::BorrowedStr(value))
                 if serde_json::to_string(&value).ok().as_deref() == Some(value_text)
         ),
+        // A result may be longer than any argument.
+        "string" => serde_json::from_str::<String>(value_text)
+            .and_then(|value| serde_json::to_string(&value))
+            .is_ok_and(|canonical| canonical == value_text),
         "Slice<u8>" => matches!(
             parse_argument(value_text),
             Ok(ArgumentValue::BorrowedSlice(value))

@@ -32,7 +32,7 @@ pub struct Diagnostic {
     pub span: Option<Span>,
     pub help: Option<String>,
     /// Where the violated expectation was declared; see [`related`].
-    pub related: Vec<RelatedLocation>,
+    pub related: Option<related::RelatedLocations>,
 }
 
 impl Diagnostic {
@@ -44,7 +44,7 @@ impl Diagnostic {
             path: None,
             span: Some(span),
             help: None,
-            related: Vec::new(),
+            related: None,
         }
     }
 
@@ -56,7 +56,7 @@ impl Diagnostic {
             path: None,
             span: Some(span),
             help: None,
-            related: Vec::new(),
+            related: None,
         }
     }
 
@@ -68,7 +68,7 @@ impl Diagnostic {
             path: None,
             span: None,
             help: None,
-            related: Vec::new(),
+            related: None,
         }
     }
 
@@ -82,7 +82,7 @@ impl Diagnostic {
             path: None,
             span: None,
             help: None,
-            related: Vec::new(),
+            related: None,
         }
     }
 

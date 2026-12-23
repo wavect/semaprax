@@ -129,6 +129,7 @@ pub(super) fn verify(
             )?;
         }
     }
+    let sites = crate::workspace_graph::invariant_functions::Sites::of(source, resolved)?;
     let mut actual = Vec::new();
     hir::visit_workspace_call_sites(resolved, &mut |owner, expression, target| {
         if matches!(
@@ -142,7 +143,7 @@ pub(super) fn verify(
             )?;
             actual.push((
                 owner.projected_text(),
-                Cow::Borrowed(expression),
+                sites.source(expression),
                 Cow::Borrowed(target.as_str()),
             ));
         }

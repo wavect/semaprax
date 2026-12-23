@@ -11,10 +11,27 @@
 //! bound, and aggregate budget are those of Filesystem I/O v1.
 
 use super::COutput;
+use crate::ast::Program;
+use crate::diagnostic::Diagnostic;
+
+/// Resolve source and emit a single-file command-line program
+/// (`docs/TEXT-TOOLKIT-V1.md`): a process whose `main` receives argv, stages
+/// stdout and stderr, reads text files below the invocation directory when it
+/// permits `fs.read`, and exits with `main`'s result. A program that permits
+/// only `process.stdout.write` prints that result after its output instead.
+pub fn emit_c_with_source_command(program: &Program) -> Result<String, Diagnostic> {
+    let resolved = crate::hir::resolve(program).map_err(super::first_backend_diagnostic)?;
+    crate::source_command::validate_single_file_authority(&resolved)?;
+    super::reject_native_rust_for_native(&resolved)?;
+    let labels = super::contract_labels(program, &resolved);
+    let profile = super::NativeOutputProfile::SourceCommand;
+    let source = super::emit_hir_c_with_labels(&resolved, &labels, profile, None)?;
+    super::native_clock::attach(&resolved, source)
+}
 
 /// Emit the argument, two-channel output, and file-text runtime.
 pub(super) fn emit_runtime(output: &mut impl COutput, program: &crate::hir::ResolvedProgram) {
-    super::native_host_output::emit_language_command_runtime(output);
+    super::native_host_output::emit_source_command_runtime(output);
     if appends_output(program) {
         super::native_host_output::emit_command_append_runtime(output);
     }
@@ -46,7 +63,7 @@ _Static_assert(
     }
 }
 
-fn appends_output(program: &crate::hir::ResolvedProgram) -> bool {
+pub(super) fn appends_output(program: &crate::hir::ResolvedProgram) -> bool {
     use crate::hir::{ResolvedExprKind, ResolvedHostCommandOperation as Operation};
     let instances = program.function_instances.iter().map(|item| &item.function);
     let mut pending: Vec<_> = program

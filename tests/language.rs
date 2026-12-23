@@ -42,6 +42,8 @@ mod probes;
 mod report_support;
 #[path = "language/resolved_expr_children.rs"]
 mod resolved_expr_children;
+#[path = "language/returned_operands.rs"]
+mod returned_operands;
 #[path = "language/self_tail_calls.rs"]
 mod self_tail_calls;
 #[path = "support/temp_dir.rs"]
@@ -157,14 +159,20 @@ mod ownership_control_flow;
 mod payload_free_variants;
 #[path = "language/printing_programs.rs"]
 mod printing_programs;
+#[path = "language/printing_web.rs"]
+mod printing_web;
 #[path = "language/println.rs"]
 mod println;
 #[path = "language/project_missing_import.rs"]
 mod project_missing_import;
+#[path = "language/property_data.rs"]
+mod property_data;
 #[path = "language/property_widen.rs"]
 mod property_widen;
 #[path = "language/range_for.rs"]
 mod range_for;
+#[path = "language/reads_beside_views.rs"]
+mod reads_beside_views;
 #[path = "language/record_invariants.rs"]
 mod record_invariants;
 #[path = "language/record_patterns.rs"]
@@ -213,10 +221,16 @@ mod string_replacement;
 mod string_scalars;
 #[path = "language/structural_list_match.rs"]
 mod structural_list_match;
+#[path = "language/text_contracts.rs"]
+mod text_contracts;
+#[path = "language/text_exits.rs"]
+mod text_exits;
 #[path = "language/text_for.rs"]
 mod text_for;
 #[path = "language/text_toolkit_v1.rs"]
 mod text_toolkit_v1;
+#[path = "language/text_views.rs"]
+mod text_views;
 #[path = "language/tuples.rs"]
 mod tuples;
 #[path = "language/u8_scalars.rs"]
@@ -268,11 +282,23 @@ mod owned_string_records_v1;
 #[path = "language/string_ordering.rs"]
 mod string_ordering;
 
+#[path = "language/owned_text_loop_exits.rs"]
+mod owned_text_loop_exits;
+
+#[path = "language/owned_text_branch_updates.rs"]
+mod owned_text_branch_updates;
+
+#[path = "language/cleanup_capacity.rs"]
+mod cleanup_capacity;
+
 #[path = "language/string_conditions.rs"]
 mod string_conditions;
 
 #[path = "language/wasm_text_toolkit_v1.rs"]
 mod wasm_text_toolkit_v1;
+
+#[path = "language/web_live_entries.rs"]
+mod web_live_entries;
 
 #[path = "language/wasm_map_collections_v2.rs"]
 mod wasm_map_collections_v2;

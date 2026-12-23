@@ -17,7 +17,7 @@ use crate::diagnostic::Diagnostic;
 use crate::lexer::TokenKind;
 use crate::map_ops::{by_name, MapOp};
 
-use super::{for_loop::binary, string_plus::Text, Parser};
+use super::{for_loop::binary, Parser};
 
 /// The key and value types of a `Map`.
 fn entry(ty: &Type) -> Option<[Type; 2]> {
@@ -198,21 +198,16 @@ impl Parser {
         }
         if let Some(entry) = declared {
             for (operand, ty) in args.iter_mut().skip(1).zip(&entry) {
-                self.own_text(operand, ty);
+                self.own_entry(operand, ty);
             }
         }
         Ok(())
     }
 
     /// Copy a `str` view that stands where the map takes a `string`.
-    fn own_text(&self, operand: &mut Expr, ty: &Type) {
-        if *ty == Type::String && self.certain_text(operand) == Some(Text::View) {
-            let view = std::mem::replace(&mut operand.kind, ExprKind::Bool(false));
-            let view = Expr {
-                kind: view,
-                span: operand.span,
-            };
-            *operand = text_call("string_from_str", view);
+    fn own_entry(&mut self, operand: &mut Expr, ty: &Type) {
+        if *ty == Type::String {
+            self.own_text(operand);
         }
     }
 
@@ -221,7 +216,7 @@ impl Parser {
         self.bump();
         let mut key = self.expression(0)?;
         let end = self.expect(&TokenKind::RBracket, "`]` after map key")?.span;
-        self.own_text(&mut key, ty);
+        self.own_entry(&mut key, ty);
         Ok((key, end))
     }
 
@@ -315,7 +310,7 @@ impl Parser {
         self.expect(&TokenKind::Eq, "`=` in assignment")?;
         let second = self.cursor;
         let mut value = self.expression(0)?;
-        self.own_text(&mut value, &entry[1]);
+        self.own_entry(&mut value, &entry[1]);
         let value_reads = self.uses(second, &name, false);
         let end = self
             .expect(&TokenKind::Semicolon, "`;` after assignment")?
@@ -353,6 +348,37 @@ impl Parser {
             span,
         });
         Ok(true)
+    }
+
+    /// `map_set(m, key, value);`, which `map_insert` also spells, and
+    /// `map_remove(m, key);` as `m = …;`. The verifier then refuses a map that
+    /// is not `let mut`. Any other value is returned unchanged.
+    pub(super) fn map_update_statement(
+        &mut self,
+        value: Expr,
+        end: Span,
+    ) -> Result<Result<Statement, Expr>, Diagnostic> {
+        let ExprKind::Call { name, args, .. } = &value.kind else {
+            return Ok(Err(value));
+        };
+        let Some((ExprKind::Var(map), name_span)) = args.first().map(|map| (&map.kind, map.span))
+        else {
+            return Ok(Err(value));
+        };
+        if !matches!(by_name(name), Some(MapOp::Set | MapOp::Remove))
+            || self.introduces(name)
+            || self.entry_of(map).is_none()
+        {
+            return Ok(Err(value));
+        }
+        self.refuse_traversed(map, name_span)?;
+        Ok(Ok(Statement::Assign {
+            name: map.clone(),
+            name_span,
+            field: None,
+            span: value.span.merge(end),
+            value,
+        }))
     }
 
     /// A map keeps its entries while a loop visits them.

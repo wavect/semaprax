@@ -30,6 +30,8 @@ fn propose(source: &str, rule: Rule, span: Span) -> Result<Edit, &'static str> {
     let text = source.get(span.start..span.end).ok_or("invalid_span")?;
     let (start, end, replacement) = match rule {
         Rule::Read => return Err("requires_rename"),
+        Rule::Environment | Rule::Vacuous => return Err("requires_decision"),
+        Rule::Copy => return Err("requires_move"),
         Rule::Unused => {
             if text.is_empty()
                 || text.starts_with('_')
@@ -220,6 +222,12 @@ fn human(result: &Value) {
             );
         }
     }
+    for item in result["accepted"].as_array().into_iter().flatten() {
+        println!(
+            "accepted line {} bytes {}..{} {}",
+            item["line"], item["start"], item["end"], item["reason"]
+        );
+    }
     if let Some(reason) = result["reason"].as_str() {
         println!("refused {reason}");
     }
@@ -263,10 +271,14 @@ pub(super) fn run(path: &Path, json: bool, preview: Option<&str>) -> Result<(), 
         return Err(report(&checked.diagnostics, json));
     };
     let findings = collect(&program, &resolved);
+    let accepted = super::review::accepted(&program, &resolved);
     drop(resolved);
     let mut result = json!({"schema":"semaprax.lint-fix.v1", "source":digest,
         "revision":graph::revision(&program), "total":findings.len(), "edits":[], "manual":[],
         "status":"refused","candidate":null});
+    if !accepted.is_empty() {
+        result["accepted"] = Value::Array(accepted);
+    }
     drop(program);
     let candidate = plan(path, &source, &checked.diagnostics, findings, &mut result);
     if let Err(reason) = &candidate {

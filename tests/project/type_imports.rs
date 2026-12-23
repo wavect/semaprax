@@ -168,6 +168,89 @@ fn imported_records_and_variants_run_on_every_engine() {
     .unwrap();
 }
 
+/// Records of another module inside the body of a web export, called from Node.
+/// The export reaches no variant, so `main` must not reach one either.
+#[test]
+fn imported_records_run_inside_a_web_export() {
+    let fixture = project("type-imports-web", SHAPES, APP);
+    let manifest = fixture.root.join("semaprax.toml");
+    let exports = replace_exactly_once(
+        &fs::read_to_string(&manifest).unwrap(),
+        "[\"shop.zero\"]",
+        "[\"shop.main\", \"shop.records\"]",
+    );
+    fs::write(&manifest, exports).unwrap();
+    // `Book` has a method that takes a variant; keep records alone.
+    let app = &APP[..APP.find("@id(\"shop.book\")").unwrap()];
+    let app = replace_exactly_once(
+        app,
+        "use type @id(\"shop.state\") from shop.shapes as Mode;\n",
+        "",
+    );
+    let app = format!(
+        "{app}{}",
+        r#"@id("shop.moved")
+fn moved(count: i64, by: i64) -> i64
+{
+    let row = Row { count: count, at: Spot { x: 3, y: 4 } };
+    let more = row with { count: row.count + by };
+    more.count * 100 + more.at.x * 10 + more.at.y
+}
+
+@id("shop.records")
+fn records(count: i64) -> i64
+{
+    let row = Row { count: count, at: Spot { x: 5, y: 4 } };
+    if row.count > 100 { 0 } else { moved(row.count + 1, 10) + (row.at.x - 3) * 10 }
+}
+"#
+    );
+    let main = "module shop.main;\nuse function @id(\"shop.records\") from shop.app as records;\n\n@id(\"shop.main\")\nfn main() -> i64\n{\n    records(1) * 10000 + records(2)\n}\n";
+    for (file, source) in [("app.spx", app.as_str()), ("main.spx", main)] {
+        let path = fixture.root.join("src").join(file);
+        let program = semaprax::parse(source, &path).unwrap();
+        fs::write(path, semaprax::format::canonical(&program)).unwrap();
+    }
+    let root = fixture.root.path();
+    for command in ["check", "run", "test"] {
+        let output = crate::cli_fixture::cli(root, &[command]);
+        assert!(output.status.success(), "{command}: {}", stderr(&output));
+        if command == "run" {
+            assert_eq!(stdout(&output).trim(), "12541354");
+        }
+    }
+    let web = fixture.root.join("web");
+    project::with_authenticated_project(&manifest, |snapshot| {
+        let c = codegen::emit_hir_c(snapshot.entry_program()).map_err(|error| vec![error])?;
+        for optimization in ["-O0", "-O2"] {
+            compile_and_run_c(&c, root, optimization, "12541354");
+        }
+        snapshot.build_web(&web)?;
+        Ok(())
+    })
+    .unwrap();
+    fs::write(
+        web.join("verify.mjs"),
+        r#"import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { instantiateBytes } from "./semaprax.bindings.js";
+const runtime = await instantiateBytes(await readFile("./app.wasm"));
+const returned = (value) => ({ok:true,value});
+assert.deepEqual(runtime.call("shop.main"), returned(12541354n));
+assert.deepEqual(runtime.call("shop.records", 1n), returned(1254n));
+assert.deepEqual(runtime.call("shop.records", 2n), returned(1354n));
+assert.deepEqual(runtime.call("shop.records", 101n), returned(0n));
+"#,
+    )
+    .unwrap();
+    let node = std::process::Command::new("node")
+        .arg("verify.mjs")
+        .current_dir(&web)
+        .output()
+        .unwrap();
+    assert!(node.status.success(), "{}", stderr(&node));
+}
+
 /// What stays outside: an owned member, a type parameter, and a record whose
 /// invariant only its own module can check.
 #[test]

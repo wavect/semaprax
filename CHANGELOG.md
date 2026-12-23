@@ -7,6 +7,12 @@
 - `SPX-LINT012` no longer calls a clause with `-(-9223372036854775808)` true for
   every value; evaluating it overflows.
 
+## Review tools read every Project graph version (2026-12-23)
+
+- The agent-task comparison runner, the linked data-flow review and the boundary
+  review read Project graphs v1 to v8; they knew only v1. They refuse another schema
+  and name it (#3000).
+
 ## A cycle of calls must lower its measure (2026-12-23)
 
 - `SPX-LINT018` reports functions of one module that call each other, all with

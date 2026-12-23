@@ -130,8 +130,9 @@ pub(in crate::workspace_graph) fn synthetic_builder_bytes_scoped_with_retention_
                 .iter()
                 .find(|provider| provider.module == target.module)
                 .is_some_and(|provider| {
-                    crate::vec_ops::source_wrapper(provider, function).is_some()
-                        || crate::box_ops::source_wrapper(provider, function).is_some()
+                    crate::workspace_graph::generic_function_import::carries_body(
+                        provider, function,
+                    )
                 })
             {
                 ast_function_cost(function, &mut runtime)?;
@@ -478,8 +479,10 @@ pub(in crate::workspace_graph) fn synthetic_program_with_registry_using<'a>(
             .iter()
             .find(|provider| provider.module == target.module)
             .is_some_and(|provider| {
-                crate::vec_ops::source_wrapper(provider, target_function).is_some()
-                    || crate::box_ops::source_wrapper(provider, target_function).is_some()
+                crate::workspace_graph::generic_function_import::carries_body(
+                    provider,
+                    target_function,
+                )
             });
         let mut function = if retain_body {
             target_function.clone()

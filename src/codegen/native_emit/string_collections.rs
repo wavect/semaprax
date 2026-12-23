@@ -25,9 +25,10 @@ pub(super) fn owns_text(ty: &ResolvedType) -> bool {
 pub(super) fn emit_runtime(
     output: &mut impl super::COutput,
     program: &crate::hir::ResolvedProgram,
+    strings: super::output_profile::StringRuntimeSelection,
     typed: bool,
 ) {
-    output.push_str(RUNTIME_C);
+    output.push_str(&super::text_allocation::required(strings, RUNTIME_C));
     if typed || crate::string_ops::program_uses_operation(program, StringOp::MapRemove) {
         output.push_str(REMOVE_RUNTIME_C);
     }

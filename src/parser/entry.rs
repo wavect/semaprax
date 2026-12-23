@@ -18,6 +18,7 @@ impl Parser {
     }
 
     fn from_tokens(tokens: Vec<Token>, path: String) -> Result<Self, Diagnostic> {
+        let (tokens, provided) = super::text_spellings::split::provide(tokens, &path);
         let tokens = super::int_alias::normalize(super::law::normalize(tokens));
         let (tokens, tuples) = super::tuples::normalize(tokens);
         let tokens = super::declaration_sugar::normalize(tokens, &path)?;
@@ -26,7 +27,8 @@ impl Parser {
         let mut generic_closes = super::lookahead::generic_closes(&tokens);
         reject_token_nesting(&tokens, &mut generic_closes, &path)?;
         let own_short_names = super::prelude_constructor::own_names(&tokens);
-        let strings = super::string_plus::Strings::inventory(&tokens);
+        let mut strings = super::string_plus::Strings::inventory(&tokens);
+        strings.provided = provided;
         Ok(Self {
             tokens,
             generic_closes,
@@ -49,6 +51,27 @@ impl Parser {
             tuples,
             reordered,
         })
+    }
+
+    /// Parse the tokens, again with each function that a method call brought
+    /// in (`text_spellings::split`). The tokens returned are
+    /// the file's own.
+    pub(crate) fn parse_with_tokens(mut self) -> Result<(Program, Vec<Token>), Diagnostic> {
+        let mut methods = self.strings.text_methods.clone();
+        let mut provided = std::mem::take(&mut self.strings.provided);
+        let path = self.path.clone();
+        let mut parsed = self.parse_once();
+        // A function brought in may type a name whose method brings in the
+        // next, as in `text.split(x)` and then `parts.join(y)`. Every round
+        // adds a function, and each is added once.
+        while let Some(tokens) = provided.again(&methods, &path) {
+            let next = Self::from_tokens(tokens, path.clone())?;
+            methods = next.strings.text_methods.clone();
+            parsed = next.parse_once();
+        }
+        let (program, mut tokens) = parsed?;
+        provided.strip(&mut tokens);
+        Ok((program, tokens))
     }
 
     /// Lex `source`, keep its comments, and parse the tokens. The program is

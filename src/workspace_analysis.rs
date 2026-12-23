@@ -28,6 +28,9 @@ pub(crate) const MAX_BUILDER_BYTES: usize = 16 * 1024 * 1024;
 pub(crate) const MIN_OUTPUT_BYTES: usize = 4096;
 pub(crate) const MAX_OUTPUT_BYTES: usize = 16 * 1024 * 1024;
 pub(crate) const MAX_REVIEW_OUTPUT_BYTES: usize = 32 * 1024 * 1024;
+mod nonclaims;
+use nonclaims::*;
+
 const CONTEXT_SCHEMA: &str = "semaprax.workspace-semantic-context.v1";
 const IMPACT_SCHEMA: &str = "semaprax.workspace-semantic-impact.v1";
 const REVIEW_SCHEMA: &str = "semaprax.workspace-semantic-review.v1";
@@ -43,57 +46,6 @@ const IMPACT_DIGEST_DOMAIN: &[u8] = b"semaprax.workspace-semantic-impact.artifac
 const REVIEW_DIGEST_DOMAIN: &[u8] = b"semaprax.workspace-semantic-review.artifact-digest.v1\0";
 const DIGEST_PLACEHOLDER: &str =
     "sha256:0000000000000000000000000000000000000000000000000000000000000000";
-const COMMON_NONCLAIMS: [&str; 11] = [
-    "no_generic_cross_file_composition",
-    "automatic_target_identity_is_revision_scoped_not_persistent_patch_address",
-    "no_cross_file_resource_interface_ownership_borrowing_or_lifetime_composition",
-    "no_reexport_wildcard_implicit_or_ambiguous_imports",
-    "no_target_codegen_artifact_project_test_or_execution",
-    "no_exclusive_lock_stage_publish_apply_or_commit_authority",
-    "not_proof_signature_provenance_approval_or_reusable_authorization",
-    "no_raw_working_tree_git_editor_or_unmanaged_file_analysis",
-    "no_incremental_cache_persistence_or_repository_index",
-    "no_recovery_rollback_cleanup_gc_or_durability_guarantee",
-    "no_external_consumer_compatibility",
-];
-const CONTEXT_NONCLAIMS: [&str; 15] = prepend_nonclaims(
-    [
-        "no_patch_candidate_change_or_semantic_delta",
-        "no_impact_or_review_claim",
-        "only_six_workspace_graph_edge_families",
-        "no_embedding_search_ranking_or_answer_quality",
-    ],
-    COMMON_NONCLAIMS,
-);
-const IMPACT_NONCLAIMS: [&str; 15] = prepend_nonclaims(
-    [
-        "potential_structural_dependency_impact_not_patch_candidate_or_behavioral_delta",
-        "no_source_consumer_span_or_authored_operation_provenance",
-        "only_reverse_closure_over_six_workspace_graph_edge_families",
-        "no_repair_review_ranking_or_commit_authority",
-    ],
-    COMMON_NONCLAIMS,
-);
-const REVIEW_NONCLAIMS: [&str; 15] = prepend_nonclaims(
-    [
-        "dependency_review_not_patch_change_or_general_semantic_review",
-        "not_human_approval_policy_or_security_audit",
-        "context_and_impact_are_current_state_read_only_projections",
-        "memory_ownership_target_artifact_and_unsafe_sections_are_not_analyzed",
-    ],
-    COMMON_NONCLAIMS,
-);
-
-const fn prepend_nonclaims(
-    first: [&'static str; 4],
-    rest: [&'static str; 11],
-) -> [&'static str; 15] {
-    [
-        first[0], first[1], first[2], first[3], rest[0], rest[1], rest[2], rest[3], rest[4],
-        rest[5], rest[6], rest[7], rest[8], rest[9], rest[10],
-    ]
-}
-
 const EDGE_FAMILIES: [WorkspaceAnalysisEdgeFamily; 6] = [
     WorkspaceAnalysisEdgeFamily::FunctionImport,
     WorkspaceAnalysisEdgeFamily::TypeImport,
@@ -437,7 +389,7 @@ pub(crate) struct WorkspaceImpactArtifact {
 }
 
 pub(crate) struct WorkspaceReviewArtifact {
-    json: String,
+    pub(crate) json: String,
     #[cfg_attr(
         not(test),
         allow(dead_code, reason = "digest is bound into canonical JSON")
@@ -506,6 +458,15 @@ pub(crate) struct ProjectAnalysisSubject<'a> {
 }
 
 impl WorkspaceAnalysis {
+    /// `generic` when the graph imports a generic declaration.
+    fn versioned<T>(&self, plain: T, generic: T) -> T {
+        if self.projection.imports_generics() {
+            generic
+        } else {
+            plain
+        }
+    }
+
     /// Project image indexes are projections of the already validated typed
     /// index, never an independently inferred repository graph. Edge ordinals
     /// address the unchanged complete Project graph's `edges` array.
@@ -2955,7 +2916,10 @@ fn render_context_json_prefix(
 ) -> String {
     let mut output = crate::bounded_output::CappedString::new();
     output.push_str("{\"schema\":");
-    push_json_string(&mut output, CONTEXT_SCHEMA);
+    push_json_string(
+        &mut output,
+        analysis.versioned(CONTEXT_SCHEMA, GENERIC_CONTEXT_SCHEMA),
+    );
     output.push_str(",\"workspace_manifest_schema\":");
     push_json_string(&mut output, WORKSPACE_MANIFEST_SCHEMA);
     output.push_str(",\"workspace_revision\":");
@@ -3024,7 +2988,10 @@ fn render_context_json_prefix(
         first_edge = false;
     }
     output.push_str("],\"nonclaims\":");
-    push_nonclaims(&mut output, &CONTEXT_NONCLAIMS);
+    push_nonclaims(
+        &mut output,
+        analysis.versioned(&CONTEXT_NONCLAIMS[..], &GENERIC_CONTEXT_NONCLAIMS[..]),
+    );
     output.push('}');
     output.into_string()
 }
@@ -3070,7 +3037,10 @@ fn render_impact_json_prefix(
 ) -> String {
     let mut output = crate::bounded_output::CappedString::new();
     output.push_str("{\"schema\":");
-    push_json_string(&mut output, IMPACT_SCHEMA);
+    push_json_string(
+        &mut output,
+        analysis.versioned(IMPACT_SCHEMA, GENERIC_IMPACT_SCHEMA),
+    );
     output.push_str(",\"workspace_manifest_schema\":");
     push_json_string(&mut output, WORKSPACE_MANIFEST_SCHEMA);
     output.push_str(",\"workspace_revision\":");
@@ -3151,7 +3121,10 @@ fn render_impact_json_prefix(
         first_edge = false;
     }
     output.push_str("],\"nonclaims\":");
-    push_nonclaims(&mut output, &IMPACT_NONCLAIMS);
+    push_nonclaims(
+        &mut output,
+        analysis.versioned(&IMPACT_NONCLAIMS[..], &GENERIC_IMPACT_NONCLAIMS[..]),
+    );
     output.push('}');
     output.into_string()
 }
@@ -3762,7 +3735,10 @@ fn render_review_envelope(
 ) -> String {
     let mut output = crate::bounded_output::CappedString::new();
     output.push_str("{\"schema\":");
-    push_json_string(&mut output, REVIEW_SCHEMA);
+    push_json_string(
+        &mut output,
+        analysis.versioned(REVIEW_SCHEMA, GENERIC_REVIEW_SCHEMA),
+    );
     output.push_str(",\"workspace_manifest_schema\":");
     push_json_string(&mut output, WORKSPACE_MANIFEST_SCHEMA);
     output.push_str(",\"workspace_revision\":");
@@ -3796,7 +3772,10 @@ fn render_review_envelope(
         },
     );
     output.push_str(",\"nonclaims\":");
-    push_nonclaims(&mut output, &REVIEW_NONCLAIMS);
+    push_nonclaims(
+        &mut output,
+        analysis.versioned(&REVIEW_NONCLAIMS[..], &GENERIC_REVIEW_NONCLAIMS[..]),
+    );
     output.push('}');
     output.into_string()
 }
@@ -3910,7 +3889,10 @@ fn render_review_json(
 ) -> String {
     let mut output = crate::bounded_output::CappedString::new();
     output.push_str("{\"schema\":");
-    push_json_string(&mut output, REVIEW_SCHEMA);
+    push_json_string(
+        &mut output,
+        analysis.versioned(REVIEW_SCHEMA, GENERIC_REVIEW_SCHEMA),
+    );
     output.push_str(",\"workspace_manifest_schema\":");
     push_json_string(&mut output, WORKSPACE_MANIFEST_SCHEMA);
     output.push_str(",\"workspace_revision\":");
@@ -3956,7 +3938,10 @@ fn render_review_json(
         },
     );
     output.push_str(",\"nonclaims\":");
-    push_nonclaims(&mut output, &REVIEW_NONCLAIMS);
+    push_nonclaims(
+        &mut output,
+        analysis.versioned(&REVIEW_NONCLAIMS[..], &GENERIC_REVIEW_NONCLAIMS[..]),
+    );
     output.push('}');
     output.into_string()
 }

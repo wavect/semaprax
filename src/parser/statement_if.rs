@@ -480,6 +480,16 @@ impl Parser {
                 ..span
             },
         };
+        self.conditional(condition, statements, span)
+    }
+
+    /// `if condition { … }` around parser-generated statements.
+    pub(super) fn conditional(
+        &mut self,
+        condition: Expr,
+        statements: Vec<Statement>,
+        span: Span,
+    ) -> Statement {
         let body = Branch {
             statements,
             tail: None,

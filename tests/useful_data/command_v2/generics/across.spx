@@ -1,0 +1,20 @@
+module spxgrep.app;
+use function @id("a.pick") from spxgrep.pick as either;
+use function @id("a.pick.length") from spxgrep.pick as length;
+
+permit { process.stdout.write }
+
+@id("spxgrep.contains")
+fn contains(input: borrow Slice<u8>, needle: borrow Slice<u8>) -> bool
+    uses { process.stdout.write }
+{
+    let empty = byte_len(needle) == 0usize;
+    let expected = either<usize>(length(byte_len(input), empty), 1usize, empty);
+    if either<bool>(empty, false, empty) { stdout_write(input) == expected } else { false }
+}
+
+@id("spxgrep.main")
+fn main() -> i64
+{
+    either<i64>(0, 1, true)
+}

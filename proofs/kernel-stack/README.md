@@ -93,7 +93,10 @@ example](cases/countdown.spx) and [lazy example](cases/lazy.spx).
 ## Admission and evidence
 
 [Replay](replay.py) invokes `fmt --check`, `graph` and `build --target
-wasm` on one private copy. [Reification](reify.py) resolves graph-v10
+wasm --certify` on one private copy. With `--certify` every `i64` operation is a
+call of its host import. The model does not cover the inline arithmetic of a
+plain build, so the proofs say nothing about that module. A file given with
+`--artifact` must come from a `--certify` build too. [Reification](reify.py) resolves graph-v10
 identities to typed parameters, de Bruijn slots and table ordinals.
 [Artifact validation](artifacts.py) checks the complete envelope and
 type-checks the instruction stream before running the unmodified module
@@ -143,6 +146,27 @@ cat proofs/kernel0-lean/Kernel0.lean proofs/wasm-arithmetic/Host.lean \
 
 The last three lines must name no axiom except `propext`, `Quot.sound` and
 `Classical.choice`.
+
+## Inline arithmetic
+
+[Inline](Inline.lean) is a first step towards plain builds. It states the tests
+that the compiler emits around `i64` add, subtract, multiply, divide, remainder
+and negate as functions of 64-bit words. `binary` and `unary` prove for all
+operands that the test holds exactly when the host import fails, with the listed
+code, and that otherwise the inline result is the result of the import.
+
+The file does not read a Wasm file or run instructions: that the emitted
+instructions compute these functions is not proved. It is not part of the replay
+receipts. Check it alone:
+
+```sh
+cat proofs/kernel-stack/core/Wire.lean proofs/kernel0-lean/Kernel0.lean \
+  proofs/wasm-arithmetic/Host.lean proofs/kernel-stack/core/Numeric.lean \
+  proofs/kernel-stack/Inline.lean > "$SCRATCH/Inline.lean"
+"$LEAN" -j1 "$SCRATCH/Inline.lean"
+```
+
+## Limits
 
 The unranked simulation assumes a finite derivation. It gives no
 termination guarantee for arbitrary recursive programs, no equivalence

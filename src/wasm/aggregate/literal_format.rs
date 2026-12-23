@@ -304,8 +304,9 @@ impl Emitter<'_> {
             self.output.push(0x21);
             write_u32(self.output, next);
             self.format_guard(next, &staged, args, scratch)?;
-            owned_strings::emit_drop(self.output, accumulator);
-            owned_strings::emit_drop(self.output, part);
+            let drop = self.text_drop_function();
+            owned_strings::emit_drop(self.output, drop, accumulator);
+            owned_strings::emit_drop(self.output, drop, part);
             self.output.push(0x20);
             write_u32(self.output, next);
             self.output.push(0x21);
@@ -372,12 +373,13 @@ impl Emitter<'_> {
         write_u32(self.output, local);
         self.output.push(0x50); // i64.eqz
         self.output.extend([0x04, 0x40]); // if
+        let drop = self.text_drop_function();
         for owner in scratch {
-            owned_strings::emit_drop(self.output, owner);
+            owned_strings::emit_drop(self.output, drop, owner);
         }
         for (index, argument) in args.iter().enumerate() {
             if argument.ty == ResolvedType::String {
-                owned_strings::emit_drop(self.output, staged[index]);
+                owned_strings::emit_drop(self.output, drop, staged[index]);
             }
         }
         self.output.push(0x41);

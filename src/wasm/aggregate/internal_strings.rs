@@ -502,31 +502,14 @@ impl Emitter<'_> {
     /// Host mint refusal can occur between any two source transitions. At
     /// status 11, and after a plain write over the output budget, only the canonical flags still set in this frame own values.
     /// This also covers a staged argument while evaluating its later sibling.
+    /// They are released in the order that the cleanup plan implies.
     pub(super) fn emit_string_capacity_cleanup(&mut self) -> Result<(), Diagnostic> {
-        let count = self.plan.capacity_cleanup_count();
-        if count == 0 {
+        if self.plan.capacity_cleanup_count() == 0 {
             return Ok(());
         }
-        let mut actions = Vec::with_capacity(count);
-        for slot in &self.cleanup_plan.slots {
-            if self.plan.runtime_cleanup_storage.contains(&slot.storage) {
-                flatten_byte_leaves(
-                    &slot.storage,
-                    &slot.field_liveness_shape,
-                    &mut Vec::new(),
-                    &mut |source, guard_flag, lifecycle| {
-                        actions.push(crate::cleanup_plan::FinalizeAction {
-                            source,
-                            lifecycle_id: lifecycle.clone(),
-                            guard_flag,
-                            active_case: None,
-                        });
-                        Ok(())
-                    },
-                )?;
-            }
-        }
-        actions.reverse();
+        let mut actions = self.cleanup_plan.unplanned_release_order();
+        let runtime = &self.plan.runtime_cleanup_storage;
+        actions.retain(|action| runtime.contains(&action.source.storage));
         self.output.push(0x20);
         write_u32(self.output, self.plan.status);
         self.output.extend([0x41, 11, 0x46]); // status == 11
@@ -555,7 +538,8 @@ impl Emitter<'_> {
             ty: ResolvedType::String,
         } = value
         {
-            owned_strings::emit_drop(self.output, *local);
+            let drop = self.text_drop_function();
+            owned_strings::emit_drop(self.output, drop, *local);
             Ok(())
         } else {
             Err(error("standalone String finalizer requires a local owner"))

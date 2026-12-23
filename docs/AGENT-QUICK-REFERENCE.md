@@ -268,9 +268,6 @@ fn main() -> i64
   { "a" | "b" => 1, _ => 0, }` matches text, `apply(|x| x * 3, 5)` takes its
   types from `apply`, and a method may take a bare `self`
   ([Call Sugar](CALL-SUGAR-V1.md)).
-- A `while` condition is a `bool`, checked before every iteration. Loop bodies
-  admit a bounded profile of operations, calls and aggregates: see
-  `help language detail:loops`. Moving an outer owner there is `SPX-T252`.
 - Bindings and parameters are immutable unless `let mut`. Assignment is a
   statement (`x += 1;`, `point.x = 5;`). Replacing a `let mut` string releases
   the old owner after the RHS succeeds; active views prevent it
@@ -289,13 +286,19 @@ fn main() -> i64
   do nothing ([Pattern Sugar](PATTERN-SUGAR-V1.md)).
 - `match` on scalars needs a final catch-all arm (`_` or a binding) without a
   guard, else `SPX-T257`.
-- A by-value `match` on a scalar or Copy variant may yield a flat Copy record
-  (1-8 scalar fields) or a Copy variant, and arms that each end in `Ok`,
-  `Err`, `Some` or `None` may build a declared `Result<i64, string>`; for
-  other aggregates (`SPX-T258`) extract scalars, then construct with `if`. Arms and `if` branches may
-  yield `string`; only the selected one is built.
-- Generic templates reject lexical exits (`SPX-T226`): move `break`, `continue`
-  and early `return` into a monomorphic function.
+
+A by-value `match` on a scalar or Copy variant may yield a flat Copy record
+(1-8 scalar fields) or a Copy variant, and arms that each end in `Ok`,
+`Err`, `Some` or `None` may build a declared `Result<i64, string>`; for
+other aggregates (`SPX-T258`) extract scalars, then construct with `if`. Arms and `if` branches may
+yield `string`; only the selected one is built.
+
+Generic templates reject lexical exits (`SPX-T226`): move `break`, `continue`
+and early `return` into a monomorphic function.
+
+A `while` condition is a `bool`, checked before every iteration. Loop bodies
+admit a bounded profile of operations, calls and aggregates: see
+`help language detail:loops`. Moving an outer owner there is `SPX-T252`.
 
 ## Records, variants, classes
 
@@ -709,6 +712,8 @@ fn main() -> i64
 | `string_from_usize` | `(value: usize) -> string` canonical decimal |
 | `string_slice` | `(s: string, start: i64, end: i64) -> string` UTF-8 byte boundaries |
 | `string_find` | `(s: string, needle: string, from: i64) -> i64` first byte offset >= `from`, or `-1` |
+| `string_split(s, sep)`, `string_lines(s)` | `Vec<string>`; `s.split(x)`, `s.lines()` |
+| `string_join(v, sep)`, `string_ends_with`, `string_repeat`, `string_replace`, `string_pad_left`/`_right`, `char_is_{digit,alpha,alnum,whitespace,upper,lower}(c)` | provided |
 | `string_to_i64` | `(s: string) -> Option<i64>` optional `-`, then digits only |
 | `string_trim` | `(s: string) -> string` trims ASCII whitespace |
 | `string_byte_at` | `(s: string, index: i64) -> i64` byte `0..=255` |
@@ -1265,6 +1270,12 @@ edit is certain; `fix <file> --apply <source-sha256>` applies them.
 | string_as_str("literal")|SPX-T266|let s = "literal"; string_as_str(s)|
 | variant List, record Option or another built-in type name|SPX-S113|Rename it, e.g. MyList; a type cannot contain itself, so a sequence is a Vec<T>|
 | println(4)|SPX-T203|println(string_from_i64(4)); give other values a type: let text: string = …|
+| string_replace, char_is_digit, fs_read_utf8 in one file|SPX-T203|string_find(text, " ", start) with string_slice; i64_from_char(c); file_read_text(path)|
+| {:.2} in string_format|SPX-T204|Only {}: scale first, i64_from_f64(x * 100.0 + 0.5), then print units and hundredths|
+| a > b on T in a generic body|SPX-T208|No operator on T: write the function per type, max_i64(a, b)|
+| fn first<T>(items: Vec<T>)|SPX-T224|Generic parameters are scalars by value: per type, items: borrow Vec<i64>|
+| Map<string, Item> of records|SPX-T274|Values are scalars or string: one Map per field, or a Vec<Item>|
+| grid[r][c] on Vec<Vec<i64>>|SPX-T281|vec_cell<Vec<i64>>(grid, r, c); vec_row_len<Vec<i64>>(grid, r)|
 | payload/generic ==|SPX-T207|Match; == only payload-free/nongeneric variants|
 | invalid/duplicate pattern binding|SPX-M104|Fresh unique local; result is reserved; record/variant payloads: field: fresh_alias; keep field names unchanged|
 | payload in or-pattern|SPX-M105|Payload-free only; split payload arms|

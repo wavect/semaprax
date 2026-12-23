@@ -452,7 +452,7 @@ fn expand_digest_trailer(raw: &[u8], length: usize) -> Result<Vec<u8>, &'static 
     );
 
     let mut expanded = Vec::with_capacity(length);
-    let mut hashes = trailer.chunks_exact(DIGEST_BYTES);
+    let mut hashes = trailer.as_chunks::<DIGEST_BYTES>().0.iter();
     let mut encoded = [0; ENCODED_BYTES];
     for text in skeleton.split(|&byte| byte == 1) {
         expanded.extend_from_slice(text);

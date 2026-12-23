@@ -1,6 +1,8 @@
 //! One source-bound, non-executing review. The advisory CLI and the
 //! original repair policy retain their original inventory and limits.
-use super::{collect, graph, hir, repair, report, usage, ExprKind, Program, Rule, Span};
+use super::{
+    collect, flow, graph, hir, location, repair, report, usage, ExprKind, Program, Rule, Span,
+};
 use semaprax::audit_capsule::sha256_digest;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -40,6 +42,7 @@ fn inventory<'a>(
         .iter()
         .map(|f| (f.id.as_str(), f))
         .collect();
+    let flows = flow::collect(resolved);
     let mut existing = collect(program, resolved);
     if existing.len() > MAX_FINDINGS {
         return Err("finding_limit");
@@ -78,6 +81,9 @@ fn inventory<'a>(
             let subject = if rule == Rule::Discard {
                 // Inert expressions can include long comments. Bound their keys.
                 sha256_digest(text.as_bytes())
+            } else if rule == Rule::Environment {
+                let flow = flows.get(&location(span)).ok_or("missing_finding")?;
+                flow.subject()
             } else {
                 text.to_owned()
             };
@@ -191,6 +197,7 @@ pub(super) fn render(
                         "SPX-LINT007" => "no contracts".into(),
                         "SPX-LINT008" => "no ensures".into(),
                         "SPX-LINT009" => format!("{} true", f.subject),
+                        "SPX-LINT010" => format!("environment text {}", f.subject),
                         _ => return Err("unknown_rule"),
                     };
                     text.push_str(&format!("{}@{} {label}\n", f.line, f.start));

@@ -3,6 +3,15 @@
 - `semaprax test --affected-by <stable-id>` runs the named cases that can reach
   a declaration and says how many it left out (#2948).
 
+## Environment text and appended text (2026-12-22)
+
+- `check --lint` warns when text from the environment reaches an output of the
+  same function ([`SPX-LINT010`](docs/LINT-V1.md#environment-text-that-reaches-an-output),
+  #2923).
+- Generated C [appends in place](docs/NATIVE-STRING-CONTENTS-V1.md#appending-in-place)
+  for `text += more` instead of copying the whole text each time (#2931).
+
+
 ## Short MCP tool list (2026-12-22)
 
 - `semaprax mcp` lists [nine tools](docs/PERSISTENT-SEMANTIC-SERVICE-MCP-V1.md)

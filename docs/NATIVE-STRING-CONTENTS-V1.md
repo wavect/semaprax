@@ -41,6 +41,29 @@ CleanupPlan interpretation changes. Nonempty concatenation in the reused
 runtime uses one temporary allocation in addition to the result allocation;
 physical fixtures count and settle both rather than hiding this cost.
 
+## Appending in place
+
+An ordinary `string_concat` makes one allocation of exactly header, text and
+terminator. The same-owner append `text = string_concat(text, more)` consumes the
+only owner of `text`, so generated C calls `spx_string_append`, which may reuse
+that allocation:
+
+- An appended owner is marked by bit 63 of the header's length. Its allocation is
+  the smallest power of two that holds header, text and terminator. The capacity
+  follows from the length and the header stays at eight bytes.
+- An append that fits writes in place. Otherwise it makes one `malloc` request,
+  copies the text and frees the old owner. It never calls `realloc`.
+- An append therefore requests memory at most as often as before, but one owner
+  may hold almost twice its text. The length checks and the fail-stop messages
+  keep their text and order.
+- Literals, clones and ordinary concatenation stay exact, including those made
+  from an appended text.
+
+Programs without an append keep the same C. The source-resource, reserved-byte,
+final-UTF-8 and checked-allocation profiles never append in place, because they
+account for each allocation. Gate:
+`native_append_reuses_its_only_owner_and_leaves_other_text_exact`.
+
 ## Compatibility and authority
 
 String-bearing ordinary and stdout-transcript C bytes intentionally change.

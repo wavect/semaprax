@@ -652,6 +652,8 @@ fn main() -> i64
 
 - `stdout_write(slice)` needs both `permit { process.stdout.write }` and
   `uses { process.stdout.write }` and returns the `usize` byte count.
+- `check FILE --lint` warns with `SPX-LINT010` when environment text reaches an
+  output of the same function. Silence proves nothing about helpers or records.
 - `println(text)` writes a `string` or `str` and a newline
   ([Println](PRINTLN-V1.md)) and needs the permit and effect of `stdout_write`.
   It may repeat, also directly in a loop body; `fmt` then prints

@@ -7,6 +7,15 @@
 - `SPX-LINT018` uses the declared measure instead of the text of the arguments, so
   it finds `f(i + 0 * i + 1 - 1)` under `decreases i`.
 
+## One row per mistake in help lines (2026-12-23)
+
+- `println` with a refused argument, as in `println("n=" + 5)`, reports the
+  refusal of the argument only, not also `SPX-T203 unknown function println`.
+- `SPX-T204` shows the signature the argument count was measured against.
+- The `struct` help prints a record form with its own `@id`, which verifies
+  without `SPX-S108`; the map loop help reads `for (k, v) in m { … }`, names
+  that do not collide with the `key` and `value` of the neighbouring lines.
+
 ## Help lines checked as printed (2026-12-23)
 
 - Every replacement form of the foreign-method table was written into a file

@@ -20,7 +20,11 @@ impl Parser {
         let before = self.explicit_lexical_exits;
         self.explicit_lexical_exits = false;
         if !self.needs_explicit_lexical_exits(self.cursor) {
-            let result = self.acyclic_function_return_body();
+            let result = if self.return_in_block(self.cursor) {
+                self.guarded_function_body()
+            } else {
+                self.acyclic_function_return_body()
+            };
             self.explicit_lexical_exits = before;
             return result;
         }
@@ -39,6 +43,34 @@ impl Parser {
         self.explicit_lexical_exits = before;
         result
     }
+
+    /// A final `if` or `match` may return from one arm and give its value in
+    /// another. The normalization has no form for that, the explicit exits do.
+    /// Every other body keeps the diagnostic of the normalization.
+    fn guarded_function_body(&mut self) -> Result<Expr, Diagnostic> {
+        let start = self.cursor;
+        let checkpoint = self.discards.checkpoint();
+        let refused = match self.acyclic_function_return_body() {
+            Err(refused) if matches!(refused.code, "SPX-P106" | "SPX-P210") => refused,
+            result => {
+                self.discards.finish(checkpoint, result.is_err());
+                return result;
+            }
+        };
+        self.discards.finish(checkpoint, true);
+        let stopped = std::mem::replace(&mut self.cursor, start);
+        self.explicit_lexical_exits = true;
+        let explicit = self.block("function body");
+        self.explicit_lexical_exits = false;
+        match explicit {
+            Ok(body) if ends_in_returning_choice(&body) => Ok(body),
+            _ => {
+                self.cursor = stopped;
+                Err(refused)
+            }
+        }
+    }
+
     fn acyclic_function_return_body(&mut self) -> Result<Expr, Diagnostic> {
         if !self.return_in_block(self.cursor) {
             return self.block("function body");
@@ -287,7 +319,7 @@ impl Parser {
         self.error_here(
             "SPX-P210",
             "a returning guard arm must end in an explicit return on every path",
-        ).with_help("end this arm with `return value;`; mixed fallthrough arms and loop exits are outside acyclic guard returns v1")
+        ).with_help("end every arm of this `if` with `return value;`, or test the returning case on its own first, as in `if a && b { return value; }`; keep the `return`: without it the function goes on")
     }
 
     fn return_in_block(&self, start: usize) -> bool {
@@ -373,6 +405,13 @@ impl Parser {
                 )
             )
     }
+}
+
+/// Whether the value of `body` is an `if` or `match` that also returns.
+fn ends_in_returning_choice(body: &Expr) -> bool {
+    matches!(&body.kind, ExprKind::Block { tail, .. }
+        if matches!(tail.kind, ExprKind::If { .. } | ExprKind::Match { .. })
+            && tail.contains_lexical_exit())
 }
 
 fn block(span: Span, statements: Vec<Statement>, tail: Expr) -> Expr {

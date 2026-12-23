@@ -179,7 +179,7 @@ fn terminal_else_if_and_nested_guards_move_each_continuation_once() {
 fn returns_reject_unreachable_code_mixed_arms_and_unadmitted_contexts() {
     for (body, code) in [
         ("return 1; let later = 2; later", "SPX-P209"),
-        ("if true { return 1; } else { 2 }", "SPX-P210"),
+        ("if true { return 1; } else { 2 } 3", "SPX-P210"),
         ("if true { return 1; } else { return 2; } 3", "SPX-P209"),
         ("let value = { return 1; }; value", "SPX-P106"),
         ("let call = fn() -> i64 { return 1; }; call()", "SPX-P106"),
@@ -339,7 +339,7 @@ fn terminal_match_returns_refuse_mixed_arms_and_unreachable_suffixes() {
     let prefix = "module match.refusal; @id(\"main\") fn main()->i64 ";
     for (body, code) in [
         (
-            "{ match true { true=>{return 1;}, false=>2, } }",
+            "{ match true { true=>{return 1;}, false=>2, } + 3 }",
             "SPX-P210",
         ),
         (

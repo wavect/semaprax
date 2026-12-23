@@ -25,13 +25,29 @@ non-returning alternative exactly once. Ordinary non-returning statement
 `if`s continue to use their existing grammar.
 
 A terminal `match` may also use block arms that explicitly return on every
-path. Mixed returning and ordinary arms are refused with `SPX-P210`; a suffix
+path. A suffix
 after the terminal match is unreachable (`SPX-P209`). Match mode, scrutinee,
 patterns, guards and exhaustiveness use the existing grammar and independent
 source/HIR checks. Returning arms become ordinary value blocks, including
 nested returning guards. This adds no general jump or loop-exit authority.
 
-Canonical source intentionally projects this profile as existing value
+### Mixed arms in the final value
+
+The final `if … else` or `match` of a function may return from some arms and
+give its value in others:
+
+```text
+match value { 1 => { return 10; }, _ => 2, }
+if value == 1 { return 10; } else { 2 }
+```
+
+Such a body is not normalized. It uses the
+[lexical exits](LEXICAL-STRUCTURED-EXITS-V1.md), so canonical source keeps the
+`return`, and that profile's type, ownership and target checks apply. A generic
+function does not take it (`SPX-T226`): give both arms a value there. The
+regressions are in `tests/language/returned_operands.rs`.
+
+Canonical source otherwise projects this profile as existing value
 control flow:
 
 ```text
@@ -64,7 +80,9 @@ result. Failure evaluating the expression or checking an `ensures` clause
 keeps the ordinary selected-status path.
 
 Code after an unconditional return is rejected with `SPX-P209`, not erased.
-An explicit returning guard arm with a fallthrough value is `SPX-P210`.
+An explicit returning guard arm with a fallthrough value is `SPX-P210` when code
+follows. Test the returning case on its own first:
+`if a && b { return value; }`.
 Normalization checks the existing 128-level source nesting limit before
 recursively materializing a continuation; final AST depth uses the same
 independent source-depth gate and `SPX-P207`. No source, graph, cleanup or
@@ -72,7 +90,7 @@ materialization allowance is increased.
 
 Returns from loop bodies, closure bodies, arbitrary nested value blocks or
 initializers remain refused with the existing contextual `SPX-P106` hint.
-`break`, `continue`, mixed fallthrough guard arms, labelled exits and general
+`break`, `continue`, mixed guard arms before further code, labelled exits and general
 control-flow proof schemas are not part of v1. This profile does not close
 #734 or claim its owned loop-exit obligations.
 

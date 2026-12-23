@@ -92,8 +92,8 @@ fn main() -> i64
   `fn log(n: i64) { … }` declares no result; its body ends without a value or
   with `;`.
 - A function may also end with `return value;`, guard with
-  `if condition { return value; }`, or end in a `match` whose block arms all
-  return ([acyclic returns](ACYCLIC-GUARD-RETURNS-V1.md)). The
+  `if condition { return value; }`, or end in `if … else` or `match`, whose arms
+  give a value or return ([acyclic returns](ACYCLIC-GUARD-RETURNS-V1.md)). The
   [lexical exits](LEXICAL-STRUCTURED-EXITS-V1.md) profile (qualification
   pending) admits `break;`, `continue;` and `return value;` as direct
   function/loop/control-block tails, such as `if done { break; };`. An exit

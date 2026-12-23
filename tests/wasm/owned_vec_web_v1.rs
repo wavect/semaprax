@@ -434,3 +434,48 @@ fn main() -> i64
     assert_eq!(run_both(source), ("7\n".to_owned(), "7\n".to_owned()));
     build_native(source);
 }
+
+/// The same for text that is only the payload of a variant or outcome.
+#[test]
+fn an_unread_outcome_that_owns_text_builds_on_both_backends() {
+    let declared = "@id(\"web.text.note\")
+variant Note {
+    @id(\"web.text.note.text\")
+    Text {
+        @id(\"web.text.note.text.value\")
+        value: string,
+    },
+    @id(\"web.text.note.none\")
+    None,
+}
+
+";
+    for (declaration, ty) in [
+        (declared, "Note"),
+        ("", "Option<string>"),
+        ("", "Result<bool, string>"),
+    ] {
+        let source = format!(
+            "module web.text;
+
+{declaration}@id(\"web.text.drop\")
+fn drop_it(value: own {ty}) -> i64
+{{
+    1
+}}
+
+@id(\"web.text.main\")
+fn main() -> i64
+{{
+    7
+}}
+"
+        );
+        assert_eq!(
+            run_both(&source),
+            ("7\n".to_owned(), "7\n".to_owned()),
+            "{ty}"
+        );
+        build_native(&source);
+    }
+}

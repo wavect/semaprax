@@ -61,9 +61,10 @@ fn main() -> i64
 }
 ```
 
-- One `module dotted.name;` per file, first.
-- Give every declaration an `@id("dotted.stable.name")`. Without it the
-  compiler warns `SPX-S103`; a function rename then changes its identity.
+- One `module dotted.name;` per file, first. A single file may omit it and is
+  then named after itself.
+- Give every declaration except `main` an `@id("dotted.stable.name")`. Without
+  it the compiler warns `SPX-S103`; a function rename then changes its identity.
   `run` calls such a function; `interpret --function`, failure-site and trace
   reports, Projects and exports need the explicit `@id`.
 - The entry point is exactly `fn main() -> i64`. There is no other signature.

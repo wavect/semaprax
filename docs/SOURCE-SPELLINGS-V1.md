@@ -96,6 +96,7 @@ Names that start with `_` are generated.
 | `let r = ~n;` | `let r = i64_bit_not(n);` | 0.13.0 | [bit operators](NUMERIC-FUNCTIONS-V1.md) |
 | `x &= n;` | `x = i64_bit_and(x, n);` | 0.13.0 | [bit operators](NUMERIC-FUNCTIONS-V1.md) |
 | `x <<= 1;` | `x = i64_shl(x, 1);` | 0.13.0 | [bit operators](NUMERIC-FUNCTIONS-V1.md) |
+| `let r: int = u as int;` | `let r: i64 = i64_from_usize(u);` | 0.13.0 | [declaration](DECLARATION-SUGAR-V1.md) |
 | `if n > 0 { x = n; }` | `if n > 0 { x = n; }` | — | [statement if](LANGUAGE-ERGONOMICS-V1.md) |
 | `let r = t == "base";` | `let r = t == str"base";` | 0.13.0 | [string plus](STRING-PLUS-V1.md) |
 | `let r = string_slice(t, 0, 1);` | `let r = string_slice(string_from_str(t), 0, 1);` | 0.13.0 | [string plus](STRING-PLUS-V1.md) |
@@ -111,3 +112,12 @@ Names that start with `_` are generated.
 | `@id("app.t") fn t(n: i64) -> (i64, bool) { return (n, true); }` | `@id("app.t") fn t(n: i64) -> TupleI64Bool { TupleI64Bool { first: n, second: true } }` | 0.13.0 | [tuples](TUPLES-V1.md) |
 | `@id("app.o") fn o(n: i64) -> Result<i64, string> { if n > 0 { Ok(n) } else { Err("low") } }` | `@id("app.o") fn o(n: i64) -> Result<i64, string> { if n > 0 { Result<i64, string>::Ok { value: n } } else { Result<i64, string>::Err { error: "low" } } }` | 0.13.0 | [prelude](PRELUDE-SHORTHAND-V1.md) |
 | `@id("app.one") fn test_one() -> i64 { let n = 1; assert(n == 1); assert_eq(n, 1); 0 }` | `@id("app.one") fn test_one() -> i64 { let n = 1; if !(n == 1) { 1 } else { if n != 1 { 2 } else { 0 } } }` | 0.13.0 | [assertions](PROJECT-TEST-CASES-V1.md) |
+
+## A whole file
+
+The file is `spelling.spx`.
+
+| Written | `fmt` prints | Newer than | Page |
+| --- | --- | --- | --- |
+| `module app.x; fn main() -> i64 { 0 }` | `module app.x; @id("app.x.main") fn main() -> i64 { 0 }` | 0.13.0 | [declaration](DECLARATION-SUGAR-V1.md) |
+| `fn main() -> i64 { 0 }` | `module spelling; @id("spelling.main") fn main() -> i64 { 0 }` | 0.13.0 | [declaration](DECLARATION-SUGAR-V1.md) |

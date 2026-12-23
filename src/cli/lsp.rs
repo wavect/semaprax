@@ -280,7 +280,14 @@ impl<W: Write> Server<W> {
             return self.quick_fixes(&uri, &source, params);
         }
         let answer = match method {
-            "textDocument/formatting" => features::format(source),
+            // A project source without its header has no name to print.
+            "textDocument/formatting"
+                if semaprax::missing_module_header(source, uri).is_some()
+                    && self.project(uri).is_some() =>
+            {
+                None
+            }
+            "textDocument/formatting" => features::format(uri, source),
             "textDocument/documentSymbol" => {
                 Module::parse(uri, source, &[]).map(|module| module.symbols())
             }
@@ -484,9 +491,11 @@ impl<W: Write> Server<W> {
             (_, None) => Vec::new(),
             (Some(Err(errors)), Some(text)) => rows(&errors, &text, |_| None),
             (None, Some(text)) => {
+                let label = features::label(uri);
+                let shown = label.display().to_string();
                 let locate =
-                    |path: Option<&str>| (path == Some(LABEL)).then_some((uri, text.as_str()));
-                match semaprax::check_with_diagnostics(&text, LABEL) {
+                    |path: Option<&str>| (path == Some(&shown)).then_some((uri, text.as_str()));
+                match semaprax::check_with_diagnostics(&text, &label) {
                     Ok((program, mut warnings)) => {
                         if let Some(resolved) = hir::analyze(&program).resolved {
                             warnings.extend(lint::file(&program, &resolved, MAX_DIAGNOSTICS).0);

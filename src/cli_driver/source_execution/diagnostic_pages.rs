@@ -1,6 +1,6 @@
 //! Bounded delivery over the ordinary single-file check. Nothing is cached.
 //! A cursor selects a position in a newly recomputed ordered report.
-use super::{cli, graph, hir, parse, Diagnostic};
+use super::{cli, graph, parse, Diagnostic};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -104,7 +104,7 @@ fn analyze(req: &Request<'_>) -> Result<Report, &'static str> {
     let (diagnostics, revision) = match parse(&source, Path::new(req.path)) {
         Err(error) => (vec![error], None),
         Ok(program) => {
-            let diagnostics = hir::analyze(&program).diagnostics;
+            let diagnostics = semaprax::verify::analyze(&program).diagnostics;
             let accepted = !diagnostics.iter().any(|d| d.severity.is_error());
             (diagnostics, accepted.then(|| graph::revision(&program)))
         }

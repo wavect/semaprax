@@ -1,7 +1,4 @@
-module unicode.app;
-
-@id("unicode.app.main")
-fn main() -> i64 {
+fn main() -> int {
     let mut i = 0;
     let mut n = 0;
     for c in "Aé🙂éé" {

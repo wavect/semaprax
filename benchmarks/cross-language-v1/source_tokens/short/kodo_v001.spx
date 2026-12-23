@@ -1,14 +1,11 @@
-module kodo.v001;
-
 @id("v001.abs_val")
-fn abs_val(n: i64) -> i64
+fn abs_val(n: int) -> int
     requires n > -9223372036854775808
     ensures result >= 0
 {
     if n < 0 { -n } else { n }
 }
 
-@id("app.main")
-fn main() -> i64 {
+fn main() -> int {
     abs_val(-5)
 }

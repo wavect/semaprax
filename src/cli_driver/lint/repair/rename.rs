@@ -21,7 +21,7 @@ pub(super) fn run(path: &Path, preview: Option<&str>) -> Result<(), u8> {
     }
     let program =
         semaprax::parse(&source, path).map_err(|error| report(&[error], preview.is_none()))?;
-    let checked = hir::analyze(&program);
+    let checked = semaprax::verify::analyze(&program);
     let resolved = checked
         .resolved
         .as_ref()

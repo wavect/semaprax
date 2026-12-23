@@ -1,11 +1,8 @@
-module probe;
-
 @id("app.factorial")
-fn factorial(n: i64) -> i64 {
+fn factorial(n: int) -> int {
     if n < 2 { 1 } else { n * factorial(n - 1) }
 }
 
-@id("app.main")
-fn main() -> i64 {
+fn main() -> int {
     factorial(6)
 }

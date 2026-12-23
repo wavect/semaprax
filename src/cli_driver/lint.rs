@@ -143,7 +143,7 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
             return project::run(&manifest, Some(path), json, fatal);
         }
     }
-    let analysis = hir::analyze(&program);
+    let analysis = semaprax::verify::analyze(&program);
     report_all(&analysis.diagnostics, json);
     let Some(resolved) = analysis.resolved else {
         return Err(1);

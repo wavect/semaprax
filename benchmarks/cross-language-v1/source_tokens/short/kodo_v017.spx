@@ -1,14 +1,11 @@
-module kodo.v017;
-
 @id("v017.safe_get")
-fn safe_get(values: borrow Vec<i64>, index: usize) -> i64
+fn safe_get(values: borrow Vec<int>, index: usize) -> int
     requires index < values.len()
 {
     values[index]
 }
 
-@id("app.main")
-fn main() -> i64 {
+fn main() -> int {
     let values = [10, 20, 30, 40];
     safe_get(values, 0usize)
 }

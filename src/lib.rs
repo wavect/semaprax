@@ -577,6 +577,8 @@ thread_local! {
     pub(crate) static TEST_PUBLIC_PARSE_SITES: std::cell::RefCell<Option<Vec<String>>> = const { std::cell::RefCell::new(None) };
 }
 
+pub use parser::file_defaults::{missing_module_header, write_main_identity};
+
 #[cfg_attr(test, track_caller)]
 pub fn parse(source: &str, path: impl AsRef<Path>) -> Result<Program, Diagnostic> {
     parse_with_tokens(source, path.as_ref()).map(|(program, _)| program)
@@ -625,6 +627,16 @@ pub fn parse_canonical(
     let (program, comments) = parse_with_comments(source, path)?;
     let canonical = format::comments::canonical_with_comments(&program, &comments);
     Ok((program, canonical))
+}
+
+/// The text `semaprax fmt` prints: [`parse_canonical`] with the identity of a
+/// `main` that leaves it out.
+pub fn formatted(source: &str, path: impl AsRef<Path>) -> Result<String, Diagnostic> {
+    let (mut program, comments) = parse_with_comments(source, path)?;
+    write_main_identity(&mut program);
+    Ok(format::comments::canonical_with_comments(
+        &program, &comments,
+    ))
 }
 
 pub fn check(source: &str, path: impl AsRef<Path>) -> Result<Program, Vec<Diagnostic>> {

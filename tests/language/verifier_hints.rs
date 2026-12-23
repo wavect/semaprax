@@ -481,7 +481,7 @@ fn method_on_a_record_explains_that_records_have_no_methods() {
 fn foreign_type_names_point_at_the_admitted_types() {
     let cases = [
         ("String", "owned text is `string`"),
-        ("int", "`i64` (the literal default)"),
+        ("Int", "`i64` (the literal default)"),
         ("double", "`f64` and `f32`"),
         ("boolean", "spelled `bool`"),
         ("Array", "a list is `Vec<T>`"),

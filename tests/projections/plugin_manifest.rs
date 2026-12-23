@@ -300,6 +300,21 @@ resource Buffer {
 }
 
 #[test]
+fn main_without_an_identity_is_not_an_export() {
+    // Native lowering refuses this module, so it only has a manifest while the
+    // manifest exports nothing.
+    let path = write_temp(CAPABILITY_SOURCE);
+    let options = PluginManifestOptions::default();
+    let envelope = plugin_manifest::generate(&path, &options).expect("envelope");
+    assert!(envelope.contains(
+        "{\"stable_id\":\"auto:test.gadget.main\",\"name\":\"main\",\"reason\":\"automatic_identity\"}"
+    ), "{envelope}");
+    let named = write_temp(&CAPABILITY_SOURCE.replace("fn main", "@id(\"m\") fn main"));
+    let errors = plugin_manifest::generate(&named, &options).expect_err("native lowering");
+    assert_eq!(errors[0].code, "SPX-B104");
+}
+
+#[test]
 fn verify_envelope_rejects_every_digest_field_tamper() {
     let options = PluginManifestOptions::default();
     let envelope = plugin_manifest::generate(Path::new(MEANING_PATH), &options).expect("envelope");

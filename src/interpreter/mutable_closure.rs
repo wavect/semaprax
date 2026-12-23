@@ -72,9 +72,8 @@ impl Evaluator<'_> {
         if !place.projections.is_empty() || args.len() != 1 || expression.ty != ResolvedType::I64 {
             return Err(Flow::Guard("mutable invocation shape"));
         }
-        let slot = *environment
-            .slots
-            .get(&place.root)
+        let slot = environment
+            .position(&place.root)
             .ok_or(Flow::Guard("mutable receiver absent"))?;
         let Value::Closure(receiver) = &environment.bindings[slot].1 else {
             return Err(Flow::Guard("mutable receiver is not a closure"));

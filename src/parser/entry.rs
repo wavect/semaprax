@@ -18,6 +18,7 @@ impl Parser {
     }
 
     fn from_tokens(tokens: Vec<Token>, path: String) -> Result<Self, Diagnostic> {
+        let tokens = super::int_alias::normalize(tokens);
         let (tokens, tuples) = super::tuples::normalize(tokens);
         let tokens = super::declaration_sugar::normalize(tokens, &path)?;
         let tokens = super::assertions::normalize(tokens, &path)?;

@@ -16,8 +16,28 @@ pub fn verify(program: &Program) -> Vec<Diagnostic> {
     let library = match (errors.next(), errors.next()) {
         (None, _) => false,
         (Some(only), None) if only.code == "SPX-T105" => true,
-        _ => return diagnostics,
+        _ => return without_main_warning(program, diagnostics),
     };
     diagnostics.extend(crate::hir::loop_method_refusal(program, library));
-    diagnostics
+    without_main_warning(program, diagnostics)
+}
+
+/// [`crate::hir::analyze`] with the diagnostics of [`verify`].
+pub fn analyze(program: &Program) -> crate::hir::Analysis {
+    let mut analysis = crate::hir::analyze(program);
+    analysis.diagnostics = without_main_warning(program, analysis.diagnostics);
+    analysis
+}
+
+/// The warning for a missing `@id` says that a rename changes the identity.
+/// The entry function must be named `main`, so it does not apply there.
+fn without_main_warning(program: &Program, mut found: Vec<Diagnostic>) -> Vec<Diagnostic> {
+    let main = program
+        .functions
+        .iter()
+        .find(|function| function.name == "main" && !function.explicit_id);
+    if let Some(main) = main {
+        found.retain(|item| item.code != "SPX-S103" || item.span != Some(main.name_span));
+    }
+    found
 }

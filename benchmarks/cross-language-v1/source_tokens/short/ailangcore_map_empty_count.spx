@@ -1,7 +1,4 @@
-module index;
-
-@id("app.main")
-fn main() -> i64 {
+fn main() -> int {
     let m = map_new(0usize);
-    map_len(m) as i64
+    map_len(m) as int
 }

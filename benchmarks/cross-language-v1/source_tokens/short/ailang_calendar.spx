@@ -1,21 +1,18 @@
-module calendar;
-
 @id("date.leap")
-fn leap(y: i64) -> bool
+fn leap(y: int) -> bool
     ensures result == (y % 4 == 0 && y % 100 != 0 || y % 400 == 0)
 {
     y % 4 == 0 && (y % 100 != 0 || y % 400 == 0)
 }
 
 @id("date.days")
-fn days(m: i64, y: i64) -> i64
+fn days(m: int, y: int) -> int
     requires m >= 1 && m <= 12
     ensures result >= 28 && result <= 31
 {
     match m { 2 => if leap(y) { 29 } else { 28 }, 4 | 6 | 9 | 11 => 30, _ => 31, }
 }
 
-@id("app.main")
-fn main() -> i64 {
+fn main() -> int {
     days(2, 1900)
 }

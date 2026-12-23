@@ -147,7 +147,7 @@ fn validate(
     edits: &[Edit],
 ) -> Result<String, &'static str> {
     let program = semaprax::parse(candidate, path).map_err(|_| "candidate_parse")?;
-    let checked = hir::analyze(&program);
+    let checked = semaprax::verify::analyze(&program);
     let Some(resolved) = checked.resolved else {
         return Err("candidate_verification");
     };
@@ -379,7 +379,7 @@ pub(super) fn run(path: &Path, json: bool, preview: Option<&str>) -> Result<(), 
         return Err(1);
     }
     let program = semaprax::parse(&source, path).map_err(|error| report(&[error], json))?;
-    let checked = hir::analyze(&program);
+    let checked = semaprax::verify::analyze(&program);
     let Some(resolved) = checked.resolved else {
         return Err(report(&checked.diagnostics, json));
     };

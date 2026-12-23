@@ -1,7 +1,5 @@
-module kodo.v015;
-
 @id("v015.count_positive")
-fn count_positive(values: borrow Vec<i64>) -> i64
+fn count_positive(values: borrow Vec<int>) -> int
     ensures result >= 0
 {
     let mut count = 0;
@@ -9,8 +7,7 @@ fn count_positive(values: borrow Vec<i64>) -> i64
     count
 }
 
-@id("app.main")
-fn main() -> i64 {
+fn main() -> int {
     let values = [-1, 2, -3, 4, 5];
     count_positive(values)
 }

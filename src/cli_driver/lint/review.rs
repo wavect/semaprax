@@ -165,7 +165,7 @@ pub(super) fn run(path: &Path, mode: Mode) -> Result<(), u8> {
     let source = repair::snapshot(path)?;
     let json = matches!(mode, Mode::Full | Mode::Brief);
     let program = semaprax::parse(&source, path).map_err(|error| report(&[error], json))?;
-    let checked = hir::analyze(&program);
+    let checked = semaprax::verify::analyze(&program);
     let resolved = checked
         .resolved
         .as_ref()

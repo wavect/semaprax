@@ -35,7 +35,7 @@ from verify import FUNCTIONS, PIN, TASKS, file_sha, upstream  # noqa: E402
 METRICS = ("bytes", *PINNED_TOKENIZERS)
 FORMS = ("explicit", "explicit_compact", "short", "short_tight", "short_auto_ids")
 ID_LINE = re.compile(r'@id\("[^"\n]+"\)\n')
-MAIN = re.compile(r"fn main\(\) -> i64 \{\n(.*)\n\}\n\Z", re.S)
+MAIN = re.compile(r"fn main\(\) -> int \{\n(.*)\n\}\n\Z", re.S)
 REVISIONS = {
     "kodo": "rfunix/kodo " + PIN,
     "thera": "thera-lang/thera f2e29dbdab3b78ab5cda3c99d4e4434d8cf5b592",
@@ -53,7 +53,7 @@ def plain(record):
 
 
 def vector(name, items):
-    kind = "" if items else ": Vec<i64>"
+    kind = "" if items else ": Vec<int>"
     return f"let {name}{kind} = [{', '.join(map(str, items))}];"
 
 
@@ -62,7 +62,7 @@ def collection_main(task, args, index=None):
     name = vectors.NAMES[task]
     if task == "v016":
         return [f"{name}({args[0]}, {args[1]})"]
-    last = "out.len() as i64" if index is None else f"out[{index}]"
+    last = "out.len() as int" if index is None else f"out[{index}]"
     if task == "v019":
         if args[0]:
             return [f"let out = {name}({args[0]}, {len(args[0])}usize);", last]
@@ -78,7 +78,7 @@ def collection_main(task, args, index=None):
 def with_main(source, lines):
     body = "\n".join("    " + line for line in lines)
     changed, count = MAIN.subn(
-        lambda _: "fn main() -> i64 {\n" + body + "\n}\n", source
+        lambda _: "fn main() -> int {\n" + body + "\n}\n", source
     )
     require(count == 1, "one short main expected")
     return changed
@@ -175,7 +175,7 @@ class Engines:
 
     def format(self, source, *flags):
         with tempfile.TemporaryDirectory(dir=self.work) as name:
-            path = Path(name) / "form.spx"
+            path = Path(name) / "app.spx"
             path.write_text(source)
             self.call(self.compiler, "fmt", *flags, path)
             self.call(self.compiler, "fmt", *flags, path, "--check")
@@ -202,12 +202,11 @@ class Engines:
 
     def web(self, source, build, target):
         ids = re.findall(r'@id\("([^"]+)"\)\nfn main\(', source)
-        entry = ids[0] if ids else "auto"
+        entry = ids[0] if ids else "app.main"
         # Two programs only call string helpers without a loop. The compiler
         # names this profile for them and refuses the plain package.
         extra = ()
         if re.search(r"^    string_len(_chars)?\(", source, re.M):
-            require(ids, "the String profile exports a stable id")
             extra = ("--profile", "internal-strings-v1", "--export", entry)
         self.call(*build, "web", *extra, "-o", target)
         return self.call(self.node, HERE / "run_web.mjs", target, entry)
@@ -265,7 +264,7 @@ CONSTRUCTS = {
     "i64_type_name": sub(r"\bi64\b", "int"),
     "usize_literal_suffix": sub(r"(?<=\d)usize\b", ""),
     "parameter_mode": sub(r": (?:borrow|own) ", ": "),
-    "main_result_type": sub(r"fn main\(\) -> i64", "fn main()"),
+    "main_result_type": sub(r"fn main\(\) -> int", "fn main()"),
     "named_owner_for_borrowed_argument": chain(
         sub(r"    let values = (\[[^\n]*\]);\n    (\w+)\(values", r"    \2(\1"),
         sub(
@@ -275,20 +274,20 @@ CONSTRUCTS = {
         ),
     ),
     "collection_capacity": chain(
-        sub(r"vec_with_capacity<i64>\(.*\);", "[];"), sub(r"map_new\(\dusize\)", "map_new()")
+        sub(r"vec_with_capacity<int>\(.*\);", "[];"), sub(r"map_new\(\dusize\)", "map_new()")
     ),
     "mutable_copy_of_parameter": chain(
         sub(
-            r"fn gcd\(a: i64, b: i64\)(.*)requires a > 0 && b > 0(.*)"
+            r"fn gcd\(a: int, b: int\)(.*)requires a > 0 && b > 0(.*)"
             r"    let mut x = a;\n    let mut y = b;\n",
-            r"fn gcd(mut x: i64, mut y: i64)\1requires x > 0 && y > 0\2",
+            r"fn gcd(mut x: int, mut y: int)\1requires x > 0 && y > 0\2",
             re.S,
         ),
         sub(r"bubble_sort\(values: own", "bubble_sort(mut out: own"),
         sub(r"n == values\.len\(\)", "n == out.len()"),
         sub(r"    let mut out = values;\n", ""),
     ),
-    "length_conversion": sub(r"(len\(\)|len\(m\)|low|\bi) as i64", r"\1"),
+    "length_conversion": sub(r"(len\(\)|len\(m\)|low|\bi) as int", r"\1"),
     "length_parameter_of_owned_vector": chain(
         sub(r", n: usize\) -> Vec", ") -> Vec"),
         sub(r"    requires n == values\.len\(\)\n", ""),
@@ -305,7 +304,7 @@ CONSTRUCTS = {
         sub(r"base >= 0 && base <= 10 && exp >= 0 && exp <= 18", "base >= 0 && exp >= 0"),
     ),
     "explicit_type_of_local": sub(r"(let (?:mut )?\w+): [^=\n]+ =", r"\1 ="),
-    "function_result_type": sub(r"(\bfn (?!main)\w+\([^\n]*\)) -> i64", r"\1"),
+    "function_result_type": sub(r"(\bfn (?!main)\w+\([^\n]*\)) -> int", r"\1"),
 }
 
 
@@ -330,7 +329,7 @@ def function_costs(counter, kodo, sources):
         row["kodo_source"] = "receipt" if task in recorded else "counted here"
         for form in ("explicit", "short", "short_auto_ids"):
             text = sources[f"kodo_{task}"][form]
-            text = text.split("\n\n", 1)[1]
+            text = re.sub(r"\Amodule [^\n]+\n\n", "", text)
             end = re.search(r'\n(?:@id\("app\.main"\)\n)?fn main\(', text)
             row[form] = plain(cost(counter, text[: end.start()].encode()))
         rows.append(row)

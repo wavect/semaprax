@@ -1,7 +1,5 @@
-module kodo.v013;
-
 @id("v013.max_list")
-fn max_list(values: borrow Vec<i64>) -> i64
+fn max_list(values: borrow Vec<int>) -> int
     requires !values.is_empty()
 {
     let mut best = values[0];
@@ -9,8 +7,7 @@ fn max_list(values: borrow Vec<i64>) -> i64
     best
 }
 
-@id("app.main")
-fn main() -> i64 {
+fn main() -> int {
     let values = [5, 3, 8, 1, 9];
     max_list(values)
 }

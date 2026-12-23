@@ -165,7 +165,10 @@ pub(super) fn run(manifest: &Path, only: Option<&Path>, json: bool, fatal: bool)
         // The file belongs to no Project, so its imports have no meaning here.
         let (path, _) = only.unwrap_or((manifest, None));
         let program = load(path).map_err(|errors| report(&errors, json))?;
-        return Err(report(&hir::analyze(&program).diagnostics, json));
+        return Err(report(
+            &semaprax::verify::analyze(&program).diagnostics,
+            json,
+        ));
     };
     report_all(&shown, json);
     let shown = shown.len();

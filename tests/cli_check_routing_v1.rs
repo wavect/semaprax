@@ -758,7 +758,12 @@ fn lint_fatal_warnings_preserves_reports_and_promotes_both_sources() {
     );
     for (source, normal, fatal) in [
         (VALID, 0, 0),
-        ("module route.valid; fn main() -> i64 { 42 }\n", 0, 1),
+        ("module route.valid; fn main() -> i64 { 42 }\n", 0, 0),
+        (
+            "module route.valid; fn f() -> i64 { 42 } fn main() -> i64 { f() }\n",
+            0,
+            1,
+        ),
         (&many, 0, 1),
         (INVALID, 1, 1),
     ] {

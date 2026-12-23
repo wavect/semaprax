@@ -1,6 +1,3 @@
-module unicode.app;
-
-@id("unicode.app.main")
-fn main() -> i64 {
+fn main() -> int {
     string_byte_at("Aé🙂éé", 3)
 }

@@ -7,8 +7,15 @@ use semaprax::doc::{self, Document, Entry, Member};
 use semaprax::editor_sites::reference::{self, Reference, Selection};
 use semaprax::lexer::{self, Token};
 use serde_json::{json, Value};
+use std::path::PathBuf;
 
 const LABEL: &str = "editor.spx";
+
+/// The path a document is parsed under. A file without a header takes its
+/// module name from it.
+pub(super) fn label(uri: &str) -> PathBuf {
+    text::path(uri).unwrap_or_else(|| LABEL.into())
+}
 
 struct File<'a> {
     uri: &'a str,
@@ -19,7 +26,7 @@ struct File<'a> {
 
 impl<'a> File<'a> {
     fn parse(uri: &'a str, text: &'a str) -> Option<Self> {
-        let (program, comments) = semaprax::parse_with_comments(text, LABEL).ok()?;
+        let (program, comments) = semaprax::parse_with_comments(text, label(uri)).ok()?;
         let document = doc::document(&program, &comments);
         Some(Self {
             uri,
@@ -446,8 +453,8 @@ fn fenced(code: &str) -> String {
 
 /// One edit to canonical source, no edit when the source is canonical, and
 /// `None` while it has a syntax error.
-pub(super) fn format(source: &str) -> Option<Value> {
-    let (_, canonical) = semaprax::parse_canonical(source, LABEL).ok()?;
+pub(super) fn format(uri: &str, source: &str) -> Option<Value> {
+    let canonical = semaprax::formatted(source, label(uri)).ok()?;
     if canonical == source {
         return Some(json!([]));
     }

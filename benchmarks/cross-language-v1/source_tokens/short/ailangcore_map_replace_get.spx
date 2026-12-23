@@ -1,7 +1,4 @@
-module index;
-
-@id("app.main")
-fn main() -> i64 {
+fn main() -> int {
     let mut m = map_new(3usize);
     m["alpha"] = 7;
     m["beta"] = 9;

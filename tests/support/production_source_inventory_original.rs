@@ -691,7 +691,7 @@ fn current_source(path: &str, row: &serde_json::Value) -> String {
     const NATIVE: &str = "crates/semaprax-native-rust-interop-builder/src/implementation/tests/ledger_capacity/source_inventory.rs";
     const ACTUAL: &str = include_str!("../../crates/semaprax-native-rust-interop-builder/src/implementation/tests/ledger_capacity/source_inventory.rs");
     const PRIOR: &str = include_str!("../../e/d6b89a848e4a41888a3dfeae92e5739909661e4eb05ddb64e2741ca3d960b251");
-    const ACTUAL_SHA: &str = "f93eabf93cc48c974db21a1cdeeb4ccfc17c154e399d6752bfe3efa7e1bc4fea";
+    const ACTUAL_SHA: &str = "1e17371564cf8e0a8551e7262bb3f002cfd0446712ca9cb9c98bdd6c09a85cb5";
     const PRIOR_SHA: &str = "d6b89a848e4a41888a3dfeae92e5739909661e4eb05ddb64e2741ca3d960b251";
     if path != NATIVE
         || row["length"].as_u64() != Some(ACTUAL.len() as u64)
@@ -702,12 +702,12 @@ fn current_source(path: &str, row: &serde_json::Value) -> String {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let authenticate = || {
         assert_eq!(joint_reader::read(&root.join(NATIVE), ACTUAL.len(), ACTUAL_SHA, 2_097_152).unwrap(), ACTUAL);
-        assert_eq!(joint_reader::read(&root.join("e/f93eabf93cc48c974db21a1cdeeb4ccfc17c154e399d6752bfe3efa7e1bc4fea"), ACTUAL.len(), ACTUAL_SHA, 2_097_152).unwrap(), ACTUAL);
+        assert_eq!(joint_reader::read(&root.join("e/1e17371564cf8e0a8551e7262bb3f002cfd0446712ca9cb9c98bdd6c09a85cb5"), ACTUAL.len(), ACTUAL_SHA, 2_097_152).unwrap(), ACTUAL);
     };
     authenticate();
-    let edits = joint_reader::read(&root.join("e/0aecd424b8f8bc62ab9d8671bea1872117e105ec70c4ee6ca9accbac436fcf02"), 16085, "0aecd424b8f8bc62ab9d8671bea1872117e105ec70c4ee6ca9accbac436fcf02", 2_097_152).unwrap();
+    let edits = joint_reader::read(&root.join("e/0155767b4b2148161e30019d0d550c0bf7044ce4f1c6df0177cb4082b9d102b6"), 16464, "0155767b4b2148161e30019d0d550c0bf7044ce4f1c6df0177cb4082b9d102b6", 2_097_152).unwrap();
     let edits: Vec<(usize, usize, String, String)> = serde_json::from_str(&edits).unwrap();
-    assert_eq!(edits.len(), 13);
+    assert_eq!(edits.len(), 17);
     let mut restored = ACTUAL.to_owned();
     let mut next = restored.len();
     for (lo, hi, after, before) in edits.into_iter().rev() {

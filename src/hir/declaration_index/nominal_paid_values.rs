@@ -121,7 +121,7 @@ pub(super) fn diagnostic<E>(
         path: Some(path),
         span: Some(span),
         help: None,
-        related: Vec::new(),
+        related: None,
     })
 }
 impl Workspace {

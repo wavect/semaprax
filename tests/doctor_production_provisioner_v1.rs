@@ -205,6 +205,14 @@ impl Sources {
                     ),
                     read(
                         repository,
+                        "src/cli_driver/source_execution/command_policy/recording.rs",
+                    ),
+                    read(
+                        repository,
+                        "src/cli_driver/source_execution/contract_detail.rs",
+                    ),
+                    read(
+                        repository,
                         "src/cli_driver/source_execution/diagnostic_pages.rs",
                     ),
                     read(
@@ -216,6 +224,10 @@ impl Sources {
                         "src/cli_driver/source_execution/contract_verdict.rs",
                     ),
                     read(repository, "src/cli_driver/source_execution/matrix.rs"),
+                    read(
+                        repository,
+                        "src/cli_driver/source_execution/native_fault.rs",
+                    ),
                     read(
                         repository,
                         "src/cli_driver/source_execution/project_goals.rs",

@@ -346,7 +346,7 @@ fn apply_yank_policy(
                 path: None,
                 span: None,
                 help: None,
-                related: Vec::new(),
+                related: None,
             });
         }
     }

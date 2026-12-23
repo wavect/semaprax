@@ -54,6 +54,7 @@ mod post_transitions;
 mod process_io;
 mod provider_lowering;
 mod range_activation;
+pub(super) mod read_windows;
 mod static_text_profile;
 mod string_replacement;
 pub(super) use static_text_profile::{
@@ -2553,6 +2554,23 @@ fn emit_profile_with_scalar_exports(
     }
     section(&mut module, 2, imports);
 
+    let static_utf8 = match checked_static_utf8 {
+        Some(selected) => selected,
+        None => crate::hir::static_text::validate_pool(program)?,
+    };
+    let owned_utf8 = static_utf8 || super::program_uses_strings(program);
+    let windows = read_windows::Windows::select(
+        program,
+        byte_get.zip(byte_unary).map(|(get, view)| [get, view]),
+        owned_utf8,
+        &vectors,
+        host_output || uses_list,
+    );
+    let window_types = windows
+        .iter()
+        .flat_map(read_windows::Windows::function_types)
+        .collect::<Vec<_>>();
+
     let mut function_section = Vec::new();
     write_u32(
         &mut function_section,
@@ -2561,6 +2579,7 @@ fn emit_profile_with_scalar_exports(
                 + 1
                 + scalar_export_types.len()
                 + adapter_types.len()
+                + window_types.len()
                 + text_helper_count as usize,
         )
         .map_err(|_| error("too many aggregate functions"))?,
@@ -2576,7 +2595,7 @@ fn emit_profile_with_scalar_exports(
     for ty in scalar_export_types {
         write_u32(&mut function_section, ty);
     }
-    for ty in &adapter_types {
+    for ty in adapter_types.iter().chain(&window_types) {
         write_u32(&mut function_section, *ty);
     }
     section(&mut module, 3, function_section);
@@ -2588,11 +2607,6 @@ fn emit_profile_with_scalar_exports(
         write_u32(&mut tables, function_value_plan.targets.len() as u32);
         section(&mut module, 4, tables);
     }
-    let static_utf8 = match checked_static_utf8 {
-        Some(selected) => selected,
-        None => crate::hir::static_text::validate_pool(program)?,
-    };
-    let owned_utf8 = static_utf8 || super::program_uses_strings(program);
     let mut utf8_literals = OwnedUtf8Literals {
         static_pool: static_utf8,
         ..Default::default()
@@ -2619,7 +2633,7 @@ fn emit_profile_with_scalar_exports(
             memory.extend([0x01, pages, pages]);
         }
     } else {
-        memory.extend([0x00, 0x01]);
+        memory.extend([0x00, windows.as_ref().map_or(1, |windows| windows.pages())]);
     }
     section(&mut module, 5, memory);
 
@@ -2674,7 +2688,11 @@ fn emit_profile_with_scalar_exports(
         0
     };
     let legacy_export_count =
-        1 + extra_exports + u32::from(uses_byte_data) + if host_output { 4 } else { 0 };
+        1
+        + extra_exports
+        + u32::from(uses_byte_data)
+        + u32::from(windows.is_some())
+        + if host_output { 4 } else { 0 };
     write_u32(
         &mut exports,
         if scalar_exports.is_empty() {
@@ -2682,7 +2700,7 @@ fn emit_profile_with_scalar_exports(
         } else {
             u32::try_from(scalar_exports.len())
                 .map_err(|_| error("too many aggregate scalar exports"))?
-                .checked_add(u32::from(uses_byte_data))
+                .checked_add(u32::from(uses_byte_data) + u32::from(windows.is_some()))
                 .ok_or_else(|| error("aggregate scalar export count overflows u32"))?
         },
     );
@@ -2714,6 +2732,11 @@ fn emit_profile_with_scalar_exports(
     }
     if uses_byte_data {
         write_name(&mut exports, "__spx_byte_memory");
+        exports.push(0x02);
+        write_u32(&mut exports, 0);
+    }
+    if windows.is_some() {
+        write_name(&mut exports, read_windows::EXPORT);
         exports.push(0x02);
         write_u32(&mut exports, 0);
     }
@@ -2784,6 +2807,12 @@ fn emit_profile_with_scalar_exports(
         }
         section(&mut module, 9, elements);
     }
+    if let Some(windows) = &windows {
+        windows.insert_indexes(
+            &mut function_indexes,
+            closure_adapter_base + adapter_types.len() as u32,
+        );
+    }
     let mut code = Vec::new();
     write_u32(
         &mut code,
@@ -2792,6 +2821,7 @@ fn emit_profile_with_scalar_exports(
                 + 1
                 + scalar_exports.len()
                 + adapter_types.len()
+                + window_types.len()
                 + text_helper_count as usize,
         )
         .map_err(|_| error("too many aggregate function bodies"))?,
@@ -2833,6 +2863,9 @@ fn emit_profile_with_scalar_exports(
         code.extend(adapter);
     }
     closure::append_adapters(program, &mut code, &function_value_plan, &function_indexes)?;
+    if let Some(windows) = &windows {
+        windows.append_bodies(vec_import_base(program), &mut code);
+    }
     section(&mut module, 10, code);
     owned_strings::emit_literal_data(&mut module, owned_utf8, &utf8_literals)?;
     Ok(module)
@@ -6505,15 +6538,13 @@ impl Emitter<'_> {
                 self.get_scalar(&source);
                 self.output.push(0x41);
                 write_i64(self.output, i64::from(tag));
+                let function = if op == crate::vec_ops::VecOp::Len {
+                    self.vec_len_function()
+                } else {
+                    base + 3
+                };
                 self.output.push(0x10);
-                write_u32(
-                    self.output,
-                    base + if op == crate::vec_ops::VecOp::Len {
-                        2
-                    } else {
-                        3
-                    },
-                );
+                write_u32(self.output, function);
                 self.output.push(0x21);
                 write_u32(self.output, scalar_local(&result)?);
                 Ok(result)
@@ -6527,7 +6558,8 @@ impl Emitter<'_> {
                 self.output.push(0x41);
                 write_i64(self.output, i64::from(tag));
                 self.output.push(0x10);
-                write_u32(self.output, base + 2);
+                let function = self.vec_len_function();
+                write_u32(self.output, function);
                 self.output.push(0x5a); // i64.ge_u
                 self.emit_vec_failure_if(expr, STATUS_VEC_GET_OUT_OF_BOUNDS)?;
                 let result = Value::Scalar {
@@ -6539,7 +6571,8 @@ impl Emitter<'_> {
                 write_i64(self.output, i64::from(tag));
                 self.get_scalar(&index);
                 self.output.push(0x10);
-                write_u32(self.output, base + 4);
+                let function = self.vec_get_function();
+                write_u32(self.output, function);
                 self.store_vec_element_bits(&result, element)?;
                 Ok(result)
             }
@@ -6743,7 +6776,8 @@ impl Emitter<'_> {
                 let local = self.plan.expr_scalar(expr)?;
                 self.get_scalar(&values[0]);
                 self.output.push(0x10);
-                write_u32(self.output, BYTE_AS_SLICE_IMPORT);
+                let function = self.byte_view_function();
+                write_u32(self.output, function);
                 self.output.extend([0xa7, 0xad, 0x21]);
                 write_u32(self.output, local);
                 Ok(Value::Scalar {

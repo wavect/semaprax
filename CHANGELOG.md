@@ -6,6 +6,14 @@
 - The `struct` help prints a record form with its own `@id`, which verifies
   without `SPX-S108`; the map loop help reads `for (k, v) in m { … }`, names
   that do not collide with the `key` and `value` of the neighbouring lines.
+## A measure for recursion and loops (2026-12-23)
+
+- `decreases n`, a clause of a function or behind a `while` condition, names an
+  `i64` that gets smaller with every repetition. `semaprax properties` compares it
+  on every sampled call and reports the call and both values in `measure_failure`.
+  See [`decreases` clauses](docs/PROPERTY-TESTS-V1.md#decreases-clauses) (#3013).
+- `SPX-LINT018` uses the declared measure instead of the text of the arguments, so
+  it finds `f(i + 0 * i + 1 - 1)` under `decreases i`.
 
 ## Help lines checked as printed (2026-12-23)
 
@@ -45,6 +53,13 @@
 - `counts[word] += 1` stays `SPX-P106`: its help line already gives the
   one-line form, and [the map syntax](docs/MAP-SYNTAX-V1.md) records why the
   missing key is not guessed.
+## A nested `match` that yields a `string` runs natively (2026-12-23)
+
+- A `match` on an `Option`, `Result` or declared variant whose arm value is
+  itself a `match` yielding a `string` aborted the native executable with
+  `owned plan transfer liveness`; the interpreter and the web package ran it.
+  The native emitter now replays the handoff of the inner result to the
+  enclosing `match` that the cleanup plan already held (#3019).
 
 ## Skill install; a line on each channel (2026-12-23)
 

@@ -84,6 +84,34 @@ here: only the generated package ran. Every pair printed the same answer.
 | `nested_loops` | 8.01 | 0.46 |
 | `recursion` | 2.98 | 0.41 |
 
+The first version of the windows made `insertion_sort` slower, because every
+write gave its window up: 1.94 seconds. With windows that survive a write it
+takes 0.57. That second figure comes from the built package with the new module
+functions and host text put in by hand; no compiler had been built from the
+change yet.
+
+One run of the whole set on the same day, at a load average between 8.1 and 9.3,
+printed the same answers natively and on Wasm. An empty `main` takes 78 ms on
+Wasm, nearly all of it Node start, and 4 ms natively. With those taken off, these
+programs take more than three times as long as native code:
+
+| Program | Native ms | Wasm ms | Times | Most frequent host calls, or likely cause |
+| --- | ---: | ---: | ---: | --- |
+| `string_building` | 75 | 4,390 | 58 | host calls that join, copy and drop texts |
+| `line_parse` | 11 | 624 | 56 | the same, and text search |
+| `text_append` | 12 | 601 | 51 | the same |
+| `map100000` | 5 | 220 | 41 | map calls |
+| `text_index` | 2 | 90 | 37 | not examined |
+| `word_counters` | 88 | 2,419 | 27 | map calls and text drops |
+| `insertion_sort` | 19 | 492 | 26 | one host call for each write |
+| `map_counting` | 112 | 1,974 | 18 | map calls and text drops |
+| `byte_scan` | 118 | 1,426 | 12 | no host calls in the loop; each read goes through a checked function |
+| `vector_sum` | 77 | 398 | 5 | no host calls in the loop; each read goes through a checked function |
+| `nested_loops` | 114 | 557 | 5 | not examined |
+
+`recursion` and `path_count` stay below three times. `sum64` and the Kōdo
+programs finish within the noise of Node start, so they show no ratio.
+
 ## Recorded competitor times
 
 No competitor toolchain is installed on this machine. These are the times
@@ -121,8 +149,8 @@ Sources: [AILANG](../../docs/AILANG-SEVENTH-REVIEW.md),
   Fixed after this measurement for programs without vectors, bytes or records:
   `nested_loops` takes 0.47 seconds and `recursion` 0.33.
   Vector and byte elements are now read from the module's memory, which the web
-  host fills. Programs with byte data but no text still make one call for each
-  byte.
+  host fills. A write is still one call, and so is a read in no order over a text
+  longer than 256 KiB.
 - **The interpreter copies text on append.** `string_concat` copies its input
   and then builds the joined text. Going from 300,000 to 600,000 appends raised
   the time from 5.5 to 26.6 seconds.

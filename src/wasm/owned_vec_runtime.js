@@ -7,8 +7,9 @@ function createOwnedVecImports({ decode, resolve, allocate, release, output }) {
   const vectors = new Map();
   const iterators = new Map();
   let nextHandle = 1n;
-  const mint = (table, value) => {
-    const handle = nextHandle++;
+  // The low two bits only name a read window; a renewed handle keeps them.
+  const mint = (table, value, place = nextHandle) => {
+    const handle = (nextHandle++ << 2n) | (place & 3n);
     table.set(handle, value);
     return handle;
   };
@@ -61,7 +62,7 @@ function createOwnedVecImports({ decode, resolve, allocate, release, output }) {
   };
   const renew = (handle, value) => {
     vectors.delete(handle);
-    return mint(vectors, value);
+    return mint(vectors, value, handle);
   };
   const inside = (index, value) => typeof index === "bigint" && index >= 0n && index < BigInt(value.values.length);
   const dropRow = (row, shape) => {

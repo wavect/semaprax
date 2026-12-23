@@ -860,6 +860,7 @@ impl Parser {
             .map(|clause| Box::new(FunctionAnnex::Follows(clause)));
         let mut requires = Vec::new();
         let mut ensures = Vec::new();
+        let mut measure = None;
         self.declare_contract_names(&params, &return_type);
         loop {
             if self.at_keyword("requires") {
@@ -868,6 +869,13 @@ impl Parser {
             } else if self.at_keyword("ensures") {
                 self.bump();
                 ensures.push(self.expression_with_record_literals(0, false)?);
+            } else if self.at_keyword("decreases") {
+                if measure.is_some() {
+                    return Err(self
+                        .error_here("SPX-P106", "a function has one `decreases` clause")
+                        .with_help("combine both measures in one `i64` expression"));
+                }
+                measure = Some(self.decreases_clause()?);
             } else {
                 break;
             }
@@ -881,6 +889,7 @@ impl Parser {
         self.return_type = None;
         self.expect_constructors(&mut body, &return_type)?;
         self.settle_lists()?;
+        Self::measure_body(&mut body, measure);
         self.in_function_body = false;
         let end = body.span;
         let function = Function {

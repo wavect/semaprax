@@ -479,3 +479,30 @@ fn main() -> i64
         build_native(&source);
     }
 }
+
+/// Only the body of a generic function has text.
+#[test]
+fn text_inside_a_generic_body_runs_in_a_web_package() {
+    for body in [
+        "let text = \"abc\";\n    string_len(text)",
+        "let text = string_from_char('a');\n    2 + string_len_chars(text)",
+    ] {
+        let source = format!(
+            "module web.generic_text;
+
+@id(\"web.generic.measure\")
+fn measure<T>(value: T) -> i64
+{{
+    {body}
+}}
+
+@id(\"web.generic.main\")
+fn main() -> i64
+{{
+    measure<i64>(42)
+}}
+"
+        );
+        assert_eq!(run_both(&source), ("3\n".to_owned(), "3\n".to_owned()));
+    }
+}

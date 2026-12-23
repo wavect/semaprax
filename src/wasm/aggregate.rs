@@ -2200,7 +2200,7 @@ fn emit_profile_with_scalar_exports(
     let uses_record_iterator = crate::iterator_ops::resolved_program_uses_record_iterator(program);
     let uses_maps = map_collections::uses(program);
     let uses_byte_data = super::program_uses_byte_data(program)
-        || super::program_uses_strings(program)
+        || super::aggregate_uses_strings(program)
         || uses_record_iterator
         || uses_maps
         || super::vec_ops::program_uses_owned_leaf_vec(program);
@@ -2563,7 +2563,7 @@ fn emit_profile_with_scalar_exports(
         None => crate::hir::static_text::validate_pool(program)?,
     };
     // Text in an unused template alone selects no memory for literals.
-    let owned_utf8 = uses_byte_data && (static_utf8 || super::program_uses_strings(program));
+    let owned_utf8 = uses_byte_data && (static_utf8 || super::aggregate_uses_strings(program));
     let windows = read_windows::Windows::select(
         program,
         byte_get.zip(byte_unary).map(|(get, view)| [get, view]),

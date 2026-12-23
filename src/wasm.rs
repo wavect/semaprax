@@ -255,6 +255,12 @@ fn program_uses_strings(program: &ResolvedProgram) -> bool {
     functions_use_strings(program.functions.iter())
         || hir::owned_text_record::program_uses_strings(program)
 }
+/// The aggregate lowering also has the bodies of generic instances, whose text
+/// needs the same imports, memory and literals.
+fn aggregate_uses_strings(program: &ResolvedProgram) -> bool {
+    program_uses_strings(program)
+        || functions_use_strings(program.function_instances.iter().map(|item| &item.function))
+}
 fn functions_use_strings<'a>(
     functions: impl IntoIterator<Item = &'a hir::ResolvedFunction>,
 ) -> bool {

@@ -4,21 +4,31 @@
 use crate::backend_tools::command_available;
 use std::path::Path;
 
-use semaprax::{format, graph, parse, verify};
+use semaprax::{format, formatted, graph, hir, parse, verify, write_main_identity};
 
-/// `short` prints as `explicit`, both have one graph, and no warning remains.
+/// `short` and `explicit` print the same text, that text has the graph of
+/// `short` with a named `main`, and no warning remains.
 fn same(short: &str, explicit: &str, path: &str) {
     let path = Path::new(path);
-    let written = parse(short, path).unwrap_or_else(|error| panic!("{error}\n{short}"));
-    let canonical = format::canonical(&parse(explicit, path).unwrap());
-    assert_eq!(format::canonical(&written), canonical);
+    let named = |source: &str| {
+        let mut program = parse(source, path).unwrap_or_else(|error| panic!("{error}\n{source}"));
+        let found = verify::verify(&program);
+        assert!(found.is_empty(), "{found:?}");
+        write_main_identity(&mut program);
+        program
+    };
+    let written = named(short);
+    let canonical = format::canonical(&written);
+    assert_eq!(canonical, format::canonical(&named(explicit)));
     let printed = parse(&canonical, path).unwrap();
     assert_eq!(
         graph::to_json(&written).unwrap(),
         graph::to_json(&printed).unwrap()
     );
-    let found = verify::verify(&written);
-    assert!(found.is_empty(), "{found:?}");
+    // The formatter adds the comments to this text and is then done.
+    let text = formatted(short, path).unwrap();
+    assert_eq!(format::canonical(&parse(&text, path).unwrap()), canonical);
+    assert_eq!(formatted(&text, path).unwrap(), text);
 }
 
 /// The program answers 7 on the interpreter, as native code and in Wasm.
@@ -65,32 +75,88 @@ fn answers(source: &str, stem: &str) {
 }
 
 #[test]
-fn main_without_an_identity_has_a_fixed_one() {
+fn main_without_an_identity_needs_none() {
+    let path = Path::new("tool.spx");
     let short = "module app.tool;\nfn main() -> i64 { 7 }\n";
     let explicit = "module app.tool;\n@id(\"app.tool.main\")\nfn main() -> i64 { 7 }\n";
     same(short, explicit, "tool.spx");
     answers(short, "main");
-    // A written identity wins, and only `main` has a default.
-    let named = parse(
-        "module app.tool;\n@id(\"other\") fn main() -> i64 { f() }\nfn f() -> i64 { 7 }\n",
-        Path::new("tool.spx"),
+    // A written identity wins, and only `main` may leave it out.
+    let source = "module app.tool;\n@id(\"other\") fn main() -> i64 { f() }\nfn f() -> i64 { 7 }\n";
+    let named = parse(source, path).unwrap();
+    let printed = formatted(source, path).unwrap();
+    assert_eq!(printed, format::canonical(&named));
+    for found in [
+        verify::verify(&named),
+        verify::analyze(&named).diagnostics,
+        hir::analyze(&named).diagnostics,
+    ] {
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].code, "SPX-S103");
+        assert!(found[0].message.contains("`f`"), "{found:?}");
+    }
+    // A file that gave the identity to another function is not changed.
+    let taken = "module app.tool;\n@id(\"app.tool.main\") fn old() -> i64 { 7 }\nfn main() -> i64 { old() }\n";
+    let program = parse(taken, path).unwrap();
+    assert_eq!(formatted(taken, path).unwrap(), format::canonical(&program));
+    assert!(verify::verify(&program).is_empty());
+}
+
+/// The program and the revisions that the compiler gave it before `main` could
+/// leave out its identity without a warning.
+const STORED: &str = r#"module app.tool;
+
+@id("app.tool.helper")
+fn helper(value: i64) -> i64
+{
+    value + 1
+}
+
+fn main() -> i64
+{
+    helper(1)
+}
+"#;
+const STORED_REVISION: &str =
+    "sha256:346e280f1ee3bb730394d559229de1207be3abfd7bee9f5bc814d376489bd091";
+const STORED_CANDIDATE: &str =
+    "sha256:ee529ff6c02d59e0c065358496e0581d8310dccd5e3a664722d87f157f0605bf";
+
+#[test]
+fn files_stored_before_still_fit_a_main_without_an_identity() {
+    let directory = crate::temp_dir::TempDir::new("file-defaults-stored");
+    let source = directory.join("tool.spx");
+    let patch = directory.join("rename.spatch");
+    std::fs::write(&source, STORED).unwrap();
+    std::fs::write(
+        &patch,
+        format!(
+            "base {STORED_REVISION}\nrename app.tool.helper to better\nrequire no-new-effects\n"
+        ),
     )
     .unwrap();
-    assert_eq!(named.functions[0].stable_id, "other");
-    assert_eq!(named.functions[1].stable_id, "auto:app.tool.f");
-    let found = verify::verify(&named);
-    assert_eq!(found.len(), 1, "{found:?}");
-    assert_eq!(found[0].code, "SPX-S103");
-    // A file that gave the identity to another function keeps its meaning.
-    let taken = parse(
-        "module app.tool;\n@id(\"app.tool.main\") fn old() -> i64 { 7 }\nfn main() -> i64 { old() }\n",
-        Path::new("tool.spx"),
-    )
-    .unwrap();
-    assert_eq!(taken.functions[1].stable_id, "auto:app.tool.main");
-    assert!(verify::verify(&taken)
+    let run = |command: &str| {
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_semaprax"))
+            .arg(command)
+            .args([&source, &patch])
+            .output()
+            .unwrap();
+        let error = String::from_utf8_lossy(&output.stderr).into_owned();
+        assert!(output.status.success(), "{command}: {error}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let impact: serde_json::Value = serde_json::from_str(&run("impact")).unwrap();
+    assert_eq!(impact["base_revision"], STORED_REVISION);
+    assert_eq!(impact["candidate_revision"], STORED_CANDIDATE);
+    let consumers = impact["changes"][0]["source_consumers"].as_array().unwrap();
+    assert!(consumers
         .iter()
-        .all(|found| found.code == "SPX-S103"));
+        .any(|row| row["id"] == "auto:app.tool.main" && row["identity_origin"] == "automatic"));
+    run("patch");
+    assert_eq!(
+        std::fs::read_to_string(&source).unwrap(),
+        STORED.replace("helper(", "better(")
+    );
 }
 
 const WIDTHS: &str = r#"module app.tool;

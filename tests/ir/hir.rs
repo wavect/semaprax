@@ -364,8 +364,7 @@ resource Buffer {
     @id("test.identity_origin.buffer.drop")
     drop trivial;
 }
-fn helper() -> i64 { 42 }
-fn main() -> i64 { helper() }
+fn main() -> i64 { 42 }
 "#;
     let ast = parse(source, Path::new("identity-origin.spx")).unwrap();
     let program = resolve(&ast).unwrap();
@@ -379,12 +378,7 @@ fn main() -> i64 { helper() }
         .unwrap();
 
     assert_eq!(resource.identity_origin, IdentityOrigin::Automatic);
-    assert_eq!(main.identity_origin, IdentityOrigin::Explicit);
-    let helper = program
-        .declarations
-        .declaration(program.declarations.function_id("helper").unwrap())
-        .unwrap();
-    assert_eq!(helper.identity_origin, IdentityOrigin::Automatic);
+    assert_eq!(main.identity_origin, IdentityOrigin::Automatic);
     assert!(!resource.identity_origin.is_persistent());
     assert_eq!(resource.identity_origin.text(), "automatic");
 }

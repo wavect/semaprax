@@ -141,9 +141,7 @@ fn compile(input: &str, budget: usize) -> Result<String, Problem> {
     let mut from = 0;
     for function in &parsed.functions {
         let start = function.span.start;
-        // `main` without `@id` already carries its default identity.
-        let default = function.name == "main" && function.stable_id == format!("{module}.main");
-        if function.explicit_id && !default
+        if function.explicit_id
             || !word(&function.name)
             || !names.insert(&function.name)
             || !raw.get(..start).ok_or(Problem::Profile)?.ends_with('\n')

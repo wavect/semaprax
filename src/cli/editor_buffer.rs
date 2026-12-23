@@ -286,7 +286,7 @@ fn source_projection(source: &str, operation: &str) -> Result<serde_json::Value,
         serde_json::from_str::<serde_json::Value>(&semaprax::query::json(&result))
             .map_err(|_| 1u8)?
     } else {
-        let canonical = semaprax::format::comments::canonical_with_comments(&program, &comments);
+        let canonical = semaprax::formatted(source, LABEL).map_err(|_| 1u8)?;
         super::fmt::editor_preview(source, &canonical)
     })
 }

@@ -228,7 +228,7 @@ impl SourceChecker for StandardChecker {
         // and is never opened as a path (see `parser::Parser::new`, and
         // `unit_name_is_never_read_from_disk` below).
         let program = crate::parse(source, unit_name)?;
-        let diagnostics = crate::hir::analyze(&program).diagnostics;
+        let diagnostics = crate::verify::analyze(&program).diagnostics;
         let ok = !diagnostics.iter().any(|item| item.severity.is_error());
         let revision = ok.then(|| crate::graph::revision(&program));
         Ok(UnitAnalysis {
@@ -329,7 +329,8 @@ impl SourceFormatter for StandardFormatter {
     fn format(&self, unit_name: &str, source: &str) -> Result<String, Diagnostic> {
         // `crate::parse` reads only `source`; `unit_name` labels diagnostics
         // and is never opened as a path, exactly as in `StandardChecker`.
-        let program = crate::parse(source, unit_name)?;
+        let mut program = crate::parse(source, unit_name)?;
+        crate::write_main_identity(&mut program);
         Ok(crate::format::canonical(&program))
     }
 }

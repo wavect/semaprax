@@ -59,7 +59,7 @@ interface GadgetHost permits { filesystem.write, secrets.token } {
 @id("gadget.fetch")
 fn fetch(value: i64) -> i64 uses { network.read } { value }
 
-fn main() -> i64 uses { network.read } { fetch(0) }
+fn main() -> i64 { 0 }
 "#;
 
 const MEANING_PATH: &str = "examples/meaning.spx";
@@ -259,7 +259,7 @@ fn narrow(value: i64) -> f64 { 1.0 }
 
 fn helper(value: i64) -> i64 { value + 1 }
 
-fn main() -> i64 uses { network.read } { effectful(helper(0)) }
+fn main() -> i64 { helper(0) }
 
 @id("buffer.type")
 resource Buffer {
@@ -297,6 +297,21 @@ resource Buffer {
     let error = plugin_manifest::verify_envelope(&remint_digest(&foreign_reason))
         .expect_err("foreign reason must fail replay");
     assert_eq!(error.code, "SPX-Q104");
+}
+
+#[test]
+fn main_without_an_identity_is_not_an_export() {
+    // Native lowering refuses this module, so it only has a manifest while the
+    // manifest exports nothing.
+    let path = write_temp(CAPABILITY_SOURCE);
+    let options = PluginManifestOptions::default();
+    let envelope = plugin_manifest::generate(&path, &options).expect("envelope");
+    assert!(envelope.contains(
+        "{\"stable_id\":\"auto:test.gadget.main\",\"name\":\"main\",\"reason\":\"automatic_identity\"}"
+    ), "{envelope}");
+    let named = write_temp(&CAPABILITY_SOURCE.replace("fn main", "@id(\"m\") fn main"));
+    let errors = plugin_manifest::generate(&named, &options).expect_err("native lowering");
+    assert_eq!(errors[0].code, "SPX-B104");
 }
 
 #[test]

@@ -164,7 +164,6 @@ impl Parser {
                 if let Some(diagnostic) = self.foreign_declaration() {
                     return Err(diagnostic);
                 }
-                let stable_id = stable_id.or_else(|| self.entry_identity(&module));
                 functions.push(self.function(&module, stable_id)?);
             }
         }

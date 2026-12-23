@@ -48,16 +48,17 @@ parsing. Canonical text prints the function.
 ## `main` without `@id`
 
 - The entry function must be named `main`, so its identity needs no protection
-  against a rename. Without `@id` it is `<module>.main`, without the warning
-  `SPX-S103`. The graph and its revision equal those of the written form.
-- Reports, exports and tools treat this `main` like one with a written `@id`.
-  Before, they left it out as `automatic_identity`.
-- A written `@id` wins. Every other function without `@id` keeps its automatic
-  identity and the warning.
-- If the file already writes `@id("<module>.main")` for something else, `main`
-  keeps the automatic identity `auto:<module>.main` and the warning.
-- Before this rule every `main` without `@id` had that automatic identity.
-  Stored files that name `auto:<module>.main` must be made again.
+  against a rename. Without `@id` it is accepted without the warning `SPX-S103`.
+- `fmt`, the language server and `format_source` print the identity
+  `<module>.main`. If the file already writes `@id("<module>.main")` for
+  something else, they leave `main` as it is.
+- Until then `main` has the automatic identity `auto:<module>.main`, as before
+  this rule. Reports leave it out of their exports as `automatic_identity`, and
+  graph revisions, patches, evidence and other stored files keep their bytes.
+- Printing the identity changes the graph revision, like any change of an
+  identity. Files stored for the unprinted text are then stale.
+- A Project still needs the written `@id`; `fmt` adds it there too.
+- Every other function without `@id` keeps the warning.
 
 ## `int`
 

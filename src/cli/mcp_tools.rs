@@ -12,9 +12,9 @@ use std::sync::Arc;
 
 use semaprax::diagnostic::{related, Diagnostic};
 use semaprax::interpreter::{source_entry, InterpreterOptions};
+use semaprax::parse;
 use semaprax::project::{with_authenticated_project, ProjectExecutionOptions, ProjectRevision};
 use semaprax::semantic_service_mcp::{McpToolAnswer, SemanticServiceMcpHost};
-use semaprax::{hir, parse};
 use serde_json::{json, Map, Value};
 
 use super::super::source_execution::{contract_detail, interpretation_text};
@@ -256,7 +256,7 @@ fn rows(diagnostics: &[Diagnostic]) -> String {
 
 fn checked(source: &str) -> Result<(semaprax::ast::Program, String), String> {
     let program = parse(source, LABEL).map_err(|error| rows(&[error]))?;
-    let diagnostics = hir::analyze(&program).diagnostics;
+    let diagnostics = semaprax::verify::analyze(&program).diagnostics;
     let text = rows(&diagnostics);
     if diagnostics.iter().any(|item| item.severity.is_error()) {
         Err(text)

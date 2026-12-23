@@ -6,9 +6,11 @@
 //! ```
 //!
 //! The formatter prints both. Neither needs the author: the entry function must
-//! be named `main`, so renaming cannot change its identity.
+//! be named `main`, so renaming cannot change its identity. Until the text is
+//! formatted, such a `main` has the automatic identity `auto:app.tool.main`, so
+//! revisions, reports and stored files keep their bytes.
 
-use crate::ast::Span;
+use crate::ast::{Function, Program, Span};
 use crate::diagnostic::Diagnostic;
 use crate::lexer::TokenKind;
 
@@ -80,6 +82,23 @@ pub fn missing_module_header(source: &str, path: &str) -> Option<Diagnostic> {
     })
 }
 
+/// Give a `main` without `@id` the identity `<module>.main`, for the text that
+/// a formatter prints. A program that already writes this identity somewhere
+/// stays as it is.
+pub fn write_main_identity(program: &mut Program) {
+    let id = format!("{}.main", program.module);
+    let open = |function: &Function| function.name == "main" && !function.explicit_id;
+    if !program.functions.iter().any(open)
+        || crate::format::canonical(program).contains(&format!("@id(\"{id}\")"))
+    {
+        return;
+    }
+    if let Some(main) = program.functions.iter_mut().find(|main| open(main)) {
+        main.stable_id = id;
+        main.explicit_id = true;
+    }
+}
+
 impl Parser {
     /// `module dotted.name;`, or the name of the file. A file pasted from
     /// another language still gets the refusal that shows the first line.
@@ -106,22 +125,5 @@ impl Parser {
         let name = self.qualified_ident("module name")?;
         self.take(&TokenKind::Semicolon);
         Ok(name)
-    }
-
-    /// The identity of a `main` without `@id`: `<module>.main`. A file that
-    /// already writes this identity somewhere keeps the automatic one.
-    pub(super) fn entry_identity(&self, module: &str) -> Option<String> {
-        if !self.at_keyword("fn")
-            || !matches!(&self.tokens.get(self.cursor + 1)?.kind,
-                TokenKind::Ident(name) if name == "main")
-        {
-            return None;
-        }
-        let id = format!("{module}.main");
-        let taken = self.tokens.windows(4).any(|tokens| {
-            tokens[0].kind == TokenKind::At
-                && matches!(&tokens[3].kind, TokenKind::String(written) if *written == id)
-        });
-        (!taken).then_some(id)
     }
 }

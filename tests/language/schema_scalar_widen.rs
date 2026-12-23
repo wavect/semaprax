@@ -419,9 +419,7 @@ fn extra_three(a: i32, b: u8, r: f32) -> f64
 @id("wpr.extra.four")
 fn extra_four(a: i64, b: i32) -> char { 'y' }
 
-fn helper() -> i64 { 0 }
-
-fn main() -> i64 { helper() }
+fn main() -> i64 { 0 }
 "#;
     let path = write_temp(source);
     let options = PackageReportOptions::default();
@@ -429,7 +427,7 @@ fn main() -> i64 { helper() }
     assert!(envelope.contains("\"reason\":\"unsupported_parameter_type\""));
     assert!(envelope.contains("\"reason\":\"automatic_identity\""));
     assert!(
-        envelope.contains("\"functions_total\":8,\"exports_admitted\":6,\"exports_excluded\":2")
+        envelope.contains("\"functions_total\":7,\"exports_admitted\":5,\"exports_excluded\":2")
     );
     let again = package_report::generate(&path, &options).expect("again");
     assert_eq!(envelope, again, "generation must be deterministic");

@@ -5,7 +5,7 @@ use semaprax::embedding_api::{
     execute_entry_source, ExecutionCancellation, ExecutionCapability, ExecutionOptions,
     ExecutionOutcome,
 };
-use semaprax::{format, hir, parse};
+use semaprax::{format, parse};
 use serde_json::{json, Value};
 use std::fmt::Write as _;
 use std::io::Read as _;
@@ -197,7 +197,7 @@ fn check(block: &Block<'_>, run: bool) -> (Value, &'static str) {
     let source = block.source.replace("\r\n", "\n");
     let parsed = parse(&source, &name);
     let diagnostics = match &parsed {
-        Ok(program) => hir::analyze(program).diagnostics,
+        Ok(program) => semaprax::verify::analyze(program).diagnostics,
         Err(error) => vec![error.clone()],
     };
     let errors: Vec<_> = diagnostics

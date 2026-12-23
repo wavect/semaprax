@@ -218,7 +218,7 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
                 }
             };
             let (program, source) = load_checked(&path, json)?;
-            let diagnostics = hir::analyze(&program).diagnostics;
+            let diagnostics = semaprax::verify::analyze(&program).diagnostics;
             let failed = diagnostics
                 .iter()
                 .any(|item| item.severity == Severity::Error);

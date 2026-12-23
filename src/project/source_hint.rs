@@ -52,7 +52,7 @@ pub(super) fn hint_unlisted_module(
 
 /// A source without its header is parsed under its file name, so the graph only
 /// says that it is not canonical. Name the missing line instead of `fmt`.
-pub(super) fn hint_missing_header(errors: Vec<Diagnostic>, root: &Path) -> Vec<Diagnostic> {
+fn hint_missing_header(errors: Vec<Diagnostic>, root: &Path) -> Vec<Diagnostic> {
     errors
         .into_iter()
         .map(|diagnostic| {
@@ -252,7 +252,7 @@ pub(super) fn hint_importable_function(
     declared_sources: &[String],
 ) -> Vec<Diagnostic> {
     let mut declarations: Option<Vec<(String, String, String)>> = None;
-    errors
+    hint_missing_header(errors, root)
         .into_iter()
         .map(|diagnostic| {
             let Some(name) = unknown_function_name(&diagnostic) else {

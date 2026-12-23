@@ -60,10 +60,16 @@ fn main() -> i64 { helper() }
 "#;
     let program = parse(source, Path::new("fixtures/verifier-warnings.spx")).unwrap();
     let verified = verify::verify(&program);
-    let analysis = hir::analyze(&program);
+    let analysis = verify::analyze(&program);
     let actual = diagnostics_json(&verified);
 
     assert_eq!(diagnostics_json(&analysis.diagnostics), actual);
+    // The raw analysis also names `main`, which no rename can reach.
+    let mut raw = hir::analyze(&program).diagnostics;
+    let main = raw.pop().unwrap();
+    assert_eq!(main.code, "SPX-S103");
+    assert!(main.message.contains("`main`"), "{main}");
+    assert_eq!(diagnostics_json(&raw), actual);
     assert!(analysis.resolved.is_some());
     assert!(hir::resolve(&program).is_ok());
     assert_eq!(

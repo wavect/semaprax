@@ -60,7 +60,7 @@ pub(crate) fn sha256(source: &str) -> String {
 /// The same diagnostics, in the same order, as `check <file>`.
 fn diagnose(source: &str, path: &Path) -> Vec<Diagnostic> {
     match semaprax::parse(source, path) {
-        Ok(program) => semaprax::hir::analyze(&program).diagnostics,
+        Ok(program) => semaprax::verify::analyze(&program).diagnostics,
         Err(error) => vec![error],
     }
 }

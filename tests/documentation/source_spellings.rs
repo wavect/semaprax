@@ -109,8 +109,7 @@ fn every_syntax_page_has_a_listed_row() {
 /// What the row's `written` source is printed as, or why it is refused.
 fn printed(source: &str) -> Result<String, String> {
     let path = Path::new("spelling.spx");
-    let program = parse(source, path).map_err(|error| error.to_string())?;
-    let canonical = format::canonical(&program);
+    let canonical = semaprax::formatted(source, path).map_err(|error| error.to_string())?;
     let reparsed = parse(&canonical, path).map_err(|error| error.to_string())?;
     let errors = verify::verify(&reparsed);
     if let Some(error) = errors.first() {

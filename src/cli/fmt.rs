@@ -8,7 +8,6 @@ use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
 use semaprax::diagnostic::Diagnostic;
-use semaprax::format;
 use semaprax::project::ProjectManifest;
 
 use super::manifest_hint::MISSING_MANIFEST_HELP;
@@ -197,9 +196,8 @@ pub(crate) fn run(
         {
             return Err(report(&[missing]));
         }
-        let (program, comments) =
-            semaprax::parse_with_comments(&source, &path).map_err(|error| report(&[error]))?;
-        let mut canonical = format::comments::canonical_with_comments(&program, &comments);
+        let mut canonical =
+            semaprax::formatted(&source, &path).map_err(|error| report(&[error]))?;
         if compact {
             semaprax::check(&source, &path).map_err(|errors| report(&errors))?;
             canonical = super::editor_buffer::compact_source::canonical(&canonical)?;

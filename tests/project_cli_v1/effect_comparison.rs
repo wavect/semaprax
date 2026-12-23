@@ -164,6 +164,42 @@ fn effect_comparison_runs_every_declared_answer() {
     assert_eq!(found["only_after"], json!([ANN]));
 }
 
+/// Both features read one list, which has each file call under its own name and
+/// also one that is refused before it reaches the declared files.
+#[test]
+fn effect_comparison_lists_file_calls_by_name() {
+    let source = |first: &str, second: &str| {
+        format!(
+            "module app.main;\n\npermit {{ fs.read }}\n\n@id(\"app.main\")\nfn main() -> i64\n{{\n    0\n}}\n\n\
+             @id(\"app.test_read\")\n@given_file(\"a.txt\", \"x\")\n@given_file(\"b.txt\", \"y\")\n\
+             fn test_read() -> i64\n    uses {{ fs.read }}\n{{\n    let first = \"{first}\";\n    let second = \"{second}\";\n    \
+             let one: string = file_read_text(string_as_str(first));\n    \
+             let two: string = file_read_text(string_as_str(second));\n    \
+             string_len(one) + string_len(two)\n}}\n"
+        )
+    };
+    let before = source("a.txt", "b.txt");
+    let (code, found) = report(&before, &before, &[]);
+    assert_eq!(code, Some(0), "{found}");
+    assert_eq!(found["cases"][0]["calls"], 2);
+    let (code, found) = report(&before, &source("b.txt", "a.txt"), &[]);
+    assert_eq!(code, Some(1), "{found}");
+    assert_eq!(
+        found["cases"][0]["before"]["call"],
+        "file_read_text(\"a.txt\")"
+    );
+    assert_eq!(
+        found["cases"][0]["after"]["call"],
+        "file_read_text(\"b.txt\")"
+    );
+    let (code, found) = report(&before, &source("a.txt", "../b.txt"), &[]);
+    assert_eq!(code, Some(1), "{found}");
+    assert_eq!(
+        found["cases"][0]["after"]["call"],
+        "file_read_text(\"../b.txt\")"
+    );
+}
+
 #[test]
 fn effect_comparison_refuses_options_it_cannot_follow() {
     let before = source(ECHO, &[("ann", "Ann")]);

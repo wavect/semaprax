@@ -35,6 +35,8 @@ mod temp_dir;
 mod internal_strings_v1;
 #[path = "wasm/internal_strings_web_v1.rs"]
 mod internal_strings_web_v1;
+#[path = "wasm/kernel_receipt.rs"]
+mod kernel_receipt;
 #[path = "wasm/law_runtime_structured.rs"]
 mod law_runtime_structured;
 #[path = "wasm/legacy_string_admission_v1.rs"]

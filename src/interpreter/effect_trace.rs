@@ -1,5 +1,5 @@
 //! The ordered effect calls of one evaluation on declared inputs, for
-//! `semaprax test <file> --against <file>`.
+//! `semaprax test <file> --against <file>` and the `@expect_…call…` attributes.
 //!
 //! A call is noted when the program makes it, before its answer. Nothing is
 //! noted outside [`observe`], and noting changes no value, step or status.
@@ -65,6 +65,10 @@ pub(crate) fn note(operation: &'static str, operands: impl FnOnce() -> Vec<Effec
             operands,
         });
     });
+}
+
+pub(super) fn is_active() -> bool {
+    ACTIVE.with(|active| active.borrow().is_some())
 }
 
 /// Note a call that the journal of a hosted command also describes.

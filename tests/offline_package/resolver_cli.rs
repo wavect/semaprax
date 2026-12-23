@@ -166,6 +166,7 @@ fn help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot() {
         ("semaprax check --batch-json\n", ""),
         ("semaprax lsp\n", ""),
         ("semaprax skills get language --text\n", ""),
+        ("semaprax skills install [<dir>]\n", ""),
         ("semaprax mcp [root] [--all-tools]\n", ""),
         ("semaprax check <semaprax.toml> --overlay [--compare-cold] --json\n", ""),
         ("semaprax check <semaprax.toml> --overlay-session [--compare-cold] [--brief] --json\n", ""),
@@ -228,6 +229,13 @@ fn help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot() {
         ),
         (
             "semaprax test <file.spx> --from-recording <recording.json> [--name test_<name>]\n",
+            "",
+        ),
+        (
+            "semaprax test <file.spx> --boundary-answers [--max-steps N] [--json]\n",
+            "",
+        ),
+        (
             "semaprax test <before.spx> --against <after.spx> [--allow <case-id>:<position>:<operation>:<changed|added|removed>]... [--max-steps N] [--json]\n",
             "",
         ),

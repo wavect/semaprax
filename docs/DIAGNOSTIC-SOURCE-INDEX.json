@@ -1073,7 +1073,7 @@
 "SPX-P123":{"areas":["src/parser","src/protocol_check"],"more_areas":0,"test_only":false,"messages":["protocol `{}` must declare at least one method"],"more":0},
 "SPX-P124":{"areas":["src/parser","src/cli"],"more_areas":0,"test_only":false,"messages":["embedded Agent operation has the wrong role name","expected agent operation role `{expected_name}`","model and effect Agent operations remain external declarations"],"more":11},
 "SPX-P130":{"areas":["src/parser"],"more_areas":0,"test_only":false,"messages":["owning-capture closures admit no explicit parameters in this bounded profile"],"more":0},
-"SPX-P131":{"areas":["src/declared_inputs"],"more_areas":0,"test_only":false,"messages":["only a test function can declare inputs","`@{name}` needs `{}` in the test's `uses`","`{}` uses `{effect}` but declares no `@{}`"],"more":1},
+"SPX-P131":{"areas":["src/declared_inputs","src/wasm"],"more_areas":0,"test_only":false,"messages":["only a test function can declare inputs","`@{name}` needs `{}` in the test's `uses`","`{}` uses `{effect}` but declares no `@{}`"],"more":1},
 "SPX-P201":{"areas":["src/parser"],"more_areas":0,"test_only":false,"messages":["expected an expression"],"more":0},
 "SPX-P202":{"areas":["src/parser"],"more_areas":0,"test_only":false,"messages":["only named functions can be called","generic arguments require a call; use `.method::<T>(...)`"],"more":0},
 "SPX-P203":{"areas":["src/parser"],"more_areas":0,"test_only":false,"messages":["block requires a final value expression"],"more":0},

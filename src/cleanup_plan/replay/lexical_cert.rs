@@ -98,6 +98,8 @@ fn chain_contains(
     region: CleanupRegionId,
 ) -> Result<bool, Diagnostic> {
     // Asked for every region and edge, so the chain is walked, not collected.
+    // The walk ends: `validate_regions` refuses a region whose
+    // parent does not precede it before any certificate is read.
     let plan = &function.cleanup_plan;
     let mut current = Some(plan.blocks[block.0 as usize].region);
     let mut found = false;
@@ -233,7 +235,9 @@ fn certificate_units(
                 .abrupt_only_regions
                 .len()
                 .saturating_mul(plan.edges.len())
-                .saturating_mul(chain),
+                .saturating_mul(chain)
+                // One walk from each end of the edge.
+                .saturating_mul(2),
         )
         .saturating_add(plan.edges.len().saturating_mul(plan.regions.len()))
         .saturating_add(

@@ -140,8 +140,10 @@ continuation and exact continue/latch markers to authenticated advancement resum
 or the third latch terminal. Lexical exits create no epsilon edge. All authored
 children remain structurally scanned, including infeasible Done. The enumerated
 65,536-path ceiling and depth ceiling remain unchanged. The work budget of
-32,000,000 units applies to each function, so the size of a program refuses
-none. Actual skeleton debits are observed separately from held reservations.
+32,000,000 units applies to each function and each generic instance. All of a
+program together take at most 2,048 units more for each byte of its written
+function bodies, and 4 GiB of allocation requests where a builder ledger is
+active. Actual skeleton debits are observed separately from held reservations.
 
 Independent small HIR-DAG Cartesian and plan-route multiset oracles include
 duplicates, owning prefixes, borrowed Vec status traces, marker site/owner attacks

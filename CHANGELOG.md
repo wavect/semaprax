@@ -2,8 +2,9 @@
 
 - Loops in a row add to the cleanup check instead of doubling it: 160 loops that
   `break` check in about a second, where about 18 were refused. The
-  [work limit](docs/RFC-0001.md) now counts for each function, so a large
-  program of small functions no longer reaches it (#2978).
+  [work limit](docs/RFC-0001.md) now counts for each function. The limit of a
+  whole program grows with the bytes of its function bodies, so many generic
+  instances of a small file stay bounded (#2978).
 
 ## Faster checks of functions with many branches (2026-12-23)
 

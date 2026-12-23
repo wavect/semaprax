@@ -47,6 +47,7 @@ pub(crate) use replay::{
     SelectedReplayUnpaidReason,
 };
 mod validate;
+pub(crate) mod work_limit;
 
 pub(crate) use build::build_plan;
 pub(crate) use build::helper_index::attach_program_plans;

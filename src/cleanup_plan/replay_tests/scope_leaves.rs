@@ -157,25 +157,59 @@ fn dropped_finalizers(function: &ResolvedFunction) -> Vec<ResolvedFunction> {
     plans
 }
 
+/// The comparison of joined paths with the typed body.
+const COMPARED: &str = "cleanup CFG decision or ownership-event sequence disagrees with typed HIR";
+
 /// Paths that left one loop on different ways join before the next (#2978).
-/// The comparison still has to tell every changed plan from the typed body.
+/// Six swapped branches and seven dropped transitions reach the comparison of
+/// the joined paths, which has to tell them from the typed body. The certificate
+/// refuses the other four branches, each the condition of its loop. The flow of
+/// ownership refuses the other transitions, and the exit check every finalizer.
 #[test]
 fn joined_loop_paths_still_refuse_every_changed_plan() {
     let parsed = crate::check(LOOPS, Path::new("consecutive-loops.spx")).unwrap();
     let program = hir::resolve(&parsed).unwrap();
     let function = function(&program, "loops.main");
     validate_structure(&program, &function).expect("canonical plan replays");
-    for (what, plans) in [
-        ("targets", swapped_targets(&function)),
-        ("transition", dropped_transitions(&function)),
-        ("finalizer", dropped_finalizers(&function)),
+    let exits = "does not finalize its live region leaves in reverse initialization order";
+    for (what, plans, compared, earlier) in [
+        (
+            "targets",
+            swapped_targets(&function),
+            6,
+            &["loop certificate blocks do not match the condition branch and loop region"][..],
+        ),
+        (
+            "transition",
+            dropped_transitions(&function),
+            7,
+            &[
+                "cleanup transfer reads a dead source leaf",
+                "atomically consumes dead argument flag",
+                "does not return its uniquely selected status",
+                "loop certificate entry order differs from the replayed entry ownership",
+                exits,
+            ],
+        ),
+        ("finalizer", dropped_finalizers(&function), 0, &[exits]),
     ] {
-        assert!(plans.len() > 5, "{what}: {}", plans.len());
+        assert!(plans.len() > compared, "{what}: {}", plans.len());
+        let mut reached = 0;
         for (index, hostile) in plans.iter().enumerate() {
             let Err(error) = validate_structure(&program, hostile) else {
                 panic!("{what} {index} was accepted");
             };
             assert_eq!(error.code, "SPX-H006", "{what} {index}");
+            let message = &error.message;
+            if message.contains(COMPARED) {
+                reached += 1;
+            } else {
+                assert!(
+                    earlier.iter().any(|reason| message.contains(reason)),
+                    "{what} {index}: {message}"
+                );
+            }
         }
+        assert_eq!(reached, compared, "{what}");
     }
 }

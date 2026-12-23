@@ -40,11 +40,10 @@ nonempty subset of `fs.read`, `process.args.read`,
 No stdin, filesystem write, environment, process, network, public carrier,
 `Bytes`, or `Vec` authority is added. Web exports remain empty.
 
-The argv and file-text provider is unchanged. It admits at most 16 UTF-8
+The argv and file-text provider is that of v26. It admits at most 16 UTF-8
 arguments and 65,536 aggregate argument bytes. Each `file_read_text` operation
-reads at most 65,536 UTF-8 bytes below the held invocation directory; the
-existing maximum of 64 reservations and 1,048,576 reserved file bytes remains
-exact. Absolute paths, dot components, symlinks, nonregular files, invalid text,
+reads at most 1,048,576 UTF-8 bytes below the held invocation directory, and one
+run has at most 64 of them. Absolute paths, dot components, symlinks, nonregular files, invalid text,
 and source drift retain the v26 refusals. A v28 command without a reachable
 file-text read does not open the invocation directory.
 

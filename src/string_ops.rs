@@ -213,9 +213,15 @@ pub(crate) const TEXT_NOT_CHAR_BOUNDARY_CODE: u32 = 2;
 pub(crate) const TEXT_INVALID_UTF8_CODE: u32 = 3;
 /// The effect `file_read_text` requires.
 pub(crate) const FILE_READ_TEXT_EFFECT: &str = "fs.read";
-/// The bounded file size `file_read_text` admits, equal to the Filesystem
-/// I/O per-file maximum.
-pub(crate) const MAX_FILE_TEXT_BYTES: u64 = 65_536;
+/// The bounded file size `file_read_text` admits.
+pub(crate) const MAX_FILE_TEXT_BYTES: u64 = crate::filesystem_provider::MAX_TEXT_FILE_BYTES as u64;
+/// The longest text a join builds, on every engine. Only joins make a text
+/// longer than its input, so no other operation tests it.
+pub(crate) const MAX_TEXT_BYTES: u64 = 16_777_216;
+/// The status of a `string_concat` over that bound. A literal format over it
+/// ends with its own failure status.
+pub(crate) const TEXT_LIMIT_STATUS_DOMAIN: &str = "semaprax.runtime.v1";
+pub(crate) const TEXT_LIMIT_CODE: u32 = 3;
 
 /// One admitted string operation intrinsic.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

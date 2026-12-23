@@ -54,6 +54,13 @@ pub(super) fn artifacts(
                 "value.literal_format_v1!==true||value.profile!=='text-toolkit-v1'",
             );
     }
+    if toolkit {
+        app = replace_once(
+            app,
+            "integer(value.limits.max_string_bytes,0,65536)",
+            "integer(value.limits.max_string_bytes,0,16777216)",
+        );
+    }
     if writes_output {
         // Admission closed this list to `fs.read` and the two output effects.
         app = replace_once(
@@ -65,12 +72,6 @@ pub(super) fn artifacts(
             app,
             "transcript.textContent=JSON.stringify(runtime.call(fact.stable_id,...args),",
             "const {stdout,stderr,...outcome}=runtime.call(fact.stable_id,...args);\n      transcript.textContent=written(stderr)+written(stdout)+JSON.stringify(outcome,",
-        );
-        // One text may exceed the output budget, which the write then reports.
-        app = replace_once(
-            app,
-            "integer(value.limits.max_string_bytes,0,65536)",
-            "integer(value.limits.max_string_bytes,0,16777216)",
         );
         app = replace_once(
             app,

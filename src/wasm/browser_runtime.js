@@ -92,8 +92,8 @@ function createByteDataRuntime(options = {}, formatSelected = false) {
     const root = Number((word >> 32n) & 0xffffffffn);
     // Plain fixed-memory roots are invocation inputs and retain the 64 KiB
     // external-root limit. Owned handles and their checked range descriptors
-    // may carry the larger internal `Bytes` result bound.
-    const maximum = (root & 0xc0000000) === 0 ? 65536 : 131072;
+    // may carry the longest text. The module bounds `Bytes` itself.
+    const maximum = (root & 0xc0000000) === 0 ? 65536 : 16777216;
     if (length > maximum) throw new Error("SEMAPRAX byte carrier length invariant");
     return { carrier: word, length, root, tagged: (root & 0x80000000) !== 0, token: root & 0x7fffffff };
   };
@@ -182,19 +182,41 @@ function createByteDataRuntime(options = {}, formatSelected = false) {
     }
     return true;
   };
+  // An owned text never changes, so its bytes are validated once.
+  const validated = new WeakSet();
   const stringBytes = carrier => {
     const bytes = read(decode(carrier));
+    if (validated.has(bytes)) return bytes;
     if (!validUtf8(bytes)) throw new Error("SEMAPRAX String UTF-8 invariant");
+    validated.add(bytes);
     return bytes;
   };
-  const allocate = bytes => {
-    if (!(bytes instanceof Uint8Array) || bytes.byteLength > 131072) {
+  // A join onto the newest text of an earlier join extends that buffer, which
+  // keeps the bytes of every older view. A repeated append is then linear.
+  const joinedLengths = new WeakMap();
+  const join = (left, right) => {
+    const length = left.byteLength + right.byteLength;
+    const appends = joinedLengths.get(left.buffer) === left.byteLength;
+    let buffer = left.buffer;
+    if (!appends || buffer.byteLength < length) {
+      buffer = new ArrayBuffer(appends ? Math.min(2 * length, 16777216) : length);
+      new Uint8Array(buffer).set(left, 0);
+    }
+    const joined = new Uint8Array(buffer, 0, length);
+    joined.set(right, left.byteLength);
+    joinedLengths.set(buffer, length);
+    validated.add(joined);
+    return joined;
+  };
+  const allocate = (bytes, adopted = false) => {
+    if (!(bytes instanceof Uint8Array) || bytes.byteLength > 16777216) {
       throw new Error("SEMAPRAX owned Bytes length invariant");
     }
     if (entries.size >= maxLiveEntries) throw new Error("SEMAPRAX owned Bytes live entry limit exceeded");
     if (nextToken > 0x7fffffff) throw new Error("SEMAPRAX owned Bytes token space exhausted");
     const token = nextToken++;
-    const owned = new Uint8Array(bytes);
+    const owned = adopted ? bytes : new Uint8Array(bytes);
+    if (validated.has(bytes)) validated.add(owned);
     entries.set(token, owned);
     const root = 0x80000000n | BigInt(token);
     return BigInt.asIntN(64, (root << 32n) | BigInt(owned.byteLength));
@@ -213,7 +235,7 @@ function createByteDataRuntime(options = {}, formatSelected = false) {
         bytes = read(decode(left));
       } else if (operation === 1) {
         const a = stringBytes(left), b = stringBytes(right);
-        if (a.byteLength > 65536 - b.byteLength) return 0n;
+        if (a.byteLength > 16777216 - b.byteLength) return 0n;
         bytes = new Uint8Array(a.byteLength + b.byteLength);
         bytes.set(a, 0); bytes.set(b, a.byteLength);
       } else if (operation === 2 || operation === 3) {
@@ -222,7 +244,7 @@ function createByteDataRuntime(options = {}, formatSelected = false) {
       } else {
         throw new Error("SEMAPRAX literal format operation invariant");
       }
-      if (bytes.byteLength > 65536 || entries.size >= maxLiveEntries || nextToken > 0x7fffffff) return 0n;
+      if (bytes.byteLength > 16777216 || entries.size >= maxLiveEntries || nextToken > 0x7fffffff) return 0n;
       return allocate(bytes);
     } catch (failure) {
       if (failure instanceof RangeError) return 0n;
@@ -263,7 +285,7 @@ function createByteDataRuntime(options = {}, formatSelected = false) {
   const textBoundary = (bytes, index) => index === bytes.length || (bytes[index] & 192) !== 128;
   const textRange = (value, length) => typeof value === "bigint" && value >= 0n && value <= BigInt(length);
   const textWhitespace = byte => byte === 32 || (byte >= 9 && byte <= 13);
-  let fileOperations = 0, fileReservedBytes = 0;
+  let fileOperations = 0;
   const fileReadText = (carrier, offset) => {
     const output = toolkitOutput(offset);
     const path = read(decode(carrier));
@@ -271,8 +293,8 @@ function createByteDataRuntime(options = {}, formatSelected = false) {
     const provider = options.fileReadText;
     if (provider === undefined) return 70;
     if (provider === null || typeof provider.read !== "function") throw new TypeError("SEMAPRAX file text provider invariant");
-    if (fileOperations >= 64 || fileReservedBytes > 1048576 - 65536) return 68;
-    fileOperations++; fileReservedBytes += 65536;
+    if (fileOperations >= 64) return 68;
+    fileOperations++;
     if (path.length === 0 || path.length > 4096 || path.includes(0) || path.includes(92) || path.includes(58)) return 65;
     let start = 0;
     for (let index = 0; index <= path.length; index++) {
@@ -283,7 +305,7 @@ function createByteDataRuntime(options = {}, formatSelected = false) {
       }
     }
     // A copied path grants only this declared call; no Node/browser filesystem is consulted.
-    const result = provider.read(path.slice(), 65536);
+    const result = provider.read(path.slice(), 1048576);
     if (result === null || typeof result !== "object" || typeof result.ok !== "boolean") throw new TypeError("SEMAPRAX file text provider result invariant");
     if (!result.ok) {
       if (!Number.isInteger(result.code) || result.code < 1 || result.code > 7) throw new TypeError("SEMAPRAX file text provider status invariant");
@@ -295,7 +317,7 @@ function createByteDataRuntime(options = {}, formatSelected = false) {
       throw new TypeError("SEMAPRAX file text provider bytes invariant");
     }
     new DataView(supplied.buffer, supplied.byteOffset, 0); // Reject detached provider views.
-    if (supplied.length > 65536) return 68;
+    if (supplied.length > 1048576) return 68;
     const snapshot = new Uint8Array(supplied);
     if (!validUtf8(snapshot)) return 25;
     output.setBigInt64(0, allocate(snapshot), true);
@@ -646,13 +668,9 @@ function createByteDataRuntime(options = {}, formatSelected = false) {
     spx_string_concat_v1: (left, right) => {
       const leftBytes = stringBytes(left);
       const rightBytes = stringBytes(right);
-      if (leftBytes.byteLength > 65536 - rightBytes.byteLength) {
-        throw new Error("SEMAPRAX String concatenation capacity invariant");
-      }
-      const joined = new Uint8Array(leftBytes.byteLength + rightBytes.byteLength);
-      joined.set(leftBytes, 0);
-      joined.set(rightBytes, leftBytes.byteLength);
-      return allocate(joined);
+      // Zero is no carrier: the module turns it into the status of a long text.
+      if (leftBytes.byteLength > 16777216 - rightBytes.byteLength) return 0n;
+      return allocate(join(leftBytes, rightBytes), true);
     },
     spx_string_from_char_v1: scalar => {
       if (!Number.isInteger(scalar) || scalar < 0 || scalar > 1114111 || (scalar >= 55296 && scalar <= 57343)) {
@@ -713,6 +731,7 @@ export const imports = {
       // normalizes to the identical status the native C11 backend's
       // `spx_rt_call_depth_failure` reports.
       if (code === 18) throw new SpxSemanticFailure("semaprax.runtime.v1", 1, "SEMAPRAX call-depth admission failure");
+      if (code === 36) throw new SpxSemanticFailure("semaprax.runtime.v1", 3, "SEMAPRAX text length limit exceeded");
       if (code === 34) throw new SpxSemanticFailure("semaprax.string-format.v1", 1, "SEMAPRAX checked literal format failure");
       if (code === 11) throw new SpxSemanticFailure("semaprax.byte-range.v1", 1, "SEMAPRAX byte range failure");
       if (code === 12) throw new SpxSemanticFailure("semaprax.byte-range.v1", 2, "SEMAPRAX byte range failure");

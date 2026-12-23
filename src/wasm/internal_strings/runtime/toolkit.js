@@ -29,7 +29,7 @@ function createToolkitOperations({authenticate,mint,checkedMemory,fail,options})
     }
     return true;
   }
-  let fileOperations=0,fileReservedBytes=0;
+  let fileOperations=0;
   const operations={
     from_i64:value=>integer(value,false),
     from_usize:value=>integer(value,true),
@@ -91,8 +91,8 @@ function createToolkitOperations({authenticate,mint,checkedMemory,fail,options})
       const path=bytes(carrier),out=output(offset),provider=options.fileReadText;
       if(provider===undefined)return 70;
       if(provider===null||typeof provider.read!=="function")fail();
-      if(fileOperations>=64||fileReservedBytes>1048576-65536)return 68;
-      fileOperations++;fileReservedBytes+=65536;
+      if(fileOperations>=64)return 68;
+      fileOperations++;
       if(path.length===0||path.length>4096||path.includes(0)||path.includes(92)||path.includes(58))return 65;
       let start=0;
       for(let i=0;i<=path.length;i++)if(i===path.length||path[i]===47){
@@ -100,7 +100,7 @@ function createToolkitOperations({authenticate,mint,checkedMemory,fail,options})
         if(length===0||(length===1&&path[start]===46)||(length===2&&path[start]===46&&path[start+1]===46))return 65;
         start=i+1;
       }
-      const result=provider.read(path.slice(),65536);
+      const result=provider.read(path.slice(),1048576);
       if(result===null||typeof result!=="object"||typeof result.ok!=="boolean")fail();
       if(!result.ok){if(!Number.isInteger(result.code)||result.code<1||result.code>7)fail();return 64+result.code}
       const supplied=result.bytes;
@@ -111,11 +111,11 @@ function createToolkitOperations({authenticate,mint,checkedMemory,fail,options})
         if(Object.getPrototypeOf(backing)!==bufferPrototype||(getResizable!==undefined&&apply(getResizable,backing,[])))fail();
         new View(backing,apply(getOffset,supplied,[]),0);
       }catch{fail()}
-      if(length>65536)return 68;
+      if(length>1048576)return 68;
       const snapshot=new Bytes(length);apply(byteSet,snapshot,[supplied,0]);
       if(!utf8(snapshot))return 25;
       out.setBigInt64(0,copy(snapshot),true);return 0;
     }
   };
-  return {operations,begin(){fileOperations=0;fileReservedBytes=0}};
+  return {operations,begin(){fileOperations=0}};
 }

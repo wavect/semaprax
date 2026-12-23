@@ -3,10 +3,8 @@
 //! artifacts confer no execution authority.
 
 mod admission;
-mod closure;
 mod runtime;
 mod web;
-pub(in crate::wasm) use closure::Closure;
 pub use web::{build_toolkit_web_from_source, build_web_from_source};
 #[cfg(test)]
 mod tests;
@@ -30,14 +28,14 @@ pub const LITERAL_FORMAT_RUNTIME_SCHEMA: &str = "semaprax.wasm-literal-format.ru
 
 /// Generation-time String arena policy. Limits cannot be widened by JavaScript.
 /// Every `Some` value is in force exactly as given; `None` selects the default
-/// of the module: a larger one when it writes to stdout or stderr.
+/// of the module: a larger one in the Text Toolkit profile.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct InternalStringOptions {
-    /// Default 65,536, or the live limit in a module that writes.
+    /// Default 65,536, or the live limit in a Text Toolkit module.
     pub max_string_bytes: Option<u32>,
-    /// Default 1,048,576, or 16,777,216 in a module that writes.
+    /// Default 1,048,576, or 16,777,216 in a Text Toolkit module.
     pub max_live_bytes: Option<u32>,
-    /// Default 16,777,216, or 67,108,864 in a module that writes.
+    /// Default 16,777,216, or 67,108,864 in a Text Toolkit module.
     pub max_cumulative_bytes: Option<u32>,
     /// `None` uses the compiler-derived simultaneous owner bound.
     pub max_live_owners: Option<u32>,
@@ -61,16 +59,16 @@ impl InternalStringOptions {
             && self.max_cumulative_bytes.unwrap_or(0) <= MAX_CUMULATIVE_BYTES
     }
 
-    /// A text over the output budget must reach the write that refuses it, so
-    /// the defaults of a module that writes are the hard bounds.
-    fn byte_limits(&self, writes: bool) -> ByteLimits {
-        let (live, cumulative) = if writes {
+    /// A Text Toolkit module reads whole files, and a text over the output budget
+    /// must reach the write that refuses it, so its defaults are the hard bounds.
+    fn byte_limits(&self, toolkit: bool) -> ByteLimits {
+        let (live, cumulative) = if toolkit {
             (MAX_LIVE_BYTES, MAX_CUMULATIVE_BYTES)
         } else {
             (1_048_576, 16_777_216)
         };
         let live = self.max_live_bytes.unwrap_or(live);
-        let string = if writes {
+        let string = if toolkit {
             live.max(MAX_STRING_BYTES)
         } else {
             MAX_STRING_BYTES
@@ -107,12 +105,6 @@ pub(super) struct Export {
     pub(super) id: DeclarationId,
     pub(super) parameters: Vec<ResolvedType>,
     pub(super) result: ResolvedType,
-}
-
-impl Export {
-    pub(super) fn execution(&self) -> crate::hir::FunctionExecutionId {
-        crate::hir::FunctionExecutionId::Monomorphic(self.id.clone())
-    }
 }
 
 pub(super) fn error(message: impl Into<String>) -> Diagnostic {
@@ -211,8 +203,7 @@ fn emit_selected(
     } else {
         admission::prepare(&resolved, export_ids)?
     };
-    let writes = toolkit && super::aggregate::text_output::selected(closure.functions(&resolved));
-    let limits = options.byte_limits(writes);
+    let limits = options.byte_limits(toolkit);
     let (wasm, stack_bytes, derived_owner_capacity) = super::aggregate::internal_strings::emit(
         &resolved,
         &exports,
@@ -239,8 +230,10 @@ fn emit_selected(
     }
     if toolkit {
         // Admission left only `fs.read` and the two output effects.
-        let capabilities = closure
-            .functions(&resolved)
+        let capabilities = resolved
+            .functions
+            .iter()
+            .filter(|function| closure.contains(&function.id))
             .flat_map(|function| &function.effects)
             .collect::<BTreeSet<_>>()
             .into_iter()
@@ -285,8 +278,10 @@ fn emit_selected(
         .expect("writing to String cannot fail");
     }
     descriptor.push_str("]}");
-    let uses_integer_conversion = closure
-        .functions(&resolved)
+    let uses_integer_conversion = resolved
+        .functions
+        .iter()
+        .filter(|function| closure.contains(&function.id))
         .flat_map(|function| {
             function
                 .requires
@@ -329,6 +324,6 @@ fn scalar_name(ty: &ResolvedType) -> &'static str {
 
 struct PreparedSelection {
     exports: Vec<Export>,
-    closure: Closure,
+    closure: BTreeSet<DeclarationId>,
     literal_format: bool,
 }

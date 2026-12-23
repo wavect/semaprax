@@ -13,7 +13,7 @@ const RUNTIME: &str = include_str!("printing_runtime.js");
 /// The last three let a text grow past the output budget, so that writing it
 /// ends with a status. `live_entries` bounds what all texts hold together, and
 /// the module bounds a copy into `Bytes`.
-const EDITS: [(&str, &str); 7] = [
+const EDITS: [(&str, &str); 4] = [
     (
         "    spx_contract_fail: code => {\n",
         "    spx_contract_fail: code => {\n      if (code === 72) throw new SpxSemanticFailure(\"semaprax.command-output.v1\", 1, \"SEMAPRAX program output exceeds its budget\");\n",
@@ -29,18 +29,6 @@ const EDITS: [(&str, &str); 7] = [
     (
         "    byteRuntime.bind(result.instance);\n    return Object.freeze(result);\n",
         "    byteRuntime.bind(result.instance);\n    return printingInstance(result, byteRuntime.programOutput);\n",
-    ),
-    (
-        "=== 0 ? 65536 : 131072;\n",
-        "=== 0 ? 65536 : 16777216;\n",
-    ),
-    (
-        "    if (!(bytes instanceof Uint8Array) || bytes.byteLength > 131072) {\n",
-        "    if (!(bytes instanceof Uint8Array) || bytes.byteLength > 16777216) {\n",
-    ),
-    (
-        "      if (leftBytes.byteLength > 65536 - rightBytes.byteLength) {\n",
-        "      if (leftBytes.byteLength > 16777216 - rightBytes.byteLength) {\n",
     ),
 ];
 const STATE: (&str, &str) = (

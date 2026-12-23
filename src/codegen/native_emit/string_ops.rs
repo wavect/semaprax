@@ -115,6 +115,7 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                 crate::string_ops::StringOp::Concat => {
                     let left = &arguments[0].code;
                     let right = &arguments[1].code;
+                    self.emit_text_join_check(left, right)?;
                     if self.string_appends.contains(expression) {
                         self.emit_string_append(&temporary, left, right);
                     } else {

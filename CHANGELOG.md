@@ -70,6 +70,20 @@
   recommended `if` to programs that used `if let`. `SPX-T223` for a record or
   class in `Option` or `Result` names the declared variant.
 
+## Longer texts and files (2026-12-23)
+
+- The default Web package joins texts up to 16 MiB; it stopped with an internal
+  error at 65,536 bytes. A longer join now ends with `semaprax.runtime.v1` code 3
+  on the interpreter, native C11 and the default Web package. The first two had
+  no bound before. Appending in a loop is linear there too. See
+  [the longest text](docs/TEXT-TOOLKIT-V1.md#longest-text) (#2999).
+- `file_read_text` reads files up to 1 MiB instead of 64 KiB, 64 times in one
+  run, on every engine that reads files (#2999).
+- `build --target web` builds a program that uses only text and numbers. It was
+  refused with `SPX-W116` (#2999).
+- `text-toolkit-v1` Wasm modules hold 16 MiB of text by default, also when they
+  print nothing ([limits](docs/WASM-TEXT-TOOLKIT-V1.md#limits), #2999).
+
 ## Loop exits in Projects (2026-12-23)
 
 - A module of a Project may use `break`, `continue`, a `return` inside a loop and
@@ -109,6 +123,7 @@
   stays `SPX-O101`. A variable named `loop` can be indexed where a statement or
   the value of a block starts (#2975).
 
+
 ## Payloads of every Copy scalar and early returns in Projects (2026-12-23)
 
 - `Option` and `Result` take every Copy scalar, for example `Option<u8>` or
@@ -138,6 +153,7 @@
   ends a write over its budget with `semaprax.command-output.v1` code 1 and
   releases its values; the loader threw a plain error. Its texts may grow past
   64 KiB, to 16 MiB each.
+
 
 ## Minimum age for dependencies (2026-12-23)
 
@@ -303,6 +319,7 @@
   (#2980).
 - The semantic graph lists the attributes under `test_inputs`, and
   `semaprax doc` shows them (#2980).
+
 
 ## Tests with declared inputs (2026-12-23)
 

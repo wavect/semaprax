@@ -42,8 +42,8 @@ before constructing controls, and the runtime authenticates the exact module
 bytes and closed import/export inventory before instantiation.
 
 `instantiate(bytes, {fileReadText: {read(pathBytes, maximum)}})` supplies optional
-read-only authority. The callback receives a copied relative path and a 65536
-byte maximum; it returns `{ok:true, bytes:Uint8Array}` or
+read-only authority. The callback receives a copied relative path and the
+maximum of 1048576 bytes; it returns `{ok:true, bytes:Uint8Array}` or
 `{ok:false, code:1..7}`. It must be synchronous. No ambient filesystem, browser
 storage, working directory, process, or network operation supplies this authority.
 An absent provider selects filesystem `AUTHORITY_DENIED` before validating the
@@ -126,11 +126,14 @@ share 65,536 bytes. A write over the budget gets wire status 72, which is
 takes its exit in the cleanup plan; a plain write has none and uses the exit of a
 refused allocation.
 
-One text may be longer than the budget, so that the write is what fails. The
-default limits of these modules are therefore larger than those of
-[other modules](WASM-INTERNAL-STRINGS-V1.md#runtime-bounds-and-publication):
+### Limits
 
-| Option | Default in a module that writes | Outcome cause above it |
+A text may hold a whole file, or be longer than the output budget so that the
+write is what fails. The default limits of a module of this profile are
+therefore larger than those of
+[internal-strings-v1](WASM-INTERNAL-STRINGS-V1.md#runtime-bounds-and-publication):
+
+| Option | Default | Outcome cause above it |
 | --- | ---: | --- |
 | `max_string_bytes` | the live limit, at least 65,536 | `value_bytes` |
 | `max_live_bytes` | 16,777,216 (16 MiB) | `live_bytes` |

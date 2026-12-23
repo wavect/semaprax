@@ -72,11 +72,18 @@ pub(in crate::wasm) fn web_admits(program: &ResolvedProgram, owned_exports: bool
         && !crate::list_ops::resolved_program_uses_list(program)
 }
 
-/// The default Web module of a program that writes output.
+/// The default Web module of a program that writes output or uses only text.
 pub(in crate::wasm) fn emit_web(program: &ResolvedProgram) -> Result<Vec<u8>, Diagnostic> {
     conversions::validate_public_profile(program, false)?;
     let static_utf8 = crate::hir::validate_with_static_text(program)?;
-    emit_profile_with_scalar_exports(program, false, false, true, &[], Some(static_utf8))
+    emit_profile_with_scalar_exports(
+        program,
+        false,
+        false,
+        writes(program),
+        &[],
+        Some(static_utf8),
+    )
 }
 
 /// Packages without a staging runtime refuse a program that writes output and
@@ -194,31 +201,29 @@ impl Emitter<'_> {
 
     /// Fails an operation that has no exit in the cleanup plan. The frame's
     /// capacity exit settles it, as for a refused String allocation.
-    fn fail_unplanned_if(&mut self, status: i32) -> Result<(), Diagnostic> {
+    pub(super) fn fail_unplanned_if(&mut self, status: i32) -> Result<(), Diagnostic> {
+        self.unplanned_failure = true;
         let source = self.failure_expression.take();
         let result = self.fail_if(status);
         self.failure_expression = source;
         result
     }
 
-    /// Only the default package of a program that writes holds a text longer
-    /// than a buffer; its loader has the same bound.
-    fn holds_long_text(&self) -> bool {
-        !self.standalone_strings && self.stages_output()
+    /// Whether texts of this module can be longer than a buffer.
+    pub(super) fn holds_long_texts(&self) -> bool {
+        use crate::string_ops::StringOp;
+        !self.standalone_strings
+            && [StringOp::Concat, StringOp::FileReadText]
+                .map(|operation| FunctionExecutionId::Monomorphic(operation.resolved_id()))
+                .iter()
+                .any(|operation| self.function_indexes.contains_key(operation))
     }
 
-    /// The longest owner a byte view of this module may have.
-    pub(super) fn max_view_bytes(&self) -> i64 {
-        if self.holds_long_text() {
-            16_777_216
-        } else {
-            crate::byte_ops::MAX_OWNED_BYTE_VALUE_BYTES as i64
-        }
-    }
-
-    /// A copy of the bytes of a long text is refused as in the other engines.
+    /// A text of the default package can be longer than a buffer. A copy of its
+    /// bytes is refused as in the other engines. Programs without the text
+    /// runtime have no such text.
     pub(super) fn text_copy_bound(&mut self, view: &Value) -> Result<(), Diagnostic> {
-        if !self.holds_long_text() {
+        if !self.holds_long_texts() {
             return Ok(());
         }
         self.get_scalar(view);
@@ -231,16 +236,14 @@ impl Emitter<'_> {
         self.fail_unplanned_if(STATUS_BYTE_BUFFER_CAPACITY_EXCEEDED)
     }
 
-    /// Extends the condition of the frame's capacity exit in a module that
-    /// writes. After a planned failure exit, no canonical flag is still set.
+    /// Extends the condition of the frame's capacity exit with the other
+    /// unplanned failures of this module. After a planned failure exit, no
+    /// canonical flag is still set.
     pub(super) fn or_status_over_output_budget(&mut self) {
-        if !self.stages_output() {
-            return;
-        }
-        let copy = self
-            .holds_long_text()
-            .then_some(STATUS_BYTE_BUFFER_CAPACITY_EXCEEDED);
-        for status in std::iter::once(OVER_BUDGET_STATUS).chain(copy) {
+        let budget = self.stages_output().then_some(OVER_BUDGET_STATUS);
+        let texts = [STATUS_TEXT_LIMIT, STATUS_BYTE_BUFFER_CAPACITY_EXCEEDED];
+        let texts = (!self.standalone_strings).then_some(texts);
+        for status in budget.into_iter().chain(texts.into_iter().flatten()) {
             self.output.push(0x20);
             write_u32(self.output, self.plan.status);
             self.output.push(0x41);

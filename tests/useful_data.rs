@@ -92,6 +92,8 @@ mod language_command_io_native;
 mod line_command_io_native;
 #[path = "useful_data/line_filter_project_v7.rs"]
 mod line_filter_project_v7;
+#[path = "useful_data/long_texts.rs"]
+mod long_texts;
 #[path = "useful_data/long_writes.rs"]
 mod long_writes;
 #[path = "useful_data/native.rs"]

@@ -533,18 +533,13 @@ fn read_text(first: u32, text: u32) -> Vec<u8> {
     const LENGTH: u32 = 2;
     const SLOT_LOCAL: u32 = 3;
     let operations = file_global(super::filesystem_ops::OPERATION_COUNT_GLOBAL);
-    let bytes = file_global(super::filesystem_ops::BYTE_COUNT_GLOBAL);
     let status = |code: u32| 64 + code;
     let mut body = Body::new(&[I32, I32]);
     body.get(0).raw(&[0xa7]).set(LENGTH);
     body.with(0x23, operations).i64(MAX_OPERATIONS as u64);
-    body.raw(&[0x5a]).with(0x23, bytes);
-    body.i64((MAX_TOTAL_BYTES - MAX_FILE_BYTES) as u64);
-    body.raw(&[0x56, 0x72]).return_if(status(CAPACITY_EXCEEDED));
+    body.raw(&[0x5a]).return_if(status(CAPACITY_EXCEEDED));
     body.with(0x23, operations).i64(1).raw(&[0x7c]);
     body.with(0x24, operations);
-    body.with(0x23, bytes).i64(MAX_FILE_BYTES as u64);
-    body.raw(&[0x7c]).with(0x24, bytes);
     body.get(0).get(LENGTH).call(first + VALID_PATH);
     body.raw(&[0x45]).return_if(status(INVALID_PATH));
     body.get(0).get(LENGTH).call(first + FIND).set(SLOT_LOCAL);
@@ -626,6 +621,7 @@ pub(crate) fn failure(
         30..=33 => (crate::map_ops::STATUS_DOMAIN, status - 29),
         34 => ("semaprax.string-format.v1", 1),
         35 => (crate::byte_ops::SET_STATUS_DOMAIN, 2),
+        36 => ("semaprax.runtime.v1", 3),
         65..=71 => (crate::filesystem_ops::STATUS_DOMAIN, status - 64),
         _ => return None,
     })

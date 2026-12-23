@@ -2117,7 +2117,8 @@ fn uses_aggregate_operations(program: &ResolvedProgram) -> bool {
 }
 
 /// Whether Strings of `program` take the scalar lowering, whose unversioned
-/// String imports no Web loader supplies.
+/// String imports no Web loader supplies. A Web package lowers such a program
+/// like one with aggregates instead.
 fn uses_scalar_strings(program: &ResolvedProgram) -> Result<bool, Diagnostic> {
     let instances = program.function_instances.iter().map(|item| &item.function);
     Ok(
@@ -2145,16 +2146,17 @@ pub fn build_web(program: &Program, output: &Path) -> Result<(), Diagnostic> {
     if writes_output && !aggregate::text_output::web_admits(&resolved, !owned_plans.is_empty()) {
         return Err(aggregate::text_output::refusal(&resolved).expect("the program writes output"));
     }
-    if !writes_output && uses_scalar_strings(&resolved)? {
+    let only_text = !writes_output && uses_scalar_strings(&resolved)?;
+    if only_text && !owned_plans.is_empty() {
         return Err(Diagnostic::io(
             "SPX-W116",
-            "legacy scalar Web packages do not supply the required String runtime imports",
+            "string values are outside aggregate and resource WebAssembly lowering",
         )
         .with_help(
-            "for standalone scalar String source, use --profile internal-strings-v1 with admitted scalar exports; aggregate String programs use the aggregate Web lowering",
+            "move the functions with resource parameters to their own file; for one `i64` or `bool` text function, build with `--target web --profile text-toolkit-v1 --export <id>`",
         ));
     }
-    let wasm_bytes = if writes_output {
+    let wasm_bytes = if writes_output || only_text {
         aggregate::text_output::emit_web(&resolved)?
     } else {
         emit_resolved_module(&resolved)?

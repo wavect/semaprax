@@ -216,7 +216,7 @@ fn a_long_write_ends_a_stdout_transcript_with_its_status() {
 }
 
 /// The resource profiles publish 1 MiB, also from `Bytes`. No single write there
-/// can exceed that budget, because no String over 1 MiB can be built. The write
+/// can exceed that budget, because a String over 1 MiB ends the command. The write
 /// is in a branch with owners of its own, which a refusal releases too.
 #[cfg(unix)]
 #[test]
@@ -242,5 +242,39 @@ fn a_long_write_in_a_selected_file_command_keeps_the_budget_of_its_profile() {
         let write = text(channel, 1 << 21);
         let c = codegen::emit_hir_c_with_selected_file_command(&program(channel, &write)).unwrap();
         native("selected", &c, channel, 1 << 21, 65_536);
+    }
+}
+
+/// A String over the 1 MiB of the resource profiles ends the command with the
+/// status of its output budget and publishes nothing. Every owner is released,
+/// also one that waits as an argument, on both cleanup routes and in a callee.
+#[cfg(unix)]
+#[test]
+fn a_string_over_the_resource_bound_ends_the_command_with_its_status() {
+    if !command_available("clang") {
+        return;
+    }
+    let program = |exit: &str, grow: &str| {
+        resolve(&format!("module test.long;\npermit {{ fs.read, process.args.read, process.stdout.write }}\n@id(\"long.join\")\nfn join(left: string, right: string) -> string {{\n    let kept = string_from_str(string_as_str(right));\n    string_concat(string_concat(\"\", left), string_concat(right, kept))\n}}\n@id(\"main\")\nfn main() -> i64\n    uses {{ fs.read, process.args.read, process.stdout.write }}\n{{\n    let kept = bytes_zeroed(16usize);\n    let word = \"early\";\n    let first = stdout_append(str_as_bytes(string_as_str(word)));\n    let mut text = \"x\";\n    for i in 0..20 {{\n{exit}        let twin = string_from_str(string_as_str(text));\n        text += twin;\n    }}\n    if args_len() == 1usize {{\n        let read = file_read_text(arg_utf8(0usize));\n        2\n    }} else {{\n        let near = \"near\";\n        {grow}\n        let view = string_as_str(text);\n        if str_len_bytes(view) == 1048576 {{ 0 }} else {{ 3 }}\n    }}\n}}\n"))
+    };
+    for exit in ["", "        if i == 99 { continue; } else { }\n"] {
+        for (grow, fits) in [
+            ("text += \"\";", true),
+            ("text += \"y\";", false),
+            (
+                "text = string_concat(string_concat(near, \"a\"), string_concat(text, \"b\"));",
+                false,
+            ),
+            ("text = join(near, text);", false),
+        ] {
+            let program = program(exit, grow);
+            let c = codegen::emit_hir_c_with_selected_file_resource_command(&program).unwrap();
+            assert_eq!(
+                c.contains("spx_canonical_cleanup_done = true;"),
+                !exit.is_empty()
+            );
+            let length = if fits { 5 } else { usize::MAX };
+            native("resource_string", &c, "stdout", length, 5);
+        }
     }
 }

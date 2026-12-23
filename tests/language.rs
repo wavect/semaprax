@@ -111,6 +111,8 @@ mod flat_chains;
 mod floating_point_scalars;
 #[path = "language/for_mutable_source.rs"]
 mod for_mutable_source;
+#[path = "language/foreign_functions.rs"]
+mod foreign_functions;
 #[path = "language/foreign_syntax_hints.rs"]
 mod foreign_syntax_hints;
 #[path = "language/general_loop_match.rs"]

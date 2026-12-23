@@ -20,6 +20,19 @@
 - The `struct` help prints a record form with its own `@id`, which verifies
   without `SPX-S108`; the map loop help reads `for (k, v) in m { … }`, names
   that do not collide with the `key` and `value` of the neighbouring lines.
+## Decimals, one environment variable, foreign names (2026-12-23)
+
+- `string_format` takes `{:.2}` (0 to 9 decimals of an `f64`, rounded half up in
+  `f64` arithmetic), `{:>8}`, `{:<8}` and `{:08}`, with the same bytes on every
+  engine. Another field is `SPX-T204` with the list of fields. See
+  [case and float text](docs/STRING-PLUS-V1.md#case-and-float-text) (#3019).
+- `env_get_or(name, fallback)` reads one environment variable by its name in a
+  test with `@given_env`. See
+  [the operations](docs/BOUNDED-ENVIRONMENT-IO-V1.md#operations) (#3019).
+- An unknown function with a name from another language, such as `fs_read_utf8`,
+  `getenv`, `to_fixed`, `parse_int` or `char_is_digit`, and a path such as
+  `std::env::var(…)` name the form to write (#3019).
+
 ## Join, ends-with, repeat and pads as provided functions (2026-12-23)
 
 - `string_join(parts, separator)`, `string_ends_with(text, suffix)`,

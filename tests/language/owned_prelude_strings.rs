@@ -86,6 +86,58 @@ fn relay(value: i64) -> Result<string, u8>
     Ok(string_concat(text, "!"))
 }
 
+@id("text.read")
+fn read(text: string) -> Result<i64, string>
+{
+    if let Some(n) = string_to_i64(text) { Ok(n) } else { Err("bad") }
+}
+
+@id("text.grade")
+fn grade(value: i64) -> Result<i64, string>
+{
+    match value {
+        0 => Err("zero"),
+        n if n < 0 => { let size = 0 - n; Err(string_concat("minus ", string_from_i64(size))) },
+        n => Ok(n * 2),
+    }
+}
+
+@id("text.label")
+fn label(value: Option<i64>) -> Option<string>
+{
+    match value { Some(n) if n > 9 => Some(string_from_i64(n)), Some(n) => Some("small"), None => None, }
+}
+
+@id("text.split")
+fn split(value: i64) -> Result<i64, string>
+{
+    match value { 0 => Err(string_concat("no ", string_from_i64(1 / value))), n => Ok(10 / (n - 5)), }
+}
+
+@id("case.arms")
+fn built_in_arms() -> i64
+{
+    let big: Option<i64> = Some(123);
+    let small: Option<i64> = Some(5);
+    let none: Option<i64> = None;
+    let a = match own read("41") { Ok(n) => n, Err(message) => 0 - string_len(message), };
+    let b = match own read("x") { Ok(n) => n, Err(message) => 0 - string_len(message), };
+    let c = match own grade(-12) { Ok(n) => n, Err(message) => string_len(message), };
+    let d = match own grade(0) { Ok(n) => n, Err(message) => string_len(message), };
+    let e = match own grade(21) { Ok(n) => n, Err(message) => string_len(message), };
+    let f = match own label(big) { Some(text) => string_len(text), None => 7, };
+    let g = match own label(small) { Some(text) => string_len(text), None => 7, };
+    let h = match own label(none) { Some(text) => string_len(text), None => 7, };
+    a + b + c + d + e + f + g + h
+}
+
+@id("case.arms-fail")
+fn fail_in_built_arm() -> i64
+{
+    let held = find(1);
+    match own split(5) { Ok(n) => n, Err(message) => string_len(message), }
+}
+
 @id("case.bind")
 fn bind() -> i64
 {
@@ -184,6 +236,9 @@ const CASES: &[(&str, &str)] = &[
     ("case.fail-arm", "semaprax.arithmetic.v1|4"),
     ("case.fail-argument", "semaprax.arithmetic.v1|4"),
     ("case.fail-ensures", "semaprax.contract.v1|2"),
+    // Issue #3018: owned values built in the arms of a by-value `match`.
+    ("case.arms", "ok|107"),
+    ("case.arms-fail", "semaprax.arithmetic.v1|4"),
     ("app.main", "ok|226660"),
 ];
 
@@ -202,6 +257,13 @@ fn owned_prelude_strings_round_trip_in_source_and_graph() {
         "Option<string>::None {}",
         "let known: Option<string> = Option<string>::Some { value: \"text\" };",
         "Result::Err { error: message } => message",
+        // Issue #3018: the arms select a number and a plain `if` builds the value.
+        "Option::Some { value: n } => 0, _ => 1, };",
+        "Result<i64, string>::Ok { value: match ",
+        "Result<i64, string>::Err { error: \"bad\" }",
+        "0 => 0, n if n < 0 => 1, n => 2, };",
+        "n => { let size = 0 - n; string_concat(\"minus \", string_from_i64(size)) }, }",
+        "Option<string>::None {} }",
     ] {
         assert!(canonical.contains(explicit), "{explicit}\n{canonical}");
     }
@@ -475,7 +537,7 @@ fn shapes_outside_the_profile_stay_refused() {
         ("@id(\"p\") variant P { @id(\"p.a\") A { @id(\"p.a.x\") x: Option<string>, }, }", "0", "SPX-T215"),
         ("@id(\"r\") fn r(v: Result<i64, string>) -> i64 { 0 }", "0", "SPX-T263"),
         ("", "let v = vec_with_capacity<Option<string>>(1usize); 0", "SPX-T281"),
-        ("", "match make(0) { Ok(v) => v, Err(e) => 0, }", "SPX-O111"),
+        ("", "match make(0) { Ok(v) if v > 0 => v, _ => 0, }", "SPX-O111"),
         ("", "match own make(0) { Ok(v) => v, _ => 0, }", "SPX-O117"),
         ("", "let r = make(0); let a = match own r { Ok(v) => v, Err(e) => 0, }; a + match own r { Ok(v) => v, Err(e) => 0, }", "SPX-O101"),
         ("", "let mut r = make(0); r = make(1); 0", "SPX-U105"),
@@ -498,12 +560,11 @@ fn shapes_outside_the_profile_stay_refused() {
     }
 }
 
-/// Issue #3003: `if let` is a `match`, so the refusal of an owned value built
-/// in by-value arms names the plain `if` that builds it, and that rewrite is
-/// admitted.
+/// Issues #3003 and #3018: an arm that ends in anything but a constructor of
+/// the declared type keeps `SPX-T258`, and its help names the plain `if`.
 #[test]
-fn an_owned_value_built_in_by_value_arms_names_the_plain_if() {
-    let refused = "module t; @id(\"t.parse\") fn parse(text: string) -> Result<i64, string> { if let Some(n) = string_to_i64(text) { Ok(n) } else { Err(\"bad\") } } @id(\"app.main\") fn main() -> i64 { 0 }";
+fn an_owned_value_from_another_arm_shape_names_the_plain_if() {
+    let refused = "module t; @id(\"t.parse\") fn parse(text: string) -> Result<i64, string> { if let Some(n) = string_to_i64(text) { if n > 0 { Ok(n) } else { Err(\"low\") } } else { Err(\"bad\") } } @id(\"app.main\") fn main() -> i64 { 0 }";
     let errors = verify::verify(&program(refused));
     let refusal = errors
         .iter()
@@ -511,15 +572,13 @@ fn an_owned_value_built_in_by_value_arms_names_the_plain_if() {
         .unwrap_or_else(|| panic!("{errors:?}"));
     let help = refusal.help.as_deref().unwrap();
     assert!(help.contains("`match` or `if let`"), "{help}");
-    assert!(
-        help.contains("plain `if ok { Ok(n) } else { Err(\"bad\") }`"),
-        "{help}"
-    );
-    let rewritten = "module t; @id(\"t.parse\") fn parse(text: string) -> Result<i64, string> { let o = string_to_i64(text); let ok = match o { Some(_) => true, None => false, }; let n = match o { Some(n) => n, None => 0, }; if ok { Ok(n) } else { Err(\"bad\") } } @id(\"app.main\") fn main() -> i64 { match own parse(\"5\") { Ok(v) => v, Err(e) => 0 - 1, } }";
-    let parsed = program(rewritten);
-    let errors = verify::verify(&parsed);
-    assert!(errors.is_empty(), "{errors:?}");
-    hir::resolve(&parsed).unwrap();
+    assert!(help.contains("plain `if ok { Ok(n) } else { Err(\"bad\") }`"), "{help}");
+    // A by-value match whose type carries no `string` is left as written.
+    let copy = program("module t; @id(\"t.half\") fn half(n: i64) -> Result<i64, i64> { match n % 2 { 0 => Ok(n / 2), _ => Err(n), } } @id(\"app.main\") fn main() -> i64 { 0 }");
+    assert!(verify::verify(&copy).is_empty());
+    let canonical = format::canonical(&copy);
+    assert!(canonical.contains("match n % 2 { 0 => Result<i64, i64>::Ok"), "{canonical}");
+    assert!(!canonical.contains("_if"), "{canonical}");
 }
 
 /// A refused text payload names the shapes that work.

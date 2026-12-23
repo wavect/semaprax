@@ -25,6 +25,8 @@ pub(crate) enum CaseOutcome {
     CalleeEnsures {
         function: String,
         clause: usize,
+        /// The rendered result of that function.
+        result: String,
     },
     Status(NormalizedStatus),
     DepthExceeded,
@@ -123,6 +125,7 @@ fn ended(flow: Flow, failure: Option<FailureDetail>) -> CaseOutcome {
         (ContractPhase::Ensures, false) => CaseOutcome::CalleeEnsures {
             function: detail.function_id.clone(),
             clause: detail.clause_index,
+            result: detail.result.clone().unwrap_or_else(|| "<data>".to_owned()),
         },
     }
 }

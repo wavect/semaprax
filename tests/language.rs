@@ -167,6 +167,8 @@ mod owned_bounded_box_v1;
 mod owned_bounded_vec_v1;
 #[path = "language/owned_byte_buffer_v1.rs"]
 mod owned_byte_buffer_v1;
+#[path = "language/owned_match.rs"]
+mod owned_match;
 #[path = "language/owned_prelude_strings.rs"]
 mod owned_prelude_strings;
 #[path = "language/owned_record_outcomes.rs"]

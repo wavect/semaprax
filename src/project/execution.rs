@@ -5,8 +5,10 @@
 //! spawns, or invokes a backend. The enclosing authenticated-project operation
 //! retains ownership of the final held-input recheck.
 
+mod affected;
 pub(super) mod cases;
 mod coverage;
+pub use affected::AffectedTests;
 mod report;
 mod selection;
 

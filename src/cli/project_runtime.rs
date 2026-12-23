@@ -19,6 +19,9 @@ pub(crate) fn execute_held(
     )
     .map_err(|error| report(&[error], options.json))?;
     if let Some(selection) = &options.test_selection {
+        if !selection.affected_by.is_empty() {
+            return execute_affected(manifest_path, selection, options, &execution_options);
+        }
         let (output, passed) = project::with_authenticated_project(manifest_path, |snapshot| {
             let (mut output, passed) = snapshot.select_test_cases(
                 &selection.cases,
@@ -169,6 +172,68 @@ pub(crate) fn execute_held(
             result
         }
         _ => unreachable!("validated project execution command"),
+    }
+}
+
+/// `test --affected-by`: run the named cases that can reach a target, or the
+/// whole suite when cases cannot stand for it. Stderr counts what was left out.
+fn execute_affected(
+    manifest_path: &Path,
+    selection: &super::execution::TestSelection,
+    options: &super::execution::ExecutionOptions,
+    execution_options: &project::ProjectExecutionOptions,
+) -> Result<(), u8> {
+    let outcome = project::with_authenticated_project(manifest_path, |snapshot| {
+        let revision = snapshot.retain_revision();
+        if let Some(expected) = &selection.revision {
+            // Refuses a stale revision before anything is evaluated.
+            revision.select_test_cases(&[], Some(expected), execution_options)?;
+        }
+        let affected = revision.affected_test_cases(&selection.affected_by)?;
+        if let Some(reason) = affected.whole_suite {
+            eprintln!("affected: the whole suite runs and 0 test cases are left out: {reason}");
+            let execution = snapshot.execute_test(execution_options)?;
+            return Ok(Err(execution));
+        }
+        eprintln!(
+            "affected: {} of {} test cases selected, {} left out",
+            affected.cases.len(),
+            affected.available,
+            affected.available - affected.cases.len()
+        );
+        let (mut output, passed) =
+            revision.run_affected_test_cases(&affected.cases, execution_options)?;
+        if selection.lines || options.summary {
+            output = project_selection(
+                &output,
+                execution_options.max_bytes,
+                selection.lines,
+                options.summary,
+            )?;
+        }
+        Ok(Ok((output, passed)))
+    })
+    .map_err(|errors| {
+        let errors = super::manifest_hint::hint_missing_manifest(errors, manifest_path);
+        report(&errors, options.json)
+    })?;
+    match outcome {
+        Ok((output, passed)) => {
+            if !output.is_empty() {
+                println!("{output}");
+            }
+            if passed == Some(false) {
+                Err(1)
+            } else {
+                Ok(())
+            }
+        }
+        Err(execution) => {
+            if options.json {
+                println!("{}", execution.envelope());
+            }
+            report_test(&execution, options.json, options.summary)
+        }
     }
 }
 

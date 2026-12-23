@@ -154,6 +154,10 @@ const value = instance.exports.semaprax_main();
 const { stdout, stderr } = output();
 ```
 
+A call that writes over 65,536 bytes ends with `semaprax.command-output.v1`
+code 1, also for a single text. A text of this package holds up to 16 MiB, and
+all live values together 64 MiB.
+
 To call functions other than `main`, use the
 [`text-toolkit-v1` web package](WASM-TEXT-TOOLKIT-V1.md#program-output):
 

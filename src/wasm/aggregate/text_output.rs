@@ -164,12 +164,7 @@ impl Emitter<'_> {
         self.output.push(0x10);
         write_u32(self.output, import);
         if flags & APPEND == 0 {
-            // A plain write has no exit in the cleanup plan. The frame's
-            // capacity exit settles it, as for a refused String allocation.
-            let source = self.failure_expression.take();
-            let result = self.fail_if(OVER_BUDGET_STATUS);
-            self.failure_expression = source;
-            result?;
+            self.fail_unplanned_if(OVER_BUDGET_STATUS)?;
         } else {
             self.output.push(0x22); // local.tee
             write_u32(self.output, self.plan.status);
@@ -197,17 +192,61 @@ impl Emitter<'_> {
         })
     }
 
+    /// Fails an operation that has no exit in the cleanup plan. The frame's
+    /// capacity exit settles it, as for a refused String allocation.
+    fn fail_unplanned_if(&mut self, status: i32) -> Result<(), Diagnostic> {
+        let source = self.failure_expression.take();
+        let result = self.fail_if(status);
+        self.failure_expression = source;
+        result
+    }
+
+    /// Only the default package of a program that writes holds a text longer
+    /// than a buffer; its loader has the same bound.
+    fn holds_long_text(&self) -> bool {
+        !self.standalone_strings && self.stages_output()
+    }
+
+    /// The longest owner a byte view of this module may have.
+    pub(super) fn max_view_bytes(&self) -> i64 {
+        if self.holds_long_text() {
+            16_777_216
+        } else {
+            crate::byte_ops::MAX_OWNED_BYTE_VALUE_BYTES as i64
+        }
+    }
+
+    /// A copy of the bytes of a long text is refused as in the other engines.
+    pub(super) fn text_copy_bound(&mut self, view: &Value) -> Result<(), Diagnostic> {
+        if !self.holds_long_text() {
+            return Ok(());
+        }
+        self.get_scalar(view);
+        self.output.extend([0xa7, 0x41]); // the low 32 bits are the length
+        write_i64(
+            self.output,
+            crate::byte_ops::MAX_OWNED_BYTE_VALUE_BYTES as i64,
+        );
+        self.output.push(0x4b); // i32.gt_u
+        self.fail_unplanned_if(STATUS_BYTE_BUFFER_CAPACITY_EXCEEDED)
+    }
+
     /// Extends the condition of the frame's capacity exit in a module that
-    /// writes. After an append that failed, no canonical flag is still set.
+    /// writes. After a planned failure exit, no canonical flag is still set.
     pub(super) fn or_status_over_output_budget(&mut self) {
-        if !self.function_indexes.contains_key(&import_id()) {
+        if !self.stages_output() {
             return;
         }
-        self.output.push(0x20);
-        write_u32(self.output, self.plan.status);
-        self.output.push(0x41);
-        write_i64(self.output, i64::from(OVER_BUDGET_STATUS));
-        self.output.extend([0x46, 0x72]); // i32.eq, i32.or
+        let copy = self
+            .holds_long_text()
+            .then_some(STATUS_BYTE_BUFFER_CAPACITY_EXCEEDED);
+        for status in std::iter::once(OVER_BUDGET_STATUS).chain(copy) {
+            self.output.push(0x20);
+            write_u32(self.output, self.plan.status);
+            self.output.push(0x41);
+            write_i64(self.output, i64::from(status));
+            self.output.extend([0x46, 0x72]); // i32.eq, i32.or
+        }
     }
 
     /// Array slices carry a guest address and text slices a String token. Only

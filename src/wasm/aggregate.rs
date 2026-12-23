@@ -3390,7 +3390,7 @@ fn emit_function_profile(
         }
     }
     emitter.output.push(0x0b);
-    if standalone_strings {
+    if standalone_strings || emitter.stages_output() {
         emitter.emit_string_capacity_cleanup()?;
     }
     drop(emitter);
@@ -6987,6 +6987,7 @@ impl Emitter<'_> {
             crate::byte_ops::ByteOp::ReadLe => self.emit_indexed_word_get(expr, &values),
             crate::byte_ops::ByteOp::Get => self.emit_indexed_byte_get(expr, &values),
             crate::byte_ops::ByteOp::Copy => {
+                self.text_copy_bound(&values[0])?;
                 let local = self.plan.expr_scalar(expr)?;
                 self.get_scalar(&values[0]);
                 self.output.push(0x10);
@@ -7483,10 +7484,7 @@ impl Emitter<'_> {
         // Every internal slice may view an owned 128 KiB Bytes result. Entry roots retain their independent 64 KiB limit in `emit_root_admission`.
         self.get_scalar(value);
         self.output.extend([0xa7, 0xad, 0x42]);
-        write_i64(
-            self.output,
-            crate::byte_ops::MAX_OWNED_BYTE_VALUE_BYTES as i64,
-        );
+        write_i64(self.output, self.max_view_bytes());
         self.output.push(0x58); // i64.le_u
         self.get_scalar(value);
         self.output.extend([0x42, 0x20, 0x88, 0x42]);

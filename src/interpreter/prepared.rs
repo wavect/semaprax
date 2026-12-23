@@ -70,9 +70,9 @@ pub(crate) struct PreparedResolvedEvaluation {
     pub(crate) max_steps: usize,
     pub(crate) events: Vec<ResolvedTraceEvent>,
     pub(crate) dropped_events: usize,
-    /// Retained contract-failure frame detail; `None` unless `outcome` is a
-    /// contract failure.
-    pub(crate) failure: Option<super::ContractFailureDetail>,
+    /// Where the failure happened; meaningful only when `outcome` is a
+    /// language failure.
+    pub(crate) failure: Option<super::FailureDetail>,
     /// The condition that ended the function with a nonzero result.
     pub(crate) decision: Option<super::TestDecision>,
 }

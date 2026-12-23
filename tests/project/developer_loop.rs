@@ -381,6 +381,47 @@ fn runtime_status_arithmetic_explanation_preserves_machine_envelopes() {
     assert_eq!(before, inventory(&fixture.root));
 }
 
+/// A fault names the module it happened in, which is not the entry or the test
+/// module here, with the operands and the position of the expression.
+#[test]
+fn a_fault_in_another_module_is_located_in_that_module() {
+    let fixture = fixture("fault-location");
+    let core = fixture.root.join("src/core.spx");
+    let source = std::fs::read_to_string(&core).unwrap();
+    let text = "left * right";
+    let line = source.lines().position(|line| line.contains(text)).unwrap() + 1;
+    let place = format!(
+        "\x20 fault: {text} in calculator.multiply\n\
+         \x20 operands: 9223372036854775807 * 7\n\
+         \x20 source: src/core.spx:{line}:5\n"
+    );
+    let app = fixture.root.join("src/app.spx");
+    let entry = std::fs::read_to_string(&app).unwrap();
+    std::fs::write(
+        &app,
+        replace_exactly_once(&entry, "multiply(6, 7)", "multiply(9223372036854775807, 7)"),
+    )
+    .unwrap();
+    let tests = fixture.root.join("src/tests.spx");
+    let mut cases = std::fs::read_to_string(&tests).unwrap();
+    cases.push_str("\n@id(\"calculator.tests.test_large\")\nfn test_large() -> i64\n{\n    multiply(9223372036854775807, 7)\n}\n");
+    std::fs::write(tests, cases).unwrap();
+    for command in ["run", "test"] {
+        let human = cli(&fixture.root, &[command]);
+        assert_eq!(human.status.code(), Some(1), "{human:?}");
+        assert!(
+            stderr(&human).contains(&format!("(multiplication overflow)\n{place}")),
+            "{}",
+            stderr(&human)
+        );
+        let json = cli(&fixture.root, &[command, "--json"]);
+        assert!(json.stderr.is_empty());
+        let envelope = stdout(&json).trim_end();
+        semaprax::project::verify_execution_envelope(envelope).unwrap();
+        assert!(!envelope.contains("left * right"));
+    }
+}
+
 #[path = "developer_loop/selection.rs"]
 mod selection;
 

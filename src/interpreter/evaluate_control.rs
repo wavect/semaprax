@@ -125,7 +125,10 @@ impl Evaluator<'_> {
                         },
                         crate::str_ops::StrOp::CharAt => match values.as_slice() {
                             [Value::BorrowedStr(text), Value::Usize(offset)] => {
-                                string_operations::char_at(text.bytes.as_ref(), *offset)
+                                let outcome =
+                                    string_operations::char_at(text.bytes.as_ref(), *offset);
+                                self.note_failed_call(&outcome, &values);
+                                outcome
                             }
                             _ => Err(Flow::Guard("ill-typed borrowed string scalar read")),
                         },

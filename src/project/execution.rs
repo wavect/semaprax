@@ -16,8 +16,8 @@ use crate::interpreter::{self, ResolvedEvaluation, ResolvedEvaluationOutcome, DE
 
 use super::{ProjectExecutionCancellation, ProjectRevision};
 pub use cases::{
-    ProjectContractArgument, ProjectContractFailure, ProjectTestCase, ProjectTestComparison,
-    ProjectTestDecision, SkippedTestCase, TEST_CASE_PREFIX,
+    ProjectContractArgument, ProjectContractFailure, ProjectRuntimeFault, ProjectTestCase,
+    ProjectTestComparison, ProjectTestDecision, SkippedTestCase, TEST_CASE_PREFIX,
 };
 pub use coverage::DEFAULT_COVERAGE_BYTES;
 #[cfg(test)]
@@ -92,6 +92,7 @@ pub struct ProjectExecution {
     steps_used: usize,
     max_steps: usize,
     failure: Option<ProjectContractFailure>,
+    fault: Option<ProjectRuntimeFault>,
     decision: Option<ProjectTestDecision>,
     cases: Vec<ProjectTestCase>,
     skipped_cases: Vec<SkippedTestCase>,
@@ -140,6 +141,12 @@ impl ProjectExecution {
     /// failure the evaluator could attribute.
     pub const fn failure(&self) -> Option<&ProjectContractFailure> {
         self.failure.as_ref()
+    }
+
+    /// The failing expression when the outcome is another language failure.
+    /// Human reports show it; the envelope does not carry it.
+    pub const fn fault(&self) -> Option<&ProjectRuntimeFault> {
+        self.fault.as_ref()
     }
 
     /// The condition that ended a failing test closure's `main`.
@@ -377,16 +384,18 @@ fn finish(
         cases,
         skipped: skipped_cases,
     } = cases;
-    let failure = evaluated
-        .failure
-        .as_ref()
-        .filter(|_| {
-            matches!(
-                evaluated.outcome,
-                ResolvedEvaluationOutcome::LanguageFailure(_)
-            )
-        })
+    let detail = evaluated.failure.as_ref().filter(|_| {
+        matches!(
+            evaluated.outcome,
+            ResolvedEvaluationOutcome::LanguageFailure(_)
+        )
+    });
+    let failure = detail
+        .and_then(interpreter::FailureDetail::contract)
         .map(|detail| cases::contract_failure(snapshot, detail));
+    let fault = detail
+        .and_then(interpreter::FailureDetail::fault)
+        .map(|detail| cases::runtime_fault(snapshot, detail));
     let decision = evaluated
         .decision
         .as_ref()
@@ -428,6 +437,7 @@ fn finish(
         steps_used: evaluated.steps_used,
         max_steps: evaluated.max_steps,
         failure,
+        fault,
         decision,
         cases,
         skipped_cases,

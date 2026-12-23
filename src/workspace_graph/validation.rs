@@ -189,6 +189,7 @@ impl WorkspaceValidationIndex {
         super::invariant_functions::verify(source, resolved)?;
         super::class_shapes::verify(source, programs, resolved)?;
         replay_invariant_clauses(source, resolved)?;
+        replay_inherited_classes(source, programs, resolved)?;
         let expected_module_compiler = prelude_binding::expected_module_declaration_facts(
             source,
             programs,
@@ -889,6 +890,150 @@ fn replay_invariant_clauses(
 #[cfg(test)]
 #[path = "invariant_functions/clause_replay_tests.rs"]
 mod clause_replay_tests;
+
+/// A second reading of Class Inheritance v1, sharing nothing with
+/// `class_shapes`. It takes the members of each resolved class off from the
+/// back, one declaring class at a time, until none remains. Then it looks for
+/// the target of each `super` call by climbing the declarations.
+fn replay_inherited_classes(
+    source: &Program,
+    programs: &[Program],
+    resolved: &hir::ResolvedProgram,
+) -> Result<(), Vec<Diagnostic>> {
+    let refuse = |class: &str| {
+        Err(vec![graph_error(
+            "SPX-G173",
+            format!("class `{class}` disagrees with the classes it extends"),
+        )])
+    };
+    for class in &resolved.types {
+        let hir::ResolvedTypeDeclarationKind::Class { fields, .. } = &class.kind else {
+            continue;
+        };
+        let mut rest = fields.as_slice();
+        let mut level = authored_class(programs, class.id.as_str());
+        let mut stated = Some(&class.id);
+        while let Some(authored) = level {
+            if stated.map(hir::DeclarationId::as_str) != Some(authored.id) {
+                return refuse(class.id.as_str());
+            }
+            for field in authored.fields.iter().rev() {
+                match rest.split_last() {
+                    Some((last, before))
+                        if last.id.as_str() == field.stable_id && last.name == field.name =>
+                    {
+                        rest = before;
+                    }
+                    _ => return refuse(class.id.as_str()),
+                }
+            }
+            stated = stated.and_then(|class| resolved.declarations.class_parent(class));
+            level = authored.parent(programs);
+        }
+        if stated.is_some() || !rest.is_empty() {
+            return refuse(class.id.as_str());
+        }
+    }
+    for declaration in source.types.iter().filter(|item| item.extends.is_some()) {
+        let class = declaration.stable_id.as_str();
+        let Some(authored) = authored_class(programs, class) else {
+            return refuse(class);
+        };
+        for method in authored.methods {
+            let mut expected = Vec::new();
+            let mut pending = method.requires.iter().collect::<Vec<_>>();
+            pending.extend(&method.ensures);
+            pending.push(&method.body);
+            while let Some(expression) = pending.pop() {
+                if let crate::ast::ExprKind::SuperMethod { method, .. } = &expression.kind {
+                    let mut ancestor = authored.parent(programs);
+                    while let Some(level) = &ancestor {
+                        if let Some(target) = level.methods.iter().find(|m| m.name == *method) {
+                            let at = (expression.span.start, expression.span.end);
+                            expected.push((at, target.stable_id.as_str()));
+                            break;
+                        }
+                        ancestor = level.parent(programs);
+                    }
+                }
+                pending.extend(expression.children());
+            }
+            let mut resolved_methods = resolved.functions.iter();
+            let Some(function) = resolved_methods.find(|item| item.id.as_str() == method.stable_id)
+            else {
+                return refuse(class);
+            };
+            let mut actual = Vec::new();
+            let mut pending = function.requires.iter().collect::<Vec<_>>();
+            pending.extend(&function.ensures);
+            pending.push(&function.body);
+            while let Some(expression) = pending.pop() {
+                if let hir::ResolvedExprKind::Call { callee, .. } = &expression.kind {
+                    let at = (expression.span.start, expression.span.end);
+                    if expected.iter().any(|(authored, _)| *authored == at) {
+                        actual.push((at, callee.as_str()));
+                    }
+                }
+                if let hir::ResolvedExprKind::Closure { body, .. } = &expression.kind {
+                    pending.push(body);
+                }
+                hir::push_resolved_expression_children_in_authored_order(expression, &mut pending);
+            }
+            expected.sort_unstable();
+            actual.sort_unstable();
+            if expected != actual {
+                return refuse(class);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// One authored class and the module that gives its names their meaning.
+struct AuthoredClass<'a> {
+    module: &'a Program,
+    id: &'a str,
+    extends: Option<&'a crate::ast::Type>,
+    fields: &'a [crate::ast::FieldDeclaration],
+    methods: &'a [crate::ast::Function],
+}
+
+fn authored_class<'a>(programs: &'a [Program], id: &str) -> Option<AuthoredClass<'a>> {
+    programs.iter().find_map(|module| {
+        let declaration = module.types.iter().find(|item| item.stable_id == id)?;
+        let TypeDeclarationKind::Class { fields, methods } = &declaration.kind else {
+            return None;
+        };
+        Some(AuthoredClass {
+            module,
+            id: &declaration.stable_id,
+            extends: declaration.extends.as_ref(),
+            fields,
+            methods,
+        })
+    })
+}
+
+impl AuthoredClass<'_> {
+    /// Source verification refuses a cycle before any graph exists.
+    fn parent<'a>(&self, programs: &'a [Program]) -> Option<AuthoredClass<'a>> {
+        let Some(crate::ast::Type::Named { name, .. }) = self.extends else {
+            return None;
+        };
+        let mut imports = self.module.module_uses.iter();
+        match imports.find(|item| item.kind == ModuleUseKind::Type && item.alias == *name) {
+            Some(import) => authored_class(programs, &import.persistent_id),
+            None => {
+                let local = self.module.types.iter().find(|item| item.name == *name)?;
+                authored_class(programs, &local.stable_id)
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "class_shapes/replay_tests.rs"]
+mod class_replay_tests;
 
 pub(super) fn expected_declaration_facts(
     programs: &[Program],

@@ -158,6 +158,90 @@ class Comparison(unittest.TestCase):
                         self.assertEqual(report["counts"][key], n)
                     self.assertEqual(after.read_text(), candidate)
 
+    def test_new_accepted_outputs(self):
+        def side(*calls):
+            source, rows = b"", []
+            for function, call, subject, reason in calls:
+                start = len(source)
+                source += call.encode()
+                rows.append(
+                    dict(
+                        function=function,
+                        subject=subject,
+                        reason=reason,
+                        line=1,
+                        start=start,
+                        end=len(source),
+                    )
+                )
+            return {"accepted": rows} if rows else {}, source
+
+        flow = "env_value_utf8 to stdout_append"
+        one = ("a", "println(x)", flow, "public")
+
+        def added(before, after):
+            (old, first), (new, second) = side(*before), side(*after)
+            return len(d.new_accepted((old, new), (first, second)))
+
+        self.assertEqual(added([], []), 0)
+        self.assertEqual(added([], [one]), 1)
+        self.assertEqual(added([one], []), 0)
+        self.assertEqual(added([("b", "log(y)", None, "fixed"), one], [one]), 0)
+        self.assertEqual(added([one], [one, one]), 1)
+        # A moved acceptance keeps the count and is still a new decision.
+        for changed in (
+            ("b", *one[1:]),
+            ("a", "println(y)", *one[2:]),
+            ("a", "println(x)", None, "public"),
+            (*one[:3], "other"),
+        ):
+            with self.subTest(changed=changed):
+                self.assertEqual(added([one], [changed]), 1)
+        report, source = side(one)
+        for field, value in (("end", len(source) + 1), ("start", -1), ("reason", None)):
+            broken = {"accepted": [report["accepted"][0] | {field: value}]}
+            with self.assertRaises(ValueError):
+                d.new_accepted(({}, broken), (b"", source))
+
+    @unittest.skipUnless(
+        os.environ.get("SPX") and os.environ.get("SEMAPRAX_AUDIT_SCRATCH"),
+        "local compiler required",
+    )
+    def test_live_new_accepted_output(self):
+        with tempfile.TemporaryDirectory(
+            dir=os.environ["SEMAPRAX_AUDIT_SCRATCH"]
+        ) as dest:
+            before, after = Path(dest) / "before.spx", Path(dest) / "after.spx"
+            effects = "{ process.environment.read, process.stdout.write }"
+            source = (
+                "module demo;\npermit " + effects + '\n@id("app.main")\n'
+                "fn main() -> i64\n    uses " + effects + "\n    ensures true\n"
+                "{\n    let value: str = env_value_utf8(0usize);\n    0\n}\n"
+            )
+            accepted = source.replace(
+                "    0\n",
+                '    @audit("public") stdout_write(str_as_bytes(value));\n    0\n',
+            )
+            for old, new, options, status in (
+                (source, accepted, ["--strict"], 0),
+                (source, accepted, ["--no-new-accepted"], 1),
+                (source, accepted, ["--strict", "--no-new-accepted"], 1),
+                (accepted, "// moved\n" + accepted, ["--no-new-accepted"], 0),
+                (accepted, source, ["--strict", "--no-new-accepted"], 0),
+            ):
+                before.write_text(old)
+                after.write_text(new)
+                command = [sys.executable, "-I", "-B", str(Path(d.__file__).resolve())]
+                command += ["--compiler", os.environ["SPX"], "--scratch", dest]
+                command += ["--before", str(before), "--after", str(after), "--brief"]
+                run = subprocess.run(
+                    command + options, capture_output=True, timeout=120
+                )
+                self.assertEqual(run.returncode, status, run.stderr)
+                brief = json.loads(run.stdout)
+                added = int(old == source and new == accepted)
+                self.assertEqual(brief["accepted_added"], added)
+
     def test_bad_inventory(self):
         for malformed in (
             doc(["a", "a"], []),

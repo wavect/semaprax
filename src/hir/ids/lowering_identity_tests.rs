@@ -618,7 +618,7 @@ fn real_expression_routes_keep_complete_hir_wire_graph_plans_and_diagnostics_aga
                 column: 17
             }),
             help: None,
-            related: Vec::new(),
+            related: None,
         }]
     );
     let increment = "index = index + 1usize;";
@@ -644,7 +644,7 @@ fn real_expression_routes_keep_complete_hir_wire_graph_plans_and_diagnostics_aga
         path: None,
         span: None,
         help: None,
-        related: Vec::new(),
+        related: None,
     }]);
     use hir::resolve_statement::text_reference as reference;
     reference::assert_canonical_iterator_reference_source();
@@ -845,7 +845,12 @@ fn complete_source_inverses_and_independent_old_lowering_bodies_remain_exact() {
     let proof: serde_json::Value =
         serde_json::from_str(include_str!("lowering_identity_inverse.json")).unwrap();
     assert_eq!(
-        sha(include_str!("../resolve_expr_reference.rs").as_bytes()),
+        sha(crate::source_reflows::original_fixture_source(
+            "src/hir/resolve_expr_reference.rs",
+            proof["unchanged_recursive_sha256"].as_str().unwrap(),
+            include_str!("../resolve_expr_reference.rs"),
+        )
+        .as_bytes()),
         proof["unchanged_recursive_sha256"].as_str().unwrap()
     );
     for (path, source) in sources {

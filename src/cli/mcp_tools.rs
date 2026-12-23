@@ -10,7 +10,7 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use semaprax::diagnostic::Diagnostic;
+use semaprax::diagnostic::{related, Diagnostic};
 use semaprax::interpreter::{source_entry, InterpreterOptions};
 use semaprax::project::{with_authenticated_project, ProjectExecutionOptions, ProjectRevision};
 use semaprax::semantic_service_mcp::{McpToolAnswer, SemanticServiceMcpHost};
@@ -164,6 +164,7 @@ impl SemanticServiceMcpHost for ProjectTools {
             "test_project" => &["max_steps"],
             _ => return None,
         };
+        let kept = related::inspect(|kept| kept);
         // A compiler defect must not end the session of a long-lived client.
         let answer = catch_unwind(AssertUnwindSafe(|| {
             closed(name, arguments, accepted)?;
@@ -179,6 +180,8 @@ impl SemanticServiceMcpHost for ProjectTools {
         .unwrap_or_else(|_| Err(DEFECT.to_owned()));
         let is_error = answer.is_err();
         let text = answer.unwrap_or_else(|error| error);
+        // The answer is text now, so no diagnostic of this call may keep a location.
+        debug_assert_eq!(related::inspect(|kept| kept), kept);
         Some(McpToolAnswer {
             text: bounded(text, MAX_ANSWER, CUT_ROWS),
             is_error,

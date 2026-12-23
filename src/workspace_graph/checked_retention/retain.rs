@@ -62,7 +62,8 @@ pub(in crate::workspace_graph) fn retain_checked_module(
             |_| Ok(0),
         )?
     };
-    let invariants = invariant_functions::retain(program, &owner.functions)?;
+    let mut link_facts = invariant_functions::retain(program, &owner.functions)?;
+    link_facts.extend(class_shapes::retained_parents(program, &owner.declarations));
     let functions = if retained_output_only {
         let functions = Retained::select(
             owner.clone(),
@@ -129,9 +130,8 @@ pub(in crate::workspace_graph) fn retain_checked_module(
             interfaces: owner.interfaces.clone(),
             agents,
             types,
-            class_parents: class_shapes::retained_parents(program, &owner.declarations),
             functions,
-            invariants,
+            link_facts,
             function_templates,
             function_instances,
             signature_types,

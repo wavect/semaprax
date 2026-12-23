@@ -69,6 +69,10 @@ fn repeated(expression: &Expr) -> Option<Copy> {
     let ExprKind::Var(read) = &source.kind else {
         return None;
     };
+    // Its author did not write a generated name and cannot act on it.
+    if semaprax::ast::expression_statement::is_generated_name(read) {
+        return None;
+    }
     Some(Copy {
         span: view.span,
         operation: name.clone(),

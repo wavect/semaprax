@@ -167,9 +167,9 @@ fn an_imported_contract_call_of_a_method_fails_on_every_engine() {
     }
 }
 
-/// Imported types in a method's signature and body. Only the profiles with
-/// owned data import a record, and they link no class, so `check` is the whole
-/// pipeline of such a class.
+/// Imported types in a method's signature and body, in a profile with owned
+/// data. Such a profile links no class, so `check` is the whole pipeline.
+/// `type_imports` runs such methods in a scalar Project.
 #[test]
 fn imported_types_in_a_method_signature_and_body_check() {
     let fixture = Fixture::new("method-imports-types");

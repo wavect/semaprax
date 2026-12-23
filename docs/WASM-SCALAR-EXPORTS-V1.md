@@ -92,7 +92,8 @@ fn total(count: i64, price: i64) -> i64
 
 Admitted are record literals, updates with `with`, field reads and assignments,
 record parameters and results of internal functions, class methods, inheritance
-and `requires` clauses of a record. A violated clause is the ordinary contract
+and `requires` clauses of a record. A `match` may take a scalar, such as a field
+of the record, or the record itself. A violated clause is the ordinary contract
 status of the call. The record never crosses the host boundary: the selected
 export itself takes and returns scalars, and the manifest and the bindings name no
 record. All types of one program must fit: these records do not combine with the
@@ -108,7 +109,6 @@ Each refusal names the use and a rewrite in its help text:
 | record parameter or result of the selected export | take or return the fields |
 | authored variant | a scalar code, or a record of Copy scalars |
 | record with a `string`, `Bytes` or other owned member | Copy scalar members |
-| `match`, in a program with a record | `if`, or a field read |
 | generic function, in a program with a record | concrete parameter types |
 
 ### Generic owned records inside a body

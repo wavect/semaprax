@@ -95,6 +95,23 @@ fn paid(sum: i64, amount: i64) -> i64
     vip.after(amount) * 10 + till.after(amount)
 }
 
+@id("shop.graded")
+fn graded(count: i64, price: i64) -> i64
+{
+    let line = Line { count: count, price: price };
+    let base = match line.count {
+        0 => 0 - 1,
+        1 | 2 => 10,
+        many if many > 50 => many,
+        _ => match line { Line { count: seen, price: paid } => seen + paid, },
+    };
+    let best = match price > 4 {
+        true => Line { count: 2, price: price },
+        _ => line,
+    };
+    base * 100 + best.count
+}
+
 @id("shop.fixed")
 fn fixed() -> i64
 {
@@ -106,11 +123,12 @@ const MAIN: &str = r#"module shop.main;
 use function @id("shop.total") from shop.app as total;
 use function @id("shop.sum") from shop.app as sum;
 use function @id("shop.paid") from shop.app as paid;
+use function @id("shop.graded") from shop.app as graded;
 
 @id("shop.main")
 fn main() -> i64
 {
-    total(3, 4) * 1000 + sum(4) * 10 + paid(1, 2)
+    total(3, 4) * 1000 + sum(4) * 10 + paid(1, 2) + graded(3, 4) * 100000
 }
 "#;
 
@@ -129,10 +147,12 @@ fn project(label: &str, app: &str, main: &str, exports: &str) -> Fixture {
     fixture
 }
 
-const EXPORTS: &str = "\"shop.fixed\", \"shop.main\", \"shop.paid\", \"shop.sum\", \"shop.total\"";
+const EXPORTS: &str =
+    "\"shop.fixed\", \"shop.graded\", \"shop.main\", \"shop.paid\", \"shop.sum\", \"shop.total\"";
 
-/// 3 * 4 is 12, twice the sum 4 + 3 + 2 + 1 is 20, and 0 * 10 + 3 is 3.
-const RETURNED: i64 = 12_203;
+/// 3 * 4 is 12, twice the sum 4 + 3 + 2 + 1 is 20, 0 * 10 + 3 is 3, and the
+/// grade is (3 + 4) * 100 + 3.
+const RETURNED: i64 = 70_312_203;
 
 #[test]
 fn scalar_web_exports_use_records_and_classes_inside_their_bodies() {
@@ -174,10 +194,15 @@ import { instantiateBytes } from "./semaprax.bindings.js";
 const runtime = await instantiateBytes(await readFile("./app.wasm"));
 const returned = (value) => ({ok:true,value});
 const violated = {ok:false,status:{schema:"semaprax.status.v1",domain_id:"semaprax.contract.v1",code:1}};
-assert.deepEqual(runtime.call("shop.main"), returned(12203n));
+assert.deepEqual(runtime.call("shop.main"), returned(70312203n));
 assert.deepEqual(runtime.call("shop.fixed"), returned(47n));
 assert.deepEqual(runtime.call("shop.total", 3n, 4n), returned(12n));
 assert.deepEqual(runtime.call("shop.sum", 4n), returned(20n));
+assert.deepEqual(runtime.call("shop.graded", 0n, 9n), returned(-98n));
+assert.deepEqual(runtime.call("shop.graded", 2n, 9n), returned(1002n));
+assert.deepEqual(runtime.call("shop.graded", 60n, 1n), returned(6060n));
+assert.deepEqual(runtime.call("shop.graded", 7n, 5n), returned(1202n));
+assert.deepEqual(runtime.call("shop.graded", 100n, 5n), violated);
 assert.deepEqual(runtime.call("shop.paid", 1n, 2n), returned(3n));
 // A held invariant after many violated ones: a refused call leaves no frame.
 for (let round = 0; round < 20000; round += 1) {
@@ -247,12 +272,6 @@ fn a_refused_web_export_names_the_use_and_the_rewrite() {
                 "`shop.team` is reached through function `shop.fixed`",
                 "Copy scalars",
             ],
-        ),
-        (
-            "match",
-            "@id(\"shop.fixed\")\n",
-            "let line = Line { count: 1, price: 1 };\n    match line.count { 1 => 2, _ => 3, }",
-            ["function `shop.fixed` matches a value", "`if`"],
         ),
     ] {
         let app = replace_exactly_once(APP, "@id(\"shop.fixed\")\n", declaration);

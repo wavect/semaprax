@@ -127,7 +127,7 @@ fn validate_retained_facts_inner(
                 hir::ResolvedTypeDeclarationKind::Resource { .. } => {}
                 hir::ResolvedTypeDeclarationKind::Record { fields }
                 | hir::ResolvedTypeDeclarationKind::Class { fields, .. } => {
-                    let parent = module.class_parents.get(&declaration.id);
+                    let parent = module.class_parent(&declaration.id);
                     if let Some(parent) =
                         parent.filter(|parent| imported_type_ids.contains(parent.as_str()))
                     {
@@ -219,7 +219,7 @@ fn validate_retained_facts_inner(
         for site in &mut actual_type_sites[first..] {
             site.bind_source(&sites, None);
         }
-        for function in &module.invariants {
+        for function in module.invariants() {
             // Field types are already sites of the record itself.
             let Some(record) = super::invariant_functions::invariant_owner(function) else {
                 continue;
@@ -486,7 +486,7 @@ fn validate_retained_call_projection<'a>(
                 &mut actual,
             )?;
         }
-        for function in &module.invariants {
+        for function in module.invariants() {
             collect_retained_call_projection(
                 super::invariant_functions::invariant_owner(function)
                     .unwrap_or(function.id.as_str()),
@@ -635,8 +635,7 @@ fn validate_effect_and_capability_edges_against_calls<'a>(
         }
         // A record owns the calls of its own clauses, which have no effects.
         for record in module
-            .invariants
-            .iter()
+            .invariants()
             .filter_map(super::invariant_functions::invariant_owner)
         {
             if caller_effects

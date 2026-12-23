@@ -78,6 +78,31 @@ impl Body<'_> {
         ))
     }
 
+    /// The scrutinee and the arm values are children that `expression` visits.
+    fn selection(
+        &self,
+        mode: hir::ResolvedMatchMode,
+        scrutinee: &ResolvedExpr,
+        arms: &[hir::ResolvedMatchArm],
+    ) -> Result<(), Diagnostic> {
+        use hir::ResolvedMatchPattern as Pattern;
+        let scalar = internal_scalar_type(&scrutinee.ty, self.integer_profile);
+        let admitted = mode == hir::ResolvedMatchMode::Value
+            && arms.iter().all(|arm| match &arm.pattern {
+                Pattern::Literal(_) | Pattern::Binding(_) | Pattern::Or(_) => scalar,
+                Pattern::Wildcard => true,
+                Pattern::Record { .. } => !scalar,
+                Pattern::Variant { .. } => false,
+            });
+        if admitted {
+            return Ok(());
+        }
+        Err(self.refuse(
+            "matches a value that is neither a scalar nor a Copy record",
+            "match on a scalar, for example on one field of the record",
+        ))
+    }
+
     fn expression(&self, root: &ResolvedExpr) -> Result<(), Diagnostic> {
         let mut pending = vec![root];
         while let Some(expression) = pending.pop() {
@@ -88,6 +113,7 @@ impl Body<'_> {
                     ResolvedExprKind::LexicalExit { .. }
                         | ResolvedExprKind::Block { .. }
                         | ResolvedExprKind::If { .. }
+                        | ResolvedExprKind::Match { .. }
                 );
             if !completes {
                 self.value(&expression.ty, expression.ownership)?;
@@ -129,12 +155,11 @@ impl Body<'_> {
                         }
                     }
                 }
-                ResolvedExprKind::Match { .. } => {
-                    return Err(self.refuse(
-                        "matches a value",
-                        "read the fields of the record, or compare the value with `if`",
-                    ));
-                }
+                ResolvedExprKind::Match {
+                    mode,
+                    scrutinee,
+                    arms,
+                } => self.selection(*mode, scrutinee, arms)?,
                 _ => {
                     return Err(self.refuse(
                         "contains an expression outside the scalar and Copy record profile",

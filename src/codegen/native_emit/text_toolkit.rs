@@ -89,7 +89,7 @@ impl<O: COutput> CEmitter<'_, O> {
             StringOp::Trim => {
                 let text = span(self, 0);
                 self.line(&format!("{temporary} = spx_string_trim_v1({text});"));
-                self.emit_text_allocation_check(temporary);
+                self.emit_text_allocation_check(temporary)?;
                 return Ok(());
             }
             StringOp::ToI64 => return self.emit_text_to_i64(&span(self, 0), temporary),

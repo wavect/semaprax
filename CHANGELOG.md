@@ -308,6 +308,7 @@
 - `counts[word] += 1` stays `SPX-P106`: its help line already gives the
   one-line form, and [the map syntax](docs/MAP-SYNTAX-V1.md) records why the
   missing key is not guessed.
+
 ## A nested `match` that yields a `string` runs natively (2026-12-23)
 
 - A `match` on an `Option`, `Result` or declared variant whose arm value is
@@ -342,16 +343,6 @@
   `file_read`, and a refused file operation counts as a call. A test that expects
   calls and makes more than the list keeps fails instead of being judged on a part
   (#3016).
-
-## Skill install; a line on each channel (2026-12-23)
-
-- `semaprax skills install [<dir>]` writes the language skill to
-  `.claude/skills/semaprax/SKILL.md` and a section to `AGENTS.md`, only between
-  its markers, and prints `created`, `updated` or `unchanged` for each file. An
-  unmanaged skill file is refused. See
-  [installed guidance](docs/INSTALLED-AGENT-GUIDANCE-V1.md) (#3018).
-- A `main` that calls both `eprintln` and `println` on one path is admitted;
-  it was `SPX-T269` while each alone worked (#3018).
 
 ## Unneeded effects in call chains and permits (2026-12-23)
 

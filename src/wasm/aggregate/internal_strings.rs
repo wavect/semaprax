@@ -507,7 +507,10 @@ impl Emitter<'_> {
         if self.plan.capacity_cleanup_count() == 0 {
             return Ok(());
         }
-        let mut actions = self.cleanup_plan.unplanned_release_order();
+        // Without a common order each refusal released its own owners.
+        let Some(mut actions) = self.cleanup_plan.unplanned_release_order() else {
+            return Ok(());
+        };
         let runtime = &self.plan.runtime_cleanup_storage;
         actions.retain(|action| runtime.contains(&action.source.storage));
         self.output.push(0x20);
@@ -520,16 +523,49 @@ impl Emitter<'_> {
         Ok(())
     }
 
-    pub(super) fn string_capacity_guard(&mut self, local: u32) -> Result<(), Diagnostic> {
+    /// Refuse the String operation `site` whose host call returned no token.
+    pub(super) fn string_capacity_guard(
+        &mut self,
+        local: u32,
+        site: &ExpressionId,
+    ) -> Result<(), Diagnostic> {
         self.output.push(0x20);
         write_u32(self.output, local);
         self.output.push(0x50);
-        // Allocation policy is not a source CleanupPlan failure source. There
-        // source failure actions to apply here. The frame's capacity exit settles it.
-        let source = self.failure_expression.take();
-        let result = self.fail_if(11);
-        self.failure_expression = source;
-        result
+        // Allocation policy is not a source CleanupPlan failure source.
+        self.refuse_if(11, site)
+    }
+
+    /// Fails an operation that has no exit in the cleanup plan. The frame's
+    /// capacity exit settles it, in the one order that all such refusals share.
+    /// If the plan admits no common order, the refusal releases at `site`.
+    pub(super) fn refuse_if(&mut self, status: i32, site: &ExpressionId) -> Result<(), Diagnostic> {
+        let plan = self.cleanup_plan;
+        let shared = *(self.shared_release_order)
+            .get_or_insert_with(|| plan.unplanned_release_order().is_some());
+        if shared {
+            let source = self.failure_expression.take();
+            let result = self.fail_if(status);
+            self.failure_expression = source;
+            return result;
+        }
+        let mut actions = plan
+            .unplanned_release_order_at(site, self.lexical_resume)
+            .ok_or_else(|| error("refused operation has no release order in the plan"))?;
+        let runtime = &self.plan.runtime_cleanup_storage;
+        actions.retain(|action| runtime.contains(&action.source.storage));
+        self.output.extend([0x04, 0x40, 0x41]);
+        write_i64(self.output, i64::from(status));
+        self.output.push(0x21);
+        write_u32(self.output, self.plan.status);
+        self.emit_cleanup_actions(&actions)?;
+        self.output.push(0x0c);
+        write_u32(
+            self.output,
+            self.control_depth + self.status_exit_extra_depth,
+        );
+        self.output.push(0x0b);
+        Ok(())
     }
 
     pub(super) fn drop_internal_string(&mut self, value: &Value) -> Result<(), Diagnostic> {
@@ -689,7 +725,7 @@ impl Emitter<'_> {
             }
         }
         if expr.ty == ResolvedType::String {
-            self.string_capacity_guard(destination)?;
+            self.string_capacity_guard(destination, &expr.id)?;
         }
         Ok(Value::Scalar {
             local: destination,

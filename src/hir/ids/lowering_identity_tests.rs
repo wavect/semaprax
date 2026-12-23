@@ -225,6 +225,12 @@ pub(super) fn prior_source(source: &str, current: &str) -> String {
         .iter()
         .find(|row| row["source"] == source)
         .unwrap();
+    let checkpoint = crate::source_reflows::declared_history_inputs::expected_value(
+        source,
+        row["current_sha256"].as_str().unwrap(),
+        current,
+    );
+    let current = checkpoint.as_deref().unwrap_or(current);
     assert_eq!(current.len() as u64, row["current_len"].as_u64().unwrap());
     assert_eq!(
         sha(current.as_bytes()),

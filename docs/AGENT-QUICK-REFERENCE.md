@@ -775,9 +775,8 @@ import `std.pattern.matcher`/functions by ID. `semaprax help library std.pattern
 gives imports/escapes/renewal. One `Matcher`: `compile` before observers;
 pass its returned owner to `full-match` on independent named inputs.
 Check `result-valid` before packets; captures are input byte offsets.
-Bounded ambiguous searches may refuse at the work limit; no general regex/Unicode.
-Sorted optional `std/packages.json` `api`: catalogue/direct-import
-conformance only; source visibility/verification still required.
+Searches may refuse at the work limit; no general regex/Unicode.
+`std/packages.json` `api` is catalogue conformance only.
 
 Build `lines.spx`: fresh native `--output`, no `--profile`:
 `text-toolkit-v1`/`internal-strings-v1` are Wasm/web exports. `SPX-I307` needs
@@ -792,10 +791,8 @@ ABI escape. End chunk borrows before Next (`SPX-T265`); exact acyclic
 
 Native v27 starter: `semaprax new <dir> --template stdin-stream-data`.
 
-Exit codes: `help language specifications`.
-
 Pure single-file `run`: `semaprax.interpret.v1`, then internal Strings for owned
-`string` parameters/results (`SPX-F102`). Both refuse: ordinary diagnostic.
+`string` parameters/results (`SPX-F102`).
 Retry JSON `schema`: `semaprax.interpret.internal-strings.v1`. Permit-selected
 command/stdout skip fallback. [Strings][internal-strings].
 
@@ -854,7 +851,7 @@ fn main() -> i64
 `nums.txt` lines `4`, ` 5 `, `x`, `10`: `lines: 4`, `sum: 19`, exit 0;
 no args: stderr usage, exit 2. `arg_utf8(i)` may be passed directly; copy with
 `string_from_str` for flags. Loop `string_to_i64` cases:
-`Option::Some { value }`/`Option::None {}`. Loops admit multiple `if`s, `&&`/`||`, `match`es. Bytes: `string_byte_at(s, i) == 32` checks space allocation-free.
+`Option::Some { value }`/`Option::None {}`. Bytes: `string_byte_at(s, i) == 32` checks space allocation-free.
 
 ## String-keyed maps
 

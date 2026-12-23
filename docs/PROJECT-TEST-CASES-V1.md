@@ -280,6 +280,53 @@ call comes after its last one. A failure lists the calls:
 after the test returned `0`, like the other expectations. Only the interpreter
 keeps the calls, so `--target native` and `--target wasm` refuse such a test
 with `SPX-F118`. `--json` shows them as `calls` for a test that expects some.
+A test that expects calls fails when it makes more than 4,096 of them, or passes
+more than 2 MiB to them, because the rest is not kept.
+
+### Boundary answers
+
+```sh
+semaprax test app.spx --boundary-answers
+```
+
+This runs each test of the file on answers its author may not have thought of
+(#3014). A run changes one declared input and keeps the first given answer of
+each other one:
+
+| Answer | File | Stdin | Arguments | Environment variable |
+| --- | --- | --- | --- | --- |
+| `empty` | No bytes | No bytes | No argument | An empty value |
+| `largest` | 65,536 bytes | What the others leave of their shared 65,536 bytes | 16 equal shares of that rest | That rest |
+| `missing` | No such file | | | No such variable |
+| `invalid_utf8` | The given text and the byte `0xff` | The same | The same, in the first argument | |
+
+The largest answer repeats the given text and fills the rest with `a`. Files hold
+at most 1 MiB together, so a file next to many others may be smaller.
+
+```text
+boundary returned app.test_size, file in.txt empty (0 bytes): returned 1
+boundary refused app.test_size, file in.txt missing (0 bytes): failed with `semaprax.filesystem.v1` status 2
+boundary failed app.test_size, stdin largest (65536 bytes): exceeded its step budget
+boundary answers: 1 returned, 1 refused, 1 failed
+```
+
+The expected output and the result `0` belong to the given answers, so these runs
+do not pass or fail the test. Each has its own ending:
+
+- `returned`: the test returned, with any value;
+- `refused`: a file operation ended the run by its status, or the
+  `invalid_utf8` answer was refused where it is read as text;
+- `failed`: anything else, such as a contract, an index out of range, arithmetic,
+  a read of an undeclared file, or `--max-steps`.
+
+The exit status is 1 when a run `failed`, or when no test declares an input, and
+2 for a wrong option. A run that returned may still have a wrong value: the
+report shows the value and does not judge it. `--json` prints
+`semaprax.boundary-answers.v1` with `passed`, the three counts and `runs`; each
+has `stable_id`, `input`, `answer`, `bytes`, `ending`, `outcome` and `detail`.
+
+The tests' own answers are not run; use `semaprax test` for them. These runs use
+the interpreter and one file, not a Project.
 
 ### A test from a recording
 
@@ -347,7 +394,8 @@ agrees app.test_empty: 3 calls
 
 A call is its operation, named as in a
 [recording](HOSTED-COMMAND-BUDGETS-V1.md), and its operands: the bytes written,
-the path and limit of a read, the index of an argument. The report shows the
+the path and the limit of a read, the index of an argument.
+`file_read_text` has its own name and no limit. The report shows the
 first call that differs in each test. Later calls of that test are not judged.
 
 `--allow <case-id>:<position>:<operation>:<change>` accepts one intended
@@ -379,9 +427,8 @@ answer that is only in the second file is listed and does not fail the run.
 `after` and `allow`, or `reason`. One of several runs adds `run` and `given`.
 
 The comparison uses the interpreter and takes two single files, not Projects.
-Agreement covers the declared inputs only. A file operation refused before it
-reaches the declared files, such as one with an invalid path, shows only in the
-result.
+Agreement covers the declared inputs only. A file operation counts as a call also
+when it is refused, such as one with an invalid path.
 
 ## Human report
 

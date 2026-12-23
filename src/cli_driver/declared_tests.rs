@@ -7,7 +7,7 @@ use semaprax::hir::ResolvedProgram;
 use semaprax::properties::{sample_laws, LawSample};
 
 #[path = "declared_tests/boundary.rs"]
-mod boundary;
+pub(crate) mod boundary;
 
 type Mode = fn(&[String]) -> Result<(), u8>;
 

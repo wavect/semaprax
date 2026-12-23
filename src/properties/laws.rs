@@ -134,6 +134,11 @@ impl LawSample {
                 "a function called by `{proposition}` broke its own `ensures`"
             ));
         }
+        if reasons.contains(&"measure_not_decreasing") {
+            return Some(format!(
+                "a `decreases` measure below `{proposition}` did not decrease"
+            ));
+        }
         if self.held() > 0 {
             return None;
         }

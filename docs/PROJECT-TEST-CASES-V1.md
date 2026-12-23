@@ -267,7 +267,8 @@ fn test_reads_before_writing() -> i64
     let second = "b.txt";
     let one: string = file_read_text(string_as_str(first));
     let two: string = file_read_text(string_as_str(second));
-    println(one + two);
+    let both = string_concat(one, two);
+    let count = stdout_write(str_as_bytes(string_as_str(both)));
     0
 }
 
@@ -293,7 +294,7 @@ more than 2 MiB to them, because the rest is not kept.
 semaprax test app.spx --boundary-answers
 ```
 
-This runs each test of the file on answers its author may not have thought of
+This runs each test of the file, or of a Project, on answers its author may not have thought of
 (#3014). A run changes one declared input and keeps the first given answer of
 each other one:
 
@@ -330,7 +331,8 @@ report shows the value and does not judge it. `--json` prints
 has `stable_id`, `input`, `answer`, `bytes`, `ending`, `outcome` and `detail`.
 
 The tests' own answers are not run; use `semaprax test` for them. These runs use
-the interpreter and one file, not a Project.
+the interpreter. `--target native`, `--case`, `--coverage` and `--summary` do not
+go with the option.
 
 ### A test from a recording
 

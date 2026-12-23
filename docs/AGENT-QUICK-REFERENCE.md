@@ -133,7 +133,8 @@ interpreter and native C11, with no public BigInt or Core Wasm ABI
 ### Bounded recursion
 
 Give the call a base case and a decreasing argument; a precondition bounds the
-depth. This returns 55.
+depth. `decreases n`, also after a `while` condition, names the `i64` that gets
+smaller: `check --lint` and `properties` report where it does not. This returns 55.
 
 ```semaprax
 module demo.recursion;
@@ -142,6 +143,7 @@ module demo.recursion;
 fn triangular(n: i64) -> i64
     requires n >= 0 && n <= 100
     ensures result == n * (n + 1) / 2
+    decreases n
 {
     if n == 0 { 0 } else { n + triangular(n - 1) }
 }
@@ -799,8 +801,8 @@ Fake test inputs, between `@id` and `fn`: `@given_file("p", "t")`,
 texts are more answers, one run each. Interpreter only:
 `@expect_called("file_read p")`, `@expect_not_called("c")`,
 `@expect_followed_by("c", "d")`, `@expect_call_count("c", "2")`. Run
-`semaprax test <file.spx|project> [--target native|wasm]`; `<file.spx>
---boundary-answers` tries empty, largest, missing and non-UTF-8 inputs
+`semaprax test <file.spx|project> [--target native|wasm]`;
+`--boundary-answers` tries empty, largest, missing and non-UTF-8 inputs
 ([declared inputs](PROJECT-TEST-CASES-V1.md#declared-inputs)).
 `test before.spx --against after.spx` runs the tests of the first file in both
 and reports the first effect call or result that differs; `test <file.spx>

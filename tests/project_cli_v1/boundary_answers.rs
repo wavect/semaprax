@@ -166,21 +166,59 @@ fn boundary_answers_pass_when_no_run_fails() {
     assert_eq!(code, Some(1), "{shown}");
 }
 
+/// The status alone does not make a refusal: a number out of range has the same
+/// one as `string_from_utf8` on bytes that are not UTF-8.
+#[test]
+fn boundary_answers_tell_a_conversion_from_a_text_read() {
+    let text = r#"module app.main;
+
+permit { process.stdin.read }
+
+@id("app.main")
+fn main() -> i64
+{
+    0
+}
+
+@id("app.test_left")
+@given_stdin("hell")
+fn test_left() -> i64
+    uses { process.stdin.read }
+{
+    let input = stdin_read();
+    let size = i64_from_usize(byte_len(bytes_as_slice(input)));
+    i64_from_usize(usize_from_i64(4 - size))
+}
+"#;
+    let (code, found) = report(text);
+    assert_eq!(code, Some(1), "{found}");
+    let ending = |index: usize| {
+        let row = &found["runs"][index];
+        let text = |name: &str| row[name].as_str().unwrap().to_owned();
+        (text("answer"), text("ending"), text("detail"))
+    };
+    let status = "failed with `semaprax.convert.v1` status 1".to_owned();
+    assert_eq!(
+        ending(2),
+        ("invalid_utf8".to_owned(), "failed".to_owned(), status)
+    );
+    assert_eq!(found["refused"], 0, "{found}");
+}
+
 #[test]
 fn boundary_answers_refuse_what_they_cannot_run() {
-    let refused: [&[&str]; 4] = [
+    let refused: [&[&str]; 6] = [
         &["--boundary-answers", "--target", "native"],
+        &["--boundary-answers", "--summary"],
+        &["--boundary-answers", "--max-bytes", "4096"],
         &["--boundary-answers", "--boundary-answers"],
         &["--boundary-answers", "--max-steps", "0"],
         &["--boundary-answers", "other.spx"],
     ];
     for more in refused {
-        let (code, _, shown) = run(SOURCE, more);
+        let (code, answered, shown) = run(SOURCE, more);
         assert_eq!(code, Some(2), "{more:?}: {shown}");
-        assert!(
-            shown.contains("usage: semaprax test <file.spx> --boundary-answers"),
-            "{shown}"
-        );
+        assert!(answered.is_empty() && !shown.is_empty(), "{answered}");
     }
     // A budget too small for the test is a failed run, not a silent one.
     let (code, shown, _) = run(SOURCE, &["--boundary-answers", "--max-steps", "2"]);
@@ -190,8 +228,5 @@ fn boundary_answers_refuse_what_they_cannot_run() {
     let bare = "module app.main;\n\n@id(\"app.main\")\nfn main() -> i64\n{\n    0\n}\n\n@id(\"app.test_one\")\nfn test_one() -> i64\n{\n    0\n}\n";
     let (code, _, shown) = run(bare, &["--boundary-answers"]);
     assert_eq!(code, Some(1), "{shown}");
-    assert!(
-        shown.contains("no test of this file declares an input"),
-        "{shown}"
-    );
+    assert!(shown.contains("no test here declares an input"), "{shown}");
 }

@@ -15,6 +15,24 @@
 - A Project with generic calls in two modules was refused with `SPX-H006` when
   the paths of the modules and the identities of their functions sort differently.
 
+## A measure for recursion and loops (2026-12-23)
+
+- `decreases n`, a clause of a function or behind a `while` condition, names an
+  `i64` that gets smaller with every repetition. `semaprax properties` compares it
+  on every sampled call and reports the call and both values in `measure_failure`.
+  See [`decreases` clauses](docs/PROPERTY-TESTS-V1.md#decreases-clauses) (#3013).
+- `SPX-LINT018` uses the declared measure instead of the text of the arguments, so
+  it finds `f(i + 0 * i + 1 - 1)` under `decreases i`.
+
+## Help lines checked as printed (2026-12-23)
+
+- Every replacement form of the foreign-method table was written into a file
+  exactly as the help prints it and run on the interpreter and natively; all
+  verify and run alike, and the three files are a test of the verifier.
+- `return;` where a value is due was refused as an unknown value named
+  `return` with no help line; it now names `return 42;` and the tail
+  expression.
+
 ## Laws over several calls in a source file (2026-12-23)
 
 - `@id("add.commutes") law commutes(a: i64, b: i64) { add(a, b) == add(b, a) }`
@@ -28,6 +46,27 @@
 - The interpreter and Core Wasm ignored a command budget that names a generic
   instance; native C11 applied it. All three now fail a positive minimum (#3000).
 
+## Help lines that name the function (2026-12-23)
+
+- `m.len()` on a `Map` whose type the source spells is `map_len` (#3019).
+- A method spelling of another language on text, a vector or a map (`split`,
+  `lines`, `sort_by`, `contains`, `get`, `insert`, `keys`) names the form to
+  write instead of "call a compiler-owned function". `string_lines(text)` no
+  longer suggests `string_len`.
+- `SPX-T207` for a `string` against a `str` names `string_from_str` and
+  `string_as_str`, and `SPX-T262` shows a declaration with the element type
+  the list was written with.
+- `counts[word] += 1` stays `SPX-P106`: its help line already gives the
+  one-line form, and [the map syntax](docs/MAP-SYNTAX-V1.md) records why the
+  missing key is not guessed.
+## A nested `match` that yields a `string` runs natively (2026-12-23)
+
+- A `match` on an `Option`, `Result` or declared variant whose arm value is
+  itself a `match` yielding a `string` aborted the native executable with
+  `owned plan transfer liveness`; the interpreter and the web package ran it.
+  The native emitter now replays the handoff of the inner result to the
+  enclosing `match` that the cleanup plan already held (#3019).
+
 ## Skill install; a line on each channel (2026-12-23)
 
 - `semaprax skills install [<dir>]` writes the language skill to
@@ -40,7 +79,7 @@
 
 ## Boundary answers for tests with declared inputs (2026-12-23)
 
-- `semaprax test <file.spx> --boundary-answers` runs each test with an empty, a
+- `semaprax test <file.spx|project> --boundary-answers` runs each test with an empty, a
   largest, a missing and a non-UTF-8 answer in place of each declared input, and
   reports each run as `returned`, `refused` or `failed`. See
   [boundary answers](docs/PROJECT-TEST-CASES-V1.md#boundary-answers) (#3014).
@@ -54,6 +93,16 @@
   `file_read`, and a refused file operation counts as a call. A test that expects
   calls and makes more than the list keeps fails instead of being judged on a part
   (#3016).
+
+## Skill install; a line on each channel (2026-12-23)
+
+- `semaprax skills install [<dir>]` writes the language skill to
+  `.claude/skills/semaprax/SKILL.md` and a section to `AGENTS.md`, only between
+  its markers, and prints `created`, `updated` or `unchanged` for each file. An
+  unmanaged skill file is refused. See
+  [installed guidance](docs/INSTALLED-AGENT-GUIDANCE-V1.md) (#3018).
+- A `main` that calls both `eprintln` and `println` on one path is admitted;
+  it was `SPX-T269` while each alone worked (#3018).
 
 ## Unneeded effects in call chains and permits (2026-12-23)
 

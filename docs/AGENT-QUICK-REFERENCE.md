@@ -286,11 +286,12 @@ fn main() -> i64
   do nothing ([Pattern Sugar](PATTERN-SUGAR-V1.md)).
 - `match` on scalars needs a final catch-all arm (`_` or a binding) without a
   guard, else `SPX-T257`.
-- A by-value `match` on a scalar or Copy variant may yield a flat Copy record
-  (1-8 scalar fields) or a Copy variant, and arms that each end in `Ok`,
-  `Err`, `Some` or `None` may build a declared `Result<i64, string>`; for
-  other aggregates (`SPX-T258`) extract scalars, then construct with `if`. Arms and `if` branches may
-  yield `string`; only the selected one is built.
+
+A by-value `match` on a scalar or Copy variant may yield a flat Copy record
+(1-8 scalar fields) or a Copy variant, and arms that each end in `Ok`,
+`Err`, `Some` or `None` may build a declared `Result<i64, string>`; for
+other aggregates (`SPX-T258`) extract scalars, then construct with `if`. Arms and `if` branches may
+yield `string`; only the selected one is built.
 
 Generic templates reject lexical exits (`SPX-T226`): move `break`, `continue`
 and early `return` into a monomorphic function.
@@ -1267,7 +1268,7 @@ edit is certain; `fix <file> --apply <source-sha256>` applies them.
 | string_as_str("literal")|SPX-T266|let s = "literal"; string_as_str(s)|
 | variant List, record Option or another built-in type name|SPX-S113|Rename it, e.g. MyList; a type cannot contain itself, so a sequence is a Vec<T>|
 | println(4)|SPX-T203|println(string_from_i64(4)); give other values a type: let text: string = …|
-| string_replace, string_split, char_is_digit, fs_read_utf8 in one file|SPX-T203|string_find(text, " ", start) with string_slice; i64_from_char(c); file_read_text(path)|
+| string_replace, string_split, string_lines, char_is_digit, fs_read_utf8 in one file|SPX-T203|string_find(text, " ", start) with string_slice; i64_from_char(c); file_read_text(path)|
 | {:.2} in string_format|SPX-T204|Only {}: scale first, i64_from_f64(x * 100.0 + 0.5), then print units and hundredths|
 | a > b on T in a generic body|SPX-T208|No operator on T: write the function per type, max_i64(a, b)|
 | fn first<T>(items: Vec<T>)|SPX-T224|Generic parameters are scalars by value: per type, items: borrow Vec<i64>|

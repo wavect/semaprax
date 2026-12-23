@@ -169,6 +169,14 @@ pub(crate) fn declarations_for_program(program: &dyn ProgramSource) -> &'static 
     }
 }
 
+/// `Option` or `Result` of `i64` and `bool`, the instances that are Copy. No
+/// module can declare or import a type under these names.
+pub(crate) fn ast_copy_outcome(ty: &Type) -> bool {
+    matches!(ty, Type::Named { name, arguments }
+        if matches!((name.as_str(), arguments.len()), ("Option", 1) | ("Result", 2))
+            && arguments.iter().all(|argument| matches!(argument, Type::I64 | Type::Bool)))
+}
+
 pub(crate) fn is_reserved_type_name(name: &str) -> bool {
     matches!(
         name,

@@ -1,3 +1,11 @@
+## `Option` and `Result` in scalar Projects (2026-12-23)
+
+- A scalar Project may use `Option` and `Result` of `i64` and `bool`, also as
+  [parameters and results across modules](docs/WORKSPACE-SEMANTIC-GRAPH-V1.md#option-and-result-between-functions);
+  before, `check` failed with `SPX-H006`. A web export may use them, and match on
+  a scalar, [in its body](docs/WASM-SCALAR-EXPORTS-V1.md#match-option-and-result-inside-a-body)
+  without a record in the program (#2982).
+
 ## Environment text and appended text (2026-12-22)
 
 - `check --lint` warns when text from the environment reaches an output, also

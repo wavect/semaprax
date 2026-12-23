@@ -78,3 +78,30 @@ pub(crate) fn concrete_signature(function: &super::ResolvedFunction) -> bool {
                 || (parameter.ownership == OwnershipMode::Own && carrier(&parameter.ty))
         })
 }
+
+/// `Option` or `Result` of `i64` and `bool`. These instances are Copy, so they
+/// cross private function boundaries by value; no public boundary admits them.
+pub(crate) fn copy_outcome(ty: &ResolvedType) -> bool {
+    matches!(ty, ResolvedType::Nominal { declaration, arguments }
+        if matches!(
+            (declaration.as_str(), arguments.len()),
+            (crate::prelude::OPTION_ID, 1) | (crate::prelude::RESULT_ID, 2)
+        ) && arguments
+            .iter()
+            .all(|argument| matches!(argument, ResolvedType::I64 | ResolvedType::Bool)))
+}
+
+/// A function that takes or returns such a value, and otherwise Copy scalars.
+pub(crate) fn copy_signature(function: &super::ResolvedFunction) -> bool {
+    let mut types = function
+        .params
+        .iter()
+        .map(|parameter| &parameter.ty)
+        .chain(std::iter::once(&function.return_type));
+    types.clone().any(copy_outcome)
+        && types.all(|ty| copy_outcome(ty) || super::copy_scalar_type(ty))
+        && function
+            .params
+            .iter()
+            .all(|parameter| parameter.ownership == OwnershipMode::Value)
+}

@@ -1,3 +1,11 @@
+## List literals in generic functions (2026-12-23)
+
+- `[x, y]` and [`vec_of<T>`](docs/TYPED-VEC-CONSTRUCTORS-V1.md) take the type
+  parameter of a generic function; they were refused with `SPX-T318`.
+- A vector, box or iterator in a function that passes an owned record, variant or
+  `Result` on is refused with a located `SPX-T226` instead of the internal
+  `SPX-H001: unresolved type`.
+
 ## Generic functions beside texts in the interpreter (2026-12-23)
 
 - `run` takes generic functions that call a function returning a `string`, and

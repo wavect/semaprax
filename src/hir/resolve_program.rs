@@ -41,7 +41,7 @@ fn refused_in(program: &dyn super::ProgramSource, refusal: Diagnostic) -> Diagno
 /// The refusals of a template that source can reach: each names a construct that
 /// the generic profile leaves out. Every other `SPX-H006` is a defect of the
 /// resolved program and keeps its code.
-const TEMPLATE_LIMITS: [&str; 7] = [
+const TEMPLATE_LIMITS: [&str; 8] = [
     "a value of type `",
     "a field of a record cannot be assigned inside a generic function",
     "generic record match must have one complete unguarded arm",
@@ -49,7 +49,10 @@ const TEMPLATE_LIMITS: [&str; 7] = [
     "generic templates cannot call generic function instances",
     "generic templates cannot construct literal formats",
     "generic templates do not admit lexical discard statements",
+    "iterator elements must be concrete Copy scalars",
 ];
+/// How the refusal of an element type by a vector or box operation ends.
+const ELEMENT_LIMIT: &str = "` has an inadmissible element type";
 
 /// A generic body passed every source check, but the closed set of shapes that a
 /// template admits is decided here. A shape outside it is a limit of the
@@ -63,10 +66,11 @@ fn template_refusal(program: &dyn super::ProgramSource, refusal: Diagnostic) -> 
                 && at.end <= body.end
         })
     });
-    let limit = refusal.code == "SPX-H006"
-        && TEMPLATE_LIMITS
-            .iter()
-            .any(|limit| refusal.message.starts_with(limit));
+    let limit = matches!(refusal.code, "SPX-H006" | "SPX-T290")
+        && (refusal.message.ends_with(ELEMENT_LIMIT)
+            || TEMPLATE_LIMITS
+                .iter()
+                .any(|limit| refusal.message.starts_with(limit)));
     let Some(function) = owner.filter(|_| limit) else {
         return refused_in(program, refusal);
     };

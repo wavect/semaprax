@@ -118,7 +118,8 @@ and then the complete function for each admitted type argument. A guard
 
 `break`, `continue`, a `return` in a loop or in one arm of the final `if`,
 construction of records, field updates and collections with a fixed element
-type stay outside generic bodies, and a body that takes a `Result` apart with
+type stay outside generic bodies. So do all vectors, boxes and iterators in a
+function that passes an owned record, variant or `Result` on, and a body that takes a `Result` apart with
 `?` has no updates. `SPX-T226` names the first such place and the reason, for
 example the type of the value; move it into a function without type parameters.
 

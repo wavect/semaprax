@@ -170,8 +170,23 @@ fn a_project_with_a_record_invariant_checks_runs_and_tests_on_every_engine() {
     .unwrap();
 }
 
+/// What a failing native binary writes to standard error.
+pub(super) fn native_failure(c: &str, fixture: &Fixture) -> String {
+    let (source, binary) = (fixture.root.join("entry.c"), fixture.root.join("entry"));
+    fs::write(&source, c).unwrap();
+    let compiled = Command::new("clang")
+        .args(["-std=c11", "-Wall", "-Wextra", "-Werror", "-o"])
+        .args([&binary, &source])
+        .output()
+        .unwrap();
+    assert!(compiled.status.success(), "{}", stderr(&compiled));
+    let native = Command::new(&binary).output().unwrap();
+    assert!(!native.status.success(), "{}", stdout(&native));
+    stderr(&native).to_owned()
+}
+
 /// The status that Core Wasm reports instead of returning.
-fn wasm_status(bytes: &[u8], fixture: &Fixture) -> String {
+pub(super) fn wasm_status(bytes: &[u8], fixture: &Fixture) -> String {
     let module = fixture.root.join("violating.wasm");
     fs::write(&module, bytes).unwrap();
     let output = Command::new("node")
@@ -205,22 +220,9 @@ fn a_violating_production_is_a_contract_failure_on_every_engine() {
             };
             assert_eq!(status.domain_id(), "semaprax.contract.v1", "{label}");
             let c = codegen::emit_hir_c(snapshot.entry_program()).map_err(|error| vec![error])?;
-            let (source, binary) = (fixture.root.join("entry.c"), fixture.root.join("entry"));
-            fs::write(&source, c).unwrap();
-            let compiled = Command::new("clang")
-                .args(["-std=c11", "-Wall", "-Wextra", "-Werror", "-o"])
-                .args([&binary, &source])
-                .output()
-                .unwrap();
-            assert!(compiled.status.success(), "{}", stderr(&compiled));
-            let native = Command::new(&binary).output().unwrap();
-            assert!(!native.status.success(), "{label}");
+            let native = native_failure(&c, &fixture);
             // C generated from linked HIR names a clause by identity, not by text.
-            assert!(
-                stderr(&native).contains(" in inv.line#invariant"),
-                "{}",
-                stderr(&native)
-            );
+            assert!(native.contains(" in inv.line#invariant"), "{native}");
             let entry = wasm::emit_resolved_module(snapshot.entry_program());
             let failed = wasm_status(&entry.map_err(|error| vec![error])?, &fixture);
             assert!(failed.starts_with("contract:"), "{label}: {failed}");
@@ -242,7 +244,7 @@ fn string_records_and_class_methods_check_in_a_project() {
     let app = replace_exactly_once(
         &app,
         "@id(\"inv.made\")\n",
-        "@id(\"inv.team\")\nrecord Team {\n    @id(\"inv.team.name\")\n    name: string,\n    @id(\"inv.team.seats\")\n    seats: i64,\n}\n    requires string_len(name) >= 2\n    requires valid(seats)\n    requires match seats { 13 | 17 => false, other if other > 90 => valid(other), _ => true, }\n    requires if seats > 50 { let half = seats / 2; half < twice(seats) } else { true }\n\n@id(\"inv.till\")\nclass Till {\n    @id(\"inv.till.sum\")\n    sum: i64,\n\n    @id(\"inv.till.priced\")\n    fn priced(self: Till) -> i64\n{\n        let line = Line { count: 1, price: self.sum };\n        line.price\n    }\n}\n\n@id(\"inv.made\")\n",
+        "@id(\"inv.team\")\nrecord Team {\n    @id(\"inv.team.name\")\n    name: string,\n    @id(\"inv.team.seats\")\n    seats: i64,\n}\n    requires string_len(name) >= 2\n    requires valid(seats)\n    requires match seats { 13 | 17 => false, other if other > 90 => valid(other), _ => true, }\n    requires if seats > 50 { let half = seats / 2; half < twice(seats) } else { true }\n\n@id(\"inv.till\")\nclass Till {\n    @id(\"inv.till.sum\")\n    sum: i64,\n\n    @id(\"inv.till.priced\")\n    fn priced(self: Till) -> i64\n{\n        let line = Line { count: twice(1), price: self.sum };\n        line.price\n    }\n}\n\n@id(\"inv.made\")\n",
     );
     let fixture = project("record-invariant-string", &app, MAIN);
     succeeds(&fixture, &["check"]);

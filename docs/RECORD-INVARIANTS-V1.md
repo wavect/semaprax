@@ -93,6 +93,14 @@ statement other than `let` is compared by its source span only, and the identity
 a compiler-owned function, a method, a name bound inside the clause, or a case or
 field of an imported type is not derived again.
 
+The three validators share that derivation, which never calls the lowering. So
+that an error in it cannot make all three agree, the compact declaration index
+also reads the clauses a second way: the authored clauses of each record and the
+preconditions of its `#invariant` function must have the same number, order, and
+source spans. That reading shares no code with the derivation. It proves that no
+clause is lost, moved, or invented; what a clause says is compared once, by the
+derivation.
+
 Nonclaims: invariants on classes, variants, or generic records; invariants
 that relate several records; static discharge of the checks.
 

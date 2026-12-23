@@ -23,6 +23,28 @@ direct call to the published graph. [Editor module review](EDITOR-CALL-SITES-V1.
 reports the reference and resolved local invocations separately.
 Unmatched dependencies still produce `SPX-G173`.
 
+## Calls in class methods
+
+A class method that calls an imported function, in its body, `requires`, or
+`ensures`, is the caller of an ordinary `call` edge. Three validators read these
+edges from the class declaration, as they do for plain functions, and each
+refuses a missing, forged, or redirected one with `SPX-G173`:
+
+| Compared | With |
+| --- | --- |
+| resolved method body | authored method |
+| graph edges | authored method |
+| graph edges | retained method body |
+
+A class that extends another class is still refused in a Project, with or without
+imported calls.
+
+The declaration index and the declaration reconstruction compare declarations
+only; they see no call edges of plain functions or of methods. An imported
+call may also stand in the receiver (`.arg.0`) or an argument (`.arg.N`, from 1)
+of a method call, in a method or in a plain function. A type reference
+in a method uses the same paths as in a plain function (`function.<id>.param.N`).
+
 ## Public API and command
 
 ```rust

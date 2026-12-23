@@ -207,6 +207,19 @@ fn option_error(message: String) -> Diagnostic {
     Diagnostic::io("SPX-P101", message)
 }
 
+/// The property report of one source that a Project check already admitted.
+/// A call into another module is unresolved here and defers its function.
+pub(crate) fn sample_checked_source(source: &str, path: &Path) -> Result<String, Diagnostic> {
+    let program = parse(source, path)?;
+    let options = PropertyTestOptions::new(
+        DEFAULT_MAX_CASES,
+        MAX_FUNCTIONS_LIMIT,
+        graph::MAX_AGENT_CONTEXT_BYTES,
+        DEFAULT_SEED,
+    )?;
+    Ok(build_report(source, path, &program, &options))
+}
+
 pub fn generate(
     source_path: &Path,
     options: &PropertyTestOptions,

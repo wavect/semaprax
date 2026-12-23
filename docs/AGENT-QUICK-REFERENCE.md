@@ -92,8 +92,8 @@ fn main() -> i64
   `fn log(n: i64) { … }` declares no result; its body ends without a value or
   with `;`.
 - A function may also end with `return value;`, guard with
-  `if condition { return value; }`, or end in a `match` whose block arms all
-  return ([acyclic returns](ACYCLIC-GUARD-RETURNS-V1.md)). The
+  `if condition { return value; }`, or end in `if … else` or `match`, whose arms
+  give a value or return ([acyclic returns](ACYCLIC-GUARD-RETURNS-V1.md)). The
   [lexical exits](LEXICAL-STRUCTURED-EXITS-V1.md) profile (qualification
   pending) admits `break;`, `continue;` and `return value;` as direct
   function/loop/control-block tails, such as `if done { break; };`. An exit
@@ -560,9 +560,9 @@ author:static-utf8` and the
 `help language author:literal-format`, pending gates there.
 
 `text: string` transfers ownership; `text: own string` is `SPX-O002`. Pass
-`string_as_str(text)` to `text: borrow str` before consuming `text`. Reads such
-as `string_len(text)`, `string_contains(text, n)` and `text == n` may stand
-beside a live view; a move or change of `text` may not.
+`string_as_str(text)` to `text: borrow str` before consuming `text`. Reads
+(`string_len(text)`, `text == n`) may stand beside a live view; moves and
+changes may not.
 
 ```semaprax
 module app.bytes;
@@ -599,8 +599,8 @@ fn main() -> i64
 - [Tuples](TUPLES-V1.md) of 2 to 4 scalars or strings: `(1, 2)`,
   `let (a, b) = pair();`, `t.0`, `(a, b) = (b, a);`.
 - `a + b` and `text += more` join and consume strings; a `str` is copied
-  ([String Plus](STRING-PLUS-V1.md)). Copy a view from outside a loop once
-  before it: `let text = string_from_str(t);` (`SPX-LINT011`).
+  ([String Plus](STRING-PLUS-V1.md)). In a loop, copy an outer
+  view once before it (`SPX-LINT011`).
 - [Method Calls](METHOD-CALLS-V1.md) on a spelled `string`, `str` or `Vec<T>`:
   `s.contains(x)`, `s.starts_with(x)`, `s.is_empty()`, `v.len()`, `v.push(x);`.
   No `s.len()`: `string_len(s)` is bytes, `string_len_chars(s)` characters.
@@ -1658,6 +1658,8 @@ input and i64 command. [Stream Text Command v1](STREAM-TEXT-COMMAND-V1.md) owns
 its limits; v23/v24 retain their older text/helper refusals.
 
 - [RFC 0001](RFC-0001.md): language and toolchain contract.
+- [Source spellings](SOURCE-SPELLINGS-V1.md): the shorthand later compilers
+  keep accepting.
 - [RFC 0002](RFC-0002-ALGEBRAIC-DATA.md): records, variants, generics,
   matching, `Option`, `Result`.
 - [RFC 0003](RFC-0003-CLEANUP-AND-RESOURCE-ABI.md): ownership and cleanup.

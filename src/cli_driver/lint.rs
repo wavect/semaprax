@@ -18,6 +18,8 @@ mod repair;
 mod review;
 #[path = "lint/usage.rs"]
 mod usage;
+#[path = "lint/vacuous.rs"]
+mod vacuous;
 
 const MAX_SHOWN: usize = 64;
 const MAX_INPUT: u64 = 1 << 20;
@@ -142,6 +144,7 @@ enum Rule {
     Unused,
     Environment,
     Copy,
+    Vacuous,
 }
 
 impl Rule {
@@ -159,6 +162,12 @@ impl Rule {
                 span,
             )
             .with_help("use the binding or prefix its name with an underscore if intentional"),
+            Self::Vacuous => Diagnostic::warning(
+                "SPX-LINT012",
+                "this contract clause holds for every value",
+                span,
+            )
+            .with_help("state what the function requires or promises, or remove the clause"),
             Self::Environment => {
                 Diagnostic::warning("SPX-LINT010", "environment text reaches an output", span)
             }
@@ -355,6 +364,9 @@ fn collect(program: &Program, resolved: &hir::ResolvedProgram) -> Findings {
     }
     for span in first.into_values() {
         findings.insert((location(span), Rule::Read), (Rule::Read, span));
+    }
+    for (key, span) in vacuous::collect(program, resolved) {
+        findings.insert((key, Rule::Vacuous), (Rule::Vacuous, span));
     }
     // Every review consumer binds a finding to its authored function.
     for (key, flow) in flow::collect(resolved) {

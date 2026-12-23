@@ -106,6 +106,7 @@ fn validate_retained_facts_inner(
         }
     }
     super::record_traversal::validate(programs, modules)?;
+    let classes = super::class_shapes::Classes::derive(programs);
     let mut actual_type_sites = Vec::new();
     for module in modules {
         let source = programs
@@ -126,7 +127,25 @@ fn validate_retained_facts_inner(
                 hir::ResolvedTypeDeclarationKind::Resource { .. } => {}
                 hir::ResolvedTypeDeclarationKind::Record { fields }
                 | hir::ResolvedTypeDeclarationKind::Class { fields, .. } => {
-                    for (index, field) in fields.iter().enumerate() {
+                    let parent = module.class_parents.get(&declaration.id);
+                    if let Some(parent) =
+                        parent.filter(|parent| imported_type_ids.contains(parent.as_str()))
+                    {
+                        let path = crate::bounded_output::budgeted_format(format_args!(
+                            "type.{}.extends",
+                            declaration.id
+                        ));
+                        type_projection::TypeSite::push(
+                            &mut actual_type_sites,
+                            declaration.id.as_str(),
+                            None,
+                            &path,
+                            parent.as_str(),
+                        )?;
+                    }
+                    // The class that declares a member owns its type site.
+                    let inherited = classes.inherited(declaration.id.as_str());
+                    for (index, field) in fields.iter().skip(inherited).enumerate() {
                         let path = crate::bounded_output::budgeted_format(format_args!(
                             "type.{}.field.{index}",
                             declaration.id

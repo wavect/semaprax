@@ -129,6 +129,7 @@ pub(in crate::workspace_graph) fn retain_checked_module(
             interfaces: owner.interfaces.clone(),
             agents,
             types,
+            class_parents: class_shapes::retained_parents(program, &owner.declarations),
             functions,
             invariants,
             function_templates,

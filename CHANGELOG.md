@@ -1,3 +1,10 @@
+## Classes that extend a class in a Project (2026-12-23)
+
+- A Project may declare a class that [extends another
+  class](docs/CLASS-INHERITANCE-V1.md#in-a-project), also across two modules with
+  `use type`; `check` no longer fails with `SPX-G173`. The interpreter runs
+  upcasts, inherited methods and `super` calls (#2974).
+
 ## Class methods call imported functions (2026-12-23)
 
 - In a Project, a class method may call a function of another module, also in

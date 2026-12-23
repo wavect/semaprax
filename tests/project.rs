@@ -93,6 +93,8 @@ mod backend_equivalence;
 mod borrowed_bytes_call_interpreter;
 #[path = "project/cache_fixture.rs"]
 mod cache_fixture;
+#[path = "project/class_inheritance.rs"]
+mod class_inheritance;
 #[path = "project/class_project.rs"]
 mod class_project;
 #[path = "project/command_argument_borrow.rs"]

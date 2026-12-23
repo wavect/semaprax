@@ -36,14 +36,38 @@ refuses a missing, forged, or redirected one with `SPX-G173`:
 | graph edges | authored method |
 | graph edges | retained method body |
 
-A class that extends another class is still refused in a Project, with or without
-imported calls.
-
 The declaration index and the declaration reconstruction compare declarations
 only; they see no call edges of plain functions or of methods. An imported
 call may also stand in the receiver (`.arg.0`) or an argument (`.arg.N`, from 1)
 of a method call, in a method or in a plain function. A type reference
 in a method uses the same paths as in a plain function (`function.<id>.param.N`).
+
+## Classes that extend a class
+
+The name of the parent is a type reference with the path `type.<id>.extends`. If
+another module declares the parent, it is an ordinary `type_reference` edge. An
+inherited member keeps the identity and the owner of the class that declares it.
+
+Three validators derive each class again from the authored declarations of all
+modules, and each refuses a graph that disagrees with `SPX-G173`:
+
+| Validator | Reads |
+| --- | --- |
+| declaration index | resolved modules |
+| declaration reconstruction | resolved modules |
+| retained declaration shapes | retained modules |
+
+They compare the parent, the members (those of the furthest ancestor first, with
+identity, name, position and type), the declared methods, and the method that each
+method call and each `super` call reaches. The linker has no sources. It requires
+that a class starts with exactly the members of its linked parent.
+
+A scalar Project may import a class with `use type`; it still refuses an imported
+record or variant. An importer must import every ancestor whose name it needs, so
+the class of a third module imports its parent and its grandparent. The importer
+keeps the signatures of the methods. If a contract or a body of an imported class
+may name something of its own module, the importer sees a placeholder body; the
+program always runs the body of the declaring module.
 
 ## Public API and command
 

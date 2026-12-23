@@ -2,8 +2,8 @@
 //! (`docs/PROJECT-TEST-CASES-V1.md`, "Declared inputs").
 //!
 //! The declared answers are the whole world of the test. No provider here, and
-//! no line of the generated C, can reach the operating system's files,
-//! environment, stdin or arguments. A path the test did not declare fails the
+//! no line of the generated C and no import of the generated WebAssembly, can
+//! reach the operating system's files, environment, stdin or arguments. A path the test did not declare fails the
 //! test by name, and writes are kept in memory for the `@expect_…` checks.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -325,7 +325,7 @@ pub enum TestOutcome {
     },
     FuelExhausted,
     CallDepthExceeded,
-    /// The native process ended without a report.
+    /// The compiled test ended without a report.
     Stopped(String),
 }
 
@@ -352,7 +352,7 @@ impl TestOutcome {
             }
             Self::FuelExhausted => "exceeded its step budget".to_owned(),
             Self::CallDepthExceeded => "exceeded the call-depth bound".to_owned(),
-            Self::Stopped(detail) => format!("the native test stopped: {detail}"),
+            Self::Stopped(detail) => format!("the compiled test stopped: {detail}"),
         }
     }
 }
@@ -559,17 +559,54 @@ fn guard(message: String) -> Diagnostic {
     Diagnostic::io("SPX-F105", message)
 }
 
+fn identity(program: &ResolvedProgram, test: &DeclaredTest) -> Result<DeclarationId, Diagnostic> {
+    let mut functions = program.functions.iter().map(|function| &function.id);
+    functions
+        .find(|id| id.as_str() == test.stable_id)
+        .cloned()
+        .ok_or_else(|| guard(format!("test `{}` is not in the program", test.stable_id)))
+}
+
+/// Emit a Core Wasm module that runs `test` on its declared inputs, which are
+/// its data segments. [`wasm_runner`] prints the report [`compiled_run`] reads.
+pub fn emit_wasm(program: &ResolvedProgram, test: &DeclaredTest) -> Result<Vec<u8>, Diagnostic> {
+    admit(program)?;
+    for (used, what) in [
+        (
+            crate::list_ops::resolved_program_uses_list(program),
+            "`List`",
+        ),
+        (crate::wasm::program_uses_box(program), "`Box`"),
+        (crate::wasm::program_uses_vec(program), "`Vec`"),
+    ] {
+        if used {
+            return Err(Diagnostic::io(
+                "SPX-F118",
+                format!("`semaprax test --target wasm` does not cover {what}"),
+            )
+            .with_help("run these tests with `--target native` or on the interpreter"));
+        }
+    }
+    let id = identity(program, test)?;
+    // The lowering reserves its scratch locals by permit.
+    let mut program = program.clone();
+    program.permits = EFFECTS.map(str::to_owned).to_vec();
+    program.permits.sort();
+    crate::wasm::emit_declared_test(&program, &id, &test.inputs)
+}
+
+/// The JavaScript that runs a module from [`emit_wasm`]. It takes the module's
+/// path as its argument. The byte, text and collection runtime is the browser
+/// package's; the runner has no import for a host input.
+pub fn wasm_runner() -> String {
+    crate::wasm::declared_io::runner()
+}
+
 /// Emit a program whose `main` runs `test` on its declared inputs and prints
-/// the report [`native_run`] reads.
+/// the report [`compiled_run`] reads.
 pub fn emit_native(program: &ResolvedProgram, test: &DeclaredTest) -> Result<String, Diagnostic> {
     admit(program)?;
-    let id = program
-        .functions
-        .iter()
-        .map(|function| &function.id)
-        .find(|id: &&DeclarationId| id.as_str() == test.stable_id)
-        .ok_or_else(|| guard(format!("test `{}` is not in the program", test.stable_id)))?
-        .clone();
+    let id = identity(program, test)?;
     let mut program = std::borrow::Cow::Borrowed(program);
     if program.entrypoint != id {
         program.to_mut().entrypoint = id;
@@ -577,9 +614,9 @@ pub fn emit_native(program: &ResolvedProgram, test: &DeclaredTest) -> Result<Str
     crate::codegen::emit_hir_c_with_declared_inputs(&program, &test.inputs)
 }
 
-/// Read the report of a program from [`emit_native`]. `ending` describes how
+/// Read the report of a test from [`emit_native`] or [`emit_wasm`]. `ending` describes how
 /// the process ended when it printed no complete report.
-pub fn native_run(report: &[u8], ending: &str) -> TestRun {
+pub fn compiled_run(report: &[u8], ending: &str) -> TestRun {
     parse_report(report).unwrap_or_else(|| TestRun {
         outcome: TestOutcome::Stopped(ending.to_owned()),
         stdout: Vec::new(),
@@ -604,6 +641,27 @@ fn parse_report(report: &[u8]) -> Option<TestRun> {
                 outcome = Some(TestOutcome::Undeclared(
                     String::from_utf8_lossy(&hex(path)?).into_owned(),
                 ))
+            }
+            // Wasm gives the statuses of its globals, then of the call depth.
+            ["status", numbers @ ..] => {
+                let numbers: Vec<i32> = numbers.iter().flat_map(|text| text.parse()).collect();
+                let [status, depth, markers @ ..] = numbers.as_slice() else {
+                    return None;
+                };
+                let markers = <[i32; 4]>::try_from(markers).ok()?.map(|code| code as u32);
+                outcome = Some(if *depth != 0 {
+                    TestOutcome::CallDepthExceeded
+                } else {
+                    let (domain, code) = crate::wasm::declared_io::failure(*status, markers)?;
+                    TestOutcome::LanguageFailure {
+                        domain: domain.to_owned(),
+                        code,
+                    }
+                })
+            }
+            // Native reports the call depth as a status, the interpreter apart.
+            ["failed", crate::codegen::CALL_DEPTH_STATUS_DOMAIN, _] => {
+                outcome = Some(TestOutcome::CallDepthExceeded)
             }
             ["failed", domain, code] => {
                 outcome = Some(TestOutcome::LanguageFailure {

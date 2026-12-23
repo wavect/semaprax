@@ -24,6 +24,8 @@ pub(super) struct CommandPlan {
     http_post: bool,
     pub(super) budget: Option<HostedCommandBudget>,
     pub(super) publication_policy: Option<HostedPublicationPolicy>,
+    /// The inputs a test declares, which this module answers itself.
+    pub(super) declared: Option<super::declared_io::Image>,
 }
 
 pub(super) fn prepare(
@@ -80,6 +82,7 @@ pub(super) fn prepare(
     Ok(CommandPlan {
         budget: None,
         publication_policy: None,
+        declared: None,
         function_id: function.id.clone(),
         wasm_export: super::data_exports::raw_symbol(command_id),
         operation_profile,
@@ -103,6 +106,27 @@ pub fn emit_line_command_frames(
     plan.budget = Some(budget.clone());
     plan.publication_policy = Some(*policy);
     super::aggregate::emit_language_command_io(program, &plan)
+}
+
+/// Emit the test `test_id` with `inputs` in the module. The caller has checked
+/// that these inputs answer every host operation of `program`.
+pub(crate) fn emit_declared_test(
+    program: &ResolvedProgram,
+    test_id: &DeclarationId,
+    inputs: &crate::declared_inputs::DeclaredInputs,
+) -> Result<Vec<u8>, Diagnostic> {
+    super::aggregate::emit_language_command_io(
+        program,
+        &CommandPlan {
+            budget: None,
+            publication_policy: None,
+            declared: Some(super::declared_io::Image::new(inputs)),
+            function_id: test_id.clone(),
+            wasm_export: super::declared_io::TEST_EXPORT.to_owned(),
+            operation_profile: crate::command_io_ops::CommandOperationProfile::EnvironmentV1,
+            http_post: false,
+        },
+    )
 }
 
 impl CommandPlan {
@@ -137,19 +161,21 @@ impl CommandPlan {
     }
 
     pub(super) fn is_filesystem_command(&self) -> bool {
-        matches!(
-            self.operation_profile,
-            crate::command_io_ops::CommandOperationProfile::FilesystemV1
-                | crate::command_io_ops::CommandOperationProfile::FilesystemV2
-                | crate::command_io_ops::CommandOperationProfile::FilesystemV3
-        )
+        self.declared.is_some()
+            || matches!(
+                self.operation_profile,
+                crate::command_io_ops::CommandOperationProfile::FilesystemV1
+                    | crate::command_io_ops::CommandOperationProfile::FilesystemV2
+                    | crate::command_io_ops::CommandOperationProfile::FilesystemV3
+            )
     }
     pub(super) fn is_filesystem_v2(&self) -> bool {
-        matches!(
-            self.operation_profile,
-            crate::command_io_ops::CommandOperationProfile::FilesystemV2
-                | crate::command_io_ops::CommandOperationProfile::FilesystemV3
-        )
+        self.declared.is_some()
+            || matches!(
+                self.operation_profile,
+                crate::command_io_ops::CommandOperationProfile::FilesystemV2
+                    | crate::command_io_ops::CommandOperationProfile::FilesystemV3
+            )
     }
 
     pub(super) fn is_filesystem_v3(&self) -> bool {
@@ -171,7 +197,9 @@ impl CommandPlan {
     /// Command imports, plus the network imports appended after them for the
     /// network profile only.
     pub(super) fn import_count(&self) -> u32 {
-        if self.is_process_command() {
+        if self.declared.is_some() {
+            super::declared_io::FUNCTIONS
+        } else if self.is_process_command() {
             IMPORT_COUNT + super::environment_io::IMPORT_COUNT + super::process_io::IMPORT_COUNT
         } else if self.is_network_command() {
             IMPORT_COUNT + super::network_io::IMPORT_COUNT

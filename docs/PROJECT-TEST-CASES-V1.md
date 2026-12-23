@@ -150,7 +150,9 @@ Design and rules:
   module's `permit`. The runner has no provider for the real files,
   environment, stdin or arguments: the interpreter reads a map in memory, and
   the generated C holds the text as constants and calls no function that opens
-  a file or reads the environment. A path is never looked up on disk.
+  a file or reads the environment. The Wasm module holds it as data segments and
+  imports no function for files, environment, stdin or arguments. A path is
+  never looked up on disk.
 - **Nothing is read silently.** A test that uses arguments, stdin or the
   environment without declaring it is `SPX-P131`. A read of another file fails
   the test: ``read the undeclared file "b.txt"; add `@given_file("b.txt", "…")` to
@@ -172,8 +174,13 @@ Design and rules:
 `semaprax test <file.spx>` runs every case of one file. In a Project, once one
 function of the test module declares inputs, `main` and all its cases run on
 declared inputs only, so none of them needs, or gets, real access. Both accept
-`--target native`, which compiles one program for each test, and give equal
-results. The Project's profile still decides which effects its modules may
+`--target native` and `--target wasm`, which compile one program for each test,
+and give equal results. Wasm tests run in Node, found on `PATH`, without the
+caller's environment; the native time limits apply to them. `--target wasm` runs
+a Project's tests the same way when none declares inputs; a test there that needs
+arguments, stdin or the environment is then `SPX-P131`. A program
+with a `Vec`, `Box` or `List` is refused there with `SPX-F118`; run its tests on
+another engine. The Project's profile still decides which effects its modules may
 permit; a `source-command.v1` Project needs no native target for such a test.
 Projects with `--case`, `--affected-by`, `--coverage` or `--list`, and the
 larger source-command profiles, answer `SPX-F118`.
@@ -184,8 +191,33 @@ with `target`, `passed`, and `tests`; each test has `stable_id`, `name`,
 `fuel_exhausted`, `call_depth_exceeded` or `stopped`), `result`, `failure`,
 `stdout`, `stderr` and the written `files`.
 
-A clock is not covered, because no built-in operation reads one. The semantic
-graph does not record these attributes. For the host's own checks, a
+The attributes are part of the test's text wherever the compiler shows it. `fmt`
+keeps them and their order. The semantic graph lists
+them in source order under `test_inputs`, with `"authority":"none"`: `tests`
+has one `function` identity with its `attributes`, each an `attribute` name and
+its `values`. A module without them keeps its graph bytes. Checked HIR does not
+carry them, because they change no meaning outside `semaprax test`, and so the
+Project graph, which is built from it, does not list them. `semaprax doc` shows
+them in the signature and as the `Test inputs` fact.
+
+### A given clock
+
+No built-in operation reads a clock yet, so there is no attribute for one. When
+`clock.read` (#2946) exists, `@given_clock` attaches in the same way:
+
+- The attribute lists the readings a test gets, in order, and needs
+  `clock.read` in the test's `uses`. It grants nothing.
+- A test that uses `clock.read` without it is `SPX-P131`, like stdin and the
+  arguments. The real clock is never the fallback.
+- The readings are constants on every engine: a list for the interpreter, an
+  array in the C program, a data segment in Wasm. No engine calls or imports a
+  clock. A read after the last reading fails the test by name.
+- The attribute kind goes into the one list in `src/ast/test_inputs.rs`, from
+  which the parser, `fmt`, the graph and `doc` take it.
+
+Until then `@given_clock` is an unknown attribute and a syntax error.
+
+For the host's own checks, a
 [file allowlist](HOSTED-COMMAND-BUDGETS-V1.md) narrows real reads, and
 `--record` replays them.
 

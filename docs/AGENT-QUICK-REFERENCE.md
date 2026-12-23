@@ -767,7 +767,7 @@ build with `--manifest-path semaprax.toml --target native --output app`.
 Fake inputs for a test, between its `@id` and `fn`: `@given_file("p", "t")`,
 `@given_env("N", "v")`, `@given_stdin("t")`, `@given_args("a")`,
 `@expect_stdout("t")`, `@expect_stderr("t")`, `@expect_file("p", "t")`. Run
-`semaprax test <file.spx|project> [--target native]`
+`semaprax test <file.spx|project> [--target native|wasm]`
 ([declared inputs](PROJECT-TEST-CASES-V1.md#declared-inputs)).
 
 ASCII patterns: `[dependencies]` `std.pattern = "^0.1.0"`, `owned-data-api.v1`;

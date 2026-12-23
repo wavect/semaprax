@@ -422,6 +422,21 @@ impl Parser {
         if self.returns_parenthesized(index) {
             return true;
         }
+        // `return ?name` returns a typed hole. A bare `?` stays the postfix
+        // operator of a value named `return`.
+        if let (Some(word), Some(question), Some(name)) = (
+            self.tokens.get(index),
+            self.tokens.get(index + 1),
+            self.tokens.get(index + 2),
+        ) {
+            if matches!(&word.kind, TokenKind::Ident(word) if word == "return")
+                && question.kind == TokenKind::Question
+                && question.span.end == name.span.start
+                && matches!(&name.kind, TokenKind::Ident(name) if !matches!(name.as_str(), "as" | "with"))
+            {
+                return true;
+            }
+        }
         matches!(self.tokens.get(index).map(|token| &token.kind), Some(TokenKind::Ident(name)) if name == "return")
             && matches!(
                 self.tokens.get(index + 1).map(|token| &token.kind),

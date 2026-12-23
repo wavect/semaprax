@@ -184,9 +184,6 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
         CommandId::Check if matrix::selected(&args) => matrix::run(&args, host.is_some()),
         CommandId::Check if contract_verdict::selected(&args) => contract_verdict::run(&args),
         CommandId::Check if diagnostic_pages::selected(&args) => diagnostic_pages::run(&args),
-        CommandId::Check if diagnostic_pages::detail_selected(&args) => {
-            diagnostic_pages::detail_run(&args)
-        }
         CommandId::Check if doc_examples::selected(&args) => doc_examples::run(&args),
         CommandId::Check if lint::selected(&args) => lint::run(&args),
         CommandId::Check if project_overlay::selected(&args) => project_overlay::run(&args),

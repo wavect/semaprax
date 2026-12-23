@@ -94,3 +94,41 @@ fn lint_copies_reach_the_fatal_review_and_repair_routes() {
     assert_eq!(plan["manual"][0]["reason"], "requires_move");
     fs::remove_dir_all(root).unwrap();
 }
+
+/// SPX-LINT022: each copy the parser made for a text that is given away and
+/// read again, with the cheaper parameter where a function of the file takes it.
+#[test]
+fn lint_copies_report_a_text_that_is_given_away_and_read_again() {
+    let root = fixture();
+    let source = "module app.kept;\n\n@id(\"kept.take\")\nfn take(text: string) -> i64\n{\n    string_len(text)\n}\n\n@id(\"app.main\")\nfn main() -> i64\n{\n    let name = \"bob\";\n    let first = take(name);\n    let kept = name;\n    first + take(name) + string_len(kept)\n}\n";
+    let mut rows = lint_rows(&root, source);
+    let summary = rows.pop().unwrap();
+    assert_eq!(summary["status"], "verified", "{summary}");
+    let found: Vec<_> = rows
+        .iter()
+        .filter(|row| row["code"] == "SPX-LINT022")
+        .map(|row| {
+            (
+                row["location"]["line"].as_u64().unwrap(),
+                row["message"].as_str().unwrap().to_owned(),
+                row["help"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect();
+    let message = "`name` is copied here, because it is given away and read again later";
+    assert_eq!(
+        found,
+        [
+            (
+                13,
+                message.to_owned(),
+                "if `take` only reads the text, declare `text: borrow str`: the call `take(name)` then lends the text and nothing is copied".to_owned(),
+            ),
+            (
+                14,
+                message.to_owned(),
+                "the last use of `name` gives the text itself: give it away after the other reads, or keep the copy".to_owned(),
+            ),
+        ]
+    );
+}

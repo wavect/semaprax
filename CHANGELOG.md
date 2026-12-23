@@ -152,6 +152,18 @@
 - `SPX-LINT018` uses the declared measure instead of the text of the arguments, so
   it finds `f(i + 0 * i + 1 - 1)` under `decreases i`.
 
+## A text that is given away and read again is copied (2026-12-23)
+
+- Where a name the source spells as `string` gives its text away (a `string`
+  parameter of a function of the file, `+`, `vec_push`, a record field, a
+  `let` or an assignment) and is read or replaced later, the earlier use
+  passes `string_from_str(string_as_str(name))`. `fmt` prints the copy. In a
+  `while` loop a use of a name of outside is followed by itself.
+- Every such program was refused before (`SPX-O101`, `SPX-T252`); the last use
+  still gives the text itself, and accepted programs are unchanged.
+- `check --lint` reports each copy as `SPX-LINT022`.
+- `s += s;` and `let c = a + b;` followed by a read of `a` now verify.
+
 ## Newcomer forms from the fourth probe (2026-12-23)
 
 - A `match` item in which every arm has a value may stand before the next

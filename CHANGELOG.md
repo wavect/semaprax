@@ -1,3 +1,9 @@
+## Argument counts after an early loop exit (2026-12-23)
+
+- `args_len()` in a function whose loop uses `continue`, `break` or `return`
+  builds natively again. It failed with `SPX-B103` although `check` accepted the
+  program (#2973).
+
 ## Property test sampling (2026-12-23)
 
 - `semaprax properties` and the witness, targeted, guided and mutation searches

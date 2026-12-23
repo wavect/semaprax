@@ -140,7 +140,11 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                         self.line(&format!(
                             "spx_status = spx_host_args_len_v1(spx_ctx, &{temporary});"
                         ));
-                        self.emit_operation_failure_check()?;
+                        // `args_len` never fails, so the cleanup plan holds no
+                        // failure exit for it. Exact routing must not ask for one.
+                        if !self.exact_terminal_routes() {
+                            self.emit_operation_failure_check()?;
+                        }
                         CValue {
                             code: temporary,
                             ty: ResolvedType::Usize,

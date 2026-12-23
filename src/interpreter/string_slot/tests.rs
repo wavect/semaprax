@@ -41,6 +41,7 @@ fn slot_backing_is_the_same_allocation() {
         values: vec![Value::String("x".repeat(131_073))],
         capacity: 1,
         generation: 7,
+        place: None,
     });
     let Value::String(original) = &vector.values[0] else {
         unreachable!()

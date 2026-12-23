@@ -426,8 +426,10 @@ fn select(
     }
 }
 
-/// Refuse what the declared answers cannot serve, on both engines alike.
-fn admit(program: &ResolvedProgram) -> Result<(), Diagnostic> {
+/// Refuse what the declared answers cannot serve, on every engine alike. The
+/// result is whether any function reads the clock.
+fn admit(program: &ResolvedProgram) -> Result<bool, Diagnostic> {
+    let mut reads_clock = false;
     crate::hir::validate(program)?;
     if !program.interfaces.is_empty() {
         return Err(unsupported("interfaces and imports"));
@@ -438,6 +440,7 @@ fn admit(program: &ResolvedProgram) -> Result<(), Diagnostic> {
         pending.extend(function.requires.iter().chain(&function.ensures));
         while let Some(expression) = pending.pop() {
             if let ResolvedExprKind::HostCommandCall(call) = &expression.kind {
+                reads_clock |= call.operation == Operation::ClockRead;
                 if !matches!(
                     call.operation,
                     Operation::ArgsLen
@@ -467,7 +470,7 @@ fn admit(program: &ResolvedProgram) -> Result<(), Diagnostic> {
             );
         }
     }
-    Ok(())
+    Ok(reads_clock)
 }
 
 fn unsupported(what: &str) -> Diagnostic {
@@ -607,14 +610,16 @@ fn identity(program: &ResolvedProgram, test: &DeclaredTest) -> Result<Declaratio
 /// Emit a Core Wasm module that runs `test` on its declared inputs, which are
 /// its data segments. [`wasm_runner`] prints the report [`compiled_run`] reads.
 pub fn emit_wasm(program: &ResolvedProgram, test: &DeclaredTest) -> Result<Vec<u8>, Diagnostic> {
-    admit(program)?;
+    let reads_clock = admit(program)?;
     for (used, what) in [
-        (
-            crate::list_ops::resolved_program_uses_list(program),
-            "`List`",
-        ),
+        // The module holds every function, also those no test calls, and has
+        // none that gives the time.
+        (reads_clock, "`clock_read`"),
         (crate::wasm::program_uses_box(program), "`Box`"),
-        (crate::wasm::program_uses_vec(program), "`Vec`"),
+        (
+            crate::wasm::program_uses_owned_vec(program),
+            "a `Vec` of owned values, or `vec_sort_by`, `vec_unique_by` and `vec_update_field`",
+        ),
     ] {
         if used {
             return Err(Diagnostic::io(
@@ -697,7 +702,7 @@ fn parse_report(report: &[u8]) -> Option<TestRun> {
                 })
             }
             // Native reports the call depth as a status, the interpreter apart.
-            ["failed", crate::codegen::CALL_DEPTH_STATUS_DOMAIN, _] => {
+            ["failed", crate::codegen::CALL_DEPTH_STATUS_DOMAIN, "1"] => {
                 outcome = Some(TestOutcome::CallDepthExceeded)
             }
             ["failed", domain, code] => {

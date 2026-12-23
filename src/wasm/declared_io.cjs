@@ -8,8 +8,29 @@ const SPX_MAX = (1n << 63n) - 1n;
 const boundedLimit = (value, maximum, name) => name === "owned-collection-byte" ? maximum : 65536;
 const runtimeTagAllocator = () => ({ take: () => 1 });
 
+let memoryBytes;
+
 function unexpected() {
   throw new Error("the module called an unused scalar import");
+}
+
+// The web runtime does not bound how many vectors live at once; native storage
+// and the interpreter do.
+function boundVectors(env) {
+  let live = 0;
+  for (const version of ["", "_v2"]) {
+    const create = env[`spx_vec_with_capacity${version}`];
+    const drop = env[`spx_vec_drop${version}`];
+    env[`spx_vec_with_capacity${version}`] = (tag, capacity) => {
+      const handle = live < LAYOUT.vectors ? create(tag, capacity) : 0n;
+      if (handle !== 0n) live++;
+      return handle;
+    };
+    env[`spx_vec_drop${version}`] = handle => {
+      drop(handle);
+      live--;
+    };
+  }
 }
 
 function main(path) {
@@ -21,11 +42,13 @@ function main(path) {
   for (const name of ["spx_add", "spx_sub", "spx_mul", "spx_div", "spx_rem", "spx_neg", "spx_contract_fail"]) {
     env[name] = unexpected;
   }
+  boundVectors(env);
   const { exports } = new WebAssembly.Instance(module, { env });
-  const buffer = exports.memory.buffer;
-  OWNED_UTF8_MEMORY_BYTES = buffer.byteLength;
+  memoryBytes = () => exports.memory.buffer.byteLength;
   runtime.bind({ exports: { __spx_byte_memory: exports.memory } });
   const status = exports[LAYOUT.entry]();
+  // The memory can have grown, which detaches an earlier buffer.
+  const { buffer } = exports.memory;
 
   const view = new DataView(buffer);
   const word = address => view.getUint32(address, true);

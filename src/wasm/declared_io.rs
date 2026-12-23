@@ -184,6 +184,11 @@ impl Image {
         u8::try_from(end.div_ceil(PAGE)).expect("declared inputs are bounded")
     }
 
+    /// The first address behind all memory of the test.
+    pub(super) fn end(&self) -> u32 {
+        u32::from(self.pages()) * PAGE
+    }
+
     /// The data segments, after an optional one that the emitter has written.
     pub(super) fn data(&self, literals: Option<(u32, &[u8])>) -> Vec<u8> {
         let segments = [Some((0, &self.inputs[..])), Some((BASE, &self.files[..]))]
@@ -550,11 +555,12 @@ fn read_text(first: u32, text: u32) -> Vec<u8> {
 }
 
 /// `() -> i32`: run the test on a fresh instance. The result is stored in
-/// linear memory; output is published only after success.
-pub(super) fn wrapper(target: u32) -> Vec<u8> {
+/// linear memory; output is published only after success. `reset` comes first.
+pub(super) fn wrapper(target: u32, reset: &[u8]) -> Vec<u8> {
     const OUT: u32 = 0;
     const STATUS: u32 = 1;
     let mut body = Body::new(&[I32, I32]);
+    body.raw(reset);
     body.with(0x23, 0).i32(8).raw(&[0x6b]).set(OUT);
     body.get(OUT).with(0x24, 0);
     body.get(OUT).call(target).set(STATUS);
@@ -574,8 +580,8 @@ pub(super) fn wrapper(target: u32) -> Vec<u8> {
 /// package with the addresses of this module, then `declared_io.cjs`.
 pub(crate) fn runner() -> String {
     const LITERALS: &str = "const OWNED_UTF8_LITERAL_BASE = 196608;";
-    const MEMORY: &str = "const OWNED_UTF8_MEMORY_BYTES = 262144;";
-    let browser = include_str!("browser_runtime.js");
+    const MEMORY: &str = "OWNED_UTF8_MEMORY_BYTES";
+    let browser = super::owned_vec_web::splice(include_str!("browser_runtime.js"));
     let (_, runtime) = browser
         .split_once("function createByteDataRuntime(")
         .expect("the browser runtime has a byte runtime");
@@ -583,12 +589,15 @@ pub(crate) fn runner() -> String {
         .split_once("export const imports")
         .expect("the browser runtime exports its imports");
     // Literals and declared texts sit above the shadow stack, in a memory whose
-    // size depends on the test.
+    // size depends on the test and grows with its lists.
     let runtime = runtime
         .replacen(LITERALS, "const OWNED_UTF8_LITERAL_BASE = 131072;", 1)
-        .replacen(MEMORY, "", 1);
+        .replacen(&format!("const {MEMORY} = 262144;"), "", 1)
+        .replace(MEMORY, "memoryBytes()");
     format!(
-        "\"use strict\";\nconst LAYOUT = {{ entry: \"{TEST_EXPORT}\", count: {COUNT}, undeclared: {UNDECLARED}, result: {RESULT}, files: {FILES}, slot: {SLOT} }};\nlet OWNED_UTF8_MEMORY_BYTES = 0;\nfunction createByteDataRuntime({runtime}\n{}",
+        "\"use strict\";\nconst LAYOUT = {{ entry: \"{TEST_EXPORT}\", count: {COUNT}, undeclared: {UNDECLARED}, result: {RESULT}, files: {FILES}, slot: {SLOT}, vectors: {} }};\nfunction createByteDataRuntime({runtime}\n{}\n{}",
+        crate::vec_ops::MAX_LIVE,
+        super::owned_vec_web::RUNTIME,
         include_str!("declared_io.cjs")
     )
 }
@@ -614,7 +623,9 @@ pub(crate) fn failure(
         1..=8 => ("semaprax.arithmetic.v1", status),
         9..=10 => ("semaprax.contract.v1", status - 8),
         11..=12 => (crate::byte_ops::RANGE_STATUS_DOMAIN, status - 10),
+        13..=15 => (crate::vec_ops::STATUS_DOMAIN, status - 12),
         16 => (crate::byte_ops::SET_STATUS_DOMAIN, 1),
+        19..=20 => (crate::list_ops::STATUS_DOMAIN, crate::list_ops::LIMIT_CODE),
         21..=22 => ("semaprax.convert.v1", status - 20),
         23..=25 => ("semaprax.text.v1", status - 22),
         26..=29 => ("semaprax.map.v1", status - 25),

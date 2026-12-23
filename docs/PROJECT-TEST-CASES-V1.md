@@ -179,8 +179,10 @@ and give equal results. Wasm tests run in Node, found on `PATH`, without the
 caller's environment; the native time limits apply to them. `--target wasm` runs
 a Project's tests the same way when none declares inputs; a test there that needs
 arguments, stdin or the environment is then `SPX-P131`. A program
-with a `Vec`, `Box` or `List` is refused there with `SPX-F118`; run its tests on
-another engine. The Project's profile still decides which effects its modules may
+with a `Box`, a `Vec` whose elements own memory, `vec_sort_by`, `vec_unique_by` or
+`vec_update_field` is refused there with `SPX-F118`; run its tests on another
+engine. On every engine a run holds at most 64 vectors at once, and a list at most
+8,192 items; the test fails by status past either. The Project's profile still decides which effects its modules may
 permit; a `source-command.v1` Project needs no native target for such a test.
 Projects with `--case`, `--affected-by`, `--coverage` or `--list`, and the
 larger source-command profiles, answer `SPX-F118`.
@@ -206,7 +208,8 @@ No attribute declares a time yet, so a test that uses
 [`clock.read`](TEXT-TOOLKIT-V1.md#read-the-clock) is `SPX-P131`. A Rust runner
 supplies one fixed time with `declared_inputs::tests_at`: every test that uses
 `clock.read` then reads that number on both engines, and never the real clock.
-Projects do not admit `clock.read`;
+`--target wasm` refuses a program in which any function reads the clock, with
+`SPX-F118`. Projects do not admit `clock.read`;
 [pass the time in](TEXT-TOOLKIT-V1.md#time-in-a-project) instead. For the host's own checks, a
 [file allowlist](HOSTED-COMMAND-BUDGETS-V1.md) narrows real reads, and
 `--record` replays them.

@@ -171,7 +171,7 @@ impl Evaluator<'_> {
     }
 }
 
-/// Reconstruct only the existing finite Box/Vec tables. The envelope verifier
+/// Reconstruct only the existing finite Box/Vec/List tables. The envelope verifier
 /// independently compares schema, class, and retryability to this rendering.
 pub(super) fn rebuild_collection_status(
     domain: Option<&str>,
@@ -188,6 +188,7 @@ pub(super) fn rebuild_collection_status(
         ]
         .into_iter()
         .any(|known| code == u64::from(known)),
+        Some(crate::list_ops::STATUS_DOMAIN) => code == u64::from(crate::list_ops::LIMIT_CODE),
         _ => false,
     };
     if !admitted {

@@ -103,6 +103,19 @@
 - The SPX-B107 refusal of a selected Rust import now says that the Rust API
   index is missing.
 
+## Collections in Wasm tests (2026-12-23)
+
+- `semaprax test --target wasm` runs programs with a `List`, and with a `Vec` of
+  numbers, characters, booleans or records of them. `Box` and vectors of owned
+  values are still refused (#2994).
+- The interpreter fails a run that holds more than 64 vectors at once with
+  `semaprax.vec.v1` status 3, and a list of more than 8,192 items with
+  `semaprax.runtime.v1` status 2, as native programs do. It had allowed the
+  first and reported the second as an internal error (#2994).
+- `semaprax test --target wasm` refuses a program in which any function reads the
+  clock with `SPX-F118`. It had blamed a missing `clock.read` permit with
+  `SPX-H006` (#2994).
+
 ## Records that hold variants with payloads (2026-12-23)
 
 ## Statement `match` and Copy classes (2026-12-23)

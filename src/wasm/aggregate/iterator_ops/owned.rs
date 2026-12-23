@@ -1,5 +1,4 @@
 //! Versioned host calls for the `Iter<Bytes>` ownership transfer protocol.
-use super::super::{EXTENDED_VEC_IMPORT_COUNT, RECORD_VEC_IMPORT_COUNT, VEC_IMPORT_COUNT};
 use super::*;
 
 pub(super) const IMPORT_COUNT: u32 = 3;
@@ -22,19 +21,7 @@ pub(super) const fn record_import_names() -> [&'static str; RECORD_IMPORT_COUNT 
 }
 
 pub(super) fn import_base(program: &ResolvedProgram) -> u32 {
-    vec_import_base(program)
-        + VEC_IMPORT_COUNT
-        + if crate::wasm::vec_ops::program_uses_extended_vec(program) {
-            EXTENDED_VEC_IMPORT_COUNT
-        } else {
-            0
-        }
-        + if crate::wasm::vec_ops::program_uses_record_vec(program) {
-            RECORD_VEC_IMPORT_COUNT
-        } else {
-            0
-        }
-        + u32::from(crate::vec_ops::resolved_program_uses_sort(program))
+    vec_import_base(program) + super::super::vec_imports::program_count(program)
 }
 
 pub(super) fn record_import_base(program: &ResolvedProgram) -> u32 {

@@ -151,7 +151,7 @@ impl Evaluator<'_> {
             let item = std::mem::replace(&mut vector.values[iterator.cursor], Value::Bool(false));
             fields.insert(
                 hir::DeclarationId::compiler(hir::CompilerDeclaration::IterItem),
-                item,
+                self.live_vectors.take_out(item)?,
             );
             fields.insert(
                 hir::DeclarationId::compiler(hir::CompilerDeclaration::IterRest),

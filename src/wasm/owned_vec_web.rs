@@ -45,7 +45,7 @@ pub(super) const IMPORT_NAMES: [&str; 34] = [
     "spx_vec_clear",
 ];
 
-const RUNTIME: &str = include_str!("owned_vec_runtime.js");
+pub(super) const RUNTIME: &str = include_str!("owned_vec_runtime.js");
 
 /// `(marker, replacement)` pairs; each marker occurs once in the runtime.
 ///

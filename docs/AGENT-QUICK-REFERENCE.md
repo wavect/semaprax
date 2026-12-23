@@ -1354,12 +1354,12 @@ H006, 4096 loan points: extract admitted helpers; other causes differ.
 Test `main`: 0 succeeds; each `@id` fn test_<name>() -> i64 runs separately.
 In those, `assert(cond);` and `assert_eq(a, b);` return their position when
 false; end with `0`, then `fmt`. Elsewhere use `requires`/`ensures`.
-Failures: ID/outcome, clause/arguments, both compared values. Projects interpret; v26/v28
+Failures: ID/outcome, clause, both values. Projects interpret; v26/v28
 need authenticated native roots: `semaprax test <project> --target native`.
 [Bounds](PROJECT-NATIVE-TEST-V1.md); [cases](PROJECT-TEST-CASES-V1.md).
 
 Start with `help library` for the module index; exact lookup:
-`help library <module|name|stable-id>` (no fuzzy/prefix match).
+`help library <module|name|stable-id>` (exact only).
 Search: `help language find:<word>:0`, then pages.
 Use `help library all` only for an explicit full offline
 [catalog](STANDARD-LIBRARY-CATALOG.md) export. Import IDs/dependencies.
@@ -1372,9 +1372,7 @@ programs ([V28 limits](PROJECT-MANIFEST-V28.md)).
 
 `new <dir> --template stdin-stream-data`/`project-scaffold`: v27,
 `language-command-io.stream-data.v1`; main/command fn() -> i64.
-V27 admits immutable `borrow Vec<T>` for
-all eight Copy scalars
-(`i64`, `i32`, `u8`, `usize`, `char`, `f32`, `f64`, `bool`);
+V27 admits immutable `borrow Vec<T>` for all eight Copy scalars;
 pure `main`/test closures may interpret without
 authority, stdin provider, or command adapter. Web/Wasm/npm refuse v27.
 `stdin-stream-text` stays v25

@@ -260,6 +260,91 @@ fn command_policy_cli_argument_bytes_and_false_results_match() {
     }
 }
 
+/// `args_len` cannot fail, so the cleanup plan has no exit for a refused one.
+/// Owners of an inner block and of a call argument are live where it is refused.
+const COUNTED: &str = r#"
+module test.command_budget_exits;
+permit { process.args.read, process.stderr.write, process.stdin.read, process.stdout.write }
+@id("line.both")
+fn both(bytes: own Bytes, count: usize) -> usize { count + byte_len(bytes_as_slice(bytes)) }
+@id("line.run")
+fn run() -> bool uses { process.args.read, process.stdin.read, process.stdout.write } {
+    let owned = stdin_read();
+    let input = bytes_as_slice(owned);
+    let view = byte_range(input, 0usize, byte_len(input));
+    let mut seen = 0usize;
+    let mut i = 0;
+    while i < 4 {
+        i = i + 1;
+        if i == 2 { continue; } else { }
+        seen = seen + args_len();
+    }
+    let more = both(bytes_copy(view), if seen > 0usize {
+        let kept = bytes_copy(view);
+        let count = args_len();
+        count + byte_len(bytes_as_slice(kept))
+    } else { 0usize });
+    let out = stdout_append(view);
+    out == byte_len(view) && more == 8usize && seen == 6usize
+}
+@id("main") fn main() -> i64 { 0 }
+"#;
+
+#[test]
+fn command_policy_cli_counts_arguments_beside_an_early_loop_exit() {
+    let caps = "process.args.read,process.stdin.read,process.stdout.write";
+    // Three calls in the loop and one below the two owners.
+    for (maximum, status) in [(4, 0), (3, 2), (2, 2), (1, 2)] {
+        let p = json!({"schema":"semaprax.command-policy.v1","entry":"line.run",
+            "invocation":{"args":{"max":maximum}},"publication":{"total":8}});
+        for mode in [&[][..], &["--native"], &["--wasm"]] {
+            let flags = [mode, &["--", "x", "y"]].concat();
+            let out = invoke(COUNTED, &p.to_string(), caps, &flags, b"abc");
+            assert_eq!(
+                out.status.code(),
+                Some(status),
+                "{mode:?} {maximum} {out:?}"
+            );
+            let expected: (&[u8], &[u8]) = match status {
+                0 => (b"abc", b""),
+                _ => (b"", b"SEMAPRAX language command failed\n"),
+            };
+            assert_eq!((&out.stdout[..], &out.stderr[..]), expected, "{mode:?}");
+        }
+    }
+}
+
+/// A refused call releases what is live there, exactly once.
+#[test]
+fn a_refused_argument_count_releases_every_native_owner() {
+    use semaprax::hosted_interpreter::{CommandEffectLimits, EffectLimit};
+    if !crate::backend_tools::command_available("clang") {
+        return;
+    }
+    const COUNTER: &str = "#include <stdio.h>\n#include <stdlib.h>\nstatic long spx_test_live;\nstatic void spx_test_report(void) { fprintf(stderr, \"live %ld\\n\", spx_test_live); }\nstatic void *spx_test_malloc(size_t size) { static int once; if (!once) { once = 1; atexit(spx_test_report); } void *found = malloc(size); if (found) ++spx_test_live; return found; }\nstatic void spx_test_free(void *value) { if (value) --spx_test_live; free(value); }\n#define malloc spx_test_malloc\n#define free spx_test_free\n";
+    let program = semaprax::check(COUNTED, "counted.spx").unwrap();
+    let program = semaprax::hir::resolve(&program).unwrap();
+    for (maximum, status) in [(4, 0), (3, 2), (1, 2)] {
+        let mut limits = CommandEffectLimits::default();
+        limits.arguments_read = EffectLimit {
+            minimum: 0,
+            maximum: Some(maximum),
+        };
+        let c =
+            semaprax::codegen::emit_hir_c_with_line_command_budget(&program, "line.run", &limits)
+                .unwrap();
+        let c = format!("{COUNTER}{c}");
+        let binary = crate::backend::Binary::program("counted_exits", &c, Some("-O0"));
+        let mut command = binary.command();
+        command.args(["x", "y"]);
+        let (out, written) = piped_command::run(&mut command, b"abc");
+        written.unwrap();
+        assert_eq!(out.status.code(), Some(status), "{out:?}");
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(stderr.ends_with("live 0\n"), "{maximum}: {stderr}");
+    }
+}
+
 #[test]
 fn command_policy_cli_wasm_checks_binary_boundaries_and_host_configuration() {
     let p = json!({"schema":"semaprax.command-policy.v1","entry":"line.run"});

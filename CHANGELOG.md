@@ -1,3 +1,9 @@
+## Argument budgets after an early loop exit (2026-12-23)
+
+- `run --caps ... --policy ... --native` builds a command that calls
+  `args_len()` in a function whose loop uses `continue`, `break` or `return`. It
+  failed with `SPX-B103`. A refused call releases every live owner.
+
 ## Very large printed texts (2026-12-23)
 
 - A native program that prints a text over 128 KiB

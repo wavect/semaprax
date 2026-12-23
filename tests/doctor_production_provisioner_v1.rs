@@ -193,6 +193,7 @@ impl Sources {
                 read(repository, "src/cli_driver/lint/copies.rs"),
                 read(repository, "src/cli_driver/lint/effects.rs"),
                 read(repository, "src/cli_driver/lint/endless.rs"),
+                read(repository, "src/cli_driver/lint/measure.rs"),
                 read(repository, "src/cli_driver/lint/project.rs"),
                 read(repository, "src/cli_driver/lint/repair.rs"),
                 read(repository, "src/cli_driver/lint/repeats.rs"),

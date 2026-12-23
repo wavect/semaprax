@@ -789,7 +789,7 @@ macro_rules! hir_resolver_source_inventory {
             include_str!("../../../../../src/hir/declaration_index/owned_builtin.rs"),
             include_str!("../../../../../src/hir/declaration_index/projection.rs"),
             include_str!("../../../../../src/hir/type_reachability/nested_generic_function.rs"),
-            include_str!("../../../../../src/hir/workspace_link/compiler_prelude.rs"),
+            include_str!("../../../../../src/hir/workspace_link/command_generics.rs"), include_str!("../../../../../src/hir/workspace_link/compiler_prelude.rs"),
             include_str!(
                 "../../../../../src/hir/workspace_link/compiler_prelude/identity_constants/tests.rs"
             ),

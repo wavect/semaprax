@@ -113,6 +113,7 @@ pub(super) fn smaller(value: &Value, shift: u32) -> Option<Value> {
         Value::Int(n) => Value::Int(reduce(i128::from(*n))? as i64),
         Value::Int32(n) => Value::Int32(reduce(i128::from(*n))? as i32),
         Value::Uint8(n) => Value::Uint8(reduce(i128::from(*n))? as u8),
+        Value::Usize(n) => Value::Usize(reduce(i128::from(*n))? as u64),
         Value::Bool(true) if shift == 0 => Value::Bool(false),
         _ => return None,
     })

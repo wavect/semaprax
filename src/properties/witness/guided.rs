@@ -244,7 +244,7 @@ fn samples(domains: &[Domain<'_>], options: &PropertyTestOptions, index: usize) 
         let mut candidate: Vec<_> = domains
             .iter()
             .zip(&mut streams)
-            .map(|(d, s)| u128::from(next_sample(s)) % d.size())
+            .map(|(d, s)| u128::from(splitmix64(s)) % d.size())
             .collect();
         while !seen.insert(candidate.clone()) {
             candidate = product(domains, fallback);

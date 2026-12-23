@@ -1,5 +1,6 @@
 //! Deterministic, read-only Property-Test Generation v1.
 mod data;
+mod sampler;
 mod scalar_types;
 mod witness;
 use witness::Case;
@@ -448,6 +449,7 @@ enum Value {
     Int(i64),
     Int32(i32),
     Uint8(u8),
+    Usize(u64),
     Char(u32),
     Float32(f32),
     Float64(f64),
@@ -475,6 +477,7 @@ impl Value {
             Value::Int(value) => value.to_string(),
             Value::Int32(value) => format!("{value}i32"),
             Value::Uint8(value) => format!("{value}u8"),
+            Value::Usize(value) => format!("{value}usize"),
             Value::Char(value) => crate::format::canonical_char(*value),
             Value::Float32(value) => format!("{:08x}", value.to_bits()),
             Value::Float64(value) => format!("{:016x}", value.to_bits()),
@@ -1086,6 +1089,7 @@ enum InputKind {
     Int,
     Int32,
     Uint8,
+    Usize,
     Char,
     Float32,
     Float64,
@@ -1131,6 +1135,7 @@ impl InputKind {
             | InputKind::Float32
             | InputKind::Float64 => 11,
             InputKind::Uint8 => U8_LATTICE.len(),
+            InputKind::Usize => data::size_lattice_len(),
             InputKind::Bool => 2,
             InputKind::Text => data::text_lattice_len(),
             InputKind::List => data::list_lattice_len(),
@@ -1138,14 +1143,16 @@ impl InputKind {
     }
 }
 
+use sampler::{parameter_stream_seed, splitmix64};
 use scalar_types::{is_admitted_scalar, scalar_type_text};
 
 /// Deterministic per-kind candidate values. The first cases walk the fixed
-/// boundary lattice; later cases draw from the parameter's xorshift64* stream.
+/// boundary lattice; later cases draw from the parameter's splitmix64 stream.
 fn input_value(kind: InputKind, state: &mut u64, case_index: usize) -> Value {
     match kind {
         InputKind::Text => return data::text_value(state, case_index),
         InputKind::List => return data::list_value(state, case_index),
+        InputKind::Usize => return data::usize_value(state, case_index),
         _ => {}
     }
     if case_index < kind.lattice_len() {
@@ -1157,10 +1164,10 @@ fn input_value(kind: InputKind, state: &mut u64, case_index: usize) -> Value {
             InputKind::Float32 => Value::Float32(F32_LATTICE[case_index]),
             InputKind::Float64 => Value::Float64(F64_LATTICE[case_index]),
             InputKind::Bool => Value::Bool(case_index == 0),
-            InputKind::Text | InputKind::List => unreachable!("handled above"),
+            _ => unreachable!("handled above"),
         };
     }
-    let sample = next_sample(state);
+    let sample = splitmix64(state);
     match kind {
         InputKind::Int => Value::Int(sample as i64),
         InputKind::Int32 => Value::Int32(sample as i32),
@@ -1186,7 +1193,7 @@ fn input_value(kind: InputKind, state: &mut u64, case_index: usize) -> Value {
         }
         // Same construction at double precision with a 53-bit magnitude.
         InputKind::Float64 => {
-            let magnitude = ((sample & 0x000F_FFFF_FFFF_FFFF) as f64) / 9_007_199_254_740_992.0;
+            let magnitude = ((sample & 0x001F_FFFF_FFFF_FFFF) as f64) / 9_007_199_254_740_992.0;
             Value::Float64(if sample >> 63 == 1 {
                 -magnitude
             } else {
@@ -1194,32 +1201,8 @@ fn input_value(kind: InputKind, state: &mut u64, case_index: usize) -> Value {
             })
         }
         InputKind::Bool => Value::Bool(sample & 1 == 1),
-        InputKind::Text | InputKind::List => unreachable!("handled above"),
+        _ => unreachable!("handled above"),
     }
-}
-
-fn next_sample(state: &mut u64) -> u64 {
-    let mut x = *state;
-    x ^= x >> 12;
-    x ^= x >> 25;
-    x ^= x >> 27;
-    *state = x;
-    x.wrapping_mul(0x2545_F491_4F6C_DD1D)
-}
-
-fn splitmix64(state: &mut u64) -> u64 {
-    *state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
-    let mut z = *state;
-    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-    z ^ (z >> 31)
-}
-
-fn parameter_stream_seed(base: u64, function_index: usize, parameter_index: usize) -> u64 {
-    let mut state = base
-        ^ ((function_index as u64).wrapping_mul(0xA24B_AED4_963E_E407))
-        ^ ((parameter_index as u64).wrapping_mul(0x9FB2_1C65_1E98_DF25));
-    splitmix64(&mut state)
 }
 
 fn combine_binary(op: BinaryOp, left: Value, right: Value) -> Outcome {
@@ -1405,27 +1388,6 @@ fn main() -> i64
         assert_eq!(options.max_functions, 64);
         assert_eq!(options.max_bytes, 64 * 1024);
         assert_eq!(options.seed, DEFAULT_SEED);
-    }
-
-    #[test]
-    fn stream_seeds_are_stable_and_distinct() {
-        assert_eq!(
-            parameter_stream_seed(7, 3, 1),
-            parameter_stream_seed(7, 3, 1)
-        );
-        assert_ne!(
-            parameter_stream_seed(7, 3, 1),
-            parameter_stream_seed(7, 3, 2)
-        );
-        assert_ne!(
-            parameter_stream_seed(7, 1, 1),
-            parameter_stream_seed(7, 2, 1)
-        );
-        let mut first = parameter_stream_seed(DEFAULT_SEED, 0, 0);
-        let a = next_sample(&mut first);
-        let mut second = parameter_stream_seed(DEFAULT_SEED, 0, 0);
-        let b = next_sample(&mut second);
-        assert_eq!(a, b);
     }
 
     #[test]

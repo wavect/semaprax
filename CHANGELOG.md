@@ -1,3 +1,14 @@
+## Property test sampling (2026-12-23)
+
+- `semaprax properties` and the witness, targeted, guided and mutation searches
+  repeated each scalar sample after 8 draws. They now use splitmix64, so more
+  cases mean more inputs, and `f64` samples cover -1 to 1. **Reports whose cases
+  go beyond the fixed values change for the same seed**; the schemas do not
+  (#2972).
+- `string` and `usize` parameters are
+  [generated](docs/PROPERTY-TESTS-V1.md#text-and-lists) instead of deferred, and
+  so are functions that use a `usize` inside.
+
 ## Text and lists in property tests (2026-12-23)
 
 - `semaprax properties` [generates `borrow str` and `Vec<i64>`

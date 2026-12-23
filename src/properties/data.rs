@@ -93,6 +93,8 @@ fn is_list(ty: &Type) -> bool {
 /// The kind of input that a parameter takes, if one is generated for it.
 fn input_kind(param: &crate::ast::Param) -> Option<InputKind> {
     match (param.mode, &param.ty) {
+        (ParamMode::Value | ParamMode::Own, Type::String) => Some(InputKind::Text),
+        (ParamMode::Value, Type::Usize) => Some(InputKind::Usize),
         (ParamMode::Borrow, Type::Str) => Some(InputKind::Text),
         (ParamMode::Value | ParamMode::Own | ParamMode::Borrow, ty) if is_list(ty) => {
             Some(InputKind::List)
@@ -114,7 +116,9 @@ fn signature_is_admitted(function: &Function) -> bool {
     function.type_parameters.is_empty()
         && function.effects.is_empty()
         && function.params.iter().all(|p| input_kind(p).is_some())
-        && (is_admitted_scalar(result) || *result == Type::String || is_list(result))
+        && (is_admitted_scalar(result)
+            || matches!(result, Type::Usize | Type::String)
+            || is_list(result))
 }
 
 pub(super) fn parameter_type_text(param: &crate::ast::Param) -> String {
@@ -129,6 +133,7 @@ pub(super) fn result_type_text(ty: &Type) -> &'static str {
     match ty {
         Type::Str => "str",
         Type::String => "string",
+        Type::Usize => "usize",
         ty if is_list(ty) => "Vec<i64>",
         ty => scalar_type_text(ty),
     }
@@ -160,12 +165,31 @@ pub(super) const fn text_lattice_len() -> usize {
     TEXTS.len()
 }
 
+pub(super) const fn size_lattice_len() -> usize {
+    SIZES.len()
+}
+
 pub(super) const fn list_lattice_len() -> usize {
     LISTS.len()
 }
 
-/// Draws one text. It uses splitmix64 because the scalar sampler repeats
-/// after eight draws, less than one text takes; scalar reports keep it.
+/// Fixed sizes. Like [`I64_LATTICE`] they start with the smallest.
+const SIZES: [u64; 7] = [0, 1, 2, 3, u64::MAX, u64::MAX - 1, u64::MAX - 2];
+
+/// Draws one size. Every other sample is at most 18, because a size is mostly
+/// an index or a count and a full-range sample never hits one.
+pub(super) fn usize_value(state: &mut u64, case_index: usize) -> Value {
+    if let Some(size) = SIZES.get(case_index) {
+        return Value::Usize(*size);
+    }
+    let sample = splitmix64(state);
+    Value::Usize(if case_index % 2 == 1 {
+        sample % 19
+    } else {
+        sample
+    })
+}
+
 pub(super) fn text_value(state: &mut u64, case_index: usize) -> Value {
     if let Some(text) = TEXTS.get(case_index) {
         return Value::Text((*text).into());
@@ -200,6 +224,7 @@ fn argument(value: &Value) -> Option<ArgumentValue> {
         Value::Int(value) => ArgumentValue::Int(*value),
         Value::Int32(value) => ArgumentValue::Int32(*value),
         Value::Uint8(value) => ArgumentValue::Uint8(*value),
+        Value::Usize(value) => ArgumentValue::Usize(*value),
         Value::Char(value) => ArgumentValue::Char(*value),
         Value::Float32(value) => ArgumentValue::Float32(*value),
         Value::Float64(value) => ArgumentValue::Float64(*value),

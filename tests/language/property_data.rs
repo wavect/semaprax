@@ -5,6 +5,11 @@ use semaprax::properties::{generate, reduce_counterexample, PropertyTestOptions}
 use serde_json::Value;
 use sha2::{Digest as _, Sha256};
 
+/// The generator's own tests, run in this harness too.
+#[path = "../../src/properties/sampler.rs"]
+#[allow(dead_code)]
+mod sampler;
+
 const FUNCTIONS: &str = r#"
 @id("t.bytes")
 fn bytes(text: borrow str) -> i64
@@ -44,6 +49,23 @@ fn sampled(text: borrow str) -> i64
 {
     if str_contains(text, str"ab") { 3 } else { 0 }
 }
+
+@id("t.keep")
+fn keep(text: string, count: usize) -> string
+    requires count > 0usize
+    ensures string_len(result) < 3
+{
+    let mut out = text;
+    out += "!";
+    out
+}
+
+@id("t.fits")
+fn fits(count: usize) -> usize
+    ensures result < 4usize
+{
+    if count < 100usize { count + 1usize } else { count }
+}
 "#;
 
 const SCALARS: &str = r#"module t.p;
@@ -77,12 +99,14 @@ fn main() -> i64 { up(5) }
 "#;
 
 /// Function, reduced arguments and result.
-const FAILING: [(&str, &[&str], &str); 5] = [
+const FAILING: [(&str, &[&str], &str); 7] = [
     ("t.bytes", &["\"\u{e9}\""], "2"),
     ("t.total", &["[1, 2, 3]"], "6"),
     ("t.greet", &["\"a\u{672c}\""], "\"a\u{672c}!\""),
     ("t.comma", &["[]", "\",\"", "true"], "true"),
     ("t.sampled", &["\"ab\""], "3"),
+    ("t.keep", &["\"\u{e9}\"", "1usize"], "\"\u{e9}!\""),
+    ("t.fits", &["3usize"], "4usize"),
 ];
 
 fn module(functions: &str) -> String {
@@ -122,7 +146,11 @@ fn replay(functions: &str, id: &str, arguments: &[String]) -> String {
                 .map(|c| format!("\\u{{{:x}}}", c as u32))
                 .collect();
             lets += &format!("    let a{index} = \"{text}\";\n");
-            names.push(format!("string_as_str(a{index})"));
+            names.push(if id == "t.keep" {
+                format!("a{index}")
+            } else {
+                format!("string_as_str(a{index})")
+            });
         } else {
             let ty = if argument.starts_with('[') {
                 ": Vec<i64>"
@@ -281,7 +309,25 @@ fn a_scalar_function_may_use_text_and_lists_inside() {
     assert_eq!(entry(&source, "count")["discharged_cases"], 64);
 }
 
-/// Reports over scalar signatures keep their bytes from before text and lists.
+/// One residue in 64 is out of reach for a stream that repeats after 8 draws.
+#[test]
+fn sampled_scalars_reach_rare_values() {
+    let source = module(
+        "@id(\"t.rare\")\nfn rare(n: i64) -> bool\n    ensures result\n{\n    n % 64 != 37\n}\n",
+    );
+    for seed in 0..8 {
+        let options = PropertyTestOptions {
+            seed,
+            max_cases: 1024,
+            ..Default::default()
+        };
+        let report: Value = serde_json::from_str(&report(&source, &options)).unwrap();
+        let summary = &report["summary"];
+        assert_eq!(summary["functions_with_counterexamples"], 1, "{seed}");
+    }
+}
+
+/// Reports over scalar signatures change only with the generator.
 #[test]
 fn scalar_reports_keep_their_bytes() {
     let source = SCALARS;
@@ -298,7 +344,7 @@ fn scalar_reports_keep_their_bytes() {
             "{:x}",
             semaprax::digest_hex::LowerHex(Sha256::digest(stable.as_bytes()))
         ),
-        "0fa816b28866e29fbb895a0ae6cf7d570977bb6bcfe08447edfa992fedf8e6e1",
+        "4dcf1c77c29a785c8740d65eb6c49b8460792574ca1eefbdad8cadb0edd969f3",
         "{stable}"
     );
 }

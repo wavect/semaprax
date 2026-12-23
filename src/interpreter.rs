@@ -4301,6 +4301,10 @@ impl Evaluator<'_> {
                         bytes: Arc::<[u8]>::from(inner.as_bytes()).into(),
                     })
                 }
+                // Only a generated property case passes owned text.
+                (ResolvedType::String, ArgumentValue::BorrowedStr(inner)) => {
+                    Value::String(inner.clone())
+                }
                 (ResolvedType::SliceU8, ArgumentValue::BorrowedSlice(inner)) => {
                     Value::BorrowedSlice(BorrowedSliceValue::whole(
                         param.id.clone(),

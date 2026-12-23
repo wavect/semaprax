@@ -231,7 +231,7 @@ pub fn reduce_targeted(
                         let offset = match i {
                             0 => 0,
                             1 => width - 1,
-                            _ => u128::from(next_sample(stream)) % width,
+                            _ => u128::from(splitmix64(stream)) % width,
                         };
                         Value::Int((i128::from(r.min) + offset as i128) as i64)
                     } else {

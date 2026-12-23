@@ -34,6 +34,9 @@
 
 - `return -1;`, `return -x;` and `return (a, b);` work again inside loops. They
   were read as a subtraction or a call and failed with `SPX-T202` or `SPX-T203`.
+- The final `if … else` or `match` of a function may [return from one
+  arm](docs/ACYCLIC-GUARD-RETURNS-V1.md#mixed-arms-in-the-final-value) and give
+  its value in another: `match n { 1 => { return 1; }, _ => 2, }`.
 
 
 ## Printing in web packages (2026-12-23)

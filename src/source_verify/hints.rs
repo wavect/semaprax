@@ -1079,7 +1079,7 @@ pub(super) fn equality_types_help(
 pub(super) fn moved_resource_help(ty: &Type, name: &str) -> String {
     match ty {
         Type::String => format!(
-            "owning calls consume `string`; if an application helper only reads the text, change its parameter to `borrow str` and pass `string_as_str({name})` before the first move; otherwise, provide a distinct owned string at each consuming call"
+            "owning calls consume `string`; if an application helper only reads the text, change its parameter to `borrow str` and pass `string_as_str({name})` before the first move; otherwise, provide a distinct owned string at each consuming call: `string_from_str(string_as_str({name}))` is a copy"
         ),
         Type::Bytes => {
             "`own` parameters consume `Bytes`; pass `bytes_as_slice(name)` to a `borrow \

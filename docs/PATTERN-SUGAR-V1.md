@@ -17,6 +17,7 @@ admits. Canonical text prints the explicit form.
 ## Rules
 
 - `loop` is a loop only before `{`. It has no value; `break` leaves it.
+  A variable named `loop` keeps its other uses, such as `loop[2]`.
 - A statement `if let` may omit `else` and its branch values; a branch value of
   any type is discarded. Where a value is required, every branch must end with
   one (`SPX-P203`); none is invented.

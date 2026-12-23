@@ -237,6 +237,25 @@
   `use type`; `check` no longer fails with `SPX-G173`. The interpreter runs
   upcasts, inherited methods and `super` calls (#2974).
 
+## Printing programs with record invariants (2026-12-23)
+
+- `run` on the interpreter admits a program that prints and declares a record with
+  `requires` clauses; it no longer fails with `SPX-F102`.
+
+## Printing from the default web package (2026-12-23)
+
+- `build --target web` builds a file that permits only output. The page shows
+  what it printed, and [`output()`](docs/PRINTLN-V1.md#engines) returns the bytes
+  of the last call. Vectors, maps and static text work, and no profile is
+  needed.
+
+## A text joined with a reading of itself (2026-12-23)
+
+- `s += s.to_string();` and `s = s + string_slice(s, 0, 1);` work: the operands
+  that read `s` [are bound first](docs/STRING-PLUS-V1.md#ownership). `s += s`
+  stays `SPX-O101`. A variable named `loop` can be indexed where a statement or
+  the value of a block starts (#2975).
+
 ## Map updates as statements (2026-12-23)
 
 - `map_set(m, k, v);`, `map_insert(m, k, v);` and `map_remove(m, k);` assign a

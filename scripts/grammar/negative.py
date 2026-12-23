@@ -20,6 +20,7 @@ import tempfile
 
 import check
 import gbnf_reader
+import test_grammar
 
 ROOT = check.HERE.parents[1]
 
@@ -61,15 +62,26 @@ def main(compiler):
         return gbnf_reader.recognize(productions, empty, source) is not None
 
     rng = random.Random(3009)
-    small = [p for p in paths if p.stat().st_size <= 8192 and not parse_error(compiler, p)]
     counts = collections.Counter()
-    for path in paths:
-        if parse_error(compiler, path):
+    for name in sorted(test_grammar.INVALID):
+        if parse_error(compiler, ROOT / name):
             counts["committed", "broken"] += 1
-            counts["committed", "refused"] += refused(path.read_text())
+            counts["committed", "refused"] += refused((ROOT / name).read_text())
+    small = [
+        p
+        for p in paths
+        if p.stat().st_size <= 8192 and str(p.relative_to(ROOT)) not in test_grammar.INVALID
+    ]
+    rng.shuffle(small)
+    taken = 0
     with tempfile.TemporaryDirectory(dir=ROOT / "target") as directory:
         copy = pathlib.Path(directory) / "mutant.spx"
-        for path in rng.sample(small, 200):
+        for path in small:
+            if taken == 200:
+                break
+            if parse_error(compiler, path):
+                continue
+            taken += 1
             for kind, source in mutants(path.read_text(), words, rng):
                 copy.write_text(source)
                 counts[kind, "made"] += 1
@@ -81,6 +93,8 @@ def main(compiler):
                 counts[kind, "refused"] += hit
                 counts["code", code] += 1
                 counts["admitted", code] += not hit
+                if not hit:
+                    print(f"admitted {code} {kind} {path.relative_to(ROOT)}", file=sys.stderr)
     for kind in ("committed", "delete", "swap"):
         broken, hit = counts[kind, "broken"], counts[kind, "refused"]
         share = 100 * hit / broken if broken else 0

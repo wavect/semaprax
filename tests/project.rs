@@ -93,6 +93,8 @@ mod backend_equivalence;
 mod borrowed_bytes_call_interpreter;
 #[path = "project/cache_fixture.rs"]
 mod cache_fixture;
+#[path = "project/class_inheritance.rs"]
+mod class_inheritance;
 #[path = "project/class_project.rs"]
 mod class_project;
 #[path = "project/command_argument_borrow.rs"]
@@ -238,6 +240,8 @@ mod ri13_m3;
 mod scaffold;
 #[path = "project/scaffold_cli.rs"]
 mod scaffold_cli;
+#[path = "project/scalar_web_records.rs"]
+mod scalar_web_records;
 #[path = "project/scalar_wit_interface.rs"]
 mod scalar_wit_interface;
 #[path = "project/semantic_cache.rs"]
@@ -266,6 +270,8 @@ mod standard_library;
 mod std_mem;
 #[path = "project/test_coverage.rs"]
 mod test_coverage;
+#[path = "project/type_imports.rs"]
+mod type_imports;
 #[path = "project/v10_recipe_consumer.rs"]
 mod v10_recipe_consumer;
 #[path = "project/v1_ci_contract.rs"]

@@ -11,6 +11,7 @@
 mod builder_bytes_report;
 mod callee_inventory;
 mod checked_value_retention;
+mod class_shapes;
 #[cfg(test)]
 mod cold_canonical;
 #[path = "workspace_graph/import_validation.rs"]
@@ -500,6 +501,15 @@ struct ValidatedWorkspaceHir {
     declarations: BTreeMap<String, WorkspaceDeclarationFact>,
     shared_prelude_ids: BTreeSet<&'static str>,
 }
+/// `types` alone cannot state the parent of a class.
+#[derive(Clone, Debug, Eq, PartialEq)]
+enum LinkFact {
+    Invariant(Box<hir::ResolvedFunction>),
+    Parent {
+        class: hir::DeclarationId,
+        parent: hir::DeclarationId,
+    },
+}
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct WorkspaceDeclarationFact {
     kind: hir::DeclarationKind,
@@ -524,9 +534,9 @@ struct WorkspaceResolvedModule {
     types: Retained<hir::ResolvedTypeDeclaration>,
     interfaces: Vec<hir::ResolvedInterface>,
     functions: Retained<hir::ResolvedFunction>,
-    /// Synthesized invariant functions of this module's records. Only linking
-    /// reads them; every projection keeps the authored inventory alone.
-    invariants: Vec<hir::ResolvedFunction>,
+    /// What linking needs and no projection shows. One list, so that a module
+    /// without such facts costs the graph builder nothing.
+    link_facts: Vec<LinkFact>,
     function_templates: Retained<hir::ResolvedFunctionTemplate>,
     function_instances: Vec<hir::ResolvedFunctionInstance>,
     signature_types: BTreeMap<String, (hir::DeclarationKind, hir::TypeFacts)>,
@@ -550,7 +560,30 @@ struct WorkspaceResolvedModule {
 }
 impl WorkspaceResolvedModule {
     fn linked_functions(&self) -> impl Iterator<Item = &hir::ResolvedFunction> {
-        self.functions.iter().chain(&self.invariants)
+        self.functions.iter().chain(self.invariants())
+    }
+
+    /// The synthesized invariant functions of this module's records.
+    fn invariants(&self) -> impl Iterator<Item = &hir::ResolvedFunction> {
+        self.link_facts.iter().filter_map(|fact| match fact {
+            LinkFact::Invariant(function) => Some(function.as_ref()),
+            LinkFact::Parent { .. } => None,
+        })
+    }
+
+    /// Each class of this module that extends another one, with its parent.
+    fn class_parents(&self) -> impl Iterator<Item = (&hir::DeclarationId, &hir::DeclarationId)> {
+        self.link_facts.iter().filter_map(|fact| match fact {
+            LinkFact::Parent { class, parent } => Some((class, parent)),
+            LinkFact::Invariant(_) => None,
+        })
+    }
+
+    fn class_parent(&self, class: &hir::DeclarationId) -> Option<&hir::DeclarationId> {
+        let mut parents = self.class_parents();
+        parents
+            .find(|(child, _)| *child == class)
+            .map(|(_, parent)| parent)
     }
 }
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -1287,16 +1320,14 @@ impl WorkspaceGraphBuild {
         if self.edges.iter().any(|edge| {
             reachable_paths.contains(edge.caller_path.as_str())
                 && edge.kind == "type_import"
+                && !self.imports_scalar_type(profile, edge)
                 && !((profile == crate::project::ProjectProfile::UsefulDataV1)
                     && self.hir.modules.iter().any(|module| {
                         module.path == edge.caller_path
                             && retained_validation::useful_data_v1_dependency_fallback(module)
                     }))
         }) {
-            return Err(vec![graph_error(
-                "SPX-G172",
-                "workspace scalar linker does not admit `use type` imports",
-            )]);
+            return Err(vec![type_import_refusal()]);
         }
 
         // Native Rust callbacks are the only interface the scalar Project
@@ -1486,6 +1517,7 @@ impl WorkspaceGraphBuild {
         } else {
             owned_generics::RetainedScalarParts {
                 types,
+                class_parents: BTreeMap::new(),
                 function_templates: Vec::new(),
                 function_instances: Vec::new(),
             }
@@ -1770,7 +1802,7 @@ impl WorkspaceGraphBuild {
                     &self.hir.declarations,
                     &functions,
                     closure,
-                    base.types.clone(),
+                    &base.types,
                 )?;
                 natives.link(
                     module,
@@ -2341,6 +2373,7 @@ impl WorkspaceGraphBuild {
         if !retained_validation::project_type_imports_admitted(profile)
             && self.edges.iter().any(|edge| {
                 edge.kind == "type_import"
+                    && !self.imports_scalar_type(profile, edge)
                     && !(profile == crate::project::ProjectProfile::UsefulDataV1
                         && self.hir.modules.iter().any(|module| {
                             module.path == edge.caller_path
@@ -2348,12 +2381,65 @@ impl WorkspaceGraphBuild {
                         }))
             })
         {
-            return Err(vec![graph_error(
-                "SPX-G172",
-                "workspace scalar linker does not admit `use type` imports",
-            )]);
+            return Err(vec![type_import_refusal()]);
         }
         Ok(())
+    }
+
+    /// The scalar linker keeps every type of a reachable module, so another
+    /// module may name a class, and a record or variant that is Copy throughout.
+    fn imports_scalar_type(
+        &self,
+        profile: crate::project::ProjectProfile,
+        edge: &WorkspaceEdge,
+    ) -> bool {
+        use hir::ResolvedTypeDeclarationKind as Kind;
+        let declared = |id: &str| {
+            let mut types = self.hir.modules.iter().flat_map(|module| &module.types);
+            types.find(|item| item.id.as_str() == id)
+        };
+        let Some(target) = declared(&edge.target) else {
+            return false;
+        };
+        if profile != crate::project::ProjectProfile::ScalarV1 {
+            return false;
+        }
+        if matches!(target.kind, Kind::Class { .. }) {
+            return true;
+        }
+        let mut seen = BTreeSet::from([target.id.as_str()]);
+        let mut pending = vec![target];
+        while let Some(declaration) = pending.pop() {
+            if !declaration.type_parameters.is_empty() {
+                return false;
+            }
+            let fields = match &declaration.kind {
+                Kind::Record { fields } | Kind::Class { fields, .. } => fields.iter().collect(),
+                Kind::Variant { cases } => cases
+                    .iter()
+                    .flat_map(|case| &case.fields)
+                    .collect::<Vec<_>>(),
+                Kind::Resource { .. } => return false,
+            };
+            for field in fields {
+                match &field.ty {
+                    hir::ResolvedType::Nominal {
+                        declaration,
+                        arguments,
+                    } if arguments.is_empty() => {
+                        let Some(nested) = declared(declaration.as_str()) else {
+                            return false;
+                        };
+                        if seen.insert(nested.id.as_str()) {
+                            pending.push(nested);
+                        }
+                    }
+                    ty if hir::is_scalar_resolved_type(ty) => {}
+                    _ => return false,
+                }
+            }
+        }
+        true
     }
 
     fn validate_entire_scalar_workspace(
@@ -4350,7 +4436,8 @@ fn build_resolved_core_current(
     )?;
     staged!(
         RetainedFacts,
-        validate_retained_declaration_shapes(&modules, &declarations)
+        class_shapes::verify_retained(programs, &modules)
+            .and_then(|()| validate_retained_declaration_shapes(&modules, &declarations))
     )?;
     let owned_module_paths = staged!(
         CoreDirectories,
@@ -5105,6 +5192,17 @@ fn resolve_type_id(module: &str, name: &str, programs: &[Program]) -> Option<Str
         .map(|item| crate::bounded_output::budgeted_clone(&item.persistent_id))
 }
 
+const SCALAR_TYPE_IMPORT_HELP: &str =
+    "a scalar Project imports classes, and records and variants whose members are Copy scalars or such types; keep a type with another member in its own module, or select a profile for owned data";
+
+fn type_import_refusal() -> Diagnostic {
+    graph_error(
+        "SPX-G172",
+        "workspace scalar linker does not admit `use type` imports",
+    )
+    .with_help(SCALAR_TYPE_IMPORT_HELP)
+}
+
 fn validate_imported_type(
     caller: &Program,
     module_use: &ModuleUse,
@@ -5162,9 +5260,10 @@ fn exposed_types_are_directly_imported(
     let admitted = match &declaration.kind {
         TypeDeclarationKind::Resource { .. } => return false,
         TypeDeclarationKind::Record { fields } | TypeDeclarationKind::Class { fields, .. } => {
-            fields.iter().all(|field| {
+            let members = fields.iter().map(|field| &field.ty);
+            members.chain(&declaration.extends).all(|ty| {
                 exposed_type_reference_is_directly_imported(
-                    caller, module, &field.ty, authored, programs, visiting,
+                    caller, module, ty, authored, programs, visiting,
                 )
             })
         }
@@ -5252,9 +5351,10 @@ fn type_is_admitted(
     let valid = match &declaration.kind {
         TypeDeclarationKind::Resource { .. } => return false,
         TypeDeclarationKind::Record { fields } | TypeDeclarationKind::Class { fields, .. } => {
-            fields.iter().all(|field| {
-                type_reference_is_admitted(module, &field.ty, authored, programs, visiting)
-            })
+            let members = fields.iter().map(|field| &field.ty);
+            members
+                .chain(&declaration.extends)
+                .all(|ty| type_reference_is_admitted(module, ty, authored, programs, visiting))
         }
         TypeDeclarationKind::Variant { cases } => {
             cases.iter().flat_map(|case| &case.fields).all(|field| {
@@ -5332,6 +5432,7 @@ fn workspace_declaration_facts(
 ) -> Result<BTreeMap<String, WorkspaceDeclarationFact>, Vec<Diagnostic>> {
     let authored = index_authored(programs)?;
     let facts = reconstruct_workspace_declaration_facts(modules, programs, &authored)?;
+    class_shapes::verify_retained(programs, retained_modules)?;
     validate_retained_declaration_shapes(retained_modules, &facts)?;
     Ok(facts)
 }
@@ -5377,6 +5478,7 @@ fn reconstruct_workspace_declaration_facts_with_authority(
             .find(|program| program.module == *module)
             .expect("resolved workspace module belongs to authenticated source");
         invariant_functions::verify(source, resolved)?;
+        class_shapes::verify(source, programs, resolved)?;
         let expected_module_compiler = prelude_binding::expected_module_declaration_facts(
             source,
             programs,
@@ -5567,7 +5669,14 @@ fn validate_retained_declaration_shapes(
                 }
                 hir::ResolvedTypeDeclarationKind::Record { fields }
                 | hir::ResolvedTypeDeclarationKind::Class { fields, .. } => {
-                    for field in fields {
+                    // An ancestor owns the inherited prefix, which
+                    // `class_shapes::verify_retained` compares.
+                    let mut types = modules.iter().flat_map(|module| module.types.iter());
+                    let inherited = module
+                        .class_parent(&declaration.id)
+                        .and_then(|parent| types.find(|item| item.id == *parent))
+                        .map_or(0, hir::ResolvedTypeDeclaration::member_count);
+                    for field in fields.iter().skip(inherited) {
                         require_retained_shape_fact(
                             facts,
                             module,

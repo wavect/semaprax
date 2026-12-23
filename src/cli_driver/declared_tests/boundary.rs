@@ -1,69 +1,77 @@
-//! `semaprax test <file.spx> --boundary-answers`: the tests of one file on
-//! boundary answers in place of the ones they declare.
+//! `semaprax test <file|project> --boundary-answers`: the tests on boundary
+//! answers in place of the ones they declare.
 use super::*;
-use semaprax::declared_inputs::boundary::{self, Ending};
+use cli::execution::ExecutionInput;
+use semaprax::declared_inputs::boundary::{self, BoundaryRun, Ending};
 
-fn usage(message: &str) -> u8 {
-    eprintln!(
-        "{message}\nusage: semaprax test <file.spx> --boundary-answers [--max-steps N] [--json]"
-    );
-    2
+const OPTION: &str = "--boundary-answers";
+
+/// A run, and the failing expression or contract, already located.
+type Located = (BoundaryRun, String);
+
+/// Run `tests` on the interpreter and locate each failure with `detail`.
+pub(crate) fn located(
+    program: &ResolvedProgram,
+    tests: &[DeclaredTest],
+    options: &ExecutionOptions,
+    detail: impl Fn(&interpreter::FailureDetail) -> String,
+) -> Result<Vec<Located>, Vec<Diagnostic>> {
+    let steps = options.max_steps.unwrap_or(interpreter::DEFAULT_MAX_STEPS);
+    let runs = boundary::run(program, tests, steps)?;
+    let locate = |run: BoundaryRun| {
+        let text = run.detail.as_ref().map(&detail).unwrap_or_default();
+        (run, text)
+    };
+    Ok(runs.into_iter().map(locate).collect())
 }
 
 pub(super) fn run_boundary(args: &[String]) -> Result<(), u8> {
-    let (mut path, mut steps, mut json, mut flag) = (None, None, false, false);
-    let mut rest = args.iter();
-    while let Some(argument) = rest.next() {
-        let repeated = match argument.as_str() {
-            "--boundary-answers" => std::mem::replace(&mut flag, true),
-            "--json" => std::mem::replace(&mut json, true),
-            "--max-steps" => {
-                let number = rest
-                    .next()
-                    .and_then(|text| text.parse().ok())
-                    .filter(|number: &usize| (1..=interpreter::MAX_STEPS_LIMIT).contains(number))
-                    .ok_or_else(|| {
-                        usage(&format!(
-                            "test option `--max-steps` requires an integer between 1 and {}",
-                            interpreter::MAX_STEPS_LIMIT
-                        ))
-                    })?;
-                steps.replace(number).is_some()
-            }
-            option if option.starts_with('-') => {
-                return Err(usage(&format!(
-                    "test option {} does not go with `--boundary-answers`",
-                    terminal_field(option)
-                )))
-            }
-            source => path.replace(Path::new(source)).is_some(),
-        };
-        if repeated {
-            return Err(usage(&format!(
-                "{} is given twice",
-                terminal_field(argument)
-            )));
-        }
+    let mut rest = args.to_vec();
+    if let Some(index) = rest.iter().position(|argument| argument == OPTION) {
+        rest.remove(index);
     }
-    let path = path
-        .filter(|path| path.is_file())
-        .ok_or_else(|| usage("name one source file"))?;
-    let (program, text) = source_execution::checked_with_text(path, json)?;
-    let tests = declared_inputs::tests(&program, false).map_err(|errors| report(&errors, json))?;
-    let resolved = hir::resolve(&program).map_err(|errors| report(&errors, json))?;
-    let steps = steps.unwrap_or(interpreter::DEFAULT_MAX_STEPS);
-    let runs = boundary::run(&resolved, &tests, steps).map_err(|errors| report(&errors, json))?;
+    let options = cli::execution::parse_test(&rest)?;
+    if options.summary
+        || options.coverage
+        || options.max_bytes.is_some()
+        || options.native_test.is_some()
+        || options.test_selection.is_some()
+    {
+        eprintln!(
+            "`{OPTION}` runs all tests on the interpreter and takes only --max-steps and --json"
+        );
+        return Err(2);
+    }
+    let runs = match &options.input {
+        ExecutionInput::Source(path) => source(path, &options)?,
+        ExecutionInput::Project(path) => cli::project_runtime::boundary_answers(path, &options)?,
+    };
     if runs.is_empty() {
-        eprintln!("no test of this file declares an input with `@given_…`");
+        eprintln!("no test here declares an input with `@given_…`");
         return Err(1);
     }
-    let count = |ending: Ending| runs.iter().filter(|run| run.ending == ending).count();
+    publish(&runs, options.json)
+}
+
+fn source(path: &Path, options: &ExecutionOptions) -> Result<Vec<Located>, u8> {
+    let refuse = |errors: Vec<Diagnostic>| report(&errors, options.json);
+    let (program, text) = source_execution::checked_with_text(path, options.json)?;
+    let tests = declared_inputs::tests(&program, false).map_err(refuse)?;
+    let resolved = hir::resolve(&program).map_err(refuse)?;
+    located(&resolved, &tests, options, |detail| {
+        contract_detail::single_file(path, &text, Some(detail))
+    })
+    .map_err(refuse)
+}
+
+fn publish(runs: &[Located], json: bool) -> Result<(), u8> {
+    let count = |ending: Ending| runs.iter().filter(|(run, _)| run.ending == ending).count();
     let [returned, refused, failed] =
         [Ending::Returned, Ending::Refused, Ending::Failed].map(count);
     if json {
         let rows: Vec<_> = runs
             .iter()
-            .map(|run| {
+            .map(|(run, _)| {
                 serde_json::json!({
                     "stable_id": run.stable_id,
                     "input": run.input.text(),
@@ -87,7 +95,7 @@ pub(super) fn run_boundary(args: &[String]) -> Result<(), u8> {
             })
         );
     } else {
-        for run in &runs {
+        for (run, detail) in runs {
             println!(
                 "boundary {} {}, {} {} ({} bytes): {}",
                 run.ending.text(),
@@ -98,10 +106,7 @@ pub(super) fn run_boundary(args: &[String]) -> Result<(), u8> {
                 terminal_field(&run.text())
             );
             if run.ending == Ending::Failed {
-                print!(
-                    "{}",
-                    contract_detail::single_file(path, &text, run.detail.as_ref())
-                );
+                print!("{detail}");
             }
         }
         println!("boundary answers: {returned} returned, {refused} refused, {failed} failed");

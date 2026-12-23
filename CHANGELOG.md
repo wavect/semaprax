@@ -7,6 +7,22 @@
   `return` with no help line; it now names `return 42;` and the tail
   expression.
 
+## Laws over several calls in a source file (2026-12-23)
+
+- `@id("add.commutes") law commutes(a: i64, b: i64) { add(a, b) == add(b, a) }`
+  states a fact with named inputs and an optional `requires` guard.
+  `semaprax properties` samples it, and `semaprax test` fails when a sample is
+  false or none decides it. No solver sees it yet. See
+  [File laws](docs/FILE-LAWS-V1.md) (#3013).
+
+## A budget on a generic instance on every engine (2026-12-23)
+
+- The interpreter and Core Wasm ignored a command budget that names a generic
+  instance; native C11 applied it. All three now fail a positive minimum. A
+  Project of a command profile still refuses a generic declaration with
+  `SPX-G172`; the [manifest documentation](docs/PROJECT-MANIFEST-V4.md) said
+  otherwise (#3000).
+
 ## Help lines that name the function (2026-12-23)
 
 - `m.len()` on a `Map` whose type the source spells is `map_len` (#3019).
@@ -33,7 +49,7 @@
 
 ## Boundary answers for tests with declared inputs (2026-12-23)
 
-- `semaprax test <file.spx> --boundary-answers` runs each test with an empty, a
+- `semaprax test <file.spx|project> --boundary-answers` runs each test with an empty, a
   largest, a missing and a non-UTF-8 answer in place of each declared input, and
   reports each run as `returned`, `refused` or `failed`. See
   [boundary answers](docs/PROJECT-TEST-CASES-V1.md#boundary-answers) (#3014).
@@ -48,6 +64,16 @@
   calls and makes more than the list keeps fails instead of being judged on a part
   (#3016).
 
+## Skill install; a line on each channel (2026-12-23)
+
+- `semaprax skills install [<dir>]` writes the language skill to
+  `.claude/skills/semaprax/SKILL.md` and a section to `AGENTS.md`, only between
+  its markers, and prints `created`, `updated` or `unchanged` for each file. An
+  unmanaged skill file is refused. See
+  [installed guidance](docs/INSTALLED-AGENT-GUIDANCE-V1.md) (#3018).
+- A `main` that calls both `eprintln` and `println` on one path is admitted;
+  it was `SPX-T269` while each alone worked (#3018).
+
 ## Unneeded effects in call chains and permits (2026-12-23)
 
 - `SPX-LINT019` also reports `clock.read`, `main`, an effect that a whole call chain
@@ -56,12 +82,15 @@
 
 ## Policy runs name what they deny (2026-12-23)
 
-- `run --policy` on the interpreter accepts a module that permits only some of
-  the four command effects. Another permit is refused by name, and `--native`
-  and `--wasm` name the missing permits (#3016).
+- `run --policy` accepts a module that permits only some of the four command
+  effects, also with `--native` and `--wasm`. Another permit is refused by name
+  (#3016).
 - A run that its policy denies prints the effect and its limit below
   `SEMAPRAX language command failed`, not only in the `--json` receipt. See
   [Hosted Command Budgets v1](docs/HOSTED-COMMAND-BUDGETS-V1.md).
+- `semaprax test <project> --against <project>` compares two versions of a
+  Project. `--json` adds `counts` and the `operation` of each differing call; its
+  fields are [documented](docs/PROJECT-TEST-CASES-V1.md#compare-two-versions).
 - `semaprax test --against` sees standard streams and arguments again; since the
   addition of call expectations it recorded files and the environment only. It
   compares each of several declared answers as its own case.
@@ -308,7 +337,9 @@
   For an unknown function a prefix match now ranks above a name found by edit
   distance, so `total` suggests `total_of` and not `totem`. In a Project,
   `check` also suggests a near name that only another module declares, with
-  its import. The first help line is unchanged.
+  its import. An unknown value is answered with the nearest binding and its
+  type, and a suggested variant case lists its fields. The first help line is
+  unchanged.
 - `semaprax check <file> --type-detail [--json]` writes under each type
   mismatch (`SPX-T103`, `SPX-T205`, `SPX-T210`, `SPX-T211`, `SPX-T232`) every
   step that set the expected type, then the bindings and functions of that

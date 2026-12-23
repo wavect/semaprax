@@ -56,6 +56,7 @@ pub(super) fn normalize(tokens: Vec<Token>) -> (Vec<Token>, bool) {
             tokens: &tokens,
             layout,
             moved: false,
+            deep: false,
         };
         rewrite.copy(0, tokens.len(), 0);
         (rewrite.output, rewrite.moved)
@@ -161,6 +162,8 @@ struct Rewrite<'a> {
     renamed: BTreeMap<usize, Rename>,
     output: Vec<Token>,
     moved: bool,
+    /// Whether a chain went beyond the bound.
+    deep: bool,
 }
 
 impl Rewrite<'_> {
@@ -189,10 +192,12 @@ impl Rewrite<'_> {
     }
 
     /// Copy `start..end`, moving the rest of a block into the arm that goes on.
+    /// The block of a chain beyond the bound keeps its form as a whole: `check`
+    /// refuses it, and `fmt` must not write a nesting the parser refuses.
     fn copy(&mut self, start: usize, end: usize, depth: usize) {
         let mut index = start;
-        while index < end {
-            let plan = (depth < MAX_CHAIN && self.word(index) == Some("let"))
+        while index < end && !self.deep {
+            let plan = (self.word(index) == Some("let"))
                 .then(|| self.plan(index))
                 .flatten();
             let Some(plan) = plan else {
@@ -200,6 +205,11 @@ impl Rewrite<'_> {
                 index += 1;
                 continue;
             };
+            if depth == MAX_CHAIN {
+                self.deep = true;
+                return;
+            }
+            let (moved, length) = (self.moved, self.output.len());
             self.moved = true;
             let Plan {
                 choice,
@@ -228,6 +238,13 @@ impl Rewrite<'_> {
                 // comments of the moved code.
                 self.copy(arm.1, semicolon - 1, depth + 1);
                 self.push(TokenKind::RBrace, tail);
+            }
+            if self.deep && depth == 0 {
+                self.deep = false;
+                self.moved = moved;
+                self.output.truncate(length);
+                self.renamed.clear();
+                (index..close).for_each(|token| self.copy_token(token));
             }
             index = close;
         }

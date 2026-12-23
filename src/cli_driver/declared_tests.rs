@@ -4,9 +4,10 @@ use super::*;
 use cli::execution::{ExecutionOptions, NativeTestLimits};
 use semaprax::declared_inputs::{self, DeclaredTest, TestOutcome, TestRun};
 use semaprax::hir::ResolvedProgram;
+use semaprax::properties::{sample_laws, LawSample};
 
 #[path = "declared_tests/boundary.rs"]
-mod boundary;
+pub(crate) mod boundary;
 
 type Mode = fn(&[String]) -> Result<(), u8>;
 
@@ -135,13 +136,25 @@ fn node(module: &Path) -> std::process::Command {
     command
 }
 
-/// `semaprax test <file.spx>`: every `test_` case of one file.
+/// `semaprax test <file.spx>`: every `test_` case and, on the interpreter,
+/// every law of one file.
 pub(super) fn run_source(path: &Path, options: &ExecutionOptions) -> Result<(), u8> {
     let (program, text) = source_execution::checked_with_text(path, options.json)?;
     let tests =
         declared_inputs::tests(&program, false).map_err(|errors| report(&errors, options.json))?;
-    if tests.is_empty() {
-        eprintln!("this file has no `fn test_<name>() -> i64` with an explicit `@id`");
+    let mut laws = Vec::new();
+    let declares_laws = program.functions.iter().any(|function| function.is_law());
+    if options.native_test.is_none() {
+        laws = sample_laws(&program, &[]);
+    } else if declares_laws {
+        eprintln!("note: the laws of this file are sampled only without --target");
+    }
+    if tests.is_empty() && laws.is_empty() {
+        if !declares_laws {
+            eprintln!(
+                "this file has no `fn test_<name>() -> i64` with an explicit `@id` and no `law`"
+            );
+        }
         return Err(1);
     }
     let resolved = hir::resolve(&program).map_err(|errors| report(&errors, options.json))?;
@@ -158,11 +171,55 @@ pub(super) fn run_source(path: &Path, options: &ExecutionOptions) -> Result<(), 
         |detail| contract_detail::single_file(path, &text, Some(detail)),
     )
     .map_err(|errors| report(&errors, options.json))?;
-    publish(&finished, options)
+    publish(&finished, &laws, options)
+}
+
+/// Print what the laws showed and return the command's status. With `--json`
+/// stdout belongs to the caller's report, so the lines go to stderr.
+pub(crate) fn publish_laws(laws: &[LawSample], options: &ExecutionOptions) -> Result<(), u8> {
+    let (failed, held, failures) = laws_text(laws);
+    if laws.is_empty() {
+        // Nothing to print.
+    } else if options.json {
+        eprint!("{held}{failures}");
+    } else if options.summary {
+        println!("laws {} passed {failed} failed", laws.len() - failed);
+    } else {
+        print!("{held}");
+        eprint!("{failures}");
+    }
+    if failed == 0 {
+        Ok(())
+    } else {
+        Err(1)
+    }
+}
+
+/// The number of failed laws, the lines of the others and the lines of those.
+pub(crate) fn laws_text(laws: &[LawSample]) -> (usize, String, String) {
+    let (mut failed, mut held, mut failures) = (0, String::new(), String::new());
+    for law in laws {
+        match law.failure() {
+            None => held.push_str(&format!("{}\n", law.held_text())),
+            Some(failure) => {
+                failed += 1;
+                failures.push_str(&format!("failed {}: {failure}\n", law.stable_id()));
+            }
+        }
+    }
+    if failed != 0 {
+        failures.push_str(&format!("laws failed: {failed} of {}\n", laws.len()));
+    }
+    (failed, held, failures)
 }
 
 /// Print the result of all tests and return the command's status.
-pub(crate) fn publish(finished: &[Finished], options: &ExecutionOptions) -> Result<(), u8> {
+pub(crate) fn publish(
+    finished: &[Finished],
+    laws: &[LawSample],
+    options: &ExecutionOptions,
+) -> Result<(), u8> {
+    let laws_held = laws.iter().all(|law| law.failure().is_none());
     let target = match options.native_test {
         None => "interpreter",
         Some(limits) if limits.wasm => "wasm",
@@ -228,7 +285,7 @@ pub(crate) fn publish(finished: &[Finished], options: &ExecutionOptions) -> Resu
         let mut report = serde_json::json!({
             "schema": "semaprax.declared-input-tests.v1",
             "target": target,
-            "passed": failed == 0 && incomplete.is_empty(),
+            "passed": failed == 0 && incomplete.is_empty() && laws_held,
             "tests": tests,
         });
         if !incomplete.is_empty() {
@@ -241,7 +298,12 @@ pub(crate) fn publish(finished: &[Finished], options: &ExecutionOptions) -> Resu
             });
             report["incomplete"] = rows.collect();
         }
+        if !laws.is_empty() {
+            report["laws"] = laws.iter().map(LawSample::json).collect();
+        }
         println!("{report}");
+    } else if finished.is_empty() {
+        // The file has only laws.
     } else if options.summary {
         println!(
             "suite {} passed {failed} failed {skipped} skipped",
@@ -275,7 +337,13 @@ pub(crate) fn publish(finished: &[Finished], options: &ExecutionOptions) -> Resu
             eprintln!("tests failed: {failed} of {}", finished.len());
         }
     }
-    if failed == 0 && incomplete.is_empty() {
+    // The JSON report above holds the laws.
+    let laws_passed = if options.json {
+        laws_held
+    } else {
+        publish_laws(laws, options).is_ok()
+    };
+    if failed == 0 && incomplete.is_empty() && laws_passed {
         Ok(())
     } else {
         Err(1)

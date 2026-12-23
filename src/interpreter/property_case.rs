@@ -46,6 +46,11 @@ impl Cases {
             .map(Self)
     }
 
+    /// The functions of a Project program, where imports are resolved.
+    pub(crate) fn linked(program: &hir::ResolvedProgram) -> Self {
+        Self(program.clone())
+    }
+
     /// The functions that either source profile of `run` admits.
     fn admitted(&self) -> BTreeMap<&str, &ResolvedFunction> {
         let mut admitted = BTreeMap::new();

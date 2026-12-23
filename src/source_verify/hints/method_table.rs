@@ -5,6 +5,8 @@
 //! function", and before a nearest-name guess such as `string_len` for
 //! `text_lines`.
 
+mod literal_push;
+
 /// What the method is called on.
 #[derive(Clone, Copy, Eq, PartialEq)]
 pub(super) enum Receiver {
@@ -291,6 +293,7 @@ pub(in crate::source_verify) fn settle(
     program: &dyn crate::ast::program_source::ProgramSource,
     diagnostics: &mut Vec<crate::diagnostic::Diagnostic>,
 ) {
+    literal_push::refuse(program, diagnostics);
     drop_cascades(program, diagnostics);
     // A vector parameter without a mode is refused once, as `SPX-O001` with
     // its form; the reads of that parameter are not refused again.

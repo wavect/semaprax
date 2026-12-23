@@ -1007,10 +1007,10 @@ fn main() -> i64
 
 A list of Copy scalars is a `Vec<T>`, and every `vec_*` call spells `T`.
 Borrowing needs a named carrier: `let values = make();` then
-`vec_len<T>(values)`, not `vec_len<T>(make())` (`SPX-O118`). To grow, start with
-`let mut v = vec_with_capacity<T>(n);`; `vec_push<T>`, `vec_set<T>` and
-`vec_clear<T>` return the next vector. A push beyond capacity fails at run time
-(`vec_reserve_exact<T>(v, additional)` grows). Move the finished vector into an
+`vec_len<T>(values)`, not `vec_len<T>(make())` (`SPX-O118`). `v.push(x);` on a
+`let mut v` makes room, up to 8192 elements; `vec_push<T>`, `vec_set<T>` and
+`vec_clear<T>` return the next vector, and `vec_push<T>` beyond capacity fails
+(`vec_reserve_exact<T>(v, n)` grows). Move the finished vector into an
 immutable binding before traversing it.
 
 `vec_sort<T>(values)` consumes and returns a Copy-scalar vector in ascending

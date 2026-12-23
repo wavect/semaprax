@@ -12,10 +12,13 @@
 //!
 //! Slot and flag numbers are inventory. They only order the leaves of one
 //! acquisition, where they are the declaration order that the plan uses too.
-//! If two vectors contradict each other, no common order exists; rule 2 then
-//! decides between the owners concerned.
+//!
+//! Two vectors can contradict each other: a join sorts the variants that are
+//! live there, so the same two owners go the other way behind it. Such a
+//! function has no common order and none is chosen for it. Each refusal then
+//! has its own, in which the nearest complete exit vector decides.
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
 
 use super::{
     BlockId, CleanupPlace, CleanupPlan, CleanupTerminator, CleanupTransition, EdgeId,
@@ -47,8 +50,78 @@ impl CleanupPlan {
     }
 
     /// Every owned leaf once, in the order in which such a refusal releases the
-    /// live ones. The liveness flags skip the others.
-    pub(crate) fn unplanned_release_order(&self) -> Vec<FinalizeAction> {
+    /// live ones; the liveness flags skip the others. `None` if vectors of the
+    /// plan contradict each other, see `unplanned_release_order_at`.
+    pub(crate) fn unplanned_release_order(&self) -> Option<Vec<FinalizeAction>> {
+        let boundaries = (self.lexical_control.iter())
+            .flat_map(|control| &control.execution_boundaries)
+            .map(|boundary| &boundary.finalize_in_order);
+        let exits = self.exits.iter().map(|exit| &exit.finalize_in_order);
+        self.release_order(exits.chain(boundaries))
+    }
+
+    /// The same for a refusal of the expression `site` alone, where the plan
+    /// has no common order. `None` if no transition of the plan names `site`.
+    pub(crate) fn unplanned_release_order_at(
+        &self,
+        site: &ExpressionId,
+        resume: Option<BlockId>,
+    ) -> Option<Vec<FinalizeAction>> {
+        let block = self.blocks_forward().into_iter().find(|block| {
+            let block = &self.blocks[*block];
+            self.lexical_block_in_context(resume, block.id)
+                && (block.transitions.iter()).any(|transition| names(transition, site))
+        })?;
+        let nearest = self.nearest_complete_exit(block);
+        self.release_order(nearest.map(|exit| &exit.finalize_in_order).into_iter())
+    }
+
+    /// The exit whose vector lists all owners and is fewest joins, then fewest
+    /// blocks away from `start`, in either direction. Only a join reorders
+    /// owners, so without one in between the vector's order holds at `start`.
+    fn nearest_complete_exit(&self, start: usize) -> Option<&ExitTarget> {
+        let mut into = vec![Vec::new(); self.blocks.len()];
+        for block in 0..self.blocks.len() {
+            for next in self.successors(block) {
+                into[next].push(block);
+            }
+        }
+        let mut seen = vec![false; self.blocks.len()];
+        let mut open = BinaryHeap::from([Reverse((0usize, 0usize, false, start))]);
+        while let Some(Reverse((joins, steps, _, block))) = open.pop() {
+            if std::mem::replace(&mut seen[block], true) {
+                continue;
+            }
+            if let CleanupTerminator::Exit(exit) = &self.blocks[block].terminator {
+                let exit = self.exits.get(exit.0 as usize)?;
+                if !exit.finalize_in_order.is_empty()
+                    && matches!(
+                        exit.continuation,
+                        ExitContinuation::ReturnFailure { .. }
+                            | ExitContinuation::CommitResult { .. }
+                    )
+                {
+                    return Some(exit);
+                }
+            }
+            for next in self.successors(block) {
+                let joins = joins + usize::from(into[next].len() > 1);
+                open.push(Reverse((joins, steps + 1, false, next)));
+            }
+            let joins = joins + usize::from(into[block].len() > 1);
+            for previous in &into[block] {
+                open.push(Reverse((joins, steps + 1, true, *previous)));
+            }
+        }
+        None
+    }
+
+    /// Every owned leaf once: `vectors` exactly, the rest by rule 2. `None` if
+    /// the vectors contradict each other.
+    fn release_order<'a>(
+        &self,
+        vectors: impl Iterator<Item = &'a Vec<FinalizeAction>>,
+    ) -> Option<Vec<FinalizeAction>> {
         let leaves = self.owned_leaves();
         let acquired = self.first_acquisitions(&leaves);
         let index = (leaves.iter().enumerate())
@@ -56,10 +129,7 @@ impl CleanupPlan {
             .collect::<BTreeMap<_, _>>();
         let mut followers = vec![BTreeSet::new(); leaves.len()];
         let mut blockers = vec![0usize; leaves.len()];
-        let boundaries = (self.lexical_control.iter())
-            .flat_map(|control| &control.execution_boundaries)
-            .map(|boundary| &boundary.finalize_in_order);
-        for vector in (self.exits.iter().map(|exit| &exit.finalize_in_order)).chain(boundaries) {
+        for vector in vectors {
             for pair in vector.windows(2) {
                 let first = index.get(&pair[0].guard_flag);
                 let (Some(first), Some(then)) = (first, index.get(&pair[1].guard_flag)) else {
@@ -75,24 +145,21 @@ impl CleanupPlan {
             let flag = leaf.action.guard_flag;
             (leaf.in_variant, Reverse(acquired[at]), Reverse(flag), at)
         };
-        let mut waiting = (0..leaves.len()).map(priority).collect::<BTreeSet<_>>();
-        let mut ready = (waiting.iter().copied())
-            .filter(|(.., at)| blockers[*at] == 0)
+        let mut ready = (0..leaves.len())
+            .filter(|at| blockers[*at] == 0)
+            .map(priority)
             .collect::<BTreeSet<_>>();
         let mut order = Vec::with_capacity(leaves.len());
-        while let Some(next) = ready.pop_first().or_else(|| waiting.first().copied()) {
-            waiting.remove(&next);
-            let at = next.3;
+        while let Some((.., at)) = ready.pop_first() {
             order.push(leaves[at].action.clone());
             for then in &followers[at] {
                 blockers[*then] -= 1;
-                let then = priority(*then);
-                if blockers[then.3] == 0 && waiting.contains(&then) {
-                    ready.insert(then);
+                if blockers[*then] == 0 {
+                    ready.insert(priority(*then));
                 }
             }
         }
-        order
+        (order.len() == leaves.len()).then_some(order)
     }
 
     fn owned_leaves(&self) -> Vec<Leaf> {
@@ -206,6 +273,16 @@ impl CleanupPlan {
             .filter_map(|edge| self.edges.get(edge.0 as usize))
             .map(|edge| edge.to.0 as usize)
             .collect()
+    }
+}
+
+/// Whether `transition` belongs to the evaluation of `site`.
+fn names(transition: &CleanupTransition, site: &ExpressionId) -> bool {
+    match transition {
+        CleanupTransition::Initialize { at, .. }
+        | CleanupTransition::InitializeVariant { at, .. }
+        | CleanupTransition::CallCommit { call: at, .. } => at == site,
+        _ => false,
     }
 }
 

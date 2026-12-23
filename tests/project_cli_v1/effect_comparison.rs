@@ -201,7 +201,7 @@ fn effect_comparison_lists_file_calls_by_name() {
     );
 }
 
-const PROJECT_APP: &str = r#"module decimal.command;
+pub(super) const PROJECT_APP: &str = r#"module decimal.command;
 permit { fs.read, process.args.read, process.stderr.write, process.stdout.write }
 @id("decimal.command.show")
 fn show() -> bool uses { fs.read, process.args.read, process.stdout.write }
@@ -224,7 +224,7 @@ fn main() -> i64 uses { fs.read, process.args.read, process.stderr.write, proces
     }
 }
 "#;
-const PROJECT_TESTS: &str = r#"module decimal.tests;
+pub(super) const PROJECT_TESTS: &str = r#"module decimal.tests;
 use function @id("decimal.command.show") from decimal.command as show;
 permit { fs.read, process.args.read, process.stdout.write }
 @id("decimal.tests.main") fn main() -> i64 { 0 }

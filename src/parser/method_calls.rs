@@ -12,6 +12,8 @@
 use crate::ast::{BinaryOp, Expr, ExprKind, Span, Type};
 use crate::vec_ops::LEN_NAME;
 
+mod growing_push;
+
 use super::{lazy_run, string_plus::Text, Parser};
 
 mod values;

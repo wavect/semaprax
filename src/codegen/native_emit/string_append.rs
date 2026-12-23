@@ -146,16 +146,21 @@ impl<O: COutput> CEmitter<'_, O> {
     }
 
     /// Emit the append and end the ownership of `left`, which the call took.
-    pub(super) fn emit_string_append(&mut self, temporary: &str, left: &str, right: &str) {
+    pub(super) fn emit_string_append(
+        &mut self,
+        temporary: &str,
+        left: &str,
+        right: &str,
+    ) -> Result<(), Diagnostic> {
         self.line(&format!(
             "{temporary} = spx_string_append({left}, {right});"
         ));
-        if let Some(exit) = self.text_memory_exit() {
+        if let Some(leave) = self.text_memory_leave()? {
             self.line(&format!("if ({temporary} == NULL) {{"));
             self.indent += 1;
             self.string_drop(left);
             self.string_drop(right);
-            self.line(&format!("goto {exit};"));
+            self.line(&leave);
             self.indent -= 1;
             self.line("}");
         }
@@ -166,5 +171,6 @@ impl<O: COutput> CEmitter<'_, O> {
             self.line(&format!("{left} = NULL;"));
         }
         self.string_drop(right);
+        Ok(())
     }
 }

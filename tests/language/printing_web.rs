@@ -868,5 +868,7 @@ class Plain : Gauge {
 mod everyday;
 #[path = "printing_web/joined.rs"]
 mod joined;
+#[path = "printing_web/number.rs"]
+mod number;
 #[path = "printing_web/split.rs"]
 mod split;

@@ -29,7 +29,11 @@ const LINES: &str = "write `string_lines(text)`, a `Vec<string>` of every line w
                      `\\n` or `\\r\\n`; `text.lines()` is the same call on a named text";
 const PARSE: &str = "write `string_to_i64(text)`, an `Option<i64>` that is `None` unless the \
                      text is an optional `-` and digits only: `match string_to_i64(text) { \
-                     Some(n) => n, None => fallback, }`";
+                     Some(n) => n, None => fallback, }`; a decimal number is \
+                     `string_to_f64(text)`";
+const PARSE_F64: &str = "write `string_to_f64(text)`, an `Option<f64>` that is `None` unless the \
+                         text is an optional `-`, digits and optionally `.` with 1 to 54 digits: \
+                         `match string_to_f64(text) { Some(x) => x, None => fallback, }`";
 const MAP_KEYS: &str = "write `for (k, v) in m { … }`, or `map_key_at(m, i)` and \
                         `map_value_at(m, i)` for `i < map_len(m)`";
 
@@ -69,6 +73,22 @@ const TABLE: &[(Receiver, &[&str], &str)] = &[
             "i64_from_string",
         ],
         PARSE,
+    ),
+    (
+        Receiver::Text,
+        &[
+            "parse_f64",
+            "parse_float",
+            "parseFloat",
+            "to_f64",
+            "to_float",
+            "atof",
+            "strtod",
+            "f64_parse",
+            "f64_from_string",
+            "f64_from_str",
+        ],
+        PARSE_F64,
     ),
     (
         Receiver::Vector,

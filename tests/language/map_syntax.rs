@@ -292,6 +292,70 @@ fn map_syntax_settles_on_core_wasm() {
     }
 }
 
+/// `map_set`, `map_insert` and `map_remove` as statements assign their map.
+#[test]
+fn bare_map_updates_assign_the_map_on_interpreter_and_native() {
+    let source = r#"module maps.bare;
+
+@id("maps.bare")
+fn bare() -> i64
+{
+    let mut m = map_new<string, i64>(4usize);
+    let base = "c";
+    let view = string_as_str(base);
+    map_insert(m, "a", 1);
+    map_set(m, "b", 2);
+    map_remove(m, "a");
+    map_set(m, view, 40);
+    let mut i = 0;
+    while i < 2 {
+        map_insert(m, "d", i);
+        i += 1;
+    }
+    map_get_or(m, "b", 0) * 1000 + i64_from_usize(map_len(m)) * 100 + map_get_or(m, "c", 0) + map_get_or(m, "d", 0)
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    bare()
+}
+"#;
+    let written = program(source);
+    let errors = verify::verify(&written);
+    assert!(errors.is_empty(), "{errors:?}");
+    let canonical = format::canonical(&written);
+    for form in [
+        "m = map_set(m, \"a\", 1);",
+        "m = map_set(m, \"b\", 2);",
+        "m = map_remove(m, \"a\");",
+        "m = map_set(m, \"d\", i);",
+    ] {
+        assert!(canonical.contains(form), "{form}\n{canonical}");
+    }
+    let reparsed = program(&canonical);
+    assert_eq!(format::canonical(&reparsed), canonical);
+    assert_eq!(
+        graph::to_json(&written).unwrap(),
+        graph::to_json(&reparsed).unwrap()
+    );
+    let result = crate::probes::interpret_main(source, "bare-map-updates");
+    assert_eq!(result["payload"]["outcome"]["value"], "2341", "{result}");
+    native_balances_owners(source, &[("maps.bare", "ok|2341")]);
+
+    // Maps other than `Map<string, i64>` keep their types in the printed calls.
+    let typed = format::canonical(&program(&body(
+        "let mut m: Map<i64, i64> = map_new(4usize); map_insert(m, 1, 2); let n = map_len(m); 0",
+    )));
+    for form in [
+        "map_new<i64, i64>(4usize)",
+        "m = map_set<i64, i64>(m, 1, 2);",
+        "map_len<i64, i64>(m)",
+    ] {
+        assert!(typed.contains(form), "{form}\n{typed}");
+    }
+}
+
 /// Operands run left to right, also when they read the map they change.
 #[test]
 fn map_assignment_keeps_operand_order() {
@@ -337,7 +401,14 @@ fn map_syntax_refusals_name_the_fix() {
         let help = diagnostic.help.clone().unwrap_or_default();
         assert!(help.contains(fix), "{statements}: {diagnostic}");
     }
+    for statements in ["map_set(m, 2, 3); 0", "map_remove(m, 1); 0"] {
+        let fixed = map.replace("let mut m", "let m").replace(" m[1] = 1;", "");
+        let diagnostic = refusal(&body(&format!("{fixed} {statements}")));
+        assert_eq!(diagnostic.code, "SPX-U101", "{statements}: {diagnostic}");
+        assert!(diagnostic.message.contains("`let mut`"), "{diagnostic}");
+    }
     for (statements, code) in [
+        ("for k in m { map_remove(m, k); } 0", "SPX-T284"),
         ("m[\"a\"]", "SPX-T205"),
         ("m[1] = true; 0", "SPX-T205"),
         ("let other = m; m[1]", "SPX-O101"),

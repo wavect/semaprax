@@ -54,6 +54,58 @@ fn cell(text: &str) -> String {
     text.trim().trim_matches('`').replace("\\|", "|")
 }
 
+/// A page that defines a shorthand says so in its name or its status paragraph.
+fn is_syntax_page(name: &str, text: &str) -> bool {
+    let status = text
+        .split_once("\nStatus:")
+        .and_then(|(_, rest)| rest.split("\n\n").next())
+        .unwrap_or_default();
+    ["-SUGAR-V1.md", "-SYNTAX-V1.md", "-SHORTHAND-V1.md"]
+        .iter()
+        .any(|suffix| name.ends_with(suffix))
+        || status.contains("parse-level")
+        || status.contains("token-level")
+}
+
+#[test]
+fn every_syntax_page_has_a_listed_row() {
+    let docs = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs");
+    let listed = std::fs::read_to_string(docs.join("SOURCE-SPELLINGS-V1.md")).unwrap();
+    let rows: Vec<&str> = listed
+        .lines()
+        .filter(|line| line.starts_with("| `") && !line.starts_with("| `fmt`"))
+        .collect();
+    let mut found = 0;
+    let mut missing = Vec::new();
+    for entry in std::fs::read_dir(&docs).unwrap() {
+        let path = entry.unwrap().path();
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        // The agent page's "syntax" is a declaration form, not a shorthand.
+        if !name.ends_with("-V1.md")
+            || name == "SOURCE-SPELLINGS-V1.md"
+            || name == "LANGUAGE-NATIVE-AGENT-SYNTAX-V1.md"
+        {
+            continue;
+        }
+        let text = std::fs::read_to_string(&path)
+            .unwrap()
+            .replace("\r\n", "\n");
+        if is_syntax_page(&name, &text) {
+            found += 1;
+            let link = format!("]({name}) |");
+            if !rows.iter().any(|row| row.ends_with(&link)) {
+                missing.push(name);
+            }
+        }
+    }
+    assert!(
+        found >= 15,
+        "syntax pages are no longer recognized: {found}"
+    );
+    missing.sort();
+    assert!(missing.is_empty(), "{PAGE} has no row for {missing:?}");
+}
+
 /// What the row's `written` source is printed as, or why it is refused.
 fn printed(source: &str) -> Result<String, String> {
     let path = Path::new("spelling.spx");

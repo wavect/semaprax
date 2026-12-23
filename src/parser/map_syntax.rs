@@ -372,6 +372,37 @@ impl Parser {
         Ok(true)
     }
 
+    /// `map_set(m, key, value);`, which `map_insert` also spells, and
+    /// `map_remove(m, key);` as `m = …;`. The verifier then refuses a map that
+    /// is not `let mut`. Any other value is returned unchanged.
+    pub(super) fn map_update_statement(
+        &mut self,
+        value: Expr,
+        end: Span,
+    ) -> Result<Result<Statement, Expr>, Diagnostic> {
+        let ExprKind::Call { name, args, .. } = &value.kind else {
+            return Ok(Err(value));
+        };
+        let Some((ExprKind::Var(map), name_span)) = args.first().map(|map| (&map.kind, map.span))
+        else {
+            return Ok(Err(value));
+        };
+        if !matches!(by_name(name), Some(MapOp::Set | MapOp::Remove))
+            || self.introduces(name)
+            || self.entry_of(map).is_none()
+        {
+            return Ok(Err(value));
+        }
+        self.refuse_traversed(map, name_span)?;
+        Ok(Ok(Statement::Assign {
+            name: map.clone(),
+            name_span,
+            field: None,
+            span: value.span.merge(end),
+            value,
+        }))
+    }
+
     /// A map keeps its entries while a loop visits them.
     pub(super) fn refuse_traversed(&self, name: &str, span: Span) -> Result<(), Diagnostic> {
         if !self.lists.traversed.iter().any(|one| one == name) {

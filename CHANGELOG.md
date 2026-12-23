@@ -1,3 +1,8 @@
+## Map updates as statements (2026-12-23)
+
+- `map_set(m, k, v);`, `map_insert(m, k, v);` and `map_remove(m, k);` assign a
+  `let mut` map, as `v.push(x);` does for a vector (#2938).
+
 ## Record invariants in Projects (2026-12-23)
 
 - A Project may declare a record with `requires` clauses; `check` no longer fails

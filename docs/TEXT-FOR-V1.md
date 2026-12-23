@@ -1,6 +1,6 @@
 # Text For v1
 
-Status: implemented with focused local source, graph, interpreter, native C11 and Core Wasm evidence.
+Status: implemented parse-level spelling with focused local source, graph, interpreter, native C11 and Core Wasm evidence.
 
 Audience: language users, agent authors, and compiler contributors.
 

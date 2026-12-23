@@ -18,6 +18,10 @@ impl Parser {
             Ok(push) => return Ok(IfItem::Statement(push)),
             Err(value) => value,
         };
+        let value = match self.map_update_statement(value, end)? {
+            Ok(update) => return Ok(IfItem::Statement(update)),
+            Err(value) => value,
+        };
         // A block that needs no value may end with `f(x);`.
         if (self.at(&TokenKind::RBrace) && !optional_tail) || self.at(&TokenKind::Eof) {
             return Err(self.expression_statement(&value));
@@ -225,7 +229,11 @@ impl Parser {
                 }
                 let value = self.expression(0)?;
                 match self.scalar_statement(value, block.optional_tail)? {
-                    statement_if::IfItem::Statement(statement) => statement,
+                    statement_if::IfItem::Statement(mut statement) => {
+                        // `map_set(m, key, text);` copies a view first.
+                        self.name_update_copies(&mut statement, &mut block.statements);
+                        statement
+                    }
                     statement_if::IfItem::Value(value) => {
                         let statements = std::mem::take(&mut block.statements);
                         return self.block_tail_end(statements, value).map(Some);

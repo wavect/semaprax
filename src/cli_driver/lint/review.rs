@@ -241,6 +241,7 @@ pub(super) fn render(
                         "SPX-LINT015" => "unreachable arm".into(),
                         "SPX-LINT016" => format!("condition always {}", f.subject),
                         "SPX-LINT017" => format!("{} says nothing", f.subject),
+                        "SPX-LINT018" => format!("endless {}", f.subject),
                         _ => return Err("unknown_rule"),
                     };
                     text.push_str(&format!("{}@{} {label}\n", f.line, f.start));

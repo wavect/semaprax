@@ -214,6 +214,7 @@ class Evidence(unittest.TestCase):
                 "SPX-LINT015": "arm",
                 "SPX-LINT016": "false",
                 "SPX-LINT017": "ensures",
+                "SPX-LINT018": "recursion",
             },
         )
 

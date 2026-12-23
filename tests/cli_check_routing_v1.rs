@@ -1238,6 +1238,8 @@ mod lint_conditions;
 mod lint_contracts;
 #[path = "cli_check_routing_v1/lint_copies.rs"]
 mod lint_copies;
+#[path = "cli_check_routing_v1/lint_endless.rs"]
+mod lint_endless;
 #[path = "cli_check_routing_v1/lint_flow.rs"]
 mod lint_flow;
 #[path = "cli_check_routing_v1/lint_generated.rs"]

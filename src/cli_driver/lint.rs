@@ -17,6 +17,8 @@ mod conditions;
 mod contracts;
 #[path = "lint/copies.rs"]
 mod copies;
+#[path = "lint/endless.rs"]
+mod endless;
 #[path = "lint/flow.rs"]
 mod flow;
 #[path = "lint/project.rs"]
@@ -190,6 +192,7 @@ enum Rule {
     Arm,
     Condition,
     Contract,
+    Endless,
 }
 
 impl Rule {
@@ -227,6 +230,9 @@ impl Rule {
                 Diagnostic::warning("SPX-LINT016", "a condition has one possible value", span)
             }
             Self::Contract => Diagnostic::warning("SPX-LINT017", "a contract says nothing", span),
+            Self::Endless => {
+                Diagnostic::warning("SPX-LINT018", "a loop or recursion never ends", span)
+            }
             Self::Read => {
                 Diagnostic::warning("SPX-LINT002", "an underscore-prefixed local is read", span)
                     .with_help("if the value is intentional, rename the binding and its uses")
@@ -396,6 +402,7 @@ fn advise(
     arms::collect(program, checked, &mut found);
     conditions::collect(program, checked, &mut found);
     contracts::collect(program, checked, &mut found);
+    endless::collect(program, checked, functions, &mut found);
     let keyed = found.into_iter();
     keyed
         .map(|advice| ((location(advice.span), advice.rule), advice))

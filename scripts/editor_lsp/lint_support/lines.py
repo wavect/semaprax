@@ -19,6 +19,7 @@ _LABELS = {
     "SPX-LINT015": "unreachable arm",
     "SPX-LINT016": "constant condition",
     "SPX-LINT017": "empty contract",
+    "SPX-LINT018": "endless repetition",
 }
 
 

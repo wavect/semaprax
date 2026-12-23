@@ -126,6 +126,7 @@ pub mod retained_call;
 mod scalar_profile;
 mod semantic_work;
 pub(crate) mod source_command;
+mod string_append;
 mod string_conditions;
 mod string_operations;
 mod string_reads;
@@ -3538,6 +3539,7 @@ fn execute_prepared_hosted_command(
         semantic: Default::default(),
         in_contract: false,
         self_tail: Default::default(),
+        string_appends: Default::default(),
         checked_allocation: None,
         observer: observation::recorder(),
     };
@@ -4003,6 +4005,7 @@ struct Evaluator<'a> {
     /// Whether a contract clause, not a function body, is being evaluated.
     in_contract: bool,
     self_tail: HashMap<usize, call_frame::SelfTailSites>,
+    string_appends: HashMap<usize, bool>,
     checked_allocation: Option<checked_allocation::Invocation<'a>>,
     observer: Option<Box<observation::Recorder>>,
 }
@@ -4072,6 +4075,7 @@ impl Evaluator<'_> {
             semantic: Default::default(),
             in_contract: false,
             self_tail: Default::default(),
+            string_appends: Default::default(),
             checked_allocation: None,
             observer: None,
         }
@@ -5523,6 +5527,7 @@ fn main() -> i64 { 0 }
                 semantic: Default::default(),
                 in_contract: false,
                 self_tail: Default::default(),
+                string_appends: Default::default(),
                 checked_allocation: None,
                 observer: None,
             };
@@ -5617,6 +5622,7 @@ fn inspect(value: borrow Either<Bytes, Bytes>) -> i64 {
                 semantic: Default::default(),
                 in_contract: false,
                 self_tail: Default::default(),
+                string_appends: Default::default(),
                 checked_allocation: None,
                 observer: None,
             };

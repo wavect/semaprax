@@ -63,7 +63,7 @@ impl Evaluator<'_> {
         Ok(Value::String(result))
     }
 
-    fn charge_utf8_join(&mut self, left: &str, right: &str) -> Result<usize, Flow> {
+    pub(super) fn charge_utf8_join(&mut self, left: &str, right: &str) -> Result<usize, Flow> {
         let length =
             left.len()
                 .checked_add(right.len())

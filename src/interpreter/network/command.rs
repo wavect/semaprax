@@ -174,6 +174,7 @@ pub(crate) fn evaluate_resolved_network_command(
         semantic: Default::default(),
         in_contract: false,
         self_tail: Default::default(),
+        string_appends: Default::default(),
         checked_allocation: None,
         observer: crate::interpreter::observation::recorder(),
     };

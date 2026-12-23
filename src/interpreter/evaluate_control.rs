@@ -390,6 +390,15 @@ impl Evaluator<'_> {
                             value,
                             ..
                         } => {
+                            if field.is_none() && self.is_string_append(binding, value) {
+                                if let Err(flow) =
+                                    self.append_string(binding, value, environment, depth)
+                                {
+                                    interrupted = Some(flow);
+                                    break;
+                                }
+                                continue;
+                            }
                             let stored =
                                 self.evaluate(value, environment, depth).and_then(|value| {
                                     match field {

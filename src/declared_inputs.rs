@@ -573,7 +573,10 @@ pub fn emit_wasm(program: &ResolvedProgram, test: &DeclaredTest) -> Result<Vec<u
     admit(program)?;
     for (used, what) in [
         (crate::wasm::program_uses_box(program), "`Box`"),
-        (crate::wasm::program_uses_vec(program), "`Vec`"),
+        (
+            crate::wasm::program_uses_owned_vec(program),
+            "a `Vec` of owned values, or `vec_sort_by`, `vec_unique_by` and `vec_update_field`",
+        ),
     ] {
         if used {
             return Err(Diagnostic::io(

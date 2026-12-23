@@ -586,7 +586,7 @@ pub(super) fn wrapper(target: u32, reset: &[u8]) -> Vec<u8> {
 pub(crate) fn runner() -> String {
     const LITERALS: &str = "const OWNED_UTF8_LITERAL_BASE = 196608;";
     const MEMORY: &str = "OWNED_UTF8_MEMORY_BYTES";
-    let browser = include_str!("browser_runtime.js");
+    let browser = super::owned_vec_web::splice(include_str!("browser_runtime.js"));
     let (_, runtime) = browser
         .split_once("function createByteDataRuntime(")
         .expect("the browser runtime has a byte runtime");
@@ -600,7 +600,9 @@ pub(crate) fn runner() -> String {
         .replacen(&format!("const {MEMORY} = 262144;"), "", 1)
         .replace(MEMORY, "memoryBytes()");
     format!(
-        "\"use strict\";\nconst LAYOUT = {{ entry: \"{TEST_EXPORT}\", count: {COUNT}, undeclared: {UNDECLARED}, result: {RESULT}, files: {FILES}, slot: {SLOT} }};\nfunction createByteDataRuntime({runtime}\n{}",
+        "\"use strict\";\nconst LAYOUT = {{ entry: \"{TEST_EXPORT}\", count: {COUNT}, undeclared: {UNDECLARED}, result: {RESULT}, files: {FILES}, slot: {SLOT}, vectors: {} }};\nfunction createByteDataRuntime({runtime}\n{}\n{}",
+        crate::vec_ops::MAX_LIVE,
+        super::owned_vec_web::RUNTIME,
         include_str!("declared_io.cjs")
     )
 }
@@ -626,6 +628,7 @@ pub(crate) fn failure(
         1..=8 => ("semaprax.arithmetic.v1", status),
         9..=10 => ("semaprax.contract.v1", status - 8),
         11..=12 => (crate::byte_ops::RANGE_STATUS_DOMAIN, status - 10),
+        13..=15 => (crate::vec_ops::STATUS_DOMAIN, status - 12),
         16 => (crate::byte_ops::SET_STATUS_DOMAIN, 1),
         19..=20 => (crate::list_ops::STATUS_DOMAIN, crate::list_ops::LIMIT_CODE),
         21..=22 => ("semaprax.convert.v1", status - 20),

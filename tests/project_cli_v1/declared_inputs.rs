@@ -480,6 +480,75 @@ permit {{ process.args.read }}
     );
 }
 
+/// These profiles read larger texts and one file the caller selects, which no
+/// declared answer covers.
+#[test]
+fn declared_inputs_refuse_the_larger_source_command_profiles() {
+    let app = r#"module decimal.command;
+permit { fs.read, process.args.read, process.stderr.write, process.stdout.write }
+@id("decimal.command.main")
+fn main() -> i64 uses { fs.read, process.args.read, process.stderr.write, process.stdout.write }
+{
+    if args_len() == 1usize {
+        let path = arg_utf8(0usize);
+        let text = file_read_text(path);
+        let view = string_as_str(text);
+        if stdout_append(str_as_bytes(view)) > 0usize { 0 } else { 1 }
+    } else {
+        let usage = "nothing to show";
+        let view = string_as_str(usage);
+        let ignored = stderr_append(str_as_bytes(view));
+        1
+    }
+}
+"#;
+    let plain = r#"module decimal.tests;
+permit { process.args.read }
+@id("decimal.tests.main") fn main() -> i64 { 0 }
+@id("decimal.tests.test_args")
+fn test_args() -> i64 uses { process.args.read } { if args_len() == 0usize { 0 } else { 1 } }
+"#;
+    let declared = plain.replace("test_args\")\n", "test_args\")\n@given_args()\n");
+    assert_ne!(declared, plain);
+    let manifest = |profile, input| {
+        MANIFEST
+            .replace("source-command.v1", profile)
+            .replace("argv-utf8+file-text.v1", input)
+            .replace("[dependencies]\nstd.int.decimal = \"=0.1.0\"\n\n", "")
+    };
+    let output = "source-command.resource-output.v1";
+    let selected = "source-command.selected-file.v1";
+    let both = "source-command.selected-file.resource-output.v1";
+    let listed = "argv-utf8+file-text.v1";
+    let chosen = "argv-utf8+selected-file.follow.v1";
+    let chosen_of_256 = "argv-utf8-256+selected-file.follow.v1";
+    let wasm = &["--target", "wasm"][..];
+    let every = &[wasm, &["--target", "native"], &[]][..];
+    for (profile, input, tests, targets) in [
+        (output, listed, plain, &[wasm][..]),
+        (output, listed, &declared, every),
+        (selected, chosen, &declared, every),
+        (both, chosen_of_256, &declared, every),
+    ] {
+        let manifest = manifest(profile, input);
+        // Only the resource-output profiles append.
+        let app = if profile == selected {
+            app.replace("_append", "_write")
+        } else {
+            app.to_owned()
+        };
+        let fixture = NativeFixture::with_project("larger-profile", &manifest, &app, tests);
+        for target in targets {
+            let output = fixture.cli(&[&["test", "--json"], *target].concat());
+            let shown = format!("{}{}", stdout(&output), stderr(&output));
+            assert_eq!(output.status.code(), Some(1), "{shown}");
+            assert!(shown.contains("SPX-F118"), "{shown}");
+            assert!(shown.contains("larger texts and selected files"), "{shown}");
+            fixture.scratch_empty();
+        }
+    }
+}
+
 /// Inputs at the edges of every limit, on tests that mostly fail: `outcome` is
 /// what each one must report.
 const EDGES: &[(&str, &str, &str, &str)] = &[
@@ -652,8 +721,8 @@ fn declared_inputs_wasm_refuses_what_it_cannot_lower() {
     let fixture = temp_dir::TempDir::new_canonical("declared-inputs-wasm-refused");
     for (body, kind) in [
         (
-            "    let items = vec_with_capacity<i64>(1usize);\n    1",
-            "`Vec`",
+            "    let items = vec_with_capacity<Bytes>(1usize);\n    1",
+            "`Vec` of owned values",
         ),
         ("    let item = box_new<i64>(1);\n    1", "`Box`"),
     ] {

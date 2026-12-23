@@ -4,6 +4,7 @@ mod field_unique;
 mod field_update;
 #[cfg(test)]
 mod float_order_probe;
+pub(super) mod live;
 mod owned_leaf;
 
 use std::sync::Arc;
@@ -47,6 +48,8 @@ pub(super) struct OwnedVecValue {
     pub(super) values: Vec<Value>,
     pub(super) capacity: usize,
     pub(super) generation: u64,
+    /// `None` for a row stored in another vector.
+    pub(super) place: Option<live::Place>,
 }
 
 fn scalar_value_matches_type(value: &Value, ty: &ResolvedType) -> bool {
@@ -285,6 +288,7 @@ impl Evaluator<'_> {
                     values: elements,
                     capacity,
                     generation: 1,
+                    place: Some(self.live_vectors.place()?),
                 })))
             }
             crate::vec_ops::VecOp::Push => {
@@ -312,7 +316,7 @@ impl Evaluator<'_> {
                     return Err(Flow::Failure(normalize_vec(crate::vec_ops::PUSH_FULL_CODE)));
                 }
                 self.fused.publish(expression, &value)?;
-                vector.values.push(value);
+                vector.values.push(live::store(value)?);
                 vector.generation = vector
                     .generation
                     .checked_add(1)
@@ -396,7 +400,7 @@ impl Evaluator<'_> {
                     .map_err(|_| Flow::Guard("aliased owned bounded Vec carrier"))?;
                 self.fused.preflight_value(&vector.values[index])?;
                 self.fused.settle_value(&mut vector.values[index])?;
-                vector.values[index] = value;
+                vector.values[index] = live::store(value)?;
                 vector.generation = vector
                     .generation
                     .checked_add(1)

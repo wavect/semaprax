@@ -41,6 +41,7 @@ fn slot_backing_is_same_allocation_and_alias_bytes_enforce_internal_extent() {
         values: vec![Value::String("x".repeat(131_073))],
         capacity: 1,
         generation: 7,
+        place: None,
     });
     let Value::String(original) = &vector.values[0] else {
         unreachable!()
@@ -62,6 +63,7 @@ fn slot_backing_is_same_allocation_and_alias_bytes_enforce_internal_extent() {
         values: vec![Value::String("x".repeat(131_072))],
         capacity: 1,
         generation: 8,
+        place: None,
     });
     assert!(validate_slice_extent(&Utf8Backing::VectorStringSlot {
         vector: exact,

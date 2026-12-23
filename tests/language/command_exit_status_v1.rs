@@ -89,7 +89,7 @@ const FAILURES: &[(&str, &str)] = &[
     ),
     (
         "push over capacity",
-        "module e.push;\n\n@id(\"e.main\")\nfn main() -> i64\n{\n    let mut v = vec_with_capacity<i64>(2usize);\n    for i in 0..5 {\n        v.push(i);\n    }\n    i64_from_usize(v.len())\n}\n",
+        "module e.push;\n\n@id(\"e.main\")\nfn main() -> i64\n{\n    let mut v = vec_with_capacity<i64>(2usize);\n    for i in 0..5 {\n        v = vec_push<i64>(v, i);\n    }\n    i64_from_usize(v.len())\n}\n",
     ),
     (
         "slice inside a character",

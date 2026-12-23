@@ -1,7 +1,7 @@
 //! `string_split` and `string_lines` (#3019): functions the compiler provides
 //! as source to a file that calls them. They print the same bytes on the
-//! interpreter, native C11 and the web package, and `fmt` writes them into
-//! the file.
+//! interpreter, native C11 and the web package, and `fmt` leaves them out of
+//! a file outside a Project.
 
 use super::{default_fails as fails, default_prints as prints, printing};
 use semaprax::{format, formatted, parse, verify};
@@ -63,6 +63,13 @@ fn fmt_leaves_out_what_the_parser_provides_again() {
     assert_eq!(kept.matches("fn string_split(").count(), 1, "{kept}");
     assert!(!kept.contains("fn string_lines("), "{kept}");
     assert_eq!(formatted(&kept, path).unwrap(), kept);
+
+    // An earlier `fmt` could leave one function written and the others out,
+    // which puts it before them; unchanged, it is left out all the same.
+    let first = full.find("@id(\"test.p.string_split\")").unwrap();
+    let second = full.find("@id(\"test.p.string_lines\")").unwrap();
+    let one_written = format!("{}{}", &full[..first], &full[second..]);
+    assert_eq!(formatted(&one_written, path).unwrap(), short);
 
     // A function that nothing in the file calls is the file's own.
     let lines = canonical(&printing(

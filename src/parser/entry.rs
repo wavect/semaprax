@@ -23,6 +23,7 @@ impl Parser {
         let (tokens, tuples) = super::tuples::normalize(tokens);
         let tokens = super::declaration_sugar::normalize(tokens, &path)?;
         let tokens = super::assertions::normalize(tokens, &path)?;
+        let tokens = super::pattern_sugar::while_let::normalize(tokens, &path)?;
         let (tokens, reordered) = super::let_exit::normalize(tokens);
         let mut generic_closes = super::lookahead::generic_closes(&tokens);
         reject_token_nesting(&tokens, &mut generic_closes, &path)?;

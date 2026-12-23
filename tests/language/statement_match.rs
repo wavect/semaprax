@@ -322,7 +322,7 @@ fn a_value_match_before_another_item_and_block_arms_without_commas() {
          let v = match o { Some(n) => { n } None => { 0 } };\n    v + total",
     );
     let explicit = body(
-        "match o { Some(n) => { string_len(\"ab\"); 0 }, None => { string_len(\"c\"); 0 }, };\n    \
+        "match o { Some(n) => string_len(\"ab\"), None => string_len(\"c\"), };\n    \
          match o { Some(n) => { total += n; 0 }, None => { total = 1; 0 }, };\n    \
          let v = match o { Some(n) => { n }, None => { 0 }, };\n    v + total",
     );

@@ -460,6 +460,26 @@ byte-identical. The `verified` status records source verification. Check the
 exit code separately for the warning policy. Compilation failures still exit
 1. Invalid arguments or input selection exit 2.
 
+## SARIF output
+
+```sh
+semaprax check example.spx --sarif
+semaprax check my-project --lint --sarif
+```
+
+`--sarif` writes one SARIF 2.1.0 document to standard output in place of the
+text or `--json` rows, with the exit status of the same command without it.
+`--lint` adds the lint findings, all of them, and `--fatal-warnings` works as
+above. Each code is a rule; the rule carries a help text when all its results
+share it, and each result has its own in `properties.help`. Regions count UTF-16
+code units. A result carries a `fix` where a single file has a checked edit;
+the fixes of a Project are not written.
+
+The same input gives the same bytes. Paths of a Project are relative to its
+root, an absolute path is cut to its file name, and no time or host is written.
+Related locations are not written. A report over 16 MiB or 8192 results fails
+with status 2.
+
 ## Preview a checked repair
 
 Use `semaprax check example.spx --lint --fix-plan --json` to obtain a

@@ -25,11 +25,31 @@ use crate::source_verify::is_scalar_source_type;
 /// mutable source is admitted only when nothing in the body replaces it. Names
 /// are compared without scopes: a body-local shadow of `source` is refused too.
 pub(crate) fn body_assigns(body: &crate::ast::Expr, source: &str) -> bool {
+    assigns(body, source, |_| true)
+}
+
+/// [`body_assigns`] without `source[i] = x;`, which keeps every position and is
+/// what a loop over the positions of a vector may do.
+pub(crate) fn body_replaces(body: &crate::ast::Expr, source: &str) -> bool {
+    use crate::ast::ExprKind;
+    assigns(body, source, |value| {
+        !matches!(&value.kind, ExprKind::Call { name, args, .. }
+            if name == crate::vec_ops::SET_NAME
+                && matches!(args.first(), Some(crate::ast::Expr { kind: ExprKind::Var(set), .. }) if set == source))
+    })
+}
+
+fn assigns(
+    body: &crate::ast::Expr,
+    source: &str,
+    counts: impl Fn(&crate::ast::Expr) -> bool,
+) -> bool {
     let mut assigned = false;
     body.visit_all_nodes(&mut |expression| {
         if let crate::ast::ExprKind::Block { statements, .. } = &expression.kind {
             assigned |= statements.iter().any(|statement| {
-                matches!(statement, crate::ast::Statement::Assign { name, .. } if name == source)
+                matches!(statement, crate::ast::Statement::Assign { name, value, .. }
+                    if name == source && counts(value))
             });
         }
     });

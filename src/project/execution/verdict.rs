@@ -1,9 +1,10 @@
 //! `check <project> --contract-verdict`: one report over the existing routes.
 //!
-//! The Project check proves types, effects and ownership. No route here
-//! proves a contract clause, so each clause is only reported as evaluated at
-//! run time (by a passing test or a property sample), as not evaluated, or as
-//! violated. The verdict is never positive when a part was skipped.
+//! The Project check proves types, effects and ownership. A clause counts as
+//! proved only when the caller says which reasoning decides that it holds for
+//! every value. Every other clause is reported as evaluated at run time (by a
+//! passing test or a property sample), as not evaluated, or as violated. The
+//! verdict is never positive when a part was skipped.
 
 use std::collections::BTreeMap;
 
@@ -16,6 +17,10 @@ use crate::diagnostic::{terminal_field, Diagnostic};
 use crate::interpreter::observation;
 
 pub const PROJECT_CONTRACT_VERDICT_SCHEMA: &str = "semaprax.project-contract-verdict.v1";
+
+/// The clauses that hold for every value, by source path and the first and last
+/// byte of the clause, each with the reasoning that decides it.
+pub type ProjectProvedClauses = BTreeMap<(String, usize, usize), &'static str>;
 
 /// What `lock --verify` found for this revision.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -52,6 +57,7 @@ struct Clause {
     text: String,
     /// The source slice a contract failure reports.
     source: String,
+    reasoning: Option<&'static str>,
     violated: Option<String>,
     evaluated: Vec<String>,
 }
@@ -60,6 +66,8 @@ impl Clause {
     fn status(&self) -> &'static str {
         if self.violated.is_some() {
             "counterexample"
+        } else if self.reasoning.is_some() {
+            "proved_statically"
         } else if self.evaluated.is_empty() {
             "not_checked"
         } else {
@@ -68,6 +76,9 @@ impl Clause {
     }
 
     fn evidence(&self) -> String {
+        if let (None, Some(reasoning)) = (&self.violated, self.reasoning) {
+            return format!("holds for every value ({reasoning}), so it says nothing");
+        }
         match &self.violated {
             Some(violated) => violated.clone(),
             None if self.evaluated.is_empty() => "never evaluated by this command".to_owned(),
@@ -77,7 +88,10 @@ impl Clause {
 }
 
 /// The clauses of every declared source, in source order.
-fn clauses(revision: &ProjectRevision) -> Result<Vec<Clause>, Vec<Diagnostic>> {
+fn clauses(
+    revision: &ProjectRevision,
+    proved: &ProjectProvedClauses,
+) -> Result<Vec<Clause>, Vec<Diagnostic>> {
     let mut found = Vec::new();
     for source in revision.sources() {
         if source.source_graph_schema() == "semaprax.native-law.v1" {
@@ -100,6 +114,9 @@ fn clauses(revision: &ProjectRevision) -> Result<Vec<Clause>, Vec<Diagnostic>> {
                         .unwrap_or_default()
                         .trim()
                         .to_owned(),
+                    reasoning: proved
+                        .get(&(source.path().to_owned(), clause.span.start, clause.span.end))
+                        .copied(),
                     violated: None,
                     evaluated: Vec::new(),
                 });
@@ -289,13 +306,15 @@ impl ProjectRevision {
     pub fn contract_verdict(
         &self,
         lock: ProjectLockStatus,
+        proved: &ProjectProvedClauses,
     ) -> Result<ProjectContractVerdict, Vec<Diagnostic>> {
         self.check()?;
-        let mut clauses = clauses(self)?;
+        let mut clauses = clauses(self, proved)?;
         let tests = run_tests(self, &mut clauses);
         let sampled = sample(self, &mut clauses)?;
         let count = |status: &str| clauses.iter().filter(|c| c.status() == status).count();
-        let (run_time, not_checked, counterexamples) = (
+        let (proved, run_time, not_checked, counterexamples) = (
+            count("proved_statically"),
             count("run_time"),
             count("not_checked"),
             count("counterexample"),
@@ -312,16 +331,23 @@ impl ProjectRevision {
             "incomplete"
         } else if clauses.is_empty() {
             "no_contracts"
+        } else if proved == clauses.len() {
+            "proved"
         } else {
             "not_proved"
         };
+        let statically = if proved == 0 {
+            "no contract clause is proved statically"
+        } else {
+            "contract clauses that hold for every value"
+        };
         let mut text = format!(
             "contract verdict: {verdict}\n\
-             checked statically: types, effects and ownership; no contract clause is proved statically\n\
+             checked statically: types, effects and ownership; {statically}\n\
              semaprax.lock: {}\n\
              tests: {} ({} named cases, {} skipped){}\n\
              properties: {sampled} functions sampled\n\
-             clauses: 0 proved statically, {run_time} sampled, not proved, {not_checked} not checked, {counterexamples} with a counterexample\n",
+             clauses: {proved} proved statically, {run_time} sampled, not proved, {not_checked} not checked, {counterexamples} with a counterexample\n",
             lock.text(),
             tests.status,
             tests.named_cases,
@@ -337,10 +363,10 @@ impl ProjectRevision {
                 text.push_str(&format!(
                     "{} {} {}[{}] {}:{} `{}`: {}\n",
                     // A run-time guard and samples are not a proof.
-                    if status == "run_time" {
-                        "sampled, not proved:".to_owned()
-                    } else {
-                        status.replace('_', " ")
+                    match status {
+                        "run_time" => "sampled, not proved:".to_owned(),
+                        "proved_statically" => "proved statically:".to_owned(),
+                        _ => status.replace('_', " "),
                     },
                     terminal_field(&clause.owner),
                     clause.phase,
@@ -354,6 +380,7 @@ impl ProjectRevision {
                     "function": clause.owner, "phase": clause.phase, "index": clause.index,
                     "path": clause.path, "line": clause.line, "text": clause.text,
                     "status": status, "evidence": clause.evidence(),
+                    "reasoning": clause.reasoning.filter(|_| status == "proved_statically"),
                 })
             })
             .collect();
@@ -373,14 +400,14 @@ impl ProjectRevision {
             },
             "properties": {"sampled_functions": sampled},
             "counts": {
-                "proved_statically": 0, "run_time": run_time,
+                "proved_statically": proved, "run_time": run_time,
                 "not_checked": not_checked, "counterexample": counterexamples,
             },
             "clauses": rows,
         })
         .to_string();
         Ok(ProjectContractVerdict {
-            passed: matches!(verdict, "not_proved" | "no_contracts"),
+            passed: matches!(verdict, "proved" | "not_proved" | "no_contracts"),
             json,
             text,
         })

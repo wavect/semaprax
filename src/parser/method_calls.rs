@@ -12,6 +12,8 @@
 use crate::ast::{BinaryOp, Expr, ExprKind, Span, Type};
 use crate::vec_ops::LEN_NAME;
 
+mod growing_push;
+
 use super::{lazy_run, string_plus::Text, Parser};
 
 mod values;
@@ -64,6 +66,9 @@ impl Parser {
                     return Some(length);
                 }
             }
+        }
+        if let Some(read) = self.map_method(receiver, method, args, span) {
+            return Some(read);
         }
         if args.is_empty() && self.is_char(receiver) {
             if let Some(name) = super::text_spellings::char_classes::function(method) {

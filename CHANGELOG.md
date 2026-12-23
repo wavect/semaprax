@@ -1,9 +1,96 @@
+## `fmt` of a Project prints the text a Project admits (2026-12-23)
+
+- `semaprax fmt <dir>` left the provided functions out of the sources of a
+  Project and kept `println`, and `check` refused that text with `SPX-G170`,
+  whose help says to run `fmt`. It writes both out again. A file outside a
+  Project keeps the short text. See
+  [split and lines](docs/TEXT-TOOLKIT-V1.md#split-and-lines).
+
+## SARIF output for check and lint (2026-12-23)
+
+- `check [<input>] [--lint] --sarif` writes SARIF 2.1.0 with one rule for each
+  diagnostic code, regions, and the checked fix of a single file. The same input
+  gives the same bytes. `examples/diagnostic_sarif.rs` uses the same renderer
+  (#3026).
+
+## Ownership nonclaims of graphs with imported generics (2026-12-23)
+
+- Workspace graph v7, Project graph v8, and Context, Impact and Review v2 said that
+  no owned or borrowed value passes between files. They now name what stays excluded.
+  What selects these schemas is unchanged, and so are the bytes of v1. See
+  [the schemas](docs/WORKSPACE-SEMANTIC-GRAPH-V1.md#imports-of-generic-declarations) (#3000).
+
+## Loop headers and map methods of other languages (2026-12-23)
+
+- `for (i, x) in v.enumerate()`, `for i, x in enumerate(v)`, `for x in v.iter()`,
+  `for x in v.rev()` and `reversed(v)` visit a named vector; `(a..b).rev()`,
+  `(a..b).step_by(2)` and `range(a, b, step)` are ranges with a literal step.
+- `while let pattern = value { … }` is a `loop` with an `if let`.
+- `m.get(key)` is an `Option`; `m.get_or`, `m.contains_key`, `m.is_empty`,
+  `m.insert(key, value);`, `m.remove(key);`, `m.keys()`, `m.values()` and
+  `m.items()` work on a named map. A map is visited in key order.
+- The refusal of `counts[word] += 1` prints `counts = map_add(counts, word, 1);`
+  with the names of the statement. Loop labels, C-style `for` headers and
+  `for x of v` stay refused, with help.
+- `for (i, x) in v.enumerate()` and `v.rev()` refuse a body that assigns `v`,
+  except by `v[i] = x;`, with the `SPX-T284` of `for x in v`.
+- `fmt` keeps these loop headers, the loops over a map, `m[key]` and
+  `m.get(key)` instead of the statements they mean.
+- `vec_sort_by`, and `vec_sort` of a flat record, use a binary insertion on the
+  interpreter and in native code. The result is the same.
+
+## The contract verdict counts clauses that hold for every value (2026-12-23)
+
+- `check --contract-verdict` reports a clause as `proved_statically`, with its
+  `reasoning`, when constants, its shape or the range of one value decide that it
+  holds and it cannot fail. Such a clause says nothing about the function. A
+  Project whose clauses are all of this kind gets the verdict `proved` (#3013).
+- `SPX-LINT012` no longer calls a clause with `-(-9223372036854775808)` true for
+  every value; evaluating it overflows.
+
+## Review tools read every Project graph version (2026-12-23)
+
+- The agent-task comparison runner, the linked data-flow review and the boundary
+  review read Project graphs v1 to v8; they knew only v1. They refuse another schema
+  and name it (#3000).
+
+
+## `v.push(x);` makes room (2026-12-23)
+
+- `let mut out: Vec<i64> = []; out.push(x);` verified and then failed when it
+  ran with "vec_push beyond capacity" (#3020). The statement `v.push(x);` now
+  reserves room when the vector is full: room for `2n + 1` after `n` elements,
+  up to the limit of 8192, with the same result on the interpreter, native C11
+  and the web package. It grows a vector of Copy scalars, of `string`, and of
+  a record of the file whose fields are scalars and texts; `fmt` prints the
+  explicit form. The push after the 8192nd element keeps `semaprax.vec.v1`
+  code 1, and the function `vec_push` still does not grow.
+- `check` refuses with `SPX-T281` a push that is certain to fail: `vec_push`
+  onto a name that is bound once, to a list literal, and never given room. The
+  help names `v.push(x);` or the `vec_with_capacity` declaration.
+  For a record element the help is the declaration alone, since a record of
+  another file of a project does not grow by `v.push(x);`.
+- The help for `push` on a receiver that is no spelled name, such as a vector
+  field of a record, names the `let mut` vector to build first.
+- A `v.push(x);` that finds room costs twelve interpreter steps more than
+  before, for the test of the capacity.
 ## A cycle of calls must lower its measure (2026-12-23)
 
 - `SPX-LINT018` reports functions of one module that call each other, all with
   a `decreases` measure, where the fixed changes around a cycle add up to zero
   or more. The finding names the cycle and the call that does not lower the
   measure (#3023).
+
+## A change that leaves its scope fails (2026-12-23)
+
+- `semaprax test <before> --against <after> --only <stable-id>[,<stable-id>...]`
+  compares the declarations of two source files or two Projects and exits 1
+  when one outside the listed stable IDs changed, was added or was removed,
+  naming each with its ID and `file:line`. Comments and layout do not count,
+  nor does a rename that keeps the `@id`. `--only-file` reads the IDs from a
+  file; `--json` prints `semaprax.edit-scope.v1`. See
+  [Keep a change inside its scope](docs/PROJECT-TEST-CASES-V1.md#keep-a-change-inside-its-scope)
+  (#3024).
 
 ## Ownership refusals name the form to write (2026-12-23)
 
@@ -77,13 +164,15 @@
   instances are scalar; it was `SPX-W115`. See
   [scalar exports](docs/WASM-SCALAR-EXPORTS-V1.md) (#3000).
 
-## Matches as Rust writers spell them; `fmt` keeps `println` (2026-12-23)
+## `fmt` leaves out every unchanged provided function (2026-12-23)
 
-- A `match` whose arms are calls, such as
-  `match parsed { Some(n) => show(n), None => show(0), }`, is a statement when
-  another item of the block follows it; it was `SPX-P106` before. Its values
-  are discarded, as after `;`. See
-  [pattern sugar](docs/PATTERN-SUGAR-V1.md) (#3019).
+- A file that an earlier `fmt` left with one provided function written, such
+  as `string_repeat` beside `text.split(",")`, is formatted without it: the
+  place of an unchanged provided function no longer keeps it in the file. See
+  [split and lines](docs/TEXT-TOOLKIT-V1.md#split-and-lines) (#3019).
+
+## Block arms without a comma; `fmt` keeps `println` (2026-12-23)
+
 - A block arm may leave out its `,`: `Some(n) => { total += n; }` and the next
   arm on the next line. `fmt` prints the `,`. An arm that is no block keeps
   `SPX-P106`.

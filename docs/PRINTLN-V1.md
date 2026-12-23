@@ -103,7 +103,8 @@ once to each in a file that spells `println` or `eprintln`, or a
 loop body writes or calls a function that writes, the writes of the file become `stdout_append` and
 `stderr_append`, and the text of the program has those names. `fmt` keeps
 `println(text)` and `eprintln(text)` as they are written and prints a write
-that is no such line by its name. A file with at most one
+that is no such line by its name. In a Project, `fmt <dir>` prints every write
+by its name, the text a Project admits. A file with at most one
 write per path keeps `stdout_write` and its graph. The rule covers `println`,
 `stdout_write` and `stderr_write` in files whose permits are a subset of
 `fs.read`, `process.args.read`, `process.stderr.write` and

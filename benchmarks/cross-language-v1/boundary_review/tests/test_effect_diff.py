@@ -8,6 +8,7 @@ import unittest
 
 from boundary_review import effect_diff as ed
 from boundary_review.core import ReviewRefusal, canonical
+from boundary_review.hir import PROJECT_GRAPH_SCHEMAS, ProjectGraph
 from boundary_review.observe import observe
 
 from ._support import FIXTURES, TempTree, compiler, inventory
@@ -32,6 +33,20 @@ def by_category(evidence: dict, entry: str) -> dict:
 @functools.lru_cache(maxsize=None)
 def receipt(name: str, target: str, mode: str = "pipe") -> dict:
     return observe(compiler(), EFFECTS / name, target, mode)
+
+
+class ProjectGraphSchemas(unittest.TestCase):
+    def graph(self, schema: str) -> ProjectGraph:
+        rows = [{"id": name, "kind": "function"} for name in ("a", "b")]
+        return ProjectGraph({"schema": schema, "project_revision": "r", "declarations": rows,
+                             "edges": [{"caller": "a", "target": "b"}]}, b"")
+
+    def test_known_schemas_are_read_and_another_is_refused_by_name(self) -> None:
+        self.assertEqual(PROJECT_GRAPH_SCHEMAS[-1], "semaprax.project-semantic-graph.v8")
+        for schema in PROJECT_GRAPH_SCHEMAS:
+            self.assertEqual(self.graph(schema).reachable_functions("a"), [["a"], ["a", "b"]])
+        with self.assertRaisesRegex(ReviewRefusal, "semaprax.project-semantic-graph.v9"):
+            self.graph("semaprax.project-semantic-graph.v9")
 
 
 class EffectChanges(unittest.TestCase):

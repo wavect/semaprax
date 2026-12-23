@@ -28,7 +28,8 @@ stay calls, and a [provided function](TEXT-TOOLKIT-V1.md#split-and-lines) such
 as `string_split` stays out of the file. The rows below show the write that a
 `println` means; that is the text of the program, which the graph and a
 [semantic patch](SEMANTIC-PATCH-V2.md) hold, and `fmt` prints
-`println(…)` in its place.
+`println(…)` in its place. In the sources of a Project `fmt <dir>` prints the
+text of the program, the only one a Project admits.
 
 ## In a function body
 

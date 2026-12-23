@@ -12,7 +12,7 @@ import pathlib
 
 from .compiler import Compiler
 from .core import canonical, digest_of, expect_keys, require
-from .hir import PROJECT_GRAPH_SCHEMA, Graph, ProjectGraph
+from .hir import PROJECT_GRAPH_SCHEMAS, Graph, ProjectGraph
 from .observe import RECEIPT_SCHEMA
 
 SCHEMA = "semaprax.boundary-review.target-effects.v1"
@@ -167,7 +167,7 @@ def _execution_facts(facts: dict, receipt: dict | None, broken: dict | None) -> 
 def _side(compiler: Compiler, path: pathlib.Path, entrypoints: list[str],
           receipts: list[dict]) -> tuple[dict, dict]:
     graph_doc, data, held = compiler.graph(path)
-    project = graph_doc["schema"] == PROJECT_GRAPH_SCHEMA
+    project = graph_doc["schema"] in PROJECT_GRAPH_SCHEMAS
     graph = ProjectGraph(graph_doc, data) if project else Graph(graph_doc, data)
     source_id = digest_of(held.digests)
     targets = {t: compiler.admission(path, t) for t in ("native", "wasm")}

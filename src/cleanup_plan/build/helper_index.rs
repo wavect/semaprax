@@ -280,6 +280,51 @@ impl<'a> PlanBuilder<'a> {
     }
 }
 
+/// The finalizers of a function can grow with the square of its body. Those of
+/// long functions are counted first: a program that exceeds the allowance would
+/// otherwise hold millions of them until the refusal. The plans that follow pay
+/// for every finalizer again, so this pass admits nothing.
+fn refuse_excess_finalizers(
+    program: &ResolvedProgram,
+    index: &ModuleIndex<'_>,
+) -> Result<(), Diagnostic> {
+    const LONG_BODY_BYTES: usize = 32 * 1024;
+    let long = |function: &ResolvedFunction| {
+        let span = function.body.span;
+        span.end.saturating_sub(span.start) >= LONG_BODY_BYTES
+    };
+    let functions = program.functions.iter().filter(|function| long(function));
+    let instances = program.function_instances.iter();
+    let instances = instances.filter(|instance| long(&instance.function));
+    let none = functions.clone().next().is_none() && instances.clone().next().is_none();
+    // A caller's scratch budget bounds construction and must not pay twice.
+    if none || crate::bounded_output::active_remaining().is_some() {
+        return Ok(());
+    }
+    // Any other refusal is left to construction, which reports it in order.
+    let fit = index.finalizers_fit(|| {
+        for function in functions {
+            let execution = crate::hir::FunctionExecutionId::Monomorphic(function.id.clone());
+            if lexical_control::build_with_index(program, function, &execution, index).is_err() {
+                return;
+            }
+        }
+        for instance in instances {
+            let execution = crate::hir::FunctionExecutionId::Generic(instance.id.clone());
+            let function = &instance.function;
+            if lexical_control::build_with_index(program, function, &execution, index).is_err() {
+                return;
+            }
+        }
+    });
+    if fit {
+        return Ok(());
+    }
+    Err(plan_error(
+        "the finalizer census exceeds the admitted count",
+    ))
+}
+
 pub(crate) fn build_program_plans(
     program: &ResolvedProgram,
 ) -> Result<Vec<CleanupPlan>, Diagnostic> {
@@ -311,6 +356,7 @@ pub(crate) fn build_program_plans(
     capacity_observation::held_index(index.owned_capacity_bytes());
     #[cfg(test)]
     capacity_observation::actual_attribution::index_end();
+    refuse_excess_finalizers(program, &index)?;
     let count = program
         .functions
         .len()

@@ -16,6 +16,8 @@ pub(crate) struct ModuleIndex<'a> {
     lookup_work: std::cell::Cell<usize>,
     ordinary_failed: std::cell::Cell<bool>,
     finalizers: std::cell::Cell<usize>,
+    counting: std::cell::Cell<bool>,
+    finalizers_overrun: std::cell::Cell<bool>,
     sites: Vec<Sites<'a>>,
     // Discovery directories never replace exact borrowed identity checks.
     functions: Vec<usize>,
@@ -171,6 +173,8 @@ impl<'a> ModuleIndex<'a> {
             lookup_work: std::cell::Cell::new(lookup_work),
             ordinary_failed: std::cell::Cell::new(false),
             finalizers: std::cell::Cell::new(0),
+            counting: std::cell::Cell::new(false),
+            finalizers_overrun: std::cell::Cell::new(false),
             sites,
             functions,
             expressions,

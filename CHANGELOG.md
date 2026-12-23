@@ -1,3 +1,10 @@
+## Less memory for long functions with many texts (2026-12-23)
+
+- A program with too many text values and branches at once is refused before
+  its cleanup plans are built: three functions with 4,000 text comparisons each
+  took 1.6 GB and now take 185 MB. Accepted programs need up to a third less
+  (#2986).
+
 ## Updates and loops in generic functions (2026-12-23)
 
 - A generic function may update locals and

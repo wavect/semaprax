@@ -21,6 +21,11 @@ pub(super) struct OwnerImports {
 }
 
 impl OwnerImports {
+    /// The scalar vector imports, for the read windows.
+    pub(super) fn vectors(&self) -> &VecImports {
+        &self.vectors
+    }
+
     /// Intern the types in the order that Web modules have always had.
     pub(super) fn select(
         program: &ResolvedProgram,
@@ -97,7 +102,7 @@ impl OwnerImports {
 
 /// Type indexes of the `Vec` imports a program needs.
 #[derive(Default)]
-struct VecImports {
+pub(super) struct VecImports {
     /// Allocate, push, read, get and drop.
     scalar: Option<[u32; 5]>,
     record_push: Option<u32>,

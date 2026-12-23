@@ -2563,7 +2563,7 @@ fn emit_profile_with_scalar_exports(
         program,
         byte_get.zip(byte_unary).map(|(get, view)| [get, view]),
         owned_utf8,
-        &vectors,
+        owners.vectors(),
         host_output || uses_list,
     );
     let window_types = windows

@@ -127,7 +127,7 @@ fn validate_retained_facts_inner(
                 hir::ResolvedTypeDeclarationKind::Resource { .. } => {}
                 hir::ResolvedTypeDeclarationKind::Record { fields }
                 | hir::ResolvedTypeDeclarationKind::Class { fields, .. } => {
-                    let parent = module.class_parents.get(&declaration.id);
+                    let parent = module.class_parent(&declaration.id);
                     if let Some(parent) =
                         parent.filter(|parent| imported_type_ids.contains(parent.as_str()))
                     {

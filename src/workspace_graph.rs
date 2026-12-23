@@ -501,6 +501,15 @@ struct ValidatedWorkspaceHir {
     declarations: BTreeMap<String, WorkspaceDeclarationFact>,
     shared_prelude_ids: BTreeSet<&'static str>,
 }
+/// `types` alone cannot state the parent of a class.
+#[derive(Clone, Debug, Eq, PartialEq)]
+enum LinkFact {
+    Invariant(Box<hir::ResolvedFunction>),
+    Parent {
+        class: hir::DeclarationId,
+        parent: hir::DeclarationId,
+    },
+}
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct WorkspaceDeclarationFact {
     kind: hir::DeclarationKind,
@@ -523,13 +532,11 @@ struct WorkspaceResolvedModule {
     permits: Vec<String>,
     agents: Retained<hir::ResolvedAgentDeclaration>,
     types: Retained<hir::ResolvedTypeDeclaration>,
-    /// The parents of this module's classes, which `types` alone cannot state.
-    class_parents: BTreeMap<hir::DeclarationId, hir::DeclarationId>,
     interfaces: Vec<hir::ResolvedInterface>,
     functions: Retained<hir::ResolvedFunction>,
-    /// Synthesized invariant functions of this module's records. Only linking
-    /// reads them; every projection keeps the authored inventory alone.
-    invariants: Vec<hir::ResolvedFunction>,
+    /// What linking needs and no projection shows. One list, so that a module
+    /// without such facts costs the graph builder nothing.
+    link_facts: Vec<LinkFact>,
     function_templates: Retained<hir::ResolvedFunctionTemplate>,
     function_instances: Vec<hir::ResolvedFunctionInstance>,
     signature_types: BTreeMap<String, (hir::DeclarationKind, hir::TypeFacts)>,
@@ -553,7 +560,30 @@ struct WorkspaceResolvedModule {
 }
 impl WorkspaceResolvedModule {
     fn linked_functions(&self) -> impl Iterator<Item = &hir::ResolvedFunction> {
-        self.functions.iter().chain(&self.invariants)
+        self.functions.iter().chain(self.invariants())
+    }
+
+    /// The synthesized invariant functions of this module's records.
+    fn invariants(&self) -> impl Iterator<Item = &hir::ResolvedFunction> {
+        self.link_facts.iter().filter_map(|fact| match fact {
+            LinkFact::Invariant(function) => Some(function.as_ref()),
+            LinkFact::Parent { .. } => None,
+        })
+    }
+
+    /// Each class of this module that extends another one, with its parent.
+    fn class_parents(&self) -> impl Iterator<Item = (&hir::DeclarationId, &hir::DeclarationId)> {
+        self.link_facts.iter().filter_map(|fact| match fact {
+            LinkFact::Parent { class, parent } => Some((class, parent)),
+            LinkFact::Invariant(_) => None,
+        })
+    }
+
+    fn class_parent(&self, class: &hir::DeclarationId) -> Option<&hir::DeclarationId> {
+        let mut parents = self.class_parents();
+        parents
+            .find(|(child, _)| *child == class)
+            .map(|(_, parent)| parent)
     }
 }
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -4359,7 +4389,8 @@ fn build_resolved_core_current(
     )?;
     staged!(
         RetainedFacts,
-        validate_retained_declaration_shapes(programs, &modules, &declarations)
+        class_shapes::verify_retained(programs, &modules)
+            .and_then(|()| validate_retained_declaration_shapes(&modules, &declarations))
     )?;
     let owned_module_paths = staged!(
         CoreDirectories,
@@ -5343,7 +5374,8 @@ fn workspace_declaration_facts(
 ) -> Result<BTreeMap<String, WorkspaceDeclarationFact>, Vec<Diagnostic>> {
     let authored = index_authored(programs)?;
     let facts = reconstruct_workspace_declaration_facts(modules, programs, &authored)?;
-    validate_retained_declaration_shapes(programs, retained_modules, &facts)?;
+    class_shapes::verify_retained(programs, retained_modules)?;
+    validate_retained_declaration_shapes(retained_modules, &facts)?;
     Ok(facts)
 }
 
@@ -5546,12 +5578,9 @@ fn reconstruct_workspace_declaration_facts_with_authority(
 }
 
 fn validate_retained_declaration_shapes(
-    programs: &[Program],
     modules: &[WorkspaceResolvedModule],
     facts: &BTreeMap<String, WorkspaceDeclarationFact>,
 ) -> Result<(), Vec<Diagnostic>> {
-    let classes = class_shapes::Classes::derive(programs);
-    class_shapes::verify_retained(&classes, programs, modules)?;
     for module in modules {
         let mut seen = BTreeSet::new();
         for declaration in &module.types {
@@ -5582,8 +5611,13 @@ fn validate_retained_declaration_shapes(
                 }
                 hir::ResolvedTypeDeclarationKind::Record { fields }
                 | hir::ResolvedTypeDeclarationKind::Class { fields, .. } => {
-                    // An ancestor owns the inherited prefix, checked below.
-                    let inherited = classes.inherited(declaration.id.as_str());
+                    // An ancestor owns the inherited prefix, which
+                    // `class_shapes::verify_retained` compares.
+                    let mut types = modules.iter().flat_map(|module| module.types.iter());
+                    let inherited = module
+                        .class_parent(&declaration.id)
+                        .and_then(|parent| types.find(|item| item.id == *parent))
+                        .map_or(0, hir::ResolvedTypeDeclaration::member_count);
                     for field in fields.iter().skip(inherited) {
                         require_retained_shape_fact(
                             facts,

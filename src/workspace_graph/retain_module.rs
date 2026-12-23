@@ -52,7 +52,6 @@ fn retain_owned_workspace_module(
     let mut session_protocol_facts = session_protocol_decl::declaration_facts(program, &resolved)?;
     session_protocol_facts.extend(session_protocol_decl::follows_facts(program)?);
     session_protocol_facts.extend(agent_execution::facts(program)?);
-    let class_parents = class_shapes::retained_parents(program, &resolved.declarations);
     let types = filter_owned_vec(
         resolved.types,
         |item| {
@@ -62,7 +61,11 @@ fn retain_owned_workspace_module(
         },
         retained_output_only,
     )?;
-    let invariants = super::invariant_functions::retain(program, &resolved.functions)?;
+    let mut link_facts = super::invariant_functions::retain(program, &resolved.functions)?;
+    link_facts.extend(class_shapes::retained_parents(
+        program,
+        &resolved.declarations,
+    ));
     let functions = filter_owned_vec_accounted(
         loan_retention::prepare_functions(
             resolved.functions,
@@ -103,10 +106,9 @@ fn retain_owned_workspace_module(
             permits: resolved.permits,
             agents: agents.into(),
             types: types.into(),
-            class_parents,
             interfaces: resolved.interfaces,
             functions: functions.into(),
-            invariants,
+            link_facts,
             function_templates: function_templates.into(),
             function_instances,
             signature_types,

@@ -9,7 +9,9 @@
 //! is refused.
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::{graph_error, reserve_builder_structure, GRAPH_ACCOUNTED_RESOLVED_FUNCTION_BYTES};
+use super::{
+    graph_error, reserve_builder_structure, LinkFact, GRAPH_ACCOUNTED_RESOLVED_FUNCTION_BYTES,
+};
 use crate::ast::{
     Expr, ExprKind, FieldDeclaration, MatchPattern, ModuleUseKind, Program, Statement, Type,
     TypeDeclaration, TypeDeclarationKind,
@@ -133,10 +135,7 @@ pub(super) fn verify(program: &Program, resolved: &hir::ResolvedProgram) -> Resu
 
 /// Copy the already compared functions into the retained module. Linking needs
 /// them: every production in a retained body calls its check.
-pub(super) fn retain(
-    program: &Program,
-    functions: &[ResolvedFunction],
-) -> Result<Vec<ResolvedFunction>> {
+pub(super) fn retain(program: &Program, functions: &[ResolvedFunction]) -> Result<Vec<LinkFact>> {
     let mut retained = Vec::new();
     for derived in derive(program) {
         for id in derived.function_ids() {
@@ -146,7 +145,7 @@ pub(super) fn retain(
                 .ok_or_else(|| refused(&derived.record.stable_id))?;
             reserve_builder_structure(GRAPH_ACCOUNTED_RESOLVED_FUNCTION_BYTES)?;
             reserve_builder_structure(super::retained_function_loan_bytes(function)?)?;
-            retained.push(function.clone());
+            retained.push(LinkFact::Invariant(Box::new(function.clone())));
         }
     }
     Ok(retained)

@@ -4,9 +4,10 @@ use std::path::Path;
 use super::super::validation::{validate_stub_signatures_authored, WorkspaceValidationIndex};
 use super::super::{
     build_owned, index_authored, reconstruct_workspace_declaration_facts, synthetic_program,
-    validate_retained_declaration_shapes, WorkspaceGraphBuild, WorkspaceResolvedModule,
+    validate_retained_declaration_shapes, LinkFact, WorkspaceGraphBuild, WorkspaceResolvedModule,
     WorkspaceSource,
 };
+use super::verify_retained;
 use crate::ast::Program;
 use crate::diagnostic::Diagnostic;
 use crate::hir::{
@@ -117,7 +118,9 @@ fn retained(edit: impl FnOnce(&mut WorkspaceResolvedModule)) -> Result<(), Vec<D
         .map(|(module, resolved)| (module, ResolvedModuleInput::Owned(resolved)))
         .collect::<Vec<_>>();
     let facts = reconstruct_workspace_declaration_facts(&modules, &programs, &authored).unwrap();
-    validate_retained_declaration_shapes(&programs, &edited(edit).hir.modules, &facts)
+    let modules = edited(edit).hir.modules;
+    verify_retained(&programs, &modules)?;
+    validate_retained_declaration_shapes(&modules, &facts)
 }
 
 /// The linker, which reads the retained modules without the sources.
@@ -131,6 +134,18 @@ fn retype(module: &mut WorkspaceResolvedModule, edit: fn(&mut Vec<ResolvedFieldD
     let mut types = module.types.iter().cloned().collect::<Vec<_>>();
     members(vip(&mut types), edit);
     module.types = types.into();
+}
+
+fn extend(module: &mut WorkspaceResolvedModule, child: &str, parent: Option<&str>) {
+    module
+        .link_facts
+        .retain(|fact| !matches!(fact, LinkFact::Parent { class, .. } if class.as_str() == child));
+    module
+        .link_facts
+        .extend(parent.map(|parent| LinkFact::Parent {
+            class: DeclarationId::new(child),
+            parent: DeclarationId::new(parent),
+        }));
 }
 
 fn refused(result: Result<(), Vec<Diagnostic>>, case: &str) {
@@ -268,19 +283,19 @@ fn every_class_validator_refuses_another_parent() {
             refused(run(&programs, graph.clone()), &format!("{validator}: {case}"));
         }
     }
-    let edits: [(&str, fn(&mut WorkspaceResolvedModule)); 3] = [
+    let edits: [(&str, fn(&mut WorkspaceResolvedModule)); 4] = [
         ("other parent", |module| {
-            module.class_parents.insert(
-                DeclarationId::new("till.vip"),
-                DeclarationId::new("till.other"),
-            );
+            extend(module, "till.vip", Some("till.other"));
         }),
-        ("no parent", |module| module.class_parents.clear()),
+        ("no parent", |module| extend(module, "till.vip", None)),
+        ("second parent", |module| {
+            module.link_facts.push(LinkFact::Parent {
+                class: DeclarationId::new("till.vip"),
+                parent: DeclarationId::new("till.other"),
+            });
+        }),
         ("parent of a foreign class", |module| {
-            module.class_parents.insert(
-                DeclarationId::new("till.till"),
-                DeclarationId::new("till.other"),
-            );
+            extend(module, "till.till", Some("till.other"));
         }),
     ];
     for (case, edit) in edits {
@@ -357,18 +372,12 @@ fn the_linker_refuses_a_class_that_disagrees_with_its_parent() {
         assert!(linked(|module| retype(module, edit)).is_err(), "{case}");
     }
     let parents: [(&str, fn(&mut WorkspaceResolvedModule)); 3] = [
-        ("no parent", |module| module.class_parents.clear()),
+        ("no parent", |module| extend(module, "till.vip", None)),
         ("other parent", |module| {
-            module.class_parents.insert(
-                DeclarationId::new("till.vip"),
-                DeclarationId::new("till.other"),
-            );
+            extend(module, "till.vip", Some("till.other"));
         }),
         ("its own parent", |module| {
-            module.class_parents.insert(
-                DeclarationId::new("till.vip"),
-                DeclarationId::new("till.vip"),
-            );
+            extend(module, "till.vip", Some("till.vip"));
         }),
     ];
     for (case, edit) in parents {

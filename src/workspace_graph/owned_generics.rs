@@ -410,7 +410,7 @@ fn reachable_class_types(
             .iter()
             .find_map(|module| Some((module, module.types.iter().find(|item| item.id == id)?)));
         if let Some((module, declaration)) = owner {
-            pending.extend(module.class_parents.get(&id).cloned());
+            pending.extend(module.class_parent(&id).cloned());
             pending.extend(hir::member_nominal_declarations(declaration));
         }
     }
@@ -429,7 +429,7 @@ fn class_parents(
 ) -> BTreeMap<hir::DeclarationId, hir::DeclarationId> {
     modules
         .iter()
-        .flat_map(|module| &module.class_parents)
+        .flat_map(WorkspaceResolvedModule::class_parents)
         .filter(|(class, _)| types.iter().any(|item| item.id == **class))
         .map(|(class, parent)| (class.clone(), parent.clone()))
         .collect()

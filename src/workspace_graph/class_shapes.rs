@@ -8,7 +8,7 @@
 //! member, another parent, or a call of another method is refused.
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::{graph_error, WorkspaceResolvedModule};
+use super::{graph_error, LinkFact, WorkspaceResolvedModule};
 use crate::ast::{
     Expr, ExprKind, FieldDeclaration, Function, ModuleUseKind, Program, Span, Statement, Type,
     TypeDeclaration, TypeDeclarationKind,
@@ -353,10 +353,10 @@ pub(super) fn verify(
 
 /// The retained carriers of all modules, which keep only local declarations.
 pub(super) fn verify_retained(
-    classes: &Classes<'_>,
     programs: &[Program],
     modules: &[WorkspaceResolvedModule],
 ) -> Result<()> {
+    let classes = Classes::derive(programs);
     let retained = modules
         .iter()
         .flat_map(|module| module.types.iter())
@@ -366,16 +366,15 @@ pub(super) fn verify_retained(
         for declaration in &module.types {
             classes.shape(
                 declaration,
-                module.class_parents.get(&declaration.id),
+                module.class_parent(&declaration.id),
                 |parent| retained.get(parent).copied().and_then(class_fields),
             )?;
         }
-        if let Some(stray) = module
-            .class_parents
-            .keys()
-            .find(|class| !module.types.iter().any(|item| item.id == **class))
-        {
-            return Err(refused(stray.as_str()));
+        for (class, parent) in module.class_parents() {
+            let local = module.types.iter().any(|item| item.id == *class);
+            if !local || module.class_parent(class) != Some(parent) {
+                return Err(refused(class.as_str()));
+            }
         }
         let Some(source) = programs
             .iter()
@@ -397,20 +396,16 @@ pub(super) fn verify_retained(
 }
 
 /// The parents of the classes `program` declares, for its retained carrier.
-pub(super) fn retained_parents(
-    program: &Program,
-    declarations: &hir::DeclarationIndex,
-) -> BTreeMap<hir::DeclarationId, hir::DeclarationId> {
-    program
-        .types
-        .iter()
-        .filter(|declaration| declaration.extends.is_some())
-        .filter_map(|declaration| {
-            let id = hir::DeclarationId::new(&declaration.stable_id);
-            let parent = declarations.class_parent(&id)?.clone();
-            Some((id, parent))
-        })
-        .collect()
+pub(super) fn retained_parents<'a>(
+    program: &'a Program,
+    declarations: &'a hir::DeclarationIndex,
+) -> impl Iterator<Item = LinkFact> + 'a {
+    let children = program.types.iter().filter(|item| item.extends.is_some());
+    children.filter_map(|declaration| {
+        let class = hir::DeclarationId::new(&declaration.stable_id);
+        let parent = declarations.class_parent(&class)?.clone();
+        Some(LinkFact::Parent { class, parent })
+    })
 }
 
 /// An imported class keeps its members and signatures. The provider owns its

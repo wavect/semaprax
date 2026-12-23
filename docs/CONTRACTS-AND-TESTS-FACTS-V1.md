@@ -186,8 +186,9 @@ statically, and a clause counts as proved only in the narrow case below.
 | `not_proved` | Every part ran; at least one clause rests on its run-time guard. | 0 |
 | `no_contracts` | Every part ran and there is no clause. | 0 |
 
-A proved clause is one that `SPX-LINT012` calls vacuous: it holds whatever the
-function does, so it promises and requires nothing. The count shows which
+A proved clause holds whatever the function does, so it promises and requires
+nothing (`SPX-LINT012` reports most of them; the reasoning of the other lints
+adds `interval`). The count shows which
 clauses need no run-time guard, not how much of the program is verified. The
 member `reasoning` of such a row names what decided it, and is `null` otherwise.
 `counts.proved_statically` counts these rows apart from `run_time`.

@@ -56,8 +56,8 @@ pub(super) fn read_vectors<'a>(
     })
 }
 
-/// Keep `refused` unless `operand` is owned text that a compiler-owned text
-/// function or `==` only reads. Such a call leaves the named owner in place, so
+/// Keep `refused` unless `operand` is owned text or a map or set that a
+/// compiler-owned function or `==` only reads. Such a call leaves the named owner in place, so
 /// a live view of that owner is not in conflict. Operands that the function
 /// consumes stay refused. Only a refused operand is looked up, once, in the
 /// bounded expression list; accepted plans keep their exact work and bytes.
@@ -68,7 +68,8 @@ pub(super) fn text_read(
     refused: crate::diagnostic::Diagnostic,
 ) -> Result<(), crate::diagnostic::Diagnostic> {
     let is_operand = |argument: &ResolvedExpr| std::ptr::eq(argument, operand);
-    let read = operand.ty == crate::hir::ResolvedType::String
+    let read = (operand.ty == crate::hir::ResolvedType::String
+        || crate::map_ops::is_collection(&operand.ty))
         && expressions.iter().any(|parent| match &parent.kind {
             ResolvedExprKind::Binary {
                 op: crate::ast::BinaryOp::Eq | crate::ast::BinaryOp::Ne,
@@ -81,10 +82,12 @@ pub(super) fn text_read(
                 args,
                 ..
             } if program.resolve_call_target(callee, None).is_none() => {
-                crate::string_ops::by_id(callee.as_str()).is_some_and(|op| {
-                    args.iter().enumerate().any(|(index, argument)| {
-                        is_operand(argument) && op.param_ownership(index) == OwnershipMode::Borrow
-                    })
+                let index = args.iter().position(is_operand);
+                index.is_some_and(|index| {
+                    let text = crate::string_ops::by_id(callee.as_str());
+                    let map = crate::map_ops::by_id(callee.as_str());
+                    text.is_some_and(|op| op.param_ownership(index) == OwnershipMode::Borrow)
+                        || map.is_some_and(|op| index != 0 || !op.reopens())
                 })
             }
             _ => false,

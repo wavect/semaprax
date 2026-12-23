@@ -4,6 +4,8 @@
   a returning final arm, also beside types, imports and calls. `check` refused
   most of them with `SPX-G410`. See
   [exits in a Project module](docs/LEXICAL-STRUCTURED-EXITS-V1.md#exits-in-a-project-module).
+- `total(counts, counts["a"])` works: a map or set that a call borrows
+  [may be read in another argument](docs/MAP-SYNTAX-V1.md#where-it-applies).
 
 ## Printing programs with record invariants (2026-12-23)
 

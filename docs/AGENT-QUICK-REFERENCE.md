@@ -1270,7 +1270,7 @@ edit is certain; `fix <file> --apply <source-sha256>` applies them.
 | string_as_str("literal")|SPX-T266|let s = "literal"; string_as_str(s)|
 | variant List, record Option or another built-in type name|SPX-S113|Rename it, e.g. MyList; a type cannot contain itself, so a sequence is a Vec<T>|
 | println(4)|SPX-T203|println(string_from_i64(4)); give other values a type: let text: string = …|
-| string_replace, string_split, string_lines, char_is_digit, fs_read_utf8 in one file|SPX-T203|string_find(text, " ", start) with string_slice; i64_from_char(c); file_read_text(path)|
+| string_replace, char_is_digit, fs_read_utf8 in one file|SPX-T203|string_find(text, " ", start) with string_slice; i64_from_char(c); file_read_text(path)|
 | {:.2} in string_format|SPX-T204|Only {}: scale first, i64_from_f64(x * 100.0 + 0.5), then print units and hundredths|
 | a > b on T in a generic body|SPX-T208|No operator on T: write the function per type, max_i64(a, b)|
 | fn first<T>(items: Vec<T>)|SPX-T224|Generic parameters are scalars by value: per type, items: borrow Vec<i64>|

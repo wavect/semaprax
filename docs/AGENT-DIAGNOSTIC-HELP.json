@@ -361,7 +361,7 @@
         },
         {
           "fix": "string_find(text, \" \", start) with string_slice; i64_from_char(c); file_read_text(path)",
-          "wrote": "string_replace, string_split, string_lines, char_is_digit, fs_read_utf8 in one file"
+          "wrote": "string_replace, char_is_digit, fs_read_utf8 in one file"
         }
       ]
     },

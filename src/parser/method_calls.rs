@@ -5,7 +5,8 @@
 //! `string`, `str` or `Vec<T>`. Those types have no methods of their own, so a
 //! class method can never be meant. Names whose meaning differs between
 //! languages (`len` of a text, `find`, `trim`, `get`) stay refused by the
-//! verifier, which names the functions to choose from.
+//! verifier, which names the functions to choose from. `text.split(separator)`
+//! and `text.lines()` are the provided functions of `text_spellings::split`.
 
 use crate::ast::{BinaryOp, Expr, ExprKind, Span, Statement, Type};
 use crate::vec_ops::{LEN_NAME, PUSH_NAME};
@@ -69,6 +70,18 @@ impl Parser {
             ("to_string", []) if owned && !named(receiver) => Some(receiver.clone()),
             ("to_string", []) if owned => one("string_from_str", view(receiver)),
             ("to_string", []) => one("string_from_str", receiver.clone()),
+            // The file's own tokens name the method, so `text_spellings::split` has
+            // provided the function unless the file declares it itself.
+            ("split", [separator]) => {
+                let args = vec![receiver.clone(), separator.clone()];
+                Some(call(
+                    super::text_spellings::split::SPLIT,
+                    Vec::new(),
+                    args,
+                    span,
+                ))
+            }
+            ("lines", []) => one(super::text_spellings::split::LINES, receiver.clone()),
             ("contains", [other]) => self.text_test("contains", receiver, owned, other, span),
             ("starts_with", [other]) => self.text_test("starts_with", receiver, owned, other, span),
             _ => None,

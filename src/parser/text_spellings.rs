@@ -32,6 +32,8 @@ use crate::ast::{BinaryOp, Expr, ExprKind, LetSyntax, Span, Statement, Type};
 
 use super::{string_plus::Text, Parser};
 
+pub(super) mod split;
+
 const EPRINTLN: &str = "eprintln";
 const UPPER: &str = "string_to_upper";
 const LOWER: &str = "string_to_lower";

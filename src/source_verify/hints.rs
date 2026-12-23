@@ -305,7 +305,7 @@ pub(super) fn unknown_function(
     }
     // An exact standard-library name outranks a near local spelling: `min`
     // is `std.core`'s, not a typo of `main`.
-    // `string_split` means the library function without the prefix.
+    // `string_join` means the library function without the prefix.
     let library = ["string_", "str_"]
         .iter()
         .find_map(|prefix| name.strip_prefix(prefix))

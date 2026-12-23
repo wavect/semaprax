@@ -1,0 +1,108 @@
+//! `string_split` and `string_lines` (#3019): functions the compiler provides
+//! as source to a file that calls them. They print the same bytes on the
+//! interpreter, native C11 and the web package, and `fmt` writes them into
+//! the file.
+
+use super::{fails, printing, prints};
+use semaprax::{format, parse, verify};
+use std::path::Path;
+
+/// The canonical text of `source`, which verifies and prints itself again.
+fn canonical(source: &str) -> String {
+    let short =
+        parse(source, Path::new("split.spx")).unwrap_or_else(|error| panic!("{error}\n{source}"));
+    let errors: Vec<_> = verify::verify(&short)
+        .into_iter()
+        .filter(|item| item.severity.is_error())
+        .collect();
+    assert!(errors.is_empty(), "{errors:?}\n{source}");
+    let canonical = format::canonical(&short);
+    let explicit = parse(&canonical, Path::new("split.spx"))
+        .unwrap_or_else(|error| panic!("{error}\n{canonical}"));
+    assert_eq!(format::canonical(&explicit), canonical);
+    canonical
+}
+
+const BODY: &str = "    let line = \"a,bb,,c\" + \"\";\n    let parts = string_split(line, \",\");\n    \
+     let mut out = \"\";\n    for part in parts {\n        out = out + \"[\" + part + \"]\";\n    }\n    \
+     println(out);\n    let text = \"first\\r\\nsecond\\n\\nlast\\n\";\n    let rows = text.lines();\n    \
+     let mut joined = string_from_i64(i64_from_usize(rows.len()));\n    for row in rows {\n        \
+     joined = joined + \"<\" + row + \">\";\n    }\n    println(joined);\n    \
+     let words = \"one two\".split(\" \");\n    \
+     println(string_from_i64(i64_from_usize(words.len())));\n    0";
+
+#[test]
+fn split_and_lines_print_the_same_bytes_on_every_engine() {
+    let source = printing(BODY);
+    prints(&source, 0, "[a][bb][][c]\n4<first><second><><last>\n2\n");
+}
+
+#[test]
+fn fmt_writes_the_provided_functions_into_the_file() {
+    let text = canonical(&printing(BODY));
+    for name in ["string_split", "string_lines"] {
+        assert!(
+            text.contains(&format!(
+                "@id(\"test.p.{name}\")\nfn {name}(text: borrow str"
+            )),
+            "{text}"
+        );
+        assert_eq!(text.matches(&format!("fn {name}(")).count(), 1, "{text}");
+    }
+    assert!(
+        !text.contains(".lines()") && !text.contains(".split("),
+        "{text}"
+    );
+    // The printed text holds the functions, so nothing is provided twice.
+    prints(&text, 0, "[a][bb][][c]\n4<first><second><><last>\n2\n");
+
+    let only_lines = canonical(&printing(
+        "    let rows = string_lines(\"a\\nb\");\n    i64_from_usize(rows.len())",
+    ));
+    assert!(only_lines.contains("fn string_lines("), "{only_lines}");
+    assert!(!only_lines.contains("fn string_split("), "{only_lines}");
+}
+
+#[test]
+fn edges_of_split_and_lines() {
+    let count = |call: &str| {
+        printing(&format!(
+            "    let found = {call};\n    println(string_from_i64(i64_from_usize(found.len())));\n    0"
+        ))
+    };
+    for (call, fields) in [
+        ("string_split(\"\", \", \")", 1),
+        ("string_split(\",x,\", \",\")", 3),
+        ("string_split(\"a--b\", \"--\")", 2),
+        ("string_lines(\"\")", 0),
+        ("string_lines(\"a\\nb\\n\")", 2),
+        ("string_lines(\"\\n\")", 1),
+    ] {
+        prints(&count(call), 0, &format!("{fields}\n"));
+    }
+}
+
+#[test]
+fn an_empty_separator_is_a_contract_failure() {
+    let source = printing(
+        "    let parts = string_split(\"a\", \"\");\n    \
+         println(string_from_i64(i64_from_usize(parts.len())));\n    0",
+    );
+    fails(
+        &source,
+        ["semaprax.contract.v1/1", "contract failure"],
+        "semaprax.contract.v1 1",
+    );
+}
+
+#[test]
+fn a_file_that_declares_the_name_keeps_its_function() {
+    let source = "module test.p;\n@id(\"p.split\")\nfn string_split(value: i64) -> i64\n{\n    \
+                  value + 1\n}\n@id(\"main\")\nfn main() -> i64\n{\n    string_split(41)\n}\n";
+    let text = canonical(source);
+    assert_eq!(text.matches("fn string_split(").count(), 1, "{text}");
+    assert!(
+        text.contains("fn string_split(value: i64) -> i64"),
+        "{text}"
+    );
+}

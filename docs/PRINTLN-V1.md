@@ -158,10 +158,11 @@ if (outcome.kind === 'success') {
 
 `outcome.value` is the value of the function; the caller decides whether to
 print it. Order, budget and the rule for failed runs are the same, also for
-writes in functions that a loop calls. One text over the budget, however long, ends with `semaprax.command-output.v1` code 1 on every
-engine. A module holds at most 16 MiB of text at a time and builds at most
-64 MiB; beyond that it ends with the capacity outcome `live_bytes` or
-`cumulative_bytes`. `println(text)` holds the text three times.
+writes in functions that a loop calls. One text over the budget, however long,
+ends with `semaprax.command-output.v1` code 1 on every engine. A module holds at
+most 16 MiB of text at a time and builds at most 64 MiB; beyond that it ends with
+the capacity outcome `live_bytes` or `cumulative_bytes`. `println(text)` holds the
+text three times.
 
 Still refused on Core Wasm:
 

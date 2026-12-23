@@ -66,6 +66,41 @@ fn every_file_route_refuses_a_receiver_that_does_not_qualify() {
     directory.close().unwrap();
 }
 
+/// Reports read a program that nothing runs, so the shared verifier is the only
+/// check between them and a program that does not compile.
+#[test]
+fn every_report_command_refuses_a_receiver_that_does_not_qualify() {
+    let directory = TempDir::new("receiver-class-report");
+    let source =
+        format!("module app.mixed;\n{MIXED}@id(\"app.main\")\nfn main() -> i64 {{ sum() }}\n");
+    std::fs::write(directory.join("mixed.spx"), &source).unwrap();
+    for arguments in [
+        "abi-report mixed.spx --function sum",
+        "assurance-diff mixed.spx mixed.spx --profile report-only",
+        "assurance-manifest mixed.spx",
+        "assurance-policy mixed.spx --profile report-only",
+        "c-header mixed.spx --function sum",
+        "compact graph mixed.spx",
+        "context mixed.spx x.sum",
+        "cxx-package mixed.spx --function sum",
+        "cxx-shim mixed.spx --function sum",
+        "freestanding-object mixed.spx",
+        "hygienic-gen mixed.spx",
+        "interpret mixed.spx --function sum",
+        "interpret-strings mixed.spx --function sum",
+        "openapi mixed.spx --function sum",
+        "package report mixed.spx",
+        "plugin-manifest mixed.spx",
+        "properties mixed.spx --guided x.sum",
+        "protocol-check mixed.spx",
+        "region-report mixed.spx",
+        "simd-report mixed.spx",
+    ] {
+        refuses(&directory, arguments);
+    }
+    directory.close().unwrap();
+}
+
 /// A module without `main` keeps `SPX-T105` and still shows the refusal, for
 /// the callers that look past a missing `main`.
 #[test]

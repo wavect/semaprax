@@ -39,6 +39,38 @@ fn command(input: borrow Slice<u8>, needle: borrow Slice<u8>) -> bool
 fn main() -> i64 { 0 }
 "#;
 
+/// `SOURCE` with its decisions passed through a generic function.
+fn generic_source() -> String {
+    SOURCE
+        .replace(
+            "@id(\"test.command\")",
+            "@id(\"test.pick\")\nfn pick<T>(first: T, second: T, take: bool) -> T {\n    if take { first } else { second }\n}\n\n@id(\"test.command\")",
+        )
+        .replace("    if found {", "    if pick<bool>(found, false, found) {")
+        .replace(
+            "written == byte_len(input)",
+            "pick<usize>(written, 0usize, found) == byte_len(input)",
+        )
+}
+
+#[test]
+fn a_generic_command_behaves_like_its_concrete_counterpart() {
+    let source = generic_source();
+    assert_eq!(resolved(&source).function_instances.len(), 2);
+    for optimization in ["-O0", "-O2"] {
+        let Some(executable) = compile(&generated(&source), optimization) else {
+            return;
+        };
+        let matched = run(&executable, std::ffi::OsStr::new("a"), b"a\0b");
+        assert_eq!(matched.status.code(), Some(0));
+        assert_eq!(matched.stdout, b"a\0b");
+        let absent = run(&executable, std::ffi::OsStr::new("z"), b"a\0b");
+        assert_eq!(absent.status.code(), Some(1));
+        assert!(absent.stdout.is_empty());
+        let _ = std::fs::remove_file(executable);
+    }
+}
+
 fn resolved(source: &str) -> hir::ResolvedProgram {
     let ast = parse(source, Path::new("native-command.spx")).unwrap();
     let diagnostics = verify::verify(&ast);

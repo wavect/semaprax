@@ -102,7 +102,8 @@ impl Frame {
         budget: Option<&Budget>,
     ) -> Result<Self, Diagnostic> {
         let mut frame = Self::default();
-        let Some(limits) = budget.and_then(|b| b.functions.get(function.id.as_str())) else {
+        let scope = crate::interpreter::hosted_budget::scope_id(function);
+        let Some(limits) = budget.and_then(|b| b.functions.get(scope)) else {
             return Ok(frame);
         };
         let params = plan.result_out;

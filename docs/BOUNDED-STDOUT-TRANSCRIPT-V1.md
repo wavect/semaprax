@@ -58,8 +58,12 @@ The complete executable closure is analyzed target-independently:
 - the slice must be an existing unprojected `Slice<u8>` place with authenticated
   provenance;
 - the transcript is at most 65,536 bytes;
-- contracts, generic templates, imports, callbacks, async state, and ordinary
-  resource/aggregate boundaries remain closed.
+- contracts, imports, callbacks, async state, and ordinary resource/aggregate
+  boundaries remain closed;
+- a call of a generic function is admitted. Generic functions are effect-free,
+  so an instance never writes, and each one is checked against its template
+  before a backend runs or emits it. A template or instance with an effect is
+  `SPX-T269`; a forged instance is `SPX-H006`.
 
 Sequential calls sum, alternatives take their maximum, and calls include the
 callee summary. A single file whose `main` prints may repeat its writes: they

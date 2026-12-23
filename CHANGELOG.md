@@ -38,6 +38,15 @@
   prints a recorded run as a test on declared inputs, or says why no test can
   state it (#3016).
 
+## Generic calls in command profiles (2026-12-23)
+
+- The bounded stdout transcript and Useful Data Command v2 accept calls of
+  generic functions on the interpreter, native C11 and Core Wasm where the
+  profile exists (#3000). They were `SPX-T269` and `SPX-W121`. See
+  [static admission](docs/BOUNDED-STDOUT-TRANSCRIPT-V1.md#static-admission-and-bounds).
+- A command budget may name one generic instance by its canonical ID. See
+  [limit one generic instance](docs/HOSTED-COMMAND-BUDGETS-V1.md#limit-one-generic-instance).
+
 ## One exit status for a failed run; single files read stdin (2026-12-23)
 
 - `semaprax run <file> --native` ends a run-time failure with status 1, as

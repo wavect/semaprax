@@ -1,3 +1,10 @@
+## Class methods call imported functions (2026-12-23)
+
+- In a Project, a class method may call a function of another module, also in
+  `requires` and `ensures`; `check` no longer fails with `SPX-G173`
+  ([Workspace Semantic Graph v1](docs/WORKSPACE-SEMANTIC-GRAPH-V1.md#calls-in-class-methods),
+  #2969).
+
 ## Record invariants in Projects (2026-12-23)
 
 - A Project may declare a record with `requires` clauses; `check` no longer fails

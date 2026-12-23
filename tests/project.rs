@@ -166,6 +166,8 @@ mod manifest_v6;
 mod manifest_v7;
 #[path = "project/manifest_v8.rs"]
 mod manifest_v8;
+#[path = "project/method_imports.rs"]
+mod method_imports;
 #[path = "project/native_law_v1.rs"]
 mod native_law_v1;
 #[path = "project/native_publication.rs"]

@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::ast::{
     Expr, ExprKind, Function, ModuleUse, ModuleUseKind, Program, Type, TypeDeclaration,
-    TypeDeclarationKind,
+    TypeDeclarationKind, TypeParameterDeclaration,
 };
 use crate::bounded_output::budgeted_format;
 use crate::diagnostic::Diagnostic;
@@ -851,7 +851,7 @@ fn collect_expected_edges_impl<const VISIT_EMPTY_CALL_IMPORTS: bool>(
                     )?;
                 }
             }
-            TypeDeclarationKind::Class { fields, methods } => {
+            TypeDeclarationKind::Class { fields, .. } => {
                 for (index, field) in fields.iter().enumerate() {
                     collect_type_reference_edge(
                         program,
@@ -861,33 +861,6 @@ fn collect_expected_edges_impl<const VISIT_EMPTY_CALL_IMPORTS: bool>(
                             "type.{}.field.{index}",
                             declaration.stable_id
                         )),
-                        declaration_type_uses,
-                        module_paths,
-                        authored,
-                        edges,
-                    )?;
-                }
-                for method in methods {
-                    for (param_index, param) in method.params.iter().enumerate() {
-                        collect_type_reference_edge(
-                            program,
-                            &method.stable_id,
-                            &param.ty,
-                            &budgeted_format(format_args!(
-                                "fn.{}.param.{param_index}",
-                                method.stable_id
-                            )),
-                            declaration_type_uses,
-                            module_paths,
-                            authored,
-                            edges,
-                        )?;
-                    }
-                    collect_type_reference_edge(
-                        program,
-                        &method.stable_id,
-                        &method.return_type,
-                        &budgeted_format(format_args!("fn.{}.return", method.stable_id)),
                         declaration_type_uses,
                         module_paths,
                         authored,
@@ -916,10 +889,10 @@ fn collect_expected_edges_impl<const VISIT_EMPTY_CALL_IMPORTS: bool>(
             }
         }
     }
-    for function in &program.functions {
+    for (function, type_parameters) in authored_callables(program) {
         let function_type_uses = ScopedTypeUses {
             uses: &type_uses,
-            shadowed: &function.type_parameters,
+            shadowed: type_parameters,
         };
         for (index, param) in function.params.iter().enumerate() {
             collect_type_reference_edge(
@@ -1350,14 +1323,14 @@ fn collect_expression_type_edges(
                 program,
                 owner,
                 receiver,
-                &budgeted_format(format_args!("{path}.receiver")),
+                &budgeted_format(format_args!("{path}.arg.0")),
                 type_uses,
                 module_paths,
                 authored,
                 edges,
             )?;
             for (index, argument) in args.iter().enumerate() {
-                let child = budgeted_format(format_args!("{path}.arg.{index}"));
+                let child = budgeted_format(format_args!("{path}.arg.{}", index + 1));
                 collect_expression_type_edges(
                     program,
                     owner,
@@ -1372,7 +1345,7 @@ fn collect_expression_type_edges(
         }
         ExprKind::SuperMethod { args, .. } => {
             for (index, argument) in args.iter().enumerate() {
-                let child = budgeted_format(format_args!("{path}.arg.{index}"));
+                let child = budgeted_format(format_args!("{path}.arg.{}", index + 1));
                 collect_expression_type_edges(
                     program,
                     owner,
@@ -1727,6 +1700,27 @@ fn collect_record_pattern_type_edges(
     Ok(())
 }
 
+/// Every authored body that may call an import, with the type parameters its
+/// types may name: free functions, then class methods.
+fn authored_callables(
+    program: &Program,
+) -> impl Iterator<Item = (&Function, &[TypeParameterDeclaration])> {
+    let functions = program
+        .functions
+        .iter()
+        .map(|function| (function, function.type_parameters.as_slice()));
+    let methods = program.types.iter().flat_map(|class| {
+        let methods = match &class.kind {
+            TypeDeclarationKind::Class { methods, .. } => methods.as_slice(),
+            _ => &[],
+        };
+        methods
+            .iter()
+            .map(|method| (method, class.type_parameters.as_slice()))
+    });
+    functions.chain(methods)
+}
+
 pub(super) fn verify_resolved_call_edges(
     program: &Program,
     resolved: &hir::ResolvedProgram,
@@ -1747,7 +1741,7 @@ pub(super) fn verify_resolved_call_edges(
         return Ok(());
     }
     let mut expected = Vec::new();
-    for function in &program.functions {
+    for (function, _) in authored_callables(program) {
         let owner = crate::bounded_output::borrowed_clone_view(&function.stable_id);
         // A resolved imported function value is a dependency even before
         // invocation. Reconstruct direct immutable bindings independently

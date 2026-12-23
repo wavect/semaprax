@@ -55,3 +55,28 @@ fn planning_many_text_comparisons_does_not_revisit_every_live_flag() {
         );
     }
 }
+
+/// Allocations of source verification per statement. Every branch copies the
+/// name scope, which once also held a hidden name for each earlier `if`.
+fn verification_allocations(count: usize) -> usize {
+    let source = format!(
+        "module test.growth;\n@id(\"main\")\nfn main() -> i64\n{{\n{}}}\n",
+        statements(count)
+    );
+    let (result, metrics) = crate::test_allocation_observer::measure_with_capacity(1 << 22, || {
+        semaprax::check(&source, "growth.spx")
+    });
+    result.unwrap();
+    assert!(!metrics.invalid);
+    metrics.allocations / count
+}
+
+#[test]
+fn verifying_many_if_statements_does_not_copy_a_name_for_each_earlier_one() {
+    let (small, large) = (verification_allocations(60), verification_allocations(240));
+    eprintln!("statements: {small} to {large} allocations per statement");
+    assert!(
+        large * 100 < small * 125,
+        "{small} allocations per statement grew to {large}"
+    );
+}

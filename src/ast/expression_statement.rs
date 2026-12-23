@@ -20,10 +20,7 @@ pub fn value(statement: &Statement) -> Option<&Expr> {
     else {
         return None;
     };
-    let suffix = name.strip_prefix("_if")?;
-    if suffix.is_empty()
-        || suffix.starts_with('0')
-        || !suffix.bytes().all(|byte| byte.is_ascii_digit())
+    if !minted(name)
         || *name_span != value.span
         || span.start != value.span.start
         || span.end <= value.span.end
@@ -33,6 +30,32 @@ pub fn value(statement: &Statement) -> Option<&Expr> {
         return None;
     }
     Some(value)
+}
+
+/// A name of the form the parser gives to a discarded value.
+fn minted(name: &str) -> bool {
+    name.strip_prefix("_if").is_some_and(|suffix| {
+        !suffix.is_empty()
+            && !suffix.starts_with('0')
+            && suffix.bytes().all(|byte| byte.is_ascii_digit())
+    })
+}
+
+/// The hidden binding of a statement whose value is discarded. The parser picks
+/// a name that no identifier of the file uses; [`hidden_names_are_unread`]
+/// confirms that for a tree from anywhere.
+pub fn is_hidden(statement: &Statement) -> bool {
+    value(statement).is_some()
+        || matches!(
+            statement,
+            Statement::Let {
+                syntax: LetSyntax::StatementIf(_) | LetSyntax::BranchTail,
+                name,
+                mutable: false,
+                declared: None,
+                ..
+            } if minted(name)
+        )
 }
 
 fn retain<'a>(
@@ -71,6 +94,24 @@ pub fn projection_with_bindings<'a>(
 pub fn projection_roots<'a>(
     roots: impl Iterator<Item = &'a Expr>,
     bindings: impl Iterator<Item = &'a str>,
+    reserve: impl FnMut(usize) -> bool,
+) -> bool {
+    unread(
+        roots,
+        bindings,
+        |statement| value(statement).is_some(),
+        reserve,
+    )
+}
+/// Whether each hidden name of these expressions is bound once and never used,
+/// so that a scope may leave it out.
+pub fn hidden_names_are_unread<'a>(roots: impl Iterator<Item = &'a Expr>) -> bool {
+    unread(roots, std::iter::empty(), is_hidden, |_| true)
+}
+fn unread<'a>(
+    roots: impl Iterator<Item = &'a Expr>,
+    bindings: impl Iterator<Item = &'a str>,
+    marked: impl Fn(&Statement) -> bool,
     mut reserve: impl FnMut(usize) -> bool,
 ) -> bool {
     // Block children use statement/child positions rather than repeated prefix lookup.
@@ -142,9 +183,7 @@ pub fn projection_roots<'a>(
                     for statement in statements {
                         match statement {
                             Statement::Let { name, .. } => {
-                                let target = if crate::ast::expression_statement::value(statement)
-                                    .is_some()
-                                {
+                                let target = if marked(statement) {
                                     &mut markers
                                 } else {
                                     &mut uses

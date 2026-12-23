@@ -1,3 +1,9 @@
+## Faster checks of functions with many branches (2026-12-23)
+
+- `check` no longer copies a hidden name for every earlier `if`, revisits
+  unchanged names at each join, or searches all open states of the cleanup
+  comparison. Plans and generated code are unchanged (#2961).
+
 ## Oversized functions get an ordinary refusal (2026-12-23)
 
 - A function with too many branches and owned values for the cleanup check is

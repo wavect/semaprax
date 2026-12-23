@@ -64,10 +64,12 @@ is hosted green in [run
 Since #2985, `Option` and `Result` take each Copy scalar as an argument, also in
 postfix `?`, and a record may hold such a value; declared generic types keep
 `i64` and `bool`. Since #2990, a record or class may hold any variant whose
-payloads are Copy scalars or Copy records. A record that owns a `string`, `Bytes`
-or map also holds `Option` and `Result` of Copy scalars
-(`tests/language/owned_record_outcomes.rs`); an `Option<string>` field, a declared
-variant beside an owner, and `Option` beside a `Vec` stay refused.
+payloads are Copy scalars or Copy records. A record that owns a `string`, `Bytes`,
+map or `Vec` also holds `Option` and `Result` of Copy scalars, and declared
+variants without type parameters whose payloads are Copy scalars
+(`tests/language/owned_record_outcomes.rs`). Beside an owner, a declared variant
+with a record payload or type arguments stays refused, and so does every field
+whose variant owns, such as `Option<string>`.
 The original bounded postfix-`?` slice accepted only direct-`i64`/direct-`bool` Copy
 carriers: `Result<T, E>` into `Result<U, E>` with exact `E`, and `Option<T>`
 into `Option<U>`. It authenticates every compiler-owned carrier member,

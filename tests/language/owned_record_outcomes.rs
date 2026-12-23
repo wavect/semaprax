@@ -1,5 +1,6 @@
 //! `record Row { name: string, found: Option<i64> }`: a record that owns a
-//! `string` or `Bytes` also holds `Option` and `Result` of Copy scalars.
+//! `string`, `Bytes` or `Vec` also holds `Option` and `Result` of Copy scalars,
+//! and declared variants whose payloads are Copy scalars.
 
 use super::owned_string_loops_v1::support::Fixture;
 use crate::native_names::declaration as symbol;
@@ -143,6 +144,126 @@ fn main() -> i64 {
 
 const DATA_VALUE: i64 = 7 + 40_000 + 5_000_000;
 
+const MARKS: &str = r#"module test.marks;
+
+@id("mark")
+variant Mark {
+    @id("mark.free")
+    Free,
+    @id("mark.at")
+    At {
+        @id("mark.at.line")
+        line: i64,
+        @id("mark.at.kept")
+        kept: bool,
+    },
+}
+
+@id("note")
+record Note {
+    @id("note.name")
+    name: string,
+    @id("note.mark")
+    mark: Mark,
+}
+
+@id("blob")
+record Blob {
+    @id("blob.mark")
+    mark: Mark,
+    @id("blob.body")
+    body: Bytes,
+}
+
+@id("rows")
+record Rows {
+    @id("rows.first")
+    first: Option<i64>,
+    @id("rows.items")
+    items: Vec<i64>,
+    @id("rows.mark")
+    mark: Mark,
+    @id("rows.state")
+    state: Result<u8, char>,
+}
+
+@id("mark.make")
+fn mark(value: i64) -> Mark {
+    if value > 0 { Mark::At { line: value, kept: value > 5 } } else { Mark::Free {} }
+}
+
+@id("mark.line")
+fn line(mark: Mark) -> i64 {
+    match mark { Mark::At { line, kept } => if kept { line } else { 0 - line }, Mark::Free {} => 50, }
+}
+
+@id("note.make")
+fn note(value: i64) -> Note {
+    Note { name: string_concat("ab", "c"), mark: mark(value) }
+}
+
+@id("note.measure")
+fn measure(note: borrow Note) -> i64 {
+    line(note.mark) * 10 + string_len(note.name)
+}
+
+@id("note.take")
+fn take(note: own Note) -> i64 {
+    match own note { Note { name: name, mark: held } => line(held) * 10 + string_len(name), }
+}
+
+@id("blob.make")
+fn blob(value: i64) -> Blob {
+    Blob { mark: mark(value), body: bytes_zeroed(3usize) }
+}
+
+@id("blob.forward")
+fn forward(blob: own Blob) -> Blob {
+    blob
+}
+
+@id("blob.measure")
+fn weigh(blob: borrow Blob) -> i64 {
+    line(blob.mark)
+}
+
+@id("rows.make")
+fn rows(value: i64) -> Rows {
+    let empty = vec_with_capacity<i64>(2usize);
+    let one = vec_push<i64>(empty, value);
+    Rows { first: Option<i64>::Some { value: value }, items: one, mark: mark(value), state: Result<u8, char>::Err { error: 'x' } }
+}
+
+@id("rows.measure")
+fn sum(rows: borrow Rows) -> i64 {
+    let first = match rows.first { Option::Some { value } => value, Option::None {} => 0, };
+    let state = match rows.state { Result::Ok { value } => 0, Result::Err { error } => if error == 'x' { 1000 } else { 0 }, };
+    first + line(rows.mark) + state + vec_get<i64>(rows.items, 0usize) * 100
+}
+
+@id("mark.failure")
+fn failure() -> i64 {
+    let held = Rows { first: Option<i64>::None {}, items: vec_with_capacity<i64>(2usize), mark: Mark::At { line: 1 / 0, kept: true }, state: Result<u8, char>::Ok { value: 1u8 } };
+    sum(held)
+}
+
+@id("app.main")
+fn main() -> i64 {
+    let first = note(7);
+    let one = measure(first);
+    let changed = first with { mark: Mark::Free {} };
+    let two = take(changed);
+    let held = forward(blob(3));
+    let three = weigh(held);
+    let kept = rows(8);
+    let four = sum(kept);
+    one + two * 1000 + three * 1000000 + four * 1000000000
+}
+"#;
+
+// 73; 503; -3; 1816.
+const MARKS_VALUE: i64 = 73 + 503_000 - 3_000_000 + 1_816_000_000_000;
+
 fn program(source: &str) -> semaprax::ast::Program {
     let parsed = parse(source, Path::new("owned-record-outcomes.spx")).unwrap();
     let report = verify::verify(&parsed);
@@ -213,15 +334,20 @@ fn a_record_with_bytes_holds_outcomes_on_every_engine() {
     agrees(DATA, "part", DATA_VALUE);
 }
 
-/// Outcomes that own, and other variants, stay refused by `check`.
 #[test]
-fn an_owning_record_holds_no_owning_outcome_or_declared_variant() {
+fn a_record_with_an_owner_holds_declared_variants_on_every_engine() {
+    agrees(MARKS, "mark", MARKS_VALUE);
+}
+
+/// Outcomes and variants that own stay refused by `check`.
+#[test]
+fn an_owning_record_holds_no_owning_outcome_or_variant() {
     for (source, field) in [(TEXT, "found: Option<i64>,"), (DATA, "found: Option<i64>,")] {
         let types = &source[..source
             .find("@id(\"row.make\")")
             .or(source.find("@id(\"part.make\")"))
             .unwrap()];
-        let main = "@id(\"app.main\") fn main() -> i64 { 0 }\n@id(\"app.either\") variant Either { @id(\"app.either.a\") A, @id(\"app.either.b\") B, }\n";
+        let main = "@id(\"app.main\") fn main() -> i64 { 0 }\n@id(\"app.either\") variant Either { @id(\"app.either.a\") A { @id(\"app.either.a.text\") text: string, }, @id(\"app.either.b\") B, }\n";
         program(&format!("{types}{main}"));
         for held in ["Option<string>", "Option<Bytes>", "Either"] {
             let mut source =

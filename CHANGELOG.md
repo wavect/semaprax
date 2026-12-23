@@ -1,3 +1,12 @@
+## Variants beside owned fields (2026-12-23)
+
+- A record that owns a `string`, `Bytes` or `Vec` also holds a declared variant
+  whose payloads are Copy scalars, and `Option` and `Result` of Copy scalars now
+  stand beside a `Vec` too; before, `SPX-T268` or `SPX-T223`. A field whose
+  variant owns, such as `Option<string>`, stays refused
+  ([RFC-0002](docs/RFC-0002-ALGEBRAIC-DATA.md), #2990).
+- `SPX-T268` names every kind of field that such a record admits.
+
 ## `usize` inside web exports (2026-12-23)
 
 - The body of a scalar web export, and any function it calls, uses `usize`

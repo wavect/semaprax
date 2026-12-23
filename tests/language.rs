@@ -24,6 +24,8 @@ mod call_sugar;
 mod casts;
 #[path = "language/declaration_sugar.rs"]
 mod declaration_sugar;
+#[path = "language/file_defaults.rs"]
+mod file_defaults;
 #[path = "support/native_names.rs"]
 mod native_names;
 #[path = "support/native_probe.rs"]

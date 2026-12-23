@@ -23,6 +23,7 @@ mod declaration_sugar;
 mod depth;
 mod entry;
 mod expression_statement;
+pub(crate) mod file_defaults;
 #[path = "parser/for_loop.rs"]
 mod for_loop;
 mod hints;
@@ -164,6 +165,7 @@ impl Parser {
                 if let Some(diagnostic) = self.foreign_declaration() {
                     return Err(diagnostic);
                 }
+                let stable_id = stable_id.or_else(|| self.entry_identity(&module));
                 functions.push(self.function(&module, stable_id)?);
             }
         }

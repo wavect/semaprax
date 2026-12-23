@@ -128,11 +128,13 @@ fn every_listed_shorthand_prints_as_listed() {
         .unwrap()
         .replace("\r\n", "\n");
     let mut in_body = false;
+    let mut whole = false;
     let mut checked = 0;
     let mut failures = Vec::new();
     for line in page.lines() {
         if let Some(heading) = line.strip_prefix("## ") {
             in_body = heading == "In a function body";
+            whole = heading == "A whole file";
         }
         if !line.starts_with("| `") || line.starts_with("| `fmt`") {
             continue;
@@ -144,7 +146,9 @@ fn every_listed_shorthand_prints_as_listed() {
             .map(|part| cell(&part.replace('\u{1}', "|")))
             .collect();
         let (written, listed) = (&cells[1], &cells[2]);
-        let source = if in_body {
+        let source = if whole {
+            written.clone()
+        } else if in_body {
             module("", written)
         } else {
             module(written, "")
@@ -155,7 +159,9 @@ fn every_listed_shorthand_prints_as_listed() {
             Ok(canonical) => {
                 let output = flat(&canonical);
                 // The part of the output that the row contributed.
-                let own = if in_body {
+                let own = if whole {
+                    output.clone()
+                } else if in_body {
                     output
                         .split_once("Option<i64>::None {}; ")
                         .and_then(|(_, rest)| rest.rsplit_once(" 0 }"))
@@ -170,7 +176,7 @@ fn every_listed_shorthand_prints_as_listed() {
                         .collect::<Vec<_>>()
                         .join(" ")
                 };
-                let matches = if in_body {
+                let matches = if in_body || whole {
                     own == *listed
                 } else {
                     output.contains(listed.as_str()) && !flat(&source).contains(listed.as_str())

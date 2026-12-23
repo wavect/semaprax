@@ -338,18 +338,31 @@ fn sg03_default_execution_follows_main_name_after_persistent_identity_rename() {
 }
 
 #[test]
-fn sg03_source_entry_admits_automatic_main_without_widening_explicit_interpretation() {
+fn sg03_source_entry_gives_main_its_fixed_identity_on_every_route() {
     let source = "module review.auto_entry;\nfn main() -> i64 { 42 }\n";
     let path = write_temp(source);
     let (code, output, error) = cli(&["run", path.to_str().unwrap(), "--json"]);
     assert_eq!(code, 0, "{error}");
-    assert!(output.contains("auto:review.auto_entry.main"), "{output}");
+    assert!(output.contains("\"review.auto_entry.main\""), "{output}");
     assert!(output.contains("\"value\":\"42\""), "{output}");
+    assert!(!error.contains("SPX-S103"), "{error}");
+    let (code, output, error) = cli(&[
+        "interpret",
+        path.to_str().unwrap(),
+        "--function",
+        "review.auto_entry.main",
+    ]);
+    assert_eq!(code, 0, "{error}");
+    assert!(output.contains("42"), "{output}");
+    // Any other function without `@id` still has no identity to select.
+    let path = write_temp(
+        "module review.auto_entry;\nfn helper() -> i64 { 1 }\nfn main() -> i64 { helper() }\n",
+    );
     let (code, _, error) = cli(&[
         "interpret",
         path.to_str().unwrap(),
         "--function",
-        "auto:review.auto_entry.main",
+        "auto:review.auto_entry.helper",
     ]);
     assert_eq!(code, 1, "{error}");
     assert!(error.contains("automatic_identity"), "{error}");

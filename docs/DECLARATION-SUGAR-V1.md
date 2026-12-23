@@ -4,7 +4,7 @@ Status: implemented token-level normalization with focused local source, graph, 
 
 Audience: language users, agent authors, and compiler contributors.
 
-Constants and functions without a result rewrite to ordinary functions before
+Constants, functions without a result and what a file leaves out rewrite to ordinary functions before
 parsing. Canonical text prints the function.
 
 | Written | Normalized to |
@@ -13,6 +13,7 @@ parsing. Canonical text prints the function.
 | a use of `LIMIT` | `LIMIT()` |
 | `fn log(n: i64) { f(n); }` or `-> ()` | `fn log(n: i64) -> i64 { f(n); 0 }` |
 | `return;` in such a function | `return 0;` |
+| `fn main() -> i64 { … }` in module `app.tool` | the same with `@id("app.tool.main")` |
 
 ## Constants
 
@@ -42,4 +43,18 @@ parsing. Canonical text prints the function.
 - `main` may use this form and then returns `0`.
 - There is no unit type, and closures still declare their result.
 
-The owning gate is `language::declaration_sugar`.
+## `main` without `@id`
+
+- The entry function must be named `main`, so its identity needs no protection
+  against a rename. Without `@id` it is `<module>.main`, without the warning
+  `SPX-S103`. The graph and its revision equal those of the written form.
+- Reports, exports and tools treat this `main` like one with a written `@id`.
+  Before, they left it out as `automatic_identity`.
+- A written `@id` wins. Every other function without `@id` keeps its automatic
+  identity and the warning.
+- If the file already writes `@id("<module>.main")` for something else, `main`
+  keeps the automatic identity `auto:<module>.main` and the warning.
+- Before this rule every `main` without `@id` had that automatic identity.
+  Stored files that name `auto:<module>.main` must be made again.
+
+The owning gates are `language::declaration_sugar` and `language::file_defaults`.

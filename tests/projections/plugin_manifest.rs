@@ -59,7 +59,7 @@ interface GadgetHost permits { filesystem.write, secrets.token } {
 @id("gadget.fetch")
 fn fetch(value: i64) -> i64 uses { network.read } { value }
 
-fn main() -> i64 { 0 }
+fn main() -> i64 uses { network.read } { fetch(0) }
 "#;
 
 const MEANING_PATH: &str = "examples/meaning.spx";
@@ -259,7 +259,7 @@ fn narrow(value: i64) -> f64 { 1.0 }
 
 fn helper(value: i64) -> i64 { value + 1 }
 
-fn main() -> i64 { helper(0) }
+fn main() -> i64 uses { network.read } { effectful(helper(0)) }
 
 @id("buffer.type")
 resource Buffer {

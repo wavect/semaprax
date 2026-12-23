@@ -58,8 +58,8 @@ fn main() -> i64
 ```
 
 - One `module dotted.name;` per file, first.
-- Give every declaration an `@id("dotted.stable.name")`. Without it the
-  compiler warns `SPX-S103`; a function rename then changes its identity.
+- Give every declaration except `main` an `@id("dotted.stable.name")`. Without
+  it the compiler warns `SPX-S103`; a function rename then changes its identity.
   `run` calls such a function; `interpret --function`, failure-site and trace
   reports, Projects and exports need the explicit `@id`.
 - The entry point is exactly `fn main() -> i64`. There is no other signature.
@@ -75,6 +75,7 @@ fn main() -> i64
 - Source blocks, delimiters, unary chains, and expression trees may nest at
   most 128 levels; `SPX-P207` asks you to extract a named helper. Each `+` of
   a flat sum nests one level and each `else if` two; use a loop or a `match`.
+  A function with too many branches and owned values gets the same code.
 - Let `fmt` lay out the file. The canonical form also spells out the short
   forms below.
 

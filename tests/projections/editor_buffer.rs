@@ -1051,7 +1051,7 @@ fn editor_buffer_outline_refuses_unsupported_and_invalid_inputs() {
             @id("api.call") import rust selected fn call from "fixture::call"
                 effects {} failure status "api.bridge";
         } @id("main") fn main() -> i64 { 0 }"#,
-        "module bad; fn main() -> i64 { 0 }",
+        "module bad; fn f() -> i64 { 0 } fn main() -> i64 { f() }",
         "module bad; @id(\"same\") fn a() -> i64 { 0 } @id(\"same\") fn main() -> i64 { 0 }",
         "module bad; @id(\"main\") fn main() -> i64 { true }",
         "module bad; @id(\"point\") record Point { x: i64, } @id(\"main\") fn main() -> i64 { 0 }",

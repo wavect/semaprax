@@ -959,7 +959,7 @@ mod tests {
         // diagnostics on success; this module must not repeat that, or a
         // host embedding it would silently lose every warning on a
         // successful check.
-        let source = "module app.warned;\n\nfn main() -> i64\n{\n    42\n}\n";
+        let source = "module app.warned;\n\nfn answer() -> i64\n{\n    42\n}\n\nfn main() -> i64\n{\n    answer()\n}\n";
         let outcome = check_source("warned.spx", source);
         assert!(outcome.ok, "expected ok, got {:?}", outcome.diagnostics);
         assert!(
@@ -1084,7 +1084,7 @@ mod tests {
         // Formatting does not require semantic (HIR) validity, unlike
         // `check_source`: a syntactically valid program missing `@id`
         // (which only `check_source` would warn about) still formats.
-        let source = "module app.warned;\n\nfn main() -> i64\n{\n    42\n}\n";
+        let source = "module app.warned;\n\nfn answer() -> i64\n{\n    42\n}\n\nfn main() -> i64\n{\n    answer()\n}\n";
         let outcome = format_source("warned.spx", source);
         assert!(outcome.ok, "expected ok, got {:?}", outcome.diagnostics);
         assert!(outcome.diagnostics.is_empty());
@@ -1212,7 +1212,7 @@ mod tests {
         // `check_source` keeps a successful check's warnings (its own test
         // above proves this), but `graph_source` forwards through
         // `hir::resolve`, which discards them on success.
-        let source = "module app.warned;\n\nfn main() -> i64\n{\n    42\n}\n";
+        let source = "module app.warned;\n\nfn answer() -> i64\n{\n    42\n}\n\nfn main() -> i64\n{\n    answer()\n}\n";
         let checked = check_source("warned.spx", source);
         assert!(
             checked

@@ -114,9 +114,18 @@ fn lint_review_keeps_repeated_contracts_and_original_rules() {
 #[test]
 fn lint_review_marks_incomplete_and_never_promotes_invalid_input() {
     let root = fixture();
-    let (doc, _) = review(&root, "module lint; fn main() -> i64 { 0 }\n");
+    let (doc, _) = review(
+        &root,
+        "module lint; fn helper() -> i64 { 0 } fn main() -> i64 { helper() }\n",
+    );
     assert_eq!(doc["complete"], false);
-    assert_eq!(doc["functions"][0]["persistent"], false);
+    let functions = doc["functions"].as_array().unwrap();
+    let persistent = |id: &str| {
+        let found = functions.iter().find(|function| function["id"] == id);
+        found.unwrap()["persistent"].clone()
+    };
+    assert_eq!(persistent("auto:lint.helper"), false);
+    assert_eq!(persistent("lint.main"), true);
     let (doc, _) = review(
         &root,
         r#"module lint;

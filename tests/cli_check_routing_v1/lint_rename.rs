@@ -124,7 +124,7 @@ fn lint_rename_never_crosses_siblings_or_edits_keyword_and_large_sets() {
 #[test]
 fn lint_rename_preserves_shifted_discard_and_implicit_identity_warning() {
     let root = fixture();
-    let source = "module lint;\nfn main() -> i64 { let _hint = 8; 42; _hint + _hint }\n";
+    let source = "module lint;\n@id(\"m\") fn main() -> i64 { f() }\nfn f() -> i64 { let _hint = 8; 42; _hint + _hint }\n";
     fs::write(root.join("lint.spx"), source).unwrap();
     let repair = plan(&root);
     assert_eq!(repair["status"], "ready", "{repair}");

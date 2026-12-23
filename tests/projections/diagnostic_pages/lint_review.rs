@@ -29,7 +29,7 @@ fn check_batch_session_editor_lint_matches_both_projections_and_recovers() {
         VALID,
         "module ?",
         "module advice; @id(\"app.main\") fn main()->i64 { missing }",
-        "module advice; fn main()->i64 { 2 }",
+        "module advice; fn f()->i64 { 2 } fn main()->i64 { f() }",
         VALID,
     ];
     let mut wire = String::new();

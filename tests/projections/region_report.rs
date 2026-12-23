@@ -389,7 +389,7 @@ fn narrow(value: i64) -> f64 { 1.0 }
 
 fn helper(value: i64) -> i64 { value + 1 }
 
-fn main() -> i64 { helper(0) }
+fn main() -> i64 uses { io.release } { effectful(helper(0)) }
 
 @id("buffer.type")
 resource Buffer {

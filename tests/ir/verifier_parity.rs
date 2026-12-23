@@ -55,7 +55,8 @@ fn helper(value: Buffer, number: own i64) -> bool
 fn warnings_only_analysis_retains_diagnostics_and_resolves_hir() {
     let source = r#"
 module test.verifier_warnings;
-fn main() -> i64 { 42 }
+fn helper() -> i64 { 42 }
+fn main() -> i64 { helper() }
 "#;
     let program = parse(source, Path::new("fixtures/verifier-warnings.spx")).unwrap();
     let verified = verify::verify(&program);
@@ -67,7 +68,7 @@ fn main() -> i64 { 42 }
     assert!(hir::resolve(&program).is_ok());
     assert_eq!(
         actual,
-        r#"{"code":"SPX-S103","severity":"warning","message":"function `main` has an automatic identity that changes when renamed","path":"fixtures/verifier-warnings.spx","location":{"line":3,"column":4,"start":35,"end":39},"help":"add @id(\"your.namespace.symbol\") before the declaration"}"#
+        r#"{"code":"SPX-S103","severity":"warning","message":"function `helper` has an automatic identity that changes when renamed","path":"fixtures/verifier-warnings.spx","location":{"line":3,"column":4,"start":35,"end":41},"help":"add @id(\"your.namespace.symbol\") before the declaration"}"#
     );
 }
 

@@ -99,8 +99,8 @@ that releases it on every iteration. Values made only of Copy scalars need none.
 A loop body or condition therefore also admits:
 
 - a call of a declared generic function whose type arguments, instantiated
-  by-value parameters and result are Copy scalars, with at most the read-only
-  input effects other loop calls may use: `best = larger<i64>(i, best, i > best);`;
+  by-value parameters and result are Copy scalars, with at most the
+  effects other loop calls may use: `best = larger<i64>(i, best, i > best);`;
 - construction, field reads, by-value passing and return of a flat Copy record,
   meaning a record with at least one field whose every field is a Copy scalar
   after type substitution, also when it is generic, has more than eight fields

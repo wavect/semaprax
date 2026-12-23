@@ -15,8 +15,11 @@ compiler-owned `borrow Vec<T>` values for Copy-scalar `T`, or consumed strings.
 [Copy Record Collections v1](COPY-RECORD-COLLECTIONS-V1.md) additively admits a
 flat Copy record as a by-value parameter or result of such a call. The
 closed read-only effects `process.args.read`, `fs.read`, and
-`process.environment.read` are admitted when ordinarily declared and permitted;
-other effectful user calls stay refused. Body-local Strings stage
+`process.environment.read` are admitted when ordinarily declared and permitted.
+So are `process.stdout.write` and `process.stderr.write`, where the called
+functions write with the [appends](PRINTLN-V1.md#repeated-writes); a repeated
+`stdout_write` or `stderr_write` is `SPX-T269`. Other effectful user calls stay
+refused. Body-local Strings stage
 left to right and transfer together at the call's commit boundary. Unused
 results settle with the iteration. Consuming an outer String without a
 recognized same-owner reopen changes loop-entry ownership and is refused

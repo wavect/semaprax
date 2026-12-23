@@ -106,7 +106,9 @@ It never emits an unchecked C load, a Wasm out-of-bounds access, a trap, a
 sentinel byte, an arithmetic failure, or a new bounds-status domain. The
 compiler-owned `Option` profile is widened only to the exact Copy payload
 `u8` needed by this operation; `Option<usize>`, non-Copy options, and general
-generic widening are not implied.
+generic widening are not implied. A local binding may name that result
+(`let b: Option<u8> = byte_get(view, 0usize);`, likewise `str_byte_at`);
+constructors and signatures naming `Option<u8>` remain `SPX-T223`.
 
 ### Bounded little-endian word reads
 

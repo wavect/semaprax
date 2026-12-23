@@ -158,7 +158,7 @@ impl Evaluator<'_> {
     }
 
     pub(super) fn combine_completed(
-        &self,
+        &mut self,
         expression: &ResolvedExpr,
         lhs: Value,
         rhs: Value,
@@ -174,9 +174,17 @@ impl Evaluator<'_> {
             || left.ty != ResolvedType::String
             || right.ty != ResolvedType::String
         {
-            return match combine(*op, lhs, rhs) {
+            return match combine_operands(*op, &lhs, &rhs) {
                 Some(Ok(value)) => Ok(value),
-                Some(Err(status)) => Err(Flow::Failure(status)),
+                Some(Err(status)) => {
+                    self.note_operands(format!(
+                        "{} {} {}",
+                        failure_detail::value_text(&lhs),
+                        op.text(),
+                        failure_detail::value_text(&rhs)
+                    ));
+                    Err(Flow::Failure(status))
+                }
                 None => Err(Flow::Guard("ill-typed operands")),
             };
         }

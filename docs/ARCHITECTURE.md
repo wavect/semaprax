@@ -608,7 +608,10 @@ opt-in [contract trace](INTERPRETER-V1.md#optional-contract-trace) worker.
 [Failure locations](INTERPRETER-V1.md#locate-a-failed-contract) use that
 same evaluator. `src/interpreter/failure_site.rs` checks the failing frame
 against the observed status and converts the retained span to byte and
-UTF-16 positions. [Suite coverage](../scripts/verification_audit/SUITE.md)
+UTF-16 positions. `src/interpreter/failure_detail.rs` also keeps the innermost
+expression and operands of [other faults](INTERPRETER-V1.md#locate-a-run-time-fault);
+`src/cli_driver/source_execution/native_fault.rs` replays an effect-free
+native failure for them. [Suite coverage](../scripts/verification_audit/SUITE.md)
 counts complete, passing observations per root and computes the smallest
 subset preserving those counts up to the requested threshold.
 

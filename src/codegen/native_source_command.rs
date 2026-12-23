@@ -14,7 +14,10 @@ use super::COutput;
 
 /// Emit the argument, two-channel output, and file-text runtime.
 pub(super) fn emit_runtime(output: &mut impl COutput, program: &crate::hir::ResolvedProgram) {
-    super::native_host_output::emit_language_command_runtime(output);
+    super::native_host_output::emit_source_command_runtime(output);
+    if appends_output(program) {
+        super::native_host_output::emit_command_append_runtime(output);
+    }
     super::native_command_io::emit_line_runtime(output);
     output.push_str(
         r#"static __attribute__((unused)) void spx_source_command_output_table_v1(void) {
@@ -41,6 +44,78 @@ _Static_assert(
     if crate::string_ops::program_uses_op(program, crate::string_ops::StringOp::FileReadText) {
         output.push_str(FILE_TEXT_RUNTIME_C);
     }
+}
+
+fn appends_output(program: &crate::hir::ResolvedProgram) -> bool {
+    use crate::hir::{ResolvedExprKind, ResolvedHostCommandOperation as Operation};
+    let instances = program.function_instances.iter().map(|item| &item.function);
+    let mut pending: Vec<_> = program
+        .functions
+        .iter()
+        .chain(instances)
+        .map(|function| &function.body)
+        .collect();
+    while let Some(expression) = pending.pop() {
+        if let ResolvedExprKind::HostCommandCall(call) = &expression.kind {
+            if matches!(
+                call.operation,
+                Operation::StdoutAppend | Operation::StderrAppend
+            ) {
+                return true;
+            }
+        }
+        crate::hir::push_resolved_expression_children_in_authored_order(expression, &mut pending);
+    }
+    false
+}
+
+/// The process `main` of a program that only prints: no arguments and no file
+/// root. It writes the settled output and then `main`'s result on its own
+/// line, as a program without permits prints it, and exits with 0.
+fn emit_printing_adapter(output: &mut impl COutput, root_symbol: &str) {
+    writeln!(
+        output,
+        r#"#if defined(_WIN32)
+#include <fcntl.h>
+#include <io.h>
+#endif
+
+#ifndef SPX_NO_ENTRY_WRAPPER
+int main(void) {{
+    static struct spx_source_command_state_v1 state;
+    static const struct spx_language_command_input_v1 input = {{0}};
+    if (!spx_language_command_input_is_valid_v1(&input)) return 72;
+    state.command.input = &input;
+    state.file_root = -1;
+    struct spx_status_entry spx_status_entries[UINT32_C(1)];
+    struct spx_context spx_ctx = {{0}};
+    if (!spx_context_init(&spx_ctx, UINT64_C(1), spx_status_entries, UINT32_C(1), NULL, NULL, &state)) {{
+        fputs("SEMAPRAX native runtime invariant failure: context initialization\n", stderr);
+        return 72;
+    }}
+    int64_t result = INT64_C(0);
+    spx_status_token status = {root_symbol}(&spx_ctx, &result);
+    if (status != SPX_STATUS_SUCCESS) {{
+        (void)spx_public_failure(&spx_ctx, status);
+        return 1;
+    }}
+#if defined(_WIN32)
+    if (_setmode(_fileno(stdout), _O_BINARY) == -1) {{
+        fputs("SEMAPRAX native runtime invariant failure: stdout binary mode\n", stderr);
+        return 72;
+    }}
+#endif
+    size_t length = (size_t)state.command.output.stdout_length;
+    if ((length != 0u && fwrite(state.command.output.stdout_bytes, 1u, length, stdout) != length) ||
+        printf("%lld\n", (long long)result) < 0 || fflush(stdout) != 0) {{
+        fputs("SEMAPRAX program: cannot write stdout\n", stderr);
+        return 1;
+    }}
+    return 0;
+}}
+#endif"#
+    )
+    .expect("writing the native printing adapter cannot fail");
 }
 
 pub(super) const FILE_TEXT_RUNTIME_C: &str = r#"#if !defined(_WIN32)
@@ -182,7 +257,14 @@ static spx_status_token spx_host_file_read_text_v1(
 
 /// Emit the process `main`: snapshot argv, run the root, settle, then publish
 /// stderr and stdout and exit with the root's result.
-pub(super) fn emit_process_adapter(output: &mut impl COutput, root_symbol: &str) {
+pub(super) fn emit_process_adapter(
+    output: &mut impl COutput,
+    root_symbol: &str,
+    program: &crate::hir::ResolvedProgram,
+) {
+    if crate::source_command::prints_only(&program.permits) {
+        return emit_printing_adapter(output, root_symbol);
+    }
     writeln!(
         output,
         r#"#if defined(_WIN32)

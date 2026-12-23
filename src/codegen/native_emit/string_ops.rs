@@ -109,11 +109,15 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                 crate::string_ops::StringOp::Concat => {
                     let left = &arguments[0].code;
                     let right = &arguments[1].code;
-                    self.line(&format!(
-                        "{temporary} = spx_string_concat({left}, {right});"
-                    ));
-                    self.string_drop(left);
-                    self.string_drop(right);
+                    if self.string_appends.contains(expression) {
+                        self.emit_string_append(&temporary, left, right);
+                    } else {
+                        self.line(&format!(
+                            "{temporary} = spx_string_concat({left}, {right});"
+                        ));
+                        self.string_drop(left);
+                        self.string_drop(right);
+                    }
                 }
                 crate::string_ops::StringOp::StartsWith => {
                     let value = &arguments[0].code;

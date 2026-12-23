@@ -59,6 +59,7 @@ mod string_replacement;
 pub(super) use static_text_profile::{
     emit_partition, emit_scalar_exports_with_static_text, emit_with_static_text,
 };
+pub(super) mod text_output;
 pub(super) mod text_toolkit;
 pub(super) use provider_lowering::{
     lower_public_generic_provider_closure, PUBLIC_GENERIC_PROVIDER_SOURCE_INDEX_MIN,
@@ -3277,6 +3278,7 @@ fn emit_function_profile(
             emitter.failure_expression = Some(contract.id.clone());
             emitter.fail_if_in_lane(STATUS_ENSURES_FALSE, StatusLane::ContractFalse)?;
             emitter.failure_expression = None;
+            emitter.emit_contract_scope_success(&contract.id)?;
         }
         emitter.emit_success_cleanup(&function.cleanup_plan)?;
     }
@@ -6150,6 +6152,9 @@ impl Emitter<'_> {
         if self.standalone_strings && instance.is_none() {
             if let Some(operation) = crate::string_ops::by_id(callee.as_str()) {
                 return self.emit_internal_string_operation(expr, operation, args);
+            }
+            if crate::host_io_ops::by_id(callee.as_str()).is_some() {
+                return self.emit_text_output(expr);
             }
         }
         if instance.is_none() {

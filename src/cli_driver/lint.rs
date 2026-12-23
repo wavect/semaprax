@@ -8,6 +8,8 @@ use semaprax::hir::{ResolvedExprKind, ResolvedStatement};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
+#[path = "lint/flow.rs"]
+mod flow;
 #[path = "lint/repair.rs"]
 mod repair;
 #[path = "lint/review.rs"]
@@ -91,10 +93,17 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
     };
     let findings = collect(&program, &resolved);
     let total = findings.len();
+    let flows = flow::collect(&resolved);
     let warnings: Vec<_> = findings
         .into_values()
         .take(MAX_SHOWN)
-        .map(|(rule, span)| rule.warning(span).at_path(&program.path))
+        .map(|(rule, span)| {
+            let flow = flows
+                .get(&location(span))
+                .filter(|_| rule == Rule::Environment);
+            flow.map_or_else(|| rule.warning(span), flow::Flow::warning)
+                .at_path(&program.path)
+        })
         .collect();
     let shown = warnings.len();
     let omitted = total - shown;
@@ -125,6 +134,7 @@ enum Rule {
     Discard,
     Read,
     Unused,
+    Environment,
 }
 
 impl Rule {
@@ -142,6 +152,9 @@ impl Rule {
                 span,
             )
             .with_help("use the binding or prefix its name with an underscore if intentional"),
+            Self::Environment => {
+                Diagnostic::warning("SPX-LINT010", "environment text reaches an output", span)
+            }
             Self::Read => {
                 Diagnostic::warning("SPX-LINT002", "an underscore-prefixed local is read", span)
                     .with_help("if the value is intentional, rename the binding and its uses")
@@ -332,6 +345,16 @@ fn collect(program: &Program, resolved: &hir::ResolvedProgram) -> Findings {
     }
     for span in first.into_values() {
         findings.insert((location(span), Rule::Read), (Rule::Read, span));
+    }
+    // Every review consumer binds a finding to its authored function.
+    for (key, flow) in flow::collect(resolved) {
+        if program
+            .functions
+            .iter()
+            .any(|f| f.body.span.start <= key.0 && key.1 <= f.body.span.end)
+        {
+            findings.insert((key, Rule::Environment), (Rule::Environment, flow.span));
+        }
     }
     findings
 }

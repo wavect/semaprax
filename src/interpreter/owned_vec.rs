@@ -240,7 +240,7 @@ impl Evaluator<'_> {
             )),
             crate::vec_ops::VecOp::CloneAt => self.clone_owned_vec_element(&element, &values),
             crate::vec_ops::VecOp::Cell | crate::vec_ops::VecOp::RowLen => {
-                read_row(&element, op, &values)
+                self.read_row(&element, op, &values)
             }
             crate::vec_ops::VecOp::SortOwned => self.sort_owned_vec_elements(&element, values),
             crate::vec_ops::VecOp::SortBy => self.sort_record_vec_by(&element, identity, values),
@@ -304,6 +304,11 @@ impl Evaluator<'_> {
                 let mut vector = Arc::try_unwrap(vector)
                     .map_err(|_| Flow::Guard("aliased owned bounded Vec carrier"))?;
                 if vector.values.len() == vector.capacity {
+                    self.note_operands(format!(
+                        "length {}, capacity {}",
+                        vector.values.len(),
+                        vector.capacity
+                    ));
                     return Err(Flow::Failure(normalize_vec(crate::vec_ops::PUSH_FULL_CODE)));
                 }
                 self.fused.publish(expression, &value)?;
@@ -386,9 +391,7 @@ impl Evaluator<'_> {
                 let index = usize::try_from(index)
                     .ok()
                     .filter(|index| *index < vector.values.len())
-                    .ok_or_else(|| {
-                        Flow::Failure(normalize_vec(crate::vec_ops::GET_OUT_OF_BOUNDS_CODE))
-                    })?;
+                    .ok_or_else(|| self.index_failure(index, vector.values.len()))?;
                 let mut vector = Arc::try_unwrap(vector)
                     .map_err(|_| Flow::Guard("aliased owned bounded Vec carrier"))?;
                 self.fused.preflight_value(&vector.values[index])?;
@@ -497,9 +500,7 @@ impl Evaluator<'_> {
                     let value = usize::try_from(*index)
                         .ok()
                         .and_then(|index| vector.values.get(index))
-                        .ok_or_else(|| {
-                            Flow::Failure(normalize_vec(crate::vec_ops::GET_OUT_OF_BOUNDS_CODE))
-                        })?;
+                        .ok_or_else(|| self.index_failure(*index, vector.values.len()))?;
                     self.clone_value(value)
                 }
                 _ => Err(Flow::Guard(
@@ -510,37 +511,39 @@ impl Evaluator<'_> {
     }
 }
 
-/// `vec_cell` and `vec_row_len`: the row bound is checked before the column.
-fn read_row(
-    element: &ResolvedType,
-    op: crate::vec_ops::VecOp,
-    values: &[Value],
-) -> Result<Value, Flow> {
-    let out_of_bounds = || Flow::Failure(normalize_vec(crate::vec_ops::GET_OUT_OF_BOUNDS_CODE));
-    let [Value::Vec(grid), Value::Usize(row), column @ ..] = values else {
-        return Err(Flow::Guard("invalid nested Vec read operands"));
-    };
-    if grid.element != *element {
-        return Err(Flow::Guard("forged nested Vec element type"));
-    }
-    let row = usize::try_from(*row)
-        .ok()
-        .and_then(|row| grid.values.get(row))
-        .ok_or_else(out_of_bounds)?;
-    let Value::Vec(cells) = row else {
-        return Err(Flow::Guard("forged nested Vec row"));
-    };
-    if !row_matches_type(row, element) {
-        return Err(Flow::Guard("forged nested Vec row"));
-    }
-    match (op, column) {
-        (crate::vec_ops::VecOp::RowLen, []) => Ok(Value::Usize(cells.values.len() as u64)),
-        (crate::vec_ops::VecOp::Cell, [Value::Usize(column)]) => usize::try_from(*column)
+impl Evaluator<'_> {
+    /// `vec_cell` and `vec_row_len`: the row bound is checked before the column.
+    fn read_row(
+        &mut self,
+        element: &ResolvedType,
+        op: crate::vec_ops::VecOp,
+        values: &[Value],
+    ) -> Result<Value, Flow> {
+        let [Value::Vec(grid), Value::Usize(row), column @ ..] = values else {
+            return Err(Flow::Guard("invalid nested Vec read operands"));
+        };
+        if grid.element != *element {
+            return Err(Flow::Guard("forged nested Vec element type"));
+        }
+        let row = usize::try_from(*row)
             .ok()
-            .and_then(|column| cells.values.get(column))
-            .and_then(copy_scalar)
-            .ok_or_else(out_of_bounds),
-        _ => Err(Flow::Guard("invalid nested Vec read operands")),
+            .and_then(|row| grid.values.get(row))
+            .ok_or_else(|| self.index_failure(*row, grid.values.len()))?;
+        let Value::Vec(cells) = row else {
+            return Err(Flow::Guard("forged nested Vec row"));
+        };
+        if !row_matches_type(row, element) {
+            return Err(Flow::Guard("forged nested Vec row"));
+        }
+        match (op, column) {
+            (crate::vec_ops::VecOp::RowLen, []) => Ok(Value::Usize(cells.values.len() as u64)),
+            (crate::vec_ops::VecOp::Cell, [Value::Usize(column)]) => usize::try_from(*column)
+                .ok()
+                .and_then(|column| cells.values.get(column))
+                .and_then(copy_scalar)
+                .ok_or_else(|| self.index_failure(*column, cells.values.len())),
+            _ => Err(Flow::Guard("invalid nested Vec read operands")),
+        }
     }
 }
 

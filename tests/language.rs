@@ -57,6 +57,8 @@ mod automatic_callees;
 mod borrowed_str_equality;
 #[path = "language/borrowed_text_byte_at.rs"]
 mod borrowed_text_byte_at;
+#[path = "language/byte_option_annotation.rs"]
+mod byte_option_annotation;
 #[path = "language/byte_slice_for_traversal.rs"]
 mod byte_slice_for_traversal;
 #[path = "language/byte_widening.rs"]
@@ -153,6 +155,10 @@ mod ownership;
 mod ownership_control_flow;
 #[path = "language/payload_free_variants.rs"]
 mod payload_free_variants;
+#[path = "language/printing_programs.rs"]
+mod printing_programs;
+#[path = "language/printing_web.rs"]
+mod printing_web;
 #[path = "language/println.rs"]
 mod println;
 #[path = "language/project_missing_import.rs"]
@@ -161,6 +167,8 @@ mod project_missing_import;
 mod property_widen;
 #[path = "language/range_for.rs"]
 mod range_for;
+#[path = "language/reads_beside_views.rs"]
+mod reads_beside_views;
 #[path = "language/record_invariants.rs"]
 mod record_invariants;
 #[path = "language/record_patterns.rs"]
@@ -209,10 +217,14 @@ mod string_replacement;
 mod string_scalars;
 #[path = "language/structural_list_match.rs"]
 mod structural_list_match;
+#[path = "language/text_contracts.rs"]
+mod text_contracts;
 #[path = "language/text_for.rs"]
 mod text_for;
 #[path = "language/text_toolkit_v1.rs"]
 mod text_toolkit_v1;
+#[path = "language/text_views.rs"]
+mod text_views;
 #[path = "language/tuples.rs"]
 mod tuples;
 #[path = "language/u8_scalars.rs"]

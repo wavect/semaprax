@@ -85,10 +85,35 @@ the 10 ms the clock resolves.
   write the digits directly. The C counterparts still call `snprintf`, which is
   why the generated map program needs fewer instructions than they do.
 
+## Appending in place (#2931)
+
+`text += more` allocated and copied the joined text each time. It now
+[writes into the same allocation](../../docs/NATIVE-STRING-CONTENTS-V1.md#appending-in-place)
+while there is room. Measured later the same day with the same script, nine
+interleaved runs, load average about 9. `before` already contains the changes
+above.
+
+| Program | Variant | Instructions (millions, median) | Spread | User CPU ms (median) | min to max |
+| --- | --- | ---: | ---: | ---: | ---: |
+| string_building | before | 4,433 | 0.36% | 270 | 250 to 290 |
+| string_building | after | 1,718 | 0.31% | 90 | 80 to 100 |
+| string_building | checked C | 2,977 | 0.38% | 170 | 150 to 190 |
+| string_building | plain C | 2,955 | 0.47% | 170 | 150 to 180 |
+
+The old cost was quadratic in the text length, the new one is linear. One text of
+`count` appended numbers, three runs each, varying by under 1.5%:
+
+| Appended numbers | Before (million instructions) | After |
+| ---: | ---: | ---: |
+| 100,000 | 4,709 | 60 |
+| 200,000 | 19,714 | 109 |
+
+The C counterparts call `snprintf` for each number, which is why the generated
+program needs fewer instructions than they do.
+
 ## What remains
 
-- `string_building`: `text += more` allocates and copies the joined text each
-  time, while the C buffer grows in place. The gap grows with the text length.
+
 - `recursion`: each call returns its value through memory beside a status and
   counts its depth in the context, at about 1.6 times the instructions of
   checked C. User CPU time did not separate the two.

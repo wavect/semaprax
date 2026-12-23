@@ -40,6 +40,7 @@ mod patterns;
 mod prefix_atoms;
 mod prelude_constructor;
 mod println;
+mod repeated_writes;
 mod return_flow;
 pub(crate) mod session_protocol;
 mod short_closures;
@@ -49,6 +50,7 @@ mod static_text;
 mod string_plus;
 mod text_for;
 mod text_match;
+mod text_operands;
 mod tuples;
 mod types;
 mod vec_constructor;
@@ -166,8 +168,8 @@ impl Parser {
             return Err(self.error_here("SPX-P101", "a module must declare at least one function"));
         }
         self.declare_tuples(&module, &module_uses, &mut types, module_span)?;
-        let program = depth::validate_program(Program {
-            path: self.path,
+        let mut program = depth::validate_program(Program {
+            path: std::mem::take(&mut self.path),
             module,
             module_uses,
             permits,
@@ -179,6 +181,7 @@ impl Parser {
             agents,
             functions,
         })?;
+        self.repeated_writes(&mut program);
         Ok((program, self.tokens))
     }
 
@@ -1139,8 +1142,13 @@ impl Parser {
                     .expect(&TokenKind::RParen, "`)` after call arguments")?
                     .span;
                 let span = expression.span.merge(end);
-                self.map_call(&mut name, &mut type_arguments, &mut args, span)?;
-                expression = if name == "vec_of" {
+                let known = match self.map_call(&mut name, &mut type_arguments, &mut args, span)? {
+                    None => self.text_operands(&mut name, &mut args, span)?,
+                    known => known,
+                };
+                expression = if let Some(known) = known {
+                    known
+                } else if name == "vec_of" {
                     self.vec_constructor(type_arguments, args, span)?
                 } else if let Some(write) = (name == println::NAME)
                     .then(|| self.println(&args, span))
@@ -1423,24 +1431,6 @@ impl Parser {
             field,
             value,
             span: name_span.merge(end),
-        })
-    }
-
-    /// Bounded While-Loops v1: `while <condition> { <body> }`. The condition
-    /// excludes record literals exactly like `if` conditions; the body is an
-    /// ordinary block whose discarded value is checked by the verifier.
-    fn while_statement(&mut self) -> Result<Statement, Diagnostic> {
-        if self.at_loop() {
-            return self.loop_statement();
-        }
-        let start = self.keyword("while")?.span;
-        let condition = self.expression_with_record_literals(0, false)?;
-        let body = self.loop_body("`while` body")?;
-        let span = start.merge(body.span);
-        Ok(Statement::While {
-            condition: Box::new(condition),
-            body: Box::new(body),
-            span,
         })
     }
 

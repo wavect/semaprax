@@ -29,11 +29,7 @@ impl Evaluator<'_> {
         let index = usize::try_from(index)
             .ok()
             .filter(|i| *i < vector.values.len())
-            .ok_or_else(|| {
-                Flow::Failure(owned_vec::normalize_vec(
-                    crate::vec_ops::GET_OUT_OF_BOUNDS_CODE,
-                ))
-            })?;
+            .ok_or_else(|| self.index_failure(index, vector.values.len()))?;
         let Value::String(text) = &vector.values[index] else {
             return Err(Flow::Guard(
                 "String-slot payload is not live String storage",

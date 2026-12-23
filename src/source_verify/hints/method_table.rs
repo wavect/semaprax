@@ -127,6 +127,10 @@ pub(super) fn function(name: &str) -> Option<&'static str> {
         .map(|(_, _, form)| *form)
 }
 
+/// `return;` in a function that has a result reads as a value named `return`.
+pub(super) const BARE_RETURN: &str = "`return` needs the value here: write `return 42;`, or end \
+                                      the function with the value as its last expression";
+
 /// `string == str`: the two text types never compare with each other.
 pub(super) const TEXT_EQUALITY: &str = "comparing `string` with `str`: copy the view with \
                                         `string_from_str(view)` to compare two `string` values, \

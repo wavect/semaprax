@@ -1,3 +1,12 @@
+## Help lines checked as printed (2026-12-23)
+
+- Every replacement form of the foreign-method table was written into a file
+  exactly as the help prints it and run on the interpreter and natively; all
+  verify and run alike, and the three files are a test of the verifier.
+- `return;` where a value is due was refused as an unknown value named
+  `return` with no help line; it now names `return 42;` and the tail
+  expression.
+
 ## Help lines that name the function (2026-12-23)
 
 - `m.len()` on a `Map` whose type the source spells is `map_len` (#3019).

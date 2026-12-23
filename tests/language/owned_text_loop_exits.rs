@@ -281,13 +281,17 @@ const CASES: &[(&str, &str, bool)] = &[
     ("guard.all", "ok|4937441", true),
 ];
 
-fn program(source: &str) -> semaprax::ast::Program {
+pub(super) fn program(source: &str) -> semaprax::ast::Program {
     parse(source, Path::new("owned-text-loop-exits.spx")).unwrap()
 }
 
 #[test]
 fn owned_text_loop_exits_roundtrip() {
-    let ast = program(SOURCE);
+    assert_roundtrip(SOURCE);
+}
+
+pub(super) fn assert_roundtrip(source: &str) {
+    let ast = program(source);
     let errors = verify::verify(&ast);
     assert!(errors.is_empty(), "{errors:?}");
     hir::validate(&hir::resolve(&ast).unwrap()).unwrap();
@@ -337,8 +341,12 @@ fn an_unreferenced_status_source_is_still_refused() {
 
 #[test]
 fn owned_text_loop_exits_interpreter() {
-    let fixture = Fixture::new(&format::canonical(&program(SOURCE)));
-    for (id, expected, _) in CASES {
+    assert_interpreter(SOURCE, CASES);
+}
+
+pub(super) fn assert_interpreter(source: &str, cases: &[(&str, &str, bool)]) {
+    let fixture = Fixture::new(&format::canonical(&program(source)));
+    for (id, expected, _) in cases {
         let options = InterpreterOptions::default();
         let result = interpreter::interpret(&fixture.source, id, &[], &options)
             .or_else(|_| {
@@ -364,17 +372,21 @@ fn owned_text_loop_exits_interpreter() {
 /// Each call must release every allocation, also when it fails.
 #[test]
 fn owned_text_loop_exits_native_settlement() {
+    assert_native_settlement(SOURCE, CASES);
+}
+
+pub(super) fn assert_native_settlement(source: &str, cases: &[(&str, &str, bool)]) {
     if !command_available("clang") {
         return;
     }
-    let generated = semaprax::codegen::emit_c(&program(SOURCE)).unwrap();
+    let generated = semaprax::codegen::emit_c(&program(source)).unwrap();
     let mut probe = format!(
         "{}\n#define FIXTURE_TRACK_CALLOC\n{}\n{generated}\n#undef malloc\n#undef calloc\n#undef free\nint main(void) {{\nREQUIRE(fixture_binary_stdout());\nstruct spx_status_entry entries[32]; struct spx_context context={{0}}; REQUIRE(spx_context_init(&context,19,entries,32,NULL,NULL,NULL));\n",
         include_str!("../support/native_fixture_stdio.c"),
         include_str!("../native_owned_utf8_settlement_v1/allocations.c")
     );
     let mut expected = String::new();
-    for (id, observation, _) in CASES {
+    for (id, observation, _) in cases {
         let symbol = crate::native_names::declaration(id);
         probe.push_str(&format!(
             r#"{{ int64_t value=INT64_MIN; spx_status_token token={symbol}(&context,&value);
@@ -388,7 +400,7 @@ fn owned_text_loop_exits_native_settlement() {
         expected.push_str(&format!("{id}|{observation}\n"));
     }
     probe.push_str("return 0; }\n");
-    let mut fixture = Fixture::new(SOURCE);
+    let mut fixture = Fixture::new(source);
     for optimization in ["-O0", "-O2"] {
         assert_eq!(fixture.native(&probe, optimization), expected);
     }

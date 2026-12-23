@@ -1,3 +1,8 @@
+## Vector updates beside text that was read (2026-12-23)
+
+- `if word == "ab" { values[0] = 7; }` works [outside loops](docs/VEC-LOOP-RENEWAL-V1.md#updates-on-one-path-outside-loops),
+  also after other text reads. It ended in `SPX-H006` (#2954).
+
 ## Vector writes and exits beside owned text (2026-12-23)
 
 - A loop may change a vector with a value that reads text, always leave on its

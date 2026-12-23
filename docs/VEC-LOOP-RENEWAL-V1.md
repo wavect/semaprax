@@ -71,13 +71,11 @@ module branch_vec_renewal;
 Without a reservation the update would move its owner to the end of the history
 on that path only. The two paths then disagree exactly when another owner was
 initialized after the vector: declared or assigned later in an enclosing block,
-or bound by an enclosing consuming match arm. Only such an update is selected;
-every other one keeps its earlier plan and Graph schema. An owner that exists
-only as an unnamed operand of an unfinished call is not counted. Text that the
-update's own operands copy for one read, as in
-`sizes = vec_push<i64>(sizes, string_len(name))`, outlives the renewal and is not
-admitted, inside loops either. Both stay refused (`SPX-H006`), and the help says
-to name the value first: `let size = string_len(name);`.
+or bound by an enclosing consuming match arm. Text that a condition or an
+earlier statement read counts too, because its copy lives until the scope ends:
+`if word == "ab" { values[0] = 7; }`. Only such an update is selected; every
+other one keeps its earlier plan and Graph schema. An owner that exists only as
+an unnamed operand of an unfinished call is not counted; name it first.
 
 The proof below is unchanged. The site classifier supplies no order: the
 constructor and the replay each reserve, renew and join, and compare exact

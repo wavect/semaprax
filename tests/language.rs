@@ -283,6 +283,9 @@ mod string_ordering;
 #[path = "language/owned_text_loop_exits.rs"]
 mod owned_text_loop_exits;
 
+#[path = "language/owned_text_branch_updates.rs"]
+mod owned_text_branch_updates;
+
 #[path = "language/string_conditions.rs"]
 mod string_conditions;
 

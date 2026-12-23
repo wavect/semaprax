@@ -70,6 +70,20 @@ builds kept the load average between 4.6 and 13.7. The full receipt is
 `text_index` ran while the machine was busy: its `check` took 187 ms of wall time
 but 102 ms of CPU time. Wasm, interpreter and Node times include process start.
 
+### Wasm after issue 2996
+
+One run each on 2026-12-23, in wall seconds with Node start included, at a load
+average between 5.5 and 7.2. "Before" is the compiler without the changes of the
+issue. The compilers were built with different profiles, which does not matter
+here: only the generated package ran. Every pair printed the same answer.
+
+| Program | Before | Now |
+| --- | ---: | ---: |
+| `byte_scan` | 20.18 | 1.62 |
+| `vector_sum` | 11.85 | 0.40 |
+| `nested_loops` | 8.01 | 0.46 |
+| `recursion` | 2.98 | 0.41 |
+
 ## Recorded competitor times
 
 No competitor toolchain is installed on this machine. These are the times
@@ -106,9 +120,9 @@ Sources: [AILANG](../../docs/AILANG-SEVENTH-REVIEW.md),
   about 340 ms, process start excluded.
   Fixed after this measurement for programs without vectors, bytes or records:
   `nested_loops` takes 0.47 seconds and `recursion` 0.33.
-  Changed later and not measured yet: the web host copies the elements around a
-  read into the module's memory, so `byte_scan` and `vector_sum` no longer make
-  one call for each element. Programs with byte data but no text still do.
+  Vector and byte elements are now read from the module's memory, which the web
+  host fills. Programs with byte data but no text still make one call for each
+  byte.
 - **The interpreter copies text on append.** `string_concat` copies its input
   and then builds the joined text. Going from 300,000 to 600,000 appends raised
   the time from 5.5 to 26.6 seconds.

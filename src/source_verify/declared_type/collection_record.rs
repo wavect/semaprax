@@ -34,6 +34,8 @@ pub(in crate::source_verify) fn admitted(root: &Type, types: &TypeTable<'_>) -> 
             }
             Frame::Enter(Type::String | Type::Bytes, _) => leaves += 1,
             Frame::Enter(ty, _) if crate::vec_ops::ast_element_is_admitted(&ty) => {}
+            Frame::Enter(ty, _) if crate::source_verify::variant_guards::copy_field(types, &ty) => {
+            }
             Frame::Enter(Type::Named { name, arguments }, depth) => {
                 let Some(declaration) = types.declaration(&name) else {
                     return false;

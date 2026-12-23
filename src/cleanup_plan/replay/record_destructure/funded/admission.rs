@@ -76,5 +76,21 @@ pub(super) fn vector(index: &DeclarationIndex, ty: &ResolvedType) -> bool {
     crate::hir::owned_collection_record::vector(index, ty)
 }
 
+/// `generic_result::copy_field`, which scans the payloads of a declared variant.
+fn copy_field(
+    index: &DeclarationIndex,
+    ty: &ResolvedType,
+    function: &ResolvedFunction,
+    budget: &mut ReplayBudget,
+) -> Result<bool, Diagnostic> {
+    if let ResolvedType::Nominal { declaration, .. } = ty {
+        for case in index.variant_cases(declaration).into_iter().flatten() {
+            let work = case.fields.len().saturating_add(1);
+            budget.charge(function, work, "variant field admission")?;
+        }
+    }
+    Ok(crate::hir::generic_result::copy_field(index, ty))
+}
+
 #[cfg(test)]
 mod tests;

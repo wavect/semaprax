@@ -96,7 +96,7 @@ pub(crate) fn admitted<'a>(
             Frame::Enter(ResolvedType::Bytes, _) => {
                 leaves += 1;
             }
-            Frame::Enter(ty, _) if crate::hir::generic_result::copy_outcome(ty) => {}
+            Frame::Enter(ty, _) if crate::hir::generic_result::copy_field(declarations, ty) => {}
             Frame::Enter(
                 ResolvedType::I64
                 | ResolvedType::I32

@@ -46,6 +46,10 @@
 - `properties <file> --strict` exits with status 1 when a function is deferred
   or a case ends with `call_depth_exceeded`. See
   [Property Tests v1](docs/PROPERTY-TESTS-V1.md#sample-domain).
+- `properties --guided` admits the same functions and takes `i32`, `u8` and
+  `usize` parameters beside `i64` and `bool`; stated domains cover those
+  types in the bulk report too. `--mutate-results` keeps its `i64` and `bool`
+  limit.
 
 ## Tests with several answers and expected calls (2026-12-23)
 
@@ -68,6 +72,40 @@
   [static admission](docs/BOUNDED-STDOUT-TRANSCRIPT-V1.md#static-admission-and-bounds).
 - A command budget may name one generic instance by its canonical ID. See
   [limit one generic instance](docs/HOSTED-COMMAND-BUDGETS-V1.md#limit-one-generic-instance).
+
+## A decoding grammar for `.spx` (2026-12-23)
+
+- `scripts/grammar/semaprax.gbnf` constrains a model to the surface syntax,
+  shorthands included. It admits more than the parser does; names, types and
+  ownership stay the checker's work (#3009).
+
+## Leaving from an arm of a `let` (2026-12-23)
+
+- `let v = match find(c) { Some(n) => n, None => { return 5; }, };` works, as do
+  `if` and `if let` with an `else`, and `break` and `continue`, when exactly one arm
+  gives the value; before, `SPX-P106` or `SPX-T312`. The rest of the block moves
+  into that arm, and `semaprax fmt` writes it so
+  ([guard returns](docs/ACYCLIC-GUARD-RETURNS-V1.md#a-let-whose-other-arms-leave),
+  #2990).
+- A function that returns a `string` may end in a `match` on an `Option`, `Result`
+  or variant with a `return` in some arms; before, `check` failed with `SPX-H006`.
+
+## Variants beside owned fields (2026-12-23)
+
+- A record that owns a `string`, `Bytes` or `Vec` also holds a declared variant
+  whose payloads are Copy scalars, and `Option` and `Result` of Copy scalars now
+  stand beside a `Vec` too; before, `SPX-T268` or `SPX-T223`. A field whose
+  variant owns, such as `Option<string>`, stays refused
+  ([RFC-0002](docs/RFC-0002-ALGEBRAIC-DATA.md), #2990).
+- `SPX-T268` names every kind of field that such a record admits.
+
+## `usize` inside web exports (2026-12-23)
+
+- The body of a scalar web export, and any function it calls, uses `usize`
+  values, also in `Option`, `Result` and records. Before, `SPX-W115` unless the
+  program contained a numeric conversion. A `usize` in the signature of a
+  selected export stays refused
+  ([scalar exports](docs/WASM-SCALAR-EXPORTS-V1.md), #2990).
 
 ## One exit status for a failed run; single files read stdin (2026-12-23)
 
@@ -121,10 +159,10 @@
   (`SPX-T218`) and that Project sources must be canonical (`SPX-G170`).
 - `help diagnostic` has advice for `SPX-T258`, `SPX-B103`, `SPX-W115`,
   `SPX-W111` and `SPX-T284`, and for `?` beside text under `SPX-T218`.
-- The diagnostics for a statement written as a `match` arm, an aggregate-valued
-  arm, `?` beside text, a whole-value assignment, `char as i64`, a float in
-  `string_format`, a record in `Result` and `stdin_read` in a single file name
-  the rewrite that works in their `help:` line.
+- The diagnostics for a value `match` with an arm that yields nothing, `?`
+  beside text, a whole-value assignment, a value that `string_format` does not
+  take and a record in `Result` name the rewrite that works in their `help:`
+  line.
 - `help language find:<word>:0` without a match says that it searches library
   declarations only (#3004).
 
@@ -160,7 +198,7 @@
 ## Early returns beside text literals (2026-12-23)
 
 - A `return` in a `match` arm of a Project module with `str"…"` literals works when
-  the module or an imported helper uses `Option`, generic functions, classes,
+  the module or an imported helper uses `Option`, generic functions,
   variants, `string` or its own early `return`; before, `check` failed with the
   internal `SPX-G410`
   ([graph contract](docs/WORKSPACE-SEMANTIC-GRAPH-V1.md#return-beside-calls-records-and-imports),
@@ -200,6 +238,20 @@
 - `semaprax test --target wasm` refuses a program in which any function reads the
   clock with `SPX-F118`. It had blamed a missing `clock.read` permit with
   `SPX-H006` (#2994).
+
+## Signatures in name suggestions and a detailed type mode (2026-12-23)
+
+- Every name suggestion carries the signature of the suggested name on a
+  second help line: `function`, `built-in`, `library`, `method` or `field`.
+  For an unknown function a prefix match now ranks above a name found by edit
+  distance, so `total` suggests `total_of` and not `totem`. In a Project,
+  `check` also suggests a near name that only another module declares, with
+  its import. The first help line is unchanged.
+- `semaprax check <file> --type-detail [--json]` writes under each type
+  mismatch (`SPX-T103`, `SPX-T205`, `SPX-T210`, `SPX-T211`, `SPX-T232`) every
+  step that set the expected type, then the bindings and functions of that
+  type. The mode is opt-in and its effect on repair is not measured yet. See
+  [Type Detail v1](docs/TYPE-DETAIL-V1.md) (#3008).
 
 ## Typed holes (2026-12-23)
 

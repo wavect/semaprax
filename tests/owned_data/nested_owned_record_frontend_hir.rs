@@ -268,7 +268,7 @@ fn excluded_owned_byte_record_shape_is_rejected_before_pattern_resolution() {
     assert_eq!(failures.len(), 1, "excluded record diagnostics: {errors:?}");
     assert_eq!(failures[0].code, "SPX-T268");
     assert_eq!(failures[0].message,
-        "owned-Bytes record `Packet` must be a monomorphic acyclic record tree with only `Bytes` or direct Copy scalar leaves");
+        "owned-Bytes record `Packet` must be a monomorphic acyclic record tree whose leaves are `Bytes`, `string`, a collection, a Copy scalar, or an `Option`, `Result` or declared variant of Copy scalars");
 }
 
 #[test]

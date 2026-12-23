@@ -1,0 +1,82 @@
+# The surface syntax of one `.spx` file, over the lexer's tokens. It admits
+# every program the parser admits, and more: names, types and ownership are the
+# checker's work. `check.py` recognizes with it and writes `semaprax.gbnf`.
+
+program: ('module' path ';'?)? use* ('permit' effects ';'?)? decl*
+path: IDENT ('.' IDENT)*
+use: 'use' ('function' | 'type' | 'protocol') '@' IDENT '(' STRING ')' 'from' path 'as' IDENT ';'
+effects: '{' (path (',' path)* ','?)? '}'
+attr: '@' IDENT ('(' (expr (',' expr)* ','?)? ')')?
+
+decl: attr* 'pub'? item
+item: function | record | variant | class | resource | const | interface | protocol | session | impl | agent | alias
+
+function: 'fn' IDENT typarams? '(' params? ')' ('->' type)? clause* body
+params: param (',' param)* ','?
+param: IDENT (':' mode? type)?
+mode: 'own' | 'borrow' | 'shared'
+clause: 'uses' effects | 'yields' type '->' type | 'follows' 'session' 'protocol' STRING | 'follows' path typeargs? | 'requires' expr | 'ensures' expr
+body: block | '=' expr ';'
+typarams: '<' IDENT (',' IDENT)* '>'
+
+record: ('record' | 'struct') IDENT typarams? '{' fields '}' ('requires' expr)* ';'?
+fields: (field (sep field)* sep?)?
+sep: ',' | ';'
+field: attr* 'pub'? IDENT ':' type
+variant: ('variant' | 'enum') IDENT typarams? '{' (case (sep case)* sep?)? '}'
+case: attr* IDENT ('{' fields '}' | '(' types? ')')?
+class: 'class' IDENT typarams? (':' type)? '{' member* '}'
+member: attr* 'pub'? (function | IDENT ':' type ',')
+const: 'const' IDENT ':' type '=' expr ';'
+alias: ('type' | 'typedef') IDENT '=' type ';'
+
+resource: 'resource' IDENT typarams? rblock
+rword: IDENT | STRING | INT | type | '=' | ':' | '->' | '.' | '<' | '>' | '(' (rword | ',')* ')'
+rblock: '{' (attr | rword | ';' | ',' | rblock)* '}'
+interface: 'interface' IDENT rword* rblock rblock*
+protocol: 'protocol' IDENT rword* rblock
+session: 'session' rword* rblock
+impl: 'impl' rword* (rblock | ';')
+agent: 'agent' IDENT rword* rblock
+
+type: 'fn' '(' types? ')' '->' type | IDENT '(' types? ')' '->' type | '[' type ';' INT ']' | '(' types? ')' | path typeargs?
+types: type (',' type)* ','?
+typeargs: '<' types '>'
+
+block: '{' stmt* tail? '}'
+stmt: attr* 'let' 'mut'? binder (':' type)? '=' expr ';'
+  | attr* 'let' 'mut'? binder ':' path '<' types '>=' expr ';'
+  | expr (assign expr)? ';'
+  | 'return' expr? ';'
+  | 'while' cond block
+  | 'for' ('own' | 'borrow')? binder ('at' IDENT)? 'in' ('own' | 'borrow')? cond ('.' '.' '='? cond)? block
+  | 'loop' block
+  | 'unsafe' attr* STRING? block
+  | blocklike ';'?
+  | ';'
+tail: expr | 'return' expr?
+binder: IDENT | '(' IDENT (',' IDENT)* ','? ')'
+assign: '=' | '+' '=' | '-' '=' | '*' '=' | '/' '=' | '%' '=' | '&' '=' | '|' '=' | '^' '=' | '<' '<=' | '>' '>='
+blocklike: block | if | match
+if: 'if' cond block (elif)* ('else' block)?
+elif: 'else' 'if' cond block | ('elif' | 'elseif') cond block
+cond: expr | 'let' pattern '=' expr
+
+match: 'match' ('own' | 'borrow' | 'shared')? expr '{' (arm (','? arm)* ','?)? '}'
+arm: pattern ('if' expr)? '=>' (expr | 'return' expr? | stmtarm)
+stmtarm: expr assign expr
+pattern: onepat ('|' onepat)*
+onepat: '-'? literal ('.' '.' '='? '-'? literal)? | path typeargs? ('::' IDENT)? (('{' (fpat (',' fpat)* ','?)? '}') | '(' (pattern (',' pattern)* ','?)? ')')? | '(' (pattern (',' pattern)* ','?)? ')'
+fpat: IDENT (':' pattern)? | '.' '.'
+
+expr: operand (binop operand)*
+binop: '+' | '-' | '*' | '/' | '%' | '==' | '!=' | '<' | '<=' | '>' | '>=' | '&&' | '||' | '&' | '|' | '^' | '<' '<' | '>' '>' | 'and' | 'or' | '|' '>'
+operand: ('-' | '!' | '~' | 'not')* primary postfix* ('as' type postfix*)*
+primary: literal | IDENT | '(' (expr (',' expr)* ','?)? ')' | '[' (expr (',' expr)* ','? | expr ';' expr)? ']' | blocklike | closure | '?' IDENT? | 'break' | 'continue' | 'return' expr? | 'yield' expr
+literal: INT | FLOAT | STRING | CHAR | 'true' | 'false' | 'b' CHAR | 'str' STRING
+closure: ('own' | 'move' | 'mut')? ('|' (cparam (',' cparam)* ','?)? '|' | '||') ('->' type)? expr
+  | ('own' | 'move' | 'mut')? 'fn' '(' (cparam (',' cparam)* ','?)? ')' ('->' type)? block
+cparam: IDENT (':' mode? type)?
+postfix: '[' expr ']' | '::' IDENT | typeargs | '(' (expr (',' expr)* ','?)? ')' | '.' (IDENT | INT) | '?' | 'with' '{' inits '}' | '{' inits '}'
+inits: (init (',' init)* ','?)?
+init: IDENT (':' expr)?

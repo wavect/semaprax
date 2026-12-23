@@ -8,8 +8,8 @@ Use `--guided` when a narrow precondition filters out the usual scalar lattice.
 This opt-in command checks one explicit function ID. The ordinary
 [property report](PROPERTY-TESTS-V1.md) and [property witness
 example](PROPERTY-WITNESS-V1.md) retain their existing formats and streams.
-It takes `i64` and `bool` parameters only; the ordinary report also generates
-text and lists. To inspect a passing implementation for underconstrained results, use
+It takes `i64`, `i32`, `u8`, `usize` and `bool` parameters; the ordinary
+report also generates text and lists. To inspect a passing implementation for underconstrained results, use
 [alternate result checks](PROPERTY-MUTATIONS-V1.md). To compare concrete
 executions, run the [backend matrix](../scripts/verification_audit/MATRIX.md).
 
@@ -44,11 +44,14 @@ returns 3 for the confirmed violation. Only the shell redirection writes a file.
 ## Candidate domains
 
 The compiler checks the module, selects an explicit ID and applies the
-monomorphic, effect-free scalar analyzer's admission and syntax checks. Guided
-inputs are restricted to at most 64 by-value `i64` and `bool` parameters. A
+admission of the ordinary report: a body with a `match`, a `?` or a variant
+construction and a `Result` or `Option` result are evaluated by the reference
+interpreter. Guided inputs are restricted to at most 64 by-value `i64`, `i32`,
+`u8`, `usize` and `bool` parameters. `--mutate-results` keeps the scalar
+analyzer and `i64` and `bool`. A
 zero-argument function has one candidate. Unsupported analysis is deferred.
 
-* Start with the entire signed interval or both booleans. Intersect all
+* Start with every value of the parameter's type. Intersect all
   `requires` clauses and their top-level `&&` terms. Recognize direct parameter
   comparisons against literals in either order, including negative integers,
   strict bounds, equalities and exclusions, and boolean `flag` or `!flag`.

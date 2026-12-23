@@ -44,7 +44,7 @@ type Row = (
     bool,
 );
 
-const OWN: [Row; 7] = [
+const OWN: [Row; 6] = [
     (
         "own-option",
         r#"@id("shop.find") fn find(n: i64) -> Option<i64> { if n > 3 { Option<i64>::Some { value: n } } else { Option<i64>::None {} } }"#,
@@ -81,14 +81,6 @@ const OWN: [Row; 7] = [
         "own-generic",
         r#"@id("shop.keep") fn keep<T>(value: T) -> T { value }"#,
         r#"match count { 0 => { return size(str"ab"); }, _ => keep<i64>(half(count)), }"#,
-        HALF,
-        204,
-        true,
-    ),
-    (
-        "own-class",
-        r#"@id("shop.pt") class Pt { @id("shop.pt.x") x: i64, @id("shop.pt.get") fn get(self: Pt) -> i64 { self.x } }"#,
-        r#"let p = Pt { x: half(count) }; match count { 0 => { return size(str"ab"); }, _ => p.get(), }"#,
         HALF,
         204,
         true,

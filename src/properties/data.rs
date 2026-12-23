@@ -168,7 +168,7 @@ pub(super) fn input(
     let stated = carrier::domain(function, &param.name);
     let value = match (input_value(kind, stream, case_index), stated) {
         // The function states where its inputs lie.
-        (Value::Int(n), Some(bounds)) => Value::Int(carrier::place(n, bounds, sampled)),
+        (value, Some(bounds)) => carrier::place(value, bounds, sampled),
         // Beside text or a list an integer is often an index or a count, which
         // a full-range sample never hits.
         (Value::Int(n), None)

@@ -28,6 +28,45 @@
 - `SPX-T205` for a view passed as a `string` names both repairs: `borrow str`
   for the parameter, or `string_from_str(x)` at the call.
 
+## Argument counts after an early loop exit (2026-12-23)
+
+- `args_len()` in a function whose loop uses `continue`, `break` or `return`
+  builds natively again. It failed with `SPX-B103` although `check` accepted the
+  program (#2973).
+
+## Long texts printed in web packages (2026-12-23)
+
+- One text over 65,536 bytes that a `text-toolkit-v1` web package prints
+  [fails](docs/PRINTLN-V1.md#engines) with `semaprax.command-output.v1` code 1,
+  as on the other engines, instead of the capacity outcome `value_bytes`. The
+  capacity cause `output_bytes` is gone.
+
+## Property test sampling (2026-12-23)
+
+- `semaprax properties` and the witness, targeted, guided and mutation searches
+  repeated each scalar sample after 8 draws. They now use splitmix64, so more
+  cases mean more inputs, and `f64` samples cover -1 to 1. **Reports whose cases
+  go beyond the fixed values change for the same seed**; the schemas do not
+  (#2972).
+- `string` and `usize` parameters are
+  [generated](docs/PROPERTY-TESTS-V1.md#text-and-lists) instead of deferred, and
+  so are functions that use a `usize` inside.
+
+## Text and lists in property tests (2026-12-23)
+
+- `semaprax properties` [generates `borrow str` and `Vec<i64>`
+  inputs](docs/PROPERTY-TESTS-V1.md#text-and-lists), including empty, multi-byte
+  and overflowing ones, and reports a short counterexample. A scalar function
+  that uses text inside, such as a `main` returning `f(str"x")`, is no longer
+  deferred (#2945).
+
+## Host views as arguments (2026-12-23)
+
+- `string_from_str(env_value_utf8(0usize))` and other calls that receive
+  `arg_utf8`, `env_name_utf8` or `env_value_utf8` directly
+  [compile](docs/STRING-PLUS-V1.md#views-from-the-host); the formatter prints
+  the `let` (#2963).
+
 ## Map updates as statements (2026-12-23)
 
 - `map_set(m, k, v);`, `map_insert(m, k, v);` and `map_remove(m, k);` assign a

@@ -172,6 +172,20 @@ fn emit_selected(
     } else {
         admission::prepare(&resolved, export_ids)?
     };
+    let max_string_bytes = if toolkit && options.max_string_bytes == 65_536 {
+        // A text over the output budget must reach the write that refuses it.
+        let functions = resolved.functions.iter();
+        let writes = super::aggregate::text_output::selected(
+            functions.filter(|function| closure.contains(&function.id)),
+        );
+        if writes {
+            options.max_live_bytes.max(65_536)
+        } else {
+            65_536
+        }
+    } else {
+        options.max_string_bytes
+    };
     let (wasm, stack_bytes, derived_owner_capacity) = super::aggregate::internal_strings::emit(
         &resolved,
         &exports,
@@ -190,7 +204,7 @@ fn emit_selected(
     let mut descriptor = format!(
         "{{\"schema\":{},\"runtime_schema\":{},\"wasm_sha256\":{},\"wasm_bytes\":{},\"memory_pages\":4,\"result_offset\":65536,\"literal_offset\":196608,\"stack_bytes\":{},\"derived_owner_capacity\":{},\"limits\":{{\"max_string_bytes\":{},\"max_live_bytes\":{},\"max_cumulative_bytes\":{},\"max_live_owners\":{}}},\"exports\":[",
         quote_json(if toolkit { TOOLKIT_SCHEMA } else if literal_format { LITERAL_FORMAT_SCHEMA } else { SCHEMA }), quote_json(if toolkit { TOOLKIT_RUNTIME_SCHEMA } else if literal_format { LITERAL_FORMAT_RUNTIME_SCHEMA } else { RUNTIME_SCHEMA }), quote_json(&wasm_sha256), wasm.len(),
-        stack_bytes, derived_owner_capacity, options.max_string_bytes, options.max_live_bytes,
+        stack_bytes, derived_owner_capacity, max_string_bytes, options.max_live_bytes,
         options.max_cumulative_bytes, owners
     );
     if literal_format {

@@ -841,7 +841,7 @@ fn main() -> i64
 ```
 
 `nums.txt` lines `4`, ` 5 `, `x`, `10`: `lines: 4`, `sum: 19`, exit 0;
-no args: stderr usage, exit 2. Bind `arg_utf8(i)` before forwarding; copy with
+no args: stderr usage, exit 2. `arg_utf8(i)` may be passed directly; copy with
 `string_from_str` for flags. Loop `string_to_i64` cases:
 `Option::Some { value }`/`Option::None {}`. Loops admit multiple `if`s, `&&`/`||`, `match`es. Bytes: `string_byte_at(s, i) == 32` checks space allocation-free.
 

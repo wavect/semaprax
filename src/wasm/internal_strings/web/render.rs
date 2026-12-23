@@ -66,6 +66,12 @@ pub(super) fn artifacts(
             "transcript.textContent=JSON.stringify(runtime.call(fact.stable_id,...args),",
             "const {stdout,stderr,...outcome}=runtime.call(fact.stable_id,...args);\n      transcript.textContent=written(stderr)+written(stdout)+JSON.stringify(outcome,",
         );
+        // One text may exceed the output budget, which the write then reports.
+        app = replace_once(
+            app,
+            "integer(value.limits.max_string_bytes,0,65536)",
+            "integer(value.limits.max_string_bytes,0,16777216)",
+        );
         app = replace_once(
             app,
             "function controls(fact){",
@@ -198,11 +204,6 @@ fn declarations(descriptor: &str) -> Result<String, Diagnostic> {
             text,
             "{kind: 'success'; value: T}",
             "{kind: 'success'; value: T; stdout: Uint8Array; stderr: Uint8Array}",
-        );
-        text = replace_once(
-            text,
-            "cause: 'collection_owners'|",
-            "cause: 'output_bytes'|'collection_owners'|",
         );
         text = replace_once(
             text,

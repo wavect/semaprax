@@ -112,6 +112,7 @@ mod owned_try;
 mod owned_vec;
 mod prepared;
 mod projected_string_view;
+pub(crate) mod property_case;
 mod public_api_argument;
 mod row_loan;
 mod string_slot;
@@ -362,6 +363,8 @@ pub enum ArgumentValue {
     Bool(bool),
     BorrowedStr(String),
     BorrowedSlice(Vec<u8>),
+    /// A generated `Vec<i64>`; no command-line literal spells one.
+    ListI64(Vec<i64>),
 }
 
 impl ArgumentValue {
@@ -377,10 +380,11 @@ impl ArgumentValue {
             Self::Bool(_) => "bool",
             Self::BorrowedStr(_) => "str",
             Self::BorrowedSlice(_) => "Slice<u8>",
+            Self::ListI64(_) => "Vec<i64>",
         }
     }
 
-    fn render(&self) -> String {
+    pub(crate) fn render(&self) -> String {
         match self {
             Self::Int(value) => value.to_string(),
             // Suffixed widths always render with their explicit suffix: bare
@@ -398,6 +402,7 @@ impl ArgumentValue {
             }
             Self::BorrowedSlice(value) => serde_json::to_string(value)
                 .expect("byte arrays always serialize as canonical JSON"),
+            Self::ListI64(value) => format!("{value:?}"),
         }
     }
 }
@@ -3734,8 +3739,9 @@ struct OutcomeJson {
     json: String,
 }
 
-fn returned_outcome(value: &Value) -> OutcomeJson {
-    let (type_text, rendered) = match value {
+/// The type and canonical rendering of a scalar result.
+fn rendered_scalar(value: &Value) -> Option<(&'static str, String)> {
+    Some(match value {
         Value::Int(value) => ("i64", value.to_string()),
         // Suffixed widths always render with their explicit suffix so each
         // canonical rendering replays uniquely against the closed grammars.
@@ -3749,8 +3755,14 @@ fn returned_outcome(value: &Value) -> OutcomeJson {
         Value::Float32(value) => ("f32", format!("{:08x}", value.to_bits())),
         Value::Float64(value) => ("f64", format!("{:016x}", value.to_bits())),
         Value::Bool(value) => ("bool", value.to_string()),
-        other => unreachable!("admitted boundary types keep results on scalars, found {other:?}"),
-    };
+        _ => return None,
+    })
+}
+
+fn returned_outcome(value: &Value) -> OutcomeJson {
+    let (type_text, rendered) = rendered_scalar(value).unwrap_or_else(|| {
+        unreachable!("admitted boundary types keep results on scalars, found {value:?}")
+    });
     OutcomeJson {
         kind: OUTCOME_RETURNED,
         json: bformat!(
@@ -4294,11 +4306,20 @@ impl Evaluator<'_> {
                         bytes: Arc::<[u8]>::from(inner.as_bytes()).into(),
                     })
                 }
+                // Only a generated property case passes owned text.
+                (ResolvedType::String, ArgumentValue::BorrowedStr(inner)) => {
+                    Value::String(inner.clone())
+                }
                 (ResolvedType::SliceU8, ArgumentValue::BorrowedSlice(inner)) => {
                     Value::BorrowedSlice(BorrowedSliceValue::whole(
                         param.id.clone(),
                         Arc::from(inner.as_slice()),
                     ))
+                }
+                (ty, ArgumentValue::ListI64(inner))
+                    if crate::vec_ops::resolved_vec_matches(ty, &ResolvedType::I64) =>
+                {
+                    owned_vec::i64_list(inner)
                 }
                 _ => return Err(Flow::Guard("argument/parameter binding mismatch")),
             };

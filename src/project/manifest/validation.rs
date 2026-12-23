@@ -21,3 +21,22 @@ pub(super) const V1_SHAPE_HELP: &str =
 pub(super) fn grammar_with_help(message: impl Into<String>, help: &str) -> Vec<Diagnostic> {
     vec![Diagnostic::io("SPX-J100", message).with_help(help)]
 }
+
+pub(super) fn valid_identifiers(value: &str, reject_numeric_leading_zero: bool) -> bool {
+    !value.is_empty()
+        && value.split('.').all(|identifier| {
+            !identifier.is_empty()
+                && identifier
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+                && (!reject_numeric_leading_zero
+                    || !identifier.bytes().all(|byte| byte.is_ascii_digit())
+                    || valid_numeric_identifier(identifier))
+        })
+}
+
+pub(super) fn valid_numeric_identifier(value: &str) -> bool {
+    !value.is_empty()
+        && value.bytes().all(|byte| byte.is_ascii_digit())
+        && (value == "0" || !value.starts_with('0'))
+}

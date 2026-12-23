@@ -1,8 +1,11 @@
 //! The lint pass over the sources of a Project.
 use super::super::report_workspace;
 use super::*;
-use semaprax::project::with_authenticated_project_reporting;
+use semaprax::project::{
+    with_authenticated_project_reporting, ProjectManifest, ProjectRevision, ProjectSource,
+};
 use std::path::PathBuf;
+use std::sync::Arc;
 
 /// The nearest manifest above `path`, which may list it as a source.
 pub(super) fn manifest_of(path: &Path) -> Option<PathBuf> {
@@ -14,6 +17,115 @@ pub(super) fn manifest_of(path: &Path) -> Option<PathBuf> {
     })
 }
 
+/// The sources whose findings belong to the Project: those that the manifest
+/// lists, without its native laws.
+fn listed(manifest: &ProjectManifest, path: &str) -> bool {
+    let named = |paths: &[String]| paths.iter().any(|listed| listed == path);
+    named(manifest.sources()) && !named(manifest.law_sources())
+}
+
+/// Judge every chosen source of a checked Project in turn.
+fn judge(
+    revision: &ProjectRevision,
+    chosen: impl Fn(&str) -> bool,
+    mut each: impl FnMut(&ProjectSource, &Judged<'_, '_>),
+) -> Result<(), Vec<Diagnostic>> {
+    let checked = revision.checked_modules()?;
+    let modules = checked.modules();
+    let names: Vec<_> = modules.iter().map(|module| module.path).collect();
+    let flows = flow::collect(&modules, &flow::ENVIRONMENT);
+    let functions = unread::Functions::new(&modules);
+    let sources = revision.sources().iter();
+    for source in sources.filter(|s| listed(revision.manifest(), s.path()) && chosen(s.path())) {
+        let index = checked.position(source.path())?;
+        let program = semaprax::parse(source.source(), Path::new(source.path()))
+            .map_err(|error| vec![error])?;
+        let advice = advise(&program, &modules[index], &functions);
+        let findings = findings(&program, &modules[index], &flows[index], &advice);
+        each(
+            source,
+            &Judged {
+                program: &program,
+                module: &modules[index],
+                flows: &flows[index],
+                names: &names,
+                advice,
+                findings,
+            },
+        );
+    }
+    Ok(())
+}
+
+struct Judged<'a, 'm> {
+    program: &'a Program,
+    module: &'a CheckedModule<'m>,
+    flows: &'a BTreeMap<Location, flow::Flow>,
+    names: &'a [&'m str],
+    advice: Advices,
+    findings: Findings,
+}
+
+type Totals = Vec<(String, usize)>;
+
+/// The warnings of the chosen sources, at most `limit`, and the number of
+/// findings in each source.
+pub(in super::super) fn warnings(
+    revision: &ProjectRevision,
+    chosen: impl Fn(&str) -> bool,
+    limit: usize,
+) -> Result<(Vec<Diagnostic>, Totals), Vec<Diagnostic>> {
+    let mut shown = Vec::new();
+    let mut totals = Vec::new();
+    judge(revision, chosen, |source, judged| {
+        totals.push((source.path().to_owned(), judged.findings.len()));
+        shown.extend(super::warnings(
+            judged.program,
+            judged.findings.clone(),
+            judged.flows,
+            &judged.advice,
+            judged.names,
+            limit - shown.len(),
+        ));
+    })?;
+    Ok((shown, totals))
+}
+
+/// The checked edits for the findings in `range` of one source. `rebuild`
+/// checks the Project with another text of that source.
+pub(in super::super) fn fixes(
+    revision: &ProjectRevision,
+    path: &str,
+    range: std::ops::Range<usize>,
+    mut rebuild: impl FnMut(&str) -> Option<Arc<ProjectRevision>>,
+) -> Vec<Fix> {
+    let mut candidates = Vec::new();
+    let read = judge(
+        revision,
+        |source| source == path,
+        |source, judged| {
+            let functions = &judged.module.functions;
+            candidates = repair::candidates(source.source(), functions, &judged.findings, &range);
+        },
+    );
+    if read.is_err() {
+        return Vec::new();
+    }
+    candidates.retain(|fix| {
+        let mut kept = false;
+        let Some(revision) = rebuild(&fix.text) else {
+            return false;
+        };
+        let read = judge(
+            &revision,
+            |source| source == path,
+            |_, judged| kept = fix.keeps(&judged.findings),
+        );
+        read.is_ok() && kept
+    });
+    candidates
+}
+
 /// Report the findings of every source that the manifest lists, or only those
 /// of the file `only`. Flows are followed through dependencies, but the
 /// findings inside a dependency belong to its own Project.
@@ -23,14 +135,10 @@ pub(super) fn run(manifest: &Path, only: Option<&Path>, json: bool, fatal: bool)
         manifest,
         |snapshot| {
             snapshot.check()?;
-            let listed = |paths: &[String], path: &str| paths.iter().any(|listed| listed == path);
             let sources: Vec<_> = snapshot
                 .sources()
                 .iter()
-                .filter(|source| {
-                    listed(snapshot.manifest().sources(), source.path())
-                        && !listed(snapshot.manifest().law_sources(), source.path())
-                })
+                .filter(|source| listed(snapshot.manifest(), source.path()))
                 .filter(|source| match &only {
                     Some((_, file)) => {
                         *file == snapshot.root().join(source.path()).canonicalize().ok()
@@ -42,30 +150,8 @@ pub(super) fn run(manifest: &Path, only: Option<&Path>, json: bool, fatal: bool)
                 return Ok(None);
             }
             let revision = snapshot.retain_revision();
-            let checked = revision.checked_modules()?;
-            let modules = checked.modules();
-            let names: Vec<_> = modules.iter().map(|module| module.path).collect();
-            let flows = flow::collect(&modules, &flow::ENVIRONMENT);
-            let functions = unread::Functions::new(&modules);
-            let mut shown = Vec::new();
-            let mut totals = Vec::new();
-            for source in sources {
-                let index = checked.position(source.path())?;
-                let program = semaprax::parse(source.source(), Path::new(source.path()))
-                    .map_err(|error| vec![error])?;
-                let advice = advise(&program, &modules[index], &functions);
-                let findings = findings(&program, &modules[index], &flows[index], &advice);
-                totals.push((source.path().to_owned(), findings.len()));
-                let limit = MAX_SHOWN - shown.len();
-                shown.extend(warnings(
-                    &program,
-                    findings,
-                    &flows[index],
-                    &advice,
-                    &names,
-                    limit,
-                ));
-            }
+            let chosen = |path: &str| sources.iter().any(|source| source.path() == path);
+            let (shown, totals) = self::warnings(&revision, chosen, MAX_SHOWN)?;
             Ok(Some((
                 snapshot.project_revision().to_owned(),
                 shown,

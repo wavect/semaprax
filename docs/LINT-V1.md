@@ -291,6 +291,11 @@ are not reported.
 The rules 015 to 021 read neither generic functions nor class methods. They
 propose no edit and there is no way to accept one finding.
 
+## In an editor
+
+The [language server](LANGUAGE-SERVER-V1.md) shows the same warnings while you
+type and offers the checked edits as quick fixes.
+
 ## Projects and files with imports
 
 `semaprax check <project> --lint` accepts a directory or its `semaprax.toml`. The

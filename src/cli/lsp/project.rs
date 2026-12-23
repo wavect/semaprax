@@ -3,11 +3,12 @@
 //! Only `semaprax.toml` and the sources it lists are read, and only below a
 //! folder the client opened. Links are refused. Open documents replace the
 //! saved text of their file, so a project with an error on disk still checks.
+use super::super::super::lint;
 use super::text;
 use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{
-    self, ProjectFrontendCache, ProjectFrontendSource, ProjectManifest, MAX_MANIFEST_BYTES,
-    MAX_TOTAL_SOURCE_BYTES,
+    self, ProjectFrontendBuild, ProjectFrontendCache, ProjectFrontendSource, ProjectManifest,
+    MAX_MANIFEST_BYTES, MAX_TOTAL_SOURCE_BYTES,
 };
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -118,10 +119,12 @@ impl Project {
         })
     }
 
-    /// Check the complete project with the open documents in place.
-    pub(super) fn check(&self, cache: &mut ProjectFrontendCache) -> Vec<Diagnostic> {
+    /// Check the complete project with the open documents in place. A project
+    /// without errors has the warnings of `semaprax check --lint`.
+    pub(super) fn check(&self, cache: &mut ProjectFrontendCache, limit: usize) -> Vec<Diagnostic> {
         match self.build(cache) {
-            Ok(()) => Vec::new(),
+            Ok(build) => lint::project_warnings(build.revision(), |_| true, limit)
+                .map_or_else(|errors| errors, |(warnings, _)| warnings),
             // The authenticated loader adds help that needs the saved files.
             Err(errors) if !self.sources.iter().any(|source| source.edited) => {
                 let manifest = self.real.join(MANIFEST_FILE);
@@ -133,7 +136,30 @@ impl Project {
         }
     }
 
-    fn build(&self, cache: &mut ProjectFrontendCache) -> Result<()> {
+    /// The checked edits for the lint findings in `range` of one source.
+    pub(super) fn fixes(
+        mut self,
+        cache: &mut ProjectFrontendCache,
+        path: &Path,
+        range: std::ops::Range<usize>,
+    ) -> Vec<lint::Fix> {
+        let named = |source: &Source| text::path(&source.uri).as_deref() == Some(path);
+        let Some(index) = self.sources.iter().position(named) else {
+            return Vec::new();
+        };
+        let Ok(build) = self.build(cache) else {
+            return Vec::new();
+        };
+        let relative = self.sources[index].relative.clone();
+        lint::project_fixes(build.revision(), &relative, range, |text| {
+            self.sources[index].text = text.to_owned();
+            let build = self.build(cache).ok()?;
+            Some(build.into_revision())
+        })
+    }
+
+    /// The checked project with the open documents in place.
+    pub(super) fn build(&self, cache: &mut ProjectFrontendCache) -> Result<ProjectFrontendBuild> {
         let mut inputs = self
             .sources
             .iter()
@@ -151,6 +177,8 @@ impl Project {
                 }
             }
         }
-        cache.build(&self.manifest, &inputs)?.revision().check()
+        let build = cache.build(&self.manifest, &inputs)?;
+        build.revision().check()?;
+        Ok(build)
     }
 }

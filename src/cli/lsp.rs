@@ -9,9 +9,11 @@ mod project;
 mod text;
 mod wire;
 
+use super::super::lint;
 use features::Module;
 use project::Project;
 use semaprax::diagnostic::{Diagnostic, Severity};
+use semaprax::hir;
 use semaprax::project::ProjectFrontendCache;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -25,6 +27,8 @@ const MAX_DOCUMENT: usize = 1 << 20;
 const MAX_DOCUMENTS: usize = 256;
 const MAX_URI: usize = 4096;
 const MAX_DIAGNOSTICS: usize = 512;
+/// The name of a document that is checked alone.
+const LABEL: &str = "editor.spx";
 /// Frames read ahead of the server, so a burst of edits is checked once.
 const READ_AHEAD: usize = 8;
 
@@ -199,6 +203,7 @@ impl<W: Write> Server<W> {
                         "hoverProvider": true,
                         "definitionProvider": true,
                         "documentSymbolProvider": true,
+                        "codeActionProvider": {"codeActionKinds": ["quickfix"]},
                     },
                     "serverInfo": {"name": "semaprax", "version": env!("CARGO_PKG_VERSION")},
                 }));
@@ -222,7 +227,8 @@ impl<W: Write> Server<W> {
                 "textDocument/formatting"
                 | "textDocument/documentSymbol"
                 | "textDocument/hover"
-                | "textDocument/definition",
+                | "textDocument/definition"
+                | "textDocument/codeAction",
             ) => {}
             (Phase::Running, _) => {
                 return Err((METHOD_NOT_FOUND, format!("unsupported method {method}")))
@@ -238,6 +244,10 @@ impl<W: Write> Server<W> {
         let Ok(source) = &document.text else {
             return Ok(Value::Null);
         };
+        if method == "textDocument/codeAction" {
+            let (uri, source) = (uri.to_owned(), source.clone());
+            return self.quick_fixes(&uri, &source, params);
+        }
         let answer = match method {
             "textDocument/formatting" => features::format(source),
             "textDocument/documentSymbol" => {
@@ -258,6 +268,44 @@ impl<W: Write> Server<W> {
             }
         };
         Ok(answer.unwrap_or(Value::Null))
+    }
+
+    /// The edits of the lint findings in a range. Each one was applied to a copy
+    /// and checked: it removes its finding and changes no other diagnostic.
+    fn quick_fixes(&mut self, uri: &str, source: &str, params: &Value) -> Result<Value, Failure> {
+        let wanted = params["context"]["only"].as_array().is_none_or(|kinds| {
+            let mut kinds = kinds.iter().filter_map(Value::as_str);
+            kinds.any(|kind| kind.is_empty() || kind == "quickfix")
+        });
+        if !wanted {
+            return Ok(json!([]));
+        }
+        let place = |name: &str| {
+            text::offset(source, &params["range"][name])
+                .ok_or((INVALID_PARAMS, "range is missing".to_owned()))
+        };
+        let range = place("start")?..place("end")?;
+        let fixes = match (self.project(uri), text::path(uri)) {
+            (Some(Ok(project)), Some(path)) => project.fixes(&mut self.cache, &path, range),
+            (Some(Err(_)), _) => Vec::new(),
+            _ => lint::file_fixes(LABEL, source, range),
+        };
+        let actions = fixes.iter().map(|fix| {
+            let (code, start, end) = fix.finding();
+            let given = params["context"]["diagnostics"].as_array();
+            let solved = given.into_iter().flatten().filter(|row| {
+                row["code"] == code && row["range"] == text::range(source, start, end)
+            });
+            let edits = fix.edits().map(|(start, end, new)| {
+                json!({"range": text::range(source, start, end), "newText": new})
+            });
+            json!({
+                "title": fix.title(), "kind": "quickfix",
+                "diagnostics": solved.collect::<Vec<_>>(),
+                "edit": {"changes": {uri: edits.collect::<Vec<_>>()}},
+            })
+        });
+        Ok(actions.collect())
     }
 
     fn notification(&mut self, method: &str, params: &Value) -> io::Result<()> {
@@ -371,11 +419,15 @@ impl<W: Write> Server<W> {
             (_, None) => Vec::new(),
             (Some(Err(errors)), Some(text)) => rows(&errors, &text, |_| None),
             (None, Some(text)) => {
-                let label = "editor.spx";
                 let locate =
-                    |path: Option<&str>| (path == Some(label)).then_some((uri, text.as_str()));
-                match semaprax::check_with_diagnostics(&text, label) {
-                    Ok((_, warnings)) => rows(&warnings, &text, locate),
+                    |path: Option<&str>| (path == Some(LABEL)).then_some((uri, text.as_str()));
+                match semaprax::check_with_diagnostics(&text, LABEL) {
+                    Ok((program, mut warnings)) => {
+                        if let Some(resolved) = hir::analyze(&program).resolved {
+                            warnings.extend(lint::file(&program, &resolved, MAX_DIAGNOSTICS).0);
+                        }
+                        rows(&warnings, &text, locate)
+                    }
                     Err(errors) => rows(&errors, &text, locate),
                 }
             }
@@ -384,7 +436,7 @@ impl<W: Write> Server<W> {
     }
 
     fn check_project(&mut self, uri: &str, project: &Project) -> Vec<(String, Vec<Value>)> {
-        let errors = project.check(&mut self.cache);
+        let errors = project.check(&mut self.cache, MAX_DIAGNOSTICS);
         let mut reports = Vec::new();
         let mut placed = 0;
         for source in &project.sources {

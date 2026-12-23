@@ -7,6 +7,8 @@ use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{channel, Receiver};
 use std::time::Duration;
 
+#[path = "language_server/lint.rs"]
+mod lint;
 #[path = "language_server/outline.rs"]
 mod outline;
 

@@ -69,8 +69,8 @@ The interpreter stores checked records. Native code and Core Wasm use a bounded
 array of scalar words in one existing authenticated tag-1 Vec allocation.
 Compiled typed loads/stores pack and unpack declaration fields; this physical
 representation is private, and does not grant a record/public host ABI. Native
-record sort is stable insertion sort with fixed eight-word scratch. Wasm emits
-the same bounded algorithm using the existing scalar host functions. Per-word
+record sort is stable binary insertion sort with fixed eight-word scratch. Wasm
+emits a bounded insertion sort with the same result using the existing scalar host functions. Per-word
 Wasm host mutations immediately update the live staged argument's handle; a
 later failure therefore cleans up the current generation, and only the final
 ordinary group commit transfers the owner to the returned value. Providers

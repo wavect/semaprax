@@ -47,15 +47,14 @@ static __attribute__((unused)) spx_status_token spx_copy_vec_sort(struct spx_con
     uint64_t*v=(uint64_t*)(void*)s->ptr;
     for(uint64_t i=1;i<s->len/width;++i){
         uint64_t row[8]={0};for(uint64_t k=0;k<width;++k)row[k]=v[i*width+k];
-        uint64_t j=i;
-        while(j>0){
-            int order=0;
-            for(uint64_t k=0;k<width&&!order;++k){uint64_t a=spx_copy_vec_key(tags[k],v[(j-1)*width+k]);uint64_t b=spx_copy_vec_key(tags[k],row[k]);order=(a>b)-(a<b);}
-            if(order<=0)break;
-            for(uint64_t k=0;k<width;++k)v[j*width+k]=v[(j-1)*width+k];
-            --j;
+        uint64_t low=0,high=i;
+        while(low<high){
+            uint64_t middle=low+(high-low)/2;int order=0;
+            for(uint64_t k=0;k<width&&!order;++k){uint64_t a=spx_copy_vec_key(tags[k],v[middle*width+k]);uint64_t b=spx_copy_vec_key(tags[k],row[k]);order=(a>b)-(a<b);}
+            if(order>0)high=middle;else low=middle+1;
         }
-        for(uint64_t k=0;k<width;++k)v[j*width+k]=row[k];
+        memmove(v+(low+1)*width,v+low*width,(size_t)((i-low)*width*sizeof(uint64_t)));
+        for(uint64_t k=0;k<width;++k)v[low*width+k]=row[k];
     }
     spx_copy_vec_commit(c,s,e,r);return SPX_STATUS_SUCCESS;
 }

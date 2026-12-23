@@ -1340,12 +1340,12 @@ fn foreign_methods_on_text_vectors_and_maps_name_the_form_to_write() {
         ),
         (
             "",
-            "    let counts: Map<string, i64> = map_new(4usize);\n    if counts.contains(\"a\") { 1 } else { 0 }",
+            "    let counts: Map<string, i64> = map_new(4usize);\n    if counts.includes(\"a\") { 1 } else { 0 }",
             "map_has(m, key)",
         ),
         (
             "",
-            "    let mut counts: Map<string, i64> = map_new(4usize);\n    counts.insert(\"a\", 1);\n    0",
+            "    let mut counts: Map<string, i64> = map_new(4usize);\n    let old = counts.insert(\"a\", 1);\n    0",
             "m[key] = value;",
         ),
     ] {

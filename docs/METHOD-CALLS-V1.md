@@ -31,6 +31,8 @@ parser to compiler-owned functions. Canonical text prints the function.
 | `v.is_empty()` | `vec_len<T>(v) == 0usize` |
 | `v.push(x);` | `v = vec_push<T>(v, x);`, after a reserve when `v` is full (see "Push grows") |
 | `m.len()` | `map_len<K, V>(m)`, a `usize` |
+| `m.get(k)`, `m.get_or(k, d)`, `m.contains_key(k)`, `m.is_empty()`, `m.insert(k, x);`, `m.remove(k);` | see [Map Syntax](MAP-SYNTAX-V1.md) |
+| `v.iter()`, `v.enumerate()`, `v.rev()`, `m.keys()`, `m.values()`, `m.items()` in a `for` header | see [Range For](RANGE-FOR-V1.md) |
 | `n.abs()`, `n.min(k)`, `n.max(k)`, `n.clamp(a, b)`, `n.pow(k)` | `i64_abs(n)` and so on |
 | `x.abs()`, `x.min(y)`, `x.max(y)`, `x.clamp(a, b)`, `x.powi(k)`, `x.sqrt()`, `x.floor()`, `x.ceil()`, `x.trunc()` | `f64_abs(x)` and so on |
 
@@ -166,6 +168,7 @@ function.
 | `s.trim()` | other languages also remove Unicode spaces | `string_trim(s)`, ASCII whitespace only |
 | `v.get(i)` | an `Option` in Rust, a failure in Java | `v[i]`, which fails outside the vector |
 | `v.reverse();` as a statement | only a compiler-owned function gives a vector back to its name | `let turned = v.reverse();` |
+| `m.insert(k, x)` or `m.remove(k)` as a value | the old value, or nothing, by language | the statement, after `m[k]` or `m.get(k)` |
 | `v.sort()` as a value | a new list or nothing, by language | the statement `v.sort();` |
 | `v.push(x)` as a value | its result differs between languages | the statement `v.push(x);` |
 

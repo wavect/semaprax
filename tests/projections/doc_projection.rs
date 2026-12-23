@@ -39,6 +39,9 @@ const GRAPH_KINDS: &[(&str, &str)] = &[
     ("import", "import"),
 ];
 
+#[path = "doc_projection/contracts.rs"]
+mod contracts;
+
 fn cli(arguments: &[&str]) -> Output {
     command("doc").args(arguments).output().unwrap()
 }

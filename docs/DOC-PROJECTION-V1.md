@@ -102,6 +102,27 @@ Equal inputs and budgets give equal bytes. The overview is text only; `--json`
 with `--max-bytes` and no query is refused. Native law sources appear as
 `laws <path>` lines.
 
+## Contracts view
+
+```sh
+semaprax doc <file|project> --contracts [--module <source-path>] [--json]
+```
+
+For a reader who reviews what a module promises. It prints, for each
+declaration with a declared `@id` in source order, the kind and name, the
+description, the canonical header, the identity and the `requires`, `ensures`
+and invariants. It prints no body, member list or relationship. A function or
+method without `requires` and `ensures` is marked `Contracts: none`, and the
+head of each module counts them.
+
+With `--json` one module is a `semaprax.doc-contracts.v1` document on one line:
+`module`, `revision` and `declarations`, each with `id`, `kind`, `name`,
+`description`, `signature`, `requires`, `ensures` and `invariants`. A Project
+is a `semaprax.project-doc-contracts.v1` document with `project`,
+`project_revision`, `selected_path` and `modules`, each a `path` and its
+`document`. Equal inputs give equal bytes. `--contracts` refuses `--id`,
+`--links` and `--max-bytes` with status two.
+
 ## Exact lookup and checked references
 
 ```sh

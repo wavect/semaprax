@@ -1,3 +1,13 @@
+## Contracts-only view and the rule against weakening contracts (2026-12-23)
+
+- `semaprax doc <file|project> --contracts [--module <source-path>] [--json]`
+  prints, for each declaration with a declared `@id`, its signature, contracts
+  and description, without bodies, and marks functions without a contract. See
+  [the contracts view](docs/DOC-PROJECTION-V1.md#contracts-view) (#3006).
+- The agent skill states: never weaken or delete a contract, test or expected
+  value to make a check pass. It adds the step of breaking the body once to see
+  that a test or contract catches it.
+
 ## Records that hold variants with payloads (2026-12-23)
 
 ## Loop exits in Projects (2026-12-23)

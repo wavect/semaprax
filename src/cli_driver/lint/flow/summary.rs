@@ -5,7 +5,7 @@ use super::{
     ResolvedFunction, Rule, Source, Sources, Walk, Writes, ENVIRONMENT, INPUT,
 };
 use semaprax::ast::LexicalExitKind;
-use semaprax::hir::{DeclarationId, FunctionInstanceId, ResolvedType};
+use semaprax::hir::{DeclarationId, FunctionInstanceId, ResolvedStatement, ResolvedType, ValueId};
 
 /// Bounded by the parameters and the fields of their types: each part of the
 /// result keeps its parameters and the first read of each kind, and each part
@@ -16,6 +16,8 @@ pub(super) struct Summary {
     pub(super) writes: BTreeMap<(usize, Path), Writes>,
     /// The parameters that are checked whenever the function returns true.
     proves: BTreeSet<usize>,
+    /// The parameter parts that go into a container or closure.
+    pub(super) ends: BTreeSet<(usize, Path)>,
 }
 
 impl Summary {
@@ -127,6 +129,9 @@ impl<'a> Callees<'a> {
                 ResolvedExprKind::HostCommandCall(call) => {
                     reads |= source(At::Host(call.operation));
                 }
+                ResolvedExprKind::BorrowPlace { operation, .. } => {
+                    reads |= source(At::Function(operation.as_str()));
+                }
                 ResolvedExprKind::Call {
                     callee, instance, ..
                 } => {
@@ -140,6 +145,24 @@ impl<'a> Callees<'a> {
         let calls = calls.collect();
         (calls, reads)
     }
+}
+
+/// The bindings that a statement of `function` assigns, whole or by field.
+fn assigned(function: &ResolvedFunction) -> BTreeSet<ValueId> {
+    let mut assigned = BTreeSet::new();
+    semaprax::hir::function_value::walk(function, |expr| {
+        let (ResolvedExprKind::Block { statements, .. }
+        | ResolvedExprKind::VecConstructor { statements, .. }) = &expr.kind
+        else {
+            return;
+        };
+        for statement in statements {
+            if let ResolvedStatement::Assign { binding, .. } = statement {
+                assigned.insert(binding.id.clone());
+            }
+        }
+    });
+    assigned
 }
 
 /// Every function after the functions it calls, except inside call cycles.
@@ -175,12 +198,18 @@ pub(in crate::cli_driver::lint) fn alone(module: Module<'_>) -> Flows {
 
 /// The flows of every rule in each module.
 pub(in crate::cli_driver::lint) fn collect_all(modules: &[Module<'_>]) -> Vec<Flows> {
-    let mut merged = vec![Flows::new(); modules.len()];
+    let mut merged = vec![Flows::default(); modules.len()];
+    let mut ends = vec![BTreeSet::new(); modules.len()];
     for rule in [&ENVIRONMENT, &INPUT] {
-        for (module, flows) in merged.iter_mut().zip(collect(modules, rule)) {
+        for (module, flows) in merged.iter_mut().zip(collect(modules, rule, &mut ends)) {
             let flows = flows.into_iter();
-            module.extend(flows.map(|(key, flow)| ((key, rule.code), flow)));
+            module
+                .found
+                .extend(flows.map(|(key, flow)| ((key, rule.code), flow)));
         }
+    }
+    for (module, ends) in merged.iter_mut().zip(ends) {
+        module.ends = ends;
     }
     merged
 }
@@ -189,7 +218,11 @@ pub(in crate::cli_driver::lint) fn collect_all(modules: &[Module<'_>]) -> Vec<Fl
 /// callee's summary still changes. A summary only gains entries or moves to an
 /// earlier position within its bound, so recursion ends, and the fixed order
 /// makes the result deterministic.
-fn collect(modules: &[Module<'_>], rule: &'static Rule) -> Vec<BTreeMap<Location, Flow>> {
+fn collect(
+    modules: &[Module<'_>],
+    rule: &'static Rule,
+    ends: &mut [BTreeSet<Location>],
+) -> Vec<BTreeMap<Location, Flow>> {
     let mut merged: Vec<BTreeMap<Location, Flow>> = vec![BTreeMap::new(); modules.len()];
     let mut callees = Callees::new(modules);
     let (calls, reads) = callees.calls(rule);
@@ -207,7 +240,7 @@ fn collect(modules: &[Module<'_>], rule: &'static Rule) -> Vec<BTreeMap<Location
             callers[callee].push(rank[caller]);
         }
     }
-    let mut found = vec![BTreeMap::new(); order.len()];
+    let mut found = vec![(BTreeMap::new(), BTreeSet::new()); order.len()];
     let mut waiting: BTreeSet<usize> = (0..order.len()).collect();
     while let Some(position) = waiting.pop_first() {
         let index = order[position];
@@ -225,22 +258,26 @@ fn collect(modules: &[Module<'_>], rule: &'static Rule) -> Vec<BTreeMap<Location
             ),
             loops: Vec::new(),
             heads: BTreeMap::new(),
+            assigned: assigned(function),
+            aliases: BTreeMap::new(),
+            ends: BTreeSet::new(),
             callees: &callees,
             summary: Summary::default(),
             flows: BTreeMap::new(),
         };
         let result = walk.eval(&function.body);
-        let (mut summary, flows) = (walk.summary, walk.flows);
+        let (mut summary, flows, reached) = (walk.summary, walk.flows, walk.ends);
         summary.result.extend(result);
         summary.settle();
         summary.proves = callees.predicate(function, rule);
-        found[index] = flows;
+        found[index] = (flows, reached);
         if summary != callees.summaries[index] {
             callees.summaries[index] = summary;
             waiting.extend(&callers[index]);
         }
     }
-    for ((_, module), flows) in callees.functions.iter().zip(found) {
+    for ((_, module), (flows, reached)) in callees.functions.iter().zip(found) {
+        ends[*module].extend(reached);
         for (key, flow) in flows {
             // Concrete instances of one generic function share their source.
             if let Some(known) = merged[*module].get_mut(&key) {

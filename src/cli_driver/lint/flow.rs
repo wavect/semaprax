@@ -33,10 +33,16 @@ use rules::{At, Rule};
 pub(super) use rules::{ENVIRONMENT, INPUT};
 pub(super) use summary::{alone, collect_all};
 use summary::{Callees, Summary};
-use value::{inside, mixed, part, whole, Read, Source, Sources};
+use value::{inside, mixed, part, whole, Fields, Path, Read, Source, Sources};
 
-/// The flows of every rule in one module, by call and rule code.
-pub(super) type Flows = BTreeMap<(Location, &'static str), Flow>;
+/// The flows of every rule in one module.
+#[derive(Clone, Default)]
+pub(super) struct Flows {
+    /// By call and rule code.
+    pub(super) found: BTreeMap<(Location, &'static str), Flow>,
+    /// Where text went into a container or closure.
+    pub(super) ends: BTreeSet<Location>,
+}
 
 /// Bindings whose current value came from a source. `None` is a point that no
 /// execution reaches.
@@ -212,6 +218,16 @@ fn join(state: &mut State, other: State) {
     }
 }
 
+/// `value` with nothing from a source in the part at `path`.
+fn without(fields: &Fields<'_>, value: Sources, path: &[DeclarationId]) -> Sources {
+    let Some((first, rest)) = path.split_first() else {
+        return Sources::new();
+    };
+    let inner = part(&value, std::slice::from_ref(first));
+    let inner = without(fields, inner, rest);
+    fields.replace(value, first, inner)
+}
+
 struct Walk<'a> {
     rule: &'static Rule,
     module: usize,
@@ -221,6 +237,13 @@ struct Walk<'a> {
     /// The last state at each loop head. Starting from it again keeps the
     /// total work of nested loops bounded by the number of sources.
     heads: BTreeMap<Location, State>,
+    /// Bindings that some statement of the function assigns.
+    assigned: BTreeSet<ValueId>,
+    /// A binding that holds the same text as a place for as long as it lives:
+    /// a view or a copy, where neither side is ever assigned.
+    aliases: BTreeMap<ValueId, (ValueId, Path)>,
+    /// Calls and closures where text went somewhere that is not followed.
+    ends: BTreeSet<Location>,
     callees: &'a Callees<'a>,
     summary: Summary,
     flows: BTreeMap<Location, Flow>,
@@ -269,6 +292,53 @@ impl Walk<'_> {
             result.extend(inside(std::slice::from_ref(&field.field), value));
         }
         result
+    }
+
+    /// Text from `sources` goes where no rule follows it.
+    fn end(&mut self, span: Span, sources: &Sources) {
+        for (_, source) in sources {
+            match source {
+                Source::Read(_) => {
+                    self.ends.insert(location(span));
+                }
+                Source::Param(index, path) => {
+                    self.summary.ends.insert((*index, path.clone()));
+                }
+            }
+        }
+    }
+
+    fn remember_alias(&mut self, binding: &ValueId, value: &ResolvedExpr) {
+        if let Some((root, path)) = checks::text_root(value) {
+            if !self.assigned.contains(binding) && !self.assigned.contains(&root) {
+                self.aliases.insert(binding.clone(), (root, path));
+            }
+        }
+    }
+
+    /// The checked places and every other place with the same text.
+    fn same_text(&self, known: &checks::Places) -> checks::Places {
+        let mut places = known.clone();
+        loop {
+            let mut found = Vec::new();
+            for (alias, (root, path)) in &self.aliases {
+                for (binding, fields) in &places {
+                    if binding == alias {
+                        found.push((root.clone(), [path.as_slice(), fields].concat()));
+                    }
+                    if binding == root {
+                        if let Some(rest) = fields.strip_prefix(path.as_slice()) {
+                            found.push((alias.clone(), rest.to_vec()));
+                        }
+                    }
+                }
+            }
+            let before = places.len();
+            places.extend(found);
+            if places.len() == before {
+                return places;
+            }
+        }
     }
 
     fn all(&mut self, arguments: &[ResolvedExpr]) -> Vec<Sources> {
@@ -337,6 +407,10 @@ impl Walk<'_> {
         let argument = |index: &usize, path: &[DeclarationId]| {
             arguments.get(*index).map(|value| part(value, path))
         };
+        for (index, path) in &summary.ends {
+            let sources = argument(index, path).unwrap_or_default();
+            self.end(span, &sources);
+        }
         for ((index, path), writes) in &summary.writes {
             let sources = argument(index, path).unwrap_or_default();
             for (sink, write) in writes {
@@ -365,21 +439,16 @@ impl Walk<'_> {
     /// Record that a check holds for these places from here on: their text no
     /// longer comes from a source.
     fn assume(&mut self, known: &Option<checks::Places>) {
+        let Some(known) = known else { return };
+        let places = self.same_text(known);
         let fields = &self.callees.fields;
         let Some(state) = &mut self.state else { return };
-        for (binding, path) in known.iter().flatten() {
-            match path.as_slice() {
-                [] => {
-                    state.remove(binding);
+        for (binding, path) in &places {
+            if let Some(value) = state.remove(binding) {
+                let kept = without(fields, value, path);
+                if !kept.is_empty() {
+                    state.insert(binding.clone(), kept);
                 }
-                [field] => {
-                    if let Some(value) = state.remove(binding) {
-                        let kept = fields.replace(value, field, Sources::new());
-                        state.insert(binding.clone(), kept);
-                    }
-                }
-                // A deeper field keeps its sources.
-                _ => {}
             }
         }
     }
@@ -425,8 +494,12 @@ impl Walk<'_> {
     fn statements(&mut self, statements: &[ResolvedStatement]) {
         for statement in statements {
             match statement {
-                ResolvedStatement::Let { binding, value, .. }
-                | ResolvedStatement::Assign {
+                ResolvedStatement::Let { binding, value, .. } => {
+                    let reads = self.eval(value);
+                    self.bind(&binding.id, reads);
+                    self.remember_alias(&binding.id, value);
+                }
+                ResolvedStatement::Assign {
                     binding,
                     field: None,
                     value,
@@ -468,7 +541,14 @@ impl Walk<'_> {
     fn eval(&mut self, expr: &ResolvedExpr) -> Sources {
         use ResolvedExprKind as E;
         match &expr.kind {
-            E::Place(place) | E::BorrowPlace { place, .. } => return self.place(place),
+            E::Place(place) => return self.place(place),
+            // A stdin chunk is a loan of a reader, so it is read here.
+            E::BorrowPlace { operation, place } => {
+                let at = At::Function(operation.as_str());
+                return self
+                    .operation(expr.span, at, &[])
+                    .unwrap_or_else(|| self.place(place));
+            }
             E::HostCommandCall(call) => {
                 let arguments = self.all(&call.args);
                 return self
@@ -492,6 +572,14 @@ impl Walk<'_> {
                 // A parse admits nothing but a number.
                 if self.rule.sanitizers.parse.contains(&at) {
                     return Sources::new();
+                }
+                if rules::STORES.iter().any(|store| {
+                    let id = callee.as_str();
+                    id == *store || (store.ends_with('.') && id.starts_with(store))
+                }) {
+                    for sources in &arguments {
+                        self.end(expr.span, sources);
+                    }
                 }
                 let carried = arguments
                     .into_iter()
@@ -634,7 +722,16 @@ impl Walk<'_> {
             }
             E::Invoke { callable, args } => {
                 self.eval(callable);
-                self.all(args);
+                for sources in self.all(args) {
+                    self.end(expr.span, &sources);
+                }
+            }
+            // A closure body is a separate function.
+            E::Closure { captures, .. } => {
+                for capture in captures {
+                    let sources = self.eval(&capture.value);
+                    self.end(expr.span, &sources);
+                }
             }
             E::VecFieldRead { args, .. } | E::RowLoan { args, .. } => {
                 self.all(args);
@@ -653,9 +750,8 @@ impl Walk<'_> {
                 }
                 return value;
             }
-            // A closure body is a separate function; the rest has no operands.
-            E::Closure { .. }
-            | E::FunctionReference { .. }
+            // The rest has no operands.
+            E::FunctionReference { .. }
             | E::Int(_)
             | E::Int32(_)
             | E::Char(_)

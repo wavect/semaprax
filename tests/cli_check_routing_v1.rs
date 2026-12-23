@@ -1187,6 +1187,8 @@ mod lint_copies;
 mod lint_flow;
 #[path = "cli_check_routing_v1/lint_generated.rs"]
 mod lint_generated;
+#[path = "cli_check_routing_v1/lint_hostile.rs"]
+mod lint_hostile;
 #[path = "cli_check_routing_v1/lint_input.rs"]
 mod lint_input;
 #[path = "cli_check_routing_v1/lint_project.rs"]

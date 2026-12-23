@@ -36,6 +36,9 @@ fn lint_input_names_every_source_at_every_destination() {
     let sources = [
         ("arg_utf8", "let value = arg_utf8(0usize); let input = str_as_bytes(value);"),
         ("env_value_utf8", "let value = env_value_utf8(0usize); let input = str_as_bytes(value);"),
+        ("env_name_utf8", "let value = env_name_utf8(0usize); let input = str_as_bytes(value);"),
+        ("process_run", "let raw = process_run(0usize, data, 4usize, data, 1usize, 10usize, 8usize, 8usize); let input = bytes_as_slice(raw);"),
+        ("stdin_stream_chunk", "let reader = stdin_stream_open(); let input = stdin_stream_chunk(reader);"),
         ("stdin_read", "let raw = stdin_read(); let input = bytes_as_slice(raw);"),
         ("file_read", "let raw = file_read(data, 1usize, 64usize); let input = bytes_as_slice(raw);"),
         ("file_list", "let raw = file_list(data, 1usize, 64usize); let input = bytes_as_slice(raw);"),

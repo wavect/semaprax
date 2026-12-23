@@ -139,6 +139,7 @@ pub(in crate::cli_driver::lint) static INPUT: Rule = Rule {
         input(At::Host(Op::EnvNameUtf8), "env_name_utf8"),
         input(At::Host(Op::StdinRead), "stdin_read"),
         input(At::Host(Op::FileRead), "file_read"),
+        input(At::Function("core.host.file-read-text"), "file_read_text"),
         input(At::Host(Op::FileList), "file_list"),
         input(At::Host(Op::NetRecv), "net_recv"),
         input(At::Host(Op::HttpsGet), "https_get"),
@@ -151,6 +152,18 @@ pub(in crate::cli_driver::lint) static INPUT: Rule = Rule {
     ],
     sinks: &[
         sink(At::Host(Op::FileRead), 0, "file_read", "a file path"),
+        sink(
+            At::Function("core.host.file-read-text"),
+            0,
+            "file_read_text",
+            "a file path",
+        ),
+        sink(
+            At::Host(Op::FileWriteAtomicChecked),
+            0,
+            "file_write_atomic_checked",
+            "a file path",
+        ),
         sink(At::Host(Op::FileStat), 0, "file_stat", "a file path"),
         sink(At::Host(Op::FileList), 0, "file_list", "a file path"),
         sink(
@@ -197,3 +210,19 @@ pub(in crate::cli_driver::lint) static INPUT: Rule = Rule {
         ),
     ],
 };
+
+/// Calls that put an argument into a vector, map, set, list or box. No rule
+/// follows text into one; the lint pass counts the flows that end there.
+pub(super) const STORES: &[&str] = &[
+    "core.vec.push",
+    "core.vec.set",
+    "core.vec.replace",
+    "core.vec.update-field.",
+    "core.map.add",
+    "core.map.set",
+    "core.collection.map.add.",
+    "core.collection.map.set.",
+    "core.collection.set.insert.",
+    "core.box.new",
+    "core.list.cons",
+];

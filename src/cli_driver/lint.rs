@@ -118,14 +118,19 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
     let warnings = warnings(&program, findings, &flows, &[&program.path], MAX_SHOWN);
     let shown = warnings.len();
     let omitted = total - shown;
+    let unfollowed = flows.ends.len();
     report_all(&warnings, json);
     let revision = graph::revision(&program);
     if json {
+        let mut lint = serde_json::json!(
+            {"schema":"semaprax.lint.v1","total":total,"shown":shown,"omitted":omitted});
+        if unfollowed != 0 {
+            lint["unfollowed"] = unfollowed.into();
+        }
         println!(
             "{}",
             serde_json::json!({
-                "status":"verified", "path":program.path, "revision":revision,
-                "lint":{"schema":"semaprax.lint.v1","total":total,"shown":shown,"omitted":omitted}
+                "status":"verified", "path":program.path, "revision":revision, "lint":lint
             })
         );
     } else {
@@ -133,11 +138,19 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
         println!(
             "verified {path} ({revision})\nlint warnings {total}, shown {shown}, omitted {omitted}"
         );
+        if unfollowed != 0 {
+            println!("{}", unfollowed_line(unfollowed));
+        }
     }
     if fatal && (total != 0 || !analysis.diagnostics.is_empty()) {
         return Err(1);
     }
     Ok(())
+}
+
+/// Silence must not read as safety where a rule stopped following.
+fn unfollowed_line(count: usize) -> String {
+    format!("flows not followed into a vector, map, set, box or closure: {count}")
 }
 
 /// The first `limit` findings of one file as diagnostics.
@@ -155,6 +168,7 @@ fn warnings(
         .map(|(rule, span)| {
             let warning = match rule {
                 Rule::Environment | Rule::Input => flows
+                    .found
                     .get(&(location(span), rule.warning(span).code))
                     .map(|flow| flow.warning(paths)),
                 Rule::Copy => copies.get(&location(span)).map(copies::Copy::warning),
@@ -409,7 +423,7 @@ fn findings(program: &Program, checked: &CheckedModule<'_>, flows: &flow::Flows)
     }
     // Every review consumer binds a finding to its authored function.
     let accepted = flow::accepted(program);
-    for (&(key, code), flow) in flows {
+    for (&(key, code), flow) in &flows.found {
         if accepted.contains_key(&key) {
             continue;
         }

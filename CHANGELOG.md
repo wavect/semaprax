@@ -4,7 +4,8 @@
   network text becomes a path, host, URL or command, also through functions of
   the file or Project ([`SPX-LINT013`](docs/LINT-V1.md#input-text-that-names-a-destination),
   #2968). Comparisons with literals, set membership, a number parse and checking
-  predicates clear it.
+  predicates clear it, also for views and copies of the checked text.
+- `--lint` counts the flows that ended in a vector, map, set, box or closure.
 
 ## Tests with declared inputs (2026-12-23)
 

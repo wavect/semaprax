@@ -148,7 +148,7 @@ warning[SPX-LINT013]: text from `file_read` at 9:15 reaches a URL through `fetch
 
 | Sources | Destinations |
 | --- | --- |
-| `arg_utf8`, `env_value_utf8`, `env_name_utf8`, `stdin_read`, `stdin_stream_chunk`, `file_read`, `file_list`, `net_recv`, `https_get`, `https_post`, `process_run` | the path of every file operation; the host of `net_connect`, `net_tls_connect` and `net_listen`; the URL of `https_get` and `https_post`; the argument wire and the input of `process_run` |
+| `arg_utf8`, `env_value_utf8`, `env_name_utf8`, `stdin_read`, `stdin_stream_chunk`, `file_read`, `file_read_text`, `file_list`, `net_recv`, `https_get`, `https_post`, `process_run` | the path of every file operation; the host of `net_connect`, `net_tls_connect` and `net_listen`; the URL of `https_get` and `https_post`; the argument wire and the input of `process_run` |
 
 The text is followed as for [environment text](#environment-text-that-reaches-an-output):
 through `let`, joins, `format`, views, slices, copies, single bytes, record
@@ -175,14 +175,32 @@ that do not all check it.
   Nothing else makes a function a check, and no name or annotation does.
 
 A length, a prefix, a suffix, a search or a character test does not count,
-because the rest of the text stays free. The check does not extend to a view or
-copy made before it, so make those inside the checked branch. A literal in the
-comparison is taken as intended, whatever it contains.
+because the rest of the text stays free. A literal in the comparison is taken as
+intended, whatever it contains.
+
+A check also covers a view or copy of the same text, made before or inside the
+branch, and the other way round: `string_as_str`, `str_as_bytes`,
+`string_from_str`, `bytes_as_slice`, `bytes_copy` and a field read, as long as
+the function never assigns either binding. A `match` on such a call, as in
+`match string_from_str(name)`, therefore clears `name` in its literal arms. An
+assigned binding, a slice, a join or a call of another function is another text.
 
 **Silence is no proof.** The gaps of the environment rule apply here too:
-collections, closures and class methods end a flow, and so does a flow that
-ends inside a dependency. A check of a field inside another record is not
-recorded, so its use is still reported. The parameters of an exported function are not sources.
+vectors, maps, sets, boxes, closures and class methods end a flow, and so does a
+flow that ends inside a dependency. The parameters of an exported function are
+not sources.
+
+For containers and closures `--lint` says how often that happened, counting the
+places where environment or input text was put into one, also through a
+function it was passed to:
+
+```text
+flows not followed into a vector, map, set, box or closure: 2
+```
+
+The JSON summary has the same number as `lint.unfollowed`. Both are absent when
+it is zero. The line is not a warning and does not change the exit status; class
+methods and dependencies are not counted.
 
 ### A text copied in every pass
 

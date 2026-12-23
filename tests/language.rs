@@ -155,6 +155,8 @@ mod ownership_control_flow;
 mod payload_free_variants;
 #[path = "language/printing_programs.rs"]
 mod printing_programs;
+#[path = "language/printing_web.rs"]
+mod printing_web;
 #[path = "language/println.rs"]
 mod println;
 #[path = "language/project_missing_import.rs"]

@@ -659,6 +659,7 @@ fn main() -> i64
   ([Println](PRINTLN-V1.md)) and needs the permit and effect of `stdout_write`.
   It may repeat, also directly in a loop body; `fmt` then prints
   `stdout_append`. One run may write 65,536 bytes; a failed run writes nothing.
+  On the web, use `--profile text-toolkit-v1`; a call returns the output.
 - `run` interprets `main`; `--native` selects C11. `--json`,
   `--max-steps` and `--max-bytes` bound reports/execution. Exact
   `process.stdout.write` also prints `main` (above: `banana!0`). Args/file/stderr

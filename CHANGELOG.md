@@ -1,3 +1,10 @@
+## Printing in web packages (2026-12-23)
+
+- Programs that print run in the [`text-toolkit-v1` web
+  package](docs/PRINTLN-V1.md#engines). A successful call returns `stdout` and
+  `stderr` as bytes, with the order and budget of the other engines. Other web
+  packages refuse the program and name this profile (#2958).
+
 ## Updates and reads on one path (2026-12-23)
 
 - `if hot { v.push(x); }` needs no `else` [outside a

@@ -628,7 +628,11 @@ pub(super) fn replay_exit(
     let slots = || leaving.iter().flat_map(|id| &regions[id.0 as usize].slots);
     // A scope that owns fewer storages than are live names its own flags;
     // looking up the region of every live flag instead makes each exit cost
-    // as much as the whole function before it.
+    // as much as the whole function before it. Both ways agree on every flag:
+    // `validate_slots` admits a leaf only under a declared storage, and
+    // `validate_regions` has refused a plan with a storage outside exactly one
+    // region ("storage not assigned to exactly one region") before any path
+    // runs; the exit check has refused unknown regions.
     let left_flags = (slots().count() < state.live_order.len()).then(|| {
         slots()
             .flat_map(|storage| leaves.under(&CleanupPlace::whole(storage.clone())))

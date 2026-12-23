@@ -602,8 +602,22 @@ pub(super) fn renew(
         .iter()
         .filter(|candidate| **candidate != flag)
         .all(|candidate| current.next() == Some(candidate));
+    // The renewed owner outlives the fresh ones, so it may not refer to them.
+    let independent = match selected_renewals!(budget, function, program)
+        .expect("held selected renewal lease")
+        .get(at)
+    {
+        Some(binding) => crate::cleanup_plan::replay::renewal_value::owns_all_it_reaches(
+            program,
+            function,
+            &binding.ty,
+            budget,
+        )?,
+        None => false,
+    };
     if !history.contains(&flag)
         || !kept
+        || !independent
         || current.clone().any(|candidate| history.contains(candidate))
     {
         return Err(path_error!(

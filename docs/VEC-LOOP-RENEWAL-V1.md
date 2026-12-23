@@ -89,7 +89,13 @@ RHS, `ReserveRenewal(at, binding)` reserves its one live Vec leaf's position in
 canonical initialization history. Arguments stage left to right and transfer
 together at the existing commit boundary. `Renew(at, source, destination)`
 transfers the successful replacement back to that position. Unrelated live
-owners must retain their exact history; neither constructor nor replay sorts
+owners must retain their exact history. Owners that the new value created and
+that are still live, such as the copy in `vec_push<i64>(sizes,
+string_len(name))`, follow in creation order, so an exit releases them before
+the vector. That is admitted only when the vector owns all it reaches: scalars,
+`Bytes`, `string`, scalar rows, and records of those. Such a value cannot refer
+to another owner, and text moved into it is no longer a live owner of its own.
+The constructor and both replay paths check this; neither constructor nor replay sorts
 or repairs a vector. A branch that skips the update retains the same history.
 Zero iterations execute no update.
 

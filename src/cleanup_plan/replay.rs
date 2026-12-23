@@ -159,6 +159,7 @@ mod ordinary_renewals;
 mod paid_type_facts;
 mod path_join;
 mod renewal;
+mod renewal_value;
 mod string_replacement;
 mod strings;
 mod transition;

@@ -243,8 +243,17 @@ pub(super) fn renew(
             "renewal fresh owner comparison",
         )?;
     }
+    // The renewed owner outlives the fresh ones, so it may not refer to them.
+    let independent = fresh == 0
+        || match ordinary_renewals::lookup(program, function, at, helpers, budget)? {
+            Some((binding, _)) => {
+                renewal_value::owns_all_it_reaches(program, function, &binding.ty, budget)?
+            }
+            None => false,
+        };
     if !history.contains(&flag)
         || !kept
+        || !independent
         || current.clone().any(|candidate| history.contains(candidate))
     {
         return Err(replay_error(

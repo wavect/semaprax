@@ -1,3 +1,10 @@
+## `Option` and `Result` beside `string` and `Bytes` (2026-12-23)
+
+- `record Row { name: string, found: Option<i64>, }` works in executable code on
+  every engine, also with `Bytes` and with `Result` of Copy scalars; before,
+  `SPX-T309` or `SPX-T268` ([algebraic data](docs/RFC-0002-ALGEBRAIC-DATA.md),
+  #2990).
+
 ## `Option` and `Result` in generic records (2026-12-23)
 
 - `record Cell<T> { … found: Option<T>, }` is accepted, also with `Result` and

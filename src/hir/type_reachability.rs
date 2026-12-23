@@ -799,7 +799,9 @@ fn classify_nested_owned_byte_record_head<'a>(
                     return NestedOwnedRecordAdmission::LimitExceeded;
                 }
             }
-            Frame::Type(ref ty, _) if nested_record_copy_scalar_is_admitted(ty) => {}
+            Frame::Type(ref ty, _)
+                if nested_record_copy_scalar_is_admitted(ty)
+                    || crate::hir::generic_result::copy_outcome(ty) => {}
             Frame::Type(
                 ResolvedType::Nominal {
                     declaration,

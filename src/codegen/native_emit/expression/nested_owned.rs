@@ -587,6 +587,7 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                         ));
                     }
                 }
+                Frame::Enter(ty, _) if crate::hir::generic_result::copy_outcome(&ty) => {}
                 Frame::Enter(
                     ResolvedType::I64
                     | ResolvedType::I32
@@ -682,7 +683,9 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                 let source_field = format!("({source}).{symbol}");
                 if self.is_exact_record(&field.ty)? {
                     pending.push(Action::Record(target, source_field, field.ty));
-                } else if matches!(field.ty, ResolvedType::Nominal { .. }) {
+                } else if matches!(field.ty, ResolvedType::Nominal { .. })
+                    && !crate::hir::generic_result::copy_outcome(&field.ty)
+                {
                     return Err(backend_error(
                         "closed field kind reached nested owned native move",
                     ));

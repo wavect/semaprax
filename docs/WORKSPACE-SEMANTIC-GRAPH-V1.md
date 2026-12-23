@@ -77,12 +77,30 @@ second time with separate code. This reading shares nothing with the derivation:
 An error in the derivation of a fact with one reading would pass all three
 validators.
 
-A scalar Project may import a class with `use type`; it still refuses an imported
-record or variant. An importer must import every ancestor whose name it needs, so
-the class of a third module imports its parent and its grandparent. The importer
-keeps the signatures of the methods. If a contract or a body of an imported class
+An importer must import every ancestor whose name it needs, so the class of a
+third module imports its parent and its grandparent. The importer keeps the
+signatures of the methods. If a contract or a body of an imported class
 may name something of its own module, the importer sees a placeholder body; the
 program always runs the body of the declaring module.
+
+## Records and variants of another module
+
+A scalar Project may import a type with `use type` if all its members are Copy:
+
+| Imported type | Result |
+| --- | --- |
+| class | admitted |
+| record of Copy scalars, or of such records and variants | admitted |
+| variant whose payloads are such values | admitted |
+| type with a `string`, `Bytes` or other owned member | refused, `SPX-G172` |
+| type with a type parameter | refused, `SPX-G172` |
+| record with `requires` clauses, in every profile | refused, `SPX-G172` |
+
+The importer builds, reads, updates and matches the value like a type of its own.
+The three validators above compare every record and variant with its declaration:
+the cases, and the identity, name, position, span and type of each member. The
+types of a declaration with a type parameter are not compared. A second check
+requires that the importer states the same shape as the declaring module.
 
 ## Public API and command
 

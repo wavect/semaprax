@@ -30,11 +30,18 @@ const BASE: &str = r#"module till.base;
     @id("till.till.after") fn after(self: Till, amount: i64) -> i64 { self.sum + amount }
     @id("till.till.again") fn again(self: Till) -> i64 { self.count }
 }
+@id("till.coin") record Coin { @id("till.coin.value") value: i64, @id("till.coin.weight") weight: i64, }
+@id("till.state") variant State {
+    @id("till.state.open") Open { @id("till.state.open.coin") coin: Coin, @id("till.state.open.sum") sum: i64, },
+    @id("till.state.done") Done,
+}
 @id("till.none") fn none() -> i64 { 0 }
 "#;
 
 const APP: &str = r#"module till.app;
+use type @id("till.coin") from till.base as Money;
 use type @id("till.other") from till.base as Other;
+use type @id("till.state") from till.base as State;
 use type @id("till.till") from till.base as Till;
 @id("till.vip") class Vip : Till {
     @id("till.vip.bonus") bonus: i64,
@@ -43,6 +50,10 @@ use type @id("till.till") from till.base as Till;
 @id("till.total") fn total(sum: i64) -> i64 {
     let vip = Vip { sum: sum, count: 2, bonus: 3 };
     vip.after(1) + vip.again()
+}
+@id("till.paid") fn paid(price: i64) -> i64 {
+    let state = State::Open { coin: Money { value: price, weight: 1 }, sum: 2 };
+    match state { State::Open { coin, sum } => coin.value + sum, State::Done {} => 0, }
 }
 @id("till.main") fn main() -> i64 { total(1) }
 "#;
@@ -97,20 +108,22 @@ fn resolved(programs: &[Program]) -> Resolved {
         .collect()
 }
 
-fn edited(edit: impl FnOnce(&mut WorkspaceResolvedModule)) -> WorkspaceGraphBuild {
+fn edited(name: &str, edit: impl FnOnce(&mut WorkspaceResolvedModule)) -> WorkspaceGraphBuild {
     let mut build = build_owned(sources(APP)).unwrap();
-    let module = build
-        .hir
-        .modules
-        .iter_mut()
-        .find(|module| module.module == "till.app")
-        .unwrap();
-    edit(module);
+    let mut modules = build.hir.modules.iter_mut();
+    edit(modules.find(|module| module.module == name).unwrap());
     build
 }
 
 /// The validator of the retained modules, on its own.
 fn retained(edit: impl FnOnce(&mut WorkspaceResolvedModule)) -> Result<(), Vec<Diagnostic>> {
+    retained_in("till.app", edit)
+}
+
+fn retained_in(
+    name: &str,
+    edit: impl FnOnce(&mut WorkspaceResolvedModule),
+) -> Result<(), Vec<Diagnostic>> {
     let programs = parsed(APP);
     let authored = index_authored(&programs).unwrap();
     let modules = resolved(&programs)
@@ -118,14 +131,14 @@ fn retained(edit: impl FnOnce(&mut WorkspaceResolvedModule)) -> Result<(), Vec<D
         .map(|(module, resolved)| (module, ResolvedModuleInput::Owned(resolved)))
         .collect::<Vec<_>>();
     let facts = reconstruct_workspace_declaration_facts(&modules, &programs, &authored).unwrap();
-    let modules = edited(edit).hir.modules;
+    let modules = edited(name, edit).hir.modules;
     verify_retained(&programs, &modules)?;
     validate_retained_declaration_shapes(&modules, &facts)
 }
 
 /// The linker, which reads the retained modules without the sources.
 fn linked(edit: impl FnOnce(&mut WorkspaceResolvedModule)) -> Result<(), Vec<Diagnostic>> {
-    edited(edit)
+    edited("till.app", edit)
         .linked_project_program("till.app", crate::project::ProjectProfile::ScalarV1, false)
         .map(|_| ())
 }
@@ -426,5 +439,139 @@ fn both_signature_validators_refuse_another_method_signature() {
             .collect::<Vec<_>>();
         let replayed = validate_stub_signatures_authored(&programs, &modules, &authored, None);
         assert_eq!(replayed.is_ok(), accepted, "resolved modules: {case}");
+    }
+}
+
+/// The case of a variant that has members, or a record itself.
+fn data_members(
+    declaration: &mut ResolvedTypeDeclaration,
+    edit: impl Fn(&mut Vec<ResolvedFieldDeclaration>),
+) {
+    match &mut declaration.kind {
+        ResolvedTypeDeclarationKind::Record { fields } => {
+            let mut edited = fields.iter().cloned().collect::<Vec<_>>();
+            edit(&mut edited);
+            *fields = edited.into();
+        }
+        ResolvedTypeDeclarationKind::Variant { .. } => {
+            data_cases(declaration, |cases| edit(&mut cases[0].fields));
+        }
+        _ => panic!("record or variant"),
+    }
+}
+
+fn data_cases(
+    declaration: &mut ResolvedTypeDeclaration,
+    edit: impl Fn(&mut Vec<hir::ResolvedVariantCaseDeclaration>),
+) {
+    let ResolvedTypeDeclarationKind::Variant { cases } = &mut declaration.kind else {
+        panic!("variant")
+    };
+    let mut edited = cases.iter().cloned().collect::<Vec<_>>();
+    edit(&mut edited);
+    *cases = edited.into();
+}
+
+/// `edit` applies to the declaring module and to the importer, so both state the
+/// same wrong shape. Only the authored declaration can refuse it.
+fn refuse_data(id: &str, case: &str, edit: impl Fn(&mut ResolvedTypeDeclaration)) {
+    let programs = parsed(APP);
+    for (validator, run) in VALIDATORS {
+        let mut graph = resolved(&programs);
+        for (_, module) in &mut graph {
+            let mut types = module.types.iter_mut();
+            edit(types.find(|item| item.id.as_str() == id).unwrap());
+        }
+        refused(run(&programs, graph), &format!("{validator}: {id}: {case}"));
+    }
+    let result = retained_in("till.base", |module| {
+        let mut types = module.types.iter().cloned().collect::<Vec<_>>();
+        edit(
+            types
+                .iter_mut()
+                .find(|item| item.id.as_str() == id)
+                .unwrap(),
+        );
+        module.types = types.into();
+    });
+    refused(result, &format!("retained modules: {id}: {case}"));
+}
+
+#[test]
+fn every_shape_validator_refuses_an_altered_record_or_variant() {
+    let members: [(&str, fn(&mut Vec<ResolvedFieldDeclaration>)); 6] = [
+        ("missing member", |fields| {
+            fields.pop();
+        }),
+        ("additional member", |fields| {
+            let mut copy = fields[1].clone();
+            copy.index = 2;
+            fields.push(copy);
+        }),
+        ("reordered members", |fields| {
+            fields.swap(0, 1);
+            fields[0].index = 0;
+            fields[1].index = 1;
+        }),
+        ("retyped member", |fields| fields[1].ty = ResolvedType::Bool),
+        ("renamed member", |fields| {
+            fields[0].name = "total".to_owned();
+        }),
+        ("member of another type", |fields| {
+            fields[0].id = DeclarationId::new("till.other.sum");
+        }),
+    ];
+    for (case, edit) in members {
+        for id in ["till.coin", "till.state"] {
+            refuse_data(id, case, |declaration| data_members(declaration, edit));
+        }
+    }
+    let cases: [(&str, fn(&mut Vec<hir::ResolvedVariantCaseDeclaration>)); 4] = [
+        ("missing case", |cases| {
+            cases.pop();
+        }),
+        ("reordered cases", |cases| {
+            cases.swap(0, 1);
+            cases[0].index = 0;
+            cases[1].index = 1;
+        }),
+        ("renamed case", |cases| {
+            cases[1].name = "Closed".to_owned();
+        }),
+        ("payload in another case", |cases| {
+            let fields = std::mem::take(&mut cases[0].fields);
+            cases[1].fields = fields;
+        }),
+    ];
+    for (case, edit) in cases {
+        refuse_data("till.state", case, |declaration| {
+            data_cases(declaration, edit)
+        });
+    }
+    refuse_data("till.coin", "record as a variant", |declaration| {
+        declaration.kind = ResolvedTypeDeclarationKind::Variant {
+            cases: Vec::new().into(),
+        };
+    });
+}
+
+/// One side alone: the importer states another shape than the declaring module.
+#[test]
+fn the_signature_validator_refuses_another_imported_shape() {
+    let programs = parsed(APP);
+    let authored = index_authored(&programs).unwrap();
+    for id in ["till.coin", "till.state"] {
+        let mut graph = resolved(&programs);
+        let mut modules = graph.iter_mut();
+        let app = modules.find(|(module, _)| module == "till.app").unwrap();
+        let mut types = app.1.types.iter_mut();
+        let target = types.find(|item| item.id.as_str() == id).unwrap();
+        data_members(target, |fields| fields[1].ty = ResolvedType::Bool);
+        let modules = graph
+            .into_iter()
+            .map(|(module, resolved)| (module, ResolvedModuleInput::Owned(resolved)))
+            .collect::<Vec<_>>();
+        let result = validate_stub_signatures_authored(&programs, &modules, &authored, None);
+        refused(result, id);
     }
 }

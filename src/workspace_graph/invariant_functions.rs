@@ -156,6 +156,73 @@ pub(super) fn invariant_owner(function: &ResolvedFunction) -> Option<&str> {
     function.id.as_str().strip_suffix(INVARIANT)
 }
 
+/// An authored type name of the module `program`, by identity.
+fn type_id<'a>(program: &'a Program, name: &str) -> Option<&'a str> {
+    let local = program.types.iter().find(|item| item.name == name);
+    local.map(|item| item.stable_id.as_str()).or_else(|| {
+        let mut imports = program.module_uses.iter();
+        imports
+            .find(|item| item.kind == ModuleUseKind::Type && item.alias == name)
+            .map(|item| item.persistent_id.as_str())
+    })
+}
+
+/// Whether `resolved` is the type that `source` names in the module `program`.
+pub(super) fn same_type(program: &Program, source: &Type, resolved: &ResolvedType) -> bool {
+    match (source, resolved) {
+        (Type::I64, ResolvedType::I64)
+        | (Type::I32, ResolvedType::I32)
+        | (Type::Char, ResolvedType::Char)
+        | (Type::U8, ResolvedType::U8)
+        | (Type::Usize, ResolvedType::Usize)
+        | (Type::F32, ResolvedType::F32)
+        | (Type::F64, ResolvedType::F64)
+        | (Type::Bool, ResolvedType::Bool)
+        | (Type::String, ResolvedType::String)
+        | (Type::Bytes, ResolvedType::Bytes)
+        | (Type::Str, ResolvedType::Str)
+        | (Type::SliceU8, ResolvedType::SliceU8)
+        | (Type::StringMap, ResolvedType::StringMap)
+        | (Type::OnceFunction, ResolvedType::OnceFunction)
+        | (Type::OnceFunctionI64, ResolvedType::OnceFunctionI64)
+        | (Type::OnceFunctionI64Pair, ResolvedType::OnceFunctionI64Pair)
+        | (Type::MutFunctionI64, ResolvedType::MutFunctionI64) => true,
+        (Type::ArrayU8(source), ResolvedType::ArrayU8(resolved)) => source == resolved,
+        (
+            Type::Named { name, arguments },
+            ResolvedType::Nominal {
+                declaration,
+                arguments: resolved,
+            },
+        ) => {
+            let declared = |item: &TypeDeclaration| item.stable_id == declaration.as_str();
+            type_id(program, name).map_or_else(
+                || !program.types.iter().any(declared),
+                |id| id == declaration.as_str(),
+            ) && arguments.len() == resolved.len()
+                && arguments
+                    .iter()
+                    .zip(resolved)
+                    .all(|(source, resolved)| same_type(program, source, resolved))
+        }
+        (
+            Type::Function { parameters, result },
+            ResolvedType::Function {
+                parameters: resolved,
+                result: resolved_result,
+            },
+        ) => {
+            parameters.len() == resolved.len()
+                && parameters
+                    .iter()
+                    .zip(resolved)
+                    .all(|(source, resolved)| same_type(program, source, resolved))
+                && same_type(program, result, resolved_result)
+        }
+        _ => false,
+    }
+}
+
 struct Source<'a> {
     program: &'a Program,
     derived: &'a Derived<'a>,
@@ -211,14 +278,8 @@ impl Source<'_> {
                 .all(|(argument, field)| is_place(argument, &param.id, Some(&field.stable_id)))
     }
 
-    /// An authored type name of this module, by identity.
     fn type_id(&self, name: &str) -> Option<&str> {
-        self.program
-            .types
-            .iter()
-            .find(|item| item.name == name)
-            .map(|item| item.stable_id.as_str())
-            .or_else(|| self.import(ModuleUseKind::Type, name))
+        type_id(self.program, name)
     }
 
     fn function_id(&self, name: &str) -> Option<&str> {
@@ -239,50 +300,7 @@ impl Source<'_> {
     }
 
     fn ty(&self, source: &Type, resolved: &ResolvedType) -> bool {
-        match (source, resolved) {
-            (Type::I64, ResolvedType::I64)
-            | (Type::I32, ResolvedType::I32)
-            | (Type::Char, ResolvedType::Char)
-            | (Type::U8, ResolvedType::U8)
-            | (Type::Usize, ResolvedType::Usize)
-            | (Type::F32, ResolvedType::F32)
-            | (Type::F64, ResolvedType::F64)
-            | (Type::Bool, ResolvedType::Bool)
-            | (Type::String, ResolvedType::String) => true,
-            (Type::ArrayU8(source), ResolvedType::ArrayU8(resolved)) => source == resolved,
-            (
-                Type::Named { name, arguments },
-                ResolvedType::Nominal {
-                    declaration,
-                    arguments: resolved,
-                },
-            ) => {
-                let declared = |item: &TypeDeclaration| item.stable_id == declaration.as_str();
-                self.type_id(name).map_or_else(
-                    || !self.program.types.iter().any(declared),
-                    |id| id == declaration.as_str(),
-                ) && arguments.len() == resolved.len()
-                    && arguments
-                        .iter()
-                        .zip(resolved)
-                        .all(|(source, resolved)| self.ty(source, resolved))
-            }
-            (
-                Type::Function { parameters, result },
-                ResolvedType::Function {
-                    parameters: resolved,
-                    result: resolved_result,
-                },
-            ) => {
-                parameters.len() == resolved.len()
-                    && parameters
-                        .iter()
-                        .zip(resolved)
-                        .all(|(source, resolved)| self.ty(source, resolved))
-                    && self.ty(result, resolved_result)
-            }
-            _ => false,
-        }
+        same_type(self.program, source, resolved)
     }
 
     /// A bare name in a clause: a field is exactly its own parameter. A name

@@ -1308,17 +1308,14 @@ impl WorkspaceGraphBuild {
         if self.edges.iter().any(|edge| {
             reachable_paths.contains(edge.caller_path.as_str())
                 && edge.kind == "type_import"
-                && !self.imports_scalar_class(profile, edge)
+                && !self.imports_scalar_type(profile, edge)
                 && !((profile == crate::project::ProjectProfile::UsefulDataV1)
                     && self.hir.modules.iter().any(|module| {
                         module.path == edge.caller_path
                             && retained_validation::useful_data_v1_dependency_fallback(module)
                     }))
         }) {
-            return Err(vec![graph_error(
-                "SPX-G172",
-                "workspace scalar linker does not admit `use type` imports",
-            )]);
+            return Err(vec![type_import_refusal()]);
         }
 
         // Native Rust callbacks are the only interface the scalar Project
@@ -2364,7 +2361,7 @@ impl WorkspaceGraphBuild {
         if !retained_validation::project_type_imports_admitted(profile)
             && self.edges.iter().any(|edge| {
                 edge.kind == "type_import"
-                    && !self.imports_scalar_class(profile, edge)
+                    && !self.imports_scalar_type(profile, edge)
                     && !(profile == crate::project::ProjectProfile::UsefulDataV1
                         && self.hir.modules.iter().any(|module| {
                             module.path == edge.caller_path
@@ -2372,27 +2369,65 @@ impl WorkspaceGraphBuild {
                         }))
             })
         {
-            return Err(vec![graph_error(
-                "SPX-G172",
-                "workspace scalar linker does not admit `use type` imports",
-            )]);
+            return Err(vec![type_import_refusal()]);
         }
         Ok(())
     }
 
-    /// The scalar linker keeps every class of a reachable module, so a class is
-    /// the one type another module may name.
-    fn imports_scalar_class(
+    /// The scalar linker keeps every type of a reachable module, so another
+    /// module may name a class, and a record or variant that is Copy throughout.
+    fn imports_scalar_type(
         &self,
         profile: crate::project::ProjectProfile,
         edge: &WorkspaceEdge,
     ) -> bool {
-        profile == crate::project::ProjectProfile::ScalarV1
-            && self
-                .hir
-                .declarations
-                .get(&edge.target)
-                .is_some_and(|fact| fact.kind == hir::DeclarationKind::Class)
+        use hir::ResolvedTypeDeclarationKind as Kind;
+        let declared = |id: &str| {
+            let mut types = self.hir.modules.iter().flat_map(|module| &module.types);
+            types.find(|item| item.id.as_str() == id)
+        };
+        let Some(target) = declared(&edge.target) else {
+            return false;
+        };
+        if profile != crate::project::ProjectProfile::ScalarV1 {
+            return false;
+        }
+        if matches!(target.kind, Kind::Class { .. }) {
+            return true;
+        }
+        let mut seen = BTreeSet::from([target.id.as_str()]);
+        let mut pending = vec![target];
+        while let Some(declaration) = pending.pop() {
+            if !declaration.type_parameters.is_empty() {
+                return false;
+            }
+            let fields = match &declaration.kind {
+                Kind::Record { fields } | Kind::Class { fields, .. } => fields.iter().collect(),
+                Kind::Variant { cases } => cases
+                    .iter()
+                    .flat_map(|case| &case.fields)
+                    .collect::<Vec<_>>(),
+                Kind::Resource { .. } => return false,
+            };
+            for field in fields {
+                match &field.ty {
+                    hir::ResolvedType::Nominal {
+                        declaration,
+                        arguments,
+                    } if arguments.is_empty() => {
+                        let Some(nested) = declared(declaration.as_str()) else {
+                            return false;
+                        };
+                        if seen.insert(nested.id.as_str()) {
+                            pending.push(nested);
+                        }
+                    }
+                    ty if hir::is_scalar_resolved_type(ty) => {}
+                    _ => return false,
+                }
+            }
+        }
+        true
     }
 
     fn validate_entire_scalar_workspace(
@@ -5143,6 +5178,17 @@ fn resolve_type_id(module: &str, name: &str, programs: &[Program]) -> Option<Str
         .iter()
         .find(|item| item.kind == ModuleUseKind::Type && item.alias == name)
         .map(|item| crate::bounded_output::budgeted_clone(&item.persistent_id))
+}
+
+const SCALAR_TYPE_IMPORT_HELP: &str =
+    "a scalar Project imports classes, and records and variants whose members are Copy scalars or such types; keep a type with another member in its own module, or select a profile for owned data";
+
+fn type_import_refusal() -> Diagnostic {
+    graph_error(
+        "SPX-G172",
+        "workspace scalar linker does not admit `use type` imports",
+    )
+    .with_help(SCALAR_TYPE_IMPORT_HELP)
 }
 
 fn validate_imported_type(

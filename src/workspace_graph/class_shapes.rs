@@ -1,4 +1,5 @@
-//! Class Inheritance v1 as every workspace validator expects it.
+//! Records, variants and Class Inheritance v1 as every workspace validator
+//! expects them.
 //!
 //! HIR resolution prepends the fields of every ancestor to a class, records its
 //! parent, and picks the method that each method call and `super` call reaches.
@@ -24,7 +25,7 @@ type Result<T> = std::result::Result<T, Vec<Diagnostic>>;
 fn refused(class: &str) -> Vec<Diagnostic> {
     vec![graph_error(
         "SPX-G173",
-        format!("the shape of class `{class}` disagrees with its declaration"),
+        format!("the shape of type `{class}` disagrees with its declaration"),
     )]
 }
 
@@ -35,26 +36,52 @@ fn misdirected(function: &str) -> Vec<Diagnostic> {
     )]
 }
 
+/// The members of one authored record, class or variant case.
+struct Members<'a> {
+    id: &'a str,
+    name: &'a str,
+    fields: &'a [FieldDeclaration],
+}
+
+/// One authored record or variant, whose types mean what its module says.
+struct Data<'a> {
+    program: &'a Program,
+    generic: bool,
+    /// One unnamed entry for a record, and one for each case of a variant.
+    members: Vec<Members<'a>>,
+    variant: bool,
+}
+
 struct Class<'a> {
+    program: &'a Program,
+    generic: bool,
     fields: &'a [FieldDeclaration],
     methods: &'a [Function],
     parent: Option<&'a str>,
 }
 
-/// Every authored class, with its parent named by identity.
+/// Every authored class, with its parent named by identity, and every authored
+/// record and variant.
 pub(super) struct Classes<'a> {
     classes: BTreeMap<&'a str, Class<'a>>,
+    data: BTreeMap<&'a str, Data<'a>>,
 }
 
 impl<'a> Classes<'a> {
     pub(super) fn derive(programs: &'a [Program]) -> Self {
         let mut classes = BTreeMap::new();
+        let mut data = BTreeMap::new();
         for program in programs {
             for declaration in &program.types {
+                if let Some(item) = Data::of(program, declaration) {
+                    data.insert(declaration.stable_id.as_str(), item);
+                }
                 if let TypeDeclarationKind::Class { fields, methods } = &declaration.kind {
                     classes.insert(
                         declaration.stable_id.as_str(),
                         Class {
+                            program,
+                            generic: !declaration.type_parameters.is_empty(),
                             fields,
                             methods,
                             parent: parent_id(program, declaration),
@@ -63,7 +90,7 @@ impl<'a> Classes<'a> {
                 }
             }
         }
-        Self { classes }
+        Self { classes, data }
     }
 
     pub(super) fn parent(&self, class: &str) -> Option<&'a str> {
@@ -110,24 +137,28 @@ impl<'a> Classes<'a> {
     ) -> Result<()> {
         let id = declaration.id.as_str();
         let ResolvedTypeDeclarationKind::Class { fields, methods } = &declaration.kind else {
-            return match parent {
-                None => Ok(()),
-                Some(_) => Err(refused(id)),
+            let agrees = self
+                .data
+                .get(id)
+                .is_none_or(|data| data.agrees(declaration));
+            return if parent.is_none() && agrees && !self.classes.contains_key(id) {
+                Ok(())
+            } else {
+                Err(refused(id))
             };
         };
         let class = self.classes.get(id).ok_or_else(|| refused(id))?;
         let chain = self.chain(id);
-        let authored = || chain.iter().rev().flat_map(|class| class.fields);
+        let authored = || {
+            let classes = chain.iter().rev();
+            classes.flat_map(|class| class.fields.iter().map(move |field| (*class, field)))
+        };
         let members = fields.len() == authored().count()
-            && authored()
-                .zip(fields.iter())
-                .enumerate()
-                .all(|(index, (source, field))| {
-                    field.id.as_str() == source.stable_id
-                        && field.name == source.name
-                        && field.span == source.span
-                        && usize::try_from(field.index) == Ok(index)
-                });
+            && authored().zip(fields.iter()).enumerate().all(
+                |(index, ((class, source), field))| {
+                    same_field(class.program, !class.generic, index, source, field)
+                },
+            );
         let repeats_parent = class.parent.is_none_or(|parent| {
             parent_fields(parent).is_some_and(|inherited| {
                 inherited.len() <= fields.len()
@@ -229,6 +260,81 @@ impl<'a> Classes<'a> {
         }
         Ok(())
     }
+}
+
+impl<'a> Data<'a> {
+    fn of(program: &'a Program, declaration: &'a TypeDeclaration) -> Option<Self> {
+        let (members, variant) = match &declaration.kind {
+            TypeDeclarationKind::Record { fields } => {
+                let (id, name) = ("", "");
+                (vec![Members { id, name, fields }], false)
+            }
+            TypeDeclarationKind::Variant { cases } => {
+                let cases = cases.iter().map(|case| Members {
+                    id: &case.stable_id,
+                    name: &case.name,
+                    fields: &case.fields,
+                });
+                (cases.collect(), true)
+            }
+            _ => return None,
+        };
+        Some(Self {
+            program,
+            generic: !declaration.type_parameters.is_empty(),
+            members,
+            variant,
+        })
+    }
+
+    fn agrees(&self, declaration: &ResolvedTypeDeclaration) -> bool {
+        let fields =
+            |source: &Members<'_>, resolved: &[ResolvedFieldDeclaration]| {
+                source.fields.len() == resolved.len()
+                    && source.fields.iter().zip(resolved).enumerate().all(
+                        |(index, (source, field))| {
+                            same_field(self.program, !self.generic, index, source, field)
+                        },
+                    )
+            };
+        if self.generic == declaration.type_parameters.is_empty() {
+            return false;
+        }
+        match &declaration.kind {
+            ResolvedTypeDeclarationKind::Record { fields: resolved } => {
+                !self.variant && fields(&self.members[0], resolved)
+            }
+            ResolvedTypeDeclarationKind::Variant { cases } => {
+                self.variant
+                    && self.members.len() == cases.len()
+                    && self.members.iter().zip(cases.iter()).enumerate().all(
+                        |(index, (source, case))| {
+                            case.id.as_str() == source.id
+                                && case.name == source.name
+                                && usize::try_from(case.index) == Ok(index)
+                                && fields(source, &case.fields)
+                        },
+                    )
+            }
+            _ => false,
+        }
+    }
+}
+
+/// One resolved member against its declaration in `program`. The parameters of
+/// a generic declaration have no authored type to compare.
+fn same_field(
+    program: &Program,
+    typed: bool,
+    index: usize,
+    source: &FieldDeclaration,
+    field: &ResolvedFieldDeclaration,
+) -> bool {
+    field.id.as_str() == source.stable_id
+        && field.name == source.name
+        && field.span == source.span
+        && usize::try_from(field.index) == Ok(index)
+        && (!typed || super::invariant_functions::same_type(program, &source.ty, &field.ty))
 }
 
 type Site<'a> = ((usize, usize), &'a str);

@@ -1,3 +1,10 @@
+## Records and variants of another module (2026-12-23)
+
+- A scalar Project may import a record or a variant with `use type` when all its
+  members are [Copy](docs/WORKSPACE-SEMANTIC-GRAPH-V1.md#records-and-variants-of-another-module);
+  before, only a class could be imported. Other types are still refused with
+  `SPX-G172`, now with a rewrite.
+
 ## Records inside scalar web exports (2026-12-23)
 
 - A public scalar web export may [use records and classes of Copy scalars in its

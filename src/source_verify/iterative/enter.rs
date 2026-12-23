@@ -231,7 +231,9 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                         .and_then(|function| function_value_signature(function.payload()))
                         .map(CheckedValue::value)
                 });
-                if value.is_none() && !self.recovery.reads_refused(scope, name) {
+                if crate::typed_holes::is_hole_name(name) {
+                    self.diagnostics.push(self.hole(scope, expression));
+                } else if value.is_none() && !self.recovery.reads_refused(scope, name) {
                     self.diagnostics.push(hints::with_optional_help(
                         error(
                             self.program,

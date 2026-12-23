@@ -955,6 +955,9 @@ impl Parser {
 
     fn prefix(&mut self, allow_record_literals: bool) -> Result<Expr, Diagnostic> {
         let expression = self.prefix_atom(allow_record_literals)?;
+        if crate::typed_holes::is_hole(&expression) {
+            return Ok(expression);
+        }
         self.postfix(expression, allow_record_literals)
     }
 
@@ -973,6 +976,7 @@ impl Parser {
             TokenKind::LParen => self.parenthesized_atom(token.span),
             TokenKind::LBrace => self.block_after_open(token.span),
             TokenKind::Pipe | TokenKind::OrOr => self.short_closure(token),
+            TokenKind::Question => Ok(self.hole_atom(token.span)),
             _ => self.literal_atom(token),
         }
     }
@@ -1179,7 +1183,7 @@ impl Parser {
                 expression = self.dot_suffix(expression)?;
                 continue;
             }
-            if self.at(&TokenKind::Question) {
+            if self.at(&TokenKind::Question) && !self.at_named_hole() {
                 let start = expression.span;
                 let end = self.bump().span;
                 expression = Expr {

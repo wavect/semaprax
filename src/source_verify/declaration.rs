@@ -397,6 +397,7 @@ fn verify_profile_funded<'p>(
             diagnostics.push(diagnostic);
         }
     }
+    crate::typed_holes::complete(program, &mut diagnostics);
     Ok(finish_diagnostics(diagnostics))
 }
 

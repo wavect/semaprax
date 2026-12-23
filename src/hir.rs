@@ -223,6 +223,7 @@ fn validate_selected_with_static_text(
         "hir::validate_selected_with_static_text",
     );
     let _scope = crate::program_scope::enter(program);
+    crate::typed_holes::refuse_resolved(program)?;
     byte_partition::refuse_default(program)?;
     {
         #[cfg(test)]

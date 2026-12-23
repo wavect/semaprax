@@ -1273,3 +1273,5 @@ mod lint_usage;
 mod lint_vacuous;
 #[path = "cli_check_routing_v1/project_overlay_session.rs"]
 mod project_overlay_session;
+#[path = "cli_check_routing_v1/typed_holes.rs"]
+mod typed_holes;

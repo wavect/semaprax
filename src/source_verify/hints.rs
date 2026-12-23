@@ -1223,6 +1223,35 @@ pub(super) fn with_capacity_witness(mut diagnostic: Diagnostic, witness: String)
     diagnostic
 }
 
+impl super::IterativeVerifier<'_, '_, '_> {
+    /// Typed Holes v1: the report of the hole read in `scope`, with the
+    /// bindings that are still available there.
+    pub(super) fn hole(&self, scope: usize, hole: &crate::ast::Expr) -> Diagnostic {
+        let bindings = self.scopes[scope]
+            .bindings
+            .iter()
+            .filter(|(_, binding)| {
+                binding.availability == super::binding::Availability::Available
+                    && !binding.contract_local
+            })
+            .map(|(name, binding)| crate::typed_holes::ScopeBinding {
+                name: name.clone(),
+                ty: binding.ty.clone(),
+                mode: binding.mode,
+            })
+            .collect();
+        crate::typed_holes::diagnostic(
+            self.program,
+            self.current.name(),
+            Some(self.current.body()),
+            self.result_type
+                .or(Some(&self.current.payload().return_type)),
+            bindings,
+            hole,
+        )
+    }
+}
+
 #[cfg(test)]
 mod before_capacity_witness;
 

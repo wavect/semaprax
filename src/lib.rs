@@ -559,6 +559,7 @@ pub mod session_protocol;
     reason = "REF-24 (#543) inventoried pre-existing findings in this module; fix forward, never extend"
 )]
 mod source_verify;
+pub mod typed_holes;
 pub mod typed_workflow;
 #[cfg(feature = "unstable-workflow-profiling")]
 pub mod workflow_profile;

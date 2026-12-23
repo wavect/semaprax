@@ -81,7 +81,8 @@ def _subject(code, subject, raw, owner):
     elif code == "SPX-LINT010":
         require(
             re.fullmatch(
-                r"env_(?:name|value)_utf8(?:\+env_value_utf8)? to [a-z_]+(?:\+[a-z_]+)*", subject
+                r"env_(?:name|value)_utf8(?:\+env_value_utf8)? to [a-z_]+(?:\+[a-z_]+)*",
+                subject,
             )
         )
     elif code == "SPX-LINT012":
@@ -144,7 +145,8 @@ def _validate(raw, source, index):
     if accepted is not None:
         require(type(accepted) is list and accepted)
         for entry in accepted:
-            _fields(entry, "subject reason line start end")
+            _fields(entry, "function subject reason line start end")
+            require(entry["function"] in functions)
             index.range(entry["start"], entry["end"])
             require(entry["subject"] is None or type(entry["subject"]) is str)
             require(type(entry["reason"]) is str and entry["reason"].strip())

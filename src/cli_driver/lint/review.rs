@@ -144,8 +144,8 @@ pub(super) fn accepted(program: &Program, resolved: &hir::ResolvedProgram) -> Ve
     accepted
         .iter()
         .map(|(key, call)| {
-            json!({"subject":flows.get(key).map(flow::Flow::subject),"reason":call.reason,
-                "line":call.span.line,"start":call.span.start,"end":call.span.end})
+            json!({"function":call.function,"subject":flows.get(key).map(flow::Flow::subject),
+                "reason":call.reason,"line":call.span.line,"start":call.span.start,"end":call.span.end})
         })
         .collect()
 }

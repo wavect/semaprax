@@ -133,6 +133,7 @@ fn add_write(writes: &mut Writes, name: &'static str, write: Write) {
 
 /// One `@audit("reason")` and the only call it covers.
 pub(super) struct Accepted {
+    pub(super) function: String,
     pub(super) span: Span,
     pub(super) reason: String,
 }
@@ -154,6 +155,7 @@ pub(super) fn accepted(program: &Program) -> BTreeMap<Location, Accepted> {
                 {
                     if let Some(call) = AuditedCall::call(value) {
                         let entry = Accepted {
+                            function: function.stable_id.clone(),
                             span: call.span,
                             reason: audited.reason().to_owned(),
                         };

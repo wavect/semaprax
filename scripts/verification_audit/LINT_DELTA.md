@@ -20,10 +20,19 @@ an absolute path to the exact full receipt and regenerates it from the supplied
 inputs before comparing its bytes. The receipt grants no authority and does not
 select the compiler or sources.
 
+`--strict` passes when a change adds an output together with its
+[`@audit` acceptance](../../docs/LINT-V1.md#accept-an-intended-output). Add
+`--no-new-accepted` for reviews in which an author must not accept its own
+findings: it exits 1 if the later source accepts any output that the earlier one
+did not. The rows are in `accepted_added`, and `--brief` gives their number. An
+acceptance is the same only if its function, the text of its call, its flow and
+its reason are the same, so a changed call or environment text that newly reaches
+an accepted call counts as new. The two options are independent.
+
 ```sh
 python3 -I -B scripts/verification_audit/lint_delta.py \
   --compiler "$SPX" --before "$BEFORE" --after "$AFTER" --scratch "$SCRATCH" \
-  --strict --brief
+  --strict --no-new-accepted --brief
 ```
 
 Each input is limited to 1 MiB. The full combined report and the receipt for

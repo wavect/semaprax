@@ -303,6 +303,7 @@ fn lint_flow_accepts_an_output_with_a_reason() {
         let review: serde_json::Value = serde_json::from_slice(&review.stdout).unwrap();
         assert!(review["counts"].get("SPX-LINT010").is_none());
         let row = &review["accepted"][0];
+        assert_eq!(row["function"], "flow.run");
         assert_eq!(row["subject"], "env_value_utf8 to stdout_write");
         assert_eq!(row["reason"], reason.replace('\\', ""));
         assert_eq!(row["line"], 8);

@@ -300,7 +300,9 @@ one-based line, half-open byte range and subject. The subject is the
 binding name, clause kind, missing contract category or a digest of a
 discarded expression's exact bytes. For rule 010 it names the read and the
 write, such as `env_value_utf8 to stdout_write`. The member `accepted` exists
-only when the file [accepts an output](#accept-an-intended-output). For rule 011
+only when the file [accepts an output](#accept-an-intended-output); each row names
+the function, the reason and the call. To refuse new acceptances in a review, use
+[`--no-new-accepted`](../scripts/verification_audit/LINT_DELTA.md). For rule 011
 the subject is the name of the copied text. Repeated occurrences remain separate.
 
 Brief `semaprax.lint-review-brief.v1` retains counts, coverage and source

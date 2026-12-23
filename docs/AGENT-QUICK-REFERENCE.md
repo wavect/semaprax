@@ -1661,6 +1661,8 @@ input and i64 command. [Stream Text Command v1](STREAM-TEXT-COMMAND-V1.md) owns
 its limits; v23/v24 retain their older text/helper refusals.
 
 - [RFC 0001](RFC-0001.md): language and toolchain contract.
+- [Source spellings](SOURCE-SPELLINGS-V1.md): the shorthand later compilers
+  keep accepting.
 - [RFC 0002](RFC-0002-ALGEBRAIC-DATA.md): records, variants, generics,
   matching, `Option`, `Result`.
 - [RFC 0003](RFC-0003-CLEANUP-AND-RESOURCE-ABI.md): ownership and cleanup.

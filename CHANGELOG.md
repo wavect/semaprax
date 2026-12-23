@@ -1,3 +1,8 @@
+## Which spellings stay accepted (2026-12-23)
+
+- [Source spellings](docs/SOURCE-SPELLINGS-V1.md) lists each shorthand, the form
+  `fmt` prints and the promise for both, checked against the compiler (#2967).
+
 ## The verdict report says what is not proved (2026-12-23)
 
 - The `--contract-verdict` text report writes `sampled, not proved` on every

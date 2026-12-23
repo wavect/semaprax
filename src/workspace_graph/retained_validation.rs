@@ -1,7 +1,7 @@
 //! Independent retained AST/HIR/edge replay under the parent bounded ledger.
 //! Read-only proof code with no publication, backend or runtime authority.
 
-use crate::ast::{ModuleUseKind, Program};
+use crate::ast::{ModuleUseKind, Program, TypeDeclarationKind};
 use crate::diagnostic::Diagnostic;
 use crate::hir;
 use std::collections::{BTreeMap, BTreeSet};
@@ -12,6 +12,8 @@ pub(super) use authority::{permits_admitted, project_effects_admitted};
 mod compact_calls;
 mod dependency_closure;
 mod edge_projection;
+#[cfg(test)]
+mod method_call_tests;
 mod profile_names;
 mod resolved_calls;
 mod scalar_link;
@@ -334,7 +336,15 @@ fn visit_authenticated_calls(
         let records = super::invariant_functions::derive(program)
             .map(|derived| (derived.invariant_id(), derived.record))
             .collect::<Vec<_>>();
-        let functions = program.functions.iter().map(|function| {
+        // A class owns its method bodies. Retained HIR lists them as functions,
+        // so a body left out here is refused by the HIR comparison.
+        let mut bodies = program.functions.iter().collect::<Vec<_>>();
+        for class in &program.types {
+            if let TypeDeclarationKind::Class { methods, .. } = &class.kind {
+                bodies.extend(methods);
+            }
+        }
+        let functions = bodies.iter().map(|function| {
             // Keep the historical per-function debit even for an unused import.
             let caller = crate::bounded_output::borrowed_clone_view(&function.stable_id);
             let sites = [

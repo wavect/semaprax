@@ -187,6 +187,7 @@ impl WorkspaceValidationIndex {
         }
         let private = Current::derive(authority, source, programs, authored)?;
         super::invariant_functions::verify(source, resolved)?;
+        replay_invariant_clauses(source, resolved)?;
         let expected_module_compiler = prelude_binding::expected_module_declaration_facts(
             source,
             programs,
@@ -819,6 +820,43 @@ pub(super) fn validate_stub_signatures_authored(
     }
     Ok(())
 }
+
+/// A second reading of Record Invariants v1, sharing nothing with
+/// `invariant_functions`: every authored clause occurs as one precondition, in
+/// order and at its authored span, and no other precondition claims to be one.
+/// The spans come from the parser, so a derivation that lost, moved or invented
+/// a clause cannot satisfy both readings.
+fn replay_invariant_clauses(
+    source: &Program,
+    resolved: &hir::ResolvedProgram,
+) -> Result<(), Vec<Diagnostic>> {
+    let mut authored = Vec::new();
+    for item in &source.types {
+        for clause in item.invariants.iter().flat_map(|clauses| clauses.iter()) {
+            authored.push((item.stable_id.as_str(), clause.span));
+        }
+    }
+    let mut stated = Vec::new();
+    for function in &resolved.functions {
+        if let Some((record, "invariant")) = function.id.as_str().rsplit_once('#') {
+            stated.extend(function.requires.iter().map(|clause| (record, clause.span)));
+        }
+    }
+    // Both sorts are stable, so clauses keep their order within one record.
+    authored.sort_by_key(|(record, _)| *record);
+    stated.sort_by_key(|(record, _)| *record);
+    if authored != stated {
+        return Err(vec![graph_error(
+            "SPX-G173",
+            "record invariant preconditions disagree with the authored clauses",
+        )]);
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[path = "invariant_functions/clause_replay_tests.rs"]
+mod clause_replay_tests;
 
 pub(super) fn expected_declaration_facts(
     programs: &[Program],

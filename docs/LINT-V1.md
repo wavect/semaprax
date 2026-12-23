@@ -324,6 +324,19 @@ A loop stays silent when its body has `break`, `continue`, `return`, `?`, a meth
 call, a closure or a call with effects, or when its condition reads text or a
 collection. A counter that moves away from its limit is not found.
 
+A declared [`decreases` measure](PROPERTY-TESTS-V1.md#decreases-clauses) decides
+instead. The rule compares the measure before and after, and reports a call or a
+loop where it stays the same or grows by a fixed number:
+
+```text
+fn f(i: i64) -> i64 decreases i { if i == 0 { 0 } else { f(i + 0 * i + 1 - 1) } }
+while i < n decreases i { i += 1; }         // write `decreases n - i`
+```
+
+It understands `+`, `-`, a multiplication by a number and integer conversions of
+names. Any other difference, such as `f(i / 2)`, and an assignment under a
+condition stay silent; `semaprax properties` compares the values of those.
+
 ### An effect that nothing needs
 
 `SPX-LINT019` reports an effect in `uses` that no operation and no call in the

@@ -42,3 +42,59 @@ fn lint_reports_only_loops_and_recursion_without_progress() {
         &["endless loop", "endless recursion"],
     );
 }
+
+/// A declared measure decides, also where the arguments differ in text or the
+/// body changes a name of the condition. An unknown difference stays silent.
+const MEASURED: &str = r#"module p.n018;
+@id("a") fn a(i: i64) -> i64 decreases i { if i == 0 { 0 } else { a(i + 0 * i + 1 - 1) } } //!
+@id("b") fn b(i: i64) -> i64 decreases i { if i == 0 { 0 } else { b(i) } } //!
+@id("c") fn c(i: i64) -> i64 decreases i { if i == 0 { 0 } else { c(i + 2) } } //!
+@id("d") fn d(i: i64) -> i64 decreases i { if i == 0 { 0 } else { d(i - 1) } }
+@id("e") fn e(i: i64, n: i64) -> i64 decreases n - i { if i >= n { 0 } else { e(i + 1, n) } }
+@id("f") fn f(i: i64, n: i64) -> i64 decreases n - i { if i >= n { 0 } else { f(i + 1, n + 1) } } //!
+@id("g") fn g(i: i64) -> i64 decreases i { if i == 0 { 0 } else { let j = i - 1; g(j) } }
+@id("h") fn h(i: i64) -> i64 decreases i { if i == 0 { 0 } else { h(i / 2) } }
+@id("k") fn k(i: usize) -> i64 decreases i as i64 { if i == 0usize { 0 } else { k(i + 1usize) } } //!
+@id("l") fn l(n: i64) -> i64 {
+    let mut i = 0;
+    let mut t = 0;
+    while i < n decreases n - i { i += 1; }
+    while i < n decreases n { i += 1; } //!
+    while i < n decreases i { t += i; i += 1; } //!
+    while i < n decreases n - i { if t > 9 { i += 1; } t += 1; }
+    while i < n decreases n - i { t = i; i = t + 1; }
+    while i < n decreases n - i { t = i; i = t; } //!
+    while i < n decreases n - i { i += 1; if t > 9 { break; } }
+    t
+}
+@id("app.main") fn main() -> i64 { 0 }
+"#;
+
+#[test]
+fn lint_uses_the_declared_measure_instead_of_the_text() {
+    marked_findings(
+        MEASURED,
+        "SPX-LINT018",
+        &["loop", "recursion"],
+        &["endless loop", "endless recursion"],
+    );
+    let root = fixture();
+    let rows = lint_rows(&root, MEASURED);
+    let endless = rows.iter().filter(|row| row["code"] == "SPX-LINT018");
+    let messages: Vec<_> = endless
+        .map(|row| row["message"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        messages[0],
+        "the measure `i` of `a` stays the same in this call"
+    );
+    assert_eq!(
+        messages[2],
+        "the measure `i` of `c` grows by 2 in this call"
+    );
+    assert_eq!(
+        messages[6],
+        "the measure `i` of this loop grows by 1 in each iteration"
+    );
+    fs::remove_dir_all(root).unwrap();
+}

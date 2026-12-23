@@ -848,7 +848,7 @@ fn pattern_collision_explains_alias_without_replacing_the_outer_binding() {
 
 #[test]
 fn transcript_repeated_writes_explain_bounded_publication() {
-    let source = "module habit.publish; permit { process.stdout.write } @id(\"app.main\") fn main() -> i64 uses { process.stdout.write } { let text = \"hi\"; let bytes = str_as_bytes(string_as_str(text)); let first = stdout_write(bytes); let second = stdout_write(bytes); 0 }";
+    let source = "module habit.publish; permit { process.stdout.write } @id(\"app.main\") fn main() -> i64 { 0 } @id(\"habit.publish\") fn publish() -> i64 uses { process.stdout.write } { let text = \"hi\"; let bytes = str_as_bytes(string_as_str(text)); let first = stdout_write(bytes); let second = stdout_write(bytes); 0 }";
     let diagnostic = only(source, "SPX-T269");
     assert_eq!(
         diagnostic.message,
@@ -1233,8 +1233,8 @@ fn vec_get_on_a_string_vector_names_vec_str_at() {
 }
 
 #[test]
-fn map_insert_names_map_set_and_reports_nothing_else_about_the_call() {
-    let insert = "m = map_insert<string, i64>(m, \"a\", 1);";
+fn map_put_names_map_set_and_reports_nothing_else_about_the_call() {
+    let insert = "m = map_put<string, i64>(m, \"a\", 1);";
     let looped = format!("for i in 0..2 {{ {insert} }}");
     for body in [insert, looped.as_str()] {
         let source = main_with(&format!(
@@ -1247,7 +1247,7 @@ fn map_insert_names_map_set_and_reports_nothing_else_about_the_call() {
             help(&found[0]).contains("`map_set(map, key, value)`"),
             "{found:?}"
         );
-        let suggested = source.replace("map_insert", "map_set");
+        let suggested = source.replace("map_put", "map_set");
         assert!(diagnostics(&suggested).is_empty());
     }
 }

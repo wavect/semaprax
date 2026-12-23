@@ -35,6 +35,24 @@ pub(super) fn parse(
     if consuming || borrowing {
         parser.bump();
     }
+    if !consuming && !borrowing && parser.at(&TokenKind::LParen) {
+        let items = parser.entry_pattern()?;
+        parser.keyword("in")?;
+        let values = parser.expression_with_record_literals(0, false)?;
+        let Some(map) = parser.traversed_map(&values) else {
+            return Err(Diagnostic::error(
+                "SPX-T284",
+                "`for (key, value)` visits a named map whose type is declared",
+                values.span,
+            )
+            .at_path(&parser.path)
+            .with_help(
+                "bind the map first: `let entries: Map<K, V> = …;`; count positions of a list \
+                 with `for i in 0usize..vec_len<T>(items)` and read `items[i]`",
+            ));
+        };
+        return parser.map_for(statements, start, &items, map, &values);
+    }
     let (item, item_span) = parser.ident("loop item binding")?;
     let index = if borrowing && parser.at_keyword("at") {
         parser.bump();
@@ -62,15 +80,34 @@ pub(super) fn parse(
             );
         }
     }
+    if !consuming && !borrowing {
+        if let Some(map) = parser.traversed_map(&values) {
+            return parser.map_for(statements, start, &[(item, item_span)], map, &values);
+        }
+    }
     if !consuming && !borrowing && super::vec_for::admits(parser, &values) {
         return super::vec_for::parse(parser, statements, start, (item, item_span), values);
     }
-    if let ExprKind::Var(name) = &values.kind {
-        let element = parser.strings.element(name, parser.cursor).cloned();
-        if let Some(element) = element.filter(super::casts::is_scalar) {
-            parser.declare_parameters(std::iter::once((item.as_str(), &element)));
-        }
-    }
+    // A cast names the binder: the traversal index counts in `usize` and an
+    // item of a declared scalar vector has its element type.
+    let element = match &values.kind {
+        ExprKind::Var(name) if !consuming => parser
+            .strings
+            .element(name, parser.cursor)
+            .filter(|ty| super::casts::is_scalar(ty))
+            .cloned(),
+        _ => None,
+    };
+    let binders = element
+        .as_ref()
+        .map(|ty| (item.as_str(), ty))
+        .into_iter()
+        .chain(
+            index
+                .as_ref()
+                .map(|index| (index.name.as_str(), &Type::Usize)),
+        );
+    parser.declare_parameters(binders);
     let body = parser.loop_body("`for` body")?;
     // Records are lent, never copied out of their vector: `for item in items`
     // over a declared record vector is the scoped row traversal.

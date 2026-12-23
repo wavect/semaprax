@@ -82,6 +82,7 @@ impl Parser {
         let view = self.bind(call("string_as_str", line, None), &mut statements);
         let mut write = call("stdout_write", call("str_as_bytes", view, None), None);
         write.span = span;
+        self.strings.printed.insert((span.start, span.end));
         Some(Expr {
             span,
             kind: ExprKind::Block {
@@ -113,10 +114,11 @@ impl Parser {
     /// Whether `value` is certainly an owned `string`.
     pub(super) fn is_string_text(&self, value: &Expr) -> bool {
         self.certainly_string(value)
-            || matches!(&value.kind, ExprKind::Call { name, .. }
-                if name == crate::literal_format::NAME
-                    || crate::string_ops::by_name(name)
-                        .is_some_and(|op| op.ast_return_type() == Type::String))
+            || matches!(&value.kind, ExprKind::Call { name, type_arguments, .. }
+                if type_arguments.is_empty()
+                    && (name == crate::literal_format::NAME
+                        || crate::string_ops::by_name(name)
+                            .is_some_and(|op| op.ast_return_type() == Type::String)))
     }
 
     /// Whether `value` is certainly a borrowed `str`.

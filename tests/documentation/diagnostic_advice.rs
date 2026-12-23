@@ -101,7 +101,12 @@ fn curated_effect_and_dependency_fixes_compile() {
     stdout(directory.path(), &["new", "app"]);
     let manifest = directory.path().join("app/semaprax.toml");
     let original = std::fs::read_to_string(&manifest).unwrap();
-    stdout(directory.path(), &["add", "app", "std.text", "^9.9.9"]);
+    // `add` refuses such a range, so the row is edited by hand.
+    stdout(directory.path(), &["add", "app", "std.text", "^0.1.0"]);
+    let declared = std::fs::read_to_string(&manifest).unwrap();
+    let broken = declared.replace("^0.1.0", "^9.9.9");
+    assert_ne!(broken, declared);
+    std::fs::write(&manifest, broken).unwrap();
     let report = check(directory.path(), "app");
     assert!(report.contains("SPX-J121"), "{report}");
     let fixed = std::fs::read_to_string(&manifest)

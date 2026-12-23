@@ -7,7 +7,7 @@
 use crate::ast::{BinaryOp, Expr, ExprKind, Type, UnaryOp};
 use crate::diagnostic::Diagnostic;
 
-use super::{hints, Parser};
+use super::{hints, list_syntax::vec_element, Parser};
 
 const SCALARS: [(&str, Type); 8] = [
     ("i64", Type::I64),
@@ -55,6 +55,29 @@ fn conversion(from: &Type, to: &Type) -> Option<&'static [&'static str]> {
         (Type::I32, Type::Usize) => &["i64_from_i32", "usize_from_i64"],
         _ => return None,
     })
+}
+
+/// The scalar result of a compiler function outside [`SIZES`] and [`COUNTS`]
+/// whose name does not start with it; some take it from their type arguments.
+fn compiler_result(name: &str, type_arguments: &[Type]) -> Option<Type> {
+    let ty = match name {
+        "vec_capacity" | "vec_row_len" | "set_len" | "stdout_write" | "stderr_write"
+        | "stdout_append" | "stderr_append" => Type::Usize,
+        "str_char_at" => Type::Char,
+        "vec_cell" => vec_element(type_arguments.first()?)?.clone(),
+        "box_get" => type_arguments.first()?.clone(),
+        "map_get_or" | "map_value_at" => match type_arguments {
+            [] => Type::I64,
+            [_, value] => value.clone(),
+            _ => return None,
+        },
+        _ => return None,
+    };
+    is_scalar(&ty).then_some(ty)
+}
+
+pub(super) fn is_scalar(ty: &Type) -> bool {
+    SCALARS.iter().any(|(_, scalar)| scalar == ty)
 }
 
 pub(super) fn scalar_word(word: &str) -> Option<Type> {
@@ -129,6 +152,9 @@ impl Parser {
 
     /// The scalar type `value` certainly has, from what the source spells.
     pub(super) fn scalar_type(&self, value: &Expr) -> Option<Type> {
+        if let Some(ty) = super::map_syntax::read_type(value) {
+            return Some(ty.clone()).filter(|ty| *ty != Type::String);
+        }
         Some(match &value.kind {
             ExprKind::Int(_) => Type::I64,
             ExprKind::Int32(_) => Type::I32,
@@ -172,6 +198,11 @@ impl Parser {
         }
         if COUNTS.contains(&name) {
             return Some(Type::I64);
+        }
+        if !self.introduces(name) {
+            if let Some(ty) = compiler_result(name, type_arguments) {
+                return Some(ty);
+            }
         }
         if let Some((_, ty)) = SCALARS
             .iter()

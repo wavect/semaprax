@@ -61,6 +61,8 @@ pub(super) struct Strings {
     names: BTreeMap<String, Vec<Scope>>,
     /// The file declares its own `println`, which keeps its meaning.
     pub(super) declares_println: bool,
+    /// The `println` calls this parse rewrote.
+    pub(super) printed: super::repeated_writes::Printed,
 }
 
 fn word(tokens: &[Token], index: usize) -> Option<&str> {
@@ -128,6 +130,7 @@ impl Strings {
             closes,
             names: BTreeMap::new(),
             declares_println,
+            printed: Default::default(),
         }
     }
 
@@ -272,10 +275,16 @@ impl Parser {
                 name: "Vec".to_owned(),
                 arguments: vec![element],
             });
-            // A `string` taken from a tuple counts too, so the `let` a
-            // destructuring prints declares what the destructuring declared.
-            list.or_else(|| self.scalar_type(value))
-                .or_else(|| self.certain_type(value).as_deref().map(word_type))
+            let known = list.or_else(|| self.map_type(value));
+            known.or_else(|| self.scalar_type(value)).or_else(|| {
+                // `+` joins only names whose own initializer is a string or a
+                // tuple element, which is what a destructuring prints.
+                let element = matches!(value.kind, ExprKind::Project { .. });
+                let word = self
+                    .certain_type(value)
+                    .filter(|word| element || word != "string");
+                word.as_deref().map(word_type)
+            })
         });
         self.declare_type(name, ty);
     }
@@ -369,7 +378,9 @@ impl Parser {
                     || self.strings.returns(&self.tokens, name, "string").is_some())
                 .then_some(Text::Owned)
             }
-            _ => None,
+            _ => super::map_syntax::read_type(value)
+                .is_some_and(|ty| *ty == Type::String)
+                .then_some(Text::Owned),
         }
     }
 }

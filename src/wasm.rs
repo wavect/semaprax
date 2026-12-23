@@ -1090,6 +1090,7 @@ fn emit_resolved_module_internal(
     scalar_exports: &[scalar_exports::ScalarExportPlan],
     text_exports: &[text_exports::TextExportPlan],
 ) -> Result<Vec<u8>, Diagnostic> {
+    let _scope = crate::program_scope::enter(program);
     aggregate::string_runtime::refuse_unimplemented_collections(program)?;
     let has_public_profile = !scalar_exports.is_empty() || !text_exports.is_empty();
     if aggregate::map_collections::uses(program) {

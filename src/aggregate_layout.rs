@@ -799,11 +799,9 @@ fn unique_type<'a>(
     program: &'a ResolvedProgram,
     declaration: &DeclarationId,
 ) -> Result<&'a ResolvedTypeDeclaration, Diagnostic> {
-    let mut matches = program.types.iter().filter(|item| item.id == *declaration);
-    let item = matches
-        .next()
+    let (item, repeated) = crate::program_scope::unique_type(program, declaration)
         .ok_or_else(|| layout_error(format!("unknown aggregate type `{declaration}`")))?;
-    if matches.next().is_some() {
+    if repeated {
         return Err(layout_error(format!(
             "aggregate type `{declaration}` is duplicated"
         )));

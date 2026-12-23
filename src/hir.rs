@@ -166,6 +166,7 @@ mod resolve_vec_call;
 mod resolve_yield;
 mod selected_function;
 pub(crate) mod selected_fused_candidate;
+mod source_cells;
 mod type_reachability;
 pub(crate) mod vec_constructor;
 pub(crate) use resolve_expr::path_arena::ExprPath;
@@ -674,7 +675,7 @@ fn resolve_source_pass(
     program: &dyn ProgramSource,
 ) -> Result<(ResolvedProgram, FunctionResolutionWork), Vec<Diagnostic>> {
     (Resolver {
-        function_cells: std::borrow::Cow::Owned(crate::source_verify::function_cells(program)),
+        function_cells: crate::source_verify::function_cells(program).into(),
         program,
         byte_helpers: crate::loop_calls::byte_writer::SourceIndex::new(program),
         declarations: DeclarationIndex::from_verified_with_prelude(
@@ -702,9 +703,7 @@ fn resolve_verified(
     let clause_program = record_invariants::clause_program(program);
     let inventory_program = clause_program.as_ref().unwrap_or(program);
     let resolved = (Resolver {
-        function_cells: std::borrow::Cow::Owned(crate::source_verify::function_cells(
-            inventory_program,
-        )),
+        function_cells: crate::source_verify::function_cells(inventory_program).into(),
         program: inventory_program,
         byte_helpers: crate::loop_calls::byte_writer::SourceIndex::new(inventory_program),
         declarations: DeclarationIndex::from_verified(inventory_program)?,
@@ -722,7 +721,7 @@ fn resolve_verified(
         return Ok(resolved);
     };
     (Resolver {
-        function_cells: std::borrow::Cow::Owned(crate::source_verify::function_cells(&desugared)),
+        function_cells: crate::source_verify::function_cells(&desugared).into(),
         program: &desugared,
         byte_helpers: crate::loop_calls::byte_writer::SourceIndex::new(&desugared),
         declarations: DeclarationIndex::from_verified(&desugared)?,
@@ -828,7 +827,7 @@ struct FunctionReuse<'a> {
 }
 
 struct Resolver<'v, 'a> {
-    function_cells: std::borrow::Cow<'v, [crate::ast::program_source::FunctionCell<'a>]>,
+    function_cells: source_cells::SourceCells<'v, 'a>,
     program: &'a dyn ProgramSource,
     byte_helpers: crate::loop_calls::byte_writer::SourceIndex<'a>,
     declarations: DeclarationIndex,

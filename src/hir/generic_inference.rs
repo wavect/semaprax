@@ -285,9 +285,7 @@ impl Resolver<'_, '_> {
                 if owner != caller {
                     return None;
                 }
-                let function = self
-                    .source_functions()
-                    .find(|function| function.payload().stable_id == caller.as_str())?;
+                let function = self.source_functions_with_id(caller.as_str()).next()?;
                 Some(Type::Named {
                     name: function
                         .payload()
@@ -464,7 +462,7 @@ mod tests {
 
     fn resolver(program: &crate::ast::Program) -> Resolver<'_, '_> {
         Resolver {
-            function_cells: std::borrow::Cow::Owned(crate::source_verify::function_cells(program)),
+            function_cells: crate::source_verify::function_cells(program).into(),
             program,
             byte_helpers: crate::loop_calls::byte_writer::SourceIndex::new(program),
             declarations: DeclarationIndex::from_verified(program).expect("declaration index"),

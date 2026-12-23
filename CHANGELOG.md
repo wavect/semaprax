@@ -1,3 +1,10 @@
+## Build time grows with the program, not with its square (2026-12-23)
+
+- Large programs check and build faster: each phase looks up functions and types
+  through [an index](docs/ARCHITECTURE.md#lookups-in-large-programs) and asks
+  each question about the whole program once. Output bytes are unchanged
+  (#2966).
+
 ## Web packages hold as many maps and sets as the program needs (2026-12-23)
 
 - Web packages no longer stop at 16 live maps and sets. The build
@@ -6,6 +13,10 @@
   hold at most 64 MiB of text (#2960).
 
 ## Web packages hold as many strings as the program needs (2026-12-23)
+
+- Web packages no longer stop at 16 live strings. The build
+  [derives the limit](docs/WASM-SCALAR-EXPORTS-V1.md#live-owned-values) from
+  the program, up to 65,536 values and 64 MiB (#2952).
 
 ## Printing in web packages (2026-12-23)
 
@@ -49,12 +60,6 @@
 - `semaprax test --affected-by <stable-id>` runs the named cases that can reach
   a declaration and says how many it left out (#2948).
 
-## Web packages hold as many strings as the program needs (2026-12-23)
-
-- Web packages no longer stop at 16 live strings. The build
-  [derives the limit](docs/WASM-SCALAR-EXPORTS-V1.md#live-owned-values) from
-  the program, up to 65,536 values and 64 MiB (#2952).
-
 ## Short MCP tool list (2026-12-22)
 
 - `semaprax mcp` lists [nine tools](docs/PERSISTENT-SEMANTIC-SERVICE-MCP-V1.md)
@@ -79,14 +84,6 @@
   position](docs/INTERPRETER-V1.md#locate-a-run-time-fault) of an overflow, a
   division by zero, an index, slice or conversion fault. `run --native` finds
   them by replaying programs without effects in the interpreter (#2943).
-
-## Bit operators (2026-12-22)
-
-- Admitted [`&`, `|`, `^`, `<<`, `>>`, `~`](docs/NUMERIC-FUNCTIONS-V1.md#bit-operators)
-  and their compound assignments on declared `i64` operands, in Rust's
-  precedence order. They mean the checked functions, which `fmt` prints (#2936).
-- `!`, `-` and `~` before a negated literal minimum are no longer dropped:
-  `- -9223372036854775808` now fails with the negation overflow status.
 
 ## One-command install first (2026-12-22)
 

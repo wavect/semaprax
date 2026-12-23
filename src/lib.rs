@@ -107,6 +107,13 @@ pub fn reserve_transcript_witness_preserving(bytes: usize, floor: usize) -> bool
     bounded_output::reserve_active_preserving(bytes, floor)
 }
 
+/// Items compared on this thread by lookups in a program, for tests that keep
+/// build work proportional to the program. It grants and changes nothing.
+#[doc(hidden)]
+pub fn program_lookup_steps() -> u64 {
+    program_scope::steps()
+}
+
 #[cfg(test)]
 #[path = "byte_data_capacity/witness_tests.rs"]
 mod transcript_witness_tests;
@@ -358,6 +365,7 @@ pub mod process_provider;
     clippy::type_complexity,
     reason = "REF-24 (#543) inventoried pre-existing findings in this module; fix forward, never extend"
 )]
+mod program_scope;
 pub mod project;
 pub mod project_revision_store;
 #[doc(hidden)]

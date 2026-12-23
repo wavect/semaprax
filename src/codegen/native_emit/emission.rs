@@ -323,6 +323,7 @@ fn emit_hir_c_with_validated_kind(
     } else {
         program
     };
+    let _scope = crate::program_scope::enter(program);
     if (output_profile.is_stdin_stream()
         || matches!(
             output_profile,

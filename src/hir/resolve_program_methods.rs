@@ -16,10 +16,10 @@ impl<'v, 'p> Resolver<'v, 'p> {
         span: Span,
     ) -> Result<ResolvedType, Diagnostic> {
         if let FunctionExecutionId::Monomorphic(caller_id) = caller {
-            if let Some(template) = self.source_functions().find(|candidate| {
-                candidate.payload().stable_id == caller_id.as_str()
-                    && !candidate.payload().type_parameters.is_empty()
-            }) {
+            if let Some(template) = self
+                .source_functions_with_id(caller_id.as_str())
+                .find(|candidate| !candidate.payload().type_parameters.is_empty())
+            {
                 return self.resolve_function_type_ref(template, argument, span);
             }
         }
@@ -43,7 +43,9 @@ impl<'v, 'p> Resolver<'v, 'p> {
         function: &FunctionExecutionId,
         span: Span,
     ) -> Result<super::ResolvedResidualType, Diagnostic> {
-        let target = self.source_functions().find(|candidate| matches!(function, FunctionExecutionId::Monomorphic(declaration) if candidate.payload().stable_id == declaration.as_str()))
+        let target = function
+            .monomorphic_declaration()
+            .and_then(|id| self.source_functions_with_id(id.as_str()).next())
             .ok_or_else(|| self.error("SPX-H006", format!("resolved `?` has unknown enclosing function `{function}`"), span))?;
         let ty = self.resolve_function_type_ref(
             target,
@@ -97,8 +99,8 @@ impl<'v, 'p> Resolver<'v, 'p> {
             FunctionExecutionId::Generic(_) => return Ok(false),
         };
         let caller_parameter_count = self
-            .source_functions()
-            .find(|candidate| candidate.payload().stable_id == caller_id.as_str())
+            .source_functions_with_id(caller_id.as_str())
+            .next()
             .map_or(0, |candidate| candidate.payload().type_parameters.len());
         let forwarded =
             super::generic_mapping::arguments(caller_id, caller_parameter_count, arguments);
@@ -520,13 +522,16 @@ impl<'v, 'p> Resolver<'v, 'p> {
         if let Some(error) = self.byte_helpers.failure() {
             return Err(error.into());
         }
+        let scope = crate::program_scope::enter(&resolved);
         super::selected_fused_candidate::resolution::capacity(
             self.program,
             self.fused_producer,
             &resolved,
         )?;
+        drop(scope);
         initial_loan_plans::attach(&mut resolved)
             .map_err(|refusal| refused_in(program, refusal))?;
+        let scope = crate::program_scope::enter(&resolved);
         let inventories = staged!(
             HirCleanupInventories,
             resolved
@@ -539,9 +544,11 @@ impl<'v, 'p> Resolver<'v, 'p> {
                 })
                 .collect::<Result<Vec<_>, _>>()
         )?;
+        drop(scope);
         for (function, inventory) in resolved.functions.iter_mut().zip(inventories) {
             function.cleanup = inventory;
         }
+        let scope = crate::program_scope::enter(&resolved);
         let instance_inventories = staged!(
             HirInstanceCleanupInventories,
             resolved
@@ -550,6 +557,7 @@ impl<'v, 'p> Resolver<'v, 'p> {
                 .map(|instance| crate::cleanup::build_inventory(&resolved, &instance.function))
                 .collect::<Result<Vec<_>, _>>()
         )?;
+        drop(scope);
         for (instance, inventory) in resolved
             .function_instances
             .iter_mut()
@@ -1330,8 +1338,8 @@ impl<'v, 'p> Resolver<'v, 'p> {
     ) -> Result<ResolvedType, Diagnostic> {
         if let FunctionExecutionId::Monomorphic(owner) = execution {
             if let Some(function) = self
-                .source_functions()
-                .find(|candidate| candidate.payload().stable_id == owner.as_str())
+                .source_functions_with_id(owner.as_str())
+                .next()
             {
                 return self.resolve_function_type_ref(function, ty, span);
             }

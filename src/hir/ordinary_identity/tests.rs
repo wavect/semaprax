@@ -245,7 +245,7 @@ fn saved_resolve(
     let prelude = crate::prelude::declarations_for_program(inventory);
     setup();
     let resolved = (Resolver {
-        function_cells: std::borrow::Cow::Owned(crate::source_verify::function_cells(inventory)),
+        function_cells: crate::source_verify::function_cells(inventory).into(),
         program: inventory,
         byte_helpers: helpers,
         declarations: index(inventory, prelude).map_err(|error| vec![error])?,
@@ -260,7 +260,7 @@ fn saved_resolve(
         return Ok(resolved);
     };
     (Resolver {
-        function_cells: std::borrow::Cow::Owned(crate::source_verify::function_cells(&desugared)),
+        function_cells: crate::source_verify::function_cells(&desugared).into(),
         program: &desugared,
         byte_helpers: crate::loop_calls::byte_writer::SourceIndex::new(&desugared),
         declarations: index(

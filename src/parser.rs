@@ -1635,7 +1635,7 @@ impl Parser {
                 value,
                 span: arm_span,
             });
-            self.expect(&TokenKind::Comma, "`,` after match arm")?;
+            self.arm_comma(arms.last().map(|arm| &arm.value))?;
         }
         self.settle_none_arms(&mut arms);
         let mode = self.settle_match_mode(mode, &scrutinee, &mut arms);

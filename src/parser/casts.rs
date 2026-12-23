@@ -184,8 +184,18 @@ impl Parser {
             ExprKind::Call {
                 name,
                 type_arguments,
+                args,
                 ..
-            } => return self.scalar_result(name, type_arguments),
+            } => {
+                return self.scalar_result(name, type_arguments).or_else(|| {
+                    // `pick(2.5, 1.5, true)` is what its first `T` argument is.
+                    let at = type_arguments
+                        .is_empty()
+                        .then(|| self.strings.generic_result_argument(&self.tokens, name))
+                        .flatten()?;
+                    self.scalar_type(args.get(at)?)
+                });
+            }
             _ => return None,
         })
     }
@@ -204,6 +214,13 @@ impl Parser {
             if let Some(ty) = compiler_result(name, type_arguments) {
                 return Some(ty);
             }
+        }
+        // `pick<f64>(…)` of `fn pick<T>(…) -> T` is the argument the call spells.
+        if let Some(index) = self.strings.generic_result(&self.tokens, name) {
+            return type_arguments
+                .get(index)
+                .filter(|ty| is_scalar(ty))
+                .cloned();
         }
         if let Some((_, ty)) = SCALARS
             .iter()

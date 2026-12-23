@@ -96,6 +96,14 @@ fn linear(expr: &ResolvedExpr, names: &Names) -> Option<Linear> {
     }
 }
 
+/// What the parameters of a callee hold in terms of the caller's names.
+fn given(params: &[hir::ResolvedParam], args: &[ResolvedExpr]) -> Names {
+    let pairs = params.iter().zip(args);
+    pairs
+        .map(|(param, arg)| (param.id.clone(), linear(arg, &Names::new())))
+        .collect()
+}
+
 /// How much the measure grows, when that is the same number every time.
 fn growth(measure: &ResolvedExpr, after: &Names) -> Option<i128> {
     let before = linear(measure, &Names::new())?;
@@ -229,8 +237,8 @@ pub(super) fn collect(
             }
         }
     });
-    if let Some(written) = measure::of(&function.body) {
-        recursion(written, checked, found);
+    if let Some((written, measure)) = measured(function, checked) {
+        recursion(written, measure, checked, found);
     }
     if measures.is_empty() {
         return;
@@ -267,16 +275,27 @@ pub(super) fn collect(
     }
 }
 
-fn recursion(written: &Expr, checked: &ResolvedFunction, found: &mut Vec<Advice>) {
+/// The declared measure of a function, as written and as checked.
+fn measured<'a>(
+    function: &'a Function,
+    checked: &'a ResolvedFunction,
+) -> Option<(&'a Expr, &'a ResolvedExpr)> {
+    let written = measure::of(&function.body)?;
     let E::Block { statements, .. } = &checked.body.kind else {
-        return;
+        return None;
     };
-    let Some(S::Let { value: measure, .. }) = statements.first() else {
-        return;
+    let S::Let { value, .. } = statements.first()? else {
+        return None;
     };
-    if location(measure.span) != location(written.span) {
-        return;
-    }
+    (location(value.span) == location(written.span)).then_some((written, value))
+}
+
+fn recursion(
+    written: &Expr,
+    measure: &ResolvedExpr,
+    checked: &ResolvedFunction,
+    found: &mut Vec<Advice>,
+) {
     hir::function_value::walk(checked, |expr| {
         let E::Call { callee, args, .. } = &expr.kind else {
             return;
@@ -293,10 +312,7 @@ fn recursion(written: &Expr, checked: &ResolvedFunction, found: &mut Vec<Advice>
         let growth = if same {
             Some(0)
         } else {
-            let given = |(param, arg): (&hir::ResolvedParam, &ResolvedExpr)| {
-                (param.id.clone(), linear(arg, &Names::new()))
-            };
-            growth(measure, &pairs().map(given).collect())
+            growth(measure, &given(&checked.params, args))
         };
         if let Some(growth) = growth.filter(|growth| *growth >= 0) {
             let message = format!(
@@ -308,4 +324,147 @@ fn recursion(written: &Expr, checked: &ResolvedFunction, found: &mut Vec<Advice>
             found.push(advice(expr.span, "recursion", message));
         }
     });
+}
+
+/// A call between two functions that declare a measure, where the callee's
+/// measure differs from the caller's by the same number every time.
+struct Edge {
+    to: usize,
+    span: Span,
+    growth: i128,
+}
+
+/// Steps of the search for one module. A search that needs more stays silent.
+const STEPS: usize = 4096;
+
+/// A cycle of calls between functions that declare a measure, around which the
+/// measure does not get smaller: the growths of its calls add up to zero or
+/// more. `properties` compares a measure with that of the nearest enclosing call
+/// of the same function, so one call of a cycle may keep it while another one
+/// lowers it.
+pub(super) fn cycles(functions: &[(&Function, &ResolvedFunction)], found: &mut Vec<Advice>) {
+    let nodes: Vec<_> = functions
+        .iter()
+        .filter_map(|(function, checked)| Some((*checked, measured(function, checked)?.1)))
+        .collect();
+    let index: BTreeMap<&str, usize> = nodes
+        .iter()
+        .enumerate()
+        .map(|(at, (checked, _))| (checked.id.as_str(), at))
+        .collect();
+    let edges: Vec<Vec<Edge>> = nodes
+        .iter()
+        .enumerate()
+        .map(|(from, (checked, measure))| {
+            let mut edges = Vec::new();
+            hir::function_value::walk(checked, |expr| {
+                let E::Call { callee, args, .. } = &expr.kind else {
+                    return;
+                };
+                // A function that calls itself is judged in `recursion`.
+                let Some(&to) = index.get(callee.as_str()).filter(|to| **to != from) else {
+                    return;
+                };
+                let (target, next) = nodes[to];
+                if args.len() != target.params.len() {
+                    return;
+                }
+                let after = given(&target.params, args);
+                let (Some(before), Some(next)) =
+                    (linear(measure, &Names::new()), linear(next, &after))
+                else {
+                    return;
+                };
+                let Some(grown) = next.plus(&before, -1) else {
+                    return;
+                };
+                if grown.terms.is_empty() {
+                    edges.push(Edge {
+                        to,
+                        span: expr.span,
+                        growth: grown.constant,
+                    });
+                }
+            });
+            edges
+        })
+        .collect();
+    let mut steps = STEPS;
+    // Each simple cycle once, from its first function.
+    for start in 0..nodes.len() {
+        let mut path = Vec::new();
+        search(
+            start,
+            start,
+            0,
+            &edges,
+            &mut path,
+            &mut steps,
+            &mut |path| {
+                report(path, &nodes, found);
+            },
+        );
+    }
+}
+
+/// Follow the calls from `at` through later functions back to `start`.
+fn search<'a>(
+    start: usize,
+    at: usize,
+    sum: i128,
+    edges: &'a [Vec<Edge>],
+    path: &mut Vec<(usize, &'a Edge)>,
+    steps: &mut usize,
+    report: &mut impl FnMut(&[(usize, &'a Edge)]),
+) {
+    for edge in &edges[at] {
+        if *steps == 0 {
+            return;
+        }
+        *steps -= 1;
+        let sum = sum.saturating_add(edge.growth);
+        if edge.to == start {
+            if sum >= 0 {
+                path.push((at, edge));
+                report(path);
+                path.pop();
+            }
+        } else if edge.to > start && !path.iter().any(|(from, _)| *from == edge.to) {
+            path.push((at, edge));
+            search(start, edge.to, sum, edges, path, steps, report);
+            path.pop();
+        }
+    }
+}
+
+/// Report a cycle at its first call that does not make the measure smaller.
+fn report(
+    path: &[(usize, &Edge)],
+    nodes: &[(&ResolvedFunction, &ResolvedExpr)],
+    found: &mut Vec<Advice>,
+) {
+    // A sum of zero or more has a part that is zero or more.
+    let Some(bad) = path.iter().position(|(_, edge)| edge.growth >= 0) else {
+        return;
+    };
+    let name = |at: usize| format!("`{}`", nodes[at].0.name);
+    let mut names: Vec<_> = path[bad..]
+        .iter()
+        .chain(&path[..bad])
+        .map(|(from, _)| name(*from))
+        .collect();
+    names.push(names[0].clone());
+    let (from, edge) = path[bad];
+    let sum = path
+        .iter()
+        .fold(0i128, |sum, (_, edge)| sum.saturating_add(edge.growth));
+    let message = format!(
+        "the measure of {} {} in this call from {}, and around the cycle {} it {}",
+        name(edge.to),
+        change(edge.growth),
+        name(from),
+        names.join(" -> "),
+        change(sum)
+    );
+    found.push(advice(edge.span, "recursion", message));
 }

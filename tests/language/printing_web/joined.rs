@@ -2,7 +2,7 @@
 //! `string_pad_right` (#3019): provided functions like `string_split`. They
 //! print the same bytes on the interpreter, native C11 and the web package.
 
-use super::{fails, printing, prints};
+use super::{default_fails as fails, default_prints as prints, printing};
 use semaprax::{format, parse};
 use std::path::Path;
 
@@ -69,6 +69,39 @@ fn a_negative_count_and_an_empty_fill_are_contract_failures() {
             ["semaprax.contract.v1/1", "contract failure"],
             "semaprax.contract.v1 1",
         );
+    }
+}
+
+/// The text profile of Core Wasm runs the provided functions that need no
+/// vector when each text argument has a name, and refuses the others.
+#[test]
+fn the_text_profile_takes_named_text_and_refuses_vectors() {
+    let named = printing(
+        "    let word = \"héllo.txt\";\n    let tail = \".txt\";\n    let seven = \"7\";\n    \
+         let zero = \"0\";\n    let mut out = string_repeat(word, 2) + \"|\" + \
+         string_pad_left(seven, 3, zero) + \"|\" + string_pad_right(seven, 3, zero);\n    \
+         if string_ends_with(word, tail) {\n        out = out + \"|ends\";\n    }\n    \
+         println(out);\n    0",
+    );
+    super::prints(&named, 0, "héllo.txthéllo.txt|007|700|ends\n");
+    for body in [
+        "    println(string_repeat(\"ab\", 3));\n    0",
+        "    let names: Vec<string> = [\"ada\"];\n    let dash = \"-\";\n    \
+         println(string_join(names, dash));\n    0",
+        "    let text = \"a,b\";\n    let comma = \",\";\n    let parts = string_split(text, comma);\n    \
+         i64_from_usize(parts.len())",
+    ] {
+        let source = printing(body);
+        let fixture = super::Fixture::new(&source);
+        let output = fixture.root.join("web");
+        let errors =
+            super::build_toolkit_web_from_source(&fixture.source, &output, &["main".to_owned()])
+                .expect_err(&source);
+        assert!(
+            errors.iter().any(|error| error.code == "SPX-W111"),
+            "{errors:?}\n{source}"
+        );
+        fixture.cleanup();
     }
 }
 

@@ -205,6 +205,69 @@ impl Strings {
         let at = (*self.results.get(name)?)?;
         (word(tokens, at) == Some(ty)).then_some(at)
     }
+
+    /// Which type parameter the only `fn name<…>(…) -> T` of the file returns,
+    /// counted from zero; a result such as `Vec<T>` is none.
+    pub(super) fn generic_result(&self, tokens: &[Token], name: &str) -> Option<usize> {
+        let open = self.declaration(name)?;
+        if tokens.get(open).map(|token| &token.kind) != Some(&TokenKind::Lt) {
+            return None;
+        }
+        let mut parameters = Vec::new();
+        let mut at = open + 1;
+        loop {
+            parameters.push(word(tokens, at)?);
+            match tokens.get(at + 1).map(|token| &token.kind) {
+                Some(TokenKind::Comma) => at += 2,
+                Some(TokenKind::Gt) => break,
+                _ => return None,
+            }
+        }
+        let result = result_type(tokens, at + 2)?;
+        if tokens.get(result + 1).map(|token| &token.kind) == Some(&TokenKind::Lt) {
+            return None;
+        }
+        let result = word(tokens, result)?;
+        parameters.iter().position(|parameter| *parameter == result)
+    }
+
+    /// The first parameter of that function whose type is the bare type
+    /// parameter it returns, counted from zero: its argument spells the result
+    /// of a call without type arguments.
+    pub(super) fn generic_result_argument(&self, tokens: &[Token], name: &str) -> Option<usize> {
+        let index = self.generic_result(tokens, name)?;
+        let open = self.declaration(name)?;
+        let parameter = word(tokens, open + 1 + 2 * index)?;
+        let (mut depth, mut angle, mut ordinal) = (0usize, 0usize, 0usize);
+        for (at, token) in tokens.iter().enumerate().skip(open + 1) {
+            match token.kind {
+                TokenKind::LParen => depth += 1,
+                TokenKind::RParen => {
+                    depth = depth.checked_sub(1)?;
+                    if depth == 0 {
+                        return None;
+                    }
+                }
+                TokenKind::Lt if depth > 0 => angle += 1,
+                TokenKind::Gt if depth > 0 => angle = angle.saturating_sub(1),
+                TokenKind::Comma if depth == 1 && angle == 0 => ordinal += 1,
+                TokenKind::Colon
+                    if depth == 1
+                        && angle == 0
+                        && word(tokens, at + 1) == Some(parameter)
+                        && matches!(
+                            tokens.get(at + 2).map(|token| &token.kind),
+                            Some(TokenKind::Comma | TokenKind::RParen)
+                        ) =>
+                {
+                    return Some(ordinal);
+                }
+                TokenKind::LBrace | TokenKind::Eof => return None,
+                _ => {}
+            }
+        }
+        None
+    }
 }
 
 /// The token after `(…) ->` in the signature after a function name.

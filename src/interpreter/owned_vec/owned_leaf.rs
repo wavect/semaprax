@@ -138,21 +138,25 @@ impl Evaluator<'_> {
         for value in &vector.values {
             self.fused.preflight_value(value)?;
         }
-        // Stable insertion sort has no payload clone or temporary allocation.
+        // Stable binary insertion has no payload clone or temporary allocation:
+        // n rows take at most n * ceil(log2(n)) comparisons, 106,496 for 8,192.
         for index in 1..vector.values.len() {
-            let mut cursor = index;
-            while cursor > 0
-                && compare(
-                    &vector.values[cursor],
-                    &vector.values[cursor - 1],
+            let (mut low, mut high) = (0, index);
+            while low < high {
+                let middle = low + (high - low) / 2;
+                let order = compare(
+                    &vector.values[index],
+                    &vector.values[middle],
                     layout.fields,
                     &mut self.fused,
-                )?
-                .is_lt()
-            {
-                vector.values.swap(cursor, cursor - 1);
-                cursor -= 1;
+                )?;
+                if order.is_lt() {
+                    high = middle;
+                } else {
+                    low = middle + 1;
+                }
             }
+            vector.values[low..=index].rotate_right(1);
         }
         vector.generation = vector
             .generation

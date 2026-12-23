@@ -1360,6 +1360,9 @@ fn emit_byte_exports_profile(
         command_io.is_some_and(super::command_io::CommandPlan::is_environment_command);
     let process_io = command_io.is_some_and(super::command_io::CommandPlan::is_process_command);
     target_gates::reject_unsupported_profiles(program)?;
+    if command_io.is_none() {
+        target_gates::reject_host_commands(program)?;
+    }
     let variant_layouts = VariantLayoutCache::build(program, VariantTarget::Wasm32)?;
     let record_layouts = AggregateLayoutCache::build(program, AggregateTarget::Wasm32)?;
     for record_layout in record_layouts.layouts() {
@@ -2198,13 +2201,14 @@ fn emit_profile_with_scalar_exports(
     let uses_record_iterator = crate::iterator_ops::resolved_program_uses_record_iterator(program);
     let uses_maps = map_collections::uses(program);
     let uses_byte_data = super::program_uses_byte_data(program)
-        || super::program_uses_strings(program)
+        || super::aggregate_uses_strings(program)
         || uses_record_iterator
         || uses_maps
         || super::vec_ops::program_uses_owned_leaf_vec(program);
     let uses_owned_buffer = program_uses_owned_buffer(program);
     let uses_list = crate::list_ops::resolved_program_uses_list(program);
     target_gates::reject_unsupported_profiles(program)?;
+    target_gates::reject_host_commands(program)?;
     let variant_layouts = VariantLayoutCache::build(program, VariantTarget::Wasm32)?;
     let record_layouts = AggregateLayoutCache::build(program, AggregateTarget::Wasm32)?;
     for record_layout in record_layouts.layouts() {
@@ -2566,7 +2570,8 @@ fn emit_profile_with_scalar_exports(
         Some(selected) => selected,
         None => crate::hir::static_text::validate_pool(program)?,
     };
-    let owned_utf8 = static_utf8 || super::program_uses_strings(program);
+    // Text in an unused template alone selects no memory for literals.
+    let owned_utf8 = uses_byte_data && (static_utf8 || super::aggregate_uses_strings(program));
     let windows = read_windows::Windows::select(
         program,
         byte_get.zip(byte_unary).map(|(get, view)| [get, view]),
@@ -2641,8 +2646,8 @@ fn emit_profile_with_scalar_exports(
                 },
             ]);
         } else {
-            let pages = if text_memory.is_some() {
-                text_memory::PAGES
+            let pages = if let Some(texts) = &text_memory {
+                texts.pages
             } else if windows.is_some() {
                 u32::from(read_windows::PAGES)
             } else if owned_utf8 {
@@ -2650,9 +2655,14 @@ fn emit_profile_with_scalar_exports(
             } else {
                 2
             };
+            let most = if text_memory.is_some() {
+                text_memory::MAX_PAGES
+            } else {
+                pages
+            };
             memory.push(0x01);
             write_u32(&mut memory, pages);
-            write_u32(&mut memory, pages);
+            write_u32(&mut memory, most);
         }
     } else {
         memory.extend([0x00, windows.as_ref().map_or(1, |_| read_windows::PAGES)]);
@@ -8211,9 +8221,11 @@ impl Emitter<'_> {
             | ResolvedType::String => self.output.extend([0x29, 0x03, 0x00]),
             ResolvedType::F64 => self.output.extend([0x2b, 0x03, 0x00]),
             ResolvedType::F32 => self.output.extend([0x2a, 0x02, 0x00]),
-            ResolvedType::Bool | ResolvedType::Char | ResolvedType::I32 | ResolvedType::U8 => {
-                self.output.extend([0x28, 0x02, 0x00])
-            }
+            ResolvedType::Bool
+            | ResolvedType::Char
+            | ResolvedType::I32
+            | ResolvedType::U8
+            | ResolvedType::Function { .. } => self.output.extend([0x28, 0x02, 0x00]),
             ty if owned_vec(self.program, ty) => self.output.extend([0x29, 0x03, 0x00]),
             ty if crate::list_ops::is_list(ty) => self.output.extend([0x28, 0x02, 0x00]),
             ty if crate::cleanup::is_owned_bounded_box_type(ty) => {
@@ -8237,9 +8249,11 @@ impl Emitter<'_> {
             | ResolvedType::String => self.output.extend([0x37, 0x03, 0x00]),
             ResolvedType::F64 => self.output.extend([0x39, 0x03, 0x00]),
             ResolvedType::F32 => self.output.extend([0x38, 0x02, 0x00]),
-            ResolvedType::Bool | ResolvedType::Char | ResolvedType::I32 | ResolvedType::U8 => {
-                self.output.extend([0x36, 0x02, 0x00])
-            }
+            ResolvedType::Bool
+            | ResolvedType::Char
+            | ResolvedType::I32
+            | ResolvedType::U8
+            | ResolvedType::Function { .. } => self.output.extend([0x36, 0x02, 0x00]),
             ty if owned_vec(self.program, ty) => self.output.extend([0x37, 0x03, 0x00]),
             ty if crate::list_ops::is_list(ty) => self.output.extend([0x36, 0x02, 0x00]),
             ty if crate::cleanup::is_owned_bounded_box_type(ty) => {

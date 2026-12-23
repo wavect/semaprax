@@ -145,7 +145,10 @@ impl Sources {
                 [
                     read(repository, "src/cli_driver.rs"),
                     read(repository, "src/cli_driver/check_batch.rs"),
+                    read(repository, "src/cli_driver/declared_tests.rs"),
+                    read(repository, "src/cli_driver/declared_tests/boundary.rs"),
                     read(repository, "src/cli_driver/doc_examples.rs"),
+                    read(repository, "src/cli_driver/effect_comparison.rs"),
                     read(repository, "src/cli_driver/graph_batch.rs"),
                     read(repository, "src/cli_driver/help_dispatch.rs"),
                 ]
@@ -190,6 +193,7 @@ impl Sources {
                 read(repository, "src/cli_driver/lint/copies.rs"),
                 read(repository, "src/cli_driver/lint/effects.rs"),
                 read(repository, "src/cli_driver/lint/endless.rs"),
+                read(repository, "src/cli_driver/lint/measure.rs"),
                 read(repository, "src/cli_driver/lint/project.rs"),
                 read(repository, "src/cli_driver/lint/repair.rs"),
                 read(repository, "src/cli_driver/lint/repeats.rs"),
@@ -216,6 +220,10 @@ impl Sources {
                     read(
                         repository,
                         "src/cli_driver/source_execution/command_policy/policy_wasm.rs",
+                    ),
+                    read(
+                        repository,
+                        "src/cli_driver/source_execution/command_policy/recorded_case.rs",
                     ),
                     read(
                         repository,

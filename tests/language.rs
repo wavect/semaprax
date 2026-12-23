@@ -281,6 +281,8 @@ mod variant_members;
 mod variants_semantics;
 #[path = "language/vec_for_traversal.rs"]
 mod vec_for_traversal;
+#[path = "language/ownership_help.rs"]
+mod ownership_help;
 #[path = "language/verifier_hints.rs"]
 mod verifier_hints;
 #[path = "language/wasm_scalar_export_widen.rs"]

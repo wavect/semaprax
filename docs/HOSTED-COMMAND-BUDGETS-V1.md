@@ -32,10 +32,9 @@ printf abc | semaprax "$@" --native
 printf abc | semaprax "$@" --wasm
 ```
 
-On the interpreter the module may permit any part of the four command permits,
-so it can declare only those it uses. A grant beyond them gives it nothing. A
-module with another permit is refused with `SPX-F102`, which names the permit.
-`--native` and `--wasm` need all four permits and name the missing ones.
+The module may permit any part of the four command permits, so it can declare
+only those it uses, on every engine. A grant beyond them gives it nothing. A
+module with another permit is refused, and the refusal names the permit.
 
 A denied run exits 2, releases no output and prints the reason:
 
@@ -45,8 +44,10 @@ SEMAPRAX language command failed
 ```
 
 The second line names the effect and its limit, a minimum that was not met, or
-the publication limit, and never a path or data. A compiled run prints it only
-when its interpreter check refuses; otherwise it prints the first line alone.
+the publication limit, and never a path or data. A compiled program reports no
+reason itself. After it fails, the interpreter runs the same inputs once more,
+without releasing anything, to find it. The first line stands alone when the
+interpreter finds no denial, for example after a language failure.
 
 The two options must appear together on `run` for one source file.
 They select an explicit persistent `() -> bool` entry in place of
@@ -119,7 +120,8 @@ runtime counts. Admission failures use ordinary diagnostics.
   ceiling from the policy.
 - `backend` is `interpreter`, `native` or `wasm`. `interpreter_max_steps`
   gives the fuel for execution or a compiled run's hosted cross-check.
-  It is null for a compiled run without call scopes.
+  It is null for a compiled run without call scopes, which uses the
+  interpreter only to explain a failure.
 
 The report has `authority` equal to `none`. Every live run admits its own
 inputs afresh. A successful preview makes no claim about tool availability,

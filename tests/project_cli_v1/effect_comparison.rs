@@ -1,5 +1,6 @@
 //! `semaprax test <file> --against <file>` (docs/PROJECT-TEST-CASES-V1.md,
 //! "Compare two versions").
+use super::native_test::{NativeFixture, MANIFEST};
 use super::*;
 use serde_json::{json, Value};
 
@@ -164,6 +165,87 @@ fn effect_comparison_runs_every_declared_answer() {
     assert_eq!(found["only_after"], json!([ANN]));
 }
 
+const PROJECT_APP: &str = r#"module decimal.command;
+permit { fs.read, process.args.read, process.stderr.write, process.stdout.write }
+@id("decimal.command.show")
+fn show() -> bool uses { fs.read, process.args.read, process.stdout.write }
+{
+    let path = arg_utf8(0usize);
+    let text = file_read_text(path);
+    let view = string_as_str(text);
+    stdout_write(str_as_bytes(view)) > 0usize
+}
+@id("decimal.command.main")
+fn main() -> i64 uses { fs.read, process.args.read, process.stderr.write, process.stdout.write }
+{
+    if args_len() == 1usize {
+        if show() { 0 } else { 1 }
+    } else {
+        let usage = "nothing";
+        let view = string_as_str(usage);
+        let ignored = stderr_write(str_as_bytes(view));
+        1
+    }
+}
+"#;
+const PROJECT_TESTS: &str = r#"module decimal.tests;
+use function @id("decimal.command.show") from decimal.command as show;
+permit { fs.read, process.args.read, process.stdout.write }
+@id("decimal.tests.main") fn main() -> i64 { 0 }
+@id("decimal.tests.test_show")
+@given_args("app.spx")
+@given_file("app.spx", "declared")
+fn test_show() -> i64 uses { fs.read, process.args.read, process.stdout.write } { if show() { 0 } else { 1 } }
+"#;
+
+/// Two directories hold two versions of one Project. The changed function is
+/// in another module than its test.
+#[test]
+fn effect_comparison_takes_two_projects() {
+    let manifest = MANIFEST.replace("[dependencies]\nstd.int.decimal = \"=0.1.0\"\n\n", "");
+    let project =
+        |label: &str, app: &str| NativeFixture::with_project(label, &manifest, app, PROJECT_TESTS);
+    let before = project("against-before", PROJECT_APP);
+    let same = project("against-same", PROJECT_APP);
+    let after = project(
+        "against-after",
+        &PROJECT_APP.replace(
+            "    let path = arg_utf8(0usize);\n",
+            "    let count = args_len();\n    let path = arg_utf8(0usize);\n",
+        ),
+    );
+    let compare = |other: &NativeFixture, more: &[&str]| {
+        let other = other.root.to_str().unwrap();
+        let output = before.cli(&[&["test", ".", "--against", other, "--json"], more].concat());
+        let shown = format!("{}{}", stdout(&output), stderr(&output));
+        let report: Value = serde_json::from_slice(&output.stdout)
+            .unwrap_or_else(|error| panic!("{error}: {shown}"));
+        (output.status.code(), report)
+    };
+    let (code, report) = compare(&same, &[]);
+    assert_eq!(code, Some(0), "{report}");
+    assert_eq!(
+        report["counts"],
+        json!({ "agrees": 2, "differs": 0, "incomplete": 0 })
+    );
+    let (code, report) = compare(&after, &[]);
+    assert_eq!(code, Some(1), "{report}");
+    assert_eq!(report["counts"]["differs"], 1);
+    let row = &report["cases"][1];
+    assert_eq!(row["stable_id"], "decimal.tests.test_show");
+    assert_eq!(row["before"]["operation"], "arg_utf8");
+    assert_eq!(row["after"]["operation"], "args_len");
+    let allowed = row["allow"][0].as_str().unwrap();
+    assert_eq!(allowed, "decimal.tests.test_show:1:args_len:added");
+    let (code, report) = compare(&after, &["--allow", allowed]);
+    assert_eq!(code, Some(0), "{report}");
+
+    // A Project and a single file have no tests to pair.
+    let output = before.cli(&["test", ".", "--against", "app.spx"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(stderr(&output).contains("two Projects"));
+}
+
 #[test]
 fn effect_comparison_refuses_options_it_cannot_follow() {
     let before = source(ECHO, &[("ann", "Ann")]);
@@ -177,6 +259,6 @@ fn effect_comparison_refuses_options_it_cannot_follow() {
     for more in refused {
         let (code, text) = against(&before, &before, more);
         assert_eq!(code, Some(2), "{more:?}: {text}");
-        assert!(text.contains("--against <after.spx>"), "{text}");
+        assert!(text.contains("--against <after.spx|project>"), "{text}");
     }
 }

@@ -144,15 +144,16 @@ fn execution_boundary_actions_charge_case_and_projection_payloads_and_refuse_inv
             },
             lifecycle_id: DeclarationId::new("drop"),
             guard_flag: crate::cleanup::LivenessFlagId(0),
-            active_case: Some(VariantCaseGuard {
+            active_case: Some(Box::new(VariantCaseGuard {
                 storage: StorageId::Temporary(id.clone()),
                 variant: DeclarationId::new("variant"),
                 case: DeclarationId::new("case"),
-            }),
+            })),
         });
     let action = &item.execution_boundaries[0].finalize_in_order[0];
     let expected = 2 * id.owned_allocation_bytes().unwrap()
         + action.source.projections.capacity() * std::mem::size_of::<DeclarationId>()
+        + std::mem::size_of::<VariantCaseGuard>()
         + "fielddropvariantcase".len();
     assert_eq!(
         crate::private_capacity_contract::cleanup_plan_owned_capacity(&plan).unwrap() - before,

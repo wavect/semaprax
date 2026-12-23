@@ -80,7 +80,7 @@ The complete emitted program must satisfy all of these conditions:
 
 The body of a selected export, and any function it calls, may match on a scalar.
 It may also build, match and unwrap with `?` an `Option` or `Result` whose
-arguments are `i64` or `bool`:
+arguments are Copy scalars:
 
 ```text
 @id("shop.part")
@@ -92,7 +92,9 @@ fn part(value: i64) -> i64
 
 An internal function such as `half` may take and return such a value. The selected
 export itself may not. Neither appears in the manifest or the bindings. This holds
-with and without records in the program, but not beside a generic owned record.
+with and without records in the program, but not beside a generic owned record. A `usize`
+argument follows the rule for a `usize` value: the program must use a
+[numeric conversion](INTEGER-NUMERIC-PROFILE-V2.md).
 
 ### Records and classes inside a body
 

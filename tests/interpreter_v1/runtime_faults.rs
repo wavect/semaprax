@@ -181,4 +181,26 @@ fn native_run_locates_by_replay_only_without_effects() {
         error.contains("a program with effects is not replayed") && !error.contains("  fault: "),
         "{error}"
     );
+
+    // A replay has the interpreter's bounds: the native run already ended.
+    for (body, note) in [
+        (
+            "let mut left = 9; for i in 0..400000 { left = i - 399999; } 7 / left",
+            "  help: a replay of 1000000 steps did not reach the failure; `semaprax run <file> --max-steps N` reports the expression\n",
+        ),
+        (
+            "let packet = Packet { name: bytes_zeroed(2usize), count: 1 }; let moved = packet with { count: 0 }; 7 / moved.count",
+            "  the interpreter cannot replay this program, so its place is unknown\n",
+        ),
+    ] {
+        let path = write_temp(&format!(
+            "{HEAD}@id(\"fault.packet\") record Packet {{ @id(\"fault.packet.name\") name: Bytes, @id(\"fault.packet.count\") count: i64 }}\n@id(\"app.main\") fn main() -> i64 {{ {body} }}\n"
+        ));
+        let (exit, output, error) = cli(&["run", path.to_str().unwrap(), "--native"]);
+        assert_eq!((exit, output.as_str()), (71, ""), "{error}");
+        assert_eq!(
+            error.replace("\r\n", "\n"),
+            format!("SEMAPRAX checked arithmetic failure: invalid division\n{note}")
+        );
+    }
 }

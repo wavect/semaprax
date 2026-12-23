@@ -7,6 +7,23 @@ fn generic_collections_all_scalars_execute_on_every_engine() {
         run_profile(mode);
     }
 }
+#[test]
+fn generic_collections_grow_in_a_loop_on_every_engine() {
+    run_source_value(
+        r#"module test.generic_collection_loop;
+@id("body.items") fn items<T>(xs:own Vec<T>,x:T,n:i64)->i64 {
+ let mut all=xs; let mut i=0;
+ while i<n { all=vec_push<T>(all,x); i+=1; }
+ vec_len<T>(all) as i64
+}
+@id("app.main") fn main()->i64 {
+ items<char>(vec_with_capacity<char>(4usize),'a',3)+items<bool>(vec_with_capacity<bool>(4usize),true,4)
+}
+"#,
+        7,
+    );
+}
+
 fn run_profile(mode: u32) {
     let mut source = String::from(
         r#"module test.generic_collections_runtime;

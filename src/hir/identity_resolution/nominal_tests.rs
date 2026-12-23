@@ -108,8 +108,8 @@ fn nominal_full_constructor_refuses_at_every_actual_acquisition_and_releases_all
     // Preserve the original inadmitted fixture as its complete negative control.
     let rejected = crate::check(&nested, "nominal-shared.spx").unwrap_err();
     let expected = [
-        ("SPX-T223", "generic copy type `Option` accepts only direct `i64` or `bool` arguments", 65, 87, 2, 43),
-        ("SPX-T223", "generic copy type `Option` accepts only direct `i64` or `bool` arguments", 411, 433, 12, 52),
+        ("SPX-T223", "generic copy type `Option` accepts only direct Copy scalar arguments", 65, 87, 2, 43),
+        ("SPX-T223", "generic copy type `Option` accepts only direct Copy scalar arguments", 411, 433, 12, 52),
         ("SPX-T215", "case field `Choice::Left.x` must have a direct admitted Copy scalar or an in-scope variant type parameter in Copy Variants v1", 411, 433, 12, 52),
     ].map(|(code, message, start, end, line, column)| {
         Diagnostic::error(code, message, crate::ast::Span { start, end, line, column })

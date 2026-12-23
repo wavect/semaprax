@@ -160,6 +160,29 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                             ty: ResolvedType::Usize,
                         }
                     }
+                    Operation::ClockRead => {
+                        if !matches!(
+                            self.output_profile,
+                            NativeOutputProfile::SourceCommand
+                                | NativeOutputProfile::DeclaredInputs
+                                | NativeOutputProfile::LineCommandIo
+                                | NativeOutputProfile::BudgetedLine(_)
+                                | NativeOutputProfile::PolicyLine(..)
+                        ) {
+                            return Err(backend_error(
+                                "clock_read is outside this native command profile",
+                            ));
+                        }
+                        let temporary = self.temporary(&ResolvedType::I64)?;
+                        self.line(&format!(
+                            "spx_status = spx_host_clock_read_v1(spx_ctx, &{temporary});"
+                        ));
+                        self.emit_operation_failure_check()?;
+                        CValue {
+                            code: temporary,
+                            ty: ResolvedType::I64,
+                        }
+                    }
                     Operation::ArgUtf8 => {
                         let [argument] = call.args.as_slice() else {
                             return Err(backend_error("arg_utf8 arity disagrees with HIR"));

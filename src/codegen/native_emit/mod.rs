@@ -768,21 +768,31 @@ fn emit_aggregate_declarations_for_profile(
             .expect("writing to a string cannot fail");
     }
     output.push('\n');
-    read_snapshot::emit_independent_variants(output, program, resource_abi, &variants)?;
     let mut visiting = BTreeSet::new();
     let mut emitted = BTreeSet::new();
+    read_snapshot::emit_independent_variants(
+        output,
+        program,
+        resource_abi,
+        &variants,
+        &records,
+        &mut emitted,
+    )?;
     for record in &records {
         emit_record_declaration(
             output,
             program,
             resource_abi,
-            record_layouts,
+            (record_layouts, variant_layouts),
             &record.instance,
             &mut visiting,
             &mut emitted,
         )?;
     }
-    for variant in variants.iter().filter(|variant| variant.has_payload()) {
+    for variant in variants
+        .iter()
+        .filter(|variant| !emitted.contains(&variant.instance))
+    {
         if profile == NativeOutputProfile::SelectedPartition
             && crate::iterator_ops::is_step(&variant.instance)
             && crate::iterator_ops::element(&variant.instance) == Some(&ResolvedType::Bytes)
@@ -801,7 +811,7 @@ fn emit_record_declaration(
     output: &mut impl COutput,
     program: &ResolvedProgram,
     resource_abi: &native_resource::NativeResourceAbi,
-    layouts: &AggregateLayoutCache,
+    layouts: (&AggregateLayoutCache, &VariantLayoutCache),
     instance: &ResolvedType,
     visiting: &mut BTreeSet<ResolvedType>,
     emitted: &mut BTreeSet<ResolvedType>,
@@ -815,19 +825,41 @@ fn emit_record_declaration(
             instance.identity_key()
         )));
     }
-    let layout = layouts.layout(instance)?.clone();
+    let layout = layouts.0.layout(instance)?.clone();
     layout.validate(program)?;
     for field in &layout.fields {
-        if record_declaration_id(program, &field.ty)?.is_some() {
-            emit_record_declaration(
-                output,
-                program,
-                resource_abi,
-                layouts,
-                &field.ty,
-                visiting,
-                emitted,
-            )?;
+        let carrier = (field.value_kind
+            == crate::aggregate_layout::AggregateFieldValueKind::Aggregate
+            && variant_declaration_id(program, &field.ty)?.is_some()
+            && !emitted.contains(&field.ty))
+        .then(|| layouts.1.layout(&field.ty))
+        .transpose()?;
+        // C needs the records of a payload before the variant, and that before
+        // the record that holds it.
+        let held = carrier.map_or_else(
+            || vec![&field.ty],
+            |carrier| {
+                let cases = carrier.cases.iter();
+                cases
+                    .flat_map(|case| case.fields.iter().map(|field| &field.ty))
+                    .collect()
+            },
+        );
+        for ty in held {
+            if record_declaration_id(program, ty)?.is_some() {
+                emit_record_declaration(
+                    output,
+                    program,
+                    resource_abi,
+                    layouts,
+                    ty,
+                    visiting,
+                    emitted,
+                )?;
+            }
+        }
+        if let Some(carrier) = carrier.filter(|carrier| emitted.insert(carrier.instance.clone())) {
+            emit_variant_declaration(output, program, resource_abi, carrier)?;
         }
     }
 

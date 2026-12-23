@@ -35,12 +35,14 @@ const BASE: &str = r#"module till.base;
     @id("till.state.open") Open { @id("till.state.open.coin") coin: Coin, @id("till.state.open.sum") sum: i64, },
     @id("till.state.done") Done,
 }
+@id("till.purse") record Purse { @id("till.purse.cash") cash: Option<i64>, @id("till.purse.owed") owed: Result<u8, bool>, }
 @id("till.none") fn none() -> i64 { 0 }
 "#;
 
 const APP: &str = r#"module till.app;
 use type @id("till.coin") from till.base as Money;
 use type @id("till.other") from till.base as Other;
+use type @id("till.purse") from till.base as Purse;
 use type @id("till.state") from till.base as State;
 use type @id("till.till") from till.base as Till;
 @id("till.vip") class Vip : Till {
@@ -54,6 +56,10 @@ use type @id("till.till") from till.base as Till;
 @id("till.paid") fn paid(price: i64) -> i64 {
     let state = State::Open { coin: Money { value: price, weight: 1 }, sum: 2 };
     match state { State::Open { coin, sum } => coin.value + sum, State::Done {} => 0, }
+}
+@id("till.held") fn held(price: i64) -> i64 {
+    let purse = Purse { cash: Option<i64>::Some { value: price }, owed: Result<u8, bool>::Err { error: true } };
+    match purse.cash { Option::Some { value } => value, Option::None {} => 0, }
 }
 @id("till.main") fn main() -> i64 { total(1) }
 "#;
@@ -555,12 +561,56 @@ fn every_shape_validator_refuses_an_altered_record_or_variant() {
     });
 }
 
+/// A member that is an `Option` or `Result` keeps its exact type.
+#[test]
+fn every_shape_validator_refuses_an_altered_outcome_member() {
+    let members: [(&str, fn(&mut Vec<ResolvedFieldDeclaration>)); 7] = [
+        ("other argument", |fields| {
+            outcome(&mut fields[0].ty).1[0] = ResolvedType::Bool;
+        }),
+        ("narrower argument", |fields| {
+            outcome(&mut fields[1].ty).1[0] = ResolvedType::I32;
+        }),
+        ("exchanged arguments", |fields| {
+            outcome(&mut fields[1].ty).1.swap(0, 1);
+        }),
+        ("missing argument", |fields| {
+            outcome(&mut fields[1].ty).1.pop();
+        }),
+        ("other type", |fields| {
+            *outcome(&mut fields[0].ty).0 = DeclarationId::new("till.state");
+        }),
+        ("payload alone", |fields| fields[0].ty = ResolvedType::I64),
+        ("exchanged members", |fields| {
+            let first = fields[0].ty.clone();
+            fields[0].ty = fields[1].ty.clone();
+            fields[1].ty = first;
+        }),
+    ];
+    for (case, edit) in members {
+        refuse_data("till.purse", case, |declaration| {
+            data_members(declaration, edit);
+        });
+    }
+}
+
+fn outcome(ty: &mut ResolvedType) -> (&mut DeclarationId, &mut Vec<ResolvedType>) {
+    let ResolvedType::Nominal {
+        declaration,
+        arguments,
+    } = ty
+    else {
+        panic!("outcome")
+    };
+    (declaration, arguments)
+}
+
 /// One side alone: the importer states another shape than the declaring module.
 #[test]
 fn the_signature_validator_refuses_another_imported_shape() {
     let programs = parsed(APP);
     let authored = index_authored(&programs).unwrap();
-    for id in ["till.coin", "till.state"] {
+    for id in ["till.coin", "till.purse", "till.state"] {
         let mut graph = resolved(&programs);
         let mut modules = graph.iter_mut();
         let app = modules.find(|(module, _)| module == "till.app").unwrap();

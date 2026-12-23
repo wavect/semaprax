@@ -63,6 +63,8 @@ pub(crate) struct TestSelection {
 
 #[derive(Debug, Eq, PartialEq, Clone, Copy)]
 pub(crate) struct NativeTestLimits {
+    /// Run tests on declared inputs as Core Wasm instead of native programs.
+    pub(crate) wasm: bool,
     pub(crate) collection_record_pure: bool,
     pub(crate) diagnostic_timing: bool,
     pub(crate) timeout_ms: u64,
@@ -332,9 +334,9 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
                 let value = option_value(args, index, command, argument)?;
                 if !matches!(
                     value,
-                    "native" | "interpreter" | "native-collection-record-pure.v1"
+                    "native" | "wasm" | "interpreter" | "native-collection-record-pure.v1"
                 ) {
-                    eprintln!("test option `--target` requires native or interpreter");
+                    eprintln!("test option `--target` requires native, wasm or interpreter");
                     return Err(2);
                 }
                 target = Some(value.to_owned());
@@ -539,14 +541,14 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
     }
     let native_test = if matches!(
         target.as_deref(),
-        Some("native" | "native-collection-record-pure.v1")
+        Some("native" | "wasm" | "native-collection-record-pure.v1")
     ) {
         if max_steps.is_some() || max_bytes.is_some() {
             eprintln!("native test cannot use interpreter --max-steps or --max-bytes");
             return Err(2);
         }
-        if native_timing && target.as_deref() == Some("native-collection-record-pure.v1") {
-            eprintln!("native-collection-record-pure.v1 does not admit diagnostic timing");
+        if native_timing && target.as_deref() != Some("native") {
+            eprintln!("only `--target native` admits diagnostic timing");
             return Err(2);
         }
         if native_timing && !json {
@@ -560,6 +562,7 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
             return Err(2);
         }
         Some(NativeTestLimits {
+            wasm: target.as_deref() == Some("wasm"),
             collection_record_pure: target.as_deref() == Some("native-collection-record-pure.v1"),
             diagnostic_timing: native_timing,
             timeout_ms,
@@ -638,7 +641,7 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
             || max_bytes.is_some()
             || native_test.is_some_and(|limits| limits.collection_record_pure))
     {
-        eprintln!("test <file.spx> combines only with --json, --summary, --max-steps, and --target native with its limits");
+        eprintln!("test <file.spx> combines only with --json, --summary, --max-steps, and --target native or wasm with its limits");
         return Err(2);
     }
     Ok(ExecutionOptions {
@@ -917,6 +920,7 @@ mod tests {
         assert_eq!(
             options.native_test,
             Some(NativeTestLimits {
+                wasm: false,
                 collection_record_pure: false,
                 diagnostic_timing: false,
                 timeout_ms: 25,
@@ -928,6 +932,7 @@ mod tests {
                 .unwrap()
                 .native_test,
             Some(NativeTestLimits {
+                wasm: false,
                 collection_record_pure: false,
                 diagnostic_timing: false,
                 timeout_ms: 10_000,
@@ -939,7 +944,7 @@ mod tests {
             &["--target", "native", "--max-bytes", "10"][..],
             &["--native-timeout-ms", "10"][..],
             &["--target", "native", "--target", "native"][..],
-            &["--target", "wasm"][..],
+            &["--target", "web"][..],
             &["--target", "native", "--native-timeout-ms", "0"][..],
             &["--target", "native", "--native-timeout-ms", "600001"][..],
             &["--target", "native", "--native-max-output-bytes", "1048577"][..],

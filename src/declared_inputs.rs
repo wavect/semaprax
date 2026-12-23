@@ -2,8 +2,8 @@
 //! (`docs/PROJECT-TEST-CASES-V1.md`, "Declared inputs").
 //!
 //! The declared answers are the whole world of the test. No provider here, and
-//! no line of the generated C, can reach the operating system's files,
-//! environment, stdin or arguments. A path the test did not declare fails the
+//! no line of the generated C and no import of the generated WebAssembly, can
+//! reach the operating system's files, environment, stdin or arguments. A path the test did not declare fails the
 //! test by name, and writes are kept in memory for the `@expect_…` checks.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -31,6 +31,7 @@ const STDERR: &str = crate::command_io_ops::STDERR_WRITE_EFFECT;
 const ENVIRONMENT: &str = crate::environment_ops::EFFECT;
 const FILE_READ: &str = crate::filesystem_ops::READ_EFFECT;
 const FILE_WRITE: &str = crate::filesystem_ops::WRITE_EFFECT;
+const CLOCK: &str = crate::clock_ops::EFFECT;
 const EFFECTS: [&str; 7] = [
     ARGUMENTS,
     STDIN,
@@ -48,6 +49,8 @@ pub struct DeclaredInputs {
     pub(crate) environment: BTreeMap<String, String>,
     pub(crate) stdin: Option<String>,
     pub(crate) arguments: Option<Vec<String>>,
+    /// What `clock_read` returns, see [`Self::supply_clock`].
+    pub(crate) clock_ms: Option<i64>,
     stdout: Option<String>,
     stderr: Option<String>,
     written: BTreeMap<String, String>,
@@ -60,9 +63,15 @@ pub(crate) fn rule_error(span: Span, message: impl Into<String>) -> Diagnostic {
 impl DeclaredInputs {
     /// Check the attributes of `function` against its shape and its `uses`
     /// set. A function without attributes declares nothing, which is only
-    /// sound while it reads nothing.
-    pub(crate) fn of(function: &Function) -> Result<Self, Diagnostic> {
+    /// sound while it reads nothing. `clock_ms` is the runner's time for a
+    /// test that uses `clock.read`; without one, such a test is refused.
+    pub(crate) fn of(function: &Function, clock_ms: Option<i64>) -> Result<Self, Diagnostic> {
         let mut inputs = Self::default();
+        if let Some(time) = clock_ms.filter(|_| function.effects.iter().any(|used| used == CLOCK)) {
+            inputs
+                .supply_clock(time)
+                .map_err(|message| rule_error(function.name_span, message))?;
+        }
         let items = function
             .test_inputs()
             .map_or(&[][..], |declared| &declared.items);
@@ -173,11 +182,9 @@ impl DeclaredInputs {
                 }));
             }
         }
-        if let Some(other) = function
-            .effects
-            .iter()
-            .find(|effect| !EFFECTS.contains(&effect.as_str()))
-        {
+        if let Some(other) = function.effects.iter().find(|effect| {
+            !EFFECTS.contains(&effect.as_str()) && !(*effect == CLOCK && inputs.clock_ms.is_some())
+        }) {
             return Err(rule_error(
                 function.name_span,
                 format!("a test cannot declare answers for `{other}`"),
@@ -187,6 +194,13 @@ impl DeclaredInputs {
             ));
         }
         Ok(inputs)
+    }
+
+    /// Fix the time that `clock_read` returns in this test, in milliseconds
+    /// since 1970. An attribute that declares the time calls this too.
+    pub(crate) fn supply_clock(&mut self, time: i64) -> Result<(), String> {
+        self.clock_ms = Some(crate::clock_ops::bounded(time)?);
+        Ok(())
     }
 
     fn within_limits(&self, function: &Function) -> Result<(), Diagnostic> {
@@ -325,7 +339,7 @@ pub enum TestOutcome {
     },
     FuelExhausted,
     CallDepthExceeded,
-    /// The native process ended without a report.
+    /// The compiled test ended without a report.
     Stopped(String),
 }
 
@@ -352,7 +366,7 @@ impl TestOutcome {
             }
             Self::FuelExhausted => "exceeded its step budget".to_owned(),
             Self::CallDepthExceeded => "exceeded the call-depth bound".to_owned(),
-            Self::Stopped(detail) => format!("the native test stopped: {detail}"),
+            Self::Stopped(detail) => format!("the compiled test stopped: {detail}"),
         }
     }
 }
@@ -366,7 +380,28 @@ pub fn declares(program: &Program) -> bool {
 }
 
 /// The `test_` cases of `program`, after its `main` when `with_main`.
+///
+/// A test that uses `clock.read` is refused, because nothing supplies a time.
 pub fn tests(program: &Program, with_main: bool) -> Result<Vec<DeclaredTest>, Vec<Diagnostic>> {
+    select(program, with_main, None)
+}
+
+/// [`tests`] at a fixed time: `clock_read` returns `clock_ms`, milliseconds
+/// since 1970, in every test that uses `clock.read`, on both engines. The
+/// real clock is never read.
+pub fn tests_at(
+    program: &Program,
+    with_main: bool,
+    clock_ms: i64,
+) -> Result<Vec<DeclaredTest>, Vec<Diagnostic>> {
+    select(program, with_main, Some(clock_ms))
+}
+
+fn select(
+    program: &Program,
+    with_main: bool,
+    clock_ms: Option<i64>,
+) -> Result<Vec<DeclaredTest>, Vec<Diagnostic>> {
     let main = program
         .functions
         .iter()
@@ -375,7 +410,7 @@ pub fn tests(program: &Program, with_main: bool) -> Result<Vec<DeclaredTest>, Ve
     let mut errors = Vec::new();
     let mut tests = Vec::new();
     for function in main.chain(cases) {
-        match DeclaredInputs::of(function) {
+        match DeclaredInputs::of(function, clock_ms) {
             Ok(inputs) => tests.push(DeclaredTest {
                 stable_id: function.stable_id.clone(),
                 name: function.name.clone(),
@@ -406,6 +441,7 @@ fn admit(program: &ResolvedProgram) -> Result<(), Diagnostic> {
                 if !matches!(
                     call.operation,
                     Operation::ArgsLen
+                        | Operation::ClockRead
                         | Operation::ArgUtf8
                         | Operation::StdinRead
                         | Operation::StdoutAppend
@@ -521,6 +557,7 @@ pub fn interpret(
                     test.inputs.stdin.as_deref().unwrap_or_default().as_bytes(),
                     Some(environment),
                     &mut files,
+                    test.inputs.clock_ms,
                     max_steps,
                 )
             })
@@ -559,17 +596,54 @@ fn guard(message: String) -> Diagnostic {
     Diagnostic::io("SPX-F105", message)
 }
 
+fn identity(program: &ResolvedProgram, test: &DeclaredTest) -> Result<DeclarationId, Diagnostic> {
+    let mut functions = program.functions.iter().map(|function| &function.id);
+    functions
+        .find(|id| id.as_str() == test.stable_id)
+        .cloned()
+        .ok_or_else(|| guard(format!("test `{}` is not in the program", test.stable_id)))
+}
+
+/// Emit a Core Wasm module that runs `test` on its declared inputs, which are
+/// its data segments. [`wasm_runner`] prints the report [`compiled_run`] reads.
+pub fn emit_wasm(program: &ResolvedProgram, test: &DeclaredTest) -> Result<Vec<u8>, Diagnostic> {
+    admit(program)?;
+    for (used, what) in [
+        (
+            crate::list_ops::resolved_program_uses_list(program),
+            "`List`",
+        ),
+        (crate::wasm::program_uses_box(program), "`Box`"),
+        (crate::wasm::program_uses_vec(program), "`Vec`"),
+    ] {
+        if used {
+            return Err(Diagnostic::io(
+                "SPX-F118",
+                format!("`semaprax test --target wasm` does not cover {what}"),
+            )
+            .with_help("run these tests with `--target native` or on the interpreter"));
+        }
+    }
+    let id = identity(program, test)?;
+    // The lowering reserves its scratch locals by permit.
+    let mut program = program.clone();
+    program.permits = EFFECTS.map(str::to_owned).to_vec();
+    program.permits.sort();
+    crate::wasm::emit_declared_test(&program, &id, &test.inputs)
+}
+
+/// The JavaScript that runs a module from [`emit_wasm`]. It takes the module's
+/// path as its argument. The byte, text and collection runtime is the browser
+/// package's; the runner has no import for a host input.
+pub fn wasm_runner() -> String {
+    crate::wasm::declared_io::runner()
+}
+
 /// Emit a program whose `main` runs `test` on its declared inputs and prints
-/// the report [`native_run`] reads.
+/// the report [`compiled_run`] reads.
 pub fn emit_native(program: &ResolvedProgram, test: &DeclaredTest) -> Result<String, Diagnostic> {
     admit(program)?;
-    let id = program
-        .functions
-        .iter()
-        .map(|function| &function.id)
-        .find(|id: &&DeclarationId| id.as_str() == test.stable_id)
-        .ok_or_else(|| guard(format!("test `{}` is not in the program", test.stable_id)))?
-        .clone();
+    let id = identity(program, test)?;
     let mut program = std::borrow::Cow::Borrowed(program);
     if program.entrypoint != id {
         program.to_mut().entrypoint = id;
@@ -577,9 +651,9 @@ pub fn emit_native(program: &ResolvedProgram, test: &DeclaredTest) -> Result<Str
     crate::codegen::emit_hir_c_with_declared_inputs(&program, &test.inputs)
 }
 
-/// Read the report of a program from [`emit_native`]. `ending` describes how
+/// Read the report of a test from [`emit_native`] or [`emit_wasm`]. `ending` describes how
 /// the process ended when it printed no complete report.
-pub fn native_run(report: &[u8], ending: &str) -> TestRun {
+pub fn compiled_run(report: &[u8], ending: &str) -> TestRun {
     parse_report(report).unwrap_or_else(|| TestRun {
         outcome: TestOutcome::Stopped(ending.to_owned()),
         stdout: Vec::new(),
@@ -604,6 +678,27 @@ fn parse_report(report: &[u8]) -> Option<TestRun> {
                 outcome = Some(TestOutcome::Undeclared(
                     String::from_utf8_lossy(&hex(path)?).into_owned(),
                 ))
+            }
+            // Wasm gives the statuses of its globals, then of the call depth.
+            ["status", numbers @ ..] => {
+                let numbers: Vec<i32> = numbers.iter().flat_map(|text| text.parse()).collect();
+                let [status, depth, markers @ ..] = numbers.as_slice() else {
+                    return None;
+                };
+                let markers = <[i32; 4]>::try_from(markers).ok()?.map(|code| code as u32);
+                outcome = Some(if *depth != 0 {
+                    TestOutcome::CallDepthExceeded
+                } else {
+                    let (domain, code) = crate::wasm::declared_io::failure(*status, markers)?;
+                    TestOutcome::LanguageFailure {
+                        domain: domain.to_owned(),
+                        code,
+                    }
+                })
+            }
+            // Native reports the call depth as a status, the interpreter apart.
+            ["failed", crate::codegen::CALL_DEPTH_STATUS_DOMAIN, _] => {
+                outcome = Some(TestOutcome::CallDepthExceeded)
             }
             ["failed", domain, code] => {
                 outcome = Some(TestOutcome::LanguageFailure {

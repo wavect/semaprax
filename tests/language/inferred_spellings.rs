@@ -309,7 +309,10 @@ fn an_element_move_out_of_range_fails_alike_on_every_engine() {
         ("v[3] = v[0];", index),
         ("v[3] = v[0] / zero;", division),
     ] {
-        let source = module("", &format!("let zero = 0; let mut v = [1, 2, 3]; {write} 0"));
+        let source = module(
+            "",
+            &format!("let zero = 0; let mut v = [1, 2, 3]; {write} 0"),
+        );
         let canonical = explicit(&source);
         for source in [&source, &canonical] {
             for native in [false, true] {

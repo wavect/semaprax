@@ -91,7 +91,7 @@ fn run_native(source: &str, stem: &str) -> Option<(bool, String, String)> {
 
 /// Runs `semaprax_main` of the module's Wasm bytes in Node; the printed
 /// result, or `contract-failure` when the contract import fired.
-fn run_wasm(source: &str, stem: &str) -> Option<String> {
+pub(super) fn run_wasm(source: &str, stem: &str) -> Option<String> {
     crate::probes::checked_scalar_wasm(source, stem, "vareq-wasm.spx")
 }
 

@@ -20,14 +20,8 @@ pub(in super::super) fn write_function(
         .test_inputs()
         .map_or(&[][..], |inputs| &inputs.items)
     {
-        write!(output, "@{}(", input.kind.name()).unwrap();
-        for (index, value) in input.values.iter().enumerate() {
-            if index != 0 {
-                output.write_str(", ").unwrap();
-            }
-            literals::write_text_literal(output, value, false);
-        }
-        writeln!(output, ")").unwrap();
+        write_test_input(output, input);
+        writeln!(output).unwrap();
         write_indent(output, depth);
     }
     write!(output, "fn {}", function.name).unwrap();

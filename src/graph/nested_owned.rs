@@ -9,6 +9,8 @@ use crate::cleanup_plan::{
 use crate::diagnostic::Diagnostic;
 use crate::hir::{PlaceProjection, ResolvedFunction, ResolvedProgram};
 
+pub(super) use super::retained_authority::RetainedAuthority;
+
 pub(super) fn nested_cleanup_graph_schema<'a>(
     program: Option<&ResolvedProgram>,
     functions: impl IntoIterator<Item = &'a ResolvedFunction>,
@@ -316,10 +318,11 @@ pub(super) fn pre_filesystem_schema_from_parts_with_renewal_authority(
     function_templates: &(impl crate::hir::items::ItemSource<crate::hir::ResolvedFunctionTemplate>
           + ?Sized),
     function_instances: &[crate::hir::ResolvedFunctionInstance],
-    renewal_authority: Option<&dyn Fn(&ResolvedFunction) -> bool>,
+    renewal_authority: Option<&dyn RetainedAuthority>,
 ) -> Result<&'static str, Diagnostic> {
+    let program = renewal_authority.and_then(RetainedAuthority::program);
     let iterator_schema = iterator_loop_schema(
-        None,
+        program,
         renewal_authority,
         functions
             .iter()
@@ -354,7 +357,7 @@ pub(super) fn pre_filesystem_schema_from_parts_with_renewal_authority(
         // projection version for the iterator facts, never a bypass for the
         // retained cleanup evidence.
         select_schema(
-            None,
+            program,
             functions
                 .iter()
                 .chain(function_instances.iter().map(|instance| &instance.function)),
@@ -390,7 +393,7 @@ pub(super) fn pre_filesystem_schema_from_parts_with_renewal_authority(
         return Ok("semaprax.graph.v36");
     }
     let schema = select_schema(
-        None,
+        program,
         functions
             .iter()
             .chain(function_instances.iter().map(|instance| &instance.function)),
@@ -892,7 +895,7 @@ pub(super) fn reject_nested_native_flags(
 
 fn iterator_loop_schema<'a>(
     program: Option<&ResolvedProgram>,
-    renewal_authority: Option<&dyn Fn(&ResolvedFunction) -> bool>,
+    renewal_authority: Option<&dyn RetainedAuthority>,
     functions: impl IntoIterator<Item = &'a ResolvedFunction>,
     templates: &(impl crate::hir::items::ItemSource<crate::hir::ResolvedFunctionTemplate> + ?Sized),
 ) -> Result<&'static str, Diagnostic> {
@@ -902,7 +905,8 @@ fn iterator_loop_schema<'a>(
     let mut has_renewal = templates
         .iter()
         .any(crate::hir::iterator_loop::template_requires_renewal);
-    let mut lexical_replayed = false;
+    // The program of an authority is already validated as a whole.
+    let mut lexical_replayed = renewal_authority.is_some_and(|held| held.program().is_some());
     for function in functions {
         let lexical_overlay =
             authenticate_lexical_overlay(program, function, &mut lexical_replayed)?;
@@ -943,7 +947,7 @@ fn iterator_loop_schema<'a>(
             || {
                 renewal_authority.map_or_else(
                     || crate::hir::vec_loop_renewal::requires(function),
-                    |authority| authority(function),
+                    |authority| authority.renews(function),
                 )
             },
             |program| crate::hir::vec_loop_renewal::requires_in(program, function),

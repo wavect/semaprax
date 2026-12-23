@@ -316,6 +316,11 @@ pub(super) fn workspace_compiler_prelude_for_stream_data_collections(
 ) -> Result<(DeclarationIndex, Vec<ResolvedTypeDeclaration>), Diagnostic> {
     workspace_compiler_prelude_selected(true, false, false, false, true, false, true)
 }
+/// Nothing is selected by use, so an unused declaration is present too.
+pub(super) fn workspace_compiler_prelude_for_every_declaration(
+) -> Result<(DeclarationIndex, Vec<ResolvedTypeDeclaration>), Diagnostic> {
+    workspace_compiler_prelude_selected(true, true, true, true, true, true, true)
+}
 fn workspace_compiler_prelude_selected(
     include_vec: bool,
     include_box: bool,

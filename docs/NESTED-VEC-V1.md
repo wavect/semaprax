@@ -69,6 +69,9 @@ rules as `Vec<string>`.
   ([Owned Leaf Collections v1](OWNED-LEAF-COLLECTIONS-V1.md)). `vec_push` and
   `vec_replace` consume the row. Dropping, clearing or replacing settles each
   row exactly once.
+- `vec_into_iter` moves the rows into the iterator. The row of a pass belongs to
+  its binding. `break`, `return`, a failure and an unused iterator release every
+  row that was not visited, exactly once.
 - `vec_cell` and `vec_row_len` borrow the named outer vector for the call. They
   copy one scalar or one length and never clone, allocate or renew an owner.
   The row bound is checked before the column bound.

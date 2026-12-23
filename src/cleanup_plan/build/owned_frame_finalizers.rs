@@ -9,19 +9,18 @@ pub(crate) fn canonical_finalizers_for(
     metadata: impl Fn(LivenessFlagId) -> (CleanupPlace, DeclarationId),
     included: impl Fn(&CleanupPlace) -> bool,
 ) -> Vec<FinalizeAction> {
-    live_order
-        .iter()
-        .rev()
-        .filter_map(|flag| {
-            let (place, lifecycle) = metadata(*flag);
-            included(&place).then(|| FinalizeAction {
-                source: place,
-                lifecycle_id: lifecycle,
-                guard_flag: *flag,
-                active_case: None,
-            })
+    // Almost every leaf is included, so growth by doubling would only waste.
+    let mut actions = Vec::with_capacity(live_order.len());
+    actions.extend(live_order.iter().rev().filter_map(|flag| {
+        let (place, lifecycle) = metadata(*flag);
+        included(&place).then(|| FinalizeAction {
+            source: place,
+            lifecycle_id: lifecycle,
+            guard_flag: *flag,
+            active_case: None,
         })
-        .collect()
+    }));
+    actions
 }
 
 /// The ordinary builder's conditional append order, shared without sorting
@@ -42,11 +41,11 @@ pub(crate) fn canonical_conditional_finalizers_for(
                     source: place,
                     lifecycle_id: lifecycle,
                     guard_flag: *flag,
-                    active_case: Some(VariantCaseGuard {
+                    active_case: Some(Box::new(VariantCaseGuard {
                         storage: root.storage.clone(),
                         variant: variant.clone(),
                         case: case.clone(),
-                    }),
+                    })),
                 });
             }
         }

@@ -1,0 +1,1950 @@
+{
+ "compiler": {
+  "commit": "af7edf325",
+  "profile": "release, opt-level 3, 16 codegen units, no LTO",
+  "sha256": "f5c7308024024a2111606d10dde376517d87b2c1fd5714cc3b203bed947ce5c0"
+ },
+ "host": {
+  "clang": "Apple clang version 21.0.0 (clang-2100.1.1.101)",
+  "cpu_count": 11,
+  "machine": "arm64",
+  "node": "v24.15.0",
+  "platform": "macOS-26.5.1-arm64-arm-64bit-Mach-O"
+ },
+ "programs": {
+  "agent-programs-v1/insertion_sort": {
+   "answer": "845416",
+   "load_average": [
+    9.76,
+    7.41,
+    7.03
+   ],
+   "load_average_after": [
+    8.64,
+    7.27,
+    6.98
+   ],
+   "native_instructions": 550356683,
+   "source_sha256": "29d24beb8bc8480790d28fe370d13bb05657bc9b7ab08ce930fd487c54bf31ca",
+   "stages": {
+    "check": {
+     "cpu_ms": 70.735,
+     "peak_bytes": 29360128,
+     "wall_ms": 74.147,
+     "wall_samples_ms": [
+      250.404,
+      70.576,
+      74.147
+     ]
+    },
+    "interpreter_run": {
+     "cpu_ms": 3367.485,
+     "peak_bytes": 29671424,
+     "wall_ms": 3506.83,
+     "wall_samples_ms": [
+      3506.83,
+      3777.551,
+      3382.063
+     ]
+    },
+    "native_build": {
+     "cpu_ms": 173.141,
+     "peak_bytes": 61505536,
+     "wall_ms": 149.272,
+     "wall_samples_ms": [
+      159.558,
+      147.202,
+      149.272
+     ]
+    },
+    "native_run": {
+     "cpu_ms": 22.416,
+     "peak_bytes": 1409024,
+     "wall_ms": 24.303,
+     "wall_samples_ms": [
+      22.276,
+      24.303,
+      25.242
+     ]
+    },
+    "node_run": {
+     "cpu_ms": 74.659,
+     "peak_bytes": 49856512,
+     "wall_ms": 77.125,
+     "wall_samples_ms": [
+      83.547,
+      77.125,
+      69.93
+     ]
+    },
+    "wasm_run": {
+     "cpu_ms": 617.082,
+     "peak_bytes": 69681152,
+     "wall_ms": 638.392,
+     "wall_samples_ms": [
+      680.981,
+      638.392,
+      607.539
+     ]
+    },
+    "web_build": {
+     "cpu_ms": 72.707,
+     "peak_bytes": 30097408,
+     "wall_ms": 75.557,
+     "wall_samples_ms": [
+      79.818,
+      72.821,
+      75.557
+     ]
+    }
+   }
+  },
+  "agent-programs-v1/line_parse": {
+   "answer": "289410076254",
+   "load_average": [
+    8.64,
+    7.27,
+    6.98
+   ],
+   "load_average_after": [
+    7.72,
+    7.25,
+    6.99
+   ],
+   "native_instructions": 45930132114,
+   "refused": {
+    "wasm_run": {
+     "exit": 1,
+     "stderr": "file:///private/var/folders/93/mg7yvjds6z16sllrk7rqh_100000gn/T/agent-programs-41s9_b1f/web-0/semaprax.js:653\n        throw new Error(\"SEMAPRAX String concatenation capacity invariant\");\n              ^\n\nError: SEMAPRAX String concatenation capacity invariant\n    at spx_string_concat_v1 (file:///pri",
+     "stdout": "",
+     "wall_ms": 2187.892
+    }
+   },
+   "source_sha256": "e17cc9d36febd5c82550562aaef25e56f6f6bc2e37181907d234b81472a27ce5",
+   "stages": {
+    "check": {
+     "cpu_ms": 76.251,
+     "peak_bytes": 29900800,
+     "wall_ms": 79.495,
+     "wall_samples_ms": [
+      87.509,
+      73.71,
+      79.495
+     ]
+    },
+    "interpreter_run": {
+     "cpu_ms": 11279.44,
+     "peak_bytes": 35028992,
+     "wall_ms": 11586.608,
+     "wall_samples_ms": [
+      11198.919,
+      12643.02,
+      11586.608
+     ]
+    },
+    "native_build": {
+     "cpu_ms": 176.561,
+     "peak_bytes": 62668800,
+     "wall_ms": 161.014,
+     "wall_samples_ms": [
+      503.666,
+      158.225,
+      161.014
+     ]
+    },
+    "native_run": {
+     "cpu_ms": 3709.697,
+     "peak_bytes": 9093120,
+     "wall_ms": 3818.203,
+     "wall_samples_ms": [
+      3941.67,
+      3818.203,
+      3718.45
+     ]
+    },
+    "node_run": {
+     "cpu_ms": 96.039,
+     "peak_bytes": 74039296,
+     "wall_ms": 94.73,
+     "wall_samples_ms": [
+      90.327,
+      94.73,
+      99.506
+     ]
+    },
+    "web_build": {
+     "cpu_ms": 75.819,
+     "peak_bytes": 30375936,
+     "wall_ms": 80.41,
+     "wall_samples_ms": [
+      80.41,
+      82.688,
+      78.111
+     ]
+    }
+   }
+  },
+  "agent-programs-v1/path_count": {
+   "answer": "705432",
+   "load_average": [
+    7.72,
+    7.25,
+    6.99
+   ],
+   "load_average_after": [
+    7.14,
+    7.14,
+    6.96
+   ],
+   "native_instructions": 300893199,
+   "source_sha256": "93bee9773f8270bdc8fc3ef948baf61b2173f00a7ad5ec8819fb75f194071344",
+   "stages": {
+    "check": {
+     "cpu_ms": 72.296,
+     "peak_bytes": 28786688,
+     "wall_ms": 75.127,
+     "wall_samples_ms": [
+      83.526,
+      75.127,
+      70.434
+     ]
+    },
+    "interpreter_run": {
+     "cpu_ms": 4158.538,
+     "peak_bytes": 29556736,
+     "wall_ms": 4338.943,
+     "wall_samples_ms": [
+      3939.823,
+      4338.943,
+      4480.786
+     ]
+    },
+    "native_build": {
+     "cpu_ms": 175.422,
+     "peak_bytes": 57737216,
+     "wall_ms": 158.398,
+     "wall_samples_ms": [
+      468.746,
+      155.321,
+      158.398
+     ]
+    },
+    "native_run": {
+     "cpu_ms": 15.805,
+     "peak_bytes": 1392640,
+     "wall_ms": 17.179,
+     "wall_samples_ms": [
+      17.179,
+      17.005,
+      17.911
+     ]
+    },
+    "node_run": {
+     "cpu_ms": 79.747,
+     "peak_bytes": 49348608,
+     "wall_ms": 79.528,
+     "wall_samples_ms": [
+      71.997,
+      79.528,
+      83.38
+     ]
+    },
+    "wasm_run": {
+     "cpu_ms": 196.83,
+     "peak_bytes": 56000512,
+     "wall_ms": 195.639,
+     "wall_samples_ms": [
+      195.639,
+      195.588,
+      223.866
+     ]
+    },
+    "web_build": {
+     "cpu_ms": 69.593,
+     "peak_bytes": 29229056,
+     "wall_ms": 72.865,
+     "wall_samples_ms": [
+      78.327,
+      69.307,
+      72.865
+     ]
+    }
+   }
+  },
+  "agent-programs-v1/text_append": {
+   "answer": "2288890",
+   "load_average": [
+    7.14,
+    7.14,
+    6.96
+   ],
+   "load_average_after": [
+    7.4,
+    7.09,
+    6.95
+   ],
+   "native_instructions": 265102168,
+   "refused": {
+    "web_build": {
+     "exit": 1,
+     "stderr": "error[SPX-W116]: legacy scalar Web packages do not supply the required String runtime imports\n  help: for standalone scalar String source, use --profile internal-strings-v1 with admitted scalar exports; aggregate String programs use the aggregate Web lowering",
+     "stdout": "",
+     "wall_ms": 29.605
+    }
+   },
+   "source_sha256": "bfc50c99e6762e5caa509c994e0c2578670307b94e0430aa944c84ae64804d88",
+   "stages": {
+    "check": {
+     "cpu_ms": 64.678,
+     "peak_bytes": 29147136,
+     "wall_ms": 66.467,
+     "wall_samples_ms": [
+      96.244,
+      66.467,
+      64.677
+     ]
+    },
+    "interpreter_run": {
+     "cpu_ms": 25187.156,
+     "peak_bytes": 126386176,
+     "wall_ms": 25858.533,
+     "wall_samples_ms": [
+      24386.825,
+      27194.02,
+      25858.533
+     ]
+    },
+    "native_build": {
+     "cpu_ms": 109.65,
+     "peak_bytes": 57278464,
+     "wall_ms": 89.406,
+     "wall_samples_ms": [
+      161.259,
+      89.406,
+      86.184
+     ]
+    },
+    "native_run": {
+     "cpu_ms": 13.679,
+     "peak_bytes": 8011776,
+     "wall_ms": 15.561,
+     "wall_samples_ms": [
+      14.3,
+      15.873,
+      15.561
+     ]
+    },
+    "node_run": {
+     "cpu_ms": 113.716,
+     "peak_bytes": 83034112,
+     "wall_ms": 106.8,
+     "wall_samples_ms": [
+      107.655,
+      104.241,
+      106.8
+     ]
+    }
+   }
+  },
+  "agent-programs-v1/word_counters": {
+   "answer": "594747",
+   "load_average": [
+    7.4,
+    7.09,
+    6.95
+   ],
+   "load_average_after": [
+    7.47,
+    7.12,
+    6.96
+   ],
+   "native_instructions": 835518434,
+   "source_sha256": "130a7c44a520c9565231b61c30429e21dd030006fa3a750728ac080a4e1fcf6c",
+   "stages": {
+    "check": {
+     "cpu_ms": 78.065,
+     "peak_bytes": 29147136,
+     "wall_ms": 83.994,
+     "wall_samples_ms": [
+      83.994,
+      84.465,
+      77.363
+     ]
+    },
+    "interpreter_run": {
+     "cpu_ms": 1027.992,
+     "peak_bytes": 29736960,
+     "wall_ms": 1049.289,
+     "wall_samples_ms": [
+      1053.365,
+      1039.748,
+      1049.289
+     ]
+    },
+    "native_build": {
+     "cpu_ms": 181.989,
+     "peak_bytes": 60293120,
+     "wall_ms": 168.551,
+     "wall_samples_ms": [
+      484.285,
+      156.119,
+      168.551
+     ]
+    },
+    "native_run": {
+     "cpu_ms": 83.419,
+     "peak_bytes": 1916928,
+     "wall_ms": 86.322,
+     "wall_samples_ms": [
+      86.322,
+      91.156,
+      85.443
+     ]
+    },
+    "node_run": {
+     "cpu_ms": 107.234,
+     "peak_bytes": 52838400,
+     "wall_ms": 107.054,
+     "wall_samples_ms": [
+      107.054,
+      119.002,
+      104.738
+     ]
+    },
+    "wasm_run": {
+     "cpu_ms": 1477.989,
+     "peak_bytes": 163512320,
+     "wall_ms": 1368.692,
+     "wall_samples_ms": [
+      1429.633,
+      1300.38,
+      1368.692
+     ]
+    },
+    "web_build": {
+     "cpu_ms": 80.979,
+     "peak_bytes": 29622272,
+     "wall_ms": 90.97,
+     "wall_samples_ms": [
+      90.97,
+      79.782,
+      91.437
+     ]
+    }
+   }
+  },
+  "kodo/v001": {
+   "answer": "5",
+   "load_average": [
+    7.27,
+    7.09,
+    6.95
+   ],
+   "load_average_after": [
+    7.27,
+    7.09,
+    6.95
+   ],
+   "native_instructions": 10872462,
+   "source_sha256": "93f28959bd1f36161708b003ab3240601f425167dddb106300d8ed2a72041af1",
+   "stages": {
+    "check": {
+     "cpu_ms": 73.427,
+     "peak_bytes": 28950528,
+     "wall_ms": 77.129,
+     "wall_samples_ms": [
+      77.129,
+      75.054,
+      78.08
+     ]
+    },
+    "interpreter_run": {
+     "cpu_ms": 70.461,
+     "peak_bytes": 29278208,
+     "wall_ms": 73.304,
+     "wall_samples_ms": [
+      71.33,
+      74.02,
+      73.304
+     ]
+    },
+    "native_build": {
+     "cpu_ms": 175.834,
+     "peak_bytes": 52641792,
+     "wall_ms": 157.066,
+     "wall_samples_ms": [
+      155.747,
+      157.066,
+      160.567
+     ]
+    },
+    "native_run": {
+     "cpu_ms": 2.032,
+     "peak_bytes": 1376256,
+     "wall_ms": 3.345,
+     "wall_samples_ms": [
+      3.345,
+      3.998,
+      2.952
+     ]
+    },
+    "wasm_run": {
+     "cpu_ms": 74.524,
+     "peak_bytes": 49954816,
+     "wall_ms": 74.343,
+     "wall_samples_ms": [
+      71.888,
+      74.343,
+      76.306
+     ]
+    },
+    "web_build": {
+     "cpu_ms": 73.136,
+     "peak_bytes": 29048832,
+     "wall_ms": 76.693,
+     "wall_samples_ms": [
+      76.693,
+      82.829,
+      74.75
+     ]
+    }
+   }
+  },
+  "kodo/v002": {
+   "answer": "3",
+   "load_average": [
+    7.27,
+    7.09,
+    6.95
+   ],
+   "load_average_after": [
+    7.01,
+    7.03,
+    6.93
+   ],
+   "native_instructions": 11528432,
+   "source_sha256": "8219a9639ad980c8270b759cd730bbcde6c8a97bdc041d166bf4f0cdaaa7c577",
+   "stages": {
+    "check": {
+     "cpu_ms": 68.995,
+     "peak_bytes": 28901376,
+     "wall_ms": 71.974,
+     "wall_samples_ms": [
+      70.456,
+      82.988,
+      71.974
+     ]
+    },
+    "interpreter_run": {
+     "cpu_ms": 73.94,
+     "peak_bytes": 29310976,
+     "wall_ms": 77.155,
+     "wall_samples_ms": [
+      118.894,
+      77.155,
+      73.644
+     ]
+    },
+    "native_build": {
+     "cpu_ms": 166.476,
+     "peak_bytes": 52281344,
+     "wall_ms": 147.479,
+     "wall_samples_ms": [
+      146.88,
+      156.557,
+      147.479
+     ]
+    },
+    "native_run": {
+     "cpu_ms": 2.343,
+     "peak_bytes": 1376256,
+     "wall_ms": 3.271,
+     "wall_samples_ms": [
+      3.271,
+      3.826,
+      2.922
+     ]
+    },
+    "wasm_run": {
+     "cpu_ms": 75.915,
+     "peak_bytes": 49987584,
+     "wall_ms": 76.024,
+     "wall_samples_ms": [
+      72.992,
+      80.62,
+      76.024
+     ]
+    },
+    "web_build": {
+     "cpu_ms": 73.028,
+     "peak_bytes": 29147136,
+     "wall_ms": 77.323,
+     "wall_samples_ms": [
+      77.323,
+      76.44,
+      91.551
+     ]
+    }
+   }
+  },
+  "kodo/v003": {
+   "answer": "7",
+   "load_average": [
+    7.01,
+    7.03,
+    6.93
+   ],
+   "load_average_after": [
+    7.01,
+    7.03,
+    6.93
+   ],
+   "native_instructions": 10898630,
+   "source_sha256": "5255e2500b56574369e0ea7db73c26547530e228835669eff1a29974f3cebeb6",
+   "stages": {
+    "check": {
+     "cpu_ms": 73.869,
+     "peak_bytes": 29048832,
+     "wall_ms": 77.352,
+     "wall_samples_ms": [
+      77.352,
+      78.694,
+      67.979
+     ]
+    },
+    "interpreter_run": {
+     "cpu_ms": 69.466,
+     "peak_bytes": 29458432,
+     "wall_ms": 72.057,
+     "wall_samples_ms": [
+      72.274,
+      72.057,
+      71.684
+     ]
+    },
+    "native_build": {
+     "cpu_ms": 165.39,
+     "peak_bytes": 52232192,
+     "wall_ms": 151.409,
+     "wall_samples_ms": [
+      152.12,
+      151.409,
+      149.152
+     ]
+    },
+    "native_run": {
+     "cpu_ms": 2.27,
+     "peak_bytes": 1392640,
+     "wall_ms": 3.579,
+     "wall_samples_ms": [
+      3.983,
+      3.579,
+      3.256
+     ]
+    },
+    "wasm_run": {
+     "cpu_ms": 76.87,
+     "peak_bytes": 49872896,
+     "wall_ms": 76.641,
+     "wall_samples_ms": [
+      81.649,
+      73.983,
+      76.641
+     ]
+    },
+    "web_build": {
+     "cpu_ms": 72.949,
+     "peak_bytes": 29048832,
+     "wall_ms": 76.453,
+     "wall_samples_ms": [
+      76.453,
+      78.162,
+      75.038
+     ]
+    }
+   }
+  },
+  "kodo/v004": {
+   "answer": "7",
+   "load_average": [
+    7.01,
+    7.03,
+    6.93
+   ],
+   "load_average_after": [
+    7.01,
+    7.03,
+    6.93
+   ],
+   "native_instructions": 10833964,
+   "source_sha256": "1fcaf6295e2bbeedba99109df6e1ddcc768d4d26c789cfbf14e10294b4558472",
+   "stages": {
+    "check": {
+     "cpu_ms": 70.464,
+     "peak_bytes": 28786688,
+     "wall_ms": 73.681,
+     "wall_samples_ms": [
+      71.697,
+      73.681,
+      76.154
+     ]
+    },
+    "interpreter_run": {
+     "cpu_ms": 70.875,
+     "peak_bytes": 29261824,
+     "wall_ms": 74.176,
+     "wall_samples_ms": [
+      74.176,
+      72.489,
+      74.924
+     ]
+    },
+    "native_build": {
+     "cpu_ms": 170.067,
+     "peak_bytes": 52461568,
+     "wall_ms": 149.603,
+     "wall_samples_ms": [
+      157.658,
+      146.551,
+      149.603
+     ]
+    },
+    "native_run": {
+     "cpu_ms": 1.833,
+     "peak_bytes": 1392640,
+     "wall_ms": 2.928,
+     "wall_samples_ms": [
+      4.988,
+      2.928,
+      2.925
+     ]
+    },
+    "wasm_run": {
+     "cpu_ms": 76.459,
+     "peak_bytes": 49922048,
+     "wall_ms": 76.427,
+     "wall_samples_ms": [
+      79.129,
+      74.871,
+      76.427
+     ]
+    },
+    "web_build": {
+     "cpu_ms": 71.968,
+     "peak_bytes": 29065216,
+     "wall_ms": 74.866,
+     "wall_samples_ms": [
+      74.613,
+      78.369,
+      74.866
+     ]
+    }
+   }
+  },
+  "kodo/v005": {
+   "answer": "5",
+   "load_average": [
+    7.01,
+    7.03,
+    6.93
+   ],
+   "load_average_after": [
+    6.69,
+    6.97,
+    6.91
+   ],
+   "native_instructions": 10821473,
+   "source_sha256": "def544e8839b5ffcc0b8196753008074a9c22faa8e656340570f0c17439a5073",
+   "stages": {
+    "check": {
+     "cpu_ms": 70.629,
+     "peak_bytes": 28786688,
+     "wall_ms": 73.354,
+     "wall_samples_ms": [
+      75.176,
+      70.364,
+      73.354
+     ]
+    },
+    "interpreter_run": {
+     "cpu_ms": 70.482,
+     "peak_bytes": 29343744,
+     "wall_ms": 74.053,
+     "wall_samples_ms": [
+      72.442,
+      77.28,
+      74.053
+     ]
+    },
+    "native_build": {
+     "cpu_ms": 172.299,
+     "peak_bytes": 52658176,
+     "wall_ms": 158.312,
+     "wall_samples_ms": [
+      164.596,
+      157.109,
+      158.312
+     ]
+    },
+    "native_run": {
+     "cpu_ms": 1.788,
+     "peak_bytes": 1376256,
+     "wall_ms": 2.948,
+     "wall_samples_ms": [
+      2.889,
+      3.351,
+      2.948
+     ]
+    },
+    "wasm_run": {
+     "cpu_ms": 77.569,
+     "peak_bytes": 50151424,
+     "wall_ms": 80.367,
+     "wall_samples_ms": [
+      80.367,
+      76.87,
+      82.929
+     ]
+    },
+    "web_build": {
+     "cpu_ms": 72.691,
+     "peak_bytes": 29261824,
+     "wall_ms": 75.192,
+     "wall_samples_ms": [
+      76.124,
+      75.17,
+      75.192
+     ]
+    }
+   }
+  },
+  "kodo/v006": {
+   "answer": "1",
+   "load_average": [
+    6.69,
+    6.97,
+    6.91
+   ],
+   "load_average_after": [
+    6.69,
+    6.97,
+    6.91
+   ],
+   "native_instructions": 11408880,
+   "source_sha256": "64d4edf98e48f8684665f39251818abc55cd39d3ea939de08f7d4aa4a4f8a1bc",
+   "stages": {
+    "check": {
+     "cpu_ms": 81.288,
+     "peak_bytes": 28999680,
+     "wall_ms": 87.883,
+     "wall_samples_ms": [
+      71.029,
+      87.883,
+      171.449
+     ]
+    },
+    "interpreter_run": {
+     "cpu_ms": 74.831,
+     "peak_bytes": 29491200,
+     "wall_ms": 79.236,
+     "wall_samples_ms": [
+      77.678,
+      79.236,
+      80.246
+     ]
+    },
+    "native_build": {
+     "cpu_ms": 208.373,
+     "peak_bytes": 52330496,
+     "wall_ms": 213.016,
+     "wall_samples_ms": [
+      213.016,
+      213.066,
+      164.936
+     ]
+    },
+    "native_run": {
+     "cpu_ms": 2.863,
+     "peak_bytes": 1376256,
+     "wall_ms": 4.924,
+     "wall_samples_ms": [
+      5.018,
+      4.924,
+      3.016
+     ]
+    },
+    "wasm_run": {
+     "cpu_ms": 80.548,
+     "peak_bytes": 49954816,
+     "wall_ms": 88.4,
+     "wall_samples_ms": [
+      88.4,
+      91.536,
+      83.442
+     ]
+    },
+    "web_build": {
+     "cpu_ms": 79.893,
+     "peak_bytes": 29261824,
+     "wall_ms": 84.245,
+     "wall_samples_ms": [
+      84.245,
+      89.996,
+      78.774
+     ]
+    }
+   }
+  },
+  "kodo/v007": {
+   "answer": "0",
+   "load_average": [
+    6.69,
+    6.97,
+    6.91
+   ],
+   "load_average_after": [
+    6.69,
+    6.97,
+    6.91
+   ],
+   "native_instructions": 11037229,
+   "source_sha256": "63373901309177e9c1fa7a1c92dd51b30989d3be6211ebafaafd60d4e5486c9b",
+   "stages": {
+    "check": {
+     "cpu_ms": 78.477,
+     "peak_bytes": 28934144,
+     "wall_ms": 83.729,
+     "wall_samples_ms": [
+      80.669,
+      83.729,
+      91.595
+     ]
+    },
+    "interpreter_run": {
+     "cpu_ms": 80.916,
+     "peak_bytes": 29360128,
+     "wall_ms": 85.659,
+     "wall_samples_ms": [
+      78.79,
+      85.659,
+      113.128
+     ]
+    },
+    "native_build": {
+     "cpu_ms": 182.745,
+     "peak_bytes": 52428800,
+     "wall_ms": 165.635,
+     "wall_samples_ms": [
+      165.635,
+      179.747,
+      162.836
+     ]
+    },
+    "native_run": {
+     "cpu_ms": 2.765,
+     "peak_bytes": 1392640,
+     "wall_ms": 3.961,
+     "wall_samples_ms": [
+      3.961,
+      4.75,
+      3.482
+     ]
+    },
+    "wasm_run": {
+     "cpu_ms": 86.45,
+     "peak_bytes": 50135040,
+     "wall_ms": 89.168,
+     "wall_samples_ms": [
+      84.227,
+      89.168,
+      112.496
+     ]
+    },
+    "web_build": {
+     "cpu_ms": 74.31,
+     "peak_bytes": 29081600,
+     "wall_ms": 78.297,
+     "wall_samples_ms": [
+      77.069,
+      100.888,
+      78.297
+     ]
+    }
+   }
+  },
+  "kodo/v008": {
+   "answer": "4",
+   "load_average": [
+    6.69,
+    6.97,
+    6.91
+   ],
+   "load_average_after": [
+    6.47,
+    6.92,
+    6.89
+   ],
+   "native_instructions": 10893383,
+   "source_sha256": "a30ea0c1a756835804b55a7ee52e7e2122ac4438f461155ccfa91f16df3fb5de",
+   "stages": {
+    "check": {
+     "cpu_ms": 77.484,
+     "peak_bytes": 28917760,
+     "wall_ms": 82.681,
+     "wall_samples_ms": [
+      78.815,
+      89.534,
+      82.681
+     ]
+    },
+    "interpreter_run": {
+     "cpu_ms": 76.729,
+     "peak_bytes": 29360128,
+     "wall_ms": 81.172,
+     "wall_samples_ms": [
+      79.063,
+      81.172,
+      82.0
+     ]
+    },
+    "native_build": {
+     "cpu_ms": 195.093,
+     "peak_bytes": 53755904,
+     "wall_ms": 180.829,
+     "wall_samples_ms": [
+      186.144,
+      180.829,
+      180.522
+     ]
+    },
+    "native_run": {
+     "cpu_ms": 3.052,
+     "peak_bytes": 1376256,
+     "wall_ms": 4.294,
+     "wall_samples_ms": [
+      5.074,
+      3.72,
+      4.294
+     ]
+    },
+    "wasm_run": {
+     "cpu_ms": 85.949,
+     "peak_bytes": 50282496,
+     "wall_ms": 88.769,
+     "wall_samples_ms": [
+      111.045,
+      80.556,
+      88.769
+     ]
+    },
+    "web_build": {
+     "cpu_ms": 81.463,
+     "peak_bytes": 29212672,
+     "wall_ms": 86.833,
+     "wall_samples_ms": [
+      91.896,
+      86.833,
+      85.628
+     ]
+    }
+   }
+  },
+  "kodo/v009": {
+   "answer": "1024",
+   "load_average": [
+    6.47,
+    6.92,
+    6.89
+   ],
+   "load_average_after": [
+    6.47,
+    6.92,
+    6.89
+   ],
+   "native_instructions": 11119899,
+   "source_sha256": "85641f938085993258c9b4c3f46eaa76e2199b738a9f0bd0eab710cd8d64b27f",
+   "stages": {
+    "check": {
+     "cpu_ms": 75.277,
+     "peak_bytes": 28983296,
+     "wall_ms": 79.558,
+     "wall_samples_ms": [
+      75.598,
+      82.267,
+      79.558
+     ]
+    },
+    "interpreter_run": {
+     "cpu_ms": 80.231,
+     "peak_bytes": 29523968,
+     "wall_ms": 84.675,
+     "wall_samples_ms": [
+      84.675,
+      87.67,
+      83.489
+     ]
+    },
+    "native_build": {
+     "cpu_ms": 181.41,
+     "peak_bytes": 52723712,
+     "wall_ms": 170.145,
+     "wall_samples_ms": [
+      170.145,
+      164.432,
+      264.986
+     ]
+    },
+    "native_run": {
+     "cpu_ms": 1.947,
+     "peak_bytes": 1376256,
+     "wall_ms": 3.385,
+     "wall_samples_ms": [
+      3.104,
+      3.47,
+      3.385
+     ]
+    },
+    "wasm_run": {
+     "cpu_ms": 81.53,
+     "peak_bytes": 50118656,
+     "wall_ms": 86.126,
+     "wall_samples_ms": [
+      86.126,
+      87.567,
+      81.134
+     ]
+    },
+    "web_build": {
+     "cpu_ms": 79.923,
+     "peak_bytes": 29327360,
+     "wall_ms": 85.342,
+     "wall_samples_ms": [
+      88.168,
+      82.987,
+      85.342
+     ]
+    }
+   }
+  },
+  "kodo/v010": {
+   "answer": "0",
+   "load_average": [
+    6.47,
+    6.92,
+    6.89
+   ],
+   "load_average_after": [
+    6.47,
+    6.92,
+    6.89
+   ],
+   "native_instructions": 10881303,
+   "source_sha256": "9b159041fee700c293b80776d4570108adbb14dcbd7cc9e8274e49bf3885f0a1",
+   "stages": {
+    "check": {
+     "cpu_ms": 79.684,
+     "peak_bytes": 29032448,
+     "wall_ms": 85.719,
+     "wall_samples_ms": [
+      85.719,
+      75.768,
+      88.376
+     ]
+    },
+    "interpreter_run": {
+     "cpu_ms": 74.971,
+     "peak_bytes": 29704192,
+     "wall_ms": 79.568,
+     "wall_samples_ms": [
+      80.436,
+      79.568,
+      78.22
+     ]
+    },
+    "native_build": {
+     "cpu_ms": 194.066,
+     "peak_bytes": 52592640,
+     "wall_ms": 175.297,
+     "wall_samples_ms": [
+      196.7,
+      175.297,
+      168.956
+     ]
+    },
+    "native_run": {
+     "cpu_ms": 1.937,
+     "peak_bytes": 1376256,
+     "wall_ms": 3.289,
+     "wall_samples_ms": [
+      3.074,
+      4.546,
+      3.289
+     ]
+    },
+    "wasm_run": {
+     "cpu_ms": 81.35,
+     "peak_bytes": 50069504,
+     "wall_ms": 82.487,
+     "wall_samples_ms": [
+      82.487,
+      85.296,
+      79.477
+     ]
+    },
+    "web_build": {
+     "cpu_ms": 76.425,
+     "peak_bytes": 29523968,
+     "wall_ms": 81.31,
+     "wall_samples_ms": [
+      81.265,
+      92.235,
+      81.31
+     ]
+    }
+   }
+  },
+  "native-loops-v1/byte_scan": {
+   "answer": "993625",
+   "load_average": [
+    4.58,
+    5.32,
+    6.45
+   ],
+   "load_average_after": [
+    4.98,
+    5.3,
+    6.35
+   ],
+   "native_instructions": 2427608125,
+   "refused": {
+    "interpreter_run": {
+     "exit": 1,
+     "stderr": "single-file execution exhausted its step budget of 160000000; raise it with `--max-steps N`, at most 160000000",
+     "stdout": "",
+     "wall_ms": 7205.414
+    }
+   },
+   "source_sha256": "5e53e1919a9c5fd71f5c25591be533ce9d0d93f772f2398b5b7e47b6b84bab72",
+   "stages": {
+    "check": {
+     "cpu_ms": 64.789,
+     "peak_bytes": 29802496,
+     "wall_ms": 66.752,
+     "wall_samples_ms": [
+      597.657,
+      66.752,
+      64.969
+     ]
+    },
+    "native_build": {
+     "cpu_ms": 130.004,
+     "peak_bytes": 58753024,
+     "wall_ms": 109.996,
+     "wall_samples_ms": [
+      155.409,
+      109.996,
+      105.809
+     ]
+    },
+    "native_run": {
+     "cpu_ms": 117.986,
+     "peak_bytes": 1441792,
+     "wall_ms": 119.863,
+     "wall_samples_ms": [
+      119.434,
+      119.863,
+      120.299
+     ]
+    },
+    "node_run": {
+     "cpu_ms": 403.459,
+     "peak_bytes": 49676288,
+     "wall_ms": 403.192,
+     "wall_samples_ms": [
+      403.192,
+      403.158,
+      435.756
+     ]
+    },
+    "wasm_run": {
+     "cpu_ms": 18590.316,
+     "peak_bytes": 74547200,
+     "wall_ms": 18870.149,
+     "wall_samples_ms": [
+      18743.639,
+      18870.149,
+      21826.973
+     ]
+    },
+    "web_build": {
+     "cpu_ms": 66.412,
+     "peak_bytes": 30261248,
+     "wall_ms": 68.283,
+     "wall_samples_ms": [
+      69.217,
+      68.283,
+      68.18
+     ]
+    }
+   }
+  },
+  "native-loops-v1/map_counting": {
+   "answer": "422904",
+   "load_average": [
+    4.98,
+    5.3,
+    6.35
+   ],
+   "load_average_after": [
+    5.06,
+    5.3,
+    6.33
+   ],
+   "native_instructions": 1264163414,
+   "source_sha256": "6f8577d139a36a0cc191598e4a118c9a12ee14ef73b9e9470a4d6058476e0c86",
+   "stages": {
+    "check": {
+     "cpu_ms": 80.778,
+     "peak_bytes": 29163520,
+     "wall_ms": 85.947,
+     "wall_samples_ms": [
+      287.662,
+      76.021,
+      85.947
+     ]
+    },
+    "interpreter_run": {
+     "cpu_ms": 2273.39,
+     "peak_bytes": 29179904,
+     "wall_ms": 2331.463,
+     "wall_samples_ms": [
+      2379.731,
+      2331.463,
+      2242.126
+     ]
+    },
+    "native_build": {
+     "cpu_ms": 186.202,
+     "peak_bytes": 60014592,
+     "wall_ms": 169.318,
+     "wall_samples_ms": [
+      590.076,
+      141.254,
+      169.318
+     ]
+    },
+    "native_run": {
+     "cpu_ms": 111.456,
+     "peak_bytes": 1409024,
+     "wall_ms": 116.35,
+     "wall_samples_ms": [
+      116.35,
+      130.684,
+      104.503
+     ]
+    },
+    "node_run": {
+     "cpu_ms": 128.831,
+     "peak_bytes": 49545216,
+     "wall_ms": 128.702,
+     "wall_samples_ms": [
+      221.856,
+      123.379,
+      128.702
+     ]
+    },
+    "wasm_run": {
+     "cpu_ms": 1657.112,
+     "peak_bytes": 64651264,
+     "wall_ms": 1543.822,
+     "wall_samples_ms": [
+      1680.45,
+      1528.343,
+      1543.822
+     ]
+    },
+    "web_build": {
+     "cpu_ms": 79.675,
+     "peak_bytes": 29507584,
+     "wall_ms": 84.036,
+     "wall_samples_ms": [
+      94.014,
+      82.653,
+      84.036
+     ]
+    }
+   }
+  },
+  "native-loops-v1/nested_loops": {
+   "answer": "-7348775",
+   "load_average": [
+    5.06,
+    5.3,
+    6.33
+   ],
+   "load_average_after": [
+    6.75,
+    5.68,
+    6.43
+   ],
+   "native_instructions": 1776107320,
+   "refused": {
+    "interpreter_run": {
+     "exit": 1,
+     "stderr": "single-file execution exhausted its step budget of 160000000; raise it with `--max-steps N`, at most 160000000",
+     "stdout": "",
+     "wall_ms": 6130.641
+    }
+   },
+   "source_sha256": "f09e13e16d5b4cd929c8932c21e439c4c0ced5393e52e2fa6fad5c417855962b",
+   "stages": {
+    "check": {
+     "cpu_ms": 66.842,
+     "peak_bytes": 29016064,
+     "wall_ms": 71.006,
+     "wall_samples_ms": [
+      71.006,
+      78.937,
+      63.219
+     ]
+    },
+    "native_build": {
+     "cpu_ms": 110.559,
+     "peak_bytes": 56770560,
+     "wall_ms": 94.266,
+     "wall_samples_ms": [
+      386.476,
+      94.266,
+      82.268
+     ]
+    },
+    "native_run": {
+     "cpu_ms": 102.487,
+     "peak_bytes": 1376256,
+     "wall_ms": 107.04,
+     "wall_samples_ms": [
+      247.353,
+      100.101,
+      107.04
+     ]
+    },
+    "node_run": {
+     "cpu_ms": 225.852,
+     "peak_bytes": 52101120,
+     "wall_ms": 233.415,
+     "wall_samples_ms": [
+      233.415,
+      251.256,
+      207.449
+     ]
+    },
+    "wasm_run": {
+     "cpu_ms": 8598.933,
+     "peak_bytes": 56590336,
+     "wall_ms": 8770.272,
+     "wall_samples_ms": [
+      8750.316,
+      9078.589,
+      8770.272
+     ]
+    },
+    "web_build": {
+     "cpu_ms": 67.291,
+     "peak_bytes": 29360128,
+     "wall_ms": 74.69,
+     "wall_samples_ms": [
+      74.69,
+      76.086,
+      69.886
+     ]
+    }
+   }
+  },
+  "native-loops-v1/recursion": {
+   "answer": "39088169",
+   "load_average": [
+    6.75,
+    5.68,
+    6.43
+   ],
+   "load_average_after": [
+    6.18,
+    5.62,
+    6.39
+   ],
+   "native_instructions": 4317600846,
+   "refused": {
+    "interpreter_run": {
+     "exit": 1,
+     "stderr": "single-file execution exhausted its step budget of 160000000; raise it with `--max-steps N`, at most 160000000",
+     "stdout": "",
+     "wall_ms": 8423.603
+    }
+   },
+   "source_sha256": "5d00e07d2c9aaca2cd0568c438ade8500e4aaea720e5416ebf52b4da0ec59923",
+   "stages": {
+    "check": {
+     "cpu_ms": 62.548,
+     "peak_bytes": 28868608,
+     "wall_ms": 64.469,
+     "wall_samples_ms": [
+      239.373,
+      62.959,
+      64.469
+     ]
+    },
+    "native_build": {
+     "cpu_ms": 108.298,
+     "peak_bytes": 57196544,
+     "wall_ms": 84.553,
+     "wall_samples_ms": [
+      345.535,
+      80.954,
+      84.553
+     ]
+    },
+    "native_run": {
+     "cpu_ms": 251.414,
+     "peak_bytes": 1392640,
+     "wall_ms": 254.467,
+     "wall_samples_ms": [
+      249.824,
+      254.467,
+      265.358
+     ]
+    },
+    "node_run": {
+     "cpu_ms": 347.223,
+     "peak_bytes": 49152000,
+     "wall_ms": 350.521,
+     "wall_samples_ms": [
+      350.521,
+      359.267,
+      333.133
+     ]
+    },
+    "wasm_run": {
+     "cpu_ms": 2878.619,
+     "peak_bytes": 56672256,
+     "wall_ms": 2913.383,
+     "wall_samples_ms": [
+      2917.113,
+      2913.383,
+      2876.352
+     ]
+    },
+    "web_build": {
+     "cpu_ms": 62.951,
+     "peak_bytes": 29130752,
+     "wall_ms": 64.871,
+     "wall_samples_ms": [
+      64.219,
+      64.871,
+      68.87
+     ]
+    }
+   }
+  },
+  "native-loops-v1/string_building": {
+   "answer": "11568000",
+   "load_average": [
+    6.18,
+    5.62,
+    6.39
+   ],
+   "load_average_after": [
+    7.1,
+    5.84,
+    6.45
+   ],
+   "native_instructions": 1719975340,
+   "refused": {
+    "web_build": {
+     "exit": 1,
+     "stderr": "error[SPX-W116]: legacy scalar Web packages do not supply the required String runtime imports\n  help: for standalone scalar String source, use --profile internal-strings-v1 with admitted scalar exports; aggregate String programs use the aggregate Web lowering",
+     "stdout": "",
+     "wall_ms": 11.874
+    }
+   },
+   "source_sha256": "e2d348d74265e45f8e9d1ff31091415ddd2171838356cbcc1892a7f3b5beec38",
+   "stages": {
+    "check": {
+     "cpu_ms": 66.307,
+     "peak_bytes": 29147136,
+     "wall_ms": 68.362,
+     "wall_samples_ms": [
+      64.864,
+      68.362,
+      74.403
+     ]
+    },
+    "interpreter_run": {
+     "cpu_ms": 3653.2,
+     "peak_bytes": 29687808,
+     "wall_ms": 3769.254,
+     "wall_samples_ms": [
+      3769.254,
+      3694.88,
+      4828.991
+     ]
+    },
+    "native_build": {
+     "cpu_ms": 125.622,
+     "peak_bytes": 57901056,
+     "wall_ms": 99.353,
+     "wall_samples_ms": [
+      99.353,
+      100.484,
+      97.781
+     ]
+    },
+    "native_run": {
+     "cpu_ms": 78.966,
+     "peak_bytes": 1572864,
+     "wall_ms": 81.633,
+     "wall_samples_ms": [
+      79.483,
+      81.633,
+      83.475
+     ]
+    },
+    "node_run": {
+     "cpu_ms": 131.34,
+     "peak_bytes": 52330496,
+     "wall_ms": 135.774,
+     "wall_samples_ms": [
+      112.881,
+      135.774,
+      1097.686
+     ]
+    }
+   }
+  },
+  "native-loops-v1/text_index": {
+   "answer": "534128",
+   "load_average": [
+    7.1,
+    5.84,
+    6.45
+   ],
+   "load_average_after": [
+    13.73,
+    7.54,
+    7.05
+   ],
+   "native_instructions": 62642352,
+   "refused": {
+    "interpreter_run": {
+     "exit": 1,
+     "stderr": "single-file execution exhausted its step budget of 160000000; raise it with `--max-steps N`, at most 160000000",
+     "stdout": "",
+     "wall_ms": 11131.222
+    }
+   },
+   "source_sha256": "ddd2c78189746403dcf60af1de74e1447db9cbc5170cd30ac310fae8f9e120ee",
+   "stages": {
+    "check": {
+     "cpu_ms": 102.167,
+     "peak_bytes": 29966336,
+     "wall_ms": 186.544,
+     "wall_samples_ms": [
+      388.572,
+      186.544,
+      139.265
+     ]
+    },
+    "native_build": {
+     "cpu_ms": 195.721,
+     "peak_bytes": 58966016,
+     "wall_ms": 459.66,
+     "wall_samples_ms": [
+      459.66,
+      300.699,
+      559.124
+     ]
+    },
+    "native_run": {
+     "cpu_ms": 7.361,
+     "peak_bytes": 1392640,
+     "wall_ms": 9.937,
+     "wall_samples_ms": [
+      11.651,
+      9.937,
+      8.066
+     ]
+    },
+    "node_run": {
+     "cpu_ms": 114.181,
+     "peak_bytes": 50036736,
+     "wall_ms": 118.952,
+     "wall_samples_ms": [
+      118.952,
+      96.749,
+      206.734
+     ]
+    },
+    "wasm_run": {
+     "cpu_ms": 924.039,
+     "peak_bytes": 57147392,
+     "wall_ms": 957.174,
+     "wall_samples_ms": [
+      1821.843,
+      957.174,
+      947.091
+     ]
+    },
+    "web_build": {
+     "cpu_ms": 111.834,
+     "peak_bytes": 30359552,
+     "wall_ms": 192.196,
+     "wall_samples_ms": [
+      139.219,
+      192.196,
+      291.067
+     ]
+    }
+   }
+  },
+  "native-loops-v1/vector_sum": {
+   "answer": "624471",
+   "load_average": [
+    13.73,
+    7.54,
+    7.05
+   ],
+   "load_average_after": [
+    9.76,
+    7.41,
+    7.03
+   ],
+   "native_instructions": 1491046985,
+   "refused": {
+    "interpreter_run": {
+     "exit": 1,
+     "stderr": "single-file execution exhausted its step budget of 160000000; raise it with `--max-steps N`, at most 160000000",
+     "stdout": "",
+     "wall_ms": 8223.248
+    }
+   },
+   "source_sha256": "09291140a0e6a28c36d2eef8f6267c77f055d05fcbe4e669dcd0308f3dfcbc2c",
+   "stages": {
+    "check": {
+     "cpu_ms": 85.243,
+     "peak_bytes": 29622272,
+     "wall_ms": 94.013,
+     "wall_samples_ms": [
+      138.531,
+      80.028,
+      94.013
+     ]
+    },
+    "native_build": {
+     "cpu_ms": 165.445,
+     "peak_bytes": 60391424,
+     "wall_ms": 154.686,
+     "wall_samples_ms": [
+      227.909,
+      154.632,
+      154.686
+     ]
+    },
+    "native_run": {
+     "cpu_ms": 75.282,
+     "peak_bytes": 1392640,
+     "wall_ms": 77.763,
+     "wall_samples_ms": [
+      82.84,
+      77.763,
+      74.746
+     ]
+    },
+    "node_run": {
+     "cpu_ms": 210.287,
+     "peak_bytes": 52248576,
+     "wall_ms": 208.991,
+     "wall_samples_ms": [
+      216.089,
+      205.801,
+      208.991
+     ]
+    },
+    "wasm_run": {
+     "cpu_ms": 12093.025,
+     "peak_bytes": 56868864,
+     "wall_ms": 12450.782,
+     "wall_samples_ms": [
+      13082.125,
+      12025.48,
+      12450.782
+     ]
+    },
+    "web_build": {
+     "cpu_ms": 91.176,
+     "peak_bytes": 30310400,
+     "wall_ms": 99.498,
+     "wall_samples_ms": [
+      99.498,
+      155.195,
+      85.043
+     ]
+    }
+   }
+  },
+  "recorded/map100000": {
+   "answer": "100000",
+   "load_average": [
+    7.47,
+    7.12,
+    6.96
+   ],
+   "load_average_after": [
+    7.27,
+    7.09,
+    6.95
+   ],
+   "native_instructions": 145949529,
+   "source_sha256": "c148d192200a6c6bc2a7b541d7be06e7cdee5048d6dc57ef9093f4dbae988727",
+   "stages": {
+    "check": {
+     "cpu_ms": 72.391,
+     "peak_bytes": 29343744,
+     "wall_ms": 75.478,
+     "wall_samples_ms": [
+      75.847,
+      75.478,
+      75.031
+     ]
+    },
+    "interpreter_run": {
+     "cpu_ms": 186.41,
+     "peak_bytes": 34766848,
+     "wall_ms": 192.236,
+     "wall_samples_ms": [
+      191.287,
+      192.236,
+      194.703
+     ]
+    },
+    "native_build": {
+     "cpu_ms": 169.491,
+     "peak_bytes": 60735488,
+     "wall_ms": 151.259,
+     "wall_samples_ms": [
+      153.324,
+      144.688,
+      151.259
+     ]
+    },
+    "native_run": {
+     "cpu_ms": 8.85,
+     "peak_bytes": 5799936,
+     "wall_ms": 10.126,
+     "wall_samples_ms": [
+      10.021,
+      10.177,
+      10.126
+     ]
+    },
+    "wasm_run": {
+     "cpu_ms": 325.007,
+     "peak_bytes": 167952384,
+     "wall_ms": 225.818,
+     "wall_samples_ms": [
+      254.795,
+      225.818,
+      220.55
+     ]
+    },
+    "web_build": {
+     "cpu_ms": 74.221,
+     "peak_bytes": 29753344,
+     "wall_ms": 77.19,
+     "wall_samples_ms": [
+      77.19,
+      80.656,
+      76.537
+     ]
+    }
+   }
+  },
+  "recorded/sum64": {
+   "answer": "2080",
+   "load_average": [
+    7.47,
+    7.12,
+    6.96
+   ],
+   "load_average_after": [
+    7.47,
+    7.12,
+    6.96
+   ],
+   "native_instructions": 11199341,
+   "source_sha256": "ad9bfbfd7b7e041780f9262c908c95191440251df6f4fabcc70b7fefe86295b8",
+   "stages": {
+    "check": {
+     "cpu_ms": 69.707,
+     "peak_bytes": 28770304,
+     "wall_ms": 73.01,
+     "wall_samples_ms": [
+      73.01,
+      76.202,
+      70.706
+     ]
+    },
+    "interpreter_run": {
+     "cpu_ms": 69.862,
+     "peak_bytes": 30064640,
+     "wall_ms": 72.871,
+     "wall_samples_ms": [
+      72.871,
+      71.037,
+      73.367
+     ]
+    },
+    "native_build": {
+     "cpu_ms": 183.403,
+     "peak_bytes": 57491456,
+     "wall_ms": 165.198,
+     "wall_samples_ms": [
+      175.529,
+      164.587,
+      165.198
+     ]
+    },
+    "native_run": {
+     "cpu_ms": 2.148,
+     "peak_bytes": 1425408,
+     "wall_ms": 3.42,
+     "wall_samples_ms": [
+      3.723,
+      3.42,
+      2.824
+     ]
+    },
+    "wasm_run": {
+     "cpu_ms": 77.494,
+     "peak_bytes": 50249728,
+     "wall_ms": 77.042,
+     "wall_samples_ms": [
+      78.448,
+      77.042,
+      75.047
+     ]
+    },
+    "web_build": {
+     "cpu_ms": 71.717,
+     "peak_bytes": 29245440,
+     "wall_ms": 75.238,
+     "wall_samples_ms": [
+      73.261,
+      76.774,
+      75.238
+     ]
+    }
+   }
+  }
+ },
+ "repetitions": 3,
+ "schema": "semaprax.agent-programs.v1"
+}

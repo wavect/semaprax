@@ -91,6 +91,7 @@ A scalar Project may import a type with `use type` if all its members are Copy:
 | --- | --- |
 | class | admitted |
 | record of Copy scalars, or of such records and variants | admitted |
+| record with a Copy `Option` or `Result` member | admitted |
 | variant whose payloads are such values | admitted |
 | type with a `string`, `Bytes` or other owned member | refused, `SPX-G172` |
 | type with a type parameter | refused, `SPX-G172` |
@@ -110,8 +111,8 @@ compiler only to a program that names one of the two.
 
 | Signature type | Result |
 | --- | --- |
-| `Option` or `Result` with only `i64` and `bool` arguments | admitted |
-| `Option` or `Result` with another scalar argument | refused, `SPX-T223` |
+| `Option` or `Result` with only Copy scalar arguments | admitted |
+| `Option` or `Result` with an `Option` or record argument | refused, `SPX-T223` |
 | `Option` or `Result` with a `string` argument | refused, `SPX-G172` or `SPX-G174` |
 | record, class or variant | refused, `SPX-G172` or `SPX-G174` |
 
@@ -119,6 +120,21 @@ The declaration index and the reconstruction compare both types, as every resolv
 module states them, with the compiler's own declaration: parameters, cases, and the
 identity, name, position and type of each member. A retained module may not declare
 them at all.
+
+## `return` beside calls, records and imports
+
+A `return`, `break` or `continue` that keeps its place in canonical source, such as
+a `return` in an arm of the final `match`, needs the facts of a complete program.
+A retained module holds only its own functions, so the graph links the retained
+modules once more into one program. Linking derives every loan, cleanup and exit
+fact again from the function bodies and validates it.
+
+This program answers for a module only if each function the module retains is equal
+to its linked counterpart. A changed cleanup plan, exit target or exit kind has no
+such counterpart and keeps the refusal `SPX-G410`. If the workspace does not link
+as a whole, the graph links the module with only what it reaches. A module of scalar
+functions without calls keeps its own, narrower check. The regressions are in
+`tests/project/match_arm_returns.rs`.
 
 ## Public API and command
 

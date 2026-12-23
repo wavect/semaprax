@@ -65,7 +65,8 @@ pub(super) fn is_admitted_owned_variant(
         || is_admitted_copy_aggregate_variant(declarations, ty)
 }
 
-/// Local Copy-scalar variants, including concrete Option/Result instances.
+/// Local Copy variants, including concrete Option/Result instances and
+/// payloads that are Copy records of any depth.
 /// Reuse the loop classifier's concrete payload substitution; full HIR replay
 /// separately authenticates every constructor, field, pattern and ownership.
 pub(super) fn is_admitted_copy_scalar_variant(
@@ -73,7 +74,8 @@ pub(super) fn is_admitted_copy_scalar_variant(
     ty: &ResolvedType,
 ) -> bool {
     matches!(ty, ResolvedType::Nominal { .. })
-        && crate::loop_calls::resolved_match_scrutinee_admitted(declarations, ty)
+        && (crate::loop_calls::resolved_match_scrutinee_admitted(declarations, ty)
+            || is_admitted_copy_aggregate_variant(declarations, ty))
 }
 
 /// Copy Aggregate Variant Payload v1: every case field of a monomorphic

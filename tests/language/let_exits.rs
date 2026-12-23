@@ -238,8 +238,8 @@ fn other_forms_stay_refused() {
     assert!(verify::verify(&own).iter().all(|d| !d.severity.is_error()));
 }
 
-/// Beyond the bound the remaining statements keep their form, and `check`
-/// refuses the exit there. Nothing recurses deeply.
+/// Beyond the bound the whole block keeps its form, which the parser refuses, so
+/// `fmt` never writes a nesting that it cannot read again.
 #[test]
 fn a_long_chain_is_bounded() {
     let chain = |count: usize| {
@@ -247,15 +247,12 @@ fn a_long_chain_is_bounded() {
             .map(|at| format!("let v{at} = match c {{ 0 => {{ return 5; }}, n => n + {at}, }};\n"))
             .collect();
         let source = function(&format!("{lets} v{}", count - 1));
-        let program = parse(source, Path::new("chain.spx")).unwrap();
-        verify::verify(&program)
+        parse(&source, Path::new("chain.spx"))
     };
-    assert!(chain(40).is_empty());
-    let refused = chain(5_000);
-    assert!(
-        refused.iter().any(|error| error.code == "SPX-T312"),
-        "{refused:?}"
-    );
+    assert!(verify::verify(&chain(40).unwrap()).is_empty());
+    for count in [61, 5_000] {
+        assert_eq!(chain(count).unwrap_err().code, "SPX-P106", "{count}");
+    }
 }
 
 #[test]

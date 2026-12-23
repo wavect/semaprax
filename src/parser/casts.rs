@@ -21,7 +21,7 @@ const SCALARS: [(&str, Type); 8] = [
 ];
 
 /// The minimum precedence that parses only the operand of a unary operator.
-pub(super) const UNARY_OPERAND: u8 = 8;
+pub(super) const UNARY_OPERAND: u8 = 12;
 
 const COUNTS: [&str; 6] = [
     "string_len",
@@ -87,7 +87,7 @@ pub(super) fn scalar_word(word: &str) -> Option<Type> {
         .map(|(_, ty)| ty.clone())
 }
 
-fn spelled(ty: &Type) -> &'static str {
+pub(super) fn spelled(ty: &Type) -> &'static str {
     SCALARS
         .iter()
         .find(|(_, scalar)| scalar == ty)
@@ -148,6 +148,9 @@ impl Parser {
 
     /// The scalar type `value` certainly has, from what the source spells.
     pub(super) fn scalar_type(&self, value: &Expr) -> Option<Type> {
+        if let Some(ty) = super::map_syntax::read_type(value) {
+            return Some(ty.clone()).filter(|ty| *ty != Type::String);
+        }
         Some(match &value.kind {
             ExprKind::Int(_) => Type::I64,
             ExprKind::Int32(_) => Type::I32,

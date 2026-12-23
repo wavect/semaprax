@@ -73,7 +73,10 @@ identically to pre-feature output.
    record: explicitly identified, monomorphic, with one to eight direct
    scalar fields. Only the selected arm constructs its record. Record
    invariants run at that construction. Nested, generic and owning records
-   are refused with `SPX-T258`. The
+   are refused with `SPX-T258`, and so is an owned prelude value such as
+   `Result<i64, string>` built in the arms of a by-value `match` or `if let`;
+   its help names the scalars to take out first and the plain `if` that then
+   builds the value. The
    [regressions](../tests/language/scalar_match_records.rs) compare the
    interpreter, native C11 and Core Wasm.
 

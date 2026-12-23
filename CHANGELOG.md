@@ -1,3 +1,13 @@
+## Skill install; a line on each channel (2026-12-23)
+
+- `semaprax skills install [<dir>]` writes the language skill to
+  `.claude/skills/semaprax/SKILL.md` and a section to `AGENTS.md`, only between
+  its markers, and prints `created`, `updated` or `unchanged` for each file. An
+  unmanaged skill file is refused. See
+  [installed guidance](docs/INSTALLED-AGENT-GUIDANCE-V1.md) (#3018).
+- A `main` that calls both `eprintln` and `println` on one path is admitted;
+  it was `SPX-T269` while each alone worked (#3018).
+
 ## Unneeded effects in call chains and permits (2026-12-23)
 
 - `SPX-LINT019` also reports `clock.read`, `main`, an effect that a whole call chain

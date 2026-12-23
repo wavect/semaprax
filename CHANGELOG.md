@@ -1,3 +1,8 @@
+## Printing programs with record invariants (2026-12-23)
+
+- `run` on the interpreter admits a program that prints and declares a record with
+  `requires` clauses; it no longer fails with `SPX-F102`.
+
 ## Printing from the default web package (2026-12-23)
 
 - `build --target web` builds a file that permits only output. The page shows

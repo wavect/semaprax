@@ -46,6 +46,7 @@ pub(crate) use replay::{
     ReplayBorrowedIdentity, ReplayBorrowedLease, SelectedReplayCause, SelectedReplaySession,
     SelectedReplayUnpaidReason,
 };
+mod unplanned_release;
 mod validate;
 pub(crate) mod work_limit;
 

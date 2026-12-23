@@ -6,6 +6,10 @@
   [A host without memory](docs/STRING-OPS-V1.md#a-host-without-memory) (#2993).
 - A native `bytes_copy` or single write that is refused also releases a call
   argument or record field that waits for it; that owner had leaked (#2993).
+- Refusals without an exit in the cleanup plan release their owners in the order
+  the plan implies, in native code and in Wasm alike. Both had used slot numbers.
+  See [the order](docs/STRING-OPS-V1.md#a-host-without-memory) (#2993).
+
 ## A measure for recursion and loops (2026-12-23)
 
 - `decreases n`, a clause of a function or behind a `while` condition, names an

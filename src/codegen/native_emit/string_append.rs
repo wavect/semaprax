@@ -142,7 +142,7 @@ impl<O: COutput> CEmitter<'_, O> {
         ));
         self.indent -= 1;
         self.line("}");
-        self.emit_unplanned_failure_check()
+        self.emit_refusal_check()
     }
 
     /// Emit the append and end the ownership of `left`, which the call took.

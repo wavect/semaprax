@@ -2,8 +2,8 @@
 //!
 //! `spx_string_from_literal` and the constructors over it return `NULL`. The
 //! emitted call site then leaves the function through one shared exit, which
-//! releases every live owner. The plan names no such exit, because the failure
-//! belongs to the host and not to the operation.
+//! releases every live owner in the order that the plan implies. The plan names
+//! no such exit, because the failure belongs to the host and not to the operation.
 
 use super::output_profile::StringRuntimeSelection;
 use super::*;

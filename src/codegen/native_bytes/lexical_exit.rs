@@ -19,23 +19,26 @@ impl NativeBytesPlan {
     ) -> Result<String, Diagnostic> {
         self.finalizers_in_order(&exit.finalize_in_order, terminal)
     }
-    /// Release every live owner of the function, newest first, for the one exit
-    /// that any point without a planned exit takes. The planned exits do not
-    /// name every owner there: an operand that waits for a sibling that cannot
-    /// fail is in none of them. With `epilogue`, the shared epilogue follows and
-    /// releases its own slots.
-    pub(in crate::codegen) fn every_owner(&self, epilogue: bool) -> String {
-        let shared = (self.finalizers.iter())
-            .filter(|_| epilogue)
-            .map(|slot| slot.flag.as_str())
-            .collect::<BTreeSet<_>>();
-        let mut owners = (self.slots.values())
-            .filter(|slot| !shared.contains(slot.flag.as_str()))
-            .collect::<Vec<_>>();
-        owners.sort_by(|a, b| (b.flag.len(), &b.flag).cmp(&(a.flag.len(), &a.flag)));
-        (owners.into_iter())
-            .map(|slot| self.emit_finalizers(std::slice::from_ref(slot), true))
-            .collect()
+    /// Release every live owner, for the one exit that all points without a
+    /// planned exit share. The order is the plan's, see
+    /// `CleanupPlan::unplanned_release_order`. With `epilogue`, the shared
+    /// epilogue follows; it performs the end that both orders have in common.
+    pub(in crate::codegen) fn unplanned_finalizers(
+        &self,
+        plan: &crate::cleanup_plan::CleanupPlan,
+        epilogue: bool,
+    ) -> Result<String, Diagnostic> {
+        let mut actions = plan.unplanned_release_order();
+        // Resources of the user stay under native resource cleanup.
+        actions.retain(|action| self.slots.contains_key(&action.source));
+        if epilogue {
+            let common = (actions.iter().rev())
+                .zip(self.finalizers.iter().rev())
+                .take_while(|(action, slot)| action.source == slot.place)
+                .count();
+            actions.truncate(actions.len() - common);
+        }
+        self.finalizers_in_order(&actions, true)
     }
     pub(in crate::codegen) fn finalizers_in_order(
         &self,

@@ -110,14 +110,20 @@ impl<'a, O: COutput> CEmitter<'a, O> {
         self.line("}");
         Ok(())
     }
-    /// Leave the function when an operation that cannot fail is refused from
-    /// outside the language, as by a command budget. The plan holds no failure
-    /// exit for such a point, so all of them share one.
-    pub(super) fn emit_unplanned_failure_check(&mut self) -> Result<(), Diagnostic> {
-        let mut exits = self.function.cleanup_plan.exits.iter();
+    /// Leave the function when the host or a budget refused the active
+    /// operation. An operation that can fail in the language has its own exit
+    /// in the plan, which is taken. For all others the plan holds none, and
+    /// they share one.
+    pub(super) fn emit_refusal_check(&mut self) -> Result<(), Diagnostic> {
+        let plan = &self.function.cleanup_plan;
+        let planned = (self.active_expression.as_ref())
+            .and_then(|site| plan.operation_failure_exit(site, self.cleanup_resume));
+        if planned.is_some() {
+            return self.emit_operation_failure_check();
+        }
         if self.exact_terminal_routes()
             && self.bytes_plan.is_none()
-            && exits.any(|exit| !exit.finalize_in_order.is_empty())
+            && (plan.exits.iter()).any(|exit| !exit.finalize_in_order.is_empty())
         {
             return Err(backend_error(
                 "native terminal route lacks physical cleanup slots",
@@ -128,9 +134,9 @@ impl<'a, O: COutput> CEmitter<'a, O> {
         Ok(())
     }
     /// Emit the exits that only a jump reaches, after the last statement.
-    pub(super) fn emit_unplanned_exits(&mut self) {
+    pub(super) fn emit_unplanned_exits(&mut self) -> Result<(), Diagnostic> {
         if !self.unplanned_exit_used && !self.text_memory_used {
-            return;
+            return Ok(());
         }
         let exact = self.exact_terminal_routes();
         self.line("goto spx_epilogue;");
@@ -138,14 +144,17 @@ impl<'a, O: COutput> CEmitter<'a, O> {
         if self.unplanned_exit_used {
             self.label("spx_unplanned_exit");
         }
-        let owners = (self.bytes_plan).map_or_else(String::new, |plan| plan.every_owner(!exact));
-        for line in owners.lines() {
-            self.line(line.trim_start());
+        if let Some(bytes) = self.bytes_plan {
+            let plan = &self.function.cleanup_plan;
+            for line in bytes.unplanned_finalizers(plan, !exact)?.lines() {
+                self.line(line.trim_start());
+            }
         }
         if exact {
             self.line("spx_canonical_cleanup_done = true;");
         }
         self.line("goto spx_epilogue;");
+        Ok(())
     }
     pub(super) fn emit_success_terminal(&mut self) -> Result<(), Diagnostic> {
         let function = self.function;

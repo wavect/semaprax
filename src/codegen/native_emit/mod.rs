@@ -2050,7 +2050,7 @@ fn emit_function_with_limits(
     if body.ty != ResolvedType::Never || has_try {
         emitter.emit_postconditions()?;
     }
-    emitter.emit_unplanned_exits();
+    emitter.emit_unplanned_exits()?;
     let string_cells = emitter.owned_strings.take();
     drop(emitter);
     if let owned_strings::FunctionOutput::Staged(body) = function_body {

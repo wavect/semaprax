@@ -231,6 +231,15 @@ each owner whose live flag is set. No cleanup plan names it. A refused
 `bytes_copy` or single write leaves through the same releases.
 `tests/useful_data/text_memory.rs` fails each allocation of a run once.
 
+The plan has no exit for these points, so it states no order for them. Native C
+and Wasm share one that is derived from the plan, in
+`src/cleanup_plan/unplanned_release.rs`: every finalizer vector keeps its exact
+order, and owners that no vector relates follow the rule of those vectors, latest
+acquisition first and variants last. If two vectors of a function contradict each
+other, that rule decides between the owners concerned. The interpreter unwinds
+such a failure without cleanup actions, so it shows no order. A join over the
+length limit can fail in the language; it takes its own planned exit.
+
 ## Proposed checked allocation successor
 
 [Checked String Allocation v1](CHECKED-STRING-ALLOCATION-V1.md) specifies an

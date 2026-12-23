@@ -149,11 +149,21 @@ fn yields_and_follows_signature_drift_matches_full_nonreuse_verdict() {
         response_type: crate::ast::Type::Bool,
         span,
     });
-    clauses.functions[0].follows = Some(Box::new(crate::ast::SessionProtocolFollowsClause {
-        protocol_id: "reuse.missing.protocol".into(),
-        protocol_id_span: span,
-        span,
-    }));
+    clauses.functions[0].follows = Some(Box::new(crate::ast::FunctionAnnex::Follows(
+        crate::ast::SessionProtocolFollowsClause {
+            protocol_id: "reuse.missing.protocol".into(),
+            protocol_id_span: span,
+            span,
+        },
+    )));
+    fn follows(
+        function: &mut crate::ast::Function,
+    ) -> &mut crate::ast::SessionProtocolFollowsClause {
+        match function.follows.as_deref_mut() {
+            Some(crate::ast::FunctionAnnex::Follows(clause)) => clause,
+            _ => panic!("the function has a follows clause"),
+        }
+    }
     // Direct AST mutations also exercise hostile clauses without relying
     // on the source parser admitting an invalid generic/effect profile.
     let mut variants = vec![clauses.clone()];
@@ -164,9 +174,9 @@ fn yields_and_follows_signature_drift_matches_full_nonreuse_verdict() {
             0 => function.yields.as_mut().unwrap().request_type = crate::ast::Type::Bool,
             1 => function.yields.as_mut().unwrap().response_type = crate::ast::Type::I64,
             2 => function.yields.as_mut().unwrap().span = function.name_span,
-            3 => function.follows.as_mut().unwrap().protocol_id = "reuse.other.protocol".into(),
-            4 => function.follows.as_mut().unwrap().protocol_id_span = function.name_span,
-            _ => function.follows.as_mut().unwrap().span = function.name_span,
+            3 => follows(function).protocol_id = "reuse.other.protocol".into(),
+            4 => follows(function).protocol_id_span = function.name_span,
+            _ => follows(function).span = function.name_span,
         }
         assert!(!function_signature_is_exact(
             &changed.functions[0],

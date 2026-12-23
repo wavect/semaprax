@@ -175,7 +175,7 @@ fn canonical_projection_of_a_follows_clause_is_a_fixed_point() {
         .find(|function| function.name == "straight_line")
         .unwrap();
     assert_eq!(
-        function.follows.as_ref().unwrap().protocol_id,
+        function.session_follows().unwrap().protocol_id,
         "typestate.protocol"
     );
 }

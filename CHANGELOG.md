@@ -1,3 +1,12 @@
+## Tests with declared inputs (2026-12-23)
+
+- A test can declare the files, environment, stdin and arguments it reads and
+  the output it expects: `@given_file("a.txt", "text")`, `@expect_stdout("…")`
+  and [five more](docs/PROJECT-TEST-CASES-V1.md#declared-inputs). It runs on
+  exactly those, on the interpreter and as a native program; an undeclared read
+  fails it by name, and no real file is opened. `semaprax test <file.spx>` runs
+  the tests of one file (#2980).
+
 ## Build time grows with the program, not with its square (2026-12-23)
 
 - Large programs check and build faster: each phase looks up functions and types

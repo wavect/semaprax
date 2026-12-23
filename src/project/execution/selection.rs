@@ -87,6 +87,7 @@ impl ProjectRevision {
                     "test selection requires exact named case IDs from --list",
                 ));
             }
+            self.refuse_declared_tests()?;
             source_command::require_interpreter(self.manifest().project_profile())
                 .map_err(|error| vec![error])?;
             match cases::run_selected(self, program, selected.into_iter(), options, None)? {

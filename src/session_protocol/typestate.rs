@@ -103,7 +103,7 @@ pub(crate) fn check(program: &dyn ProgramSource) -> Vec<Diagnostic> {
             continue;
         };
         for method in methods {
-            if let Some(follows) = &method.follows {
+            if let Some(follows) = method.session_follows() {
                 diagnostics.push(k_error(
                     program,
                     "SPX-K109",
@@ -119,12 +119,12 @@ pub(crate) fn check(program: &dyn ProgramSource) -> Vec<Diagnostic> {
     if !program
         .functions()
         .iter()
-        .any(|function| function.follows.is_some())
+        .any(|function| function.session_follows().is_some())
     {
         return diagnostics;
     }
     for function in program.functions() {
-        let Some(follows) = &function.follows else {
+        let Some(follows) = function.session_follows() else {
             continue;
         };
         let Some(protocol) = program

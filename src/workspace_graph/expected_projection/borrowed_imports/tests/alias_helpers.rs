@@ -232,11 +232,13 @@ fn hostile_functions() -> Vec<(&'static str, Function)> {
         response_type: Type::Bytes,
         span: scalar.span,
     });
-    hostile.follows = Some(Box::new(SessionProtocolFollowsClause {
-        protocol_id: "proto\0☃".into(),
-        protocol_id_span: scalar.name_span,
-        span: scalar.span,
-    }));
+    hostile.follows = Some(Box::new(crate::ast::FunctionAnnex::Follows(
+        SessionProtocolFollowsClause {
+            protocol_id: "proto\0☃".into(),
+            protocol_id_span: scalar.name_span,
+            span: scalar.span,
+        },
+    )));
     hostile.effects = vec!["io\0\u{2603}".into(), String::new()];
     hostile.type_parameters = generic.type_parameters.clone();
     hostile.body = Expr {

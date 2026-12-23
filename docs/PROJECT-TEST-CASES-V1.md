@@ -88,6 +88,106 @@ the test when they fail. A test without a declared result, `fn test_<name>()
   early returns (`SPX-P207`). Split longer tests.
 - A file that declares or imports `assert` or `assert_eq` keeps its own function.
 
+## Declared inputs
+
+A test of a function that reads files, the environment, stdin or arguments
+declares the answers itself. Attributes between the test's `@id` and its `fn`
+give the inputs and state the expected output:
+
+```semaprax
+module greet.tests;
+
+permit { fs.read, fs.write, process.args.read }
+
+@id("greet.copy")
+fn copy_greeting() -> bool
+    uses { fs.read, fs.write, process.args.read }
+{
+    let from = "greeting.txt";
+    let text = file_read_text(string_as_str(from));
+    let bytes = str_as_bytes(string_as_str(text));
+    let name = "out";
+    let path = str_as_bytes(string_as_str(name));
+    let written = file_write_new(path, byte_len(path), bytes, byte_len(bytes));
+    args_len() == 1usize && written == 5usize
+}
+
+@id("greet.tests.test_copy")
+@given_file("greeting.txt", "hello")
+@given_args("--quiet")
+@expect_file("out", "hello")
+fn test_copy() -> i64
+    uses { fs.read, fs.write, process.args.read }
+{
+    if copy_greeting() { 0 } else { 1 }
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    0
+}
+```
+
+| Attribute | Meaning | Needs in `uses` |
+| --- | --- | --- |
+| `@given_file("path", "text")` | the file at this path; once per path | `fs.read` or `fs.write` |
+| `@given_env("NAME", "value")` | one environment variable; once per name | `process.environment.read` |
+| `@given_stdin("text")` | all of stdin | `process.stdin.read` |
+| `@given_args("a", "b")` | the arguments; may be empty | `process.args.read` |
+| `@expect_stdout("text")` | the whole of stdout | `process.stdout.write` |
+| `@expect_stderr("text")` | the whole of stderr | `process.stderr.write` |
+| `@expect_file("path", "text")` | the test wrote this file with this text | `fs.write` |
+
+Design and rules:
+
+- They are attributes, so there is no new keyword, and `fmt` keeps them. They
+  take string literals only. Outside `semaprax test` they do nothing.
+- Only a [case](#named-test-cases) can carry them. A wrong place, an unknown
+  shape, a repeated path or name, or an effect missing from `uses` is
+  `SPX-P131` at `check` time.
+- **They grant nothing.** The test still names each effect in `uses`, under the
+  module's `permit`. The runner has no provider for the real files,
+  environment, stdin or arguments: the interpreter reads a map in memory, and
+  the generated C holds the text as constants and calls no function that opens
+  a file or reads the environment. A path is never looked up on disk.
+- **Nothing is read silently.** A test that uses arguments, stdin or the
+  environment without declaring it is `SPX-P131`. A read of another file fails
+  the test: ``read the undeclared file "b.txt"; add `@given_file("b.txt", "…")` to
+  the test``. The environment is read by position, so a declared environment
+  has exactly the listed variables, sorted by name, and a missing one is absent.
+- **Writes are kept in memory.** A later read sees them. Output or a file
+  without an `@expect_…` is allowed, and `--json` shows it. Expectations are
+  compared after the test returned `0`. `file_write_new` fails for a declared
+  file and `file_write_atomic` replaces it; neither needs a directory.
+- Paths, sizes and counts keep the limits of
+  [Filesystem I/O v1](FILESYSTEM-IO-V1.md) and the command inputs: 64
+  file operations, 64 KiB a file, 16 arguments, and 64 KiB of arguments, stdin
+  and environment together. A test declares at most 64 files.
+- `file_stat`, `file_list`, the other file operations, network, processes and
+  streamed stdin have no declared answers. A program that contains one is
+  refused with `SPX-F118`; test its other functions from another file.
+
+`semaprax test <file.spx>` runs every case of one file. In a Project, once one
+function of the test module declares inputs, `main` and all its cases run on
+declared inputs only, so none of them needs, or gets, real access. Both accept
+`--target native`, which compiles one program for each test, and give equal
+results. The Project's profile still decides which effects its modules may
+permit; a `source-command.v1` Project needs no native target for such a test.
+Projects with `--case`, `--affected-by`, `--coverage` or `--list`, and the
+larger source-command profiles, answer `SPX-F118`.
+
+`--json` prints one object: `schema` is `semaprax.declared-input-tests.v1`,
+with `target`, `passed`, and `tests`; each test has `stable_id`, `name`,
+`passed`, `outcome` (`returned`, `undeclared_read`, `language_failure`,
+`fuel_exhausted`, `call_depth_exceeded` or `stopped`), `result`, `failure`,
+`stdout`, `stderr` and the written `files`.
+
+A clock is not covered, because no built-in operation reads one. The semantic
+graph does not record these attributes. For the host's own checks, a
+[file allowlist](HOSTED-COMMAND-BUDGETS-V1.md) narrows real reads, and
+`--record` replays them.
+
 ## Human report
 
 `semaprax test` prints exactly one of:

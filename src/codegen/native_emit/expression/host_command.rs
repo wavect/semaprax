@@ -62,6 +62,7 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                             self.output_profile,
                             NativeOutputProfile::EnvironmentCommandIo
                                 | NativeOutputProfile::ProcessCommandIo
+                                | NativeOutputProfile::DeclaredInputs
                         ) {
                             return Err(backend_error(
                                 "environment operation requires its additive native profile",
@@ -386,6 +387,7 @@ impl<'a, O: COutput> CEmitter<'a, O> {
         if self.output_profile != NativeOutputProfile::FilesystemCommandIo
             && self.output_profile != NativeOutputProfile::FilesystemCommandIoV2
             && self.output_profile != NativeOutputProfile::FilesystemCommandIoV3
+            && self.output_profile != NativeOutputProfile::DeclaredInputs
             || !ops::is_filesystem(call.operation)
         {
             return Err(backend_error(

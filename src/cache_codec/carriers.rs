@@ -230,6 +230,13 @@ mod ast {
         protocol_id_span,
         span
     });
+    codec_enum!(TestInputKind {
+        0 => GivenFile, 1 => GivenEnv, 2 => GivenStdin, 3 => GivenArgs,
+        4 => ExpectStdout, 5 => ExpectStderr, 6 => ExpectFile
+    });
+    codec_struct!(TestInput { kind, values, span });
+    codec_struct!(TestInputs { items });
+    codec_enum!(FunctionAnnex { 0 => Follows(clause), 1 => TestInputs(inputs) });
     codec_struct!(Param {
         name,
         mode,

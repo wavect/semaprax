@@ -16,6 +16,20 @@ pub(in super::super) fn write_function(
         writeln!(output, "\")").unwrap();
         write_indent(output, depth);
     }
+    for input in function
+        .test_inputs()
+        .map_or(&[][..], |inputs| &inputs.items)
+    {
+        write!(output, "@{}(", input.kind.name()).unwrap();
+        for (index, value) in input.values.iter().enumerate() {
+            if index != 0 {
+                output.write_str(", ").unwrap();
+            }
+            literals::write_text_literal(output, value, false);
+        }
+        writeln!(output, ")").unwrap();
+        write_indent(output, depth);
+    }
     write!(output, "fn {}", function.name).unwrap();
     write_type_parameters(output, &function.type_parameters);
     output.write_char('(').unwrap();
@@ -43,7 +57,7 @@ pub(in super::super) fn write_function(
         write_type(output, &yields.response_type);
         writeln!(output).unwrap();
     }
-    if let Some(follows) = &function.follows {
+    if let Some(follows) = function.session_follows() {
         write_indent(output, depth + 1);
         write!(output, "follows session protocol \"").unwrap();
         write_escaped(output, &follows.protocol_id);

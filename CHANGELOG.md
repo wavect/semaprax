@@ -1,3 +1,10 @@
+## SARIF output for check and lint (2026-12-23)
+
+- `check [<input>] [--lint] --sarif` writes SARIF 2.1.0 with one rule for each
+  diagnostic code, regions, and the checked fix of a single file. The same input
+  gives the same bytes. `examples/diagnostic_sarif.rs` uses the same renderer
+  (#3026).
+
 ## The contract verdict counts clauses that hold for every value (2026-12-23)
 
 - `check --contract-verdict` reports a clause as `proved_statically`, with its

@@ -220,6 +220,30 @@ fn repeated_error_output_is_admitted() {
     }
 }
 
+/// One line on each channel is a path that writes twice, as two lines on one
+/// channel are (#3018; it was `SPX-T269` while each line alone worked).
+#[test]
+fn a_line_on_each_channel_is_admitted() {
+    let source = main_with(
+        "process.stderr.write, process.stdout.write",
+        "",
+        "    eprintln(\"warn\");\n    println(\"out\");\n    0",
+    );
+    assert!(
+        errors(&source).is_empty(),
+        "{:?}",
+        errors(&source).first().map(|item| item.code)
+    );
+    for native in engines() {
+        let (code, stdout, stderr) = run(&source, native);
+        assert_eq!(
+            (code, stdout.as_str(), stderr.as_str()),
+            (Some(0), "out\n", "warn\n"),
+            "native={native}"
+        );
+    }
+}
+
 const OVER_BUDGET: &str = "semaprax.command-output.v1";
 
 /// A run publishes everything or nothing: a later failure discards earlier

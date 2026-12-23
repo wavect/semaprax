@@ -95,7 +95,6 @@ pub(crate) use aggregate::semantic_work::{
     EVENT_OVERFLOW_EXPORT, EXHAUSTED_EXPORT, FUEL_USED_EXPORT, SEMANTIC_EVENT_CAPACITY,
     SEMANTIC_FUEL_STATUS,
 };
-pub(crate) use aggregate::vec_imports::program_uses_owned_vec;
 pub(crate) use vec_ops::program_uses_vec;
 mod box_ops;
 pub(crate) use box_ops::program_uses_box;

@@ -187,12 +187,16 @@ pub(crate) fn used(program: &ResolvedProgram) -> bool {
 }
 
 pub(super) fn runtime(program: &ResolvedProgram) -> String {
-    let runtime = super::browser_runtime();
+    const FAILURE: &str = "    spx_contract_fail: code => {";
+    let mut runtime = super::browser_runtime().to_owned();
     if used(program) {
-        runtime.replace("    spx_contract_fail: code => {", "    spx_contract_fail: code => {\n      if (code === 21) throw new SpxSemanticFailure(\"semaprax.convert.v1\", 1, \"SEMAPRAX conversion out of range\");")
-    } else {
-        runtime.to_owned()
+        runtime = runtime.replace(FAILURE, "    spx_contract_fail: code => {\n      if (code === 21) throw new SpxSemanticFailure(\"semaprax.convert.v1\", 1, \"SEMAPRAX conversion out of range\");");
     }
+    // Only a package with lists can fail this way, so others keep their bytes.
+    if crate::list_ops::resolved_program_uses_list(program) {
+        runtime = runtime.replace(FAILURE, "    spx_contract_fail: code => {\n      if (code === 19 || code === 20) throw new SpxSemanticFailure(\"semaprax.runtime.v1\", 2, \"SEMAPRAX List limit exceeded\");");
+    }
+    runtime
 }
 
 pub(super) fn declarations(text: String, program: &ResolvedProgram) -> String {

@@ -182,11 +182,10 @@ declared inputs only, so none of them needs, or gets, real access. Both accept
 and give equal results. Wasm tests run in Node, found on `PATH`, without the
 caller's environment; the native time limits apply to them. `--target wasm` runs
 a Project's tests the same way when none declares inputs; a test there that needs
-arguments, stdin or the environment is then `SPX-P131`. A program
-with a `Box`, a `Vec` whose elements own memory, `vec_sort_by`, `vec_unique_by` or
-`vec_update_field` is refused there with `SPX-F118`; run its tests on another
-engine. On every engine a run holds at most 64 vectors at once, and a list at most
-8,192 items; the test fails by status past either. The Project's profile still decides which effects its modules may
+arguments, stdin or the environment is then `SPX-P131`. Every collection works
+there, also `Box` and vectors whose elements own memory. On every engine a list
+holds at most 8,192 items and a run at most 4,096 boxes at once; the test fails by
+status past either. The Project's profile still decides which effects its modules may
 permit; a `source-command.v1` Project needs no native target for such a test.
 Projects with `--case`, `--affected-by`, `--coverage` or `--list`, and the
 larger source-command profiles, answer `SPX-F118`.

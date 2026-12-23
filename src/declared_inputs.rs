@@ -753,25 +753,15 @@ fn refuse_call_expectations(test: &DeclaredTest) -> Result<(), Diagnostic> {
 /// Emit a Core Wasm module that runs `test` on its declared inputs, which are
 /// its data segments. [`wasm_runner`] prints the report [`compiled_run`] reads.
 pub fn emit_wasm(program: &ResolvedProgram, test: &DeclaredTest) -> Result<Vec<u8>, Diagnostic> {
-    let reads_clock = admit(program)?;
     refuse_call_expectations(test)?;
-    for (used, what) in [
-        // The module holds every function, also those no test calls, and has
-        // none that gives the time.
-        (reads_clock, "`clock_read`"),
-        (crate::wasm::program_uses_box(program), "`Box`"),
-        (
-            crate::wasm::program_uses_owned_vec(program),
-            "a `Vec` of owned values, or `vec_sort_by`, `vec_unique_by` and `vec_update_field`",
-        ),
-    ] {
-        if used {
-            return Err(Diagnostic::io(
-                "SPX-F118",
-                format!("`semaprax test --target wasm` does not cover {what}"),
-            )
-            .with_help("run these tests with `--target native` or on the interpreter"));
-        }
+    // The module holds every function, also those no test calls, and has none
+    // that gives the time.
+    if admit(program)? {
+        return Err(Diagnostic::io(
+            "SPX-F118",
+            "`semaprax test --target wasm` does not cover `clock_read`",
+        )
+        .with_help("run these tests with `--target native` or on the interpreter"));
     }
     let id = identity(program, test)?;
     // The lowering reserves its scratch locals by permit.

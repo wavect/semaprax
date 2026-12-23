@@ -312,6 +312,34 @@ fn a_match_that_is_a_value_keeps_its_refusals() {
     }
 }
 
+/// A `match` whose arms all end with a value is a statement when another item
+/// follows its `}`, and a block arm may leave out its `,`.
+#[test]
+fn a_value_match_before_another_item_and_block_arms_without_commas() {
+    let sugar = body(
+        "match o { Some(n) => string_len(\"ab\"), None => string_len(\"c\"), }\n    \
+         match o {\n        Some(n) => { total += n; }\n        None => { total = 1; }\n    }\n    \
+         let v = match o { Some(n) => { n } None => { 0 } };\n    v + total",
+    );
+    let explicit = body(
+        "match o { Some(n) => { string_len(\"ab\"); 0 }, None => { string_len(\"c\"); 0 }, };\n    \
+         match o { Some(n) => { total += n; 0 }, None => { total = 1; 0 }, };\n    \
+         let v = match o { Some(n) => { n }, None => { 0 }, };\n    v + total",
+    );
+    let short = parse(&sugar, Path::new("follows.spx")).unwrap();
+    let long = parse(&explicit, Path::new("follows.spx")).unwrap();
+    assert_eq!(format::canonical(&short), format::canonical(&long));
+    assert_eq!(graph::revision(&short), graph::revision(&long));
+    // An arm that is no block keeps its `,`, and an operator still continues
+    // a block arm.
+    let text = body("let v = match o { Some(n) => n None => 0, };\n    v");
+    let refusal = parse(&text, Path::new("refused.spx")).expect_err(&text);
+    assert_eq!(refusal.code, "SPX-P106", "{refusal:?}");
+    assert!(refusal.message.contains("`,` after match arm"), "{refusal:?}");
+    let continued = body("let v = match o { Some(n) => { n } + 1, None => 0, };\n    v");
+    parse(&continued, Path::new("continued.spx")).unwrap();
+}
+
 /// Issue #3018: a value arm before a block arm whose last item is a statement
 /// `if`, and a `match` on string literals, which is an `if` chain.
 const LATER: &str = r#"module test.statement_match_later;

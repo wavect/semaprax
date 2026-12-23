@@ -37,6 +37,7 @@ pub(super) mod joined;
 pub(super) mod replace;
 mod number;
 pub(super) mod left_out;
+mod printed_lines;
 pub(super) mod split;
 
 const EPRINTLN: &str = "eprintln";

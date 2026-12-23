@@ -1,5 +1,6 @@
-//! Each shorthand in `docs/SOURCE-SPELLINGS-V1.md` parses, and `fmt` prints the
-//! form the page lists, which verifies and is already canonical.
+//! Each shorthand in `docs/SOURCE-SPELLINGS-V1.md` parses to the form the page
+//! lists, which verifies and is already canonical. `fmt` prints that form but
+//! for `println`, `eprintln` and the provided functions, which it keeps short.
 
 use std::path::Path;
 
@@ -109,7 +110,9 @@ fn every_syntax_page_has_a_listed_row() {
 /// What the row's `written` source is printed as, or why it is refused.
 fn printed(source: &str) -> Result<String, String> {
     let path = Path::new("spelling.spx");
-    let canonical = semaprax::formatted(source, path).map_err(|error| error.to_string())?;
+    let mut program = parse(source, path).map_err(|error| error.to_string())?;
+    semaprax::write_main_identity(&mut program);
+    let canonical = format::canonical(&program);
     let reparsed = parse(&canonical, path).map_err(|error| error.to_string())?;
     let errors = verify::verify(&reparsed);
     if let Some(error) = errors.first() {

@@ -22,6 +22,14 @@ unchanged, such as a `for i in 0..n` header or `map_len(m)`, is canonical
 itself. A tuple also makes `fmt` declare its record once in the module
 ([Tuples](TUPLES-V1.md#the-record)).
 
+`fmt` keeps two things short, because the parser reads them as the very
+program whose text spells them out: `println(text)` and `eprintln(text)`
+stay calls, and a [provided function](TEXT-TOOLKIT-V1.md#split-and-lines) such
+as `string_split` stays out of the file. The rows below show the write that a
+`println` means; that is the text of the program, which the graph and a
+[semantic patch](SEMANTIC-PATCH-V2.md) hold, and `fmt` prints
+`println(…)` in its place.
+
 ## In a function body
 
 The rows use `n: i64`, `u: usize`, `x: let mut i64`, `name` and `s: string`,

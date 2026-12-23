@@ -627,6 +627,8 @@ pub(super) fn validate(programs: &[Program], modules: &[WorkspaceResolvedModule]
                 continue;
             }
             let execution = hir::FunctionExecutionId::Monomorphic(resolved.id.clone());
+            let mut checks = super::invariant_functions::Sites::default();
+            checks.function(program, resolved)?;
             let mut pending = vec![&resolved.body];
             let mut matched_loops = 0;
             let mut actual_loops = 0;
@@ -634,6 +636,17 @@ pub(super) fn validate(programs: &[Program], modules: &[WorkspaceResolvedModule]
             let mut matched_explicit = 0;
             let mut matched_loans = 0;
             while let Some(expression) = pending.pop() {
+                hir::push_resolved_expression_children_in_authored_order(expression, &mut pending);
+                if checks.is_wrapper(expression.id.as_str()) {
+                    continue;
+                }
+                // Compare an operand of a checked production at its source path.
+                let moved = checks.authored(expression.id.as_str()).map(|id| {
+                    let mut moved = expression.clone();
+                    moved.id = hir::ExpressionId::from_owned(id);
+                    moved
+                });
+                let expression = moved.as_ref().unwrap_or(expression);
                 hir::vec_constructor::authenticate(expression).map_err(|_| refusal())?;
                 matched_explicit +=
                     field_origin::validate(&expected, function, &execution, expression)?;
@@ -743,7 +756,6 @@ pub(super) fn validate(programs: &[Program], modules: &[WorkspaceResolvedModule]
                 if row_loan::matches(&expected.loans, function, &execution, expression)? {
                     matched_loans += 1;
                 }
-                hir::push_resolved_expression_children_in_authored_order(expression, &mut pending);
             }
             if matched_explicit
                 != expected

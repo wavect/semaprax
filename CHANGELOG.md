@@ -1,3 +1,9 @@
+## Record invariants in Projects (2026-12-23)
+
+- A Project may declare a record with `requires` clauses; `check` no longer fails
+  with `SPX-G173`, and every engine enforces the clauses
+  ([Record Invariants v1](docs/RECORD-INVARIANTS-V1.md#in-a-project), #2959).
+
 ## Which spellings stay accepted (2026-12-23)
 
 - [Source spellings](docs/SOURCE-SPELLINGS-V1.md) lists each shorthand, the form

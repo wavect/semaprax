@@ -11,6 +11,7 @@
 mod builder_bytes_report;
 mod callee_inventory;
 mod checked_value_retention;
+mod class_shapes;
 #[cfg(test)]
 mod cold_canonical;
 #[path = "workspace_graph/import_validation.rs"]
@@ -522,6 +523,8 @@ struct WorkspaceResolvedModule {
     permits: Vec<String>,
     agents: Retained<hir::ResolvedAgentDeclaration>,
     types: Retained<hir::ResolvedTypeDeclaration>,
+    /// The parents of this module's classes, which `types` alone cannot state.
+    class_parents: BTreeMap<hir::DeclarationId, hir::DeclarationId>,
     interfaces: Vec<hir::ResolvedInterface>,
     functions: Retained<hir::ResolvedFunction>,
     /// Synthesized invariant functions of this module's records. Only linking
@@ -1275,6 +1278,7 @@ impl WorkspaceGraphBuild {
         if self.edges.iter().any(|edge| {
             reachable_paths.contains(edge.caller_path.as_str())
                 && edge.kind == "type_import"
+                && !self.imports_scalar_class(profile, edge)
                 && !((profile == crate::project::ProjectProfile::UsefulDataV1)
                     && self.hir.modules.iter().any(|module| {
                         module.path == edge.caller_path
@@ -1474,6 +1478,7 @@ impl WorkspaceGraphBuild {
         } else {
             owned_generics::RetainedScalarParts {
                 types,
+                class_parents: BTreeMap::new(),
                 function_templates: Vec::new(),
                 function_instances: Vec::new(),
             }
@@ -1758,7 +1763,7 @@ impl WorkspaceGraphBuild {
                     &self.hir.declarations,
                     &functions,
                     closure,
-                    base.types.clone(),
+                    &base.types,
                 )?;
                 natives.link(
                     module,
@@ -2329,6 +2334,7 @@ impl WorkspaceGraphBuild {
         if !retained_validation::project_type_imports_admitted(profile)
             && self.edges.iter().any(|edge| {
                 edge.kind == "type_import"
+                    && !self.imports_scalar_class(profile, edge)
                     && !(profile == crate::project::ProjectProfile::UsefulDataV1
                         && self.hir.modules.iter().any(|module| {
                             module.path == edge.caller_path
@@ -2342,6 +2348,21 @@ impl WorkspaceGraphBuild {
             )]);
         }
         Ok(())
+    }
+
+    /// The scalar linker keeps every class of a reachable module, so a class is
+    /// the one type another module may name.
+    fn imports_scalar_class(
+        &self,
+        profile: crate::project::ProjectProfile,
+        edge: &WorkspaceEdge,
+    ) -> bool {
+        profile == crate::project::ProjectProfile::ScalarV1
+            && self
+                .hir
+                .declarations
+                .get(&edge.target)
+                .is_some_and(|fact| fact.kind == hir::DeclarationKind::Class)
     }
 
     fn validate_entire_scalar_workspace(
@@ -4338,7 +4359,7 @@ fn build_resolved_core_current(
     )?;
     staged!(
         RetainedFacts,
-        validate_retained_declaration_shapes(&modules, &declarations)
+        validate_retained_declaration_shapes(programs, &modules, &declarations)
     )?;
     let owned_module_paths = staged!(
         CoreDirectories,
@@ -5150,9 +5171,10 @@ fn exposed_types_are_directly_imported(
     let admitted = match &declaration.kind {
         TypeDeclarationKind::Resource { .. } => return false,
         TypeDeclarationKind::Record { fields } | TypeDeclarationKind::Class { fields, .. } => {
-            fields.iter().all(|field| {
+            let members = fields.iter().map(|field| &field.ty);
+            members.chain(&declaration.extends).all(|ty| {
                 exposed_type_reference_is_directly_imported(
-                    caller, module, &field.ty, authored, programs, visiting,
+                    caller, module, ty, authored, programs, visiting,
                 )
             })
         }
@@ -5240,9 +5262,10 @@ fn type_is_admitted(
     let valid = match &declaration.kind {
         TypeDeclarationKind::Resource { .. } => return false,
         TypeDeclarationKind::Record { fields } | TypeDeclarationKind::Class { fields, .. } => {
-            fields.iter().all(|field| {
-                type_reference_is_admitted(module, &field.ty, authored, programs, visiting)
-            })
+            let members = fields.iter().map(|field| &field.ty);
+            members
+                .chain(&declaration.extends)
+                .all(|ty| type_reference_is_admitted(module, ty, authored, programs, visiting))
         }
         TypeDeclarationKind::Variant { cases } => {
             cases.iter().flat_map(|case| &case.fields).all(|field| {
@@ -5320,7 +5343,7 @@ fn workspace_declaration_facts(
 ) -> Result<BTreeMap<String, WorkspaceDeclarationFact>, Vec<Diagnostic>> {
     let authored = index_authored(programs)?;
     let facts = reconstruct_workspace_declaration_facts(modules, programs, &authored)?;
-    validate_retained_declaration_shapes(retained_modules, &facts)?;
+    validate_retained_declaration_shapes(programs, retained_modules, &facts)?;
     Ok(facts)
 }
 
@@ -5365,6 +5388,7 @@ fn reconstruct_workspace_declaration_facts_with_authority(
             .find(|program| program.module == *module)
             .expect("resolved workspace module belongs to authenticated source");
         invariant_functions::verify(source, resolved)?;
+        class_shapes::verify(source, programs, resolved)?;
         let expected_module_compiler = prelude_binding::expected_module_declaration_facts(
             source,
             programs,
@@ -5522,9 +5546,12 @@ fn reconstruct_workspace_declaration_facts_with_authority(
 }
 
 fn validate_retained_declaration_shapes(
+    programs: &[Program],
     modules: &[WorkspaceResolvedModule],
     facts: &BTreeMap<String, WorkspaceDeclarationFact>,
 ) -> Result<(), Vec<Diagnostic>> {
+    let classes = class_shapes::Classes::derive(programs);
+    class_shapes::verify_retained(&classes, programs, modules)?;
     for module in modules {
         let mut seen = BTreeSet::new();
         for declaration in &module.types {
@@ -5555,7 +5582,9 @@ fn validate_retained_declaration_shapes(
                 }
                 hir::ResolvedTypeDeclarationKind::Record { fields }
                 | hir::ResolvedTypeDeclarationKind::Class { fields, .. } => {
-                    for field in fields {
+                    // An ancestor owns the inherited prefix, checked below.
+                    let inherited = classes.inherited(declaration.id.as_str());
+                    for field in fields.iter().skip(inherited) {
                         require_retained_shape_fact(
                             facts,
                             module,

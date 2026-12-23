@@ -63,7 +63,8 @@ The complete emitted program must satisfy all of these conditions:
   and `-`;
 - every function is monomorphic and effect-free;
 - the program contains at most 256 monomorphic executable functions, and every
-  function has an explicit persistent ID;
+  function has an explicit persistent ID, apart from the two functions that
+  [Record Invariants v1](RECORD-INVARIANTS-V1.md) derives for a record;
 - parameters are 0–8 by-value Copy scalars, and results are Copy scalars, drawn
   from `i64`, `i32`, `u8`, `char`, `f32`, `f64`, and `bool` — the same widened
   surface the reference interpreter, `semaprax.abi-report.v1`, and the schema
@@ -71,9 +72,46 @@ The complete emitted program must satisfy all of these conditions:
   rather than a public fact of this profile;
 - no module permits, authored interfaces/imports, resources, variants,
   borrowed/shared values, callbacks, or async; records and generic templates or
-  instances remain excluded except for the exact reachable internal flat
-  generic-owned-record composition below;
+  instances remain excluded except for internal Copy records and classes, and
+  the exact reachable internal flat generic-owned-record composition below;
 - no implicit ABI fallback for an excluded declaration or expression.
+
+### Records and classes inside a body
+
+A selected export, and any function it calls, may build and read records and
+classes whose members are Copy scalars or other such records:
+
+```text
+@id("shop.total")
+fn total(count: i64, price: i64) -> i64
+{
+    let line = Line { count: count, price: price };
+    line.count * line.price
+}
+```
+
+Admitted are record literals, updates with `with`, field reads and assignments,
+record parameters and results of internal functions, class methods, inheritance
+and `requires` clauses of a record. A violated clause is the ordinary contract
+status of the call. The record never crosses the host boundary: the selected
+export itself takes and returns scalars, and the manifest and the bindings name no
+record. All types of one program must fit: these records do not combine with the
+generic owned record below.
+
+`main` belongs to the program unless the first selected export takes no parameter
+and returns `i64`. So a use that is refused in `main` also refuses the package.
+
+Each refusal names the use and a rewrite in its help text:
+
+| Refused in an export or a function it reaches | Rewrite |
+| --- | --- |
+| record parameter or result of the selected export | take or return the fields |
+| authored variant | a scalar code, or a record of Copy scalars |
+| record with a `string`, `Bytes` or other owned member | Copy scalar members |
+| `match`, in a program with a record | `if`, or a field read |
+| generic function, in a program with a record | concrete parameter types |
+
+### Generic owned records inside a body
 
 This internal-body admission is based on the exact reachable ResolvedProgram,
 not source or dependency provenance. A body may compose the admitted flat
@@ -84,7 +122,8 @@ adapter signature. The focused cross-package evidence reaches this same
 classifier through an independently replayed Subject-v3/Report-v2 dependency
 whose exported interface is exactly `fn() -> i64`. Public scalar manifest,
 descriptor, Wasm, JavaScript and TypeScript schema spellings and prior-program
-bytes are unchanged; selecting an aggregate-bearing function still fails with
+bytes are unchanged; selecting a function with an aggregate in its
+signature still fails with
 `SPX-W115`.
 
 Selection is canonicalized into bytewise stable-ID order. Duplicate, missing,

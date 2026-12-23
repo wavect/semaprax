@@ -394,9 +394,22 @@ fn profile_rejects_automatic_aggregate_duplicate_and_hostile_id_admission() {
     let error =
         wasm::emit_module_with_scalar_exports(&aggregate, &["scalar.read".to_owned()]).unwrap_err();
     assert_eq!(error.code, "SPX-W115");
+    assert!(error.message.contains("non-scalar parameter"));
+
+    let variant = parsed(
+        "module scalar.variant; @id(\"value.type\") variant Value { @id(\"value.some\") Some { @id(\"value.field\") field: i64, }, } @id(\"scalar.read\") fn read() -> i64 { let value = Value::Some { field: 1 }; match value { Value::Some { field } => field, } } @id(\"app.main\") fn main() -> i64 { 0 }",
+    );
+    let error =
+        wasm::emit_module_with_scalar_exports(&variant, &["scalar.read".to_owned()]).unwrap_err();
+    assert_eq!(error.code, "SPX-W115");
     assert!(error
         .message
         .contains("authored resource, record, or variant"));
+    let help = error.help.unwrap_or_default();
+    assert!(
+        help.contains("variant `value.type` is reached through function `scalar.read`"),
+        "{help}"
+    );
 
     let program = parsed(CALCULATOR);
     let error = wasm::emit_module_with_scalar_exports(

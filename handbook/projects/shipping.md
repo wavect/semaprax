@@ -35,7 +35,7 @@ semaprax lock . --contracts --verify         # CI: exit 1 when a contract differ
 ```
 
 Commit `semaprax.contracts.lock`. `--verify` then fails with `SPX-J132` and shows
-both texts when a `requires` or `ensures` was removed, changed
+both texts when a `requires`, `ensures` or record invariant was removed, changed
 or added, and when a function a contract calls was changed. `check` prints the
 same as a warning. Restore the contract, or, if the change was requested, update
 the lock. Anyone who can write files can also run the update, so what protects

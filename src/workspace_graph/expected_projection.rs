@@ -1015,6 +1015,57 @@ fn collect_expected_edges_impl<const VISIT_EMPTY_CALL_IMPORTS: bool>(
             }
         }
     }
+    // A clause depends on what it names. Its record declares it, so the record
+    // is the caller; the expression belongs to the synthesized precondition.
+    for derived in super::invariant_functions::derive(program) {
+        let owner = derived.invariant_id();
+        let mut clauses = Vec::new();
+        for (index, clause) in derived.record.invariants().iter().enumerate() {
+            let root = budgeted_format(format_args!("requires.{index}"));
+            let mut ordinal = 0usize;
+            visit_ast_call_sites(clause, &root, &mut |name, path| {
+                let call = ordinal;
+                ordinal += 1;
+                let Some(module_use) = function_uses.get(name) else {
+                    return Ok(());
+                };
+                use crate::bounded_output::budgeted_clone;
+                let target = &authored[module_use.persistent_id.as_str()];
+                push_edge(
+                    &mut clauses,
+                    WorkspaceEdge {
+                        caller_path: budgeted_clone(&program.path),
+                        caller: String::new(),
+                        target_path: budgeted_clone(module_paths[target.module]),
+                        target: budgeted_clone(&module_use.persistent_id),
+                        kind: "call",
+                        site: "requires",
+                        expression: super::edge_expression_identity(&owner, path),
+                        ast_path: budgeted_clone(path),
+                        alias: budgeted_clone(&module_use.alias),
+                        ordinal: call,
+                    },
+                )
+            })?;
+            collect_expression_type_edges(
+                program,
+                &owner,
+                clause,
+                &root,
+                ScopedTypeUses {
+                    uses: &type_uses,
+                    shadowed: &[],
+                },
+                module_paths,
+                authored,
+                &mut clauses,
+            )?;
+        }
+        for mut edge in clauses {
+            edge.caller = crate::bounded_output::budgeted_clone(&derived.record.stable_id);
+            push_edge(edges, edge)?;
+        }
+    }
     record_traversal::collect_edges(program, programs, module_paths, authored, edges)?;
     for (ordinal, module_use) in program.module_uses.iter().enumerate() {
         if module_use.kind == ModuleUseKind::Protocol {
@@ -1681,6 +1732,7 @@ pub(super) fn verify_resolved_call_edges(
     resolved: &hir::ResolvedProgram,
     authored: &BTreeMap<&str, AuthoredDeclaration<'_>>,
 ) -> Result<(), Vec<Diagnostic>> {
+    let sites = super::invariant_functions::verify(program, resolved)?;
     sort_keys::verify(program, resolved, authored)?;
     field_unique::verify(program, resolved, authored)?;
     string_slots::verify(program, resolved)?;
@@ -1776,13 +1828,32 @@ pub(super) fn verify_resolved_call_edges(
             })?;
         }
     }
+    let invariants = super::invariant_functions::derive(program)
+        .map(|derived| (derived.invariant_id(), derived.record.invariants()))
+        .collect::<Vec<_>>();
+    for (owner, clauses) in &invariants {
+        for (index, clause) in clauses.iter().enumerate() {
+            let root = budgeted_format(format_args!("requires.{index}"));
+            visit_ast_call_sites(clause, &root, &mut |name, path| {
+                if let Some(target) = aliases.get(name) {
+                    reserve_builder_structure(std::mem::size_of::<(&str, String, &str)>())?;
+                    let expression = super::edge_expression_identity(owner, path);
+                    expected.push((owner.as_str(), expression, *target));
+                }
+                Ok(())
+            })?;
+        }
+    }
     let target_ids = program
         .module_uses
         .iter()
         .filter(|item| item.kind == ModuleUseKind::Function)
         .map(|item| item.persistent_id.as_str())
         .collect::<BTreeSet<_>>();
-    let mut actual = call_sites::imported_call_sites(resolved, &target_ids)?;
+    let mut actual = call_sites::imported_call_sites(resolved, &target_ids)?
+        .into_iter()
+        .map(|(owner, expression, target)| (owner, sites.source(expression), target))
+        .collect::<Vec<_>>();
     expected.sort();
     actual.sort();
     if expected
@@ -1790,7 +1861,7 @@ pub(super) fn verify_resolved_call_edges(
         .map(|(owner, expression, target)| (*owner, expression.as_str(), *target))
         .ne(actual
             .iter()
-            .map(|(owner, expression, target)| (owner.as_ref(), *expression, *target)))
+            .map(|(owner, expression, target)| (owner.as_ref(), expression.as_ref(), *target)))
         || expected
             .iter()
             .any(|(_, _, target)| !authored.contains_key(target))

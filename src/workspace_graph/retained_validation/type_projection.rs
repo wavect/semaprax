@@ -73,6 +73,24 @@ impl<'a> TypeSite<'a> {
         Ok(())
     }
 
+    /// Name the site by its source identity and path, and by `record` when it
+    /// belongs to a clause of that record.
+    pub(super) fn bind_source(
+        &mut self,
+        sites: &crate::workspace_graph::invariant_functions::Sites,
+        record: Option<&'a str>,
+    ) {
+        if let Some(authored) = self.expression.as_deref().and_then(|id| sites.authored(id)) {
+            self.expression = Some(Cow::Owned(authored));
+        }
+        if let Some(authored) = sites.authored_path(&self.owner, &self.path) {
+            self.path = authored;
+        }
+        if let Some(record) = record {
+            self.owner = Cow::Borrowed(record);
+        }
+    }
+
     pub(super) fn projection(&self) -> (&str, &str, &str, &str) {
         (
             self.owner.as_ref(),

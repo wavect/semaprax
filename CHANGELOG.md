@@ -1,3 +1,9 @@
+## Record invariants in Projects (2026-12-23)
+
+- A Project may declare a record with `requires` clauses; `check` no longer fails
+  with `SPX-G173`, and every engine enforces the clauses
+  ([Record Invariants v1](docs/RECORD-INVARIANTS-V1.md#in-a-project), #2959).
+
 ## Contract lock for Projects (2026-12-22)
 
 - `semaprax lock --contracts --write` records every contract in

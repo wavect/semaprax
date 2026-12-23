@@ -147,6 +147,7 @@ fn link_scalar_workspace_impl(
                                 &parts.interfaces,
                                 function,
                             ))
+                        || record_invariants::is_linked_function(&parts.types, function)
                         || generic_result::concrete_signature(function)
                         || generic_collection::concrete_signature(function)
                         || (generic_variant::concrete_signature(&parts.types, function)

@@ -61,6 +61,7 @@ fn retain_owned_workspace_module(
         },
         retained_output_only,
     )?;
+    let invariants = super::invariant_functions::retain(program, &resolved.functions)?;
     let functions = filter_owned_vec_accounted(
         loan_retention::prepare_functions(
             resolved.functions,
@@ -103,6 +104,7 @@ fn retain_owned_workspace_module(
             types: types.into(),
             interfaces: resolved.interfaces,
             functions: functions.into(),
+            invariants,
             function_templates: function_templates.into(),
             function_instances,
             signature_types,

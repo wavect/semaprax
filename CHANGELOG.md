@@ -32,6 +32,21 @@
 - `SPX-LINT018` uses the declared measure instead of the text of the arguments, so
   it finds `f(i + 0 * i + 1 - 1)` under `decreases i`.
 
+## Refusals that depend on an inferred type (2026-12-23)
+
+- `println(account.describe())` verifies when every `fn describe` of the file
+  declares the result `string` or `str`; a function that returns `str` is read
+  the same way. Where the file does not spell a text, the `SPX-T203` row now
+  reads "`println` takes one `string` or `str` whose type this file spells"
+  instead of calling `println` unknown.
+- After a `let` whose value was refused, the rows that only follow from the
+  untyped binding are dropped: a row at a read of it, a `println` or text
+  spelling that reads it, a `for` over it and the unknown loop item. The
+  refused value keeps its row.
+- The refusal of a whole `for` row (`SPX-T284`) carries a help line: the copy
+  to write for a record of Copy scalars, `Order { qty: order.qty, … }`, or the
+  fields to pass (#3019).
+
 ## One row per mistake in help lines (2026-12-23)
 
 - `println` with a refused argument, as in `println("n=" + 5)`, reports the

@@ -54,6 +54,9 @@ const PRINT_HELP: &str =
     "print one line with `println(text);`, or exact bytes with `let view = string_as_str(text); \
                           let written = stdout_write(str_as_bytes(view));`, under `permit { \
                           process.stdout.write }` and `uses { process.stdout.write }`";
+/// What the row of a `println` that did not normalize says. The name is
+/// known; the argument is what the file does not spell as a text.
+const PRINTLN_MESSAGE: &str = "`println` takes one `string` or `str` whose type this file spells";
 /// `println(x)` that did not normalize: its argument is not visibly a text.
 const PRINTLN_HELP: &str = "`println` prints one `string` or `str` whose type this file spells: \
                             `let text: string = …;` then `println(text);`; print a number with \
@@ -293,7 +296,9 @@ pub(super) fn unknown_function(
         span,
     );
     if name == "println" {
-        return diagnostic.with_help(PRINTLN_HELP);
+        let mut diagnostic = diagnostic.with_help(PRINTLN_HELP);
+        diagnostic.message = PRINTLN_MESSAGE.into();
+        return diagnostic;
     }
     if let Some(help) = text_methods::spelling_help(name) {
         return diagnostic.with_help(help);

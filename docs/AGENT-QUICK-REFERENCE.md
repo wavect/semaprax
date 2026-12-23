@@ -750,8 +750,8 @@ Default stdout/stderr: 65,536 combined bytes; v28: 1 MiB staged appends.
 [Transcript rules][transcript],
 [Project v7][v7].
 
-`check FILE|PROJECT --lint` warns with `SPX-LINT010` when environment text
-reaches an output. `@audit("reason") println(x);` accepts one output
+`check FILE|PROJECT --lint`: `SPX-LINT010` when environment text reaches an
+output; `@audit("reason") println(x);` accepts one
 ([rule](LINT-V1.md#environment-text-that-reaches-an-output)).
 
 Source-library CLI (`source-command.v1`, v26): empty web exports, exact
@@ -764,12 +764,10 @@ source-command-file-text` pins `std.int.decimal = "=0.1.0"`; import
 `canonicalize`, `add`, `divide` by the IDs from `help library std.int.decimal`,
 build with `--manifest-path semaprax.toml --target native --output app`.
 
-Test effectful functions without real files: between a test's `@id` and `fn`
-write `@given_file("path", "text")`, `@given_env("NAME", "v")`,
-`@given_stdin("t")`, `@given_args("a")`, `@expect_stdout("t")`,
-`@expect_stderr("t")`, `@expect_file("path", "t")`; keep `uses`. Run
-`semaprax test <file.spx|project> [--target native]`. An undeclared read fails
-by name; writes stay in memory
+Fake inputs for a test, between its `@id` and `fn`: `@given_file("p", "t")`,
+`@given_env("N", "v")`, `@given_stdin("t")`, `@given_args("a")`,
+`@expect_stdout("t")`, `@expect_stderr("t")`, `@expect_file("p", "t")`. Run
+`semaprax test <file.spx|project> [--target native]`
 ([declared inputs](PROJECT-TEST-CASES-V1.md#declared-inputs)).
 
 ASCII patterns: `[dependencies]` `std.pattern = "^0.1.0"`, `owned-data-api.v1`;

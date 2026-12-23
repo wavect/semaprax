@@ -144,6 +144,11 @@ impl Strings {
         scopes.insert(at, scope);
     }
 
+    /// The token closing the block that `open` opens.
+    pub(super) fn closing(&self, open: usize) -> usize {
+        self.closes.get(open).copied().unwrap_or(self.closes.len())
+    }
+
     /// End the scopes of `name` that start at `from`.
     pub(super) fn end_scope(&mut self, name: &str, from: usize, until: usize) {
         for scope in self.names.get_mut(name).into_iter().flatten().rev() {
@@ -271,11 +276,11 @@ impl Parser {
                 arguments: vec![element],
             });
             let known = list.or_else(|| self.map_type(value));
-            known.or_else(|| self.scalar_type(value)).or_else(|| {
-                // `+` joins only names whose own initializer is a string.
-                let word = self.certain_type(value).filter(|word| word != "string");
-                word.as_deref().map(word_type)
-            })
+            // Text from a tuple counts too, so the `let` a destructuring prints
+            // declares what the destructuring declared.
+            known
+                .or_else(|| self.scalar_type(value))
+                .or_else(|| self.certain_type(value).as_deref().map(word_type))
         });
         self.declare_type(name, ty);
     }

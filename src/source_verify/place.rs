@@ -146,6 +146,20 @@ pub(super) fn overlapping_place_state(binding: &Binding, requested: &[String]) -
     }
 }
 
+/// Whether two states of one binding admit exactly the same uses. A join also
+/// records the prefixes of a moved place as partial, which adds no fact.
+pub(super) fn same_ownership(left: &Binding, right: &Binding) -> bool {
+    let implied = |from: &Binding, by: &Binding| {
+        from.definitely_partial
+            .iter()
+            .all(|path| overlapping_place_state(by, path) == Availability::Moved)
+    };
+    left.availability == right.availability
+        && left.moved_places == right.moved_places
+        && (left.definitely_partial == right.definitely_partial
+            || implied(left, right) && implied(right, left))
+}
+
 pub(super) fn path_is_prefix<T: PartialEq>(prefix: &[T], path: &[T]) -> bool {
     prefix.len() <= path.len() && prefix.iter().zip(path).all(|(left, right)| left == right)
 }

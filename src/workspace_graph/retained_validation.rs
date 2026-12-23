@@ -13,6 +13,7 @@ mod compact_calls;
 mod dependency_closure;
 mod edge_projection;
 mod profile_names;
+mod resolved_calls;
 mod scalar_link;
 mod stream_admission;
 mod traversal_type_sites;
@@ -34,6 +35,7 @@ use super::{
     CallOccurrenceKey, WorkspaceDeclarationFact, WorkspaceEdge, WorkspaceResolvedModule, MAX_CALLS,
 };
 use edge_projection::push_edge_reference;
+use resolved_calls::visit_resolved_calls;
 
 /// Type imports are admitted only by the selected owned API or the exact
 /// record-bearing stream successors. Their type closure is replayed separately.
@@ -157,6 +159,7 @@ fn validate_retained_facts_inner(
                 }
             }
         }
+        let first = actual_type_sites.len();
         for function in &module.functions {
             collect_resolved_signature_sites(
                 &function.id,
@@ -190,6 +193,28 @@ fn validate_retained_facts_inner(
                 &imported_type_ids,
                 &mut actual_type_sites,
             )?;
+        }
+        let sites = invariant_sites(source, module)?;
+        for site in &mut actual_type_sites[first..] {
+            site.bind_source(&sites, None);
+        }
+        for function in &module.invariants {
+            // Field types are already sites of the record itself.
+            let Some(record) = super::invariant_functions::invariant_owner(function) else {
+                continue;
+            };
+            let first = actual_type_sites.len();
+            collect_resolved_function_type_sites(
+                &function.id,
+                &function.requires,
+                &function.body,
+                &function.ensures,
+                &imported_type_ids,
+                &mut actual_type_sites,
+            )?;
+            for site in &mut actual_type_sites[first..] {
+                site.bind_source(&sites, Some(record));
+            }
         }
         // The traversal replay above authenticates compiler-introduced row
         // reads and length calls. Their inferred element arguments are emitted
@@ -257,11 +282,28 @@ fn validate_retained_facts_inner(
     )
 }
 
+fn invariant_sites(
+    source: &Program,
+    module: &WorkspaceResolvedModule,
+) -> Result<super::invariant_functions::Sites, Vec<Diagnostic>> {
+    let mut sites = super::invariant_functions::Sites::default();
+    for function in module.linked_functions() {
+        sites.function(source, function)?;
+    }
+    for template in &module.function_templates {
+        sites.template(source, template)?;
+    }
+    Ok(sites)
+}
+
 /// Reconstruct occurrences from authenticated source only. The compact and
 /// owning validators consume the same occurrences independently of emitted edges.
 struct AuthenticatedCall<'a> {
     caller_path: &'a str,
     caller: &'a str,
+    /// The function whose expression identities these are: the caller, or the
+    /// `#invariant` function of a calling record.
+    owner: &'a str,
     target_path: &'a str,
     target: &'a str,
     site: &'static str,
@@ -289,14 +331,29 @@ fn visit_authenticated_calls(
         if function_uses.is_empty() {
             continue;
         }
-        for function in &program.functions {
+        let records = super::invariant_functions::derive(program)
+            .map(|derived| (derived.invariant_id(), derived.record))
+            .collect::<Vec<_>>();
+        let functions = program.functions.iter().map(|function| {
             // Keep the historical per-function debit even for an unused import.
             let caller = crate::bounded_output::borrowed_clone_view(&function.stable_id);
-            for (site, expressions) in [
+            let sites = [
                 ("requires", function.requires.as_slice()),
                 ("body", std::slice::from_ref(&function.body)),
                 ("ensures", function.ensures.as_slice()),
-            ] {
+            ];
+            (caller, caller, sites)
+        });
+        let clauses = records.iter().map(|(owner, record)| {
+            let sites = [
+                ("requires", record.invariants()),
+                ("body", &[][..]),
+                ("ensures", &[][..]),
+            ];
+            (record.stable_id.as_str(), owner.as_str(), sites)
+        });
+        for (caller, owner, sites) in functions.chain(clauses) {
+            for (site, expressions) in sites {
                 for (root_index, expression) in expressions.iter().enumerate() {
                     let root = match site {
                         "requires" => crate::bounded_output::budgeted_format(format_args!(
@@ -328,6 +385,7 @@ fn visit_authenticated_calls(
                         visit(AuthenticatedCall {
                             caller_path: &program.path,
                             caller,
+                            owner,
                             target_path,
                             target: &module_use.persistent_id,
                             site,
@@ -377,10 +435,12 @@ fn validate_retained_call_projection<'a>(
 ) -> Result<(), Vec<Diagnostic>> {
     let mut actual = Vec::new();
     for module in modules {
-        let imported_targets = programs
+        let source = programs
             .iter()
             .find(|program| program.module == module.module)
-            .expect("retained module belongs to authenticated source")
+            .expect("retained module belongs to authenticated source");
+        let sites = invariant_sites(source, module)?;
+        let imported_targets = source
             .module_uses
             .iter()
             .filter(|item| item.kind == ModuleUseKind::Function)
@@ -388,21 +448,35 @@ fn validate_retained_call_projection<'a>(
             .collect::<BTreeSet<_>>();
         for function in &module.functions {
             collect_retained_call_projection(
-                &function.id,
+                function.id.as_str(),
                 &function.requires,
                 &function.body,
                 &function.ensures,
                 &imported_targets,
+                &sites,
+                &mut actual,
+            )?;
+        }
+        for function in &module.invariants {
+            collect_retained_call_projection(
+                super::invariant_functions::invariant_owner(function)
+                    .unwrap_or(function.id.as_str()),
+                &function.requires,
+                &function.body,
+                &function.ensures,
+                &imported_targets,
+                &sites,
                 &mut actual,
             )?;
         }
         for template in &module.function_templates {
             collect_retained_call_projection(
-                &template.id,
+                template.id.as_str(),
                 &template.requires,
                 &template.body,
                 &template.ensures,
                 &imported_targets,
+                &sites,
                 &mut actual,
             )?;
         }
@@ -412,7 +486,7 @@ fn validate_retained_call_projection<'a>(
         reserve_builder_structure(std::mem::size_of::<(&str, &str, &str)>())?;
         expected.push((
             edge.caller.as_str(),
-            edge.expression.as_str(),
+            std::borrow::Cow::Borrowed(edge.expression.as_str()),
             edge.target.as_str(),
         ));
     }
@@ -428,12 +502,13 @@ fn validate_retained_call_projection<'a>(
 }
 
 fn collect_retained_call_projection<'a>(
-    owner: &'a hir::DeclarationId,
+    owner: &'a str,
     requires: &'a [hir::ResolvedExpr],
     body: &'a hir::ResolvedExpr,
     ensures: &'a [hir::ResolvedExpr],
     imported_targets: &BTreeSet<&str>,
-    output: &mut Vec<(&'a str, &'a str, &'a str)>,
+    sites: &super::invariant_functions::Sites,
+    output: &mut Vec<(&'a str, std::borrow::Cow<'a, str>, &'a str)>,
 ) -> Result<(), Vec<Diagnostic>> {
     let mut error = None;
     for expression in requires.iter().chain(std::iter::once(body)).chain(ensures) {
@@ -445,141 +520,13 @@ fn collect_retained_call_projection<'a>(
                     error = Some(diagnostics);
                     return;
                 }
-                output.push((owner.as_str(), expression.id.as_str(), target.as_str()));
+                output.push((owner, sites.source(expression.id.as_str()), target.as_str()));
             }
         });
     }
     match error {
         Some(diagnostics) => Err(diagnostics),
         None => Ok(()),
-    }
-}
-
-fn visit_resolved_calls<'a>(
-    expression: &'a hir::ResolvedExpr,
-    visit: &mut impl FnMut(&'a hir::ResolvedExpr, &'a hir::DeclarationId),
-) {
-    match &expression.kind {
-        hir::ResolvedExprKind::Closure { captures, body, .. } => {
-            for capture in captures {
-                visit_resolved_calls(&capture.value, visit);
-            }
-            visit_resolved_calls(body, visit);
-        }
-        hir::ResolvedExprKind::ByteRange {
-            source, start, end, ..
-        } => {
-            visit_resolved_calls(source, visit);
-            visit_resolved_calls(start, visit);
-            visit_resolved_calls(end, visit);
-        }
-        hir::ResolvedExprKind::Call { callee, args, .. } => {
-            visit(expression, callee);
-            for argument in args {
-                visit_resolved_calls(argument, visit);
-            }
-        }
-        hir::ResolvedExprKind::LiteralFormat { args, .. }
-        | hir::ResolvedExprKind::VecFieldRead { args, .. }
-        | hir::ResolvedExprKind::RowLoan { args, .. } => {
-            for argument in args {
-                visit_resolved_calls(argument, visit);
-            }
-        }
-        hir::ResolvedExprKind::Invoke { callable, args } => {
-            visit_resolved_calls(callable, visit);
-            for argument in args {
-                visit_resolved_calls(argument, visit);
-            }
-        }
-        hir::ResolvedExprKind::NativeRustImportCall(call) => {
-            for argument in &call.args {
-                visit_resolved_calls(argument, visit);
-            }
-        }
-        hir::ResolvedExprKind::HostCommandCall(call) => {
-            for argument in &call.args {
-                visit_resolved_calls(argument, visit);
-            }
-        }
-        hir::ResolvedExprKind::LexicalExit { value: None, .. } => {}
-        hir::ResolvedExprKind::LexicalExit {
-            value: Some(value), ..
-        }
-        | hir::ResolvedExprKind::Unary { value, .. } => visit_resolved_calls(value, visit),
-        hir::ResolvedExprKind::Binary { left, right, .. } => {
-            visit_resolved_calls(left, visit);
-            visit_resolved_calls(right, visit);
-        }
-        hir::ResolvedExprKind::String(_) | hir::ResolvedExprKind::BorrowedUtf8Literal(_) => {}
-        hir::ResolvedExprKind::ArrayU8(_)
-        | hir::ResolvedExprKind::RepeatArrayU8 { .. }
-        | hir::ResolvedExprKind::BorrowPlace { .. } => {}
-        hir::ResolvedExprKind::Block { statements, tail }
-        | hir::ResolvedExprKind::VecConstructor {
-            statements, tail, ..
-        } => {
-            for statement in statements {
-                for index in 0..statement.child_count() {
-                    visit_resolved_calls(
-                        statement
-                            .child(index)
-                            .expect("resolved statement child count is canonical"),
-                        visit,
-                    );
-                }
-            }
-            visit_resolved_calls(tail, visit);
-        }
-        hir::ResolvedExprKind::If {
-            condition,
-            then_branch,
-            else_branch,
-        } => {
-            visit_resolved_calls(condition, visit);
-            visit_resolved_calls(then_branch, visit);
-            visit_resolved_calls(else_branch, visit);
-        }
-        hir::ResolvedExprKind::ConstructRecord { fields, .. }
-        | hir::ResolvedExprKind::ConstructVariant { fields, .. } => {
-            for field in fields {
-                visit_resolved_calls(&field.value, visit);
-            }
-        }
-        hir::ResolvedExprKind::Match {
-            scrutinee, arms, ..
-        } => {
-            visit_resolved_calls(scrutinee, visit);
-            for arm in arms {
-                if let Some(guard) = &arm.guard {
-                    visit_resolved_calls(guard, visit);
-                }
-                visit_resolved_calls(&arm.value, visit);
-            }
-        }
-        hir::ResolvedExprKind::Try { operand, .. }
-        | hir::ResolvedExprKind::TryOption { operand, .. } => {
-            visit_resolved_calls(operand, visit);
-        }
-        hir::ResolvedExprKind::UpdateRecord { base, fields, .. } => {
-            visit_resolved_calls(base, visit);
-            for field in fields {
-                visit_resolved_calls(&field.value, visit);
-            }
-        }
-        hir::ResolvedExprKind::Project { base, .. } => visit_resolved_calls(base, visit),
-        hir::ResolvedExprKind::Upcast { source }
-        | hir::ResolvedExprKind::Yield { request: source } => visit_resolved_calls(source, visit),
-        hir::ResolvedExprKind::Int(_)
-        | hir::ResolvedExprKind::Int32(_)
-        | hir::ResolvedExprKind::Char(_)
-        | hir::ResolvedExprKind::Uint8(_)
-        | hir::ResolvedExprKind::Usize(_)
-        | hir::ResolvedExprKind::Float32(_)
-        | hir::ResolvedExprKind::Float64(_)
-        | hir::ResolvedExprKind::Bool(_)
-        | hir::ResolvedExprKind::Place(_)
-        | hir::ResolvedExprKind::FunctionReference { .. } => {}
     }
 }
 
@@ -654,6 +601,22 @@ fn validate_effect_and_capability_edges_against_calls<'a>(
                 return Err(vec![graph_error(
                     "SPX-G173",
                     "retained workspace function authority is duplicated",
+                )]);
+            }
+        }
+        // A record owns the calls of its own clauses, which have no effects.
+        for record in module
+            .invariants
+            .iter()
+            .filter_map(super::invariant_functions::invariant_owner)
+        {
+            if caller_effects
+                .insert((module.module.as_str(), record), BTreeSet::new())
+                .is_some()
+            {
+                return Err(vec![graph_error(
+                    "SPX-G173",
+                    "retained workspace record invariant authority is duplicated",
                 )]);
             }
         }

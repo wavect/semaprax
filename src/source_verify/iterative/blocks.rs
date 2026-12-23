@@ -11,6 +11,7 @@ use crate::source_verify::loans::{
     activate_local_loan, has_active_overlapping_loan, local_borrow_origin,
     mark_value_sources_moved, merge_moved, release_dead_local_loans,
 };
+use crate::source_verify::place::same_ownership;
 use crate::source_verify::IterativeVerifier;
 use std::collections::{BTreeSet, HashMap, HashSet};
 
@@ -29,12 +30,17 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
         {
             if let Some(binding) = self.scopes[scope].bindings.get(name) {
                 if binding.ty == Type::String && binding.availability != Availability::Available {
-                    self.diagnostics.push(error(
-                        self.program,
-                        "SPX-O101",
-                        "String replacement starts with an unavailable owner",
-                        *name_span,
-                    ));
+                    self.diagnostics.push(
+                        error(
+                            self.program,
+                            "SPX-O101",
+                            "String replacement starts with an unavailable owner",
+                            *name_span,
+                        )
+                        .with_help(format!(
+                            "`{name}` was moved before this assignment, which releases its old text; replace it in one statement, as in `{name} = {name} + \"x\";`, or read it before through `string_from_str(string_as_str({name}))`"
+                        )),
+                    );
                 }
             }
         }
@@ -665,11 +671,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
             if self.scopes[block_scope]
                 .bindings
                 .get(name)
-                .is_none_or(|now| {
-                    now.availability != before.availability
-                        || now.moved_places != before.moved_places
-                        || now.definitely_partial != before.definitely_partial
-                })
+                .is_none_or(|now| !same_ownership(now, before))
             {
                 self.diagnostics.push(error(
                     self.program,
@@ -726,11 +728,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                 self.scopes[block_scope].bindings.get(name),
                 baseline_bindings.get(name),
             ) {
-                (Some(now), Some(before)) => {
-                    now.availability != before.availability
-                        || now.moved_places != before.moved_places
-                        || now.definitely_partial != before.definitely_partial
-                }
+                (Some(now), Some(before)) => !same_ownership(now, before),
                 (Some(_), None) | (None, Some(_)) => true,
                 (None, None) => false,
             };
@@ -1143,11 +1141,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                 if self.scopes[block_scope]
                     .bindings
                     .get(name)
-                    .is_none_or(|after| {
-                        after.availability != before.availability
-                            || after.moved_places != before.moved_places
-                            || after.definitely_partial != before.definitely_partial
-                    })
+                    .is_none_or(|after| !same_ownership(after, before))
                 {
                     self.diagnostics.push(error(
                         self.program,

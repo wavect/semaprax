@@ -339,7 +339,10 @@ impl Parser {
             let ExprKind::ConstructRecord { fields, .. } = value.kind else {
                 unreachable!("matched above");
             };
-            for (index, field) in fields.into_iter().enumerate() {
+            for (index, mut field) in fields.into_iter().enumerate() {
+                if !binds {
+                    self.keep_assigned_strings(&mut field.value, &targets);
+                }
                 let known = self.certain_type(&field.value);
                 if binds && names_free && targets[index].name != "_" {
                     values.push(field.value);
@@ -393,6 +396,34 @@ impl Parser {
             });
         }
         Ok(())
+    }
+
+    /// Read a `string` that this assignment replaces through a view, so the
+    /// name still owns its text when the assignment releases it.
+    fn keep_assigned_strings(&self, value: &mut Expr, targets: &[Target]) {
+        let mut pending = vec![value];
+        while let Some(value) = pending.pop() {
+            let kept = matches!(&value.kind, ExprKind::Var(name)
+                if targets.iter().any(|target| target.name == *name)
+                    && self.strings.declared(name, self.cursor) == Some(&Type::String));
+            if kept {
+                for name in ["string_as_str", "string_from_str"] {
+                    let argument = std::mem::replace(&mut value.kind, ExprKind::Bool(true));
+                    value.kind = ExprKind::Call {
+                        name: name.to_owned(),
+                        type_arguments: Vec::new(),
+                        args: vec![Expr {
+                            kind: argument,
+                            span: value.span,
+                        }],
+                    };
+                }
+            } else if let ExprKind::Call { name, args, .. } = &mut value.kind {
+                if name == super::string_plus::CONCAT {
+                    pending.extend(args);
+                }
+            }
+        }
     }
 
     fn tuple_temporary(

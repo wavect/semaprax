@@ -599,11 +599,7 @@ fn law_sources_do_not_hinder_the_lock() {
     assert!(verified.status.success(), "{}", stderr(&verified));
 }
 
-/// Projects refuse every record with invariants today, before the lock is
-/// reached: `check` fails with the internal `SPX-G173`. Enable this test with
-/// the fix.
 #[test]
-#[ignore = "Projects refuse record invariants with SPX-G173"]
 fn record_invariants_are_locked_by_field_identity() {
     let fixture = project("contract-lock-invariant");
     edit(

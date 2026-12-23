@@ -268,3 +268,29 @@ fn an_inclusive_limit_at_the_maximum_fails_checked() {
         assert!(!output.status.success(), "native={native}");
     }
 }
+
+/// `MIN + 1` prints as the literal it reads back as (#2953).
+#[test]
+fn an_inclusive_range_can_end_at_the_smallest_value() {
+    for (range, one) in [
+        ("-9223372036854775808..=-9223372036854775808", "1"),
+        ("-2147483648i32..=-2147483648i32", "1"),
+        ("-2147483647i32..=-2147483648i32", "0"),
+    ] {
+        let source = main_body(&format!(
+            "    let mut t = 0;\n    for i in {range} {{\n        t += 1;\n    }}\n    t"
+        ));
+        let first = program(&source);
+        let text = format::canonical(&first);
+        let again = program(&text);
+        assert_eq!(format::canonical(&again), text);
+        assert_eq!(
+            graph::to_json(&first).unwrap(),
+            graph::to_json(&again).unwrap()
+        );
+        assert_eq!(run(&source, false), one);
+        if command_available("clang") {
+            assert_eq!(run(&source, true), one);
+        }
+    }
+}

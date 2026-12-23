@@ -2148,9 +2148,8 @@ pub fn build_web(program: &Program, output: &Path) -> Result<(), Diagnostic> {
     let mut runtime = numeric_conversions::runtime(&resolved);
     if uses_owned_vec {
         runtime = owned_vec_web::splice(&runtime);
-    } else {
-        runtime = live_entries::raise(runtime, &resolved);
     }
+    runtime = live_entries::raise(runtime, &resolved, uses_owned_vec);
     let runtime = runtime
         .replace(
             "__SEMAPRAX_OWNED_EXPORTS__",
@@ -3406,7 +3405,7 @@ fn cleanup_scalar_package(
 }
 
 fn scalar_profile_runtime(wasm_sha256: &str, program: &ResolvedProgram) -> String {
-    live_entries::raise(numeric_conversions::runtime(program), program)
+    live_entries::raise(numeric_conversions::runtime(program), program, false)
         .replace("__SEMAPRAX_OWNED_EXPORTS__", "Object.freeze({})")
         .replace("__SEMAPRAX_WASM_SHA256__", wasm_sha256)
         .replace(

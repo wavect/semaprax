@@ -53,11 +53,30 @@
   a declaration and says how many it left out (#2948).
 
 
+## Web packages hold as many maps and sets as the program needs (2026-12-23)
+
+- Web packages no longer stop at 16 live maps and sets. The build
+  [derives the limit](docs/WASM-SCALAR-EXPORTS-V1.md#live-owned-values);
+  1,048,576 entries together stay the bound. Packages with a `Vec<string>` now
+  hold at most 64 MiB of text (#2960).
+
 ## Web packages hold as many strings as the program needs (2026-12-23)
 
 - Web packages no longer stop at 16 live strings. The build
   [derives the limit](docs/WASM-SCALAR-EXPORTS-V1.md#live-owned-values) from
   the program, up to 65,536 values and 64 MiB (#2952).
+
+## Record invariants in Projects (2026-12-23)
+
+- A Project may declare a record with `requires` clauses; `check` no longer fails
+  with `SPX-G173`, and every engine enforces the clauses
+  ([Record Invariants v1](docs/RECORD-INVARIANTS-V1.md#in-a-project), #2959).
+
+## Contract lock for Projects (2026-12-22)
+
+- `semaprax lock --contracts --write` records every contract in
+  `semaprax.contracts.lock`; `--verify` fails when one differs, and `check` warns
+  ([Contract Lock v1](docs/CONTRACT-LOCK-V1.md), #2935).
 
 ## Short MCP tool list (2026-12-22)
 
@@ -151,6 +170,7 @@
 - `semaprax lock --contracts --write` records every contract in
   `semaprax.contracts.lock`; `--verify` fails when one differs, and `check` warns
   ([Contract Lock v1](docs/CONTRACT-LOCK-V1.md), #2935).
+
 
 ## Nested loops over vectors (2026-12-22)
 

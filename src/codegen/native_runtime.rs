@@ -11,6 +11,8 @@ pub(super) struct StatusRuntimeProfile {
     pub(super) vec_fields: bool,
     pub(super) borrowed_str: bool,
     pub(super) vec_authority: bool,
+    /// Vectors the program can hold at once; at least 64 entries are kept.
+    pub(super) vec_capacity: u32,
     pub(super) box_authority: bool,
     pub(super) owned_iterator: bool,
     pub(super) immutable_list: bool,
@@ -39,9 +41,19 @@ impl StatusRuntimeProfile {
             EMPTY
         };
 
+        let vec_capacity = if self.vec_authority {
+            format!(
+                "#define SPX_VEC_AUTHORITY_CAPACITY UINT32_C({})\n",
+                self.vec_capacity.max(64)
+            )
+        } else {
+            String::new()
+        };
+
         // Append as a unit so a bounded sink admits or refuses the whole runtime.
         output.push_fragments(&[
             STATUS_TYPES,
+            &vec_capacity,
             vec.declaration,
             if self.vec_fields {
                 "    const void *owned_leaf_layout;\n"
@@ -96,8 +108,7 @@ const EMPTY: ContextExtension = ContextExtension {
 };
 
 const VEC: ContextExtension = ContextExtension {
-    declaration: r#"#define SPX_VEC_AUTHORITY_CAPACITY UINT32_C(64)
-struct spx_vec_authority_entry {
+    declaration: r#"struct spx_vec_authority_entry {
     void *ptr;
     uint64_t len;
     uint64_t capacity;

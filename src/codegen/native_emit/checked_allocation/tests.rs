@@ -77,6 +77,38 @@ fn generated_native_string_bytes_refusals_keep_empty_owners_and_utf8_precedence(
     run_native(INVALID, 1, 0, true);
 }
 
+/// A text view may be longer than a buffer. The copy checks that before it
+/// allocates, as in the ordinary profile; it ended the process before.
+#[test]
+fn a_copy_of_a_text_view_checks_the_buffer_bound_before_it_allocates() {
+    let source = crate::parse(
+        r#"module checked.native;
+@id("checked.native.main") fn main() -> i64 {
+    let text = string_concat("a", "b");
+    let raw = bytes_copy(str_as_bytes(string_as_str(text)));
+    i64_from_usize(byte_len(bytes_as_slice(raw)))
+}
+"#,
+        "checked-native.spx",
+    )
+    .unwrap();
+    let owner = crate::cleanup_plan::checked_allocation::prepare(
+        &source,
+        &DeclarationId::new("checked.native.main"),
+    )
+    .unwrap()
+    .receive()
+    .unwrap();
+    let emitted = Projection::receive(&owner).unwrap().emit().unwrap();
+    let check = emitted
+        .find("spx_status = spx_bytes_bounded_check_v1(")
+        .unwrap();
+    let copy = emitted
+        .rfind("spx_checked_native_bytes_copy_v1(spx_ctx,")
+        .unwrap();
+    assert!(check < copy);
+}
+
 #[test]
 fn generated_native_format_null_sweep_settles_all_committed_fields_and_prefixes() {
     const FORMAT: &str = r#"module checked.native;

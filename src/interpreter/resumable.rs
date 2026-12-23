@@ -78,9 +78,9 @@ use std::collections::BTreeMap;
 
 use super::prepared::PreparedCancellation;
 use super::{
-    admitted_resolved_functions, argument_error, option_error, resolved_signature_is_admitted,
-    scan_closure, selection_error, ArgumentValue, Environment, Evaluator, Flow, FunctionLookup,
-    OwnedRecordValue, OwnedVariantValue, Value, EVALUATION_STACK_BYTES, MAX_STEPS_LIMIT,
+    admitted_resolved_functions, argument_error, evaluation_stack_bytes, option_error,
+    resolved_signature_is_admitted, scan_closure, selection_error, ArgumentValue, Environment,
+    Evaluator, Flow, FunctionLookup, OwnedRecordValue, OwnedVariantValue, Value, MAX_STEPS_LIMIT,
     REASON_AUTOMATIC_IDENTITY, REASON_UNSUPPORTED_CALLEE,
 };
 
@@ -825,7 +825,7 @@ pub(super) fn run_worker<T: Send>(
     std::thread::scope(|scope| {
         let worker = std::thread::Builder::new()
             .name("semaprax-resumable-evaluate".to_owned())
-            .stack_size(EVALUATION_STACK_BYTES)
+            .stack_size(evaluation_stack_bytes())
             .spawn_scoped(scope, move || {
                 let mut evaluator = Evaluator::new_prepared(
                     FunctionLookup::Borrowed(admitted),

@@ -93,13 +93,13 @@ pub(super) fn append_global(globals: &mut impl ByteOutput) {
 /// already enforce, before this function's own preconditions -- the first
 /// bytecode this backend's function bodies execute. A no-op call site never
 /// exists: every executable function in this emitter's shared loop calls
-/// this exactly once, unconditionally.
-pub(super) fn emit_admission(body: &mut impl ByteOutput, depth_global: u32) {
-    // ++depth
+/// this exactly once, unconditionally, with its `hir::call_units`.
+pub(super) fn emit_admission(body: &mut impl ByteOutput, depth_global: u32, units: u32) {
+    // depth += units, almost always 1
     body.push(0x23); // global.get
     write_u32(body, depth_global);
-    body.push(0x41); // i32.const 1
-    body.push(0x01);
+    body.push(0x41); // i32.const units
+    write_i32(body, units as i32);
     body.push(0x6a); // i32.add
     body.push(0x24); // global.set
     write_u32(body, depth_global);
@@ -148,11 +148,11 @@ pub(super) fn emit_main_entry_body(body: &mut impl ByteOutput, depth_global: u32
 /// Decrement the live-frame counter on this function's one normal-return
 /// path. Never reached on a refused frame: see the module documentation for
 /// why no compensating decrement is needed there.
-pub(super) fn emit_decrement(body: &mut impl ByteOutput, depth_global: u32) {
+pub(super) fn emit_decrement(body: &mut impl ByteOutput, depth_global: u32, units: u32) {
     body.push(0x23); // global.get
     write_u32(body, depth_global);
-    body.push(0x41); // i32.const 1
-    body.push(0x01);
+    body.push(0x41); // i32.const units
+    write_i32(body, units as i32);
     body.push(0x6b); // i32.sub
     body.push(0x24); // global.set
     write_u32(body, depth_global);

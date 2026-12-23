@@ -143,7 +143,7 @@ pub(crate) fn evaluate_profile(
         resumption: crate::interpreter::resumable::Resumption::Refused,
         semantic: Default::default(),
         string_condition_reads: Default::default(),
-        self_tail: Default::default(),
+        frame_facts: Default::default(),
         checked_allocation: None,
         observer: crate::interpreter::observation::recorder(),
     };

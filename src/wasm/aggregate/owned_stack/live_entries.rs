@@ -22,6 +22,8 @@ pub(in crate::wasm) struct LiveBounds {
     pub(in crate::wasm) values: u32,
     /// Leaves that own a `Map` or `Set`.
     pub(in crate::wasm) collections: u32,
+    /// Leaves of `values` that own a `Vec`, also one inside an iterator.
+    pub(in crate::wasm) vectors: u32,
 }
 
 pub(in crate::wasm) fn live_entry_bounds(program: &ResolvedProgram, ceiling: u32) -> LiveBounds {
@@ -67,6 +69,7 @@ pub(in crate::wasm) fn live_entry_bounds(program: &ResolvedProgram, ceiling: u32
     LiveBounds {
         values: bound(|owners| owners.values),
         collections: bound(|owners| owners.collections),
+        vectors: bound(|owners| owners.vectors),
     }
 }
 
@@ -86,11 +89,13 @@ fn unavailable(program: &ResolvedProgram, ceiling: u32) -> LiveBounds {
         });
         total.values |= own.values | closures;
         total.collections |= own.collections | closures;
+        total.vectors |= own.vectors | closures;
     }
     let bound = |found: u32| if found == 0 { 0 } else { ceiling };
     LiveBounds {
         values: bound(total.values),
         collections: bound(total.collections),
+        vectors: bound(total.vectors),
     }
 }
 
@@ -111,6 +116,12 @@ fn count(shape: &FieldLivenessShape, total: &mut LiveBounds) {
     match shape {
         FieldLivenessShape::NoDrop => {}
         FieldLivenessShape::Leaf { lifecycle, .. } => {
+            if matches!(
+                lifecycle.as_str(),
+                crate::cleanup::VEC_DROP_LIFECYCLE_ID | crate::cleanup::ITER_DROP_LIFECYCLE_ID
+            ) {
+                total.vectors = total.vectors.saturating_add(1);
+            }
             let kind = match lifecycle.as_str() {
                 crate::map_ops::DROP_ID | crate::string_ops::MAP_DROP_LIFECYCLE_ID => {
                     &mut total.collections

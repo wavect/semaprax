@@ -33,10 +33,10 @@ use crate::interpreter::{ArgumentValue, Evaluator, Flow, FunctionLookup, Value};
 
 use super::{
     admitted_resolved_functions, argument_error, argument_of, channel_of,
-    channel_to_resumable_scalar, max_byte_allocation, option_error, scan_closure, selection_error,
-    typed_resume_channel_value, value_of_channel, ChannelYieldRecord, ResumableChannelContinuation,
-    ResumableChannelValue, Resumption, EVALUATION_STACK_BYTES, MAX_STEPS_LIMIT,
-    REASON_AUTOMATIC_IDENTITY, REASON_NOT_RESUMABLE, REASON_OUTSIDE_PROFILE,
+    channel_to_resumable_scalar, evaluation_stack_bytes, max_byte_allocation, option_error,
+    scan_closure, selection_error, typed_resume_channel_value, value_of_channel,
+    ChannelYieldRecord, ResumableChannelContinuation, ResumableChannelValue, Resumption,
+    MAX_STEPS_LIMIT, REASON_AUTOMATIC_IDENTITY, REASON_NOT_RESUMABLE, REASON_OUTSIDE_PROFILE,
     REASON_UNSUPPORTED_CALLEE, REQUEST_DRIFT, SUSPENDED_AT_YIELD, SUSPENSION_MISMATCH,
 };
 
@@ -236,7 +236,7 @@ pub(super) fn run_worker_values<T: Send>(
     std::thread::scope(|scope| {
         let worker = std::thread::Builder::new()
             .name("semaprax-resumable-evaluate".to_owned())
-            .stack_size(EVALUATION_STACK_BYTES)
+            .stack_size(evaluation_stack_bytes())
             .spawn_scoped(scope, move || {
                 let mut evaluator = Evaluator::new_prepared(
                     FunctionLookup::Borrowed(admitted),

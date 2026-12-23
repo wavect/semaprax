@@ -322,6 +322,9 @@ impl<'a, O: COutput> CEmitter<'a, O> {
             }
             crate::byte_ops::ByteOp::Copy | crate::byte_ops::ByteOp::Zeroed => {
                 let (allocator, context) = self.output_profile.byte_allocator(op);
+                if op == crate::byte_ops::ByteOp::Copy {
+                    self.emit_text_copy_bound_check(&arguments[0].code)?;
+                }
                 if self.output_profile == NativeOutputProfile::CheckedAllocation {
                     let (operation, constructor) = if op == crate::byte_ops::ByteOp::Copy {
                         (crate::cleanup_plan::AllocationOperation::BytesCopy, "copy")
@@ -341,9 +344,6 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                         false,
                     )?;
                 } else {
-                    if op == crate::byte_ops::ByteOp::Copy {
-                        self.emit_text_copy_bound_check(&arguments[0].code)?;
-                    }
                     self.line(&format!(
                         "{temporary} = {allocator}({context}{});",
                         arguments[0].code

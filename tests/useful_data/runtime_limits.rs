@@ -11,7 +11,7 @@ use std::process::{Command, Output};
 /// 256 KiB of text, and views of it.
 const LONG_TEXT: &str = "    let mut text = \"x\";\n    for i in 0..18 {\n        let twin = string_from_str(string_as_str(text));\n        text += twin;\n    }\n    let view = string_as_str(text);\n    let raw = str_as_bytes(view);\n";
 
-fn interpret(source: &str) -> Output {
+pub(crate) fn interpret(source: &str) -> Output {
     let dir = TempDir::new("runtime-limits");
     std::fs::write(dir.join("app.spx"), source).unwrap();
     Command::new(env!("CARGO_BIN_EXE_semaprax"))
@@ -21,14 +21,14 @@ fn interpret(source: &str) -> Output {
         .unwrap()
 }
 
-fn resolve(source: &str) -> hir::ResolvedProgram {
+pub(crate) fn resolve(source: &str) -> hir::ResolvedProgram {
     let program =
         semaprax::check(source, "limits.spx").unwrap_or_else(|e| panic!("{e:?}\n{source}"));
     hir::resolve(&program).unwrap()
 }
 
 /// Both engines end `source` with `status`, and native code frees everything.
-fn refuse(label: &str, source: &str, status: &str) {
+pub(crate) fn refuse(label: &str, source: &str, status: &str) {
     let out = interpret(source);
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert_eq!(out.status.code(), Some(1), "{label}: {out:?}");
@@ -148,6 +148,27 @@ fn the_interpreter_reaches_the_frame_limit_inside_deep_expressions() {
         "match n { 0 => 1, _ => 1 + ".repeat(58),
         ", }".repeat(58)
     );
-    let out = interpret(&nested);
-    assert!(matches!(out.status.code(), Some(0 | 1)), "{out:?}");
+    // A program with effects is evaluated on the command's own thread.
+    let printed = nested
+        .replace(
+            "app.main;\n",
+            "app.main;\npermit { process.stdout.write }\n",
+        )
+        .replace(
+            "i64 { f(254)",
+            "i64 uses { process.stdout.write } { print(\"x\"); f(254) % 2",
+        );
+    for source in [nested, printed] {
+        let out = interpret(&source);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        // An unoptimized build ends here; it names the depth and not the limit.
+        assert!(
+            out.status.success()
+                || out.status.code() == Some(1)
+                    && stderr
+                        .contains("execution ran out of evaluation stack space at call depth ")
+                    && !stderr.contains("exceeded the 256-frame"),
+            "{out:?}"
+        );
+    }
 }

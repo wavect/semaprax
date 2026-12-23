@@ -73,7 +73,7 @@ impl Cases {
         std::thread::scope(|scope| {
             std::thread::Builder::new()
                 .name("semaprax-property-case".to_owned())
-                .stack_size(EVALUATION_STACK_BYTES)
+                .stack_size(evaluation_stack_bytes())
                 .spawn_scoped(scope, || {
                     let evaluated = function_values::evaluate_with_detail(
                         entry,

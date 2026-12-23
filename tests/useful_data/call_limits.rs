@@ -1,0 +1,119 @@
+//! One call-depth rule bounds stack and live vectors on every engine.
+
+use crate::backend::Binary;
+use crate::backend_tools::command_available;
+use crate::long_writes::COUNTER;
+use crate::runtime_limits::{interpret, refuse, resolve};
+use crate::temp_dir::TempDir;
+use semaprax::{codegen, wasm};
+use std::path::Path;
+use std::process::Command;
+
+/// A record anywhere selects the aggregate Core Wasm emitter.
+const RECORD: &str =
+    "@id(\"app.Pair\")\nrecord Pair {\n    @id(\"app.Pair.left\") left: i64,\n}\n\n";
+
+fn program(before: &str, body: &str, calls: usize) -> String {
+    format!("module app.main;\n\n{before}@id(\"app.f\")\nfn f(n: i64) -> i64\n{{\n{body}}}\n\n@id(\"main\")\nfn main() -> i64\n{{\n    f({calls})\n}}\n")
+}
+
+/// `locals` values that stay live over the call.
+fn wide(locals: usize) -> String {
+    let lets = (0..locals)
+        .map(|at| format!("    let a{at} = n + {at};\n"))
+        .collect::<String>();
+    let sums = (0..locals / 50)
+        .map(|row| {
+            let terms = (row * 50..row * 50 + 50).map(|at| format!("a{at}"));
+            format!(
+                "    let s{row} = {};\n",
+                terms.collect::<Vec<_>>().join(" + ")
+            )
+        })
+        .collect::<String>();
+    format!("{lets}    let rest = if n == 0 {{ 0 }} else {{ f(n - 1) }};\n{sums}    rest + s0 % 2 + 1\n")
+}
+
+fn web(source: &str, expected: &str) {
+    if !command_available("node") {
+        return;
+    }
+    let dir = TempDir::new("call-limits-web");
+    let checked = semaprax::check(source, "limits.spx").unwrap();
+    wasm::build_web(&checked, &dir.join("web")).unwrap();
+    let out = Command::new("node")
+        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/verify-web.mjs"))
+        .arg(dir.join("web"))
+        .arg(expected)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{expected}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+/// Every engine returns the same value, and native code frees everything.
+fn returns(label: &str, source: &str) {
+    let out = interpret(source);
+    assert!(out.status.success(), "{label}: {out:?}");
+    let value = String::from_utf8(out.stdout).unwrap();
+    web(source, value.trim());
+    if !command_available("clang") {
+        return;
+    }
+    let c = codegen::emit_hir_c(&resolve(source)).unwrap();
+    for optimization in ["-O0", "-O1"] {
+        let binary = Binary::program(label, &format!("{COUNTER}{c}"), Some(optimization));
+        let out = binary.command().output().unwrap();
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(String::from_utf8_lossy(&out.stdout), value, "{stderr}");
+        assert!(stderr.ends_with("live 0\n"), "{label}: {stderr}");
+    }
+}
+
+/// A function of 1000 values takes two frames, one of 2000 takes four. `main`
+/// takes one. The last call that fits runs on the host stack; the next ends
+/// with the call-depth status, where native code overflowed the stack before.
+#[test]
+fn a_function_with_a_large_frame_counts_as_several_frames_on_every_engine() {
+    for (locals, last) in [(100, 254), (1000, 126), (2000, 62)] {
+        for before in ["", RECORD] {
+            let source = |calls| program(before, &wide(locals), calls);
+            let label = format!("frame_{locals}");
+            returns(&label, &source(last));
+            refuse(&label, &source(last + 1), "256");
+            web(&source(last + 1), "error:call-depth");
+        }
+    }
+}
+
+/// Native code kept at most 64 live vectors. Now the call depth is the limit,
+/// as in the interpreter and Core Wasm.
+#[test]
+fn live_vectors_end_only_at_the_call_depth_limit_on_every_engine() {
+    for vectors in [1, 5] {
+        let lets = (0..vectors)
+            .map(|at| format!("    let v{at} = vec_of<i64>(n, {at});\n"))
+            .collect::<String>();
+        let sum = (0..vectors)
+            .map(|at| format!(" + v{at}[0usize]"))
+            .collect::<String>();
+        let body =
+            format!("{lets}    let rest = if n == 0 {{ 0 }} else {{ f(n - 1) }};\n    rest{sum}\n");
+        let label = format!("live_vectors_{vectors}");
+        returns(&label, &program("", &body, 254));
+        refuse(&label, &program("", &body, 255), "256");
+    }
+}
+
+/// The table of live vectors keeps its size for a program that needs no more.
+#[test]
+fn a_program_without_recursion_keeps_the_table_of_64_live_vectors() {
+    let source = "module app.main;\n\n@id(\"main\")\nfn main() -> i64\n{\n    let v = vec_of<i64>(1, 2);\n    v[0usize]\n}\n";
+    let c = codegen::emit_hir_c(&resolve(source)).unwrap();
+    assert!(c.contains("#define SPX_VEC_AUTHORITY_CAPACITY UINT32_C(64)\n"));
+    assert!(c.contains("if (spx_ctx->call_depth >= SPX_MAX_CALL_DEPTH) {"));
+    assert!(!c.contains("spx_ctx->call_depth += "));
+}

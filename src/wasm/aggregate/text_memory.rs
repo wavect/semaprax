@@ -6,17 +6,20 @@
 //! the host side. Each function takes the place of one import and calls that
 //! import whenever it cannot do the work itself.
 //!
-//! [`MAPS`] does the same for maps and sets, in the same memory.
+//! [`MAPS`] does the same for maps and sets and [`VECTORS`] for vectors of
+//! scalars, in the same memory.
 //!
-//! No program with texts or maps is in the Kernel-0 profile, so none of this changes what a
-//! `--certify` receipt claims.
+//! No program with texts, maps or vectors is in the Kernel-0 profile, so none of
+//! this changes what a `--certify` receipt claims.
 
 use super::*;
 use crate::byte_ops::ByteOp;
 use crate::string_ops::StringOp;
+use crate::vec_ops::VecOp;
 
 const SOURCE: &str = include_str!("text_memory.txt");
 const MAPS: &str = include_str!("map_memory.txt");
+const VECTORS: &str = include_str!("vec_memory.txt");
 const RUNTIME: &str = include_str!("text_memory.js");
 /// What the runtime of a package with module texts contains.
 pub(super) const RUNTIME_START: &str = "function createTextMemory(";
@@ -25,8 +28,8 @@ const RUNTIME_BASE: &str = "  const BASE = 262144;\n";
 /// Most memory pages of a module with texts, as in [`SOURCE`].
 pub(super) const MAX_PAGES: u32 = 265;
 /// Bytes from the base to the texts: the counts, the free lists, the tables of
-/// texts and of maps, and one map entry.
-const TABLES: u32 = 192 + 2048 * 16 + 256 * 16 + 32;
+/// texts and of maps, one map entry, and the table of vectors.
+const TABLES: u32 = 192 + 2048 * 16 + 256 * 16 + 32 + 1024 * 16;
 
 /// `(marker, replacement)` pairs; each marker occurs once in the runtime after
 /// `live_entries` bounded the payload.
@@ -128,10 +131,31 @@ const VEC_DROP: (&str, &str) = (
     "\n    if (texts.release(decoded)) return;\n    liveBytes -= resolve(decoded).byteLength;\n    entries.delete(decoded.token);\n    texts.note(entries.size, liveBytes);\n",
 );
 
-/// Whether the texts and maps of `program` may live in module memory. Lists grow
-/// the memory that the arena would take, and build only without texts.
+/// The same for vectors, in the runtime that `owned_vec_web` adds.
+const VEC_EDITS: [(&str, &str); 3] = [
+    (
+        "createOwnedVecImports({ decode, resolve, allocate, release, output: toolkitOutput })",
+        "createOwnedVecImports({ decode, resolve, allocate, release, output: toolkitOutput, texts })",
+    ),
+    (
+        "function createOwnedVecImports({ decode, resolve, allocate, release, output }) {",
+        "function createOwnedVecImports({ decode, resolve, allocate, release, output, texts }) {",
+    ),
+    (
+        "  const held = handle => vectors.get(handle);\n",
+        "  // Moves a vector of the module here, under the same handle.\n  const adopt = handle => {\n    const taken = texts.takeVector(handle);\n    if (taken !== undefined) vectors.set(handle, taken);\n    return taken;\n  };\n  const held = handle => vectors.get(handle) ?? adopt(handle);\n",
+    ),
+];
+
+/// Whether `program` has texts or maps, which bring the functions for texts.
+fn uses_texts(program: &ResolvedProgram) -> bool {
+    string_runtime::program_uses_runtime(program) || map_collections::uses(program)
+}
+
+/// Whether the texts, maps and vectors of `program` may live in module memory.
+/// Lists grow the memory that the arena would take, and build only without them.
 fn selected(program: &ResolvedProgram) -> bool {
-    (string_runtime::program_uses_runtime(program) || map_collections::uses(program))
+    (uses_texts(program) || super::super::program_uses_vec(program))
         && !crate::list_ops::resolved_program_uses_list(program)
 }
 
@@ -155,6 +179,11 @@ pub(super) fn splice(runtime: String, program: &ResolvedProgram) -> String {
     }
     if text.contains(VEC_DROP.0) {
         replace(&mut text, VEC_DROP.0, VEC_DROP.1);
+    }
+    if text.contains(VEC_EDITS[1].0) {
+        for (marker, replacement) in VEC_EDITS {
+            replace(&mut text, marker, replacement);
+        }
     }
     if map_collections::uses(program) {
         for (marker, replacement) in MAP_EDITS.into_iter().chain([MAP_LIMITS]) {
@@ -181,6 +210,9 @@ pub(super) fn replace(text: &mut String, marker: &str, replacement: &str) {
 /// Where the emitter finds a function of [`SOURCE`], for those that take the
 /// place of an import.
 fn replaces(name: &str) -> Option<FunctionExecutionId> {
+    if let Some(operation) = vec_operation(name) {
+        return Some(vec_function_id(operation));
+    }
     let operation = match name {
         "drop" => return Some(compiler_function(CompilerDeclaration::StringDrop)),
         "copy" => {
@@ -192,9 +224,43 @@ fn replaces(name: &str) -> Option<FunctionExecutionId> {
         "byte" => return Some(compiler_function(read_windows::BYTE_GET)),
         "map_checked" => return Some(map_collections::CHECKED_ID),
         "map_drop" => return Some(map_collections::DROP_ID),
+        "vec_drop" => return Some(compiler_function(CompilerDeclaration::VecDrop)),
         _ => text_operation(name)?,
     };
     Some(FunctionExecutionId::Monomorphic(operation.resolved_id()))
+}
+
+fn vec_function_id(operation: VecOp) -> FunctionExecutionId {
+    compiler_function(CompilerDeclaration::VecOperation(operation))
+}
+
+fn vec_operation(name: &str) -> Option<VecOp> {
+    Some(match name {
+        "vec_with_capacity" => VecOp::WithCapacity,
+        "vec_push" => VecOp::Push,
+        "vec_len" => VecOp::Len,
+        "vec_capacity" => VecOp::Capacity,
+        "vec_get" => VecOp::Get,
+        "vec_reserve" => VecOp::ReserveExact,
+        "vec_set" => VecOp::Set,
+        "vec_clear" => VecOp::Clear,
+        _ => return None,
+    })
+}
+
+/// Where the import of a vector operation is, after [`vec_import_base`].
+fn vec_import_offset(operation: VecOp) -> u32 {
+    match operation {
+        VecOp::WithCapacity => 0,
+        VecOp::Push => 1,
+        VecOp::Len => 2,
+        VecOp::Capacity => 3,
+        VecOp::Get => 4,
+        VecOp::ReserveExact => VEC_IMPORT_COUNT,
+        VecOp::Set => VEC_IMPORT_COUNT + 1,
+        VecOp::Clear => VEC_IMPORT_COUNT + 2,
+        _ => unreachable!("vector operation without a scalar import"),
+    }
 }
 
 fn text_operation(name: &str) -> Option<StringOp> {
@@ -222,13 +288,13 @@ pub(super) struct TextMemory {
     functions: Vec<Function>,
     constants: HashMap<&'static str, i64>,
     types: Vec<u32>,
+    vec_base: u32,
     /// Memory pages at the start: they hold the tables and some short texts.
     pub(super) pages: u32,
 }
 
 impl TextMemory {
-    /// `taken` holds for an output transcript, whose host fixes the memory, and
-    /// without byte data, which has no carriers.
+    /// `taken` holds for an output transcript, whose host fixes the memory.
     pub(super) fn select(
         program: &ResolvedProgram,
         taken: bool,
@@ -258,6 +324,19 @@ impl TextMemory {
                 }
             })
         });
+        // Without texts and maps the functions for texts have no use, and without
+        // byte data no imports either.
+        if !uses_texts(program) {
+            functions.retain(|function| matches!(function.name, "block" | "release"));
+        }
+        if super::super::program_uses_vec(program) {
+            let (vectors, more) = parse(VECTORS, base);
+            let extended = super::super::vec_ops::program_uses_extended_vec(program);
+            functions.extend(vectors.into_iter().filter(|function| {
+                extended || !matches!(function.name, "vec_reserve" | "vec_set" | "vec_clear")
+            }));
+            constants.extend(more);
+        }
         let types = functions
             .iter()
             .map(|function| intern_type(function.signature.clone(), types, indexes))
@@ -266,6 +345,7 @@ impl TextMemory {
             functions,
             constants,
             types,
+            vec_base: vec_import_base(program),
             pages: (base + TABLES).div_ceil(65_536),
         })
     }
@@ -286,7 +366,20 @@ impl TextMemory {
             ("host.copy", BYTE_COPY_IMPORT),
             ("next.view", BYTE_AS_SLICE_IMPORT),
             ("next.byte", BYTE_GET_IMPORT),
+            ("host.vec_drop", self.vec_base + 5),
+            ("next.vec_len", self.vec_base + 2),
+            ("next.vec_get", self.vec_base + 4),
         ]);
+        for (name, operation) in [
+            ("host.vec_with_capacity", VecOp::WithCapacity),
+            ("host.vec_push", VecOp::Push),
+            ("host.vec_capacity", VecOp::Capacity),
+            ("host.vec_reserve", VecOp::ReserveExact),
+            ("host.vec_set", VecOp::Set),
+            ("host.vec_clear", VecOp::Clear),
+        ] {
+            calls.insert(name, self.vec_base + vec_import_offset(operation));
+        }
         for (name, function) in [
             ("host.concat", "concat"),
             ("host.from_i64", "from_i64"),
@@ -298,6 +391,8 @@ impl TextMemory {
             ("host.map_drop", "map_drop"),
             ("next.view", "view"),
             ("next.byte", "byte"),
+            ("next.vec_len", "vec_len"),
+            ("next.vec_get", "vec_get"),
         ] {
             if let Some(index) = replaces(function).and_then(|key| indexes.get(&key)) {
                 calls.insert(name, *index);
@@ -524,6 +619,19 @@ impl Emitter<'_> {
     /// Copies a text or a text literal into an owned text.
     pub(super) fn text_copy_function(&self) -> u32 {
         self.replaced("copy").unwrap_or(BYTE_COPY_IMPORT)
+    }
+
+    /// An operation on a vector, for every element that a scalar import admits.
+    pub(super) fn vec_function(&self, operation: VecOp) -> u32 {
+        self.function_indexes
+            .get(&vec_function_id(operation))
+            .copied()
+            .unwrap_or_else(|| vec_import_base(self.program) + vec_import_offset(operation))
+    }
+
+    pub(super) fn vec_drop_function(&self) -> u32 {
+        self.replaced("vec_drop")
+            .unwrap_or_else(|| vec_import_base(self.program) + 5)
     }
 
     fn replaced(&self, name: &str) -> Option<u32> {

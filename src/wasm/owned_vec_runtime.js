@@ -13,6 +13,7 @@ function createOwnedVecImports({ decode, resolve, allocate, release, output }) {
     table.set(handle, value);
     return handle;
   };
+  const held = handle => vectors.get(handle);
   const invariant = detail => { throw new Error(`SEMAPRAX owned Vec ${detail} invariant`); };
   const bytesOf = word => resolve(decode(word));
   // A leaf descriptor packs one byte per field, type code in the high nibble
@@ -51,12 +52,12 @@ function createOwnedVecImports({ decode, resolve, allocate, release, output }) {
     return described;
   };
   const vector = (handle, tag) => {
-    const value = vectors.get(handle);
+    const value = held(handle);
     if (value === undefined || value.tag !== tag) invariant("handle");
     return value;
   };
   const leaves = (handle, identity, shape) => {
-    const value = vectors.get(handle);
+    const value = held(handle);
     if (value === undefined || value.shape !== shape || value.identity !== identity) invariant("element identity");
     return value;
   };
@@ -131,7 +132,7 @@ function createOwnedVecImports({ decode, resolve, allocate, release, output }) {
     return list;
   };
   const rowsOf = (handle, identity, shape) => {
-    const value = vectors.get(handle);
+    const value = held(handle);
     if (value === undefined || value.tag !== 1) {
       const owned = leaves(handle, identity, shape);
       return { value: owned, list: fields(shape).list, rows: owned.values };
@@ -176,7 +177,7 @@ function createOwnedVecImports({ decode, resolve, allocate, release, output }) {
       return value.values[Number(index)];
     },
     spx_vec_drop_v2: handle => {
-      const value = vectors.get(handle);
+      const value = held(handle);
       if (value === undefined) invariant("handle");
       vectors.delete(handle);
       dropValues(value);

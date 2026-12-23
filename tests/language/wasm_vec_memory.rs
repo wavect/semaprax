@@ -1,0 +1,276 @@
+//! Vectors of scalars that a Web module keeps in its own memory.
+//!
+//! Results and failures agree with the interpreter, and the count of host calls
+//! shows which operations stay inside.
+use super::wasm_text_memory::{agree_in_the_interpreter, agree_on_the_web, node};
+use crate::backend_tools::command_available;
+
+const SOURCE: &str = r#"module test.vec_memory;
+
+@id("vec.numbers")
+fn numbers(count: i64, seed: i64) -> Vec<i64>
+{
+    let mut values = vec_with_capacity<i64>(usize_from_i64(count));
+    let mut state = seed;
+    for i in 0..count {
+        state = (state * 1103 + 12345) % 1000003;
+        values = vec_push<i64>(values, state - 500000);
+        0
+    }
+    values
+}
+
+@id("vec.mix")
+fn mix(values: borrow Vec<i64>) -> i64
+{
+    let mut check = 0;
+    for value in values {
+        check = (check * 31 + value) % 1000003;
+        0
+    }
+    check
+}
+
+@id("vec.inserted")
+fn inserted() -> i64
+{
+    let mut values = numbers(400, 7);
+    for i in 1usize..400usize {
+        let item = vec_get<i64>(values, i);
+        let mut at = i;
+        while at > 0usize && vec_get<i64>(values, at - 1usize) > item {
+            let moved = vec_get<i64>(values, at - 1usize);
+            values = vec_set<i64>(values, at, moved);
+            at = at - 1usize;
+            0
+        }
+        values = vec_set<i64>(values, at, item);
+        0
+    }
+    mix(values)
+}
+
+// The elements move to a larger block while the vector grows.
+@id("vec.grown")
+fn grown() -> i64
+{
+    let mut values = vec_with_capacity<i64>(0usize);
+    for i in 0..3000 {
+        if vec_len<i64>(values) == vec_capacity<i64>(values) {
+            let more = vec_len<i64>(values) + 1usize;
+            values = vec_reserve_exact<i64>(values, more);
+            0
+        } else {
+            0
+        }
+        values = vec_push<i64>(values, i * i);
+        0
+    }
+    let check = mix(values) * 10000 + i64_from_usize(vec_capacity<i64>(values));
+    values = vec_clear<i64>(values);
+    values = vec_push<i64>(values, 5);
+    check * 10 + mix(values) + i64_from_usize(vec_len<i64>(values))
+}
+
+@id("vec.flags")
+fn flags() -> i64
+{
+    let mut flags = vec_with_capacity<bool>(300usize);
+    let mut small = vec_with_capacity<u8>(300usize);
+    let mut halves = vec_with_capacity<f64>(300usize);
+    let mut letters = vec_with_capacity<char>(300usize);
+    for i in 0..300 {
+        flags = vec_push<bool>(flags, i % 3 == 0);
+        small = vec_push<u8>(small, u8_from_i64(i % 256));
+        halves = vec_push<f64>(halves, f64_from_i64(0 - i) / 2.0);
+        letters = vec_push<char>(letters, if i % 2 == 0 { 'a' } else { '€' });
+        0
+    }
+    let mut check = 0;
+    for i in 0usize..300usize {
+        check = check * 3 % 1000003 + i64_from_u8(vec_get<u8>(small, i));
+        check = check + if vec_get<bool>(flags, i) { 1 } else { 0 };
+        check = check + if vec_get<char>(letters, i) == '€' { 2 } else { 0 };
+        check = check + if vec_get<f64>(halves, i) < 0.0 - 100.0 { 4 } else { 0 };
+        0
+    }
+    check
+}
+
+@id("vec.Point")
+record Point {
+    @id("vec.Point.x")
+    x: i64,
+    @id("vec.Point.y")
+    y: i64,
+}
+
+@id("vec.records")
+fn records() -> i64
+{
+    let mut points = vec_with_capacity<Point>(300usize);
+    for i in 0..300 {
+        points = vec_push<Point>(points, Point { x: i * 17 % 300, y: i * 3 });
+        0
+    }
+    points = vec_set<Point>(points, 5usize, Point { x: 1000, y: 0 - 1 });
+    points = vec_sort<Point>(points);
+    let mut check = 0;
+    for i in 0usize..vec_len<Point>(points) {
+        let point = vec_get<Point>(points, i);
+        check = (check * 31 + point.x * 2 + point.y) % 1000003;
+        0
+    }
+    check
+}
+
+// The host sorts, so it takes the vector over.
+@id("vec.sorted")
+fn sorted() -> i64
+{
+    let mut values = vec_sort<i64>(numbers(500, 11));
+    values = vec_set<i64>(values, 0usize, 1);
+    mix(values)
+}
+
+// A row moves from the module to its table.
+@id("vec.rows")
+fn rows() -> i64
+{
+    let mut table = vec_with_capacity<Vec<i64>>(20usize);
+    for i in 0..20 {
+        table = vec_push<Vec<i64>>(table, numbers(i + 1, i));
+        0
+    }
+    let mut check = 0;
+    for i in 0usize..20usize {
+        let row = vec_clone_at<Vec<i64>>(table, i);
+        check = (check * 31 + mix(row)) % 1000003;
+        0
+    }
+    check
+}
+
+// 150 vectors of 128 KiB are more than the memory holds. The host has the rest.
+@id("vec.held")
+fn held(depth: i64) -> i64
+{
+    let mut values = vec_with_capacity<i64>(8192usize);
+    values = vec_push<i64>(values, depth);
+    let below = if depth == 0 { 0 } else { held(depth - 1) };
+    values = vec_push<i64>(values, below);
+    (below * 3 + vec_get<i64>(values, 0usize) + vec_get<i64>(values, 1usize)) % 1000003
+}
+
+@id("vec.many")
+fn many() -> i64
+{
+    held(150)
+}
+
+@id("vec.full")
+fn full() -> i64
+{
+    let mut values = vec_with_capacity<i64>(3usize);
+    for i in 0..4 {
+        values = vec_push<i64>(values, i);
+        0
+    }
+    mix(values)
+}
+
+@id("vec.outside")
+fn outside() -> i64
+{
+    let mut values = numbers(3, 1);
+    values = vec_set<i64>(values, 3usize, 1);
+    mix(values)
+}
+
+@id("vec.beyond")
+fn beyond() -> i64
+{
+    let mut values = numbers(3, 1);
+    values = vec_reserve_exact<i64>(values, 8190usize);
+    mix(values)
+}
+
+"#;
+
+/// Function, observation, and the most host calls for vectors one call may make.
+const CASES: &[(&str, &str, u32)] = &[
+    ("inserted", "ok|485953", 0),
+    ("grown", "ok|73544040956", 0),
+    ("flags", "ok|932646", 0),
+    ("records", "ok|921093", 0),
+    // The host sorts, and reads come from a window then.
+    ("sorted", "ok|464747", 20),
+    // The host owns the table and the rows it gives back.
+    ("rows", "ok|-133781", 280),
+    // The memory has room for all but 23 vectors.
+    ("many", "ok|208430", 200),
+    ("full", "semaprax.vec.v1|1", 0),
+    ("outside", "semaprax.vec.v1|2", 0),
+    ("beyond", "semaprax.vec.v1|3", 0),
+];
+
+#[test]
+fn vector_cases_in_the_interpreter() {
+    agree_in_the_interpreter(SOURCE, CASES);
+}
+
+#[test]
+fn web_modules_keep_vectors_in_their_memory() {
+    agree_on_the_web(SOURCE, CASES, "vec");
+}
+
+/// Whoever holds the exported memory can write it. The host follows no address
+/// of a vector or map that it takes over before the whole of it fits.
+#[test]
+fn a_damaged_vector_or_map_is_refused_before_a_change() {
+    if !command_available("node") {
+        return;
+    }
+    let script = r#"import { readFile } from 'node:fs/promises';
+import { instantiateBytes } from './semaprax.js';
+let memory = null, damage = 0;
+const seen = [];
+// The table entry of a vector or map, which starts with its handle.
+const entry = key => {
+  const view = new DataView(memory.buffer);
+  for (let at = 262144; at < view.byteLength - 16; at += 8) if (view.getBigInt64(at, true) === key) return view.getUint32(at + 8, true);
+  throw new Error('no entry');
+};
+const wrap = (name, call) => (...values) => {
+  if (damage === 0) return call(...values);
+  const at = name === 'spx_collection_checked_v2' ? entry(values[2]) : entry(values[0] ^ (BigInt(values[1]) << 56n));
+  // The first word past the header of a block, the reference count, the size.
+  const [offset, value] = [null, [8, 0x7fffffff], [4, 0], [0, 25]][damage];
+  new DataView(memory.buffer).setUint32(at + offset - (name === 'spx_collection_checked_v2' && damage > 1 ? 16 : 0), value, true);
+  const before = Buffer.from(memory.buffer.slice(0));
+  try { return call(...values); }
+  catch (error) {
+    seen.push(`${error.message} ${before.equals(Buffer.from(memory.buffer))}`);
+    throw error;
+  }
+};
+const instantiate = WebAssembly.instantiate;
+WebAssembly.instantiate = (source, imports) => {
+  const env = { ...imports.env };
+  for (const name of ['spx_collection_checked_v2', 'spx_vec_sort_v3']) env[name] = wrap(name, env[name]);
+  return instantiate.call(WebAssembly, source, { env });
+};
+for (damage = 1; damage < 4; damage++) {
+  const { instance } = await instantiateBytes(await readFile('./app.wasm'));
+  memory = instance.exports.__spx_byte_memory ?? instance.exports.__spx_read_window;
+  try { instance.exports.semaprax_main(); } catch {}
+}
+console.log(seen.join('\n'));
+"#;
+    let refused = "SEMAPRAX module memory invariant true\n".repeat(3);
+    assert_eq!(node(SOURCE, "sorted", script), refused);
+    assert_eq!(
+        node(super::wasm_text_memory::SOURCE, "full", script),
+        refused
+    );
+}

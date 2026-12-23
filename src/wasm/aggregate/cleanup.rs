@@ -164,7 +164,7 @@ impl Emitter<'_> {
                     {
                         iterator_ops::owned_import_base(self.program) + 2
                     } else if vec_leaf || iter_leaf {
-                        vec_import_base(self.program) + 5
+                        self.vec_drop_function()
                     } else if box_leaf {
                         box_import_base(self.program) + 3
                     } else {

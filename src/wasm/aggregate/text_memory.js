@@ -2,15 +2,18 @@
 // and drops them; this gives the host the bytes of one and lets it drop one it
 // was handed, such as an element of a vector. Both sides count towards the same
 // limits, and a module makes no text before `open` publishes them. The same holds
-// for the maps of `map_memory.txt`, of which `takeMap` moves one to the host.
+// for the maps of `map_memory.txt` and the vectors of `vec_memory.txt`, of which
+// `takeMap` and `takeVector` move one to the host.
 function createTextMemory() {
   const BASE = 262144;
-  const TOKEN_BIT = 0x40000000, TABLE = BASE + 192, ARENA = TABLE + 2048 * 16 + 256 * 16 + 32, FREE = BASE + 32;
+  const TOKEN_BIT = 0x40000000, TABLE = BASE + 192, VEC_TABLE = TABLE + 2048 * 16 + 256 * 16 + 32,
+    ARENA = VEC_TABLE + 1024 * 16, FREE = BASE + 32;
   const [MAX_ENTRIES, MAX_BYTES, HOST_ENTRIES, HOST_BYTES, ENTRIES, BYTES, , BUMP] =
     Array.from({ length: 8 }, (_, word) => BASE + word * 4);
   // The most and the host's number of maps, their text bytes and their entries,
   // then the module's.
   const MAP_LIMITS = BASE + 136, MAP_COUNTS = BASE + 160, MAP_TABLE = BASE + 32960;
+  const VEC_KNOWN = BASE + 176, VEC_FREE = BASE + 180;
   let memory = null, view = null;
   // The module grows its memory, and that detaches every earlier view.
   const words = () => {
@@ -46,13 +49,14 @@ function createTextMemory() {
   };
   return Object.freeze({
     open(instance, maxEntries, maxBytes) {
-      const found = instance.exports.__spx_byte_memory;
+      const found = instance.exports.__spx_byte_memory ?? instance.exports.__spx_read_window;
       if (!(found instanceof WebAssembly.Memory) || found.buffer.byteLength < ARENA) return;
       memory = found;
       view = new DataView(memory.buffer);
       if (load(BUMP) === 0) store(BUMP, ARENA);
       store(MAX_BYTES, maxBytes);
       store(MAX_ENTRIES, maxEntries);
+      store(VEC_KNOWN, 1);
     },
     entries: () => memory === null ? 0 : load(ENTRIES),
     bytes: () => memory === null ? 0 : load(BYTES),
@@ -137,6 +141,24 @@ function createTextMemory() {
       store(at + 8, 0);
       [1, bytes, size].forEach((less, word) => store(MAP_COUNTS + word * 4, load(MAP_COUNTS + word * 4) - less));
       return { kind, capacity, edge, bytes, rows };
+    },
+    // The same for a module vector, whatever its element tag is.
+    takeVector(handle) {
+      if (memory === null || typeof handle !== "bigint") return undefined;
+      const at = VEC_TABLE + Number(handle & 1023n) * 16, block = load(at + 8);
+      const other = BigInt.asUintN(64, words().getBigInt64(at, true) ^ handle), tag = Number(other >> 56n);
+      if (block === 0 || BigInt.asUintN(56, other) !== 0n || tag < 1 || tag > 8) return undefined;
+      whole(block + 16, 0);
+      const capacity = load(block + 8), length = load(at + 12);
+      expect(length <= capacity && capacity <= 8192);
+      whole(block + 16, capacity * 8);
+      const values = Array.from({ length }, (_, index) => words().getBigInt64(block + 16 + index * 8, true));
+      free(block);
+      words().setBigInt64(at, handle + 1024n, true);
+      store(at + 8, 0);
+      store(at + 12, load(VEC_FREE));
+      store(VEC_FREE, at);
+      return { tag, capacity: BigInt(capacity), values };
     },
   });
 }

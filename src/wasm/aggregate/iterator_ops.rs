@@ -492,7 +492,8 @@ impl Emitter<'_> {
         self.emit_pointer(handle);
         self.load_scalar(&ResolvedType::I64);
         self.output.push(0x10);
-        write_u32(self.output, vec_import_base(self.program) + 5);
+        let function = self.vec_drop_function();
+        write_u32(self.output, function);
         self.emit_pointer(Pointer {
             offset: result_pointer.offset + STEP_TAG_OFFSET,
             ..*result_pointer

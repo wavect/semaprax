@@ -179,6 +179,7 @@ impl Sources {
                 read(repository, "src/cli_driver/hot_reload.rs"),
                 read(repository, "src/cli_driver/lint.rs"),
                 read(repository, "src/cli_driver/lint/flow.rs"),
+                read(repository, "src/cli_driver/lint/copies.rs"),
                 read(repository, "src/cli_driver/lint/repair.rs"),
                 read(repository, "src/cli_driver/lint/review.rs"),
                 read(repository, "src/cli_driver/lint/usage.rs"),

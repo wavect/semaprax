@@ -31,6 +31,7 @@ fn propose(source: &str, rule: Rule, span: Span) -> Result<Edit, &'static str> {
     let (start, end, replacement) = match rule {
         Rule::Read => return Err("requires_rename"),
         Rule::Environment | Rule::Vacuous => return Err("requires_decision"),
+        Rule::Copy => return Err("requires_move"),
         Rule::Unused => {
             if text.is_empty()
                 || text.starts_with('_')

@@ -301,3 +301,39 @@ fn string_vector_traversal_round_trips_and_is_the_indexed_loop() {
     let printed = format::comments::canonical_with_comments(&program, &comments);
     assert!(printed.contains("// each word"), "{printed}");
 }
+
+/// Two loops over one vector only read it; the inner length is no transfer
+/// (#2955).
+const NESTED: &str = r#" let names=words(str"ab cde f");
+ let mut total=0;
+ for left in names {
+  for right in names { if left==right {total+=1;} total+=str_len_bytes(left)*str_len_bytes(right); }
+ }
+ let first=vec_str_at(names,0usize);
+ let count=vec_len<string>(names);
+ if total==39 && count==3usize && str_len_bytes(first)==2 {42}else{0}"#;
+
+#[test]
+fn nested_loops_read_one_string_vector_on_every_engine() {
+    run(NESTED, None);
+    let ast = semaprax::check(&source(NESTED), "nested.spx").unwrap();
+    let canonical = format::canonical(&ast);
+    let again = semaprax::check(&canonical, "nested.spx").unwrap();
+    assert_eq!(format::canonical(&again), canonical);
+    assert_eq!(
+        graph::to_json(&ast).unwrap(),
+        graph::to_json(&again).unwrap()
+    );
+    // Changing or moving the vector under a live element view stays refused.
+    for body in [
+        " let mut names=words(str\"ab c\"); let mut total=0;\n for left in names { names=vec_push<string>(names,\"x\"); total+=str_len_bytes(left); }\n total",
+        " let names=words(str\"ab c\"); let left=vec_str_at(names,0usize);\n let moved=both(names,make(1));\n str_len_bytes(left)+moved",
+    ] {
+        let source = source(body);
+        let refused = match semaprax::check(&source, "nested.spx") {
+            Err(_) => true,
+            Ok(ast) => semaprax::hir::resolve(&ast).is_err(),
+        };
+        assert!(refused, "{source}");
+    }
+}

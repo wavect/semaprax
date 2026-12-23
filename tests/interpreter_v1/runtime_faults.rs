@@ -174,7 +174,9 @@ fn native_run_locates_by_replay_only_without_effects() {
         "module fault;\npermit { process.stdout.write }\n@id(\"app.main\") fn main() -> i64 { let zero = 0; 7 / zero }\n",
     );
     let (exit, output, error) = cli(&["run", path.to_str().unwrap(), "--native"]);
-    assert_eq!((exit, output.as_str()), (71, ""), "{error}");
+    // A printing program runs in the command-line profile: status 1, as on
+    // the interpreter.
+    assert_eq!((exit, output.as_str()), (1, ""), "{error}");
     assert!(
         error.contains("a program with effects is not replayed") && !error.contains("  fault: "),
         "{error}"

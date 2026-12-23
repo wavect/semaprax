@@ -64,7 +64,9 @@ result. Failure evaluating the expression or checking an `ensures` clause
 keeps the ordinary selected-status path.
 
 Code after an unconditional return is rejected with `SPX-P209`, not erased.
-An explicit returning guard arm with a fallthrough value is `SPX-P210`.
+An explicit returning guard arm with a fallthrough value is `SPX-P210`, and so
+is a chain whose first arm does not return while a later one does. Test the
+returning case on its own first: `if a && b { return value; }`.
 Normalization checks the existing 128-level source nesting limit before
 recursively materializing a continuation; final AST depth uses the same
 independent source-depth gate and `SPX-P207`. No source, graph, cleanup or

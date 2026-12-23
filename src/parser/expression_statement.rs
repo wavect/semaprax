@@ -209,9 +209,7 @@ impl Parser {
             let statement = if self.at_keyword("let") {
                 self.let_statement()?
             } else if self.at_assign_statement() {
-                let mut update = self.assign_statement()?;
-                self.name_update_copies(&mut update, &mut block.statements);
-                update
+                self.assign_statement()?
             } else if self.at_unsafe_statement() {
                 self.unsafe_statement()?
             } else if self.at_keyword("while") || self.at_loop() {
@@ -229,11 +227,7 @@ impl Parser {
                 }
                 let value = self.expression(0)?;
                 match self.scalar_statement(value, block.optional_tail)? {
-                    statement_if::IfItem::Statement(mut statement) => {
-                        // `map_set(m, key, text);` copies a view first.
-                        self.name_update_copies(&mut statement, &mut block.statements);
-                        statement
-                    }
+                    statement_if::IfItem::Statement(statement) => statement,
                     statement_if::IfItem::Value(value) => {
                         let statements = std::mem::take(&mut block.statements);
                         return self.block_tail_end(statements, value).map(Some);

@@ -255,7 +255,17 @@ fn lends_rows(parser: &Parser, values: &Expr) -> bool {
 /// when the loop starts.
 fn after(limit: Expr, step: &ExprKind) -> Result<Expr, Span> {
     let span = limit.span;
+    // `MIN + 1` in the spelling its canonical text reads back.
+    let negative = |magnitude| ExprKind::Unary {
+        op: UnaryOp::Neg,
+        value: Box::new(Expr {
+            kind: magnitude,
+            span,
+        }),
+    };
     let kind = match &limit.kind {
+        ExprKind::Int(i64::MIN) => Some(negative(ExprKind::Int(i64::MAX))),
+        ExprKind::Int32(i32::MIN) => Some(negative(ExprKind::Int32(i32::MAX))),
         ExprKind::Int(value) => value.checked_add(1).map(ExprKind::Int),
         ExprKind::Int32(value) => value.checked_add(1).map(ExprKind::Int32),
         ExprKind::Usize(value) => value.checked_add(1).map(ExprKind::Usize),
@@ -298,12 +308,9 @@ impl Parser {
         let start = self
             .expect(&TokenKind::LBrace, &format!("`{{` before {description}"))?
             .span;
-        // The loop item is declared at the `{`, inside the pass.
-        let outer = self.strings.enter_loop(self.cursor - 1);
-        let contents = self.block_contents(true);
-        self.strings.loop_start = outer;
-        let (statements, tail, end) =
-            contents.map_err(|diagnostic| Self::attach_block_help(diagnostic, description))?;
+        let (statements, tail, end) = self
+            .block_contents(true)
+            .map_err(|diagnostic| Self::attach_block_help(diagnostic, description))?;
         let span = start.merge(end);
         let tail = tail.unwrap_or_else(|| super::statement_if::zero_at_end(span));
         Ok(Expr {

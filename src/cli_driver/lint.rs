@@ -8,6 +8,8 @@ use semaprax::hir::{ResolvedExprKind, ResolvedStatement};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
+#[path = "lint/copies.rs"]
+mod copies;
 #[path = "lint/flow.rs"]
 mod flow;
 #[path = "lint/repair.rs"]
@@ -96,14 +98,18 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
     let findings = collect(&program, &resolved);
     let total = findings.len();
     let flows = flow::collect(&resolved);
+    let copies = copies::collect(&program);
     let warnings: Vec<_> = findings
         .into_values()
         .take(MAX_SHOWN)
         .map(|(rule, span)| {
-            let flow = flows
-                .get(&location(span))
-                .filter(|_| rule == Rule::Environment);
-            flow.map_or_else(|| rule.warning(span), flow::Flow::warning)
+            let warning = match rule {
+                Rule::Environment => flows.get(&location(span)).map(flow::Flow::warning),
+                Rule::Copy => copies.get(&location(span)).map(copies::Copy::warning),
+                _ => None,
+            };
+            warning
+                .unwrap_or_else(|| rule.warning(span))
                 .at_path(&program.path)
         })
         .collect();
@@ -137,6 +143,7 @@ enum Rule {
     Read,
     Unused,
     Environment,
+    Copy,
     Vacuous,
 }
 
@@ -163,6 +170,9 @@ impl Rule {
             .with_help("state what the function requires or promises, or remove the clause"),
             Self::Environment => {
                 Diagnostic::warning("SPX-LINT010", "environment text reaches an output", span)
+            }
+            Self::Copy => {
+                Diagnostic::warning("SPX-LINT011", "a loop copies one text in every pass", span)
             }
             Self::Read => {
                 Diagnostic::warning("SPX-LINT002", "an underscore-prefixed local is read", span)
@@ -367,6 +377,9 @@ fn collect(program: &Program, resolved: &hir::ResolvedProgram) -> Findings {
         {
             findings.insert((key, Rule::Environment), (Rule::Environment, flow.span));
         }
+    }
+    for (key, copy) in copies::collect(program) {
+        findings.insert((key, Rule::Copy), (Rule::Copy, copy.span));
     }
     findings
 }

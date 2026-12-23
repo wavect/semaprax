@@ -2250,6 +2250,12 @@ pub fn build_web(program: &Program, output: &Path) -> Result<(), Diagnostic> {
     )
 }
 
+/// [`build_web`] with every `i64` operation as a call of its host import, the
+/// module shape that the Kernel-0 file proof covers.
+pub fn build_web_through_host(program: &Program, output: &Path) -> Result<(), Diagnostic> {
+    checked_i64::through_host(|| build_web(program, output))
+}
+
 /// Build a fresh, exact-inventory Public Scalar Export Profile v1 package.
 ///
 /// The destination must not exist. All profile admission and artifact

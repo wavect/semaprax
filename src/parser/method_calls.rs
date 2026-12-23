@@ -54,6 +54,12 @@ impl Parser {
                 };
                 return Some(lazy_run::pair(length, BinaryOp::Eq, zero));
             }
+            // A map has the same `len`.
+            if method == "len" {
+                if let Some(length) = self.map_length(receiver, span) {
+                    return Some(length);
+                }
+            }
         }
         let owned = match self.certain_text(receiver) {
             Some(text) => text == Text::Owned,

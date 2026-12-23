@@ -50,13 +50,9 @@ fn receipt(source: &str, policy: &Value, caps: &str, exit: i32) -> Value {
 
 const FAILED: &str = "SEMAPRAX language command failed\n";
 
-/// The interpreter names the denied effect and its limit. A compiled run knows
-/// neither, unless its interpreter check already refused.
-fn failed(mode: &[&str], reason: &str) -> String {
-    match mode {
-        [] => format!("{FAILED}  {reason}\n"),
-        _ => FAILED.to_owned(),
-    }
+/// Every engine names the denied effect and its limit.
+fn failed(reason: &str) -> String {
+    format!("{FAILED}  {reason}\n")
 }
 
 fn policy() -> Value {
@@ -128,7 +124,7 @@ fn command_policy_cli_nested_limits_are_fresh_and_checked() {
         assert_eq!(out.status.code(), Some(2));
         assert!(out.stdout.is_empty());
         let reason = "too few process.stdout.write in line.helper: minimum 2, used 1";
-        assert_eq!(out.stderr, failed(&[], reason).as_bytes());
+        assert_eq!(out.stderr, failed(reason).as_bytes());
     }
     let stale = invoke(ECHO, &p.to_string(), CAPS, &[], SECRET);
     assert!(!stale.status.success());
@@ -205,12 +201,12 @@ fn command_policy_cli_all_three_lanes_agree_on_release() {
             let out = invoke(ECHO, &p.to_string(), CAPS, mode, SECRET);
             assert_eq!(out.status.code(), Some(2), "{out:?}");
             assert!(out.stdout.is_empty());
-            assert_eq!(out.stderr, failed(mode, reason).as_bytes());
+            assert_eq!(out.stderr, failed(reason).as_bytes());
         }
     }
 }
 
-/// A module may permit only the effects it uses, on the interpreter.
+/// A module may permit only the effects it uses, on every engine.
 #[test]
 fn command_policy_cli_accepts_a_module_with_fewer_permits() {
     const FOUR: &str =
@@ -222,15 +218,24 @@ fn command_policy_cli_accepts_a_module_with_fewer_permits() {
     // A grant that the module does not permit gives it nothing.
     let wide = format!("process.args.read,{CAPS}");
     assert_eq!(receipt(&two, &policy(), &wide, 0), full);
-    preview(&two, POLICY, CAPS, &[]);
-    for mode in ["--native", "--wasm"] {
-        let out = invoke(&two, POLICY, CAPS, &[mode], SECRET);
-        assert_eq!(out.status.code(), Some(2), "{out:?}");
+    let max = json!({"stdout":{"max":1}});
+    let mut denied = policy();
+    denied["invocation"] = max;
+    for mode in [&[][..], &["--native"], &["--wasm"]] {
+        let out = invoke(&two, POLICY, CAPS, mode, SECRET);
+        assert_eq!(out.status.code(), Some(0), "{mode:?} {out:?}");
+        assert_eq!(out.stdout, SECRET.repeat(2));
+        let out = invoke(&two, &denied.to_string(), CAPS, mode, SECRET);
+        assert_eq!(out.status.code(), Some(2), "{mode:?} {out:?}");
         assert!(out.stdout.is_empty());
-        let shown = String::from_utf8(out.stderr).unwrap();
-        assert!(
-            shown.contains("add process.args.read, process.stderr.write to"),
-            "{shown}"
+        let reason = failed("denied process.stdout.write: limit 1, used 1");
+        assert_eq!(out.stderr, reason.as_bytes(), "{mode:?}");
+    }
+    // The preview shows the permits that the module declares.
+    for mode in [&[][..], &["--native"], &["--wasm"]] {
+        assert_eq!(
+            preview(&two, POLICY, CAPS, mode)["permits"],
+            json!(["process.stdin.read", "process.stdout.write"])
         );
     }
     // A permit outside the profile is refused by name.
@@ -240,6 +245,12 @@ fn command_policy_cli_accepts_a_module_with_fewer_permits() {
     let shown = String::from_utf8(out.stderr).unwrap();
     assert!(shown.contains("SPX-F102"), "{shown}");
     assert!(shown.contains("permit of fs.write"), "{shown}");
+    for mode in ["--native", "--wasm"] {
+        let out = invoke(&other, POLICY, CAPS, &[mode], SECRET);
+        assert_eq!(out.status.code(), Some(2), "{out:?}");
+        let shown = String::from_utf8(out.stderr).unwrap();
+        assert!(shown.contains("permit of fs.write"), "{shown}");
+    }
 }
 
 #[test]
@@ -307,7 +318,7 @@ fn command_policy_cli_argument_bytes_and_false_results_match() {
         assert_eq!(out.status.code(), Some(2), "{out:?}");
         assert!(out.stdout.is_empty());
         let reason = "denied publication of both outputs together: limit 8 bytes";
-        assert_eq!(out.stderr, failed(mode, reason).as_bytes());
+        assert_eq!(out.stderr, failed(reason).as_bytes());
     }
 }
 
@@ -359,7 +370,7 @@ fn command_policy_cli_counts_arguments_beside_an_early_loop_exit() {
             let reason = format!("denied process.args.read: limit {maximum}, used {maximum}");
             let expected = match status {
                 0 => ("abc", String::new()),
-                _ => ("", failed(mode, &reason)),
+                _ => ("", failed(&reason)),
             };
             assert_eq!(out.stdout, expected.0.as_bytes(), "{mode:?}");
             assert_eq!(out.stderr, expected.1.as_bytes(), "{mode:?}");
@@ -454,7 +465,10 @@ fn command_policy_cli_wasm_checks_binary_boundaries_and_host_configuration() {
     );
     assert_eq!(out.status.code(), Some(2));
     assert!(out.stdout.is_empty());
-    assert_eq!(out.stderr, b"SEMAPRAX language command failed\n");
+    assert_eq!(
+        out.stderr,
+        failed("denied process.stdin.read: limit 0, used 0").as_bytes()
+    );
 }
 
 #[cfg(unix)]

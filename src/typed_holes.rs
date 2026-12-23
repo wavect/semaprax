@@ -264,6 +264,23 @@ pub(crate) fn diagnostic(
         _ => "?",
     };
     order_scope(&mut scope);
+    if let Some(body) = body {
+        // After a refused initializer the verifier holds the type of the
+        // value. The report shows the type the binding was declared with.
+        let mut declared_types: Vec<(String, Option<Type>)> = Vec::new();
+        preceding_lets(body, hole, &mut |name, declared, _| {
+            declared_types.retain(|held| held.0 != name);
+            declared_types.push((name.to_owned(), declared.cloned()));
+        });
+        for (name, declared) in declared_types {
+            if let (Some(ty), Some(binding)) = (
+                declared,
+                scope.iter_mut().find(|binding| binding.name == name),
+            ) {
+                binding.ty = ty;
+            }
+        }
+    }
     let expected = body
         .and_then(|body| expected_type(program, body, return_type, &scope, hole))
         .filter(|ty| *ty != Type::Never);
@@ -656,16 +673,20 @@ pub fn explain_types(program: &crate::ast::Program, diagnostics: &mut [Diagnosti
 
 /// The function whose body holds an expression of exactly these bytes, and
 /// that expression; the body itself for the bytes of the whole function.
-fn locate(program: &crate::ast::Program, start: usize, end: usize) -> Option<(&Function, &Expr)> {
+pub(crate) fn locate<'a>(
+    program: &'a dyn ProgramSource,
+    start: usize,
+    end: usize,
+) -> Option<(&'a Function, &'a Expr)> {
     let methods = program
-        .types
+        .types()
         .iter()
         .filter_map(|declaration| match &declaration.kind {
             TypeDeclarationKind::Class { methods, .. } => Some(methods.iter()),
             _ => None,
         })
         .flatten();
-    for function in program.functions.iter().chain(methods) {
+    for function in program.functions().iter().chain(methods) {
         if function.span.start == start && function.span.end == end {
             return Some((function, &function.body));
         }
@@ -683,6 +704,36 @@ fn locate(program: &crate::ast::Program, start: usize, end: usize) -> Option<(&F
     None
 }
 
+/// Each `let` that a block around `target` holds before it, with its declared
+/// type and its value, outermost block first. Only authored `let`s count.
+fn preceding_lets(body: &Expr, target: &Expr, visit: &mut dyn FnMut(&str, Option<&Type>, &Expr)) {
+    body.visit_all_nodes(&mut |node| {
+        let ExprKind::Block { statements, .. } = &node.kind else {
+            return;
+        };
+        if node.span.start > target.span.start || node.span.end < target.span.end {
+            return;
+        }
+        for statement in statements {
+            if let Statement::Let {
+                syntax,
+                name,
+                declared,
+                value,
+                span,
+                ..
+            } = statement
+            {
+                if span.end <= target.span.start
+                    && matches!(syntax, crate::ast::LetSyntax::Authored)
+                {
+                    visit(name, declared.as_ref(), value);
+                }
+            }
+        }
+    });
+}
+
 /// The parameters of `function` and the `let` bindings with a declared type
 /// that a block around `target` holds before it. A later binding of a name
 /// replaces an earlier one.
@@ -696,33 +747,51 @@ fn lexical_scope(function: &Function, target: &Expr) -> Vec<ScopeBinding> {
             mode: parameter.mode,
         })
         .collect::<Vec<_>>();
-    function.body.visit_all_nodes(&mut |node| {
-        let ExprKind::Block { statements, .. } = &node.kind else {
-            return;
-        };
-        if node.span.start > target.span.start || node.span.end < target.span.end {
-            return;
-        }
-        for statement in statements {
-            if let Statement::Let {
-                name,
-                declared: Some(ty),
-                span,
-                ..
-            } = statement
-            {
-                if span.end <= target.span.start {
-                    scope.retain(|binding| binding.name != *name);
-                    scope.push(ScopeBinding {
-                        name: name.clone(),
-                        ty: ty.clone(),
-                        mode: ParamMode::Value,
-                    });
-                }
-            }
+    preceding_lets(&function.body, target, &mut |name, declared, _| {
+        scope.retain(|binding| binding.name != name);
+        if let Some(ty) = declared {
+            scope.push(ScopeBinding {
+                name: name.to_owned(),
+                ty: ty.clone(),
+                mode: ParamMode::Value,
+            });
         }
     });
     scope
+}
+
+/// Every name the syntax binds before `target`: the parameters of `function`
+/// and the `let` bindings of the blocks around `target`, each with its type as
+/// text when it is declared or its value is a literal or a declared call, and
+/// with its mode. A later binding of a name replaces an earlier one.
+pub(crate) fn lexical_bindings(
+    program: &dyn ProgramSource,
+    function: &Function,
+    target: &Expr,
+) -> Vec<(String, Option<String>, &'static str)> {
+    let mut found = function
+        .params
+        .iter()
+        .map(|parameter| {
+            (
+                parameter.name.clone(),
+                Some(parameter.ty.to_string()),
+                parameter.mode.text(),
+            )
+        })
+        .collect::<Vec<_>>();
+    preceding_lets(&function.body, target, &mut |name, declared, value| {
+        let ty = declared
+            .cloned()
+            .or_else(|| simple_type(program, &[], value));
+        found.retain(|held| held.0 != name);
+        found.push((
+            name.to_owned(),
+            ty.map(|ty| ty.to_string()),
+            ParamMode::Value.text(),
+        ));
+    });
+    found
 }
 
 fn step(

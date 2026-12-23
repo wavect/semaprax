@@ -278,6 +278,14 @@ pub(crate) fn translate_program(
     translate_checked(program, entry).ok()
 }
 
+/// The refusal of [`translate_program`], if any.
+pub(crate) fn translation_refusal(
+    program: &ResolvedProgram,
+    entry: &DeclarationId,
+) -> Option<Refusal> {
+    translate_checked(program, entry).err()
+}
+
 fn translate_admitted(program: &ResolvedProgram, entry: &DeclarationId) -> KernelProgram {
     let mut functions = Vec::new();
     let mut seen = HashSet::new();

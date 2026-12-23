@@ -1,6 +1,8 @@
 //! Method spellings on text that the parser does not rewrite
 //! (`docs/METHOD-CALLS-V1.md`).
 
+use super::method_table::Receiver;
+
 /// Names that other languages define differently, each with every function that
 /// could be meant.
 fn ambiguous(owned: bool, method: &str) -> Option<&'static str> {
@@ -77,6 +79,9 @@ pub(super) fn help(owned: bool, method: &str) -> String {
         }
     };
     if replacement.is_empty() {
+        if let Some(form) = super::method_table::method(Receiver::Text, method, "") {
+            return format!("{family} have no method `{method}`; {form}");
+        }
         return format!(
             "{family} have no method `{method}`; call a compiler-owned function with the value as \
              its argument"
@@ -102,9 +107,12 @@ pub(super) fn vector_help(element: &str, method: &str) -> String {
              vector fails instead of returning an `Option`, so compare it with \
              `vec_len<{element}>(v)` first"
         ),
-        _ => "vectors have no such method; call a compiler-owned `vec_*` function with the vector \
-              as its argument"
-            .to_owned(),
+        _ => match super::method_table::method(Receiver::Vector, method, element) {
+            Some(form) => format!("vectors have no method `{method}`; {form}"),
+            None => "vectors have no such method; call a compiler-owned `vec_*` function with \
+                     the vector as its argument"
+                .to_owned(),
+        },
     }
 }
 

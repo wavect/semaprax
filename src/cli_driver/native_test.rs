@@ -153,7 +153,7 @@ pub(super) fn execute(
         report(&errors, json)
     })?;
     let Some(cases) = cases else {
-        return declared_tests::publish(&declared, options);
+        return declared_tests::publish(&declared, &[], options);
     };
     let failed = cases.iter().filter(|case| !case.passed()).count();
     if json {

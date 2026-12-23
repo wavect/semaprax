@@ -1,3 +1,14 @@
+## Updates and loops in generic functions (2026-12-23)
+
+- A generic function may update locals and
+  [use loops](docs/EXPLICIT-MUTATION-V1.md#generic-functions) without using a
+  collection; before, that ended in the internal `SPX-H006`. Other statements
+  outside the generic profile are refused with `SPX-T226` at their own position
+  and with a rewrite (#2986).
+- Checking a generic function no longer walks its body again for each statement:
+  a 22 KB body with eight instances takes 10 instead of 25 seconds in a debug
+  build (#2986).
+
 ## Thousands of text comparisons in one program (2026-12-23)
 
 - A program with 10,000 or more text `if`s is checked instead of failing with the

@@ -436,13 +436,19 @@ mod missing_lexical_authority {
         assert_ne!(source, malformed_source);
         // Fixing the parse error does not admit lexical exits in a generic
         // template. Keep that independent frontend boundary explicit.
-        let ast = crate::parse(&source, "writer.spx").unwrap();
+        let exit = source.find("continue").unwrap();
         let expected = Diagnostic::error(
             "SPX-T226",
             "generic function `generic` uses an expression outside the direct-scalar slice",
-            ast.functions[0].span,
+            crate::ast::Span {
+                start: exit,
+                end: exit + "continue".len(),
+                line: 1,
+                column: exit + 1,
+            },
         )
-        .at_path("writer.spx");
+        .at_path("writer.spx")
+        .with_help("move it into a function without type parameters and call that function");
         assert_eq!(
             crate::check(&source, "writer.spx").unwrap_err(),
             vec![expected]

@@ -490,7 +490,8 @@ impl<'a> HirValidator<'a> {
                     template.id
                 )));
             }
-            self.validate_template_expressions(template, &execution)?;
+            self.validate_template_expressions(template, &execution)
+                .map_err(|refusal| refusal.refused_at(template.body.span))?;
             if template_contains_nested_owned_record_type(self.program, template)
                 && !template_has_owned_record_slot(self.program, template)
             {
@@ -519,7 +520,7 @@ impl<'a> HirValidator<'a> {
                 );
                 self.proof_generic_calls = false;
                 self.proof_return = None;
-                validation?;
+                validation.map_err(|refusal| refusal.refused_at(template.body.span))?;
                 self.expression_ids = saved_expression_ids;
                 self.value_ids = saved_value_ids;
             }
@@ -1407,7 +1408,7 @@ impl<'a> HirValidator<'a> {
             )));
         }
         if generic_template::body_type_requires_validation(self.program, template, &expression.ty) {
-            self.validate_function_template_type(template, &expression.ty)?;
+            generic_template::validate_body_type(self.program, template, &expression.ty)?;
         }
         if generic_variant::handles(self.program, template, expression) {
             return self
@@ -1557,64 +1558,17 @@ impl<'a> HirValidator<'a> {
                 super::vec_constructor::authenticate(expression)?;
                 let mut block_values = values.checkpoint()?;
                 for (index, statement) in statements.iter().enumerate() {
-                    let statement_path = format!("{path}.s{index}");
-                    match statement {
-                        ResolvedStatement::Let { binding, value, .. } => {
-                            self.validate_template_expr_with_context(
-                                template,
-                                execution,
-                                value,
-                                &mut block_values,
-                                &format!("{statement_path}.value"),
-                                (false, allow_aggregate_root),
-                            )?;
-                            if !binding.id.matches_local(execution, &statement_path)
-                                || binding.ownership
-                                    != template_ownership(self.program, template, &binding.ty)
-                                || binding.ty != value.ty
-                            {
-                                return Err(hir_error("generic template binding is not canonical"));
-                            }
-                            // Char and the rooted `str` view are admitted body
-                            // types but never signature slots, exactly as in
-                            // the expression check above.
-                            if binding.ty != ResolvedType::Char && binding.ty != ResolvedType::Str {
-                                self.validate_function_template_type(template, &binding.ty)?;
-                            }
-                            self.insert_value(&binding.id)?;
-                            block_values.insert(binding.id.clone(), &binding.ty)?;
-                        }
-                        ResolvedStatement::CopyDiscard { .. } => {
-                            return Err(hir_error(
-                                "generic templates do not admit lexical discard statements",
-                            ));
-                        }
-                        ResolvedStatement::Assign { .. } => self.validate_template_mutation(
-                            template,
-                            execution,
-                            statement,
-                            &mut block_values,
-                            &statement_path,
-                        )?,
-                        ResolvedStatement::Unsafe { body, .. } => {
-                            self.validate_template_expr(
-                                template,
-                                execution,
-                                body,
-                                &mut block_values,
-                                &format!("{statement_path}.body"),
-                            )?;
-                        }
-                        ResolvedStatement::While { .. }
-                        | ResolvedStatement::LexicalWhile { .. } => self
-                            .validate_template_mutation(
-                                template,
-                                execution,
-                                statement,
-                                &mut block_values,
-                                &statement_path,
-                            )?,
-                    }
+                    self.validate_template_statement(
+                        template,
+                        execution,
+                        statement,
+                        &mut block_values,
+                        &format!("{path}.s{index}"),
+                        allow_aggregate_root,
+                    )
+                    .map_err(|refusal| {
+                        refusal.refused_at(super::monomorphize::statement_span(statement))
+                    })?;
                 }
                 self.validate_template_expr_with_context(
                     template,

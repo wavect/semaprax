@@ -27,7 +27,8 @@ use std::rc::Rc;
 use crate::hir::items::View;
 use crate::hir::{
     DeclarationId, DeclarationIndex, DeclarationKind, FunctionInstanceId, IdentityOrigin,
-    ResolvedFunction, ResolvedFunctionInstance, ResolvedProgram, ResolvedTypeDeclaration,
+    ResolvedFunction, ResolvedFunctionInstance, ResolvedFunctionTemplate, ResolvedProgram,
+    ResolvedTypeDeclaration,
 };
 
 /// Below this many items a linear search costs less than an index.
@@ -35,7 +36,8 @@ const MINIMUM: usize = 64;
 
 pub(crate) type LentParameters = BTreeMap<DeclarationId, BTreeSet<usize>>;
 
-/// The innermost phase of this thread. A small program has no index.
+/// The innermost phase of this thread. A small program without generic
+/// functions has no index.
 struct Current {
     guard: u64,
     index: Option<Rc<Index>>,
@@ -64,12 +66,30 @@ pub(crate) enum Fact {
     ByteRange,
 }
 
+/// A question about the body of one generic template. Each needs a walk of the
+/// body, and most phases ask it for every expression of that body.
+#[derive(Clone, Copy)]
+pub(crate) enum TemplateFact {
+    CollectionCall,
+    IteratorStep,
+}
+
+/// The kind of exact template that an instance is searched for.
+#[derive(Clone, Copy)]
+pub(crate) enum Origin {
+    Variant,
+    OwnedRecord,
+}
+
 struct Index {
     program: *const ResolvedProgram,
     declarations: *const DeclarationIndex,
     functions: Order,
     instances: Order,
     types: Order,
+    templates: Order,
+    bodies: OnceCell<Vec<[OnceCell<bool>; 2]>>,
+    origins: OnceCell<Vec<[OnceCell<Option<usize>>; 2]>>,
     facts: [OnceCell<bool>; 4],
     lent: OnceCell<Rc<LentParameters>>,
     record: OnceCell<Option<usize>>,
@@ -84,6 +104,9 @@ impl Index {
             functions: Order::new(&program.functions),
             instances: Order::new(&program.function_instances),
             types: Order::new(&program.types),
+            templates: Order::new(&program.function_templates),
+            bodies: OnceCell::new(),
+            origins: OnceCell::new(),
             facts: Default::default(),
             lent: OnceCell::new(),
             record: OnceCell::new(),
@@ -109,6 +132,14 @@ impl Order {
     }
     fn covers<T>(&self, items: &[T]) -> bool {
         self.length == items.len() && self.start == items.as_ptr().cast()
+    }
+    /// The position of an item that starts `inside` bytes before this address.
+    fn position<T>(&self, address: *const (), inside: usize) -> Option<usize> {
+        let offset = (address as usize)
+            .checked_sub(self.start as usize)?
+            .checked_sub(inside)?;
+        let size = std::mem::size_of::<T>();
+        (offset % size == 0 && offset / size < self.length).then_some(offset / size)
     }
 }
 
@@ -170,8 +201,9 @@ impl Drop for ProgramScope<'_> {
     }
 }
 
-fn is_large(program: &ResolvedProgram) -> bool {
-    program.functions.len() >= MINIMUM
+fn needs_index(program: &ResolvedProgram) -> bool {
+    !program.function_templates.is_empty()
+        || program.functions.len() >= MINIMUM
         || program.function_instances.len() >= MINIMUM
         || program.types.len() >= MINIMUM
 }
@@ -190,7 +222,7 @@ fn replace<'a>(index: Option<Rc<Index>>) -> ProgramScope<'a> {
 
 /// Starts a phase over this program with a new index.
 pub(crate) fn enter(program: &ResolvedProgram) -> ProgramScope<'_> {
-    replace(is_large(program).then(|| Index::new(program)))
+    replace(needs_index(program).then(|| Index::new(program)))
 }
 
 /// Starts one small check inside a phase over the same program. All checks of
@@ -305,6 +337,64 @@ pub(crate) fn fact(program: &ResolvedProgram, fact: Fact, compute: impl FnOnce()
         Some(index) => *index.facts[fact as usize].get_or_init(compute),
         None => compute(),
     }
+}
+
+/// The answer to one question about the body of this template, computed once in
+/// a scope that holds it.
+pub(crate) fn template_fact(
+    template: &ResolvedFunctionTemplate,
+    fact: TemplateFact,
+    compute: impl FnOnce() -> bool,
+) -> bool {
+    let address = std::ptr::from_ref(template).cast();
+    let held = |index: &Index| {
+        index
+            .templates
+            .position::<ResolvedFunctionTemplate>(address, 0)
+    };
+    let Some((index, at)) =
+        current(|index| held(index).is_some()).and_then(|index| held(&index).map(|at| (index, at)))
+    else {
+        return compute();
+    };
+    let bodies = index.bodies.get_or_init(|| {
+        (0..index.templates.length)
+            .map(|_| Default::default())
+            .collect()
+    });
+    *bodies[at][fact as usize].get_or_init(compute)
+}
+
+/// The position of the exact template of a held instance, searched once in a
+/// scope. A function that is not a member of the held instances is searched
+/// again each time.
+pub(crate) fn instance_origin(
+    program: &dyn crate::cleanup::ReplayContext,
+    function: &ResolvedFunction,
+    origin: Origin,
+    compute: impl FnOnce() -> Option<usize>,
+) -> Option<usize> {
+    let address = std::ptr::from_ref(function).cast();
+    let held = |index: &Index| {
+        index.instances.position::<ResolvedFunctionInstance>(
+            address,
+            std::mem::offset_of!(ResolvedFunctionInstance, function),
+        )
+    };
+    let Some((index, at)) = current(|index| {
+        std::ptr::eq(index.declarations, program.declarations())
+            && index.templates.covers(program.function_templates())
+            && index.instances.covers(program.function_instances())
+    })
+    .and_then(|index| held(&index).map(|at| (index, at))) else {
+        return compute();
+    };
+    let origins = index.origins.get_or_init(|| {
+        (0..index.instances.length)
+            .map(|_| Default::default())
+            .collect()
+    });
+    *origins[at][origin as usize].get_or_init(compute)
 }
 
 pub(crate) fn lent_parameters(

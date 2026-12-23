@@ -38,6 +38,34 @@ fn refused_in(program: &dyn super::ProgramSource, refusal: Diagnostic) -> Diagno
     }
 }
 
+/// A generic body passed every source check, but the closed set of shapes that a
+/// template admits is decided here. A shape outside it is a limit of the
+/// language, not a defect, so the refusal names the statement and a rewrite.
+fn template_refusal(program: &dyn super::ProgramSource, refusal: Diagnostic) -> Diagnostic {
+    let owner = refusal.span.and_then(|at| {
+        program.functions().iter().find(|function| {
+            let body = function.payload().body.span;
+            !function.payload().type_parameters.is_empty()
+                && body.start <= at.start
+                && at.end <= body.end
+        })
+    });
+    let Some(function) = owner.filter(|_| refusal.code == "SPX-H006") else {
+        return refused_in(program, refusal);
+    };
+    Diagnostic {
+        code: "SPX-T226",
+        message: format!(
+            "generic function `{}` cannot use this statement: {}",
+            function.payload().name,
+            refusal.message
+        )
+        .into(),
+        ..refused_in(program, refusal)
+    }
+    .with_help("move the statement into a function without type parameters and call that function")
+}
+
 /// Cleanup replay names its function instead of carrying a position. Its fixed
 /// work limits, which only a very large function or program reaches, are size
 /// limits of the source like its nesting depth, not defects of the plan, so
@@ -66,7 +94,7 @@ fn placed_refusal(
         })
     };
     let Some(function) = named else {
-        return refused_in(program, refusal);
+        return template_refusal(program, refusal);
     };
     if census {
         // Construction places it at the function it had reached.
@@ -90,7 +118,7 @@ fn placed_refusal(
             "move part of its body into a helper function",
         )
     } else {
-        return refusal;
+        return template_refusal(program, refusal);
     };
     Diagnostic {
         code: "SPX-P207",

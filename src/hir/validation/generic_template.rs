@@ -110,8 +110,9 @@ pub(super) fn body_type_requires_validation(
     template: &ResolvedFunctionTemplate,
     ty: &ResolvedType,
 ) -> bool {
+    // A body may hold any scalar. Signature slots stay with the narrower set.
     ty != &ResolvedType::Never
-        && ty != &ResolvedType::Char
+        && !super::super::generic_collection::scalar(ty)
         && ty != &ResolvedType::Str
         && !(ty == &ResolvedType::Bytes && has_owned_record_composition(program, template))
 }
@@ -462,6 +463,19 @@ pub(super) fn validate_type(
             "generic template `{}` has an invalid direct-scalar signature slot",
             template.id
         ))
+    })
+}
+
+/// The same rule for a value of the body, with a reason that fits one.
+pub(super) fn validate_body_type(
+    program: &ResolvedProgram,
+    template: &ResolvedFunctionTemplate,
+    ty: &ResolvedType,
+) -> Result<(), Diagnostic> {
+    validate_type(program, template, ty).map_err(|_| {
+        hir_error(
+            "a value of this type is not available in the body of a generic function outside its bounded profiles",
+        )
     })
 }
 
@@ -841,11 +855,6 @@ impl HirValidator<'_> {
         values: &mut generic_template::values::Values<'value>,
         path: &str,
     ) -> Result<(), Diagnostic> {
-        if !super::super::generic_collection::profile(template) {
-            return Err(hir_error(
-                "generic mutation requires the bounded collection profile",
-            ));
-        }
         match statement {
             ResolvedStatement::Assign {
                 binding,
@@ -904,6 +913,68 @@ impl HirValidator<'_> {
             }
             _ => Err(hir_error("expected generic collection mutation")),
         }
+    }
+}
+
+impl HirValidator<'_> {
+    pub(super) fn validate_template_statement<'value>(
+        &mut self,
+        template: &'value ResolvedFunctionTemplate,
+        execution: &FunctionExecutionId,
+        statement: &'value ResolvedStatement,
+        block_values: &mut generic_template::values::Values<'value>,
+        path: &str,
+        allow_aggregate_root: bool,
+    ) -> Result<(), Diagnostic> {
+        match statement {
+            ResolvedStatement::Let { binding, value, .. } => {
+                self.validate_template_expr_with_context(
+                    template,
+                    execution,
+                    value,
+                    block_values,
+                    &format!("{path}.value"),
+                    (false, allow_aggregate_root),
+                )?;
+                if !binding.id.matches_local(execution, path)
+                    || binding.ownership != template_ownership(self.program, template, &binding.ty)
+                    || binding.ty != value.ty
+                {
+                    return Err(hir_error("generic template binding is not canonical"));
+                }
+                // Scalars and the rooted `str` view are admitted body
+                // types but never signature slots, exactly as in
+                // the expression check above.
+                if !super::super::generic_collection::scalar(&binding.ty)
+                    && binding.ty != ResolvedType::Str
+                {
+                    validate_body_type(self.program, template, &binding.ty)?;
+                }
+                self.insert_value(&binding.id)?;
+                block_values.insert(binding.id.clone(), &binding.ty)?;
+            }
+            ResolvedStatement::CopyDiscard { .. } => {
+                return Err(hir_error(
+                    "generic templates do not admit lexical discard statements",
+                ));
+            }
+            ResolvedStatement::Assign { .. } => {
+                self.validate_template_mutation(template, execution, statement, block_values, path)?
+            }
+            ResolvedStatement::Unsafe { body, .. } => {
+                self.validate_template_expr(
+                    template,
+                    execution,
+                    body,
+                    block_values,
+                    &format!("{path}.body"),
+                )?;
+            }
+            ResolvedStatement::While { .. } | ResolvedStatement::LexicalWhile { .. } => {
+                self.validate_template_mutation(template, execution, statement, block_values, path)?
+            }
+        }
+        Ok(())
     }
 }
 

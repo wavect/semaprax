@@ -427,47 +427,60 @@ pub(crate) fn bounded_owned_record_template_for_function<'a>(
     program: &'a dyn crate::cleanup::ReplayContext,
     function: &ResolvedFunction,
 ) -> Option<&'a ResolvedFunctionTemplate> {
-    let mut matched = None;
-    for template in program.function_templates() {
-        let owned = template
-            .params
-            .iter()
-            .filter(|parameter| parameter.ownership == OwnershipMode::Own)
-            .collect::<Vec<_>>();
-        let exact_relay = !owned.is_empty()
-            && type_reachability::is_nested_owned_byte_record_template(
-                program.declarations(),
-                &template.return_type,
-                &template.id,
-                template.type_parameters.len(),
-            )
-            && owned.iter().all(|parameter| {
-                type_reachability::is_nested_owned_byte_record_template(
+    let search = || {
+        let mut matched = None;
+        for (at, template) in program.function_templates().iter().enumerate() {
+            // Equal meaning includes the identity, which costs no substitution.
+            if template.id != function.id {
+                continue;
+            }
+            let owned = template
+                .params
+                .iter()
+                .filter(|parameter| parameter.ownership == OwnershipMode::Own)
+                .collect::<Vec<_>>();
+            let exact_relay = !owned.is_empty()
+                && type_reachability::is_nested_owned_byte_record_template(
                     program.declarations(),
-                    &parameter.ty,
+                    &template.return_type,
                     &template.id,
                     template.type_parameters.len(),
                 )
-            });
-        if !exact_relay || !(1..=2).contains(&template.type_parameters.len()) {
-            continue;
-        }
-        let exact = program.function_instances().iter().any(|instance| {
-            instance.template == template.id
-                && same_function_meaning(&instance.function, function)
-                && is_exact_materialized_function_instance(template, instance)
-        }) || resolved_owned_record_substitutions(template.type_parameters.len())
-            .into_iter()
-            .filter_map(|arguments| materialize_function_template(template, &arguments).ok())
-            .any(|candidate| same_function_meaning(&candidate, function));
-        if exact {
-            if matched.is_some() {
-                return None;
+                && owned.iter().all(|parameter| {
+                    type_reachability::is_nested_owned_byte_record_template(
+                        program.declarations(),
+                        &parameter.ty,
+                        &template.id,
+                        template.type_parameters.len(),
+                    )
+                });
+            if !exact_relay || !(1..=2).contains(&template.type_parameters.len()) {
+                continue;
             }
-            matched = Some(template);
+            let exact = program.function_instances().iter().any(|instance| {
+                instance.template == template.id
+                    && same_function_meaning(&instance.function, function)
+                    && is_exact_materialized_function_instance(template, instance)
+            }) || resolved_owned_record_substitutions(template.type_parameters.len())
+                .into_iter()
+                .filter_map(|arguments| materialize_function_template(template, &arguments).ok())
+                .any(|candidate| same_function_meaning(&candidate, function));
+            if exact {
+                if matched.is_some() {
+                    return None;
+                }
+                matched = Some(at);
+            }
         }
-    }
-    matched
+        matched
+    };
+    crate::program_scope::instance_origin(
+        program,
+        function,
+        crate::program_scope::Origin::OwnedRecord,
+        search,
+    )
+    .map(|at| &program.function_templates()[at])
 }
 pub(crate) use nodes::{
     admitted_owned_byte_prelude_instance, is_refutable_match_scalar, is_scalar_resolved_type,

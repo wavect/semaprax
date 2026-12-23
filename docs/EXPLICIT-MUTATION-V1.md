@@ -97,6 +97,26 @@ and resource values keep `SPX-U105`. Loop bodies may build and replace the same
 records, and `point = point with { x: 1 };` is ordinary there; see
 [Bounded While-Loops v1](WHILE-LOOPS-V1.md#copy-records-and-generic-calls).
 
+### Generic functions
+
+The body of a generic function may update `let mut` locals and use `while` and
+`for`, also when it uses no collection. A local may have the type of a type
+parameter that is passed by value:
+
+```text
+fn last<T>(x: T, y: T, n: i64) -> T {
+    let mut kept = x;
+    for i in 0..n { if i == 1 { kept = y; } }
+    kept
+}
+```
+
+Its locals may have any Copy scalar type. Validation checks the generic body,
+and then the complete function for each admitted type argument. Lexical exits,
+construction of records, field updates and collections with a fixed element
+type stay outside generic bodies. `SPX-T226` names the first such place; move it
+into a function without type parameters.
+
 ## Diagnostics (family SPX-U1xx)
 
 | Code | Meaning |

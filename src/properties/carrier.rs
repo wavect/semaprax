@@ -14,13 +14,16 @@ use crate::interpreter::property_case::Cases;
 pub(super) const CASE_ID: &str = "semaprax.property.case";
 const CASE_NAME: &str = "semaprax_property_case";
 const RESULT_NAME: &str = "semaprax_property_result";
+/// The file declares the name or the identity of the generated function.
+pub(super) const REASON_HELPER_DEFINED: &str = "property_helper_defined";
 
 fn is_carrier(ty: &Type) -> bool {
     matches!(ty, Type::Named { name, .. } if name == "Result" || name == "Option")
 }
 
 /// The checked program with the function that calls `function`, when the
-/// interpreter admits it.
+/// interpreter admits it. The error is the reason that replaces the ordinary
+/// deferral, if there is one.
 ///
 /// A failed `decreases` measure is reported by its place in the source, so a
 /// program with one keeps its text in front of the generated function.
@@ -28,17 +31,24 @@ pub(super) fn calling_program(
     program: &Program,
     function: &Function,
     source: Option<&str>,
-) -> Option<Cases> {
+) -> Result<Cases, Option<&'static str>> {
     if !is_carrier(&function.return_type)
         || !function.type_parameters.is_empty()
         || !function.effects.is_empty()
-        || program
-            .functions
-            .iter()
-            .any(|other| other.name == CASE_NAME || other.stable_id == CASE_ID)
     {
-        return None;
+        return Err(None);
     }
+    if program
+        .functions
+        .iter()
+        .any(|other| other.name == CASE_NAME || other.stable_id == CASE_ID)
+    {
+        return Err(Some(REASON_HELPER_DEFINED));
+    }
+    admitted(program, function, source).ok_or(None)
+}
+
+fn admitted(program: &Program, function: &Function, source: Option<&str>) -> Option<Cases> {
     let mut params = Vec::with_capacity(function.params.len());
     for param in &function.params {
         if param.mode == ParamMode::Own || !data::generates(param) {
@@ -204,7 +214,14 @@ pub fn strict_failures(report: &str) -> Vec<String> {
         let name = function["name"].as_str().unwrap_or_default();
         if function["outcome"] == "deferred" {
             let reason = function["reason"].as_str().unwrap_or_default();
-            failures.push(format!("`{name}` is deferred ({reason})"));
+            let note = if reason == REASON_HELPER_DEFINED {
+                format!(
+                    ": rename `{CASE_NAME}` or the identity `{CASE_ID}`, which the file defines"
+                )
+            } else {
+                String::new()
+            };
+            failures.push(format!("`{name}` is deferred ({reason}){note}"));
         }
         for reason in ["call_depth_exceeded", "measure_not_decreasing"] {
             let reasons = function["runtime_reasons"].as_array();

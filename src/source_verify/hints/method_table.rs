@@ -3,7 +3,7 @@
 //! work. The receiver helps of `hints` and `text_methods` keep their own
 //! entries; this table answers where they had only "call a compiler-owned
 //! function", and before a nearest-name guess such as `string_len` for
-//! `string_lines`.
+//! `text_lines`.
 
 /// What the method is called on.
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -13,25 +13,28 @@ pub(super) enum Receiver {
     Map,
 }
 
-/// Walking a text by a separator: no split or lines exists for a single file.
-const SPLIT: &str = "there is no split for a single file: walk the text with `let found = \
-                     string_find(text, sep, start);` and `string_slice(text, start, end)` in a \
-                     `while start < string_len(text)` loop, where `found < 0` means the rest; a \
-                     Project imports `split` from `std.text.ops`";
-const LINES: &str = "there is no line iterator: walk the text with `let found = string_find(text, \
-                     \"\\n\", start);` and `string_trim(string_slice(text, start, end))` in a `while \
-                     start < string_len(text)` loop, where `found < 0` means the last line";
+/// The provided functions of `docs/TEXT-TOOLKIT-V1.md`, split and lines. The
+/// parser reads `text.split(sep)` and `text.lines()` itself where the source
+/// spells the receiver as text; these entries answer every other receiver and
+/// the other spellings.
+const SPLIT: &str = "write `string_split(text, sep)`, a `Vec<string>` of every field with the \
+                     empty ones; `text.split(sep)` is the same call on a named text";
+/// Not `string_split(text, " ")` alone: two neighbouring spaces hold an empty
+/// field, and a tab or a line end is no separator.
+const WORDS: &str = "there is no split at runs of whitespace: write `let fields = \
+                     string_split(text, \" \");` and skip the empty fields that two \
+                     neighbouring spaces leave, as in `for field in fields { if \
+                     string_len(field) > 0 { … } }`; a tab or a line end does not separate";
+const LINES: &str = "write `string_lines(text)`, a `Vec<string>` of every line without its \
+                     `\\n` or `\\r\\n`; `text.lines()` is the same call on a named text";
 const MAP_KEYS: &str = "write `for (k, v) in m { … }`, or `map_key_at(m, i)` and \
                         `map_value_at(m, i)` for `i < map_len(m)`";
 
 /// Receiver, the spellings, and the form to write. `{T}` is the element type
 /// of the vector.
 const TABLE: &[(Receiver, &[&str], &str)] = &[
-    (
-        Receiver::Text,
-        &["split", "split_whitespace", "words"],
-        SPLIT,
-    ),
+    (Receiver::Text, &["split"], SPLIT),
+    (Receiver::Text, &["split_whitespace", "words"], WORDS),
     (
         Receiver::Text,
         &["lines", "split_lines", "splitlines"],
@@ -114,8 +117,9 @@ pub(super) fn map_help(name: &str) -> String {
 }
 
 /// An unknown function that spells one of the text entries, such as
-/// `string_lines(text)` or `split(text, sep)`. A nearest-name guess would
-/// offer `string_len`.
+/// `lines(text)`, `text_lines(text)` or `split(text, sep)`. A nearest-name
+/// guess would offer `string_len`. `string_split` and `string_lines`
+/// themselves never arrive here: the parser provides them.
 pub(super) fn function(name: &str) -> Option<&'static str> {
     let bare = ["string_", "str_", "text_"]
         .iter()

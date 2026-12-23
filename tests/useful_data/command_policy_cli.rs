@@ -347,26 +347,35 @@ fn a_refused_argument_count_releases_every_native_owner() {
         return;
     }
     use crate::long_writes::COUNTER;
-    let program = semaprax::check(COUNTED, "counted.spx").unwrap();
-    let program = semaprax::hir::resolve(&program).unwrap();
-    for (maximum, status) in [(4, 0), (3, 2), (1, 2)] {
-        let mut limits = CommandEffectLimits::default();
-        limits.arguments_read = EffectLimit {
-            minimum: 0,
-            maximum: Some(maximum),
-        };
-        let c =
-            semaprax::codegen::emit_hir_c_with_line_command_budget(&program, "line.run", &limits)
-                .unwrap();
-        let c = format!("{COUNTER}{c}");
-        let binary = crate::backend::Binary::program("counted_exits", &c, Some("-O0"));
-        let mut command = binary.command();
-        command.args(["x", "y"]);
-        let (out, written) = piped_command::run(&mut command, b"abc");
-        written.unwrap();
-        assert_eq!(out.status.code(), Some(status), "{out:?}");
-        let stderr = String::from_utf8_lossy(&out.stderr);
-        assert!(stderr.ends_with("live 0\n"), "{maximum}: {stderr}");
+    // Without the early loop exit the shared epilogue releases the owners.
+    let shared = COUNTED
+        .replace("if i == 2 { continue; } else { }\n", "")
+        .replace("seen == 6usize", "seen == 8usize");
+    for (source, exact, needed) in [(COUNTED, true, 4), (&*shared, false, 5)] {
+        let program = semaprax::check(source, "counted.spx").unwrap();
+        let program = semaprax::hir::resolve(&program).unwrap();
+        // The last call sits in a branch with an owner of its own.
+        for (maximum, status) in [(needed, 0), (needed - 1, 2), (1, 2)] {
+            let mut limits = CommandEffectLimits::default();
+            limits.arguments_read = EffectLimit {
+                minimum: 0,
+                maximum: Some(maximum),
+            };
+            let c = semaprax::codegen::emit_hir_c_with_line_command_budget(
+                &program, "line.run", &limits,
+            )
+            .unwrap();
+            assert_eq!(c.contains("spx_canonical_cleanup_done = true;"), exact);
+            let c = format!("{COUNTER}{c}");
+            let binary = crate::backend::Binary::program("counted_exits", &c, Some("-O0"));
+            let mut command = binary.command();
+            command.args(["x", "y"]);
+            let (out, written) = piped_command::run(&mut command, b"abc");
+            written.unwrap();
+            assert_eq!(out.status.code(), Some(status), "{out:?}");
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            assert!(stderr.ends_with("live 0\n"), "{exact} {maximum}: {stderr}");
+        }
     }
 }
 

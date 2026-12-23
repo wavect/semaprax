@@ -302,18 +302,6 @@ fn a_match_that_is_a_value_keeps_its_refusals() {
             "SPX-P203",
             Some("is a statement"),
         ),
-        (
-            "value arm before an arm found valueless only by parsing it",
-            "match o { Some(n) => string_len(\"ab\"), None => { if total == 0 { total += 1; } }, } total",
-            "SPX-P203",
-            Some("an earlier arm of this `match` yields a value"),
-        ),
-        (
-            "string literal arms",
-            "let name = \"a\"; match name { \"a\" => { total += 1; }, _ => {}, } total",
-            "SPX-P203",
-            Some("a `match` on string literals needs a value in every arm"),
-        ),
     ] {
         let refusal = parse(&body(text), Path::new("refused.spx")).expect_err(name);
         assert_eq!(refusal.code, code, "{name}: {refusal:?}");
@@ -322,4 +310,54 @@ fn a_match_that_is_a_value_keeps_its_refusals() {
             assert!(given.contains(help), "{name}: {given}");
         }
     }
+}
+
+/// Issue #3018: a value arm before a block arm whose last item is a statement
+/// `if`, and a `match` on string literals, which is an `if` chain.
+const LATER: &str = r#"module test.statement_match_later;
+
+@id("app.main")
+fn main() -> i64
+{
+    let o = string_to_i64("1");
+    let mut total = 0;
+    match o { Some(n) => string_len("ab"), None => { if total == 0 { total += 1; } }, }
+    let name = "b";
+    match name { "a" => { total += 10; }, "b" | "c" => total += 20, _ => (), }
+    total
+}
+"#;
+
+const LATER_EXPLICIT: &str = r#"module test.statement_match_later;
+
+@id("app.main")
+fn main() -> i64
+{
+    let o = string_to_i64("1");
+    let mut total = 0;
+    match o { Some(n) => { string_len("ab"); 0 }, None => { if total == 0 { total += 1; } 0 }, };
+    let name = "b";
+    match name { "a" => { total += 10; 0 }, "b" | "c" => { total += 20; 0 }, _ => 0, };
+    total
+}
+"#;
+
+#[test]
+fn statement_match_settles_later_valueless_arms_and_string_literals() {
+    let sugar = checked(LATER, "statement-match-later.spx");
+    let explicit = checked(LATER_EXPLICIT, "statement-match-later-explicit.spx");
+    let canonical = format::canonical(&sugar);
+    assert_eq!(canonical, format::canonical(&explicit));
+    let reparsed = parse(&canonical, Path::new("statement-match-later-canonical.spx")).unwrap();
+    assert_eq!(canonical, format::canonical(&reparsed));
+    assert_eq!(
+        graph::to_json(&sugar).unwrap(),
+        graph::to_json(&reparsed).unwrap()
+    );
+    assert!(
+        canonical.contains("Option::Some { value: n } => { string_len(\"ab\"); 0 },"),
+        "{canonical}"
+    );
+    assert!(canonical.contains("if name == \"a\" { total = total + 10; 0 }"), "{canonical}");
+    super::copy_try_engines::engines_return(LATER, "later arms", 20);
 }

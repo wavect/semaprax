@@ -148,6 +148,17 @@
 
 ## Records that hold variants with payloads (2026-12-23)
 
+## Owned values built in `match` arms (2026-12-23)
+
+- `if let Some(n) = string_to_i64(text) { Ok(n) } else { Err("bad") }` builds a
+  declared `Result<i64, string>`, and so does a by-value `match` whose arms
+  each end in `Ok`, `Err`, `Some` or `None`; it was `SPX-T258`. `fmt` prints
+  the selecting `match` and the plain `if`. See
+  [Pattern Sugar](docs/PATTERN-SUGAR-V1.md) (#3018).
+- A statement `match` may put a value arm before a block arm that ends in a
+  statement `if`, a loop or another statement `match`, and may match string
+  literals; both were `SPX-P203`.
+
 ## Statement `match` and Copy classes (2026-12-23)
 
 - A `match` that begins a statement may have arms without a value:

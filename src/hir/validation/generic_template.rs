@@ -466,12 +466,28 @@ pub(super) fn validate_type(
     })
 }
 
+/// Whether the body may use vectors, boxes and iterators of `T`: beside the
+/// carriers of the collection profile, and in a relay of an owned record,
+/// variant or `Result` in which `T` is a scalar.
+fn body_takes_collections(program: &ResolvedProgram, template: &ResolvedFunctionTemplate) -> bool {
+    super::super::generic_collection::profile(template)
+        || super::super::generic_variant::profile(program, template)
+        || template_has_owned_record_slot(program, template)
+        || (super::super::generic_result::profile(template)
+            && super::super::generic_result::copy_success(&template.return_type))
+}
+
 /// The same rule for a value of the body, with a reason that fits one.
 pub(super) fn validate_body_type(
     program: &ResolvedProgram,
     template: &ResolvedFunctionTemplate,
     ty: &ResolvedType,
 ) -> Result<(), Diagnostic> {
+    if super::super::generic_collection::slot(ty, &template.id, template.type_parameters.len())
+        && body_takes_collections(program, template)
+    {
+        return Ok(());
+    }
     validate_type(program, template, ty).map_err(|_| {
         hir_error(format!(
             "a value of type `{}` is not available in the body of a generic function with this signature",
@@ -535,7 +551,7 @@ pub(super) fn is_vec_wrapper_call(
     instance: &Option<FunctionInstanceId>,
 ) -> bool {
     instance.is_none()
-        && (super::super::generic_collection::profile(template)
+        && (body_takes_collections(program, template)
             && (crate::vec_ops::by_id(callee.as_str()).is_some()
                 || crate::box_ops::by_id(callee.as_str()).is_some()
                 || crate::iterator_ops::by_id(callee.as_str()).is_some())

@@ -370,17 +370,18 @@ fn other_statements_of_a_generic_body_are_refused_with_their_reason() {
 #[test]
 fn collections_in_a_relay_are_refused_where_they_stand() {
     let choice = "@id(\"c\") variant C<A, B> { @id(\"c.y\") Y { @id(\"c.y.v\") v: A, @id(\"c.y.s\") s: B }, @id(\"c.n\") N { @id(\"c.n.s\") s: B } }";
+    // `T` may be `Bytes` only in the last one.
     let relays = [
         (RECORD, "(r: own R<Bytes, T>, x: T) -> R<Bytes, T>", true),
-        (choice, "(r: own C<Bytes, T>, n: i64) -> C<Bytes, T>", false),
-        (
-            "",
-            "(r: own Result<Bytes, T>, n: i64) -> Result<Bytes, T>",
-            false,
-        ),
+        (choice, "(r: own C<Bytes, T>, x: T) -> C<Bytes, T>", true),
         (
             "",
             "(r: own Result<T, Bytes>, n: i64) -> Result<T, Bytes>",
+            true,
+        ),
+        (
+            "",
+            "(r: own Result<Bytes, T>, n: i64) -> Result<Bytes, T>",
             false,
         ),
     ];
@@ -403,9 +404,18 @@ fn collections_in_a_relay_are_refused_where_they_stand() {
             true,
         ),
     ];
-    for (declarations, signature, has_value) in relays {
+    for (declarations, signature, scalar) in relays {
         for (call, reason, needs_value) in &calls {
-            if *needs_value && !has_value {
+            if scalar {
+                if *needs_value && !signature.contains("x: T") {
+                    continue;
+                }
+                let source = format!("module test.relay;\n{declarations}\n@id(\"f\") fn f<T>{signature} {{ let v = {call}; r }}\n@id(\"main\") fn main() -> i64 {{ 0 }}\n");
+                let resolved = hir::resolve(&program(&source)).unwrap();
+                hir::validate(&resolved).unwrap();
+                continue;
+            }
+            if *needs_value {
                 continue;
             }
             let (stage, found, message) =

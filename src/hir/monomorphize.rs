@@ -613,12 +613,10 @@ pub(super) fn materialize_template_expr(
                 && type_arguments.len() == 1;
             let collection_call = instance.is_none()
                 && type_arguments.len() == 1
-                && if path.starts_with("body") {
-                    super::generic_collection::admits_operation(template, callee)
-                } else {
-                    super::generic_collection::is_operation(callee)
-                        && super::generic_collection::profile(template)
-                };
+                && super::generic_collection::is_operation(callee)
+                // Which bodies take one depends on the declared types: the
+                // resolver and the validation of the template decide it.
+                && (path.starts_with("body") || super::generic_collection::profile(template));
             let forwarded_generic_call = instance.as_ref().is_some_and(|instance| {
                 !type_arguments.is_empty()
                     && FunctionInstanceId::derive(callee, type_arguments) == *instance

@@ -171,7 +171,7 @@ impl Resolver<'_, '_> {
                     .iter()
                     .find(|f| f.stable_id == owner.as_str())
             })
-            .filter(|f| crate::source_verify::generic_collection_profile(f));
+            .filter(|f| crate::source_verify::generic_body_takes_collections(self.program, f));
         enum Item<'a> {
             Expression(&'a Expr),
             Statement(&'a Statement),

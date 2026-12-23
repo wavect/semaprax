@@ -1,3 +1,9 @@
+## Vectors in generic functions that pass an owner on (2026-12-23)
+
+- A [generic function](docs/EXPLICIT-MUTATION-V1.md#generic-functions) that
+  passes an owned record, variant or `Result<T, Bytes>` on may use vectors, boxes
+  and iterators of `T`. `Result<Bytes, T>` stays without them: `T` can be `Bytes`.
+
 ## `let v:Vec<i64>=[1];` without spaces (2026-12-23)
 
 - `>=` directly after the type of a `let` closes the type and assigns. It was

@@ -121,6 +121,7 @@ fn evaluate_admitted(
         .filter(|function| super::source_entry::identity_is_admitted(program, function, entry_id))
         .filter(|function| internal_strings::signature_is_admitted(function, &program.declarations))
         .map(|function| (function.id.as_str(), function))
+        .chain(super::admitted_instances(program))
         .collect::<BTreeMap<_, _>>();
     let entry = admitted.get(entry_id).copied().ok_or_else(|| {
         vec![selection_error(

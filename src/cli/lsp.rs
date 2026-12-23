@@ -5,11 +5,13 @@
 //! The server writes no file, starts no process and opens no connection.
 //! `docs/LANGUAGE-SERVER-V1.md` owns the supported methods and limits.
 mod features;
+mod hierarchy;
 mod project;
 mod text;
 mod wire;
 
 use features::Module;
+use hierarchy::{Calls, Types};
 use project::Project;
 use semaprax::diagnostic::{Diagnostic, Severity};
 use semaprax::project::ProjectFrontendCache;
@@ -170,7 +172,10 @@ impl<W: Write> Server<W> {
                 wire::write(&mut self.output, &response)?;
             }
             Ok(Err(failure)) => self.fail(id, failure)?,
-            Err(_) => self.fail(id, (INTERNAL_ERROR, format!("{method} failed")))?,
+            Err(_) => {
+                self.cache = ProjectFrontendCache::new_with_semantic_cache();
+                self.fail(id, (INTERNAL_ERROR, format!("{method} failed")))?;
+            }
         }
         Ok(false)
     }
@@ -199,6 +204,8 @@ impl<W: Write> Server<W> {
                         "hoverProvider": true,
                         "definitionProvider": true,
                         "documentSymbolProvider": true,
+                        "callHierarchyProvider": true,
+                        "typeHierarchyProvider": true,
                     },
                     "serverInfo": {"name": "semaprax", "version": env!("CARGO_PKG_VERSION")},
                 }));
@@ -222,8 +229,32 @@ impl<W: Write> Server<W> {
                 "textDocument/formatting"
                 | "textDocument/documentSymbol"
                 | "textDocument/hover"
-                | "textDocument/definition",
+                | "textDocument/definition"
+                | "textDocument/prepareCallHierarchy"
+                | "textDocument/prepareTypeHierarchy",
             ) => {}
+            (
+                Phase::Running,
+                "callHierarchy/incomingCalls"
+                | "callHierarchy/outgoingCalls"
+                | "typeHierarchy/supertypes"
+                | "typeHierarchy/subtypes",
+            ) => {
+                let item = &params["item"];
+                let (Some(uri), Some(id)) = (item["uri"].as_str(), item["data"]["id"].as_str())
+                else {
+                    let failure = "item is not one that this server prepared".to_owned();
+                    return Err((INVALID_PARAMS, failure));
+                };
+                let answer = match method {
+                    "typeHierarchy/supertypes" => self.types(uri, id, Types::Super),
+                    "typeHierarchy/subtypes" => self.types(uri, id, Types::Sub),
+                    _ => self.calls(uri).and_then(|calls| {
+                        calls.neighbors(id, method == "callHierarchy/incomingCalls")
+                    }),
+                };
+                return Ok(answer.unwrap_or(Value::Null));
+            }
             (Phase::Running, _) => {
                 return Err((METHOD_NOT_FOUND, format!("unsupported method {method}")))
             }
@@ -253,6 +284,17 @@ impl<W: Write> Server<W> {
             _ => {
                 let offset = text::offset(source, &params["position"])
                     .ok_or((INVALID_PARAMS, "position is missing".to_owned()))?;
+                if method == "textDocument/prepareCallHierarchy" {
+                    let calls = self.calls(uri);
+                    let item = calls.and_then(|calls| calls.prepare(uri, offset));
+                    return Ok(item.unwrap_or(Value::Null));
+                }
+                if method == "textDocument/prepareTypeHierarchy" {
+                    let module = Module::parse(uri, source, &[]);
+                    let root = module.and_then(|module| module.hierarchy_root(offset));
+                    let item = root.and_then(|id| self.types(uri, &id, Types::Prepare));
+                    return Ok(item.unwrap_or(Value::Null));
+                }
                 let project = self.project(uri).and_then(Result::ok);
                 let sources = project.as_ref().map_or(&[][..], |p| p.sources.as_slice());
                 Module::parse(uri, source, sources).and_then(|module| {
@@ -316,6 +358,29 @@ impl<W: Write> Server<W> {
         self.documents
             .insert(uri.to_owned(), OpenDocument { version, text });
         self.stale.insert(uri.to_owned());
+    }
+
+    /// The text of a document that belongs to no project.
+    fn text(&self, uri: &str) -> Option<String> {
+        self.documents.get(uri)?.text.clone().ok()
+    }
+
+    fn calls(&mut self, uri: &str) -> Option<Calls> {
+        match self.project(uri) {
+            Some(project) => Calls::of_project(&project.ok()?, &mut self.cache),
+            None => Calls::of_document(uri, &self.text(uri)?),
+        }
+    }
+
+    fn types(&mut self, uri: &str, id: &str, want: Types) -> Option<Value> {
+        let Some(project) = self.project(uri) else {
+            return hierarchy::types(&[(uri, &self.text(uri)?)], false, id, want);
+        };
+        let project = project.ok()?;
+        project.build(&mut self.cache).ok()?;
+        let sources = project.sources.iter();
+        let texts: Vec<_> = sources.map(|s| (s.uri.as_str(), s.text.as_str())).collect();
+        hierarchy::types(&texts, true, id, want)
     }
 
     /// The project that lists the document, or why it could not be read.

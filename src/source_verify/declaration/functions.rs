@@ -1355,9 +1355,7 @@ pub(super) fn check_function_bodies<'p>(
                     signature_refusal::origin_ref(program, template, function),
                 );
             }
-            if returned {
-                returned_owner::explain(&mut diagnostics[checked..]);
-            }
+            returned_owner::explain(&mut diagnostics[checked..], &returned);
 
             let declared: HashSet<_> = function
                 .payload()

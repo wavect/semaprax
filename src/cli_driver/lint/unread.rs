@@ -6,7 +6,7 @@
 //! value, and an unread `Result` in any case, because its error goes unnoticed.
 //! Everything that may act in another way keeps it silent: effects, moved
 //! owners, assignments, `?`, exits and calls through a function value.
-use super::{location, scalar_literal, Diagnostic, Location, Program, Span};
+use super::{location, scalar_literal, Advice, Location, Program, Rule, Span};
 use semaprax::ast::{expression_statement, BinaryOp, Expr, ExprKind, LetSyntax, Statement};
 use semaprax::hir::{
     self, FunctionInstanceId, OwnershipMode, ResolvedExpr, ResolvedExprKind as E, ResolvedFunction,
@@ -39,6 +39,19 @@ impl<'a> Functions<'a> {
             } => self.by_instance.get(instance).copied(),
             E::Call { callee, .. } => self.by_id.get(callee.as_str()).copied(),
             _ => None,
+        }
+    }
+
+    /// The call declares no effect, or is a compiler-owned operation inside the
+    /// program.
+    pub(super) fn effectless(&self, expr: &ResolvedExpr) -> bool {
+        match (self.called(expr), &expr.kind) {
+            (Some(function), _) => function.effects.is_empty() && function.yields.is_none(),
+            (None, E::Call { callee, .. }) => {
+                let id = callee.as_str();
+                id.starts_with("core.") && !id.starts_with("core.host.")
+            }
+            _ => false,
         }
     }
 
@@ -100,20 +113,12 @@ impl<'a> Functions<'a> {
                             && self.inert(&arm.value)
                     })
             }
-            E::Call { callee, args, .. } => match self.called(expr) {
-                Some(function) => {
-                    function.effects.is_empty()
-                        && function.yields.is_none()
-                        && args.iter().zip(&function.params).all(|(arg, param)| {
-                            (param.ownership == OwnershipMode::Borrow
-                                && matches!(arg.kind, E::Place(_)))
-                                || self.inert(arg)
-                        })
-                }
-                None => {
-                    let id = callee.as_str();
-                    id.starts_with("core.") && !id.starts_with("core.host.") && all(args)
-                }
+            E::Call { args, .. } if self.effectless(expr) => match self.called(expr) {
+                Some(function) => args.iter().zip(&function.params).all(|(arg, param)| {
+                    (param.ownership == OwnershipMode::Borrow && matches!(arg.kind, E::Place(_)))
+                        || self.inert(arg)
+                }),
+                None => all(args),
             },
             _ => false,
         }
@@ -121,7 +126,7 @@ impl<'a> Functions<'a> {
 }
 
 /// Reading a place of this type copies it.
-fn copied(ty: &ResolvedType) -> bool {
+pub(super) fn copied(ty: &ResolvedType) -> bool {
     matches!(
         ty,
         ResolvedType::I64
@@ -142,8 +147,8 @@ fn is_result(ty: &ResolvedType) -> bool {
     matches!(ty, ResolvedType::Nominal { declaration, .. } if declaration.as_str() == "core.result")
 }
 
-pub(super) struct Unread {
-    pub(super) span: Span,
+struct Unread {
+    span: Span,
     /// `None` for a dropped call.
     binding: Option<String>,
     call: Option<String>,
@@ -151,12 +156,12 @@ pub(super) struct Unread {
 }
 
 impl Unread {
-    pub(super) fn subject(&self) -> String {
+    fn subject(&self) -> String {
         let name = self.binding.as_ref().or(self.call.as_ref());
         name.cloned().unwrap_or_default()
     }
 
-    pub(super) fn warning(&self) -> Diagnostic {
+    fn advice(&self) -> Advice {
         let message = match (&self.binding, &self.call) {
             (Some(name), Some(call)) if self.fails => {
                 format!("`{name}` is never read, so an error from `{call}` goes unnoticed")
@@ -185,7 +190,13 @@ impl Unread {
                      only a failure of the call matters"
                 .into(),
         };
-        Diagnostic::warning("SPX-LINT014", message, self.span).with_help(help)
+        Advice {
+            rule: Rule::Unread,
+            span: self.span,
+            subject: self.subject(),
+            message,
+            help,
+        }
     }
 }
 
@@ -203,7 +214,8 @@ pub(super) fn collect(
     program: &Program,
     checked: &CheckedModule<'_>,
     functions: &Functions<'_>,
-) -> BTreeMap<Location, Unread> {
+    found: &mut Vec<Advice>,
+) {
     let mut authored = BTreeMap::new();
     for function in &program.functions {
         // A name is never shadowed, so any mention may be a read. Bindings of
@@ -254,9 +266,10 @@ pub(super) fn collect(
         }
     }
 
-    let mut found = BTreeMap::new();
+    // Concrete instances of one generic function share their source.
+    let mut unread = BTreeMap::<Location, Unread>::new();
     if authored.is_empty() {
-        return found;
+        return;
     }
     let instances = checked.instances.iter().map(|instance| &instance.function);
     for function in checked.functions.iter().copied().chain(instances) {
@@ -282,18 +295,18 @@ pub(super) fn collect(
                 let fails = is_result(&value.ty)
                     && !matches!(value.kind, E::Place(_) | E::ConstructVariant { .. });
                 if !valueless && (fails || functions.inert(value)) {
-                    let unread = Unread {
+                    let value = Unread {
                         span: *span,
                         binding: binding.clone(),
                         call: call.clone(),
                         fails,
                     };
-                    found.insert(key, unread);
+                    unread.insert(key, value);
                 }
             }
         });
     }
-    found
+    found.extend(unread.values().map(Unread::advice));
 }
 
 /// Whether the body ends in a literal.

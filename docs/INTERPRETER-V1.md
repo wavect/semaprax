@@ -332,7 +332,8 @@ completion. A failed clause selects the contract status.
 readable after `?`. A loop may call a function that
 uses `?`, but `?` inside a `while` condition or body is still rejected with
 `SPX-T252`. The verifier also rejects `?` in contracts, `?` next to a live
-owner and other payload types (`SPX-T218`). The owned `Result<Bytes, E>`
+owner and other payload types (`SPX-T218`). An owned value may follow a `?`:
+`let first = parse(n)?; let text = "a";` releases nothing on the early exit. The owned `Result<Bytes, E>`
 profile is [specified separately](OWNED-BYTE-VARIANT-ALGEBRA-V1.md). Any
 other resolved shape is refused with `SPX-F102` (`try_expression`).
 [Property tests](PROPERTY-TESTS-V1.md) and [hygienic generation](HYGIENIC-GEN-V1.md)

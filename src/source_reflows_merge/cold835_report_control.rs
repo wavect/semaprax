@@ -78,11 +78,18 @@ pub(super) fn entry<'a>(domain: &str, source: &str, supplied: &'a str) -> Cow<'a
     let physical = super::super::main_e177_final_inputs::held_4a6eb(
         &root.join(source),
         compiled.len(),
-        current_sha,
+        &super::super::source_sha(compiled),
     )
     .expect("exact current cold formatter source");
     assert_eq!(physical, compiled);
-    let mut previous = physical;
+    // Later formatter changes restore the pinned stage before its own inverse.
+    let mut previous = crate::source_reflows::declared_history_inputs::expected_value(
+        source,
+        current_sha,
+        compiled,
+    )
+    .unwrap_or(physical);
+    assert_eq!(super::super::source_sha(&previous), current_sha);
     for &(start, current, old) in edits.iter().rev() {
         let end = start.checked_add(current.len()).unwrap();
         assert_eq!(previous.get(start..end), Some(current));

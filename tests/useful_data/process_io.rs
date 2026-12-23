@@ -19,8 +19,9 @@ permit { process.execute, process.stderr.write, process.stdout.write }
     let exit=byte_is(bytes,8usize,28u8);
     let stdout=byte_is(bytes,32usize,65u8);
     let stderr=byte_is(bytes,33usize,33u8);
-    header && exit && stdout && stderr && sent==4usize && errors==4usize
+    same<bool>(header && exit && stdout && stderr) && same<bool>(sent==4usize) && errors==4usize
 }
+@id("process.same") fn same<T>(value: T)->T {value}
 "#;
 struct Fixture(crate::temp_dir::TempDir);
 impl Fixture {

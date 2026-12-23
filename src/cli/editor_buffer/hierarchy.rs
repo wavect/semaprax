@@ -37,7 +37,7 @@ impl Nodes<'_> {
 }
 
 /// HIR has already verified the nominal class parent, including cycles and
-/// inheritance restrictions. Translate its local source name to a stable ID.
+/// inheritance restrictions. Translate its source name to a stable ID.
 fn classes(
     program: &Program,
     nodes: &mut Nodes<'_>,
@@ -76,7 +76,11 @@ fn classes(
         if !arguments.is_empty() {
             return None;
         }
-        let stable = *ids.get(name.as_str())?;
+        let import = || program.module_uses.iter().find(|item| item.alias == *name);
+        let stable = match ids.get(name.as_str()) {
+            Some(id) => *id,
+            None => import()?.persistent_id.as_str(),
+        };
         if ty.stable_id == root {
             parent = Some(stable.to_owned());
         }
@@ -88,13 +92,29 @@ fn classes(
     Some((parent, children))
 }
 
-fn project(source: &str, root: &str) -> Option<Value> {
+fn parse(source: &str) -> Option<Program> {
+    if source.len() > MAX_BUFFER {
+        return None;
+    }
     let program = semaprax::parse(source, "editor.spx").ok()?;
-    if !program.module_uses.is_empty()
-        || !program.interfaces.is_empty()
-        || !program.agents.is_empty()
-        || !program.session_protocols.is_empty()
-    {
+    (program.interfaces.is_empty()
+        && program.agents.is_empty()
+        && program.session_protocols.is_empty())
+    .then_some(program)
+}
+
+/// The neighborhood in one module of a Project that the caller has checked.
+/// An imported declaration may be the root or the parent. It has no node here,
+/// because another module declares it.
+pub(crate) fn checked(source: &str, root: &str) -> Option<Value> {
+    let program = parse(source)?;
+    let facts = semaprax::static_protocol::declared_facts(&program).ok()?;
+    neighborhood(source, root, &program, &facts)
+}
+
+pub(crate) fn project(source: &str, root: &str) -> Option<Value> {
+    let program = parse(source)?;
+    if !program.module_uses.is_empty() {
         return None;
     }
     // This route requires full source admission. A compatible signature on
@@ -103,11 +123,15 @@ fn project(source: &str, root: &str) -> Option<Value> {
     if facts["full_source_admitted"] != true {
         return None;
     }
+    neighborhood(source, root, &program, &facts)
+}
+
+fn neighborhood(source: &str, root: &str, program: &Program, facts: &Value) -> Option<Value> {
     let mut nodes = Nodes {
         source,
         rows: BTreeMap::new(),
     };
-    let (parent, children) = classes(&program, &mut nodes, root)?;
+    let (parent, children) = classes(program, &mut nodes, root)?;
     for protocol in &program.protocols {
         nodes.insert(
             &protocol.stable_id,
@@ -151,7 +175,13 @@ fn project(source: &str, root: &str) -> Option<Value> {
             );
         }
     }
-    nodes.rows.get(root)?;
+    let imported = |id: &str| {
+        let mut imports = program.module_uses.iter();
+        !nodes.rows.contains_key(id) && imports.any(|item| item.persistent_id == id)
+    };
+    if !nodes.rows.contains_key(root) && !imported(root) {
+        return None;
+    }
     let mut selected = BTreeSet::from([root]);
     selected.extend(parent.iter().chain(&children).map(String::as_str));
     let mut implementations = Vec::new();
@@ -179,6 +209,7 @@ fn project(source: &str, root: &str) -> Option<Value> {
                 .push(json!({"id":id,"protocol":protocol,"receiver":receiver,"members":members}));
         }
     }
+    selected.retain(|id| !imported(id));
     nodes.rows.retain(|id, _| selected.contains(id.as_str()));
     if nodes.rows.len() != selected.len() {
         return None;

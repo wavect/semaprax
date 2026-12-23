@@ -225,13 +225,21 @@ impl Parser {
     /// Record the parameters and `result` for the contract clauses at the
     /// cursor. The body declares its own names again.
     pub(super) fn declare_contract_names(&mut self, params: &[Param], result: &Type) {
+        let names = params.iter().map(|param| (param.name.as_str(), &param.ty));
+        self.declare_clause_names(names.chain([("result", result)]));
+    }
+
+    /// Record the names the clauses at the cursor may read.
+    pub(super) fn declare_clause_names<'a>(
+        &mut self,
+        names: impl Iterator<Item = (&'a str, &'a Type)>,
+    ) {
         // No scope of an earlier function reaches this one.
         self.strings.names.clear();
         let until = (self.cursor..self.tokens.len())
             .find(|index| word(&self.tokens, *index) == Some("fn"))
             .unwrap_or(self.tokens.len());
-        let names = params.iter().map(|param| (param.name.as_str(), &param.ty));
-        self.declare_names(names.chain([("result", result)]), until);
+        self.declare_names(names, until);
     }
 
     fn declare_names<'a>(
@@ -262,7 +270,8 @@ impl Parser {
                 name: "Vec".to_owned(),
                 arguments: vec![element],
             });
-            list.or_else(|| self.scalar_type(value)).or_else(|| {
+            let known = list.or_else(|| self.map_type(value));
+            known.or_else(|| self.scalar_type(value)).or_else(|| {
                 // `+` joins only names whose own initializer is a string.
                 let word = self.certain_type(value).filter(|word| word != "string");
                 word.as_deref().map(word_type)
@@ -360,7 +369,9 @@ impl Parser {
                     || self.strings.returns(&self.tokens, name, "string").is_some())
                 .then_some(Text::Owned)
             }
-            _ => None,
+            _ => super::map_syntax::read_type(value)
+                .is_some_and(|ty| *ty == Type::String)
+                .then_some(Text::Owned),
         }
     }
 }

@@ -48,7 +48,9 @@ operations use separate `core.collection.*.v2` identities. Generic
 
 ## Operations
 
-All generic calls require explicit type arguments. The first argument of a
+Canonical generic calls spell their type arguments. [Map Syntax
+v1](MAP-SYNTAX-V1.md) supplies them for a declared map, and adds `m[key]`,
+`m[key] = value;` and `for (key, value) in m`. The first argument of a
 mutation is consumed; its result owns the successor. Read operations borrow
 their collection. String keys and values are borrowed on input and copied into
 entries. String read results are fresh owners, so they survive removal or

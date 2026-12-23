@@ -123,10 +123,14 @@ mod loop_command_input_v1;
 mod loop_copy_values;
 #[path = "language/map_collections_v2.rs"]
 mod map_collections_v2;
+#[path = "language/map_syntax.rs"]
+mod map_syntax;
 #[path = "language/match_mode_graph_v21.rs"]
 mod match_mode_graph_v21;
 #[path = "language/match_modes_syntax.rs"]
 mod match_modes_syntax;
+#[path = "language/method_calls.rs"]
+mod method_calls;
 #[path = "language/native_if_string_temporaries.rs"]
 mod native_if_string_temporaries;
 #[path = "language/option_try_semantics.rs"]

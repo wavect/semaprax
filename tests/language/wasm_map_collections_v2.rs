@@ -4,6 +4,11 @@ use semaprax::{parse, verify, wasm};
 use std::path::Path;
 use std::process::Command;
 fn run(source: &str, expectation: &str) {
+    run_with(source, expectation, 1, 8);
+}
+/// Run `expectation` repeatedly in one instance with room for `collections` and
+/// for `entries` live strings.
+pub(super) fn run_with(source: &str, expectation: &str, collections: usize, entries: usize) {
     let program = parse(source, Path::new("wasm-map-v2.spx")).unwrap();
     let diagnostics = verify::verify(&program);
     assert!(diagnostics.is_empty(), "{diagnostics:?}");
@@ -14,7 +19,7 @@ fn run(source: &str, expectation: &str) {
         r#"import {{readFile}} from 'node:fs/promises';
 import {{instantiateBytes,semanticStatus}} from './semaprax.js';
 const bytes=await readFile('./app.wasm');
-const {{instance}}=await instantiateBytes(bytes,{{maxOwnedCollections:1,maxOwnedByteEntries:8,maxOwnedCollectionBytes:1024}});
+const {{instance}}=await instantiateBytes(bytes,{{maxOwnedCollections:{collections},maxOwnedByteEntries:{entries},maxOwnedCollectionBytes:1024}});
 for(let i=0;i<12;i++){{ {expectation} }}
 "#
     );

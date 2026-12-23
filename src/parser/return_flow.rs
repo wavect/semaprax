@@ -339,6 +339,16 @@ impl Parser {
         {
             return self.unary_return_statement(index);
         }
+        // `return &x` is a borrow habit, unless this file names a value `return`.
+        if matches!(self.tokens.get(index).map(|token| &token.kind), Some(TokenKind::Ident(name)) if name == "return")
+            && self
+                .tokens
+                .get(index + 1)
+                .is_some_and(|token| token.kind == TokenKind::Amp)
+            && !self.introduces("return")
+        {
+            return true;
+        }
         if self.returns_parenthesized(index) {
             return true;
         }
@@ -359,6 +369,7 @@ impl Parser {
                         | TokenKind::LBracket
                         | TokenKind::LBrace
                         | TokenKind::Bang
+                        | TokenKind::Tilde
                 )
             )
     }

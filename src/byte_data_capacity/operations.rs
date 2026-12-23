@@ -47,3 +47,28 @@ pub(super) fn named(
     }
     names.into_iter().collect::<Vec<_>>().join(", ")
 }
+
+/// Builds one copy node for the controls that run against both this receiver
+/// and the retained earlier one, whose node has no operation name. A standard
+/// conversion needs no import, so the shared controls compile wherever a
+/// harness mounts them.
+#[cfg(test)]
+impl From<(&str, u64)> for CapacityFlow {
+    fn from((site, conservative_payload_bytes): (&str, u64)) -> Self {
+        Self::BytesCopy {
+            site: site.to_owned(),
+            operation: "bytes_copy",
+            conservative_payload_bytes,
+        }
+    }
+}
+
+#[cfg(test)]
+impl From<(&str, u64)> for super::before::CapacityFlow {
+    fn from((site, conservative_payload_bytes): (&str, u64)) -> Self {
+        Self::BytesCopy {
+            site: site.to_owned(),
+            conservative_payload_bytes,
+        }
+    }
+}

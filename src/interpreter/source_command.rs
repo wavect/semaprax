@@ -15,6 +15,8 @@ pub(crate) struct SourceCommandEvaluation {
     pub(crate) evaluation: ResolvedEvaluation,
     pub(crate) stdout: Vec<u8>,
     pub(crate) stderr: Vec<u8>,
+    /// The host calls of a declared test, also of one that failed.
+    pub(crate) calls: Vec<String>,
 }
 
 pub(crate) fn evaluate_resolved_source_command(
@@ -145,6 +147,9 @@ fn evaluate_admitted(
     hir::analyze_byte_data_capacity(program).map_err(|diagnostic| vec![diagnostic])?;
     scan_closure(entry_id, &admitted, program)?;
 
+    // Only a declared test supplies an environment here, and only it keeps its
+    // host calls.
+    let calls = environment.is_some().then(Vec::new);
     let command_input = CommandInputState {
         network: None,
         // A closure, not the bare constructor path: the provider's trait-object
@@ -161,6 +166,7 @@ fn evaluate_admitted(
         stdin_consumed: false,
         clock_ms,
         hosted_budget: None,
+        calls,
     };
     let mut evaluator = Evaluator {
         admitted: FunctionLookup::Borrowed(&admitted),
@@ -196,6 +202,11 @@ fn evaluate_admitted(
         observer: crate::interpreter::observation::recorder(),
     };
     let evaluated = evaluator.call_frame(entry, Vec::new(), 0);
+    let calls = evaluator
+        .command_input
+        .as_mut()
+        .and_then(|input| input.calls.take())
+        .unwrap_or_default();
     if let Some(files) = evaluator
         .command_input
         .as_mut()
@@ -240,5 +251,6 @@ fn evaluate_admitted(
         },
         stdout,
         stderr,
+        calls,
     })
 }

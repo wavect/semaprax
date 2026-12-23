@@ -131,13 +131,17 @@ fn main() -> i64
 
 | Attribute | Meaning | Needs in `uses` |
 | --- | --- | --- |
-| `@given_file("path", "text")` | the file at this path; once per path | `fs.read` or `fs.write` |
-| `@given_env("NAME", "value")` | one environment variable; once per name | `process.environment.read` |
-| `@given_stdin("text")` | all of stdin | `process.stdin.read` |
-| `@given_args("a", "b")` | the arguments; may be empty | `process.args.read` |
+| `@given_file("path", "text", …)` | the file at this path; once per path | `fs.read` or `fs.write` |
+| `@given_env("NAME", "value", …)` | one environment variable; once per name | `process.environment.read` |
+| `@given_stdin("text", …)` | all of stdin | `process.stdin.read` |
+| `@given_args("a", "b")` | the arguments; may be empty; each repetition is one more answer | `process.args.read` |
 | `@expect_stdout("text")` | the whole of stdout | `process.stdout.write` |
 | `@expect_stderr("text")` | the whole of stderr | `process.stderr.write` |
 | `@expect_file("path", "text")` | the test wrote this file with this text | `fs.write` |
+| `@expect_called("call")` | the test made this call | the call's effect |
+| `@expect_not_called("call")` | the test did not make this call | the call's effect |
+| `@expect_followed_by("first", "second")` | the test made the first call, and each time a second one later | both effects |
+| `@expect_call_count("call", "2")` | the test made this call so many times | the call's effect |
 
 Design and rules:
 
@@ -186,6 +190,113 @@ engine. On every engine a run holds at most 64 vectors at once, and a list at mo
 permit; a `source-command.v1` Project needs no native target for such a test.
 Projects with `--case`, `--affected-by`, `--coverage` or `--list`, and the
 larger source-command profiles, answer `SPX-F118`.
+
+### Several answers
+
+An input with more than one text has several answers, and the test runs once for
+each combination:
+
+```semaprax
+module size.tests;
+
+permit { process.args.read, process.stdin.read }
+
+@id("size.tests.test_input")
+@given_stdin("", "a", "a longer line")
+@given_args()
+@given_args("--quiet")
+fn test_input() -> i64
+    uses { process.args.read, process.stdin.read }
+{
+    let input = stdin_read();
+    if byte_len(bytes_as_slice(input)) <= 13usize && args_len() <= 1usize { 0 } else { 1 }
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    0
+}
+```
+
+This test has six runs. The expectations hold for every one. The order is that
+of the attributes, and the last one changes first. A failure names the answers
+of its run as attributes that repeat it alone:
+
+```text
+failed size.tests.test_input: returned 1
+  given: @given_stdin("a longer line") @given_args("--quiet")
+```
+
+A test has at most 64 runs. One with more combinations runs the first 64, is
+reported as `incomplete`, and the command exits with status 1 even when these
+pass. The same answer twice is `SPX-P131`, and the size limits hold for the
+largest answers together. `--json` has one row in `tests` for each run, with
+the chosen answers in `given`; `incomplete` lists each such test with `ran` and
+`combinations`. `--summary` counts the runs left out as skipped.
+
+### Expected calls
+
+A call is written as its operation, which means every call of it, or as a file
+operation, one space and the path: `"file_read_text"` or
+`"file_read_text in/a.txt"`. The operations are `args_len`, `arg_utf8`,
+`stdin_read`, `env_len`, `env_name_utf8`, `env_value_utf8`, `file_read`,
+`file_read_text`, `file_write_new`, `file_write_atomic`, `stdout_write` and
+`stderr_write`. As in a [recording](HOSTED-COMMAND-BUDGETS-V1.md#record-and-replay-a-run),
+`stdout_append` and `println` are `stdout_write` calls, one for each write, and
+`stderr_append` and `eprintln` are `stderr_write` calls.
+
+```semaprax
+module order.tests;
+
+permit { fs.read, process.stdout.write }
+
+@id("order.tests.test_reads_before_writing")
+@given_file("a.txt", "one")
+@given_file("b.txt", "two")
+@expect_followed_by("file_read_text a.txt", "file_read_text b.txt")
+@expect_followed_by("file_read_text", "stdout_write")
+@expect_call_count("stdout_write", "1")
+fn test_reads_before_writing() -> i64
+    uses { fs.read, process.stdout.write }
+{
+    let first = "a.txt";
+    let second = "b.txt";
+    let one: string = file_read_text(string_as_str(first));
+    let two: string = file_read_text(string_as_str(second));
+    println(one + two);
+    0
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    0
+}
+```
+
+`@expect_followed_by` fails when the first call is missing, or when no second
+call comes after its last one. A failure lists the calls:
+`` `stdin_read` was not called; the calls were args_len ``. They are compared
+after the test returned `0`, like the other expectations. Only the interpreter
+keeps the calls, so `--target native` and `--target wasm` refuse such a test
+with `SPX-F118`. `--json` shows them as `calls` for a test that expects some.
+
+### A test from a recording
+
+`semaprax test <file.spx> --from-recording <recording.json> [--name test_<name>]`
+prints a test that repeats a
+[recorded run](HOSTED-COMMAND-BUDGETS-V1.md#record-and-replay-a-run) of a
+function in that file, to append to the file. The name is `test_recorded` when
+none is given. It declares the arguments, stdin and files that the run read,
+expects its output, and checks its result. It changes no file.
+
+The command first runs the test, and prints nothing when it does not pass, so a
+program that changed since the recording is reported with the difference. It
+also refuses what the attributes cannot state, with status 1: a run that did
+not return, a failed read, a read of the clock, a file that changed between two
+reads, and bytes that are not UTF-8. A recording contains the data the run
+read, and so does the test.
 
 `--json` prints one object: `schema` is `semaprax.declared-input-tests.v1`,
 with `target`, `passed`, and `tests`; each test has `stable_id`, `name`,

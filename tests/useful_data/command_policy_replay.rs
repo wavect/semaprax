@@ -278,3 +278,86 @@ fn command_policy_replay_options_and_files_are_checked() {
         "exceeds its bound",
     );
 }
+
+fn print_case(dir: &Path, extra: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_semaprax"))
+        .current_dir(dir)
+        .args(["test", "app.spx", "--from-recording", "run.json"])
+        .args(extra)
+        .output()
+        .unwrap()
+}
+
+#[cfg(unix)]
+#[test]
+fn a_recording_becomes_a_test_on_declared_inputs() {
+    let dir = workspace();
+    run(&dir, &["--record", "run.json", "--", "data/a.txt"], b"in:");
+    std::fs::remove_dir_all(dir.join("data")).unwrap();
+    let out = print_case(&dir, &[]);
+    assert!(out.status.success(), "{out:?}");
+    let case = String::from_utf8(out.stdout).unwrap();
+    assert_eq!(
+        case,
+        r#"@id("line.test_recorded")
+@given_args("data/a.txt")
+@given_stdin("in:")
+@given_file("data/a.txt", "alpha")
+@expect_stdout("in:alpha")
+fn test_recorded() -> i64
+    uses { fs.read, process.args.read, process.stdin.read, process.stdout.write }
+{
+    if run() { 0 } else { 1 }
+}
+"#
+    );
+    // The printed text is a passing and canonical part of the file.
+    let whole = format!("{COPY}\n{case}");
+    let program = semaprax::check(&whole, "app.spx").unwrap();
+    assert!(semaprax::format::canonical(&program).contains(&case));
+    std::fs::write(dir.join("app.spx"), &whole).unwrap();
+    let mut test = Command::new(env!("CARGO_BIN_EXE_semaprax"));
+    test.current_dir(&dir).args(["test", "app.spx"]);
+    assert!(test.output().unwrap().status.success());
+
+    // The name is taken now; another one is not.
+    let refusal = |out: Output, message: &str| {
+        assert_eq!(out.status.code(), Some(1), "{out:?}");
+        assert!(out.stdout.is_empty(), "{out:?}");
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(stderr.contains(message), "{stderr}");
+    };
+    refusal(print_case(&dir, &[]), "already has a function");
+    let named = print_case(&dir, &["--name", "test_copy"]);
+    assert!(named.status.success(), "{named:?}");
+    refusal(
+        print_case(&dir, &["--name", "copy"]),
+        "`copy` is not `test_`",
+    );
+
+    // A program that changed since does not repeat the run.
+    std::fs::write(
+        dir.join("app.spx"),
+        COPY.replace("first && emit(bytes_as_slice(owned))", "first"),
+    )
+    .unwrap();
+    refusal(print_case(&dir, &[]), "does not repeat the recorded run");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_recording_beyond_the_attributes_gives_no_test() {
+    for (contents, argument, message) in [
+        (&b"alpha"[..], "data/none.txt", "did not return"),
+        (&b"\xff"[..], "data/a.txt", "is not UTF-8"),
+    ] {
+        let dir = workspace();
+        std::fs::write(dir.join("data/a.txt"), contents).unwrap();
+        run(&dir, &["--record", "run.json", "--", argument], b"in:");
+        let out = print_case(&dir, &[]);
+        assert_eq!(out.status.code(), Some(1), "{out:?}");
+        assert!(out.stdout.is_empty(), "{out:?}");
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(stderr.contains(message), "{stderr}");
+    }
+}

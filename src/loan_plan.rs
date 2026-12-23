@@ -1306,6 +1306,7 @@ fn materialize_cfg_plan(
 }
 
 pub fn validate_program(program: &ResolvedProgram) -> Result<(), Diagnostic> {
+    let _scope = crate::program_scope::enter(program);
     for function in program.functions.iter().chain(
         program
             .function_instances

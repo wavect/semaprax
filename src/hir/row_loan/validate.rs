@@ -56,6 +56,7 @@ struct Region<'a> {
 /// Validate every row loan and prove every lent parameter. Programs without
 /// row loans pay one ordinary walk and change no other validation result.
 pub(crate) fn validate_program(program: &ResolvedProgram) -> Result<(), Diagnostic> {
+    let _scope = crate::program_scope::enter(program);
     let mut work = Work(0);
     let mut proven: Vec<(&DeclarationId, usize)> = new_vec()?;
     let mut referenced: Vec<&DeclarationId> = new_vec()?;

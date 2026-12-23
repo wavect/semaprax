@@ -81,3 +81,105 @@ fn phases_do_not_search_the_program_for_every_function() {
         }
     }
 }
+
+/// The answer of the linear search in exactly this program.
+fn first<'a>(
+    program: &'a semaprax::hir::ResolvedProgram,
+    id: &semaprax::hir::DeclarationId,
+) -> Option<&'a semaprax::hir::ResolvedFunction> {
+    program.functions.iter().find(|function| function.id == *id)
+}
+
+fn assert_exact(
+    asked: &semaprax::hir::ResolvedProgram,
+    names: &semaprax::hir::ResolvedProgram,
+) -> u64 {
+    let before = semaprax::program_lookup_steps();
+    for function in &names.functions {
+        let found = asked.resolve_call_target(&function.id, None);
+        let expected = first(asked, &function.id);
+        assert_eq!(
+            found.map(std::ptr::from_ref),
+            expected.map(std::ptr::from_ref),
+            "{}",
+            function.id
+        );
+    }
+    semaprax::program_lookup_steps() - before
+}
+
+#[test]
+fn an_index_answers_only_for_the_innermost_entered_program() {
+    let outer = program(100);
+    let mut inner = outer.clone();
+    inner.functions.reverse();
+    let small = program(3);
+    let linear = assert_exact(&outer, &outer);
+    let entered = semaprax::enter_program_lookup(&outer);
+    let indexed = assert_exact(&outer, &outer);
+    assert!(indexed * 4 < linear, "{indexed} of {linear}");
+    {
+        // The same identities in another order, and both programs asked.
+        let _nested = semaprax::enter_program_lookup(&inner);
+        assert_eq!(assert_exact(&inner, &outer), indexed);
+        assert_eq!(assert_exact(&outer, &inner), linear);
+    }
+    {
+        // A program without an index also hides the outer one.
+        let _nested = semaprax::enter_program_lookup(&small);
+        assert_exact(&small, &outer);
+        assert_eq!(assert_exact(&outer, &outer), linear);
+    }
+    assert_eq!(assert_exact(&outer, &outer), indexed);
+    // Guards dropped in the wrong order lose the index, not the answer.
+    let nested = semaprax::enter_program_lookup(&inner);
+    drop(entered);
+    assert_exact(&inner, &outer);
+    drop(nested);
+    assert_eq!(assert_exact(&outer, &outer), linear);
+}
+
+#[test]
+fn a_changed_copy_of_the_entered_program_is_searched_itself() {
+    let mut original = program(100);
+    let mut copy = original.clone();
+    copy.functions.swap(10, 90);
+    // A second function with an identity that the entered program has once.
+    let mut repeated = copy.functions[50].clone();
+    repeated.id = copy.functions[70].id.clone();
+    copy.functions[20] = repeated;
+    let entered = semaprax::enter_program_lookup(&original);
+    assert_exact(&copy, &original);
+    drop(entered);
+    // The same object, changed between two phases.
+    original.functions.swap(5, 95);
+    assert_exact(&original, &copy);
+    let _entered = semaprax::enter_program_lookup(&original);
+    assert_exact(&original, &copy);
+    let _copy = semaprax::enter_program_lookup(&copy);
+    assert_exact(&copy, &original);
+}
+
+#[test]
+fn validation_refuses_a_call_to_a_function_of_the_entered_program() {
+    let complete = program(100);
+    let mut hostile = complete.clone();
+    let removed = hostile.functions.remove(40);
+    let _entered = semaprax::enter_program_lookup(&complete);
+    assert!(complete.resolve_call_target(&removed.id, None).is_some());
+    assert!(hostile.resolve_call_target(&removed.id, None).is_none());
+    assert_exact(&hostile, &complete);
+    let inside = semaprax::hir::validate(&hostile).unwrap_err();
+    drop(_entered);
+    let outside = semaprax::hir::validate(&hostile).unwrap_err();
+    assert_eq!(format!("{inside:?}"), format!("{outside:?}"));
+    semaprax::hir::validate(&complete).unwrap();
+
+    // The same with every identity still declared: the caller names a function
+    // whose body a second program defines under that identity.
+    let mut renamed = complete.clone();
+    renamed.functions[40].id = semaprax::hir::DeclarationId::new("hostile");
+    let _entered = semaprax::enter_program_lookup(&complete);
+    assert!(renamed.resolve_call_target(&removed.id, None).is_none());
+    semaprax::hir::validate(&renamed).unwrap_err();
+}

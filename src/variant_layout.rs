@@ -228,6 +228,7 @@ impl VariantLayout {
     }
 
     pub(crate) fn validate(&self, program: &ResolvedProgram) -> Result<(), Diagnostic> {
+        let _scope = crate::program_scope::check(program);
         let expected = Self::for_type(program, self.target, &self.instance)?;
         if *self != expected {
             return Err(layout_error(format!(

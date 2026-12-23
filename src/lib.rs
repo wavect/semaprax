@@ -114,6 +114,12 @@ pub fn program_lookup_steps() -> u64 {
     program_scope::steps()
 }
 
+/// Enters a program as a compiler phase does, for tests of that lookup.
+#[doc(hidden)]
+pub fn enter_program_lookup(program: &hir::ResolvedProgram) -> impl Drop + '_ {
+    program_scope::enter(program)
+}
+
 #[cfg(test)]
 #[path = "byte_data_capacity/witness_tests.rs"]
 mod transcript_witness_tests;

@@ -546,6 +546,7 @@ fn shape_contains_variant(shape: &FieldLivenessShape) -> bool {
 }
 
 pub(crate) fn validate_program(program: &ResolvedProgram) -> Result<(), Diagnostic> {
+    let _scope = crate::program_scope::enter(program);
     for function in program.functions() {
         let expected = build_inventory(program, function)?;
         if !inventories_equal(&function.cleanup, &expected)? {

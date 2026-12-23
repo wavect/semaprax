@@ -2727,11 +2727,19 @@ guard is dropped, lookups by identity on that thread use sorted ordinals, and
 each question about the whole program is answered once.
 
 The guard holds the borrow, so the program cannot change while its index exists.
-The index gives the first match in program order, as a linear search does. It is
-access data, not proof: a validator still reads the program itself and compares
-its own replay. Programs with fewer than 64 functions, instances and types, and
-code outside a scope, use the linear search. Source resolution keeps the same
-kind of order for its own functions (`hir::source_cells`).
+A lookup uses the index only when the queried slice has the address and length
+of the entered one; a clone, a rebuilt program or a selection is searched
+itself. Only the innermost phase counts: entering any program hides the outer
+index until the inner guard is dropped. The answer is always the first match in
+program order, as in a linear search.
+
+An index is access data, not proof. Each validator and replay enters the program
+that it reads, so it never uses an index of the phase that it checks. Layout
+validators run once for each layout; `program_scope::check` gives them a second
+index that emission does not read. Programs with fewer than 64 functions,
+instances and types, and code outside a scope, use the linear search. Source
+resolution keeps the same kind of order for its own functions
+(`hir::source_cells`).
 
 New code that runs once for each function must not scan the program. Use
 `resolve_call_target`, `type_declaration` or `program_scope::fact`. The test

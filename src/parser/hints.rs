@@ -87,6 +87,9 @@ const LOCAL_CONSTANT_HELP: &str = "a constant is declared outside functions; wri
                                    `let NAME: i64 = value;` here, or move `const NAME: i64 = value;` \
                                    above this function";
 /// `i++` or `i--`: increment operators from C-family languages.
+pub(super) const CHAR_CAST_HELP: &str =
+    "convert a `char` with `i64_from_char(c)`; `c as i64` is the same conversion";
+const MATCH_ARM_HELP: &str = "a `match` arm is one value, not statements: branch with `if let Some(n) = value { total += n; } else { bad += 1; }`, or assign the selected value: `total += match value { Some(n) => n, None => 0, };`";
 pub(super) const INCREMENT_HELP: &str =
     "there is no `++` or `--`; write `i = i + 1;` with `i` declared `let mut`";
 const MACRO_HELP: &str = "there are no macros; build text with `string_concat(a, b)` and \
@@ -193,6 +196,14 @@ impl Parser {
             _ => return diagnostic,
         };
         diagnostic.with_help(help)
+    }
+
+    /// An arm that was written as a statement, or as a block of them.
+    pub(super) fn match_arm_help(diagnostic: Diagnostic) -> Diagnostic {
+        if matches!(diagnostic.code, "SPX-P201" | "SPX-P203") && diagnostic.help.is_none() {
+            return diagnostic.with_help(MATCH_ARM_HELP);
+        }
+        diagnostic
     }
 
     /// The `else` branch is missing from an `if`.

@@ -59,6 +59,7 @@ pub(super) fn i64_list(items: &[i64]) -> Value {
         values: items.iter().copied().map(Value::Int).collect(),
         capacity: items.len(),
         generation: items.len() as u64,
+        place: None,
     }))
 }
 

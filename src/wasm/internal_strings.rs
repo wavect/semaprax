@@ -3,8 +3,10 @@
 //! artifacts confer no execution authority.
 
 mod admission;
+mod closure;
 mod runtime;
 mod web;
+pub(in crate::wasm) use closure::Closure;
 pub use web::{build_toolkit_web_from_source, build_web_from_source};
 #[cfg(test)]
 mod tests;
@@ -105,6 +107,12 @@ pub(super) struct Export {
     pub(super) id: DeclarationId,
     pub(super) parameters: Vec<ResolvedType>,
     pub(super) result: ResolvedType,
+}
+
+impl Export {
+    pub(super) fn execution(&self) -> crate::hir::FunctionExecutionId {
+        crate::hir::FunctionExecutionId::Monomorphic(self.id.clone())
+    }
 }
 
 pub(super) fn error(message: impl Into<String>) -> Diagnostic {
@@ -230,10 +238,8 @@ fn emit_selected(
     }
     if toolkit {
         // Admission left only `fs.read` and the two output effects.
-        let capabilities = resolved
-            .functions
-            .iter()
-            .filter(|function| closure.contains(&function.id))
+        let capabilities = closure
+            .functions(&resolved)
             .flat_map(|function| &function.effects)
             .collect::<BTreeSet<_>>()
             .into_iter()
@@ -278,10 +284,8 @@ fn emit_selected(
         .expect("writing to String cannot fail");
     }
     descriptor.push_str("]}");
-    let uses_integer_conversion = resolved
-        .functions
-        .iter()
-        .filter(|function| closure.contains(&function.id))
+    let uses_integer_conversion = closure
+        .functions(&resolved)
         .flat_map(|function| {
             function
                 .requires
@@ -324,6 +328,6 @@ fn scalar_name(ty: &ResolvedType) -> &'static str {
 
 struct PreparedSelection {
     exports: Vec<Export>,
-    closure: BTreeSet<DeclarationId>,
+    closure: Closure,
     literal_format: bool,
 }

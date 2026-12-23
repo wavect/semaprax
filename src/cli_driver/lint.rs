@@ -151,7 +151,7 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
     let (warnings, total) = file(&program, &resolved, MAX_SHOWN);
     let shown = warnings.len();
     let omitted = total - shown;
-    let unfollowed = flows.ends.len();
+    let unfollowed = flow::alone((&resolved).into()).ends.len();
     report_all(&warnings, json);
     let revision = graph::revision(&program);
     if json {

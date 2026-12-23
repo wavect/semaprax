@@ -156,3 +156,6 @@ pub(crate) fn program_uses(program: &super::ResolvedProgram) -> bool {
         },
     )
 }
+
+/// Help for a whole-value assignment that is refused.
+pub(crate) const REASSIGNMENT_HELP: &str = "bind the new value to a fresh name, as in `let next = counter.bumped(2);`, or assign one field: `counter.value = counter.value + 2;`";

@@ -33,7 +33,7 @@ fn judge(
     let checked = revision.checked_modules()?;
     let modules = checked.modules();
     let names: Vec<_> = modules.iter().map(|module| module.path).collect();
-    let flows = flow::collect(&modules, &flow::ENVIRONMENT);
+    let flows = flow::collect_all(&modules);
     let functions = unread::Functions::new(&modules);
     let sources = revision.sources().iter();
     for source in sources.filter(|s| listed(revision.manifest(), s.path()) && chosen(s.path())) {
@@ -60,7 +60,7 @@ fn judge(
 struct Judged<'a, 'm> {
     program: &'a Program,
     module: &'a CheckedModule<'m>,
-    flows: &'a BTreeMap<Location, flow::Flow>,
+    flows: &'a flow::Flows,
     names: &'a [&'m str],
     advice: Advices,
     findings: Findings,

@@ -13,7 +13,7 @@ mod native_fault;
 
 #[path = "source_execution/command_policy.rs"]
 mod command_policy;
-pub(super) use command_policy::run_with_policy;
+pub(super) use command_policy::{print_case, run_with_policy};
 
 pub(super) fn run_interpret(args: &[String]) -> Result<(), u8> {
     let path = required_path(args, 1)?;

@@ -212,6 +212,7 @@ pub(crate) fn evaluate_profile(
         stdin_consumed: false,
         clock_ms: None,
         hosted_budget: None,
+        calls: None,
     };
     let mut evaluator = Evaluator {
         admitted: FunctionLookup::Borrowed(&admitted),
@@ -351,6 +352,7 @@ impl Evaluator<'_> {
         } else {
             0
         };
+        self.note_host_call(crate::environment_ops::name(call.operation), None);
         let state = self
             .command_input
             .as_ref()

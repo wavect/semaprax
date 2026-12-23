@@ -8,7 +8,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::ast::{Function, Program, Span, TestInputKind, Type};
+use crate::ast::{Function, Program, Span, TestInput, TestInputKind, Type};
 use crate::diagnostic::Diagnostic;
 use crate::filesystem_provider::{
     validate_path, FileFailure, FileProvider, MAX_FILE_BYTES, MAX_TOTAL_BYTES,
@@ -18,6 +18,13 @@ use crate::hir::{
     ResolvedProgram,
 };
 use crate::interpreter::{evaluation_stack_bytes, FailureDetail, ResolvedEvaluationOutcome};
+
+mod answers;
+mod calls;
+mod recorded;
+pub use answers::MAX_RUNS;
+use calls::CallRule;
+pub use recorded::{case_from_recording, RecordedRun};
 
 /// The most files one test declares.
 pub(crate) const MAX_FILES: usize = 64;
@@ -54,6 +61,10 @@ pub struct DeclaredInputs {
     stdout: Option<String>,
     stderr: Option<String>,
     written: BTreeMap<String, String>,
+    calls: Vec<CallRule>,
+    /// The answers of each input that has several, one attribute for each
+    /// answer. The fields above hold the first of them.
+    choices: Vec<Vec<TestInput>>,
 }
 
 pub(crate) fn rule_error(span: Span, message: impl Into<String>) -> Diagnostic {
@@ -83,14 +94,11 @@ impl DeclaredInputs {
             .with_help("a test is `fn test_<name>() -> i64` with an explicit `@id`"));
         }
         let uses = |effect: &str| function.effects.iter().any(|used| used == effect);
+        let mut given: Vec<Vec<TestInput>> = Vec::new();
         for item in items {
             let refuse = |message: String| Err(rule_error(item.span, message));
             let name = item.kind.name();
-            if item
-                .kind
-                .arity()
-                .is_some_and(|arity| arity != item.values.len())
-            {
+            if !item.kind.takes(item.values.len()) {
                 return refuse(format!("write this attribute as `{}`", item.kind.shape()));
             }
             let needed: &[&str] = match item.kind {
@@ -102,6 +110,29 @@ impl DeclaredInputs {
                 TestInputKind::ExpectStdout => &[STDOUT],
                 TestInputKind::ExpectStderr => &[STDERR],
                 TestInputKind::ExpectFile => &[FILE_WRITE],
+                TestInputKind::ExpectCalled
+                | TestInputKind::ExpectNotCalled
+                | TestInputKind::ExpectFollowedBy
+                | TestInputKind::ExpectCallCount => {
+                    for call in calls::named(item) {
+                        let effect = calls::effect(call)
+                            .map_err(|message| rule_error(item.span, message))?;
+                        if !uses(effect) {
+                            return Err(rule_error(
+                                item.span,
+                                format!("`{call}` needs `{effect}` in the test's `uses`"),
+                            )
+                            .with_help(
+                                "a test that lacks the effect cannot make the call; remove the expectation",
+                            ));
+                        }
+                    }
+                    match CallRule::of(item) {
+                        Ok(rule) => inputs.calls.push(rule),
+                        Err(message) => return refuse(message),
+                    }
+                    continue;
+                }
             };
             if !needed.iter().any(|effect| uses(effect)) {
                 return Err(rule_error(
@@ -119,40 +150,76 @@ impl DeclaredInputs {
                             "`{first}` is not a relative path of names separated by `/`"
                         ));
                     }
-                    if second.len() > MAX_FILE_BYTES {
+                    if item.values[1..]
+                        .iter()
+                        .any(|text| text.len() > MAX_FILE_BYTES)
+                    {
                         return refuse(format!("a file holds at most {MAX_FILE_BYTES} bytes"));
                     }
-                    let files = if item.kind == TestInputKind::GivenFile {
-                        &mut inputs.files
-                    } else {
-                        &mut inputs.written
-                    };
-                    files.insert(first, second).is_some()
+                    item.kind == TestInputKind::ExpectFile
+                        && inputs.written.insert(first, second).is_some()
                 }
                 TestInputKind::GivenEnv => {
-                    if first.is_empty() || first.contains(['=', '\0']) || second.contains('\0') {
+                    if first.is_empty()
+                        || first.contains(['=', '\0'])
+                        || item.values[1..].iter().any(|value| value.contains('\0'))
+                    {
                         return refuse(
                             "an environment name is not empty and has no `=`; neither it nor its value has a NUL"
                                 .to_owned(),
                         );
                     }
-                    inputs.environment.insert(first, second).is_some()
+                    false
                 }
                 TestInputKind::GivenArgs => {
                     if item.values.iter().any(|value| value.contains('\0')) {
                         return refuse("an argument has no NUL".to_owned());
                     }
-                    inputs.arguments.replace(item.values.clone()).is_some()
+                    false
                 }
-                TestInputKind::GivenStdin => inputs.stdin.replace(first).is_some(),
+                TestInputKind::GivenStdin => false,
                 TestInputKind::ExpectStdout => inputs.stdout.replace(first).is_some(),
                 TestInputKind::ExpectStderr => inputs.stderr.replace(first).is_some(),
+                TestInputKind::ExpectCalled
+                | TestInputKind::ExpectNotCalled
+                | TestInputKind::ExpectFollowedBy
+                | TestInputKind::ExpectCallCount => unreachable!("handled above"),
             };
-            if repeated {
+            let earlier = given
+                .iter()
+                .position(|answers| answers::same_input(&answers[0], item));
+            // Every further `@given_args` is one more answer.
+            if repeated || (earlier.is_some() && item.kind != TestInputKind::GivenArgs) {
                 return refuse(format!("this `@{name}` is declared twice"));
             }
+            let new = match item.kind {
+                TestInputKind::ExpectStdout
+                | TestInputKind::ExpectStderr
+                | TestInputKind::ExpectFile => continue,
+                _ => answers::split(item),
+            };
+            let index = earlier.unwrap_or(given.len());
+            if earlier.is_none() {
+                given.push(Vec::new());
+            }
+            given[index].extend(new);
+            let mut seen = BTreeSet::new();
+            if !given[index]
+                .iter()
+                .all(|answer| seen.insert(&answer.values))
+            {
+                return refuse(format!("this `@{name}` gives one answer twice"));
+            }
         }
-        inputs.within_limits(function)?;
+        // The limits hold for the combination of the largest answers.
+        let mut largest = inputs.clone();
+        for answers in &given {
+            largest.give(answers::largest(answers));
+            inputs.give(&answers[0]);
+        }
+        largest.within_limits(function)?;
+        given.retain(|answers| answers.len() > 1);
+        inputs.choices = given;
         for (effect, declared, shape) in [
             (
                 ARGUMENTS,
@@ -194,6 +261,21 @@ impl DeclaredInputs {
             ));
         }
         Ok(inputs)
+    }
+
+    /// Take one answer, in place of an earlier one for the same input.
+    fn give(&mut self, answer: &TestInput) {
+        match (answer.kind, answer.values.as_slice()) {
+            (TestInputKind::GivenFile, [path, text]) => {
+                self.files.insert(path.clone(), text.clone());
+            }
+            (TestInputKind::GivenEnv, [name, value]) => {
+                self.environment.insert(name.clone(), value.clone());
+            }
+            (TestInputKind::GivenStdin, [text]) => self.stdin = Some(text.clone()),
+            (TestInputKind::GivenArgs, values) => self.arguments = Some(values.to_vec()),
+            _ => unreachable!("a checked attribute gives one answer"),
+        }
     }
 
     /// Fix the time that `clock_read` returns in this test, in milliseconds
@@ -247,12 +329,15 @@ fn is_case(function: &Function) -> bool {
         && function.return_type == Type::I64
 }
 
-/// One function to run on its declared inputs.
+/// One run of a function on its declared inputs. A test whose inputs have
+/// several answers has one run for each combination.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct DeclaredTest {
     stable_id: String,
     name: String,
     inputs: DeclaredInputs,
+    given: Vec<String>,
+    combinations: usize,
 }
 
 impl DeclaredTest {
@@ -262,6 +347,23 @@ impl DeclaredTest {
 
     pub fn name(&self) -> &str {
         &self.name
+    }
+
+    /// The answers of this run, as attributes, for the inputs that have
+    /// several; empty when none has.
+    pub fn given(&self) -> &[String] {
+        &self.given
+    }
+
+    /// How many runs the declared answers ask for. The test is incomplete when
+    /// this is above [`MAX_RUNS`].
+    pub fn combinations(&self) -> usize {
+        self.combinations
+    }
+
+    /// Whether the test expects host calls, which only [`interpret`] keeps.
+    fn expects_calls(&self) -> bool {
+        !self.inputs.calls.is_empty()
     }
 
     /// Why `run` fails this test; `None` when it passes.
@@ -297,8 +399,21 @@ impl DeclaredTest {
                 Some(_) => {}
             }
         }
-        None
+        self.inputs
+            .calls
+            .iter()
+            .find_map(|rule| rule.failure(&run.calls))
     }
+}
+
+/// `text` cut after [`MAX_SHOWN_BYTES`].
+pub fn shortened(text: &str) -> String {
+    let mut end = text.len().min(MAX_SHOWN_BYTES);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    let more = if end < text.len() { "…" } else { "" };
+    format!("{}{more}", &text[..end])
 }
 
 /// Bytes as one quoted, escaped and bounded line.
@@ -324,6 +439,9 @@ pub struct TestRun {
     pub stderr: Vec<u8>,
     /// The files the test wrote, by path.
     pub files: BTreeMap<Vec<u8>, Vec<u8>>,
+    /// The host calls in order, each a name and for a file operation its path.
+    /// Kept only for a test that expects calls.
+    pub calls: Vec<String>,
     /// The failing expression or contract, from the interpreter.
     pub detail: Option<FailureDetail>,
 }
@@ -411,11 +529,16 @@ fn select(
     let mut tests = Vec::new();
     for function in main.chain(cases) {
         match DeclaredInputs::of(function, clock_ms) {
-            Ok(inputs) => tests.push(DeclaredTest {
-                stable_id: function.stable_id.clone(),
-                name: function.name.clone(),
-                inputs,
-            }),
+            Ok(inputs) => {
+                let (runs, combinations) = answers::runs(inputs);
+                tests.extend(runs.into_iter().map(|run| DeclaredTest {
+                    stable_id: function.stable_id.clone(),
+                    name: function.name.clone(),
+                    inputs: run.inputs,
+                    given: run.given,
+                    combinations,
+                }));
+            }
             Err(error) => errors.push(error.at_path(&program.path)),
         }
     }
@@ -591,6 +714,11 @@ pub fn interpret(
         stdout: settled.stdout,
         stderr: settled.stderr,
         files,
+        calls: if test.expects_calls() {
+            settled.calls
+        } else {
+            Vec::new()
+        },
         detail: settled.evaluation.failure,
     })
 }
@@ -607,10 +735,26 @@ fn identity(program: &ResolvedProgram, test: &DeclaredTest) -> Result<Declaratio
         .ok_or_else(|| guard(format!("test `{}` is not in the program", test.stable_id)))
 }
 
+/// Compiled tests report no host calls.
+fn refuse_call_expectations(test: &DeclaredTest) -> Result<(), Diagnostic> {
+    if !test.expects_calls() {
+        return Ok(());
+    }
+    Err(Diagnostic::io(
+        "SPX-F118",
+        format!(
+            "`{}` expects host calls, which only the interpreter lists",
+            test.stable_id
+        ),
+    )
+    .with_help("run these tests without `--target`, or move the expectations into another file"))
+}
+
 /// Emit a Core Wasm module that runs `test` on its declared inputs, which are
 /// its data segments. [`wasm_runner`] prints the report [`compiled_run`] reads.
 pub fn emit_wasm(program: &ResolvedProgram, test: &DeclaredTest) -> Result<Vec<u8>, Diagnostic> {
     let reads_clock = admit(program)?;
+    refuse_call_expectations(test)?;
     for (used, what) in [
         // The module holds every function, also those no test calls, and has
         // none that gives the time.
@@ -648,6 +792,7 @@ pub fn wasm_runner() -> String {
 /// the report [`compiled_run`] reads.
 pub fn emit_native(program: &ResolvedProgram, test: &DeclaredTest) -> Result<String, Diagnostic> {
     admit(program)?;
+    refuse_call_expectations(test)?;
     let id = identity(program, test)?;
     let mut program = std::borrow::Cow::Borrowed(program);
     if program.entrypoint != id {
@@ -664,6 +809,7 @@ pub fn compiled_run(report: &[u8], ending: &str) -> TestRun {
         stdout: Vec::new(),
         stderr: Vec::new(),
         files: BTreeMap::new(),
+        calls: Vec::new(),
         detail: None,
     })
 }
@@ -728,6 +874,7 @@ fn parse_report(report: &[u8]) -> Option<TestRun> {
         stdout,
         stderr,
         files,
+        calls: Vec::new(),
         detail: None,
     })
 }

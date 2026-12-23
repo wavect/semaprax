@@ -21,6 +21,9 @@ mod policy_wasm;
 #[path = "command_policy/recording.rs"]
 mod recording;
 use recording::Recording;
+#[path = "command_policy/recorded_case.rs"]
+mod recorded_case;
+pub(crate) use recorded_case::print_case;
 
 const EFFECTS: [&str; 6] = [
     "process.args.read",

@@ -784,6 +784,9 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
             let options = cli::execution::parse_network_run(&args[1..])?;
             run_network_project(&options)
         }
+        CommandId::Test if args.iter().any(|argument| argument == "--from-recording") => {
+            print_case(&args[1..])
+        }
         CommandId::Test => {
             let options = cli::execution::parse_test(&args[1..])?;
             match &options.input {

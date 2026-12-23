@@ -257,6 +257,9 @@ number of matched `calls`, `source_changed`, and a `difference` that is null or
 gives `call`, `recorded` and `actual`. A null name stands for the end of that
 side. Step counts are recorded but not compared.
 
+[`semaprax test <file.spx> --from-recording <file>`](PROJECT-TEST-CASES-V1.md#a-test-from-a-recording)
+prints a recorded run as a test on declared inputs.
+
 Both flags use the interpreter. They refuse `--native`, `--wasm` and
 `--policy-preview`. Recording needs owner-only file creation and is refused
 outside Unix hosts. The [replay regressions](../tests/useful_data/command_policy_replay.rs)

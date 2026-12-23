@@ -3528,6 +3528,7 @@ fn execute_prepared_hosted_command(
         environment: None,
         process: None,
         hosted_budget: budget.map(|spec| hosted_budget::Meter::new(spec, extras.journal)),
+        calls: None,
     };
     let mut evaluator = Evaluator {
         admitted: FunctionLookup::Borrowed(&prepared.admitted),
@@ -4037,6 +4038,11 @@ impl Evaluator<'_> {
         effect: hosted_budget::CommandEffect,
         call: impl FnOnce() -> command_journal::JournalCall,
     ) -> Result<(), Flow> {
+        // A declared test has no meter.
+        if self.notes_host_calls() {
+            self.note_host_call(call().name(), None);
+            return Ok(());
+        }
         if let Some(meter) = self
             .command_input
             .as_mut()

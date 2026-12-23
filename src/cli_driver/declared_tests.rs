@@ -154,6 +154,19 @@ pub(crate) fn publish(finished: &[Finished], options: &ExecutionOptions) -> Resu
         .map(|item| item.test.failure(&item.run))
         .collect();
     let failed = failures.iter().flatten().count();
+    // The runs of one test stand together, so its first run states it once.
+    let incomplete: Vec<&DeclaredTest> = finished
+        .iter()
+        .enumerate()
+        .filter(|(index, item)| {
+            item.test.combinations() > declared_inputs::MAX_RUNS
+                && (*index == 0 || finished[index - 1].test.stable_id() != item.test.stable_id())
+        })
+        .map(|(_, item)| &item.test)
+        .collect();
+    let skipped = incomplete.iter().fold(0usize, |total, test| {
+        total.saturating_add(test.combinations() - declared_inputs::MAX_RUNS)
+    });
     if options.json {
         let tests: Vec<_> = finished
             .iter()
@@ -170,7 +183,7 @@ pub(crate) fn publish(finished: &[Finished], options: &ExecutionOptions) -> Resu
                         })
                     })
                     .collect();
-                serde_json::json!({
+                let mut row = serde_json::json!({
                     "stable_id": item.test.stable_id(),
                     "name": item.test.name(),
                     "passed": failure.is_none(),
@@ -183,38 +196,65 @@ pub(crate) fn publish(finished: &[Finished], options: &ExecutionOptions) -> Resu
                     "stdout": String::from_utf8_lossy(&item.run.stdout),
                     "stderr": String::from_utf8_lossy(&item.run.stderr),
                     "files": files,
-                })
+                });
+                if !item.test.given().is_empty() {
+                    row["given"] = serde_json::json!(item.test.given());
+                }
+                if !item.run.calls.is_empty() {
+                    row["calls"] = serde_json::json!(item.run.calls);
+                }
+                row
             })
             .collect();
-        println!(
-            "{}",
-            serde_json::json!({
-                "schema": "semaprax.declared-input-tests.v1",
-                "target": target,
-                "passed": failed == 0,
-                "tests": tests,
-            })
-        );
+        let mut report = serde_json::json!({
+            "schema": "semaprax.declared-input-tests.v1",
+            "target": target,
+            "passed": failed == 0 && incomplete.is_empty(),
+            "tests": tests,
+        });
+        if !incomplete.is_empty() {
+            let rows = incomplete.iter().map(|test| {
+                serde_json::json!({
+                    "stable_id": test.stable_id(),
+                    "ran": declared_inputs::MAX_RUNS,
+                    "combinations": test.combinations(),
+                })
+            });
+            report["incomplete"] = rows.collect();
+        }
+        println!("{report}");
     } else if options.summary {
         println!(
-            "suite {} passed {failed} failed 0 skipped",
+            "suite {} passed {failed} failed {skipped} skipped",
             finished.len() - failed
         );
-    } else if failed == 0 {
+    } else if failed == 0 && incomplete.is_empty() {
         println!("tests passed ({} on declared inputs)", finished.len());
     } else {
         for (item, failure) in finished.iter().zip(&failures) {
             if let Some(failure) = failure {
-                eprint!(
-                    "failed {}: {failure}\n{}",
-                    item.test.stable_id(),
-                    item.detail
-                );
+                eprintln!("failed {}: {failure}", item.test.stable_id());
+                if !item.test.given().is_empty() {
+                    let given = item.test.given().iter();
+                    let given: Vec<_> = given
+                        .map(|answer| declared_inputs::shortened(answer))
+                        .collect();
+                    eprintln!("  given: {}", given.join(" "));
+                }
+                eprint!("{}", item.detail);
             }
+        }
+        for test in &incomplete {
+            eprintln!(
+                "incomplete {}: ran {} of {} combinations of its answers; give fewer answers, or split the test",
+                test.stable_id(),
+                declared_inputs::MAX_RUNS,
+                test.combinations()
+            );
         }
         eprintln!("tests failed: {failed} of {}", finished.len());
     }
-    if failed == 0 {
+    if failed == 0 && incomplete.is_empty() {
         Ok(())
     } else {
         Err(1)

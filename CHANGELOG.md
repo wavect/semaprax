@@ -1,3 +1,16 @@
+## Tests with several answers and expected calls (2026-12-23)
+
+- [`@given_stdin("a", "b")`](docs/PROJECT-TEST-CASES-V1.md#several-answers) and
+  the other `@given_…` inputs take several answers. The test runs once for each
+  combination and a failure names its answers. A test with more than 64
+  combinations is reported as incomplete and fails the command (#3016).
+- [`@expect_called`, `@expect_not_called`, `@expect_followed_by` and
+  `@expect_call_count`](docs/PROJECT-TEST-CASES-V1.md#expected-calls) check
+  which host calls a test made, and in which order, on the interpreter (#3016).
+- [`semaprax test <file.spx> --from-recording <file>`](docs/PROJECT-TEST-CASES-V1.md#a-test-from-a-recording)
+  prints a recorded run as a test on declared inputs, or says why no test can
+  state it (#3016).
+
 ## One exit status for a failed run; single files read stdin (2026-12-23)
 
 - `semaprax run <file> --native` ends a run-time failure with status 1, as

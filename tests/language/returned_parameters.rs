@@ -24,12 +24,13 @@ fn a_postcondition_cannot_read_what_the_body_returns() {
         ("fn f(v: own Vec<i64>) -> Vec<i64> ensures result.len() == v.len() { v }", "SPX-O101", "`v`"),
         ("fn f(v: own Vec<i64>) -> Vec<i64> ensures result.len() == v.len() { return v; }", "SPX-O101", "`v`"),
         ("fn f(v: own Vec<i64>) -> Vec<i64> ensures result.len() == v.len() { if v.len() > 5usize { v } else { v } }", "SPX-O101", "`v`"),
-        ("fn f(v: own Vec<i64>, w: own Vec<i64>, c: bool) -> Vec<i64> ensures v.len() == 1usize { if c { v } else { w } }", "SPX-O101", "`v`"),
-        ("fn f(v: own Vec<i64>, w: own Vec<i64>) -> Vec<i64> ensures w.len() == 1usize { let mut i = 0usize; while i < v.len() { if v[i] == 4 { return w; } i += 1usize; } v }", "SPX-O101", "`w`"),
+        ("fn f(v: own Vec<i64>, w: own Vec<i64>, c: bool) -> Vec<i64> ensures v.len() == 1usize { if c { v } else { w } }", "SPX-O107", "`v`"),
+        ("fn f(v: own Vec<i64>, w: own Vec<i64>) -> Vec<i64> ensures w.len() == 1usize { let mut i = 0usize; while i < v.len() { if v[i] == 4 { return w; } i += 1usize; } v }", "SPX-O107", "`w`"),
         ("fn f(m: own Map<string, i64>) -> Map<string, i64> ensures map_len(result) == map_len(m) { m }", "SPX-O101", "`m`"),
         ("fn f(p: own Named) -> Named ensures result.k == p.k { p }", "SPX-O101", "`p`"),
         ("fn f(p: own Items) -> Items ensures vec_len<i64>(p.all) == 1usize { p }", "SPX-O101", "`p`"),
         ("fn f(p: own Items) -> Vec<i64> ensures vec_len<i64>(result) == vec_len<i64>(p.all) { p.all }", "SPX-O109", "`p.all`"),
+        ("fn f(p: own Items, v: own Vec<i64>, c: bool) -> Vec<i64> ensures vec_len<i64>(p.all) == 1usize { if c { p.all } else { v } }", "SPX-O110", "`p.all`"),
     ] {
         let source = program(function);
         let program = parse(&source, "returned.spx").unwrap();
@@ -48,6 +49,13 @@ fn a_postcondition_cannot_read_what_the_body_returns() {
         assert!(span.start > ensures && source[span.start..].starts_with(&read[1..2]), "{refusal:?}");
         let help = refusal.help.as_deref().unwrap();
         assert!(help.contains("`requires vec_len<i64>(items) == size`"), "{help}");
+        // A value returned on one path only is refused for that reason.
+        let reason = if matches!(code, "SPX-O107" | "SPX-O110") {
+            "one path of the body returns this value before `ensures` runs"
+        } else {
+            "the body returns this value before `ensures` runs"
+        };
+        assert!(help.starts_with(reason), "{function}: {help}");
         assert_eq!(hir::resolve(&program).unwrap_err()[0].code, code);
     }
 }

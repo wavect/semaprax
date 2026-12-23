@@ -330,6 +330,12 @@ fn one_text_over_the_limit_fails_on_every_engine() {
             &format!("    let kept = \"kept\";\n    let mut text = \"\";\n    for i in 0..70 {{\n        text += \"{}\";\n    }}\n    let count = {call}(str_as_bytes(string_as_str(text)));\n    string_len(kept)", "x".repeat(1024)),
         );
         fails(&source, [OVER_BUDGET; 2], status);
+        // The default package holds few live values: a leak would end these.
+        if command_available("node") {
+            let calls = MAIN.replace("call<3", "call<100");
+            let output = main_package(&source, |web| node(web, &calls, &[]));
+            assert_eq!(output.matches(status).count(), 100, "{output}");
+        }
     }
     // A long text that is not written is an ordinary value.
     let unwritten = long(100).replace(
@@ -396,6 +402,19 @@ fn every_text_size_ends_with_a_status_on_every_engine() {
         1 << 21,
         "ok\n",
     );
+    if !command_available("node") {
+        return;
+    }
+    // A copy into `Bytes` keeps the bound of a buffer in the default package.
+    let copy = "    let raw = str_as_bytes(string_as_str(text));\n    let kept = bytes_copy(raw);\n    println(\"ok\");\n    0";
+    for (length, member, expected) in [
+        (1 << 17, "stdout", "ok\n"),
+        ((1 << 17) + 1, "failure", "semaprax.byte-buffer.v1 2"),
+    ] {
+        for outcome in main_calls(&printing(&format!("{}{copy}", sized(length)))) {
+            assert_eq!(outcome[member], expected, "{outcome}");
+        }
+    }
 }
 
 /// The larger defaults of a printing module give way to every limit that the

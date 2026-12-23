@@ -4,7 +4,8 @@
 //! with a literal format, and 16 live maps and sets. A program that can hold
 //! more gets its own derived limit, and with it a fixed bound on what those
 //! values hold together. A program with an owned-payload `Vec` always gets the
-//! payload bound. Every other program keeps its runtime bytes.
+//! payload bound, and so does one that prints, whose texts may be longer. Every
+//! other program keeps its runtime bytes.
 
 use crate::hir::ResolvedProgram;
 
@@ -47,7 +48,7 @@ pub(super) fn raise(runtime: String, program: &ResolvedProgram, uses_owned_vec: 
         let derived = format!("    options.maxOwnedByteEntries, {limit}, \"owned-byte-entry\");\n");
         replace(&mut text, LIMIT, &derived);
     }
-    if raised || uses_owned_vec {
+    if raised || uses_owned_vec || super::aggregate::text_output::writes(program) {
         bound_payload(&mut text);
     }
     if uses_owned_vec {

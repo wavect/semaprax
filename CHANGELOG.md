@@ -71,6 +71,13 @@
   [beside calls, records and imports](docs/WORKSPACE-SEMANTIC-GRAPH-V1.md#return-beside-calls-records-and-imports);
   before, `check` failed with `SPX-G410` (#2985).
 
+## Long texts in the default Web package (2026-12-23)
+
+- A printing program built with [`--target web`](docs/PRINTLN-V1.md#engines)
+  ends a write over its budget with `semaprax.command-output.v1` code 1 and
+  releases its values; the loader threw a plain error. Its texts may grow past
+  64 KiB, to 16 MiB each.
+
 ## Minimum age for dependencies (2026-12-23)
 
 - `[dependency-policy] minimum-age-days = 7` makes `semaprax resolve` refuse a
@@ -81,18 +88,50 @@
   `[dependency-sources]` without a matching pin
   ([details](docs/DEPENDENCY-COOLDOWN-V1.md), #2987).
 
+## Owned values after `?` (2026-12-23)
+
+- `let first = parse(n)?; let text = "a";` is admitted on all engines. It ended in
+  the internal `SPX-H006`. An owned value that is live at the `?` keeps
+  `SPX-T218` (#2992).
+- `semaprax lsp` answers call and type hierarchy requests, and hover and
+  definition resolve a method by the declared class of its receiver
+  ([language server](docs/LANGUAGE-SERVER-V1.md#hierarchies), #2992).
+
 ## Postconditions on a returned parameter (2026-12-23)
 
 - `ensures result.len() == v.len()` on a function that returns its owned `v` is
   refused by `check` with `SPX-O101` and a rewrite. It passed `check` and then
   ended in `SPX-F105` or stopped the native program. A returned `string` stays
-  readable (#2989).
+  readable. A parameter that only one path returns is refused with `SPX-O107`,
+  and the help names that path as the reason (#2989).
+
+## Mistakes in arms, conditions, contracts and loops (2026-12-23)
+
+- `check --lint` reports a [`match` arm that never matches](docs/LINT-V1.md#a-match-arm-that-never-matches)
+  (`SPX-LINT015`), a condition with one possible value (`SPX-LINT016`), a contract
+  that says nothing (`SPX-LINT017`) and a loop or recursion without progress
+  (`SPX-LINT018`) (#2991).
 
 ## Values that nothing reads (2026-12-23)
 
 - `check --lint` reports [`SPX-LINT014`](docs/LINT-V1.md#a-value-that-nothing-reads)
   when a computed local is never read, when an unread `Result` hides an error, or
   when a call without effects is dropped.
+
+## List literals in generic functions (2026-12-23)
+
+- `[x, y]` and [`vec_of<T>`](docs/TYPED-VEC-CONSTRUCTORS-V1.md) take the type
+  parameter of a generic function; they were refused with `SPX-T318`.
+- A vector, box or iterator in a function that passes an owned record, variant or
+  `Result` on is refused with a located `SPX-T226` instead of the internal
+  `SPX-H001: unresolved type`.
+
+## Generic functions beside texts in the interpreter (2026-12-23)
+
+- `run` takes generic functions that call a function returning a `string`, and
+  generic calls in programs that print, as native code and Core Wasm do. So do
+  hosted commands with arguments, files, network, environment or processes. They
+  were refused with [`SPX-F102`](docs/INTERPRETER-INTERNAL-STRINGS-V1.md).
 
 ## The reason when a generic function is refused (2026-12-23)
 

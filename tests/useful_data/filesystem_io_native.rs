@@ -236,3 +236,39 @@ fn filesystem_native_failure_priority_matches_interpreter() {
         crate::backend::run_callbacks(&generated, &harness);
     }
 }
+
+#[test]
+fn filesystem_generic_calls_run_on_the_interpreter_and_native() {
+    use semaprax::filesystem_provider::FixtureFileProvider;
+    use semaprax::interpreter::CommandEvaluationOutcome;
+    let source = SOURCE
+        .replace("file_write_new(", "let written = file_write_new(")
+        .replace(
+            "byte_len(view)) == 4usize",
+            "byte_len(view)); same<bool>(written == 4usize)",
+        )
+        + "@id(\"same\") fn same<T>(value: T) -> T { value }\n";
+    let ast = parse(&source, Path::new("filesystem-generic.spx")).unwrap();
+    assert!(verify::verify(&ast).is_empty());
+    let program = hir::resolve(&ast).unwrap();
+    assert_eq!(program.function_instances.len(), 1);
+    let mut provider =
+        FixtureFileProvider::new([(b"in".to_vec(), b"PING".to_vec())], true).unwrap();
+    let evaluation = semaprax::hosted_interpreter::execute_filesystem_command(
+        &program,
+        "filesystem-native.run",
+        &mut provider,
+        10_000,
+    )
+    .unwrap();
+    assert_eq!(
+        evaluation.outcome,
+        CommandEvaluationOutcome::ReturnedBool(true)
+    );
+    if !crate::backend_tools::command_available("clang") {
+        return;
+    }
+    let generated =
+        codegen::emit_hir_c_with_filesystem_io(&program, "filesystem-native.run").unwrap();
+    crate::backend::run_callbacks(&generated, HARNESS);
+}

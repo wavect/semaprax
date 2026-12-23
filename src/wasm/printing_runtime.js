@@ -13,12 +13,9 @@ function createProgramOutput() {
   };
   return Object.freeze({
     begin,
-    // Flags: 1 is stderr, 4 has a checked budget failure.
+    // Flag 1 is stderr. The module releases its owners and reports a refusal.
     write(bytes, flags) {
-      if (bytes.length > SPX_PROGRAM_OUTPUT_LIMIT - total) {
-        if ((flags & 4) !== 0) return 72;
-        throw new Error("SEMAPRAX program output limit exceeded");
-      }
+      if (bytes.length > SPX_PROGRAM_OUTPUT_LIMIT - total) return 72;
       if (bytes.length !== 0) { staged[flags & 1].push(bytes.slice()); total += bytes.length; }
       return 0;
     },

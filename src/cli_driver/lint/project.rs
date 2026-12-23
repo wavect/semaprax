@@ -54,8 +54,8 @@ pub(super) fn run(manifest: &Path, only: Option<&Path>, json: bool, fatal: bool)
                 let index = checked.position(source.path())?;
                 let program = semaprax::parse(source.source(), Path::new(source.path()))
                     .map_err(|error| vec![error])?;
-                let unread = unread::collect(&program, &modules[index], &functions);
-                let findings = findings(&program, &modules[index], &flows[index], &unread);
+                let advice = advise(&program, &modules[index], &functions);
+                let findings = findings(&program, &modules[index], &flows[index], &advice);
                 totals.push((source.path().to_owned(), findings.len()));
                 unfollowed += flows[index].ends.len();
                 let limit = MAX_SHOWN - shown.len();
@@ -63,7 +63,7 @@ pub(super) fn run(manifest: &Path, only: Option<&Path>, json: bool, fatal: bool)
                     &program,
                     findings,
                     &flows[index],
-                    &unread,
+                    &advice,
                     &names,
                     limit,
                 ));

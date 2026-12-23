@@ -987,3 +987,41 @@ fn run() -> bool uses { process.stdin.read, process.stdout.write } {
         assert!(!generated.contains(forbidden), "found {forbidden}");
     }
 }
+
+/// The handle is only used when the generic calls gave the right values.
+#[test]
+fn network_generic_calls_run_on_the_interpreter_and_native() {
+    use semaprax::hosted_interpreter::{execute_network_command, HostedCommandInput};
+    use semaprax::interpreter::CommandEvaluationOutcome;
+    use semaprax::network_provider::DeniedNetworkProvider;
+    let source = FORGED_HANDLE_SOURCE.replace(
+        "net_close(7usize) == 0usize",
+        "if same<bool>(true) && same<i64>(7) == 7 { net_close(7usize) == 0usize } else { true }",
+    ) + "@id(\"same\") fn same<T>(value: T) -> T { value }\n";
+    let program = resolved(&source, "network-generic.spx");
+    assert_eq!(program.function_instances.len(), 2);
+    let result = execute_network_command(
+        &program,
+        "network-forged.run",
+        &HostedCommandInput::default(),
+        &mut DeniedNetworkProvider,
+        10_000,
+    )
+    .unwrap();
+    let CommandEvaluationOutcome::LanguageFailure(status) = result.evaluation.outcome else {
+        panic!("{result:?}");
+    };
+    assert_eq!(
+        (status.domain_id(), status.code()),
+        ("semaprax.network.v1", 3)
+    );
+    if !clang_available() {
+        return;
+    }
+    let generated = codegen::emit_hir_c_with_network_io(&program, "network-forged.run").unwrap();
+    let native = run_harness(&generated, "generic");
+    assert_eq!(
+        (native.domain.as_str(), native.code),
+        ("semaprax.network.v1", 3)
+    );
+}

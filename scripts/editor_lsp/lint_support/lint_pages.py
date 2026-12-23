@@ -9,7 +9,7 @@ from session import failure, obj, reply, uri_of, version_of
 from wire import compact, require
 
 _FIELDS = {"textDocument", "function", "code", "limit", "maxBytes", "cursor"}
-_RULES = {f"SPX-LINT{i:03}" for i in range(1, 15)}
+_RULES = {f"SPX-LINT{i:03}" for i in range(1, 19)}
 
 
 def _cursor(binding, offset):

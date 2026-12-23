@@ -759,14 +759,6 @@ impl<'a> PlanBuilder<'a> {
                 )?;
 
                 for residual in residuals {
-                    if !owned_result
-                        && (!residual.state.live_order.is_empty()
-                            || !residual.state.conditional_variants.is_empty())
-                    {
-                        return Err(plan_error(
-                            "postfix `?` residual carries inconsistent live owners",
-                        ));
-                    }
                     let edge = self.new_edge(residual.block, epilogue, EdgeCondition::Always)?;
                     let leaves_regions = self
                         .region_chain(residual.region)
@@ -1512,6 +1504,9 @@ impl<'a> PlanBuilder<'a> {
         let ResolvedExprKind::Block { statements, tail } = &expression.kind else {
             return self.lower_expr(expression, block, state, root);
         };
+        if self.settles_before_ensures()? {
+            return self.lower_expr(expression, block, state, root);
+        }
 
         // The function-body lexical scope is the root cleanup region.  Its
         // locals remain alive through `ensures`; only the final success/failure

@@ -27,15 +27,35 @@ vim.lsp.enable('semaprax')
 | `textDocument/hover` | The declaration with its `@id`, effects and contracts, then its leading comments. |
 | `textDocument/definition` | The declaration of a function, type, case, field, method, parameter or local name, or of a persistent ID in `@id("...")`. |
 | `textDocument/documentSymbol` | Declarations with their members. `detail` holds the identity. |
+| `textDocument/prepareCallHierarchy`, `callHierarchy/incomingCalls`, `outgoingCalls` | The function under the cursor, then its direct callers or the functions it calls, with the calls in the text of the caller. |
+| `textDocument/prepareTypeHierarchy`, `typeHierarchy/supertypes`, `subtypes` | The class, record or protocol under the cursor. Above a class are its parent and the protocols it implements; below are its children. Below a protocol are the types that implement it. |
 
 Positions count UTF-16 units. A position past the end of a line means the end
 of that line.
 
 Names resolve from the syntax tree, so hover and definition also work while
 the program has type errors. They answer `null` while it has a syntax error.
-The type of a receiver is not inferred: a field after `.` or a method resolves
-only when one declaration in the module and its imports has that name.
+A method resolves by the declared class of its receiver, then by the parents of
+that class. The receiver declares its class when it is a parameter, a `let` with
+a type, a `let` or an expression that constructs the class, a call of a function
+in the module, or `super`. Any other receiver type is not inferred: that method,
+and a field after `.`, resolves only when one declaration in the module and its
+imports has the name.
 A name from the standard library shows its library entry and has no location.
+
+## Hierarchies
+
+The hierarchies answer from checked source and give `null` while the program has
+errors. They resolve nothing of their own. Calls are the rows of
+`semaprax check <manifest> --editor-project`, which the Python adapter reads, or
+of [`editor-buffer symbols`](EDITOR-CALL-SITES-V1.md) for a single file. Types
+are the [`editor-buffer hierarchy`](EDITOR-HIERARCHY-V1.md) projection of each
+module; in a project a parent or child may be in another module.
+
+The bounds of those projections apply. A call hierarchy needs an `@id` on every
+function and gives `null` for a program with generic functions, function values
+or, in a project of several files, class methods. An item stays valid after an
+edit, because it names the function by its identity.
 
 ## Project files
 
@@ -73,4 +93,7 @@ source checkout.
 
 `projections::language_server` drives the real binary through scripted
 sessions: UTF-16 positions outside the basic plane, formatting, malformed and
-oversized input, and a project with unsaved changes.
+oversized input, and a project with unsaved changes. Its `hierarchy` tests
+compare every function and class of one project with the editor projections, and
+`scripts/editor_lsp/test_server_agreement_live.py` compares the call hierarchy
+with the one of the Python adapter.

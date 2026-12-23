@@ -108,8 +108,9 @@ write per path keeps `stdout_write` and its graph. The rule covers `println`,
 Nothing is published early because the
 [success-only rule](BOUNDED-STDOUT-TRANSCRIPT-V1.md#semantic-transcript) is
 unchanged: output is staged until `main`, its contracts and its cleanup
-succeed. A failed run prints one line about the failure to stderr and exits
-with 1.
+succeed. A failed run exits with 1 and prints one line about the failure to
+stderr. The interpreter adds
+[where it failed](INTERPRETER-V1.md#locate-a-run-time-fault).
 
 The specifications fix one write per path as a capacity rule, so that
 `stdout_write` needs no failure; it is not a publication or security rule. The appends are the
@@ -153,6 +154,10 @@ const { instance, output } = await instantiateBytes(bytes);
 const value = instance.exports.semaprax_main();
 const { stdout, stderr } = output();
 ```
+
+A call that writes over 65,536 bytes ends with `semaprax.command-output.v1`
+code 1, also for a single text. A text of this package holds up to 16 MiB, and
+all live values together 64 MiB.
 
 To call functions other than `main`, use the
 [`text-toolkit-v1` web package](WASM-TEXT-TOOLKIT-V1.md#program-output):

@@ -149,8 +149,9 @@ from it.
 `let mut` to a list literal, and assigned only by `name = vec_push<T>(name, x);`.
 Nothing gives that vector room, so the first push that runs fails. This is the
 function form on any element, and `v.push(x);` on an element without a reserve.
-The help names `v.push(x);` where it grows and otherwise the declaration
-`let mut v: Vec<T> = vec_with_capacity<T>(64usize);`. A name that is also
+The help names `v.push(x);` for a Copy scalar or `string` element and
+otherwise the declaration `let mut v: Vec<T> = vec_with_capacity<T>(64usize);`,
+which is right for a record of this file and of another one. A name that is also
 reserved, cleared, replaced or bound a second time is not refused.
 
 ## Names that stay refused

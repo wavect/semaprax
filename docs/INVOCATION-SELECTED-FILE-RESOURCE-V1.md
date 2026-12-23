@@ -30,7 +30,8 @@ v28 two-channel heap envelope; owning Bytes and ordinary Slice bounds remain
 frozen. Staging is erased and released after settlement and publication or
 failure. Provider close failure cannot replace a selected root status. Output
 allocation failure exits without root execution, file acquisition or publication.
-Physical ordinary String allocation recovery remains separately incomplete.
+A `string` without memory ends the root with a
+[host status](STRING-OPS-V1.md#a-host-without-memory).
 
 The new native output classifier uses the exact same resource-provenance and
 checked output helpers as v28. No new borrowed representation, public provider

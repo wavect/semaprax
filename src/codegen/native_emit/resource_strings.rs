@@ -27,7 +27,7 @@ impl<O: COutput> CEmitter<'_, O> {
         self.line("spx_status = spx_source_resource_output_failure_v1(spx_ctx);");
         self.indent -= 1;
         self.line("}");
-        self.emit_unplanned_failure_check()
+        self.emit_refusal_check()
     }
 }
 

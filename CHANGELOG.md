@@ -42,6 +42,32 @@
   `properties` counterexample, `Ok(1)` instead of `<data>`, and a file that
   defines `semaprax_property_case` is told so (`property_helper_defined`).
 
+## Missing memory for text is a status (2026-12-23)
+
+- A native program for which the host has no memory for a `string` releases what
+  it holds and ends with `semaprax.allocation.v1` code 1. It had aborted. Maps,
+  lists and `Bytes` still abort. See
+  [A host without memory](docs/STRING-OPS-V1.md#a-host-without-memory) (#2993).
+- A native `bytes_copy` or single write that is refused also releases a call
+  argument or record field that waits for it; that owner had leaked (#2993).
+- Refusals without an exit in the cleanup plan release their owners in the order
+  the plan implies, in native code and in Wasm alike. Both had used slot numbers.
+  See [the order](docs/STRING-OPS-V1.md#a-host-without-memory) (#2993).
+
+## A first-hour list in the language skill (2026-12-23)
+
+- The generated skill opens with a "First hour" list written from the 18 probe
+  programs that were refused as first written: typed `let` for text and lists,
+  `run file.spx -- args`, `file_read_text`, the text helpers a single file lacks,
+  `vec_cell` for nested lists, generic bodies, `Map` values, record loops,
+  `own Result`, tests with `@given_env`, `decreases`, `eprintln`, `match own`
+  and `let` with an early exit. It replaces the Source, Project and Discovery
+  sections of `semaprax help language` in the skill, of which one line of
+  commands remains (#3019).
+- `semaprax help diagnostic` gains rows for `SPX-T203` (text helpers a single
+  file lacks), `SPX-T204` (`{:.2}`), `SPX-T208` and `SPX-T224` (generic bodies),
+  `SPX-T274` (a `Map` of records) and `SPX-T281` (`grid[r][c]`).
+
 ## A measure for recursion and loops (2026-12-23)
 
 - `decreases n`, a clause of a function or behind a `while` condition, names an
@@ -50,6 +76,21 @@
   See [`decreases` clauses](docs/PROPERTY-TESTS-V1.md#decreases-clauses) (#3013).
 - `SPX-LINT018` uses the declared measure instead of the text of the arguments, so
   it finds `f(i + 0 * i + 1 - 1)` under `decreases i`.
+
+## Refusals that depend on an inferred type (2026-12-23)
+
+- `println(account.describe())` verifies when every `fn describe` of the file
+  declares the result `string` or `str`; a function that returns `str` is read
+  the same way. Where the file does not spell a text, the `SPX-T203` row now
+  reads "`println` takes one `string` or `str` whose type this file spells"
+  instead of calling `println` unknown.
+- After a `let` whose value was refused, the rows that only follow from the
+  untyped binding are dropped: a row at a read of it, a `println` or text
+  spelling that reads it, a `for` over it and the unknown loop item. The
+  refused value keeps its row.
+- The refusal of a whole `for` row (`SPX-T284`) carries a help line: the copy
+  to write for a record of Copy scalars, `Order { qty: order.qty, … }`, or the
+  fields to pass (#3019).
 
 ## One row per mistake in help lines (2026-12-23)
 
@@ -85,6 +126,14 @@
   stay refused. See [the rules](docs/PROJECT-MANIFEST-V4.md) (#3000).
 - A Project with generic calls in two modules was refused with `SPX-H006` when
   the paths of the modules and the identities of their functions sort differently.
+
+## Record updates that take or replace an owner (2026-12-23)
+
+- `row with { tags: tags }` with a `Bytes` or `Map` from a binding, a parameter
+  or a branch stopped the native program with an invariant failure. It now
+  moves the owner into the field, as the interpreter and Core Wasm did (#2990).
+- Updating a record whose only owners are `Bytes` leaked the replaced field on
+  native C11 and Core Wasm. Both now release it.
 
 ## Laws over several calls in a source file (2026-12-23)
 

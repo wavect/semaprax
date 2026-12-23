@@ -110,37 +110,50 @@ impl<'a, O: COutput> CEmitter<'a, O> {
         self.line("}");
         Ok(())
     }
-    /// Leave the function when an operation that cannot fail is refused from
-    /// outside the language, as by a command budget. The plan holds no failure
-    /// exit for such a point.
-    pub(super) fn emit_unplanned_failure_check(&mut self) -> Result<(), Diagnostic> {
-        let exact = self.exact_terminal_routes();
+    /// Leave the function when the host or a budget refused the active
+    /// operation. An operation that can fail in the language has its own exit
+    /// in the plan, which is taken. For all others the plan holds none, and
+    /// they share one.
+    pub(super) fn emit_refusal_check(&mut self) -> Result<(), Diagnostic> {
         let plan = &self.function.cleanup_plan;
-        let mut exits = (plan.exits.iter())
-            .filter(|exit| plan.lexical_block_in_context(self.cleanup_resume, exit.from));
-        let cleanup = match self.bytes_plan {
-            Some(bytes) => bytes.unplanned_finalizers(exits, !exact)?,
-            None if !exact || exits.all(|exit| exit.finalize_in_order.is_empty()) => String::new(),
-            None => {
-                return Err(backend_error(
-                    "native terminal route lacks physical cleanup slots",
-                ))
-            }
-        };
-        if !exact && cleanup.is_empty() {
+        let planned = (self.active_expression.as_ref())
+            .and_then(|site| plan.operation_failure_exit(site, self.cleanup_resume));
+        if planned.is_some() {
             return self.emit_operation_failure_check();
         }
-        self.line("if (spx_status != SPX_STATUS_SUCCESS) {");
-        self.indent += 1;
-        for line in cleanup.lines() {
-            self.line(line);
+        if self.exact_terminal_routes()
+            && self.bytes_plan.is_none()
+            && (plan.exits.iter()).any(|exit| !exit.finalize_in_order.is_empty())
+        {
+            return Err(backend_error(
+                "native terminal route lacks physical cleanup slots",
+            ));
+        }
+        self.unplanned_exit_used = true;
+        self.line("if (spx_status != SPX_STATUS_SUCCESS) goto spx_unplanned_exit;");
+        Ok(())
+    }
+    /// Emit the exits that only a jump reaches, after the last statement.
+    pub(super) fn emit_unplanned_exits(&mut self) -> Result<(), Diagnostic> {
+        if !self.unplanned_exit_used && !self.text_memory_used {
+            return Ok(());
+        }
+        let exact = self.exact_terminal_routes();
+        self.line("goto spx_epilogue;");
+        self.emit_text_memory_status();
+        if self.unplanned_exit_used {
+            self.label("spx_unplanned_exit");
+        }
+        if let Some(bytes) = self.bytes_plan {
+            let plan = &self.function.cleanup_plan;
+            for line in bytes.unplanned_finalizers(plan, !exact)?.lines() {
+                self.line(line.trim_start());
+            }
         }
         if exact {
             self.line("spx_canonical_cleanup_done = true;");
         }
         self.line("goto spx_epilogue;");
-        self.indent -= 1;
-        self.line("}");
         Ok(())
     }
     pub(super) fn emit_success_terminal(&mut self) -> Result<(), Diagnostic> {

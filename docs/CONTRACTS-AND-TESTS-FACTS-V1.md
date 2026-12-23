@@ -167,11 +167,12 @@ semaprax check <project> --contract-verdict [--json]
 This command composes existing routes over one held Project revision and
 writes nothing: the Project check, every `requires`, `ensures` and record
 invariant clause of the project sources, property sampling, the tests and
-`lock --verify`. It adds no prover, so **no clause is ever reported as proved**:
-types, effects and ownership are what is checked statically.
+`lock --verify`. It adds no solver. Types, effects and ownership are checked
+statically, and a clause counts as proved only in the narrow case below.
 
 | Clause status | Meaning |
 | --- | --- |
+| `proved_statically` | The clause holds for every value and cannot fail while evaluated. |
 | `run_time` | Only the run-time guard stands. The clause held in passing tests or on sampled inputs, which is evidence and no proof. |
 | `not_checked` | This command never evaluated it. |
 | `counterexample` | A test or a property sample violated it. |
@@ -181,8 +182,27 @@ types, effects and ownership are what is checked statically.
 | `counterexample` | A clause was violated. | 1 |
 | `failed` | The tests failed or `semaprax.lock` disagrees. | 1 |
 | `incomplete` | No `semaprax.lock`, tests that this profile cannot interpret, a `test_` function that is not a case, or a clause that was not checked. | 1 |
-| `not_proved` | Every part ran; the clauses rest on run-time guards. | 0 |
+| `proved` | Every part ran and every clause is `proved_statically`. | 0 |
+| `not_proved` | Every part ran; at least one clause rests on its run-time guard. | 0 |
 | `no_contracts` | Every part ran and there is no clause. | 0 |
+
+A proved clause is one that `SPX-LINT012` calls vacuous: it holds whatever the
+function does, so it promises and requires nothing. The count shows which
+clauses need no run-time guard, not how much of the program is verified. The
+member `reasoning` of such a row names what decided it, and is `null` otherwise.
+`counts.proved_statically` counts these rows apart from `run_time`.
+
+| `reasoning` | Decided by | Example |
+| --- | --- | --- |
+| `constant` | Literals alone. | `1 < 2` |
+| `identity` | The shape of the clause, or nothing unsigned lying below zero. | `x == x`, `a \|\| !a`, `n >= 0usize` |
+| `interval` | The values of one name, from its type and literals. | `x > 0 \|\| x < 5` |
+
+Only names, literals, `!`, `&&`, `||` and comparisons qualify. A clause with a
+call, arithmetic, a field or an index is never decided, so wrapping and overflow
+do not arise; nor is a written negation whose value leaves its type. Nothing is
+assumed from one clause when another is judged. Record invariants, generic
+functions and clauses of law sources are not judged.
 
 Property sampling reads one source at a time and defers a function it cannot
 evaluate, for example one that calls another module; only the tests speak for

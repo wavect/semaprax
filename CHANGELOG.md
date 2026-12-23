@@ -1,3 +1,12 @@
+## The contract verdict counts clauses that hold for every value (2026-12-23)
+
+- `check --contract-verdict` reports a clause as `proved_statically`, with its
+  `reasoning`, when constants, its shape or the range of one value decide that it
+  holds and it cannot fail. Such a clause says nothing about the function. A
+  Project whose clauses are all of this kind gets the verdict `proved` (#3013).
+- `SPX-LINT012` no longer calls a clause with `-(-9223372036854775808)` true for
+  every value; evaluating it overflows.
+
 ## A cycle of calls must lower its measure (2026-12-23)
 
 - `SPX-LINT018` reports functions of one module that call each other, all with

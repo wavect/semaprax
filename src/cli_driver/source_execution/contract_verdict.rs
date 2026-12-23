@@ -1,6 +1,6 @@
 //! `check <project> --contract-verdict`: compose check, tests, property
 //! samples and `lock --verify` without writing anything.
-use super::{cli, project, report_workspace};
+use super::{cli, lint, project, report_workspace};
 use std::io::Write;
 use std::path::PathBuf;
 
@@ -30,7 +30,10 @@ pub(crate) fn run(args: &[String]) -> Result<(), u8> {
         &path,
         |snapshot| {
             let lock = cli::project_lock::status(snapshot);
-            snapshot.retain_revision().contract_verdict(lock)
+            snapshot.check()?;
+            let revision = snapshot.retain_revision();
+            let proved = lint::proved_clauses(&revision)?;
+            revision.contract_verdict(lock, &proved)
         },
         |errors| cli::manifest_hint::hint_missing_manifest(errors, &path),
     )

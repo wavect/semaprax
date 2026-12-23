@@ -826,9 +826,10 @@ fn test_pure() -> i64
     0
 }
 "#;
+    let interpreter: &[&str] = &[];
     let native: &[&str] = &["--target", "native"];
     let wasm: &[&str] = &["--target", "wasm"];
-    for more in [&[], native, wasm] {
+    for more in [interpreter, native, wasm] {
         if more == native && !cfg!(unix) {
             continue;
         }

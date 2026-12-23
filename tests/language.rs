@@ -223,6 +223,8 @@ mod text_contracts;
 mod text_for;
 #[path = "language/text_toolkit_v1.rs"]
 mod text_toolkit_v1;
+#[path = "language/text_views.rs"]
+mod text_views;
 #[path = "language/tuples.rs"]
 mod tuples;
 #[path = "language/u8_scalars.rs"]

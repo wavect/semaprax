@@ -1,8 +1,8 @@
 //! `a + b` over strings: parse-level spelling of `string_concat(a, b)`.
 //!
 //! `+` never had a string meaning, so the rewrite applies only where an operand
-//! is certainly a `string` from what the source spells: a literal, a call whose
-//! declared result is `string`, or a name declared as one. No accepted program
+//! is certainly a `string` or a `str` from what the source spells: a literal, a
+//! call with that result, or a name declared as one. No accepted program
 //! changes meaning. Contracts keep the operator refusal, because concatenation
 //! allocates and consumes.
 
@@ -13,7 +13,7 @@ use crate::lexer::{Token, TokenKind};
 
 use super::{lazy_run, list_syntax::vec_element, Parser};
 
-const CONCAT: &str = "string_concat";
+pub(super) const CONCAT: &str = "string_concat";
 const STRING_CALLS: [&str; 8] = [
     CONCAT,
     "string_from_char",
@@ -55,6 +55,9 @@ pub(super) struct Strings {
     /// The token after `fn name` of each function name. `None` when declared
     /// more than once.
     functions: BTreeMap<String, Option<usize>>,
+    /// The first token that every pass of the innermost loop around the cursor
+    /// evaluates.
+    pub(super) loop_start: Option<usize>,
     /// The token closing the innermost block around each token.
     closes: Vec<usize>,
     /// The scopes of each name in the current function, ordered by `from`.
@@ -127,6 +130,7 @@ impl Strings {
             results,
             introduced,
             functions,
+            loop_start: None,
             closes,
             names: BTreeMap::new(),
             declares_println,
@@ -168,6 +172,20 @@ impl Strings {
             .iter()
             .rev()
             .find(|scope| scope.from <= cursor && cursor <= scope.until)
+    }
+
+    /// Enter a loop whose passes start at `token`; the caller restores the
+    /// returned `loop_start`.
+    pub(super) fn enter_loop(&mut self, token: usize) -> Option<usize> {
+        self.loop_start.replace(token)
+    }
+
+    /// Whether `name` means the same value in every pass of the innermost loop.
+    pub(super) fn outlives_pass(&self, name: &str, cursor: usize) -> bool {
+        self.loop_start.is_some_and(|start| {
+            self.scope(name, cursor)
+                .is_some_and(|scope| scope.from < start)
+        })
     }
 
     pub(super) fn declared(&self, name: &str, cursor: usize) -> Option<&Type> {
@@ -324,10 +342,10 @@ impl Parser {
     }
 
     /// `left op right`, with string `+` spelled as the call it means.
-    pub(super) fn operation(&self, left: Expr, op: BinaryOp, right: Expr) -> Expr {
+    pub(super) fn operation(&mut self, left: Expr, op: BinaryOp, right: Expr) -> Expr {
+        let (left, right) = self.compared(left, op, right);
         let joins = op == BinaryOp::Add
-            && self.in_function_body
-            && (self.certainly_string(&left) || self.certainly_string(&right))
+            && self.joins(&left, &right)
             && !certainly_scalar(&left)
             && !certainly_scalar(&right);
         if !joins {
@@ -338,7 +356,7 @@ impl Parser {
             kind: ExprKind::Call {
                 name: CONCAT.to_owned(),
                 type_arguments: Vec::new(),
-                args: vec![left, right],
+                args: vec![self.owned_text(left), self.owned_text(right)],
             },
         }
     }
@@ -368,6 +386,13 @@ impl Parser {
                 (STRING_CALLS.contains(&name.as_str())
                     || self.strings.returns(&self.tokens, name, "string").is_some())
                 .then_some(Text::Owned)
+            }
+            // A call with its operands bound in front of it.
+            ExprKind::Block { tail, .. }
+                if matches!(&tail.kind, ExprKind::Call { type_arguments, .. }
+                    if type_arguments.is_empty()) =>
+            {
+                self.certain_text(tail)
             }
             _ => super::map_syntax::read_type(value)
                 .is_some_and(|ty| *ty == Type::String)

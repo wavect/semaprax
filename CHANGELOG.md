@@ -20,6 +20,14 @@
   [Core Wasm](docs/WASM-INTERNAL-STRINGS-V1.md) when they hold. The call no
   longer fails with a poisoned String runtime (#2950).
 
+## Text operators over views (2026-12-22)
+
+- `+`, `+=`, `==` and `string_*` functions such as `string_slice`, `string_len`
+  and `string_trim` now [take a
+  `str`](docs/STRING-PLUS-V1.md#views-in-the-text-functions). The formatter
+  prints the copy, if one is needed. A loop that would copy one text in every
+  pass is refused (#2956).
+
 ## Bit operators (2026-12-22)
 
 - Admitted [`&`, `|`, `^`, `<<`, `>>`, `~`](docs/NUMERIC-FUNCTIONS-V1.md#bit-operators)

@@ -17,7 +17,7 @@ use crate::diagnostic::Diagnostic;
 use crate::lexer::TokenKind;
 use crate::map_ops::{by_name, MapOp};
 
-use super::{for_loop::binary, string_plus::Text, Parser};
+use super::{for_loop::binary, Parser};
 
 /// The key and value types of a `Map`.
 fn entry(ty: &Type) -> Option<[Type; 2]> {
@@ -159,17 +159,17 @@ impl Parser {
         type_arguments: &mut Vec<Type>,
         args: &mut [Expr],
         span: Span,
-    ) -> Result<(), Diagnostic> {
+    ) -> Result<Option<Expr>, Diagnostic> {
         let known = match name.as_str() {
             "map_insert" => MapOp::Set,
             "map_contains" | "map_contains_key" => MapOp::Has,
             other => match by_name(other) {
                 Some(op) if !op.is_set() => op,
-                _ => return Ok(()),
+                _ => return Ok(None),
             },
         };
         if self.introduces(name) {
-            return Ok(());
+            return Ok(None);
         }
         known.name().clone_into(name);
         if known == MapOp::New && args.is_empty() {
@@ -194,25 +194,35 @@ impl Parser {
             }
         }
         if known == MapOp::New || !self.in_function_body {
-            return Ok(());
+            return Ok(None);
         }
         if let Some(entry) = declared {
             for (operand, ty) in args.iter_mut().skip(1).zip(&entry) {
-                self.own_text(operand, ty);
+                if *ty == Type::String {
+                    self.own_text(operand);
+                }
+            }
+            if !known.reopens() {
+                return Ok(self.lend_copies(name, type_arguments, args, span));
             }
         }
-        Ok(())
+        Ok(None)
     }
 
-    /// Copy a `str` view that stands where the map takes a `string`.
-    fn own_text(&self, operand: &mut Expr, ty: &Type) {
-        if *ty == Type::String && self.certain_text(operand) == Some(Text::View) {
-            let view = std::mem::replace(&mut operand.kind, ExprKind::Bool(false));
-            let view = Expr {
-                kind: view,
-                span: operand.span,
-            };
-            *operand = text_call("string_from_str", view);
+    /// `m = map_set(m, name, text);` with the copies of its operands bound
+    /// before the statement, because the update itself must stay the whole
+    /// assigned value.
+    pub(super) fn name_update_copies(
+        &mut self,
+        statement: &mut Statement,
+        statements: &mut Vec<Statement>,
+    ) {
+        if let Statement::Assign { value, .. } = statement {
+            if let ExprKind::Call { name, args, .. } = &mut value.kind {
+                if by_name(name).is_some_and(|op| op.reopens() && !op.is_set()) {
+                    self.bind_copies(args, statements);
+                }
+            }
         }
     }
 
@@ -221,7 +231,9 @@ impl Parser {
         self.bump();
         let mut key = self.expression(0)?;
         let end = self.expect(&TokenKind::RBracket, "`]` after map key")?.span;
-        self.own_text(&mut key, ty);
+        if *ty == Type::String {
+            self.own_text(&mut key);
+        }
         Ok((key, end))
     }
 
@@ -315,7 +327,9 @@ impl Parser {
         self.expect(&TokenKind::Eq, "`=` in assignment")?;
         let second = self.cursor;
         let mut value = self.expression(0)?;
-        self.own_text(&mut value, &entry[1]);
+        if entry[1] == Type::String {
+            self.own_text(&mut value);
+        }
         let value_reads = self.uses(second, &name, false);
         let end = self
             .expect(&TokenKind::Semicolon, "`;` after assignment")?
@@ -340,6 +354,9 @@ impl Parser {
         if value_reads {
             value = self.bind(value, statements);
         }
+        let mut operands = [key, value];
+        self.bind_copies(&mut operands, statements);
+        let [key, value] = operands;
         let span = name_span.merge(end);
         let map = Expr {
             kind: ExprKind::Var(name.clone()),

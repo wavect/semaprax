@@ -1,3 +1,10 @@
+## A text joined with a reading of itself (2026-12-23)
+
+- `s += s.to_string();` and `s = s + string_slice(s, 0, 1);` work: the operands
+  that read `s` [are bound first](docs/STRING-PLUS-V1.md#ownership). `s += s`
+  stays `SPX-O101`. A variable named `loop` can be indexed where a statement or
+  the value of a block starts (#2975).
+
 ## Web packages with scalar vectors (2026-12-23)
 
 - `build --target web` builds programs with `Vec<i64>` and other scalar,

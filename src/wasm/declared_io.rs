@@ -595,8 +595,7 @@ pub(crate) fn runner() -> String {
         .replacen(&format!("const {MEMORY} = 262144;"), "", 1)
         .replace(MEMORY, "memoryBytes()");
     format!(
-        "\"use strict\";\nconst LAYOUT = {{ entry: \"{TEST_EXPORT}\", count: {COUNT}, undeclared: {UNDECLARED}, result: {RESULT}, files: {FILES}, slot: {SLOT}, vectors: {} }};\nfunction createByteDataRuntime({runtime}\n{}\n{}",
-        crate::vec_ops::MAX_LIVE,
+        "\"use strict\";\nconst LAYOUT = {{ entry: \"{TEST_EXPORT}\", count: {COUNT}, undeclared: {UNDECLARED}, result: {RESULT}, files: {FILES}, slot: {SLOT} }};\nfunction createByteDataRuntime({runtime}\n{}\n{}",
         super::owned_vec_web::RUNTIME,
         include_str!("declared_io.cjs")
     )

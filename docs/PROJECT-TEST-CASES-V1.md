@@ -181,8 +181,8 @@ a Project's tests the same way when none declares inputs; a test there that need
 arguments, stdin or the environment is then `SPX-P131`. A program
 with a `Box`, a `Vec` whose elements own memory, `vec_sort_by`, `vec_unique_by` or
 `vec_update_field` is refused there with `SPX-F118`; run its tests on another
-engine. On every engine a run holds at most 64 vectors at once, and a list at most
-8,192 items; the test fails by status past either. The Project's profile still decides which effects its modules may
+engine. On every engine a list holds at most 8,192 items; the test fails by status
+past that. The Project's profile still decides which effects its modules may
 permit; a `source-command.v1` Project needs no native target for such a test.
 Projects with `--case`, `--affected-by`, `--coverage` or `--list`, and the
 larger source-command profiles, answer `SPX-F118`.

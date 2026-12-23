@@ -99,7 +99,7 @@ fn declared_lists_give_equal_results_on_every_engine() {
 }
 
 /// Vectors of every number type and of a record, without a byte or text value,
-/// and the 64 that may live at once.
+/// and more live vectors than the 64 that native code once allowed.
 const NUMBERS: &str = r#"module app.numbers;
 
 @id("app.main") fn main() -> i64 { 0 }
@@ -212,7 +212,7 @@ fn test_drops() -> i64
 
 @id("app.test_64_live") fn test_64_live() -> i64 { hold(63) }
 
-@id("app.test_65_live") fn test_65_live() -> i64 { hold(64) }
+@id("app.test_200_live") fn test_200_live() -> i64 { hold(199) }
 
 @id("app.test_full")
 fn test_full() -> i64
@@ -306,8 +306,8 @@ fn declared_vectors_give_equal_results_on_every_engine() {
     let fixture = temp_dir::TempDir::new_canonical("declared-vectors");
     let report = on_all(&fixture, NUMBERS);
     let status = |code| format!("failed with `semaprax.vec.v1` status {code}");
-    let mut expected = vec![String::new(); 6];
-    expected.extend([status(3), status(1), status(2), status(3)]);
+    let mut expected = vec![String::new(); 7];
+    expected.extend([status(1), status(2), status(3)]);
     assert_eq!(failures(&report), expected, "{report}");
     let report = on_all(&fixture, MIXED);
     assert_eq!(failures(&report), [""], "{report}");

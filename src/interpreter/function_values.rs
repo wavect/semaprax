@@ -260,7 +260,6 @@ pub(super) fn evaluate_with_detail<'a>(
         partition: None,
         fused: Default::default(),
         box_live_allocations: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
-        live_vectors: Default::default(),
         utf8_materialization_budget,
         stdout_transcript: host_stdout.then(Vec::new),
         stderr_transcript: None,

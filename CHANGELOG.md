@@ -108,10 +108,11 @@
 - `semaprax test --target wasm` runs programs with a `List`, and with a `Vec` of
   numbers, characters, booleans or records of them. `Box` and vectors of owned
   values are still refused (#2994).
-- The interpreter fails a run that holds more than 64 vectors at once with
-  `semaprax.vec.v1` status 3, and a list of more than 8,192 items with
-  `semaprax.runtime.v1` status 2, as native programs do. It had allowed the
-  first and reported the second as an internal error (#2994).
+- The interpreter fails a list of more than 8,192 items with
+  `semaprax.runtime.v1` status 2, as native programs do. It had reported an
+  internal error (#2994).
+- No engine limits how many vectors live at once: the interpreter and
+  `semaprax test --target wasm` follow native programs here too (#2993).
 - `semaprax test --target wasm` refuses a program in which any function reads the
   clock with `SPX-F118`. It had blamed a missing `clock.read` permit with
   `SPX-H006` (#2994).

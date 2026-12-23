@@ -210,6 +210,12 @@
   readable. A parameter that only one path returns is refused with `SPX-O107`,
   and the help names that path as the reason (#2989).
 
+## Unneeded effects, refused arguments and lost code (2026-12-23)
+
+- `check --lint` reports [effects that nothing needs](docs/LINT-V1.md#an-effect-that-nothing-needs)
+  (`SPX-LINT019`), literal arguments that a contract refuses (`SPX-LINT020`), and
+  replaced values, equal branches and repeated conditions (`SPX-LINT021`) (#2991).
+
 ## Mistakes in arms, conditions, contracts and loops (2026-12-23)
 
 - `check --lint` reports a [`match` arm that never matches](docs/LINT-V1.md#a-match-arm-that-never-matches)

@@ -20,6 +20,9 @@ _LABELS = {
     "SPX-LINT016": "constant condition",
     "SPX-LINT017": "empty contract",
     "SPX-LINT018": "endless repetition",
+    "SPX-LINT019": "unneeded effect",
+    "SPX-LINT020": "refused argument",
+    "SPX-LINT021": "lost or repeated code",
 }
 
 

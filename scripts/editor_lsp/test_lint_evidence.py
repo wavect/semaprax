@@ -200,9 +200,14 @@ class Evidence(unittest.TestCase):
     def test_live_logic_rules_name_the_kind_of_finding(self):
         self.compiler = Path(os.environ["SPX"]).resolve()
         source = b"""module lint;
+permit { fs.read }
 @id("f") fn f(n: i64) -> i64
     ensures n > 0
 { let x = match n { 1 => 1, 1 => 2, _ => 3, }; if n > 1 && n < 0 { x } else { f(n) } }
+@id("g") fn g(n: i64) -> i64 uses { fs.read }
+    requires n > 0
+{ if n > 1 { n } else { n } }
+@id("h") fn h(n: i64) -> i64 uses { fs.read } { g(0) }
 @id("app.main") fn main() -> i64 { 0 }
 """
         doc, rows = self.check(source)
@@ -215,6 +220,9 @@ class Evidence(unittest.TestCase):
                 "SPX-LINT016": "false",
                 "SPX-LINT017": "ensures",
                 "SPX-LINT018": "recursion",
+                "SPX-LINT019": "fs.read",
+                "SPX-LINT020": "g",
+                "SPX-LINT021": "branches",
             },
         )
 

@@ -19,19 +19,41 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(super) struct Functions<'a> {
     by_id: BTreeMap<&'a str, &'a ResolvedFunction>,
     by_instance: BTreeMap<&'a FunctionInstanceId, &'a ResolvedFunction>,
+    /// Functions that a module other than their own calls.
+    pub(super) imported: BTreeSet<&'a str>,
+    /// Some type is a resource, whose end may call the host.
+    pub(super) resources: bool,
 }
 
 impl<'a> Functions<'a> {
     pub(super) fn new(modules: &[CheckedModule<'a>]) -> Self {
         let functions = modules.iter().flat_map(|module| &module.functions);
         let instances = modules.iter().flat_map(|module| &module.instances);
+        let mut imported = BTreeSet::new();
+        for module in modules {
+            let own: BTreeSet<_> = module.functions.iter().map(|f| f.id.as_str()).collect();
+            let instances = module.instances.iter().map(|instance| &instance.function);
+            for function in module.functions.iter().copied().chain(instances) {
+                hir::function_value::walk(function, |expr| {
+                    if let E::Call { callee, .. } = &expr.kind {
+                        if !own.contains(callee.as_str()) {
+                            imported.insert(callee.as_str());
+                        }
+                    }
+                });
+            }
+        }
+        let mut types = modules.iter().flat_map(|module| &module.types);
         Self {
+            imported,
+            resources: types
+                .any(|ty| matches!(ty.kind, hir::ResolvedTypeDeclarationKind::Resource { .. })),
             by_id: functions.map(|f| (f.id.as_str(), *f)).collect(),
             by_instance: instances.map(|i| (&i.id, &i.function)).collect(),
         }
     }
 
-    fn called(&self, expr: &ResolvedExpr) -> Option<&'a ResolvedFunction> {
+    pub(super) fn called(&self, expr: &ResolvedExpr) -> Option<&'a ResolvedFunction> {
         match &expr.kind {
             E::Call {
                 instance: Some(instance),

@@ -6,7 +6,8 @@
 use super::ProjectRevision;
 use crate::diagnostic::Diagnostic;
 use crate::hir::{
-    ResolvedFunction, ResolvedFunctionInstance, ResolvedProgram, ResolvedTypeDeclaration,
+    ResolvedExpr, ResolvedExprKind, ResolvedFunction, ResolvedFunctionInstance, ResolvedProgram,
+    ResolvedTypeDeclaration,
 };
 use crate::semantic_workspace::{preflight_owned, render_path_set, SemanticWorkspaceSource};
 use crate::workspace_graph::WorkspaceGraphBuild;
@@ -68,5 +69,22 @@ impl ProjectRevision {
         let checked = preflight_owned(&render_path_set(&paths)?, sources)?;
         let (_, _, _, graph) = checked.into_snapshot_parts();
         Ok(CheckedModules(graph))
+    }
+}
+
+/// The effects that a call of a host operation needs. `None` for every other
+/// expression, a call of a declared function included.
+pub fn operation_effects(expression: &ResolvedExpr) -> Option<Vec<&'static str>> {
+    match &expression.kind {
+        ResolvedExprKind::HostCommandCall(call) => {
+            Some(crate::command_io_ops::required_effects(call.operation).collect())
+        }
+        ResolvedExprKind::Call { callee, .. } => crate::host_io_ops::by_id(callee.as_str())
+            .map(|operation| vec![operation.effect()])
+            .or_else(|| {
+                let operation = crate::string_ops::by_id(callee.as_str())?;
+                operation.effect().map(|effect| vec![effect])
+            }),
+        _ => None,
     }
 }

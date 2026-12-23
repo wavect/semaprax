@@ -9,6 +9,8 @@ use semaprax::project::CheckedModule;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
+#[path = "lint/arguments.rs"]
+mod arguments;
 #[path = "lint/arms.rs"]
 mod arms;
 #[path = "lint/conditions.rs"]
@@ -17,6 +19,8 @@ mod conditions;
 mod contracts;
 #[path = "lint/copies.rs"]
 mod copies;
+#[path = "lint/effects.rs"]
+mod effects;
 #[path = "lint/endless.rs"]
 mod endless;
 #[path = "lint/flow.rs"]
@@ -25,6 +29,8 @@ mod flow;
 mod project;
 #[path = "lint/repair.rs"]
 mod repair;
+#[path = "lint/repeats.rs"]
+mod repeats;
 #[path = "lint/review.rs"]
 mod review;
 #[path = "lint/unread.rs"]
@@ -193,6 +199,9 @@ enum Rule {
     Condition,
     Contract,
     Endless,
+    Effect,
+    Argument,
+    Repeat,
 }
 
 impl Rule {
@@ -233,6 +242,13 @@ impl Rule {
             Self::Endless => {
                 Diagnostic::warning("SPX-LINT018", "a loop or recursion never ends", span)
             }
+            Self::Effect => {
+                Diagnostic::warning("SPX-LINT019", "a declared effect is not needed", span)
+            }
+            Self::Argument => {
+                Diagnostic::warning("SPX-LINT020", "a contract refuses an argument", span)
+            }
+            Self::Repeat => Diagnostic::warning("SPX-LINT021", "code is lost or repeated", span),
             Self::Read => {
                 Diagnostic::warning("SPX-LINT002", "an underscore-prefixed local is read", span)
                     .with_help("if the value is intentional, rename the binding and its uses")
@@ -403,6 +419,9 @@ fn advise(
     conditions::collect(program, checked, &mut found);
     contracts::collect(program, checked, &mut found);
     endless::collect(program, checked, functions, &mut found);
+    effects::collect(program, checked, functions, &mut found);
+    arguments::collect(program, checked, functions, &mut found);
+    repeats::collect(program, checked, functions, &mut found);
     let keyed = found.into_iter();
     keyed
         .map(|advice| ((location(advice.span), advice.rule), advice))

@@ -38,6 +38,9 @@ underscore-prefixed local. Both are separate opt-in routes.
 | `SPX-LINT016` | An `if` or `while` condition has only one possible value. | Compare with the intended value. See [constant conditions](#a-condition-with-one-possible-value). |
 | `SPX-LINT017` | An `ensures` clause does not mention `result`, or no argument meets the `requires` clauses. | State the promise, or correct the bounds. See [empty contracts](#a-contract-that-says-nothing). |
 | `SPX-LINT018` | Nothing in a loop changes its condition, or a function calls itself with unchanged arguments. | Change a value that is tested. See [endless repetition](#a-loop-or-recursion-without-progress). |
+| `SPX-LINT019` | A function declares an effect of the host that nothing in it needs. | Remove the effect from `uses`. See [unneeded effects](#an-effect-that-nothing-needs). |
+| `SPX-LINT020` | A `requires` clause of the called function refuses a literal argument. | Pass a value that meets the clause. See [refused arguments](#an-argument-that-a-contract-refuses). |
+| `SPX-LINT021` | A value is replaced before it is read, both branches of an `if` are equal, or an `else if` repeats an earlier condition. | Correct one of the two places. See [lost and repeated code](#code-that-is-lost-or-repeated). |
 
 The first rule checks parser-marked [scalar expression statements](SCALAR-EXPRESSION-STATEMENTS-V1.md)
 in function bodies. It recognizes scalar literals and plain scalar variable
@@ -253,14 +256,46 @@ A loop stays silent when its body has `break`, `continue`, `return`, `?`, a meth
 call, a closure or a call with effects, or when its condition reads text or a
 collection. A counter that moves away from its limit is not found.
 
-The rules 015 to 018 read neither generic functions nor class methods. They
+### An effect that nothing needs
+
+`SPX-LINT019` reports an effect in `uses` that starts with `process.`, `fs.` or
+`network.` when no operation and no call in the function needs it. Callers must
+declare it as well, so one unneeded effect grants too much in several places.
+
+Silent: `main`, functions that another module of the Project calls, functions
+with `yields`, effects with other names, and every file or Project with a
+`resource` type. A `permit` entry that no function uses is not reported.
+
+### An argument that a contract refuses
+
+`SPX-LINT020` reports a literal argument that breaks a `requires` clause of the
+called function on its own, such as `divide(4, 0)` with `requires right != 0`. The
+program checks, but the call fails when it runs. Constants, arithmetic, floats and
+clauses that relate two parameters are not considered.
+
+### Code that is lost or repeated
+
+`SPX-LINT021` reports three forms:
+
+```text
+total = price(a); total = price(b);         // the first value is never read
+if ready { 1 } else { 1 }                   // equal branches
+if n < 0 { 1 } else if n < 0 { 2 } else { 3 }  // the second test repeats the first
+```
+
+A replaced value is found when both writes are in the same block. A literal in a
+`let mut`, a value with effects, a `break`, `continue` or `return` between the
+writes and a function with a closure keep the rule silent. Equal arms of a `match`
+are not reported.
+
+The rules 015 to 021 read neither generic functions nor class methods. They
 propose no edit and there is no way to accept one finding.
 
 ## Projects and files with imports
 
 `semaprax check <project> --lint` accepts a directory or its `semaprax.toml`. The
 Project must pass its ordinary check first. The rules 001 to 003, 010 to 012 and
-014 to 018 then read every source that the manifest lists, whether or not `main` reaches it.
+014 to 021 then read every source that the manifest lists, whether or not `main` reaches it.
 Sources of dependencies are followed but not reported. At most 64 warnings are
 shown for the whole Project, sorted by source path, each with the path of its
 source. Ordinary compiler warnings are not part of this report.
@@ -347,7 +382,7 @@ original bytes in array order. Manual rows carry a review `reason`.
 | `SPX-LINT010` | None. | `requires_decision` because only the author knows whether the value may be shown. |
 | `SPX-LINT012` | None. | `requires_decision` because only the author knows the intended promise. |
 | `SPX-LINT014` | None. | `requires_decision` because the value may be missing where it was meant to be used. |
-| `SPX-LINT015` to `SPX-LINT018` | None. | `requires_decision` because only the author knows which value was meant. |
+| `SPX-LINT015` to `SPX-LINT021` | None. | `requires_decision` because only the author knows which value was meant. |
 | `SPX-LINT003` | Insert one underscore before the name of the unused literal local. | `name_collision` if the new spelling occurs anywhere in the file, including comments. `reserved_name` protects generated discard names. |
 | `SPX-LINT011` | None. | `requires_move` because the copy belongs before the loop. |
 
@@ -384,7 +419,7 @@ semaprax check example.spx --lint --review --json
 ```
 
 All four forms run the same checks over a stable standalone snapshot.
-Use the exact flag order shown. Review includes rules 001–003, 010–012 and 014–018
+Use the exact flag order shown. Review includes rules 001–003, 010–012 and 014–021
 above and adds these advisory distinctions.
 
 | Code | Finding |
@@ -423,8 +458,10 @@ only when the file [accepts an output](#accept-an-intended-output); each row nam
 the function, the reason and the call. To refuse new acceptances in a review, use
 [`--no-new-accepted`](../scripts/verification_audit/LINT_DELTA.md). For rule 011
 the subject is the name of the copied text. For rule 014 it is the unread name or
-the called function. For the rules 015 to 018 it is the kind of finding: `arm`,
-`true` or `false`, `requires` or `ensures`, `loop` or `recursion`. Repeated occurrences remain separate.
+the called function. For the rules 015 to 018 and 021 it is the kind of finding: `arm`,
+`true` or `false`, `requires` or `ensures`, `loop` or `recursion`, `replaced`,
+`branches` or `condition`. For rule 019 it lists the effects, for rule 020 it is the
+called function. Repeated occurrences remain separate.
 
 Brief `semaprax.lint-review-brief.v1` retains counts, coverage and source
 digest. Its `evidence` hashes the full JSON including its final newline.

@@ -97,6 +97,10 @@ fn inventory<'a>(
             };
             add(rule.warning(span).code, subject, span)?;
         }
+        if let Some(advice) = advice.get(&(location(f.name_span), Rule::Effect)) {
+            existing.remove(&(location(f.name_span), Rule::Effect));
+            add("SPX-LINT019", advice.subject.clone(), f.name_span)?;
+        }
         let skipped = match usage::analyze(f, by_id.get(id).copied()) {
             Ok(items) => {
                 for (code, subject, span) in items {
@@ -242,6 +246,13 @@ pub(super) fn render(
                         "SPX-LINT016" => format!("condition always {}", f.subject),
                         "SPX-LINT017" => format!("{} says nothing", f.subject),
                         "SPX-LINT018" => format!("endless {}", f.subject),
+                        "SPX-LINT019" => format!("unneeded effect {}", f.subject),
+                        "SPX-LINT020" => format!("refused argument of {}", f.subject),
+                        "SPX-LINT021" => match f.subject.as_str() {
+                            "branches" => "equal branches".into(),
+                            "condition" => "repeated condition".into(),
+                            _ => "replaced value".into(),
+                        },
                         _ => return Err("unknown_rule"),
                     };
                     text.push_str(&format!("{}@{} {label}\n", f.line, f.start));

@@ -17,6 +17,8 @@ parser to compiler-owned functions. Canonical text prints the function.
 | `t.is_empty()`, `t.contains(x)`, `t.starts_with(x)` | `str_is_empty(t)`, `str_contains(t, x)`, `str_starts_with(t, x)` |
 | `t.to_string()` | `string_from_str(t)` |
 | `s.split(x)`, `s.lines()` on a `string` or `str` | `string_split(s, x)`, `string_lines(s)`, the [provided functions](TEXT-TOOLKIT-V1.md#split-and-lines) |
+| `s.ends_with(x)` on a `string` or `str` | `string_ends_with(s, x)`, a [provided function](TEXT-TOOLKIT-V1.md#more-provided-functions) |
+| `v.join(x)` on a named `Vec<string>` | `string_join(v, x)`, likewise |
 | `v.len()` | `vec_len<T>(v)`, a `usize` |
 | `v.is_empty()` | `vec_len<T>(v) == 0usize` |
 | `v.push(x);` | `v = vec_push<T>(v, x);` |
@@ -90,7 +92,6 @@ function.
 | `s.len()` on text | bytes in Rust, characters in Python, UTF-16 units in JavaScript | `string_len(s)` or `str_len_bytes(t)` for UTF-8 bytes, `string_len_chars(s)` for characters |
 | `s.find(x)` | an `Option`, a character index or a byte offset | `string_find(s, x, 0)`, a byte offset or `-1` |
 | `s.trim()` | other languages also remove Unicode spaces | `string_trim(s)`, ASCII whitespace only |
-| `s.ends_with(x)` | there is no compiler-owned function | `ends_with` from [`std.text.ops`](STANDARD-LIBRARY-CATALOG.md) |
 | `v.get(i)` | an `Option` in Rust, a failure in Java | `v[i]`, which fails outside the vector |
 | `v.push(x)` as a value | its result differs between languages | the statement `v.push(x);` |
 

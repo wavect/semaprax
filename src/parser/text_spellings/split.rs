@@ -157,27 +157,31 @@ fn append(tokens: &mut Vec<Token>, source: &str, path: &str, call: Span) -> bool
     true
 }
 
-const FUNCTIONS: [(&str, &str, &str); 2] = [
+/// Name, the method that `method_calls` reads for it or `""`, and source.
+pub(super) type Function = (&'static str, &'static str, &'static str);
+
+const OWN: [Function; 2] = [
     (SPLIT, "split", SPLIT_SOURCE),
     (LINES, "lines", LINES_SOURCE),
 ];
 
-/// The method calls on text that one parse read, by position in
-/// [`FUNCTIONS`]: the span of the first call of each.
+/// Every provided function, in the order a file gets them.
+fn functions() -> impl Iterator<Item = Function> {
+    OWN.into_iter().chain(super::joined::FUNCTIONS)
+}
+
+/// The method calls that one parse read where the method means a provided
+/// function: its name and the span of the first such call.
 #[derive(Clone, Default)]
-pub(in crate::parser) struct Methods(Arc<Mutex<[Option<Span>; 2]>>);
+pub(in crate::parser) struct Methods(Arc<Mutex<Vec<(&'static str, Span)>>>);
 
 impl Methods {
-    /// `method_calls` read `receiver.split(…)` or `receiver.lines()` on text.
-    pub(in crate::parser) fn read(&self, name: &str, call: Span) {
-        let Some(at) = FUNCTIONS
-            .iter()
-            .position(|(function, _, _)| *function == name)
-        else {
-            return;
-        };
+    /// `method_calls` read a method as the provided function `name`.
+    pub(in crate::parser) fn read(&self, name: &'static str, call: Span) {
         if let Ok(mut calls) = self.0.lock() {
-            calls[at].get_or_insert(call);
+            if calls.iter().all(|(known, _)| *known != name) {
+                calls.push((name, call));
+            }
         }
     }
 }
@@ -199,7 +203,7 @@ pub(in crate::parser) struct Provided {
 pub(in crate::parser) fn provide(mut tokens: Vec<Token>, path: &str) -> (Vec<Token>, Provided) {
     let mut provided = Provided::default();
     let mut open = false;
-    for (name, method, source) in FUNCTIONS {
+    for (name, method, source) in functions() {
         if declares(&tokens, name) {
             continue;
         }
@@ -209,7 +213,7 @@ pub(in crate::parser) fn provide(mut tokens: Vec<Token>, path: &str) -> (Vec<Tok
                     provided.calls.push((call, true));
                 }
             }
-            None => open |= method_call(&tokens, method),
+            None => open |= !method.is_empty() && method_call(&tokens, method),
         }
     }
     if open {
@@ -223,12 +227,13 @@ impl Provided {
     /// whose function the file does not hold yet.
     pub(in crate::parser) fn again(&mut self, methods: &Methods, path: &str) -> Option<Vec<Token>> {
         let mut tokens = self.pending.take()?;
-        let calls = *methods.0.lock().ok()?;
+        let calls = methods.0.lock().ok()?.clone();
         let mut added = false;
-        for ((name, _, source), call) in FUNCTIONS.into_iter().zip(calls) {
-            let Some(call) = call else {
+        for (name, _, source) in functions() {
+            let Some((_, call)) = calls.iter().find(|(read, _)| *read == name) else {
                 continue;
             };
+            let call = *call;
             if declares(&tokens, name) || function_call(&tokens, name).is_some() {
                 continue;
             }

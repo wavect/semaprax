@@ -55,7 +55,7 @@ pub(super) fn reject_aggregate_match_result(
                 expression.span,
             )
             .with_help(
-                "build the aggregate with `if`, or make the match arms extract scalar values",
+                "return from the arm instead, as in `if let Some(n) = value { return Ok(n); }` followed by the other result as the tail; or make the arms extract scalar values and build the aggregate with `if`",
             ),
         );
     }

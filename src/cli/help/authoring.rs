@@ -409,7 +409,7 @@ fn search(query: &str, budget: usize) -> Result<String, String> {
     }
     matches.sort_by(|left, right| left.0.cmp(right.0));
     if matches.is_empty() {
-        return Err(format!("library search has no match for `{word}`"));
+        return Err(format!("library search has no match for `{word}`; `find:` reads library declarations only: syntax is under `help language topics`, authoring routes under `help language author:find:{word}:0`"));
     }
     if start >= matches.len() {
         return Err("library search offset is outside its matching inventory".to_owned());

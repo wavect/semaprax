@@ -77,7 +77,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                                 crate::literal_format::accepts_ast_type,
                             )
                         {
-                            self.diagnostics.push(error(self.program, "SPX-T205", format!("string_format value {} must be i64, u8, usize, bool, or own string", index - 1), argument.span));
+                            self.diagnostics.push(error(self.program, "SPX-T205", format!("string_format value {} must be i64, u8, usize, bool, or own string", index - 1), argument.span).with_help(hints::FORMAT_VALUE_HELP));
                         }
                         let parameter = crate::ast::Param {
                             name: format!("value{}", index - 1),
@@ -715,12 +715,15 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
         if self.scopes[scope].bindings.values().any(|binding| {
             binding.availability != Availability::Moved && self.types.needs_drop(&binding.ty)
         }) {
-            self.diagnostics.push(error(
-                self.program,
-                "SPX-T218",
-                "`?` with a live resource binding is not supported yet",
-                expression.span,
-            ));
+            self.diagnostics.push(
+                error(
+                    self.program,
+                    "SPX-T218",
+                    "`?` with a live resource binding is not supported yet",
+                    expression.span,
+                )
+                .with_help(hints::LIVE_OWNER_TRY_HELP),
+            );
         }
         if let Some((ok, error_ty)) = ordinary_result_arguments(&operand_value.ty) {
             let Some((_residual_ok_ty, residual_error_ty)) =

@@ -50,7 +50,8 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                 {
                     return Err(backend_error(
                         "command I/O operation requires the native language-command profile",
-                    ));
+                    )
+                    .with_help("a single file reads arguments and files but not standard input; start a Project with `semaprax new <dir> --template stdin-stream-text`, or declare the input of a test with `@given_stdin(\"text\")` and run `semaprax test <file>`"));
                 }
                 if call.expression != expr.id {
                     return Err(backend_error(

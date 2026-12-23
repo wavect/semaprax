@@ -185,7 +185,7 @@ fn unknown_match_keeps_independent_aggregate_body_refusal_without_scalar_unreach
             arms[0].value.span
         )
         .at_path("scoped-recovery.spx")
-        .with_help("build the aggregate with `if`, or make the match arms extract scalar values")
+        .with_help("return from the arm instead, as in `if let Some(n) = value { return Ok(n); }` followed by the other result as the tail; or make the arms extract scalar values and build the aggregate with `if`")
     );
     assert_eq!(current.1.len(), 2);
     let source = with_choice("match missing { 1 => 0, 1 => 0, _ => 0, _ => 0, }");

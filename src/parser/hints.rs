@@ -62,6 +62,9 @@ const TERNARY_HELP: &str =
 pub(super) const CAST_HELP: &str =
     "`as` converts between `i64`, `usize`, `u8` and `f64`, from `i32`, and from `i64` or `u8` to \
      `char`; suffix literals such as `5i32`";
+pub(super) const CHAR_CAST_HELP: &str =
+    "a `char` has no numeric conversion; read the byte from its text: `string_byte_at(text, index)`, or `string_byte_at(string_from_char(c), 0)`";
+const MATCH_ARM_HELP: &str = "a `match` arm is one value, not statements: branch with `if let Some(n) = value { total += n; } else { bad += 1; }`, or assign the selected value: `total += match value { Some(n) => n, None => 0, };`";
 const BREAK_HELP: &str =
     "use `break;` or `continue;` as an unlabeled exit in the nearest enclosing loop";
 /// `|x| …` or `|| …` where an expression was expected: closure syntax.
@@ -200,6 +203,14 @@ impl Parser {
             _ => return diagnostic,
         };
         diagnostic.with_help(help)
+    }
+
+    /// An arm that was written as a statement, or as a block of them.
+    pub(super) fn match_arm_help(diagnostic: Diagnostic) -> Diagnostic {
+        if matches!(diagnostic.code, "SPX-P201" | "SPX-P203") && diagnostic.help.is_none() {
+            return diagnostic.with_help(MATCH_ARM_HELP);
+        }
+        diagnostic
     }
 
     /// The `else` branch is missing from an `if`.

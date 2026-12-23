@@ -129,7 +129,11 @@ impl Parser {
                         "there is no conversion from `{}` to `{word}`",
                         spelled(&from)
                     ),
-                    hints::CAST_HELP,
+                    if spelled(&from) == "char" {
+                        hints::CHAR_CAST_HELP
+                    } else {
+                        hints::CAST_HELP
+                    },
                 );
             };
             for function in functions {

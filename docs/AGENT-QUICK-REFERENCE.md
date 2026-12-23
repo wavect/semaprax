@@ -30,7 +30,8 @@ The installed compiler prints this page verbatim with
    ([Agent Context v2](AGENT-CONTEXT-V2.md)).
 4. In an unfamiliar Project, start with `semaprax doc <project-dir>
    --max-bytes 4096`: modules, signatures, effects and contracts within the
-   budget; an `omitted:` line names dropped detail. Locate a declaration with `semaprax query
+   budget; an `omitted:` line names dropped detail. `semaprax doc <path>
+   --contracts` prints signatures and contracts without bodies. Locate a declaration with `semaprax query
    <project-dir> --id <stable-id>`; use `--calls <stable-id>` for callers. Then
    request a bounded neighborhood with `semaprax context <project-dir>
    <stable-id> --direction both --depth 1 --max-bytes 2048 --max-nodes 16`.
@@ -42,7 +43,8 @@ The installed compiler prints this page verbatim with
    <SPX-code>`, or `semaprax help shapes <kind|stable-id|path#stable-id>`.
    For libraries, start with `semaprax help library`, then request an exact
    module, name or stable ID, or search with `semaprax help language
-   find:<word>:0`; `author:find:<word>:0` searches authoring routes. Request
+   find:<word>:0`; `author:find:<word>:0` searches authoring routes. Neither
+   searches syntax: that is `help language <topic>`. Request
    the next page only when needed. Use `help all`,
    `help language all` or `help library all` for an explicit full export.
 
@@ -354,7 +356,9 @@ fn main() -> i64
   pair with `string`. Read with `match own` (or `match borrow` for a named
   value); parameters need `own` or `borrow`; `?` propagates the same error
   type, also inside `return Ok(f(n)?);`. Not in loops, fields or Project signatures
-  ([Owned Prelude Strings](OWNED-PRELUDE-STRINGS-V1.md)).
+  ([Owned Prelude Strings](OWNED-PRELUDE-STRINGS-V1.md)). A function that owns a
+  `string` parameter or binding refuses `?` (`SPX-T218`): take `borrow str`
+  or `match` each Result.
 - If a Copy generic rejects `usize` or `u8` (type `SPX-T223`, function
   `SPX-T225`), carry the value
   as `i64` with the named conversions; a `usize` above `i64::MAX` fails them.
@@ -1201,10 +1205,16 @@ edit is certain; `fix <file> --apply <source-sha256>` applies them.
 | resolved-core builder ledger refusal|`SPX-G171`|Preserve behavior/caps; record source, requested/remaining/floor and compiler stage. Reduce source or optimize its compiler owner. Ledger bytes are not RSS/peak; do not infer unknowns.|
 | factory import lacks exact type|SPX-G172|Directly import exact/nested exposed type identities (help); inference grants no import authority|
 | noncanonical Project source|SPX-G170|semaprax fmt <manifest>; blocked discovery: semaprax fmt --manifest <manifest>, then retry|
+| blank line between module and use in a Project source|SPX-G170|Project sources must be canonical, single files need not be: semaprax fmt <project-dir>|
 | interpreter: source-command.v1/v28 Project|SPX-F102|Interpreter lacks argv/files; semaprax build <manifest> --target native -o <fresh-path>; run in Project dir. Tests: semaprax test <project> --target native [Tests](PROJECT-NATIVE-TEST-V1.md)|
 | explicit fused source account or selection refused|SPX-F130|Use the exact source-only fused-construction-v1 shape with main() -> i64 and explicit managed bytes 1..=1073741824; refusal has no ordinary fallback|
 | output exists|SPX-I307|Fresh --output; no overwrite; remove only confirmed own artifacts|
-| f()? in main|SPX-T218|Result-only; main matches|
+| f()? in main; `?` in a function that owns a string parameter or binding|SPX-T218|Result-only, main matches. With strings: take borrow str parameters, match each Result, or apply `?` in a helper that receives only the Results|
+| aggregate-valued match or if let arm|SPX-T258|if let Some(n) = o { return Ok(n); } then the other value as the tail; or let arms yield scalars and build the aggregate with if|
+| loop body assigns the Vec its `for` reads; record row used whole|SPX-T284|Collect into a second Vec and use it after the loop; read a field of the row|
+| native backend refuses a verified file, e.g. stdin_read in a single file|SPX-B103|The message names the missing profile. Standard input: semaprax new <dir> --template stdin-stream-text, or a test with @given_stdin("text")|
+| --target web --export in a file with a string function|SPX-W115|Add --profile internal-strings-v1 and export only functions with i64/bool parameters and result; text is printed by main, built without --export|
+| --profile internal-strings-v1 or text-toolkit-v1 --export of a function taking or returning string|SPX-W111|Export an `@id` function with at most 8 i64/bool parameters and an i64/bool result|
 | list literal of undeclared type|SPX-T262|let v: Vec<f64> = [1.5]; or vec_of<f64>(1.5); bytes [1u8, 2u8]|
 | fn f() { 1 }|`SPX-P106`, `SPX-P105`|fn f() -> i64 { 1 }; omit the type only without a value|
 | a[0] on bytes or an undeclared list|SPX-P106|byte_get(array_as_slice(a), 0usize) (Option<u8>); let v: Vec<T> = … then v[0]|
@@ -1356,10 +1366,10 @@ Bundled std.*: 0.1.0; unknown packages/ranges: SPX-J121; separate resolution.
 `[targets] matrix = ["wasm32"]`: native refuses, SPX-J122.
 [Tables](PACKAGE-MANIFEST-V1.md); [frozen v1](PROJECT-MANIFEST-V1.md).
 
-After `module`: `use function @id("calculator.add") from calculator.core as add;`.
+After `module`, no blank line: `use function @id("calculator.add") from calculator.core as add;`.
+Noncanonical source: SPX-G170; `semaprax fmt <dir>`.
 `entry`: main module. V1: Copy scalars; profiles add carriers. SPX-G174:
 Unsupported aggregates stay local or need an admitting profile.
-H006, 4096 loan points: extract admitted helpers; other causes differ.
 
 Test `main`: 0 succeeds; each `@id` fn test_<name>() -> i64 runs separately.
 In those, `assert(cond);` and `assert_eq(a, b);` return their position when
@@ -1369,8 +1379,8 @@ need authenticated native roots: `semaprax test <project> --target native`.
 [Bounds](PROJECT-NATIVE-TEST-V1.md); [cases](PROJECT-TEST-CASES-V1.md).
 
 Start with `help library` for the module index; exact lookup:
-`help library <module|name|stable-id>` (exact only).
-Search: `help language find:<word>:0`, then pages.
+`help library <module|name|stable-id>`.
+Library search: `help language find:<word>:0`, then pages.
 Use `help library all` only for an explicit full offline
 [catalog](STANDARD-LIBRARY-CATALOG.md) export. Import IDs/dependencies.
 Vec: `owned-data-api.v1`, `std.collections = "^0.1.0"`, exact

@@ -29,6 +29,10 @@
 - `env_get_or(name, fallback)` reads one environment variable by its name in a
   test with `@given_env`. See
   [the operations](docs/BOUNDED-ENVIRONMENT-IO-V1.md#operations) (#3019).
+- `string_to_f64(text)` reads a decimal number as an `Option<f64>`, the nearest
+  `f64` on every engine. It is a provided function like `string_split`. See
+  [more provided functions](docs/TEXT-TOOLKIT-V1.md#more-provided-functions)
+  (#3019).
 - An unknown function with a name from another language, such as `fs_read_utf8`,
   `getenv`, `to_fixed`, `parse_int` or `char_is_digit`, and a path such as
   `std::env::var(…)` name the form to write (#3019).

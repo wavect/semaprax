@@ -171,6 +171,7 @@ fn functions() -> impl Iterator<Item = Function> {
         .chain(super::joined::FUNCTIONS)
         .chain(super::replace::FUNCTIONS)
         .chain(super::char_classes::FUNCTIONS)
+        .chain(super::number::FUNCTIONS)
 }
 
 /// The method calls that one parse read where the method means a provided

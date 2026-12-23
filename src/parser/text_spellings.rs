@@ -35,6 +35,7 @@ use super::{string_plus::Text, Parser};
 pub(super) mod char_classes;
 pub(super) mod joined;
 pub(super) mod replace;
+mod number;
 pub(super) mod split;
 
 const EPRINTLN: &str = "eprintln";

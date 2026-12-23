@@ -749,8 +749,8 @@ Default stdout/stderr: 65,536 combined bytes; v28: 1 MiB staged appends.
 [Transcript rules][transcript],
 [Project v7][v7].
 
-`check FILE --lint` warns with `SPX-LINT010` when environment text reaches an
-output. `@audit("reason") println(x);` accepts one output
+`check FILE|PROJECT --lint` warns with `SPX-LINT010` when environment text
+reaches an output. `@audit("reason") println(x);` accepts one output
 ([rule](LINT-V1.md#environment-text-that-reaches-an-output)).
 
 Source-library CLI (`source-command.v1`, v26): empty web exports, exact

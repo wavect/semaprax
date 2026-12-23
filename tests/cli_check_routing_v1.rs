@@ -426,8 +426,9 @@ fn lint_bounds_deterministic_output_and_rejects_misuse() {
     fs::write(root.join("semaprax.toml"), VALID).unwrap();
     fs::write(root.join("large.spx"), vec![b' '; (1 << 20) + 1]).unwrap();
     for args in [
-        &[".", "--lint"][..],
-        &["semaprax.toml", "--lint"],
+        &[".", "--lint", "--review", "--json"][..],
+        &["semaprax.toml", "--lint", "--fix-plan"],
+        &["src", "--lint"],
         &["large.spx", "--lint"],
         &["lint.spx", "--lint", "--extra"],
         &["lint.spx", "--lint", "--json", "--json"],
@@ -437,7 +438,7 @@ fn lint_bounds_deterministic_output_and_rejects_misuse() {
         assert!(refusal.stdout.is_empty());
         assert_eq!(
             refusal.stderr,
-            b"expected semaprax check <file> --lint [--json]\nhint: run `semaprax check --help` for usage\n"
+            b"expected semaprax check <file|project> --lint [--json]\nhint: run `semaprax check --help` for usage\n"
         );
     }
     fs::remove_dir_all(root).unwrap();
@@ -1186,6 +1187,8 @@ mod lint_copies;
 mod lint_flow;
 #[path = "cli_check_routing_v1/lint_generated.rs"]
 mod lint_generated;
+#[path = "cli_check_routing_v1/lint_project.rs"]
+mod lint_project;
 #[path = "cli_check_routing_v1/lint_rename.rs"]
 mod lint_rename;
 #[path = "cli_check_routing_v1/lint_review.rs"]

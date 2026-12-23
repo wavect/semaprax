@@ -43,7 +43,7 @@ fn inventory<'a>(
         .iter()
         .map(|f| (f.id.as_str(), f))
         .collect();
-    let flows = flow::collect(resolved);
+    let flows = flow::alone(resolved.into());
     let copies = copies::collect(program);
     let mut existing = collect(program, resolved);
     if existing.len() > MAX_FINDINGS {
@@ -140,7 +140,7 @@ pub(super) fn accepted(program: &Program, resolved: &hir::ResolvedProgram) -> Ve
     if accepted.is_empty() {
         return Vec::new();
     }
-    let flows = flow::collect(resolved);
+    let flows = flow::alone(resolved.into());
     accepted
         .iter()
         .map(|(key, call)| {

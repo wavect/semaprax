@@ -6,6 +6,9 @@
   #2923, #2962).
 - `@audit("reason")` before a call
   [accepts an intended output](docs/LINT-V1.md#accept-an-intended-output) (#2962).
+- `check --lint` also reads
+  [Projects and files with imports](docs/LINT-V1.md#projects-and-files-with-imports)
+  and follows environment text across modules and through record fields (#2979).
 - `check --lint` no longer reports `SPX-LINT002` for the names that `println`,
   tuples and other constructs generate (#2979).
 - `lint_delta.py --no-new-accepted` refuses a change that

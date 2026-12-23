@@ -700,7 +700,10 @@ the operator supplies `--run` and a fence declares its expected value.
 reads the checked static protocol facts and the admitted class declarations.
 The [optional lint](LINT-V1.md) in `src/cli_driver/lint.rs` visits source
 and resolved functions only after ordinary admission. `lint/flow.rs` follows
-environment text with one bounded summary per function (`lint/flow/summary.rs`).
+environment text with one bounded summary per function (`lint/flow/summary.rs`),
+field by field (`lint/flow/value.rs`). The operations it watches are tables in
+`lint/flow/rules.rs`. `lint/project.rs` runs the pass on every source of a Project
+through `src/project/checked_modules.rs`.
 `src/cli_driver/lint/repair.rs` binds proposed edits to source bytes and
 checks the shifted findings on the resulting module before preview.
 Its `repair/rename.rs` submodule resolves coordinated reads before rechecking

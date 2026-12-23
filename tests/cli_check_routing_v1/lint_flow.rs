@@ -373,3 +373,231 @@ fn lint_flow_acceptance_covers_one_call_and_grants_nothing() {
     }
     fs::remove_dir_all(root).unwrap();
 }
+
+const RECORDS: &str = r#"module app.records;
+permit { process.environment.read, process.stdout.write }
+
+@id("app.entry")
+record Entry {
+    @id("app.entry.label")
+    label: string,
+    @id("app.entry.value")
+    value: string,
+}
+
+@id("app.outer")
+record Outer {
+    @id("app.outer.entry")
+    entry: Entry,
+    @id("app.outer.count")
+    count: i64,
+}
+
+@id("app.pair")
+record Pair {
+    @id("app.pair.first")
+    first: u8,
+    @id("app.pair.second")
+    second: u8,
+}
+
+@id("app.show")
+fn show(text: borrow str) -> usize
+    uses { process.stdout.write }
+{
+    stdout_write(str_as_bytes(text))
+}
+
+@id("app.read")
+fn read() -> Entry
+    uses { process.environment.read }
+{
+    let secret = env_value_utf8(0usize);
+    Entry { label: "fixed", value: string_from_str(secret) }
+}
+
+@id("app.swap")
+fn swap(entry: own Entry) -> Entry
+{
+    match own entry { Entry { label, value } => Entry { label: value, value: label }, }
+}
+
+@id("app.show-value")
+fn show_value(entry: borrow Entry) -> usize
+    uses { process.stdout.write }
+{
+    match borrow entry { Entry { label, value } => show(string_as_str(value)), }
+}
+
+@id("app.one")
+fn one() -> usize
+    uses { process.environment.read, process.stdout.write }
+{
+    let entry = read();
+    show_value(entry)
+}
+
+@id("app.two")
+fn two() -> usize
+    uses { process.environment.read, process.stdout.write }
+{
+    let entry = swap(read());
+    show_value(entry)
+}
+
+@id("app.three")
+fn three() -> usize
+    uses { process.environment.read, process.stdout.write }
+{
+    let entry = swap(read());
+    match own entry { Entry { label, value } => show(string_as_str(label)), }
+}
+
+@id("app.nested")
+fn nested(which: bool) -> usize
+    uses { process.environment.read, process.stdout.write }
+{
+    let outer = Outer { entry: read(), count: 1 };
+    match own outer { Outer { entry: Entry { label, value }, count } => if which { show(string_as_str(label)) } else { show(string_as_str(value)) }, }
+}
+
+@id("app.count")
+fn count() -> usize
+    uses { process.environment.read, process.stdout.write }
+{
+    let outer = Outer { entry: read(), count: 1 };
+    let text = string_from_i64(outer.count);
+    show(string_as_str(text))
+}
+
+@id("app.clear")
+fn clear(pair: Pair) -> Pair
+{
+    let mut next = pair;
+    next.first = 65u8;
+    next
+}
+
+@id("app.cleared_first")
+fn cleared_first() -> usize
+    uses { process.environment.read, process.stdout.write }
+{
+    let secret = env_value_utf8(0usize);
+    let byte = match str_byte_at(secret, 0usize) { Option::Some { value } => value, Option::None {} => 0u8, };
+    let pair = clear(Pair { first: byte, second: byte });
+    let text = string_from_i64(i64_from_u8(pair.first));
+    show(string_as_str(text))
+}
+
+@id("app.cleared_second")
+fn cleared_second() -> usize
+    uses { process.environment.read, process.stdout.write }
+{
+    let secret = env_value_utf8(0usize);
+    let byte = match str_byte_at(secret, 0usize) { Option::Some { value } => value, Option::None {} => 0u8, };
+    let pair = clear(Pair { first: byte, second: byte });
+    let text = string_from_i64(i64_from_u8(pair.second));
+    show(string_as_str(text))
+}
+
+@id("app.updated_first")
+fn updated_first() -> usize
+    uses { process.environment.read, process.stdout.write }
+{
+    let secret = env_value_utf8(0usize);
+    let byte = match str_byte_at(secret, 0usize) { Option::Some { value } => value, Option::None {} => 0u8, };
+    let pair = Pair { first: byte, second: byte } with { second: 65u8 };
+    let text = string_from_i64(i64_from_u8(pair.first));
+    show(string_as_str(text))
+}
+
+@id("app.updated_second")
+fn updated_second() -> usize
+    uses { process.environment.read, process.stdout.write }
+{
+    let secret = env_value_utf8(0usize);
+    let byte = match str_byte_at(secret, 0usize) { Option::Some { value } => value, Option::None {} => 0u8, };
+    let pair = Pair { first: byte, second: byte } with { second: 65u8 };
+    let text = string_from_i64(i64_from_u8(pair.second));
+    show(string_as_str(text))
+}
+
+@id("app.main")
+fn main() -> i64 { 0 }
+"#;
+
+#[test]
+fn lint_flow_follows_each_record_field_alone() {
+    let root = fixture();
+    let found = flows(&root, RECORDS);
+    // The function around each finding, and the sink's text on its line.
+    let lines: Vec<_> = RECORDS.lines().collect();
+    let places: Vec<_> = found
+        .iter()
+        .map(|(line, message)| {
+            let line = *line as usize;
+            let owner = lines[..line].iter().rfind(|text| text.starts_with("fn "));
+            assert!(message.contains("environment value from `env_value_utf8`"));
+            assert!(message.contains("which leads to `stdout_write` at"));
+            owner.unwrap()[3..].split('(').next().unwrap()
+        })
+        .collect();
+    // `two` passes the swapped record, `count` and the replaced fields hold no
+    // environment text, and `nested` reports one of its two branches.
+    assert_eq!(
+        places,
+        ["one", "three", "nested", "cleared_second", "updated_first"],
+        "{found:?}"
+    );
+    let nested = found
+        .iter()
+        .find(|(line, _)| lines[*line as usize - 1].contains("Outer {"));
+    assert!(nested.is_some());
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn lint_flow_follows_constructed_variants_and_propagated_errors() {
+    let root = fixture();
+    let source = r#"module app.variants;
+permit { process.environment.read, process.stdout.write }
+
+@id("app.fetch")
+fn fetch(failed: bool) -> Result<string, string>
+    uses { process.environment.read }
+{
+    let secret = env_value_utf8(0usize);
+    if failed { Result::Err { error: string_from_str(secret) } } else { Result::Ok { value: "fixed" } }
+}
+
+@id("app.pass")
+fn pass() -> Result<string, string>
+    uses { process.environment.read }
+{
+    let text = fetch(true)?;
+    Result::Ok { value: text }
+}
+
+@id("app.show")
+fn show() -> usize
+    uses { process.environment.read, process.stdout.write }
+{
+    let outcome = pass();
+    match own outcome {
+        Result::Ok { value } => stdout_write(str_as_bytes(string_as_str(value))),
+        Result::Err { error } => stdout_write(str_as_bytes(string_as_str(error))),
+    }
+}
+
+@id("app.main")
+fn main() -> i64 { 0 }
+"#;
+    let found = flows(&root, source);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(source
+        .lines()
+        .nth(found[0].0 as usize - 1)
+        .unwrap()
+        .contains("Err"));
+    fs::remove_dir_all(root).unwrap();
+}

@@ -5,6 +5,7 @@ use semaprax::ast::{
     expression_statement, BinaryOp, Expr, ExprKind, LetSyntax, Program, Span, Statement,
 };
 use semaprax::hir::{ResolvedExprKind, ResolvedStatement};
+use semaprax::project::CheckedModule;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
@@ -12,6 +13,8 @@ use std::path::Path;
 mod copies;
 #[path = "lint/flow.rs"]
 mod flow;
+#[path = "lint/project.rs"]
+mod project;
 #[path = "lint/repair.rs"]
 mod repair;
 #[path = "lint/review.rs"]
@@ -24,7 +27,7 @@ mod vacuous;
 const MAX_SHOWN: usize = 64;
 const MAX_INPUT: u64 = 1 << 20;
 const MAX_PATH: usize = 1024;
-const USAGE: &str = "expected semaprax check <file> --lint [--json]";
+const USAGE: &str = "expected semaprax check <file|project> --lint [--json]";
 
 pub(super) fn session_review(
     source: &str,
@@ -46,11 +49,11 @@ pub(super) fn selected(args: &[String]) -> bool {
 }
 
 pub(super) fn run(args: &[String]) -> Result<(), u8> {
-    let path = Path::new(&args[1]);
-    if args[1].is_empty()
-        || args[1].len() > MAX_PATH
-        || args[1].starts_with('-')
-        || cli::project::is_project_manifest(path)
+    let path = cli::project::resolve_positional(args[1].as_str().into());
+    let path = path.as_path();
+    let named = !args[1].is_empty() && args[1].len() <= MAX_PATH && !args[1].starts_with('-');
+    let manifest = named && cli::project::is_project_manifest(path);
+    if !named
         || !path
             .metadata()
             .is_ok_and(|m| m.is_file() && m.len() <= MAX_INPUT)
@@ -64,6 +67,14 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
         flags = &flags[..flags.len() - 1];
     }
     let fatal = match flags {
+        [] if manifest => return project::run(path, None, json, false),
+        [flag] if manifest && flag == "--fatal-warnings" => {
+            return project::run(path, None, json, true)
+        }
+        _ if manifest => {
+            eprintln!("{USAGE}");
+            return Err(2);
+        }
         [flag] if flag == "--review" && json => return review::run(path, review::Mode::Full),
         [flag, mode] if flag == "--review" && mode == "--brief" && json => {
             return review::run(path, review::Mode::Brief)
@@ -90,29 +101,21 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
         }
     };
     let program = load(path).map_err(|errors| report(&errors, json))?;
+    if !program.module_uses.is_empty() {
+        if let Some(manifest) = project::manifest_of(path) {
+            return project::run(&manifest, Some(path), json, fatal);
+        }
+    }
     let analysis = hir::analyze(&program);
     report_all(&analysis.diagnostics, json);
     let Some(resolved) = analysis.resolved else {
         return Err(1);
     };
-    let findings = collect(&program, &resolved);
+    let module = CheckedModule::from(&resolved);
+    let flows = flow::alone(CheckedModule::from(&resolved));
+    let findings = findings(&program, &module, &flows);
     let total = findings.len();
-    let flows = flow::collect(&resolved);
-    let copies = copies::collect(&program);
-    let warnings: Vec<_> = findings
-        .into_values()
-        .take(MAX_SHOWN)
-        .map(|(rule, span)| {
-            let warning = match rule {
-                Rule::Environment => flows.get(&location(span)).map(flow::Flow::warning),
-                Rule::Copy => copies.get(&location(span)).map(copies::Copy::warning),
-                _ => None,
-            };
-            warning
-                .unwrap_or_else(|| rule.warning(span))
-                .at_path(&program.path)
-        })
-        .collect();
+    let warnings = warnings(&program, findings, &flows, &[&program.path], MAX_SHOWN);
     let shown = warnings.len();
     let omitted = total - shown;
     report_all(&warnings, json);
@@ -135,6 +138,31 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
         return Err(1);
     }
     Ok(())
+}
+
+/// The first `limit` findings of one file as diagnostics.
+fn warnings(
+    program: &Program,
+    findings: Findings,
+    flows: &BTreeMap<Location, flow::Flow>,
+    paths: &[&str],
+    limit: usize,
+) -> Vec<Diagnostic> {
+    let copies = copies::collect(program);
+    findings
+        .into_values()
+        .take(limit)
+        .map(|(rule, span)| {
+            let warning = match rule {
+                Rule::Environment => flows.get(&location(span)).map(|flow| flow.warning(paths)),
+                Rule::Copy => copies.get(&location(span)).map(copies::Copy::warning),
+                _ => None,
+            };
+            warning
+                .unwrap_or_else(|| rule.warning(span))
+                .at_path(&program.path)
+        })
+        .collect()
 }
 
 #[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
@@ -291,7 +319,17 @@ fn location(span: Span) -> Location {
     (span.start, span.end)
 }
 
+/// The findings of a standalone file.
 fn collect(program: &Program, resolved: &hir::ResolvedProgram) -> Findings {
+    let flows = flow::alone(resolved.into());
+    findings(program, &resolved.into(), &flows)
+}
+
+fn findings(
+    program: &Program,
+    checked: &CheckedModule<'_>,
+    flows: &BTreeMap<Location, flow::Flow>,
+) -> Findings {
     let mut findings = Findings::new();
     let mut names = BTreeSet::new();
     let mut references = BTreeSet::new();
@@ -334,12 +372,8 @@ fn collect(program: &Program, resolved: &hir::ResolvedProgram) -> Findings {
     // use by matching names. Generated loop locals and store targets are excluded.
     let mut first: BTreeMap<Location, Span> = BTreeMap::new();
     if !names.is_empty() && !references.is_empty() {
-        for function in resolved.functions.iter().chain(
-            resolved
-                .function_instances
-                .iter()
-                .map(|instance| &instance.function),
-        ) {
+        let instances = checked.instances.iter().map(|instance| &instance.function);
+        for function in checked.functions.iter().copied().chain(instances) {
             let mut bindings = BTreeMap::new();
             hir::function_value::walk(function, |expr| {
                 if let ResolvedExprKind::Block { statements, .. } = &expr.kind {
@@ -368,12 +402,12 @@ fn collect(program: &Program, resolved: &hir::ResolvedProgram) -> Findings {
     for span in first.into_values() {
         findings.insert((location(span), Rule::Read), (Rule::Read, span));
     }
-    for (key, span) in vacuous::collect(program, resolved) {
+    for (key, span) in vacuous::collect(program, checked) {
         findings.insert((key, Rule::Vacuous), (Rule::Vacuous, span));
     }
     // Every review consumer binds a finding to its authored function.
     let accepted = flow::accepted(program);
-    for (key, flow) in flow::collect(resolved) {
+    for (&key, flow) in flows {
         if accepted.contains_key(&key) {
             continue;
         }

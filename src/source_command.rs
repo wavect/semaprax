@@ -42,15 +42,15 @@ pub(crate) const PROFILE_HELP: &str =
      `process.stderr.write`, `process.stdout.write` and `clock.read`; any other host operation \
      needs a Project whose manifest selects its profile";
 
-/// Whether a file's permits select the repeated-write rewrite of the parser:
-/// the command-line effects and the clock. Standard input is left out, so the
-/// text of a Project that reads it parses as before.
+/// The command-line effects and the clock.
 pub(crate) fn admits(effect: &str) -> bool {
     EFFECTS.contains(&effect) || effect == crate::clock_ops::EFFECT
 }
 
 /// Whether a single file may permit `effect` in the command-line profile:
 /// [`admits`], and the snapshot of standard input that `stdin_read` returns.
+/// The parser's repeated-write rewrite uses the same set; it acts only where
+/// a function named `main` prints.
 pub(crate) fn admits_single_file(effect: &str) -> bool {
     admits(effect) || effect == crate::command_io_ops::STDIN_READ_EFFECT
 }

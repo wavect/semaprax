@@ -1,15 +1,29 @@
-## Plain `match` on an owned `Option` or `Result` (2026-12-23)
-
-- `match load(n) { Ok(v) => v, Err(e) => 0, }` and `if let Ok(v) = load(n)` are
-  `match own` when the file declares the value as owned. They gave three errors
-  without help. Where the file cannot decide, one `SPX-O111` writes the accepted
-  `match` ([rules](docs/PATTERN-SUGAR-V1.md#rules), #3015).
-
 ## Unneeded effects in call chains and permits (2026-12-23)
 
 - `SPX-LINT019` also reports `clock.read`, `main`, an effect that a whole call chain
   only hands on, and entries of `permit` that no function needs. `--fix-plan` and the
   editor remove them ([rule](docs/LINT-V1.md#an-effect-that-nothing-needs), #3014).
+
+## Remainders of the exit status rule (2026-12-23)
+
+- A single file that reads standard input may `println` repeatedly, also in
+  loops; it was `SPX-T269` (#3018).
+- `main` returning a value outside `0..=255` in a command-line program is
+  reported with the position of `main` on both engines.
+- `run --profile fused-construction-v1 --native` ends a run-time failure with
+  status 1, like the other `run` routes.
+
+## `properties` admits `match` and `Result`, states domains, has `--strict` (2026-12-23)
+
+- `semaprax properties` evaluates a function with a `match`, a `?` or a
+  variant construction, and one that returns `Result` or `Option`, in the
+  reference interpreter. They were deferred with `match_expression` and
+  `unsupported_result_type` (#3013).
+- `requires -1000 <= x && x <= 1000` is the sample domain of `x`: every
+  candidate lies inside instead of being filtered.
+- `properties <file> --strict` exits with status 1 when a function is deferred
+  or a case ends with `call_depth_exceeded`. See
+  [Property Tests v1](docs/PROPERTY-TESTS-V1.md#sample-domain).
 
 ## One exit status for a failed run; single files read stdin (2026-12-23)
 
@@ -140,6 +154,17 @@
 
 ## Records that hold variants with payloads (2026-12-23)
 
+## Owned values built in `match` arms (2026-12-23)
+
+- `if let Some(n) = string_to_i64(text) { Ok(n) } else { Err("bad") }` builds a
+  declared `Result<i64, string>`, and so does a by-value `match` whose arms
+  each end in `Ok`, `Err`, `Some` or `None`; it was `SPX-T258`. `fmt` prints
+  the selecting `match` and the plain `if`. See
+  [Pattern Sugar](docs/PATTERN-SUGAR-V1.md) (#3018).
+- A statement `match` may put a value arm before a block arm that ends in a
+  statement `if`, a loop or another statement `match`, and may match string
+  literals; both were `SPX-P203`.
+
 ## Statement `match` and Copy classes (2026-12-23)
 
 - A `match` that begins a statement may have arms without a value:
@@ -237,6 +262,13 @@
   ends a write over its budget with `semaprax.command-output.v1` code 1 and
   releases its values; the loader threw a plain error. Its texts may grow past
   64 KiB, to 16 MiB each.
+
+## Plain `match` on an owned `Option` or `Result` (2026-12-23)
+
+- `match load(n) { Ok(v) => v, Err(e) => 0, }` and `if let Ok(v) = load(n)` are
+  `match own` when the file declares the value as owned. They gave three errors
+  without help. Where the file cannot decide, one `SPX-O111` writes the accepted
+  `match` ([rules](docs/PATTERN-SUGAR-V1.md#rules), #3015).
 
 ## Minimum age for dependencies (2026-12-23)
 

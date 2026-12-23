@@ -12,6 +12,7 @@ admits. Canonical text prints the explicit form.
 | `loop { body }` | `while true { body }` |
 | `if let P = v { a } else { b }` | `match v { P => { a }, _ => { b }, }` |
 | statement `match v { P => { a; }, Q => x += 1, R => (), }` | `match v { P => { a; 0 }, Q => { x = x + 1; 0 }, R => 0, };` |
+| `match v { P => Ok(a), _ => Err("no"), }` where `Result<i64, string>` is declared | a selecting `match` and a plain `if` that builds the value |
 | pattern `a..=b`, `a..b` | a fresh binding guarded by both bounds |
 | `0xff`, `0o17`, `0b1010`, `1_000` | the decimal integer, with the same suffixes |
 
@@ -37,11 +38,19 @@ admits. Canonical text prints the explicit form.
   left-to-right evaluation are those of the value `match`, which is the
   canonical form. Such a `match` has no value: as the last item of a block
   that needs one, bound with `let`, or continued by an operator it keeps
-  `SPX-P203`, and an assignment arm of a bound `match` keeps `SPX-P201`. Two
-  shapes are refused with `SPX-P203` and a help that names the fix: a value
-  arm written before a block arm whose last item is a statement `if`, a loop
-  or another statement `match` when no arm ends in `;`, and a `match` on
-  string literals, which is an `if` chain.
+  `SPX-P203`, and an assignment arm of a bound `match` keeps `SPX-P201`. A
+  `match` on string literals with such arms is the discarded `if` chain.
+- A by-value `match` or `if let` may build `Option<string>` or a `Result`
+  that carries `string` where a function result or `let name: T` declares the
+  type and every arm ends in `Some`, `None`, `Ok` or `Err`, also after
+  statements in a block arm. It becomes
+  `let _if1 = v; let _if2 = match _if1 { P => 0, _ => 1, };` and
+  `if _if2 == 0 { Ok(match _if1 { P => a, _ => 0, }) } else { Err("no") }`:
+  the scrutinee and each guard run once, only the selected payload is
+  evaluated, and a named scrutinee is read in place. The other payload types
+  are `i64`, `bool`, `usize` and `u8`. An arm that ends in anything else, such
+  as a nested `if`, keeps `SPX-T258`. `match own` and `match borrow` are
+  untouched.
 - An operator after a value `if let` continues it, as after a value `if`.
 - `if let None = v` names the empty case unless the file declares its own `None`.
 - `if let` and a plain `match` consume an owned `Option` or `Result` such as
@@ -59,5 +68,5 @@ admits. Canonical text prints the explicit form.
 - `while let` is not admitted. Write
   `loop { if let Some(v) = next(x) { … } else { break; } }`.
 
-The owning gates are `language::pattern_sugar`, `language::owned_match` and, for
-the statement `match`, `language::statement_match`.
+The owning gates are `language::pattern_sugar`, `language::owned_match` and,
+for the statement `match`, `language::statement_match`.

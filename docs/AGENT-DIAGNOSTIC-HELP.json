@@ -4,8 +4,8 @@
       "code": "SPX-B103",
       "rows": [
         {
-          "fix": "The message names the missing profile. Standard input: semaprax new <dir> --template stdin-stream-text, or a test with @given_stdin(\"text\")",
-          "wrote": "native backend refuses a verified file, e.g. stdin_read in a single file"
+          "fix": "A backend limit, not a source error: the message names the shape or the missing profile. Network and provider I/O need a Project profile: help language detail:io",
+          "wrote": "native backend refuses a verified file"
         }
       ]
     },
@@ -414,8 +414,8 @@
       "code": "SPX-T218",
       "rows": [
         {
-          "fix": "Result-only, main matches. With strings: take borrow str parameters, match each Result, or apply `?` in a helper that receives only the Results",
-          "wrote": "f()? in main; `?` in a function that owns a string parameter or binding"
+          "fix": "Result-only, main matches. With strings: apply `?` before creating the owned value, take borrow str parameters, or match each Result",
+          "wrote": "f()? in main; `?` while an owned string made earlier or passed in is live"
         }
       ]
     },

@@ -354,6 +354,8 @@ impl<W: Write> Server<W> {
                 self.notify("textDocument/publishDiagnostics", params)?;
             }
         }
+        // Every diagnostic is a JSON row now, so none may keep a location.
+        debug_assert_eq!(semaprax::diagnostic::related::inspect(|kept| kept), 0);
         Ok(())
     }
 

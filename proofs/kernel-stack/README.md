@@ -116,7 +116,33 @@ The runtime depth-limit status
 is outside the arithmetic theorem and fails admission.
 The model lowers every call to a call. The compiler now lowers a
 [direct self tail call](../../docs/SELF-TAIL-CALLS-V1.md) to a loop,
-so replay refuses such a module.
+so replay refuses such a module. The next section covers the source meaning
+of that loop.
+
+## Self tail calls
+
+[SelfTail](SelfTail.lean) models the loop that replaces a direct self tail
+call. `selfTail` states, for every Kernel-0 program, function, argument list
+and finite result, that the loop has the result exactly when the ordinary
+function body has it. The result is a value or the first arithmetic fault.
+`selfTailCall` carries this to a call expression. `assign_simultaneous` proves
+that popping the evaluated arguments into the parameters, last one first, sets
+all parameters at once.
+
+This file is a theorem about the model. It does not read a Wasm or C file, and
+replay still refuses a module with such a call. It covers `i64` and `bool`
+without `requires`, `match` and `return`, and says nothing about depth limits
+or endless loops. The file is not part of the replay receipts. Check it alone:
+
+```sh
+cat proofs/kernel0-lean/Kernel0.lean proofs/wasm-arithmetic/Host.lean \
+  proofs/kernel-stack/Eval.lean proofs/kernel-stack/SelfTail.lean \
+  > "$SCRATCH/SelfTail.lean"
+"$LEAN" -j1 "$SCRATCH/SelfTail.lean"
+```
+
+The last three lines must name no axiom except `propext`, `Quot.sound` and
+`Classical.choice`.
 
 The unranked simulation assumes a finite derivation. It gives no
 termination guarantee for arbitrary recursive programs, no equivalence

@@ -106,6 +106,9 @@ Sources: [AILANG](../../docs/AILANG-SEVENTH-REVIEW.md),
   about 340 ms, process start excluded.
   Fixed after this measurement for programs without vectors, bytes or records:
   `nested_loops` takes 0.47 seconds and `recursion` 0.33.
+  Changed later and not measured yet: the web host copies the elements around a
+  read into the module's memory, so `byte_scan` and `vector_sum` no longer make
+  one call for each element. Programs with byte data but no text still do.
 - **The interpreter copies text on append.** `string_concat` copies its input
   and then builds the joined text. Going from 300,000 to 600,000 appends raised
   the time from 5.5 to 26.6 seconds.

@@ -167,6 +167,8 @@ mod owned_bounded_box_v1;
 mod owned_bounded_vec_v1;
 #[path = "language/owned_byte_buffer_v1.rs"]
 mod owned_byte_buffer_v1;
+#[path = "language/owned_match.rs"]
+mod owned_match;
 #[path = "language/owned_prelude_strings.rs"]
 mod owned_prelude_strings;
 #[path = "language/owned_record_outcomes.rs"]
@@ -313,6 +315,8 @@ mod stream_text_command;
 mod owned_string_records_v1;
 #[path = "language/string_operand_reads.rs"]
 mod string_operand_reads;
+#[path = "language/wasm_read_windows.rs"]
+mod wasm_read_windows;
 #[path = "language/string_ordering.rs"]
 mod string_ordering;
 

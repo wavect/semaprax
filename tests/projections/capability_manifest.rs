@@ -186,6 +186,85 @@ fn main() -> i64 { 7 }
     assert!(capability_manifest::verify_envelope(&tampered).is_err());
 }
 
+/// The payload of the manifest of a module that permits and uses `effects`.
+fn declared_payload(effects: &str) -> serde_json::Value {
+    let path = write_temp(&format!(
+        "module app.effects;\n\npermit {{ {effects} }}\n\n@id(\"app.main\")\nfn main() -> i64 uses {{ {effects} }} {{ 7 }}\n"
+    ));
+    let options = CapabilityManifestOptions::default();
+    let envelope = capability_manifest::generate(&path, &options).expect("envelope");
+    capability_manifest::verify_envelope(&envelope).expect("verified");
+    let value: serde_json::Value = serde_json::from_str(&envelope).expect("JSON");
+    value["payload"].clone()
+}
+
+#[test]
+fn every_language_effect_has_a_row_with_its_status_on_each_target() {
+    let (provided, bound, none) = ("provided", "host_bound", "unsupported");
+    let rows = [
+        ("clock.read", [provided, provided, bound]),
+        ("fs.read", [provided, provided, bound]),
+        ("fs.write", [bound, bound, bound]),
+        ("network.accept", [bound, none, none]),
+        ("network.connect", [bound, provided, bound]),
+        ("network.http", [bound, provided, bound]),
+        ("network.listen", [bound, none, none]),
+        ("network.read", [bound, provided, bound]),
+        ("network.tls", [bound, none, none]),
+        ("network.write", [bound, provided, bound]),
+        ("process.args.read", [provided, provided, bound]),
+        ("process.environment.read", [bound, bound, bound]),
+        ("process.execute", [bound, bound, bound]),
+        ("process.stderr.write", [provided, provided, bound]),
+        ("process.stdin.read", [provided, provided, bound]),
+        ("process.stdout.write", [provided, provided, bound]),
+    ];
+    let effects = rows.map(|(effect, _)| effect).join(", ");
+    let expected: Vec<_> = rows
+        .iter()
+        .map(|(effect, [interpreter, native, wasm])| {
+            serde_json::json!({"effect": effect, "targets":
+                {"interpreter": interpreter, "native": native, "wasm": wasm}})
+        })
+        .collect();
+    assert_eq!(
+        declared_payload(&effects)["language_effects"],
+        serde_json::Value::Array(expected)
+    );
+}
+
+#[test]
+fn language_effects_name_their_domain_and_other_tokens_have_no_row() {
+    let files = declared_payload("fs.read");
+    assert_eq!(files["ambient_authority"]["filesystem"], "declared");
+    assert_eq!(files["ambient_authority"]["process"], "none");
+    let clock = declared_payload("clock.read");
+    let ambient = clock["ambient_authority"].as_object().unwrap();
+    assert!(ambient.values().all(|state| state == "none"));
+    assert!(declared_payload("filesystem.read")
+        .get("language_effects")
+        .is_none());
+}
+
+#[test]
+fn a_changed_or_missing_language_effect_row_fails_replay() {
+    let path = write_temp(DECLARED_SOURCE);
+    let options = CapabilityManifestOptions::default();
+    let envelope = capability_manifest::generate(&path, &options).expect("envelope");
+    let row = "\"language_effects\":[{\"effect\":\"network.read\",\"targets\":\
+{\"interpreter\":\"host_bound\",\"native\":\"provided\",\"wasm\":\"host_bound\"}}],";
+    assert!(envelope.contains(row), "{envelope}");
+    let forged = [
+        envelope.replace(row, ""),
+        envelope.replace("\"wasm\":\"host_bound\"", "\"wasm\":\"provided\""),
+    ];
+    for forged in forged {
+        let error = capability_manifest::verify_envelope(&remint_digest(&forged))
+            .expect_err("a forged row must fail replay");
+        assert_eq!(error.code, "SPX-K204");
+    }
+}
+
 #[test]
 fn source_drift_after_generation_is_detected_via_the_source_binding() {
     let path = write_temp(DECLARED_SOURCE);

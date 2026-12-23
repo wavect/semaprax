@@ -20,10 +20,15 @@
 //!
 //! Hidden names are minted in source order, the order the canonical text mints
 //! them in. Whether a value arm is discarded must therefore be known when it is
-//! parsed: the arms are scanned first for one that is an assignment, `()`, `{}`
-//! or a block ending in `;`. A block arm that ends in a statement `if`, a loop
-//! or another statement `match` is found only by parsing it, so a value arm
+//! parsed: the arms are scanned first, as tokens, for one that is an
+//! assignment, `()`, or a block that is empty or whose last item is a
+//! statement (one ending in `;`, a loop, a statement `if`, or another `match`
+//! with such an arm). The scan claims no block that has a value. Where it
+//! cannot settle a block that parsing then finds valueless, a value arm
 //! written before it is refused with the block spelling that settles it.
+//!
+//! A `match` on string literals is an `if` chain; with an arm without a value
+//! it is discarded like the value chain followed by `;`, its canonical form.
 
 use crate::ast::{Expr, ExprKind, LetSyntax, Span, Statement};
 use crate::diagnostic::Diagnostic;
@@ -32,7 +37,6 @@ use crate::lexer::TokenKind;
 use super::Parser;
 
 const VALUE_HELP: &str = "a `match` with an arm that ends without a value is a statement: it yields nothing. Give every arm a value, `Some(n) => { total += n; total },`, or end the block with a value after the `match`";
-const TEXT_HELP: &str = "a `match` on string literals needs a value in every arm; for arms that only act, write `if name == \"a\" { ... } else if name == \"b\" { ... } else { ... }`";
 const EARLIER_VALUE_HELP: &str = "an earlier arm of this `match` yields a value and this arm yields none; write the earlier arm as a block that ends in `;`, as in `Some(n) => { record(n); },`";
 
 /// What a block knows about the `match` item it is parsing.
@@ -105,17 +109,6 @@ impl Parser {
             )
             .at_path(&self.path)
             .with_help(VALUE_HELP));
-        }
-        if !matches!(value.kind, ExprKind::Match { .. }) {
-            // A `match` on string literals is an `if` chain, which has its own
-            // statement form.
-            return Err(Diagnostic::error(
-                "SPX-P203",
-                "block requires a final value expression",
-                value.span,
-            )
-            .at_path(&self.path)
-            .with_help(TEXT_HELP));
         }
         if self.at(&TokenKind::Semicolon) {
             return Ok(Err(value));
@@ -219,7 +212,8 @@ impl Parser {
         let retained = |value: &Expr| {
             matches!(value.kind, ExprKind::Int(_)) || crate::ast::has_no_normal_completion(value)
         };
-        if retained(&value) || matches!(&value.kind, ExprKind::Block { tail, .. } if retained(&**tail))
+        if retained(&value)
+            || matches!(&value.kind, ExprKind::Block { tail, .. } if retained(&**tail))
         {
             return Ok(value);
         }
@@ -246,24 +240,26 @@ impl Parser {
     }
 
     /// Whether an arm from the cursor on, which stands after the first `=>`,
-    /// is an assignment, `()`, `{}` or a block that ends in `;` without
-    /// leaving the function or loop.
+    /// ends without a value.
     fn valueless_arm_follows(&mut self) -> bool {
-        let first = self.cursor;
+        self.valueless_arm_from(self.cursor)
+    }
+
+    /// Whether an arm of the arms that begin at `first`, the token after a
+    /// `=>`, is an assignment, `()` or a block arm without a value. Read from
+    /// the tokens alone: `false` where they do not settle it.
+    fn valueless_arm_from(&mut self, first: usize) -> bool {
         let mut index = first;
         let mut depth = 0usize;
         let mut arm = true;
-        let mut found = false;
         while index < self.tokens.len() {
-            if arm && depth == 0 {
-                self.cursor = index;
-                if self.at_unit_literal(index)
-                    || self.at_assign_statement()
-                    || self.valueless_block_at(index)
-                {
-                    found = true;
-                    break;
-                }
+            if arm
+                && depth == 0
+                && (self.at_unit_literal(index)
+                    || self.assignment_at(index)
+                    || self.valueless_block_arm(index))
+            {
+                return true;
             }
             arm = false;
             match self.tokens[index].kind {
@@ -280,65 +276,197 @@ impl Parser {
             }
             index += 1;
         }
-        self.cursor = first;
-        found
+        false
     }
 
-    /// Whether the `{` at `open` begins a block arm that is empty or whose
-    /// last statement ends in `;` and is no `return`, `break` or `continue`.
-    fn valueless_block_at(&self, open: usize) -> bool {
-        let kind = |index: usize| self.tokens.get(index).map(|token| &token.kind);
-        if kind(open) != Some(&TokenKind::LBrace) {
-            return false;
+    fn assignment_at(&mut self, index: usize) -> bool {
+        let cursor = std::mem::replace(&mut self.cursor, index);
+        let assignment = self.at_assign_statement();
+        self.cursor = cursor;
+        assignment
+    }
+
+    fn kind_at(&self, index: usize) -> Option<&TokenKind> {
+        self.tokens.get(index).map(|token| &token.kind)
+    }
+
+    fn word_at(&self, index: usize) -> &str {
+        match self.kind_at(index) {
+            Some(TokenKind::Ident(word)) => word.as_str(),
+            _ => "",
         }
+    }
+
+    /// The bracket that closes the one at `open`.
+    fn closing_bracket(&self, open: usize) -> Option<usize> {
         let mut depth = 0usize;
-        let mut close = open;
+        let mut index = open;
         loop {
-            match kind(close) {
-                Some(TokenKind::LParen | TokenKind::LBracket | TokenKind::LBrace) => depth += 1,
-                Some(TokenKind::RParen | TokenKind::RBracket | TokenKind::RBrace) => {
+            match self.kind_at(index)? {
+                TokenKind::LParen | TokenKind::LBracket | TokenKind::LBrace => depth += 1,
+                TokenKind::RParen | TokenKind::RBracket | TokenKind::RBrace => {
                     depth = depth.saturating_sub(1);
                     if depth == 0 {
-                        break;
+                        return Some(index);
                     }
                 }
-                None | Some(TokenKind::Eof) => return false,
-                Some(_) => {}
+                TokenKind::Eof => return None,
+                _ => {}
             }
-            close += 1;
+            index += 1;
         }
-        if kind(close) != Some(&TokenKind::RBrace) || kind(close + 1) != Some(&TokenKind::Comma) {
+    }
+
+    /// The first `{` from `index` on that stands in no other bracket.
+    fn next_open_brace(&self, mut index: usize, limit: usize) -> Option<usize> {
+        while index < limit {
+            match self.kind_at(index)? {
+                TokenKind::LBrace => return Some(index),
+                TokenKind::LParen | TokenKind::LBracket => index = self.closing_bracket(index)?,
+                _ => {}
+            }
+            index += 1;
+        }
+        None
+    }
+
+    /// Whether the `{` at `open` begins a block arm, one its `,` follows, that
+    /// ends without a value.
+    fn valueless_block_arm(&mut self, open: usize) -> bool {
+        self.kind_at(open) == Some(&TokenKind::LBrace)
+            && self.closing_bracket(open).is_some_and(|close| {
+                self.kind_at(close + 1) == Some(&TokenKind::Comma) && self.valueless_block(open)
+            })
+    }
+
+    /// Whether the block at `open` is empty or its last item is a statement:
+    /// one that ends in `;` and is no `return`, `break` or `continue`, a loop,
+    /// a statement `if`, or a `match` with an arm without a value. `false`
+    /// where the tokens do not settle it; no block that has a value is `true`.
+    fn valueless_block(&mut self, open: usize) -> bool {
+        let Some(close) = self.closing_bracket(open) else {
             return false;
-        }
-        if close == open + 1 {
-            return true;
-        }
-        if kind(close - 1) != Some(&TokenKind::Semicolon) {
-            return false;
-        }
-        // The last statement, read backwards from its `;`.
-        let mut depth = 0usize;
-        let mut index = close - 2;
-        while index > open {
-            match &self.tokens[index].kind {
-                TokenKind::RParen | TokenKind::RBracket | TokenKind::RBrace => depth += 1,
-                TokenKind::LParen | TokenKind::LBracket | TokenKind::LBrace => {
-                    if depth == 0 {
-                        break;
+        };
+        let mut item = open + 1;
+        while item < close {
+            let mut index = item;
+            match self.word_at(item) {
+                "return" | "break" | "continue" => return false,
+                "while" | "for" | "loop" | "if" | "match" => {
+                    let Some((end, statement)) = self.braced_item(item, close) else {
+                        return false;
+                    };
+                    if end >= close {
+                        return statement;
                     }
-                    depth -= 1;
-                }
-                TokenKind::Semicolon if depth == 0 => break,
-                TokenKind::Ident(word)
-                    if depth == 0 && matches!(word.as_str(), "return" | "break" | "continue") =>
-                {
-                    return false;
+                    if self.kind_at(end) == Some(&TokenKind::Semicolon) {
+                        item = end + 1;
+                        continue;
+                    }
+                    if statement {
+                        item = end;
+                        continue;
+                    }
+                    // A value that an operator may continue.
+                    index = end;
                 }
                 _ => {}
             }
-            index -= 1;
+            // An item that ends at the next `;` of this block.
+            let mut depth = 0usize;
+            loop {
+                if index >= close {
+                    return false;
+                }
+                match &self.tokens[index].kind {
+                    TokenKind::LParen | TokenKind::LBracket | TokenKind::LBrace => depth += 1,
+                    TokenKind::RParen | TokenKind::RBracket | TokenKind::RBrace => {
+                        depth = depth.saturating_sub(1);
+                    }
+                    TokenKind::Semicolon if depth == 0 => break,
+                    TokenKind::Ident(word)
+                        if depth == 0
+                            && matches!(word.as_str(), "return" | "break" | "continue") =>
+                    {
+                        return false;
+                    }
+                    _ => {}
+                }
+                index += 1;
+            }
+            item = index + 1;
         }
         true
+    }
+
+    /// The token after the loop, `if` chain or `match` whose keyword is at
+    /// `start`, and whether it is a statement.
+    fn braced_item(&mut self, start: usize, limit: usize) -> Option<(usize, bool)> {
+        match self.word_at(start) {
+            "if" => {
+                let mut cursor = start + 1;
+                let mut statement = false;
+                loop {
+                    if self.word_at(cursor) == "let" {
+                        // The pattern of `if let` may hold braces.
+                        while self.kind_at(cursor)? != &TokenKind::Eq {
+                            cursor = match self.kind_at(cursor)? {
+                                TokenKind::LParen | TokenKind::LBracket | TokenKind::LBrace => {
+                                    self.closing_bracket(cursor)? + 1
+                                }
+                                TokenKind::Eof => return None,
+                                _ => cursor + 1,
+                            };
+                            if cursor >= limit {
+                                return None;
+                            }
+                        }
+                    }
+                    let open = self.next_open_brace(cursor, limit)?;
+                    statement |= self.valueless_block(open);
+                    cursor = self.closing_bracket(open)? + 1;
+                    if self.word_at(cursor) != "else" {
+                        // Without a final `else` it yields nothing.
+                        return Some((cursor, true));
+                    }
+                    cursor += 1;
+                    if self.word_at(cursor) == "if" {
+                        cursor += 1;
+                        continue;
+                    }
+                    if self.kind_at(cursor) != Some(&TokenKind::LBrace) {
+                        return None;
+                    }
+                    statement |= self.valueless_block(cursor);
+                    return Some((self.closing_bracket(cursor)? + 1, statement));
+                }
+            }
+            "match" => {
+                let open = self.next_open_brace(start + 1, limit)?;
+                let close = self.closing_bracket(open)?;
+                // The first arm's value stands after the first `=>`.
+                let mut first = open + 1;
+                let mut depth = 0usize;
+                while first < close {
+                    match self.tokens[first].kind {
+                        TokenKind::LParen | TokenKind::LBracket | TokenKind::LBrace => depth += 1,
+                        TokenKind::RParen | TokenKind::RBracket | TokenKind::RBrace => {
+                            depth = depth.saturating_sub(1);
+                        }
+                        TokenKind::FatArrow if depth == 0 => break,
+                        _ => {}
+                    }
+                    first += 1;
+                }
+                let statement = first < close && self.valueless_arm_from(first + 1);
+                Some((close + 1, statement))
+            }
+            "loop" if self.kind_at(start + 1) != Some(&TokenKind::LBrace) => None,
+            _ => {
+                let open = self.next_open_brace(start + 1, limit)?;
+                Some((self.closing_bracket(open)? + 1, true))
+            }
+        }
     }
 }
 

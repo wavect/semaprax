@@ -30,9 +30,9 @@ mod text_methods;
 pub(super) const PROJECT_IMPORTS_HELP: &str = "this module imports other modules, so check it \
                                               through the project that owns it: `semaprax check \
                                               <project-dir>` or its `semaprax.toml`";
-/// `?` beside an owned text, and a float handed to `string_format`.
-pub(super) const LIVE_OWNER_TRY_HELP: &str = "take the text as `borrow str` parameters, or `match` each Result; `?` works in a function that owns no `string`";
-pub(super) const FORMAT_VALUE_HELP: &str = "format a float through integers: `let tenths = i64_from_f64(x * 10.0);` then `string_format(\"{}.{}\", tenths / 10, tenths % 10)`; convert other values with their `string_from_…` function";
+/// `?` beside an owned text, and a value `string_format` does not take.
+pub(super) const LIVE_OWNER_TRY_HELP: &str = "apply `?` before the owned value is created, take the text as `borrow str` parameters, or `match` each Result";
+pub(super) const FORMAT_VALUE_HELP: &str = "convert the value to text first, as in `string_from_char(c)`, and pass that `string`";
 pub(super) const LIBRARY_MODULE_HELP: &str = "a module without `fn main() -> i64` is a library \
                                              module: check it through the project that owns it with \
                                              `semaprax check <project-dir>`, or add `main` to run \

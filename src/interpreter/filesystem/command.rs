@@ -118,6 +118,7 @@ pub(crate) fn evaluate_profile(
         stdin_consumed: false,
         clock_ms: None,
         hosted_budget: None,
+        calls: None,
     };
     let mut evaluator = Evaluator {
         admitted: FunctionLookup::Borrowed(&admitted),
@@ -130,7 +131,6 @@ pub(crate) fn evaluate_profile(
         partition: None,
         fused: Default::default(),
         box_live_allocations: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
-        live_vectors: Default::default(),
         utf8_materialization_budget: Utf8MaterializationBudget::UnlimitedLegacy,
         stdout_transcript: Some(Vec::new()),
         stderr_transcript: Some(Vec::new()),

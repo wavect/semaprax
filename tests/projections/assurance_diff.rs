@@ -1,4 +1,4 @@
-//! `semaprax assurance-diff` contract clause reporting (#2919): spawns the real
+//! `semaprax assurance-diff` contract clause (#2919) and effect call (#3016) reporting: spawns the real
 //! binary over two sources and reads its `semaprax.assurance-policy-delta.v2`.
 
 use std::process::Command;
@@ -256,4 +256,80 @@ fn identical_reformatted_and_renamed_sources_are_silent() {
     assert_eq!(function["base_name"], "add");
     assert_eq!(function["candidate_name"], "sum");
     assert_eq!(function["function"], "kept");
+}
+
+fn print(channel: &str, text: &str) -> String {
+    format!(
+        "    let {text} = \"{text}\";\n    \
+         let {text}_size = {channel}_append(str_as_bytes(string_as_str({text})));\n"
+    )
+}
+
+fn greeting(body: &str) -> String {
+    let effects = "process.stderr.write, process.stdout.write";
+    format!(
+        "module d.a;\n\npermit {{ {effects} }}\n\n\
+         @id(\"say\")\nfn say(first: bool) -> i64\n    uses {{ {effects} }}\n{{\n\
+         {body}    0\n}}\n\n@id(\"main\")\nfn main() -> i64 {{ 0 }}\n"
+    )
+}
+
+#[test]
+fn effects_and_effect_calls_are_reported_per_function_without_failing() {
+    let once = greeting(&print("stdout", "one"));
+    let twice = greeting(&(print("stdout", "one") + &print("stdout", "two")));
+    let row = |added: Value, removed: Value| {
+        json!({
+            "base_name": "say",
+            "candidate_name": "say",
+            "function": "kept",
+            "stable_id": "say",
+            "effects": { "added": [], "removed": [] },
+            "calls": { "added": added, "removed": removed, "reordered": false },
+        })
+    };
+    let one = json!([{ "call": "stdout_write", "count": 1 }]);
+    for (base, candidate, expected) in [
+        (&once, &twice, row(one.clone(), json!([]))),
+        (&twice, &once, row(json!([]), one.clone())),
+    ] {
+        for profile in STRICT {
+            let report = diff(base, candidate, profile);
+            assert_eq!(report["ci_status"], "pass", "{report}");
+            assert_eq!(report["effects"]["functions"], json!([expected]));
+        }
+    }
+    let other_text = greeting(&print("stdout", "other"));
+    let same = diff(&once, &other_text, "report-only");
+    assert_eq!(same["effects"]["functions"], json!([]));
+
+    // `loud` gains two effects and a call of a function that declares them.
+    let caller = |uses: &str, value: &str| {
+        format!("{once}\n@id(\"loud\")\nfn loud() -> i64\n{uses}{{\n    {value}\n}}\n")
+    };
+    let uses = "    uses { process.stderr.write, process.stdout.write }\n";
+    let report = diff(&caller("", "0"), &caller(uses, "say(true)"), "report-only");
+    let loud = &report["effects"]["functions"][0];
+    assert_eq!(loud["stable_id"], "loud", "{report}");
+    assert_eq!(
+        loud["effects"]["added"],
+        json!(["process.stderr.write", "process.stdout.write"])
+    );
+    assert_eq!(
+        loud["calls"]["added"],
+        json!([{ "call": "@say", "count": 1 }])
+    );
+    assert_eq!(report["effects"]["counts"]["added_calls"], 1);
+}
+
+#[test]
+fn the_same_effect_calls_in_another_order_are_reported() {
+    let (out, err) = (print("stdout", "one"), print("stderr", "two"));
+    let base = greeting(&format!("{out}{err}"));
+    let candidate = greeting(&format!("{err}{out}"));
+    let report = diff(&base, &candidate, "report-only");
+    assert_eq!(
+        report["effects"]["functions"][0]["calls"],
+        json!({ "added": [], "removed": [], "reordered": true })
+    );
 }

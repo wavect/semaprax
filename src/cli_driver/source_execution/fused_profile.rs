@@ -61,9 +61,10 @@ pub(super) fn run(path: &Path, options: &cli::execution::ExecutionOptions) -> Re
                 options.json,
             )
         })?;
+        // A language failure is status 1 on every `run` route.
         match child_result_code(&status) {
             0 => Ok(()),
-            code => Err(code),
+            code => Err(super::native_fault::run_status(code)),
         }
     })();
     // Cleanup never replaces a selected child status. No refused program gains

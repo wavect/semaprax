@@ -279,12 +279,17 @@ fn prepare_profile(
             "Public Useful Data Export v1 does not admit permits or interfaces",
         ));
     }
-    if !program.function_templates.is_empty() || !program.function_instances.is_empty() {
+    // Only the stdout transcript profiles take generic functions.
+    if !host_output
+        && (!program.function_templates.is_empty() || !program.function_instances.is_empty())
+    {
         return Err(admission(
             "Public Useful Data Export v1 does not admit generic functions",
         ));
     }
-    if program.functions.is_empty() || program.functions.len() > MAX_FUNCTIONS {
+    if program.functions.is_empty()
+        || program.functions.len() + program.function_instances.len() > MAX_FUNCTIONS
+    {
         return Err(capacity(format!(
             "Public Useful Data Export v1 admits 1..={MAX_FUNCTIONS} functions"
         )));
@@ -343,7 +348,21 @@ fn prepare_profile(
         )?;
         callees.sort();
         callees.dedup();
-        call_graph.insert(function.id.clone(), callees);
+        call_graph.insert(function.id.as_str().to_owned(), callees);
+    }
+    for instance in &program.function_instances {
+        let mut callees = Vec::new();
+        validate_function(
+            program,
+            &instance.function,
+            &functions,
+            &mut callees,
+            host_output,
+            None,
+        )?;
+        callees.sort();
+        callees.dedup();
+        call_graph.insert(instance.id.as_str().to_owned(), callees);
     }
     reject_call_cycles(&call_graph)?;
 
@@ -415,7 +434,7 @@ fn validate_function(
     program: &ResolvedProgram,
     function: &ResolvedFunction,
     functions: &BTreeMap<&str, &ResolvedFunction>,
-    callees: &mut Vec<DeclarationId>,
+    callees: &mut Vec<String>,
     host_output: bool,
     stdout_external_roots: Option<&BTreeSet<ValueId>>,
 ) -> Result<(), Diagnostic> {
@@ -486,14 +505,25 @@ fn validate_function(
                 instance,
                 args,
             } => {
-                if instance.is_some() || !type_arguments.is_empty() {
+                let target = match instance {
+                    Some(instance) => crate::command_profile::instance_target(
+                        program,
+                        callee,
+                        type_arguments,
+                        instance,
+                    ),
+                    None => None,
+                };
+                if target.is_none() && (instance.is_some() || !type_arguments.is_empty()) {
                     return Err(admission(format!(
-                        "Public Useful Data Export v1 function `{}` reaches a generic call",
+                        "Public Useful Data Export v1 function `{}` reaches an unavailable generic call",
                         function.id
                     )));
                 }
                 pending.extend(args);
-                if host_output && crate::host_io_ops::by_id(callee.as_str()).is_some() {
+                if let Some(target) = target {
+                    callees.push(target);
+                } else if host_output && crate::host_io_ops::by_id(callee.as_str()).is_some() {
                     let roots = stdout_external_roots.ok_or_else(|| {
                         admission(format!(
                             "Public Useful Data Export v1 function `{}` may write stdout only from the selected command boundary",
@@ -511,7 +541,7 @@ fn validate_function(
                             function.id
                         )));
                     }
-                    callees.push(callee.clone());
+                    callees.push(callee.as_str().to_owned());
                 }
             }
             ResolvedExprKind::Unary { value, .. } => pending.push(value),
@@ -685,19 +715,17 @@ fn require_explicit(
     Ok(())
 }
 
-fn reject_call_cycles(
-    call_graph: &BTreeMap<DeclarationId, Vec<DeclarationId>>,
-) -> Result<(), Diagnostic> {
+fn reject_call_cycles(call_graph: &BTreeMap<String, Vec<String>>) -> Result<(), Diagnostic> {
     fn visit(
-        id: &DeclarationId,
-        call_graph: &BTreeMap<DeclarationId, Vec<DeclarationId>>,
-        active: &mut BTreeSet<DeclarationId>,
-        complete: &mut BTreeSet<DeclarationId>,
+        id: &str,
+        call_graph: &BTreeMap<String, Vec<String>>,
+        active: &mut BTreeSet<String>,
+        complete: &mut BTreeSet<String>,
     ) -> Result<(), Diagnostic> {
         if complete.contains(id) {
             return Ok(());
         }
-        if !active.insert(id.clone()) {
+        if !active.insert(id.to_owned()) {
             return Err(admission(format!(
                 "Public Useful Data Export v1 reaches a recursive call cycle at `{id}`"
             )));
@@ -708,7 +736,7 @@ fn reject_call_cycles(
             }
         }
         active.remove(id);
-        complete.insert(id.clone());
+        complete.insert(id.to_owned());
         Ok(())
     }
 

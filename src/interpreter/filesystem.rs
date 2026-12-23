@@ -69,6 +69,10 @@ impl Evaluator<'_> {
         for argument in &call.args {
             values.push(self.evaluate(argument, environment, depth)?);
         }
+        if let [Value::BorrowedSlice(path), Value::Usize(length), ..] = values.as_slice() {
+            let path = prefix(path.bytes(), *length).unwrap_or_default();
+            self.note_host_call(ops::name(call.operation), Some(path));
+        }
         let state = self
             .command_input
             .as_mut()
@@ -208,6 +212,7 @@ impl Evaluator<'_> {
     /// bounds what a run reads, so it reserves no bytes. Absent authority is `AUTHORITY_DENIED`.
     pub(super) fn read_file_text(&mut self, path: &[u8]) -> Result<Vec<u8>, Flow> {
         let max = crate::string_ops::MAX_FILE_TEXT_BYTES;
+        self.note_host_call(crate::string_ops::FILE_READ_TEXT_NAME, Some(path));
         let state = self
             .command_input
             .as_mut()

@@ -212,6 +212,7 @@ pub(crate) fn evaluate_profile(
         stdin_consumed: false,
         clock_ms: None,
         hosted_budget: None,
+        calls: None,
     };
     let mut evaluator = Evaluator {
         admitted: FunctionLookup::Borrowed(&admitted),
@@ -225,7 +226,6 @@ pub(crate) fn evaluate_profile(
         partition: None,
         fused: Default::default(),
         box_live_allocations: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
-        live_vectors: Default::default(),
         utf8_materialization_budget: Utf8MaterializationBudget::UnlimitedLegacy,
         stdout_transcript: Some(Vec::new()),
         stderr_transcript: Some(Vec::new()),
@@ -351,6 +351,14 @@ impl Evaluator<'_> {
         } else {
             0
         };
+        self.note_host_call(crate::environment_ops::name(call.operation), None);
+        super::effect_trace::note(crate::command_io_ops::name(call.operation), || {
+            if crate::environment_ops::is_lookup(call.operation) {
+                vec![super::effect_trace::EffectOperand::Number(index as u64)]
+            } else {
+                Vec::new()
+            }
+        });
         let state = self
             .command_input
             .as_ref()

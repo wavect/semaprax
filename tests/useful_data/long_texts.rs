@@ -314,3 +314,33 @@ fn toolkit(source: &str, provider: &str) -> String {
     assert!(out.status.success(), "{out:?}\n{source}");
     String::from_utf8(out.stdout).unwrap()
 }
+
+/// A list of more than 8,192 items has the status of the other engines.
+#[test]
+fn a_web_package_names_the_list_limit() {
+    if !command_available("node") {
+        return;
+    }
+    let source = r#"module app.main;
+
+@id("app.row")
+fn row(size: i64, items: List<i64>) -> List<i64>
+{
+    if size == 0 { items } else { row(size - 1, list_cons(size, items)) }
+}
+
+@id("app.rows")
+fn rows(count: i64, items: List<i64>) -> List<i64>
+{
+    if count == 0 { items } else { rows(count - 1, row(128, items)) }
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    let items = rows(65, list_nil());
+    0
+}
+"#;
+    assert_eq!(web(source, "await call();"), "semaprax.runtime.v1/2\n");
+}

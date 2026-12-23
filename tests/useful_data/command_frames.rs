@@ -1,7 +1,8 @@
 //! Exercise the two emitted artifacts directly. No CLI interpreter preflight.
 use crate::{backend_tools, piped_command, temp_dir::TempDir};
 use semaprax::hosted_interpreter::{
-    CommandEffectLimits, EffectLimit, HostedCommandBudget, HostedPublicationPolicy,
+    execute_language_command_budgeted, BudgetFailureKind, CommandEffectLimits, EffectLimit,
+    HostedCommandBudget, HostedCommandInput, HostedPublicationPolicy,
 };
 use semaprax::{codegen, hir, parse, verify, wasm};
 use std::path::Path;
@@ -30,6 +31,114 @@ fn helper(view: borrow Slice<u8>) -> usize uses { process.stdout.write } { stdou
     let errors = verify::verify(&ast);
     assert!(errors.is_empty(), "{errors:?}");
     hir::resolve(&ast).unwrap()
+}
+
+const PICK_USIZE: &str = "semaprax.function-instance.v1:9:line.pick:1:5:usize";
+
+/// The echo command whose written lengths pass a generic call.
+fn generic_program() -> hir::ResolvedProgram {
+    let source = include_str!("../fixtures/command-policy/echo.spx")
+        .replace(
+            "stdout_append(view)",
+            "pick<usize>(stdout_append(view), 0usize, true)",
+        )
+        .replace(
+            "@id(\"line.run\")",
+            r#"@id("line.pick")
+fn pick<T>(first: T, second: T, take: bool) -> T { if take { first } else { second } }
+
+@id("line.run")"#,
+        );
+    let ast = parse(&source, Path::new("generic-frames.spx")).unwrap();
+    let errors = verify::verify(&ast);
+    assert!(errors.is_empty(), "{errors:?}");
+    hir::resolve(&ast).unwrap()
+}
+
+/// A generic function has no effects: arguments are charged to the caller, so
+/// a frame of an instance sees no operation of its own.
+fn instance_cases() -> Vec<(HostedCommandBudget, u8)> {
+    let budget = |minimum, maximum| {
+        let mut budget = HostedCommandBudget::default();
+        budget.functions.insert(
+            PICK_USIZE.into(),
+            CommandEffectLimits {
+                stdout_write: EffectLimit { minimum, maximum },
+                ..CommandEffectLimits::default()
+            },
+        );
+        budget
+    };
+    let mut both = budget(0, Some(0));
+    both.functions.insert(
+        ENTRY.into(),
+        CommandEffectLimits {
+            stdout_write: EffectLimit {
+                minimum: 0,
+                maximum: Some(1),
+            },
+            ..CommandEffectLimits::default()
+        },
+    );
+    vec![(budget(0, Some(0)), 0), (budget(1, None), 7), (both, 3)]
+}
+
+#[test]
+fn a_budget_names_one_generic_instance_on_the_interpreter() {
+    let p = generic_program();
+    let run = |budget| {
+        execute_language_command_budgeted(
+            &p,
+            ENTRY,
+            &HostedCommandInput {
+                arguments: Vec::new(),
+                stdin: b"ab".to_vec(),
+            },
+            10_000,
+            budget,
+        )
+    };
+    for (budget, code) in instance_cases() {
+        let result = run(budget).unwrap();
+        assert_eq!(result.completed, code == 0, "{result:?}");
+        let failure = result.budget.failure.as_ref();
+        match code {
+            0 => assert_eq!(result.command.stdout, b"abab"),
+            3 => assert_eq!(failure.unwrap().function.as_deref(), Some(ENTRY)),
+            _ => {
+                assert_eq!(failure.unwrap().function.as_deref(), Some(PICK_USIZE));
+                assert_eq!(failure.unwrap().kind, BudgetFailureKind::Minimum);
+                assert!(result.command.stdout.is_empty());
+            }
+        }
+    }
+    // The template and an instance that no call makes are no scope.
+    for (id, message) in [
+        ("line.pick", PICK_USIZE),
+        (
+            "semaprax.function-instance.v1:9:line.pick:1:4:bool",
+            "not an admitted",
+        ),
+    ] {
+        let mut budget = HostedCommandBudget::default();
+        budget
+            .functions
+            .insert(id.into(), CommandEffectLimits::default());
+        let error = run(budget.clone()).unwrap_err();
+        assert!(error[0].message.contains(message), "{error:?}");
+        assert!(
+            codegen::emit_hir_c_with_line_command_frames(&p, ENTRY, &budget, &RELEASE).is_err()
+        );
+        assert!(wasm::emit_line_command_frames(&p, ENTRY, &budget, &RELEASE).is_err());
+    }
+    // A forged instance under the named identity never runs.
+    let mut hostile = generic_program();
+    hostile.function_instances[0].type_arguments = vec![hir::ResolvedType::Bool];
+    let (budget, _) = instance_cases().remove(0);
+    let emitted = codegen::emit_hir_c_with_line_command_frames(&hostile, ENTRY, &budget, &RELEASE);
+    assert_eq!(emitted.unwrap_err().code, "SPX-H006");
+    let emitted = wasm::emit_line_command_frames(&hostile, ENTRY, &budget, &RELEASE);
+    assert_eq!(emitted.unwrap_err().code, "SPX-H006");
 }
 
 fn frame(parent: (u64, Option<u64>), child: (u64, Option<u64>)) -> HostedCommandBudget {
@@ -93,9 +202,13 @@ fn command_frames_native_standalone() {
     if !backend_tools::command_available("clang") {
         return;
     }
-    let p = program();
-    for (b, code) in cases() {
-        let c = codegen::emit_hir_c_with_line_command_frames(&p, ENTRY, &b, &RELEASE).unwrap();
+    native_cases(&program(), cases());
+    native_cases(&generic_program(), instance_cases());
+}
+
+fn native_cases(p: &hir::ResolvedProgram, cases: Vec<(HostedCommandBudget, u8)>) {
+    for (b, code) in cases {
+        let c = codegen::emit_hir_c_with_line_command_frames(p, ENTRY, &b, &RELEASE).unwrap();
         let scratch = TempDir::new("command-frames");
         let binary = scratch
             .path()
@@ -122,14 +235,18 @@ fn command_frames_wasm_standalone() {
     if !backend_tools::command_available("node") {
         return;
     }
-    let p = program();
+    wasm_cases(&program(), cases());
+    wasm_cases(&generic_program(), instance_cases());
+}
+
+fn wasm_cases(p: &hir::ResolvedProgram, cases: Vec<(HostedCommandBudget, u8)>) {
     // Observe the module's actual marker before the production host rejects it.
     // A trap or a host-side failure alone cannot satisfy the denial assertions.
     let runner=include_str!("../../src/cli_driver/source_execution/command_policy/policy_wasm.cjs")
         .replace("check(exports.__spx_command_budget_status_v1.value === 0);",
             "process.stderr.write(String(exports.__spx_command_budget_status_v1.value)); check(exports.__spx_command_budget_status_v1.value === 0);");
-    for (b, code) in cases() {
-        let module = wasm::emit_line_command_frames(&p, ENTRY, &b, &RELEASE).unwrap();
+    for (b, code) in cases {
+        let module = wasm::emit_line_command_frames(p, ENTRY, &b, &RELEASE).unwrap();
         for input in [b"ab".as_slice(), b""] {
             let meta = br#"["line.run",[]]"#;
             let mut frame = Vec::new();

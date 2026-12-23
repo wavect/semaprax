@@ -68,10 +68,8 @@ these invariants.
 
 Dynamic failures are sticky in domain `semaprax.vec.v1`: code 1 is push at
 full capacity, code 2 is get or set outside the initialized length, and code 3
-is an observable construction or reserve allocation failure. Code 3 is also the
-result of constructing a 65th vector while 64 are live in one run; the
-interpreter, native code and `semaprax test --target wasm` apply this bound, and
-generated Web packages do not. Cleanup cannot replace the selected status.
+is an observable construction or reserve allocation failure. Cleanup cannot
+replace the selected status.
 
 ## Length of the provisional result
 

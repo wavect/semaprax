@@ -59,11 +59,26 @@ interface Host permits {} {
     ));
     assert_rejected(&with_interface);
 
-    let generic = resolved(&source_with_unused_inventory(
-        r#"@id("unused.identity")
-fn identity<T>(value: T) -> T { value }"#,
-    ));
-    assert_rejected(&generic);
+    let source = SOURCE
+        .replace(
+            "@id(\"app.main\")",
+            "@id(\"app.same\")\nfn same<T>(value: T) -> T { value }\n\n@id(\"app.main\")",
+        )
+        .replace("written == 1usize", "same<usize>(written) == 1usize");
+    let generic = resolved(&source);
+    assert!(!emit_resolved_module_with_stdout_transcript(&generic)
+        .unwrap()
+        .is_empty());
+    let mut widened = generic.clone();
+    widened.function_instances[0]
+        .function
+        .effects
+        .push(crate::host_io_ops::STDOUT_WRITE_EFFECT.to_owned());
+    assert_rejected(&widened);
+    let mut absent = generic;
+    absent.function_instances.clear();
+    let refused = emit_resolved_module_with_stdout_transcript(&absent).unwrap_err();
+    assert_eq!(refused.code, "SPX-H006");
 
     let authored_type_inventories = [
         r#"@id("unused.record")

@@ -1,0 +1,145 @@
+//! `semaprax test <file> --against <file>` (docs/PROJECT-TEST-CASES-V1.md,
+//! "Compare two versions").
+use super::*;
+use serde_json::{json, Value};
+
+const HELLO: &str = "    let hello = \"hello \";\n    let greeted = stdout_append(str_as_bytes(string_as_str(hello)));\n";
+const ECHO: &str = "    let echoed = stdout_append(bytes_as_slice(input));\n";
+const ANN: &str = "app.test_ann";
+
+/// A program whose tests each run `greet` on the given standard input.
+fn source(body: &str, tests: &[(&str, &str)]) -> String {
+    let mut text = format!(
+        "module app.main;\n\npermit {{ process.stdin.read, process.stdout.write }}\n\n\
+         @id(\"app.main\")\nfn main() -> i64\n{{\n    0\n}}\n\n\
+         @id(\"app.greet\")\nfn greet() -> i64\n    \
+         uses {{ process.stdin.read, process.stdout.write }}\n{{\n    \
+         let input = stdin_read();\n{body}    0\n}}\n"
+    );
+    for (name, stdin) in tests {
+        text.push_str(&format!(
+            "\n@id(\"app.test_{name}\")\n@given_stdin(\"{stdin}\")\nfn test_{name}() -> i64\n    \
+             uses {{ process.stdin.read, process.stdout.write }}\n{{\n    greet()\n}}\n"
+        ));
+    }
+    text
+}
+
+fn against(before: &str, after: &str, more: &[&str]) -> (Option<i32>, String) {
+    let fixture = temp_dir::TempDir::new_canonical("effect-comparison");
+    std::fs::write(fixture.join("before.spx"), before).unwrap();
+    std::fs::write(fixture.join("after.spx"), after).unwrap();
+    let arguments = [&["test", "before.spx", "--against", "after.spx"], more].concat();
+    let output = cli(&fixture, &arguments);
+    let text = format!("{}{}", stdout(&output), stderr(&output));
+    (output.status.code(), text)
+}
+
+fn report(before: &str, after: &str, more: &[&str]) -> (Option<i32>, Value) {
+    let (code, text) = against(before, after, &[&["--json"], more].concat());
+    let report = serde_json::from_str(&text).unwrap_or_else(|error| panic!("{error}: {text}"));
+    (code, report)
+}
+
+#[test]
+fn effect_comparison_counts_agreeing_and_differing_cases_with_a_witness() {
+    let tests = [("ann", "Ann"), ("empty", "")];
+    let before = source(&format!("{HELLO}{ECHO}"), &tests);
+    let (code, same) = report(&before, &before, &[]);
+    assert_eq!(code, Some(0), "{same}");
+    assert_eq!(same["schema"], "semaprax.effect-comparison.v1");
+    assert_eq!(
+        same["cases"][0],
+        json!({ "stable_id": ANN, "status": "agrees", "calls": 3, "allowed": 0 })
+    );
+
+    // The second version prints only an empty input, so one case differs.
+    let guarded = "    let echoed = if byte_len(bytes_as_slice(input)) == 0usize { \
+                   stdout_append(bytes_as_slice(input)) } else { 0usize };\n";
+    let after = source(&format!("{HELLO}{guarded}"), &tests);
+    let (code, text) = against(&before, &after, &[]);
+    assert_eq!(code, Some(1), "{text}");
+    for expected in [
+        "differs app.test_ann:\n",
+        "before, call 3: stdout_write(\"Ann\")",
+        "after, call 3: returned 0",
+        "if intended: --allow 'app.test_ann:3:stdout_write:removed'",
+        "agrees app.test_empty: 3 calls",
+        "1 of 2 cases agree",
+    ] {
+        assert!(text.contains(expected), "{expected}: {text}");
+    }
+}
+
+#[test]
+fn effect_comparison_reports_another_order_until_exceptions_name_it() {
+    let tests = [("ann", "Ann")];
+    let before = source(&format!("{HELLO}{ECHO}"), &tests);
+    let after = source(&format!("{ECHO}{HELLO}"), &tests);
+    // Each run names the exception that the next one needs.
+    let mut allowed: Vec<String> = Vec::new();
+    for expected in [
+        "app.test_ann:2:stdout_write:added",
+        "app.test_ann:3:stdout_write:removed",
+    ] {
+        let more: Vec<&str> = allowed
+            .iter()
+            .flat_map(|text| ["--allow", text.as_str()])
+            .collect();
+        let (code, found) = report(&before, &after, &more);
+        assert_eq!(code, Some(1), "{found}");
+        assert_eq!(found["cases"][0]["status"], "differs");
+        assert_eq!(found["cases"][0]["allow"], json!([expected]), "{found}");
+        allowed.push(expected.to_owned());
+    }
+    let mut more: Vec<&str> = allowed
+        .iter()
+        .flat_map(|text| ["--allow", text.as_str()])
+        .collect();
+    let (code, found) = report(&before, &after, &more);
+    assert_eq!(code, Some(0), "{found}");
+    assert_eq!(found["cases"][0]["allowed"], 2);
+
+    let unused = "app.test_ann:1:stdin_read:removed";
+    more.extend(["--allow", unused]);
+    let (code, found) = report(&before, &after, &more);
+    assert_eq!(code, Some(1), "{found}");
+    assert_eq!(found["cases"][0]["status"], "agrees");
+    assert_eq!(found["unused_exceptions"], json!([unused]));
+}
+
+#[test]
+fn effect_comparison_never_passes_a_case_it_could_not_compare() {
+    let tests = [("ann", "Ann")];
+    let before = source(ECHO, &tests);
+    let incomplete = |after: &str, more: &[&str], reason: &str| {
+        let (code, found) = report(&before, after, more);
+        assert_eq!(code, Some(1), "{found}");
+        assert_eq!(found["passed"], false);
+        assert_eq!(found["cases"][0]["status"], "incomplete", "{found}");
+        let given = found["cases"][0]["reason"].as_str().unwrap();
+        assert!(given.contains(reason), "{given}");
+        found
+    };
+    incomplete(&source(ECHO, &[("ann", "Bob")]), &[], "other inputs");
+    let renamed = incomplete(&source(ECHO, &[("bob", "Ann")]), &[], "no such test");
+    assert_eq!(renamed["only_after"], json!(["app.test_bob"]));
+    incomplete(&before, &["--max-steps", "3"], "step budget");
+}
+
+#[test]
+fn effect_comparison_refuses_options_it_cannot_follow() {
+    let before = source(ECHO, &[("ann", "Ann")]);
+    let refused: [&[&str]; 5] = [
+        &["--allow", "app.test_ann:0:stdout_write:added"],
+        &["--allow", "app.test_ann:1:stdout_write:moved"],
+        &["--allow", "app.test_ann:2:result:removed"],
+        &["--target", "native"],
+        &["--max-steps", "0"],
+    ];
+    for more in refused {
+        let (code, text) = against(&before, &before, more);
+        assert_eq!(code, Some(2), "{more:?}: {text}");
+        assert!(text.contains("--against <after.spx>"), "{text}");
+    }
+}

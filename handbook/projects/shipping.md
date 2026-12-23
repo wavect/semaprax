@@ -230,7 +230,8 @@ semaprax region-report app.spx
 every added, removed or changed `requires` and `ensures` clause with its text.
 Except under `report-only`, it reports `"ci_status":"fail"` when a guarantee was
 removed or changed, or a requirement was added or changed. The exit code stays 0
-unless you add `--strict`, which exits 1 on `fail`.
+unless you add `--strict`, which exits 1 on `fail`. Its `effects` list names the
+effects and effect calls each function gained or lost; they never cause a `fail`.
 `properties` generates bounded inputs from contracts and evaluates them
 (scalar, effect-free functions only). `project-proof-check` runs an external
 Lean or Z3 you name by absolute path against a project law; it needs

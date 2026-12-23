@@ -1,3 +1,65 @@
+## Unneeded effects in call chains and permits (2026-12-23)
+
+- `SPX-LINT019` also reports `clock.read`, `main`, an effect that a whole call chain
+  only hands on, and entries of `permit` that no function needs. `--fix-plan` and the
+  editor remove them ([rule](docs/LINT-V1.md#an-effect-that-nothing-needs), #3014).
+
+## Compare the effect calls of two versions (2026-12-23)
+
+- `semaprax test before.spx --against after.spx` runs each test of the first file
+  in both, on its declared inputs, and reports the first effect call or result
+  that differs. `--allow <case-id>:<position>:<operation>:<change>` accepts one
+  intended difference; an unused one is an error. See
+  [compare two versions](docs/PROJECT-TEST-CASES-V1.md#compare-two-versions)
+  (#3016).
+- `semaprax assurance-diff` has an `effects` member: per function, the effects
+  and effect calls added or removed, and whether equal calls changed order. It
+  does not change `ci_status`. See
+  [Assurance Policy v1](docs/ASSURANCE-POLICY-V1.md) (#3016).
+
+## Remainders of the exit status rule (2026-12-23)
+
+- A single file that reads standard input may `println` repeatedly, also in
+  loops; it was `SPX-T269` (#3018).
+- `main` returning a value outside `0..=255` in a command-line program is
+  reported with the position of `main` on both engines.
+- `run --profile fused-construction-v1 --native` ends a run-time failure with
+  status 1, like the other `run` routes.
+
+## `properties` admits `match` and `Result`, states domains, has `--strict` (2026-12-23)
+
+- `semaprax properties` evaluates a function with a `match`, a `?` or a
+  variant construction, and one that returns `Result` or `Option`, in the
+  reference interpreter. They were deferred with `match_expression` and
+  `unsupported_result_type` (#3013).
+- `requires -1000 <= x && x <= 1000` is the sample domain of `x`: every
+  candidate lies inside instead of being filtered.
+- `properties <file> --strict` exits with status 1 when a function is deferred
+  or a case ends with `call_depth_exceeded`. See
+  [Property Tests v1](docs/PROPERTY-TESTS-V1.md#sample-domain).
+
+## Tests with several answers and expected calls (2026-12-23)
+
+- [`@given_stdin("a", "b")`](docs/PROJECT-TEST-CASES-V1.md#several-answers) and
+  the other `@given_…` inputs take several answers. The test runs once for each
+  combination and a failure names its answers. A test with more than 64
+  combinations is reported as incomplete and fails the command (#3016).
+- [`@expect_called`, `@expect_not_called`, `@expect_followed_by` and
+  `@expect_call_count`](docs/PROJECT-TEST-CASES-V1.md#expected-calls) check
+  which host calls a test made, and in which order, on the interpreter (#3016).
+- [`semaprax test <file.spx> --from-recording <file>`](docs/PROJECT-TEST-CASES-V1.md#a-test-from-a-recording)
+  prints a recorded run as a test on declared inputs, or says why no test can
+  state it (#3016).
+
+## Generic calls in command profiles (2026-12-23)
+
+- The bounded stdout transcript and Useful Data Command v2 accept calls of
+  generic functions on the interpreter, native C11 and Core Wasm where the
+  profile exists (#3000). They were `SPX-T269` and `SPX-W121`. See
+  [static admission](docs/BOUNDED-STDOUT-TRANSCRIPT-V1.md#static-admission-and-bounds).
+- A command budget may name one generic instance by its canonical ID. See
+  [limit one generic instance](docs/HOSTED-COMMAND-BUDGETS-V1.md#limit-one-generic-instance).
+
 ## One exit status for a failed run; single files read stdin (2026-12-23)
 
 - `semaprax run <file> --native` ends a run-time failure with status 1, as
@@ -15,6 +77,19 @@
   when the value of `main` is printed and when it is the exit status. A
   command-line program returning a value outside `0..=255` exits with 1 on
   both engines.
+
+## A manifest row for every effect of the language (2026-12-23)
+
+- `semaprax capability-manifest` accepts `clock.read`, `fs.read` and `fs.write`
+  and states for each language effect whether the interpreter, native C11 and
+  Core Wasm provide it, leave it to the host or refuse it. Before, `clock.read`
+  and the file effects failed with `SPX-K202`. The manifest of a module without
+  a language effect is unchanged. See
+  [language effects and targets](docs/CAPABILITY-MANIFEST-V1.md#language-effects-and-targets).
+- `semaprax check --lint` on a Project counts the flows of outside text that it
+  does not follow, as it does for a single file.
+- `SPX-LINT020` is silent about a call that a literal condition skips, as in
+  `true || divide(4, 0) == 1`.
 
 ## Everyday text and character operations (2026-12-23)
 
@@ -105,13 +180,14 @@
 
 ## Collections in Wasm tests (2026-12-23)
 
-- `semaprax test --target wasm` runs programs with a `List`, and with a `Vec` of
-  numbers, characters, booleans or records of them. `Box` and vectors of owned
-  values are still refused (#2994).
-- The interpreter fails a run that holds more than 64 vectors at once with
-  `semaprax.vec.v1` status 3, and a list of more than 8,192 items with
-  `semaprax.runtime.v1` status 2, as native programs do. It had allowed the
-  first and reported the second as an internal error (#2994).
+- `semaprax test --target wasm` runs programs with `List`, `Vec` and `Box`,
+  including vectors of `string`, `Bytes`, records and other vectors, their
+  iterators and `vec_sort_by`, `vec_unique_by` and `vec_update_field` (#2994).
+- The interpreter fails a list of more than 8,192 items with
+  `semaprax.runtime.v1` status 2, as native programs do. It had reported an
+  internal error (#2994).
+- A Web package reports that list limit with the same status; it had given
+  `semaprax.contract.v1` 19. Packages without a list keep their bytes (#2994).
 - `semaprax test --target wasm` refuses a program in which any function reads the
   clock with `SPX-F118`. It had blamed a missing `clock.read` permit with
   `SPX-H006` (#2994).
@@ -140,6 +216,17 @@
   and `fmt` keeps it. See [Typed Holes v1](docs/TYPED-HOLES-V1.md) (#3007).
 
 ## Records that hold variants with payloads (2026-12-23)
+
+## Owned values built in `match` arms (2026-12-23)
+
+- `if let Some(n) = string_to_i64(text) { Ok(n) } else { Err("bad") }` builds a
+  declared `Result<i64, string>`, and so does a by-value `match` whose arms
+  each end in `Ok`, `Err`, `Some` or `None`; it was `SPX-T258`. `fmt` prints
+  the selecting `match` and the plain `if`. See
+  [Pattern Sugar](docs/PATTERN-SUGAR-V1.md) (#3018).
+- A statement `match` may put a value arm before a block arm that ends in a
+  statement `if`, a loop or another statement `match`, and may match string
+  literals; both were `SPX-P203`.
 
 ## Statement `match` and Copy classes (2026-12-23)
 
@@ -239,6 +326,12 @@
   releases its values; the loader threw a plain error. Its texts may grow past
   64 KiB, to 16 MiB each.
 
+## Plain `match` on an owned `Option` or `Result` (2026-12-23)
+
+- `match load(n) { Ok(v) => v, Err(e) => 0, }` and `if let Ok(v) = load(n)` are
+  `match own` when the file declares the value as owned. They gave three errors
+  without help. Where the file cannot decide, one `SPX-O111` writes the accepted
+  `match` ([rules](docs/PATTERN-SUGAR-V1.md#rules), #3015).
 
 ## Minimum age for dependencies (2026-12-23)
 

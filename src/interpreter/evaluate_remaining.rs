@@ -211,6 +211,7 @@ impl Evaluator<'_> {
                     let ms = input.and_then(|input| input.clock_ms).ok_or(Flow::Guard(
                         "clock_read reached an evaluator without a host clock",
                     ))?;
+                    effect_trace::note("clock_read", Vec::new);
                     let meter = input.and_then(|input| input.hosted_budget.as_ref());
                     if let Some(journal) = meter.and_then(hosted_budget::Meter::journal) {
                         journal

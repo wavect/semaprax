@@ -262,9 +262,16 @@ fn main() -> i64 { 0 }
         // `unsupported_parameter_type` probe takes a record.
         ("paired", "unsupported_parameter_type"),
         ("constructs", "record_construction"),
-        ("maybe", "unsupported_result_type"),
-        ("branching", "variant_construction"),
     ];
+    // A `Result` result and a variant `match` are evaluated by the reference
+    // interpreter since #3013; `property_tests_v1/carriers.rs` covers them.
+    for name in ["maybe", "branching"] {
+        assert_eq!(
+            function_entry(&report, name)["outcome"],
+            "analyzed",
+            "{name}"
+        );
+    }
     for (name, reason) in expected {
         let entry = function_entry(&report, name);
         assert_eq!(entry["outcome"], "deferred", "{name}");
@@ -1262,5 +1269,7 @@ fn guided_brief_never_substitutes_for_full_verification() {
         .is_empty());
 }
 
+#[path = "property_tests_v1/carriers.rs"]
+mod carriers;
 #[path = "property_tests_v1/mutations.rs"]
 mod mutations;

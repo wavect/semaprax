@@ -13,7 +13,7 @@ mod native_fault;
 
 #[path = "source_execution/command_policy.rs"]
 mod command_policy;
-pub(super) use command_policy::run_with_policy;
+pub(super) use command_policy::{print_case, run_with_policy};
 
 pub(super) fn run_interpret(args: &[String]) -> Result<(), u8> {
     let path = required_path(args, 1)?;
@@ -493,6 +493,7 @@ pub(super) fn run_interpreted_source(
     if semaprax::source_command::selects_single_file(&program.permits) {
         let resolved = hir::resolve(&program).map_err(|errors| report(&errors, options.json))?;
         return run_source_command(
+            path,
             &resolved,
             &entry,
             options,
@@ -600,6 +601,7 @@ fn refuse_program_arguments() -> u8 {
 /// permits `fs.read`, the time of the start when it permits `clock.read`, both
 /// staged channels, and `main`'s result as the exit status.
 fn run_source_command(
+    path: &Path,
     program: &semaprax::hir::ResolvedProgram,
     entry: &str,
     options: &cli::execution::ExecutionOptions,
@@ -643,15 +645,20 @@ fn run_source_command(
     let exit = match &hosted.evaluation.outcome {
         ResolvedEvaluationOutcome::ReturnedI64(value) => {
             if !semaprax::source_command::EXIT_STATUS_RANGE.contains(value) {
-                return Err(report(
-                    &[Diagnostic::io(
-                        "SPX-F116",
-                        format!(
-                            "command-line program `main` returned {value}, outside the exit status range 0..=255"
-                        ),
-                    )],
-                    options.json,
-                ));
+                let message = format!(
+                    "command-line program `main` returned {value}, outside the exit status range 0..=255"
+                );
+                // The position of `main`, which the native program names too.
+                let main = program
+                    .functions
+                    .iter()
+                    .find(|function| function.id == program.entrypoint);
+                let refusal = match main {
+                    Some(main) => Diagnostic::error("SPX-F116", message, main.span)
+                        .at_path(path.display().to_string()),
+                    None => Diagnostic::io("SPX-F116", message),
+                };
+                return Err(report(&[refusal], options.json));
             }
             Some(*value as u8)
         }

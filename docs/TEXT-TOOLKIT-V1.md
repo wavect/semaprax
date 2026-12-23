@@ -203,8 +203,10 @@ This is the rule for `semaprax run <file>` on the interpreter and with
   status is 0, because the value is not the status there.
 - The value of a command-line program must be in `0..=255`. Any other value
   is a failure of its own: both channels are discarded, the value is named on
-  stderr (`SPX-F116` on the interpreter) and the status is 1. It is never cut
-  to its low byte.
+  stderr with the position of `main` (`SPX-F116` on the interpreter) and the
+  status is 1. It is never cut to its low byte.
+- `run <file> --profile fused-construction-v1 --native` follows the same
+  rule for a failure.
 - Status 2 is a refused invocation: arguments for a program that takes none,
   or standard input that does not fit.
 
@@ -229,8 +231,8 @@ printf 'hello\n' | semaprax run count.spx --native
   with the arguments; a longer input is refused with status 2 before the
   program runs.
 - One path calls `stdin_read` at most once (`SPX-T267`).
-- A program that reads standard input stages one `stdout_write` or `println`
-  per path (`SPX-T269`); for more, append with `stdout_append`.
+- `println` may repeat, also in loops, as in any
+  [printing program](PRINTLN-V1.md#repeated-writes).
 - A Project reads standard input through its manifest's command profile; this
   section is about a single file.
 

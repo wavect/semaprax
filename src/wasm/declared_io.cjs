@@ -14,25 +14,6 @@ function unexpected() {
   throw new Error("the module called an unused scalar import");
 }
 
-// The web runtime does not bound how many vectors live at once; native storage
-// and the interpreter do.
-function boundVectors(env) {
-  let live = 0;
-  for (const version of ["", "_v2"]) {
-    const create = env[`spx_vec_with_capacity${version}`];
-    const drop = env[`spx_vec_drop${version}`];
-    env[`spx_vec_with_capacity${version}`] = (tag, capacity) => {
-      const handle = live < LAYOUT.vectors ? create(tag, capacity) : 0n;
-      if (handle !== 0n) live++;
-      return handle;
-    };
-    env[`spx_vec_drop${version}`] = handle => {
-      drop(handle);
-      live--;
-    };
-  }
-}
-
 function main(path) {
   const module = new WebAssembly.Module(require("node:fs").readFileSync(path));
   const runtime = createByteDataRuntime();
@@ -42,7 +23,6 @@ function main(path) {
   for (const name of ["spx_add", "spx_sub", "spx_mul", "spx_div", "spx_rem", "spx_neg", "spx_contract_fail"]) {
     env[name] = unexpected;
   }
-  boundVectors(env);
   const { exports } = new WebAssembly.Instance(module, { env });
   memoryBytes = () => exports.memory.buffer.byteLength;
   runtime.bind({ exports: { __spx_byte_memory: exports.memory } });

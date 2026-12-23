@@ -33,10 +33,14 @@ pub enum TestInputKind {
     ExpectStdout,
     ExpectStderr,
     ExpectFile,
+    ExpectCalled,
+    ExpectNotCalled,
+    ExpectFollowedBy,
+    ExpectCallCount,
 }
 
 impl TestInputKind {
-    const ALL: [Self; 7] = [
+    const ALL: [Self; 11] = [
         Self::GivenFile,
         Self::GivenEnv,
         Self::GivenStdin,
@@ -44,6 +48,10 @@ impl TestInputKind {
         Self::ExpectStdout,
         Self::ExpectStderr,
         Self::ExpectFile,
+        Self::ExpectCalled,
+        Self::ExpectNotCalled,
+        Self::ExpectFollowedBy,
+        Self::ExpectCallCount,
     ];
 
     /// The attribute's name without `@`.
@@ -56,6 +64,10 @@ impl TestInputKind {
             Self::ExpectStdout => "expect_stdout",
             Self::ExpectStderr => "expect_stderr",
             Self::ExpectFile => "expect_file",
+            Self::ExpectCalled => "expect_called",
+            Self::ExpectNotCalled => "expect_not_called",
+            Self::ExpectFollowedBy => "expect_followed_by",
+            Self::ExpectCallCount => "expect_call_count",
         }
     }
 
@@ -73,15 +85,25 @@ impl TestInputKind {
             Self::ExpectStdout => "@expect_stdout(\"text\")",
             Self::ExpectStderr => "@expect_stderr(\"text\")",
             Self::ExpectFile => "@expect_file(\"path\", \"text\")",
+            Self::ExpectCalled => "@expect_called(\"file_read a.txt\")",
+            Self::ExpectNotCalled => "@expect_not_called(\"file_write_new\")",
+            Self::ExpectFollowedBy => "@expect_followed_by(\"stdin_read\", \"stdout_write\")",
+            Self::ExpectCallCount => "@expect_call_count(\"file_read\", \"2\")",
         }
     }
 
-    /// How many strings the attribute takes; `None` for any number.
-    pub const fn arity(self) -> Option<usize> {
+    /// Whether the attribute takes `count` strings. The inputs with one text
+    /// take several answers for it.
+    pub const fn takes(self, count: usize) -> bool {
         match self {
-            Self::GivenArgs => None,
-            Self::GivenFile | Self::GivenEnv | Self::ExpectFile => Some(2),
-            Self::GivenStdin | Self::ExpectStdout | Self::ExpectStderr => Some(1),
+            Self::GivenArgs => true,
+            Self::GivenFile | Self::GivenEnv => count >= 2,
+            Self::GivenStdin => count >= 1,
+            Self::ExpectFile | Self::ExpectFollowedBy | Self::ExpectCallCount => count == 2,
+            Self::ExpectStdout
+            | Self::ExpectStderr
+            | Self::ExpectCalled
+            | Self::ExpectNotCalled => count == 1,
         }
     }
 }

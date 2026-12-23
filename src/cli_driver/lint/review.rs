@@ -1,8 +1,8 @@
 //! One source-bound, non-executing review. The advisory CLI and the
 //! original repair policy retain their original inventory and limits.
 use super::{
-    advice_alone, collect, copies, flow, graph, hir, location, repair, report, usage, ExprKind,
-    Program, Rule, Span,
+    advice_alone, collect, copies, effects, flow, graph, hir, location, repair, report, usage,
+    ExprKind, Program, Rule, Span,
 };
 use semaprax::audit_capsule::sha256_digest;
 use serde_json::{json, Value};
@@ -45,8 +45,8 @@ fn inventory<'a>(
         .collect();
     let flows = flow::alone(resolved.into()).found;
     let copies = copies::collect(program);
-    let advice = advice_alone(program, resolved);
-    let mut existing = collect(program, resolved);
+    let advice = advice_alone(program, resolved, source);
+    let mut existing = collect(program, resolved, source);
     if existing.len() > MAX_FINDINGS {
         return Err("finding_limit");
     }
@@ -139,6 +139,9 @@ fn inventory<'a>(
             }
         }
     }
+    // A finding in `permit` belongs to no function, and every row names one.
+    existing
+        .retain(|((_, end), rule), _| *rule != Rule::Effect || !effects::in_permit(source, *end));
     if !existing.is_empty() {
         return Err("unbound_finding");
     }

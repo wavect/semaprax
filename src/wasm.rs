@@ -95,7 +95,6 @@ pub(crate) use aggregate::semantic_work::{
     EVENT_OVERFLOW_EXPORT, EXHAUSTED_EXPORT, FUEL_USED_EXPORT, SEMANTIC_EVENT_CAPACITY,
     SEMANTIC_FUEL_STATUS,
 };
-pub(crate) use aggregate::vec_imports::program_uses_owned_vec;
 pub(crate) use vec_ops::program_uses_vec;
 mod box_ops;
 pub(crate) use box_ops::program_uses_box;
@@ -2178,6 +2177,7 @@ pub fn build_web(program: &Program, output: &Path) -> Result<(), Diagnostic> {
         runtime = printing_web::splice(&runtime);
         page = printing_web::page(&page);
     }
+    let runtime = aggregate::read_windows::splice(runtime, &resolved);
     let runtime = runtime
         .replace(
             "__SEMAPRAX_OWNED_EXPORTS__",
@@ -3428,7 +3428,8 @@ fn cleanup_scalar_package(
 }
 
 fn scalar_profile_runtime(wasm_sha256: &str, program: &ResolvedProgram) -> String {
-    live_entries::raise(numeric_conversions::runtime(program), program, false)
+    let runtime = live_entries::raise(numeric_conversions::runtime(program), program, false);
+    aggregate::read_windows::splice(runtime, program)
         .replace("__SEMAPRAX_OWNED_EXPORTS__", "Object.freeze({})")
         .replace("__SEMAPRAX_WASM_SHA256__", wasm_sha256)
         .replace(

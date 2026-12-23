@@ -122,9 +122,15 @@ fn a_program_that_only_prints_gains_no_authority() {
         "",
         "    println(\"hi\");\n    0",
     );
+    // With `process.stdin.read` the file is a command-line program (#3001):
+    // it runs, and the value of `main` is the status, not a printed line.
     for native in engines() {
         let (code, stdout, stderr) = run(&stdin, native);
-        assert_eq!((code, stdout.as_str()), (Some(1), ""), "{native}: {stderr}");
+        assert_eq!(
+            (code, stdout.as_str()),
+            (Some(0), "hi\n"),
+            "{native}: {stderr}"
+        );
     }
 }
 

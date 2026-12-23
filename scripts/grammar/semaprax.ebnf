@@ -6,52 +6,63 @@ program: ('module' path ';'?)? use* ('permit' effects ';'?)? decl*
 path: IDENT ('.' IDENT)*
 use: 'use' ('function' | 'type' | 'protocol') '@' IDENT '(' STRING ')' 'from' path 'as' IDENT ';'
 effects: '{' (path (',' path)* ','?)? '}'
-attr: '@' IDENT ('(' (expr (',' expr)* ','?)? ')')?
+id: '@' 'id' '(' STRING ')'
+audit: '@' 'audit' '(' STRING ')'
+testattr: '@' @TESTINPUTS '(' (STRING (',' STRING)* ','?)? ')'
 
-decl: attr* 'pub'? item
+decl: id? testattr* 'pub'? item
 item: function | record | variant | class | resource | const | interface | protocol | session | impl | agent | alias
 
 function: 'fn' IDENT typarams? '(' params? ')' ('->' type)? clause* body
 params: param (',' param)* ','?
 param: IDENT (':' mode? type)?
 mode: 'own' | 'borrow' | 'shared'
-clause: 'uses' effects | 'yields' type '->' type | 'follows' 'session' 'protocol' STRING | 'follows' path typeargs? | 'requires' expr | 'ensures' expr
+clause: 'uses' effects | 'yields' type '->' type | 'follows' 'session' 'protocol' STRING | 'requires' expr | 'ensures' expr
 body: block | '=' expr ';'
 typarams: '<' IDENT (',' IDENT)* '>'
 
 record: ('record' | 'struct') IDENT typarams? '{' fields '}' ('requires' expr)* ';'?
 fields: (field (sep field)* sep?)?
 sep: ',' | ';'
-field: attr* 'pub'? IDENT ':' type
+field: id? 'pub'? IDENT ':' type
 variant: ('variant' | 'enum') IDENT typarams? '{' (case (sep case)* sep?)? '}'
-case: attr* IDENT ('{' fields '}' | '(' types? ')')?
+case: id? IDENT ('{' fields '}' | '(' types? ')')?
 class: 'class' IDENT typarams? (':' type)? '{' member* '}'
-member: attr* 'pub'? (function | IDENT ':' type ',')
+member: id? 'pub'? (function | IDENT ':' type ',')
 const: 'const' IDENT ':' type '=' expr ';'
 alias: ('type' | 'typedef') IDENT '=' type ';'
 
-resource: 'resource' IDENT typarams? rblock
-rword: IDENT | STRING | INT | type | '=' | ':' | '->' | '.' | '<' | '>' | '(' (rword | ',')* ')'
-rblock: '{' (attr | rword | ';' | ',' | rblock)* '}'
-interface: 'interface' IDENT rword* rblock rblock*
-protocol: 'protocol' IDENT rword* rblock
-session: 'session' rword* rblock
-impl: 'impl' rword* (rblock | ';')
-agent: 'agent' IDENT rword* rblock
+resource: 'resource' IDENT typarams? (';' | '{' (id? 'drop' ('trivial' | 'import' STRING) ';')* '}')
+protocol: 'protocol' IDENT '{' (id? 'fn' IDENT '(' mparams? ')' '->' type ';')* '}'
+mparams: IDENT ':' mode? type (',' IDENT ':' mode? type)* ','?
+impl: 'impl' STRING 'for' STRING '{' (STRING '=' STRING ';')* '}'
+interface: 'interface' IDENT 'permits' effects '{' (id? 'import' (rustimport | hostimport))* '}'
+rustimport: 'rust' 'selected' 'fn' IDENT rustfrom contract ';' | 'rust' 'fn' IDENT '(' mparams? ')' '->' type rustfrom? contract ';'
+rustfrom: 'from' STRING
+hostimport: 'fn' IDENT '(' mparams? ')' '->' 'unit' contract 'consumes' IDENT 'always' ';'
+contract: 'effects' effects 'failure' ('infallible' | 'status' STRING)
+session: 'session' 'protocol' STRING '{' 'states' nameset 'initial' IDENT ';' ('endpoint' IDENT ';')? ('terminal' IDENT 'cleanup' nameset)* transition* '}'
+nameset: '{' (IDENT (',' IDENT)* ','?)? '}'
+transition: 'on' IDENT IDENT ':' kind IDENT ('requires' 'capability' path)? ('consumes' 'resource')? ('via' STRING)? '->' ('choice' '{' IDENT ':' IDENT (',' IDENT ':' IDENT)* ','? '}' | IDENT) ';'
+kind: 'send' | 'receive' | 'call' | 'return' | 'cancel' | 'timeout' | 'fail'
+agent: 'agent' IDENT '{' 'types' '{' roletypes '}' 'operations' '{' operations '}' modelwait? 'runtime_v1' '{' 'canonical_json' STRING ';' '}' '}'
+roletypes: id 'type' 'task' ';' id 'type' 'state' ';' id 'type' 'observation' ';' id 'type' 'proposal' ';' id 'type' 'outcome' ';' id 'type' 'result' ';'
+operations: id (function | 'fn' 'initialize' ';') id (function | 'fn' 'observe' ';') id 'model' 'fn' 'propose' ';' id (function | 'fn' 'authorize' ';') id 'effect' 'fn' 'execute' ';' id (function | 'fn' 'reduce' ';')
+modelwait: 'model_wait_v1' '{' 'propose' '=' STRING ';' '}'
 
 type: 'fn' '(' types? ')' '->' type | IDENT '(' types? ')' '->' type | '[' type ';' INT ']' | '(' types? ')' | path typeargs?
 types: type (',' type)* ','?
 typeargs: '<' types '>'
 
 block: '{' stmt* tail? '}'
-stmt: attr* 'let' 'mut'? binder (':' type)? '=' expr ';'
-  | attr* 'let' 'mut'? binder ':' path '<' types '>=' expr ';'
+stmt: audit? 'let' 'mut'? binder (':' type)? '=' expr ';'
+  | audit? 'let' 'mut'? binder ':' path '<' types '>=' expr ';'
+  | audit (expr ';' | 'unsafe' block)
   | expr (assign expr)? ';'
   | 'return' expr? ';'
   | 'while' cond block
   | 'for' ('own' | 'borrow')? binder ('at' IDENT)? 'in' ('own' | 'borrow')? cond ('.' '.' '='? cond)? block
   | 'loop' block
-  | 'unsafe' attr* STRING? block
   | blocklike ';'?
   | ';'
 tail: expr | 'return' expr?
@@ -70,7 +81,7 @@ onepat: '-'? literal ('.' '.' '='? '-'? literal)? | path typeargs? ('::' IDENT)?
 fpat: IDENT (':' pattern)? | '.' '.'
 
 expr: operand (binop operand)*
-binop: '+' | '-' | '*' | '/' | '%' | '==' | '!=' | '<' | '<=' | '>' | '>=' | '&&' | '||' | '&' | '|' | '^' | '<' '<' | '>' '>' | 'and' | 'or' | '|' '>'
+binop: @BINOP | 'and' | 'or' | '|' '>'
 operand: ('-' | '!' | '~' | 'not')* primary postfix* ('as' type postfix*)*
 primary: literal | IDENT | '(' (expr (',' expr)* ','?)? ')' | '[' (expr (',' expr)* ','? | expr ';' expr)? ']' | blocklike | closure | '?' IDENT? | 'break' | 'continue' | 'return' expr? | 'yield' expr
 literal: INT | FLOAT | STRING | CHAR | 'true' | 'false' | 'b' CHAR | 'str' STRING

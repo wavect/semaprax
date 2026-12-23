@@ -417,7 +417,7 @@ fn concrete_copy_option_is_retained_without_generalizing_generic_target_function
 }
 
 #[test]
-fn export_contracts_and_cross_module_option_signatures_remain_closed() {
+fn exported_functions_stay_scalar_while_an_option_signature_crosses_modules() {
     let fixture = Fixture::new();
     let manifest = fixture.0.manifest();
     let original = std::fs::read_to_string(&manifest).unwrap();
@@ -436,8 +436,7 @@ fn export_contracts_and_cross_module_option_signatures_remain_closed() {
     );
     let parsed = semaprax::parse(&source, "src/app.spx").unwrap();
     std::fs::write(app, semaprax::format::canonical(&parsed)).unwrap();
-    let errors = with_authenticated_project(&manifest, |_| Ok(())).unwrap_err();
-    assert!(errors.iter().any(|error| error.code == "SPX-G172"));
+    with_authenticated_project(&manifest, |_| Ok(())).unwrap();
 }
 
 #[test]

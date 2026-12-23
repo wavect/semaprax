@@ -5176,7 +5176,7 @@ fn signature_type_is_admitted(
                         )
                 })
         }
-        Type::Named { .. } => false,
+        Type::Named { .. } => prelude::ast_copy_outcome(ty),
     }
 }
 

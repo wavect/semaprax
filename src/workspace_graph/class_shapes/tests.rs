@@ -575,3 +575,175 @@ fn the_signature_validator_refuses_another_imported_shape() {
         refused(result, id);
     }
 }
+
+type CaseEdit = fn(&mut Vec<hir::ResolvedVariantCaseDeclaration>);
+
+/// The types of the compiler have no authored declaration. Both validators of
+/// complete modules compare them with the prelude itself.
+#[test]
+fn every_shape_validator_refuses_an_altered_option_or_result() {
+    let programs = parsed(APP);
+    let edits: [(&str, CaseEdit); 10] = [
+        ("missing case", |cases| {
+            cases.pop();
+        }),
+        ("additional case", |cases| {
+            let mut copy = cases[1].clone();
+            copy.index = 2;
+            cases.push(copy);
+        }),
+        ("reordered cases", |cases| {
+            cases.swap(0, 1);
+            cases[0].index = 0;
+            cases[1].index = 1;
+        }),
+        ("renumbered cases", |cases| cases[1].index = 0),
+        ("renamed case", |cases| cases[1].name = "Other".to_owned()),
+        ("foreign case", |cases| {
+            cases[1].id = DeclarationId::new("till.state.open");
+        }),
+        ("missing payload", |cases| cases[1].fields.clear()),
+        ("renamed payload", |cases| {
+            cases[1].fields[0].name = "other".to_owned();
+        }),
+        ("foreign payload", |cases| {
+            cases[1].fields[0].id = DeclarationId::new("till.coin.value");
+        }),
+        ("payload of a fixed type", |cases| {
+            cases[1].fields[0].ty = ResolvedType::I64;
+        }),
+    ];
+    let refuse = |id: &str, case: &str, edit: &dyn Fn(&mut ResolvedTypeDeclaration)| {
+        for (validator, run) in VALIDATORS {
+            let mut graph = resolved(&programs);
+            for (_, module) in &mut graph {
+                let mut types = module.types.iter_mut();
+                edit(types.find(|item| item.id.as_str() == id).unwrap());
+            }
+            refused(run(&programs, graph), &format!("{validator}: {id}: {case}"));
+        }
+    };
+    for id in [crate::prelude::OPTION_ID, crate::prelude::RESULT_ID] {
+        for (case, edit) in edits {
+            refuse(id, case, &|declaration| data_cases(declaration, edit));
+        }
+        refuse(id, "renamed type", &|declaration| {
+            declaration.name = "Other".to_owned();
+        });
+        refuse(id, "missing parameter", &|declaration| {
+            let mut parameters = declaration.type_parameters.to_vec();
+            parameters.pop();
+            declaration.type_parameters = parameters.into();
+        });
+        refuse(id, "record", &|declaration| {
+            declaration.kind = ResolvedTypeDeclarationKind::Record {
+                fields: Vec::new().into(),
+            };
+        });
+    }
+    // Only `Result` has two parameters to exchange.
+    refuse(
+        crate::prelude::RESULT_ID,
+        "exchanged payloads",
+        &|declaration| {
+            data_cases(declaration, |cases| {
+                let first = cases[0].fields[0].ty.clone();
+                cases[0].fields[0].ty = cases[1].fields[0].ty.clone();
+                cases[1].fields[0].ty = first;
+            });
+        },
+    );
+}
+
+/// A retained module holds no type of the compiler, altered or not.
+#[test]
+fn a_retained_module_cannot_declare_an_option() {
+    let programs = parsed(APP);
+    let graph = resolved(&programs);
+    let mut types = graph[0].1.types.iter();
+    let option = types.find(|item| item.id.as_str() == crate::prelude::OPTION_ID);
+    let option = option.unwrap().clone();
+    let declare = |module: &mut WorkspaceResolvedModule| {
+        let mut types = module.types.iter().cloned().collect::<Vec<_>>();
+        types.push(option.clone());
+        module.types = types.into();
+    };
+    refused(retained(declare), "retained modules: own `Option`");
+}
+
+const OUTCOMES: &str = r#"module till.outcomes;
+@id("till.half") fn half(value: i64) -> Option<i64> {
+    if value > 1 { Option<i64>::Some { value: value } } else { Option<i64>::None {} }
+}
+@id("till.zero") fn zero() -> i64 { 0 }
+"#;
+
+const READER: &str = r#"module till.reader;
+use function @id("till.half") from till.outcomes as half;
+@id("till.reader.main") fn main() -> i64 {
+    match half(4) { Option::Some { value } => value, Option::None {} => 0, }
+}
+"#;
+
+/// The importer resolves against a placeholder with the authored signature, and
+/// the linker against the retained function itself.
+#[test]
+fn both_sides_of_an_imported_outcome_state_one_signature() {
+    let edits: [(&str, bool, fn(&mut ResolvedType)); 4] = [
+        ("unchanged", true, |_| {}),
+        ("other argument", false, |ty| {
+            let ResolvedType::Nominal { arguments, .. } = ty else {
+                panic!("option")
+            };
+            *arguments = vec![ResolvedType::Bool];
+        }),
+        ("other type", false, |ty| {
+            let ResolvedType::Nominal { declaration, .. } = ty else {
+                panic!("option")
+            };
+            *declaration = DeclarationId::new(crate::prelude::RESULT_ID);
+        }),
+        ("scalar", false, |ty| *ty = ResolvedType::I64),
+    ];
+    let sources = [("outcomes.spx", OUTCOMES), ("reader.spx", READER)].map(|(path, source)| {
+        WorkspaceSource {
+            path: path.to_owned(),
+            source: crate::format::canonical(&crate::parse(source, Path::new(path)).unwrap()),
+        }
+    });
+    let programs = sources
+        .iter()
+        .map(|source| crate::parse(&source.source, Path::new(&source.path)).unwrap())
+        .collect::<Vec<_>>();
+    let authored = index_authored(&programs).unwrap();
+    for (case, accepted, edit) in edits {
+        for side in ["till.outcomes", "till.reader"] {
+            let mut graph = resolved(&programs);
+            let mut modules = graph.iter_mut();
+            let module = modules.find(|(module, _)| module == side).unwrap();
+            let mut functions = module.1.functions.iter_mut();
+            let half = functions.find(|item| item.id.as_str() == "till.half");
+            edit(&mut half.unwrap().return_type);
+            let modules = graph
+                .into_iter()
+                .map(|(module, resolved)| (module, ResolvedModuleInput::Owned(resolved)))
+                .collect::<Vec<_>>();
+            let replayed = validate_stub_signatures_authored(&programs, &modules, &authored, None);
+            assert_eq!(replayed.is_ok(), accepted, "{side}: {case}: {replayed:?}");
+        }
+        let mut build = build_owned(sources.to_vec()).unwrap();
+        let mut modules = build.hir.modules.iter_mut();
+        let module = modules
+            .find(|module| module.module == "till.outcomes")
+            .unwrap();
+        let mut functions = module.functions.iter().cloned().collect::<Vec<_>>();
+        let half = functions
+            .iter_mut()
+            .find(|item| item.id.as_str() == "till.half");
+        edit(&mut half.unwrap().return_type);
+        module.functions = functions.into();
+        let profile = crate::project::ProjectProfile::ScalarV1;
+        let result = build.linked_project_program("till.reader", profile, false);
+        assert_eq!(result.is_ok(), accepted, "linker: {case}");
+    }
+}

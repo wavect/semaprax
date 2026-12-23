@@ -61,6 +61,7 @@ pub(super) fn selected_for_scalar(
         || uses_list
         || uses_record_iterator
         || uses_owned_result
+        || uses_outcome(functions, parts)
     {
         workspace_compiler_prelude_for(
             uses_vec,
@@ -72,6 +73,34 @@ pub(super) fn selected_for_scalar(
     } else {
         Ok((DeclarationIndex::default(), Vec::new()))
     }
+}
+
+/// Whether retained code or a retained member names `Option` or `Result`. A
+/// program without them links against no prelude declaration, as before.
+fn uses_outcome(
+    functions: &[ResolvedFunction],
+    parts: Option<&super::LinkedScalarProjectParts>,
+) -> bool {
+    let named = |id: &DeclarationId| {
+        matches!(
+            id.as_str(),
+            crate::prelude::OPTION_ID | crate::prelude::RESULT_ID
+        )
+    };
+    let parts = || parts.into_iter();
+    let instances = parts()
+        .flat_map(|parts| &parts.function_instances)
+        .map(|instance| &instance.function);
+    functions
+        .iter()
+        .chain(instances)
+        .any(|function| nominal_declarations(function).iter().any(named))
+        || parts()
+            .flat_map(|parts| &parts.function_templates)
+            .any(|template| template_nominal_declarations(template).iter().any(named))
+        || parts()
+            .flat_map(|parts| &parts.types)
+            .any(|ty| all_member_nominal_declarations(ty).iter().any(named))
 }
 
 // Intrinsic calls are not the only use of the compiler Vec declaration:

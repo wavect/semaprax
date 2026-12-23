@@ -1176,8 +1176,10 @@ fn emit_resolved_module_internal(
         if has_public_profile {
             if !scalar_exports.is_empty()
                 && text_exports.is_empty()
-                && has_authored_aggregate
-                && concrete_variants.is_empty()
+                && (has_authored_aggregate || !concrete_variants.is_empty())
+                && concrete_variants
+                    .layouts()
+                    .all(|layout| hir::generic_result::copy_outcome(&layout.instance))
             {
                 return aggregate::emit_scalar_exports_with_static_text(
                     program,

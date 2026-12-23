@@ -102,6 +102,24 @@ the cases, and the identity, name, position, span and type of each member. The
 types of a declaration with a type parameter are not compared. A second check
 requires that the importer states the same shape as the declaring module.
 
+## `Option` and `Result` between functions
+
+A function of a scalar Project may take and return a Copy `Option` or `Result`, in
+its own module and across modules. The linker adds the declarations of the
+compiler only to a program that names one of the two.
+
+| Signature type | Result |
+| --- | --- |
+| `Option` or `Result` with only `i64` and `bool` arguments | admitted |
+| `Option` or `Result` with another scalar argument | refused, `SPX-T223` |
+| `Option` or `Result` with a `string` argument | refused, `SPX-G172` or `SPX-G174` |
+| record, class or variant | refused, `SPX-G172` or `SPX-G174` |
+
+The declaration index and the reconstruction compare both types, as every resolved
+module states them, with the compiler's own declaration: parameters, cases, and the
+identity, name, position and type of each member. A retained module may not declare
+them at all.
+
 ## Public API and command
 
 ```rust

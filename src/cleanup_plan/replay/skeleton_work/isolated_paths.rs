@@ -1,5 +1,5 @@
 //! Transfer paths that the original lexical merger always keeps separate.
-//! No path, observation, key or continuation is inspected or reconstructed.
+//! No path, observation, key or continuation is reconstructed.
 use super::*;
 use std::mem::size_of;
 
@@ -25,6 +25,7 @@ pub(super) fn can_reuse(work: &SkeletonWork<'_, '_>, paths: &Vec<ExprSkeletonPat
         && work.budget.merge_paths
         && work.function.cleanup_plan.lexical_control.is_some()
         && work.active_copy_region.is_none()
+        && !paths.iter().any(|path| work.lexical_merge_normal(path))
         && paths.len() >= 2
         && paths.len() <= MAX_REPLAY_PATHS
         // Keep bounded spare backing, rather than retaining a shrunken large Vec.

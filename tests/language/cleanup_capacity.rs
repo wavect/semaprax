@@ -37,7 +37,7 @@ fn resolve(
 
 #[test]
 fn an_oversized_function_is_a_located_capacity_refusal_and_splits() {
-    let whole = source(1, 24);
+    let whole = source(1, 400);
     let refusal = resolve(&whole).unwrap_err();
     assert_eq!(refusal.code, "SPX-P207", "{refusal:?}");
     assert_eq!(
@@ -51,5 +51,5 @@ fn an_oversized_function_is_a_located_capacity_refusal_and_splits() {
     let body = whole.find("fn part_0").unwrap();
     assert!(refusal.span.unwrap().start > body, "{refusal:?}");
 
-    semaprax::hir::validate(&resolve(&source(4, 24)).unwrap()).unwrap();
+    semaprax::hir::validate(&resolve(&source(4, 400)).unwrap()).unwrap();
 }

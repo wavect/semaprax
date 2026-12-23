@@ -38,13 +38,13 @@ fn refused_in(program: &dyn super::ProgramSource, refusal: Diagnostic) -> Diagno
     }
 }
 
-/// The cleanup checks of one program share a fixed work limit, which only a
+/// The cleanup check of each function has a fixed work limit, which only a
 /// very large function reaches. That is a size limit of the source like its
 /// nesting depth, not a defect of the plan, so it carries the same code.
 fn capacity_refusal(refusal: Diagnostic, function: &ResolvedFunction) -> Diagnostic {
-    if !refusal
-        .message
-        .contains("cleanup replay work budget exhausted")
+    if !["cleanup replay work budget exhausted", "the global budget"]
+        .iter()
+        .any(|limit| refusal.message.contains(limit))
     {
         return refusal;
     }

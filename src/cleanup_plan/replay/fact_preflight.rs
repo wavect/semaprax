@@ -51,7 +51,11 @@ macro_rules! with_program_backing {
 
 macro_rules! with_program_status_backing {
     ($program:ident, $full:ident, $budget:ident, $functions:expr, $owner:ident, $first:ident; $continuation:block) => {{
+        // Every function has the whole allowance for itself. The enumerating
+        // bounds share one pool, and the largest one bounds what a function
+        // takes from its allowance.
         let mut total = 0usize;
+        let mut largest = 0usize;
         let mut first = None;
         for function in $functions {
             first.get_or_insert(function);
@@ -70,15 +74,17 @@ macro_rules! with_program_status_backing {
                     "cleanup replay program-wide skeleton-work preflight overflowed",
                 )
             })?;
-            if total > MAX_REPLAY_WORK_UNITS {
+            largest = largest.max(function_upper);
+            if function_upper > MAX_REPLAY_WORK_UNITS {
                 return Err(replay_error(
                     function,
-                    "cleanup replay program-wide skeleton-work preflight exceeds the global budget",
+                    "cleanup replay skeleton-work preflight exceeds the global budget",
                 ));
             }
         }
         if let Some($first) = first {
-            $budget.reserve_skeleton($first, total)?;
+            $budget.reserve_skeleton($first, largest)?;
+            $budget.skeleton_remaining = total;
             $budget.reserve_bytes(
                 $first,
                 expression_facts::arena::invocation::Backing::ACQUISITION_BYTES,
@@ -113,9 +119,11 @@ pub(in crate::cleanup_plan) fn validate_program_context(
         "invocation status backing acquisition and receiving")?;
     let mut status_backing = expression_facts::receiving::StatusBacking::acquire(full, first_status_function, &mut budget)?;
     let mut continuations = continuation_storage::Storage::for_program(full, &mut budget)?;
+    let allowance = budget.remaining;
     #[cfg(test)]
     let mut diagnostic_ordinal = 0usize;
     for function in program.functions() {
+        budget.remaining = allowance;
         #[cfg(test)]
         let _debit_function = {
             let scope = debit_routes::function(diagnostic_ordinal, false, function.id.as_str());
@@ -140,6 +148,7 @@ pub(in crate::cleanup_plan) fn validate_program_context(
     #[cfg(test)]
     let mut diagnostic_instance = 0usize;
     for instance in program.function_instances() {
+        budget.remaining = allowance;
         #[cfg(test)]
         let _debit_function = {
             let scope =

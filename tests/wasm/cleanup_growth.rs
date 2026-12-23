@@ -80,3 +80,29 @@ fn verifying_many_if_statements_does_not_copy_a_name_for_each_earlier_one() {
         "{small} allocations per statement grew to {large}"
     );
 }
+
+/// Loops in a row that each may end early. A loop leaves by its condition or by
+/// `break`; carrying both ways on separately doubled the work with every loop.
+fn loops(count: usize) -> String {
+    let mut body = "    let s = \"a\";\n    let mut t = 0;\n".to_owned();
+    for i in 0..count {
+        writeln!(
+            body,
+            "    loop {{ t += 1; if t > {i} {{ break; }} if s == \"k{i}\" {{ break; }} }}"
+        )
+        .unwrap();
+    }
+    body + "    t\n"
+}
+
+#[test]
+fn consecutive_loops_that_break_add_to_the_work_instead_of_multiplying_it() {
+    let counts = [20, 40, 80].map(|count| allocations_per_block(&loops(count)));
+    eprintln!("loops: {counts:?} allocations per block");
+    for pair in counts.windows(2) {
+        assert!(
+            pair[1] * 100 < pair[0] * 150,
+            "allocations per block grew with the number of loops: {counts:?}"
+        );
+    }
+}

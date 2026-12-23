@@ -1,5 +1,6 @@
-//! Hostile scope-exit plans that reach the replay without the comparison with
-//! the rebuilt plan, which refuses them first in `hir::validate`.
+//! Hostile scope exits and loop paths that reach the replay without the
+//! comparison with the rebuilt plan, which refuses them first in
+//! `hir::validate`.
 use super::*;
 use crate::cleanup_plan::{CleanupRegionId, ExitContinuation};
 
@@ -91,4 +92,90 @@ fn a_failure_after_a_renewal_has_one_release_order() {
         forged += 1;
     }
     assert!(forged > 0);
+}
+
+const LOOPS: &str = r#"module test.consecutive_loops;
+
+@id("loops.main")
+fn main() -> i64
+{
+    let word = "ab";
+    let mut count = 0;
+    loop { count += 1; if word == "k" { break; } if count > 3 { break; } }
+    loop { let held = "h" + string_from_i64(count); count += string_len(held); if count > 9 { break; } }
+    loop { count += 1; if word == "ab" { break; } count += 10 / count; }
+    for i in 0..4 { if i == count { continue; } if count > 20 { break; } count += i; }
+    count
+}
+"#;
+
+fn swapped_targets(function: &ResolvedFunction) -> Vec<ResolvedFunction> {
+    let edges = &function.cleanup_plan.edges;
+    let mut plans = Vec::new();
+    for (yes, taken) in edges.iter().enumerate() {
+        let EdgeCondition::BooleanResult(site, true) = &taken.condition else {
+            continue;
+        };
+        let refused = EdgeCondition::BooleanResult(site.clone(), false);
+        for (no, other) in edges.iter().enumerate() {
+            if other.from == taken.from && other.condition == refused {
+                let mut hostile = function.clone();
+                hostile.cleanup_plan.edges[yes].to = other.to;
+                hostile.cleanup_plan.edges[no].to = taken.to;
+                plans.push(hostile);
+            }
+        }
+    }
+    plans
+}
+
+fn dropped_transitions(function: &ResolvedFunction) -> Vec<ResolvedFunction> {
+    let mut plans = Vec::new();
+    for block in 0..function.cleanup_plan.blocks.len() {
+        for transition in 0..function.cleanup_plan.blocks[block].transitions.len() {
+            let mut hostile = function.clone();
+            hostile.cleanup_plan.blocks[block]
+                .transitions
+                .remove(transition);
+            plans.push(hostile);
+        }
+    }
+    plans
+}
+
+fn dropped_finalizers(function: &ResolvedFunction) -> Vec<ResolvedFunction> {
+    let mut plans = Vec::new();
+    for exit in 0..function.cleanup_plan.exits.len() {
+        for action in 0..function.cleanup_plan.exits[exit].finalize_in_order.len() {
+            let mut hostile = function.clone();
+            hostile.cleanup_plan.exits[exit]
+                .finalize_in_order
+                .remove(action);
+            plans.push(hostile);
+        }
+    }
+    plans
+}
+
+/// Paths that left one loop on different ways join before the next (#2978).
+/// The comparison still has to tell every changed plan from the typed body.
+#[test]
+fn joined_loop_paths_still_refuse_every_changed_plan() {
+    let parsed = crate::check(LOOPS, Path::new("consecutive-loops.spx")).unwrap();
+    let program = hir::resolve(&parsed).unwrap();
+    let function = function(&program, "loops.main");
+    validate_structure(&program, &function).expect("canonical plan replays");
+    for (what, plans) in [
+        ("targets", swapped_targets(&function)),
+        ("transition", dropped_transitions(&function)),
+        ("finalizer", dropped_finalizers(&function)),
+    ] {
+        assert!(plans.len() > 5, "{what}: {}", plans.len());
+        for (index, hostile) in plans.iter().enumerate() {
+            let Err(error) = validate_structure(&program, hostile) else {
+                panic!("{what} {index} was accepted");
+            };
+            assert_eq!(error.code, "SPX-H006", "{what} {index}");
+        }
+    }
 }

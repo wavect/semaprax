@@ -1,3 +1,10 @@
+## Many loops with `break` in one function (2026-12-23)
+
+- Loops in a row add to the cleanup check instead of doubling it: 160 loops that
+  `break` check in about a second, where about 18 were refused. The
+  [work limit](docs/RFC-0001.md) now counts for each function, so a large
+  program of small functions no longer reaches it (#2978).
+
 ## Faster checks of functions with many branches (2026-12-23)
 
 - `check` no longer copies a hidden name for every earlier `if`, revisits

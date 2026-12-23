@@ -99,8 +99,10 @@ pub(super) fn vector_help(element: &str, method: &str) -> String {
         }
         "is_empty" | "empty" => format!("write `vec_len<{element}>(v) == 0usize`"),
         "push" | "append" | "add" | "push_back" => format!(
-            "write the statement `v = vec_push<{element}>(v, x);` on a `let mut` name; it returns \
-             the vector and fails when the capacity is used up"
+            "`push` needs a vector that a `let mut` name holds with its type spelled: `let mut \
+             items: Vec<{element}> = [];` then `items.push(x);`, which makes room as it goes; a \
+             vector field of a record is built in such a name first and the record is \
+             constructed from it, as in `Name {{ items: items }}`"
         ),
         "get" | "at" | "nth" => format!(
             "write `v[i]` or `vec_get<{element}>(v, i)` for a Copy element; an index outside the \

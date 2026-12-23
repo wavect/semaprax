@@ -11,6 +11,8 @@
 use crate::ast::{BinaryOp, Expr, ExprKind, Span, Statement, Type};
 use crate::vec_ops::{LEN_NAME, PUSH_NAME};
 
+mod growing_push;
+
 use super::{lazy_run, string_plus::Text, Parser};
 
 fn call(name: &str, type_arguments: Vec<Type>, args: Vec<Expr>, span: Span) -> Expr {
@@ -204,12 +206,19 @@ impl Parser {
             return Err(value);
         };
         let args = vec![(**receiver).clone(), item.clone()];
-        Ok(Statement::Assign {
+        let push = Statement::Assign {
             name: name.clone(),
             name_span: receiver.span,
             field: None,
-            value: call(PUSH_NAME, vec![element], args, value.span),
+            value: call(PUSH_NAME, vec![element.clone()], args, value.span),
             span: value.span.merge(end),
+        };
+        let reserve = self
+            .reserve_of(&element)
+            .filter(|_| self.is_mutable_local(name));
+        Ok(match reserve {
+            Some(reserve) => self.growing_push(name, receiver, &element, reserve, push),
+            None => push,
         })
     }
 }

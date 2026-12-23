@@ -868,6 +868,8 @@ class Plain : Gauge {
 mod classes;
 #[path = "printing_web/everyday.rs"]
 mod everyday;
+#[path = "printing_web/growing_push.rs"]
+mod growing_push;
 #[path = "printing_web/joined.rs"]
 mod joined;
 #[path = "printing_web/number.rs"]

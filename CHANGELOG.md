@@ -1,3 +1,10 @@
+## Long texts in the default Web package (2026-12-23)
+
+- A printing program built with [`--target web`](docs/PRINTLN-V1.md#engines)
+  ends a write over its budget with `semaprax.command-output.v1` code 1 and
+  releases its values; the loader threw a plain error. Its texts may grow past
+  64 KiB, to 16 MiB each.
+
 ## Minimum age for dependencies (2026-12-23)
 
 - `[dependency-policy] minimum-age-days = 7` makes `semaprax resolve` refuse a

@@ -40,14 +40,14 @@ mod prelude_shorthand;
 mod probes;
 #[path = "language/receiver_class_routes.rs"]
 mod receiver_class_routes;
-#[path = "language/returned_parameters.rs"]
-mod returned_parameters;
 #[path = "support/report.rs"]
 mod report_support;
 #[path = "language/resolved_expr_children.rs"]
 mod resolved_expr_children;
 #[path = "language/returned_operands.rs"]
 mod returned_operands;
+#[path = "language/returned_parameters.rs"]
+mod returned_parameters;
 #[path = "language/self_tail_calls.rs"]
 mod self_tail_calls;
 #[path = "support/temp_dir.rs"]
@@ -65,6 +65,8 @@ mod borrowed_str_equality;
 mod borrowed_text_byte_at;
 #[path = "language/byte_option_annotation.rs"]
 mod byte_option_annotation;
+#[path = "language/byte_outcomes.rs"]
+mod byte_outcomes;
 #[path = "language/byte_slice_for_traversal.rs"]
 mod byte_slice_for_traversal;
 #[path = "language/byte_widening.rs"]
@@ -83,6 +85,10 @@ mod collection_law_pack;
 mod control_flow;
 #[path = "language/conversions.rs"]
 mod conversions;
+#[path = "support/copy_payloads.rs"]
+mod copy_payloads;
+#[path = "language/copy_scalar_payloads.rs"]
+mod copy_scalar_payloads;
 #[path = "language/copy_try_engines.rs"]
 mod copy_try_engines;
 #[path = "language/explicit_mutation.rs"]
@@ -183,6 +189,8 @@ mod reads_beside_views;
 mod record_invariants;
 #[path = "language/record_patterns.rs"]
 mod record_patterns;
+#[path = "language/record_variant_members.rs"]
+mod record_variant_members;
 #[path = "language/record_vec_traversal.rs"]
 mod record_vec_traversal;
 #[path = "language/records_semantics.rs"]
@@ -241,6 +249,8 @@ mod text_views;
 mod tuples;
 #[path = "language/u8_scalars.rs"]
 mod u8_scalars;
+#[path = "support/variant_members.rs"]
+mod variant_members;
 #[path = "language/variants_semantics.rs"]
 mod variants_semantics;
 #[path = "language/vec_for_traversal.rs"]

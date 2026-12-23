@@ -592,6 +592,7 @@ fn project_v8_is_activated_only_by_manifest_and_profile_admission() {
         include_str!("../../src/project/manifest/format.rs"),
         include_str!("../../src/project/manifest/stream.rs"),
         include_str!("../../src/project/manifest/tables.rs"),
+        include_str!("../../src/project/manifest/tables/policy.rs"),
         include_str!("../../src/project/manifest/tables/profiles.rs"),
         include_str!("../../src/project/manifest/validation.rs")
     );
@@ -682,7 +683,8 @@ fn project_v8_is_activated_only_by_manifest_and_profile_admission() {
         include_str!("../../src/wasm/legacy_web_output.rs"),
         include_str!("../../src/wasm/live_entries.rs"),
         include_str!("../../src/wasm/owned_vec_web.rs"),
-        include_str!("../../src/wasm/partition_package.rs")
+        include_str!("../../src/wasm/partition_package.rs"),
+        include_str!("../../src/wasm/printing_web.rs")
     );
 
     assert!(manifest.contains(PUBLIC_OWNED_DATA_PROJECT_SCHEMA));

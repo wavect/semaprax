@@ -322,6 +322,7 @@ pub(crate) use inspection::{
 use inspection::{path_is_prefix, reject_nul_identity, validate_nul_free_identities};
 pub(crate) use inspection::{visit_resolved_calls, visit_workspace_call_sites};
 
+pub(crate) use generic_result::variant_argument;
 pub(crate) use inspection::validate_core_with_storage as validate_core;
 #[cfg(test)]
 pub(crate) use type_reachability::owned_oracle::owned_reachable_types as owned_reachable_types_oracle;
@@ -338,11 +339,12 @@ pub(crate) use workspace_link::{
     copy_scalar_type, link_https_command_io_workspace, link_https_entry_workspace,
     link_language_command_io_workspace, link_line_command_io_workspace,
     link_network_command_io_workspace, link_network_entry_workspace, link_owned_data_api_workspace,
-    link_package_scalar_workspace, link_scalar_project_exports, link_scalar_project_workspace,
-    link_stdin_stream_command_workspace, link_stdin_stream_data_command_workspace,
-    link_stdin_stream_data_entry_workspace, link_stdin_stream_exit_command_workspace,
-    link_stdin_stream_text_command_workspace, link_stdin_stream_text_entry_workspace,
-    link_useful_data_command_workspace, link_useful_data_workspace, link_useful_text_workspace,
+    link_package_scalar_workspace, link_retained_closure, link_scalar_project_exports,
+    link_scalar_project_workspace, link_stdin_stream_command_workspace,
+    link_stdin_stream_data_command_workspace, link_stdin_stream_data_entry_workspace,
+    link_stdin_stream_exit_command_workspace, link_stdin_stream_text_command_workspace,
+    link_stdin_stream_text_entry_workspace, link_useful_data_command_workspace,
+    link_useful_data_workspace, link_useful_text_workspace,
     owned_data_api_workspace_return_admitted, package_scalar_type,
     stream_collection_record_signature_admitted, stream_data_parameter_admitted,
     stream_nested_outcome_signature_admitted, stream_owned_signature_admitted,

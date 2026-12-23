@@ -1,3 +1,22 @@
+## Records that hold variants with payloads (2026-12-23)
+
+- A record or class may hold a [declared variant](docs/RFC-0002-ALGEBRAIC-DATA.md)
+  whose payloads are Copy scalars or Copy records, also a generic one; before,
+  `check` passed and `run` failed with `SPX-F102` or `SPX-H007` (#2990).
+- `?` works on the `Option<u8>` of `byte_get` and `str_byte_at` in the
+  interpreter as in native code and Wasm; before, it failed with `SPX-F105` (#2985).
+
+## Payloads of every Copy scalar and early returns in Projects (2026-12-23)
+
+- `Option` and `Result` take every Copy scalar, for example `Option<u8>` or
+  `Result<f64, char>`; before, only `i64` and `bool`, else `SPX-T223` (#2985).
+- A record may hold such a value on every engine, also when
+  [another module imports it](docs/WORKSPACE-SEMANTIC-GRAPH-V1.md#records-and-variants-of-another-module)
+  (#2985).
+- A `return` in an arm of the final `match` works in a Project
+  [beside calls, records and imports](docs/WORKSPACE-SEMANTIC-GRAPH-V1.md#return-beside-calls-records-and-imports);
+  before, `check` failed with `SPX-G410` (#2985).
+
 ## Minimum age for dependencies (2026-12-23)
 
 - `[dependency-policy] minimum-age-days = 7` makes `semaprax resolve` refuse a

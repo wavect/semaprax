@@ -45,6 +45,8 @@ mod function_values;
 mod owned_iterator;
 mod owned_text_record_loans;
 mod process;
+mod retained_authority;
+pub(crate) use retained_authority::RetainedAuthority;
 mod session_protocol_decl;
 mod session_protocol_facet;
 mod session_protocol_follows;

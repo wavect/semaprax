@@ -149,7 +149,7 @@ impl VariantLayout {
                 && !compiler_iterator_step
                 && arguments
                     .iter()
-                    .any(|argument| !matches!(argument, ResolvedType::I64 | ResolvedType::Bool)))
+                    .any(|argument| !crate::hir::variant_argument(variant, argument)))
         {
             return Err(layout_error(format!(
                 "variant `{variant}` has invalid concrete arguments"

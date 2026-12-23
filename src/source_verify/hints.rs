@@ -789,13 +789,15 @@ fn mentions_string(ty: &Type) -> bool {
 /// `Option<usize>`: a generic Copy type instantiated with an integer that only
 /// `i64` can carry. Names the two conversions that round-trip it.
 pub(super) fn generic_scalar_argument_help(name: &str, arguments: &[Type]) -> Option<String> {
+    let outcome = matches!(name, "Option" | "Result");
     let converted = arguments.iter().find_map(|argument| match argument {
+        _ if outcome => None,
         Type::Usize => Some(("usize", "i64_from_usize", "usize_from_i64")),
         Type::U8 => Some(("u8", "i64_from_u8", "u8_from_i64")),
         _ => None,
     });
     let Some((scalar, widen, narrow)) = converted else {
-        return (matches!(name, "Option" | "Result") && arguments.iter().any(mentions_string)).then(|| {
+        return (outcome && arguments.iter().any(mentions_string)).then(|| {
             "owned text is admitted as `Option<string>`, or as a `Result` of `string` with `string` or one Copy scalar; for any other payload, declare a variant with a case per outcome"
                 .to_owned()
         });

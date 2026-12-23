@@ -124,7 +124,7 @@ impl<'v, 'p> Resolver<'v, 'p> {
                                 )
                                 && !resolved.is_empty()
                                 && resolved.iter().any(|argument| {
-                                    !matches!(argument, ResolvedType::I64 | ResolvedType::Bool)
+                                    !crate::hir::variant_argument(&declaration, argument)
                                 }))
                         {
                             return Err(self.error(
@@ -297,7 +297,7 @@ impl<'v, 'p> Resolver<'v, 'p> {
                 && !resolved.is_empty()
                 && resolved
                     .iter()
-                    .any(|argument| !matches!(argument, ResolvedType::I64 | ResolvedType::Bool)))
+                    .any(|argument| !crate::hir::variant_argument(&declaration, argument)))
         {
             return Err(self.error(
                 "SPX-H006",

@@ -3619,8 +3619,10 @@ enum Value {
     CheckedString(checked_allocation::OwnedUtf8),
     BorrowedStr(BorrowedStrValue),
     BorrowedSlice(BorrowedSliceValue),
+    /// A `byte_get` or `str_byte_at` result under the `match` that reads it.
+    /// Every other place holds the ordinary `Variant` carrier.
     OptionU8(Option<u8>),
-    /// The `string_to_i64` result; no other producer reaches the interpreter.
+    /// The `string_to_i64` result, likewise.
     OptionI64(Option<i64>),
     /// Private, monomorphic flat-record carrier. Field lookup is exclusively
     /// by authenticated declaration identity; source display names never
@@ -4415,9 +4417,9 @@ impl Evaluator<'_> {
             ResolvedExprKind::If { .. } => {
                 self.evaluate_conditional_expression(expression, environment, depth)
             }
-            ResolvedExprKind::Call { .. } => {
-                self.evaluate_call_expression(expression, environment, depth)
-            }
+            ResolvedExprKind::Call { .. } => self
+                .evaluate_call_expression(expression, environment, depth)
+                .and_then(|value| copy_try::named_carrier(&expression.ty, value)),
             ResolvedExprKind::Block { .. } | ResolvedExprKind::VecConstructor { .. } => {
                 self.evaluate_block_expression(expression, environment, depth)
             }

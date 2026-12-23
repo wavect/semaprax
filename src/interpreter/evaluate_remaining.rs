@@ -469,7 +469,7 @@ impl Evaluator<'_> {
                     self.lookup(environment, &place.root)?
                         .ok_or(Flow::Guard("borrowed record owner is unavailable"))?
                 } else {
-                    self.evaluate(scrutinee, environment, depth)?
+                    self.evaluate_scrutinee(scrutinee, environment, depth)?
                 };
                 if let Value::Record(record) = staged {
                     let [arm] = arms.as_slice() else {

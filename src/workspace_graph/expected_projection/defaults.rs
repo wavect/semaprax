@@ -473,6 +473,12 @@ fn copy_outcome_default<E>(
     if let Some(payload) = payload {
         let kind = match payload {
             Type::Bool => ExprKind::Bool(false),
+            Type::I32 => ExprKind::Int32(0),
+            Type::Char => ExprKind::Char(0),
+            Type::U8 => ExprKind::Uint8(0),
+            Type::Usize => ExprKind::Usize(0),
+            Type::F32 => ExprKind::Float32(0),
+            Type::F64 => ExprKind::Float64(0),
             _ => ExprKind::Int(0),
         };
         fields = vec![FieldInitializer {

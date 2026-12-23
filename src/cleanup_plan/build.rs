@@ -5342,7 +5342,7 @@ impl<'a> PlanBuilder<'a> {
             || source_arguments
                 .iter()
                 .chain(target_arguments.iter())
-                .any(|argument| !matches!(argument, ResolvedType::I64 | ResolvedType::Bool))
+                .any(|argument| !crate::hir::is_scalar_resolved_type(argument))
             || expression.ty != source_arguments[0]
             || residual_type != &self.function.return_type
         {
@@ -5479,7 +5479,7 @@ impl<'a> PlanBuilder<'a> {
             || source_arguments
                 .iter()
                 .chain(target_arguments.iter())
-                .any(|argument| !matches!(argument, ResolvedType::I64 | ResolvedType::Bool))
+                .any(|argument| !crate::hir::is_scalar_resolved_type(argument))
             || expression.ty != source_arguments[0]
             || source_arguments[1] != target_arguments[1]
             || residual_type != &self.function.return_type
@@ -5603,7 +5603,7 @@ impl<'a> PlanBuilder<'a> {
             || source_arguments
                 .iter()
                 .chain(target_arguments.iter())
-                .any(|argument| !matches!(argument, ResolvedType::I64 | ResolvedType::Bool))
+                .any(|argument| !crate::hir::is_scalar_resolved_type(argument))
             || expression.ty != source_arguments[0]
             || residual_type != &self.function.return_type
         {

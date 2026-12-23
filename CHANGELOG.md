@@ -68,6 +68,8 @@
 - `check` refuses with `SPX-T281` a push that is certain to fail: `vec_push`
   onto a name that is bound once, to a list literal, and never given room. The
   help names `v.push(x);` or the `vec_with_capacity` declaration.
+  For a record element the help is the declaration alone, since a record of
+  another file of a project does not grow by `v.push(x);`.
 - The help for `push` on a receiver that is no spelled name, such as a vector
   field of a record, names the `let mut` vector to build first.
 - A `v.push(x);` that finds room costs twelve interpreter steps more than

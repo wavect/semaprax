@@ -6,6 +6,8 @@
   [exits in a Project module](docs/LEXICAL-STRUCTURED-EXITS-V1.md#exits-in-a-project-module).
 - `total(counts, counts["a"])` works: a map or set that a call borrows
   [may be read in another argument](docs/MAP-SYNTAX-V1.md#where-it-applies).
+- `run` and `test` on the interpreter keep a `Map<string, i64>` that a function
+  borrows. Using the map after the call failed with `SPX-F105`; native was right.
 - Importing a class without the class it extends now names the missing import.
 
 ## Printing programs with record invariants (2026-12-23)

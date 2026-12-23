@@ -96,7 +96,15 @@ fn words() -> i64
 {
     let mut m: Map<string, i64> = map_new(4usize);
     map_set(m, "a", 4);
-    named(m, m["a"]) + named(m, i64_from_usize(map_len(m)))
+    let lent = named(m, m["a"]) + named(m, i64_from_usize(map_len(m)));
+    map_set(m, "b", 1);
+    lent + relent(m)
+}
+
+@id("v.relent")
+fn relent(m: borrow Map<string, i64>) -> i64
+{
+    named(m, 1) + named(m, 2)
 }
 "#;
 
@@ -106,7 +114,7 @@ fn words() -> i64
 fn map_reads_stand_beside_a_borrow_of_the_map_in_one_call() {
     super::text_contracts::assert_outcomes(
         MAP_READS,
-        &[("v.numbers", "numbers", "72"), ("v.words", "words", "25")],
+        &[("v.numbers", "numbers", "72"), ("v.words", "words", "68")],
     );
     let moved = MAP_READS.replace(
         "named(m, m[\"a\"])",

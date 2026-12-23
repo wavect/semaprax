@@ -333,6 +333,16 @@ impl Evaluator<'_> {
                         // stage an alias without tombstoning its caller slot.
                         self.charge()?;
                         self.borrow_nominal_call_argument(environment, argument)?
+                    } else if let (
+                        hir::OwnershipMode::Borrow,
+                        ResolvedType::StringMap,
+                        ResolvedExprKind::Place(place),
+                    ) = (param.ownership, &param.ty, &argument.kind)
+                    {
+                        // As for a nominal owner: the caller keeps the map.
+                        self.begin_expression(argument, depth)?;
+                        self.lookup_place(environment, place)?
+                            .ok_or(Flow::Guard("borrowed map owner is unavailable"))?
                     } else {
                         self.evaluate(argument, environment, depth)?
                     };

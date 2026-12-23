@@ -403,12 +403,12 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                     }
                 } else if let Some(import) = native {
                     if !type_arguments.is_empty() || args.len() != import.params.len() {
-                        self.diagnostics.push(error(
-                            self.program,
-                            "SPX-B107",
-                            "Native Rust Interop declaration set is unsupported: scalar value signature required",
-                            expression.span,
-                        ));
+                        self.diagnostics
+                            .push(crate::source_verify::diagnostics::native_signature(
+                                self.program,
+                                import,
+                                expression.span,
+                            ));
                     }
                     for effect in &import.effects {
                         if !self.current.payload().effects.contains(effect) {

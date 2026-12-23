@@ -26,6 +26,8 @@ mod expression_statement;
 #[path = "parser/for_loop.rs"]
 mod for_loop;
 mod hints;
+#[path = "parser/inferred.rs"]
+mod inferred;
 mod interface;
 mod lazy_run;
 mod lexical_exit;
@@ -186,6 +188,9 @@ impl Parser {
             functions,
         })?;
         self.repeated_writes(&mut program);
+        self.inferred_spellings(&mut program);
+        // The rewrites nest, so the depth limit is applied to their result.
+        let program = depth::validate_program(program)?;
         Ok((program, self.tokens))
     }
 

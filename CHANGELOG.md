@@ -7,6 +7,15 @@
   predicates clear it, also for views and copies of the checked text.
 - `--lint` counts the flows that ended in a vector, map, set, box or closure.
 
+## Fewer source tokens (2026-12-23)
+
+- A computed argument may stand where a parameter borrows, a `usize` suffix or
+  `as i64` may be left out where the types around it are declared, and a scalar
+  parameter may be assigned (#2988). `fmt` prints the
+  [explicit form](docs/SOURCE-SPELLINGS-V1.md).
+- The SPX-B107 refusal of a selected Rust import now says that the Rust API
+  index is missing.
+
 ## Tests with declared inputs (2026-12-23)
 
 - A test can declare the files, environment, stdin and arguments it reads and

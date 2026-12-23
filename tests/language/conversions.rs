@@ -297,7 +297,7 @@ fn diagnostics(body: &str) -> Vec<semaprax::diagnostic::Diagnostic> {
 fn conversion_misuse_has_stable_diagnostics() {
     for (body, code) in [
         ("    i64_from_f64(3)", "SPX-T205"),
-        ("    i64_from_usize(3)", "SPX-T205"),
+        ("    i64_from_usize(3i32)", "SPX-T205"),
         ("    let x = f64_from_i64(1, 2);\n    0", "SPX-T204"),
         ("    let x = usize_from_i64(1.5);\n    0", "SPX-T205"),
     ] {

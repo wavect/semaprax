@@ -413,11 +413,6 @@ fn host_views_may_be_passed_directly() {
 fn a_host_view_after_other_work_is_refused_at_the_argument() {
     for (statements, code, at) in [
         ("let t = \"ab\"; let v = string_as_str(t); size(zero(), arg_utf8(0usize)) + str_len_bytes(v)", "SPX-H006", "arg_utf8("),
-        (
-            "let t = \"a\"; str_len_bytes(string_as_str(string_trim(t)))",
-            "SPX-T266",
-            "string_as_str(",
-        ),
     ] {
         let source = command(statements);
         let program = program(&source);

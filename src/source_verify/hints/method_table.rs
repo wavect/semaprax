@@ -128,6 +128,34 @@ const TABLE: &[(Receiver, &[&str], &str)] = &[
         PARSE_F64,
     ),
     (
+        Receiver::Text,
+        &["chars", "to_chars", "characters", "string_to_chars"],
+        "write `for c in text { … }`, or `string_chars(text)` for a `Vec<char>`; `text.chars()` \
+         is the same call on a named text",
+    ),
+    (
+        Receiver::Text,
+        &[
+            "strip",
+            "strip_chars",
+            "trim_matches",
+            "trim_start_matches",
+            "trim_end_matches",
+            "trim_left",
+            "trim_right",
+            "trim_chars",
+            "trim_start",
+            "trim_end",
+            "lstrip",
+            "rstrip",
+            "ltrim",
+            "rtrim",
+        ],
+        "write `string_trim(text)` for ASCII whitespace at both ends, or \
+         `string_trim_chars(text, set)`, `string_trim_start(text, set)` and \
+         `string_trim_end(text, set)`, which remove every character of `set` there",
+    ),
+    (
         Receiver::Vector,
         &["join"],
         "write `string_join(v, sep)` for a `Vec<string>`; `v.join(sep)` is the same call on a \
@@ -148,14 +176,27 @@ const TABLE: &[(Receiver, &[&str], &str)] = &[
     (
         Receiver::Vector,
         &["sort", "sorted"],
-        "write `v = vec_sort<{T}>(v);` for Copy scalars, or `v = vec_sort_by<{T}>(v, \
-         \"field:asc\");` for a flat record",
+        "write the statement `v.sort();` on a `let mut` name for scalars and texts, or `v = \
+         vec_sort_by<{T}>(v, \"field:asc\");` for a flat record",
     ),
     (
         Receiver::Vector,
         &["contains", "includes", "index_of", "indexOf", "find"],
-        "there is no vector search: compare in a loop, as in `for x in v { if x == wanted { found \
-         = true; } }`",
+        "`v.contains(x)` and `v.index_of(x)` search a named vector of `i64`, `f64`, `char` or \
+         `string`; compare any other in a loop, as in `for x in v { if x == wanted { found = \
+         true; } }`",
+    ),
+    (
+        Receiver::Vector,
+        &["reverse", "reversed"],
+        "write `let turned = v.reverse();`, which takes a named vector of scalars or texts and \
+         gives it back in the other order",
+    ),
+    (
+        Receiver::Vector,
+        &["sum"],
+        "`v.sum()` adds up a named `Vec<i64>` or `Vec<f64>`; add any other in a loop, as in `for \
+         x in v { total += x; }`",
     ),
     (
         Receiver::Vector,

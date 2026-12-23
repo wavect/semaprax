@@ -283,7 +283,7 @@ fn main() -> i64
   `SPX-E101`; a missing `uses` is `SPX-E102`.
 - A statement `match` may have arms without a value:
   `match o { Some(n) => { total += n; }, None => bad += 1, }`; `()` and `{}`
-  do nothing ([Pattern Sugar](PATTERN-SUGAR-V1.md)).
+  do nothing; a block arm needs no `,` ([Pattern Sugar](PATTERN-SUGAR-V1.md)).
 - `match` on scalars needs a final catch-all arm (`_` or a binding) without a
   guard, else `SPX-T257`.
 
@@ -703,9 +703,8 @@ fn main() -> i64
 | --- | --- |
 | `string_len`, `string_len_chars` | `(s: string) -> i64` bytes / scalars |
 | `string_is_empty` | `(s: string) -> bool` |
-| `string_take` | `(name: string) -> string`; explicit named-owner transfer, qualification pending |
 | `string_concat` | `(a: string, b: string) -> string` consumes both |
-| `string_format` | `(literal, fields...) -> string`; literal-only template, up to 32 `i64`, `u8`, `usize`, `bool`, or owned String fields |
+| `string_format` | `(literal, fields...) -> string`; literal-only template, up to 32 fields; `{}`, `{:.2}`, `{:>8}`, `{:<8}`, `{:08}` |
 | `string_starts_with`, `string_contains` | `(s: string, other: string) -> bool` |
 | `string_from_char` | `(c: char) -> string` |
 | `string_from_i64` | `(value: i64) -> string` canonical decimal |
@@ -714,7 +713,7 @@ fn main() -> i64
 | `string_find` | `(s: string, needle: string, from: i64) -> i64` first byte offset >= `from`, or `-1` |
 | `string_split(s, sep)`, `string_lines(s)` | `Vec<string>`; `s.split(x)`, `s.lines()` |
 | `string_join(v, sep)`, `string_ends_with`, `string_repeat`, `string_replace`, `string_pad_left`/`_right`, `char_is_{digit,alpha,alnum,whitespace,upper,lower}(c)` | provided |
-| `string_to_i64` | `(s: string) -> Option<i64>` optional `-`, then digits only |
+| `string_to_i64`, `string_to_f64` | `(s: string) -> Option<i64>` optional `-`, then digits only / `Option<f64>` |
 | `string_trim` | `(s: string) -> string` trims ASCII whitespace |
 | `string_byte_at` | `(s: string, index: i64) -> i64` byte `0..=255` |
 | `file_read_text` | `(path: borrow str) -> string` whole UTF-8 file, at most 1 MiB; needs `fs.read` |
@@ -782,6 +781,10 @@ stays below cwd; failure: reason on stderr, exit 1.
 Default stdout/stderr: 65,536 combined bytes; v28: 1 MiB staged appends.
 [Transcript rules][transcript],
 [Project v7][v7].
+
+`env_get_or("NAME", "fallback")` is a `string` under `process.environment.read`.
+A single file answers it only in `semaprax test`, from `@given_env("NAME", "value")`;
+`run` refuses the permit (`SPX-F102`, `SPX-B103`).
 
 `check FILE|PROJECT --lint`: `SPX-LINT010` when environment text reaches an
 output; `@audit("reason") println(x);` accepts one
@@ -1270,8 +1273,8 @@ edit is certain; `fix <file> --apply <source-sha256>` applies them.
 | string_as_str("literal")|SPX-T266|let s = "literal"; string_as_str(s)|
 | variant List, record Option or another built-in type name|SPX-S113|Rename it, e.g. MyList; a type cannot contain itself, so a sequence is a Vec<T>|
 | println(4)|SPX-T203|println(string_from_i64(4)); give other values a type: let text: string = …|
-| string_replace, char_is_digit, fs_read_utf8 in one file|SPX-T203|string_find(text, " ", start) with string_slice; i64_from_char(c); file_read_text(path)|
-| {:.2} in string_format|SPX-T204|Only {}: scale first, i64_from_f64(x * 100.0 + 0.5), then print units and hundredths|
+| read_file, fs_read_utf8, getenv|SPX-T203|file_read_text(path); env_get_or("NAME", "fallback") under semaprax test|
+| {:x}, {0}, {name}, {:8.3} in string_format|SPX-T204|{}, {:.2}, {:>6}, {:<4}, {:05}: string_format("{:.2} {:>6} {:<4}{:05}", 19.987, 42, 7, 7)|
 | a > b on T in a generic body|SPX-T208|No operator on T: write the function per type, max_i64(a, b)|
 | fn first<T>(items: Vec<T>)|SPX-T224|Generic parameters are scalars by value: per type, items: borrow Vec<i64>|
 | Map<string, Item> of records|SPX-T274|Values are scalars or string: one Map per field, or a Vec<Item>|

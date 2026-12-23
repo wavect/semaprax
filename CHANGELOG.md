@@ -1,3 +1,10 @@
+## A cycle of calls must lower its measure (2026-12-23)
+
+- `SPX-LINT018` reports functions of one module that call each other, all with
+  a `decreases` measure, where the fixed changes around a cycle add up to zero
+  or more. The finding names the cycle and the call that does not lower the
+  measure (#3023).
+
 ## Ownership refusals name the form to write (2026-12-23)
 
 - `SPX-H006` for `name = f(name);` with a function that borrows its argument,
@@ -6,6 +13,15 @@
 - `SPX-T265` for a view into a changed vector or text, and `SPX-T252` for a
   text given away in a loop, gained help lines with the copy to write.
   `SPX-O118` no longer follows an `SPX-O001` for the same vector parameter.
+
+## The skill names the text functions that now exist (2026-12-23)
+
+- The first-hour list of the language skill names `text.replace(a, b)`,
+  `string_to_upper`, `c.is_digit()`, `parts.join(sep)`, the `{:.2}`, `{:>6}`
+  and `{:05}` fields of `string_format`, `string_to_f64` and `env_get_or`
+  in place of its list of functions a single file lacked. The quick reference
+  lists the format fields, `string_to_f64` and `env_get_or`; its `SPX-T203` and
+  `SPX-T204` rows name forms that are still refused (#3019).
 
 ## Replace and character classes for single files (2026-12-23)
 
@@ -61,6 +77,21 @@
   instances are scalar; it was `SPX-W115`. See
   [scalar exports](docs/WASM-SCALAR-EXPORTS-V1.md) (#3000).
 
+## Matches as Rust writers spell them; `fmt` keeps `println` (2026-12-23)
+
+- A `match` whose arms are calls, such as
+  `match parsed { Some(n) => show(n), None => show(0), }`, is a statement when
+  another item of the block follows it; it was `SPX-P106` before. Its values
+  are discarded, as after `;`. See
+  [pattern sugar](docs/PATTERN-SUGAR-V1.md) (#3019).
+- A block arm may leave out its `,`: `Some(n) => { total += n; }` and the next
+  arm on the next line. `fmt` prints the `,`. An arm that is no block keeps
+  `SPX-P106`.
+- `fmt` keeps `println(text)` and `eprintln(text)` instead of the block of
+  writes they mean (a program of 770 bytes was 2,213 bytes formatted and is now
+  922). The formatted text is kept only where it is read as the same program.
+  See [println](docs/PRINTLN-V1.md).
+
 ## `fmt` leaves the provided functions out (2026-12-23)
 
 - `fmt` keeps a call such as `string_split(text, ",")` and no longer writes the
@@ -87,8 +118,17 @@
   `f64` on every engine. It is a provided function like `string_split`. See
   [more provided functions](docs/TEXT-TOOLKIT-V1.md#more-provided-functions)
   (#3019).
+- Everyday operations work without an import (#3019): `v.sort();` on scalars and
+  texts, `v.reverse()`, `v.contains(x)`, `v.index_of(x)`, `v.sum()`,
+  `text.chars()`, `text.trim_chars(set)`, `string_to_i64_radix(text, 16)`,
+  `f64_min`, `f64_max`, `i64_clamp`, `f64_clamp`, `i64_pow`, `f64_powi`, and the
+  methods of numbers such as `x.abs()` and `n.min(k)`. See
+  [methods](docs/METHOD-CALLS-V1.md) and
+  [provided numeric functions](docs/NUMERIC-FUNCTIONS-V1.md#provided-functions).
+- `vec_sort_owned` takes at most `n * ceil(log2(n))` comparisons on the
+  interpreter and native C11, where it took up to `n * n / 2`.
 - An unknown function with a name from another language, such as `fs_read_utf8`,
-  `getenv`, `to_fixed`, `parse_int` or `char_is_digit`, and a path such as
+  `getenv`, `to_fixed`, `parse_int` or `char_is_letter`, and a path such as
   `std::env::var(…)` name the form to write (#3019).
 
 ## Join, ends-with, repeat and pads as provided functions (2026-12-23)
@@ -280,6 +320,7 @@
 - `counts[word] += 1` stays `SPX-P106`: its help line already gives the
   one-line form, and [the map syntax](docs/MAP-SYNTAX-V1.md) records why the
   missing key is not guessed.
+
 ## A nested `match` that yields a `string` runs natively (2026-12-23)
 
 - A `match` on an `Option`, `Result` or declared variant whose arm value is
@@ -314,16 +355,6 @@
   `file_read`, and a refused file operation counts as a call. A test that expects
   calls and makes more than the list keeps fails instead of being judged on a part
   (#3016).
-
-## Skill install; a line on each channel (2026-12-23)
-
-- `semaprax skills install [<dir>]` writes the language skill to
-  `.claude/skills/semaprax/SKILL.md` and a section to `AGENTS.md`, only between
-  its markers, and prints `created`, `updated` or `unchanged` for each file. An
-  unmanaged skill file is refused. See
-  [installed guidance](docs/INSTALLED-AGENT-GUIDANCE-V1.md) (#3018).
-- A `main` that calls both `eprintln` and `println` on one path is admitted;
-  it was `SPX-T269` while each alone worked (#3018).
 
 ## Unneeded effects in call chains and permits (2026-12-23)
 

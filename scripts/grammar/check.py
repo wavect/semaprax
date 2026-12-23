@@ -9,6 +9,8 @@ import pathlib
 import re
 import sys
 
+import derive
+
 HERE = pathlib.Path(__file__).resolve().parent
 NAMED = {
     "IDENT": r"[A-Za-z_][A-Za-z0-9_]*",
@@ -23,6 +25,14 @@ META = re.compile(r"'(?:[^']+)'|[A-Za-z_]+|[()|?*:]")
 def rules():
     """Each rule as a tree of ("alt"|"seq"|"star"|"opt"|"lit"|"ref", ...)."""
     text, found, name = (HERE / "semaprax.ebnf").read_text(), {}, None
+    tables = derive.tables()
+    # The lexer has no `<<`: the parser joins two touching tokens.
+    binop = " | ".join(
+        f"'{op[0]}' '{op[0]}'" if op not in tables["punctuation"] else f"'{op}'"
+        for op in tables["binary"]
+    )
+    inputs = " | ".join(f"'{name}'" for name in tables["test_inputs"])
+    text = text.replace("@BINOP", binop).replace("@TESTINPUTS", f"({inputs})")
     for line in text.splitlines():
         if not line.strip() or line.startswith("#"):
             continue
@@ -94,6 +104,9 @@ def tokens(source, literals):
         match = master.match(source, at)
         if not match:
             return None, at
+        kind = match.lastgroup
+        if kind in ("INT", "FLOAT") and re.match(r"[A-Za-z_0-9]", source[match.end() :]):
+            return None, at
         if match.lastgroup != "skip":
             found.append((match.lastgroup, match.group(), at))
         at = match.end()
@@ -149,35 +162,132 @@ def recognize(productions, stream):
         charts.append(following)
 
 
-def gbnf(grammar):
-    def emit(node):
-        kind, value = node
-        if kind == "lit":
-            quoted = value.replace("\\", "\\\\").replace('"', '\\"')
-            return f'"{quoted}" ws'
-        if kind == "ref":
-            return value if value in NAMED else value.replace("_", "-")
-        if kind == "alt":
-            return " | ".join(emit(seq) for seq in value)
-        if kind == "seq":
-            return " ".join(
-                f"({emit(item)})" if item[0] == "alt" else emit(item) for item in value
-            )
-        inner = emit(value)
-        return f"({inner}){'?' if kind == 'opt' else '*'}"
+# Joined in the GBNF: the parser wants the two halves to touch.
+GLUED = {("<", "<"), (">", ">"), ("<", "<="), (">", ">=")}
 
+
+def wordlike(terminal):
+    kind, value = terminal
+    return value in ("IDENT", "INT", "FLOAT") if kind == "kind" else value[0].isalpha()
+
+
+def glued(productions):
+    """Join touching pairs where `binop` and `assign` spell one operator."""
+    names, seen = ["binop", "assign"], set()
+    while names:
+        name = names.pop()
+        for option in productions[name]:
+            if len(option) == 2 and all(isinstance(s, tuple) for s in option):
+                pair = (option[0][1], option[1][1])
+                if pair in GLUED:
+                    option[:] = [("lit", pair[0] + pair[1])]
+            names += [s for s in option if isinstance(s, str) and s.startswith("#")]
+    return productions
+
+
+def spaced(productions):
+    """Productions that keep two words apart.
+
+    A nonterminal becomes (name, before, after): `W` when the last token is a
+    word with no whitespace behind it, so no word may start, else `O`.
+    """
+    states = "OW"
+
+    def ends(symbol, before):
+        if isinstance(symbol, str):
+            return [after for after in states if (symbol, before, after) in live]
+        if not wordlike(symbol):
+            return ["O"]
+        return ["O", "W"] if before == "O" else []
+
+    live = set()
+    while True:
+        more = set()
+        for name, options in productions.items():
+            for option in options:
+                for before in states:
+                    reached = {before}
+                    for symbol in option:
+                        reached = {after for state in reached for after in ends(symbol, state)}
+                    more |= {(name, before, after) for after in reached}
+        if more <= live:
+            break
+        live |= more
+
+    rules, rests = {}, {}
+
+    def terminal(symbol, after):
+        text = symbol[1] if symbol[0] == "kind" else quote(symbol[1])
+        if not wordlike(symbol):
+            return f"{text} ws"
+        return f"{text} ws1" if after == "O" else text
+
+    def step(symbol, before, after):
+        if isinstance(symbol, str):
+            return identifier(symbol, before, after)
+        return terminal(symbol, after)
+
+    def sequence(option, before, after):
+        """The GBNF for `option`, or None where no words stay apart."""
+        if not option:
+            return '""' if before == after else None
+        head, tail = option[0], tuple(option[1:])
+        found = []
+        for middle in ends(head, before):
+            if not tail:
+                if middle == after:
+                    found.append(step(head, before, middle))
+                continue
+            if len(tail) == 1:
+                if after in ends(tail[0], middle):
+                    found.append(f"{step(head, before, middle)} {step(tail[0], middle, after)}")
+                continue
+            key = (tail, middle, after)
+            if key not in rests:
+                rest = f"r{len(rests)}"
+                rests[key] = None
+                body = sequence(tail, middle, after)
+                if body is not None:
+                    rests[key] = rest
+                    rules[rest] = body
+            if rests[key]:
+                found.append(f"{step(head, before, middle)} {rests[key]}")
+        if not found:
+            return None
+        return found[0] if len(found) == 1 else " | ".join(f"({one})" for one in found)
+
+    def identifier(name, before, after):
+        label = name.replace("#", "n").replace("_", "-")
+        return f"{label}-{before.lower()}{after.lower()}"
+
+    for name, before, after in sorted(live):
+        bodies = (sequence(option, before, after) for option in productions[name])
+        rules[identifier(name, before, after)] = " | ".join(
+            dict.fromkeys(body for body in bodies if body is not None)
+        )
+    start = [identifier("program", "O", after) for after in ends("program", "O")]
+    return rules, " | ".join(start)
+
+
+def quote(text):
+    return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def gbnf(grammar):
+    rules, start = spaced(glued(plain(grammar)))
     lines = [
         "# Written by scripts/grammar/check.py --gbnf from semaprax.ebnf. Do not edit.",
-        "root ::= ws program",
+        f"root ::= ws ({start})",
     ]
-    lines += [f"{name} ::= {emit(tree)}" for name, tree in grammar.items()]
+    lines += [f"{name} ::= {body}".rstrip() for name, body in rules.items()]
     lines += [
         r'ws ::= ([ \t\r\n] | "//" [^\n]* "\n")*',
-        r"IDENT ::= [A-Za-z_] [A-Za-z0-9_]* ws",
-        r'FLOAT ::= [0-9]+ "." [0-9]+ ([eE] [+-]? [0-9]+)? ("f32" | "f64")? ws',
-        r'INT ::= ("0x" [0-9a-fA-F_]+ | "0o" [0-7_]+ | "0b" [01_]+ | [0-9] [0-9_]*) ("usize" | "i32" | "u8")? ws',
-        r'STRING ::= "\"" ([^"\\\n] | "\\" [^\n])* "\"" ws',
-        r"""CHAR ::= "'" ([^'\\\n] | "\\u{" [0-9a-fA-F]+ "}" | "\\" [^\n]) "'" ws""",
+        r'ws1 ::= ([ \t\r\n] | "//" [^\n]* "\n") ws',
+        r"IDENT ::= [A-Za-z_] [A-Za-z0-9_]*",
+        r'FLOAT ::= [0-9]+ "." [0-9]+ ([eE] [+-]? [0-9]+)? ("f32" | "f64")?',
+        r'INT ::= ("0x" [0-9a-fA-F_]+ | "0o" [0-7_]+ | "0b" [01_]+ | [0-9] [0-9_]*) ("usize" | "i32" | "u8")?',
+        r'STRING ::= "\"" ([^"\\\n] | "\\" [^\n])* "\""',
+        r"""CHAR ::= "'" ([^'\\\n] | "\\u{" [0-9a-fA-F]+ "}" | "\\" [^\n]) "'" """.strip(),
     ]
     return "\n".join(lines) + "\n"
 

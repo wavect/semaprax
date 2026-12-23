@@ -1,6 +1,7 @@
 ;; Texts that live in module memory. `text_memory.rs` assembles this file.
 ;;
-;; `const NAME VALUE` names a number. `fn NAME PARAMETERS = RESULT | LOCALS`
+;; `const NAME VALUE` names a number, and `at NAME VALUE` an address that far
+;; after the base, which the module chooses. `fn NAME PARAMETERS = RESULT | LOCALS`
 ;; starts a function that lasts until the next `fn`; `-` stands for no result.
 ;; The rest is Core Wasm in stack order. Every `if`, `block` and `loop` is
 ;; followed by its result type or `-`, and every load and store by its offset.
@@ -24,26 +25,28 @@ const LITERALS 196608
 const LITERAL_BYTES 65536
 const MAX_TEXT 16777216
 ;; Written by the host.
-const MAX_ENTRIES 524416
-const MAX_BYTES 524420
-const HOST_ENTRIES 524424
-const HOST_BYTES 524428
+at MAX_ENTRIES 0
+at MAX_BYTES 4
+at HOST_ENTRIES 8
+at HOST_BYTES 12
 ;; Written by both.
-const ENTRIES 524432
-const BYTES 524436
+at ENTRIES 16
+at BYTES 20
 ;; The next token without bit 30, and the first unused byte of the arena.
-const NEXT 524440
-const BUMP 524444
+at NEXT 24
+at BUMP 28
 ;; First free block of each size; sizes 5 to 24 are used.
-const FREE 524448
-const TABLE 524608
-const TABLE_ADDRESS 524620
+at FREE 32
+at TABLE 192
+at TABLE_ADDRESS 204
 const ENTRY_COUNT 2048
 const ENTRY_MASK 2047
 const TOKEN_BIT 1073741824
 ;; Bits 31 and 30, which mark the root of a module text.
 const ROOT_BITS -1073741824
-const LIMIT 17367040
+const PAGE 65536
+;; Most pages of the memory.
+const MAX_PAGES 265
 
 ;; The table entry of a live module text, or 0.
 ;; The carrier 0, an empty view, may find an unused entry. That has no address,
@@ -70,7 +73,7 @@ fn address carrier:i64 = i32 | found:i32 length:i32
   select
 
 ;; A block for `size` bytes without any text, or 0.
-fn block size:i32 = i32 | log:i32 free:i32 at:i32 next:i32
+fn block size:i32 = i32 | log:i32 free:i32 at:i32 next:i32 pages:i32 more:i32
   i32.const 32 local.get size i32.const 15 i32.add i32.clz i32.sub local.tee log
   i32.const 5 i32.lt_u if - i32.const 5 local.set log end
   local.get log i32.const 24 i32.gt_u if - i32.const 0 return end
@@ -81,7 +84,19 @@ fn block size:i32 = i32 | log:i32 free:i32 at:i32 next:i32
   else
     i32.const BUMP i32.load 0 local.tee at
     i32.const 1 local.get log i32.shl i32.add local.tee next
-    i32.const LIMIT i32.gt_u if - i32.const 0 return end
+    i32.const PAGE i32.const 1 i32.sub i32.add i32.const 16 i32.shr_u
+    memory.size local.tee pages i32.sub local.tee more i32.const 0 i32.gt_s
+    if -
+      ;; By what is missing or a quarter of the memory, whichever is more.
+      local.get pages i32.const 2 i32.shr_u local.get more i32.gt_u
+      if - local.get pages i32.const 2 i32.shr_u local.set more end
+      local.get more i32.const MAX_PAGES local.get pages i32.sub i32.gt_u
+      if - i32.const MAX_PAGES local.get pages i32.sub local.set more end
+      local.get more memory.grow i32.const -1 i32.eq
+      if - i32.const 0 return end
+      local.get next memory.size i32.const 16 i32.shl i32.gt_u
+      if - i32.const 0 return end
+    end
     i32.const BUMP local.get next i32.store 0
   end
   local.get at local.get log i32.store 0
@@ -128,18 +143,21 @@ fn claim length:i32 place:i32 at:i32 = i64 | serial:i32 slot:i32 tries:i32 made:
   i32.const BYTES i32.const BYTES i32.load 0 local.get length i32.add i32.store 0
   local.get made
 
-fn drop carrier:i64 = - | slot:i32 place:i32 free:i32
+;; Ends one use of a block. The last one frees it.
+fn release place:i32 = - | free:i32
+  local.get place local.get place i32.load 4 i32.const 1 i32.sub i32.store 4
+  local.get place i32.load 4 br_if 0
+  local.get place i32.load 0 i32.const 2 i32.shl i32.const FREE i32.add local.set free
+  local.get place local.get free i32.load 0 i32.store 8
+  local.get free local.get place i32.store 0
+
+fn drop carrier:i64 = - | slot:i32
   local.get carrier call entry local.tee slot i32.eqz
   if - local.get carrier call host.drop return end
   local.get slot i64.const 0 i64.store 0
   i32.const ENTRIES i32.const ENTRIES i32.load 0 i32.const 1 i32.sub i32.store 0
   i32.const BYTES i32.const BYTES i32.load 0 local.get carrier i32.wrap_i64 i32.sub i32.store 0
-  local.get slot i32.load 8 local.tee place
-  local.get place i32.load 4 i32.const 1 i32.sub i32.store 4
-  local.get place i32.load 4 br_if 0
-  local.get place i32.load 0 i32.const 2 i32.shl i32.const FREE i32.add local.set free
-  local.get place local.get free i32.load 0 i32.store 8
-  local.get free local.get place i32.store 0
+  local.get slot i32.load 8 call release
 
 ;; An owned copy of a text or of a text literal.
 fn copy carrier:i64 = i64 | slot:i32 at:i32 made:i64

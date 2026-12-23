@@ -235,8 +235,10 @@ The plan has no exit for these points, so it states no order for them. Native C
 and Wasm share one that is derived from the plan, in
 `src/cleanup_plan/unplanned_release.rs`: every finalizer vector keeps its exact
 order, and owners that no vector relates follow the rule of those vectors, latest
-acquisition first and variants last. If two vectors of a function contradict each
-other, that rule decides between the owners concerned. The interpreter unwinds
+acquisition first and variants last. A join sorts live variants, so two vectors of
+one function can contradict each other. Such a function has no common order: each
+refusal releases on its own, in the order of the nearest complete exit vector,
+counted in joins and then in blocks. The interpreter unwinds
 such a failure without cleanup actions, so it shows no order. A join over the
 length limit can fail in the language; it takes its own planned exit.
 

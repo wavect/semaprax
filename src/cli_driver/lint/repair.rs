@@ -1,8 +1,8 @@
 //! Read-only repair of standalone modules. Derive edits from this invocation's
 //! verified source, never from a caller-supplied plan or offsets.
 use super::{
-    collect, graph, hir, location, report, Diagnostic, Findings, Location, Rule, Span, MAX_INPUT,
-    MAX_SHOWN,
+    advice_alone, collect, effects, graph, hir, location, report, Advices, Diagnostic, Findings,
+    Location, Rule, Span, MAX_INPUT, MAX_SHOWN,
 };
 use semaprax::audit_capsule::sha256_digest;
 use serde_json::{json, Value};
@@ -14,7 +14,7 @@ struct Edit {
     span: Span,
     start: usize,
     end: usize,
-    replacement: &'static str,
+    replacement: String,
 }
 
 impl Edit {
@@ -26,7 +26,7 @@ impl Edit {
 
 // The finding span covers the value, not its semicolon. Restrict removal
 // to one complete physical line with no surrounding code or comments.
-fn propose(source: &str, rule: Rule, span: Span) -> Result<Edit, &'static str> {
+fn propose(source: &str, rule: Rule, span: Span, advice: &Advices) -> Result<Edit, &'static str> {
     let text = source.get(span.start..span.end).ok_or("invalid_span")?;
     let (start, end, replacement) = match rule {
         Rule::Read => return Err("requires_rename"),
@@ -38,7 +38,6 @@ fn propose(source: &str, rule: Rule, span: Span) -> Result<Edit, &'static str> {
         | Rule::Condition
         | Rule::Contract
         | Rule::Endless
-        | Rule::Effect
         | Rule::Argument
         | Rule::Repeat => return Err("requires_decision"),
         Rule::Copy => return Err("requires_move"),
@@ -54,7 +53,7 @@ fn propose(source: &str, rule: Rule, span: Span) -> Result<Edit, &'static str> {
             if source.contains(&format!("_{text}")) {
                 return Err("name_collision");
             }
-            (span.start, span.start, "_")
+            (span.start, span.start, "_".to_owned())
         }
         Rule::Discard => {
             let start = source[..span.start].rfind('\n').map_or(0, |i| i + 1);
@@ -73,7 +72,11 @@ fn propose(source: &str, rule: Rule, span: Span) -> Result<Edit, &'static str> {
             {
                 return Err("requires_isolated_line");
             }
-            (start, end, "")
+            (start, end, String::new())
+        }
+        Rule::Effect => {
+            let advice = advice.get(&(location(span), rule)).ok_or("invalid_span")?;
+            effects::shorten(source, span, &advice.subject)?
         }
     };
     Ok(Edit {
@@ -94,7 +97,7 @@ fn apply(source: &str, edits: &[Edit]) -> Result<String, &'static str> {
             return Err("overlapping_edits");
         }
         out.push_str(source.get(cursor..edit.start).ok_or("invalid_span")?);
-        out.push_str(edit.replacement);
+        out.push_str(&edit.replacement);
         cursor = edit.end;
         previous = Some(edit.start);
     }
@@ -155,7 +158,7 @@ fn validate(
     if !diagnostics_match(diagnostics, &checked.diagnostics, edits) {
         return Err("compiler_diagnostics_changed");
     }
-    if !kept(retained, edits, &collect(&program, &resolved)) {
+    if !kept(retained, edits, &collect(&program, &resolved, candidate)) {
         return Err("lint_findings_changed");
     }
     Ok(graph::revision(&program))
@@ -193,17 +196,16 @@ impl Fix {
         match self.rule {
             Rule::Discard => "Remove the unused expression",
             Rule::Read => "Remove the underscore from this name",
+            Rule::Effect => "Remove the effects that nothing needs",
             _ => "Start this name with an underscore",
         }
     }
 
     /// Start, end and new text of every replacement.
-    pub(in super::super) fn edits(
-        &self,
-    ) -> impl Iterator<Item = (usize, usize, &'static str)> + '_ {
+    pub(in super::super) fn edits(&self) -> impl Iterator<Item = (usize, usize, &str)> + '_ {
         self.edits
             .iter()
-            .map(|edit| (edit.start, edit.end, edit.replacement))
+            .map(|edit| (edit.start, edit.end, edit.replacement.as_str()))
     }
 }
 
@@ -212,6 +214,7 @@ pub(super) fn candidates(
     source: &str,
     functions: &[&hir::ResolvedFunction],
     findings: &Findings,
+    advice: &Advices,
     range: &std::ops::Range<usize>,
 ) -> Vec<Fix> {
     let near = |span: &Span| span.start <= range.end && range.start <= span.end;
@@ -222,7 +225,17 @@ pub(super) fn candidates(
             let edits = if rule == Rule::Read {
                 rename_impl::edits(&rename_impl::candidate_spans(source, functions, span)?)
             } else {
-                vec![propose(source, rule, span).ok()?]
+                let edit = propose(source, rule, span, advice).ok()?;
+                if rule == Rule::Effect {
+                    // A caller must declare what its callee declares, so the
+                    // lists of a call chain change together.
+                    let lists = findings.values().filter(|(other, _)| *other == rule);
+                    lists
+                        .filter_map(|&(rule, span)| propose(source, rule, span, advice).ok())
+                        .collect()
+                } else {
+                    vec![edit]
+                }
             };
             let text = apply(source, &edits).ok()?;
             let solved = |other: Rule, place: Span| {
@@ -255,7 +268,9 @@ pub(in super::super) fn file_fixes(
         return Vec::new();
     };
     let functions: Vec<_> = resolved.functions.iter().collect();
-    let mut fixes = candidates(source, &functions, &collect(&program, resolved), &range);
+    let findings = collect(&program, resolved, source);
+    let advice = advice_alone(&program, resolved, source);
+    let mut fixes = candidates(source, &functions, &findings, &advice, &range);
     let before = &checked.diagnostics;
     fixes.retain(|fix| {
         validate(
@@ -275,16 +290,44 @@ fn plan(
     source: &str,
     diagnostics: &[Diagnostic],
     findings: Findings,
+    advice: &Advices,
     result: &mut Value,
 ) -> Result<Option<String>, &'static str> {
     if findings.len() > MAX_SHOWN {
         return Err("too_many_findings");
     }
+    let first = attempt(path, source, diagnostics, &findings, advice, None, result);
+    match first {
+        // One list that stays, or a call that becomes pure, may refuse the
+        // shorter lists. They must not hold back the other edits.
+        Err(reason) if findings.values().any(|(rule, _)| *rule == Rule::Effect) => {
+            let kept = Some(reason);
+            attempt(path, source, diagnostics, &findings, advice, kept, result)
+        }
+        done => done,
+    }
+}
+
+/// Check the edits together. With `kept` the effect lists stay as they are, and
+/// it is the reason.
+fn attempt(
+    path: &Path,
+    source: &str,
+    diagnostics: &[Diagnostic],
+    findings: &Findings,
+    advice: &Advices,
+    kept: Option<&'static str>,
+    result: &mut Value,
+) -> Result<Option<String>, &'static str> {
     let mut edits = Vec::new();
     let mut retained = Vec::new();
     let mut manual = Vec::new();
-    for (rule, span) in findings.into_values() {
-        match propose(source, rule, span) {
+    for &(rule, span) in findings.values() {
+        let mut proposal = propose(source, rule, span, advice);
+        if let (Some(reason), Rule::Effect, Ok(_)) = (kept, rule, &proposal) {
+            proposal = Err(reason);
+        }
+        match proposal {
             Ok(edit) => edits.push(edit),
             Err(reason) => {
                 retained.push((rule, span));
@@ -320,13 +363,14 @@ fn human(result: &Value) {
     );
     for key in ["edits", "manual"] {
         for item in result[key].as_array().unwrap() {
-            let action = item["reason"].as_str().unwrap_or_else(|| {
-                if item["replacement"] == "_" {
-                    "insert _"
-                } else {
-                    "delete line"
-                }
-            });
+            let replacement = item["replacement"].as_str().unwrap_or_default();
+            let action = match item["reason"].as_str() {
+                Some(reason) => reason.to_owned(),
+                None if replacement == "_" => "insert _".to_owned(),
+                None if !replacement.is_empty() => format!("write {replacement}"),
+                None if item["code"] == "SPX-LINT019" => "delete list".to_owned(),
+                None => "delete line".to_owned(),
+            };
             println!(
                 "{} line {} bytes {}..{} {action}",
                 item["code"].as_str().unwrap(),
@@ -384,7 +428,8 @@ pub(super) fn run(path: &Path, json: bool, preview: Option<&str>) -> Result<(), 
     let Some(resolved) = checked.resolved else {
         return Err(report(&checked.diagnostics, json));
     };
-    let findings = collect(&program, &resolved);
+    let findings = collect(&program, &resolved, &source);
+    let advice = advice_alone(&program, &resolved, &source);
     let accepted = super::review::accepted(&program, &resolved);
     drop(resolved);
     let mut result = json!({"schema":"semaprax.lint-fix.v1", "source":digest,
@@ -394,7 +439,8 @@ pub(super) fn run(path: &Path, json: bool, preview: Option<&str>) -> Result<(), 
         result["accepted"] = Value::Array(accepted);
     }
     drop(program);
-    let candidate = plan(path, &source, &checked.diagnostics, findings, &mut result);
+    let before = &checked.diagnostics;
+    let candidate = plan(path, &source, before, findings, &advice, &mut result);
     if let Err(reason) = &candidate {
         result["reason"] = json!(reason);
     }

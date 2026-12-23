@@ -5,6 +5,12 @@
   without help. Where the file cannot decide, one `SPX-O111` writes the accepted
   `match` ([rules](docs/PATTERN-SUGAR-V1.md#rules), #3015).
 
+## Unneeded effects in call chains and permits (2026-12-23)
+
+- `SPX-LINT019` also reports `clock.read`, `main`, an effect that a whole call chain
+  only hands on, and entries of `permit` that no function needs. `--fix-plan` and the
+  editor remove them ([rule](docs/LINT-V1.md#an-effect-that-nothing-needs), #3014).
+
 ## One exit status for a failed run; single files read stdin (2026-12-23)
 
 - `semaprax run <file> --native` ends a run-time failure with status 1, as
@@ -231,7 +237,6 @@
   ends a write over its budget with `semaprax.command-output.v1` code 1 and
   releases its values; the loader threw a plain error. Its texts may grow past
   64 KiB, to 16 MiB each.
-
 
 ## Minimum age for dependencies (2026-12-23)
 

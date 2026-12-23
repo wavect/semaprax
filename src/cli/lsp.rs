@@ -498,7 +498,8 @@ impl<W: Write> Server<W> {
                 match semaprax::check_with_diagnostics(&text, &label) {
                     Ok((program, mut warnings)) => {
                         if let Some(resolved) = hir::analyze(&program).resolved {
-                            warnings.extend(lint::file(&program, &resolved, MAX_DIAGNOSTICS).0);
+                            warnings
+                                .extend(lint::file(&program, &resolved, &text, MAX_DIAGNOSTICS).0);
                         }
                         rows(&warnings, &text, locate)
                     }

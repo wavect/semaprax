@@ -40,7 +40,9 @@ fn judge(
         let index = checked.position(source.path())?;
         let program = semaprax::parse(source.source(), Path::new(source.path()))
             .map_err(|error| vec![error])?;
-        let advice = advise(&program, &modules[index], &functions);
+        let required = Some(revision.manifest().capabilities());
+        let (module, text) = (&modules[index], source.source());
+        let advice = advise(&program, module, &functions, text, required);
         let findings = findings(&program, &modules[index], &flows[index], &advice);
         each(
             source,
@@ -105,7 +107,8 @@ pub(in super::super) fn fixes(
         |source| source == path,
         |source, judged| {
             let functions = &judged.module.functions;
-            candidates = repair::candidates(source.source(), functions, &judged.findings, &range);
+            let (findings, advice) = (&judged.findings, &judged.advice);
+            candidates = repair::candidates(source.source(), functions, findings, advice, &range);
         },
     );
     if read.is_err() {

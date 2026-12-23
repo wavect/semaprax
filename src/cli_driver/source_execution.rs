@@ -276,11 +276,18 @@ pub(super) fn build_source(options: &cli::build::BuildOptions, input: &Path) -> 
         }
         "web" | "wasm" => {
             if options.exports.is_empty() {
-                wasm::build_web(&program, output)
-                    .map_err(|error| report(&[error], options.json))?;
+                let build = if options.certify {
+                    wasm::build_web_through_host
+                } else {
+                    wasm::build_web
+                };
+                build(&program, output).map_err(|error| report(&[error], options.json))?;
             } else {
                 wasm::build_web_with_scalar_exports(&program, output, &options.exports)
                     .map_err(|error| report(&[error], options.json))?;
+            }
+            if options.certify {
+                write_receipt(&program, output).map_err(|errors| report(&errors, options.json))?;
             }
             report_source_build_success(options, "web package", output, None);
         }
@@ -309,6 +316,24 @@ pub(super) fn build_source(options: &cli::build::BuildOptions, input: &Path) -> 
         _ => unreachable!("validated build target"),
     }
     Ok(())
+}
+
+/// Write the Kernel-0 receipt of the published module beside it.
+fn write_receipt(program: &semaprax::ast::Program, output: &Path) -> Result<(), Vec<Diagnostic>> {
+    let failed = |error: std::io::Error| {
+        vec![Diagnostic::io(
+            "SPX-I305",
+            format!("cannot write the receipt of the built module: {error}"),
+        )]
+    };
+    let module = std::fs::read(output.join("app.wasm")).map_err(failed)?;
+    let receipt = semaprax::wasm_receipt::render(program, &module)?;
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(output.join(semaprax::wasm_receipt::FILE_NAME))
+        .and_then(|mut file| file.write_all(receipt.as_bytes()))
+        .map_err(failed)
 }
 
 fn publish_native_source(

@@ -16,6 +16,15 @@
   addition of call expectations it recorded files and the environment only. It
   compares each of several declared answers as its own case.
 
+## A receipt for Wasm builds that a separate tool checks (2026-12-23)
+
+- `semaprax build <file> --target wasm --certify` writes
+  `app.wasm.receipt.json` beside the module and lists each export as `claimed`,
+  or as `uncertified` with a reason. `proofs/kernel-stack/codec/certificate.py`
+  then proves with Lean, from the module and the receipt alone, that the bytes
+  are the file of the source in the receipt. See
+  [Check a module without the compiler](proofs/kernel-stack/codec/README.md#check-a-module-without-the-compiler).
+
 ## Compare the effect calls of two versions (2026-12-23)
 
 - `semaprax test before.spx --against after.spx` runs each test of the first file

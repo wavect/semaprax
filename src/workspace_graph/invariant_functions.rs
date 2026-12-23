@@ -622,7 +622,7 @@ impl Sites {
             .filter(Derived::checked)
             .map(|derived| (derived.record.stable_id.as_str(), derived.fields))
             .collect::<BTreeMap<_, _>>();
-        if checked.is_empty() {
+        if checked.is_empty() && program.types.iter().all(|item| item.extends.is_none()) {
             return Ok(());
         }
         let mut pending = roots.map(|root| (root, false)).collect::<Vec<_>>();
@@ -653,6 +653,8 @@ impl Sites {
                         continue;
                     }
                 }
+                // The source has the consumed descendant where HIR has the upcast.
+                ResolvedExprKind::Upcast { .. } => self.shift(expression, ".source")?,
                 ResolvedExprKind::Block { statements, .. }
                 | ResolvedExprKind::VecConstructor { statements, .. } => {
                     for statement in statements {

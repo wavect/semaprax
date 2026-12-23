@@ -187,6 +187,7 @@ impl WorkspaceValidationIndex {
         }
         let private = Current::derive(authority, source, programs, authored)?;
         super::invariant_functions::verify(source, resolved)?;
+        super::class_shapes::verify(source, programs, resolved)?;
         replay_invariant_clauses(source, resolved)?;
         let expected_module_compiler = prelude_binding::expected_module_declaration_facts(
             source,
@@ -392,6 +393,13 @@ impl WorkspaceValidationIndex {
                             .is_some_and(|(stub, authority)| {
                                 stub.type_parameters == authority.type_parameters
                                     && stub.kind == authority.kind
+                                    && class_methods(&stub.kind).iter().all(|method| {
+                                        let (stub, authority) = (
+                                            caller_facts.functions.get(method.as_str()),
+                                            target_facts.functions.get(method.as_str()),
+                                        );
+                                        stub.is_some() && stub == authority
+                                    })
                             });
                         if !matches {
                             return Err(vec![graph_error(
@@ -672,6 +680,26 @@ mod clone_cost {
     }
 }
 
+/// An imported class repeats the signature of every method.
+fn class_methods(kind: &hir::ResolvedTypeDeclarationKind) -> &[hir::DeclarationId] {
+    match kind {
+        hir::ResolvedTypeDeclarationKind::Class { methods, .. } => methods,
+        _ => &[],
+    }
+}
+
+fn method_signature<'a>(
+    program: &'a hir::ResolvedProgram,
+    method: &hir::DeclarationId,
+) -> Option<(
+    &'a [hir::ResolvedParam],
+    &'a hir::ResolvedType,
+    &'a [String],
+)> {
+    let found = program.functions.iter().find(|item| item.id == *method)?;
+    Some((&found.params, &found.return_type, &found.effects))
+}
+
 #[cfg(test)]
 pub(super) fn validate_stub_signatures(
     programs: &[Program],
@@ -790,6 +818,10 @@ pub(super) fn validate_stub_signatures_authored(
                         .is_some_and(|(stub, authority)| {
                             stub.type_parameters == authority.type_parameters
                                 && stub.kind == authority.kind
+                                && class_methods(&stub.kind).iter().all(|method| {
+                                    let stub = method_signature(caller_hir, method);
+                                    stub.is_some() && stub == method_signature(target_hir, method)
+                                })
                         })
                     {
                         return Err(vec![graph_error(

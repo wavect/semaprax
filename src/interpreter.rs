@@ -2774,6 +2774,11 @@ fn scan_closure(
                     Err(reject_scan(expression, REASON_RECORD_PROJECTION))
                 }
             }
+            ResolvedExprKind::Upcast { .. }
+                if copy_projection::upcast_admitted(program, expression) =>
+            {
+                Ok(())
+            }
             ResolvedExprKind::Upcast { .. } => {
                 Err(reject_scan(expression, REASON_RECORD_PROJECTION))
             }

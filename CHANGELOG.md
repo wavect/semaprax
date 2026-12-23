@@ -1,3 +1,18 @@
+## Records inside scalar web exports (2026-12-23)
+
+- A public scalar web export may [use records and classes of Copy scalars in its
+  body](docs/WASM-SCALAR-EXPORTS-V1.md#records-and-classes-inside-a-body), with or
+  without `requires` clauses. Its parameters and its result stay scalar. A refusal
+  with `SPX-W115` now names the variant, record or function that causes it, and a
+  rewrite (#2970).
+
+## Classes that extend a class in a Project (2026-12-23)
+
+- A Project may declare a class that [extends another
+  class](docs/CLASS-INHERITANCE-V1.md#in-a-project), also across two modules with
+  `use type`; `check` no longer fails with `SPX-G173`. The interpreter runs
+  upcasts, inherited methods and `super` calls (#2974).
+
 ## Methods in loops (2026-12-23)
 
 - A loop body may call a [class method](docs/WHILE-LOOPS-V1.md#class-methods),

@@ -79,6 +79,7 @@ pub(crate) fn link_package_scalar_workspace(
 pub(crate) struct LinkedScalarProjectParts {
     pub(crate) private_callable_functions: BTreeSet<DeclarationId>,
     pub(crate) types: Vec<ResolvedTypeDeclaration>,
+    pub(crate) class_parents: BTreeMap<DeclarationId, DeclarationId>,
     pub(crate) interfaces: Vec<ResolvedInterface>,
     pub(crate) function_templates: Vec<ResolvedFunctionTemplate>,
     pub(crate) function_instances: Vec<ResolvedFunctionInstance>,
@@ -227,13 +228,16 @@ fn link_scalar_workspace_impl(
     let (mut declarations, mut compiler_types) =
         compiler_prelude::selected_for_scalar(&functions, parts.as_ref(), uses_owned_result)?;
     match &parts {
-        Some(parts) => declarations.extend_linked_scalar_data(
-            &parts.types,
-            &parts.interfaces,
-            &functions,
-            &parts.function_templates,
-            &parts.declaration_facts,
-        )?,
+        Some(parts) => {
+            declarations.link_class_parents(&parts.class_parents, &parts.types)?;
+            declarations.extend_linked_scalar_data(
+                &parts.types,
+                &parts.interfaces,
+                &functions,
+                &parts.function_templates,
+                &parts.declaration_facts,
+            )?
+        }
         None => {
             for function in &functions {
                 let origin = origins

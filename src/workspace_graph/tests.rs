@@ -743,7 +743,7 @@ fn assert_identity_shape_error(
     let build = build_owned(sources).expect("identity fixture must build");
     let mut facts = expected_declaration_facts(&programs).unwrap();
     mutate(&mut facts);
-    let error = validate_retained_declaration_shapes(&build.hir.modules, &facts)
+    let error = validate_retained_declaration_shapes(&programs, &build.hir.modules, &facts)
         .expect_err("mutated identity fact must fail closed");
     assert_eq!(error[0].code, "SPX-G173");
     assert_eq!(

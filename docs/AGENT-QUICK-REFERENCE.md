@@ -92,8 +92,8 @@ fn main() -> i64
   `fn log(n: i64) { … }` declares no result; its body ends without a value or
   with `;`.
 - A function may also end with `return value;`, guard with
-  `if condition { return value; }`, or end in a `match` whose block arms all
-  return ([acyclic returns](ACYCLIC-GUARD-RETURNS-V1.md)). The
+  `if condition { return value; }`, or end in `if … else` or `match`, whose arms
+  give a value or return ([acyclic returns](ACYCLIC-GUARD-RETURNS-V1.md)). The
   [lexical exits](LEXICAL-STRUCTURED-EXITS-V1.md) profile (qualification
   pending) admits `break;`, `continue;` and `return value;` as direct
   function/loop/control-block tails, such as `if done { break; };`. An exit
@@ -655,8 +655,8 @@ fn main() -> i64
   `uses { process.stdout.write }` and returns the `usize` byte count.
 - `println(text)` ([Println](PRINTLN-V1.md)) writes text and a newline with
   the permit and effect of `stdout_write`. It may repeat, also in loops, up to
-  65,536 bytes a run; a failed run writes nothing. Web:
-  `--profile text-toolkit-v1`.
+  65,536 bytes a run; a failed run writes nothing. Works
+  with `--target web` too.
 - `run` interprets `main`; `--native` selects C11. `--json`,
   `--max-steps` and `--max-bytes` bound reports/execution. Exact
   `process.stdout.write` also prints `main` (above: `banana!0`). Args/file/stderr
@@ -1658,6 +1658,8 @@ input and i64 command. [Stream Text Command v1](STREAM-TEXT-COMMAND-V1.md) owns
 its limits; v23/v24 retain their older text/helper refusals.
 
 - [RFC 0001](RFC-0001.md): language and toolchain contract.
+- [Source spellings](SOURCE-SPELLINGS-V1.md): the shorthand later compilers
+  keep accepting.
 - [RFC 0002](RFC-0002-ALGEBRAIC-DATA.md): records, variants, generics,
   matching, `Option`, `Result`.
 - [RFC 0003](RFC-0003-CLEANUP-AND-RESOURCE-ABI.md): ownership and cleanup.

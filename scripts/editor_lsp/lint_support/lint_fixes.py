@@ -16,7 +16,8 @@ _UNUSED = "SPX-LINT003"
 # Always manual, but counted by the compiler plan.
 _FLOW = "SPX-LINT010"
 _COPY = "SPX-LINT011"
-_REPAIRABLE = {_DISCARD, _RENAME, _UNUSED, _FLOW, _COPY}
+_VACUOUS = "SPX-LINT012"
+_REPAIRABLE = {_DISCARD, _RENAME, _UNUSED, _FLOW, _COPY, _VACUOUS}
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 
 

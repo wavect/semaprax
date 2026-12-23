@@ -1190,5 +1190,7 @@ mod lint_rename;
 mod lint_review;
 #[path = "cli_check_routing_v1/lint_usage.rs"]
 mod lint_usage;
+#[path = "cli_check_routing_v1/lint_vacuous.rs"]
+mod lint_vacuous;
 #[path = "cli_check_routing_v1/project_overlay_session.rs"]
 mod project_overlay_session;

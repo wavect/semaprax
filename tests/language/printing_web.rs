@@ -900,6 +900,8 @@ mod classes;
 mod everyday;
 #[path = "printing_web/growing_push.rs"]
 mod growing_push;
+#[path = "printing_web/implied_output.rs"]
+mod implied_output;
 #[path = "printing_web/joined.rs"]
 mod joined;
 #[path = "printing_web/loops.rs"]

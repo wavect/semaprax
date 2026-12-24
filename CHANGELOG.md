@@ -45,6 +45,34 @@
 - `vec_sort_by`, and `vec_sort` of a flat record, use a binary insertion on the
   interpreter and in native code. The result is the same.
 
+## A file that prints needs no `permit` and `uses` (2026-12-24)
+
+- A file may leave out `process.stdout.write` and `process.stderr.write`
+  (#3029). Where a function calls `println`, `eprintln` or one of the writes
+  they mean, the parser adds the effect to its `uses`, to the `uses` of every
+  function of the file that calls it by name, up to `main`, and to the module
+  `permit`, which it creates if the file has none. `fmt` prints all of it, so
+  canonical text keeps the authority explicit. Every such file was refused
+  with `SPX-E102` before; a file in the explicit form parses as it did. No
+  other effect is implied.
+- `SPX-T269` is no longer reported beside an `SPX-E102` of the same function.
+
+## The language skill opens with a program that prints (2026-12-24)
+
+- The skill's complete file is now a printing program with
+  `permit { process.stdout.write }`, `uses { process.stdout.write }`, a growing
+  `Vec`, `while`, `for`, `match` and `string_format`, followed by what `run`
+  does with the value of `main`. A fresh agent given only the skill had
+  written 30 programs of which none checked, each for the missing effect lines
+  (#3029).
+- Its first-hour list adds `v.push(x)` on an empty `let mut` list, `usize`
+  indexes, `m.insert`, `m.get_or`, `for (k, n) in m`, `string_from_str` for a
+  `str` where a `string` is needed, `args_len()`, the `if let … { return Ok(n); }`
+  form for a `Result`, and that there is no shadowing. It no longer tells
+  agents to run `semaprax fmt` first.
+- The quick reference's loop example no longer ends its `while` body with a
+  value, and states what `run` does with the value of `main`.
+
 ## `fmt` of a Project prints the text a Project admits (2026-12-23)
 
 - `semaprax fmt <dir>` left the provided functions out of the sources of a

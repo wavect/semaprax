@@ -295,6 +295,8 @@ def build(args, root, i, src):
         "source.spx",
         "--target",
         "wasm",
+        # The model covers arithmetic as calls of the host imports only.
+        "--certify",
         "--export",
         "app.select",
         "-o",
@@ -339,6 +341,7 @@ def replay(args):
         *LEAN_FILES,
         Path(__file__).resolve(),
         Path(runtime.__file__),
+        Path(runtime.artifacts.__file__),
         runtime.RUNTIME,
         runtime.SCRIPT,
     ]

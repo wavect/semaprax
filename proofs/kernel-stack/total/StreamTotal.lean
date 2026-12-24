@@ -22,7 +22,7 @@ private theorem atomOctets {op b bytes} (h : atom op = some (b, bytes)) :
     obtain ⟨mem, rfl, rfl⟩ := h
     simp [Octets]
     omega
-  | c32 n | c64 n | get n | setLocal n | call n =>
+  | c32 n | c64 n | get n | setLocal n | tee n | call n =>
     simp [atom] at h
     obtain ⟨_, rfl, rfl⟩ := h
     intro x hx

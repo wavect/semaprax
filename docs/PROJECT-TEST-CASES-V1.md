@@ -498,7 +498,8 @@ first version, every other one in the second.
 | A `main` without `@id`, as `main:<module name>` | yes |
 
 A name stands for an `@id` when exactly one function, record, class, variant, law
-or constant of that version declares it. The comparison reads tokens, not types:
+or constant of that version declares it. The local name of an import stands for
+the `@id` it imports. The comparison reads tokens, not types:
 two spellings of one meaning, such as `(a)` for `a`, differ. Format both versions
 with `semaprax fmt` first.
 
@@ -555,7 +556,9 @@ return is the failing check's code or count` and, when the module has no
 cases, continues `` , so give each check its own `fn test_<name>() -> i64` in
 the test module to have it reported by name ``.
 
-`semaprax run` keeps its lines `project execution failed with language status
+`semaprax run` puts one plain sentence first for a failed run, `error: <what
+failed>` with ` at <file>:<line>:<column>` where the place is retained, and
+keeps its lines `project execution failed with language status
 <status-json>`, `project execution exhausted its step budget of <n>; <what it
 needs>`, and `project execution exceeded the 256-frame call-depth limit`; the
 contract-failure lines follow the first of them when detail is retained.

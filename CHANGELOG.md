@@ -13,17 +13,75 @@
   every `for` form. The refusals of a `string` for a `str`, a `str` for a
   `string` and an `i64` for a `usize` name the form to write (#3032).
 
+## Queries and renames in a Project of several files (2026-12-24)
+
+- `query --calls` and `--called-by` on a Project left out every call inside one
+  source.
+- `query references` works on a Project with a dependency, an agent, a closure or
+  a function value, and for records, variants, cases and fields. The language
+  server shows the call hierarchy of a Project with a dependency.
+- A candidate dropped every comment of a source it rewrote. It keeps them now. A
+  comment in any other source refused a new field, a new case, a new type, a move
+  and an extraction with `SPX-G225`, and one inside a type or function refused the
+  rename of a type with `SPX-G200`.
+- The rename of a type or member has the file and graph limits of a Project (32
+  files, 128 MiB) instead of 16 files and 16 MiB, and admits lists, iterators,
+  boxes, `format` text and command operations.
+- A candidate that changes a source of a dependency is refused with `SPX-G222`,
+  and `available-operations` offers nothing for one. `rename-display-name` on a
+  type names the command that renames it.
+- `test --against --only` read a renamed function as a change of every module that
+  imports it.
+
+## Constants, roots, rounding and divisors (2026-12-24)
+
+- `f64_pi()`, `f64_e()`, `f64_degrees`, `f64_radians`, `f64_hypot`, `f64_cbrt`,
+  `f64_round_to(x, decimals)`, `i64_gcd` and `i64_lcm` are provided functions with the
+  same result on every engine. See
+  [Numeric Functions](docs/NUMERIC-FUNCTIONS-V1.md#constants-roots-and-rounding) (#3025).
+- The help for `PI`, `Math.PI`, `math.pi`, `E`, `I64_MAX`, `INFINITY`, `NaN`, `round`,
+  `gcd`, `lcm`, `divmod`, `sign`, `isnan`, `is_even` and their kin prints the form.
+
+## Provided functions never call a function of the file (2026-12-24)
+
+- A file with its own `f64_exp_sum` got another result from `f64_exp(2.0)`, and
+  one with its own `vec_mean_f64` could get another `vec_variance_f64`, without an
+  error. A provided function now calls provided ones only. A file that declares
+  such a helper with another text and calls the function that needs it is refused
+  with `SPX-S113`. An offered name, such as `vec_mean_f64`, stays free to declare
+  for the file's own calls.
+- A local name such as `f64_exp_sum` no longer hides the helper from `f64_exp`.
+
+## Trigonometric functions and logarithms for `f64` (2026-12-24)
+
+- `f64_sin`, `f64_cos`, `f64_tan`, `f64_asin`, `f64_acos`, `f64_atan`, `f64_atan2`,
+  `f64_sinh`, `f64_cosh`, `f64_tanh`, `f64_log10` and `f64_log2`, also as methods such
+  as `x.sin()`, with the same bits on every engine. Sine, cosine and tangent keep
+  their accuracy up to the largest `f64`. See
+  [Numeric Functions](docs/NUMERIC-FUNCTIONS-V1.md#angles) (#3025).
+- The help for `sin`, `atan2`, `log10`, `radians`, `hypot`, `PI` and their kin prints
+  the form to write.
+
 ## A match guard may not give a binding away (2026-12-24)
 
-- A guard of a `match` on a Copy scalar could pass a text or another owner to
-  a consuming call. When the guard failed, the arms after it, and the code
-  after the match when the guarded arm returns, started from the state before
-  the match and used the binding again: `match n { 0 if eat(s) == 3 => 1, _
-  => eat(s), }` verified and ran. Both source verifiers now refuse such a
-  guard with `SPX-T254` "match guard changes surrounding ownership" and name
-  the bound form, as a Copy variant guard already was.
-- A program with a consuming guard is refused now.
+## An imported printing function in a Project, and a sentence ahead of a failed Project run (2026-12-24)
 
+- A Project module that calls an imported function which prints got two
+  refusals: `SPX-E102` on the caller, whose help names both lines to write
+  (`uses` on the caller and `permit` in its module), and `SPX-E101` naming
+  the imported function as the module's own, at the position that function
+  has in its own file. The second repeats the `permit` line of the first and
+  is no longer shown beside it. Where nothing else names the line, it reads
+  ``module `m` imports `f` from `other`, which uses `effect`, but does not
+  permit it`` at the `use` line, with the same help.
+- `semaprax run` in a Project prints `error: <what failed>` ahead of
+  `project execution failed with language status {…}`, as a single file with
+  effects does. The status line and the detail lines are unchanged.
+- Left as they are, because benchmark scripts compare them byte for byte:
+  the line of a failed single file without effects
+  (`single-file execution failed with language status semaprax.status.v1/…`)
+  and the native `SEMAPRAX contract failure` and
+  `SEMAPRAX checked arithmetic failure` lines.
 
 ## Skill corrections from the sixth probe (2026-12-24)
 
@@ -58,6 +116,8 @@
   `SPX-O108` for a borrowed text field names the copy.
 - `x.pow(y)` of two `f64` values is `x.powf(y)`.
 
+
+
 ## Hosted macOS CI capacity (2026-12-24)
 
 - Queue the 26 macOS release checks in seven groups per run. Release-tag CI
@@ -88,6 +148,8 @@
   and the older command profiles still abort.
 - The default Web package reports the same status, but releases nothing; discard
   the instance. The interpreter does not report it.
+
+
 
 
 ## `print`, plainer refusals and a sentence ahead of a failed run (2026-12-24)
@@ -148,6 +210,59 @@
   with `SPX-E102` before; a file in the explicit form parses as it did. No
   other effect is implied.
 - `SPX-T269` is no longer reported beside an `SPX-E102` of the same function.
+
+## A match guard may not give a binding away (2026-12-24)
+
+- A guard of a `match` on a Copy scalar could pass a text or another owner to
+  a consuming call. When the guard failed, the arms after it, and the code
+  after the match when the guarded arm returns, started from the state before
+  the match and used the binding again: `match n { 0 if eat(s) == 3 => 1, _
+  => eat(s), }` verified and ran. Both source verifiers now refuse such a
+  guard with `SPX-T254` "match guard changes surrounding ownership" and name
+  the bound form, as a Copy variant guard already was.
+- A program with a consuming guard is refused now.
+
+
+## Skill corrections from the sixth probe (2026-12-24)
+
+- The language skill says that an element of a `Vec<string>` is a `str` and
+  where `string_from_str` is needed, that `v.push(x);` grows a list up to
+  8,192 elements, that a map is visited in key order, that `fmt` also rewrites
+  the body, and names `x.exp()`, `x.ln()`, `x.powf(y)` and `f64_pow(x, y)`.
+  A fresh agent given this text wrote 26 of 30 programs that passed as first
+  written.
+
+## Hosted macOS CI capacity (2026-12-24)
+
+- Queue the 26 macOS release checks in seven groups per run. Release-tag CI
+  can retry unassigned hosted Mac jobs up to twice while preserving successful
+  checks and the exact-commit release gate.
+
+## Mean, median, quantile and spread of a vector (2026-12-24)
+
+- `v.mean()`, `v.median()`, `v.quantile(0.9)`, `v.variance()` and `v.stddev()` on a
+  named `Vec<f64>`, and `v.min()` and `v.max()` also on a `Vec<i64>`, with the same
+  bits on every engine. An empty vector fails the contract and a NaN element gives
+  NaN. See [Numeric Functions](docs/NUMERIC-FUNCTIONS-V1.md#statistics-of-a-vector)
+  (#3025).
+- The help for `mean`, `avg`, `average`, `median`, `percentile`, `std` and their kin
+  prints the form to write.
+
+## A plain loop no longer blocks native builds of renewed vectors (2026-12-24)
+
+- A function with a plain `while` and a push on the older of two vectors behind
+  it was refused with `SPX-B104` by the native backend only. It builds now; each
+  exit releases in the order of the plan.
+
+## Bytes, maps and sets without memory end with a status (2026-12-23)
+
+- A native program ends with `semaprax.allocation.v1` code 1, after it releases
+  its owners, when the host has no memory for `bytes_copy`, `bytes_zeroed`, a map
+  or a set. It aborted before (#2993). Library providers, stdin-stream commands
+  and the older command profiles still abort.
+- The default Web package reports the same status, but releases nothing; discard
+  the instance. The interpreter does not report it.
+
 ## Exponential, logarithm and power for `f64` (2026-12-24)
 
 - `f64_exp`, `f64_ln` and `f64_pow`, also `x.exp()`, `x.ln()` and `x.powf(y)`, are
@@ -176,6 +291,7 @@
   natively; it was refused with `SPX-B104`.
 - The interpreter runs a function with an early exit beside a temporary map; it
   stopped with `SPX-F105`.
+
 
 
 ## A Project names the lines for a module that prints undeclared (2026-12-24)
@@ -218,6 +334,8 @@
   lines, says which effects still need both, and states the rule for the
   value of `main`: printed as a last line with exit 0 only in a file whose
   one effect is `println`, the exit status otherwise (#3029).
+
+
 
 
 ## Help for the map and vector names newcomers guess (2026-12-23)
@@ -300,6 +418,14 @@
   Project keeps the short text. See
   [split and lines](docs/TEXT-TOOLKIT-V1.md#split-and-lines).
 
+## The contract verdict decides simple `ensures` clauses from the body (2026-12-23)
+
+- For a function of `i64` and `bool` without calls, loops or effects,
+  `check --contract-verdict` follows intervals through the body and checked
+  arithmetic. It reports a comparison as `proved_statically` with reasoning
+  `body_interval` and its `derivation`, or as a `counterexample` with arguments
+  on which the function was run (#3013).
+
 ## SARIF output for check and lint (2026-12-23)
 
 - `check [<input>] [--lint] --sarif` writes SARIF 2.1.0 with one rule for each
@@ -328,7 +454,6 @@
 - The agent-task comparison runner, the linked data-flow review and the boundary
   review read Project graphs v1 to v8; they knew only v1. They refuse another schema
   and name it (#3000).
-
 
 ## `v.push(x);` makes room (2026-12-23)
 
@@ -1102,7 +1227,6 @@
 - `?` works on the `Option<u8>` of `byte_get` and `str_byte_at` in the
   interpreter as in native code and Wasm; before, it failed with `SPX-F105` (#2985).
 
-
 ## Printing from the default web package (2026-12-23)
 
 - `build --target web` builds a file that permits only output. The page shows
@@ -1116,7 +1240,6 @@
   that read `s` [are bound first](docs/STRING-PLUS-V1.md#ownership). `s += s`
   stays `SPX-O101`. A variable named `loop` can be indexed where a statement or
   the value of a block starts (#2975).
-
 
 ## Payloads of every Copy scalar and early returns in Projects (2026-12-23)
 
@@ -1330,7 +1453,6 @@
 - The semantic graph lists the attributes under `test_inputs`, and
   `semaprax doc` shows them (#2980).
 
-
 ## Tests with declared inputs (2026-12-23)
 
 - A test can declare the files, environment, stdin and arguments it reads and
@@ -1400,7 +1522,6 @@
   `use type`; `check` no longer fails with `SPX-G173`. The interpreter runs
   upcasts, inherited methods and `super` calls (#2974), so `run --native` also
   shows the position of a failed contract clause in such programs (#2976).
-
 
 ## Owned text in `interpret --arg` (2026-12-23)
 
@@ -1474,7 +1595,6 @@
   `arg_utf8`, `env_name_utf8` or `env_value_utf8` directly
   [compile](docs/STRING-PLUS-V1.md#views-from-the-host); the formatter prints
   the `let` (#2963).
-
 
 ## `Option` and `Result` in scalar Projects (2026-12-23)
 

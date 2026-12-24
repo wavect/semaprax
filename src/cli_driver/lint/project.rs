@@ -2,8 +2,8 @@
 use super::super::report_workspace;
 use super::*;
 use semaprax::project::{
-    with_authenticated_project_reporting, ProjectManifest, ProjectProvedClauses, ProjectRevision,
-    ProjectSource,
+    with_authenticated_project_reporting, ProjectDecidedClause, ProjectDecidedClauses,
+    ProjectManifest, ProjectRevision, ProjectSource,
 };
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -69,25 +69,34 @@ struct Judged<'a, 'm> {
     findings: Findings,
 }
 
-/// The contract clauses of a Project that hold whenever they are evaluated.
+/// The contract clauses of a Project that are decided without running it.
 pub(in super::super) fn proved_clauses(
     revision: &ProjectRevision,
-) -> Result<ProjectProvedClauses, Vec<Diagnostic>> {
+) -> Result<ProjectDecidedClauses, Vec<Diagnostic>> {
     let checked = revision.checked_modules()?;
     let modules = checked.modules();
-    let mut proved = ProjectProvedClauses::new();
+    let mut decided = ProjectDecidedClauses::new();
     let sources = revision.sources().iter();
     for source in sources.filter(|s| listed(revision.manifest(), s.path())) {
         for function in &modules[checked.position(source.path())?].functions {
+            let key = |(start, end): (usize, usize)| (source.path().to_owned(), start, end);
+            for (place, decision) in body::decide(function) {
+                decided.insert(key(place), decision);
+            }
+            // A clause that holds by itself needs nothing from the body.
             for clause in function.requires.iter().chain(&function.ensures) {
                 if let Some(reasoning) = vacuous::proof(clause) {
-                    let place = (source.path().to_owned(), clause.span.start, clause.span.end);
-                    proved.insert(place, reasoning);
+                    let decision = ProjectDecidedClause {
+                        reasoning,
+                        derivation: Vec::new(),
+                        witness: None,
+                    };
+                    decided.insert(key((clause.span.start, clause.span.end)), decision);
                 }
             }
         }
     }
-    Ok(proved)
+    Ok(decided)
 }
 
 type Totals = Vec<(String, usize)>;

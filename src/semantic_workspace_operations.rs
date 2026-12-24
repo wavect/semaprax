@@ -37,7 +37,7 @@ use instrumentation::{
     reset_candidate_preflight_entry_count,
 };
 
-pub(crate) use nominal_rename::derive_nominal_rename;
+pub(crate) use nominal_rename::{derive_nominal_rename, MAX_RENAME_BYTES};
 
 pub use evidence_artifact::SemanticWorkspaceOperationsEvidenceArtifacts;
 

@@ -1,12 +1,12 @@
-//! The trigonometric and hyperbolic functions and the logarithms to base 10 and
-//! 2 (#3025): the same bits on the interpreter, native C11 and the default web
+//! The trigonometric and hyperbolic functions, the logarithms to base 10 and 2,
+//! the roots and `f64_round_to` (#3025): the same bits on the interpreter, native C11 and the default web
 //! package.
 //!
 //! The rows hold the arguments, the value every engine gives, and the nearest
 //! `f64` to the exact value, computed with more digits than the argument has.
 
 use super::basics::everywhere;
-use super::printing;
+use super::{engines, printing, run};
 use semaprax::{format, formatted, parse};
 use std::path::Path;
 
@@ -14,6 +14,195 @@ use std::path::Path;
 type Row = (&'static str, &'static str, &'static str);
 
 const ROWS: &[(&str, &[Row])] = &[
+    (
+        "f64_hypot",
+        &[
+            ("3.0, 4.0", "5.0", "5.0"),
+            ("1.0, 1.0", "1.4142135623730951", "1.4142135623730951"),
+            ("5.0e-324, 5.0e-324", "5.0e-324", "5.0e-324"),
+            (
+                "1.2e308, 1.2e308",
+                "1.697056274847714e308",
+                "1.697056274847714e308",
+            ),
+            ("1.0e300, 1.0", "1.0e300", "1.0e300"),
+            ("-2.5, 7.1", "7.527283706623525", "7.527283706623525"),
+            (
+                "-350.82543938120847, -3.472426463227103e-11",
+                "350.82543938120847",
+                "350.82543938120847",
+            ),
+            (
+                "-19073060.780930124, -1.0191508316625249e-11",
+                "19073060.780930124",
+                "19073060.780930124",
+            ),
+            (
+                "761.549863636522, 3221.759844852155",
+                "3310.5429604079427",
+                "3310.5429604079427",
+            ),
+            (
+                "-5.402760439395507e-12, 1594021.9797473738",
+                "1594021.9797473738",
+                "1594021.9797473738",
+            ),
+            (
+                "0.013484390109878203, -4.637060680126464e-10",
+                "0.013484390109878211",
+                "0.013484390109878211",
+            ),
+            (
+                "414.76299825579116, -13.28674537289466",
+                "414.9757611291743",
+                "414.9757611291743",
+            ),
+        ],
+    ),
+    (
+        "f64_cbrt",
+        &[
+            ("27.0", "3.0", "3.0"),
+            ("-0.001", "-0.1", "-0.1"),
+            ("2.0", "1.2599210498948732", "1.2599210498948732"),
+            (
+                "5.0e-324",
+                "1.7031839360032603e-108",
+                "1.7031839360032603e-108",
+            ),
+            (
+                "1.7976931348623157e308",
+                "5.643803094122362e102",
+                "5.643803094122362e102",
+            ),
+            (
+                "-1.1240620345328446e36",
+                "-1039752787189.2661",
+                "-1039752787189.2661",
+            ),
+            (
+                "-7.444094408190552e-184",
+                "-9.062971705128996e-62",
+                "-9.062971705128996e-62",
+            ),
+            (
+                "-1.3763350030275861e-248",
+                "-2.3964850183456238e-83",
+                "-2.3964850183456238e-83",
+            ),
+            (
+                "3.280999390567847e-180",
+                "1.4859426560427098e-60",
+                "1.4859426560427098e-60",
+            ),
+            (
+                "3540.872109746801",
+                "15.241817141503246",
+                "15.241817141503246",
+            ),
+            (
+                "2.338321313163626e256",
+                "2.8595743710923458e85",
+                "2.8595743710923458e85",
+            ),
+        ],
+    ),
+    (
+        "f64_degrees",
+        &[
+            ("3.141592653589793", "180.0", "180.0"),
+            ("1.0", "57.29577951308232", "57.29577951308232"),
+            ("5.0e-324", "2.8e-322", "2.8e-322"),
+            (
+                "1.0e-290",
+                "5.729577951308233e-289",
+                "5.729577951308232e-289",
+            ),
+            ("1.0e300", "5.729577951308233e301", "5.729577951308232e301"),
+            (
+                "5.293071061117049",
+                "303.2706324648391",
+                "303.2706324648391",
+            ),
+            (
+                "-5.110339744268384",
+                "-292.80089922454283",
+                "-292.80089922454283",
+            ),
+            (
+                "3.700134191053854",
+                "212.00207277943883",
+                "212.00207277943883",
+            ),
+            (
+                "-5.633369137009145",
+                "-322.7682759898788",
+                "-322.7682759898788",
+            ),
+            (
+                "2.662537607498562",
+                "152.55216770452733",
+                "152.55216770452733",
+            ),
+        ],
+    ),
+    (
+        "f64_radians",
+        &[
+            ("180.0", "3.141592653589793", "3.141592653589793"),
+            ("90.0", "1.5707963267948966", "1.5707963267948966"),
+            ("5.0e-324", "0.0", "0.0"),
+            ("1.7e308", "2.96705972839036e306", "2.96705972839036e306"),
+            (
+                "161.71633217948965",
+                "2.822482450780952",
+                "2.822482450780952",
+            ),
+            ("359.9997856849817", "6.28318156667688", "6.28318156667688"),
+            (
+                "274.79437288422525",
+                "4.796066572782758",
+                "4.796066572782758",
+            ),
+            (
+                "2.8971232413393864",
+                "0.05056433939742259",
+                "0.05056433939742259",
+            ),
+            (
+                "-241.88147599225465",
+                "-4.221628155648462",
+                "-4.221628155648462",
+            ),
+        ],
+    ),
+    (
+        "f64_round_to",
+        &[
+            ("2.675, 2", "2.67", "2.67"),
+            ("0.125, 2", "0.13", "0.13"),
+            ("-0.125, 2", "-0.13", "-0.13"),
+            ("2.5, 0", "3.0", "3.0"),
+            ("0.49999999999999994, 0", "0.0", "0.0"),
+            ("1.005, 2", "1.0", "1.0"),
+            ("0.1, 22", "0.1", "0.1"),
+            ("1.0e300, 3", "1.0e300", "1.0e300"),
+            (
+                "4503599627370495.5, 0",
+                "4503599627370496.0",
+                "4503599627370496.0",
+            ),
+            ("123.456, 1", "123.5", "123.5"),
+            ("-6996.8026346357055, 8", "-6996.80263464", "-6996.80263464"),
+            ("-4312.910212607561, 1", "-4312.9", "-4312.9"),
+            ("6162.440911415311, 8", "6162.44091142", "6162.44091142"),
+            ("8261.298641755398, 8", "8261.29864176", "8261.29864176"),
+            ("-5600.89940664136, 3", "-5600.899", "-5600.899"),
+            ("8158.083857881455, 4", "8158.0839", "8158.0839"),
+            ("-3135.3744536949234, 4", "-3135.3745", "-3135.3745"),
+            ("-9326.92834386202, 4", "-9326.9283", "-9326.9283"),
+        ],
+    ),
     (
         "f64_sin",
         &[
@@ -490,16 +679,24 @@ fn the_values_are_within_two_units_in_the_last_place() {
     }
 }
 
+/// One function of the program for each table: all rows in one are beyond the
+/// loan graph of a function (`SPX-H006`).
 #[test]
 fn every_engine_gives_the_same_bits() {
     let mut body = "    let mut wrong = 0;\n".to_owned();
-    for (function, rows) in ROWS {
+    let mut tables = String::new();
+    for (index, (function, rows)) in ROWS.iter().enumerate() {
+        body += &format!("    wrong += table_{index}();\n");
+        tables += &format!(
+            "\n@id(\"rows.table_{index}\")\nfn table_{index}() -> i64\n{{\n    let mut wrong = 0;\n"
+        );
         for (arguments, value, _) in *rows {
-            body += &format!("    if {function}({arguments}) != {value} {{ wrong += 1; }}\n");
+            tables += &format!("    if {function}({arguments}) != {value} {{ wrong += 1; }}\n");
         }
+        tables += "    wrong\n}\n";
     }
     body += "    println(string_from_i64(wrong));\n    0";
-    everywhere(&printing(&body), "0\n");
+    everywhere(&(printing(&body) + &tables), "0\n");
 }
 
 /// The special cases are those of C.
@@ -547,4 +744,70 @@ fn the_methods_are_the_functions_and_fmt_leaves_them_out() {
     assert!(full.contains("fn f64_two_over_pi_digit("), "{full}");
     assert_eq!(short.matches("\nfn ").count(), 1, "{short}");
     assert_eq!(formatted(&full, path).unwrap(), short);
+}
+
+#[test]
+fn constants_roots_and_rounding() {
+    everywhere(
+        &printing(
+            r#"    let inf = 1.0 / 0.0;
+    let nan = 0.0 / 0.0;
+    let low = -0.0;
+    println(string_format("{} {} {}", f64_pi() == 3.141592653589793, f64_e() == 2.718281828459045, f64_e() == f64_exp(1.0)));
+    println(string_format("{} {} {}", f64_hypot(-inf, nan) == inf, f64_hypot(nan, 1.0) != f64_hypot(nan, 1.0), f64_hypot(low, -3.0) == 3.0));
+    println(string_format("{} {} {}", f64_cbrt(-inf) == -inf, 1.0 / f64_cbrt(low) == -inf, f64_cbrt(nan) != f64_cbrt(nan)));
+    println(string_format("{} {} {}", f64_degrees(f64_pi()) == 180.0, f64_radians(inf) == inf, 1.0 / f64_radians(low) == -inf));
+    println(string_format("{} {} {}", f64_round_to(inf, 2) == inf, f64_round_to(nan, 2) != f64_round_to(nan, 2), f64_round_to(9.995, 2) == 9.99));
+    println(string_format("{} {} {}", f64_sin(f64_radians(90.0)) == 1.0, f64_round_to(2.5, 0) == 3.0, f64_round_to(-2.5, 0) == -3.0));
+    0"#,
+        ),
+        &"true true true\n".repeat(6),
+    );
+}
+
+#[test]
+fn the_methods_of_roots_and_divisors() {
+    everywhere(
+        &printing(
+            r#"    let x = 3.0;
+    let y = x.hypot(4.0) + x.cbrt() + x.to_degrees() + x.to_radians() + x.round_to(1);
+    let z = f64_hypot(x, 4.0) + f64_cbrt(x) + f64_degrees(x) + f64_radians(x) + f64_round_to(x, 1);
+    let n = 12;
+    println(string_format("{} {} {}", y == z, n.gcd(18), n.lcm(18)));
+    0"#,
+        ),
+        "true 6 36\n",
+    );
+}
+
+/// The smallest `i64` has no positive counterpart.
+#[test]
+fn divisors_of_every_i64() {
+    everywhere(
+        &printing(
+            r#"    let least = -9223372036854775808;
+    println(string_format("{} {} {} {}", i64_gcd(12, 18), i64_gcd(-12, 18), i64_gcd(0, -5), i64_gcd(0, 0)));
+    println(string_format("{} {} {} {}", i64_gcd(least, 6), i64_gcd(-1, least), i64_gcd(least, -1), i64_gcd(1000000007, 998244353)));
+    println(string_format("{} {} {} {}", i64_lcm(4, 6), i64_lcm(-4, 6), i64_lcm(0, 6), i64_lcm(3037000499, 3037000500)));
+    0"#,
+        ),
+        "6 6 5 0\n2 1 1 1\n12 12 0 9223372033963249500\n",
+    );
+    for call in [
+        "i64_gcd(-9223372036854775808, 0)",
+        "i64_lcm(-9223372036854775808, 1)",
+        "i64_lcm(4611686018427387904, 3)",
+        "i64_pow(3, 50)",
+        "f64_round_to(1.5, -1)",
+        "f64_round_to(1.5, 23)",
+    ] {
+        let source = printing(&format!(
+            "    let x = {call};\n    println(string_format(\"{{}}\", x));\n    0"
+        ));
+        for native in engines() {
+            let (code, stdout, _) = run(&source, native);
+            assert_ne!(code, Some(0), "native={native} {call}");
+            assert_eq!(stdout, "", "native={native} {call}");
+        }
+    }
 }

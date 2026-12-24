@@ -37,6 +37,8 @@ parser to compiler-owned functions. Canonical text prints the function.
 | `n.abs()`, `n.min(k)`, `n.max(k)`, `n.clamp(a, b)`, `n.pow(k)` | `i64_abs(n)` and so on |
 | `x.abs()`, `x.min(y)`, `x.max(y)`, `x.clamp(a, b)`, `x.powi(k)`, `x.powf(y)` or `x.pow(y)`, `x.exp()`, `x.ln()`, `x.log10()`, `x.log2()`, `x.sqrt()`, `x.floor()`, `x.ceil()`, `x.trunc()` | `f64_abs(x)` and so on |
 | `x.sin()`, `x.cos()`, `x.tan()`, `x.asin()`, `x.acos()`, `x.atan()`, `y.atan2(x)`, `x.sinh()`, `x.cosh()`, `x.tanh()` | `f64_sin(x)` and so on, see [Angles](NUMERIC-FUNCTIONS-V1.md#angles) |
+| `x.hypot(y)`, `x.cbrt()`, `x.round_to(k)`, `x.to_degrees()`, `x.to_radians()` | `f64_hypot(x, y)`, `f64_degrees(x)` and so on, see [Constants, roots and rounding](NUMERIC-FUNCTIONS-V1.md#constants-roots-and-rounding) |
+| `n.gcd(k)`, `n.lcm(k)` | `i64_gcd(n, k)`, `i64_lcm(n, k)` |
 
 Here `s` is a `string`, `t` a `str`, `v` a `Vec<T>`, `m` a `Map<K, V>`, `n` an
 `i64` and `x` an `f64` whose type the source shows. The functions of numbers are

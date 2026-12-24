@@ -74,7 +74,9 @@ candidate source digest covers these exact formatted bytes. See
 
 Whether workspace-level transactions (`workspace-apply`, candidate and
 generation publication) and Project rename transactions preserve comments is
-not claimed by this version. Semantic Patch v3 identity assignment renders its
+not claimed by this version. A Project candidate keeps the comments of every
+source it rewrites, in their canonical position. A comment inside replaced or
+removed text goes with that text. Semantic Patch v3 identity assignment renders its
 candidate without comments. The semantic graph, HIR, diagnostics, and every
 backend ignore comments;
 `graph` output is byte-identical with or without them. Comments are not

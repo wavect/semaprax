@@ -26,7 +26,9 @@ fn main() -> i64
 
 `stdout_write` returns the byte count. Assert it so a truncated write fails
 loudly. The module needs `permit { process.stdout.write }` and `uses` on `main`
-exactly as above (`SPX-E101`, `SPX-E102` otherwise).
+exactly as above. A single file may leave both out, and `semaprax fmt` writes
+them; a Project source must spell them (`SPX-G170` otherwise), and every
+other effect is always spelled (`SPX-E101`, `SPX-E102` otherwise).
 
 ## Sum digits with a loop
 

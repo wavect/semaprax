@@ -166,18 +166,20 @@ mod refusal {
     }
 
     /// A handler reaching a capability it never declared is refused, not
-    /// silently granted because it is "a route handler".
+    /// silently granted because it is "a route handler". The capability is
+    /// the argument list: an output effect left out is written by the parser
+    /// for every function of a file (#3029), so it is no refusal to pin.
     #[test]
     fn a_handler_calling_an_undeclared_effect_is_spx_e102() {
         let source = r#"
 module app.hostile_routing;
 
-permit { process.stdout.write }
+permit { process.args.read }
 
 @id("app.hostile_routing.handler")
 fn handler(view: borrow Slice<u8>) -> usize
 {
-    stdout_write(view)
+    byte_len(view) + args_len()
 }
 
 @id("app.main")
@@ -199,9 +201,9 @@ module app.hostile_routing;
 
 @id("app.hostile_routing.handler")
 fn handler(view: borrow Slice<u8>) -> usize
-    uses { process.stdout.write }
+    uses { process.args.read }
 {
-    stdout_write(view)
+    byte_len(view) + args_len()
 }
 
 @id("app.main")

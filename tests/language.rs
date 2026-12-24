@@ -177,6 +177,8 @@ mod owned_match;
 mod owned_prelude_strings;
 #[path = "language/let_exits.rs"]
 mod let_exits;
+#[path = "language/owned_match_handoffs.rs"]
+mod owned_match_handoffs;
 #[path = "language/owned_record_outcomes.rs"]
 mod owned_record_outcomes;
 #[path = "language/owned_record_updates.rs"]
@@ -329,6 +331,10 @@ mod string_operand_reads;
 mod wasm_read_windows;
 #[path = "language/wasm_text_memory.rs"]
 mod wasm_text_memory;
+#[path = "language/wasm_leaf_memory.rs"]
+mod wasm_leaf_memory;
+#[path = "language/wasm_vec_memory.rs"]
+mod wasm_vec_memory;
 #[path = "language/string_ordering.rs"]
 mod string_ordering;
 

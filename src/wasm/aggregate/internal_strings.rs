@@ -623,8 +623,22 @@ impl Emitter<'_> {
         for (parameter_index, (argument, expected)) in
             args.iter().zip(operation.param_types()).enumerate()
         {
-            let value = self.emit_expr(argument)?;
-            require_type(value_type(&value), expected, "String operation argument")?;
+            // An operand that is read in place is the view itself: the cleanup
+            // plan holds no copy of it, so a copy made here was never released
+            // and the package refused to settle the call.
+            let read = if operation.consumes_arguments() {
+                None
+            } else {
+                self.emit_view_operand(argument)?
+            };
+            let value = match read {
+                Some(view) => view,
+                None => {
+                    let value = self.emit_expr(argument)?;
+                    require_type(value_type(&value), expected, "String operation argument")?;
+                    value
+                }
+            };
             if operation.consumes_arguments() {
                 let epoch = crate::cleanup_plan::StorageId::CallArgument {
                     call: expr.id.clone(),

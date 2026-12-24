@@ -664,13 +664,6 @@ fn hostile_forged_synthetic_nonlexical_links_refuse() {
         },
         "finalizes liveness flag 9 outside the physical Bytes plan",
     );
-    // A plain loop has no iteration certificate, independent of its links.
-    let plan = nonlexical_plan(&failed, &result);
-    let error = terminal_order_with(&function, &plan, &flags(), || true).unwrap_err();
-    assert_nonlexical_refusal(
-        &error,
-        "a plain `while` loop has no iteration execution-boundary certificate",
-    );
 }
 
 #[test]
@@ -749,31 +742,35 @@ fn checked_nonlexical_live_entry_owner_refuses() {
     );
 }
 
-/// The plain loop has no iteration certificate: ordinary and metered native
-/// emission both refuse before any artifact exists.
+/// The body of a plain loop restores its owners, so the exact routes hold in
+/// each iteration. Metered emission can refuse the iteration itself, for which
+/// the plan has no certificate, and still refuses before any artifact exists.
 #[test]
-fn checked_nonlexical_plain_loop_refuses_on_ordinary_and_metered_emission() {
+fn checked_nonlexical_plain_loop_keeps_exact_routes_and_refuses_metered_emission() {
     let (checked, program, id) = checked_nonlexical_run(
         &fixtures::source(NONLEXICAL_LOOP),
         "test.native_terminal_nonlexical_loop.run",
     );
     let run = program.functions.iter().find(|f| f.id == id).unwrap();
-    assert_nonlexical_refusal(
-        &NativeBytesPlan::build(run).unwrap_err(),
-        "a plain `while` loop has no iteration execution-boundary certificate",
-    );
-    assert_eq!(
-        crate::codegen::emit_c(&checked).unwrap_err().code,
-        "SPX-B104"
-    );
+    let native = NativeBytesPlan::build(run).unwrap().unwrap();
+    assert!(native.nonlexical_terminal_routes());
+    assert!(native.finalizers.is_empty(), "no shared order is invented");
+    let generated = crate::codegen::emit_c(&checked).expect("native emits the plain loop");
+    for name in ["before", "after"] {
+        let exit = call_failure(&run.cleanup_plan, &body_let(run, name).1.id);
+        assert_adjacent_finalizers(&generated, &live_flag(exit, 0), &live_flag(exit, 1));
+    }
     let metering = crate::codegen::NativeSemanticMetering {
         fuel_limit: 1_000,
         functions: BTreeMap::from([(id, 0)]),
     };
     let error = crate::codegen::emit_hir_c_semantically_metered(&program, &metering).unwrap_err();
-    assert_nonlexical_refusal(
-        &error,
-        "a plain `while` loop has no iteration execution-boundary certificate",
+    assert_eq!(error.code, "SPX-B104", "{error:?}");
+    assert!(
+        error
+            .message
+            .contains("refuses a metered loop iteration without an iteration certificate"),
+        "{error:?}"
     );
 }
 

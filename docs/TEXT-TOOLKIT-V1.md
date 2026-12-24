@@ -128,8 +128,12 @@ those of the program with its functions, whichever text the file holds. A
 [semantic patch](SEMANTIC-PATCH-V2.md) writes the whole program, so after
 `semaprax patch` the functions stand in the file in the patch's explicit
 spelling and stay there; a patch that renames a provided function is refused
-while the file leaves it out. A project transaction that asks for canonical
-source wants the text with the functions, which is what it writes.
+while the file leaves it out. A Project admits only the text with the functions
+(`SPX-G170`), so `semaprax fmt <dir>` writes them into its sources, and a
+project transaction writes the same text. `fmt` of one file and the language
+server's format decide the same way: a file that the nearest `semaprax.toml`
+above it lists as a source gets the text with the functions, any other file
+the short text.
 
 With its functions the text of `string_split` is about 860 bytes and that of
 `string_lines` about 830, plus the module name in each identity (measured for
@@ -359,9 +363,14 @@ signatures. The same closure-wide authority check precedes evaluation; this
 adds no host operation, selected-entry signature or ambient authority.
 Loop helper evidence is in `tests/language/loop_command_input_v1.rs`.
 
-The interpreter reports a failure as
-`single-file execution failed with language status {…} (meaning)`; native C
-prints `SEMAPRAX operation failure: <domain>/<code>`. Both exit with 1.
+Both engines print one plain sentence first, `error: <meaning>`, for every
+status that has a meaning: `error: file not found`. The interpreter knows the
+place and adds it, `error: file not found at count.spx:20:16`; generated code
+keeps only the kind. The lines that follow are unchanged: the interpreter
+reports `single-file execution failed with language status {…} (meaning)` and
+the failing expression, native C prints
+`SEMAPRAX operation failure: <domain>/<code>`. Both exit with 1. A file
+without effects keeps its short status line, which has no JSON.
 
 ### Exit status and the value of `main`
 

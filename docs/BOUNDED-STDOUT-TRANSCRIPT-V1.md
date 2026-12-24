@@ -28,7 +28,8 @@ fn emit(value: borrow Slice<u8>) -> usize
 `(value: borrow Slice<u8>) -> usize`. The name and identity are reserved. The
 call requires the exact `process.stdout.write` effect in the containing
 function and module permit; ordinary `SPX-E101`/`SPX-E102` propagation remains
-authoritative.
+authoritative. A single file that leaves the effect out of either place has
+it written by the parser, as [`println`](PRINTLN-V1.md) describes.
 
 ## Semantic transcript
 

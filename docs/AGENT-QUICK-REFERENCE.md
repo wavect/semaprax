@@ -80,13 +80,20 @@ fn main() -> i64
 }
 ```
 
-- One `module dotted.name;` per file, first. A single file may omit it and is
-  then named after itself ([rule](DECLARATION-SUGAR-V1.md#a-file-without-a-header)).
-- Give every declaration except `main` an `@id("dotted.stable.name")`. Without
-  it the compiler warns `SPX-S103`; a function rename then changes its identity.
-  `run` calls such a function; `interpret --function`, failure-site and trace
-  reports, Projects and exports need the explicit `@id`.
-- The entry point is exactly `fn main() -> i64`. There is no other signature.
+One `module dotted.name;` per file, first. A single file may omit it and is
+then named after itself ([rule](DECLARATION-SUGAR-V1.md#a-file-without-a-header)).
+
+Give every declaration except `main` an `@id("dotted.stable.name")`. Without
+it the compiler warns `SPX-S103`; a function rename then changes its identity.
+`run` calls such a function; `interpret --function`, failure-site and trace
+reports, Projects and exports need the explicit `@id`.
+
+The entry point is exactly `fn main() -> i64`. There is no other signature. `run` prints
+its value as a last line and exits 0 only in a file whose one effect is
+`println`; with `eprintln` or any declared effect the value is the exit status
+and is not printed. In a single file `println` and `eprintln` need no `permit`
+or `uses` line; `fmt` writes them out, and rewrites other short forms too.
+
 - Return types have no ownership qualifier: write `-> string` or `-> Vec<T>`,
   never `-> own string` or `-> own Vec<T>` (`SPX-P106`). In function signatures,
   `own` and `borrow` qualify parameters; the result type determines ownership.
@@ -114,8 +121,9 @@ fn main() -> i64
   target the nearest loop (`SPX-T313`). `return` keeps the declared result type
   and owning transfer (`SPX-T103`/`SPX-O104`). Public unit/bottom values
   remain closed. See `help language author:lexical-exits`.
-- Let `fmt` lay out the file. The canonical form also spells out the short
-  forms below.
+
+Let `fmt` lay out the file. The canonical form also spells out the short
+forms below.
 
 Source blocks, delimiters, unary chains, and expression trees may nest at
 most 128 levels; `SPX-P207` asks you to extract a named helper. Each `+` of
@@ -175,7 +183,7 @@ fn main() -> i64
 `string_from_f64(x)` prints six decimals (`7.500000`); `string_format` takes an
 `f64` the same way. `string_to_upper(text)` and `string_to_lower(text)` change
 ASCII letters only ([case and float text](STRING-PLUS-V1.md#case-and-float-text)).
-`eprintln(text)` is `println` to standard error under `process.stderr.write`.
+`eprintln(text)` is `println` to standard error; `print`, `eprint` add no newline.
 `grid[r][c]` reads a cell of a declared `Vec<Vec<T>>`.
 `?name` in place of an expression is a hole: `check`
 reports its expected type and the bindings and functions that fit as `SPX-T235`,
@@ -223,7 +231,6 @@ fn digit_sum(value: i64) -> i64
     while remaining > 0 {
         total = total + remaining % 10;
         remaining = remaining / 10;
-        remaining > 0
     }
     total
 }
@@ -269,23 +276,28 @@ fn main() -> i64
   types from `apply`, and a method may take a bare `self`
   ([Call Sugar](CALL-SUGAR-V1.md)).
 - Bindings and parameters are immutable unless `let mut`. Assignment is a
-  statement (`x += 1;`, `point.x = 5;`). Replacing a `let mut` string releases
-  the old owner after the RHS succeeds; active views prevent it
-  ([replacement](STRING-REPLACEMENT-V1.md)).
+  statement (`x += 1;`, `point.x = 5;`).
 - `requires`/`ensures` lines sit between signature and body; `result` names
   the return value. They are checked at run time. `ensures` cannot read an
   `own` parameter that the body returns (`SPX-O101`).
-- `@id("add.commutes") law commutes(a: i64, b: i64) requires a > 0 { add(a, b) == add(b, a) }`
-  states a fact over calls; `semaprax test` and `properties` sample it
-  ([File Laws](FILE-LAWS-V1.md)).
-- Effects: the module lists `permit { … }`, and every function that performs
-  or calls into an effect declares `uses { … }`. Missing `permit` is
-  `SPX-E101`; a missing `uses` is `SPX-E102`.
+
+`@id("add.commutes") law commutes(a: i64, b: i64) requires a > 0 { add(a, b) == add(b, a) }`
+states a fact over calls; `semaprax test` and `properties` sample it
+([File Laws](FILE-LAWS-V1.md)).
+
+Effects: the module lists `permit { … }`, and every function that performs
+or calls into an effect declares `uses { … }`. Missing `permit` is
+`SPX-E101`; a missing `uses` is `SPX-E102`.
+
 - A statement `match` may have arms without a value:
   `match o { Some(n) => { total += n; }, None => bad += 1, }`; `()` and `{}`
   do nothing; a block arm needs no `,` ([Pattern Sugar](PATTERN-SUGAR-V1.md)).
-- `match` on scalars needs a final catch-all arm (`_` or a binding) without a
-  guard, else `SPX-T257`.
+
+`match` on scalars needs a final catch-all arm (`_` or a binding) without a
+guard, else `SPX-T257`.
+
+Replacing a `let mut` string releases the old owner after the RHS succeeds;
+active views prevent it ([replacement](STRING-REPLACEMENT-V1.md)).
 
 A by-value `match` on a scalar or Copy variant may yield a flat Copy record
 (1-8 scalar fields) or a Copy variant, and arms that each end in `Ok`,
@@ -649,7 +661,7 @@ fn main() -> i64
   Operand two is a literal <=131072 (`SPX-T271`), charged in full. A larger
   request fails before allocation: `semaprax.byte-buffer.v1` code 2
   (`capacity_exceeded`). Bind before filling; allocate outside bounded loops.
-  Physical exhaustion is fail-stop.
+  A host without memory: `semaprax.allocation.v1` code 1.
 - Buffer chains: `bytes_zeroed` requires a literal `usize` capacity;
   `bytes_set` takes the prior link, `usize` index, and byte. A bound chain
   freezes for borrowed reads. Re-opening a named binding is `SPX-T271`; a
@@ -683,10 +695,10 @@ fn main() -> i64
 
 - `stdout_write(slice)` needs both `permit { process.stdout.write }` and
   `uses { process.stdout.write }` and returns the `usize` byte count.
-- `println(text)` ([Println](PRINTLN-V1.md)) writes text and a newline with
-  the permit and effect of `stdout_write`. It may repeat, also in loops, up to
-  65,536 bytes a run; a failed run writes nothing. Works
-  with `--target web` too.
+- `println(text)` ([Println](PRINTLN-V1.md)) writes a line with the permit
+  and effect of `stdout_write`; a file may omit both, `fmt` adds them.
+  Repeats, also in loops, to 65,536 bytes a run; a failed run writes
+  nothing. Web too.
 - `run` interprets `main`; `--native` selects C11. `--json`,
   `--max-steps` and `--max-bytes` bound reports/execution. Exact
   `process.stdout.write` also prints `main` (above: `banana!0`). Args/file/stderr

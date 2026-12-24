@@ -73,13 +73,16 @@ fn an_export_outside_the_profile_is_uncertified_with_a_reason() {
             json!([{"name": "semaprax_main", "status": "uncertified", "reason": reason}])
         );
     }
-    let (receipt, _) = certified(PROVED, &["--export", "app.distance"]);
+    let (receipt, module) = certified(PROVED, &["--export", "app.distance"]);
     let exports = receipt["exports"].as_array().unwrap();
     assert!(!exports.is_empty());
     for export in exports {
         assert_eq!(export["status"], "uncertified");
         assert!(export["reason"].is_string());
     }
+    // Three i64 locals per function hold the operands of inline arithmetic.
+    let inline_locals = [1, 0x7e, 1, 0x7e, 1, 0x7e];
+    assert!(!module.windows(6).any(|bytes| bytes == inline_locals));
 }
 
 #[test]

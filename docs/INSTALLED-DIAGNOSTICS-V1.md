@@ -94,8 +94,9 @@ Areas and templates come from `docs/DIAGNOSTIC-SOURCE-INDEX.json`, which
 `tests/documentation.rs` regenerates from the Rust sources and pins; regenerate
 it with `cargo test --locked -p semaprax --test documentation -- --ignored
 regenerate_diagnostic_source_index`. The extraction is textual: a message built
-away from its code is not found, and the card says so. Templates keep their
-`{placeholders}`. Guidance grants no repair or execution authority and remains
+away from its code is not found, and the card says so. A card shows `…` where
+a template has a `{placeholder}`, and ends with the command that prints the
+message for a file; it does not promise a `help:` line. Guidance grants no repair or execution authority and remains
 bound to fresh derivation and exact replay.
 
 `--json` prints `to_json()` byte for byte. Missing or extra operands and

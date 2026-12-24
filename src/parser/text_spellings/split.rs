@@ -181,6 +181,9 @@ fn functions() -> impl Iterator<Item = Function> {
         .chain(super::characters::FUNCTIONS)
         .chain(super::lists::FUNCTIONS)
         .chain(super::arithmetic::FUNCTIONS)
+        .chain(super::statistics::FUNCTIONS)
+        .chain(super::trigonometric::FUNCTIONS)
+        .chain(super::transcendental::FUNCTIONS)
 }
 
 /// Whether the compiler provides a function `name`.

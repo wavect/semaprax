@@ -23,6 +23,7 @@ parser to compiler-owned functions. Canonical text prints the function.
 | `v.join(x)` on a named `Vec<string>` | `string_join(v, x)`, likewise |
 | `v.index_of(x)`, `v.contains(x)` for `i64`, `f64`, `char` or `string` | `vec_index_of_i64(v, x)`, `vec_index_of_i64(v, x) >= 0`, by element type, likewise |
 | `v.sum()` for `i64` or `f64` | `vec_sum_i64(v)`, by element type, likewise |
+| `v.mean()`, `v.median()`, `v.quantile(q)`, `v.variance()`, `v.stddev()` for `f64`; `v.min()`, `v.max()` for `i64` or `f64` | `vec_mean_f64(v)` and so on, the [statistics](NUMERIC-FUNCTIONS-V1.md#statistics-of-a-vector) |
 | `v.reverse()` as a value | `vec_reverse<T>(v)`, for texts `vec_reverse_string(v)`, likewise; it takes `v` |
 | `v.sort();` for Copy scalars and texts | `v = vec_sort<T>(v);`, for texts `v = vec_sort_owned<string>(v);` |
 | `s.replace(a, b)`, also `replace_all`, `replaceAll`, on a `string` or `str` | `string_replace(s, a, b)`, a [provided function](TEXT-TOOLKIT-V1.md#replace-and-character-classes) |
@@ -31,8 +32,11 @@ parser to compiler-owned functions. Canonical text prints the function.
 | `v.is_empty()` | `vec_len<T>(v) == 0usize` |
 | `v.push(x);` | `v = vec_push<T>(v, x);`, after a reserve when `v` is full (see "Push grows") |
 | `m.len()` | `map_len<K, V>(m)`, a `usize` |
+| `m.get(k)`, `m.get_or(k, d)`, `m.contains_key(k)`, `m.is_empty()`, `m.insert(k, x);`, `m.remove(k);` | see [Map Syntax](MAP-SYNTAX-V1.md) |
+| `v.iter()`, `v.enumerate()`, `v.rev()`, `m.keys()`, `m.values()`, `m.items()` in a `for` header | see [Range For](RANGE-FOR-V1.md) |
 | `n.abs()`, `n.min(k)`, `n.max(k)`, `n.clamp(a, b)`, `n.pow(k)` | `i64_abs(n)` and so on |
-| `x.abs()`, `x.min(y)`, `x.max(y)`, `x.clamp(a, b)`, `x.powi(k)`, `x.sqrt()`, `x.floor()`, `x.ceil()`, `x.trunc()` | `f64_abs(x)` and so on |
+| `x.abs()`, `x.min(y)`, `x.max(y)`, `x.clamp(a, b)`, `x.powi(k)`, `x.powf(y)` or `x.pow(y)`, `x.exp()`, `x.ln()`, `x.log10()`, `x.log2()`, `x.sqrt()`, `x.floor()`, `x.ceil()`, `x.trunc()` | `f64_abs(x)` and so on |
+| `x.sin()`, `x.cos()`, `x.tan()`, `x.asin()`, `x.acos()`, `x.atan()`, `y.atan2(x)`, `x.sinh()`, `x.cosh()`, `x.tanh()` | `f64_sin(x)` and so on, see [Angles](NUMERIC-FUNCTIONS-V1.md#angles) |
 
 Here `s` is a `string`, `t` a `str`, `v` a `Vec<T>`, `m` a `Map<K, V>`, `n` an
 `i64` and `x` an `f64` whose type the source shows. The functions of numbers are
@@ -149,8 +153,9 @@ from it.
 `let mut` to a list literal, and assigned only by `name = vec_push<T>(name, x);`.
 Nothing gives that vector room, so the first push that runs fails. This is the
 function form on any element, and `v.push(x);` on an element without a reserve.
-The help names `v.push(x);` where it grows and otherwise the declaration
-`let mut v: Vec<T> = vec_with_capacity<T>(64usize);`. A name that is also
+The help names `v.push(x);` for a Copy scalar or `string` element and
+otherwise the declaration `let mut v: Vec<T> = vec_with_capacity<T>(64usize);`,
+which is right for a record of this file and of another one. A name that is also
 reserved, cleared, replaced or bound a second time is not refused.
 
 ## Names that stay refused
@@ -166,6 +171,7 @@ function.
 | `s.trim()` | other languages also remove Unicode spaces | `string_trim(s)`, ASCII whitespace only |
 | `v.get(i)` | an `Option` in Rust, a failure in Java | `v[i]`, which fails outside the vector |
 | `v.reverse();` as a statement | only a compiler-owned function gives a vector back to its name | `let turned = v.reverse();` |
+| `m.insert(k, x)` or `m.remove(k)` as a value | the old value, or nothing, by language | the statement, after `m[k]` or `m.get(k)` |
 | `v.sort()` as a value | a new list or nothing, by language | the statement `v.sort();` |
 | `v.push(x)` as a value | its result differs between languages | the statement `v.push(x);` |
 

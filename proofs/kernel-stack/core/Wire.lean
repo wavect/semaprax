@@ -10,6 +10,7 @@ inductive Op where
   | c64 (value : Int)
   | get (index : Nat)
   | setLocal (index : Nat)
+  | tee (index : Nat)
   | globalGet
   | globalSet
   | call (index : Nat)

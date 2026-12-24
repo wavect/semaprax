@@ -37,6 +37,10 @@ Truncation, trailing data, changed export name and changed wrapper call target
 are rejection controls. Node executes each actual export on 64 signed boundary
 pairs, using imports that throw if called unexpectedly.
 
+The selected functions compare and choose. They have no `i64` arithmetic, so a
+plain build and a `--certify` build have the same bytes, and the replays use the
+plain build.
+
 Use a previously built compiler, the helper built from `proofs/darwin-select/emit.rs`,
 Lean 4.34, Node, Python with Z3, and an existing private scratch directory on
 the external SSD. All executable, source and scratch paths must be absolute.

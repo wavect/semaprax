@@ -7,13 +7,16 @@
 //!                    stdout_write(str_as_bytes(view)) }
 //! ```
 //!
+//! `print(text)` and `eprint(text)` are the same write without the newline:
+//! the block binds the text itself, a copy where it is a name.
+//!
 //! The rewrite adds no authority: `stdout_write` keeps requiring the
 //! `process.stdout.write` effect and permit. A name is copied, not consumed.
 //! The value is the byte count of `stdout_write`, so discarding it hides
 //! nothing: the operation has no failing result, and a failed physical flush
 //! fails the process adapter.
 
-use crate::ast::{Expr, ExprKind, LetSyntax, Span, Statement, Type};
+use crate::ast::{Expr, ExprKind, LetSyntax, Span, Statement};
 
 use super::{string_plus::Text, Parser};
 
@@ -21,7 +24,8 @@ pub(super) const NAME: &str = "println";
 /// The write of `println`; `eprintln` is the same line through `stderr_write`
 /// (`text_spellings`).
 pub(super) const STDOUT: &str = "stdout_write";
-const STR_CALLS: [&str; 5] = [
+/// Compiler functions that return a `str`.
+pub(super) const STR_CALLS: [&str; 5] = [
     "arg_utf8",
     "env_name_utf8",
     "env_value_utf8",
@@ -51,10 +55,26 @@ impl Parser {
     /// `println(argument)` as the `write` it means, or `None` where the file
     /// declares its own `println` or the source does not spell a text type.
     pub(super) fn println(&mut self, args: &[Expr], span: Span, write: &str) -> Option<Expr> {
+        if write == STDOUT && self.strings.declares_println {
+            return None;
+        }
+        self.printed(args, span, write, true)
+    }
+
+    /// `print(argument)` or, with `newline`, `println(argument)` as the
+    /// `write` it means, or `None` where the source does not spell a text
+    /// type.
+    pub(super) fn printed(
+        &mut self,
+        args: &[Expr],
+        span: Span,
+        write: &str,
+        newline: bool,
+    ) -> Option<Expr> {
         let [argument] = args else {
             return None;
         };
-        if !self.in_function_body || (write == STDOUT && self.strings.declares_println) {
+        if !self.in_function_body {
             return None;
         }
         let string = self.is_string_text(argument);
@@ -64,7 +84,8 @@ impl Parser {
         let mut statements = Vec::new();
         let line = match &argument.kind {
             ExprKind::String(value) | ExprKind::BorrowedUtf8Literal(value) => {
-                text(format!("{value}\n"), argument.span)
+                let end = if newline { "\n" } else { "" };
+                text(format!("{value}{end}"), argument.span)
             }
             kind => {
                 let owned = match (string, kind) {
@@ -80,11 +101,12 @@ impl Parser {
                         call("string_from_str", view, None)
                     }
                 };
-                call(
-                    "string_concat",
-                    owned,
-                    Some(text("\n".to_owned(), argument.span)),
-                )
+                if newline {
+                    let end = text("\n".to_owned(), argument.span);
+                    call("string_concat", owned, Some(end))
+                } else {
+                    owned
+                }
             }
         };
         let line = self.bind(line, &mut statements);
@@ -123,11 +145,6 @@ impl Parser {
     /// Whether `value` is certainly an owned `string`.
     pub(super) fn is_string_text(&self, value: &Expr) -> bool {
         self.certainly_string(value)
-            || matches!(&value.kind, ExprKind::Call { name, type_arguments, .. }
-                if type_arguments.is_empty()
-                    && (name == crate::literal_format::NAME
-                        || crate::string_ops::by_name(name)
-                            .is_some_and(|op| op.ast_return_type() == Type::String)))
     }
 
     /// Whether `value` is certainly a borrowed `str`.

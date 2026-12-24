@@ -1,17 +1,26 @@
 // Vec imports of the generated Web loader. `build_web` splices
 // this source into `browser_runtime.js` only for a module that imports it.
 // Every handle is a one-generation authority: a successful consuming operation
-// retires it, and a zero result means nothing was consumed.
-function createOwnedVecImports({ decode, resolve, allocate, release, output }) {
+// retires it, and a zero result means nothing was consumed. `texts` gives access
+// to the vectors that the module keeps in its own memory.
+function createOwnedVecImports({ decode, resolve, allocate, release, output, texts = null }) {
   const MAX_CAPACITY = 8192n;
   const vectors = new Map();
   const iterators = new Map();
   let nextHandle = 1n;
-  // The low two bits only name a read window; a renewed handle keeps them.
-  const mint = (table, value, place = nextHandle) => {
-    const handle = (nextHandle++ << 2n) | (place & 3n);
+  const mint = (table, value) => {
+    const handle = nextHandle++;
     table.set(handle, value);
     return handle;
+  };
+  // A vector of the module is read as a copy. The result of an operation goes
+  // back to the module, which reads elements without a call; the host keeps
+  // those for which there is no room.
+  const seen = handle => vectors.get(handle) ?? texts?.readVector(handle);
+  const forget = handle => { if (!vectors.delete(handle)) texts?.dropVector(handle); };
+  const keep = value => {
+    const handle = texts === null ? 0n : texts.putVector(value);
+    return handle === 0n ? mint(vectors, value) : handle;
   };
   const invariant = detail => { throw new Error(`SEMAPRAX owned Vec ${detail} invariant`); };
   const bytesOf = word => resolve(decode(word));
@@ -51,18 +60,18 @@ function createOwnedVecImports({ decode, resolve, allocate, release, output }) {
     return described;
   };
   const vector = (handle, tag) => {
-    const value = vectors.get(handle);
+    const value = seen(handle);
     if (value === undefined || value.tag !== tag) invariant("handle");
     return value;
   };
   const leaves = (handle, identity, shape) => {
-    const value = vectors.get(handle);
+    const value = seen(handle);
     if (value === undefined || value.shape !== shape || value.identity !== identity) invariant("element identity");
     return value;
   };
   const renew = (handle, value) => {
-    vectors.delete(handle);
-    return mint(vectors, value, handle);
+    forget(handle);
+    return keep(value);
   };
   const inside = (index, value) => typeof index === "bigint" && index >= 0n && index < BigInt(value.values.length);
   const dropRow = (row, shape) => {
@@ -86,7 +95,12 @@ function createOwnedVecImports({ decode, resolve, allocate, release, output }) {
       }
       const { code, slot, cell } = list[position];
       if (code >= 9 && word !== 0n) {
-        if (code === 11) vector(word, cell);
+        if (code === 11) {
+          const cells = vector(word, cell);
+          // The host reads the rows of a table, so it owns them.
+          forget(word);
+          vectors.set(word, cells);
+        }
         else bytesOf(word);
         if (seen.has(word)) invariant("distinct owner");
         seen.add(word);
@@ -115,7 +129,7 @@ function createOwnedVecImports({ decode, resolve, allocate, release, output }) {
     for (let index = 0; index < bound; index++) if (a[index] !== b[index]) return a[index] - b[index];
     return a.length - b.length;
   };
-  const copyOf = value => mint(vectors, { tag: value.tag, capacity: value.capacity, values: [...value.values] });
+  const copyOf = value => keep({ tag: value.tag, capacity: value.capacity, values: [...value.values] });
   // A Copy record vector is a tag-1 carrier of consecutive field words. Its
   // descriptor is bound beside the words, never as `shape`: it owns nothing.
   const strideOf = shape => {
@@ -131,7 +145,7 @@ function createOwnedVecImports({ decode, resolve, allocate, release, output }) {
     return list;
   };
   const rowsOf = (handle, identity, shape) => {
-    const value = vectors.get(handle);
+    const value = seen(handle);
     if (value === undefined || value.tag !== 1) {
       const owned = leaves(handle, identity, shape);
       return { value: owned, list: fields(shape).list, rows: owned.values };
@@ -158,7 +172,7 @@ function createOwnedVecImports({ decode, resolve, allocate, release, output }) {
     spx_vec_with_capacity_v2: (tag, capacity) => {
       if (tag < 1 || tag > 9) invariant("element tag");
       if (capacity < 0n || capacity > MAX_CAPACITY) return 0n;
-      return mint(vectors, { tag, capacity, values: [] });
+      return keep({ tag, capacity, values: [] });
     },
     spx_vec_push_v2: (handle, tag, word) => {
       const value = vector(handle, tag);
@@ -176,9 +190,9 @@ function createOwnedVecImports({ decode, resolve, allocate, release, output }) {
       return value.values[Number(index)];
     },
     spx_vec_drop_v2: handle => {
-      const value = vectors.get(handle);
+      const value = seen(handle);
       if (value === undefined) invariant("handle");
-      vectors.delete(handle);
+      forget(handle);
       dropValues(value);
     },
     spx_vec_reserve_exact_v2: (handle, tag, additional) => {
@@ -208,7 +222,7 @@ function createOwnedVecImports({ decode, resolve, allocate, release, output }) {
     spx_vec_leaf_new_v1: (identity, shape, capacity) => {
       const { tag, limit } = fields(shape);
       if (capacity < 0n || capacity > limit) return 0n;
-      return mint(vectors, { tag, identity, shape, capacity, values: [] });
+      return keep({ tag, identity, shape, capacity, values: [] });
     },
     spx_vec_leaf_push_v1: (handle, identity, shape, ...words) => {
       const value = leaves(handle, identity, shape), row = rowOf(shape, words);
@@ -265,7 +279,7 @@ function createOwnedVecImports({ decode, resolve, allocate, release, output }) {
     },
     spx_vec_leaf_into_iter_v1: (handle, identity, shape, offset) => {
       const value = leaves(handle, identity, shape), target = output(offset, 16);
-      vectors.delete(handle);
+      forget(handle);
       target.setBigInt64(0, mint(iterators, { identity, shape, rows: value.values, cursor: 0n }), true);
       target.setBigInt64(8, 0n, true);
       return 0;
@@ -302,8 +316,7 @@ function createOwnedVecImports({ decode, resolve, allocate, release, output }) {
       value.values.sort((left, right) => compare(left, right, tag));
       return renew(handle, value);
     },
-    // Policy zero binds the descriptor of a Copy record vector and keeps its
-    // handle. Any other policy lists one byte per key: position + 1, then the
+    // Policy zero binds the descriptor of a Copy record vector. Any other policy lists one byte per key: position + 1, then the
     // descending bit.
     spx_vec_sort_by_v1: (handle, identity, shape, policy) => {
       if (policy === 0n) {
@@ -314,7 +327,7 @@ function createOwnedVecImports({ decode, resolve, allocate, release, output }) {
         }
         value.copyIdentity = identity;
         value.copyShape = shape;
-        return handle;
+        return renew(handle, value);
       }
       const { value, list, rows } = rowsOf(handle, identity, shape), keys = [];
       for (let raw = BigInt.asUintN(64, policy); raw !== 0n; raw >>= 8n) {

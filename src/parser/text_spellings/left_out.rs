@@ -12,16 +12,19 @@
 //! The place of an unchanged one is not kept: a file that an earlier `fmt`
 //! left with one function written, before the others that the parser adds
 //! behind it, is read as the program with all of them in the parser's order.
-//! `println` and `eprintln` are kept by the same check (`printed_lines`).
+//! `println` and `eprintln` are kept by the same check (`printed_lines`), and
+//! so are loop headers and map reads (`short_forms`), the fields of
+//! `string_format` (`printed_fields`), `v.push(x);` and loop bodies without a
+//! value (`grown`).
 
 use crate::ast::Program;
 use crate::lexer::Comments;
 
 /// `full`, the text of `program` with every function and every write, as the
 /// shortest text that is read as the same program: without each provided
-/// function that the parser brings in again, and with `println` where a block
-/// spells one. `written` is the text with everything of a source, `None` when
-/// that source does not parse.
+/// function that the parser brings in again, and with `println`, loop headers
+/// and map reads where the text spells one. `written` is the text with
+/// everything of a source, `None` when that source does not parse.
 pub(crate) fn left_out(
     program: &Program,
     comments: &Comments,
@@ -29,12 +32,40 @@ pub(crate) fn left_out(
     written: impl Fn(&str) -> Option<String>,
 ) -> String {
     let (short, explicit) = without_provided(program, comments, full, &written);
-    // First with `println(name)` for a copied name, then with the copy spelled.
-    [true, false]
-        .into_iter()
-        .filter_map(|named| super::printed_lines::spelled(&short, named))
-        .find(|lines| written(lines).as_deref() == Some(explicit.as_str()))
-        .unwrap_or(short)
+    // The loops and map reads first, as a line may print one. Then the lines,
+    // with `println(name)` for a copied name before the copy spelled.
+    // Before both, the fields of `string_format`: a text with them written
+    // back, then the text as it is. Each with growing pushes and loop bodies
+    // without a value first (`grown`).
+    let fields = super::printed_fields::spelled(&short);
+    let starts: Vec<&str> = fields.as_deref().into_iter().chain([short.as_str()]).collect();
+    let mut forms: Vec<String> = Vec::new();
+    for start in starts {
+        for named in [true, false] {
+            if let Some(form) = super::short_forms::spelled(start, named) {
+                forms.extend(super::grown::spelled(&form));
+                forms.push(form);
+            }
+        }
+        forms.extend(super::grown::spelled(start));
+        forms.push(start.to_owned());
+    }
+    let mut tried = Vec::new();
+    for base in forms {
+        let lines = [true, false]
+            .into_iter()
+            .filter_map(|named| super::printed_lines::spelled(&base, named));
+        for candidate in lines.chain([base.clone()]) {
+            if candidate == short || tried.contains(&candidate) {
+                continue;
+            }
+            if written(&candidate).as_deref() == Some(explicit.as_str()) {
+                return candidate;
+            }
+            tried.push(candidate);
+        }
+    }
+    short
 }
 
 /// `program` without the functions that `out` marks, when a parse of that

@@ -30,6 +30,19 @@ const STDIN: &str = "write `let input = stdin_read();`, the whole standard input
                      bytes_as_slice(input))` is its text";
 const CLOCK: &str = "write `clock_read()`, the milliseconds since 1970 as an `i64`, with \
                      `clock.read` in `permit` and `uses`";
+const MEAN: &str = "write `v.mean()` on a named `Vec<f64>`, which is `vec_mean_f64(v)`; fill one \
+                    from an `i64` vector with `for x in w { v.push(f64_from_i64(x)); }`";
+const MEDIAN: &str = "write `v.median()` on a named `Vec<f64>`, which is `vec_median_f64(v)`; the \
+                      vector need not be sorted";
+const QUANTILE: &str = "write `v.quantile(0.9)` on a named `Vec<f64>`, which is \
+                        `vec_quantile_f64(v, 0.9)`; the share is from `0.0` to `1.0`, so the 90th \
+                        percentile is `0.9`";
+const SPREAD: &str = "write `v.stddev()` or `v.variance()` on a named `Vec<f64>`, which is \
+                      `vec_stddev_f64(v)` or `vec_variance_f64(v)`: of a sample, divided by one \
+                      less than the count";
+const EXTREMES: &str =
+    "write `v.min()` or `v.max()` on a named `Vec<i64>` or `Vec<f64>`, which is \
+                        `vec_min_i64(v)` or `vec_max_f64(v)` and their kin";
 const DECIMALS: &str = "write `string_format(\"{:.2}\", x)` for an `f64`, with zero to nine \
                         decimals, or `string_from_f64(x)` for six";
 
@@ -218,22 +231,81 @@ const TABLE: &[(&[&str], &str)] = &[
     ),
     (
         &["min", "fmin", "math_min"],
-        "write `i64_min(a, b)` or `f64_min(a, b)`",
+        "write `i64_min(a, b)` or `f64_min(a, b)`; `v.min()` is the smallest element of a named \
+         vector",
     ),
     (
         &["max", "fmax", "math_max"],
-        "write `i64_max(a, b)` or `f64_max(a, b)`",
+        "write `i64_max(a, b)` or `f64_max(a, b)`; `v.max()` is the largest element of a named \
+         vector",
     ),
     (
         &["clamp"],
         "write `i64_clamp(x, low, high)` or `f64_clamp(x, low, high)`",
     ),
     (
+        &["pow", "powi", "powf", "ipow", "math_pow", "f64_powf"],
+        "write `i64_pow(base, exponent)`, or for an `f64` `f64_powi(x, exponent)` with an `i64` \
+         exponent and `f64_pow(x, y)` with an `f64` one",
+    ),
+    (&["exp", "math_exp"], "write `f64_exp(x)` for an `f64`"),
+    (
+        &["log", "ln", "math_log", "f64_log"],
+        "write `f64_ln(x)`, the natural logarithm of an `f64`; `f64_log10(x)` and `f64_log2(x)` \
+         have the bases 10 and 2",
+    ),
+    (
+        &["log10", "math_log10"],
+        "write `f64_log10(x)` for an `f64`",
+    ),
+    (&["log2", "math_log2"], "write `f64_log2(x)` for an `f64`"),
+    (
+        &["sin", "cos", "tan", "math_sin", "math_cos", "math_tan"],
+        "write `f64_sin(x)`, `f64_cos(x)` or `f64_tan(x)` for an `f64` in radians; an angle in \
+         degrees is `degrees * 3.141592653589793 / 180.0`",
+    ),
+    (
+        &["asin", "acos", "arcsin", "arccos", "math_asin", "math_acos"],
+        "write `f64_asin(x)` or `f64_acos(x)` for an `f64` from `-1.0` to `1.0`; the angle is in \
+         radians",
+    ),
+    (
         &[
-            "pow", "powi", "powf", "ipow", "math_pow", "f64_pow", "f64_powf",
+            "atan",
+            "atan2",
+            "arctan",
+            "arctan2",
+            "math_atan",
+            "math_atan2",
         ],
-        "write `i64_pow(base, exponent)`, or `f64_powi(x, exponent)` for an `f64`; the exponent \
-         is an `i64`, and there is no power with a fractional one",
+        "write `f64_atan2(y, x)`, the angle of the point `(x, y)` in radians, or `f64_atan(x)`",
+    ),
+    (
+        &[
+            "sinh",
+            "cosh",
+            "tanh",
+            "math_sinh",
+            "math_cosh",
+            "math_tanh",
+        ],
+        "write `f64_sinh(x)`, `f64_cosh(x)` or `f64_tanh(x)` for an `f64`",
+    ),
+    (
+        &[
+            "radians",
+            "to_radians",
+            "deg2rad",
+            "degrees",
+            "to_degrees",
+            "rad2deg",
+        ],
+        "write `degrees * 3.141592653589793 / 180.0` for radians and `radians * 180.0 / \
+         3.141592653589793` for degrees",
+    ),
+    (
+        &["hypot", "math_hypot", "f64_hypot"],
+        "write `f64_sqrt(x * x + y * y)` for `f64` values",
     ),
     (
         &["round", "math_round", "f64_round"],
@@ -260,6 +332,60 @@ const TABLE: &[(&[&str], &str)] = &[
         &["sum", "vec_sum", "array_sum"],
         "write `v.sum()` on a named `Vec<i64>` or `Vec<f64>`, which is `vec_sum_i64(v)` or \
          `vec_sum_f64(v)`",
+    ),
+    (
+        &[
+            "mean",
+            "avg",
+            "average",
+            "fmean",
+            "vec_mean",
+            "vec_avg",
+            "vec_average",
+            "f64_mean",
+        ],
+        MEAN,
+    ),
+    (&["median", "vec_median", "f64_median"], MEDIAN),
+    (
+        &[
+            "quantile",
+            "quantiles",
+            "percentile",
+            "vec_quantile",
+            "vec_percentile",
+        ],
+        QUANTILE,
+    ),
+    (
+        &[
+            "std",
+            "stdev",
+            "stddev",
+            "pstdev",
+            "std_dev",
+            "variance",
+            "pvariance",
+            "var",
+            "vec_std",
+            "vec_stddev",
+            "vec_variance",
+            "vec_var",
+        ],
+        SPREAD,
+    ),
+    (
+        &[
+            "vec_min",
+            "vec_max",
+            "array_min",
+            "array_max",
+            "min_element",
+            "max_element",
+            "amin",
+            "amax",
+        ],
+        EXTREMES,
     ),
     (
         &["vec_contains", "vec_includes", "vec_has"],
@@ -297,11 +423,110 @@ const TABLE: &[(&[&str], &str)] = &[
          no `0x` in front",
     ),
     (
+        &["map_get", "map_lookup", "map_at", "map_find", "dict_get"],
+        "write `map_get_or(m, key, 0)` with the value for a missing key, or `m[key]`, which fails \
+         when the key is missing; `map_has(m, key)` asks first",
+    ),
+    (
+        &[
+            "map_keys",
+            "map_values",
+            "map_items",
+            "map_entries",
+            "map_iter",
+            "map_to_vec",
+        ],
+        "write `for (k, x) in m { … }`, in the order of the keys, or `for k in m { … }`; \
+         `keys.push(k);` and `values.push(x);` in it fill a `let mut keys: Vec<string> = [];` and \
+         a `let mut values: Vec<i64> = [];`",
+    ),
+    (
+        &["map_delete", "map_del", "map_erase", "map_pop", "map_unset"],
+        "write `m = map_remove(m, key);` on a `let mut` name",
+    ),
+    (
+        &["map_size", "map_length", "map_count"],
+        "write `map_len(m)`, a `usize`",
+    ),
+    (
+        &[
+            "map",
+            "dict",
+            "hashmap",
+            "HashMap",
+            "map_create",
+            "map_empty",
+            "map_with_capacity",
+        ],
+        "write `let mut m: Map<string, i64> = map_new(8usize);` with the largest number of keys, \
+         then `m[key] = value;`",
+    ),
+    (
+        &["vec", "vec_new", "vec_empty", "vec_create", "list_new"],
+        "write `let mut v: Vec<i64> = [];`, then `v.push(x);`, which makes room by itself",
+    ),
+    (
+        &["vec_reserve", "vec_ensure_capacity"],
+        "`v.push(x);` makes room by itself; `v = vec_reserve_exact<i64>(v, 4usize);` makes room \
+         for four more Copy elements at once",
+    ),
+    (
+        &[
+            "append",
+            "vec_append",
+            "vec_add",
+            "vec_push_back",
+            "vec_extend",
+            "vec_concat",
+            "list_append",
+        ],
+        "write `v.push(x);` on a `let mut` name; `for x in w { v.push(x); }` adds a whole vector \
+         `w`",
+    ),
+    (
+        &["vec_size", "vec_length", "vec_count"],
+        "write `v.len()`, a `usize`, on a named vector",
+    ),
+    (
+        &["vec_last", "vec_first"],
+        "write `v[0]` or `v[v.len() - 1usize]` on a named vector; both fail when it is empty",
+    ),
+    (
+        &["len", "length"],
+        "write `v.len()` on a named vector or map, a `usize`, and for a text \
+         `string_len(text)` in UTF-8 bytes or `string_len_chars(text)`, an `i64`",
+    ),
+    (
+        &["int", "Int", "i64"],
+        "write `match string_to_i64(text) { Some(got) => got, None => 0, }` for a text, \
+         `i64_from_f64(x)` for an `f64` without its fraction and `i64_from_usize(count)` for a \
+         `usize`",
+    ),
+    (
+        &["float", "Float", "f64"],
+        "write `match string_to_f64(text) { Some(got) => got, None => 0.0, }` for a text and \
+         `f64_from_i64(n)` for an `i64`",
+    ),
+    (
+        &["string_from_bool", "bool_to_string"],
+        "write `string_format(\"{}\", flag)`",
+    ),
+    (
         &["http_get", "https_fetch"],
         "write `https_get(url, max)`, with `network.http` in `permit` and `uses`, in a Project \
          whose profile admits it",
     ),
 ];
+
+/// The form for a method of a vector that the statistics of a named `Vec<f64>`
+/// do not answer.
+pub(super) fn statistic(method: &str) -> Option<&'static str> {
+    let form = function(method)?;
+    if [MEAN, MEDIAN, QUANTILE, SPREAD].contains(&form) {
+        return Some(form);
+    }
+    matches!(method, "min" | "max").then_some(EXTREMES)
+}
 
 /// The form for a call of the unknown function `name`.
 pub(super) fn function(name: &str) -> Option<&'static str> {

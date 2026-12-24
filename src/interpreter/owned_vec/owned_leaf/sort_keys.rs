@@ -26,11 +26,13 @@ impl Evaluator<'_> {
         for value in &vector.values {
             self.fused.preflight_value(value)?;
         }
+        // Binary insertion behind equal rows, as in `sort_owned_vec_elements`.
         for index in 1..vector.values.len() {
-            let mut at = index;
-            while at > 0 {
+            let (mut low, mut high) = (0, index);
+            while low < high {
+                let middle = low + (high - low) / 2;
                 let (Value::Record(left), Value::Record(right)) =
-                    (&vector.values[at], &vector.values[at - 1])
+                    (&vector.values[index], &vector.values[middle])
                 else {
                     return Err(Flow::Guard("explicit sort element is not a record"));
                 };
@@ -53,12 +55,13 @@ impl Evaluator<'_> {
                         break;
                     }
                 }
-                if !order.is_lt() {
-                    break;
+                if order.is_lt() {
+                    high = middle;
+                } else {
+                    low = middle + 1;
                 }
-                vector.values.swap(at, at - 1);
-                at -= 1;
             }
+            vector.values[low..=index].rotate_right(1);
         }
         vector.generation = vector
             .generation

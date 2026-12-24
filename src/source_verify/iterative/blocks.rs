@@ -190,10 +190,17 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                             };
                             let help = (diagnostic == "SPX-T232")
                                 .then(|| {
-                                    crate::source_verify::hints::declared_binding_help(
+                                    crate::source_verify::hints::text_values::copy_help(
                                         declared_ty,
+                                        &actual.ty,
                                         value,
                                     )
+                                    .or_else(|| {
+                                        crate::source_verify::hints::declared_binding_help(
+                                            declared_ty,
+                                            value,
+                                        )
+                                    })
                                 })
                                 .flatten();
                             if !self.recovery.explains(value, declared_ty) {
@@ -883,7 +890,11 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                 let _ = self.reject_for_body_in_scope(body, source, byte_entry_scope);
             }
         }
-        let baseline = consuming.then(|| self.scopes[block_scope].bindings.clone());
+        // Every `for` form runs its body zero or more times, so a body may
+        // not leave a binding of outside in another ownership state than it
+        // found it in (issue #3027: only `for own` was compared before, and a
+        // traversal of Copy scalars gave an outer text away in every pass).
+        let baseline = Some(self.scopes[block_scope].bindings.clone());
         let owned_record_item = element.as_ref().is_some_and(|element| {
             crate::source_verify::declared_type::owned_leaf_collection::runtime_element(
                 self.types, element,
@@ -1158,7 +1169,13 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                     self.diagnostics.push(error(
                         self.program,
                         "SPX-T252",
-                        format!("ownership of `{name}` changes inside a for own loop"),
+                        if matches!(statements[index], Statement::ForOwn { .. }) {
+                            format!("ownership of `{name}` changes inside a for own loop")
+                        } else {
+                            format!(
+                                "ownership of `{name}` changes inside a for loop, which is not yet admitted"
+                            )
+                        },
                         statements[index]
                             .child(1)
                             .map_or(Span::default(), |body| body.span),

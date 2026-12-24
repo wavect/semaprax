@@ -76,6 +76,77 @@ fn hint_missing_header(errors: Vec<Diagnostic>, root: &Path) -> Vec<Diagnostic> 
         .collect()
 }
 
+/// A source that prints and leaves the output effect out is not canonical:
+/// the parser writes `permit` and `uses` (`parser::implied_output`), and a
+/// Project admits the written form only. The graph says no more than "not
+/// canonical"; name the lines that `fmt` writes, as `SPX-E102` named them.
+fn hint_undeclared_output(errors: Vec<Diagnostic>, root: &Path) -> Vec<Diagnostic> {
+    errors
+        .into_iter()
+        .map(|diagnostic| {
+            let help = (diagnostic.code == "SPX-G170")
+                .then(|| {
+                    let path = diagnostic
+                        .message
+                        .strip_prefix("workspace semantic source `")?
+                        .strip_suffix("` is not canonical")?;
+                    undeclared_output(&read_bounded(&root.join(path))?, path)
+                })
+                .flatten();
+            match help {
+                Some(help) => diagnostic.with_help(help),
+                None => diagnostic,
+            }
+        })
+        .collect()
+}
+
+/// The help for a source whose text lacks an output effect that its parsed
+/// functions carry. The text of a function is searched for the effect name,
+/// which is advisory: codes, messages and the refusal itself are unchanged.
+fn undeclared_output(source: &str, path: &str) -> Option<String> {
+    let program = crate::parse(source, Path::new(path)).ok()?;
+    let mut written = Vec::new();
+    for effect in [
+        crate::host_io_ops::STDOUT_WRITE_EFFECT,
+        crate::command_io_ops::STDERR_WRITE_EFFECT,
+    ] {
+        let declared = |text: &str| text.contains(effect);
+        let functions = (program.functions.iter())
+            .filter(|function| function.effects.iter().any(|item| item == effect))
+            .filter(|function| {
+                let span = function.span;
+                !source.get(span.start..span.end).is_some_and(declared)
+            })
+            .map(|function| format!("`{}`", function.name))
+            .take(4)
+            .collect::<Vec<_>>();
+        let carried = (program.functions.iter())
+            .any(|function| function.effects.iter().any(|item| item == effect));
+        let permitted =
+            (source.lines()).any(|line| line.trim_start().starts_with("permit") && declared(line));
+        let permit = format!("`permit {{ {effect} }}` at module level");
+        let uses = format!(
+            "`uses {{ {effect} }}` between the signature and `{{` of {}",
+            functions.join(", ")
+        );
+        match (carried && !permitted, functions.is_empty()) {
+            (false, true) => {}
+            (true, true) => written.push(permit),
+            (false, false) => written.push(uses),
+            (true, false) => written.push(format!("{permit} and {uses}")),
+        }
+    }
+    (!written.is_empty()).then(|| {
+        format!(
+            "`{path}` writes output without declaring the effect, and a Project admits only \
+             the written form: run `semaprax fmt <project-directory-or-manifest>`, which adds \
+             {}; then retry",
+            written.join(", and ")
+        )
+    })
+}
+
 fn unresolved_use_help(
     diagnostic: &Diagnostic,
     root: &Path,
@@ -252,7 +323,7 @@ pub(super) fn hint_importable_function(
     declared_sources: &[String],
 ) -> Vec<Diagnostic> {
     let mut declarations: Option<Vec<Declared>> = None;
-    hint_missing_header(errors, root)
+    hint_missing_header(hint_undeclared_output(errors, root), root)
         .into_iter()
         .map(|diagnostic| {
             let Some(name) = unknown_function_name(&diagnostic) else {
@@ -477,6 +548,55 @@ mod tests {
         );
         assert_eq!(ambiguous[0].help, diagnostic.help);
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// A module that prints without the declaration is "not canonical" for
+    /// the graph; the help names what `fmt` writes (#3029).
+    #[test]
+    fn a_source_that_prints_undeclared_is_told_the_lines_that_fmt_writes() {
+        let root =
+            std::env::temp_dir().join(format!("semaprax-output-hint-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        let refusal = |file: &str| {
+            Diagnostic::io(
+                "SPX-G170",
+                format!("workspace semantic source `{file}` is not canonical"),
+            )
+            .with_help("Run `semaprax fmt`.")
+        };
+        std::fs::write(
+            root.join("src/core.spx"),
+            "module demo.core;\n\n@id(\"demo.score\")\nfn score(limit: i64) -> i64\n{\n    println(\"x\");\n    limit\n}\n",
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("src/spaced.spx"),
+            "module demo.spaced;\n\npermit { process.stdout.write }\n\n@id(\"demo.say\")\nfn say() -> i64\n    uses { process.stdout.write }\n{\n    println(\"x\");\n    1   +   1\n}\n",
+        )
+        .unwrap();
+        let hinted = hint_undeclared_output(
+            vec![refusal("src/core.spx"), refusal("src/spaced.spx")],
+            &root,
+        );
+        assert_eq!(
+            hinted[0].help.as_deref(),
+            Some("`src/core.spx` writes output without declaring the effect, and a Project admits only the written form: run `semaprax fmt <project-directory-or-manifest>`, which adds `permit { process.stdout.write }` at module level and `uses { process.stdout.write }` between the signature and `{` of `score`; then retry")
+        );
+        // A source that declares its output keeps the general help.
+        assert_eq!(hinted[1].help.as_deref(), Some("Run `semaprax fmt`."));
+        // The effect written in `uses` alone: `fmt` adds the permit.
+        std::fs::write(
+            root.join("src/half.spx"),
+            "module demo.half;\n\n@id(\"demo.say\")\nfn say() -> i64\n    uses { process.stderr.write }\n{\n    eprintln(\"x\");\n    1\n}\n",
+        )
+        .unwrap();
+        let hinted = hint_undeclared_output(vec![refusal("src/half.spx")], &root);
+        assert_eq!(
+            hinted[0].help.as_deref(),
+            Some("`src/half.spx` writes output without declaring the effect, and a Project admits only the written form: run `semaprax fmt <project-directory-or-manifest>`, which adds `permit { process.stderr.write }` at module level; then retry")
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

@@ -81,6 +81,9 @@ pub(super) fn check(
     }
     let source_name = source.map(str::to_owned);
     let _ = reject_while_disallowed_oracle(program, body, functions, types, diagnostics);
+    // As in the iterative verifier: the body may not leave a binding of
+    // outside in another ownership state than it found it in (issue #3027).
+    let baseline = scope.clone();
     let item_inserted = !scope.contains_key(item);
     if !item_inserted {
         diagnostics.push(error(
@@ -224,6 +227,29 @@ pub(super) fn check(
         }
         if index_inserted {
             scope.remove(&selected.expect("inserted index").name);
+        }
+    }
+    if crate::ast::returns_only(body) {
+        for (name, binding) in &baseline {
+            scope.insert(name.clone(), binding.clone());
+        }
+    }
+    let mut names = baseline.keys().collect::<Vec<_>>();
+    names.sort();
+    for name in names {
+        let before = &baseline[name];
+        if scope
+            .get(name)
+            .is_none_or(|after| !crate::source_verify::place::same_ownership(after, before))
+        {
+            diagnostics.push(error(
+                program,
+                "SPX-T252",
+                format!(
+                    "ownership of `{name}` changes inside a for loop, which is not yet admitted"
+                ),
+                body.span,
+            ));
         }
     }
     if let Some(source) = source_name {

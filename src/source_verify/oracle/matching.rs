@@ -257,6 +257,18 @@ pub(super) fn oracle_match(
                         guard.span,
                     ));
                 }
+                if !crate::source_verify::variant_guards::ownership_unchanged(&baseline, variables)
+                {
+                    diagnostics.push(
+                        error(
+                            program,
+                            "SPX-T254",
+                            "match guard changes surrounding ownership",
+                            guard.span,
+                        )
+                        .with_help(crate::source_verify::variant_guards::GUARD_HELP),
+                    );
+                }
             }
             let arm_value = check_expr(
                 program,

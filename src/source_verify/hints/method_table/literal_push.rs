@@ -18,7 +18,7 @@
 use std::collections::BTreeMap;
 
 use crate::ast::program_source::ProgramSource;
-use crate::ast::{Expr, ExprKind, Span, Statement, Type, TypeDeclarationKind};
+use crate::ast::{Expr, ExprKind, Span, Statement, Type};
 use crate::diagnostic::Diagnostic;
 use crate::vec_ops::PUSH_NAME;
 
@@ -47,21 +47,13 @@ fn scalar(ty: &Type) -> bool {
     )
 }
 
-/// Whether `v.push(x);` makes room on a vector of `element`: the rule of
-/// `Parser::reserve_of` over the declared types.
-fn grows(program: &dyn ProgramSource, element: &Type) -> bool {
-    match element {
-        Type::String => true,
-        Type::Named { name, arguments } if arguments.is_empty() => {
-            program.types().iter().any(|declared| {
-                declared.name == *name
-                    && matches!(&declared.kind, TypeDeclarationKind::Record { fields }
-                        if !fields.is_empty()
-                            && fields.iter().all(|field| scalar(&field.ty) || field.ty == Type::String))
-            })
-        }
-        other => scalar(other),
-    }
+/// Whether `v.push(x);` certainly makes room on a vector of `element`. The
+/// parser also grows a vector of a record that the same file declares
+/// (`Parser::reserve_of`), which it reads from the tokens of that file. The
+/// types of a project hold the records of other files too, where it does not
+/// grow, so a record is told the declaration, which is right for both.
+fn grows(element: &Type) -> bool {
+    *element == Type::String || scalar(element)
 }
 
 fn record(uses: &mut BTreeMap<String, Uses>, statement: &Statement) {
@@ -116,7 +108,7 @@ fn refusals(program: &dyn ProgramSource, body: &Expr, found: &mut Vec<Diagnostic
         let (Some(element), false, Some(push)) = (entry.literal, entry.other, entry.push) else {
             continue;
         };
-        let help = if grows(program, &element) {
+        let help = if grows(&element) {
             format!(
                 "write `{name}.push(…);`, which makes room as it goes; the function \
                  `vec_push` needs the room first, as `let mut {name}: Vec<{element}> = \

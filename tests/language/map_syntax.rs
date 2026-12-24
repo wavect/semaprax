@@ -375,8 +375,14 @@ fn map_assignment_keeps_operand_order() {
 fn map_syntax_refusals_name_the_fix() {
     let map = "let mut m = map_new<i64, i64>(4usize); m[1] = 1;";
     for (statements, code, fix) in [
-        ("m[1] += 1; 0", "SPX-P106", "`m = map_add(m, key, n);`"),
-        ("m[1] -= 1; 0", "SPX-P106", "fails when the key is missing"),
+        ("m[1] += 1; 0", "SPX-P106", "`m = map_add(m, 1, 1);`"),
+        ("m[1] -= 2; 0", "SPX-P106", "`m = map_add(m, 1, -2);`"),
+        ("m[1] *= 2; 0", "SPX-P106", "fails when the key is missing"),
+        (
+            "let k = 1; m[k + 1] += k + 1; 0",
+            "SPX-P106",
+            "`m = map_add(m, key, n);`",
+        ),
         ("for k in m { m[k] = 2; } 0", "SPX-T284", "a second map"),
         (
             "for (k, v) in m { if v == 1 { m = map_remove(m, k); } } 0",

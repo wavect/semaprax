@@ -78,8 +78,8 @@ pub(super) struct StringRuntimeSelection {
     pub(super) command_carriers: bool,
     pub(super) resource_strings: bool,
     pub(super) selected_final_utf8: bool,
-    /// A `string` constructor without memory returns `NULL`, and its call site
-    /// ends the call with `semaprax.allocation.v1` code 1.
+    /// A `string` constructor without memory returns `NULL`, a `Bytes` one a
+    /// value without storage, and the call site ends the call with `semaprax.allocation.v1` code 1.
     pub(super) allocation_status: bool,
 }
 

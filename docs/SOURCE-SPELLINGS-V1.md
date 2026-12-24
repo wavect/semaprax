@@ -28,7 +28,10 @@ stay calls, and a [provided function](TEXT-TOOLKIT-V1.md#split-and-lines) such
 as `string_split` stays out of the file. The rows below show the write that a
 `println` means; that is the text of the program, which the graph and a
 [semantic patch](SEMANTIC-PATCH-V2.md) hold, and `fmt` prints
-`println(…)` in its place.
+`println(…)` in its place. The same holds for a field of `string_format`
+such as `{:.2}` or `{:>6}` and for `string_from_f64(x)`: `fmt` keeps the
+field, and the text of the program has the block that computes it. In the sources of a Project `fmt <dir>` prints the
+text of the program, the only one a Project admits.
 
 ## In a function body
 
@@ -110,6 +113,10 @@ Names that start with `_` are generated.
 | `if n > 0 { x = n; }` | `if n > 0 { x = n; }` | — | [statement if](LANGUAGE-ERGONOMICS-V1.md) |
 | `let r = t == "base";` | `let r = t == str"base";` | 0.13.0 | [string plus](STRING-PLUS-V1.md) |
 | `let r = string_slice(t, 0, 1);` | `let r = string_slice(string_from_str(t), 0, 1);` | 0.13.0 | [string plus](STRING-PLUS-V1.md) |
+| `let r: string = t;` | `let r: string = string_from_str(t);` | 0.13.0 | [string plus](STRING-PLUS-V1.md) |
+| `let r: string = names[0];` | `let r: string = string_from_str(vec_str_at(names, 0usize));` | 0.13.0 | [string plus](STRING-PLUS-V1.md) |
+| `s = t;` | `s = string_from_str(t);` | 0.13.0 | [string plus](STRING-PLUS-V1.md) |
+| `let r = string_format("{}", t);` | `let r = string_format("{}", string_from_str(t));` | 0.13.0 | [string plus](STRING-PLUS-V1.md) |
 | `let r = u + 1;` | `let r = u + 1usize;` | 0.13.0 | [casts](CASTS-V1.md) |
 | `let r = x < v.len();` | `let r = x < i64_from_usize(vec_len<i64>(v));` | 0.13.0 | [casts](CASTS-V1.md) |
 | `let r: i64 = v.len();` | `let r: i64 = i64_from_usize(vec_len<i64>(v));` | 0.13.0 | [casts](CASTS-V1.md) |

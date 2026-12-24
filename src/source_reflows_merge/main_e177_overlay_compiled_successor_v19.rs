@@ -478,7 +478,7 @@ fn expand_digest_trailer(raw: &[u8], length: usize) -> Result<Vec<u8>, &'static 
     Ok(expanded)
 }
 
-// STX plus four lowercase hexadecimal digits refers to a trailer digest.
+// STX requests hex and ETX requests base64url. Four hex digits index the trailer.
 fn expand_references(raw: &[u8], length: usize, filenames: bool) -> Result<Vec<u8>, &'static str> {
     const INVALID: &str = "v25 digest reference";
     let separator = raw.iter().position(|&b| b == 0).ok_or(INVALID)?;
@@ -506,7 +506,7 @@ fn expand_references(raw: &[u8], length: usize, filenames: bool) -> Result<Vec<u
             }
             require!(index < markers, "v25 digest reference");
             if skeleton[pos] == 3 {
-                require!(filenames, INVALID);
+                require!(filenames, "v26 filename reference");
                 names += 1;
             } else {
                 refs += 1;
@@ -516,7 +516,10 @@ fn expand_references(raw: &[u8], length: usize, filenames: bool) -> Result<Vec<u
             pos += 1;
         }
     }
-    require!(if filenames { names > 0 } else { refs > 0 }, INVALID);
+    require!(
+        if filenames { names > 0 } else { refs > 0 },
+        "v25 digest reference"
+    );
     let expanded_skeleton = refs
         .checked_mul(59)
         .and_then(|n| n.checked_add(names.checked_mul(38)?))

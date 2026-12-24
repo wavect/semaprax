@@ -4,6 +4,26 @@
   as `c.is_digit()` was refused with `SPX-S101` "duplicate function" since the change
   "Provided functions never call a function of the file" of the same day.
 
+## Queries and renames in a Project of several files (2026-12-24)
+
+- `query --calls` and `--called-by` on a Project left out every call inside one
+  source.
+- `query references` works on a Project with a dependency, an agent, a closure or
+  a function value, and for records, variants, cases and fields. The language
+  server shows the call hierarchy of a Project with a dependency.
+- A candidate dropped every comment of a source it rewrote. It keeps them now. A
+  comment in any other source refused a new field, a new case, a new type, a move
+  and an extraction with `SPX-G225`, and one inside a type or function refused the
+  rename of a type with `SPX-G200`.
+- The rename of a type or member has the file and graph limits of a Project (32
+  files, 128 MiB) instead of 16 files and 16 MiB, and admits lists, iterators,
+  boxes, `format` text and command operations.
+- A candidate that changes a source of a dependency is refused with `SPX-G222`,
+  and `available-operations` offers nothing for one. `rename-display-name` on a
+  type names the command that renames it.
+- `test --against --only` read a renamed function as a change of every module that
+  imports it.
+
 ## Constants, roots, rounding and divisors (2026-12-24)
 
 - `f64_pi()`, `f64_e()`, `f64_degrees`, `f64_radians`, `f64_hypot`, `f64_cbrt`,
@@ -86,6 +106,7 @@
   copied names `string_from_str(w)` and is reported once, without `SPX-O108`.
   `SPX-O108` for a borrowed text field names the copy.
 - `x.pow(y)` of two `f64` values is `x.powf(y)`.
+
 
 
 ## Hosted macOS CI capacity (2026-12-24)
@@ -259,7 +280,6 @@
   natively; it was refused with `SPX-B104`.
 - The interpreter runs a function with an early exit beside a temporary map; it
   stopped with `SPX-F105`.
-
 
 ## A Project names the lines for a module that prints undeclared (2026-12-24)
 

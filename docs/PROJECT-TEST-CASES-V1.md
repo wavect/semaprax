@@ -498,7 +498,8 @@ first version, every other one in the second.
 | A `main` without `@id`, as `main:<module name>` | yes |
 
 A name stands for an `@id` when exactly one function, record, class, variant, law
-or constant of that version declares it. The comparison reads tokens, not types:
+or constant of that version declares it. The local name of an import stands for
+the `@id` it imports. The comparison reads tokens, not types:
 two spellings of one meaning, such as `(a)` for `a`, differ. Format both versions
 with `semaprax fmt` first.
 

@@ -747,10 +747,15 @@ fn rename_transaction(
                 "available operations payload has no operation entry",
             )]
         })?;
-    let old_name = operation
+    let Some(old_name) = operation
         .get("expected_old_value")
         .and_then(serde_json::Value::as_str)
-        .unwrap_or("");
+    else {
+        return Err(vec![Diagnostic::io(
+            "SPX-G525",
+            "rename-display-name renames a function; `project-candidate-preview` with a `rename_declaration` intention renames a record, a variant, a case or a field",
+        )]);
+    };
     SemanticTransaction::rename_display_name(
         expected,
         SemanticTransactionRenameDisplayName::new(target, old_name, new_name),

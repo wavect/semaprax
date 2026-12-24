@@ -1,3 +1,12 @@
+## Skill corrections from the sixth probe (2026-12-24)
+
+- The language skill says that an element of a `Vec<string>` is a `str` and
+  where `string_from_str` is needed, that `v.push(x);` grows a list up to
+  8,192 elements, that a map is visited in key order, that `fmt` also rewrites
+  the body, and names `x.exp()`, `x.ln()`, `x.powf(y)` and `f64_pow(x, y)`.
+  A fresh agent given this text wrote 26 of 30 programs that passed as first
+  written.
+
 ## Hosted macOS CI capacity (2026-12-24)
 
 - Queue the 26 macOS release checks in seven groups per run. Release-tag CI

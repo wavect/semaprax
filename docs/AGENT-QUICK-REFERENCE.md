@@ -92,7 +92,7 @@ The entry point is exactly `fn main() -> i64`. There is no other signature. `run
 its value as a last line and exits 0 only in a file whose one effect is
 `println`; with `eprintln` or any declared effect the value is the exit status
 and is not printed. In a single file `println` and `eprintln` need no `permit`
-or `uses` line; `fmt` writes them out.
+or `uses` line; `fmt` writes them out, and rewrites other short forms too.
 
 - Return types have no ownership qualifier: write `-> string` or `-> Vec<T>`,
   never `-> own string` or `-> own Vec<T>` (`SPX-P106`). In function signatures,
@@ -276,9 +276,7 @@ fn main() -> i64
   types from `apply`, and a method may take a bare `self`
   ([Call Sugar](CALL-SUGAR-V1.md)).
 - Bindings and parameters are immutable unless `let mut`. Assignment is a
-  statement (`x += 1;`, `point.x = 5;`). Replacing a `let mut` string releases
-  the old owner after the RHS succeeds; active views prevent it
-  ([replacement](STRING-REPLACEMENT-V1.md)).
+  statement (`x += 1;`, `point.x = 5;`).
 - `requires`/`ensures` lines sit between signature and body; `result` names
   the return value. They are checked at run time. `ensures` cannot read an
   `own` parameter that the body returns (`SPX-O101`).
@@ -294,8 +292,12 @@ or calls into an effect declares `uses { … }`. Missing `permit` is
 - A statement `match` may have arms without a value:
   `match o { Some(n) => { total += n; }, None => bad += 1, }`; `()` and `{}`
   do nothing; a block arm needs no `,` ([Pattern Sugar](PATTERN-SUGAR-V1.md)).
-- `match` on scalars needs a final catch-all arm (`_` or a binding) without a
-  guard, else `SPX-T257`.
+
+`match` on scalars needs a final catch-all arm (`_` or a binding) without a
+guard, else `SPX-T257`.
+
+Replacing a `let mut` string releases the old owner after the RHS succeeds;
+active views prevent it ([replacement](STRING-REPLACEMENT-V1.md)).
 
 A by-value `match` on a scalar or Copy variant may yield a flat Copy record
 (1-8 scalar fields) or a Copy variant, and arms that each end in `Ok`,

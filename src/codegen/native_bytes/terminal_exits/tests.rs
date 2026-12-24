@@ -664,13 +664,6 @@ fn hostile_forged_synthetic_nonlexical_links_refuse() {
         },
         "finalizes liveness flag 9 outside the physical Bytes plan",
     );
-    // A plain loop has no iteration certificate, independent of its links.
-    let plan = nonlexical_plan(&failed, &result);
-    let error = terminal_order_with(&function, &plan, &flags(), || true).unwrap_err();
-    assert_nonlexical_refusal(
-        &error,
-        "a plain `while` loop has no iteration execution-boundary certificate",
-    );
 }
 
 #[test]

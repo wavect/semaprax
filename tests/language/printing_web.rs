@@ -912,3 +912,5 @@ mod loops;
 mod number;
 #[path = "printing_web/split.rs"]
 mod split;
+#[path = "printing_web/statistics.rs"]
+mod statistics;

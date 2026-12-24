@@ -63,7 +63,7 @@
 "SPX-D104":{"areas":["src/c_header"],"more_areas":0,"test_only":false,"messages":["derived text {text:?} contains characters that are unsafe inside a C block comment"],"more":0},
 "SPX-D105":{"areas":["src/c_header"],"more_areas":0,"test_only":false,"messages":["envelope is not valid JSON: {error}","envelope must be a JSON object","envelope keys must be exactly [bytes, digest, payload, schema], found {keys:?}"],"more":14},
 "SPX-E101":{"areas":["src/source_verify","src/assurance_manifest","src/cli"],"more_areas":1,"test_only":false,"messages":["function `{}` uses `{effect}` but module `{}` does not permit it"],"more":0},
-"SPX-E102":{"areas":["src/source_verify","src/assurance_manifest","src/cli"],"more_areas":1,"test_only":false,"messages":["call to `{callee}` requires effect `{effect}`; add it to `{}`"],"more":0},
+"SPX-E102":{"areas":["src/source_verify","src/assurance_manifest","src/cli"],"more_areas":2,"test_only":false,"messages":["call to `{callee}` requires effect `{effect}`; add it to `{}`"],"more":0},
 "SPX-E103":{"areas":["src/source_verify","src/assurance_manifest"],"more_areas":0,"test_only":false,"messages":["function `{}` can own a resource; automatic finalization requires effect `{effect}`"],"more":0},
 "SPX-EMB001":{"areas":["src/embedding_api"],"more_areas":0,"test_only":false,"messages":[],"more":0},
 "SPX-EMB002":{"areas":["src/embedding_api"],"more_areas":0,"test_only":false,"messages":["requested embedding API minor is newer than this host supports","embedding API major {requested_major} is incompatible with host major {}"],"more":0},

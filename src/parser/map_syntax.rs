@@ -392,6 +392,17 @@ impl Parser {
         Err(self.traversal_changed(name, "map", span))
     }
 
+    /// A loop over a vector that the parser rewrites as a `while` keeps the
+    /// rule the verifier has for `for x in v`: the body does not assign `v`.
+    pub(super) fn refuse_changed(&self, body: &Expr, list: &Expr) -> Result<(), Diagnostic> {
+        match &list.kind {
+            ExprKind::Var(name) if crate::loop_calls::body_assigns(body, name) => {
+                Err(self.traversal_changed(name, "vector", list.span))
+            }
+            _ => Ok(()),
+        }
+    }
+
     /// The refusal of `source_verify::diagnostics::mutable_traversal_refusal`
     /// for a loop that the parser rewrites.
     pub(super) fn traversal_changed(&self, name: &str, kind: &str, span: Span) -> Diagnostic {

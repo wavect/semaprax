@@ -1,11 +1,3 @@
-## A `string` from a `match` on an owned `Result` reaches its consumer on the web (2026-12-24)
-
-- A `match` on an `Option<string>` or `Result<i64, string>` that yields a
-  `string` and is a call argument gave the called function an empty text in
-  the web package, and as a `let` initialiser it kept its text alive after the
-  call; the interpreter and native ran both. The Wasm lowering now replays the
-  handoff of the result to the binding or the argument (#3019).
-
 ## Help for the map and vector names newcomers guess (2026-12-23)
 
 - `SPX-T203` for `map_get`, `map_keys`, `map_values`, `vec_new`, `vec_reserve`,

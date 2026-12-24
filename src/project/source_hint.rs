@@ -121,20 +121,21 @@ fn undeclared_output(source: &str, path: &str) -> Option<String> {
             .map(|function| format!("`{}`", function.name))
             .take(4)
             .collect::<Vec<_>>();
-        if functions.is_empty() {
-            continue;
-        }
+        let carried = (program.functions.iter())
+            .any(|function| function.effects.iter().any(|item| item == effect));
         let permitted =
             (source.lines()).any(|line| line.trim_start().starts_with("permit") && declared(line));
-        let permit = if permitted {
-            String::new()
-        } else {
-            format!("`permit {{ {effect} }}` at module level and ")
-        };
-        written.push(format!(
-            "{permit}`uses {{ {effect} }}` between the signature and `{{` of {}",
+        let permit = format!("`permit {{ {effect} }}` at module level");
+        let uses = format!(
+            "`uses {{ {effect} }}` between the signature and `{{` of {}",
             functions.join(", ")
-        ));
+        );
+        match (carried && !permitted, functions.is_empty()) {
+            (false, true) => {}
+            (true, true) => written.push(permit),
+            (false, false) => written.push(uses),
+            (true, false) => written.push(format!("{permit} and {uses}")),
+        }
     }
     (!written.is_empty()).then(|| {
         format!(
@@ -584,6 +585,17 @@ mod tests {
         );
         // A source that declares its output keeps the general help.
         assert_eq!(hinted[1].help.as_deref(), Some("Run `semaprax fmt`."));
+        // The effect written in `uses` alone: `fmt` adds the permit.
+        std::fs::write(
+            root.join("src/half.spx"),
+            "module demo.half;\n\n@id(\"demo.say\")\nfn say() -> i64\n    uses { process.stderr.write }\n{\n    eprintln(\"x\");\n    1\n}\n",
+        )
+        .unwrap();
+        let hinted = hint_undeclared_output(vec![refusal("src/half.spx")], &root);
+        assert_eq!(
+            hinted[0].help.as_deref(),
+            Some("`src/half.spx` writes output without declaring the effect, and a Project admits only the written form: run `semaprax fmt <project-directory-or-manifest>`, which adds `permit { process.stderr.write }` at module level; then retry")
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 

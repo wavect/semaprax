@@ -47,6 +47,9 @@ pub(super) mod split;
 mod transcendental;
 
 const EPRINTLN: &str = "eprintln";
+/// A text without the newline of `println`, on either channel.
+const PRINT: &str = "print";
+const EPRINT: &str = "eprint";
 const UPPER: &str = "string_to_upper";
 const LOWER: &str = "string_to_lower";
 const FROM_F64: &str = "string_from_f64";
@@ -147,6 +150,8 @@ impl Parser {
         };
         match name {
             EPRINTLN => self.println(args, span, "stderr_write"),
+            PRINT => self.printed(args, span, super::println::STDOUT, false),
+            EPRINT => self.printed(args, span, "stderr_write", false),
             UPPER | LOWER => self.case_text(name == UPPER, argument, span),
             FROM_F64 => self.float_text(argument, span),
             _ => None,

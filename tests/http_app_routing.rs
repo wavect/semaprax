@@ -201,9 +201,9 @@ module app.hostile_routing;
 
 @id("app.hostile_routing.handler")
 fn handler(view: borrow Slice<u8>) -> usize
-    uses { process.stdout.write }
+    uses { process.args.read }
 {
-    stdout_write(view)
+    byte_len(view) + args_len()
 }
 
 @id("app.main")

@@ -63,7 +63,7 @@ fn copy_variant_owned_match_is_rejected_before_cleanup_lowering() {
     assert!(errors.iter().all(|error| {
         error.code == "SPX-T258"
             && error.message
-                == "aggregate-valued match arms are outside the executable match profile"
+                == "a `match` or `if let` arm yields a scalar, a `string`, or a Copy record or variant, not a value that owns other data"
     }));
 }
 
@@ -89,7 +89,7 @@ fn scalar_owned_match_is_rejected_before_cleanup_replay() {
         assert!(errors.iter().all(|error| {
             error.code == "SPX-T258"
                 && error.message
-                    == "aggregate-valued match arms are outside the executable match profile"
+                    == "a `match` or `if let` arm yields a scalar, a `string`, or a Copy record or variant, not a value that owns other data"
         }));
     }
 }

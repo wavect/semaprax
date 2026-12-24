@@ -74,7 +74,7 @@ theorem stableBranch {m a b room} (ty : Nat) (x : Stable m a room) (y : Stable m
   · trivial
 
 def Basic : Op → Prop
-  | .c32 _ | .c64 _ | .get _ | .setLocal _ | .simple _ => True
+  | .c32 _ | .c64 _ | .get _ | .setLocal _ | .tee _ | .simple _ => True
   | .call f => f < 6
   | _ => False
 
@@ -86,6 +86,15 @@ private theorem stableImport (s : State) (slot : Nat) :
   | ok _ => rfl
   | error _ => exact fun impossible => by contradiction
 
+private theorem stableDivide (s : State) (quotient : Bool) :
+    StableEnd s.depth (CoreBytes.divide quotient s) := by
+  unfold CoreBytes.divide
+  split
+  · split
+    · exact fun impossible => by contradiction
+    · rfl
+  · trivial
+
 theorem stableBasic (m : Image) (room : Nat) (op : Op) (h : Basic op) :
     Stable m [op] room := by
   refine ⟨1, ?_⟩
@@ -95,7 +104,7 @@ theorem stableBasic (m : Image) (room : Nat) (op : Op) (h : Basic op) :
   cases op with
   | c32 | c64 => rfl
   | get _ => exact stableBind (fun _ => rfl)
-  | setLocal i =>
+  | setLocal i | tee i =>
     simp only [CoreBytes.step]
     split
     · exact stableBind (fun _ => stableBind (fun _ => rfl))
@@ -105,8 +114,11 @@ theorem stableBasic (m : Image) (room : Nat) (op : Op) (h : Basic op) :
     change f < 6 at h
     simpa only [CoreBytes.step, CoreBytes.invoke, h, ↓reduceIte, bind_pure] using stableImport s f
   | simple opcode =>
-    cases opcode with
-    | zero => exact fun impossible => by contradiction
-    | succ _ => exact stableBind (fun _ => rfl)
+    simp only [CoreBytes.step, CoreBytes.scalar]
+    split
+    · exact fun impossible => by contradiction
+    · exact stableDivide s true
+    · exact stableDivide s false
+    · exact stableBind (fun _ => rfl)
 
 end Bridge

@@ -75,7 +75,10 @@ the root. The module decoder and Lean resource bounds also apply.
    It does not assert execution of the private entry.
 
 [Replay](replay.py) invokes `fmt --check`, `graph` and `build --target
-wasm --export app.select`. It reifies a candidate tree, then instantiates
+wasm --certify --export app.select`. With `--certify` every `i64` operation is a
+call of its host import. The proof covers that module only. A plain build
+computes the same operations inline and calls an import only for a failure;
+nothing here covers its bytes. Replay reifies a candidate tree, then instantiates
 the theorem with literal source and artifact bytes using `by decide`.
 It checks the exact theorem inventory and permits only `propext`,
 `Classical.choice` and `Quot.sound`. Controls change source, a local

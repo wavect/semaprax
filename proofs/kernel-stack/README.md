@@ -155,7 +155,15 @@ and negate as functions of 64-bit words. `binary` and `unary` prove for all
 operands that the test holds exactly when the host import fails, with the listed
 code, and that otherwise the inline result is the result of the import.
 
-The file does not read a Wasm file or run instructions: that the emitted
+The Lean instruction model has the instructions that the inline code needs:
+`local.tee` and the `i32` and `i64` operations `eqz`, `le_u`, `and`, `or`,
+`xor`, `add`, `sub`, `mul`, `div_s`, `rem_s` and `shr_u`. The decoder reads and
+types them, the writer and the round-trip theorem cover them, and a division by
+zero or an overflowing quotient is a trap. The constructive lowering still emits
+host calls, and [artifact validation](artifacts.py) still refuses the new
+instructions, so replay admits the same modules as before.
+
+`Inline.lean` does not read a Wasm file or run instructions: that the emitted
 instructions compute these functions is not proved. It is not part of the replay
 receipts. Check it alone:
 

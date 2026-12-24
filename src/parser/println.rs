@@ -77,6 +77,9 @@ impl Parser {
         if !self.in_function_body {
             return None;
         }
+        // The text field of a record is read, not moved out.
+        let field = self.text_field_view(argument);
+        let argument = field.as_ref().unwrap_or(argument);
         let string = self.is_string_text(argument);
         if !string && !self.is_str_text(argument) {
             return None;

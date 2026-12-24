@@ -78,6 +78,33 @@ Collect the changes in a second vector. Rows of a record vector are lent
 The canonical text of these headers is the generated `while`. `fmt` prints the
 header again where a parse of it gives that text byte for byte.
 
+## What a loop yields
+
+| Header | The item is |
+| --- | --- |
+| `for i in 0..n`, `range(…)`, and their reverse and step forms | an `i64`, or the type of the bounds: a `usize` for `0..v.len()` |
+| `for x in v` over scalars, also `v.iter()` and `v.rev()` | a copy of the element |
+| `for w in words` over a `Vec<string>`, also `.iter()` and `.rev()` | a `str`, a view of the text in the vector |
+| `for p in parts` with `let parts = text.split(",");` or `string_lines(text)` | a `str`, because `parts` is a `Vec<string>` |
+| `for (i, x) in v.enumerate()` | `i` is a `usize`; `x` is what `for x in v` gives |
+| `for c in text`, `for c in text.chars()`, over a `string` or a `str` | a `char` |
+| `for k in m`, `m.keys()`, `m.values()`, `for (k, v) in m` over a map | a copy of the key or value; text is a `string` that the body owns |
+| `for row in rows`, `for borrow row in rows`, over records | the row is lent and is no value itself; `row.name` of a `string` field is a `str`, a scalar field is a copy |
+| `for own item in iterator` | the element, owned by the body; the text field of a record is a `string` |
+
+A map gives a `string` and a vector gives a `str` because a map is read through
+functions that copy an entry, and a vector lends the text it holds. Neither
+needs a conversion in most places:
+
+- a `str` is copied where the file [declares a
+  `string`](STRING-PLUS-V1.md#a-view-where-a-string-is-declared);
+- a named `string` is lent to a `borrow str` parameter of a function or method
+  of the file;
+- `string_from_str(x)` is a copy of `x` for both.
+
+`for borrow` over a `Vec<string>` is refused (`SPX-T284`), because `for w in
+words` lends already.
+
 ## Loops of other languages that stay refused
 
 A loop has no label. `break` and `continue` act on the nearest loop; the help of

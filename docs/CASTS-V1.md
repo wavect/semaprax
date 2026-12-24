@@ -43,8 +43,10 @@ neither has to be written:
 
 Only a name, field or call is converted, so no arithmetic changes its type:
 `let x: i64 = v.len() - 1;` stays refused, and each overflow and range check is
-the one the printed form shows. The other direction, `i64` to `usize`, always
-needs `as usize`. Where a type is not declared in the file, such as an imported
+the one the printed form shows. The other direction, `i64` to `usize`, can fail,
+so the parser writes it only for the [index of a list](LIST-SYNTAX-V1.md#rules-of-the-functions),
+which can fail already. A `usize` binding, parameter, result or capacity needs
+`as usize`, and the refusal names `usize_from_i64`. Where a type is not declared in the file, such as an imported
 function, nothing is inferred.
 
 The owning gates are `language::casts` and `language::inferred_spellings`.

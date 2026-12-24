@@ -629,8 +629,12 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                     ),
                     argument.span,
                 );
-                self.diagnostics
-                    .push(diagnostic.with_related(parameter_site(method, index + 1)));
+                self.diagnostics.push(hints::with_optional_help(
+                    diagnostic.with_related(parameter_site(method, index + 1)),
+                    actual.as_ref().and_then(|actual| {
+                        hints::text_values::copy_help(&param.ty, &actual.ty, argument)
+                    }),
+                ));
             }
             check_argument_ownership(
                 self.program,

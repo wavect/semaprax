@@ -63,9 +63,22 @@ its place declares a `Vec<T>`.
 Bounds, failure status, ownership, capacity and evaluation order are those of
 the functions. An index outside the length fails with `semaprax.vec.v1` code 2.
 
-An unsuffixed literal index such as `v[0]` is a `usize`. Every other index must
-be a `usize` already (`SPX-T205`). An `i64` needs an explicit `usize_from_i64(i)`, which
-has its own failure for a negative value, so the parser does not insert it.
+An unsuffixed literal index such as `v[0]` is a `usize`. An index that the file
+certainly computes in `i64` is converted as a whole by the checked function, and
+`fmt` prints the call:
+
+| Written, with an `i64` named `i` | Meaning |
+| --- | --- |
+| `v[i]`, `v[i] = x;`, `names[i]` | the read or write at `usize_from_i64(i)` |
+| `v[i - 1]` | the read at `usize_from_i64(i - 1)` |
+| `grid[r][c]` | `vec_cell<Vec<T>>(grid, usize_from_i64(r), usize_from_i64(c))` |
+
+The arithmetic stays in `i64` with its own overflow check. A value below zero
+fails with `semaprax.convert.v1` code 1; it never wraps and never counts from
+the end. A value past the end fails as above. Each such index was refused
+before (`SPX-T205`, or `SPX-T208` for `v[i - 1]`), so no accepted program
+changes. The rule also holds for `vec_get<T>(v, i)` and the other functions the
+brackets mean. A negative literal and an index of another type stay `SPX-T205`.
 
 `v[i] = x;` needs `let mut v`. It consumes `v` before it evaluates `x`. Where
 `i` or `x` reads `v` and the elements are scalars, as in `v[i] = v[i - 1];`, both

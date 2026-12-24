@@ -172,6 +172,7 @@ differ from an exactly rounded power in the last digits. `f64_pow` is closer.
 | --- | --- | --- |
 | `f64_exp(x)` | `x.exp()` | `e^x`; infinity above about 709.78, zero below about -745.13 |
 | `f64_ln(x)` | `x.ln()` | The natural logarithm; negative infinity for zero and NaN for a negative `x` |
+| `f64_log10(x)`, `f64_log2(x)` | `x.log10()`, `x.log2()` | The logarithms to base 10 and 2, exact for a power of the base |
 | `f64_pow(x, y)` | `x.powf(y)` | `x^y`, with the special cases of C: `x^0` and `1^y` are `1` also for NaN, and a negative `x` needs an integral `y`, else the result is NaN |
 
 They never fail. They use only operations that IEEE-754 rounds exactly, so every
@@ -181,13 +182,47 @@ non-NaN result has the same bits on the interpreter, native C11 and Core Wasm.
 - **Error bound:** less than one unit in the last place, subnormal results
   included. The largest error found against 60-digit references on 100,000
   random arguments for each of nine ranges is 0.76 units for `f64_exp` and
-  `f64_pow`, and 0.501 for `f64_ln`. About one result in eighty of `f64_exp` and
+  `f64_pow`, and 0.501 for the logarithms. About one result in eighty of `f64_exp` and
   `f64_pow` is not the nearest `f64`.
 - A power whose exact value is an `f64` was exact in every tested case, such as
   `f64_pow(2.0, 10.0) == 1024.0` and `f64_pow(9.0, 0.5) == 3.0`.
-- **Cost on the interpreter:** about 160 steps for `f64_exp`, 740 for `f64_ln`
+- **Cost on the interpreter:** about 160 steps for `f64_exp`, 740 for a logarithm
   and 1,000 for `f64_pow`.
-- The source also brings `f64_exp_sum`, `f64_product_error` and `f64_sum_error`,
+- The source also brings `f64_exp_sum`, `f64_log_scaled`, `f64_product_error` and
+  `f64_sum_error`, which are not meant to be called by name.
+
+### Angles
+
+An angle is in radians: `degrees * 3.141592653589793 / 180.0`.
+
+| Function | Method | Result | Error bound | Largest found |
+| --- | --- | --- | --- | --- |
+| `f64_sin(x)`, `f64_cos(x)` | `x.sin()`, `x.cos()` | Sine and cosine | 1 | 0.79 |
+| `f64_tan(x)` | `x.tan()` | Tangent | 2 | 0.99 |
+| `f64_asin(x)`, `f64_acos(x)` | `x.asin()`, `x.acos()` | Their inverses; NaN unless `x` is from -1 to 1 | 1 | 0.51 |
+| `f64_atan(x)`, `f64_atan2(y, x)` | `x.atan()`, `y.atan2(x)` | The angle with tangent `x`; the angle of the point `(x, y)`, from `-pi` to `pi` | 1 | 0.51 |
+| `f64_sinh(x)`, `f64_cosh(x)`, `f64_tanh(x)` | `x.sinh()`, `x.cosh()`, `x.tanh()` | The hyperbolic functions | 2.5 | 1.90 |
+
+The errors are in units in the last place. The largest found are from 100,000
+random arguments for each of 40 ranges, against references with at least 60
+digits; subnormal numbers and arguments next to multiples of `pi / 2` are among
+them.
+
+They never fail. The special cases, such as `f64_atan2(0.0, -0.0)`, are those of
+C, and the sine, cosine and tangent of an infinity are NaN. The [bits](#same-bits)
+are the same on every engine.
+
+- **Large angles** keep the bound, up to the largest `f64`: `f64_sin(1.0e22)` is
+  `-0.8522008497671888`. The functions reduce the argument with as many digits of
+  `2 / pi` as it needs. The `f64` itself may stand for a wide range of angles, which
+  no function can repair.
+- `f64_sin(3.141592653589793)` is `1.2246467991473532e-16`, the right value for that
+  argument, which is not exactly `pi`.
+- **Cost on the interpreter:** about 190 steps for a sine up to `pi / 4`, 260 up to
+  a million and 900 to 1,450 above; 470 for `f64_atan2`, 640 for `f64_asin`; 60 to
+  390 for the hyperbolic functions.
+- The source also brings `f64_circle_part`, `f64_two_over_pi_digit`,
+  `f64_angle_of_legs`, `f64_other_leg`, `f64_eighth_angle` and their `_low` parts,
   which are not meant to be called by name.
 
 ### Statistics of a vector

@@ -19,6 +19,16 @@
   A fresh agent given this text wrote 26 of 30 programs that passed as first
   written.
 
+## Trigonometric functions and logarithms for `f64` (2026-12-24)
+
+- `f64_sin`, `f64_cos`, `f64_tan`, `f64_asin`, `f64_acos`, `f64_atan`, `f64_atan2`,
+  `f64_sinh`, `f64_cosh`, `f64_tanh`, `f64_log10` and `f64_log2`, also as methods such
+  as `x.sin()`, with the same bits on every engine. Sine, cosine and tangent keep
+  their accuracy up to the largest `f64`. See
+  [Numeric Functions](docs/NUMERIC-FUNCTIONS-V1.md#angles) (#3025).
+- The help for `sin`, `atan2`, `log10`, `radians`, `hypot`, `PI` and their kin prints
+  the form to write.
+
 ## Hosted macOS CI capacity (2026-12-24)
 
 - Queue the 26 macOS release checks in seven groups per run. Release-tag CI

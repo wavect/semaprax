@@ -47,6 +47,7 @@ mod short_forms;
 pub(super) mod split;
 pub(super) mod statistics;
 mod transcendental;
+mod trigonometric;
 
 const EPRINTLN: &str = "eprintln";
 /// A text without the newline of `println`, on either channel.

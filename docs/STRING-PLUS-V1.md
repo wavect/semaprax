@@ -64,8 +64,8 @@ The rule is narrow on purpose:
 - The name is read later on some path, or a later statement replaces it. The
   last use gives the text itself. `text = text + "x";` gives and replaces in
   one statement and is left as written.
-- In a `while` loop, which a `for` over a range, a text or a vector of texts
-  also is, a use of a name bound outside the loop is followed by itself.
+- In a loop, `while` and every `for` form alike, a use of a name bound
+  outside the loop is followed by itself: each pass passes a copy.
   `return`, `break` and `continue` end what follows.
 - Never for another type, in a closure, for a method or an imported function,
   or for a view such as `items[0]` or a field: those keep `SPX-O101`,

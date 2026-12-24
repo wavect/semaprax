@@ -261,6 +261,9 @@ fn a_text_given_away_and_read_again_is_copied() {
         ("    let mut msg = \"a\";\n    let view = msg;\n    msg = msg + \"b\";\n    take(view) + take(msg)", 3),
         // A vector push followed by the replacement, in a loop over a text.
         ("    let text = \"a,b\";\n    let mut current = \"\";\n    let mut parts: Vec<string> = vec_with_capacity<string>(4usize);\n    for c in text {\n        if c == ',' { parts = vec_push<string>(parts, current); current = \"\"; } else { current = current + string_from_char(c); }\n    }\n    parts = vec_push<string>(parts, current);\n    i64_from_usize(vec_len<string>(parts))", 3),
+        // Every `for` form is a loop: a use in its body is followed by itself.
+        ("    let name = \"bob\";\n    let xs: Vec<i64> = [1, 2];\n    let mut n = 0;\n    for x in xs { n += take(name) + x; }\n    n", 3),
+        ("    let name = \"bob\";\n    let rows: Vec<Named> = [pair(\"a\"), pair(\"b\")];\n    let mut n = 0;\n    for borrow row in rows { n += take(name) + row.n; }\n    n", 3),
     ] {
         let source = file(main);
         let parsed = program(&source);
@@ -285,7 +288,7 @@ fn an_accepted_use_of_a_text_gains_no_copy() {
         "    let mut out = \"\";\n    let mut i = 0;\n    while i < 3 { out = out + \"x\"; i += 1; }\n    take(out)",
         // A use before a `return` is the last one on its path.
         "    let name = \"bob\";\n    if string_len(name) > 5 { return take(name); }\n    take(name)",
-        // A traversal of Copy scalars is left as written.
+        // A traversal that gives nothing away is left as written.
         "    let name = \"bob\";\n    let xs: Vec<i64> = [1, 2];\n    let mut n = 0;\n    for x in xs { n += x; }\n    n + take(name)",
     ] {
         let source = format!(

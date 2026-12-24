@@ -405,9 +405,8 @@ fn assigns(value: &Expr, name: &str) -> bool {
 /// value of `vec_push`, a record field, or the value of a `let` or of an
 /// assignment. Such a use is copied when the name is read later on some path,
 /// or replaced by a later statement, which the verifier refuses for a text that
-/// was given away. In a `while` loop, which is also what a `for` over a range,
-/// a text or a vector of texts is, a use of a name bound outside the loop is
-/// followed by itself. `return`, `break` and `continue` end what follows, and a
+/// was given away. In a loop, `while` and every `for` form alike, a use of a
+/// name bound outside the loop is followed by itself. `return`, `break` and `continue` end what follows, and a
 /// closure is left as written, so the rule only ever copies less than it could.
 ///
 /// Every program that gains a copy was refused before, with `SPX-O101` or
@@ -587,6 +586,33 @@ type After = (
 );
 
 impl Copies<'_> {
+    /// A pass of a loop is followed by the next one: every text of outside
+    /// that the loop mentions is read again after the body.
+    fn repeat(&mut self, parts: &[&Expr], items: &[&str]) {
+        let mut inside = Vec::new();
+        let mut bound: Vec<String> = items.iter().map(|item| (*item).to_owned()).collect();
+        for part in parts {
+            part.visit_all_nodes(&mut |node| match &node.kind {
+                ExprKind::Var(name) => inside.push(name.clone()),
+                ExprKind::Block { statements, .. } => {
+                    for statement in statements {
+                        match statement {
+                            Statement::Let { name, .. } => bound.push(name.clone()),
+                            Statement::Assign { name, .. } => inside.push(name.clone()),
+                            _ => {}
+                        }
+                    }
+                }
+                _ => {}
+            });
+        }
+        for name in inside {
+            if self.texts.contains(&name) && !bound.contains(&name) {
+                self.live.insert(name);
+            }
+        }
+    }
+
     fn after(&self) -> After {
         (self.live.clone(), self.replaced.clone())
     }
@@ -784,30 +810,7 @@ impl Copies<'_> {
                 condition, body, ..
             } => {
                 let after = self.after();
-                // A pass is followed by the next one: every text of outside
-                // that the loop mentions is read again.
-                let mut inside = Vec::new();
-                let mut bound = Vec::new();
-                for part in [&**condition, &**body] {
-                    part.visit_all_nodes(&mut |node| match &node.kind {
-                        ExprKind::Var(name) => inside.push(name.clone()),
-                        ExprKind::Block { statements, .. } => {
-                            for statement in statements {
-                                match statement {
-                                    Statement::Let { name, .. } => bound.push(name.clone()),
-                                    Statement::Assign { name, .. } => inside.push(name.clone()),
-                                    _ => {}
-                                }
-                            }
-                        }
-                        _ => {}
-                    });
-                }
-                for name in inside {
-                    if self.texts.contains(&name) && !bound.contains(&name) {
-                        self.live.insert(name);
-                    }
-                }
+                self.repeat(&[&**condition, &**body], &[]);
                 self.value(body, false);
                 self.value(condition, false);
                 self.join(after);
@@ -821,9 +824,10 @@ impl Copies<'_> {
             | Statement::ForBorrow {
                 item, values, body, ..
             } => {
-                // One pass, read as straight-line code: a traversal of Copy
-                // scalars admits a use that gives a text of outside away.
+                // As for `while`: the verifier compares the bindings of
+                // outside after the body of every loop form.
                 let after = self.after();
+                self.repeat(&[&**body], &[item.as_str()]);
                 self.value(body, false);
                 self.unbind(item);
                 self.join(after);

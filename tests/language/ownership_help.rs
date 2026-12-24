@@ -24,7 +24,16 @@ const JOIN: &str = "module own.t;\n@id(\"own.join\")\nfn join(parts: borrow Vec<
 
 #[test]
 fn a_text_given_away_in_a_loop_names_the_two_forms() {
-    let refused = JOIN.replace("SEP", "string").replace("COPY", "sep");
+    // A text made by a built-in call: a `string` parameter given away and
+    // read again is copied by the parser and no longer reaches this refusal.
+    let refused = JOIN
+        .replace("sep: SEP", "n: i64")
+        .replace(
+            "let mut out = \"\";",
+            "let mut out = \"\";\n    let sep = string_from_i64(n);",
+        )
+        .replace("join(parts, \"-\")", "join(parts, 7)")
+        .replace("COPY", "sep");
     let help = help_of(&errors(&refused), "SPX-T252");
     assert!(help.contains("`sep: borrow str`"), "{help}");
     assert!(

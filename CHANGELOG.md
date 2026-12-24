@@ -300,7 +300,8 @@
   parameter of a function of the file, `+`, `vec_push`, a record field, a
   `let` or an assignment) and is read or replaced later, the earlier use
   passes `string_from_str(string_as_str(name))`. `fmt` prints the copy. In a
-  `while` loop a use of a name of outside is followed by itself.
+  loop, `while` and every `for` form alike, a use of a name of outside is
+  followed by itself.
 - Every such program was refused before (`SPX-O101`, `SPX-T252`); the last use
   still gives the text itself, and accepted programs are unchanged.
 - `check --lint` reports each copy as `SPX-LINT022`.

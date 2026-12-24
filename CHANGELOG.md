@@ -126,6 +126,30 @@
   or more. The finding names the cycle and the call that does not lower the
   measure (#3023).
 
+## `fmt` keeps format fields (2026-12-24)
+
+- `fmt` keeps `string_format("{:.2}|{:>6}|{:05}", x, n, k)` and
+  `string_from_f64(x)` instead of the block that computes each field: one
+  probe file went from 2,112 bytes back to 352. As with `println`, the short
+  text is kept only where it is read as the same program. See
+  [source spellings](docs/SOURCE-SPELLINGS-V1.md) (#3019).
+
+## Every format route prints what the file's Project admits (2026-12-23)
+
+- `semaprax fmt <file>`, `fmt --compact <file>` and the language server's
+  format print the text with every write and provided function for a file that
+  the nearest `semaprax.toml` above it lists as a source, as `fmt <dir>` does.
+  They printed the short text, which the Project then refused with `SPX-G170`.
+  A file that no Project lists keeps the short text (#3019).
+
+## The text web profile reads an unnamed copy of a view (2026-12-23)
+
+- In a `text-toolkit-v1` web package, `string_len`, `string_len_chars`,
+  `string_starts_with`, `string_contains` and `string_compare` over
+  `string_from_str(view)` built and then failed every call with "internal
+  String runtime is poisoned": the copy was made and never released. They now
+  read the view in place, as `string_find` and `string_slice` did (#3019).
+
 ## A change that leaves its scope fails (2026-12-23)
 
 - `semaprax test <before> --against <after> --only <stable-id>[,<stable-id>...]`

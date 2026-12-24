@@ -45,6 +45,49 @@ impl Emitter<'_> {
         )
     }
 
+    /// An owning `match` replays the transitions of its cases inside its arms,
+    /// so the general replay at its own anchor is skipped. What remains at
+    /// that anchor for a `string` result is the handoff of the result to its
+    /// consumer: a binding, or the carrier of a call argument. Replay exactly
+    /// the transitions into those destinations.
+    pub(super) fn apply_owned_match_handoff(
+        &mut self,
+        expression: &ExpressionId,
+        value: &Value,
+    ) -> Result<(), Diagnostic> {
+        let result = crate::cleanup_plan::CleanupPlace {
+            storage: crate::cleanup_plan::StorageId::Temporary(expression.clone()),
+            projections: Vec::new(),
+        };
+        let consumers = self
+            .cleanup_plan
+            .blocks
+            .iter()
+            .filter(|block| {
+                self.cleanup_plan
+                    .lexical_block_in_context(self.lexical_resume, block.id)
+            })
+            .flat_map(|block| &block.transitions)
+            .filter_map(|transition| match transition {
+                crate::cleanup_plan::CleanupTransition::Transfer {
+                    at,
+                    source,
+                    destination,
+                }
+                | crate::cleanup_plan::CleanupTransition::Renew {
+                    at,
+                    source,
+                    destination,
+                } if at == expression && *source == result => Some(destination.storage.clone()),
+                _ => None,
+            })
+            .collect::<BTreeSet<_>>();
+        for consumer in &consumers {
+            self.apply_post_transitions_storage(expression, value, consumer, true)?;
+        }
+        Ok(())
+    }
+
     fn apply_post_transitions_filtered(
         &mut self,
         expression: &ExpressionId,

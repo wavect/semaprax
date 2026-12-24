@@ -26,6 +26,7 @@ pub(super) mod method_table;
 mod nested_vec;
 pub(super) mod record_elements;
 mod text_methods;
+pub(super) mod text_values;
 
 /// A single file of a multi-file project checked on its own. Both diagnostics
 /// are correct and both leave an agent editing one project module without a
@@ -33,10 +34,8 @@ mod text_methods;
 pub(super) const PROJECT_IMPORTS_HELP: &str = "this module imports other modules, so check it \
                                               through the project that owns it: `semaprax check \
                                               <project-dir>` or its `semaprax.toml`";
-/// `?` beside an owned text, and a value `string_format` does not take.
+/// `?` beside an owned text.
 pub(super) const LIVE_OWNER_TRY_HELP: &str = "apply `?` before the owned value is created, take the text as `borrow str` parameters, or `match` each Result";
-pub(super) const FORMAT_VALUE_HELP: &str =
-    "convert the value to text first, as in `string_from_char(c)`, and pass that `string`";
 pub(super) const LIBRARY_MODULE_HELP: &str = "a module without `fn main() -> i64` is a library \
                                              module: check it through the project that owns it with \
                                              `semaprax check <project-dir>`, or add `main` to run \

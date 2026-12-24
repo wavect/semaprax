@@ -21,7 +21,8 @@ pub(super) const NAME: &str = "println";
 /// The write of `println`; `eprintln` is the same line through `stderr_write`
 /// (`text_spellings`).
 pub(super) const STDOUT: &str = "stdout_write";
-const STR_CALLS: [&str; 5] = [
+/// Compiler functions that return a `str`.
+pub(super) const STR_CALLS: [&str; 5] = [
     "arg_utf8",
     "env_name_utf8",
     "env_value_utf8",

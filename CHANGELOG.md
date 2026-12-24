@@ -1,8 +1,54 @@
+## A match guard may not give a binding away (2026-12-24)
+
+- A guard of a `match` on a Copy scalar could pass a text or another owner to
+  a consuming call. When the guard failed, the arms after it, and the code
+  after the match when the guarded arm returns, started from the state before
+  the match and used the binding again: `match n { 0 if eat(s) == 3 => 1, _
+  => eat(s), }` verified and ran. Both source verifiers now refuse such a
+  guard with `SPX-T254` "match guard changes surrounding ownership" and name
+  the bound form, as a Copy variant guard already was.
+- A program with a consuming guard is refused now.
+
+
+## Skill corrections from the sixth probe (2026-12-24)
+
+- The language skill says that an element of a `Vec<string>` is a `str` and
+  where `string_from_str` is needed, that `v.push(x);` grows a list up to
+  8,192 elements, that a map is visited in key order, that `fmt` also rewrites
+  the body, and names `x.exp()`, `x.ln()`, `x.powf(y)` and `f64_pow(x, y)`.
+  A fresh agent given this text wrote 26 of 30 programs that passed as first
+  written.
+
 ## Hosted macOS CI capacity (2026-12-24)
 
 - Queue the 26 macOS release checks in seven groups per run. Release-tag CI
   can retry unassigned hosted Mac jobs up to twice while preserving successful
   checks and the exact-commit release gate.
+
+## Mean, median, quantile and spread of a vector (2026-12-24)
+
+- `v.mean()`, `v.median()`, `v.quantile(0.9)`, `v.variance()` and `v.stddev()` on a
+  named `Vec<f64>`, and `v.min()` and `v.max()` also on a `Vec<i64>`, with the same
+  bits on every engine. An empty vector fails the contract and a NaN element gives
+  NaN. See [Numeric Functions](docs/NUMERIC-FUNCTIONS-V1.md#statistics-of-a-vector)
+  (#3025).
+- The help for `mean`, `avg`, `average`, `median`, `percentile`, `std` and their kin
+  prints the form to write.
+
+## A plain loop no longer blocks native builds of renewed vectors (2026-12-24)
+
+- A function with a plain `while` and a push on the older of two vectors behind
+  it was refused with `SPX-B104` by the native backend only. It builds now; each
+  exit releases in the order of the plan.
+
+## Bytes, maps and sets without memory end with a status (2026-12-23)
+
+- A native program ends with `semaprax.allocation.v1` code 1, after it releases
+  its owners, when the host has no memory for `bytes_copy`, `bytes_zeroed`, a map
+  or a set. It aborted before (#2993). Library providers, stdin-stream commands
+  and the older command profiles still abort.
+- The default Web package reports the same status, but releases nothing; discard
+  the instance. The interpreter does not report it.
 
 ## Exponential, logarithm and power for `f64` (2026-12-24)
 

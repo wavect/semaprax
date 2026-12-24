@@ -1184,7 +1184,7 @@ pub(super) fn status_meaning(domain: &str, code: u64) -> &'static str {
         ("semaprax.vec.v1", 2) => " (vector index out of bounds)",
         ("semaprax.vec.v1", 3) => " (vector allocation failure)",
         ("semaprax.box.v1", 1) => " (box allocation failure)",
-        ("semaprax.allocation.v1", 1) => " (the host has no memory for a string)",
+        ("semaprax.allocation.v1", 1) => " (the host has no memory for a value)",
         ("semaprax.runtime.v1", 2) => " (a List holds at most 8192 items)",
         ("semaprax.runtime.v1", 3) => " (a joined text holds at most 16777216 bytes)",
         ("semaprax.text.v1", 1) => " (text offset or index out of range)",

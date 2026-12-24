@@ -28,7 +28,13 @@ fn numbers(x: f64, text: string, c: char) -> string
     let shown = "2.5";
     let read: f64 = match string_to_f64(string_as_str(shown)) { Some(got) => got, None => 0.0, };
     let back = string_from_char(char_from_i64(i64_from_char(c)));
-    let r = f64_sqrt(x) + f64_floor(x) + f64_ceil(x) + f64_trunc(x) + f64_abs(x) + read;
+    let mut v: Vec<f64> = [];
+    let w: Vec<i64> = [n, 2];
+    for each in w { v.push(f64_from_i64(each)); }
+    let middle = v.mean() + vec_mean_f64(v) + v.median() + vec_median_f64(v) + v.quantile(0.9) + vec_quantile_f64(v, 0.9);
+    let spread = v.stddev() + v.variance() + vec_stddev_f64(v) + vec_variance_f64(v);
+    let ends = v.min() + v.max() + vec_max_f64(v) + f64_from_i64(w.min() + w.max() + vec_min_i64(w));
+    let r = middle + spread + ends + f64_sqrt(x) + f64_floor(x) + f64_ceil(x) + f64_trunc(x) + f64_abs(x) + read;
     back + string_format("{:.2} {:>8} {:<8} {:08}", r, n, n, n) + string_from_f64(x)
 }
 
@@ -165,6 +171,12 @@ fn a_foreign_function_name_gets_the_form_to_write() {
         ("log10(2.0)", "f64_ln(x) / f64_ln(10.0)"),
         ("math_round(1.5)", "f64_floor(x + 0.5)"),
         ("clamp(1, 2, 3)", "i64_clamp(x, low, high)"),
+        ("avg(1)", "`v.mean()`"),
+        ("median(1)", "`v.median()`"),
+        ("percentile(1, 90)", "`v.quantile(0.9)`"),
+        ("std(1)", "`v.stddev()`"),
+        ("vec_max(1)", "`v.max()`"),
+        ("max(1)", "`v.max()`"),
         ("sorted(1)", "`v.sort();`"),
         ("reversed(1)", "vec_reverse(v)"),
         ("vec_index_of(1, 2)", "`v.index_of(x)`"),

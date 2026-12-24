@@ -327,7 +327,7 @@ pub(super) fn oracle_call(
             ));
         }
         if op.capacity_argument().is_some_and(|index| {
-            matches!(args.get(index).map(|arg| &arg.kind), Some(crate::ast::ExprKind::Usize(value)) if *value > crate::vec_ops::MAX_CAPACITY)
+            matches!(args.get(index).map(|arg| &arg.kind), Some(crate::ast::ExprKind::Usize(value)) if *value > crate::vec_ops::literal_limit(type_arguments.first()))
         })
         {
             diagnostics.push(error(
@@ -335,7 +335,7 @@ pub(super) fn oracle_call(
                 "SPX-T282",
                 format!(
                     "`{name}` literal capacity must be no greater than {}",
-                    crate::vec_ops::MAX_CAPACITY
+                    crate::vec_ops::literal_limit(type_arguments.first())
                 ),
                 expr.span,
             ));

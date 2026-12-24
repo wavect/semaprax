@@ -105,7 +105,7 @@ operations they use:
 | Case | Outcome |
 | --- | --- |
 | empty separator | `semaprax.contract.v1` code 1, the `requires` of `string_split` |
-| more than 8,192 fields or lines | `semaprax.vec.v1` code 3, as `vec_with_capacity<string>` |
+| more than 1,048,576 fields or lines | `semaprax.vec.v1` code 3, as `vec_with_capacity<string>` |
 | text over the [longest text](#longest-text) | the status of the copy the function makes |
 
 Each call copies the text once and reads it twice, so the work grows with the
@@ -219,12 +219,19 @@ module name adds its length once.
   whitespace. `text.trim_chars(set)`, `text.trim_start(set)` and
   `text.trim_end(set)` are the same calls.
 - `text.chars()` is `string_chars(text)`, and `for c in text.chars()` is
-  `for c in text`, which makes no vector. A vector holds at most 8,192
-  characters; visit a longer text.
+  `for c in text`, which makes no vector. A vector holds at most
+  16,777,216 characters.
 - The vector functions have [method spellings](METHOD-CALLS-V1.md) too, and
   `v.sort();` is there. They take a borrowed vector, except the two that
   reverse. The numeric ones are in
   [Numeric Functions](NUMERIC-FUNCTIONS-V1.md#provided-functions).
+- `f64_fixed_text(value, scale)` is what `string_from_f64(x)` and a field such as
+  `{:.2}` mean ([case and float text](STRING-PLUS-V1.md#case-and-float-text)); a
+  file that prints an `f64` gets it with `f64_large_text`, `f64_point_text`,
+  `f64_whole_text`, `f64_limb_text`, `f64_scaled_round` and `f64_product_error`.
+  A file that declares `f64_fixed_text` keeps its own meaning, and its float texts
+  then call that function; one that declares another of these names with another
+  text is refused with `SPX-S113`.
 
 ### Replace and character classes
 

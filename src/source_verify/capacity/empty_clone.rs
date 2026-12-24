@@ -47,6 +47,9 @@ fn capacity(types: &TypeTable<'_>, element: &Type) -> Option<u64> {
     if owned == 0 {
         return None;
     }
+    if fields.iter().all(|field| field.ty != Type::Bytes) {
+        return Some(crate::vec_ops::element_limit(scalar as u64, owned as u64));
+    }
     let words = if scalar == 0 {
         crate::vec_ops::MAX_CAPACITY
     } else {

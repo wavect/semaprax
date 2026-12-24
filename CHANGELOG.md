@@ -222,6 +222,35 @@
   can retry unassigned hosted Mac jobs up to twice while preserving successful
   checks and the exact-commit release gate.
 
+## Vectors past 8192 elements (2026-12-24)
+
+- A vector holds 16777216 scalars or 1048576 texts, counted over all fields for a
+  record, where it held 8192. `v.push(x)` makes room up to that on the
+  interpreter, native C11 and the web. `Vec<Bytes>`, `Vec<Vec<T>>` and list literals
+  keep 8192. The limits are in
+  [Owned Bounded Vec](docs/OWNED-BOUNDED-VEC-V1.md#how-much-a-vector-holds) (#3032).
+- `v.push(x)` on a vector of records failed before the limit of the record was
+  reached: at 2048 rows of three scalar fields, where 2730 fit. The room now follows
+  the fields.
+- Sorting a vector of records or texts takes about `n * log2(n)` steps on the
+  interpreter and native C11, where rows were inserted one by one.
+- The messages of `semaprax.vec.v1` code 1 and 3 say which forms make room and what
+  the limits are, `semaprax.map.v1` code 1 and 3 have one, and a native program
+  prints the same reasons.
+
+## Every `f64` has a text (2026-12-24)
+
+- `string_from_f64`, `println` of an `f64` and every `string_format` field with
+  decimals print any value. From about 9.2e12 on (for six decimals) they failed
+  with `semaprax.convert.v1`. NaN is `NaN`, and the infinities are `inf` and
+  `-inf`.
+- The text is the decimal number nearest to the exact value, as `f64_round_to`
+  rounds: `0.615` with `{:.2}` is `0.61`, where `0.62` was printed because the
+  product `0.615 * 100.0` rounds to a tie. A tie such as `0.125` still goes away
+  from zero. See
+  [String Plus](docs/STRING-PLUS-V1.md) (#3032).
+- `fmt` keeps a width with a precision, such as `{:>8.2}`, as written.
+
 ## Mean, median, quantile and spread of a vector (2026-12-24)
 
 - `v.mean()`, `v.median()`, `v.quantile(0.9)`, `v.variance()` and `v.stddev()` on a

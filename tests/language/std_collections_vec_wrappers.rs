@@ -161,7 +161,7 @@ fn exact_wrappers_admit_all_copy_scalars_and_bounded_argument_inference() {
 module test.vec_reserve;
 @id("app.main") fn main() -> Vec<i64> {
     let mut values = vec_with_capacity<i64>(1usize);
-    values = vec_reserve_exact<i64>(values, 8193usize);
+    values = vec_reserve_exact<i64>(values, 16777217usize);
     values
 }
 "#;

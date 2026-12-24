@@ -57,7 +57,8 @@ const _: () = assert!(
 const OWNED_PAYLOAD_RUNTIME_C: &str = r#"#include <stddef.h>
 #include <stdlib.h>
 
-#define SPX_VEC_MAX_CAPACITY UINT64_C(8192)
+#define SPX_VEC_MAX_CAPACITY UINT64_C(16777216)
+#define SPX_VEC_BYTES_MAX_CAPACITY UINT64_C(8192)
 #define SPX_VEC_RECORD_MAX_CAPACITY UINT64_C(4096)
 
 typedef struct {
@@ -142,7 +143,7 @@ static __attribute__((unused)) spx_status_token spx_vec_bytes_with_capacity(
     if (spx_ctx == NULL || spx_ctx->state != SPX_CONTEXT_INITIALIZED || result == NULL)
         spx_runtime_invariant_failure("invalid bounded Vec Bytes allocation request");
     *result = (spx_vec_v1){0};
-    if (capacity > SPX_VEC_MAX_CAPACITY) return spx_vec_failure(spx_ctx, UINT32_C(3));
+    if (capacity > SPX_VEC_BYTES_MAX_CAPACITY) return spx_vec_failure(spx_ctx, UINT32_C(3));
     spx_bytes_v1 *payload = capacity == UINT64_C(0) ? NULL :
         (spx_bytes_v1 *)calloc((size_t)capacity, sizeof(spx_bytes_v1));
     if (capacity != UINT64_C(0) && payload == NULL) return spx_vec_failure(spx_ctx, UINT32_C(3));
@@ -174,7 +175,7 @@ static __attribute__((unused)) spx_status_token spx_vec_bytes_reserve_exact(
     if (additional > UINT64_MAX - source->len) return spx_vec_failure(spx_ctx, UINT32_C(3));
     uint64_t required = source->len + additional;
     uint64_t target = source->capacity > required ? source->capacity : required;
-    if (target > SPX_VEC_MAX_CAPACITY) return spx_vec_failure(spx_ctx, UINT32_C(3));
+    if (target > SPX_VEC_BYTES_MAX_CAPACITY) return spx_vec_failure(spx_ctx, UINT32_C(3));
     if (target != source->capacity) {
         spx_bytes_v1 *payload = (spx_bytes_v1 *)calloc((size_t)target, sizeof(spx_bytes_v1));
         if (payload == NULL) return spx_vec_failure(spx_ctx, UINT32_C(3));

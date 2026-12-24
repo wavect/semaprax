@@ -1,3 +1,12 @@
+## Exponential, logarithm and power for `f64` (2026-12-24)
+
+- `f64_exp`, `f64_ln` and `f64_pow`, also `x.exp()`, `x.ln()` and `x.powf(y)`, are
+  provided functions with the same bits on every engine and an error below one
+  unit in the last place. See
+  [Numeric Functions](docs/NUMERIC-FUNCTIONS-V1.md#exponential-and-logarithm) (#3025).
+- `string_format("{}", a) + string_format("{}", b)` joins the texts. `+` now knows
+  every compiler-owned function that returns a `string`.
+
 ## Help for the map and vector names newcomers guess (2026-12-23)
 
 - `SPX-T203` for `map_get`, `map_keys`, `map_values`, `vec_new`, `vec_reserve`,

@@ -38,6 +38,7 @@ fn everyday(x: f64, y: f64, a: i64, b: i64) -> i64
     let low = 0;
     let high = 9;
     let floats = f64_min(x, y) + f64_max(x, y) + f64_abs(x) + f64_powi(x, b) + f64_floor(x + 0.5);
+    let powers = f64_pow(x, y) + f64_exp(x) + f64_ln(x) + f64_ln(x) / f64_ln(10.0);
     let numbers = i64_min(a, b) + i64_max(a, b) + i64_abs(a) + i64_pow(a, b) + i64_clamp(a, low, high);
     let mut v: Vec<i64> = [3, 1];
     v.sort();
@@ -54,7 +55,7 @@ fn everyday(x: f64, y: f64, a: i64, b: i64) -> i64
     let read: i64 = match string_to_i64_radix(text, 16) { Some(n) => n, None => string_find(text, needle, 0), };
     let cut = string_trim(text) + string_trim_chars(text, set) + string_trim_start(text, set) + string_trim_end(text, set);
     let all = string_chars(text);
-    numbers + found + read + i64_from_f64(floats) + string_len(cut) + i64_from_usize(vec_len<char>(all) + vec_len<i64>(turned) + vec_len<string>(back))
+    numbers + found + read + i64_from_f64(floats + powers) + string_len(cut) + i64_from_usize(vec_len<char>(all) + vec_len<i64>(turned) + vec_len<string>(back))
 }
 
 @id("habit.inputs")
@@ -159,7 +160,9 @@ fn a_foreign_function_name_gets_the_form_to_write() {
         ("char_is_numeric('a')", "char_is_digit(c)"),
         ("char_is_letter('a')", "char_is_alpha(c)"),
         ("sqrt(4.0)", "f64_sqrt(x)"),
-        ("f64_pow(2.0, 3.0)", "f64_powi(x, exponent)"),
+        ("powf(2.0, 3.0)", "f64_pow(x, y)"),
+        ("math_exp(1.0)", "f64_exp(x)"),
+        ("log10(2.0)", "f64_ln(x) / f64_ln(10.0)"),
         ("math_round(1.5)", "f64_floor(x + 0.5)"),
         ("clamp(1, 2, 3)", "i64_clamp(x, low, high)"),
         ("sorted(1)", "`v.sort();`"),

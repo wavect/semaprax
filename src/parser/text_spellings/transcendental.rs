@@ -263,7 +263,7 @@ fn f64_sum_error(a: f64, b: f64) -> f64
 /// Name, the method that `method_calls` reads for it, and source. A function
 /// stands before those that it calls, which its own text then brings in.
 pub(super) const FUNCTIONS: [Function; 9] = [
-    ("f64_pow", "powf", POW_SOURCE),
+    ("f64_pow", "powf|pow", POW_SOURCE),
     ("f64_ln", "ln", LN_SOURCE),
     ("f64_log10", "log10", LOG10_SOURCE),
     ("f64_log2", "log2", LOG2_SOURCE),

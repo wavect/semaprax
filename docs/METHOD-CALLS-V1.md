@@ -35,7 +35,7 @@ parser to compiler-owned functions. Canonical text prints the function.
 | `m.get(k)`, `m.get_or(k, d)`, `m.contains_key(k)`, `m.is_empty()`, `m.insert(k, x);`, `m.remove(k);` | see [Map Syntax](MAP-SYNTAX-V1.md) |
 | `v.iter()`, `v.enumerate()`, `v.rev()`, `m.keys()`, `m.values()`, `m.items()` in a `for` header | see [Range For](RANGE-FOR-V1.md) |
 | `n.abs()`, `n.min(k)`, `n.max(k)`, `n.clamp(a, b)`, `n.pow(k)` | `i64_abs(n)` and so on |
-| `x.abs()`, `x.min(y)`, `x.max(y)`, `x.clamp(a, b)`, `x.powi(k)`, `x.powf(y)`, `x.exp()`, `x.ln()`, `x.log10()`, `x.log2()`, `x.sqrt()`, `x.floor()`, `x.ceil()`, `x.trunc()` | `f64_abs(x)` and so on |
+| `x.abs()`, `x.min(y)`, `x.max(y)`, `x.clamp(a, b)`, `x.powi(k)`, `x.powf(y)` or `x.pow(y)`, `x.exp()`, `x.ln()`, `x.log10()`, `x.log2()`, `x.sqrt()`, `x.floor()`, `x.ceil()`, `x.trunc()` | `f64_abs(x)` and so on |
 | `x.sin()`, `x.cos()`, `x.tan()`, `x.asin()`, `x.acos()`, `x.atan()`, `y.atan2(x)`, `x.sinh()`, `x.cosh()`, `x.tanh()` | `f64_sin(x)` and so on, see [Angles](NUMERIC-FUNCTIONS-V1.md#angles) |
 
 Here `s` is a `string`, `t` a `str`, `v` a `Vec<T>`, `m` a `Map<K, V>`, `n` an

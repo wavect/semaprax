@@ -367,3 +367,21 @@ fn a_host_operation_outside_the_single_file_profile_names_the_route() {
     );
     assert!(semaprax::codegen::emit_c_with_source_command(&program).is_ok());
 }
+
+/// A file that permits standard input is a command-line program, so a function
+/// that streams it is refused even where `main` never calls it. The advice
+/// names the form that reads standard input, not the one for files.
+#[test]
+fn a_single_file_that_streams_standard_input_is_told_of_stdin_read() {
+    let source = "module app.stream;\n\npermit { process.stdin.read }\n\n@id(\"app.main\")\nfn main() -> i64\n{\n    0\n}\n\n@id(\"app.command\")\nfn command() -> i64\n    uses { process.stdin.read }\n{\n    let mut reader = stdin_stream_open();\n    while !stdin_stream_eof(reader) {\n        reader = stdin_stream_next(reader);\n        0\n    }\n    0\n}\n";
+    let program = Program::new(source);
+    for &native in engines() {
+        let (status, stdout, stderr) = program.run(native, &[], b"");
+        assert_eq!((status, stdout.as_str()), (1, ""), "native={native}");
+        assert!(
+            stderr.contains("SPX-T273") && stderr.contains("`stdin_read`"),
+            "native={native}: {stderr}"
+        );
+        assert!(!stderr.contains("file_read_text"), "{stderr}");
+    }
+}

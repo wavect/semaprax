@@ -1,3 +1,11 @@
+## A single file that streams standard input is told of `stdin_read` (2026-12-24)
+
+- `SPX-T273` for `stdin_stream_open` or `stdin_stream_next` in a single file
+  names `stdin_read` and the Project profiles instead of `file_read_text`.
+- `examples/catalog-scoped-record-successor/README.md` writes only the
+  Project's own sources from the codec bundle; its step stopped at the first
+  dependency source.
+
 ## `stdin_text()` and `arg_i64(i)` for command-line programs (#3036, 2026-12-24)
 
 - `stdin_text()` is all of standard input as a `string`, and `arg_i64(i)` an

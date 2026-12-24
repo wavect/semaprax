@@ -96,7 +96,14 @@ fn opens_call(tokens: &[Token], index: usize) -> bool {
     matches!(
         tokens.get(index + 1).map(|token| &token.kind),
         Some(TokenKind::LParen)
-    )
+    ) || (word(tokens, index) == Some(super::lists::REVERSE)
+        // The canonical form of values.reverse() spells its scalar type.
+        && matches!(tokens.get(index + 1..index + 5), Some([
+            Token { kind: TokenKind::Lt, .. },
+            Token { kind: TokenKind::Ident(_), .. },
+            Token { kind: TokenKind::Gt, .. },
+            Token { kind: TokenKind::LParen, .. },
+        ])))
 }
 
 /// Whether the file declares a function `name` or names it otherwise, as an

@@ -27,8 +27,10 @@
 //! sequence.
 //! See `docs/RESUMABLE-EFFECTS-V1.md`.
 
-use crate::ast::{Expr, ExprKind, FieldInitializer, Function, MatchArm, Statement};
+use crate::ast::{Expr, ExprKind, FieldInitializer, Function, MatchArm, Span, Statement};
 use crate::diagnostic::Diagnostic;
+
+use super::Parser;
 
 /// `yield` used somewhere a `yields`-declaring function's own top-level
 /// body block does not admit it: nested inside another expression, a
@@ -37,6 +39,30 @@ const MISPLACED_YIELD: &str = "SPX-T297";
 /// A `yields`-declaring function's body contains no top-level `yield`
 /// expression.
 const YIELD_ARITY: &str = "SPX-T298";
+
+impl Parser {
+    /// Resumable Effects v1 (issue #204): `yield <expr>`. The operand parses
+    /// at the lowest precedence (record literals admitted) so `yield Prompt
+    /// { seed }` parses the whole construction, matching how a `let` value
+    /// or tail expression is parsed. Whether this appears in a `yields`-
+    /// declaring function, at most once, and only at statement/tail
+    /// position, is a resolver/verifier concern (`SPX-T297`/`SPX-T298`), not
+    /// a parse-time one -- see `docs/RESUMABLE-EFFECTS-V1.md`.
+    pub(super) fn yield_expression(
+        &mut self,
+        start: Span,
+        allow_record_literals: bool,
+    ) -> Result<Expr, Diagnostic> {
+        let request = self.expression_with_record_literals(0, allow_record_literals)?;
+        let span = start.merge(request.span);
+        Ok(Expr {
+            kind: ExprKind::Yield {
+                request: Box::new(request),
+            },
+            span,
+        })
+    }
+}
 
 pub(super) fn check_function_yield_placement(
     function: &Function,

@@ -1,3 +1,17 @@
+## One rule for the value of `main` (proposal, 2026-12-24)
+
+- A single file with any permit, written or implied by a `println`, is a
+  command: the value of `main` is its exit status (`0..=255`) and is not
+  printed. A file without a permit is a calculation: the value is printed
+  and the status is 0. Before, a file whose one permit was
+  `process.stdout.write` printed the value after its output and exited 0.
+- `print("done")` shows `done`, no longer `done0`.
+- A printing `main` that returns a value outside `0..=255` is refused
+  (`SPX-F116` on the interpreter, the same text natively) with a help line:
+  end `main` with `0`, and print the result with
+  `println(string_from_i64(value));`.
+- Projects and the web package are unchanged.
+
 ## `print`, plainer refusals and a sentence ahead of a failed run (2026-12-24)
 
 - `print(text)` and `eprint(text)` write a text without the newline of

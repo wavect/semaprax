@@ -89,9 +89,9 @@ it the compiler warns `SPX-S103`; a function rename then changes its identity.
 reports, Projects and exports need the explicit `@id`.
 
 The entry point is exactly `fn main() -> i64`. There is no other signature. `run` prints
-its value as a last line and exits 0 only in a file whose one effect is
-`println`; with `eprintln` or any declared effect the value is the exit status
-and is not printed. In a single file `println` and `eprintln` need no `permit`
+its value and exits 0 only in a file without effects; in a file with any
+effect, also the one of `println`, the value is the exit status (`0..=255`)
+and is not printed: end such a `main` with `0`. In a single file `println` and `eprintln` need no `permit`
 or `uses` line; `fmt` writes them out, and rewrites other short forms too.
 
 - Return types have no ownership qualifier: write `-> string` or `-> Vec<T>`,
@@ -701,8 +701,8 @@ fn main() -> i64
   nothing. Web too.
 - `run` interprets `main`; `--native` selects C11. `--json`,
   `--max-steps` and `--max-bytes` bound reports/execution. Exact
-  `process.stdout.write` also prints `main` (above: `banana!0`). Args/file/stderr
-  effects and `process.stdin.read` select the CLI route; any failed run exits 1.
+  A file with any effect is a command: `main` is its exit status. Arguments
+  follow `--`; any failed run exits 1.
 - Network and filesystem calls need exact capabilities and an injected
   provider: `help language detail:io`.
 - Recursion stops at 256 frames with a capacity report, except a direct

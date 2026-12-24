@@ -12,7 +12,8 @@ pub(super) fn everywhere(source: &str, stdout: &str) {
     for native in engines() {
         assert_eq!(
             run(source, native),
-            (Some(0), format!("{stdout}0\n"), String::new()),
+            // A file that prints is a command: its value, 0, is the status.
+            (Some(0), stdout.to_owned(), String::new()),
             "native={native}\n{source}"
         );
     }

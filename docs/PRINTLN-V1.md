@@ -67,9 +67,8 @@ print("total: ");      total: 42
 println("42");
 ```
 
-A file that may only print also prints the value of `main` on a line of its
-own after the output, so end the last line with `println`: after
-`print("done")` the output is `done0`.
+The value of `main` is not printed in a file that prints, so after
+`print("done")` the output is `done`, without a newline.
 
 ## Authority
 
@@ -119,9 +118,8 @@ The rule, in `src/parser/implied_output.rs`:
   they keep `SPX-E102`, whose help shows the exact line to add.
 
 The permits that result select how the file runs, as they do when written by
-hand: exactly `process.stdout.write` prints `main`'s value after the output,
-and any set with `process.stderr.write` makes it the exit status
-(`docs/TEXT-TOOLKIT-V1.md`).
+hand: a file with a permit is a command, and the value of `main` is its exit
+status (`docs/TEXT-TOOLKIT-V1.md`).
 
 A Project admits canonical text only, so a module of a Project carries the
 explicit form. A module that writes output without the declaration is refused
@@ -225,10 +223,9 @@ Still refused:
 A file that permits only `process.stdout.write` runs in the
 [command-line profile](TEXT-TOOLKIT-V1.md#command-line-programs) on the
 interpreter and with `run --native` or `build --target native`, so records
-and helpers with text parameters work. It takes no arguments. After
-its output it prints the value of `main` on its own line, like a program without
-permits, and exits with 0. With a further command permit, the value of `main`
-is the exit status instead. [One table](TEXT-TOOLKIT-V1.md#exit-status-and-the-value-of-main)
+and helpers with text parameters work. Like every file with a permit it is a
+command: the value of `main` is the exit status and is not printed, so a
+`main` that only prints ends with `0`. [One table](TEXT-TOOLKIT-V1.md#exit-status-and-the-value-of-main)
 states the rule for every single file.
 
 `build --target web` builds a file whose permits are only

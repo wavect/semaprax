@@ -37,7 +37,7 @@ fn main() -> i64
 }
 ```
 
-Every declaration has an `@id`. In a single file `println` and `eprintln` need no effect lines. Nothing else is implied: arguments, files, standard input and the clock need `permit { process.args.read }` once in the file and `uses { process.args.read }` under the signature of every function that reaches them. `run` prints the value of `main` as a last line and exits 0 only in a file whose one effect is `println`; with `eprintln` or any declared effect the value is the exit status and is not printed.
+Every declaration has an `@id`. In a single file `println` and `eprintln` need no effect lines. Nothing else is implied: arguments, files, standard input and the clock need `permit { process.args.read }` once in the file and `uses { process.args.read }` under the signature of every function that reaches them. `run` prints the value of `main` and exits 0 only in a file without effects; in a file with any effect, also the one of `println`, the value is the exit status (`0..=255`) and is not printed, so end such a `main` with `0`.
 
 ## First hour
 

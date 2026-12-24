@@ -89,6 +89,7 @@ pub(super) fn appends_output(program: &crate::hir::ResolvedProgram) -> bool {
 /// The process `main` of a program that only prints: no arguments and no file
 /// root. It writes the settled output and then `main`'s result on its own
 /// line, as a program without permits prints it, and exits with 0.
+#[allow(dead_code)] // No file selects it: a file that prints is a command.
 fn emit_printing_adapter(output: &mut impl COutput, root_symbol: &str) {
     writeln!(
         output,
@@ -299,9 +300,6 @@ pub(super) fn emit_process_adapter(
     root_symbol: &str,
     program: &crate::hir::ResolvedProgram,
 ) {
-    if crate::source_command::prints_only(&program.permits) {
-        return emit_printing_adapter(output, root_symbol);
-    }
     // Line and column of `main`, as the interpreter's SPX-F116 gives them.
     let main_at = program
         .functions
@@ -313,6 +311,7 @@ pub(super) fn emit_process_adapter(
                 main.span.line, main.span.column
             )
         });
+    let exit_help = crate::source_command::EXIT_STATUS_HELP;
     let stdin_snapshot = if crate::source_command::reads_stdin(&program.permits) {
         STDIN_SNAPSHOT_C.replace("{refusal}", crate::source_command::STDIN_REFUSAL)
     } else {
@@ -390,7 +389,7 @@ int main(int argc, char **argv) {{
         return 1;
     }}
     if (result < INT64_C(0) || result > INT64_C(255)) {{
-        fprintf(stderr, "SEMAPRAX single-file command: main returned %lld, outside the exit status range 0..=255{main_at}\n", (long long)result);
+        fprintf(stderr, "SEMAPRAX single-file command: main returned %lld, outside the exit status range 0..=255{main_at}\n  help: {exit_help}\n", (long long)result);
         return 1;
     }}
     if (!spx_source_command_flush_v1(stderr, state.command.output.stderr_bytes, state.command.output.stderr_length) ||

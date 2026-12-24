@@ -534,24 +534,6 @@ pub(super) fn run_interpreted_source(
     if !options.arguments.is_empty() {
         return Err(refuse_program_arguments());
     }
-    if semaprax::source_command::prints_only(&program.permits) {
-        let resolved = hir::resolve(&program).map_err(|errors| report(&errors, options.json))?;
-        let hosted = hosted_interpreter::execute_source_command(
-            &resolved,
-            &entry,
-            &[],
-            None,
-            interpreter_options.max_steps,
-        )
-        .map_err(|errors| report(&errors, options.json))?;
-        let hosted = hosted_interpreter::HostedStdoutTranscript {
-            evaluation: hosted.evaluation,
-            transcript: hosted.stdout,
-        };
-        let detail = contract_detail::single_file(path, &text, hosted.evaluation.failure.as_ref());
-        return publish_interpreted_stdout(hosted, &interpreter_options, options.json, &detail);
-    }
-
     // The canonical profile keeps its pinned closed boundary; a program it
     // refuses whose closure fits the internal String profile (user functions
     // that take or return `string`) runs there instead. Refusal by both
@@ -687,7 +669,8 @@ fn run_source_command(
                     Some(main) => Diagnostic::error("SPX-F116", message, main.span)
                         .at_path(path.display().to_string()),
                     None => Diagnostic::io("SPX-F116", message),
-                };
+                }
+                .with_help(semaprax::source_command::EXIT_STATUS_HELP);
                 return Err(report(&[refusal], options.json));
             }
             Some(*value as u8)
@@ -981,6 +964,9 @@ pub(crate) fn interpretation_text(
     }
 }
 
+// No route prints the value of `main` after staged output any more: a file
+// with a permit is a command (`source_command::selects_single_file`).
+#[allow(dead_code)]
 pub(super) fn publish_interpreted_stdout(
     hosted: hosted_interpreter::HostedStdoutTranscript,
     options: &interpreter::InterpreterOptions,

@@ -184,12 +184,20 @@ fn default_prints(source: &str, value: i64, stdout: &str) {
 
 fn prints_in(source: &str, value: i64, stdout: &str, text_profile: bool) {
     for native in engines() {
-        // A program that may only print also prints the value of `main`.
-        assert_eq!(
-            run(source, native),
-            (Some(0), format!("{stdout}{value}\n"), String::new()),
-            "native={native}\n{source}"
-        );
+        // A file with a permit, written or implied by a `println`, is a
+        // command: the value of `main` is its exit status and is not printed
+        // (every value here is in `0..=255`). A file without one is a
+        // calculation: the value is printed and the status is 0.
+        let command = !semaprax::parse(source, Path::new("printing.spx"))
+            .unwrap()
+            .permits
+            .is_empty();
+        let expected = if command {
+            (Some(value as i32), stdout.to_owned(), String::new())
+        } else {
+            (Some(0), format!("{stdout}{value}\n"), String::new())
+        };
+        assert_eq!(run(source, native), expected, "native={native}\n{source}");
     }
     if command_available("node") {
         let toolkit = if text_profile {

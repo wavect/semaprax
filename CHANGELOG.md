@@ -218,6 +218,22 @@
   with `SPX-E102` before; a file in the explicit form parses as it did. No
   other effect is implied.
 - `SPX-T269` is no longer reported beside an `SPX-E102` of the same function.
+## A compared view holds its owner while the other operand runs (2026-12-24)
+
+- `names[0] == others[take(names)]` verified, although the comparison reads
+  the view of `names` after `take` has freed the vector: natively it gave the
+  wrong answer under MallocScribble and faulted under Guard Malloc. The same
+  held for `string_as_str(row.name) == others[take(row)]`, and a right operand
+  that grew the vector (`names.push(…)` inside the index) stopped the
+  interpreter with `SPX-F105`. A view that is the left operand of a comparison
+  now holds its owner until the comparison is done, in both source verifiers:
+  a right operand that moves or replaces the owner is `SPX-T265`, as it
+  already was for a view argument of a call. The three HIR validator copies
+  refuse the move as well.
+- Such a comparison is refused now, also for a view of a text (`s ==
+  others[at(s)]`), which ran correctly because a text argument is a copy; bind
+  the right operand first.
+
 ## An operand that a later operand takes keeps its own copy: pinned (2026-12-24)
 
 - Issue 3033 read `text == show(text)`, `string_compare(text, show(text))`

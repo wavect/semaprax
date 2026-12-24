@@ -214,7 +214,7 @@ fn byte_for_matches_manual_loop_and_oracle_on_every_engine() {
     assert_eq!(packaged, std::fs::read(second.join("app.wasm")).unwrap());
     crate::wasm::fixed_memory(&packaged, 9);
     let core = semaprax::wasm::emit_module(&program).unwrap();
-    crate::wasm::fixed_memory(&core, 2);
+    crate::wasm::fixed_memory(&core, 4);
     assert_eq!(core, semaprax::wasm::emit_module(&program).unwrap());
     let output = Command::new("node")
         .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/verify-web.mjs"))

@@ -46,11 +46,12 @@ fn everyday(x: f64, y: f64, a: i64, b: i64) -> i64
     let floats = f64_min(x, y) + f64_max(x, y) + f64_abs(x) + f64_powi(x, b) + f64_floor(x + 0.5);
     let powers = f64_pow(x, y) + f64_exp(x) + f64_ln(x) + f64_log10(x) + f64_log2(x);
     let degrees = x;
-    let radians = degrees * 3.141592653589793 / 180.0;
-    let again = radians * 180.0 / 3.141592653589793 + f64_sqrt(x * x + y * y);
+    let radians = f64_radians(degrees);
+    let again = f64_degrees(radians) + f64_hypot(x, y) + f64_cbrt(x) + f64_pi() + f64_e() + f64_round_to(x, 0) + f64_sin(f64_radians(x));
+    let whole = i64_gcd(a, b) + i64_lcm(a, b) + a % b + ((a % b) + b) % b + 9223372036854775807 + -9223372036854775808;
     let angles = again + f64_sin(x) + f64_cos(x) + f64_tan(x) + f64_asin(x) + f64_acos(x) + f64_atan(x) + f64_atan2(y, x);
     let circle = angles + f64_sinh(x) + f64_cosh(x) + f64_tanh(x);
-    let numbers = i64_min(a, b) + i64_max(a, b) + i64_abs(a) + i64_pow(a, b) + i64_clamp(a, low, high);
+    let numbers = whole + i64_min(a, b) + i64_max(a, b) + i64_abs(a) + i64_pow(a, b) + i64_clamp(a, low, high);
     let mut v: Vec<i64> = [3, 1];
     v.sort();
     v = vec_sort<i64>(v);
@@ -177,8 +178,15 @@ fn a_foreign_function_name_gets_the_form_to_write() {
         ("math_log(2.0)", "f64_ln(x)"),
         ("sin(2.0)", "f64_sin(x)"),
         ("math_atan2(2.0, 1.0)", "f64_atan2(y, x)"),
-        ("radians(90.0)", "degrees * 3.141592653589793 / 180.0"),
-        ("math_round(1.5)", "f64_floor(x + 0.5)"),
+        ("radians(90.0)", "f64_radians(x)"),
+        ("math_round(1.5)", "f64_round_to(x, 0)"),
+        ("math_hypot(3.0, 4.0)", "f64_hypot(x, y)"),
+        ("math_gcd(4, 6)", "i64_gcd(a, b)"),
+        ("lcm(4, 6)", "i64_lcm(a, b)"),
+        ("divmod(7, 2)", "`a % b`"),
+        ("is_even(7)", "n % 2 == 0"),
+        ("isnan(1.0)", "x != x"),
+        ("pi()", "`f64_pi()`"),
         ("clamp(1, 2, 3)", "i64_clamp(x, low, high)"),
         ("avg(1)", "`v.mean()`"),
         ("median(1)", "`v.median()`"),
@@ -236,10 +244,24 @@ fn a_path_call_names_the_plain_function() {
 }
 
 #[test]
-fn pi_is_a_literal() {
-    let program = parse(&body("2.0 * PI"), Path::new("name.spx")).unwrap();
-    let found = verify::verify(&program);
-    let unknown = found.iter().find(|item| item.code == "SPX-T202").unwrap();
-    let help = unknown.help.as_deref().unwrap_or_default();
-    assert!(help.contains("let pi = 3.141592653589793;"), "{help}");
+fn a_constant_of_another_language_names_the_form() {
+    for (value, form) in [
+        ("PI", "`f64_pi()`"),
+        ("Math.PI", "`f64_pi()`"),
+        ("math.pi", "`f64_pi()`"),
+        ("Math.floor(1.5)", "`f64_floor(x)`"),
+        ("E", "`f64_e()`"),
+        ("I64_MAX", "`9223372036854775807`"),
+        ("INFINITY", "`1.0 / 0.0`"),
+        ("NaN", "`0.0 / 0.0`"),
+    ] {
+        let program = parse(&body(value), Path::new("name.spx")).unwrap();
+        let found = verify::verify(&program);
+        let unknown = found
+            .iter()
+            .find(|item| item.code == "SPX-T202")
+            .unwrap_or_else(|| panic!("{value}: {found:?}"));
+        let help = unknown.help.as_deref().unwrap_or_default();
+        assert!(help.contains(form), "{value}: {help}");
+    }
 }

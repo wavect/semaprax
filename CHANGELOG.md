@@ -19,6 +19,15 @@
 - `test --against --only` read a renamed function as a change of every module that
   imports it.
 
+## Constants, roots, rounding and divisors (2026-12-24)
+
+- `f64_pi()`, `f64_e()`, `f64_degrees`, `f64_radians`, `f64_hypot`, `f64_cbrt`,
+  `f64_round_to(x, decimals)`, `i64_gcd` and `i64_lcm` are provided functions with the
+  same result on every engine. See
+  [Numeric Functions](docs/NUMERIC-FUNCTIONS-V1.md#constants-roots-and-rounding) (#3025).
+- The help for `PI`, `Math.PI`, `math.pi`, `E`, `I64_MAX`, `INFINITY`, `NaN`, `round`,
+  `gcd`, `lcm`, `divmod`, `sign`, `isnan`, `is_even` and their kin prints the form.
+
 ## Provided functions never call a function of the file (2026-12-24)
 
 - A file with its own `f64_exp_sum` got another result from `f64_exp(2.0)`, and
@@ -94,6 +103,7 @@
 - `x.pow(y)` of two `f64` values is `x.powf(y)`.
 
 
+
 ## Hosted macOS CI capacity (2026-12-24)
 
 - Queue the 26 macOS release checks in seven groups per run. Release-tag CI
@@ -124,6 +134,7 @@
   and the older command profiles still abort.
 - The default Web package reports the same status, but releases nothing; discard
   the instance. The interpreter does not report it.
+
 
 
 
@@ -309,6 +320,7 @@
   lines, says which effects still need both, and states the rule for the
   value of `main`: printed as a last line with exit 0 only in a file whose
   one effect is `println`, the exit status otherwise (#3029).
+
 
 
 

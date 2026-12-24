@@ -331,6 +331,8 @@ mod string_operand_reads;
 mod wasm_read_windows;
 #[path = "language/wasm_text_memory.rs"]
 mod wasm_text_memory;
+#[path = "language/wasm_leaf_memory.rs"]
+mod wasm_leaf_memory;
 #[path = "language/wasm_vec_memory.rs"]
 mod wasm_vec_memory;
 #[path = "language/string_ordering.rs"]

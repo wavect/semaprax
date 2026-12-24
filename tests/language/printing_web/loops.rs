@@ -398,7 +398,7 @@ fn fmt_keeps_loop_headers_and_map_reads() {
         "for k in m {",
         "for x in m.values() {",
         "= m.get(\"b\");",
-        "= m.get(string_concat(\"b\", \"c\"));",
+        "= m.get(\"b\" + \"c\");",
         "m[\"b\"] * 2",
     ] {
         assert!(short.contains(form), "{form}\n{short}");
@@ -425,7 +425,7 @@ fn fmt_keeps_growing_pushes_and_loop_bodies_without_a_value() {
     for form in [
         "    names.push(\"a\");\n",
         "        v.push(n * 2);\n",
-        "{ names.push(string_from_i64(x)); }",
+        "            names.push(string_from_i64(x));\n",
     ] {
         assert!(short.contains(form), "{form}\n{short}");
     }

@@ -30,8 +30,24 @@ as `string_split` stays out of the file. The rows below show the write that a
 [semantic patch](SEMANTIC-PATCH-V2.md) hold, and `fmt` prints
 `println(…)` in its place. The same holds for a field of `string_format`
 such as `{:.2}` or `{:>6}` and for `string_from_f64(x)`: `fmt` keeps the
-field, and the text of the program has the block that computes it. In the sources of a Project `fmt <dir>` prints the
-text of the program, the only one a Project admits.
+field, and the text of the program has the block that computes it.
+
+`fmt` of a single file also keeps the small forms: `x += 1`, `a + b` for
+`string_concat`, `Some(x)`, `None`, `Ok(x)` and `Err(e)`, `v.len()`,
+`m.len()`, `m.get_or(k, 0)`, `m.insert(k, x)`, `[1, 2]`, `v[i]`,
+`if let P = x { … }`, `string_to_upper(s)` and `string_to_lower(s)`, and a
+name or a literal where the text of the program has `string_as_str(name)` or
+`str"…"`. It gives a block that holds a statement its own lines, and breaks a
+line of more than 100 characters at its blocks; an `if` or a `match` of plain
+values stays on one line. Each form is kept only where a parse of the result
+prints the text of the program byte for byte, so a `+` of numbers stays. What
+`fmt` prints depends on the program alone: two files of one program, and the
+text with everything, are printed alike. It still writes `permit`, `uses` and
+`@id`, `1..6` for `1..=5`, a function call for most methods, and the `if` and
+`else` that an early `return` means.
+
+In the sources of a Project `fmt <dir>` prints the text of the program, the
+only one a Project admits.
 
 ## In a function body
 

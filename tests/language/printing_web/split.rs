@@ -50,7 +50,9 @@ fn fmt_leaves_out_what_the_parser_provides_again() {
         short.contains("string_split(") && short.contains("string_lines("),
         "{short}"
     );
-    assert!(full.starts_with(short.as_str()), "{short}\n{full}");
+    // The file's own lines keep their small forms (`small_forms`).
+    assert!(short.contains("    let line = \"a,bb,,c\" + \"\";\n"), "{short}");
+    assert!(full.contains("let line = string_concat(\"a,bb,,c\", \"\");"), "{full}");
     assert_eq!(formatted(&short, path).unwrap(), short);
     assert_eq!(formatted(&full, path).unwrap(), short);
     assert_eq!(format::canonical(&parse(&short, path).unwrap()), full);

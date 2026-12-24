@@ -1,3 +1,14 @@
+## `fmt` keeps the small forms and lays out blocks (2026-12-24)
+
+- `semaprax fmt` of a single file prints `x += 1`, `a + b`, `Some(x)`, `Ok(x)`,
+  `v.len()`, `m.get_or(k, 0)`, `m.insert(k, x)`, `[1, 2]`, `v[i]`, `if let`,
+  `string_to_upper(s)` and plain names and literals where it printed the long
+  spelling, and gives a block of statements its own lines. The result depends
+  on the program alone. See [Source Spellings](docs/SOURCE-SPELLINGS-V1.md).
+- The parses that `fmt` spends on one file are bounded: 36 for the earlier
+  forms, 40 for the small forms, one for the lines, and two and one for each
+  provided function.
+
 ## `stdin_text()` and `arg_i64(i)` for command-line programs (#3036, 2026-12-24)
 
 - `stdin_text()` is all of standard input as a `string`, and `arg_i64(i)` an

@@ -6,7 +6,7 @@ use crate::lexer::TokenKind;
 use crate::vec_ops::{PUSH_NAME, SORT_NAME, SORT_OWNED_NAME};
 
 use super::super::casts::is_scalar;
-use super::super::text_spellings::lists;
+use super::super::text_spellings::{lists, statistics};
 use super::super::Parser;
 use super::{call, named};
 
@@ -51,7 +51,8 @@ impl Parser {
         Some(call(name, Vec::new(), values, span))
     }
 
-    /// `contains`, `index_of`, `sum` and `reverse` of a named vector whose
+    /// `contains`, `index_of`, `sum`, `reverse` and the methods of
+    /// `statistics`, such as `mean`, of a named vector whose
     /// element type the source spells. `v.reverse();` stays refused: only a
     /// compiler-owned function gives a vector back to its name.
     pub(super) fn list_method(
@@ -64,7 +65,9 @@ impl Parser {
         if !named(receiver)
             || !matches!(
                 (method, args.len()),
-                ("contains" | "index_of", 1) | ("sum" | "reverse", 0)
+                ("contains" | "index_of" | "quantile", 1)
+                    | ("sum" | "reverse" | "mean" | "median", 0)
+                    | ("variance" | "stddev" | "min" | "max", 0)
             )
         {
             return None;
@@ -74,6 +77,7 @@ impl Parser {
         let name = match method {
             "contains" | "index_of" => lists::index_of(&element)?,
             "sum" => lists::sum(&element)?,
+            _ if method != "reverse" => statistics::named(method, args.len(), &element)?,
             _ if self.is_whole_statement() => return None,
             _ if element == Type::String => lists::REVERSE_STRING,
             _ if is_scalar(&element) => {

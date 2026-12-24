@@ -187,8 +187,8 @@ their respective checked capabilities.
 
 The exact 256-line Orders Project returned `729` at C11 `-O0` and `-O2`
 after comparing all 484 canonical output bytes. Refusing that single
-`calloc(484, 1)` request in the same generated C aborted with the existing
-`owned byte buffer allocation failed` diagnostic and empty stdout. The
+`calloc(484, 1)` request in the same generated C aborted then, and ends now with
+`semaprax.allocation.v1` code 1, exit code 73 and empty stdout (#2993). The
 ordinary plan at `bytes_zeroed_bounded` has an authenticated operation
 failure for the semantic capacity check. The checked allocation projection
 is blocked independently by the nested codec's record and variant carrier
@@ -206,7 +206,7 @@ allocation returns `semaprax.allocation.v1` code 1, leaves the result cell
 untouched, releases the temporary Bytes, and permits report and lease close.
 
 ```sh
-cargo test --locked --offline --test project nested_orders_ordinary_native_output_bytes_refusal_is_fatal
+cargo test --locked --offline --test project nested_orders_ordinary_native_output_bytes_refusal_ends_with_a_status
 cargo test --locked --offline --lib selected_final_utf8_does_not_grant_checked_bytes_allocation_to_render_helper
 ```
 

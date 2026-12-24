@@ -200,6 +200,36 @@ authorize a support/publication claim.
 run only on `refs/tags/v*` and are not candidates for a branch rule. The `Docs`
 workflow adds `Build book` and, on `main` pushes only, `Deploy to GitHub Pages`.
 
+## macOS capacity and release retries
+
+In [v0.13.0 attempt 1](https://github.com/wavect/semaprax/actions/runs/51286567497/attempts/1)
+at `f3578ff6d`, GitHub cancelled 16 of 26 macOS blockers before a runner
+started a step. Each had a hosted runner acquisition error. Increasing step
+timeouts or retrying commands inside those jobs cannot recover that case.
+
+The 26 checks share seven [concurrency groups](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)
+per CI run. The long unit, history, live, integration-1 and integration-3
+shards use separate groups. Each group admits one job and keeps the others
+pending with `queue: max`. The default single pending slot would discard
+required checks. Linux and Windows legs have unique keys. The existing
+workflow-level policy still cancels superseded runs on the same ref.
+
+Seven is a starting point for balancing runner demand against elapsed time.
+When changing the split, compare time to a green gate and the number of jobs
+that never acquired runners across tag runs. Check each group's total runtime
+before adding another long shard to it. A quiet runner pool can finish an
+uncapped matrix sooner.
+
+After a failed `vX.Y.Z` tag push, `ci-runner-retry.yml` can request
+[failed jobs and their dependents](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs)
+on the original run after attempt 1 or 2. Only that recovery job receives
+`actions: write`. It reads the default branch's retry script and GitHub
+metadata. It requires the tag to resolve to the same commit, a failed
+aggregate check, skipped release steps and only unassigned macOS jobs with
+GitHub's runner acquisition error among unsuccessful blockers. A cancelled
+workflow, a started test that fails, or an unknown annotation stops recovery.
+Every release still needs the ordinary gate on the tag commit.
+
 ## The aggregate gate
 
 `.github/workflows/ci.yml` has 30 blocking jobs, many with matrix legs. Pinning

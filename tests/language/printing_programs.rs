@@ -201,12 +201,47 @@ fn fmt_keeps_the_lines_a_program_prints() {
     );
     let explicit = round_trips(&source);
     assert_eq!(explicit.matches("stdout_append(").count(), 7, "{explicit}");
-    let short = semaprax::formatted(&source, path).unwrap();
+    // The forms that `fmt` writes back show on the text with everything: the
+    // lines of a file stay as the file has them (`kept_lines`).
+    let short = semaprax::formatted(&explicit, path).unwrap();
     assert!(!short.contains("stdout_"), "{short}");
     assert_eq!(short.matches("println(").count(), 7, "{short}");
     assert!(short.contains("    println(t);\n"), "{short}");
     assert_eq!(semaprax::formatted(&short, path).unwrap(), short);
-    assert_eq!(semaprax::formatted(&explicit, path).unwrap(), short);
+    let kept = semaprax::formatted(&source, path).unwrap();
+    assert_eq!(format::canonical(&parse(&kept, path).unwrap()), explicit);
+    assert_eq!(semaprax::formatted(&kept, path).unwrap(), kept);
+    assert_eq!(format::canonical(&parse(&short, path).unwrap()), explicit);
+}
+
+/// `fmt` keeps the lines of the file where the text of the program spells a
+/// form out or joins lines (`kept_lines`), and lays out the rest.
+#[test]
+fn fmt_keeps_the_lines_of_the_file() {
+    let path = Path::new("printing.spx");
+    let source = "module app.main;\n\n@id(\"app.main\")\nfn main() -> i64\n{\n    \
+        let mut total = 0;\n    let found: Option<i64> = Some(4);\n    \
+        if let Some(x) = found {\n        total += x;\n    }\n    \
+        for i in 1..=3 {\n        total += i;\n    }\n    \
+        let name = if total > 5 {\n        \"big\"\n    } else {\n        \"small\"\n    };\n    \
+        println(name + \"!\");\n    total\n}\n";
+    let explicit = round_trips(source);
+    // The text with everything has a temporary, the authority and one line
+    // for the value of several.
+    for spelled in ["let _if1 = match found", "permit {", "if total > 5 { \"big\" } else"] {
+        assert!(explicit.contains(spelled), "{spelled}\n{explicit}");
+    }
+    assert_eq!(semaprax::formatted(source, path).unwrap(), source);
+    // Blanks are the formatter's on every line that says the same.
+    let untidy = source
+        .replace("    let mut total = 0;", "  let mut total=0;")
+        .replace("    total\n}", "total\n}");
+    assert_ne!(untidy, source);
+    assert_eq!(semaprax::formatted(&untidy, path).unwrap(), source);
+    // The text with everything keeps what it has, and `println` for the block.
+    let short = semaprax::formatted(&explicit, path).unwrap();
+    assert!(short.contains("let _if1 = match found"), "{short}");
+    assert!(short.contains("    println(string_concat(name, \"!\"));\n"), "{short}");
     assert_eq!(format::canonical(&parse(&short, path).unwrap()), explicit);
 }
 
@@ -222,7 +257,9 @@ fn fmt_keeps_format_fields() {
     );
     let explicit = round_trips(&source);
     assert!(explicit.contains("f64_floor("), "{explicit}");
-    let short = semaprax::formatted(&source, path).unwrap();
+    // The forms that `fmt` writes back show on the text with everything: the
+    // lines of a file stay as the file has them (`kept_lines`).
+    let short = semaprax::formatted(&explicit, path).unwrap();
     for kept in [
         "string_format(\"{:.2}|{:>6}|{:05}|{}\", 19.987, n, 7, n)",
         "string_format(\"{:<8}|{:.3}\", \"left\", pi)",
@@ -232,7 +269,9 @@ fn fmt_keeps_format_fields() {
     }
     assert!(!short.contains("f64_floor("), "{short}");
     assert_eq!(semaprax::formatted(&short, path).unwrap(), short);
-    assert_eq!(semaprax::formatted(&explicit, path).unwrap(), short);
+    let kept = semaprax::formatted(&source, path).unwrap();
+    assert_eq!(format::canonical(&parse(&kept, path).unwrap()), explicit);
+    assert_eq!(semaprax::formatted(&kept, path).unwrap(), kept);
     assert_eq!(format::canonical(&parse(&short, path).unwrap()), explicit);
 }
 

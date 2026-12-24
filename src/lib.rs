@@ -633,13 +633,15 @@ pub fn parse_canonical(
 }
 
 /// The text `semaprax fmt` prints: [`parse_canonical`] with the identity of a
-/// `main` that leaves it out, and without the functions that the parser
-/// provides again (`docs/TEXT-TOOLKIT-V1.md`).
+/// `main` that leaves it out, without the functions that the parser
+/// provides again (`docs/TEXT-TOOLKIT-V1.md`), and with the lines of `source`
+/// where the text of the program would be longer
+/// (`docs/SOURCE-SPELLINGS-V1.md`).
 pub fn formatted(source: &str, path: impl AsRef<Path>) -> Result<String, Diagnostic> {
     let path = path.as_ref();
     let (program, comments, full) = written(source, path)?;
     let again = |text: &str| written(text, path).ok().map(|(_, _, full)| full);
-    Ok(parser::file_defaults::left_out(&program, &comments, full, again))
+    Ok(parser::file_defaults::left_out(source, &program, &comments, full, again))
 }
 
 /// The text `semaprax fmt` prints for a source of a Project: [`formatted`]

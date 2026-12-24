@@ -383,7 +383,9 @@ fn fmt_keeps_loop_headers_and_map_reads() {
          println(string_from_i64(m[\"b\"] * 2));\n    0",
     );
     let full = format::canonical(&parse(&source, path).unwrap());
-    let short = formatted(&source, path).unwrap();
+    // The forms that `fmt` writes back show on the text with everything: the
+    // lines of a file stay as the file has them (`kept_lines`).
+    let short = formatted(&full, path).unwrap();
     for form in [
         "for (i, x) in v.enumerate() {",
         "for (_, x) in v.enumerate() {",
@@ -406,7 +408,9 @@ fn fmt_keeps_loop_headers_and_map_reads() {
     assert!(!short.contains("while "), "{short}");
     assert!(!short.contains("map_has"), "{short}");
     assert_eq!(formatted(&short, path).unwrap(), short);
-    assert_eq!(formatted(&full, path).unwrap(), short);
+    let kept = formatted(&source, path).unwrap();
+    assert_eq!(format::canonical(&parse(&kept, path).unwrap()), full);
+    assert_eq!(formatted(&kept, path).unwrap(), kept);
     assert_eq!(format::canonical(&parse(&short, path).unwrap()), full);
 }
 
@@ -421,7 +425,9 @@ fn fmt_keeps_growing_pushes_and_loop_bodies_without_a_value() {
         for x in v {\n        if x > 0 { names.push(string_from_i64(x)); }\n    }\n    \
         println(string_from_i64(i64_from_usize(names.len())));\n    0\n}\n";
     let full = format::canonical(&parse(source, path).unwrap());
-    let short = formatted(source, path).unwrap();
+    // The forms that `fmt` writes back show on the text with everything: the
+    // lines of a file stay as the file has them (`kept_lines`).
+    let short = formatted(&full, path).unwrap();
     for form in [
         "    names.push(\"a\");\n",
         "        v.push(n * 2);\n",
@@ -435,6 +441,8 @@ fn fmt_keeps_growing_pushes_and_loop_bodies_without_a_value() {
     assert!(!short.contains("vec_reserve"), "{short}");
     assert!(!short.contains("\n        0\n    }\n"), "{short}");
     assert_eq!(formatted(&short, path).unwrap(), short);
-    assert_eq!(formatted(&full, path).unwrap(), short);
+    let kept = formatted(source, path).unwrap();
+    assert_eq!(format::canonical(&parse(&kept, path).unwrap()), full);
+    assert_eq!(formatted(&kept, path).unwrap(), kept);
     assert_eq!(format::canonical(&parse(&short, path).unwrap()), full);
 }

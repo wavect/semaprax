@@ -16,22 +16,40 @@
 //! so are loop headers and map reads (`short_forms`), the fields of
 //! `string_format` (`printed_fields`), `v.push(x);` and loop bodies without a
 //! value (`grown`).
+//! What none of them writes back stays as the file has it (`kept_lines`).
 
 use crate::ast::Program;
 use crate::lexer::Comments;
 
 /// `full`, the text of `program` with every function and every write, as the
 /// shortest text that is read as the same program: without each provided
-/// function that the parser brings in again, and with `println`, loop headers
-/// and map reads where the text spells one. `written` is the text with
-/// everything of a source, `None` when that source does not parse.
+/// function that the parser brings in again, with `println`, loop headers
+/// and map reads where the text spells one, and with the lines of `source`,
+/// the file, where the text is longer (`kept_lines`). `written` is the text
+/// with everything of a source, `None` when that source does not parse.
+///
+/// The parses of one file are bounded: two and one for each provided function
+/// that the file writes (`without_provided`), 36 for the forms (`shortest`)
+/// and `kept_lines::PARSES` for the lines of the file. A file that spells
+/// nothing short takes none, and one whose forms all fit takes two.
 pub(crate) fn left_out(
+    source: &str,
     program: &Program,
     comments: &Comments,
     full: String,
     written: impl Fn(&str) -> Option<String>,
 ) -> String {
     let (short, explicit) = without_provided(program, comments, full, &written);
+    let fits = |candidate: &str| written(candidate).as_deref() == Some(explicit.as_str());
+    let short = shortest(short, &fits);
+    // Last, the lines of the file where the text is still longer.
+    super::kept_lines::spelled(source, &short, &explicit, fits).unwrap_or(short)
+}
+
+/// `short` with the forms that the modules here write back: the first of at
+/// most 36 texts (two starts, six forms of each, three spellings of the
+/// lines) that `fits`.
+fn shortest(short: String, fits: &impl Fn(&str) -> bool) -> String {
     // The loops and map reads first, as a line may print one. Then the lines,
     // with `println(name)` for a copied name before the copy spelled.
     // Before both, the fields of `string_format`: a text with them written
@@ -59,7 +77,7 @@ pub(crate) fn left_out(
             if candidate == short || tried.contains(&candidate) {
                 continue;
             }
-            if written(&candidate).as_deref() == Some(explicit.as_str()) {
+            if fits(&candidate) {
                 return candidate;
             }
             tried.push(candidate);

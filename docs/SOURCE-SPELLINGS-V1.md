@@ -30,8 +30,25 @@ as `string_split` stays out of the file. The rows below show the write that a
 [semantic patch](SEMANTIC-PATCH-V2.md) hold, and `fmt` prints
 `println(…)` in its place. The same holds for a field of `string_format`
 such as `{:.2}` or `{:>6}` and for `string_from_f64(x)`: `fmt` keeps the
-field, and the text of the program has the block that computes it. In the sources of a Project `fmt <dir>` prints the
-text of the program, the only one a Project admits.
+field, and the text of the program has the block that computes it.
+
+What `fmt` does not write back stays as the file has it. Where the lines of
+the file and the text of the program differ in more than blanks, `fmt` prints
+the lines of the file: `total += n;`, `if let Some(x) = found {`, `1..=5`,
+`[1, 2]`, `v.len()`, `a + b` and an early `return` stay, no `_if1` temporary
+appears, and a value that the file writes on several lines keeps its lines.
+A file that prints is not given the `permit` and `uses` lines that the parser
+reads into it. `fmt` still sets the blanks: a line that differs in blanks
+alone is laid out, and kept lines move together to where the text's first
+line of that place begins. Its
+own form wins where it is the shorter one, so `println(x)` replaces a block
+that a file spells out. Every kept line is checked: the result is printed
+only when it is read as the same program, and `fmt` of it prints it again.
+The blanks inside a kept line are the author's. Lines with a `//` comment are
+not kept: `fmt` places comments, and prints the text of the program there.
+
+In the sources of a Project `fmt <dir>` prints the text of the program, the
+only one a Project admits.
 
 ## In a function body
 

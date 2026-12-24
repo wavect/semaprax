@@ -59,8 +59,10 @@ The rewrite of `println` grants nothing: the call it means needs the effect.
 
 ### A file that prints needs no declaration
 
-A file may leave the two output effects out. The parser writes them, and `fmt`
-prints the explicit form, so canonical text always shows the authority:
+A file may leave the two output effects out. The parser writes them, so the
+text of the program, which `fmt` prints for a Project, always shows the
+authority. `fmt` of a single file leaves the file without them
+([Source Spellings](SOURCE-SPELLINGS-V1.md)):
 
 ```text
 module app.hello;                 module app.hello;

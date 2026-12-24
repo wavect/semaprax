@@ -694,7 +694,7 @@ fn main() -> i64
 - `stdout_write(slice)` needs both `permit { process.stdout.write }` and
   `uses { process.stdout.write }` and returns the `usize` byte count.
 - `println(text)` ([Println](PRINTLN-V1.md)) writes a line with the permit
-  and effect of `stdout_write`; a file may omit both, `fmt` adds them.
+  and effect of `stdout_write`; a file may omit both.
   Repeats, also in loops, to 65,536 bytes a run; a failed run writes
   nothing. Web too.
 - `run` interprets `main`; `--native` selects C11. `--json`,

@@ -223,10 +223,13 @@ fn fmt_leaves_every_provided_function_out() {
     ] {
         let source = format!("module test.p;\n\n@id(\"main\")\nfn main() -> i64\n{{\n{lines}\n}}\n");
         let full = canonical(&source);
-        let short = formatted(&source, path).unwrap();
+        // The text with everything shows what `fmt` leaves out (`kept_lines`).
+        let short = formatted(&full, path).unwrap();
         assert_eq!(short.matches("\nfn ").count(), 1, "{short}");
         assert!(full.matches("\nfn ").count() > 2, "{full}");
-        assert_eq!(formatted(&full, path).unwrap(), short);
+        let kept = formatted(&source, path).unwrap();
+        assert_eq!(format::canonical(&parse(&kept, path).unwrap()), full);
+        assert_eq!(formatted(&kept, path).unwrap(), kept);
         assert_eq!(format::canonical(&parse(&short, path).unwrap()), full);
     }
 }

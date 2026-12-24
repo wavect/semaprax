@@ -1,3 +1,15 @@
+## `fmt` keeps the lines of the file (2026-12-24)
+
+- `semaprax fmt` of a single file no longer rewrites a short form that it
+  cannot write back: `x += 1`, `if let`, `1..=5`, `[1, 2]`, `v.len()`, `a + b`,
+  `Some(x)`, an early `return` and a value on several lines stay as written,
+  and no `_if1` temporary or joined line appears. A file that prints is no
+  longer given `permit` and `uses` lines. Blanks are still laid out. `fmt` of
+  the text with everything prints what it printed before. See
+  [Source Spellings](docs/SOURCE-SPELLINGS-V1.md).
+- The parses that `fmt` spends on one file are bounded: 36 for its own forms,
+  24 for the lines of the file, two and one for each provided function.
+
 ## Hosted macOS CI capacity (2026-12-24)
 
 - Queue the 26 macOS release checks in seven groups per run. Release-tag CI

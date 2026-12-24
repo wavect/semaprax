@@ -44,7 +44,9 @@ fn fmt_leaves_out_what_the_parser_provides_again() {
     let path = Path::new("split.spx");
     let source = printing(BODY);
     let full = canonical(&source);
-    let short = formatted(&source, path).unwrap();
+    // The forms that `fmt` writes back show on the text with everything: the
+    // lines of a file stay as the file has them (`kept_lines`).
+    let short = formatted(&full, path).unwrap();
     assert!(!short.contains("fn string_"), "{short}");
     assert!(
         short.contains("string_split(") && short.contains("string_lines("),
@@ -52,7 +54,9 @@ fn fmt_leaves_out_what_the_parser_provides_again() {
     );
     assert!(full.starts_with(short.as_str()), "{short}\n{full}");
     assert_eq!(formatted(&short, path).unwrap(), short);
-    assert_eq!(formatted(&full, path).unwrap(), short);
+    let kept = formatted(&source, path).unwrap();
+    assert_eq!(format::canonical(&parse(&kept, path).unwrap()), full);
+    assert_eq!(formatted(&kept, path).unwrap(), kept);
     assert_eq!(format::canonical(&parse(&short, path).unwrap()), full);
     prints(&short, 0, "[a][bb][][c]\n4<first><second><><last>\n2\n");
 

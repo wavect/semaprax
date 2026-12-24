@@ -112,14 +112,11 @@ fn diagnostic_edits_follow_effects_and_hold_back_permits() {
     const PERMIT: &str = "permit { clock.read }\n\n";
     const USES: &str = "\n    uses { clock.read }\n";
     let root = fixture();
-    // The caller of the repaired function needs the effect too.
-    let before = clock(PERMIT, " ", " ");
-    let found = rows(&root, &before);
-    assert_eq!(found[0]["code"], "SPX-E102");
-    assert_eq!(found[0]["fix"]["review"], Value::Null);
-    assert_eq!(
-        rebuild(&before, &found[0]["fix"]),
-        clock(PERMIT, USES, USES)
+    // The parser writes the `uses` lines that the permit covers (#3036).
+    let found = rows(&root, &clock(PERMIT, " ", " "));
+    assert!(
+        found.iter().all(|row| row["severity"] != "error"),
+        "{found:?}"
     );
 
     // An existing set is extended in place.

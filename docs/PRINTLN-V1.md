@@ -115,7 +115,7 @@ The rule, in `src/parser/implied_output.rs`:
   of `stdout_write`, `stdout_append`, `stderr_write` or `stderr_append` brings
   its effect; `println` and `eprintln` are such calls. Arguments, the
   environment, files, the network, standard input and the clock stay declared
-  by hand.
+  by hand, [once in the `permit`](#a-permit-once).
 - A function gains the effect in its `uses` when it makes such a call, or
   calls by name a function of the file that needs the effect. This reaches
   every caller up to `main`, as `SPX-E102` demands.
@@ -145,9 +145,31 @@ it lists. Adding the two lines by hand is not enough where the module spells
 calls the printing function keeps `SPX-E102` and `SPX-E101`, whose help shows
 the two lines for that module.
 
-For any other effect, the ordinary `SPX-E101` and `SPX-E102` help shows the
-exact line to add, or the exact replacement when the file already has a
-`permit` or `uses` set.
+### A permit once
+
+Every other effect needs the `permit` that the author writes. That line states
+the authority of the file, and nothing adds to it. A function without a `uses`
+line gains the permitted effects that its calls need, by the same rule through
+every caller up to `main`, and `fmt` prints the lines:
+
+```text
+permit { process.args.read }      permit { process.args.read }
+
+fn main() -> i64                  fn main() -> i64
+{                                     uses { process.args.read }
+    i64_from_usize(args_len())    {
+}                                     i64_from_usize(args_len())
+                                  }
+```
+
+- An effect that the `permit` does not name stays `SPX-E102`.
+- A `uses` line written by hand is a narrower promise. It is not widened, except
+  by the two output effects, and a call beyond it is `SPX-E102`.
+- Each such file was refused before with `SPX-E102`, so no accepted program
+  changes. A Project carries the printed form, as above.
+
+The `SPX-E101` and `SPX-E102` help shows the exact line to add, or the exact
+replacement when the file already has a `permit` or `uses` set.
 
 ## The result
 

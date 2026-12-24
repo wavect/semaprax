@@ -1,5 +1,10 @@
 ## Shorter first programs (#3036, 2026-12-24)
 
+- A single file states an effect once, in `permit { process.args.read }`. A
+  function without a `uses` line gains the permitted effects that its calls need,
+  and `fmt` prints the lines. A `uses` written by hand is not widened, and
+  nothing is permitted that the file does not name
+  ([rule](docs/PRINTLN-V1.md#a-permit-once)).
 - The language skill says what a single file may leave out: the `module` line,
   the `@id` of a function and the type of a `let`, and what `fmt` writes.
 

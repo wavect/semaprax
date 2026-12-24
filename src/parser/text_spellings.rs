@@ -43,6 +43,7 @@ mod printed_lines;
 pub(super) mod replace;
 mod short_forms;
 pub(super) mod split;
+mod transcendental;
 
 const EPRINTLN: &str = "eprintln";
 const UPPER: &str = "string_to_upper";

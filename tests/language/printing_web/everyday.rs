@@ -45,8 +45,8 @@ fn codes(source: &str) -> Vec<String> {
 fn ascii_case_prints_the_same_bytes_on_every_engine() {
     let source = printing(
         "    let name = \"héllo, World 42 [z]{a}\";\n    println(string_to_upper(name));\n    \
-         println(string_to_lower(name));\n    let left = \"ÀB@[`{\";\n    let right = \"az`{\" + \"y\";\n    \
-         let edges = string_to_lower(left) + \"|\" + string_to_upper(right);\n    println(edges);\n    println(name);\n    0",
+         println(string_to_lower(name));\n    let edges = string_to_lower(\"ÀB@[`{\") + \"|\" + \
+         string_to_upper(\"az`{\" + \"y\");\n    println(edges);\n    println(name);\n    0",
     );
     let text = canonical(&source);
     assert!(!text.contains("string_to_"), "{text}");
@@ -271,4 +271,17 @@ fn an_unspelled_argument_keeps_its_refusal_with_help() {
     assert_eq!(error.code, "SPX-P106");
     let shown = error.help.clone().unwrap_or_default();
     assert!(shown.contains("vec_cell<Vec<T>>"), "{shown}");
+}
+
+#[test]
+fn a_local_before_a_block_remains_visible_only_in_its_enclosing_scope() {
+    let source = printing(
+        r#"    let text = "a";
+    { 0 };
+    { for c in text { 0 } 0 };
+    0"#,
+    );
+    canonical(&source);
+    let hidden = source.replace("let text = \"a\";", "{ let text = \"a\"; 0 };");
+    assert!(codes(&hidden).iter().any(|code| code == "SPX-T202"));
 }

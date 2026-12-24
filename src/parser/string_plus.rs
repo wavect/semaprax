@@ -379,7 +379,9 @@ impl Parser {
         if let Some(ty) = ty {
             let scope = Scope {
                 from: self.cursor,
-                until: self.strings.closes[self.cursor],
+                // Locals and tuple bindings have consumed their semicolon.
+                // The next token can open a sibling block with a shorter scope.
+                until: self.strings.closing(self.cursor - 1),
                 ty,
                 owned: true,
             };

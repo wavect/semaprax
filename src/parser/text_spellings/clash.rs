@@ -126,6 +126,20 @@ mod tests {
         }
     }
 
+    /// Several rows of `functions` may name one function, as the methods of
+    /// `string_replace` do.
+    #[test]
+    fn a_file_gets_each_function_once() {
+        for (name, _, _) in functions() {
+            let source = format!(
+                "module once.file;\n\n@id(\"once.main\")\nfn main() -> i64\n{{\n    let x = {name}();\n    0\n}}\n"
+            );
+            let program = crate::parse(&source, "once.spx").unwrap();
+            let held = |function: &&crate::ast::Function| function.name == name;
+            assert_eq!(program.functions.iter().filter(held).count(), 1, "{name}");
+        }
+    }
+
     #[test]
     fn a_call_is_a_whole_name() {
         assert!(calls("x + f64_exp(y)", "f64_exp"));

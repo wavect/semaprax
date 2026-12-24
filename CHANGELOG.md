@@ -19,6 +19,12 @@
 - `test --against --only` read a renamed function as a change of every module that
   imports it.
 
+## Replace and character classes again (2026-12-24)
+
+- A file that calls `string_replace`, `text.replace(a, b)` or a character class such
+  as `c.is_digit()` was refused with `SPX-S101` "duplicate function" since the change
+  "Provided functions never call a function of the file" of the same day.
+
 ## Constants, roots, rounding and divisors (2026-12-24)
 
 - `f64_pi()`, `f64_e()`, `f64_degrees`, `f64_radians`, `f64_hypot`, `f64_cbrt`,
@@ -104,6 +110,7 @@
 
 
 
+
 ## Hosted macOS CI capacity (2026-12-24)
 
 - Queue the 26 macOS release checks in seven groups per run. Release-tag CI
@@ -134,6 +141,7 @@
   and the older command profiles still abort.
 - The default Web package reports the same status, but releases nothing; discard
   the instance. The interpreter does not report it.
+
 
 
 
@@ -208,7 +216,6 @@
   the bound form, as a Copy variant guard already was.
 - A program with a consuming guard is refused now.
 
-
 ## Skill corrections from the sixth probe (2026-12-24)
 
 - The language skill says that an element of a `Vec<string>` is a `str` and
@@ -279,7 +286,6 @@
   stopped with `SPX-F105`.
 
 
-
 ## A Project names the lines for a module that prints undeclared (2026-12-24)
 
 - A Project module that writes output and leaves `process.stdout.write` or
@@ -320,6 +326,7 @@
   lines, says which effects still need both, and states the rule for the
   value of `main`: printed as a last line with exit 0 only in a file whose
   one effect is `println`, the exit status otherwise (#3029).
+
 
 
 

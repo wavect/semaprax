@@ -205,7 +205,10 @@ fn main() -> i64 { let decreases = sum(3); decreases }
     let path = temp_source::write_temp(written);
     let run = |arguments: &[&str]| {
         let mut command = Command::new(env!("CARGO_BIN_EXE_semaprax"));
-        let output = command.arg(arguments[0]).arg(&path).args(&arguments[1..]);
+        let output = command
+            .arg(arguments[0])
+            .arg(path.as_os_str())
+            .args(&arguments[1..]);
         output.output().unwrap()
     };
     let output = run(&["run"]);

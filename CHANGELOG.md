@@ -1,3 +1,20 @@
+## A Project names the lines for a module that prints undeclared (2026-12-24)
+
+- A Project module that writes output and leaves `process.stdout.write` or
+  `process.stderr.write` out is still refused with `SPX-G170`, because a
+  Project admits the written form only (#3029). Its help no longer says only
+  "canonicalize": it names `semaprax fmt <project-directory-or-manifest>` and
+  what that writes, the `permit` line at module level and the `uses` line of
+  each function named. Code, message and every other `SPX-G170` are unchanged
+  (`src/project/source_hint.rs`).
+- Tests and scripts that pinned `SPX-E102` for a missing output effect in a
+  single file now use an effect that is not implied:
+  `tests/http_app_routing.rs` (handler without `uses`, now `args_len`) and
+  the row for it in `docs/HTTP-APPLICATION-ROUTING-V1.md`;
+  `scripts/surface_audit/audit.py` records the case as accepted
+  (`stdout_implied_use`). The captured run `scripts/surface_audit/local.json`
+  is a record of an earlier compiler and is left as it is.
+
 ## A file that prints needs no `permit` and `uses` (2026-12-24)
 
 - A file may leave out `process.stdout.write` and `process.stderr.write`

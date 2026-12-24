@@ -1,3 +1,9 @@
+## A plain loop no longer blocks native builds of renewed vectors (2026-12-24)
+
+- A function with a plain `while` and a push on the older of two vectors behind
+  it was refused with `SPX-B104` by the native backend only. It builds now; each
+  exit releases in the order of the plan.
+
 ## Bytes, maps and sets without memory end with a status (2026-12-23)
 
 - A native program ends with `semaprax.allocation.v1` code 1, after it releases

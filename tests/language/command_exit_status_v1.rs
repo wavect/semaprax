@@ -312,9 +312,12 @@ const STDIN: &str = "module repro.stdin;\n\npermit { process.args.read, process.
 #[test]
 fn a_single_file_reads_standard_input_on_every_engine() {
     let refusal =
-        "SEMAPRAX single-file command: stdin and arguments must be at most 65536 bytes together\n";
+        "SEMAPRAX single-file command: stdin and arguments must be at most 16777216 bytes together\n";
+    assert_eq!(refusal.trim_end(), semaprax::source_command::STDIN_REFUSAL);
     let program = Program::new(STDIN);
-    let full = vec![b'x'; 65_536];
+    // The single-file profile's own limit (#3036), not the 65,536 bytes of
+    // the Project command profiles. NOT RUN where it was written.
+    let full = vec![b'x'; semaprax::source_command::INPUT_BYTES];
     for &native in engines() {
         assert_eq!(
             program.run(native, &[], b"hello\n"),
@@ -328,10 +331,10 @@ fn a_single_file_reads_standard_input_on_every_engine() {
         );
         assert_eq!(
             program.run(native, &[], &full),
-            (0, "65536\n".to_owned(), String::new()),
+            (0, "16777216\n".to_owned(), String::new()),
             "native={native}"
         );
-        // Arguments and standard input share the 65,536 bytes.
+        // Arguments and standard input share the 16,777,216 bytes.
         let over = [&full[..], &b"y"[..]].concat();
         for (arguments, bytes) in [(&["--", "a"][..], &full[..]), (&[][..], &over[..])] {
             assert_eq!(

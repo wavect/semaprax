@@ -1,3 +1,20 @@
+## A single file reads and writes 16 MiB (#3036, 2026-12-24)
+
+- `semaprax run <file>` and a natively built single file have their own
+  limits: arguments and standard input 16,777,216 bytes together, stdout and
+  stderr 16,777,216 bytes together. They were the 65,536 bytes of the Project
+  command profiles, which keep them, as do the Web package and `semaprax
+  test`.
+- The refusals name the limit: `stdin and arguments must be at most 16777216
+  bytes together` (status 2), and `one run may write at most 16777216 bytes
+  to stdout and stderr together` (status 1, nothing published).
+- Native programs stage both channels and the input in static buffers of that
+  size. The standard input of a single file no longer counts against the
+  2 MiB of owned bytes on the interpreter.
+- `run --json` is unchanged: the envelope with both channels is bounded by
+  `--max-bytes` and refused whole with `SPX-F104` when it is over.
+  `docs/TEXT-TOOLKIT-V1.md`, "Limits of one run", states what fits.
+
 ## `file_status(path)`: a file that cannot be read is a value (#3036, 2026-12-24)
 
 - `file_status(path: borrow str) -> i64` under the existing `fs.read` answers

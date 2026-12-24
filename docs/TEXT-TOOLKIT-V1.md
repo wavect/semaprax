@@ -337,11 +337,12 @@ arguments, prints the value of `main` after its output and exits with 0
 - `semaprax run <file> [--native] -- <arg>...` passes the arguments after
   `--` to `args_len()` and `arg_utf8(i)`. A built program
   (`semaprax build <file> --target native`) receives its own argv. At most 16
-  arguments of strict UTF-8, 65,536 bytes in total.
+  arguments of strict UTF-8, within the [input limit](#limits-of-one-run).
 - `stdout_write` and `stderr_write` stage at most one write per channel and
   path. A program that [repeats them](PRINTLN-V1.md#repeated-writes) uses
-  `stdout_append` and `stderr_append`, with 65,536 bytes for both channels
-  together. Both are published, stderr first, only after `main` returns and its
+  `stdout_append` and `stderr_append`, within the
+  [output limit](#limits-of-one-run) for both channels together. Both are
+  published, stderr first, only after `main` returns and its
   cleanup settles.
 - `main`'s `i64` result is the process exit status and is not printed. It
   must be in `0..=255`; anything else is reported (`SPX-F116` on the
@@ -444,6 +445,39 @@ in one call.
   the first half of its `file_read_text`. Core Wasm and the browser refuse a
   program that calls it (`SPX-W116`).
 
+### Limits of one run
+
+A single file has its own input and output limits. They are not the 65,536
+bytes of the Project command profiles, which stay as they are.
+
+| What | Limit | Over it |
+| --- | --- | --- |
+| Arguments and standard input together | 16,777,216 bytes, 16 arguments | status 2 before `main` runs; the refusal names the limit |
+| Stdout and stderr together | 16,777,216 bytes | `semaprax.command-output.v1` code 1: status 1, nothing published, and `error: one run may write at most 16777216 bytes to stdout and stderr together` |
+| One file of `file_read_text` | 1,048,576 bytes, 64 file operations a run | `semaprax.filesystem.v1` code 4 |
+
+- The limits hold on the reference interpreter and in native C11. A native
+  program holds its two output channels and its standard input in static
+  buffers of that size; the pages it does not write are never touched.
+- The Web package keeps 65,536 bytes of output
+  ([Println](PRINTLN-V1.md#engines)): the same program that prints more
+  publishes with `semaprax run` and fails in the browser.
+- `semaprax test` answers a test from its declared inputs and keeps 65,536
+  bytes for both.
+- The standard input of a single file is one `Bytes` value of up to the input
+  limit. It is no part of the 2 MiB of owned bytes that the program's own
+  copies share.
+- `semaprax run --json` prints one envelope
+  (`semaprax.single-file-command.v1`) that holds both channels as arrays of
+  byte values, two to four bytes of JSON for each byte written. The envelope
+  is bounded by `--max-bytes`, 65,536 by default and at most 16,777,216. An
+  envelope over it is refused whole with `SPX-F104`; nothing is truncated. A
+  transcript of about 16 KiB fits the default and one of about 4 MiB the
+  largest budget. Without `--json`, `--max-bytes` does not bound what the
+  program writes.
+- The list limit and the interpreter's step budget are separate: a long
+  input that is split into lines meets them first.
+
 ### Exit status and the value of `main`
 
 This is the rule for `semaprax run <file>` on the interpreter and with
@@ -488,9 +522,10 @@ printf 'hello\n' | semaprax run count.spx
 printf 'hello\n' | semaprax run count.spx --native
 ```
 
-- Standard input is read whole before `main` starts. It shares 65,536 bytes
-  with the arguments; a longer input is refused with status 2 before the
-  program runs.
+- Standard input is read whole before `main` starts. It shares 16,777,216
+  bytes with the arguments ([limits](#limits-of-one-run)); a longer input is
+  refused with status 2 before the program runs, with `SEMAPRAX single-file
+  command: stdin and arguments must be at most 16777216 bytes together`.
 - One path calls `stdin_read` at most once (`SPX-T267`).
 - `println` may repeat, also in loops, as in any
   [printing program](PRINTLN-V1.md#repeated-writes).

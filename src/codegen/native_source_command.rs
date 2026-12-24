@@ -27,7 +27,53 @@ pub fn emit_c_with_source_command(program: &Program) -> Result<String, Diagnosti
     let labels = super::contract_labels(program, &resolved);
     let profile = super::NativeOutputProfile::SourceCommand;
     let source = super::emit_hir_c_with_labels(&resolved, &labels, profile, None)?;
+    let source = single_file_limits(source)?;
     super::native_clock::attach(&resolved, source)
+}
+
+/// Give one emitted single-file program the profile's own input and output
+/// limits (`source_command::INPUT_BYTES` and `OUTPUT_BYTES`). The runtime and
+/// the adapter are those of the Project source command, which keeps the shared
+/// 65,536 bytes and its exact bytes: only this route rewrites the two capacity
+/// definitions and the three sentences that state a limit. The definitions and
+/// the failure table stand in the runtime, ahead of any text of the program,
+/// and the argument refusal in the adapter, after all of it, so a program that
+/// prints the same words keeps them. The buffers the definitions size are
+/// static: the staging state and the stdin snapshot of `main`.
+fn single_file_limits(source: String) -> Result<String, Diagnostic> {
+    const SHARED_INPUT: &str = "#define SPX_COMMAND_INPUT_CAPACITY_V1 UINT64_C(65536)\n";
+    const SHARED_OUTPUT: &str = "#define SPX_COMMAND_OUTPUT_CAPACITY_V1 UINT64_C(65536)\n";
+    const SHARED_MEANING: &str =
+        "\"one run may write at most 65536 bytes to stdout and stderr together\"";
+    const SHARED_ARGUMENTS: &str =
+        "\"SEMAPRAX single-file command arguments must be UTF-8 and at most 65536 bytes\\n\"";
+    let missing =
+        || super::backend_error("single-file command runtime has no shared limit to replace");
+    let input = format!(
+        "#define SPX_COMMAND_INPUT_CAPACITY_V1 UINT64_C({})\n",
+        crate::source_command::INPUT_BYTES
+    );
+    let output = format!(
+        "#define SPX_COMMAND_OUTPUT_CAPACITY_V1 UINT64_C({})\n",
+        crate::source_command::OUTPUT_BYTES
+    );
+    if !source.contains(SHARED_INPUT) || !source.contains(SHARED_OUTPUT) {
+        return Err(missing());
+    }
+    let mut source = source
+        .replacen(SHARED_INPUT, &input, 1)
+        .replacen(SHARED_OUTPUT, &output, 1)
+        .replacen(
+            SHARED_MEANING,
+            &format!("\"{}\"", crate::source_command::OUTPUT_MEANING),
+            1,
+        );
+    // A program that only prints has no argument loop and no such refusal.
+    if let Some(at) = source.rfind(SHARED_ARGUMENTS) {
+        let own = format!("\"{}\\n\"", crate::source_command::ARGUMENTS_REFUSAL);
+        source.replace_range(at..at + SHARED_ARGUMENTS.len(), &own);
+    }
+    Ok(source)
 }
 
 /// Emit the argument, two-channel output, and file-text runtime.

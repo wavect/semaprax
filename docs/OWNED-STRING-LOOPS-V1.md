@@ -119,9 +119,9 @@ body-exit liveness to equal loop-entry liveness.
 | Backend | Behavior |
 | --- | --- |
 | Reference interpreter (`run`) | Executes; Rust ownership releases each value. |
-| Native C11 (`run --native`, `build --target native`) | The append applies the plan's transfer into the binding slot; the operand read moves the carrier without `spx_string_clone`. Every String temporary of a body statement, including one with no String binding (`total = total + string_len("ab");`), settles at the end of its iteration. |
+| Native C11 (`run --native`, `build --target native`) | The append applies the plan's transfer into the binding slot; the operand read moves the carrier without `spx_string_clone`. Every String temporary of a body statement, including one with no String binding (`total = total + string_len("ab");`), settles at the end of its iteration. In the ordinary profiles the append writes into the moved owner while its allocation has room and otherwise moves it to an allocation of the next power of two, so building a text costs time in proportion to its length. [Native contents](NATIVE-STRING-CONTENTS-V1.md#appending-in-place) owns the representation. |
 | Core Wasm, `--profile internal-strings-v1` | The operand moves its carrier into the call epoch; the trusted runtime settles its arena after every call, so a leaked or twice-released owner poisons the instance. Numeric text (`string_from_i64`) stays outside this profile (`SPX-W116`), as before. |
-| Legacy scalar Web/Wasm packages | Unchanged; they still refuse String programs (`SPX-W116`). |
+| Default Web package | The carrier moves into the call; the package lowers a String program like one with aggregates. |
 
 The ordinary scalar interpreter profile refuses user functions with `string`
 signatures (`SPX-F102`); `run` can select the internal String profile for

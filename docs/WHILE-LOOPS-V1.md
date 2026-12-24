@@ -22,9 +22,8 @@ and `unsafe` boundaries. It produces no value; statements never do.
 ## Syntax and canonical form
 
 The condition excludes record literals exactly like `if` conditions. The body
-is an ordinary block, and because every block in SEMAPRAX requires a final
-value expression (`SPX-P203` otherwise), an admitted while body ends with a
-value expression whose value the loop discards:
+is an ordinary block whose final value the loop discards. A body may omit that
+value, which normalizes to `0` ([Range For v1](RANGE-FOR-V1.md)):
 
 ```text
 while remaining > 0 {
@@ -91,6 +90,54 @@ additionally admits concrete Copy-scalar constructors within those loops.
 [Copy Record Collections v1](COPY-RECORD-COLLECTIONS-V1.md) additionally admits
 construction and projection of a flat Copy record, and private calls that take
 or return one by value.
+
+### Copy records and generic calls
+
+The refusals of generic calls, record updates and most record construction
+guarded the zero-cleanup rule below: an owned operand or field needs an edge
+that releases it on every iteration. Values made only of Copy scalars need none.
+A loop body or condition therefore also admits:
+
+- a call of a declared generic function whose type arguments, instantiated
+  by-value parameters and result are Copy scalars, with at most the
+  effects other loop calls may use: `best = larger<i64>(i, best, i > best);`;
+- construction, field reads, by-value passing and return of a flat Copy record,
+  meaning a record with at least one field whose every field is a Copy scalar
+  after type substitution, also when it is generic, has more than eight fields
+  or has no `@id`; and
+- `value with { field: next }` over such a record.
+
+Operands are scanned like any other loop expression, evaluation stays left to
+right, and an update completes before the binding is replaced. These keep
+`SPX-T252`: generic calls with an owned, borrowed or `own` parameter or an owned
+result, calls whose type arguments are abstract inside a template, updates of
+records with owned or nested fields, and classes. `Vec<R>` elements keep
+the narrower record shape of their own profile.
+
+### Class methods
+
+`value.method(args)` is a call whose first argument is the receiver. A loop
+body or condition admits it, and `super.method(args)`, when
+
+- the class of the receiver has only Copy scalar fields, inherited ones
+  included, so that no pass moves or releases the receiver, not even through the
+  upcast to the parent; and
+- the method has the parameters, result and effects that a function called in a
+  loop may have.
+
+HIR validation decides this for the class of the receiver, so another class with
+the same method name does not matter. The scans before type checking refuse a
+name only when no class with it qualifies. Both refuse with `SPX-T252`, also in
+reports and editors that verify a file without running it; a name that no class
+has gets its ordinary `SPX-T203`. Construction, field reads and
+results of a class type stay refused in loops: bind the value before the loop,
+and read a field through a method.
+
+The interpreter, C11 and Core Wasm agree on own and inherited methods and on
+`super`, also when they print or take and return text; on Core Wasm the
+[`text-toolkit-v1` package](WASM-TEXT-TOOLKIT-V1.md) runs those. The owning gates are
+`language::loop_method_calls`, `language::receiver_class_routes` and
+`language::printing_web`.
 
 [IO Lines v1](IO-LINES-V1.md#cursor-transitions) owns the additive same-owner
 renewal of an explicitly identified one-`Bytes`-plus-`usize` record. Its

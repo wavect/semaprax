@@ -87,7 +87,7 @@ pub(in crate::cleanup_plan::replay::paid_type_facts) fn record(
         return Ok(false);
     }
     metadata::step(payer, 1)?;
-    if !matches!(ty, ResolvedType::Nominal { .. }) {
+    if !matches!(ty, ResolvedType::Nominal { .. }) || crate::vec_ops::resolved_copy_vec(ty) {
         return Ok(false);
     }
     let probes = program.declarations().inventory_probes();
@@ -165,6 +165,14 @@ pub(in crate::cleanup_plan::replay::paid_type_facts) fn leaf<'a>(
             }
         }
         return Ok(None);
+    }
+    if crate::vec_ops::resolved_copy_vec(ty)
+        && step::step_shape(program.declarations(), container, payer)?
+        && inventory_text::same_bytes(case.as_str(), crate::iterator_ops::YIELD_ID, payer)?
+        && inventory_text::same_bytes(field.as_str(), crate::iterator_ops::ITEM_ID, payer)?
+        && same_element(step::element(container, payer)?, Some(ty), payer)?
+    {
+        return Ok(Some(crate::cleanup::VEC_DROP_LIFECYCLE_ID));
     }
     if step::is_step(container, payer)?
         && inventory_text::same_bytes(case.as_str(), crate::iterator_ops::YIELD_ID, payer)?

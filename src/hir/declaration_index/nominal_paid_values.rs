@@ -121,6 +121,7 @@ pub(super) fn diagnostic<E>(
         path: Some(path),
         span: Some(span),
         help: None,
+        related: None,
     })
 }
 impl Workspace {

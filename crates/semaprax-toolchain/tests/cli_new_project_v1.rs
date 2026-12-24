@@ -111,6 +111,7 @@ fn calculator_template_has_exact_deterministic_bytes() {
     assert_eq!(
         first.keys().map(String::as_str).collect::<Vec<_>>(),
         [
+            ".gitignore",
             "AGENTS.md",
             "README.md",
             "semaprax.toml",
@@ -158,6 +159,7 @@ fn library_template_has_exact_bytes_and_passes_the_developer_loop() {
     assert_eq!(
         files.keys().map(String::as_str).collect::<Vec<_>>(),
         [
+            ".gitignore",
             "AGENTS.md",
             "README.md",
             "semaprax.toml",
@@ -207,6 +209,7 @@ fn service_template_has_exact_bytes_and_passes_the_developer_loop() {
     assert_eq!(
         files.keys().map(String::as_str).collect::<Vec<_>>(),
         [
+            ".gitignore",
             "AGENTS.md",
             "README.md",
             "semaprax.toml",
@@ -263,6 +266,7 @@ fn source_command_file_text_template_has_exact_bytes_and_passes_check() {
     assert_eq!(
         files.keys().map(String::as_str).collect::<Vec<_>>(),
         [
+            ".gitignore",
             "AGENTS.md",
             "README.md",
             "digits",
@@ -313,6 +317,7 @@ fn stdin_stream_collection_record_template_has_exact_bytes_and_passes_check() {
     assert_eq!(
         files.keys().map(String::as_str).collect::<Vec<_>>(),
         [
+            ".gitignore",
             "AGENTS.md",
             "README.md",
             "semaprax.toml",

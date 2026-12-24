@@ -33,10 +33,8 @@ Only complete success returns a receipt and exits 0.
 | data | 30 | The updated point gives area 2 × 10, the bumped counter adds 2, and the optional value and quotient add 4 each |
 | rules | 2 | Doing is open and used seats were updated to two |
 | static_text | 3 | UTF-8 bytes for é plus the embedded zero |
-| buffer | 0 | Both writes preserve the two-byte length |
 | buffer_loop | 0 | Three updates preserve the three-byte length |
 | tally | 2 | The most frequent word in “b a c a” is a |
-| constructor | 42 | Two elements satisfy the length branch |
 | vec | 42 | 10 plus 32, with the first item added and subtracted |
 
 The oracle pins the entire embedded guide, each fence's position and exact
@@ -56,6 +54,6 @@ is 2 MiB, each check or interpreter reply is limited to 65,536 bytes, and the
 receipt is limited to 8,192 bytes. Each invocation has a 60-second timeout.
 
 This evidence trusts the compiler, scripts and filesystem. It covers the
-listed return values only. For example, the buffer cases test length and
-do not inspect byte contents. Diagnostic lessons, effectful programs,
+listed return values only. For example, the buffer case tests length and
+does not inspect byte contents. Diagnostic lessons, effectful programs,
 and other unlisted examples remain outside this selection.

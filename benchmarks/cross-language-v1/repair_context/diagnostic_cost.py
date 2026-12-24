@@ -36,6 +36,11 @@ def reference(result):
         result.status in (0, 1) and not result.stderr and result.stdout.endswith(b"\n")
     )
     lines = result.stdout[:-1].split(b"\n")
+    # Pages and their report digest use the closed row without related locations.
+    # A quoted string cannot contain this member text unescaped.
+    for index, line in enumerate(lines):
+        row, member, _ = line.partition(b',"related":[')
+        lines[index] = row + b"}" if member else line
     items = [strict_json(line, "legacy") for line in lines]
     revision = None
     if result.status == 0:

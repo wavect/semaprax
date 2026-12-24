@@ -1,0 +1,395 @@
+//! Tuples of scalars and strings (#2887): parse-level spelling of records
+//! named after their element types.
+
+use super::copy_try_engines::engines_return;
+use crate::backend_tools::command_available;
+use crate::probes::{native_cli, run_cli};
+use semaprax::ast::Program;
+use semaprax::{format, graph, parse, verify};
+use std::path::Path;
+
+const COPY: &str = r#"module test.tuples;
+
+@id("tup.pair")
+fn pair() -> (i64, i64)
+{
+    (1, 2)
+}
+
+@id("tup.sort")
+fn sort(a: i64, b: i64) -> (i64, i64)
+{
+    if a <= b {
+        return (a, b);
+    }
+    (b, a)
+}
+
+@id("tup.wide")
+fn wide(n: i64) -> (usize, f64, char, bool)
+{
+    match n { 0 => (3usize, 1.5, 'x', true), _ => (4usize, 0.5, 'y', false), }
+}
+
+@id("tup.add")
+fn add(t: (i64, i64)) -> i64
+{
+    t.0 * 10 + t.1
+}
+
+@id("tup.fib")
+fn fib(n: i64) -> i64
+{
+    let (mut a, mut b) = (0, 1);
+    for i in 0..n {
+        (a, b) = (b, a + b);
+    }
+    a
+}
+
+@id("tup.gcd")
+fn gcd(x: i64, y: i64) -> i64
+{
+    let mut a = x;
+    let mut b = y;
+    while b != 0 {
+        (a, b) = (b, a % b);
+    }
+    a
+}
+
+@id("tup.step")
+fn step(a: i64, b: i64) -> (i64, i64)
+{
+    (b, a - b)
+}
+
+@id("tup.walk")
+fn walk(n: i64) -> i64
+{
+    let (mut a, mut b) = (n, 1);
+    if n > 2 {
+        (a, b) = step(a, b);
+    }
+    (a, b) = step(a, b);
+    a * 100 + b
+}
+
+@id("tup.main")
+fn total() -> i64
+{
+    let (a, b) = pair();
+    let (_, high) = sort(9, 4);
+    let t = (a, b + 1);
+    let mut u: (i64, i64) = (7, 8);
+    u.0 = 5;
+    let (count, half, letter, flag) = wide(0);
+    let seen = if count == 3usize && half == 1.5 && letter == 'x' && flag { 1 } else { 0 };
+    let (p, q): (i64, i64) = u;
+    a + b * 10 + high * 100 + add(t) * 1000 + p * 100000 + q * 1000000 + seen * 10000000
+}
+"#;
+
+const OWNED: &str = r#"module test.owned_tuples;
+
+@id("own.split")
+fn split(text: string) -> (string, i64)
+{
+    let size = string_len(text);
+    (text + "!", size)
+}
+
+@id("own.names")
+fn names() -> (string, string)
+{
+    ("left", "right")
+}
+
+@id("own.stored")
+fn stored() -> i64
+{
+    let grid = vec_push<(i64, i64)>(vec_with_capacity<(i64, i64)>(2usize), (5, 8));
+    let (p, q): (i64, i64) = vec_get<(i64, i64)>(grid, 0usize);
+    p * 10 + q
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    let (text, size) = split("abc");
+    let (_, second) = names();
+    let t = split("wxyz");
+    let kept = t.0;
+    string_len(text) * 1000 + size * 100 + string_len(second) * 10 + string_len(kept) + stored() * 10000
+}
+"#;
+
+fn program(source: &str) -> Program {
+    parse(source, Path::new("tuples.spx")).unwrap()
+}
+
+fn with_main(expression: &str) -> String {
+    format!("{COPY}\n@id(\"app.main\")\nfn main() -> i64\n{{\n    {expression}\n}}\n")
+}
+
+/// Canonical text after checking that it means the same program.
+fn canonical(source: &str) -> String {
+    let sugar = program(source);
+    let errors: Vec<_> = verify::verify(&sugar)
+        .into_iter()
+        .filter(|item| item.severity.is_error())
+        .collect();
+    assert!(errors.is_empty(), "{errors:?}");
+    let text = format::canonical(&sugar);
+    let explicit = program(&text);
+    assert_eq!(format::canonical(&explicit), text);
+    assert_eq!(
+        graph::to_json(&sugar).unwrap(),
+        graph::to_json(&explicit).unwrap()
+    );
+    text
+}
+
+#[test]
+fn tuples_are_records_named_after_their_elements() {
+    let text = canonical(&with_main("total()"));
+    for explicit in [
+        "@id(\"test.tuples.tuple_i64_i64\")\nrecord TupleI64I64 {",
+        "@id(\"test.tuples.tuple_i64_i64.first\")\n    first: i64,",
+        "record TupleUsizeF64CharBool {",
+        "fn pair() -> TupleI64I64",
+        "TupleI64I64 { first: 1, second: 2 }",
+        "t.first * 10 + t.second",
+        "let mut a = 0;",
+    ] {
+        assert!(text.contains(explicit), "{explicit}\n{text}");
+    }
+    assert_eq!(text.matches("record Tuple").count(), 2, "{text}");
+    canonical(OWNED);
+}
+
+/// Tuple spelling added to canonical text reuses the record already there.
+#[test]
+fn canonical_text_still_accepts_tuple_spelling() {
+    let text = format!(
+        "{}\n@id(\"tup.more\")\nfn more() -> (i64, i64)\n{{\n    let (a, b) = pair();\n    (b, a)\n}}\n",
+        canonical(&with_main("total()"))
+    );
+    assert_eq!(canonical(&text).matches("record Tuple").count(), 2);
+}
+
+#[test]
+fn copy_tuples_agree_on_every_engine() {
+    for (expression, expected) in [
+        ("total()", 18_513_921),
+        ("fib(10)", 55),
+        ("gcd(48, 18)", 6),
+        ("walk(5)", 397),
+        ("walk(2)", 101),
+        ("(1, 2).1", 2),
+        ("add((4, 2))", 42),
+        ("{ let mut n = 0; while (n, 9).0 < 3 { n += 1; } n }", 3),
+    ] {
+        engines_return(&with_main(expression), expression, expected);
+    }
+}
+
+#[test]
+fn owned_strings_move_out_of_tuples_once() {
+    let output = run_cli(OWNED, "owned tuples", false);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "584355");
+    if command_available("clang") {
+        let (success, stdout, stderr) = native_cli(OWNED, "owned tuples");
+        assert!(success, "{stderr}");
+        assert_eq!(stdout, "584355");
+    }
+    let reused = OWNED.replace("let kept = t.0;", "let kept = t.0;\n    let again = t.0;");
+    let codes: Vec<_> = verify::verify(&program(&reused))
+        .into_iter()
+        .filter(|item| item.severity.is_error())
+        .map(|item| item.code)
+        .collect();
+    assert_eq!(codes, ["SPX-O109"]);
+}
+
+#[test]
+fn comments_stay_beside_their_source() {
+    let source = "module test.c;\n// about pair\n@id(\"c.pair\")\nfn pair() -> (i64, i64)\n{\n    (1, 2)\n}\n\n@id(\"app.main\")\nfn main() -> i64\n{\n    // take both\n    let (a, b) = pair(); // done\n    a + b\n}\n// end\n";
+    let (program, comments) =
+        semaprax::parse_with_comments(source, Path::new("tuples.spx")).unwrap();
+    let text = format::comments::canonical_with_comments(&program, &comments);
+    for placed in [
+        "// about pair\n@id(\"c.pair\")",
+        "// take both\n    let _if1 = pair();",
+        "let b = _if1.second;\n    // done\n    a + b",
+    ] {
+        assert!(text.contains(placed), "{placed}\n{text}");
+    }
+    assert!(text.ends_with("// end\n"), "{text}");
+    let (again, comments) = semaprax::parse_with_comments(&text, Path::new("tuples.spx")).unwrap();
+    assert_eq!(
+        format::comments::canonical_with_comments(&again, &comments),
+        text
+    );
+}
+
+fn refused(declarations: &str, statements: &str) -> semaprax::diagnostic::Diagnostic {
+    let source = format!(
+        "module test.r;\n{declarations}\n@id(\"r.pair\")\nfn pair() -> (i64, i64)\n{{\n    (1, 2)\n}}\n\
+         @id(\"app.main\")\nfn main() -> i64\n{{\n{statements}\n}}\n"
+    );
+    match parse(&source, Path::new("tuples.spx")) {
+        Err(diagnostic) => diagnostic,
+        Ok(program) => verify::verify(&program)
+            .into_iter()
+            .find(|item| item.severity.is_error())
+            .unwrap_or_else(|| panic!("accepted: {source}")),
+    }
+}
+
+#[test]
+fn other_tuple_shapes_are_refused() {
+    for (declarations, statements, code, help) in [
+        // Element counts and element types.
+        ("", "let t = (1, 2, 3, 4, 5); 0", "SPX-P106", "record"),
+        ("", "let t = (1,); 0", "SPX-P106", "2 to 4"),
+        ("", "let t = ((1, 2), 3); 0", "SPX-P106", "let t: (i64, i64)"),
+        ("", "let t: (i64, (i64, i64)) = (1, pair()); 0", "SPX-P105", "record"),
+        ("", "let t: (i64, Bytes) = (1, 2); 0", "SPX-P105", "record"),
+        // Every element needs a name.
+        ("", "let (a, b, c) = pair(); a", "SPX-P106", "skips one"),
+        ("", "let (a, b) = (1, 2, 3); a", "SPX-P106", "skips one"),
+        ("", "let ((a, b), c) = pair(); a", "SPX-P105", "plain names"),
+        // The source must show the type.
+        ("", "let v = vec_push<i64>(vec_with_capacity<i64>(1usize), 1); let t = (vec_get<i64>(v, 0usize), 2); 0", "SPX-P106", "let t: (i64, i64)"),
+        // A name keeps its owner.
+        ("@id(\"r.t\") record TupleI64I64 { @id(\"r.t.x\") x: i64, }", "0", "SPX-P106", "rename"),
+    ] {
+        let diagnostic = refused(declarations, statements);
+        assert_eq!(diagnostic.code, code, "{statements}: {diagnostic}");
+        assert!(
+            diagnostic.help.as_deref().unwrap_or_default().contains(help),
+            "{statements}: {diagnostic}"
+        );
+    }
+    // Names of the list are not in scope in its own value.
+    assert_eq!(refused("", "let (a, b) = (1, a); b").code, "SPX-T202");
+    assert_eq!(refused("", "let t = pair(); t.2").code, "SPX-T214");
+    let typed = refused("", "let t: (i64, bool) = (1, 2); t.0");
+    assert!(typed.code.starts_with("SPX-T"), "{typed}");
+    refused("", "match pair() { (a, b) => a, }");
+}
+
+/// An imported record of the same name is the tuple type of this module.
+#[test]
+fn an_imported_tuple_record_is_not_declared_again() {
+    let source = "module test.i;\nuse type @id(\"o.tuple_i64_i64\") from o as TupleI64I64;\n@id(\"app.main\")\nfn main() -> i64\n{\n    let t: (i64, i64) = (1, 2);\n    t.0\n}\n";
+    let text = format::canonical(&program(source));
+    assert!(!text.contains("record"), "{text}");
+    assert!(
+        text.contains("let t: TupleI64I64 = TupleI64I64 {"),
+        "{text}"
+    );
+}
+
+/// `return (…)` returns, unless the file has its own function of that name.
+#[test]
+fn a_function_named_return_keeps_its_calls() {
+    let source = "module test.ret;\n@id(\"r.r\")\nfn return(a: i64, b: i64) -> i64\n{\n    a - b\n}\n@id(\"app.main\")\nfn main() -> i64\n{\n    let _ = 1;\n    return (9, 2)\n}\n";
+    engines_return(source, "call", 7);
+    let own = "module test.ret;\n@id(\"app.main\")\nfn main() -> i64\n{\n    if 1 < 2 {\n        return (3 + 4) * 2;\n    }\n    0\n}\n";
+    engines_return(own, "return", 14);
+}
+
+/// Interpreter and native C agree, and canonical text means the same program.
+fn owned_engines_return(source: &str, expected: &str) {
+    canonical(source);
+    let output = run_cli(source, "owned tuples", false);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{source}\n{stderr}");
+    assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), expected);
+    if command_available("clang") {
+        let (success, stdout, stderr) = native_cli(source, "owned tuples");
+        assert!(success, "{source}\n{stderr}");
+        assert_eq!(stdout, expected, "{source}");
+    }
+}
+
+fn split_main(statements: &str) -> String {
+    format!(
+        "module test.loops;\n@id(\"l.pair\")\nfn pair(n: i64) -> (string, i64)\n{{\n    (\"ab\", n)\n}}\n\
+         @id(\"l.once\")\nfn once(n: i64) -> i64\n{{\n    let (s, k): (string, i64) = pair(n);\n    let mut t = 0;\n    for c in s {{\n        t += 1;\n        return 5;\n    }}\n    t + k\n}}\n\
+         @id(\"app.main\")\nfn main() -> i64\n{{\n    {statements}\n}}\n"
+    )
+}
+
+/// The text a tuple held can be looped over, and so can any other text after a
+/// part of the tuple was moved (#2953).
+#[test]
+fn text_from_a_tuple_can_be_looped_over() {
+    for (statements, expected) in [
+        ("let (s, k) = pair(3); let mut t = 0; for c in s { t += k; } t", "6"),
+        ("let (s, k): (string, i64) = pair(3); let mut t = 0; for c in s { if c == 'b' { break; } t += k; } t", "3"),
+        ("let p = pair(3); let s = p.0; let mut t = 0; for c in s { t += p.1; } t + string_len(s)", "8"),
+        ("let (s, k) = pair(1); let u = \"xyz\"; let mut t = k; for c in u { t += 1; } t + string_len(s)", "6"),
+        ("let c = true; let (s, k) = (if c { \"abc\" } else { \"d\" }, 2); let mut t = 0; for ch in s { t += k; } t", "6"),
+        ("once(1)", "5"),
+    ] {
+        owned_engines_return(&split_main(statements), expected);
+    }
+    // Moving a part inside the loop still changes the loop's ownership.
+    let moved = split_main(
+        "let p = pair(3); let mut t = 0; while t < 1 { let s = p.0; t += string_len(s); } t",
+    );
+    assert!(verify::verify(&program(&moved))
+        .iter()
+        .any(|error| error.code == "SPX-T252"));
+    let twice = split_main(
+        "let p = pair(3); let s = p.0; let mut t = 0; for c in s { let again = p.0; t += 1; } t",
+    );
+    assert!(verify::verify(&program(&twice))
+        .iter()
+        .any(|error| error.severity.is_error()));
+}
+
+/// An assigned name keeps its text until the assignment releases it (#2955).
+#[test]
+fn strings_can_be_swapped() {
+    for (statements, expected) in [
+        ("let mut a = \"ab\"; let mut b = \"xyz\"; (a, b) = (b, a); string_len(a) * 10 + string_len(b)", "32"),
+        ("let mut a = \"ab\"; let mut n = 0; for i in 0..3 { (a, n) = (a + \"-\", n + string_len(a)); } string_len(a) * 10 + n", "59"),
+        ("let mut a = \"ab\"; let mut b = \"x\"; (a, b) = (b + a, a); string_len(a) * 10 + string_len(b)", "32"),
+    ] {
+        owned_engines_return(&split_main(statements), expected);
+    }
+    let moved = split_main("let mut a = \"ab\"; let t = a + \"x\"; a = t; string_len(a)");
+    let errors = verify::verify(&program(&moved));
+    let refusal = errors
+        .iter()
+        .find(|error| error.code == "SPX-O101")
+        .unwrap();
+    assert!(refusal
+        .help
+        .as_deref()
+        .unwrap_or_default()
+        .contains("string_as_str(a)"));
+}
+
+#[test]
+fn a_parenthesized_return_leaves_a_loop() {
+    for (body, expected) in [
+        ("for i in 0..9 { if i == n { return (i + 1) * 2; } } 0", 8),
+        (
+            "let mut i = 0; while i < 9 { i += 1; if i > n { return (i, 1).0; } } 0",
+            4,
+        ),
+    ] {
+        let source = format!(
+            "module test.ret;\n@id(\"r.f\")\nfn f(n: i64) -> i64\n{{\n    {body}\n}}\n@id(\"r.g\")\nfn g(n: i64) -> (i64, i64)\n{{\n    for i in 0..n {{ if i == 2 {{ return (i, n); }} }}\n    (0, 0)\n}}\n@id(\"app.main\")\nfn main() -> i64\n{{\n    f(3) + g(3).0 * 100 + g(1).1\n}}\n"
+        );
+        canonical(&source);
+        engines_return(&source, body, expected + 200);
+    }
+}

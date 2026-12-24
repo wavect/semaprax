@@ -48,6 +48,8 @@ pub(super) fn record_contains_owned_bytes(
                     ));
                 }
             }
+            Frame::Enter(ty, _)
+                if crate::hir::generic_result::copy_carrier(&program.declarations, &ty) => {}
             Frame::Enter(
                 ResolvedType::I64
                 | ResolvedType::I32
@@ -116,45 +118,12 @@ pub(super) fn record_contains_owned_bytes(
     Ok(contains)
 }
 
-pub(super) fn record_is_nested_owned(
-    program: &ResolvedProgram,
-    root: &ResolvedType,
-) -> Result<bool, Diagnostic> {
-    if !record_contains_owned_bytes(program, root)? {
-        return Ok(false);
-    }
-    let ResolvedType::Nominal {
-        declaration,
-        arguments,
-    } = root
-    else {
-        return Ok(false);
-    };
-    let fields = program
-        .declarations
-        .record_fields(declaration)
-        .ok_or_else(|| super::error("nested update record inventory is absent"))?;
-    for field in fields {
-        let field_ty = crate::hir::substitute_type(&field.ty, declaration, arguments)?;
-        if record_contains_owned_bytes(program, &field_ty)? {
-            return Ok(true);
-        }
-    }
-    Ok(false)
-}
-
 pub(super) fn record_update_uses_owned_plan(
     program: &ResolvedProgram,
     root: &ResolvedType,
 ) -> Result<bool, Diagnostic> {
-    Ok(record_is_nested_owned(program, root)?
-        || is_concrete_generic_flat_owned_record(program, root)
+    Ok(record_contains_owned_bytes(program, root)?
         || crate::hir::owned_text_record::runtime_admitted(root, &program.declarations))
-}
-
-fn is_concrete_generic_flat_owned_record(program: &ResolvedProgram, root: &ResolvedType) -> bool {
-    matches!(root, ResolvedType::Nominal { arguments, .. } if !arguments.is_empty())
-        && crate::hir::is_flat_owned_byte_record(&program.declarations, root)
 }
 
 pub(super) fn emit_update_scope_cleanup(
@@ -164,34 +133,12 @@ pub(super) fn emit_update_scope_cleanup(
     let ResolvedExprKind::UpdateRecord { base, .. } = &expression.kind else {
         return Ok(());
     };
-    let nested = record_is_nested_owned(emitter.program, &expression.ty)?
-        || crate::hir::owned_text_record::runtime_admitted(
-            &expression.ty,
-            &emitter.program.declarations,
-        );
-    if !nested && !is_concrete_generic_flat_owned_record(emitter.program, &expression.ty) {
+    if !record_update_uses_owned_plan(emitter.program, &expression.ty)? {
         return Ok(());
     }
-    if nested
-        && !matches!(
-            emitter.cleanup_plan.schema,
-            crate::cleanup_plan::CLEANUP_PLAN_SCHEMA_V9
-                | crate::cleanup_plan::CLEANUP_PLAN_SCHEMA_V10
-                | crate::cleanup_plan::CLEANUP_PLAN_SCHEMA_V11
-                | crate::cleanup_plan::CLEANUP_PLAN_SCHEMA_V12
-                | crate::cleanup_plan::CLEANUP_PLAN_SCHEMA_V13
-                | crate::cleanup_plan::CLEANUP_PLAN_SCHEMA_V14
-                | crate::cleanup_plan::CLEANUP_PLAN_SCHEMA_V15
-                | "semaprax.cleanup-plan.v16"
-                | "semaprax.cleanup-plan.v17"
-                | crate::cleanup_plan::CLEANUP_PLAN_SCHEMA_V18
-                | crate::cleanup_plan::CLEANUP_PLAN_SCHEMA_V19
-        )
-    {
-        return Err(super::error(
-            "nested record update cleanup requires a validated CleanupPlan v9 composition",
-        ));
-    }
+    // The plan's schema follows the function's whole shape, so a record of a
+    // map and scalars can stay below v9. The region and exit checks below hold
+    // for every schema.
     let anchor = crate::cleanup_plan::StorageId::Temporary(base.id.clone());
     let mut regions = emitter
         .cleanup_plan

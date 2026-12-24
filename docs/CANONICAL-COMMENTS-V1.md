@@ -389,9 +389,8 @@ spans. They admit whole-line `#` prose with horizontal whitespace and no
 declaration punctuation (`SPX-P001`), an extra `=` before a function body
 (`SPX-P106`), the redundant default `i64` suffix (`SPX-P003`), decimal
 literals at `i32`, `u8` and `usize` typed bindings (`SPX-T232`) or
-record and variant fields (`SPX-T215`), and two string tokens separated by `+` with whitespace only around the
-operator (`SPX-T250`). The latter uses `string_concat` and preserves
-the literal spellings. Message guards disambiguate diagnostics with
+record and variant fields (`SPX-T215`). String `+` needs no repair since
+[String Plus v1](STRING-PLUS-V1.md). Message guards disambiguate diagnostics with
 several meanings. After a diagnosed whole-line marker, additional matching
 markers may be batched only when the lexer confirms every replacement is an
 own-line comment. If that confirmation fails, discovery falls back to the

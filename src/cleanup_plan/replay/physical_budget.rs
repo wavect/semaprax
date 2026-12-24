@@ -23,6 +23,7 @@ impl ByteFailure {
             path: None,
             span: None,
             help: None,
+            related: _,
         } = diagnostic
         else {
             panic!("byte reservation diagnostic representation changed");
@@ -39,6 +40,7 @@ impl ByteFailure {
             path: None,
             span: None,
             help: None,
+            related: None,
         }
     }
 }
@@ -1071,6 +1073,7 @@ mod byte_failure_tests {
                 path: None,
                 span: None,
                 help: None,
+                related: None,
             };
             let json = diagnostic.json();
             let pointer = diagnostic.message.as_ptr();

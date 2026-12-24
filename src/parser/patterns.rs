@@ -32,7 +32,7 @@ impl Parser {
         Ok(MatchPattern::Or { alternatives, span })
     }
 
-    fn match_pattern_atom(&mut self) -> Result<MatchPattern, Diagnostic> {
+    pub(super) fn match_pattern_atom(&mut self) -> Result<MatchPattern, Diagnostic> {
         // Refutable Match v1: negative integer literals fold their sign at
         // parse time so patterns stay exact constants like expression
         // literals. Signed Minimum Literals v1 admits `-9223372036854775808`
@@ -109,6 +109,11 @@ impl Parser {
                     }
                 } else if self.take(&TokenKind::ColonColon) {
                     let (case_name, case_span) = self.ident("variant case name in match pattern")?;
+                    if let Some(pattern) =
+                        self.positional_pattern(Some((&name, token.span)), (&case_name, case_span))?
+                    {
+                        return Ok(pattern);
+                    }
                     // A payload-free case pattern may omit `{}`.
                     if !self.at(&TokenKind::LBrace) {
                         return Ok(MatchPattern::Variant {
@@ -151,6 +156,10 @@ impl Parser {
                         fields,
                         span: token.span.merge(end),
                     }
+                } else if let Some(pattern) =
+                    self.positional_pattern(None, (&name, token.span))?
+                {
+                    pattern
                 } else {
                     // Refutable Match v1: an irrefutable whole-scrutinee
                     // binding arm.
@@ -184,12 +193,14 @@ impl Parser {
                 return Err(super::signed_minimum::out_of_range(&token, &self.path))
             }
             _ => {
-                return Err(Diagnostic::error(
-                    "SPX-P206",
-                    "match patterns admit `_`, bindings, aggregate patterns, and integer/char/bool literals",
-                    token.span,
-                )
-                .at_path(&self.path))
+                return Err(self.reference_refusal(&token).unwrap_or_else(|| {
+                    Diagnostic::error(
+                        "SPX-P206",
+                        "match patterns admit `_`, bindings, aggregate patterns, and integer/char/bool literals",
+                        token.span,
+                    )
+                    .at_path(&self.path)
+                }))
             }
         };
         Ok(pattern)

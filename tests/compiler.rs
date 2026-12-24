@@ -371,7 +371,7 @@ fn main() -> i64 { f(1) }
 module test.native_direct_recursion;
 @id("app.down")
 fn down(value: i64) -> i64 {
-    if value == 0 { 7 } else { down(value - 1) }
+    if value == 0 { 7 } else { 1 + down(value - 1) }
 }
 @id("app.main")
 fn main() -> i64 { down(1000000) }
@@ -387,21 +387,24 @@ fn main() -> i64 { down(1000000) }
         let line_ending = if cfg!(windows) { "\r\n" } else { "\n" };
         assert_eq!(
             String::from_utf8_lossy(&result.stderr),
-            format!("SEMAPRAX runtime failure: call depth exceeded (256 frames){line_ending}"),
+            format!(
+                "SEMAPRAX runtime failure: call depth exceeded (256 frames){line_ending}{}{line_ending}",
+                semaprax::interpreter::CALL_DEPTH_HELP
+            ),
             "{name}"
         );
     }
 
-    let shallow = r#"
-module test.native_shallow_recursion;
+    let tail = r#"
+module test.native_tail_recursion;
 @id("app.down")
 fn down(value: i64) -> i64 {
     if value == 0 { 7 } else { down(value - 1) }
 }
 @id("app.main")
-fn main() -> i64 { down(100) }
+fn main() -> i64 { down(1000000) }
 "#;
-    let program = parse(shallow, Path::new("native-shallow-recursion.spx")).unwrap();
+    let program = parse(tail, Path::new("native-tail-recursion.spx")).unwrap();
     assert!(verify::verify(&program).is_empty());
     let result = run_native(&program);
     assert!(result.status.success());

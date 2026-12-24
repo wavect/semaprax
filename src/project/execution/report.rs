@@ -429,6 +429,8 @@ fn verify_cases(
             steps_used,
             max_steps,
             failure,
+            fault: None,
+            decision: None,
         });
     }
     Ok(cases)

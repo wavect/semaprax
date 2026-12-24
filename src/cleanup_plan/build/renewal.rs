@@ -1,6 +1,7 @@
 use super::*;
 #[cfg(test)]
 mod join_trace;
+const TEMPORARY_HELP: &str = "an owned value was created after the replaced one on only one path; name that value with `let` before the branch, then assign the replacement";
 impl PlanBuilder<'_> {
     pub(super) fn merge_states(
         &self,
@@ -12,10 +13,20 @@ impl PlanBuilder<'_> {
                 "branch join has conflicting renewal reservations",
             ));
         }
-        let flags = left
+        // Both branches start from one state. A live history names each flag
+        // once (checked below), so the shared prefix is one chain that every
+        // later flag follows: only the flags the branches changed need ordering.
+        let shared = left
             .live_order
             .iter()
-            .chain(&right.live_order)
+            .zip(&right.live_order)
+            .take_while(|(left, right)| left == right)
+            .count();
+        let (prefix, left_tail) = left.live_order.split_at(shared);
+        let right_tail = &right.live_order[shared..];
+        let flags = left_tail
+            .iter()
+            .chain(right_tail)
             .copied()
             .collect::<BTreeSet<_>>();
         let mut successors = flags
@@ -26,7 +37,7 @@ impl PlanBuilder<'_> {
             .iter()
             .map(|flag| (*flag, 0_u32))
             .collect::<BTreeMap<_, _>>();
-        for history in [&left.live_order, &right.live_order] {
+        for history in [left_tail, right_tail] {
             for pair in history.windows(2) {
                 if successors
                     .get_mut(&pair[0])
@@ -41,7 +52,8 @@ impl PlanBuilder<'_> {
             .iter()
             .filter_map(|(flag, degree)| (*degree == 0).then_some(*flag))
             .collect::<BTreeSet<_>>();
-        let mut live_order = Vec::with_capacity(flags.len());
+        let mut live_order = Vec::with_capacity(shared + flags.len());
+        live_order.extend_from_slice(prefix);
         while let Some(flag) = ready.pop_first() {
             live_order.push(flag);
             for successor in successors[&flag].iter().copied() {
@@ -54,10 +66,15 @@ impl PlanBuilder<'_> {
                 }
             }
         }
-        if live_order.len() != flags.len() {
+        if live_order.len() != shared + flags.len()
+            || repeats(prefix, left_tail)
+            || repeats(prefix, right_tail)
+        {
             let error = plan_error("branch join has conflicting cleanup initialization histories");
             #[cfg(test)]
             let error = error.with_help(join_trace::describe(self, left, right));
+            #[cfg(not(test))]
+            let error = error.with_help(TEMPORARY_HELP);
             return Err(error);
         }
         let left_variants = left
@@ -146,7 +163,46 @@ impl PlanBuilder<'_> {
     }
 }
 
+/// Whether one joined history names a flag twice. Histories mostly rise, and a
+/// rising prefix below the later flags needs no set.
+fn repeats(prefix: &[LivenessFlagId], tail: &[LivenessFlagId]) -> bool {
+    let rising = prefix.windows(2).all(|pair| pair[0] < pair[1])
+        && prefix
+            .last()
+            .is_none_or(|last| tail.iter().all(|flag| last < flag));
+    let named = if rising { &[] } else { prefix };
+    named.iter().chain(tail).collect::<BTreeSet<_>>().len() != named.len() + tail.len()
+}
+
 impl PlanBuilder<'_> {
+    /// Whether the renewed owner holds only data it owns, by the element
+    /// families that a same-owner update admits: scalars, `Bytes`, `string`,
+    /// scalar rows, and records of those. None can hold a view, a callable or a
+    /// handle into another owner, so an owner created for the new value may be
+    /// released before the renewed one. Text moved into it is no longer live.
+    fn renews_owned_data(&self, at: &ExpressionId) -> bool {
+        let Some(binding) = self.renewal_binding(at) else {
+            return false;
+        };
+        let declarations = &self.program.declarations;
+        match &binding.ty {
+            ResolvedType::Bytes | ResolvedType::String => true,
+            ResolvedType::Nominal {
+                declaration,
+                arguments,
+            } if declaration.as_str() == crate::prelude::VEC_ID => {
+                matches!(arguments.as_slice(), [element]
+                if crate::vec_ops::resolved_vec_element_is_admitted(element)
+                    || crate::hir::owned_leaf_collection::copy_or_leaf_admitted(
+                        declarations, element,
+                    )
+                    || crate::hir::owned_leaf_collection::runtime_element(
+                        declarations, element,
+                    ))
+            }
+            ty => crate::hir::iterator_loop::is_owner_renewal_record(declarations, ty),
+        }
+    }
     pub(super) fn reserve_statement_renewal(
         &mut self,
         statement: &ResolvedStatement,
@@ -237,12 +293,23 @@ impl PlanBuilder<'_> {
             .filter(|candidate| **candidate != flag)
             .copied()
             .collect::<Vec<_>>();
-        if expected != actual || !history.contains(&flag) || !state.live_order.contains(&flag) {
+        // Text the new value computed on the way stays live behind the owners
+        // that existed at the reservation; those keep their exact order.
+        if !actual.starts_with(&expected)
+            || actual[expected.len()..]
+                .iter()
+                .any(|candidate| history.contains(candidate))
+            || !history.contains(&flag)
+            || !state.live_order.contains(&flag)
+            || (actual.len() != expected.len() && !self.renews_owned_data(at))
+        {
             return Err(plan_error(
                 "renewal changed unrelated cleanup initialization history",
             ));
         }
-        state.live_order = history.to_vec();
+        let mut published = history.to_vec();
+        published.extend_from_slice(&actual[expected.len()..]);
+        state.live_order = published;
         state
             .renewals
             .remove(at)

@@ -48,6 +48,13 @@ fn receipt(source: &str, policy: &Value, caps: &str, exit: i32) -> Value {
     evidence
 }
 
+const FAILED: &str = "SEMAPRAX language command failed\n";
+
+/// Every engine names the denied effect and its limit.
+fn failed(reason: &str) -> String {
+    format!("{FAILED}  {reason}\n")
+}
+
 fn policy() -> Value {
     serde_json::from_str(POLICY).unwrap()
 }
@@ -116,7 +123,8 @@ fn command_policy_cli_nested_limits_are_fresh_and_checked() {
         let out = invoke(&nested, &p.to_string(), CAPS, &[mode], SECRET);
         assert_eq!(out.status.code(), Some(2));
         assert!(out.stdout.is_empty());
-        assert_eq!(out.stderr, b"SEMAPRAX language command failed\n");
+        let reason = "too few process.stdout.write in line.helper: minimum 2, used 1";
+        assert_eq!(out.stderr, failed(reason).as_bytes());
     }
     let stale = invoke(ECHO, &p.to_string(), CAPS, &[], SECRET);
     assert!(!stale.status.success());
@@ -183,12 +191,65 @@ fn command_policy_cli_all_three_lanes_agree_on_release() {
         assert!(success.stderr.is_empty());
         let empty = invoke(ECHO, POLICY, CAPS, mode, b"");
         assert_eq!(empty.status.code(), Some(0), "{empty:?}");
-        for p in [&denied, &release] {
+        for (p, reason) in [
+            (&denied, "denied process.stdout.write: limit 1, used 1"),
+            (
+                &release,
+                "denied publication of both outputs together: limit 1 bytes",
+            ),
+        ] {
             let out = invoke(ECHO, &p.to_string(), CAPS, mode, SECRET);
             assert_eq!(out.status.code(), Some(2), "{out:?}");
             assert!(out.stdout.is_empty());
-            assert_eq!(out.stderr, b"SEMAPRAX language command failed\n");
+            assert_eq!(out.stderr, failed(reason).as_bytes());
         }
+    }
+}
+
+/// A module may permit only the effects it uses, on every engine.
+#[test]
+fn command_policy_cli_accepts_a_module_with_fewer_permits() {
+    const FOUR: &str =
+        "process.args.read, process.stderr.write, process.stdin.read, process.stdout.write";
+    assert!(ECHO.contains(FOUR));
+    let two = ECHO.replace(FOUR, "process.stdin.read, process.stdout.write");
+    let full = receipt(ECHO, &policy(), CAPS, 0);
+    assert_eq!(receipt(&two, &policy(), CAPS, 0), full);
+    // A grant that the module does not permit gives it nothing.
+    let wide = format!("process.args.read,{CAPS}");
+    assert_eq!(receipt(&two, &policy(), &wide, 0), full);
+    let max = json!({"stdout":{"max":1}});
+    let mut denied = policy();
+    denied["invocation"] = max;
+    for mode in [&[][..], &["--native"], &["--wasm"]] {
+        let out = invoke(&two, POLICY, CAPS, mode, SECRET);
+        assert_eq!(out.status.code(), Some(0), "{mode:?} {out:?}");
+        assert_eq!(out.stdout, SECRET.repeat(2));
+        let out = invoke(&two, &denied.to_string(), CAPS, mode, SECRET);
+        assert_eq!(out.status.code(), Some(2), "{mode:?} {out:?}");
+        assert!(out.stdout.is_empty());
+        let reason = failed("denied process.stdout.write: limit 1, used 1");
+        assert_eq!(out.stderr, reason.as_bytes(), "{mode:?}");
+    }
+    // The preview shows the permits that the module declares.
+    for mode in [&[][..], &["--native"], &["--wasm"]] {
+        assert_eq!(
+            preview(&two, POLICY, CAPS, mode)["permits"],
+            json!(["process.stdin.read", "process.stdout.write"])
+        );
+    }
+    // A permit outside the profile is refused by name.
+    let other = ECHO.replace(FOUR, "fs.write, process.stdin.read, process.stdout.write");
+    let out = invoke(&other, POLICY, CAPS, &[], SECRET);
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    let shown = String::from_utf8(out.stderr).unwrap();
+    assert!(shown.contains("SPX-F102"), "{shown}");
+    assert!(shown.contains("permit of fs.write"), "{shown}");
+    for mode in ["--native", "--wasm"] {
+        let out = invoke(&other, POLICY, CAPS, &[mode], SECRET);
+        assert_eq!(out.status.code(), Some(2), "{out:?}");
+        let shown = String::from_utf8(out.stderr).unwrap();
+        assert!(shown.contains("permit of fs.write"), "{shown}");
     }
 }
 
@@ -256,7 +317,129 @@ fn command_policy_cli_argument_bytes_and_false_results_match() {
         let out = invoke(ARGV, &p.to_string(), caps, &flags, &[]);
         assert_eq!(out.status.code(), Some(2), "{out:?}");
         assert!(out.stdout.is_empty());
-        assert_eq!(out.stderr, b"SEMAPRAX language command failed\n");
+        let reason = "denied publication of both outputs together: limit 8 bytes";
+        assert_eq!(out.stderr, failed(reason).as_bytes());
+    }
+}
+
+/// `args_len` cannot fail, so the cleanup plan has no exit for a refused one.
+/// Owners of an inner block and of a call argument are live where it is refused.
+const COUNTED: &str = r#"
+module test.command_budget_exits;
+permit { process.args.read, process.stderr.write, process.stdin.read, process.stdout.write }
+@id("line.both")
+fn both(bytes: own Bytes, count: usize) -> usize { count + byte_len(bytes_as_slice(bytes)) }
+@id("line.run")
+fn run() -> bool uses { process.args.read, process.stdin.read, process.stdout.write } {
+    let owned = stdin_read();
+    let input = bytes_as_slice(owned);
+    let view = byte_range(input, 0usize, byte_len(input));
+    let mut seen = 0usize;
+    let mut i = 0;
+    while i < 4 {
+        i = i + 1;
+        if i == 2 { continue; } else { }
+        seen = seen + args_len();
+    }
+    let more = both(bytes_copy(view), if seen > 0usize {
+        let kept = bytes_copy(view);
+        let count = args_len();
+        count + byte_len(bytes_as_slice(kept))
+    } else { 0usize });
+    let out = stdout_append(view);
+    out == byte_len(view) && more == 8usize && seen == 6usize
+}
+@id("main") fn main() -> i64 { 0 }
+"#;
+
+#[test]
+fn command_policy_cli_counts_arguments_beside_an_early_loop_exit() {
+    let caps = "process.args.read,process.stdin.read,process.stdout.write";
+    // Three calls in the loop and one below the two owners.
+    for (maximum, status) in [(4, 0), (3, 2), (2, 2), (1, 2)] {
+        let p = json!({"schema":"semaprax.command-policy.v1","entry":"line.run",
+            "invocation":{"args":{"max":maximum}},"publication":{"total":8}});
+        for mode in [&[][..], &["--native"], &["--wasm"]] {
+            let flags = [mode, &["--", "x", "y"]].concat();
+            let out = invoke(COUNTED, &p.to_string(), caps, &flags, b"abc");
+            assert_eq!(
+                out.status.code(),
+                Some(status),
+                "{mode:?} {maximum} {out:?}"
+            );
+            let reason = format!("denied process.args.read: limit {maximum}, used {maximum}");
+            let expected = match status {
+                0 => ("abc", String::new()),
+                _ => ("", failed(&reason)),
+            };
+            assert_eq!(out.stdout, expected.0.as_bytes(), "{mode:?}");
+            assert_eq!(out.stderr, expected.1.as_bytes(), "{mode:?}");
+        }
+    }
+}
+
+/// A function that the command does not call may hold a single write, below an
+/// early loop exit as well. It is compiled, although only appends run.
+#[test]
+fn command_policy_cli_builds_uncalled_single_writes() {
+    for channel in ["stdout", "stderr"] {
+        for exit in ["", "if i == 2 { continue; } else { }"] {
+            let source = format!("module test.line_command;\npermit {{ process.args.read, process.stderr.write, process.stdin.read, process.stdout.write }}\n@id(\"line.other\")\nfn other(data: borrow Slice<u8>) -> usize\n    uses {{ process.{channel}.write }}\n{{\n    let owned = bytes_copy(data);\n    let mut i = 0;\n    while i < 4 {{\n        i = i + 1;\n        {exit}\n        i < 4\n    }}\n    {channel}_write(data)\n}}\n@id(\"line.run\")\nfn run() -> bool\n    uses {{ process.stdin.read, process.stdout.write }}\n{{\n    let owned = stdin_read();\n    let input = bytes_as_slice(owned);\n    let view = byte_range(input, 0usize, byte_len(input));\n    let n = stdout_append(view);\n    n == byte_len(view)\n}}\n@id(\"main\") fn main() -> i64 {{ 0 }}\n");
+            for (maximum, status, stdout) in [(1, 0, &b"abc"[..]), (0, 2, b"")] {
+                let p = json!({"schema":"semaprax.command-policy.v1","entry":"line.run",
+                    "invocation":{"stdout":{"max":maximum}}});
+                for mode in [&[][..], &["--native"], &["--wasm"]] {
+                    let caps = "process.args.read,process.stderr.write,process.stdin.read,process.stdout.write";
+                    let out = invoke(&source, &p.to_string(), caps, mode, b"abc");
+                    assert_eq!(
+                        out.status.code(),
+                        Some(status),
+                        "{mode:?} {out:?}\n{source}"
+                    );
+                    assert_eq!(out.stdout, stdout, "{mode:?}");
+                }
+            }
+        }
+    }
+}
+
+/// A refused call releases what is live there, exactly once.
+#[test]
+fn a_refused_argument_count_releases_every_native_owner() {
+    use semaprax::hosted_interpreter::{CommandEffectLimits, EffectLimit};
+    if !crate::backend_tools::command_available("clang") {
+        return;
+    }
+    use crate::long_writes::COUNTER;
+    // Without the early loop exit the shared epilogue releases the owners.
+    let shared = COUNTED
+        .replace("if i == 2 { continue; } else { }\n", "")
+        .replace("seen == 6usize", "seen == 8usize");
+    for (source, exact, needed) in [(COUNTED, true, 4), (&*shared, false, 5)] {
+        let program = semaprax::check(source, "counted.spx").unwrap();
+        let program = semaprax::hir::resolve(&program).unwrap();
+        // The last call sits in a branch with an owner of its own.
+        for (maximum, status) in [(needed, 0), (needed - 1, 2), (1, 2)] {
+            let mut limits = CommandEffectLimits::default();
+            limits.arguments_read = EffectLimit {
+                minimum: 0,
+                maximum: Some(maximum),
+            };
+            let c = semaprax::codegen::emit_hir_c_with_line_command_budget(
+                &program, "line.run", &limits,
+            )
+            .unwrap();
+            assert_eq!(c.contains("spx_canonical_cleanup_done = true;"), exact);
+            let c = format!("{COUNTER}{c}");
+            let binary = crate::backend::Binary::program("counted_exits", &c, Some("-O0"));
+            let mut command = binary.command();
+            command.args(["x", "y"]);
+            let (out, written) = piped_command::run(&mut command, b"abc");
+            written.unwrap();
+            assert_eq!(out.status.code(), Some(status), "{out:?}");
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            assert!(stderr.ends_with("live 0\n"), "{exact} {maximum}: {stderr}");
+        }
     }
 }
 
@@ -282,7 +465,10 @@ fn command_policy_cli_wasm_checks_binary_boundaries_and_host_configuration() {
     );
     assert_eq!(out.status.code(), Some(2));
     assert!(out.stdout.is_empty());
-    assert_eq!(out.stderr, b"SEMAPRAX language command failed\n");
+    assert_eq!(
+        out.stderr,
+        failed("denied process.stdin.read: limit 0, used 0").as_bytes()
+    );
 }
 
 #[cfg(unix)]

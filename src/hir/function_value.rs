@@ -344,6 +344,7 @@ impl<'a> CallInventory<'a> {
 }
 
 pub(crate) fn validate_program(program: &ResolvedProgram) -> Result<(), Diagnostic> {
+    let _scope = crate::program_scope::enter(program);
     super::closure::mutable::validate_uses(program)?;
     super::closure::borrowed::validate_uses(program)?;
     if !paid_walk::requires(program)? {
@@ -354,7 +355,31 @@ pub(crate) fn validate_program(program: &ResolvedProgram) -> Result<(), Diagnost
         .executions()
         .map(|(execution, function)| (execution, inventory.dependencies(function, |_| true)))
         .collect::<std::collections::BTreeMap<_, _>>();
-    for root in edges.keys() {
+    // Ordinary recursion is bounded at run time. A cycle matters only where a
+    // callable value can enter it or a member invokes one.
+    let mut by_value = BTreeSet::new();
+    let mut pending = inventory
+        .named
+        .iter()
+        .copied()
+        .chain(inventory.closures.iter().map(|(_, body)| body))
+        .map(|function| FunctionExecutionId::Monomorphic(function.id.clone()))
+        .collect::<Vec<_>>();
+    while let Some(next) = pending.pop() {
+        if let Some(children) = edges.get(&next) {
+            if by_value.insert(next) {
+                pending.extend(children.iter().cloned());
+            }
+        }
+    }
+    let checked = inventory
+        .executions()
+        .filter(|(execution, function)| {
+            by_value.contains(execution) || function_uses_value(function)
+        })
+        .map(|(execution, _)| execution)
+        .collect::<Vec<_>>();
+    for root in &checked {
         let mut visited = BTreeSet::new();
         let mut pending = edges[root].iter().collect::<Vec<_>>();
         while let Some(next) = pending.pop() {

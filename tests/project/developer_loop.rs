@@ -200,6 +200,8 @@ fn named_test_cases_are_executed_and_reported_individually() {
          \x20 contract: requires right != 0 in calculator.divide\n\
          \x20 arguments: left = 7, right = 0\n\
          failed calculator.tests.test_subtract: returned 2\n\
+         \x20 condition: subtract(1, 2) == 0 was false at src/tests.spx:24:5\n\
+         \x20 values: left = -1, right = 0\n\
          project tests failed: 2 of 3 named cases in calculator.tests\n\
          \x20 help: a test passes by returning 0; a nonzero return is the failing check's code or count\n"
     );
@@ -379,5 +381,154 @@ fn runtime_status_arithmetic_explanation_preserves_machine_envelopes() {
     assert_eq!(before, inventory(&fixture.root));
 }
 
+#[path = "developer_loop/affected.rs"]
+mod affected;
+/// A fault names the module it happened in, which is not the entry or the test
+/// module here, with the operands and the position of the expression.
+#[test]
+fn a_fault_in_another_module_is_located_in_that_module() {
+    let fixture = fixture("fault-location");
+    let core = fixture.root.join("src/core.spx");
+    let source = std::fs::read_to_string(&core).unwrap();
+    let text = "left * right";
+    let line = source.lines().position(|line| line.contains(text)).unwrap() + 1;
+    let place = format!(
+        "\x20 fault: {text} in calculator.multiply\n\
+         \x20 operands: 9223372036854775807 * 7\n\
+         \x20 source: src/core.spx:{line}:5\n"
+    );
+    let app = fixture.root.join("src/app.spx");
+    let entry = std::fs::read_to_string(&app).unwrap();
+    std::fs::write(
+        &app,
+        replace_exactly_once(&entry, "multiply(6, 7)", "multiply(9223372036854775807, 7)"),
+    )
+    .unwrap();
+    let tests = fixture.root.join("src/tests.spx");
+    let mut cases = std::fs::read_to_string(&tests).unwrap();
+    cases.push_str("\n@id(\"calculator.tests.test_large\")\nfn test_large() -> i64\n{\n    multiply(9223372036854775807, 7)\n}\n");
+    std::fs::write(tests, cases).unwrap();
+    for command in ["run", "test"] {
+        let human = cli(&fixture.root, &[command]);
+        assert_eq!(human.status.code(), Some(1), "{human:?}");
+        assert!(
+            stderr(&human).contains(&format!("(multiplication overflow)\n{place}")),
+            "{}",
+            stderr(&human)
+        );
+        let json = cli(&fixture.root, &[command, "--json"]);
+        assert!(json.stderr.is_empty());
+        let envelope = stdout(&json).trim_end();
+        semaprax::project::verify_execution_envelope(envelope).unwrap();
+        assert!(!envelope.contains("left * right"));
+    }
+}
+
 #[path = "developer_loop/selection.rs"]
 mod selection;
+#[path = "developer_loop/verdict.rs"]
+mod verdict;
+
+const DECIDED_CASES: &str = r#"
+@id("calculator.tests.test_a")
+fn test_a() -> i64
+{
+    assert(add(1, 1) == 2);
+    assert_eq(add(2, 2), 5);
+    0
+}
+
+@id("calculator.tests.test_b")
+fn test_b() -> i64
+{
+    assert(add(1, 1) == 2 && multiply(2, 2) < add(1, 2) && not(false));
+    0
+}
+
+@id("calculator.tests.test_c")
+fn test_c() -> i64
+{
+    let name = "Ada";
+    if name != "Eve" { return 7; }
+    0
+}
+
+@id("calculator.tests.test_d")
+fn test_d() -> i64
+{
+    if not(is_negative(-1)) { 0 } else { 3 }
+}
+
+@id("calculator.tests.test_e")
+fn test_e() -> i64
+{
+    let first = if add(1, 1) == 3 { 0 } else { 1 };
+    let second = if add(1, 1) == 2 { 0 } else { 2 };
+    first + second
+}
+"#;
+
+/// A failed test shows the condition that ended it and both compared values.
+/// A result built from several conditions names none of them.
+#[test]
+fn failed_cases_show_the_deciding_condition_and_both_sides() {
+    let fixture = fixture("decided-cases");
+    let tests = fixture.root.join("src/tests.spx");
+    let source = std::fs::read_to_string(&tests).unwrap();
+    std::fs::write(&tests, format!("{source}{DECIDED_CASES}")).unwrap();
+
+    // Projects run canonical source, where an assertion is an ordinary `if`.
+    let refused = cli(&fixture.root, &["test"]);
+    assert!(
+        stderr(&refused).contains("SPX-G170"),
+        "{}",
+        stderr(&refused)
+    );
+    let formatted = cli(&fixture.root, &["fmt", "."]);
+    assert!(formatted.status.success(), "{}", stderr(&formatted));
+    let canonical = std::fs::read_to_string(&tests).unwrap();
+    let at = |text: &str| {
+        let line = canonical
+            .lines()
+            .position(|line| line.contains(text))
+            .unwrap_or_else(|| panic!("{text}\n{canonical}"));
+        let column = canonical.lines().nth(line).unwrap().find(text).unwrap();
+        format!("src/tests.spx:{}:{}", line + 1, column + 1)
+    };
+
+    let test = cli(&fixture.root, &["test"]);
+    assert_eq!(test.status.code(), Some(1));
+    assert!(stdout(&test).is_empty());
+    let expected = format!(
+        "failed calculator.tests.test_a: returned 2\n\
+         \x20 condition: add(2, 2) != 5 was true at {}\n\
+         \x20 values: left = 4, right = 5\n\
+         failed calculator.tests.test_b: returned 1\n\
+         \x20 condition: !(add(1, 1) == 2 && multiply(2, 2) < add(1, 2) && not(false)) was true at {}\n\
+         \x20 values: left = 4, right = 3 in multiply(2, 2) < add(1, 2)\n\
+         failed calculator.tests.test_c: returned 7\n\
+         \x20 condition: name != \"Eve\" was true at {}\n\
+         \x20 values: left = \"Ada\", right = \"Eve\"\n\
+         failed calculator.tests.test_d: returned 3\n\
+         \x20 condition: not(is_negative(-1)) was false at {}\n\
+         failed calculator.tests.test_e: returned 1\n\
+         project tests failed: 5 of 5 named cases in calculator.tests\n",
+        at("if add(2, 2) != 5"),
+        at("if !(add(1, 1) == 2 && "),
+        at("if name != "),
+        at("if not(is_negative"),
+    );
+    let report = stderr(&test);
+    assert!(report.starts_with(&expected), "{report}\n---\n{expected}");
+
+    // Machine envelopes keep their exact members.
+    let json = cli(&fixture.root, &["test", "--json"]);
+    assert!(json.stderr.is_empty());
+    let envelope = stdout(&json);
+    semaprax::project::verify_execution_envelope(envelope.trim_end()).unwrap();
+    let value: serde_json::Value = serde_json::from_str(envelope).unwrap();
+    assert_eq!(
+        value["cases"][0]["outcome"],
+        serde_json::json!({"kind": "returned", "type": "i64", "value": "2"})
+    );
+}

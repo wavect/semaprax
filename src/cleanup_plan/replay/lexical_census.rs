@@ -567,6 +567,11 @@ fn skeleton_from_bounds(
     if cfg.terminal_paths > MAX_REPLAY_PATHS {
         path_budget_errors(function, cfg.terminal_paths, 0)?;
     }
+    hir_upper = checked_skeleton_add(
+        function,
+        hir_upper,
+        guard_chain::work_upper(function, cfg.terminal_paths)?,
+    )?;
     let plan_terminals = checked_skeleton_mul(function, cfg.terminal_paths.max(1), 4)?;
     let comparison = checked_skeleton_mul(function, semantic_paths.max(cfg.terminal_paths), 2)?;
     checked_skeleton_add(

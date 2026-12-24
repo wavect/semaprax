@@ -169,9 +169,62 @@ fn reachable_types<'a>(
 pub(crate) fn authored_nominal_declarations(
     function: &ResolvedFunction,
 ) -> BTreeSet<DeclarationId> {
+    let mut declarations = nominal_declarations(function);
+    declarations.retain(|id| !crate::prelude::is_compiler_owned_id(id.as_str()));
+    declarations
+}
+
+/// Every nominal type a function names, with those of the compiler.
+pub(crate) fn nominal_declarations(function: &ResolvedFunction) -> BTreeSet<DeclarationId> {
     let mut declarations = BTreeSet::new();
     collect_function(function, &mut declarations);
+    declarations
+}
+
+/// The same for a generic function.
+pub(crate) fn template_nominal_declarations(
+    template: &ResolvedFunctionTemplate,
+) -> BTreeSet<DeclarationId> {
+    let mut declarations = BTreeSet::new();
+    for parameter in &template.params {
+        collect_type(&parameter.ty, &mut declarations);
+    }
+    collect_type(&template.return_type, &mut declarations);
+    let contracts = template.requires.iter().chain(&template.ensures);
+    for expression in contracts.chain(std::iter::once(&template.body)) {
+        collect_expression(expression, &mut declarations);
+    }
+    declarations
+}
+
+/// Every authored nominal type that the members of one declaration name.
+pub(crate) fn member_nominal_declarations(
+    declaration: &ResolvedTypeDeclaration,
+) -> BTreeSet<DeclarationId> {
+    let mut declarations = all_member_nominal_declarations(declaration);
     declarations.retain(|id| !crate::prelude::is_compiler_owned_id(id.as_str()));
+    declarations
+}
+
+/// The same with the types of the compiler.
+pub(crate) fn all_member_nominal_declarations(
+    declaration: &ResolvedTypeDeclaration,
+) -> BTreeSet<DeclarationId> {
+    let mut declarations = BTreeSet::new();
+    match &declaration.kind {
+        ResolvedTypeDeclarationKind::Record { fields }
+        | ResolvedTypeDeclarationKind::Class { fields, .. } => {
+            for field in fields {
+                collect_type(&field.ty, &mut declarations);
+            }
+        }
+        ResolvedTypeDeclarationKind::Variant { cases } => {
+            for field in cases.iter().flat_map(|case| &case.fields) {
+                collect_type(&field.ty, &mut declarations);
+            }
+        }
+        ResolvedTypeDeclarationKind::Resource { .. } => {}
+    }
     declarations
 }
 
@@ -589,6 +642,9 @@ pub(crate) fn is_admitted_owned_string_variant(
     else {
         return false;
     };
+    if super::collection_outcome::prelude_string_instance(declaration, arguments) {
+        return true;
+    }
     if !arguments.is_empty()
         || matches!(
             declaration.as_str(),
@@ -743,7 +799,9 @@ fn classify_nested_owned_byte_record_head<'a>(
                     return NestedOwnedRecordAdmission::LimitExceeded;
                 }
             }
-            Frame::Type(ref ty, _) if nested_record_copy_scalar_is_admitted(ty) => {}
+            Frame::Type(ref ty, _)
+                if nested_record_copy_scalar_is_admitted(ty)
+                    || crate::hir::generic_result::copy_field(declarations, ty) => {}
             Frame::Type(
                 ResolvedType::Nominal {
                     declaration,

@@ -16,17 +16,26 @@ mod drop_original;
 
 #[doc(hidden)]
 pub mod expression_statement;
+#[doc(hidden)]
+#[path = "ast/measure.rs"]
+pub mod measure;
 #[path = "ast/session_protocol.rs"]
 mod session_protocol;
 #[path = "ast/statement_if.rs"]
 mod statement_if;
+#[path = "ast/test_inputs.rs"]
+mod test_inputs;
+#[doc(hidden)]
+#[path = "ast/text_for.rs"]
+pub mod text_for;
 #[doc(hidden)]
 pub mod vec_constructor;
 pub use session_protocol::{
     SessionProtocolDeclaration, SessionProtocolFollowsClause, SessionProtocolKind,
     SessionProtocolName, SessionProtocolNext, SessionProtocolTerminal, SessionProtocolTransition,
 };
-pub use statement_if::{BranchTail, LetSyntax, StatementIfSyntax};
+pub use statement_if::{AuditedCall, BranchTail, LetSyntax, StatementIfSyntax};
+pub use test_inputs::{FunctionAnnex, TestInput, TestInputKind, TestInputs};
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct Span {
@@ -852,9 +861,10 @@ pub struct Function {
     /// function afterwards). Boxed because `Function` itself is charged by
     /// its own fixed footprint at every builder-bytes pre-charge and live
     /// resolve: an inline clause would bill every function in every checked
-    /// program for this rare opt-in, not only the ones that use it. See
-    /// [`SessionProtocolFollowsClause`].
-    pub follows: Option<Box<SessionProtocolFollowsClause>>,
+    /// program for this rare opt-in, not only the ones that use it. A test's
+    /// declared inputs share the box, so read it through
+    /// [`Function::session_follows`] and [`Function::test_inputs`].
+    pub follows: Option<Box<FunctionAnnex>>,
     pub requires: Vec<Expr>,
     pub ensures: Vec<Expr>,
     pub body: Expr,

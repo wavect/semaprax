@@ -90,7 +90,7 @@ fn classify(
     expression: &ResolvedExpr,
     selection: &Selection,
 ) -> Result<(), Diagnostic> {
-    if selection.operation(expression).is_some() {
+    if selection.operation(expression).is_some() || selection.reads_view(expression) {
         return Ok(());
     }
     // The once-closure protocol constructs and invokes an environment whose
@@ -237,7 +237,23 @@ fn call(
                 | S::UsizeFromU8
                 | S::U8FromI64
                 | S::CharFromU8
-                | S::CharFromI64 => Ok(()),
+                | S::CharFromI64
+                | S::I64BitAnd
+                | S::I64BitOr
+                | S::I64BitXor
+                | S::I64BitNot
+                | S::I64Shl
+                | S::I64Shr
+                | S::I64Ushr
+                | S::F64Sqrt
+                | S::F64Floor
+                | S::F64Ceil
+                | S::F64Trunc
+                | S::F64Abs
+                | S::I64Min
+                | S::I64Max
+                | S::I64Abs
+                | S::I64FromChar => Ok(()),
             };
         }
         if let Some(operation) = crate::byte_ops::by_id(callee.as_str()) {
@@ -279,6 +295,7 @@ fn call(
                     "an uncatalogued Vec operation shape",
                 )),
                 V::Get => reads("an owned Vec element read"),
+                V::Cell | V::RowLen => reads("a nested Vec row read"),
                 V::Push
                 | V::Len
                 | V::Capacity

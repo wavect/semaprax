@@ -44,8 +44,9 @@ It discovers functions declared in the manifest's test module, with a
 `test_` prefix, no parameters, an `i64` return and an explicit `@id`.
 The ordinary case selector owns the rule. A list includes skipped
 `test_` functions with the first reason for their exclusion. An empty
-inventory is a valid discovery result. Listing uses no evaluation fuel
-and does not guarantee that each discovered closure fits the interpreter
+inventory is a valid discovery result. Every [law](FILE-LAWS-V1.md) of the
+Project's own sources is a case too, in the test module or elsewhere.
+Listing uses no evaluation fuel and does not guarantee that each discovered closure fits the interpreter
 profile.
 
 For execution, pass up to 64 distinct `--case` options. Each ID must
@@ -73,7 +74,7 @@ of eligible cases in `available`. It always has `suite_executed: false`.
 | Field | List | Selected run |
 | --- | --- | --- |
 | `mode` | `list` | `selected` |
-| `cases` | Ordered `stable_id` and `name` rows | Same case rows as the ordinary execution report, with fuel and outcome |
+| `cases` | Ordered `stable_id` and `name` rows; a law adds `kind` | Same case rows as the ordinary execution report, with fuel and outcome; a law has `kind` and `outcome` |
 | `skipped` | Ineligible names and reasons | Absent |
 | `selected` | Zero | Number of evaluated roots |
 | `passed` | JSON null | Boolean for the selected roots |
@@ -92,7 +93,8 @@ the same. `cases` becomes an ordered array of exact IDs. Listing reports
 a count in `skipped`. Execution reports a `failures` array with zero-based
 `index` into `cases` and `kind`. A nonzero return carries its decimal
 `value`. A language failure carries `domain_id`, `code` and the contract
-`phase` when available. Fuel and call depth have their own kinds.
+`phase` when available. Fuel and call depth have their own kinds. A failed
+law has the kind `law_failed` and a `reason`.
 
 `evidence` is the SHA-256 digest of the complete full report **including**
 its final LF, with the `sha256:` prefix. To inspect details, rerun with
@@ -109,7 +111,8 @@ order. An empty inventory produces no bytes. For a known case, use
 
 Each run prints `PASS <id>` for a zero return or `FAIL <id> <reason>`.
 The reason is `returned <value>`, a contract phase, `language_failure <code>`,
-`fuel_exhausted` or `call_depth_exceeded`. Each line ends with LF.
+`fuel_exhausted` or `call_depth_exceeded`; for a law it is the text that
+`semaprax test` prints, with the counterexample. Each line ends with LF.
 A selection error writes a diagnostic to stderr with no case lines.
 Check the exit status even when stdout is empty.
 
@@ -147,3 +150,30 @@ failure or exhausted fuel counts as a failure and exits 1. Selected
 summaries accept `--if-revision` and omit unrelated skipped helpers.
 The full report remains available through JSON. Summary cannot be combined
 with `--list`, `--json`, `--lines`, `--brief` or a native target.
+
+## Run what a change can reach
+
+```sh
+semaprax test --affected-by calculator.add --summary
+```
+
+`--affected-by <stable-id>` (up to 64 times) runs the named cases and laws that can
+reach any of the declarations. Reachability uses the call index of
+`query --called-by` and impact over the linked test closure, and also follows
+everything a function or type mentions: signature and value types, constants,
+contracts, record invariants, function values and imports from other modules.
+A field or case stands for its type; a type or interface includes its methods
+and members.
+
+Stderr says how many cases were left out. Stdout keeps the existing shapes:
+`--lines` rows by default, `--summary`, or the `--json`
+`semaprax.project-test-selection.v1` record. With no case to run, the record
+has `selected` 0 and `passed` true.
+
+The whole suite runs, with the ordinary `semaprax test` output, when cases
+cannot stand for it: the suite `main` reaches a target without going through a
+named case (including a module without cases), or the declaration kind is not
+tracked, such as a protocol or implementation. An identity that no
+declaration has is `SPX-F117` and names the nearest stable ID. The option does
+not combine with `--case`, `--list`, `--lines`, `--brief`, `--coverage` or a
+native target. The owning gate is `project::developer_loop::affected`.

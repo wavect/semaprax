@@ -14,12 +14,14 @@ pub(crate) const IS_EMPTY_NAME: &str = "str_is_empty";
 pub(crate) const STARTS_WITH_NAME: &str = "str_starts_with";
 pub(crate) const CONTAINS_NAME: &str = "str_contains";
 pub(crate) const BYTE_AT_NAME: &str = "str_byte_at";
+pub(crate) const CHAR_AT_NAME: &str = "str_char_at";
 
 pub(crate) const LEN_BYTES_ID: &str = "core.str.len_bytes";
 pub(crate) const IS_EMPTY_ID: &str = "core.str.is_empty";
 pub(crate) const STARTS_WITH_ID: &str = "core.str.starts_with";
 pub(crate) const CONTAINS_ID: &str = "core.str.contains";
 pub(crate) const BYTE_AT_ID: &str = "core.str.byte-at";
+pub(crate) const CHAR_AT_ID: &str = "core.str.char-at";
 
 /// Per-root length bound for borrowed UTF-8 input. The invocation boundary
 /// combines text and arbitrary-byte roots under the shared Useful Data
@@ -33,6 +35,20 @@ pub(crate) fn contains(value: &str, needle: &str) -> bool {
     value.contains(needle)
 }
 
+/// Decode the Unicode scalar that starts at `offset`, reading at most four
+/// bytes. `None` is an offset at or past the end, or inside a scalar.
+pub(crate) fn char_at(bytes: &[u8], offset: u64) -> Option<char> {
+    let rest = bytes.get(usize::try_from(offset).ok()?..)?;
+    let width = match rest.first()? {
+        0x00..=0x7f => 1,
+        0x80..=0xbf => return None,
+        0xc0..=0xdf => 2,
+        0xe0..=0xef => 3,
+        0xf0..=0xff => 4,
+    };
+    std::str::from_utf8(rest.get(..width)?).ok()?.chars().next()
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum StrOp {
     LenBytes,
@@ -41,6 +57,9 @@ pub(crate) enum StrOp {
     Contains,
     /// Total UTF-8 byte read without allocating a view or owned String.
     ByteAt,
+    /// Checked decode of the scalar at a byte offset. It is the only operation
+    /// here that fails: `semaprax.convert.v1` code 1.
+    CharAt,
 }
 
 impl StrOp {
@@ -51,6 +70,7 @@ impl StrOp {
             Self::StartsWith => STARTS_WITH_NAME,
             Self::Contains => CONTAINS_NAME,
             Self::ByteAt => BYTE_AT_NAME,
+            Self::CharAt => CHAR_AT_NAME,
         }
     }
 
@@ -61,13 +81,14 @@ impl StrOp {
             Self::StartsWith => STARTS_WITH_ID,
             Self::Contains => CONTAINS_ID,
             Self::ByteAt => BYTE_AT_ID,
+            Self::CharAt => CHAR_AT_ID,
         }
     }
 
     pub(crate) const fn arity(self) -> usize {
         match self {
             Self::LenBytes | Self::IsEmpty => 1,
-            Self::StartsWith | Self::Contains | Self::ByteAt => 2,
+            Self::StartsWith | Self::Contains | Self::ByteAt | Self::CharAt => 2,
         }
     }
 
@@ -77,6 +98,7 @@ impl StrOp {
             Self::StartsWith => &["value", "prefix"],
             Self::Contains => &["value", "needle"],
             Self::ByteAt => &["value", "index"],
+            Self::CharAt => &["value", "offset"],
         }
     }
 
@@ -84,7 +106,7 @@ impl StrOp {
         match self {
             Self::LenBytes | Self::IsEmpty => &[ResolvedType::Str],
             Self::StartsWith | Self::Contains => &[ResolvedType::Str, ResolvedType::Str],
-            Self::ByteAt => &[ResolvedType::Str, ResolvedType::Usize],
+            Self::ByteAt | Self::CharAt => &[ResolvedType::Str, ResolvedType::Usize],
         }
     }
 
@@ -92,6 +114,7 @@ impl StrOp {
         match self {
             Self::LenBytes => ResolvedType::I64,
             Self::ByteAt => crate::byte_ops::ByteOp::Get.return_type(),
+            Self::CharAt => ResolvedType::Char,
             Self::IsEmpty | Self::StartsWith | Self::Contains => ResolvedType::Bool,
         }
     }
@@ -100,6 +123,7 @@ impl StrOp {
         match self {
             Self::LenBytes => Type::I64,
             Self::ByteAt => crate::byte_ops::ByteOp::Get.ast_return_type(),
+            Self::CharAt => Type::Char,
             Self::IsEmpty | Self::StartsWith | Self::Contains => Type::Bool,
         }
     }
@@ -112,6 +136,7 @@ pub(crate) fn by_name(name: &str) -> Option<StrOp> {
         STARTS_WITH_NAME => Some(StrOp::StartsWith),
         CONTAINS_NAME => Some(StrOp::Contains),
         BYTE_AT_NAME => Some(StrOp::ByteAt),
+        CHAR_AT_NAME => Some(StrOp::CharAt),
         _ => None,
     }
 }
@@ -123,6 +148,7 @@ pub(crate) fn by_id(id: &str) -> Option<StrOp> {
         STARTS_WITH_ID => Some(StrOp::StartsWith),
         CONTAINS_ID => Some(StrOp::Contains),
         BYTE_AT_ID => Some(StrOp::ByteAt),
+        CHAR_AT_ID => Some(StrOp::CharAt),
         _ => None,
     }
 }

@@ -1,0 +1,243 @@
+# Numeric Functions v1
+
+Audience: language users, agent authors, and compiler contributors.
+
+Status: bounded implementation with focused local interpreter, native C11
+(O0 and O2), and scalar and aggregate Core Wasm verification in
+`tests/language/integer_profiles/`. No hosted evidence is claimed. The bit operators are parse-level spellings.
+
+Numeric Functions v1 adds compiler-owned scalar functions, and a few
+[provided as source](#provided-functions). The
+[bit operators](#bit-operators) are a second spelling of the `i64` functions.
+
+## Bitwise functions on `i64`
+
+| Name | Persistent identity | Signature | Meaning |
+| --- | --- | --- | --- |
+| `i64_bit_and` | `core.num.i64_bit_and` | `(a: i64, b: i64) -> i64` | Bitwise conjunction |
+| `i64_bit_or` | `core.num.i64_bit_or` | `(a: i64, b: i64) -> i64` | Bitwise disjunction |
+| `i64_bit_xor` | `core.num.i64_bit_xor` | `(a: i64, b: i64) -> i64` | Bitwise exclusive or |
+| `i64_bit_not` | `core.num.i64_bit_not` | `(value: i64) -> i64` | Bitwise complement |
+| `i64_shl` | `core.num.i64_shl` | `(value: i64, count: i64) -> i64` | Shift left; high bits are discarded |
+| `i64_shr` | `core.num.i64_shr` | `(value: i64, count: i64) -> i64` | Arithmetic shift right; fills with the sign bit |
+| `i64_ushr` | `core.num.i64_ushr` | `(value: i64, count: i64) -> i64` | Logical shift right; fills with zeros |
+
+Operands are the 64-bit two's-complement representation of the `i64`. The
+four logic functions never fail. `i64_shl` never reports overflow:
+`i64_shl(1, 63)` is `-9223372036854775808`.
+
+A shift count must lie in `0..=63`. Any other count, including every negative
+count, selects the existing checked status `semaprax.convert.v1` code 1
+(class `adapter`, not retryable), because the count does not fit the six-bit
+count range. Nothing is masked: Core Wasm alone would reduce the count modulo
+64, and C would leave the shift undefined. The count check runs after both
+operands evaluate, so an operand's own failure is selected first.
+
+A 32-bit rotation masks its result:
+
+```semaprax
+module app.rotate;
+
+@id("app.rotr32")
+fn rotr32(value: i64, count: i64) -> i64
+    requires value >= 0 && value <= 4294967295
+    requires count >= 0 && count <= 32
+{
+    i64_bit_and(i64_bit_or(i64_ushr(value, count), i64_shl(value, 32 - count)), 4294967295)
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    rotr32(1, 1)
+}
+```
+
+This returns `2147483648`.
+
+## Bit operators
+
+The parser reads an operator as the function it means, and canonical text
+prints the function. Contracts, constants and loops accept both spellings.
+
+| Operator | Function | Compound assignment |
+| --- | --- | --- |
+| `a & b` | `i64_bit_and(a, b)` | `x &= b;` |
+| `a \| b` | `i64_bit_or(a, b)` | `x \|= b;` |
+| `a ^ b` | `i64_bit_xor(a, b)` | `x ^= b;` |
+| `a << n` | `i64_shl(a, n)`, with the count check | `x <<= n;` |
+| `a >> n` | `i64_shr(a, n)`, which keeps the sign | `x >>= n;` |
+| `~a` | `i64_bit_not(a)` | |
+
+The precedence is Rust's, from tightest to loosest:
+
+1. unary `-`, `!` and `~`, then `as`
+2. `*`, `/`, `%`, then `+`, `-`
+3. `<<`, `>>`
+4. `&`, then `^`, then `|`
+5. comparisons, then `&&`, then `||`
+
+So `a & b == c` is `(a & b) == c`, as in Rust, Python, Go and Swift. C reads it
+as `a & (b == c)`, which has no type here. No parentheses are required, because
+only one reading is valid, and `fmt` prints it as `i64_bit_and(a, b) == c`.
+Operators of one level group from the left.
+
+- **Certain types only.** The operand type comes from what the source spells, as
+  for [casts](CASTS-V1.md). For `&`, `|` and `^` one certain `i64` operand is
+  enough, as in arithmetic; a shift needs a certain `i64` on its left. The
+  verifier then checks both operands as in a written call (`SPX-T205`).
+  Otherwise `SPX-P106` names the function and asks for a typed binding.
+- **`i64` only.** Every other type is refused with `SPX-P106`. The help offers
+  `as i64` for `u8`, `usize` and `i32`, and `&&`, `||`, `!=` or `!` for `bool`.
+- `<<`, `>>`, `<<=` and `>>=` are written without a space inside. There is no
+  `>>>`; the help names `i64_ushr`. `Vec<Vec<i64>>` is unaffected.
+- A closure body calls only functions of its file (`SPX-T288`), so an operator
+  there belongs in a named function.
+- `&` before a value or a type is not an operator. It keeps `SPX-P002`; pass the
+  name alone.
+
+## Ordering and magnitude on `i64`
+
+| Name | Persistent identity | Signature | Meaning |
+| --- | --- | --- | --- |
+| `i64_min` | `core.num.i64_min` | `(a: i64, b: i64) -> i64` | The smaller operand |
+| `i64_max` | `core.num.i64_max` | `(a: i64, b: i64) -> i64` | The larger operand |
+| `i64_abs` | `core.num.i64_abs` | `(value: i64) -> i64` | Checked magnitude |
+
+| `i64_from_char` | `core.num.i64_from_char` | `(value: char) -> i64` | The Unicode scalar value |
+
+`i64_from_char` never fails: `i64_from_char('a')` is `97`, and
+`char_from_i64(i64_from_char(c))` is `c`. `c as i64` spells it
+([Casts](CASTS-V1.md)). On Core Wasm it is one `i64.extend_i32_u`.
+
+`i64_min` and `i64_max` never fail. `i64_abs(-9223372036854775808)` has no
+`i64` result. It selects `semaprax.arithmetic.v1` code 8, negation overflow,
+the status that unary `-` selects for the same value.
+
+`std.core.min`, `std.core.max` and `std.num.abs` remain for projects that
+import them. `std.num.abs` refuses the minimum value with a precondition
+instead. `std.num` also publishes the nullary constants `i64_min()` and
+`i64_max()`, so argument count separates the two: without arguments these names
+are ordinary declarations, and with arguments they are the compiler functions.
+
+## Exact functions on `f64`
+
+| Name | Persistent identity | Signature | Meaning |
+| --- | --- | --- | --- |
+| `f64_sqrt` | `core.num.f64_sqrt` | `(value: f64) -> f64` | Square root rounded to nearest, ties to even |
+| `f64_floor` | `core.num.f64_floor` | `(value: f64) -> f64` | Largest integral value not above `value` |
+| `f64_ceil` | `core.num.f64_ceil` | `(value: f64) -> f64` | Smallest integral value not below `value` |
+| `f64_trunc` | `core.num.f64_trunc` | `(value: f64) -> f64` | Integral value toward zero |
+| `f64_abs` | `core.num.f64_abs` | `(value: f64) -> f64` | `value` with its sign bit cleared |
+
+These functions never fail. They are the operations IEEE-754 specifies
+exactly, so every non-NaN result has the same bits on every backend. The
+library results of functions such as `pow` and `exp` differ between platforms,
+so those are [provided as source](#exponential-and-logarithm). There is no `sin`
+or other trigonometric function.
+
+- `f64_sqrt` of a value below zero, including negative infinity, is NaN.
+  `f64_sqrt(-0.0)` is `-0.0`.
+- Rounding keeps the sign of zero: `f64_ceil(-0.5)`, `f64_trunc(-0.5)` and
+  every rounding of `-0.0` are `-0.0`. `f64_abs(-0.0)` is `0.0`.
+- Infinities round to themselves. NaN gives NaN from every function. As in
+  [Interpreter v1](INTERPRETER-V1.md), the sign and payload of a NaN are not
+  pinned across backends.
+
+`i64_from_f64(f64_floor(x))` gives an integer floor; the conversion still
+fails with its own checked status outside the `i64` range.
+
+## Provided functions
+
+These are source that a file gets when it calls them, by the rule of
+[split and lines](TEXT-TOOLKIT-V1.md#split-and-lines): `fmt` keeps the call and
+leaves the function out, and every backend computes the same result.
+
+| Function | Result |
+| --- | --- |
+| `i64_clamp(value, low, high)`, `f64_clamp(value, low, high)` | `value`, or the limit it is beyond; `low > high` is a contract failure |
+| `f64_min(a, b)` | `b` when it is smaller, else `a` |
+| `f64_max(a, b)` | `b` when it is larger, else `a` |
+| `i64_pow(base, exponent: i64)` | The power; `x^0` is `1`, a negative exponent is a contract failure, and a result outside `i64` is the overflow of `*` |
+| `f64_powi(base, exponent: i64)` | The power by repeated squaring, with the rounding of `*`; `1.0 / …` for a negative exponent |
+
+Every comparison with NaN is false. So `f64_min(a, b)` and `f64_max(a, b)` give
+`a` when either is NaN, and `f64_clamp` returns a NaN `value`. The two zeros are
+equal, so `f64_min(0.0, -0.0)` is `0.0`. `f64_powi` rounds at each step and can
+differ from an exactly rounded power in the last digits. `f64_pow` is closer.
+
+### Exponential and logarithm
+
+| Function | Method | Result |
+| --- | --- | --- |
+| `f64_exp(x)` | `x.exp()` | `e^x`; infinity above about 709.78, zero below about -745.13 |
+| `f64_ln(x)` | `x.ln()` | The natural logarithm; negative infinity for zero and NaN for a negative `x` |
+| `f64_pow(x, y)` | `x.powf(y)` | `x^y`, with the special cases of C: `x^0` and `1^y` are `1` also for NaN, and a negative `x` needs an integral `y`, else the result is NaN |
+
+They never fail. They use only operations that IEEE-754 rounds exactly, so every
+non-NaN result has the same bits on the interpreter, native C11 and Core Wasm.
+
+- **Error bound:** less than one unit in the last place, subnormal results
+  included. The largest error found against 60-digit references on 100,000
+  random arguments for each of nine ranges is 0.76 units for `f64_exp` and
+  `f64_pow`, and 0.501 for `f64_ln`. About one result in eighty of `f64_exp` and
+  `f64_pow` is not the nearest `f64`.
+- A power whose exact value is an `f64` was exact in every tested case, such as
+  `f64_pow(2.0, 10.0) == 1024.0` and `f64_pow(9.0, 0.5) == 3.0`.
+- **Cost on the interpreter:** about 160 steps for `f64_exp`, 740 for `f64_ln`
+  and 1,000 for `f64_pow`.
+- The source also brings `f64_exp_sum`, `f64_product_error` and `f64_sum_error`,
+  which are not meant to be called by name.
+
+## Shared rules
+
+All operands and results are Copy scalars. Operands evaluate once, left to
+right. Calls are admitted wherever a scalar conversion such as `u8_from_i64`
+is: expressions, contracts, `while` conditions and loop bodies. The functions
+allocate nothing, touch no String value and need no capability or host import.
+
+Each name is reserved (`SPX-S113`), except that a function without parameters
+may be called `i64_min` or `i64_max`. Source verification checks arity
+(`SPX-T204`) and operand types (`SPX-T205`) and refuses explicit type
+arguments (`SPX-T225`). A call is an ordinary monomorphic Call that carries
+the persistent identity above in the semantic graph and the cache; HIR
+validation checks its types independently. No graph, cache, prelude or status
+schema changes, and programs that name none of these functions keep their
+exact generated bytes.
+
+## Backend lowering
+
+| Backend | Logic | Shifts | Ordering and magnitude | `f64` functions |
+| --- | --- | --- | --- | --- |
+| Interpreter | Rust integer operators | Rust shifts after the count check | `min`, `max`, `checked_abs` | Rust `f64` methods |
+| Native C11 | C bitwise operators | `uint64_t` shifts after the count check; the arithmetic shift complements a negative value around a logical shift | Conditional expressions; the checked negation helper for a negative magnitude | Private helpers on the IEEE-754 encoding |
+| Core Wasm | `i64.and`, `i64.or`, `i64.xor` | `i64.shl`, `i64.shr_s`, `i64.shr_u` after an unsigned count comparison | `i64.lt_s` or `i64.gt_s` with `select`; a shift and subtraction after the minimum-value check | `f64.sqrt`, `f64.floor`, `f64.ceil`, `f64.trunc`, `f64.abs` |
+
+A failed shift uses the additive Wasm conversion wire status 21, as the
+checked integer conversions do.
+
+Generated C still links without `libm`. `spx_f64_sqrt` uses the `sqrtsd` or
+`fsqrt` instruction on SSE2 and AArch64, and an integer algorithm with the
+same rounding elsewhere or when `SPX_F64_SQRT_PORTABLE` is defined. The
+helpers appear only in programs that call an `f64` function above.
+
+## Focused executable gates
+
+- `--test language integer_profiles::bitwise`: one source on the interpreter,
+  C11 O0/O2 and scalar plus aggregate Core Wasm. It covers `i64` extremes,
+  counts 0, 63, 64, -1 and `i64::MIN`, a CRC-32 loop, contracts, lazy
+  evaluation, failure order, a live owner across a failed shift, and the
+  source diagnostics.
+- `--test language integer_profiles::bit_operators`: the operators on the same
+  backends: precedence, neighbouring tokens, compound assignment, contracts,
+  count failures and failure order. It also covers equal graphs after `fmt` and
+  every refusal above.
+- `--test language integer_profiles::float_functions`: the same backends over
+  halves, signed zeros, infinities, NaN, negative roots, a loop and a
+  contract. It also compares both C square roots and the other helpers bit
+  for bit with Rust on about 3,000 values, subnormals included.
+- `--test language integer_profiles::ordering`: the same backends over equal,
+  mixed-sign and extreme operands, nested calls, a loop, contracts, the
+  minimum-value failure, failure order and a live owner, plus the nullary names.
+- `--lib hir::validation::string_intrinsic::tests`: reserved identities. This
+  gate is authored but has not run on the current head.

@@ -9,18 +9,44 @@ own local evidence; they do not establish hosted or public ABI support.
 ## User calls in loop bodies
 
 A `while` or `for` body may call a monomorphic user function
-whose result is a Copy scalar, flat Copy variant or `string`, and whose parameters are Copy
+whose result is a Copy scalar, flat Copy variant, `string` or `Vec<string>`, and whose parameters are Copy
 scalars or flat Copy variants, named borrowed byte slices or `str` views, exact
 compiler-owned `borrow Vec<T>` values for Copy-scalar `T`, or consumed strings.
 [Copy Record Collections v1](COPY-RECORD-COLLECTIONS-V1.md) additively admits a
 flat Copy record as a by-value parameter or result of such a call. The
 closed read-only effects `process.args.read`, `fs.read`, and
-`process.environment.read` are admitted when ordinarily declared and permitted;
-other effectful user calls stay refused. Body-local Strings stage
+`process.environment.read` are admitted when ordinarily declared and permitted.
+So are `process.stdout.write` and `process.stderr.write`, where the called
+functions write with the [appends](PRINTLN-V1.md#repeated-writes); a repeated
+`stdout_write` or `stderr_write` is `SPX-T269`. Other effectful user calls stay
+refused. Body-local Strings stage
 left to right and transfer together at the call's commit boundary. Unused
 results settle with the iteration. Consuming an outer String without a
 recognized same-owner reopen changes loop-entry ownership and is refused
 with `SPX-T252`.
+
+A returned `Vec<string>` belongs to the iteration that called the helper. Bind
+it with `let`, read it with `vec_str_at` or pass it to a `borrow Vec<string>`
+helper. The iteration releases its strings and buffer on normal exit, `break`,
+and a later failure:
+
+```text
+while round < 3 {
+    let parts = split_words(line);
+    total = total + total_length(parts);
+    round = round + 1;
+    0
+}
+```
+
+A vector made in the iteration may also move into an `own Vec<string>`
+parameter, by name or directly from the helper that made it, as in
+`std.text.ops.join(split(line, comma), dash)`. The callee then releases it.
+Consuming a vector that was bound before the loop keeps `SPX-T252`, and
+assigning a new vector to an outer binding keeps `SPX-U105`.
+
+A text element or literal is a direct operand of the borrowed readers and of
+`string_from_str`: `str_len_bytes(vec_str_at(parts, i))` needs no `let`.
 
 The source verifier, recursive oracle, HIR resolver, and independent HIR
 validator share the signature admission predicates in `src/loop_calls.rs`.
@@ -76,7 +102,7 @@ meaning. Loop-entry ownership must still equal successful body-exit ownership.
 
 The borrowed Vec case admits only the compiler-owned identity and the eight
 Copy scalars `i64`, `i32`, `u8`, `usize`, `char`, `f32`, `f64`, and `bool`.
-Owned/shared Vec parameters, Vec results, `Vec<Bytes>`, authored elements and
+Owned/shared Vec parameters and Vec results other than `Vec<string>`, `Vec<Bytes>`, authored elements and
 generic wrappers remain refused. Inside loops, use canonical compiler
 operations such as `vec_len<T>` and `vec_get<T>`; imported generic aliases do
 not become admitted intrinsics.
@@ -90,6 +116,10 @@ results with native C11 at `-O0`/`-O2` under allocation/free accounting;
 literal-only scalar cases additionally execute on the String-settling Core
 Wasm profile with repeated calls. Numeric text and nominal variants retain
 their backend-specific profiles.
+
+`tests/owned_data/owned_leaf_vec/loop_calls.rs` compares `Vec<string>` results on
+the interpreter, native C11 at `-O0`/`-O2` and Core Wasm, and checks that every
+allocation is released after success, `break` and mid-iteration failures.
 
 `tests/language/indexed_byte_loops_v2.rs` retains the exact byte-read corpus,
 guard-only nonexhaustive variants and malformed patterns, effect/allocation

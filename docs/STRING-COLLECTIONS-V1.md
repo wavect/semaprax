@@ -8,7 +8,6 @@ The historical v1 restrictions below describe its original admission.
 
 Status: Partial. Focused local checks cover the interpreter, native C11
 and Wasm. The selected Web profile must provide the String runtime.
-A legacy scalar Web package without those imports reports `SPX-W116`.
 The [scale study](AILANGCORE-SCALE-REVIEW.md) exercises the aggregate Web path.
 This profile builds on
 [Owned String Loops v1](OWNED-STRING-LOOPS-V1.md) and

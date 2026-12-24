@@ -84,7 +84,10 @@ pub(in crate::cleanup_plan::replay::paid_type_facts) fn owned_byte_prelude(
 ) -> Result<bool, Diagnostic> {
     if inventory_text::same_bytes(id.as_str(), crate::prelude::OPTION_ID, payer)? {
         metadata::step(payer, 1)?;
-        return Ok(matches!(arguments, [ResolvedType::Bytes]));
+        return Ok(matches!(
+            arguments,
+            [ResolvedType::Bytes | ResolvedType::String]
+        ));
     }
     if !inventory_text::same_bytes(id.as_str(), crate::prelude::RESULT_ID, payer)? {
         return Ok(false);
@@ -93,7 +96,7 @@ pub(in crate::cleanup_plan::replay::paid_type_facts) fn owned_byte_prelude(
     Ok(matches!(
         arguments,
         [
-            ResolvedType::Bytes,
+            ResolvedType::Bytes | ResolvedType::String,
             ResolvedType::I64
                 | ResolvedType::I32
                 | ResolvedType::Char
@@ -111,8 +114,9 @@ pub(in crate::cleanup_plan::replay::paid_type_facts) fn owned_byte_prelude(
                 | ResolvedType::F32
                 | ResolvedType::F64
                 | ResolvedType::Bool,
-            ResolvedType::Bytes
+            ResolvedType::Bytes | ResolvedType::String
         ] | [ResolvedType::Bytes, ResolvedType::Bytes]
+            | [ResolvedType::String, ResolvedType::String]
     ))
 }
 fn declared_text(

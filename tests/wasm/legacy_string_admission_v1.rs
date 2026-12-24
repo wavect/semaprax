@@ -1,9 +1,9 @@
-//! Legacy Web publication must not succeed with missing String imports.
+//! A default Web package of a program with Strings has every import it needs.
 //! Execution scope is recorded in the standalone String Web package contract.
 
-use crate::legacy_web::{assert_cli_rejected, assert_inventory, assert_rejected, temporary};
+use crate::legacy_web::temporary;
 use std::fs;
-use std::path::Path;
+use std::process::Command;
 
 use semaprax::{hir, wasm};
 
@@ -15,15 +15,9 @@ const INSTANCE_ONLY: &str = r#"module web.instance;
 @id("app.main") fn main() -> i64 { helper<i64>(42) }
 "#;
 
-fn remove_file(path: &Path) {
-    let metadata = fs::symlink_metadata(path).unwrap();
-    assert!(metadata.is_file() && !metadata.file_type().is_symlink());
-    fs::remove_file(path).unwrap();
-}
-
 #[test]
-fn direct_and_materialized_strings_reject_before_legacy_output_effects() {
-    for source in [DIRECT, INSTANCE_ONLY] {
+fn direct_and_materialized_strings_take_the_authenticated_text_lowering() {
+    for (source, value) in [(DIRECT, "7"), (INSTANCE_ONLY, "42")] {
         let program = semaprax::check(source, "legacy-web.spx").unwrap();
         let canonical = semaprax::format::canonical(&program);
         let reparsed = semaprax::check(&canonical, "canonical.spx").unwrap();
@@ -43,21 +37,35 @@ fn direct_and_materialized_strings_reject_before_legacy_output_effects() {
         }
 
         let root = temporary();
-        let existing = root.join("existing");
-        assert_rejected(&program, &root, "SPX-W116");
         let input = root.join("input.spx");
         fs::write(&input, &canonical).unwrap();
-        assert_cli_rejected(
-            &input,
-            &root,
-            "SPX-W116",
-            &["--profile internal-strings-v1", "admitted scalar exports"],
-        );
-        assert_inventory(&root, &["existing", "input.spx"]);
-        remove_file(&input);
-        remove_file(&existing.join("sentinel"));
-        fs::remove_dir(&existing).unwrap();
-        fs::remove_dir(&root).unwrap();
+        let web = root.join("web");
+        let build = Command::new(env!("CARGO_BIN_EXE_semaprax"))
+            .arg("build")
+            .arg(&input)
+            .args(["--target", "web", "-o"])
+            .arg(&web)
+            .output()
+            .unwrap();
+        assert!(build.status.success(), "{build:?}");
+        let bytes = fs::read(web.join("app.wasm")).unwrap();
+        assert!(!bytes
+            .windows(b"spx_string_new".len())
+            .any(|name| name == b"spx_string_new"));
+        if crate::backend_tools::command_available("node") {
+            fs::write(web.join("probe.mjs"), "import {readFile} from 'node:fs/promises';\nimport {instantiateBytes} from './semaprax.js';\nconst {instance}=await instantiateBytes(await readFile('./app.wasm'));\nconsole.log(String(instance.exports.semaprax_main()));\n").unwrap();
+            let run = Command::new("node")
+                .arg("probe.mjs")
+                .current_dir(&web)
+                .output()
+                .unwrap();
+            assert_eq!(
+                String::from_utf8_lossy(&run.stdout),
+                format!("{value}\n"),
+                "{run:?}"
+            );
+        }
+        fs::remove_dir_all(&root).unwrap();
     }
 }
 

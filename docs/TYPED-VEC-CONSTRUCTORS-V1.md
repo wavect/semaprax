@@ -7,7 +7,10 @@ Audience: SEMAPRAX authors and compiler contributors.
 an explicit homogeneous element type. Empty construction has capacity zero.
 The existing capacity, carrier, allocation-event, payload, source depth and
 work limits remain. Square-bracket byte arrays retain their existing meaning;
-nonbyte square-bracket literals retain T262.
+[List Syntax v1](LIST-SYNTAX-V1.md) spells this constructor `[item, ...]` where the
+source declares the element type, and other nonbyte literals retain T262.
+In a generic function `T` may be its type parameter wherever
+`vec_with_capacity<T>` is admitted.
 
 This is source constructor syntax, not a variadic ordinary Call. Execution
 first calls existing `vec_with_capacity<T>(count)`, then evaluates each original

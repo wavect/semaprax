@@ -23,18 +23,20 @@ fn help(diagnostic: &Diagnostic) -> &str {
 
 #[test]
 fn missing_module_header_shows_the_first_line() {
-    let diagnostic = rejection("@id(\"app.main\")\nfn main() -> i64\n{\n    42\n}\n");
+    let diagnostic = rejection("modul app.x;\n@id(\"app.main\")\nfn main() -> i64\n{\n    42\n}\n");
     assert_eq!(diagnostic.code, "SPX-P104");
     assert_eq!(diagnostic.message, "expected `module`");
     assert!(
         help(&diagnostic).contains("`module dotted.name;`"),
         "{diagnostic}"
     );
-    // The header keyword is still required and still parsed the same way.
+    // A file of declarations alone is named after itself; a pasted file is not.
+    let source = "@id(\"app.main\")\nfn main() -> i64\n{\n    42\n}\n";
     assert_eq!(
-        rejection("modul app.x;\n@id(\"app.main\")\nfn main() -> i64\n{\n    42\n}\n").code,
-        "SPX-P104"
+        parse(source, Path::new("habit.spx")).unwrap().module,
+        "habit"
     );
+    assert_eq!(rejection("import os\n").code, "SPX-P104");
 }
 
 fn admitted_lexical(source: &str, expected: &str, stem: &str) {
@@ -93,32 +95,6 @@ fn main() -> i64
             "initializer, argument, aggregate, return-operand, yield and closure crossings"
         ));
     }
-}
-
-#[test]
-fn for_and_loop_point_at_while() {
-    let range = rejection(
-        "module habit.loops;\n@id(\"app.main\")\nfn main() -> i64\n{\n    let mut t = 0;\n    for i in 0..3 { t = t + i; }\n    t\n}\n",
-    );
-    assert_eq!(range.code, "SPX-P105");
-    assert!(
-        range.message.contains("range") || range.message.contains("`for`"),
-        "{range}"
-    );
-    assert!(
-        help(&range).contains("while") || help(&range).contains("range"),
-        "{range}"
-    );
-
-    let loope = rejection(
-        "module habit.loops;\n@id(\"app.main\")\nfn main() -> i64\n{\n    loop { 1 }\n}\n",
-    );
-    assert_eq!(loope.code, "SPX-P106");
-    assert!(loope.message.contains("`while`"), "{loope}");
-    assert!(
-        help(&loope).contains("condition controls repetition"),
-        "{loope}"
-    );
 }
 
 #[test]
@@ -255,25 +231,11 @@ fn trailing_expression_semicolon_is_never_silently_rewritten() {
 }
 
 #[test]
-fn while_body_without_a_continuation_names_the_rule() {
-    let diagnostic = rejection(
-        r#"
-module habit.wh;
-@id("app.main")
-fn main() -> i64
-{
-    let mut i = 0;
-    while i < 3 {
-        i = i + 1;
-    }
-    i
-}
-"#,
-    );
-    assert_eq!(diagnostic.code, "SPX-P203");
-    assert!(
-        help(&diagnostic).contains("value is discarded"),
-        "{diagnostic}"
+fn while_body_needs_no_final_value() {
+    admitted_lexical(
+        &main_body("let mut i=0;while i<3 {i=i+1;}i"),
+        "3",
+        "valueless-while-body",
     );
 }
 
@@ -313,12 +275,15 @@ fn empty_function_body_names_the_rule() {
 }
 
 #[test]
-fn inner_block_help_wins_over_the_enclosing_body() {
+fn an_inner_block_never_takes_the_enclosing_body_help() {
     let diagnostic = rejection(
-        "module habit.nested;\n@id(\"app.main\")\nfn main() -> i64\n{\n    let mut i = 0;\n    while i < 1 { i = 1; }\n    i\n}\n",
+        "module habit.nested;\n@id(\"app.main\")\nfn main() -> i64\n{\n    let mut i = 0;\n    while i < 1 { i = { }; }\n    i\n}\n",
     );
     assert_eq!(diagnostic.code, "SPX-P203");
-    assert!(help(&diagnostic).contains("`while` body"), "{diagnostic}");
+    assert!(
+        help(&diagnostic).contains("a value block inside it"),
+        "{diagnostic}"
+    );
 }
 
 #[test]
@@ -357,7 +322,7 @@ fn missing_else_names_the_expression_rule() {
 #[test]
 fn call_shaped_pattern_shows_the_field_spelling() {
     let diagnostic = rejection(
-        "module habit.pat;\n@id(\"app.main\")\nfn main() -> i64\n{\n    let sample = [1u8];\n    let view = array_as_slice(sample);\n    match byte_get(view, 0usize) { Some(b) => 1, None => 0, }\n}\n",
+        "module habit.pat;\n@id(\"app.main\")\nfn main() -> i64\n{\n    let sample = [1u8];\n    let view = array_as_slice(sample);\n    match byte_get(view, 0usize) { Some(1u8) => 1, None => 0, }\n}\n",
     );
     assert_eq!(diagnostic.code, "SPX-P106");
     assert_eq!(diagnostic.message, "expected `=>` after match pattern");
@@ -368,9 +333,9 @@ fn call_shaped_pattern_shows_the_field_spelling() {
 }
 
 #[test]
-fn tuple_literal_points_at_records() {
+fn oversized_tuple_literal_points_at_records() {
     let diagnostic = rejection(
-        "module habit.tuple;\n@id(\"app.main\")\nfn main() -> i64\n{\n    let pair = (1, 2);\n    1\n}\n",
+        "module habit.tuple;\n@id(\"app.main\")\nfn main() -> i64\n{\n    let five = (1, 2, 3, 4, 5);\n    1\n}\n",
     );
     assert_eq!(diagnostic.code, "SPX-P106");
     assert_eq!(diagnostic.message, "expected `)` after expression");
@@ -394,8 +359,11 @@ fn foreign_declaration_keywords_name_the_local_form() {
             "record Name",
         ),
         ("enum E {\n    @id(\"m.e.a\")\n    A,\n}\n", "variant Name"),
-        ("pub fn f() -> i64\n{\n    1\n}\n", "no visibility keyword"),
-        ("const LIMIT: i64 = 10;\n", "fn name() -> i64 { value }"),
+        (
+            "export fn f() -> i64\n{\n    1\n}\n",
+            "no visibility keyword",
+        ),
+        ("static LIMIT: i64 = 10;\n", "const NAME: i64 = value;"),
     ];
     for (declaration, expected_help) in cases {
         let source = format!(
@@ -449,13 +417,11 @@ fn missing_trailing_comma_names_the_rule_for_fields_and_arms() {
 }
 
 #[test]
-fn compound_assignment_shows_the_plain_form() {
-    let diagnostic = rejection(
-        "module habit.compound;\n@id(\"app.main\")\nfn main() -> i64\n{\n    let mut x = 1;\n    x += 1;\n    x\n}\n",
-    );
-    assert_eq!(diagnostic.code, "SPX-P201");
-    assert_eq!(diagnostic.message, "compound assignment is not admitted");
-    assert!(help(&diagnostic).contains("x = x + …;"), "{diagnostic}");
+fn compound_assignment_is_the_plain_form() {
+    let source = main_body("let mut x=1;x+=4;x");
+    admitted_lexical(&source, "5", "compound-assignment");
+    let program = semaprax::check(&source, "habit.spx").unwrap();
+    assert!(semaprax::format::canonical(&program).contains("x = x + 4;"));
 }
 
 #[test]
@@ -518,7 +484,7 @@ fn range_for_hint_preserves_vector_traversal_and_other_projection_errors() {
         Path::new("vector-for.spx"),
     ).expect("ordinary for traversal still parses");
     let diagnostic = rejection(
-        "module habit.projection;\n@id(\"app.main\") fn main() -> i64 { for item in values.3 { item } 0 }\n",
+        "module habit.projection;\n@id(\"app.main\") fn main() -> i64 { for item in values.4 { item } 0 }\n",
     );
     assert_eq!(diagnostic.code, "SPX-P105");
     assert!(!diagnostic.message.contains("range"));
@@ -553,9 +519,9 @@ fn operators_and_statements_from_other_languages_name_the_admitted_form() {
             "`if <condition> { a } else { b }`",
         ),
         (
-            "    let x = 1i32;\n    x as i64",
+            "    let x = 1;\n    x as i32",
             "SPX-P106",
-            "convert with `f64_from_i64(x)`, `i64_from_f64(x)`",
+            "`as` converts between `i64`, `usize`, `u8` and `f64`",
         ),
         (
             "    let a = true and false;\n    0",
@@ -572,17 +538,7 @@ fn operators_and_statements_from_other_languages_name_the_admitted_form() {
             "SPX-P201",
             "`fn(x: i64) -> i64 { x + 1 }`",
         ),
-        ("    let a = [1, 2, 3];\n    0", "SPX-T262", "`Vec`"),
-        (
-            "    let o = Option<i64>::Some { value: 1 };\n    if let Option::Some { value: v } = o { v } else { 0 }",
-            "SPX-P106",
-            "there is no `if let`",
-        ),
-        (
-            "    let x = 2;\n    match x { 0..=5 => 1, _ => 0, }",
-            "SPX-P106",
-            "guard the arm",
-        ),
+        ("    let a = [1.5, 2.5];\n    0", "SPX-T262", "`Vec`"),
         (
             "    let s = format!(\"{}\", 1);\n    0",
             "SPX-P106",
@@ -609,14 +565,9 @@ fn operators_and_statements_from_other_languages_name_the_admitted_form() {
             "every match arm ends with `,`",
         ),
         (
-            "    println(\"hi\");\n    0",
+            "    print(\"hi\");\n    0",
             "SPX-T203",
             "stdout_write(str_as_bytes(view))",
-        ),
-        (
-            "    let v = vec_with_capacity<i64>(1usize);\n    for x in v { let y = x; }\n    0",
-            "SPX-P203",
-            "end the `for` body",
         ),
     ];
     for (body, code, expected_help) in cases {
@@ -675,8 +626,8 @@ fn mutable_parameters_show_the_local_copy() {
 
 #[test]
 fn foreign_function_and_conditional_starters_have_contextual_help() {
-    for starter in ["func", "function", "def", "pub", "public", "export"] {
-        let prefix = if matches!(starter, "pub" | "public" | "export") {
+    for starter in ["func", "function", "def", "public", "export"] {
+        let prefix = if matches!(starter, "public" | "export") {
             format!("{starter} fn")
         } else {
             starter.to_owned()

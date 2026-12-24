@@ -13,7 +13,8 @@ pub(super) fn selected(
         || program.module_uses.iter().any(|module_use| {
             module_use.persistent_id == item.template.as_str()
                 && (imported_vec_wrapper(programs, module_use).is_some()
-                    || imported_box_wrapper(programs, module_use).is_some())
+                    || imported_box_wrapper(programs, module_use).is_some()
+                    || generic_function_import::imported(programs, module_use).is_some())
         })
 }
 

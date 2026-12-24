@@ -1,0 +1,284 @@
+//! Records and classes of Copy scalars inside a body, behind the frozen scalar
+//! ABI. Their values stay in the module: every selected export still takes and
+//! returns scalars alone.
+use super::*;
+
+/// Whether every authored type is a Copy record or class. The whole program
+/// then uses this profile, and no generic owned record is present.
+pub(super) fn selected(program: &ResolvedProgram) -> bool {
+    authored_types(program).all(|declaration| {
+        let ty = ResolvedType::Nominal {
+            declaration: declaration.id.clone(),
+            arguments: Vec::new(),
+        };
+        admitted_type(program, &ty)
+    })
+}
+
+pub(super) fn authored_types(
+    program: &ResolvedProgram,
+) -> impl Iterator<Item = &hir::ResolvedTypeDeclaration> {
+    program.types.iter().filter(|declaration| {
+        program
+            .declarations
+            .declaration(&declaration.id)
+            .is_none_or(|item| item.identity_origin != IdentityOrigin::CompilerOwned)
+    })
+}
+
+pub(super) fn admitted_type(program: &ResolvedProgram, ty: &ResolvedType) -> bool {
+    let ResolvedType::Nominal {
+        declaration,
+        arguments,
+    } = ty
+    else {
+        return false;
+    };
+    let index = &program.declarations;
+    arguments.is_empty()
+        && index.declaration(declaration).is_some_and(|item| {
+            matches!(
+                item.kind,
+                hir::DeclarationKind::Record | hir::DeclarationKind::Class
+            ) && item.identity_origin != IdentityOrigin::CompilerOwned
+        })
+        && index
+            .type_parameters(declaration)
+            .is_some_and(|parameters| parameters.is_empty())
+        && index.type_facts(ty).is_some_and(|facts| {
+            facts.copy && facts.sized && !facts.needs_drop && !facts.contains_resource
+        })
+}
+
+/// A `match` on a scalar, a Copy record, or a Copy `Option` or `Result`.
+pub(super) fn selects_copy_value(
+    mode: hir::ResolvedMatchMode,
+    scrutinee: &ResolvedExpr,
+    arms: &[hir::ResolvedMatchArm],
+) -> bool {
+    use hir::ResolvedMatchPattern as Pattern;
+    let scalar = internal_scalar_type(&scrutinee.ty);
+    let outcome = hir::generic_result::copy_outcome(&scrutinee.ty);
+    mode == hir::ResolvedMatchMode::Value
+        && arms.iter().all(|arm| match &arm.pattern {
+            Pattern::Literal(_) | Pattern::Binding(_) | Pattern::Or(_) => scalar,
+            Pattern::Wildcard => true,
+            Pattern::Record { .. } => !scalar && !outcome,
+            Pattern::Variant { .. } => outcome,
+        })
+}
+
+struct Body<'a> {
+    program: &'a ResolvedProgram,
+    function: &'a DeclarationId,
+}
+
+impl Body<'_> {
+    fn refuse(&self, what: impl std::fmt::Display, rewrite: &'static str) -> Diagnostic {
+        admission(format!(
+            "Public Scalar Export Profile v1 function `{}` {what}",
+            self.function
+        ))
+        .with_help(rewrite)
+    }
+
+    fn value(&self, ty: &ResolvedType, ownership: OwnershipMode) -> Result<(), Diagnostic> {
+        if ownership == OwnershipMode::Value
+            && (internal_value_type(ty) || admitted_type(self.program, ty))
+        {
+            return Ok(());
+        }
+        Err(self.refuse(
+            format_args!("uses a value of type `{}`", ty.identity_key()),
+            "a web export may use Copy scalars, `Option` and `Result` of Copy scalars, and records \
+             and classes that hold only Copy scalars; \
+             keep other values in functions that no export and no `main` reaches",
+        ))
+    }
+
+    /// The scrutinee and the arm values are children that `expression` visits.
+    fn selection(
+        &self,
+        mode: hir::ResolvedMatchMode,
+        scrutinee: &ResolvedExpr,
+        arms: &[hir::ResolvedMatchArm],
+    ) -> Result<(), Diagnostic> {
+        if selects_copy_value(mode, scrutinee, arms) {
+            return Ok(());
+        }
+        Err(self.refuse(
+            "matches a value that is neither a scalar nor a Copy record, `Option` or `Result`",
+            "match on a scalar, for example on one field of the record",
+        ))
+    }
+
+    fn expression(&self, root: &ResolvedExpr) -> Result<(), Diagnostic> {
+        let mut pending = vec![root];
+        while let Some(expression) = pending.pop() {
+            // A completion has no value; prepare() validated the HIR before.
+            let completes = expression.ty == ResolvedType::Never
+                && matches!(
+                    expression.kind,
+                    ResolvedExprKind::LexicalExit { .. }
+                        | ResolvedExprKind::Block { .. }
+                        | ResolvedExprKind::If { .. }
+                        | ResolvedExprKind::Match { .. }
+                );
+            if !completes {
+                self.value(&expression.ty, expression.ownership)?;
+            }
+            match &expression.kind {
+                ResolvedExprKind::Int(_)
+                | ResolvedExprKind::Int32(_)
+                | ResolvedExprKind::Char(_)
+                | ResolvedExprKind::Uint8(_)
+                | ResolvedExprKind::Usize(_)
+                | ResolvedExprKind::Float32(_)
+                | ResolvedExprKind::Float64(_)
+                | ResolvedExprKind::Bool(_)
+                | ResolvedExprKind::Place(_)
+                | ResolvedExprKind::Unary { .. }
+                | ResolvedExprKind::Binary { .. }
+                | ResolvedExprKind::If { .. }
+                | ResolvedExprKind::LexicalExit { .. }
+                | ResolvedExprKind::ConstructRecord { .. }
+                | ResolvedExprKind::ConstructVariant { .. }
+                | ResolvedExprKind::Try { .. }
+                | ResolvedExprKind::TryOption { .. }
+                | ResolvedExprKind::UpdateRecord { .. }
+                | ResolvedExprKind::Project { .. }
+                | ResolvedExprKind::Upcast { .. } => {}
+                ResolvedExprKind::Call {
+                    type_arguments,
+                    instance,
+                    ..
+                } => {
+                    if !type_arguments.is_empty() || instance.is_some() {
+                        return Err(self.refuse(
+                            "calls a generic function",
+                            "call a function whose parameters have the concrete types",
+                        ));
+                    }
+                }
+                ResolvedExprKind::Block { statements, .. } => {
+                    for statement in statements {
+                        if let ResolvedStatement::Let { binding, .. } = statement {
+                            self.value(&binding.ty, binding.ownership)?;
+                        }
+                    }
+                }
+                ResolvedExprKind::Match {
+                    mode,
+                    scrutinee,
+                    arms,
+                } => self.selection(*mode, scrutinee, arms)?,
+                _ => {
+                    return Err(self.refuse(
+                        "contains an expression outside the scalar and Copy record profile",
+                        "keep it in a function that no export and no `main` reaches",
+                    ));
+                }
+            }
+            hir::push_resolved_expression_children_in_authored_order(expression, &mut pending);
+        }
+        Ok(())
+    }
+}
+
+/// The functions that Record Invariants v1 derives have no authored identity.
+fn is_invariant_function(program: &ResolvedProgram, function: &ResolvedFunction) -> bool {
+    let id = function.id.as_str();
+    id.strip_suffix("#invariant")
+        .or_else(|| id.strip_suffix("#check"))
+        .is_some_and(|record| program.types.iter().any(|item| item.id.as_str() == record))
+}
+
+pub(super) fn validate_function(
+    program: &ResolvedProgram,
+    function: &ResolvedFunction,
+) -> Result<(), Diagnostic> {
+    let body = Body {
+        program,
+        function: &function.id,
+    };
+    if !is_invariant_function(program, function) {
+        let origin = program.declarations.declaration(&function.id);
+        if origin.is_none_or(|item| item.identity_origin != IdentityOrigin::Explicit) {
+            return Err(body.refuse(
+                "must have an explicit stable identity",
+                "write `@id(\"..\")` before the function or method",
+            ));
+        }
+        if function.params.len() > MAX_PARAMETERS {
+            return Err(capacity(format!(
+                "Public Scalar Export Profile v1 function `{}` exceeds the {MAX_PARAMETERS}-parameter limit",
+                function.id
+            )));
+        }
+    }
+    if !function.effects.is_empty() {
+        return Err(body.refuse(
+            "declares effects",
+            "keep effects in functions that no export and no `main` reaches",
+        ));
+    }
+    for parameter in &function.params {
+        body.value(&parameter.ty, parameter.ownership)?;
+    }
+    body.value(&function.return_type, OwnershipMode::Value)?;
+    for root in function
+        .requires
+        .iter()
+        .chain(std::iter::once(&function.body))
+        .chain(&function.ensures)
+    {
+        body.expression(root)?;
+    }
+    Ok(())
+}
+
+/// Name the declaration that keeps a program out of this profile, and a
+/// function that reaches it.
+pub(super) fn explain(program: &ResolvedProgram, refusal: Diagnostic) -> Diagnostic {
+    let excluded = |declaration: &&hir::ResolvedTypeDeclaration| {
+        let ty = ResolvedType::Nominal {
+            declaration: declaration.id.clone(),
+            arguments: Vec::new(),
+        };
+        declaration.type_parameters.is_empty() && !admitted_type(program, &ty)
+    };
+    let offender = authored_types(program).find(excluded).or_else(|| {
+        authored_types(program).find(|declaration| declaration.type_parameters.is_empty())
+    });
+    let Some(declaration) = offender else {
+        return refusal;
+    };
+    let (kind, rewrite) = match &declaration.kind {
+        hir::ResolvedTypeDeclarationKind::Resource { .. } => {
+            ("resource", "keep resources out of web exports")
+        }
+        hir::ResolvedTypeDeclarationKind::Variant { .. } => (
+            "variant",
+            "use a scalar code or a record of Copy scalars instead",
+        ),
+        _ if excluded(&declaration) => (
+            "record or class",
+            "use only members that are Copy scalars or records of them",
+        ),
+        _ => (
+            "record or class",
+            "do not combine it with a generic record or function in one export",
+        ),
+    };
+    let user = program
+        .functions
+        .iter()
+        .find(|function| hir::authored_nominal_declarations(function).contains(&declaration.id));
+    let user = user.map_or_else(String::new, |function| {
+        format!(" is reached through function `{}`", function.id)
+    });
+    refusal.with_help(format!(
+        "{kind} `{}`{user}; {rewrite}, or select an export that does not reach it",
+        declaration.id
+    ))
+}

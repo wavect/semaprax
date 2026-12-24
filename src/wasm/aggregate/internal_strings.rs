@@ -7,8 +7,8 @@ use super::*;
 // This standalone profile retains its own diagnostic namespace even when it
 // reuses the private owned-data planner.
 use crate::wasm::internal_strings::error;
-use crate::wasm::internal_strings::Export;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use crate::wasm::internal_strings::{Closure, Export};
+use std::collections::{BTreeMap, HashMap};
 
 pub(super) const LITERAL_IMPORT: u32 = 0;
 pub(super) const CLONE_IMPORT: u32 = 1;
@@ -36,21 +36,30 @@ fn canonical_cleanup_emission_work(
 pub(in crate::wasm) fn emit(
     program: &ResolvedProgram,
     exports: &[Export],
-    closure: &BTreeSet<DeclarationId>,
+    closure: &Closure,
     owner_limit: Option<u32>,
     copy_variants: bool,
     toolkit: bool,
 ) -> Result<(Vec<u8>, u32, u32), Diagnostic> {
-    let functions = closure
-        .iter()
+    let selected = closure
+        .calls()
+        .keys()
         .map(|id| {
-            program
-                .functions
-                .iter()
-                .find(|function| &function.id == id)
-                .ok_or_else(|| error("standalone String selected function is absent"))
+            let function = match id {
+                FunctionExecutionId::Monomorphic(id) => {
+                    program.functions.iter().find(|function| &function.id == id)
+                }
+                FunctionExecutionId::Generic(id) => (program.function_instances.iter())
+                    .find(|instance| &instance.id == id)
+                    .map(|instance| &instance.function),
+            };
+            let absent = || error("standalone String selected function is absent");
+            Ok((id, function.ok_or_else(absent)?))
         })
-        .collect::<Result<Vec<_>, _>>()?;
+        .collect::<Result<Vec<_>, Diagnostic>>()?;
+    let functions = (selected.iter())
+        .map(|(_, function)| *function)
+        .collect::<Vec<_>>();
     // Profile admission has authenticated selected types. Discover only the
     // selected closure's concrete layouts, preserving v1's empty layout set.
     let layouts = if copy_variants {
@@ -63,17 +72,10 @@ pub(in crate::wasm) fn emit(
     } else {
         VariantLayoutCache::for_scalar_only(VariantTarget::Wasm32)
     };
-    let calls = crate::call_index::PersistentCallIndex::build(program)?;
-    let edges = calls
-        .calls_by_owner()
-        .iter()
-        .filter(|(id, _)| closure.contains(*id))
-        .map(|(id, callees)| (id.clone(), callees.clone()))
-        .collect();
     let mut frames = BTreeMap::new();
     let mut owners = BTreeMap::new();
     let mut cleanup_action_counts = Vec::new();
-    for function in &functions {
+    for (id, function) in &selected {
         let plan = FunctionPlan::build_profile(program, function, &layouts, true)?;
         cleanup_action_counts.extend(
             function
@@ -97,9 +99,9 @@ pub(in crate::wasm) fn emit(
         // The adapter's capacity exit visits each runtime owner once per frame.
         cleanup_action_counts.push(plan.capacity_cleanup_count());
         cleanup_action_counts.push(literal_format::worker_cleanup_actions(function)?);
-        frames.insert(function.id.clone(), plan.frame_size);
+        frames.insert((*id).clone(), plan.frame_size);
         owners.insert(
-            function.id.clone(),
+            (*id).clone(),
             u32::try_from(plan.cleanup_place_flags.len())
                 .ok()
                 // Rendering calls no authored function and starts only after
@@ -117,18 +119,18 @@ pub(in crate::wasm) fn emit(
     }
     canonical_cleanup_emission_work(cleanup_action_counts)
         .ok_or_else(|| error("standalone String cleanup emission exceeds its work bound"))?;
-    let frame_paths = owned_stack::longest_paths(&frames, &edges)
+    let frame_paths = owned_stack::longest_paths(&frames, closure.calls())
         .map_err(|diagnostic| error(diagnostic.message))?;
-    let owner_paths = owned_stack::longest_paths(&owners, &edges)
+    let owner_paths = owned_stack::longest_paths(&owners, closure.calls())
         .map_err(|diagnostic| error(diagnostic.message))?;
     let stack = exports
         .iter()
-        .map(|export| frame_paths[&export.id])
+        .map(|export| frame_paths[&export.execution()])
         .max()
         .unwrap_or(0);
     let capacity = exports
         .iter()
-        .map(|export| owner_paths[&export.id])
+        .map(|export| owner_paths[&export.execution()])
         .max()
         .unwrap_or(0)
         .checked_add(1)
@@ -213,6 +215,9 @@ pub(in crate::wasm) fn emit(
             &mut type_indexes,
         )
     });
+    let writes_output = toolkit && text_output::selected(functions.iter().copied());
+    let output_type =
+        writes_output.then(|| text_output::import_type(&mut types, &mut type_indexes));
     let collection_import_count = if collection_types.is_some() {
         map_collections::IMPORT_COUNT
     } else {
@@ -225,7 +230,8 @@ pub(in crate::wasm) fn emit(
             0
         }
         + collection_import_count;
-    let selected_import_count = selected_import_count + u32::from(toolkit_byte_get);
+    let selected_import_count =
+        selected_import_count + u32::from(toolkit_byte_get) + u32::from(writes_output);
     let mut function_types = Vec::new();
     for function in &functions {
         let mut params = function
@@ -263,15 +269,10 @@ pub(in crate::wasm) fn emit(
             &mut type_indexes,
         ));
     }
-    let mut function_indexes = functions
+    let mut function_indexes = selected
         .iter()
         .enumerate()
-        .map(|(index, function)| {
-            (
-                FunctionExecutionId::Monomorphic(function.id.clone()),
-                selected_import_count + index as u32,
-            )
-        })
+        .map(|(index, (id, _))| ((*id).clone(), selected_import_count + index as u32))
         .collect::<HashMap<_, _>>();
     if toolkit {
         for (offset, operation) in [
@@ -291,6 +292,12 @@ pub(in crate::wasm) fn emit(
             function_indexes.insert(
                 FunctionExecutionId::Monomorphic(operation.resolved_id()),
                 IMPORT_COUNT + 3 + offset as u32,
+            );
+        }
+        if writes_output {
+            text_output::insert_index(
+                &mut function_indexes,
+                IMPORT_COUNT + 3 + toolkit_types.len() as u32,
             );
         }
     }
@@ -330,6 +337,14 @@ pub(in crate::wasm) fn emit(
                 *ty,
             );
         }
+    }
+    if let Some(ty) = output_type {
+        function_import(
+            &mut section_bytes,
+            "semaprax.internal-strings.v1",
+            text_output::IMPORT_NAME,
+            ty,
+        );
     }
     if let Some(types) = collection_types {
         map_collections::emit_imports(&mut section_bytes, types);
@@ -390,7 +405,7 @@ pub(in crate::wasm) fn emit(
         append_body(&mut code, body)?;
     }
     for export in exports {
-        let target = function_indexes[&FunctionExecutionId::Monomorphic(export.id.clone())];
+        let target = function_indexes[&export.execution()];
         append_body(&mut code, wrapper(export, target))?;
     }
     section(&mut module, 10, code);
@@ -485,51 +500,72 @@ impl FunctionPlan {
 
 impl Emitter<'_> {
     /// Host mint refusal can occur between any two source transitions. At
-    /// status 11, only the canonical flags still set in this frame own values.
+    /// status 11, and after a plain write over the output budget, only the canonical flags still set in this frame own values.
     /// This also covers a staged argument while evaluating its later sibling.
+    /// They are released in the order that the cleanup plan implies.
     pub(super) fn emit_string_capacity_cleanup(&mut self) -> Result<(), Diagnostic> {
-        let count = self.plan.capacity_cleanup_count();
-        if count == 0 {
+        if self.plan.capacity_cleanup_count() == 0 {
             return Ok(());
         }
-        let mut actions = Vec::with_capacity(count);
-        for slot in &self.cleanup_plan.slots {
-            if self.plan.runtime_cleanup_storage.contains(&slot.storage) {
-                flatten_byte_leaves(
-                    &slot.storage,
-                    &slot.field_liveness_shape,
-                    &mut Vec::new(),
-                    &mut |source, guard_flag, lifecycle| {
-                        actions.push(crate::cleanup_plan::FinalizeAction {
-                            source,
-                            lifecycle_id: lifecycle.clone(),
-                            guard_flag,
-                            active_case: None,
-                        });
-                        Ok(())
-                    },
-                )?;
-            }
-        }
-        actions.reverse();
+        // Without a common order each refusal released its own owners.
+        let Some(mut actions) = self.cleanup_plan.unplanned_release_order() else {
+            return Ok(());
+        };
+        let runtime = &self.plan.runtime_cleanup_storage;
+        actions.retain(|action| runtime.contains(&action.source.storage));
         self.output.push(0x20);
         write_u32(self.output, self.plan.status);
-        self.output.extend([0x41, 11, 0x46, 0x04, 0x40]); // status == 11
+        self.output.extend([0x41, 11, 0x46]); // status == 11
+        self.or_status_over_output_budget();
+        self.output.extend([0x04, 0x40]);
         self.emit_cleanup_actions(&actions)?;
         self.output.push(0x0b);
         Ok(())
     }
 
-    pub(super) fn string_capacity_guard(&mut self, local: u32) -> Result<(), Diagnostic> {
+    /// Refuse the String operation `site` whose host call returned no token.
+    pub(super) fn string_capacity_guard(
+        &mut self,
+        local: u32,
+        site: &ExpressionId,
+    ) -> Result<(), Diagnostic> {
         self.output.push(0x20);
         write_u32(self.output, local);
         self.output.push(0x50);
-        // Allocation policy is not a source CleanupPlan failure source. There
-        // source failure actions to apply here. The frame's capacity exit settles it.
-        let source = self.failure_expression.take();
-        let result = self.fail_if(11);
-        self.failure_expression = source;
-        result
+        // Allocation policy is not a source CleanupPlan failure source.
+        self.refuse_if(11, site)
+    }
+
+    /// Fails an operation that has no exit in the cleanup plan. The frame's
+    /// capacity exit settles it, in the one order that all such refusals share.
+    /// If the plan admits no common order, the refusal releases at `site`.
+    pub(super) fn refuse_if(&mut self, status: i32, site: &ExpressionId) -> Result<(), Diagnostic> {
+        let plan = self.cleanup_plan;
+        let shared = *(self.shared_release_order)
+            .get_or_insert_with(|| plan.unplanned_release_order().is_some());
+        if shared {
+            let source = self.failure_expression.take();
+            let result = self.fail_if(status);
+            self.failure_expression = source;
+            return result;
+        }
+        let mut actions = plan
+            .unplanned_release_order_at(site, self.lexical_resume)
+            .ok_or_else(|| error("refused operation has no release order in the plan"))?;
+        let runtime = &self.plan.runtime_cleanup_storage;
+        actions.retain(|action| runtime.contains(&action.source.storage));
+        self.output.extend([0x04, 0x40, 0x41]);
+        write_i64(self.output, i64::from(status));
+        self.output.push(0x21);
+        write_u32(self.output, self.plan.status);
+        self.emit_cleanup_actions(&actions)?;
+        self.output.push(0x0c);
+        write_u32(
+            self.output,
+            self.control_depth + self.status_exit_extra_depth,
+        );
+        self.output.push(0x0b);
+        Ok(())
     }
 
     pub(super) fn drop_internal_string(&mut self, value: &Value) -> Result<(), Diagnostic> {
@@ -538,7 +574,8 @@ impl Emitter<'_> {
             ty: ResolvedType::String,
         } = value
         {
-            owned_strings::emit_drop(self.output, *local);
+            let drop = self.text_drop_function();
+            owned_strings::emit_drop(self.output, drop, *local);
             Ok(())
         } else {
             Err(error("standalone String finalizer requires a local owner"))
@@ -586,8 +623,22 @@ impl Emitter<'_> {
         for (parameter_index, (argument, expected)) in
             args.iter().zip(operation.param_types()).enumerate()
         {
-            let value = self.emit_expr(argument)?;
-            require_type(value_type(&value), expected, "String operation argument")?;
+            // An operand that is read in place is the view itself: the cleanup
+            // plan holds no copy of it, so a copy made here was never released
+            // and the package refused to settle the call.
+            let read = if operation.consumes_arguments() {
+                None
+            } else {
+                self.emit_view_operand(argument)?
+            };
+            let value = match read {
+                Some(view) => view,
+                None => {
+                    let value = self.emit_expr(argument)?;
+                    require_type(value_type(&value), expected, "String operation argument")?;
+                    value
+                }
+            };
             if operation.consumes_arguments() {
                 let epoch = crate::cleanup_plan::StorageId::CallArgument {
                     call: expr.id.clone(),
@@ -688,7 +739,7 @@ impl Emitter<'_> {
             }
         }
         if expr.ty == ResolvedType::String {
-            self.string_capacity_guard(destination)?;
+            self.string_capacity_guard(destination, &expr.id)?;
         }
         Ok(Value::Scalar {
             local: destination,

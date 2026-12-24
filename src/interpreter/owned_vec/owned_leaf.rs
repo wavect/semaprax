@@ -19,7 +19,7 @@ impl Evaluator<'_> {
         let value = usize::try_from(*index)
             .ok()
             .and_then(|index| vector.values.get(index))
-            .ok_or_else(|| Flow::Failure(normalize_vec(crate::vec_ops::GET_OUT_OF_BOUNDS_CODE)))?;
+            .ok_or_else(|| self.index_failure(*index, vector.values.len()))?;
         if !element_value_matches_type(self.declarations, value, element) {
             return Err(Flow::Guard("forged owned Vec clone element"));
         }
@@ -85,6 +85,22 @@ impl Evaluator<'_> {
                 bytes: Arc::<[u8]>::from(bytes).into(),
             }));
         }
+        if let Value::Vec(row) = value {
+            // A row copy keeps its length and capacity; its scalars are Copy.
+            let mut values = Vec::new();
+            values.try_reserve_exact(row.capacity).map_err(|_| {
+                Flow::Failure(normalize_vec(crate::vec_ops::ALLOCATION_FAILURE_CODE))
+            })?;
+            for value in &row.values {
+                values.push(super::copy_scalar(value).ok_or(Flow::Guard("forged nested Vec row"))?);
+            }
+            return Ok(Value::Vec(Arc::new(OwnedVecValue {
+                element: row.element.clone(),
+                values,
+                capacity: row.capacity,
+                generation: 1,
+            })));
+        }
         if let Value::String(value) = value {
             self.charge_utf8_materialization(value.len())?;
             let mut copy = String::new();
@@ -122,21 +138,25 @@ impl Evaluator<'_> {
         for value in &vector.values {
             self.fused.preflight_value(value)?;
         }
-        // Stable insertion sort has no payload clone or temporary allocation.
+        // Stable binary insertion has no payload clone or temporary allocation:
+        // n rows take at most n * ceil(log2(n)) comparisons, 106,496 for 8,192.
         for index in 1..vector.values.len() {
-            let mut cursor = index;
-            while cursor > 0
-                && compare(
-                    &vector.values[cursor],
-                    &vector.values[cursor - 1],
+            let (mut low, mut high) = (0, index);
+            while low < high {
+                let middle = low + (high - low) / 2;
+                let order = compare(
+                    &vector.values[index],
+                    &vector.values[middle],
                     layout.fields,
                     &mut self.fused,
-                )?
-                .is_lt()
-            {
-                vector.values.swap(cursor, cursor - 1);
-                cursor -= 1;
+                )?;
+                if order.is_lt() {
+                    high = middle;
+                } else {
+                    low = middle + 1;
+                }
             }
+            vector.values[low..=index].rotate_right(1);
         }
         vector.generation = vector
             .generation

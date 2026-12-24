@@ -7,6 +7,7 @@ const DETAILS: &[(&str, &str)] = &[
     ("record-traversal", "Scoped record traversal details"),
     ("field-views", "Project field-view details"),
     ("imports", "Record import visibility details"),
+    ("loops", "Loop body details"),
 ];
 pub(super) fn lookup(query: &str, reference: &str) -> Result<String, String> {
     let heading = query

@@ -32,6 +32,8 @@ mod calculator_project;
 mod cli_fixture;
 #[path = "support/concrete_generic_record_product.rs"]
 mod concrete_generic_record_product;
+#[path = "support/copy_payloads.rs"]
+mod copy_payloads;
 #[path = "support/diagnostic.rs"]
 mod diagnostic;
 #[path = "support/flat_record_product.rs"]
@@ -72,6 +74,8 @@ mod retained_interpreter_project;
 mod standalone_cli;
 #[path = "support/temp_dir.rs"]
 mod temp_dir;
+#[path = "support/variant_members.rs"]
+mod variant_members;
 
 #[path = "project/add_fetch_v1.rs"]
 mod add_fetch_v1;
@@ -93,6 +97,8 @@ mod backend_equivalence;
 mod borrowed_bytes_call_interpreter;
 #[path = "project/cache_fixture.rs"]
 mod cache_fixture;
+#[path = "project/class_inheritance.rs"]
+mod class_inheritance;
 #[path = "project/class_project.rs"]
 mod class_project;
 #[path = "project/command_argument_borrow.rs"]
@@ -101,8 +107,12 @@ mod command_argument_borrow;
 mod command_fixture;
 #[path = "project/concrete_generic_project_prerequisites.rs"]
 mod concrete_generic_project_prerequisites;
+#[path = "project/contract_lock_v1.rs"]
+mod contract_lock_v1;
 #[path = "project/cxx_owned_data_package.rs"]
 mod cxx_owned_data_package;
+#[path = "project/dependency_cooldown_v1.rs"]
+mod dependency_cooldown_v1;
 #[path = "project/dependency_fixture.rs"]
 mod dependency_fixture;
 #[path = "project/dependency_resolution_v1.rs"]
@@ -144,6 +154,8 @@ mod modular_law;
 #[path = "project/structured_law.rs"]
 mod structured_law;
 
+#[path = "project/lexical_exits.rs"]
+mod lexical_exits;
 #[path = "project/manifest_hints.rs"]
 mod manifest_hints;
 #[path = "project/manifest_v10.rs"]
@@ -164,6 +176,10 @@ mod manifest_v6;
 mod manifest_v7;
 #[path = "project/manifest_v8.rs"]
 mod manifest_v8;
+#[path = "project/match_arm_returns.rs"]
+mod match_arm_returns;
+#[path = "project/method_imports.rs"]
+mod method_imports;
 #[path = "project/native_law_v1.rs"]
 mod native_law_v1;
 #[path = "project/native_publication.rs"]
@@ -186,6 +202,8 @@ mod npm_package;
 mod owned_bounded_vec_dependencies;
 #[path = "project/owned_bytes_npm.rs"]
 mod owned_bytes_npm;
+#[path = "project/owned_data_outcomes.rs"]
+mod owned_data_outcomes;
 #[path = "project/owned_failure_fsm.rs"]
 mod owned_failure_fsm;
 #[path = "project/owned_inactive_cleanup.rs"]
@@ -222,6 +240,8 @@ mod project_lock_v1;
 mod project_runtime;
 #[path = "project/public_generic_wasm_provider.rs"]
 mod public_generic_wasm_provider;
+#[path = "project/record_invariants.rs"]
+mod record_invariants;
 #[path = "project/resource_free_record_evolution.rs"]
 mod resource_free_record_evolution;
 #[path = "project/retained_owned_api.rs"]
@@ -232,6 +252,12 @@ mod ri13_m3;
 mod scaffold;
 #[path = "project/scaffold_cli.rs"]
 mod scaffold_cli;
+#[path = "project/scalar_outcomes.rs"]
+mod scalar_outcomes;
+#[path = "project/scalar_payloads.rs"]
+mod scalar_payloads;
+#[path = "project/scalar_web_records.rs"]
+mod scalar_web_records;
 #[path = "project/scalar_wit_interface.rs"]
 mod scalar_wit_interface;
 #[path = "project/semantic_cache.rs"]
@@ -256,8 +282,14 @@ mod source_local_future;
 mod source_protocol_law;
 #[path = "project/standard_library.rs"]
 mod standard_library;
+#[path = "project/static_text_returns.rs"]
+mod static_text_returns;
 #[path = "project/std_mem.rs"]
 mod std_mem;
+#[path = "project/test_coverage.rs"]
+mod test_coverage;
+#[path = "project/type_imports.rs"]
+mod type_imports;
 #[path = "project/v10_recipe_consumer.rs"]
 mod v10_recipe_consumer;
 #[path = "project/v1_ci_contract.rs"]

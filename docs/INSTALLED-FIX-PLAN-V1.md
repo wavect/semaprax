@@ -40,7 +40,9 @@ The first prints the exact installed catalog. The second prints the exact
 current-source plan after Diagnostic Repair's bounded held-source read and
 final drift check. Missing, reordered, unknown, or extra operands fail as CLI
 grammar with status 2. There are no aliases, implicit source lookup, ranking
-flags, persistent-ID input, apply flag, or output path.
+flags, persistent-ID input, apply flag, or output path. The separate
+`fix <file> --apply` form belongs to [Diagnostic Edits v1](DIAGNOSTIC-EDITS-V1.md)
+and applies no installed plan.
 
 Existing `repairs`, `repair`, and `patch` commands are unchanged. Only
 `repair` accepts a caller-selected persistent ID and returns a candidate

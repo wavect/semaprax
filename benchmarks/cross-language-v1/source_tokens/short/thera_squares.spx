@@ -1,0 +1,10 @@
+@id("app.squares")
+fn squares(n: int) -> int {
+    let mut sum = 0;
+    for i in 1..=n { sum += i * i; }
+    sum
+}
+
+fn main() -> int {
+    squares(9)
+}

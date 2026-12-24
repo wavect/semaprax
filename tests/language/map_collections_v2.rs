@@ -509,17 +509,23 @@ static __attribute__((unused)) void *fixture_calloc(size_t count, size_t size) {
 
 #[test]
 fn map_set_v2_native_balances_all_owners_at_o0_and_o2() {
+    native_balances_owners(SOURCE, CASES);
+}
+
+/// Run each `fn() -> i64` in `cases` repeatedly and compare its value or status.
+/// Every allocation must be released after each call, also after a failure.
+pub(super) fn native_balances_owners(source: &str, cases: &[(&str, &str)]) {
     if Command::new("clang").arg("--version").output().is_err() {
         return;
     }
-    let program = parse(SOURCE, Path::new("map-native.spx")).unwrap();
+    let program = parse(source, Path::new("map-native.spx")).unwrap();
     let generated = codegen::emit_c(&program).unwrap();
     let mut probe = format!("{}\n{}\n{}\n{generated}\n#undef malloc\n#undef calloc\n#undef free\nint main(void) {{\nREQUIRE(fixture_binary_stdout());\nstruct spx_status_entry entries[32]; struct spx_context context={{0}}; REQUIRE(spx_context_init(&context,19,entries,32,NULL,NULL,NULL));\n",
         include_str!("../support/native_fixture_stdio.c"),
         include_str!("../native_owned_utf8_settlement_v1/allocations.c"), CALLOC_EVIDENCE_C);
     let mut expected = String::new();
     for _ in 0..4 {
-        for (id, observation) in CASES {
+        for (id, observation) in cases {
             let symbol = crate::native_names::declaration(id);
             probe.push_str(&format!(
                 r#"{{
@@ -540,7 +546,7 @@ fn map_set_v2_native_balances_all_owners_at_o0_and_o2() {
         }
     }
     probe.push_str("return 0; }\n");
-    let mut fixture = Fixture::new(SOURCE);
+    let mut fixture = Fixture::new(source);
     for optimization in ["-O0", "-O2"] {
         assert_eq!(fixture.native(&probe, optimization), expected);
     }
@@ -553,7 +559,7 @@ fn map_set_v2_unsupported_shapes_and_wrong_operands_have_stable_diagnostics() {
         ("let values = map_new<char, i64>(1usize); 0", "SPX-T274"),
         ("let keys = set_new<u8>(1usize); 0", "SPX-T274"),
         ("let values = map_new<i64, Bytes>(1usize); 0", "SPX-T274"),
-        ("let values = map_new<i64, i64>(1); 0", "SPX-T205"),
+        ("let values = map_new<i64, i64>(1i32); 0", "SPX-T205"),
         (
             "let values = map_new<i64, i64>(1usize); map_get_or<i64, i64>(values, 0)",
             "SPX-T204",

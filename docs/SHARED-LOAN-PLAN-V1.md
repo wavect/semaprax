@@ -62,6 +62,12 @@ the owner place or an overlapping prefix/descendant. Shared
 loans never make an unavailable owner available and never alter Cleanup
 Inventory or CleanupPlan liveness.
 
+A read of the owner is no transfer. `==`, `!=` and every compiler-owned text
+function that borrows its operand, such as `string_len(s)` or
+`string_contains(s, n)`, may read a named `string` while a view of it is in use
+(`language::reads_beside_views`). Functions that consume the operand, such as
+`string_concat`, are refused as before.
+
 Mutable loans, ownership through a borrowed/shared boundary, and every
 projection outside the exact direct owned-byte field profile remain closed.
 

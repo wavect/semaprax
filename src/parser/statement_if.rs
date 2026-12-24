@@ -22,10 +22,14 @@
 //! lexical exit, followed directly by `;` and another item, is that same
 //! statement discard; canonical text drops the `;`. The `if` is parsed once;
 //! no input that parsed before changes meaning.
+//!
+//! An `if let` arm of a chain follows the same rules and becomes a `match`.
 
 use std::collections::BTreeSet;
 
-use crate::ast::{BranchTail, Expr, ExprKind, LetSyntax, Span, Statement, StatementIfSyntax};
+use crate::ast::{
+    BranchTail, Expr, ExprKind, LetSyntax, MatchPattern, Span, Statement, StatementIfSyntax,
+};
 use crate::diagnostic::Diagnostic;
 use crate::lexer::TokenKind;
 
@@ -81,13 +85,22 @@ pub(super) enum IfItem {
 struct Branch {
     statements: Vec<Statement>,
     tail: Option<Expr>,
+    /// Whether the last item is a value, here or in a nested final `if`.
+    ends_with_value: bool,
     span: Span,
 }
 
 struct Arm {
     start: Span,
-    condition: Expr,
+    test: IfTest,
     body: Branch,
+}
+
+/// What stands between `if` and its branch.
+pub(super) enum IfTest {
+    Condition(Expr),
+    /// `let pattern = scrutinee`
+    Let(MatchPattern, Expr),
 }
 
 /// A statement `if` chain suspended while the block of one of its branches is
@@ -98,9 +111,11 @@ pub(super) struct OpenChain {
     start: Span,
     arms: Vec<Arm>,
     arm_start: Span,
-    /// The condition of the open branch's arm; `None` while `else` is open.
-    condition: Option<Expr>,
+    /// The test of the open branch's arm; `None` while `else` is open.
+    test: Option<IfTest>,
     branch_start: Span,
+    /// `Levels::descent` outside the chain.
+    descent: usize,
 }
 
 impl Parser {
@@ -108,27 +123,38 @@ impl Parser {
     /// first branch.
     pub(super) fn statement_if_open(&mut self) -> Result<OpenChain, Diagnostic> {
         let start = self.keyword("if")?.span;
-        let condition = self.expression_with_record_literals(0, false)?;
-        self.open_chain(start, condition)
+        let test = self.if_test()?;
+        self.open_chain(start, test)
     }
 
-    pub(super) fn statement_if_after_condition(
+    pub(super) fn statement_if_after_test(
         &mut self,
         start: Span,
-        condition: Expr,
+        test: IfTest,
     ) -> Result<IfItem, Diagnostic> {
-        let chain = self.open_chain(start, condition)?;
+        let chain = self.open_chain(start, test)?;
         self.settle_statement_if(chain)
     }
 
-    fn open_chain(&mut self, start: Span, condition: Expr) -> Result<OpenChain, Diagnostic> {
+    /// The condition, or the `let` pattern and value, after `if`.
+    pub(super) fn if_test(&mut self) -> Result<IfTest, Diagnostic> {
+        if self.at_keyword("let") {
+            let (pattern, scrutinee) = self.if_let_header()?;
+            return Ok(IfTest::Let(pattern, scrutinee));
+        }
+        let condition = self.expression_with_record_literals(0, false)?;
+        Ok(IfTest::Condition(condition))
+    }
+
+    fn open_chain(&mut self, start: Span, test: IfTest) -> Result<OpenChain, Diagnostic> {
         let branch_start = self.open_branch("`if` condition")?;
         Ok(OpenChain {
             start,
             arms: Vec::new(),
             arm_start: start,
-            condition: Some(condition),
+            test: Some(test),
             branch_start,
+            descent: self.levels.descent,
         })
     }
 
@@ -140,7 +166,8 @@ impl Parser {
         chain: &mut OpenChain,
         contents: Result<BlockContents, Diagnostic>,
     ) -> Result<Option<IfItem>, Diagnostic> {
-        let description = if chain.condition.is_some() {
+        let descent = std::mem::replace(&mut self.levels.descent, chain.descent);
+        let description = if chain.test.is_some() {
             "`if` condition"
         } else {
             "`else`"
@@ -148,11 +175,12 @@ impl Parser {
         let (statements, tail, end) =
             contents.map_err(|diagnostic| Self::attach_block_help(diagnostic, description))?;
         let body = Branch {
+            ends_with_value: self.ends_with_value(tail.as_ref()),
             statements,
             tail,
             span: chain.branch_start.merge(end),
         };
-        let Some(condition) = chain.condition.take() else {
+        let Some(test) = chain.test.take() else {
             let arms = std::mem::take(&mut chain.arms);
             return self
                 .statement_if_finish(chain.start, arms, Some(body))
@@ -160,7 +188,7 @@ impl Parser {
         };
         chain.arms.push(Arm {
             start: chain.arm_start,
-            condition,
+            test,
             body,
         });
         if !self.at_keyword("else") {
@@ -170,9 +198,12 @@ impl Parser {
         self.bump();
         if self.at_keyword("if") {
             chain.arm_start = self.bump().span;
-            chain.condition = Some(self.expression_with_record_literals(0, false)?);
+            self.levels.descent = descent;
+            self.descend(2)?;
+            chain.test = Some(self.if_test()?);
             chain.branch_start = self.open_branch("`if` condition")?;
         } else {
+            self.levels.descent = descent;
             chain.branch_start = self.open_branch("`else`")?;
         }
         Ok(None)
@@ -188,23 +219,14 @@ impl Parser {
             .as_ref()
             .is_some_and(|branch| branch.tail.is_some())
             && arms.iter().all(|arm| arm.body.tail.is_some());
-        let tail_kind = |branch: &Branch| match &branch.tail {
-            None => BranchTail::Absent,
-            Some(value)
-                if valued
-                    || matches!(value.kind, ExprKind::Int(_))
-                    || crate::ast::has_no_normal_completion(value) =>
-            {
-                BranchTail::Retained
-            }
-            Some(_) => BranchTail::Discarded,
-        };
-        let syntax = LetSyntax::StatementIf(StatementIfSyntax {
-            branches: arms.iter().map(|arm| tail_kind(&arm.body)).collect(),
-            alternative: otherwise.as_ref().map(tail_kind),
-        });
-        let expression = self.assemble(arms, otherwise, valued);
+        let discards = arms
+            .iter()
+            .map(|arm| &arm.body)
+            .chain(&otherwise)
+            .any(|branch| branch.ends_with_value);
+        let (expression, syntax) = self.assemble_chain(arms, otherwise, valued);
         if valued && crate::ast::has_no_normal_completion(&expression) {
+            self.skip_implied_zero();
             if !self.at(&TokenKind::RBrace) {
                 return Err(self.error_here(
                     "SPX-P209",
@@ -232,10 +254,12 @@ impl Parser {
             {
                 return Ok(IfItem::Value(expression));
             }
+            self.final_discard(discards)?;
             return Ok(IfItem::Statement(
                 self.discard(start, expression, None, syntax),
             ));
         }
+        self.final_discard(discards)?;
         let end = self
             .take(&TokenKind::Semicolon)
             .then(|| self.previous_span());
@@ -286,28 +310,113 @@ impl Parser {
         }
     }
 
-    fn assemble(&mut self, arms: Vec<Arm>, otherwise: Option<Branch>, valued: bool) -> Expr {
-        let mut alternative = match otherwise {
-            Some(branch) => self.finish(branch, valued),
-            None => {
-                let last = arms.last().map_or_else(Span::default, |arm| arm.body.span);
-                let end = point(last);
-                Expr {
-                    kind: ExprKind::Block {
-                        statements: Vec::new(),
-                        tail: Box::new(zero(end)),
-                    },
-                    span: end,
+    /// Fold a chain from its last arm. `if let` arms become a `match`; the
+    /// conditions between them stay ordinary `if` chains.
+    fn assemble_chain(
+        &mut self,
+        mut arms: Vec<Arm>,
+        mut otherwise: Option<Branch>,
+        valued: bool,
+    ) -> (Expr, LetSyntax) {
+        // The conditions after the nearest `if let`, last one first.
+        let mut run: Vec<(Span, Expr, Branch)> = Vec::new();
+        // The `match` built so far, while no condition precedes it.
+        let mut nested: Option<Expr> = None;
+        while let Some(Arm { start, test, body }) = arms.pop() {
+            let (pattern, scrutinee) = match test {
+                IfTest::Condition(condition) => {
+                    if let Some(value) = nested.take() {
+                        otherwise = Some(self.nested_branch(value, None, valued));
+                    }
+                    run.push((start, condition, body));
+                    continue;
                 }
+                IfTest::Let(pattern, scrutinee) => (pattern, scrutinee),
+            };
+            let then_span = body.span;
+            let then_branch = self.finish(body, valued, LetSyntax::Authored);
+            let alternative = if let Some(value) = nested.take() {
+                value
+            } else if run.is_empty() {
+                match otherwise.take() {
+                    Some(branch) => self.finish(branch, valued, LetSyntax::Authored),
+                    None => empty_branch(then_span),
+                }
+            } else {
+                let (value, syntax) =
+                    self.assemble(std::mem::take(&mut run), otherwise.take(), valued);
+                if valued {
+                    value
+                } else {
+                    let branch = self.nested_branch(value, Some(syntax), valued);
+                    self.finish(branch, valued, LetSyntax::Authored)
+                }
+            };
+            nested = Some(self.if_let_match(start, pattern, scrutinee, then_branch, alternative));
+        }
+        match nested {
+            Some(value) => {
+                let syntax = match_syntax(&value);
+                (value, syntax)
             }
+            None => self.assemble(run, otherwise, valued),
+        }
+    }
+
+    /// The rest of a chain as the block of the `else` before it.
+    fn nested_branch(&mut self, value: Expr, syntax: Option<LetSyntax>, valued: bool) -> Branch {
+        let span = value.span;
+        let (statements, tail) = if valued {
+            (Vec::new(), Some(value))
+        } else {
+            let syntax = syntax.unwrap_or_else(|| match_syntax(&value));
+            (vec![self.discard(span, value, None, syntax)], None)
+        };
+        Branch {
+            statements,
+            tail,
+            ends_with_value: valued,
+            span,
+        }
+    }
+
+    /// One ordinary `if` chain from arms given last one first.
+    fn assemble(
+        &mut self,
+        mut arms: Vec<(Span, Expr, Branch)>,
+        otherwise: Option<Branch>,
+        valued: bool,
+    ) -> (Expr, LetSyntax) {
+        arms.reverse();
+        let tail_kind = |branch: &Branch| match &branch.tail {
+            None => BranchTail::Absent,
+            Some(value)
+                if valued
+                    || matches!(value.kind, ExprKind::Int(_))
+                    || crate::ast::has_no_normal_completion(value) =>
+            {
+                BranchTail::Retained
+            }
+            Some(_) => BranchTail::Discarded,
+        };
+        let syntax = LetSyntax::StatementIf(StatementIfSyntax {
+            branches: arms.iter().map(|(_, _, body)| tail_kind(body)).collect(),
+            alternative: otherwise.as_ref().map(tail_kind),
+        });
+        let mut alternative = match otherwise {
+            Some(branch) => self.finish(branch, valued, LetSyntax::BranchTail),
+            None => empty_branch(
+                arms.last()
+                    .map_or_else(Span::default, |(_, _, body)| body.span),
+            ),
         };
         let count = arms.len();
-        for (index, arm) in arms.into_iter().rev().enumerate() {
-            let then_branch = self.finish(arm.body, valued);
-            let span = arm.start.merge(alternative.span);
+        for (index, (start, condition, body)) in arms.into_iter().rev().enumerate() {
+            let then_branch = self.finish(body, valued, LetSyntax::BranchTail);
+            let span = start.merge(alternative.span);
             let conditional = Expr {
                 kind: ExprKind::If {
-                    condition: Box::new(arm.condition),
+                    condition: Box::new(condition),
                     then_branch: Box::new(then_branch),
                     else_branch: Box::new(alternative),
                 },
@@ -327,14 +436,15 @@ impl Parser {
                 }
             };
         }
-        alternative
+        (alternative, syntax)
     }
 
-    fn finish(&mut self, branch: Branch, valued: bool) -> Expr {
+    fn finish(&mut self, branch: Branch, valued: bool, discarded: LetSyntax) -> Expr {
         let Branch {
             mut statements,
             tail,
             span,
+            ..
         } = branch;
         let end = point(span);
         let tail = match tail {
@@ -346,7 +456,7 @@ impl Parser {
                 tail
             }
             Some(value) => {
-                statements.push(self.discard(value.span, value, None, LetSyntax::BranchTail));
+                statements.push(self.discard(value.span, value, None, discarded));
                 zero(end)
             }
             None => zero(end),
@@ -360,18 +470,54 @@ impl Parser {
         }
     }
 
-    fn discard(
+    /// `if true { … }` around parser-generated statements: a lexical scope that
+    /// `break`, `continue` and `return` may leave.
+    pub(super) fn lexical_scope(&mut self, statements: Vec<Statement>, span: Span) -> Statement {
+        let condition = Expr {
+            kind: ExprKind::Bool(true),
+            span: Span {
+                end: span.start,
+                ..span
+            },
+        };
+        self.conditional(condition, statements, span)
+    }
+
+    /// `if condition { … }` around parser-generated statements.
+    pub(super) fn conditional(
+        &mut self,
+        condition: Expr,
+        statements: Vec<Statement>,
+        span: Span,
+    ) -> Statement {
+        let body = Branch {
+            statements,
+            tail: None,
+            ends_with_value: false,
+            span,
+        };
+        let (expression, syntax) = self.assemble(vec![(span, condition, body)], None, false);
+        self.discard(span, expression, None, syntax)
+    }
+
+    pub(super) fn discard(
         &mut self,
         start: Span,
         value: Expr,
         end: Option<Span>,
         syntax: LetSyntax,
     ) -> Statement {
-        let span = start.merge(end.unwrap_or(value.span));
+        let mut span = start.merge(end.unwrap_or(value.span));
+        let mut name_span = start;
+        if syntax == LetSyntax::ExpressionStatement {
+            // Written without its `;`, which the statement's span covers.
+            name_span = value.span;
+            span.end = span.end.max(value.span.end + 1);
+        }
         Statement::Let {
             syntax,
             name: self.discard_name(),
-            name_span: start,
+            name_span,
             mutable: false,
             declared: None,
             value,
@@ -403,12 +549,39 @@ impl Parser {
     }
 }
 
+/// A discarded `match` with exits is a statement `match …;`, the only place
+/// exits may cross; any other one is the value of a binding.
+fn match_syntax(value: &Expr) -> LetSyntax {
+    if value.contains_lexical_exit() {
+        LetSyntax::ExpressionStatement
+    } else {
+        LetSyntax::Authored
+    }
+}
+
+/// The `{ 0 }` of a missing `else` after a branch at `span`.
+fn empty_branch(span: Span) -> Expr {
+    let end = point(span);
+    Expr {
+        kind: ExprKind::Block {
+            statements: Vec::new(),
+            tail: Box::new(zero(end)),
+        },
+        span: end,
+    }
+}
+
 /// The `0` a valueless branch yields, placed at the branch's closing brace.
 fn zero(span: Span) -> Expr {
     Expr {
         kind: ExprKind::Int(0),
         span,
     }
+}
+
+/// The `0` of a loop body that ends without a value.
+pub(super) fn zero_at_end(body: Span) -> Expr {
+    zero(point(body))
 }
 
 /// The last byte of `span`, where a synthesised value is reported.

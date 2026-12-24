@@ -45,7 +45,8 @@ def oracle(n):
     return dict(kind="call_depth_exceeded"), (
         73,
         b"",
-        b"SEMAPRAX runtime failure: call depth exceeded (256 frames)\n",
+        b"SEMAPRAX runtime failure: call depth exceeded (256 frames)\n"
+        b"  help: a direct self call in tail position has no frame limit in a scalar function without effects or `ensures`; otherwise use a `while` loop\n",
     )
 
 

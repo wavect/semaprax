@@ -414,12 +414,12 @@ permit { fs.read }
         r#"
 for(let i=0;i<8;i++){const result=runtime.call('app.file');if(result.kind!=='failure'||result.domain!=='semaprax.filesystem.v1'||result.code!==6)throw Error('ambient file authority acquired')}
 let calls=0;
-const provider=await instantiate(new Uint8Array(bytes),{fileReadText:{read(path,maximum){calls++;if(new TextDecoder().decode(path)!=='folder/data.txt'||maximum!==65536)throw Error('provider request changed');return {ok:true,bytes:new Uint8Array([97,0,195,169])}}}});
+const provider=await instantiate(new Uint8Array(bytes),{fileReadText:{read(path,maximum){calls++;if(new TextDecoder().decode(path)!=='folder/data.txt'||maximum!==1048576)throw Error('provider request changed');return {ok:true,bytes:new Uint8Array([97,0,195,169])}}}});
 for(let i=0;i<8;i++){const result=provider.call('app.file');if(result.kind!=='success'||result.value!==4n)throw Error('file text changed')}
 const badPath=provider.call('app.path');if(badPath.kind!=='failure'||badPath.domain!=='semaprax.filesystem.v1'||badPath.code!==1||calls!==8)throw Error('invalid path reached provider');
 const invalid=await instantiate(new Uint8Array(bytes),{fileReadText:{read(){return {ok:true,bytes:new Uint8Array([192,128])}}}});
 for(let i=0;i<8;i++){const result=invalid.call('app.file');if(result.kind!=='failure'||result.domain!=='semaprax.text.v1'||result.code!==3)throw Error('invalid UTF8 file accepted')}
-const oversized=await instantiate(new Uint8Array(bytes),{fileReadText:{read(){return {ok:true,bytes:new Uint8Array(65537)}}}});
+const oversized=await instantiate(new Uint8Array(bytes),{fileReadText:{read(){return {ok:true,bytes:new Uint8Array(1048577)}}}});
 const large=oversized.call('app.file');if(large.kind!=='failure'||large.domain!=='semaprax.filesystem.v1'||large.code!==4)throw Error('file bound changed');
 const forged=await instantiate(new Uint8Array(bytes),{fileReadText:{read(){return {ok:false,code:99}}}});
 let rejected=false;try{forged.call('app.file')}catch{rejected=true}if(!rejected)throw Error('forged provider status accepted');
@@ -698,7 +698,7 @@ fn standalone_toolkit_collection_string_quota_refusal_settles_prior_owners() {
         &program,
         &["app.quota", "app.record", "app.variant", "app.scalar"].map(str::to_owned),
         InternalStringOptions {
-            max_cumulative_bytes: 4,
+            max_cumulative_bytes: Some(4),
             ..Default::default()
         },
     )

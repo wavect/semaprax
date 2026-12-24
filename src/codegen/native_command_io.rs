@@ -69,8 +69,8 @@ struct spx_language_command_result_v1 {
     uint8_t stderr_bytes[SPX_COMMAND_OUTPUT_CAPACITY_V1];
 };
 
-static bool spx_command_utf8_v1(const uint8_t *bytes, uint64_t length) {
-    if (length > SPX_COMMAND_INPUT_CAPACITY_V1 ||
+static bool spx_utf8_within_v1(const uint8_t *bytes, uint64_t length, uint64_t capacity) {
+    if (length > capacity ||
         (length == UINT64_C(0) ? bytes != NULL : bytes == NULL)) {
         return false;
     }
@@ -108,6 +108,10 @@ static bool spx_command_utf8_v1(const uint8_t *bytes, uint64_t length) {
         offset += width;
     }
     return true;
+}
+
+static bool spx_command_utf8_v1(const uint8_t *bytes, uint64_t length) {
+    return spx_utf8_within_v1(bytes, length, SPX_COMMAND_INPUT_CAPACITY_V1);
 }
 
 static bool spx_command_argument_is_valid_v1(spx_str_v1 value) {
@@ -417,7 +421,8 @@ pub fn emit_hir_c_with_line_command_frames(
     }
     crate::interpreter::hosted_budget::validate_command_frames(program, command_id, budget)?;
     let command = super::validate_line_profile(program, command_id)?;
-    super::native_emit::emit_framed_line(program, command, budget, *policy)
+    let source = super::native_emit::emit_framed_line(program, command, budget, *policy)?;
+    super::native_clock::attach(program, source)
 }
 
 /// Emit a budgeted line command with explicit post-settlement release rules.

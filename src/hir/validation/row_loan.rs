@@ -76,8 +76,8 @@ impl HirValidator<'_> {
         let index_binding = scope
             .get(&row.root)
             .ok_or_else(|| hir_error("row loan index is absent from its live scope"))?;
+        // The traversal's freeze proof keeps a `let mut` owner unchanged.
         if !owner.projections.is_empty()
-            || binding.mutable
             || !matches!(&source_ty, ResolvedType::Nominal { declaration, arguments }
                 if declaration.as_str() == crate::prelude::VEC_ID
                     && arguments.as_slice() == std::slice::from_ref(&loan.element))

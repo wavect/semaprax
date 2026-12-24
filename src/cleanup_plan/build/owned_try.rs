@@ -14,12 +14,10 @@ impl PlanBuilder<'_> {
         if owned_result {
             self.merge_owned_try_residual_states(state, residuals)?;
         } else {
-            if !self.slots.is_empty()
-                || !state.live_order.is_empty()
-                || !state.conditional_variants.is_empty()
-            {
+            self.check_copy_try_exits(residuals)?;
+            if !state.live_order.is_empty() || !state.conditional_variants.is_empty() {
                 return Err(plan_error(
-                    "postfix `?` reached cleanup planning with resource leaves",
+                    "postfix `?` reached the function result with live owners",
                 ));
             }
             self.push_transition(
@@ -36,6 +34,82 @@ impl PlanBuilder<'_> {
         let normal_edge = self.new_edge(current, epilogue, EdgeCondition::Always)?;
         self.terminate(current, CleanupTerminator::Goto(normal_edge))?;
         Ok(epilogue)
+    }
+
+    /// The early exits of a Copy `?` and the normal end share one epilogue.
+    /// Owned locals live on the normal path only, so they settle there, as those
+    /// of any inner block do. `ensures` cannot name a local, and the result is a
+    /// copy, so nothing later reads them.
+    pub(super) fn settles_before_ensures(&self) -> Result<bool, Diagnostic> {
+        if self.function.cleanup.slots.is_empty() || self.result_needs_drop()? {
+            return Ok(false);
+        }
+        let mut pending = vec![&self.function.body];
+        while let Some(expression) = pending.pop() {
+            if matches!(
+                expression.kind,
+                ResolvedExprKind::Try { .. } | ResolvedExprKind::TryOption { .. }
+            ) {
+                return Ok(true);
+            }
+            crate::hir::push_resolved_expression_children_in_authored_order(
+                expression,
+                &mut pending,
+            );
+        }
+        Ok(false)
+    }
+
+    /// A Copy residual leaves without finalizers, so nothing may be live where
+    /// it starts. Values that begin to live after it are not its concern: their
+    /// slots exist, and are dead on this path. The native cleanup of declared
+    /// resources has no early exit of this kind.
+    fn check_copy_try_exits(&self, residuals: &[PendingTryResidual]) -> Result<(), Diagnostic> {
+        let mut resource = false;
+        for slot in &self.slots {
+            let facts = self.program.declarations.type_facts(&slot.ty);
+            resource |= facts.is_none_or(|facts| facts.contains_resource);
+        }
+        for residual in residuals {
+            let state = &residual.state;
+            let message = if !state.live_order.is_empty()
+                || !state.conditional_variants.is_empty()
+                || !state.renewals.is_empty()
+            {
+                "`?` with a live owned value is not supported yet"
+            } else if resource {
+                "`?` in a function that holds a resource is not supported yet"
+            } else {
+                continue;
+            };
+            let source = self
+                .blocks
+                .get(residual.block.0 as usize)
+                .and_then(|block| block.transitions.last());
+            let Some(CleanupTransition::StageCopyResult {
+                source:
+                    StagedCopyResultSource::TryResidual { expression, .. }
+                    | StagedCopyResultSource::TryOptionNone { expression, .. },
+            }) = source
+            else {
+                return Err(plan_error("Copy postfix `?` residual lacks its stage"));
+            };
+            let mut pending = vec![&self.function.body];
+            while let Some(candidate) = pending.pop() {
+                if candidate.id == *expression {
+                    let help = "bind the `?` result before the owned value is created";
+                    return Err(
+                        Diagnostic::error("SPX-T218", message, candidate.span).with_help(help)
+                    );
+                }
+                crate::hir::push_resolved_expression_children_in_authored_order(
+                    candidate,
+                    &mut pending,
+                );
+            }
+            return Err(plan_error("Copy postfix `?` residual names no expression"));
+        }
+        Ok(())
     }
 
     pub(super) fn merge_owned_try_residual_states(
@@ -221,36 +295,22 @@ impl PlanBuilder<'_> {
         }
         let source_arguments = result_arguments(&operand.ty, result)?;
         let target_arguments = result_arguments(residual_type, result)?;
-        let admitted_source = matches!(
-            source_arguments,
-            [
-                ResolvedType::Bytes,
-                ResolvedType::Bytes
-                    | ResolvedType::I64
-                    | ResolvedType::I32
-                    | ResolvedType::U8
-                    | ResolvedType::Usize
-                    | ResolvedType::Char
-                    | ResolvedType::F32
-                    | ResolvedType::F64
-                    | ResolvedType::Bool
-            ]
-        ) || matches!(source_arguments, [success, ResolvedType::Bytes]
-                if crate::hir::is_scalar_resolved_type(success));
-        let admitted_target = matches!(target_arguments, [ResolvedType::Bytes, _])
-            || matches!(target_arguments, [success, ResolvedType::Bytes]
-                if crate::hir::is_scalar_resolved_type(success));
-        let exact_owned = admitted_source
-            && source_arguments.get(1) == target_arguments.get(1)
-            && (source_arguments == target_arguments
-                || (source_arguments.get(1) == Some(&ResolvedType::Bytes) && admitted_target));
+        let exact_owned =
+            crate::hir::admitted_owned_byte_prelude_instance(result, source_arguments)
+                && crate::hir::admitted_owned_byte_prelude_instance(result, target_arguments)
+                && source_arguments.get(1) == target_arguments.get(1)
+                && (source_arguments == target_arguments
+                    || matches!(
+                        source_arguments.get(1),
+                        Some(ResolvedType::Bytes | ResolvedType::String)
+                    ));
         if source_arguments.len() != 2
             || target_arguments.len() != 2
             || (!exact_owned
                 && source_arguments
                     .iter()
                     .chain(target_arguments.iter())
-                    .any(|argument| !matches!(argument, ResolvedType::I64 | ResolvedType::Bool)))
+                    .any(|argument| !crate::hir::is_scalar_resolved_type(argument)))
             || expression.ty != source_arguments[0]
             || source_arguments[1] != target_arguments[1]
             || residual_type != &self.function.return_type
@@ -298,14 +358,8 @@ impl PlanBuilder<'_> {
         let mut state = residuals[0].state.clone();
         if owned {
             self.merge_owned_try_residual_states(&mut state, &residuals[1..])?;
-        } else if residuals.iter().any(|residual| {
-            !residual.state.live_order.is_empty()
-                || !residual.state.conditional_variants.is_empty()
-                || !residual.state.renewals.is_empty()
-        }) {
-            return Err(plan_error(
-                "postfix residual carries inconsistent terminal owner state",
-            ));
+        } else {
+            self.check_copy_try_exits(&residuals)?;
         }
         let root = CleanupRegionId(0);
         let epilogue = self.new_block(root)?;

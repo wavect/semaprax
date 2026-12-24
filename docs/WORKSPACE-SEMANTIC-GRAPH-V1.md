@@ -23,6 +23,158 @@ direct call to the published graph. [Editor module review](EDITOR-CALL-SITES-V1.
 reports the reference and resolved local invocations separately.
 Unmatched dependencies still produce `SPX-G173`.
 
+## Calls in class methods
+
+A class method that calls an imported function, in its body, `requires`, or
+`ensures`, is the caller of an ordinary `call` edge. Three validators read these
+edges from the class declaration, as they do for plain functions, and each
+refuses a missing, forged, or redirected one with `SPX-G173`:
+
+| Compared | With |
+| --- | --- |
+| resolved method body | authored method |
+| graph edges | authored method |
+| graph edges | retained method body |
+
+The declaration index and the declaration reconstruction compare declarations
+only; they see no call edges of plain functions or of methods. An imported
+call may also stand in the receiver (`.arg.0`) or an argument (`.arg.N`, from 1)
+of a method call, in a method or in a plain function. A type reference
+in a method uses the same paths as in a plain function (`function.<id>.param.N`).
+
+## Classes that extend a class
+
+The name of the parent is a type reference with the path `type.<id>.extends`. If
+another module declares the parent, it is an ordinary `type_reference` edge. An
+inherited member keeps the identity and the owner of the class that declares it.
+
+Three validators derive each class again from the authored declarations of all
+modules, and each refuses a graph that disagrees with `SPX-G173`:
+
+| Validator | Reads |
+| --- | --- |
+| declaration index | resolved modules |
+| declaration reconstruction | resolved modules |
+| retained declaration shapes | retained modules |
+
+They compare the parent, the members (those of the furthest ancestor first, with
+identity, name, position and type), the declared methods, and the method that each
+method call and each `super` call reaches. The linker has no sources. It requires
+that a class starts with exactly the members of its linked parent.
+
+All three use one derivation. The declaration index also reads the declarations a
+second time with separate code. This reading shares nothing with the derivation:
+
+| Fact | Readings |
+| --- | --- |
+| parent, up to the furthest ancestor | 2 |
+| member count, order, identity and name | 2 |
+| target of each `super` call | 2 |
+| member type, position number and source span | 1 |
+| list of declared methods | 1 |
+| target of a method call that is not a `super` call | 1 |
+
+An error in the derivation of a fact with one reading would pass all three
+validators.
+
+An importer must import every ancestor whose name it needs, so the class of a
+third module imports its parent and its grandparent. The importer keeps the
+signatures of the methods. If a contract or a body of an imported class
+may name something of its own module, the importer sees a placeholder body; the
+program always runs the body of the declaring module.
+
+## Records and variants of another module
+
+A scalar Project may import a type with `use type` if all its members are Copy:
+
+| Imported type | Result |
+| --- | --- |
+| class | admitted |
+| record of Copy scalars, or of such records and variants | admitted |
+| record with a Copy `Option` or `Result` member | admitted |
+| variant whose payloads are such values | admitted |
+| type with a `string`, `Bytes` or other owned member | refused, `SPX-G172` |
+| type with a type parameter | refused, `SPX-G172` |
+| record with `requires` clauses, in every profile | refused, `SPX-G172` |
+
+The importer builds, reads, updates and matches the value like a type of its own.
+The three validators above compare every record and variant with its declaration:
+the cases, and the identity, name, position, span and type of each member. The
+types of a declaration with a type parameter are not compared. A second check
+requires that the importer states the same shape as the declaring module.
+
+## Generic functions of another module
+
+`use function @id("a.pick") from app.pick as pick;` may name a generic function,
+and the importing module calls it with its own type arguments, `pick<i64>(1, 2)`.
+The function must be complete in itself:
+
+- each parameter is by value, and it and the result are a scalar or one of the
+  type parameters;
+- the body and the contracts use literals, parameters, locals, operators, `if`,
+  `let`, assignment and `while`, and call only operations of the language. A call of
+  a function that the module declares or imports is refused with `SPX-G172`, and so
+  is an importer that has a function of the name of a called operation.
+
+For another generic function, import an ordinary function that calls it. The
+instance has the identity that derives from the function and the type arguments,
+and belongs to the module that declares the function. Modules that need the same
+instance share it, whatever name the import has.
+
+## `Option` and `Result` between functions
+
+A function of a scalar Project may take and return a Copy `Option` or `Result`, in
+its own module and across modules. The linker adds the declarations of the
+compiler only to a program that names one of the two.
+
+| Signature type | Result |
+| --- | --- |
+| `Option` or `Result` with only Copy scalar arguments | admitted |
+| `Option` or `Result` with an `Option` or record argument | refused, `SPX-T223` |
+| `Option` or `Result` with a `string` argument | refused, `SPX-G172` or `SPX-G174` |
+| record, class or variant | refused, `SPX-G172` or `SPX-G174` |
+
+The declaration index and the reconstruction compare both types, as every resolved
+module states them, with the compiler's own declaration: parameters, cases, and the
+identity, name, position and type of each member. A retained module may not declare
+them at all.
+
+## `return` beside calls, records and imports
+
+A `return`, `break` or `continue` that keeps its place in canonical source, such as
+a `return` in an arm of the final `match`, needs the facts of a complete program.
+A retained module holds only its own functions, so the graph links the retained
+modules once more into one program. Linking derives every loan, cleanup and exit
+fact again from the function bodies and validates it.
+
+This program answers for a module only if each function the module retains is equal
+to its linked counterpart. A changed cleanup plan, exit target or exit kind has no
+such counterpart and keeps the refusal `SPX-G410`. If the workspace does not link
+as a whole, the graph links the module with only what it reaches. A module of scalar
+functions without calls keeps its own, narrower check. The regressions are in
+`tests/project/match_arm_returns.rs`.
+
+A module that also has `str"…"` literals has a closed check of its own first. It
+compares every function with facts taken from the source, and covers scalars, text
+views, flat records and pure imported helpers. The linked program answers for such
+a module only when the retained declarations show that the closed check does not
+cover it:
+
+| Outside the closed check | Examples |
+| --- | --- |
+| own module, and the capture recorded that it declined | `Option` or `Result` in a signature, generic function, variant, record with an `Option` field or more than eight fields, function value as a parameter |
+| imported helper | `return` in its body, `string`, `str"…"` literal, recursion, generic call, `Option` inside the body |
+| imported type | record with an `Option` field, variant |
+
+The literals are compared with the source in either case. Everything else that has
+source facts is compared with them too, and every function of the program must
+equal the one its module retains. All of these keep the refusal `SPX-G410`: absent
+facts that the capture did not record as declined, a record that claims so for a
+covered module, a pure helper without facts, and a changed plan in any module.
+Bodies without source facts have, as in a module without literals, no comparison
+with the source text; the program validates them as they are. The regressions are
+in `tests/project/static_text_returns.rs`.
+
 ## Public API and command
 
 ```rust
@@ -85,6 +237,11 @@ and retained HIR metadata do not select Vec. The source-only cursor uses 514 fix
 pending/visited slots, 4,096 visited fields and 1,000,000 work units; its full
 backing is charged before use. Exhaustion supplies no declaration authority.
 This selection reconciles the compiler-owned inventory and admits no new type.
+
+An import whose identity its provider no longer declares is refused with
+`SPX-G172` at its `use` line, even when checking another import first fails on
+it. The help suggests a declared identity of the same kind only when exactly one
+is close to the missing spelling; no source is repaired.
 
 ## Canonical wire
 
@@ -791,7 +948,7 @@ JSON. Typed render/digest disagreement is `SPX-G173`.
 
 ## Ordered nonclaims
 
-The exact `nonclaims` array is:
+The exact `nonclaims` array of the v1 schema is:
 
 1. `no_exclusive_lock_stage_publish_apply_or_commit_authority`
 2. `not_patch_evidence_signature_provenance_approval_or_reusable_authorization`
@@ -811,6 +968,10 @@ The exact `nonclaims` array is:
 16. `no_acl_xattr_ads_preservation`
 17. `no_new_patch_source_graph_cleanup_backend_or_runtime_semantics`
 18. `no_external_consumer_compatibility`
+
+Item 8 describes what this graph authorises, not which imports the sources have; the
+wording is corrected from Workspace v7 and Project v8 on, the schemas of a graph that
+[imports a generic declaration](#imports-of-generic-declarations).
 
 ## Authority and evidence status
 
@@ -898,6 +1059,42 @@ module/declaration/edge projection remains intact. Source and selected index
 facts are checked by the [indexed native Rust Project route](NATIVE-RUST-INTEROP-V1.md).
 No selected import means unchanged graph schema and bytes. This addition does
 not add selected-index inputs to managed `ACTIVE` snapshot admission.
+
+### Imports of generic declarations
+
+`no_generic_cross_file_composition` is true of a v1 graph: no retained module
+imports a generic function or type. A graph with such an import selects
+`semaprax.workspace-semantic-graph.v7` or `semaprax.project-semantic-graph.v8`,
+also when it has the facts of an earlier additive schema. Its last member, or in a
+Project graph the last one before `law_modules`, is `generic_imports`:
+
+```text
+generic_imports: base_schema,authority,declarations
+```
+
+`base_schema` is the schema without these imports, `authority` is `"none"`, and
+`declarations` lists the imported identities in order. In `nonclaims`, the first four
+of the following replace `no_generic_cross_file_composition` and the last three
+replace `no_cross_file_resource_interface_ownership_borrowing_or_lifetime_composition`.
+In a Project graph all seven replace
+`no_generic_resource_interface_ownership_or_lifetime_composition`:
+
+1. `no_imported_generic_function_that_calls_a_function_declared_or_imported_by_its_module`
+2. `no_imported_generic_function_outside_the_self_contained_scalar_form_except_checked_library_wrappers`
+3. `no_imported_generic_type_except_admitted_flat_records`
+4. `no_owned_generic_instance_in_web_exports`
+5. `no_imported_interface_or_resource_except_the_compiler_owned_stdin_reader`
+6. `no_imported_owned_or_borrowed_signature_outside_the_admitted_text_bytes_collection_and_closed_value_forms`
+7. `no_imported_function_that_returns_a_borrowed_view`
+
+The [self-contained form](#generic-functions-of-another-module) is the one above;
+the library wrappers are the `Vec` and `Box` functions of `std`. The admitted owned
+and borrowed forms are `borrow str` and `borrow Slice<u8>` parameters; `string`,
+`Bytes`, `Vec`, maps and sets as parameters and results; and closed records and
+two-case outcomes of those and of scalars. The digest domains
+stay as they are. The graph references of a Workspace change and of a Project
+rename name the schema of the graph that they refer to. No generic import means
+unchanged schema and bytes.
 
 ### Explicit native law sources in Project graphs
 

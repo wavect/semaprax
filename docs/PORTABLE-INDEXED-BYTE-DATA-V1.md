@@ -104,9 +104,9 @@ syntax in v1.
 `index < byte_len(value)` and `None` otherwise, including for `usize::MAX`.
 It never emits an unchecked C load, a Wasm out-of-bounds access, a trap, a
 sentinel byte, an arithmetic failure, or a new bounds-status domain. The
-compiler-owned `Option` profile is widened only to the exact Copy payload
-`u8` needed by this operation; `Option<usize>`, non-Copy options, and general
-generic widening are not implied.
+result is an ordinary Copy `Option<u8>`: a local binding may name it
+(`let b: Option<u8> = byte_get(view, 0usize);`, likewise `str_byte_at`), and
+constructors and signatures may use the same type.
 
 ### Bounded little-endian word reads
 
@@ -126,8 +126,7 @@ The operation borrows the current authenticated view and does not allocate a
 byte buffer or transfer ownership. Native code checks the current view before
 reading; Core-Wasm uses the existing byte host operations and adds no host ABI.
 The exact compiler-owned `Option<usize>` result has ordinary Copy metadata and
-layout. This addition does not admit arbitrary generic arguments or widen
-import/export signatures. The cross-backend regression compares dynamic
+layout. This addition does not widen public export signatures. The cross-backend regression compares dynamic
 widths and indices, empty and derived views, and high-bit words against an
 independent scalar byte loop.
 
@@ -312,6 +311,13 @@ slice-producing calls, temporary owners, inline array/String views, projected
 inline roots, and recursive inline ranges remain refused. Ordinary while
 bodies retain their existing named-slice rule. No carrier, cap, or graph schema
 changes, and canonical source keeps the explicit composed operations.
+
+On Core Wasm a range descriptor is authenticated against one private tuple per
+`byte_range` site. A function that can reach itself saves the tuples of its own
+sites on entry and restores them on every exit. It also validates each range it
+received as a parameter against the caller's tuple and moves it to a site of its
+own frame before it creates a range. Recursion over ranges therefore keeps every
+live range valid; other functions are emitted unchanged.
 
 Graph v17 is mandatory if the reachable resolved program contains any of the
 four new types, an array literal, a byte-data operation, or a byte-slice

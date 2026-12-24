@@ -286,3 +286,104 @@ fn native_byte_reads_preserve_foreign_utf8_validation_at_every_read() {
         fixture.cleanup();
     }
 }
+
+const PARAMETER_READS: &str = r#"module checked.parameter;
+
+@id("text.total")
+fn total(text: borrow str) -> i64
+{
+    let mut index = 0usize;
+    let mut sum = 0;
+    while i64_from_usize(index) < str_len_bytes(text) {
+        sum = sum + match str_byte_at(text, index) { Option::Some { value: byte } => i64_from_u8(byte), Option::None {} => 0, };
+        index = index + 1usize;
+        0
+    }
+    let bytes = str_as_bytes(text);
+    for byte in bytes { sum = sum + i64_from_u8(byte); }
+    if str_is_empty(text) { -1 } else { sum }
+}
+
+@id("text.length")
+fn length(text: borrow str) -> i64
+{
+    str_len_bytes(text)
+}
+
+@id("text.empty")
+fn empty(text: borrow str) -> bool
+{
+    str_is_empty(text)
+}
+
+@id("text.view")
+fn view(text: borrow str) -> usize
+{
+    let bytes = str_as_bytes(text);
+    byte_len(bytes)
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    let owner = "a\u{0}é";
+    let none = "";
+    let text = string_as_str(owner);
+    let blank = string_as_str(none);
+    total(text) * 10 + total(blank)
+}
+"#;
+
+#[test]
+fn native_parameter_reads_validate_each_view_once() {
+    use super::owned_string_loops_v1::support::Fixture;
+    let expected = 2 * (97 + 195 + 169) * 10 - 1;
+    let interpreted = crate::probes::interpret_main(PARAMETER_READS, "parameter-reads");
+    assert_eq!(
+        interpreted["payload"]["outcome"]["value"],
+        expected.to_string(),
+        "{interpreted}"
+    );
+    if !super::byte_widening::available("clang") {
+        return;
+    }
+    let ast = parse(PARAMETER_READS, Path::new("parameter.spx")).unwrap();
+    let c = semaprax::codegen::emit_c(&ast).unwrap();
+    let signature = "static __attribute__((unused)) void spx_str_require_valid(spx_str_v1 value) {";
+    assert_eq!(c.matches(signature).count(), 1);
+    let counted = c.replacen(
+        signature,
+        &format!("static unsigned validation_calls;\n{signature}\n    ++validation_calls;"),
+        1,
+    );
+    let start = format!("{}\n#define REQUIRE(c) do {{ if (!(c)) return 91; }} while (0)\n{counted}\nint main(void) {{ REQUIRE(fixture_binary_stdout()); struct spx_status_entry entries[32]; struct spx_context context={{0}}; REQUIRE(spx_context_init(&context,19,entries,32,NULL,NULL,NULL));", include_str!("../support/native_fixture_stdio.c"));
+    let main = crate::native_names::declaration("app.main");
+    // Two views, each checked twice where it is produced and never again.
+    let probe = format!("{start} int64_t value=0; REQUIRE({main}(&context,&value)==0); REQUIRE(value==INT64_C({expected})); REQUIRE(validation_calls==4); return 0; }}");
+    let mut fixture = Fixture::new(PARAMETER_READS);
+    for optimization in ["-O0", "-O2"] {
+        assert_eq!(fixture.native(&probe, optimization), "");
+    }
+    fixture.cleanup();
+    // A view the host supplies is still checked before the first statement,
+    // for every operation that no longer repeats the check.
+    for (id, ty) in [
+        ("text.total", "int64_t"),
+        ("text.length", "int64_t"),
+        ("text.empty", "bool"),
+        ("text.view", "uint64_t"),
+    ] {
+        let symbol = crate::native_names::declaration(id);
+        for (bytes, accepted) in [("0xc3,0xa9", true), ("0xc3,0x28", false)] {
+            let probe = format!("int main(void) {{ struct spx_status_entry entries[32]; struct spx_context context={{0}}; if (!spx_context_init(&context,19,entries,32,NULL,NULL,NULL)) return 91; const uint8_t bytes[]={{ {bytes} }}; {ty} value={{0}}; return (int){symbol}(&context,(spx_str_v1){{bytes,2}},&value); }}");
+            crate::native_probe::with_native_probe(&c, &probe, id, |executable, optimization| {
+                let result = std::process::Command::new(executable).output().unwrap();
+                assert_eq!(result.status.success(), accepted, "{id} {optimization}");
+                if !accepted {
+                    assert!(String::from_utf8_lossy(&result.stderr)
+                        .contains("borrowed str is not canonical UTF-8"));
+                }
+            });
+        }
+    }
+}

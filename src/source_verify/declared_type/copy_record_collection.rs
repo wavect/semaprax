@@ -9,6 +9,103 @@ pub(in crate::source_verify) fn admitted(types: &TypeTable<'_>, ty: &Type) -> bo
     arguments.is_empty() && types.declaration(name).is_some_and(declaration_admitted)
 }
 
+/// What a whole-value assignment may replace: [`reassignable`].
+pub(in crate::source_verify) fn assignable(types: &TypeTable<'_>, ty: &Type) -> bool {
+    reassignable(types, ty)
+}
+
+/// A class whose every field, inherited ones included, is a Copy scalar.
+fn copy_class(types: &TypeTable<'_>, ty: &Type) -> bool {
+    matches!(ty, Type::Named { arguments, .. } if arguments.is_empty())
+        && crate::source_verify::type_table::effective_record_fields(types, ty).is_some_and(
+            |fields| {
+                !fields.is_empty()
+                    && fields
+                        .iter()
+                        .all(|field| crate::source_verify::is_scalar_source_type(&field.ty))
+            },
+        )
+}
+
+/// The source twin of `hir::copy_record_collection::outcome_argument`: what
+/// `prelude::ast_variant_argument` admits, or for `Option` and `Result` a
+/// record without type arguments whose every field is a Copy scalar.
+#[allow(dead_code)] // Issue #3018: the SPX-T223 check asks it once every later stage admits the type.
+pub(in crate::source_verify) fn outcome_argument(
+    types: &TypeTable<'_>,
+    name: &str,
+    argument: &Type,
+) -> bool {
+    crate::prelude::ast_variant_argument(name, argument)
+        || (matches!(name, "Option" | "Result")
+            && matches!(argument, Type::Named { name, arguments }
+                if arguments.is_empty()
+                    && types.declaration(name).is_some_and(|declaration| {
+                        matches!(declaration.kind, TypeDeclarationKind::Record { .. })
+                    }))
+            && reassignable(types, argument))
+}
+
+/// `Result<Point, i64>`: the declared variant that carries a record.
+pub(in crate::source_verify) fn outcome_payload_help(
+    types: &TypeTable<'_>,
+    name: &str,
+    arguments: &[Type],
+) -> Option<String> {
+    if !matches!(name, "Option" | "Result") {
+        return None;
+    }
+    let payload = arguments.iter().find_map(|argument| match argument {
+        Type::Named { name, .. } => match types.declaration(name)?.kind {
+            TypeDeclarationKind::Record { .. } => Some((name, "record")),
+            TypeDeclarationKind::Class { .. } => Some((name, "class")),
+            _ => None,
+        },
+        _ => None,
+    })?;
+    Some(match payload {
+        (payload, "record") => format!(
+            "`{name}` carries Copy scalars, not the record `{payload}`; declare a variant with a case per outcome, `variant Made {{ Built {{ value: {payload} }}, Refused {{ code: i64 }} }}`, and return `Made::Built {{ value: … }}`"
+        ),
+        (payload, _) => format!(
+            "`{name}` carries Copy scalars, not the class `{payload}`; return its scalar fields, or make `{payload}` a record and declare a variant with a case per outcome, `variant Made {{ Built {{ value: {payload} }}, Refused {{ code: i64 }} }}`"
+        ),
+    })
+}
+
+/// The source twin of `hir::copy_record_collection::reassignable`.
+pub(in crate::source_verify) fn reassignable(types: &TypeTable<'_>, ty: &Type) -> bool {
+    let Type::Named { name, arguments } = ty else {
+        return false;
+    };
+    let Some(declaration) = types.declaration(name) else {
+        return false;
+    };
+    let scalar = |field: &crate::ast::FieldDeclaration| {
+        TypeTable::substitute_variant_type(declaration, arguments, &field.ty)
+            .is_some_and(|ty| crate::source_verify::is_scalar_source_type(&ty))
+    };
+    match &declaration.kind {
+        TypeDeclarationKind::Record { fields } => !fields.is_empty() && fields.iter().all(scalar),
+        TypeDeclarationKind::Variant { cases } => {
+            cases.iter().all(|case| case.fields.iter().all(scalar))
+        }
+        TypeDeclarationKind::Class { .. } => copy_class(types, ty),
+        TypeDeclarationKind::Resource { .. } => false,
+    }
+}
+
+/// Records a loop body may build or replace: owned-leaf and explicit Copy
+/// records as before, plus every flat Copy record.
+pub(in crate::source_verify) fn loop_record_admitted(types: &TypeTable<'_>, ty: &Type) -> bool {
+    super::owned_leaf_collection::copy_or_leaf_admitted(types, ty) || reassignable(types, ty)
+}
+
+/// Records whose fields a loop body may read.
+pub(in crate::source_verify) fn loop_projection_admitted(types: &TypeTable<'_>, ty: &Type) -> bool {
+    loop_record_admitted(types, ty) || super::collection_record::admitted(ty, types)
+}
+
 pub(crate) fn declaration_admitted(declaration: &crate::ast::TypeDeclaration) -> bool {
     declaration.explicit_id
         && declaration.type_parameters.is_empty()

@@ -17,10 +17,12 @@ use std::io::Write;
 use std::path::Path;
 mod aggregate;
 mod arithmetic;
+mod checked_i64;
 mod command_io;
 #[cfg(any(test, feature = "unstable-wit-component-harness"))]
 mod component_status;
 mod data_exports;
+pub(crate) mod declared_io;
 pub(crate) mod environment_io;
 mod filesystem_ops;
 mod filesystem_v2;
@@ -39,6 +41,8 @@ mod http_io;
 pub mod internal_strings;
 mod legacy_web_output;
 mod line_command_io;
+mod live_entries;
+pub(crate) use live_entries::live_vec_bound;
 #[cfg(any(test, feature = "unstable-wit-component-harness"))]
 mod nested_record_component_v6;
 mod network_io;
@@ -50,7 +54,9 @@ pub mod output_parent;
 mod owned;
 mod owned_data_exports;
 mod owned_data_public;
+mod owned_vec_web;
 pub(crate) mod partition_package;
+mod printing_web;
 pub(crate) mod process_io;
 mod public_generic_provider;
 #[cfg(any(test, feature = "unstable-wit-component-harness"))]
@@ -249,6 +255,12 @@ fn program_uses_strings(program: &ResolvedProgram) -> bool {
     functions_use_strings(program.functions.iter())
         || hir::owned_text_record::program_uses_strings(program)
 }
+/// The aggregate lowering also has the bodies of generic instances, whose text
+/// needs the same imports, memory and literals.
+fn aggregate_uses_strings(program: &ResolvedProgram) -> bool {
+    program_uses_strings(program)
+        || functions_use_strings(program.function_instances.iter().map(|item| &item.function))
+}
 fn functions_use_strings<'a>(
     functions: impl IntoIterator<Item = &'a hir::ResolvedFunction>,
 ) -> bool {
@@ -359,8 +371,34 @@ fn functions_use_strings<'a>(
     }
     false
 }
+/// Whether a cleanup releases `Bytes` or text. A function can own them through
+/// a parameter that no expression names.
+fn cleanup_releases_bytes(program: &ResolvedProgram) -> bool {
+    program
+        .functions
+        .iter()
+        .chain(program.function_instances.iter().map(|item| &item.function))
+        .filter(|function| {
+            // Few functions pass this, and an exit list can be very long.
+            function.params.iter().any(|param| {
+                crate::hir::resolved_type_contains_owned_bytes(program, &param.ty)
+                    || crate::hir::variant_owns_string(program, &param.ty)
+            })
+        })
+        .flat_map(|function| &function.cleanup_plan.exits)
+        .flat_map(|exit| &exit.finalize_in_order)
+        .any(|action| {
+            matches!(
+                action.lifecycle_id.as_str(),
+                crate::cleanup::BYTES_DROP_LIFECYCLE_ID | crate::cleanup::STRING_DROP_LIFECYCLE_ID
+            )
+        })
+}
+
 fn program_uses_byte_data(program: &ResolvedProgram) -> bool {
-    if crate::iterator_ops::resolved_program_uses_owned_iterator(program) {
+    if crate::iterator_ops::resolved_program_uses_owned_iterator(program)
+        || cleanup_releases_bytes(program)
+    {
         return true;
     }
     let mut pending = Vec::new();
@@ -398,7 +436,10 @@ fn program_uses_byte_data(program: &ResolvedProgram) -> bool {
         }
         if let ResolvedExprKind::Call { callee, .. } = &expression.kind {
             if crate::byte_ops::by_id(callee.as_str()).is_some()
-                || callee.as_str() == crate::str_ops::BYTE_AT_ID
+                || matches!(
+                    crate::str_ops::by_id(callee.as_str()),
+                    Some(crate::str_ops::StrOp::ByteAt | crate::str_ops::StrOp::CharAt)
+                )
             {
                 return true;
             }
@@ -742,6 +783,8 @@ struct LocalLayout<'a> {
     /// Portable usize arithmetic stages two semantic-u64 operands without
     /// reinterpreting them as host- or pointer-width integers.
     usize_scratch: Option<(u32, u32)>,
+    /// Checked i64 arithmetic computes its result inside the module.
+    i64_scratch: Option<checked_i64::Scratch>,
     /// Refutable Match v1: one staging local per scalar match expression,
     /// keyed by expression identity. The scrutinee evaluates once here and
     /// every arm test re-reads it.
@@ -1078,6 +1121,7 @@ pub fn emit_line_command_policy(
     aggregate::emit_language_command_io(program, &plan)
 }
 
+pub(crate) use command_io::emit_declared_test;
 pub use command_io::emit_line_command_frames;
 pub use network_io::emit_language_network_io_v1;
 fn emit_resolved_module_internal(
@@ -1085,6 +1129,7 @@ fn emit_resolved_module_internal(
     scalar_exports: &[scalar_exports::ScalarExportPlan],
     text_exports: &[text_exports::TextExportPlan],
 ) -> Result<Vec<u8>, Diagnostic> {
+    let _scope = crate::program_scope::enter(program);
     aggregate::string_runtime::refuse_unimplemented_collections(program)?;
     let has_public_profile = !scalar_exports.is_empty() || !text_exports.is_empty();
     if aggregate::map_collections::uses(program) {
@@ -1161,31 +1206,19 @@ fn emit_resolved_module_internal(
         };
     }
     let concrete_variants = VariantLayoutCache::build(program, VariantTarget::Wasm32)?;
-    let has_authored_aggregate = program.types.iter().any(|declaration| {
-        matches!(
-            &declaration.kind,
-            ResolvedTypeDeclarationKind::Record { .. }
-                | ResolvedTypeDeclarationKind::Class { .. }
-                | ResolvedTypeDeclarationKind::Variant { .. }
-        ) && !program
-            .declarations
-            .declaration(&declaration.id)
-            .is_some_and(|item| item.identity_origin == IdentityOrigin::CompilerOwned)
-    });
+    let has_authored_aggregate = has_authored_aggregate(program);
     if static_utf8
         || has_authored_aggregate
         || !concrete_variants.is_empty()
-        || program_uses_byte_data(program)
-        || program_uses_vec(program)
-        || program_uses_box(program)
-        || aggregate::conversions::program_uses_float_conversion(program)
-        || aggregate::text_toolkit::program_uses_toolkit(program)
+        || uses_aggregate_operations(program)
     {
         if has_public_profile {
             if !scalar_exports.is_empty()
                 && text_exports.is_empty()
-                && has_authored_aggregate
-                && concrete_variants.is_empty()
+                && (has_authored_aggregate || !concrete_variants.is_empty())
+                && concrete_variants
+                    .layouts()
+                    .all(|layout| hir::generic_result::copy_outcome(&layout.instance))
             {
                 return aggregate::emit_scalar_exports_with_static_text(
                     program,
@@ -1885,6 +1918,7 @@ fn emit_resolved_module_internal(
             wide_scratch: [0; 2],
             u8_scratch: None,
             usize_scratch: None,
+            i64_scratch: None,
             match_scratch: HashMap::new(),
             function_scratch: HashMap::new(),
             function_tables: function_table_indexes.clone(),
@@ -1937,6 +1971,17 @@ fn emit_resolved_module_internal(
             layout.declarations.push(ResolvedType::Usize);
             layout.usize_scratch = Some((left_index, left_index + 1));
         }
+        if function
+            .requires
+            .iter()
+            .chain(std::iter::once(&function.body))
+            .chain(&function.ensures)
+            .any(checked_i64::contains)
+        {
+            let first = function.params.len() as u32 + layout.declarations.len() as u32;
+            layout.declarations.extend([const { ResolvedType::I64 }; 3]);
+            layout.i64_scratch = Some([first, first + 1, first + 2]);
+        }
         value_indexes.extend(layout.lets.iter().map(|(id, index)| (id.clone(), *index)));
         value_indexes.insert(function.result_id.clone(), result_local);
         write_u32(&mut body, layout.declarations.len() as u32);
@@ -1944,7 +1989,12 @@ fn emit_resolved_module_internal(
             write_u32(&mut body, 1);
             body.push(wasm_type(ty)?);
         }
-        scalar_call_admission::emit_admission(&mut body, depth_global_index);
+        let units = crate::hir::call_units::call_units(&program.declarations, function);
+        scalar_call_admission::emit_admission(&mut body, depth_global_index, units);
+        let self_tail = hir::self_tail::sites(function);
+        if !self_tail.is_empty() {
+            body.extend_bytes(&[0x03, 0x40]); // loop: self tail calls restart here
+        }
         for contract in &function.requires {
             emit_expr(
                 &mut body,
@@ -1963,7 +2013,11 @@ fn emit_resolved_module_internal(
             &function_indexes,
             &layout,
             result_local,
+            &self_tail,
         )?;
+        if !self_tail.is_empty() {
+            body.push(0x0b);
+        }
         for contract in &function.ensures {
             emit_expr(
                 &mut body,
@@ -1976,7 +2030,7 @@ fn emit_resolved_module_internal(
             emit_contract_guard(&mut body, Some(2));
         }
         // This function's one normal-return path; see `emit_decrement`.
-        scalar_call_admission::emit_decrement(&mut body, depth_global_index);
+        scalar_call_admission::emit_decrement(&mut body, depth_global_index, units);
         body.push(0x20);
         write_u32(&mut body, result_local);
         body.push(0x0b);
@@ -2070,6 +2124,47 @@ fn emit_resolved_module_internal(
     }
     Ok(module.into_vec())
 }
+
+fn has_authored_aggregate(program: &ResolvedProgram) -> bool {
+    program.types.iter().any(|declaration| {
+        matches!(
+            &declaration.kind,
+            ResolvedTypeDeclarationKind::Record { .. }
+                | ResolvedTypeDeclarationKind::Class { .. }
+                | ResolvedTypeDeclarationKind::Variant { .. }
+        ) && !program
+            .declarations
+            .declaration(&declaration.id)
+            .is_some_and(|item| item.identity_origin == IdentityOrigin::CompilerOwned)
+    })
+}
+
+/// Operations that only the aggregate lowering has.
+fn uses_aggregate_operations(program: &ResolvedProgram) -> bool {
+    program_uses_byte_data(program)
+        || program_uses_vec(program)
+        || program_uses_box(program)
+        || aggregate::conversions::program_uses_float_conversion(program)
+        || aggregate::text_toolkit::program_uses_toolkit(program)
+}
+
+/// Whether Strings of `program` take the scalar lowering, whose unversioned
+/// String imports no Web loader supplies. A Web package lowers such a program
+/// like one with aggregates instead.
+fn uses_scalar_strings(program: &ResolvedProgram) -> Result<bool, Diagnostic> {
+    let instances = program.function_instances.iter().map(|item| &item.function);
+    Ok(
+        functions_use_strings(program.functions.iter().chain(instances))
+            && !has_authored_aggregate(program)
+            && !uses_aggregate_operations(program)
+            && !aggregate::map_collections::uses(program)
+            && !crate::list_ops::resolved_program_uses_list(program)
+            && !hir::closure::requires_runtime_closures(program)
+            && VariantLayoutCache::build(program, VariantTarget::Wasm32)?.is_empty()
+            && !hir::validate_with_static_text(program)?,
+    )
+}
+
 pub fn build_web(program: &Program, output: &Path) -> Result<(), Diagnostic> {
     reject_native_rust_imports(program)?;
     let resolved = hir::resolve(program).map_err(|diagnostics| {
@@ -2078,46 +2173,44 @@ pub fn build_web(program: &Program, output: &Path) -> Result<(), Diagnostic> {
             .find(|item| item.severity.is_error())
             .unwrap_or_else(|| Diagnostic::io("SPX-W100", "HIR resolution failed"))
     })?;
+    let writes_output = aggregate::text_output::writes(&resolved);
     let owned_plans = owned::plan(&resolved)?;
-    let uses_strings = functions_use_strings(
-        resolved.functions.iter().chain(
-            resolved
-                .function_instances
-                .iter()
-                .map(|instance| &instance.function),
-        ),
-    );
-    let has_authored_aggregate = resolved.types.iter().any(|declaration| {
-        matches!(
-            &declaration.kind,
-            ResolvedTypeDeclarationKind::Record { .. }
-                | ResolvedTypeDeclarationKind::Class { .. }
-                | ResolvedTypeDeclarationKind::Variant { .. }
-        ) && !resolved
-            .declarations
-            .declaration(&declaration.id)
-            .is_some_and(|item| item.identity_origin == IdentityOrigin::CompilerOwned)
-    });
-    if uses_strings
-        && !has_authored_aggregate
-        && !aggregate::text_toolkit::program_uses_toolkit(&resolved)
-    {
+    if writes_output && !aggregate::text_output::web_admits(&resolved, !owned_plans.is_empty()) {
+        return Err(aggregate::text_output::refusal(&resolved).expect("the program writes output"));
+    }
+    let only_text = !writes_output && uses_scalar_strings(&resolved)?;
+    if only_text && !owned_plans.is_empty() {
         return Err(Diagnostic::io(
             "SPX-W116",
-            "legacy scalar Web packages do not supply the required String runtime imports",
+            "string values are outside aggregate and resource WebAssembly lowering",
         )
         .with_help(
-            "for standalone scalar String source, use --profile internal-strings-v1 with admitted scalar exports; aggregate String programs use the aggregate Web lowering",
+            "move the functions with resource parameters to their own file; for one `i64` or `bool` text function, build with `--target web --profile text-toolkit-v1 --export <id>`",
         ));
     }
-    let wasm_bytes = emit_resolved_module(&resolved)?;
-    web_import_inventory::admit(&wasm_bytes, !owned_plans.is_empty())?;
+    let wasm_bytes = if writes_output || only_text {
+        aggregate::text_output::emit_web(&resolved)?
+    } else {
+        emit_resolved_module(&resolved)?
+    };
+    let uses_owned_vec = web_import_inventory::admit(&wasm_bytes, !owned_plans.is_empty())?;
     let runtime_exports = owned_plans
         .iter()
         .map(owned::OwnedPlan::runtime_json)
         .collect::<Vec<_>>()
         .join(",");
-    let runtime = numeric_conversions::runtime(&resolved)
+    let mut runtime = numeric_conversions::runtime(&resolved);
+    if uses_owned_vec {
+        runtime = owned_vec_web::splice(&runtime);
+    }
+    runtime = live_entries::raise(runtime, &resolved, uses_owned_vec);
+    let mut page = browser_html().to_owned();
+    if writes_output {
+        runtime = printing_web::splice(&runtime);
+        page = printing_web::page(&page);
+    }
+    let runtime = aggregate::read_windows::splice(runtime, &resolved);
+    let runtime = runtime
         .replace(
             "__SEMAPRAX_OWNED_EXPORTS__",
             &format!("Object.freeze({{{runtime_exports}}})"),
@@ -2151,12 +2244,7 @@ pub fn build_web(program: &Program, output: &Path) -> Result<(), Diagnostic> {
                 "SPX-I303",
                 "browser runtime",
             ),
-            (
-                "index.html",
-                browser_html().as_bytes(),
-                "SPX-I304",
-                "web entry page",
-            ),
+            ("index.html", page.as_bytes(), "SPX-I304", "web entry page"),
             (
                 "package.json",
                 b"{\"private\":true,\"type\":\"module\"}\n",
@@ -2171,6 +2259,21 @@ pub fn build_web(program: &Program, output: &Path) -> Result<(), Diagnostic> {
             ),
         ],
     )
+}
+
+/// [`build_web`] with every `i64` operation as a call of its host import, the
+/// module shape that the Kernel-0 file proof covers.
+pub fn build_web_through_host(program: &Program, output: &Path) -> Result<(), Diagnostic> {
+    checked_i64::through_host(|| build_web(program, output))
+}
+
+/// [`build_web_with_scalar_exports`] in the form of [`build_web_through_host`].
+pub fn build_web_with_scalar_exports_through_host(
+    program: &Program,
+    output: &Path,
+    exports: &[String],
+) -> Result<(), Diagnostic> {
+    checked_i64::through_host(|| build_web_with_scalar_exports(program, output, exports))
 }
 
 /// Build a fresh, exact-inventory Public Scalar Export Profile v1 package.
@@ -2189,8 +2292,12 @@ pub fn build_web_with_scalar_exports(
             .find(|item| item.severity.is_error())
             .unwrap_or_else(|| Diagnostic::io("SPX-W100", "HIR resolution failed"))
     })?;
-    let plans = scalar_exports::prepare(&resolved, export_ids)?;
-    let wasm_bytes = emit_resolved_module_internal(&resolved, &plans, &[])?;
+    let emitted = scalar_exports::prepare(&resolved, export_ids).and_then(|plans| {
+        let bytes = emit_resolved_module_internal(&resolved, &plans, &[])?;
+        Ok((plans, bytes))
+    });
+    let (plans, wasm_bytes) =
+        emitted.map_err(|error| aggregate::text_output::refusal(&resolved).unwrap_or(error))?;
     let wasm_sha256 = format!(
         "{:x}",
         crate::digest_hex::LowerHex(Sha256::digest(&wasm_bytes))
@@ -3368,7 +3475,8 @@ fn cleanup_scalar_package(
 }
 
 fn scalar_profile_runtime(wasm_sha256: &str, program: &ResolvedProgram) -> String {
-    numeric_conversions::runtime(program)
+    let runtime = live_entries::raise(numeric_conversions::runtime(program), program, false);
+    aggregate::read_windows::splice(runtime, program)
         .replace("__SEMAPRAX_OWNED_EXPORTS__", "Object.freeze({})")
         .replace("__SEMAPRAX_WASM_SHA256__", wasm_sha256)
         .replace(

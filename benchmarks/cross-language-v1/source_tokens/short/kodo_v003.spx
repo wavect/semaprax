@@ -1,0 +1,10 @@
+@id("v003.max_two")
+fn max_two(a: int, b: int) -> int
+    ensures result >= a && result >= b
+{
+    if a >= b { a } else { b }
+}
+
+fn main() -> int {
+    max_two(3, 7)
+}

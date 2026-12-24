@@ -12,7 +12,8 @@ use super::{
 };
 
 pub(super) const PROVIDER_MAIN_HELP: &str = "`entry` in semaprax.toml must name the module that declares `main`; every other listed source is a provider module and declares no `main`";
-pub(super) const PROJECT_SIGNATURE_HELP: &str = "Project v1 function boundaries admit only Copy scalar values; keep records, classes, variants, Option, and Result inside functions, or select a project profile that explicitly admits the required public carrier";
+pub(super) const GENERIC_FUNCTION_HELP: &str = "another module can call a generic function whose parameters and result are scalars or its type parameters, and whose body names no function of a module; for other generic functions, import an ordinary function that calls it";
+pub(super) const PROJECT_SIGNATURE_HELP: &str = "Project v1 function boundaries admit only Copy scalar values except `usize`, and Option and Result of Copy scalars; pass a `usize` as `i64` with `i64_from_usize(n)`; keep records, classes, and variants inside functions, or select a project profile that explicitly admits the required public carrier";
 
 /// Canonical shared wire object for every artifact that embeds Workspace
 /// Semantic Graph limits. The values derive from the limits enforced by the
@@ -151,13 +152,48 @@ pub(super) fn alias_conflict_error(
     error.with_help(help)
 }
 
-/// Advisory lookup from the already validated provider inventory; no guessed
-/// replacement, source read, or repair authority. At most 128 bytes of each
+/// The one explicit identity of the wanted kind in the provider that is close
+/// to the missing spelling. Ties and distant names suggest nothing.
+fn nearest_identity<'a>(
+    module_use: &ModuleUse,
+    authored: &std::collections::BTreeMap<&'a str, AuthoredDeclaration<'_>>,
+) -> Option<&'a str> {
+    let wanted = module_use.persistent_id.as_str();
+    let kind = match module_use.kind {
+        ModuleUseKind::Function => AuthoredKind::Function,
+        ModuleUseKind::Type => AuthoredKind::Type,
+        ModuleUseKind::Protocol => AuthoredKind::Protocol,
+    };
+    if wanted.len() > 64 {
+        return None;
+    }
+    let (mut nearest, mut distance, mut tied) = (None, 2 + wanted.len() / 5, false);
+    for (identity, target) in authored {
+        if !target.explicit
+            || target.kind != kind
+            || target.module != module_use.target_module
+            || identity.len() > 64
+        {
+            continue;
+        }
+        let next = crate::source_verify::edit_distance(wanted.as_bytes(), identity.as_bytes());
+        if next < distance {
+            (nearest, distance, tied) = (Some(*identity), next, false);
+        } else if next == distance {
+            tied = true;
+        }
+    }
+    nearest.filter(|_| !tied)
+}
+
+/// Advisory lookup from the already validated provider inventory; no source
+/// read or repair authority. At most 128 bytes of each
 /// label are escaped, beside a portable provider path of at most 240 bytes.
 pub(super) fn unknown_import_error(
     program: &Program,
     module_use: &ModuleUse,
     modules: &std::collections::BTreeMap<&str, &str>,
+    authored: &std::collections::BTreeMap<&str, AuthoredDeclaration<'_>>,
 ) -> Diagnostic {
     let diagnostic = use_error(program, module_use, "persistent target identity is unknown");
     let Some(provider_path) = modules.get(module_use.target_module.as_str()) else {
@@ -168,8 +204,15 @@ pub(super) fn unknown_import_error(
     // Inventory paths contain only portable alphanumeric/._-/ bytes and
     // cannot start with an option prefix. Single quotes keep the query operand
     // literal; debug-escaped labels cannot inject additional help lines.
+    let nearest = nearest_identity(module_use, authored)
+        .map(|identity| {
+            crate::bounded_output::budgeted_format(format_args!(
+                "; the nearest declared identity there is {identity:?}"
+            ))
+        })
+        .unwrap_or_default();
     diagnostic.with_help(crate::bounded_output::budgeted_format(format_args!(
-        "imported identity {identity:?}{identity_suffix} was not found in provider module {module:?}{module_suffix}; run `semaprax query '{provider_path}'` to list its declarations, then use the exact explicit @id and declaration kind"
+        "imported identity {identity:?}{identity_suffix} was not found in provider module {module:?}{module_suffix}; run `semaprax query '{provider_path}'` to list its declarations, then use the exact explicit @id and declaration kind{nearest}"
     )))
 }
 

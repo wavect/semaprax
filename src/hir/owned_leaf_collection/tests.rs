@@ -250,13 +250,16 @@ fn every_owned_position_and_mixed_kind_uses_independent_descriptor_charges() {
 }
 
 #[test]
-fn new_operations_keep_three_owned_fields_and_automatic_fields_refused() {
-    for fields in [
-        "@id(\"r.a\") a:string,@id(\"r.b\") b:string,@id(\"r.c\") c:string,",
-        "a:string,",
+fn new_operations_keep_three_owned_fields_and_automatic_records_refused() {
+    for (identity, fields) in [
+        (
+            "@id(\"r\")",
+            "@id(\"r.a\") a:string,@id(\"r.b\") b:string,@id(\"r.c\") c:string,",
+        ),
+        ("", "@id(\"r.a\") a:string,"),
     ] {
         let source = format!(
-            "module t;@id(\"r\") record R{{{fields}}}@id(\"main\") fn main()->i64{{let v=vec_with_capacity<R>(0usize);let w=vec_sort_owned<R>(v);0}}"
+            "module t;{identity} record R{{{fields}}}@id(\"main\") fn main()->i64{{let v=vec_with_capacity<R>(0usize);let w=vec_sort_owned<R>(v);0}}"
         );
         let errors = crate::check(&source, "closed-shape.spx").unwrap_err();
         assert!(errors.iter().any(|d| d.code == "SPX-T281"), "{errors:?}");

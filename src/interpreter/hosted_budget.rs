@@ -37,7 +37,8 @@ impl CommandEffectLimits {
 pub struct HostedCommandBudget {
     /// One fresh frame for the whole command invocation.
     pub invocation: CommandEffectLimits,
-    /// Optional fresh frames for calls to the selected persistent function IDs.
+    /// Optional fresh frames for calls to the selected functions, each named by
+    /// its persistent ID or by the canonical ID of one generic instance.
     pub functions: BTreeMap<String, CommandEffectLimits>,
     /// Maximum retained redacted events (0..=256).
     pub max_events: usize,
@@ -52,9 +53,59 @@ pub fn preview_command_budget(
     arguments: &[String],
     max_steps: usize,
     budget: &HostedCommandBudget,
+    file_reads: bool,
+    clock_ms: Option<i64>,
 ) -> Result<(), Vec<crate::diagnostic::Diagnostic>> {
-    super::prepare_hosted_command(program, entry_id, arguments, &[], max_steps, Some(budget))
-        .map(|_| ())
+    super::prepare_hosted_command(
+        program,
+        entry_id,
+        arguments,
+        &[],
+        max_steps,
+        Some(budget),
+        file_reads,
+        clock_ms,
+    )
+    .map(|_| ())
+}
+
+/// The ID by which a budget selects `function`. An instance keeps the
+/// declaration ID of its template, so its own ID is read from its body.
+pub(crate) fn scope_id(function: &crate::hir::ResolvedFunction) -> &str {
+    // `function-execution:92:semaprax.function-execution.v1:generic:50:` comes
+    // before the ID; the two numbers are lengths.
+    let instance = || {
+        let body = function.body.id.as_str();
+        let execution = body
+            .strip_prefix("function-execution:")?
+            .strip_suffix(":expression:4:body")?;
+        let (_, instance) = execution.split_once(":semaprax.function-execution.v1:generic:")?;
+        Some(instance.split_once(':')?.1)
+    };
+    instance().unwrap_or(function.id.as_str())
+}
+
+/// Why `budget` names something that this command cannot call, if it does.
+pub(super) fn unknown_scope(
+    program: &crate::hir::ResolvedProgram,
+    budget: &HostedCommandBudget,
+    admitted: &BTreeMap<&str, &crate::hir::ResolvedFunction>,
+) -> Option<String> {
+    let id = budget
+        .functions
+        .keys()
+        .find(|id| !admitted.contains_key(id.as_str()))?;
+    let mut instances = program.function_instances.iter();
+    Some(
+        match instances.find(|instance| instance.template.as_str() == id) {
+            Some(instance) => format!(
+                "budget function `{id}` is generic; name one of its instances, such as `{}`",
+                instance.id
+            ),
+            None => "budget function is not an admitted persistent function or generic instance"
+                .to_owned(),
+        },
+    )
 }
 
 /// Reuse hosted admission without evaluating a command or accessing its inputs.
@@ -73,8 +124,11 @@ pub(crate) fn validate_command_frames(
     if budget.functions.is_empty() && budget.invocation.valid() {
         return Ok(());
     }
-    let prepared = super::prepare_hosted_command(program, entry_id, &[], &[], 1, Some(budget))
-        .map_err(|errors| {
+    // A compiled command takes its time from the host at run time.
+    let clock = Some(0);
+    let prepared =
+        super::prepare_hosted_command(program, entry_id, &[], &[], 1, Some(budget), false, clock)
+            .map_err(|errors| {
             errors.into_iter().next().unwrap_or_else(|| {
                 super::option_error("compiled command frame admission failed".to_owned())
             })
@@ -163,6 +217,7 @@ pub(super) struct Meter {
     failure: Option<BudgetFailure>,
     events: Vec<BudgetEvent>,
     dropped: u64,
+    journal: Option<super::command_journal::CommandJournal>,
 }
 impl Meter {
     pub(super) fn validate(spec: &HostedCommandBudget) -> bool {
@@ -174,7 +229,13 @@ impl Meter {
                 .iter()
                 .all(|(id, limits)| !id.is_empty() && id.len() <= 4096 && limits.valid())
     }
-    pub(super) fn new(spec: HostedCommandBudget) -> Self {
+    pub(super) fn journal(&self) -> Option<&super::command_journal::CommandJournal> {
+        self.journal.as_ref()
+    }
+    pub(super) fn new(
+        spec: HostedCommandBudget,
+        journal: Option<super::command_journal::CommandJournal>,
+    ) -> Self {
         let frame = Frame {
             function: None,
             limits: spec.invocation.clone(),
@@ -186,6 +247,7 @@ impl Meter {
             failure: None,
             events: Vec::new(),
             dropped: 0,
+            journal,
         }
     }
     pub(super) fn enter(&mut self, id: &str) -> bool {
@@ -283,5 +345,21 @@ impl Meter {
             dropped_events: self.dropped,
             events_truncated: self.dropped != 0,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_generic_instance_is_named_by_its_own_id() {
+        let source = "module demo;\n@id(\"demo.pick\")\nfn pick<T>(first: T, second: T) -> T { first }\n@id(\"demo.main\")\nfn main() -> i64 { pick<i64>(1, 2) }\n";
+        let program = crate::parse(source, std::path::Path::new("demo.spx")).unwrap();
+        let resolved = crate::hir::resolve(&program).unwrap();
+        let [instance] = resolved.function_instances.as_slice() else {
+            panic!("one instance")
+        };
+        assert_eq!(super::scope_id(&instance.function), instance.id.as_str());
+        let main = &resolved.functions[0];
+        assert_eq!(super::scope_id(main), "demo.main");
     }
 }

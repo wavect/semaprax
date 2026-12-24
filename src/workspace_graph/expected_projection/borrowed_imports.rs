@@ -301,8 +301,7 @@ pub(in crate::workspace_graph) fn construct_using<'p, 'a>(
             .iter()
             .find(|provider| provider.module == target.module)
             .is_some_and(|provider| {
-                crate::vec_ops::source_wrapper(provider, original).is_some()
-                    || crate::box_ops::source_wrapper(provider, original).is_some()
+                crate::workspace_graph::generic_function_import::carries_body(provider, original)
             });
         if retain_body {
             let mut cost = StructuralCost::raw_ast(true).with_inline_values(true);

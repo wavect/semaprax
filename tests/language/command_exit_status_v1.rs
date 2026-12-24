@@ -1,0 +1,261 @@
+//! One exit status rule for `semaprax run` on the interpreter and with
+//! `--native` (`docs/TEXT-TOOLKIT-V1.md`, "Exit status and the value of
+//! `main`"), and single files that read standard input (#3001). Wasm has no
+//! process route for a single file, so there is no third lane here.
+
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use crate::backend_tools::command_available;
+use semaprax::{parse, verify};
+
+static SERIAL: AtomicUsize = AtomicUsize::new(0);
+
+struct Program(PathBuf);
+
+impl Program {
+    fn new(source: &str) -> Self {
+        let root = std::env::temp_dir().join(format!(
+            "spx-command-exit-status-{}-{}",
+            std::process::id(),
+            SERIAL.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("source.spx"), source).unwrap();
+        let program = parse(source, Path::new("source.spx")).unwrap();
+        assert!(verify::verify(&program).is_empty(), "{source}");
+        Self(root)
+    }
+
+    /// Status, stdout and stderr of one run.
+    fn run(&self, native: bool, arguments: &[&str], stdin: &[u8]) -> (i32, String, String) {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_semaprax"));
+        command.current_dir(&self.0).args(["run", "source.spx"]);
+        if native {
+            command.arg("--native");
+        }
+        let mut child = command
+            .args(arguments)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        // A program without the permit never reads: a closed pipe is fine.
+        let _ = child.stdin.take().unwrap().write_all(stdin);
+        let output = child.wait_with_output().unwrap();
+        (
+            output.status.code().unwrap_or(-1),
+            String::from_utf8_lossy(&output.stdout).into_owned(),
+            String::from_utf8_lossy(&output.stderr).replace("\r\n", "\n"),
+        )
+    }
+}
+
+impl Drop for Program {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn engines() -> &'static [bool] {
+    if command_available("clang") {
+        &[false, true]
+    } else {
+        &[false]
+    }
+}
+
+/// The failures of the first-hour probe, one contract failure, and the same
+/// failure in a program that prints and in a command-line program.
+const FAILURES: &[(&str, &str)] = &[
+    (
+        "overflow",
+        "module e.overflow;\n\n@id(\"e.main\")\nfn main() -> i64\n{\n    let mut x = 1;\n    for i in 0..70 {\n        x = x * 2;\n    }\n    x\n}\n",
+    ),
+    (
+        "index",
+        "module e.oob;\n\n@id(\"e.main\")\nfn main() -> i64\n{\n    let v: Vec<i64> = [1, 2, 3];\n    let mut i = 0usize;\n    let mut total = 0;\n    while i <= 3usize {\n        total += v[i];\n        i += 1usize;\n    }\n    total\n}\n",
+    ),
+    (
+        "recursion",
+        "module e.deep;\n\n@id(\"e.sum_to\")\nfn sum_to(n: i64) -> i64\n{\n    if n == 0 { 0 } else { n + sum_to(n - 1) }\n}\n\n@id(\"e.main\")\nfn main() -> i64\n{\n    sum_to(1000)\n}\n",
+    ),
+    (
+        "missing key",
+        "module e.missing;\n\n@id(\"e.main\")\nfn main() -> i64\n{\n    let mut m: Map<string, i64> = map_new(4usize);\n    m[\"a\"] = 1;\n    m[\"zz\"]\n}\n",
+    ),
+    (
+        "push over capacity",
+        "module e.push;\n\n@id(\"e.main\")\nfn main() -> i64\n{\n    let mut v = vec_with_capacity<i64>(2usize);\n    for i in 0..5 {\n        v = vec_push<i64>(v, i);\n    }\n    i64_from_usize(v.len())\n}\n",
+    ),
+    (
+        "slice inside a character",
+        "module e.slice;\n\n@id(\"e.main\")\nfn main() -> i64\n{\n    let s = \"a\u{f1}b\";\n    let t = string_slice(s, 0, 2);\n    string_len(t)\n}\n",
+    ),
+    (
+        "contract",
+        "module e.contract;\n\n@id(\"e.need\")\nfn need(n: i64) -> i64\n    requires n > 0\n{\n    n\n}\n\n@id(\"e.main\")\nfn main() -> i64\n{\n    need(0)\n}\n",
+    ),
+    (
+        "printing program",
+        "module e.divzero;\n\npermit { process.stdout.write }\n\n@id(\"e.div\")\nfn div(a: i64, b: i64) -> i64\n{\n    a / b\n}\n\n@id(\"e.main\")\nfn main() -> i64\n    uses { process.stdout.write }\n{\n    println(string_from_i64(div(1, 0)));\n    0\n}\n",
+    ),
+    (
+        "command-line program",
+        "module e.cfail;\n\npermit { process.args.read, process.stdout.write }\n\n@id(\"e.main\")\nfn main() -> i64\n    uses { process.args.read, process.stdout.write }\n{\n    println(\"hi\");\n    let v: Vec<i64> = [1, 2, 3];\n    v[args_len() + 7usize]\n}\n",
+    ),
+];
+
+#[test]
+fn a_run_time_failure_is_status_one_on_every_engine() {
+    for (name, source) in FAILURES {
+        let program = Program::new(source);
+        for &native in engines() {
+            let (status, stdout, stderr) = program.run(native, &[], b"");
+            assert_eq!(
+                (status, stdout.as_str()),
+                (1, ""),
+                "{name} native={native}: {stderr}"
+            );
+            assert!(!stderr.is_empty(), "{name} native={native}");
+        }
+    }
+}
+
+const RANGE: &str = "module e.exitcode;\n\npermit { process.args.read, process.stdout.write }\n\n@id(\"e.main\")\nfn main() -> i64\n    uses { process.args.read, process.stdout.write }\n{\n    println(\"hi\");\n    if args_len() == 0usize { 300 } else { if args_len() == 1usize { 0 - 1 } else { 255 } }\n}\n";
+
+#[test]
+fn the_value_of_main_follows_one_rule_on_every_engine() {
+    // A command-line program: the value is the status, and a value outside
+    // 0..=255 is reported with status 1 and no output.
+    let program = Program::new(RANGE);
+    for &native in engines() {
+        for (arguments, value) in [(&[][..], "300"), (&["--", "a"][..], "-1")] {
+            let (status, stdout, stderr) = program.run(native, arguments, b"");
+            assert_eq!(
+                (status, stdout.as_str()),
+                (1, ""),
+                "native={native}: {stderr}"
+            );
+            assert!(
+                stderr.contains(&format!(
+                    "returned {value}, outside the exit status range 0..=255"
+                )),
+                "native={native}: {stderr}"
+            );
+            // Both name the position of `main` (#3018).
+            let place = if native {
+                "(`main` at line 6, column 1)\n"
+            } else {
+                " at source.spx:6:1\n"
+            };
+            assert!(stderr.contains(place), "native={native}: {stderr}");
+        }
+        assert_eq!(
+            program.run(native, &["--", "a", "b"], b""),
+            (255, "hi\n".to_owned(), String::new()),
+            "native={native}"
+        );
+    }
+    // Without a command permit the value is printed whole, after the output,
+    // and the status is 0: no range applies.
+    for (source, output) in [
+        ("module e.plain;\n\n@id(\"e.main\")\nfn main() -> i64\n{\n    300\n}\n", "300\n"),
+        (
+            "module e.prints;\n\npermit { process.stdout.write }\n\n@id(\"e.main\")\nfn main() -> i64\n    uses { process.stdout.write }\n{\n    println(\"hi\");\n    0 - 300\n}\n",
+            "hi\n-300\n",
+        ),
+    ] {
+        let program = Program::new(source);
+        for &native in engines() {
+            assert_eq!(
+                program.run(native, &[], b""),
+                (0, output.to_owned(), String::new()),
+                "native={native}: {source}"
+            );
+        }
+    }
+}
+
+const STDIN: &str = "module repro.stdin;\n\npermit { process.args.read, process.stdin.read, process.stdout.write }\n\n@id(\"repro.main\")\nfn main() -> i64\n    uses { process.args.read, process.stdin.read, process.stdout.write }\n{\n    let input = stdin_read();\n    println(string_from_usize(byte_len(bytes_as_slice(input))));\n    i64_from_usize(args_len())\n}\n";
+
+#[test]
+fn a_single_file_reads_standard_input_on_every_engine() {
+    let refusal =
+        "SEMAPRAX single-file command: stdin and arguments must be at most 65536 bytes together\n";
+    let program = Program::new(STDIN);
+    let full = vec![b'x'; 65_536];
+    for &native in engines() {
+        assert_eq!(
+            program.run(native, &[], b"hello\n"),
+            (0, "6\n".to_owned(), String::new()),
+            "native={native}"
+        );
+        assert_eq!(
+            program.run(native, &["--", "a", "b"], b""),
+            (2, "0\n".to_owned(), String::new()),
+            "native={native}"
+        );
+        assert_eq!(
+            program.run(native, &[], &full),
+            (0, "65536\n".to_owned(), String::new()),
+            "native={native}"
+        );
+        // Arguments and standard input share the 65,536 bytes.
+        let over = [&full[..], &b"y"[..]].concat();
+        for (arguments, bytes) in [(&["--", "a"][..], &full[..]), (&[][..], &over[..])] {
+            assert_eq!(
+                program.run(native, arguments, bytes),
+                (2, String::new(), refusal.to_owned()),
+                "native={native}"
+            );
+        }
+    }
+    // The probe's program: only the two permits it declared.
+    let probe = Program::new(
+        &STDIN
+            .replace("process.args.read, ", "")
+            .replace("i64_from_usize(args_len())", "0"),
+    );
+    for &native in engines() {
+        assert_eq!(
+            probe.run(native, &[], b"ab"),
+            (0, "2\n".to_owned(), String::new()),
+            "native={native}"
+        );
+    }
+}
+
+/// A program that reads standard input prints as often as one that does not:
+/// its repeated `println` becomes the appends (#3018; it was `SPX-T269`).
+#[test]
+fn a_single_file_that_reads_standard_input_prints_repeatedly() {
+    let program = Program::new(
+        "module app.multi;\n\npermit { process.stdin.read, process.stdout.write }\n\n@id(\"app.main\")\nfn main() -> i64\n    uses { process.stdin.read, process.stdout.write }\n{\n    let input = stdin_read();\n    println(\"start\");\n    for i in 0..3 {\n        println(string_from_i64(i));\n    }\n    println(string_from_usize(byte_len(bytes_as_slice(input))));\n    0\n}\n",
+    );
+    for &native in engines() {
+        assert_eq!(
+            program.run(native, &[], b"abc"),
+            (0, "start\n0\n1\n2\n3\n".to_owned(), String::new()),
+            "native={native}"
+        );
+    }
+}
+
+#[test]
+fn a_host_operation_outside_the_single_file_profile_names_the_route() {
+    // The ordinary native emitter has no command input; `run --native` and
+    // `build` choose the command-line profile for this file instead.
+    let program = parse(STDIN, Path::new("stdin.spx")).unwrap();
+    let error = semaprax::codegen::emit_c(&program).unwrap_err();
+    assert_eq!(error.code, "SPX-B103");
+    let help = error.help.unwrap_or_default();
+    assert!(
+        help.contains("`process.stdin.read`") && help.contains("Project"),
+        "{help}"
+    );
+    assert!(semaprax::codegen::emit_c_with_source_command(&program).is_ok());
+}

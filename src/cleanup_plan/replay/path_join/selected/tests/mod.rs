@@ -85,6 +85,7 @@ fn program(source: &str) -> ResolvedProgram {
         path: Some("selected-path-family.spx".to_owned()),
         span: Some(parsed.functions[0].span),
         help: Some("a module without `fn main() -> i64` is a library module: check it through the project that owns it with `semaprax check <project-dir>`, or add `main` to run this file alone".into()),
+        related: None,
     }];
     assert_eq!(
         crate::check(source, "selected-path-family.spx").unwrap_err(),

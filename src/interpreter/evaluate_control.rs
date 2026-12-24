@@ -18,22 +18,29 @@ impl Evaluator<'_> {
                 match op {
                     BinaryOp::And => match lhs {
                         Value::Bool(false) => Ok(Value::Bool(false)),
-                        Value::Bool(true) => match self.evaluate(right, environment, depth)? {
-                            Value::Bool(rhs) => Ok(Value::Bool(rhs)),
-                            _ => Err(Flow::Guard("ill-typed conjunction operand")),
-                        },
+                        Value::Bool(true) => {
+                            test_decision::begin_right_operand(depth);
+                            match self.evaluate(right, environment, depth)? {
+                                Value::Bool(rhs) => Ok(Value::Bool(rhs)),
+                                _ => Err(Flow::Guard("ill-typed conjunction operand")),
+                            }
+                        }
                         _ => Err(Flow::Guard("ill-typed conjunction operand")),
                     },
                     BinaryOp::Or => match lhs {
                         Value::Bool(true) => Ok(Value::Bool(true)),
-                        Value::Bool(false) => match self.evaluate(right, environment, depth)? {
-                            Value::Bool(rhs) => Ok(Value::Bool(rhs)),
-                            _ => Err(Flow::Guard("ill-typed disjunction operand")),
-                        },
+                        Value::Bool(false) => {
+                            test_decision::begin_right_operand(depth);
+                            match self.evaluate(right, environment, depth)? {
+                                Value::Bool(rhs) => Ok(Value::Bool(rhs)),
+                                _ => Err(Flow::Guard("ill-typed disjunction operand")),
+                            }
+                        }
                         _ => Err(Flow::Guard("ill-typed disjunction operand")),
                     },
                     _ => {
                         let rhs = self.evaluate(right, environment, depth)?;
+                        test_decision::compared(expression, *op, &lhs, &rhs, depth);
                         self.combine_completed(expression, lhs, rhs, environment)
                     }
                 }
@@ -54,12 +61,15 @@ impl Evaluator<'_> {
                 then_branch,
                 else_branch,
             } => {
-                let branch = match self.evaluate(condition, environment, depth)? {
-                    Value::Bool(true) => then_branch,
-                    Value::Bool(false) => else_branch,
-                    _ => return Err(Flow::Guard("non-boolean condition")),
+                test_decision::begin_condition(depth);
+                let Value::Bool(value) = self.evaluate(condition, environment, depth)? else {
+                    return Err(Flow::Guard("non-boolean condition"));
                 };
-                self.evaluate(branch, environment, depth)
+                let decision = test_decision::end_condition(expression, value, depth);
+                let branch = if value { then_branch } else { else_branch };
+                let result = self.evaluate(branch, environment, depth);
+                test_decision::left_branch(decision, &result);
+                result
             }
             _ => unreachable!("conditional expression dispatched by exact kind"),
         }
@@ -112,6 +122,15 @@ impl Evaluator<'_> {
                                     .copied(),
                             )),
                             _ => Err(Flow::Guard("ill-typed borrowed string byte read")),
+                        },
+                        crate::str_ops::StrOp::CharAt => match values.as_slice() {
+                            [Value::BorrowedStr(text), Value::Usize(offset)] => {
+                                let outcome =
+                                    string_operations::char_at(text.bytes.as_ref(), *offset);
+                                self.note_failed_call(&outcome, &values);
+                                outcome
+                            }
+                            _ => Err(Flow::Guard("ill-typed borrowed string scalar read")),
                         },
                         crate::str_ops::StrOp::LenBytes => borrowed_text(&values[0])
                             .map(|value| Value::Int(value.len() as i64))
@@ -271,7 +290,9 @@ impl Evaluator<'_> {
                     let Value::BorrowedSlice(value) = value else {
                         return Err(Flow::Guard("ill-typed stdout_write operand"));
                     };
-                    self.charge_hosted_effect(hosted_budget::CommandEffect::StdoutWrite)?;
+                    self.charge_hosted_effect(hosted_budget::CommandEffect::StdoutWrite, || {
+                        command_journal::JournalCall::StdoutWrite(value.bytes().to_vec())
+                    })?;
                     let stderr_length = self.stderr_transcript.as_ref().map_or(0, Vec::len);
                     let transcript = self
                         .stdout_transcript
@@ -284,7 +305,9 @@ impl Evaluator<'_> {
                     if next.checked_add(stderr_length).is_none_or(|combined| {
                         combined > crate::host_io_ops::MAX_STDOUT_TRANSCRIPT_BYTES as usize
                     }) {
-                        return Err(Flow::Guard("stdout transcript exceeds verified capacity"));
+                        return Err(Flow::Failure(normalize_command_output(
+                            crate::command_io_ops::OUTPUT_CAPACITY_EXCEEDED,
+                        )));
                     }
                     transcript.extend_from_slice(value.bytes());
                     return Ok(Value::Usize(value.bytes().len() as u64));
@@ -312,6 +335,16 @@ impl Evaluator<'_> {
                         // stage an alias without tombstoning its caller slot.
                         self.charge()?;
                         self.borrow_nominal_call_argument(environment, argument)?
+                    } else if let (
+                        hir::OwnershipMode::Borrow,
+                        ResolvedType::StringMap,
+                        ResolvedExprKind::Place(place),
+                    ) = (param.ownership, &param.ty, &argument.kind)
+                    {
+                        // As for a nominal owner: the caller keeps the map.
+                        self.begin_expression(argument, depth)?;
+                        self.lookup_place(environment, place)?
+                            .ok_or(Flow::Guard("borrowed map owner is unavailable"))?
                     } else {
                         self.evaluate(argument, environment, depth)?
                     };
@@ -320,7 +353,15 @@ impl Evaluator<'_> {
                 if values.len() != function.params.len() {
                     return Err(Flow::Guard("argument arity mismatch"));
                 }
-                self.call_frame(function, values, depth + 1)
+                let measured = measures::enter_call(expression.span);
+                if environment.self_tail.as_deref().is_some_and(|sites| {
+                    sites.contains(&(expression as *const ResolvedExpr as usize))
+                }) {
+                    return Err(Flow::Lexical(lexical_control::ExitFlow::SelfTail(values)));
+                }
+                let result = self.call_frame(function, values, depth + 1);
+                measures::restore(measured);
+                result
             }
             _ => unreachable!("call expression dispatched by exact kind"),
         }
@@ -345,7 +386,13 @@ impl Evaluator<'_> {
                     match statement {
                         ResolvedStatement::Let { binding, value, .. } => {
                             match self.resolve_let_value(&binding.id, value, environment, depth) {
-                                Ok(value) => environment.push((binding.id.clone(), value)),
+                                Ok(bound) => {
+                                    if let Err(flow) = measures::check(value.span, &bound) {
+                                        interrupted = Some(flow);
+                                        break;
+                                    }
+                                    environment.push((binding.id.clone(), bound));
+                                }
                                 Err(flow) => {
                                     interrupted = Some(flow);
                                     break;
@@ -364,6 +411,15 @@ impl Evaluator<'_> {
                             value,
                             ..
                         } => {
+                            if field.is_none() && self.is_string_append(binding, value) {
+                                if let Err(flow) =
+                                    self.append_string(binding, value, environment, depth)
+                                {
+                                    interrupted = Some(flow);
+                                    break;
+                                }
+                                continue;
+                            }
                             let stored =
                                 self.evaluate(value, environment, depth).and_then(|value| {
                                     match field {

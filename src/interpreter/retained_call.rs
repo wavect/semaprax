@@ -70,11 +70,11 @@ use crate::hir::{self, DeclarationId, ResolvedFunction, ResolvedType};
 use super::prepared::{index_closure, index_matches_program, PreparedFunctionIndex};
 use super::variant_admission::is_admitted_copy_aggregate_variant;
 use super::{
-    admitted_resolved_functions, argument_error, guard_error, is_admitted_owned_byte_record,
-    is_admitted_owned_variant, option_error, record_construction_is_admitted, scan_closure,
-    selection_error, settle_interpreted_bytes, ContractFailureDetail, Evaluator, Flow,
-    FunctionLookup, OwnedBytesValue, OwnedDataCleanupEvent, OwnedRecordValue, OwnedVariantValue,
-    PreparedCancellation, Value, EVALUATION_STACK_BYTES, MAX_STEPS_LIMIT,
+    admitted_resolved_functions, argument_error, evaluation_stack_bytes, guard_error,
+    is_admitted_owned_byte_record, is_admitted_owned_variant, option_error,
+    record_construction_is_admitted, scan_closure, selection_error, settle_interpreted_bytes,
+    Evaluator, FailureDetail, Flow, FunctionLookup, OwnedBytesValue, OwnedDataCleanupEvent,
+    OwnedRecordValue, OwnedVariantValue, PreparedCancellation, Value, MAX_STEPS_LIMIT,
     REASON_AUTOMATIC_IDENTITY, REASON_UNSUPPORTED_CALLEE, REASON_UNSUPPORTED_PARAMETER_TYPE,
     REASON_UNSUPPORTED_RESULT_TYPE,
 };
@@ -162,8 +162,8 @@ pub struct RetainedCallEvaluation {
     pub cleanup_events: Vec<OwnedDataCleanupEvent>,
     pub steps_used: usize,
     pub max_steps: usize,
-    /// The violated clause and frame when `outcome` is a contract failure.
-    pub failure: Option<ContractFailureDetail>,
+    /// Where the failure happened when `outcome` is a language failure.
+    pub failure: Option<FailureDetail>,
     /// Agent Stage Semantic Work v1 accounting. The interpreter always
     /// reports it; a compiled stage backend reports it only for a metered
     /// dispatch. `steps_used` stays a backend-specific instruction count.
@@ -403,7 +403,7 @@ fn evaluate_on_worker(
     std::thread::scope(|scope| {
         let worker = std::thread::Builder::new()
             .name("semaprax-retained-call".to_owned())
-            .stack_size(EVALUATION_STACK_BYTES)
+            .stack_size(evaluation_stack_bytes())
             .spawn_scoped(scope, move || {
                 invocation.run(max_steps, semantic_fuel_limit)
             })

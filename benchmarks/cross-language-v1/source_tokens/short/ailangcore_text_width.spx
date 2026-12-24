@@ -1,0 +1,3 @@
+fn main() -> int {
+    string_len("Aé🙂éé")
+}

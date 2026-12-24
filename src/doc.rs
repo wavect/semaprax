@@ -9,7 +9,9 @@
 //! signatures, ownership modes, effects, contracts, members, and the leading
 //! comments that describe each declaration.
 
+pub mod contracts;
 pub mod lookup;
+pub mod overview;
 pub mod project;
 
 use std::fmt::Write as _;
@@ -21,7 +23,7 @@ use crate::ast::{
 use crate::diagnostic::quote_json;
 use crate::format::comments::{Comments, Placement};
 use crate::format::{
-    write_escaped, write_joined, write_record_literal_delimited_expr, write_type,
+    write_escaped, write_joined, write_record_literal_delimited_expr, write_test_input, write_type,
     write_type_parameters,
 };
 use crate::graph;
@@ -217,7 +219,8 @@ fn param_text(param: &Param) -> String {
     )
 }
 
-fn contract_text(expr: &Expr) -> String {
+/// The canonical one-line text of one `requires`/`ensures` clause.
+pub(crate) fn contract_text(expr: &Expr) -> String {
     let mut output = String::new();
     write_record_literal_delimited_expr(&mut output, expr);
     output
@@ -240,14 +243,37 @@ fn write_params(output: &mut String, params: &[Param]) {
     output.push_str(") -> ");
 }
 
+/// The declared inputs of a test, one canonical attribute each.
+fn test_inputs(function: &Function) -> Vec<String> {
+    let items = function
+        .test_inputs()
+        .map_or(&[][..], |inputs| &inputs.items);
+    items
+        .iter()
+        .map(|input| {
+            let mut text = String::new();
+            write_test_input(&mut text, input);
+            text
+        })
+        .collect()
+}
+
 fn write_function_header(output: &mut String, function: &Function, indent: &str) {
     if function.explicit_id {
         write_id_line(output, &function.stable_id, indent);
     }
-    write!(output, "{indent}fn {}", function.name).unwrap();
+    for input in test_inputs(function) {
+        writeln!(output, "{indent}{input}").unwrap();
+    }
+    let keyword = if function.is_law() { "law" } else { "fn" };
+    write!(output, "{indent}{keyword} {}", function.name).unwrap();
     write_type_parameters(output, &function.type_parameters);
     write_params(output, &function.params);
     write_type(output, &function.return_type);
+    if function.is_law() {
+        // The result type and `ensures result` are not written in the source.
+        output.truncate(output.len() - " -> bool".len());
+    }
     output.push('\n');
     if !function.effects.is_empty() {
         write!(output, "{indent}    uses {{ ").unwrap();
@@ -259,7 +285,7 @@ fn write_function_header(output: &mut String, function: &Function, indent: &str)
         write_record_literal_delimited_expr(output, contract);
         output.push('\n');
     }
-    for contract in &function.ensures {
+    for contract in function.ensures.iter().filter(|_| !function.is_law()) {
         write!(output, "{indent}    ensures ").unwrap();
         write_record_literal_delimited_expr(output, contract);
         output.push('\n');
@@ -359,6 +385,7 @@ fn function_entry(function: &Function, placement: &Placement, kind: &'static str
         values: vec![type_text(&function.return_type)],
     });
     push_fact(&mut facts, "Effects", function.effects.clone());
+    push_fact(&mut facts, "Test inputs", test_inputs(function));
     push_fact(
         &mut facts,
         "Requires",
@@ -367,7 +394,11 @@ fn function_entry(function: &Function, placement: &Placement, kind: &'static str
     push_fact(
         &mut facts,
         "Ensures",
-        function.ensures.iter().map(contract_text).collect(),
+        if function.is_law() {
+            vec![contract_text(function.proposition())]
+        } else {
+            function.ensures.iter().map(contract_text).collect()
+        },
     );
     Entry {
         kind,

@@ -1,11 +1,38 @@
 {
   "entries": [
     {
+      "code": "SPX-B103",
+      "rows": [
+        {
+          "fix": "A backend limit, not a source error: the message names the shape or the missing profile. Network and provider I/O need a Project profile: help language detail:io",
+          "wrote": "native backend refuses a verified file"
+        }
+      ]
+    },
+    {
       "code": "SPX-B104",
       "rows": [
         {
           "fix": "Check cleanup; String-condition scalar match “parent is not canonical”: backend bug",
           "wrote": "native cleanup refusal postcheck"
+        }
+      ]
+    },
+    {
+      "code": "SPX-E101",
+      "rows": [
+        {
+          "fix": "`permit { clock.read }` below the `module` line, listing every effect used",
+          "wrote": "effect in `uses` without module `permit`"
+        }
+      ]
+    },
+    {
+      "code": "SPX-E102",
+      "rows": [
+        {
+          "fix": "`uses { clock.read }` between signature and `{`, in each caller up to main, plus module `permit`",
+          "wrote": "effectful call without `uses`"
         }
       ]
     },
@@ -37,6 +64,10 @@
         {
           "fix": "semaprax fmt <manifest>; blocked discovery: semaprax fmt --manifest <manifest>, then retry",
           "wrote": "noncanonical Project source"
+        },
+        {
+          "fix": "Project sources must be canonical, single files need not be: semaprax fmt <project-dir>",
+          "wrote": "blank line between module and use in a Project source"
         }
       ]
     },
@@ -98,6 +129,15 @@
       ]
     },
     {
+      "code": "SPX-J121",
+      "rows": [
+        {
+          "fix": "Bundled std.* = \"^0.1.0\" (`help library` lists names; `add` does not check them); others need [dependency-sources]",
+          "wrote": "dependency `std.text = \"^9.9.9\"` or unknown name"
+        }
+      ]
+    },
+    {
       "code": "SPX-M104",
       "rows": [
         {
@@ -134,6 +174,15 @@
       ]
     },
     {
+      "code": "SPX-O111",
+      "rows": [
+        {
+          "fix": "write match own load(n) { Ok(v) => v, Err(e) => 0, }; match borrow r for a borrowed name; one arm per case, no _ or guard",
+          "wrote": "plain match on an owned Option/Result that is borrowed or imported"
+        }
+      ]
+    },
+    {
       "code": "SPX-P003",
       "rows": [
         {
@@ -150,8 +199,8 @@
       "code": "SPX-P104",
       "rows": [
         {
-          "fix": "record/variant; no visibility; return values",
-          "wrote": "struct/enum/pub/const"
+          "fix": "record/variant/const",
+          "wrote": "struct/enum/static"
         }
       ]
     },
@@ -159,8 +208,8 @@
       "code": "SPX-P105",
       "rows": [
         {
-          "fix": "Result type required; no unit",
-          "wrote": "fn f() or -> ()"
+          "fix": "fn f() -> i64 { 1 }; omit the type only without a value",
+          "wrote": "fn f() { 1 }"
         }
       ]
     },
@@ -168,16 +217,12 @@
       "code": "SPX-P106",
       "rows": [
         {
-          "fix": "while; mut counter; discard tail",
-          "wrote": "for range"
-        },
-        {
           "fix": "return 42; or the tail expression 42",
           "wrote": "return; without a value"
         },
         {
-          "fix": "Declare a record",
-          "wrote": "tuple"
+          "fix": "let t: (i64, i64) = (x, y); nested or 5+: declare a record",
+          "wrote": "tuple of unknown element types"
         },
         {
           "fix": "Arm commas; last field/case comma optional",
@@ -192,16 +237,25 @@
           "wrote": "break / continue without semicolon"
         },
         {
-          "fix": "Named checked conversion/suffix",
-          "wrote": "x as i64"
+          "fix": "Suffix literals; let n: i64 = …; n as f64",
+          "wrote": "x as i32, or x of undeclared type"
         },
         {
-          "fix": "Result type required; no unit",
-          "wrote": "fn f() or -> ()"
+          "fix": "fn f() -> i64 { 1 }; omit the type only without a value",
+          "wrote": "fn f() { 1 }"
         },
         {
-          "fix": "byte_get(array_as_slice(a), 0usize) (Option<u8>)",
-          "wrote": "a[0]"
+          "fix": "byte_get(array_as_slice(a), 0usize) (Option<u8>); let v: Vec<T> = … then v[0]",
+          "wrote": "a[0] on bytes or an undeclared list"
+        }
+      ]
+    },
+    {
+      "code": "SPX-P131",
+      "rows": [
+        {
+          "fix": "add the named `@given_…` below the test's `@id`, and its effect to `uses`",
+          "wrote": "test reads without a declared input"
         }
       ]
     },
@@ -209,12 +263,8 @@
       "code": "SPX-P201",
       "rows": [
         {
-          "fix": "x = x + 1",
-          "wrote": "compound assign"
-        },
-        {
           "fix": "fn(x: i64) -> i64 { x + 1 }",
-          "wrote": "Rust/JS closure"
+          "wrote": "Rust/JS closure outside a call"
         }
       ]
     },
@@ -222,8 +272,8 @@
       "code": "SPX-P203",
       "rows": [
         {
-          "fix": "Scalar tail, e.g. 0",
-          "wrote": "assignment loop"
+          "fix": "add the result after it, e.g. x",
+          "wrote": "function ends with statement `if`"
         }
       ]
     },
@@ -242,6 +292,15 @@
         {
           "fix": "Rename binding/uses to outcome; result denotes return only in ensures",
           "wrote": "local named result"
+        }
+      ]
+    },
+    {
+      "code": "SPX-S113",
+      "rows": [
+        {
+          "fix": "Rename it, e.g. MyList; a type cannot contain itself, so a sequence is a Vec<T>",
+          "wrote": "variant List, record Option or another built-in type name"
         }
       ]
     },
@@ -276,8 +335,8 @@
       "code": "SPX-T202",
       "rows": [
         {
-          "fix": "Option<i64>::Some { value: 1 }, Option<i64>::None {}",
-          "wrote": "Some(1), None"
+          "fix": "let x: Option<i64> = Some(1); or Option<i64>::Some { value: 1 }",
+          "wrote": "Some(1), None with undeclared type"
         }
       ]
     },
@@ -289,12 +348,20 @@
           "wrote": "record method"
         },
         {
-          "fix": "Option<i64>::Some { value: 1 }, Option<i64>::None {}",
-          "wrote": "Some(1), None"
+          "fix": "let x: Option<i64> = Some(1); or Option<i64>::Some { value: 1 }",
+          "wrote": "Some(1), None with undeclared type"
         },
         {
-          "fix": "string_len(s); only classes have methods",
+          "fix": "string_len(s) counts bytes, string_len_chars(s) characters; see Method Calls",
           "wrote": "s.len() on string"
+        },
+        {
+          "fix": "println(string_from_i64(4)); give other values a type: let text: string = …",
+          "wrote": "println(4)"
+        },
+        {
+          "fix": "file_read_text(path); env_get_or(\"NAME\", \"fallback\") under semaprax test",
+          "wrote": "read_file, fs_read_utf8, getenv"
         }
       ]
     },
@@ -304,6 +371,10 @@
         {
           "fix": "One: f64_from_i64(1)",
           "wrote": "excess conversion args"
+        },
+        {
+          "fix": "{}, {:.2}, {:>6}, {:<4}, {:05}: string_format(\"{:.2} {:>6} {:<4}{:05}\", 19.987, 42, 7, 7)",
+          "wrote": "{:x}, {0}, {name}, {:8.3} in string_format"
         }
       ]
     },
@@ -335,6 +406,10 @@
         {
           "fix": "Default i64; index + 1usize",
           "wrote": "index + 1 when index: usize"
+        },
+        {
+          "fix": "No operator on T: write the function per type, max_i64(a, b)",
+          "wrote": "a > b on T in a generic body"
         }
       ]
     },
@@ -351,8 +426,8 @@
       "code": "SPX-T218",
       "rows": [
         {
-          "fix": "Result-only; main matches",
-          "wrote": "f()? in main"
+          "fix": "Result-only, main matches. With strings: apply `?` before creating the owned value, take borrow str parameters, or match each Result",
+          "wrote": "f()? in main; `?` while an owned string made earlier or passed in is live"
         }
       ]
     },
@@ -360,8 +435,17 @@
       "code": "SPX-T221",
       "rows": [
         {
-          "fix": "Option<i64>::Some { value: 1 }",
-          "wrote": "Option::Some { value: 1 }"
+          "fix": "let x: Option<i64> = Some(1); or Option<i64>::Some { value: 1 }",
+          "wrote": "Option::Some { value: 1 } with undeclared type"
+        }
+      ]
+    },
+    {
+      "code": "SPX-T224",
+      "rows": [
+        {
+          "fix": "Generic parameters are scalars by value: per type, items: borrow Vec<i64>",
+          "wrote": "fn first<T>(items: Vec<T>)"
         }
       ]
     },
@@ -378,8 +462,8 @@
       "code": "SPX-T250",
       "rows": [
         {
-          "fix": "string_concat(\"a\", \"b\")",
-          "wrote": "\"a\" + \"b\""
+          "fix": "\"n=\" + string_from_i64(5)",
+          "wrote": "\"n=\" + 5"
         }
       ]
     },
@@ -387,11 +471,11 @@
       "code": "SPX-T252",
       "rows": [
         {
-          "fix": "vec_len<T>; imported generic aliases closed [While](WHILE-LOOPS-V1.md)",
+          "fix": "`f<i64>(x)` with a Copy-scalar signature, or vec_len<T> [While](WHILE-LOOPS-V1.md)",
           "wrote": "generic while call"
         },
         {
-          "fix": "Borrow compiler Copy-scalar Vec<T>; return scalar/flat Copy variant/string",
+          "fix": "Borrow compiler Copy-scalar Vec<T>; return scalar/flat Copy variant/string/Vec<string>",
           "wrote": "rejected while helper"
         },
         {
@@ -405,11 +489,20 @@
       ]
     },
     {
+      "code": "SPX-T258",
+      "rows": [
+        {
+          "fix": "if let Some(n) = o { return Row { name: \"a\", n: n }; } then the other value as the tail; or let arms yield scalars and build the value with a plain if",
+          "wrote": "match or if let arm yields an owned record or a Vec"
+        }
+      ]
+    },
+    {
       "code": "SPX-T262",
       "rows": [
         {
-          "fix": "Byte arrays; Vec<i64> otherwise",
-          "wrote": "array literal"
+          "fix": "let v: Vec<f64> = [1.5]; or vec_of<f64>(1.5); bytes [1u8, 2u8]",
+          "wrote": "list literal of undeclared type"
         }
       ]
     },
@@ -457,8 +550,8 @@
       "code": "SPX-T269",
       "rows": [
         {
-          "fix": "Build bounded output; publish once outside loops/cycles; default stdout+stderr ≤65536 bytes; v28 direct appends ≤1 MiB",
-          "wrote": "direct output repeats per path / is loop-reachable"
+          "fix": "println may repeat when main prints, also in a loop body; otherwise write once per path; stdout+stderr ≤65536 bytes; v28 direct appends ≤1 MiB",
+          "wrote": "writes in a loop condition, a call cycle or a file whose main does not print"
         }
       ]
     },
@@ -468,12 +561,20 @@
         {
           "fix": "Keys string/i64/bool; values String/Copy",
           "wrote": "float Map key/Set element"
+        },
+        {
+          "fix": "Values are scalars or string: one Map per field, or a Vec<Item>",
+          "wrote": "Map<string, Item> of records"
         }
       ]
     },
     {
       "code": "SPX-T281",
       "rows": [
+        {
+          "fix": "vec_cell<Vec<i64>>(grid, r, c); vec_row_len<Vec<i64>>(grid, r)",
+          "wrote": "grid[r][c] on Vec<Vec<i64>>"
+        },
         {
           "fix": "String/scalars; explicit Copy Vec<T>; authenticated imports",
           "wrote": "String/int/invalid Vec"
@@ -495,6 +596,15 @@
         {
           "fix": "Exact std.collections.vec.* ID only [Vec](OWNED-BOUNDED-VEC-V1.md)",
           "wrote": "lookalike Vec wrapper"
+        }
+      ]
+    },
+    {
+      "code": "SPX-T284",
+      "rows": [
+        {
+          "fix": "Collect into a second Vec and use it after the loop; read a field of the row",
+          "wrote": "loop body assigns the Vec its `for` reads; record row used whole"
         }
       ]
     },
@@ -540,6 +650,24 @@
         {
           "fix": "let mut",
           "wrote": "assign immutable"
+        }
+      ]
+    },
+    {
+      "code": "SPX-W111",
+      "rows": [
+        {
+          "fix": "Export an `@id` function with at most 8 i64/bool parameters and an i64/bool result",
+          "wrote": "--profile internal-strings-v1 or text-toolkit-v1 --export of a function taking or returning string"
+        }
+      ]
+    },
+    {
+      "code": "SPX-W115",
+      "rows": [
+        {
+          "fix": "Add --profile internal-strings-v1 and export only functions with i64/bool parameters and result; text is printed by main, built without --export",
+          "wrote": "--target web --export in a file with a string function"
         }
       ]
     }

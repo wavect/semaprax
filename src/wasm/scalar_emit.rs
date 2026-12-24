@@ -237,10 +237,10 @@ pub(super) fn emit_with_control(
                         )?;
                     }
                     match op {
-                        crate::str_ops::StrOp::ByteAt => {
+                        crate::str_ops::StrOp::ByteAt | crate::str_ops::StrOp::CharAt => {
                             return Err(Diagnostic::io(
                                 "SPX-W119",
-                                "borrowed byte indexing requires the aggregate Wasm lane",
+                                "borrowed text indexing requires the aggregate Wasm lane",
                             ))
                         }
                         crate::str_ops::StrOp::LenBytes => {
@@ -266,16 +266,18 @@ pub(super) fn emit_with_control(
                     return Ok(());
                 }
                 if let Some(op) = crate::string_ops::by_id(callee.as_str()) {
-                    if op.is_integer_conversion() {
-                        emit_with_control(
-                            output,
-                            &args[0],
-                            value_indexes,
-                            function_indexes,
-                            layout,
-                            result,
-                            control,
-                        )?;
+                    if op.is_direct_scalar() {
+                        for arg in args {
+                            emit_with_control(
+                                output,
+                                arg,
+                                value_indexes,
+                                function_indexes,
+                                layout,
+                                result,
+                                control,
+                            )?;
+                        }
                         return numeric_conversions::emit_scalar(output, op, layout);
                     }
                     if op.is_wasm_refused() {
@@ -341,6 +343,9 @@ pub(super) fn emit_with_control(
                     result,
                     control,
                 )?;
+            }
+            if control.emit_self_tail(output, expr) {
+                return Ok(());
             }
             output.push(0x10);
             let execution = instance.as_ref().map_or_else(
@@ -410,8 +415,7 @@ pub(super) fn emit_with_control(
                         _ => 0x9a,
                     });
                 } else {
-                    output.push(0x10);
-                    write_u32(output, 5);
+                    checked_i64::negate(output, layout.i64_scratch)?;
                 }
             }
             UnaryOp::Not => {
@@ -752,11 +756,9 @@ pub(super) fn emit_with_control(
                 ));
             }
             match op {
-                BinaryOp::Add => call_import(output, 0),
-                BinaryOp::Sub => call_import(output, 1),
-                BinaryOp::Mul => call_import(output, 2),
-                BinaryOp::Div => call_import(output, 3),
-                BinaryOp::Rem => call_import(output, 4),
+                BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Rem => {
+                    checked_i64::binary(output, *op, layout.i64_scratch)?;
+                }
                 BinaryOp::Eq | BinaryOp::Ne => {
                     output.push(match (&left.ty, op) {
                         (ResolvedType::I64 | ResolvedType::Usize, BinaryOp::Eq) => 0x51,

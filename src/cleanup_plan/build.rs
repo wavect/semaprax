@@ -52,6 +52,7 @@ mod lexical_contract;
 pub(super) mod lexical_control;
 mod lexical_iterator;
 mod lexical_status;
+mod live_flags;
 mod owned_try;
 mod record_destructure;
 mod renewal;
@@ -758,14 +759,6 @@ impl<'a> PlanBuilder<'a> {
                 )?;
 
                 for residual in residuals {
-                    if !owned_result
-                        && (!residual.state.live_order.is_empty()
-                            || !residual.state.conditional_variants.is_empty())
-                    {
-                        return Err(plan_error(
-                            "postfix `?` residual carries inconsistent live owners",
-                        ));
-                    }
                     let edge = self.new_edge(residual.block, epilogue, EdgeCondition::Always)?;
                     let leaves_regions = self
                         .region_chain(residual.region)
@@ -921,17 +914,6 @@ impl<'a> PlanBuilder<'a> {
             .insert(storage.clone(), CleanupSlotId(index));
         self.regions[region.0 as usize].slots.push(storage);
         Ok(())
-    }
-
-    fn flags_under(&self, place: &CleanupPlace) -> Vec<LivenessFlagId> {
-        self.leaves
-            .iter()
-            .filter_map(|(flag, metadata)| {
-                (metadata.place.storage == place.storage
-                    && metadata.place.projections.starts_with(&place.projections))
-                .then_some(*flag)
-            })
-            .collect()
     }
 
     fn place_from_hir(&self, place: &Place) -> Result<CleanupPlace, Diagnostic> {
@@ -1308,6 +1290,9 @@ impl<'a> PlanBuilder<'a> {
         finalize_in_order: Vec<FinalizeAction>,
         continuation: ExitContinuation,
     ) -> Result<ExitTargetId, Diagnostic> {
+        if let Some(view) = &self.ordinary_index {
+            view.pay_finalizers(finalize_in_order.len())?;
+        }
         let index =
             u32::try_from(self.exits.len()).map_err(|_| plan_error("too many cleanup exits"))?;
         let id = ExitTargetId(index);
@@ -1335,7 +1320,15 @@ impl<'a> PlanBuilder<'a> {
                 source: source.clone(),
             },
         );
-        let finalizers = self.finalizers_for(&state, |_| true);
+        let finalizers = match &self.ordinary_index {
+            Some(view) if view.counts_finalizers() => {
+                let conditional = state.conditional_variants.iter().flat_map(|v| &v.cases);
+                let conditional = conditional.map(|(_, flags)| flags.len()).sum::<usize>();
+                view.pay_finalizers(state.live_order.len().saturating_add(conditional))?;
+                Vec::new()
+            }
+            _ => self.finalizers_for(&state, |_| true),
+        };
         self.emit_exit(
             block,
             self.region_chain(region),
@@ -1433,35 +1426,10 @@ impl<'a> PlanBuilder<'a> {
         let parent = self.regions[region.0 as usize]
             .parent
             .ok_or_else(|| plan_error("cannot continue after root cleanup region"))?;
-        let region_storages = self.regions[region.0 as usize]
-            .slots
-            .iter()
-            .cloned()
-            .collect::<BTreeSet<_>>();
-        let finalized_flags = state
-            .live_order
-            .iter()
-            .filter(|flag| region_storages.contains(&self.leaves[flag].place.storage))
-            .copied()
-            .collect::<BTreeSet<_>>();
-        let finalized_conditional = state
-            .conditional_variants
-            .iter()
-            .filter(|variant| region_storages.contains(&variant.root.storage))
-            .flat_map(|variant| {
-                variant
-                    .cases
-                    .iter()
-                    .flat_map(|(_, flags)| flags.iter().copied())
-            })
-            .collect::<BTreeSet<_>>();
-        let finalizers =
-            self.finalizers_for(&state, |place| region_storages.contains(&place.storage));
-        state.remove(&finalized_flags);
-        state.remove(&finalized_conditional);
-        state
-            .conditional_variants
-            .retain(|variant| !region_storages.contains(&variant.root.storage));
+        let finalizers = {
+            let slots = &self.regions[region.0 as usize].slots;
+            self.leave_storages(&mut state, &slots.iter().collect())
+        };
 
         let continuation_block = self.new_block(parent)?;
         let edge = self.new_edge(block, continuation_block, EdgeCondition::Always)?;
@@ -1536,6 +1504,9 @@ impl<'a> PlanBuilder<'a> {
         let ResolvedExprKind::Block { statements, tail } = &expression.kind else {
             return self.lower_expr(expression, block, state, root);
         };
+        if self.settles_before_ensures()? {
+            return self.lower_expr(expression, block, state, root);
+        }
 
         // The function-body lexical scope is the root cleanup region.  Its
         // locals remain alive through `ensures`; only the final success/failure
@@ -3396,6 +3367,7 @@ impl<'a> PlanBuilder<'a> {
                 } => {
                     let evaluated = results.pop().expect("block statement result retained");
                     if self.flow_is_closed(evaluated.block) {
+                        self.declare_unreached_next(tail, child_region)?;
                         self.mark_abrupt_region(child_region)?;
                         results.push(evaluated);
                         continue;
@@ -5373,7 +5345,7 @@ impl<'a> PlanBuilder<'a> {
             || source_arguments
                 .iter()
                 .chain(target_arguments.iter())
-                .any(|argument| !matches!(argument, ResolvedType::I64 | ResolvedType::Bool))
+                .any(|argument| !crate::hir::is_scalar_resolved_type(argument))
             || expression.ty != source_arguments[0]
             || residual_type != &self.function.return_type
         {
@@ -5510,7 +5482,7 @@ impl<'a> PlanBuilder<'a> {
             || source_arguments
                 .iter()
                 .chain(target_arguments.iter())
-                .any(|argument| !matches!(argument, ResolvedType::I64 | ResolvedType::Bool))
+                .any(|argument| !crate::hir::is_scalar_resolved_type(argument))
             || expression.ty != source_arguments[0]
             || source_arguments[1] != target_arguments[1]
             || residual_type != &self.function.return_type
@@ -5634,7 +5606,7 @@ impl<'a> PlanBuilder<'a> {
             || source_arguments
                 .iter()
                 .chain(target_arguments.iter())
-                .any(|argument| !matches!(argument, ResolvedType::I64 | ResolvedType::Bool))
+                .any(|argument| !crate::hir::is_scalar_resolved_type(argument))
             || expression.ty != source_arguments[0]
             || residual_type != &self.function.return_type
         {

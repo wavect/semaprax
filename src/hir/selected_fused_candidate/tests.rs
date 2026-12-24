@@ -182,6 +182,7 @@ fn selected_capacity_events_are_exact_and_forged_producers_or_rescales_refuse() 
                 for index in 0..count {
                     execution.push(CapacityFlow::BytesCopy {
                         site: format!("test.extra.{index}"),
+                        operation: "bytes_copy",
                         conservative_payload_bytes: 1,
                     });
                 }

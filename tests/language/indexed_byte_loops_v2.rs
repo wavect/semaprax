@@ -139,7 +139,10 @@ fn malformed_or_effectful_loop_matches_keep_their_semantic_diagnostics() {
         "SPX-M101",
     );
     assert_rejected(
-        &VALID.replace("match byte_get(bytes, index)", "match Option<u8>::None {}"),
+        &VALID.replace(
+            "match byte_get(bytes, index)",
+            "match Option<Option<u8>>::None {}",
+        ),
         "SPX-T223",
     );
     assert_rejected(
@@ -194,10 +197,16 @@ fn a_near_miss_indexed_match_says_which_detail_is_wrong() {
         );
     }
 
-    // General Loop Match admits Copy construction, but the explicit Option<u8>
-    // instantiation remains outside its closed generic type vocabulary.
-    let unrelated = VALID.replace("match byte_get(bytes, index)", "match Option<u8>::None {}");
-    assert_rejected(&unrelated, "SPX-T223");
+    // General Loop Match admits Copy construction, also of an authored option
+    // of a byte.
+    let authored = VALID.replace("match byte_get(bytes, index)", "match Option<u8>::None {}");
+    let program = parse(&authored, "indexed-byte-loop-authored.spx").unwrap();
+    let diagnostics = verify::verify(&program);
+    assert!(
+        diagnostics.iter().all(|item| !item.severity.is_error()),
+        "{diagnostics:?}"
+    );
+    hir::resolve(&program).unwrap();
 }
 
 #[test]

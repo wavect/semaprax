@@ -43,7 +43,7 @@ fn main() -> i64
 }
 ```
 
-- The first parameter is `self: Counter`, written out.
+- The first parameter is `self`, short for `self: Counter`. `fmt` writes it out.
 - A method usually returns a changed copy. `base` stays at 40.
 - A class literal names every field. A field changes with `counter.value = …`
   on a `let mut` binding.

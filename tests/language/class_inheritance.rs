@@ -213,6 +213,41 @@ fn native_inheritance_executes_identically_at_o0_and_o2() {
     crate::probes::assert_native_main_exit_at_o0_o2(&generated, "inheritance", 6);
 }
 
+/// Upcasts, overrides, inherited methods and `super`, also with a member that is
+/// a record and with a receiver that is a literal.
+#[test]
+fn the_interpreter_matches_native_inheritance() {
+    let nested = r#"module test.inheritance.nested;
+@id("t2.point") record Point { @id("t2.point.x") x: i64, @id("t2.point.y") y: i64, }
+@id("t2.base") class Base {
+    @id("t2.base.at") at: Point,
+    @id("t2.base.sum") fn sum(self: Base, more: i64) -> i64 { self.at.x + self.at.y + more }
+}
+@id("t2.child") class Child : Base {
+    @id("t2.child.half") half: i64,
+    @id("t2.child.sum") fn sum(self: Child, more: i64) -> i64 { super.sum(more) / self.half }
+}
+@id("t2.last") class Last : Child { @id("t2.last.off") off: bool, }
+@id("app.main") fn main() -> i64 {
+    let base: Base = Last { at: Point { x: 1, y: 2 }, half: 2, off: true };
+    base.sum(3) + Last { at: Point { x: 6, y: 2 }, half: 2, off: false }.sum(2)
+}
+"#;
+    // `interpret` admits no method that returns a `string`, as `CORPUS` has.
+    for (stem, source, expected) in [
+        ("inheritance-web", WASM_CORPUS, 6),
+        ("inheritance-nested", nested, 11),
+    ] {
+        let outcome = &crate::probes::interpret_main(source, stem)["payload"]["outcome"];
+        assert_eq!(outcome["kind"], "returned", "{stem}: {outcome}");
+        assert_eq!(outcome["value"], expected.to_string(), "{stem}: {outcome}");
+        if command_available("clang") {
+            let generated = semaprax::codegen::emit_c(&parse_ok(source)).unwrap();
+            crate::probes::assert_native_main_exit_at_o0_o2(&generated, stem, expected);
+        }
+    }
+}
+
 #[test]
 fn native_zero_sized_upcasts_initialize_each_exact_physical_carrier() {
     if !command_available("clang") {

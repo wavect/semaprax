@@ -887,7 +887,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                             self.diagnostics.push(error(
                                 self.program,
                                 "SPX-T225",
-                                format!("generic function `{name}` accepts only direct `i64` or `bool` type arguments, except admitted Copy scalars in an owned-record relay"),
+                                format!("generic function `{name}` accepts as type arguments only scalars, `string`, and records or variants of plain data; one that handles a collection or an owned record, variant or `Result` accepts only scalars"),
                                 expression.span,
                             ));
                             return None;

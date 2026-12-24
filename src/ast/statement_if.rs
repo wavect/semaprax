@@ -1,4 +1,6 @@
 //! Source syntax provenance; semantic visitors use the normalized Let value.
+use super::{Expr, ExprKind};
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum LetSyntax {
     #[default]
@@ -8,6 +10,41 @@ pub enum LetSyntax {
     BranchTail,
     /// Parser-minted scalar expression statement, normalized to an immutable let.
     ExpressionStatement,
+    /// Parser-minted counter, limit, or item binding of a range, text, or vector `for`.
+    RangeFor,
+    /// `@audit("reason")` in front of a `let` or expression statement that is
+    /// one call. Optional analyses list the reason; checking ignores it.
+    Audited(Box<AuditedCall>),
+    /// The `decreases` clause of a function or `while`: the first statement of
+    /// the body binds the measure as `i64` to a name no source can read.
+    Decreases,
+}
+
+/// A recorded reason. It grants no authority and never reaches checked HIR.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AuditedCall {
+    pub(crate) reason: String,
+    /// Written as an expression statement `f(x);`, not as a `let`.
+    pub(crate) discarded: bool,
+}
+
+impl AuditedCall {
+    pub fn reason(&self) -> &str {
+        &self.reason
+    }
+
+    /// The one call a statement value is, also behind `?` or as the last step
+    /// of the block that `println` stands for.
+    pub fn call(mut value: &Expr) -> Option<&Expr> {
+        loop {
+            value = match &value.kind {
+                ExprKind::Block { tail, .. } => tail,
+                ExprKind::Try { operand } => operand,
+                ExprKind::Call { .. } | ExprKind::MethodCall { .. } => return Some(value),
+                _ => return None,
+            };
+        }
+    }
 }
 
 /// Only the parser mints this marker. It carries no alternate expression tree.

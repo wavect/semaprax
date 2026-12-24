@@ -193,7 +193,8 @@ pub(in crate::cleanup_plan::build) fn lexical_exit_payload_extra(
                             .checked_sub(cleanup_place_owned_capacity(&action.source))
                             .expect("full place covers legacy census")
                             + action.active_case.as_ref().map_or(0, |guard| {
-                                storage_capacity(&guard.storage)
+                                std::mem::size_of::<crate::cleanup_plan::VariantCaseGuard>()
+                                    + storage_capacity(&guard.storage)
                                     + guard.variant.as_str().len()
                                     + guard.case.as_str().len()
                             })
@@ -401,6 +402,7 @@ mod tests {
         };
         let expected = identity_capacity(&result) - result.as_str().len() + place_capacity(&source)
             - cleanup_place_owned_capacity(&source)
+            + std::mem::size_of::<crate::cleanup_plan::VariantCaseGuard>()
             + storage_capacity(&guard.storage)
             + guard.variant.as_str().len()
             + guard.case.as_str().len();
@@ -412,7 +414,7 @@ mod tests {
                 source,
                 lifecycle_id: DeclarationId::new("drop"),
                 guard_flag: LivenessFlagId(0),
-                active_case: Some(guard),
+                active_case: Some(Box::new(guard)),
             }],
             continuation: ExitContinuation::CommitResult {
                 source: CleanupResultSource::Scalar { expression: result },

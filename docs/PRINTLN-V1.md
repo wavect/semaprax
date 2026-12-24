@@ -1,0 +1,263 @@
+# Println v1
+
+Status: implemented parse-level normalization with focused local source, graph, interpreter, native C11 and Core Wasm web package evidence.
+
+Audience: language users, agent authors, and compiler contributors.
+
+`println(text)` writes one text and a newline. The effect stays declared and
+visible:
+
+```semaprax
+module app.hello;
+
+permit { process.stdout.write }
+
+@id("app.main")
+fn main() -> i64
+    uses { process.stdout.write }
+{
+    let name = "Ada";
+    println("hello " + name);
+    0
+}
+```
+
+It is a spelling of the existing write. Canonical text prints the explicit form,
+here for a `string` named `text`:
+
+```text
+{
+    let line = string_concat(string_from_str(string_as_str(text)), "\n");
+    let view = string_as_str(line);
+    stdout_write(str_as_bytes(view))
+}
+```
+
+## Arguments
+
+The argument is one `string` or `str` whose type the file spells: a literal, a
+call to a compiler-owned function or a function of the same file that returns
+`string`, `arg_utf8`, `env_name_utf8`, `env_value_utf8`, `vec_str_at`, `string_as_str`, or a name declared as one
+of these. A name is copied, not consumed, so it stays usable. A computed
+`string` is consumed.
+
+Any other argument keeps `SPX-T203`, and the help names `let text: string = …;`
+and `string_from_i64(n)`. A file that declares its own `println` keeps its
+meaning.
+
+## Standard error
+
+`eprintln(text)` is the same line through `stderr_write`, under
+`process.stderr.write`. It takes the same arguments, has the same result, and
+repeats as `stderr_append` where `println` repeats as `stdout_append`. A file
+that introduces the name `eprintln` keeps its meaning, and an argument whose
+type the file does not spell keeps `SPX-T203` with help that names the form.
+
+## Authority
+
+The rewrite of `println` grants nothing: the call it means needs the effect.
+
+### A file that prints needs no declaration
+
+A file may leave the two output effects out. The parser writes them, and `fmt`
+prints the explicit form, so canonical text always shows the authority:
+
+```text
+module app.hello;                 module app.hello;
+
+fn greet() -> i64                 permit { process.stdout.write }
+{
+    println("hello");             fn greet() -> i64
+    0                                 uses { process.stdout.write }
+}                                 {
+                                      println("hello");
+fn main() -> i64                      0
+{                                 }
+    greet()
+}                                 fn main() -> i64
+                                      uses { process.stdout.write }
+                                  {
+                                      greet()
+                                  }
+```
+
+The rule, in `src/parser/implied_output.rs`:
+
+- Only `process.stdout.write` and `process.stderr.write` are implied. A call
+  of `stdout_write`, `stdout_append`, `stderr_write` or `stderr_append` brings
+  its effect; `println` and `eprintln` are such calls. Arguments, the
+  environment, files, the network, standard input and the clock stay declared
+  by hand.
+- A function gains the effect in its `uses` when it makes such a call, or
+  calls by name a function of the file that needs the effect. This reaches
+  every caller up to `main`, as `SPX-E102` demands.
+- The module `permit` gains an effect only when a `uses` gained it. A file
+  that has a `permit` keeps it and gains the missing entry.
+- Each such file was refused with `SPX-E102` before, so no accepted program
+  changes, and a file in the explicit form parses as it did.
+- Methods of a class and calls through a function value are not followed;
+  they keep `SPX-E102`, whose help shows the exact line to add.
+
+The permits that result select how the file runs, as they do when written by
+hand: exactly `process.stdout.write` prints `main`'s value after the output,
+and any set with `process.stderr.write` makes it the exit status
+(`docs/TEXT-TOOLKIT-V1.md`).
+
+A Project admits canonical text only (`SPX-G170`), so a module of a Project
+carries the explicit form; `semaprax fmt` writes it.
+
+For any other effect, the ordinary `SPX-E101` and `SPX-E102` help shows the
+exact line to add, or the exact replacement when the file already has a
+`permit` or `uses` set.
+
+## The result
+
+`println(text)` has the value of the write: the `usize` byte count, newline
+included. As a statement it discards that count. This hides no failed write. A
+write that exceeds the budget fails the run, and nothing is published. In a
+single file this also holds for one text that is longer than the whole budget.
+Physical output happens after `main` settles, and a failure there fails
+the process with an error.
+
+## Repeated writes
+
+A program may print as often as it needs, also in the body of a loop and in
+functions that a loop calls:
+
+```semaprax
+module app.count;
+
+permit { process.stdout.write }
+
+@id("app.main")
+fn main() -> i64
+    uses { process.stdout.write }
+{
+    println("start");
+    for i in 0..3 {
+        show(i);
+    }
+    println("done");
+    0
+}
+
+@id("app.show")
+fn show(value: i64)
+    uses { process.stdout.write }
+{
+    println("value " + string_from_i64(value));
+}
+```
+
+When `main` prints and some path of the file writes twice to one channel, or
+once to each in a file that spells `println` or `eprintln`, or a
+loop body writes or calls a function that writes, the writes of the file become `stdout_append` and
+`stderr_append`, and the text of the program has those names. `fmt` keeps
+`println(text)` and `eprintln(text)` as they are written and prints a write
+that is no such line by its name. In a Project, `fmt <dir>` prints every write
+by its name, the text a Project admits. A file with at most one
+write per path keeps `stdout_write` and its graph. The rule covers `println`,
+`stdout_write` and `stderr_write` in files whose permits are a subset of
+`fs.read`, `process.args.read`, `process.stderr.write` and
+`process.stdout.write`.
+
+| Question | Answer |
+| --- | --- |
+| Order | Program order within each channel. Stderr is written before stdout |
+| Budget | 65,536 bytes per run for stdout and stderr together |
+| Over budget | The run fails with `semaprax.command-output.v1` code 1 |
+| A later statement fails | Nothing is published, not even earlier lines |
+
+Nothing is published early because the
+[success-only rule](BOUNDED-STDOUT-TRANSCRIPT-V1.md#semantic-transcript) is
+unchanged: output is staged until `main`, its contracts and its cleanup
+succeed. A failed run exits with 1 and prints one line about the failure to
+stderr. The interpreter adds
+[where it failed](INTERPRETER-V1.md#locate-a-run-time-fault).
+
+The specifications fix one write per path as a capacity rule, so that
+`stdout_write` needs no failure; it is not a publication or security rule. The appends are the
+existing operations with a failure, from the
+[line-command profile](PROJECT-MANIFEST-V1.md#additive-project-manifest-v7-line-command-profile);
+single files now admit them too.
+
+Still refused:
+
+- a write in a loop condition or in a call cycle, also through a call
+  (`SPX-T269`);
+- a method in a loop body when the receiver's class holds more than Copy
+  scalars ([rule](WHILE-LOOPS-V1.md#class-methods), `SPX-T252`);
+- `stdout_write` next to an authored `stdout_append` on one path (`SPX-T269`);
+- repeated writes in a file whose `main` does not print, and in a
+  `source-command.v1` Project. `source-command.resource-output.v1` admits them.
+
+## Engines
+
+A file that permits only `process.stdout.write` runs in the
+[command-line profile](TEXT-TOOLKIT-V1.md#command-line-programs) on the
+interpreter and with `run --native` or `build --target native`, so records
+and helpers with text parameters work. It takes no arguments. After
+its output it prints the value of `main` on its own line, like a program without
+permits, and exits with 0. With a further command permit, the value of `main`
+is the exit status instead. [One table](TEXT-TOOLKIT-V1.md#exit-status-and-the-value-of-main)
+states the rule for every single file.
+
+`build --target web` builds a file whose permits are only
+`process.stdout.write` and `process.stderr.write`:
+
+```sh
+semaprax build app.spx --target web -o web
+```
+
+The page shows stderr, stdout and the value of `main`. A program that loads the
+package reads the bytes of the last call with `output()`; after a failed call
+they are empty:
+
+```js
+const { instance, output } = await instantiateBytes(bytes);
+const value = instance.exports.semaprax_main();
+const { stdout, stderr } = output();
+```
+
+A call that writes over 65,536 bytes ends with `semaprax.command-output.v1`
+code 1, also for a single text. A text of this package holds up to 16 MiB, and
+all live values together 64 MiB.
+
+To call functions other than `main`, use the
+[`text-toolkit-v1` web package](WASM-TEXT-TOOLKIT-V1.md#program-output):
+
+```sh
+semaprax build app.spx --target web --profile text-toolkit-v1 --export app.main -o web
+```
+
+Neither module has console access. In this package, a successful `call` returns the bytes, and the
+page or the Node program publishes them, stderr first:
+
+```js
+const outcome = api.call('app.main');
+if (outcome.kind === 'success') {
+  process.stderr.write(outcome.stderr);
+  process.stdout.write(outcome.stdout);
+}
+```
+
+`outcome.value` is the value of the function; the caller decides whether to
+print it. Order, budget and the rule for failed runs are the same, also for
+writes in functions that a loop calls. One text over the budget, however long,
+ends with `semaprax.command-output.v1` code 1 on every engine. By default a
+module holds at most 16 MiB of text at a time and builds at most 64 MiB; beyond
+that it ends with the capacity outcome `live_bytes` or `cumulative_bytes`. An
+embedder can [lower these limits](WASM-TEXT-TOOLKIT-V1.md#program-output).
+`println(text)` holds the text three times.
+
+Still refused on Core Wasm:
+
+- every other package, a file with further permits, `List`, and a file with
+  owned resource exports, with `SPX-W116` and help that names both packages;
+- in the profile, functions with effects other than `fs.read`, `process.stderr.write` and
+  `process.stdout.write`, such as `args_len` (`SPX-W111`);
+- in the profile, values outside it, such as `Vec` and a name bound to a static
+  `str"..."` (`SPX-W111`).
+
+The owning gates are `language::println`, `language::printing_programs` and
+`language::printing_web`.

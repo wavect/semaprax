@@ -372,6 +372,26 @@ fn destination_symlink_is_rejected_without_writing_through_it() {
         .is_symlink());
 }
 
+/// Inside: instances over scalars. Outside: an owned value in an instance, and
+/// the generic function itself as an export.
+#[test]
+fn a_scalar_export_calls_generic_functions_over_scalars() {
+    let source = "module scalar.generic; @id(\"scalar.pick\") fn pick<T>(first: T, second: T, take: bool) -> T { if take { first } else { second } } @id(\"scalar.min\") fn min(left: i64, right: i64) -> i64 { pick<i64>(left, right, pick<bool>(left < right, true, true)) } @id(\"app.main\") fn main() -> i64 { 0 }";
+    let program = parsed(source);
+    let wasm = wasm::emit_module_with_scalar_exports(&program, &["scalar.min".to_owned()]).unwrap();
+    assert_eq!(function_exports(&wasm), [raw_symbol("scalar.min")]);
+
+    let error =
+        wasm::emit_module_with_scalar_exports(&program, &["scalar.pick".to_owned()]).unwrap_err();
+    assert_eq!(error.code, "SPX-W115");
+    assert!(error.message.contains("monomorphic function"), "{error:?}");
+
+    let owned = parsed(&source.replace("second } }", "second } } @id(\"scalar.box\") fn boxed<T>(value: T) -> Box<T> { box_new<T>(value) }").replace("{ 0 }", "{ box_into_inner<i64>(boxed<i64>(0)) }"));
+    let error =
+        wasm::emit_module_with_scalar_exports(&owned, &["scalar.min".to_owned()]).unwrap_err();
+    assert_eq!(error.code, "SPX-W115");
+}
+
 #[test]
 fn profile_rejects_automatic_aggregate_duplicate_and_hostile_id_admission() {
     let automatic = parse(
@@ -394,9 +414,22 @@ fn profile_rejects_automatic_aggregate_duplicate_and_hostile_id_admission() {
     let error =
         wasm::emit_module_with_scalar_exports(&aggregate, &["scalar.read".to_owned()]).unwrap_err();
     assert_eq!(error.code, "SPX-W115");
+    assert!(error.message.contains("non-scalar parameter"));
+
+    let variant = parsed(
+        "module scalar.variant; @id(\"value.type\") variant Value { @id(\"value.some\") Some { @id(\"value.field\") field: i64, }, } @id(\"scalar.read\") fn read() -> i64 { let value = Value::Some { field: 1 }; match value { Value::Some { field } => field, } } @id(\"app.main\") fn main() -> i64 { 0 }",
+    );
+    let error =
+        wasm::emit_module_with_scalar_exports(&variant, &["scalar.read".to_owned()]).unwrap_err();
+    assert_eq!(error.code, "SPX-W115");
     assert!(error
         .message
         .contains("authored resource, record, or variant"));
+    let help = error.help.unwrap_or_default();
+    assert!(
+        help.contains("variant `value.type` is reached through function `scalar.read`"),
+        "{help}"
+    );
 
     let program = parsed(CALCULATOR);
     let error = wasm::emit_module_with_scalar_exports(

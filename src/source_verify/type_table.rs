@@ -74,6 +74,8 @@ pub(super) struct TypeTable<'a> {
     /// Workspace Graph private layout copies in this exact program, presented
     /// by provider provenance in diagnostics; never consulted for resolution.
     pub(super) private: Option<super::private_names::PrivateNames<'a>>,
+    /// Generic instances whose body the calls of this program still ask for.
+    pub(super) instances: super::declared_type::generic_plain::Instances,
 }
 
 impl<'a> TypeTable<'a> {
@@ -152,6 +154,7 @@ impl<'a> TypeTable<'a> {
             merged_class_fields,
             class_parents,
             private: None,
+            instances: Default::default(),
         }
     }
 
@@ -808,6 +811,11 @@ impl<'a> TypeTable<'a> {
     }
 
     pub(super) fn is_flat_owned_string_variant(&self, ty: &Type) -> bool {
+        if matches!(ty, Type::Named { name, arguments }
+            if owned_string_prelude_instance_is_admitted(name, arguments))
+        {
+            return true;
+        }
         if let Some(kind) = crate::ast::ImportResult::container_for_type(ty) {
             let index = match kind {
                 crate::ast::ImportResult::OwnedOptionString => 0,
@@ -999,7 +1007,9 @@ pub(super) fn classify_nested_owned_byte_record(
                     return NestedOwnedRecordAdmission::LimitExceeded;
                 }
             }
-            Frame::Type(ref ty, _) if owned_byte_record_copy_field_is_admitted(ty) => {}
+            Frame::Type(ref ty, _)
+                if owned_byte_record_copy_field_is_admitted(ty)
+                    || super::variant_guards::copy_field(types, ty) => {}
             Frame::Type(Type::Named { name, arguments }, depth) => {
                 if depth > MAX_NESTED_OWNED_RECORD_DEPTH {
                     return NestedOwnedRecordAdmission::LimitExceeded;
@@ -1141,7 +1151,20 @@ pub(super) fn owned_byte_prelude_instance_is_admitted(name: &str, arguments: &[T
                 ]
             )
             | ("Result", [Type::Bytes, Type::Bytes])
-    )
+    ) || owned_string_prelude_instance_is_admitted(name, arguments)
+}
+
+/// Owned Prelude Strings v1, before resolution. The HIR twin is
+/// `hir::collection_outcome::prelude_string_instance`.
+pub(super) fn owned_string_prelude_instance_is_admitted(name: &str, arguments: &[Type]) -> bool {
+    match arguments {
+        [Type::String] => name == "Option",
+        [Type::String, other] | [other, Type::String] => {
+            name == "Result"
+                && (*other == Type::String || owned_byte_record_copy_field_is_admitted(other))
+        }
+        _ => false,
+    }
 }
 
 #[cfg(test)]

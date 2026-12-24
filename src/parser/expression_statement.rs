@@ -1,16 +1,29 @@
 //! Intermediate scalar expression statements use the ordinary immutable Let.
 use super::statement_if::{IfItem, OpenChain};
 use super::{for_loop, statement_if, Parser};
-use crate::ast::{Expr, LetSyntax, Span, Statement};
+use crate::ast::{AuditedCall, Expr, LetSyntax, Span, Statement};
 use crate::diagnostic::Diagnostic;
 use crate::lexer::TokenKind;
 impl Parser {
-    pub(super) fn scalar_statement(&mut self, value: Expr) -> Result<IfItem, Diagnostic> {
+    pub(super) fn scalar_statement(
+        &mut self,
+        value: Expr,
+        optional_tail: bool,
+    ) -> Result<IfItem, Diagnostic> {
         if !self.at(&TokenKind::Semicolon) {
             return Ok(IfItem::Value(value));
         }
         let end = self.bump().span;
-        if self.at(&TokenKind::RBrace) || self.at(&TokenKind::Eof) {
+        let value = match self.push_statement(value, end) {
+            Ok(push) => return Ok(IfItem::Statement(push)),
+            Err(value) => value,
+        };
+        let value = match self.map_update_statement(value, end)? {
+            Ok(update) => return Ok(IfItem::Statement(update)),
+            Err(value) => value,
+        };
+        // A block that needs no value may end with `f(x);`.
+        if (self.at(&TokenKind::RBrace) && !optional_tail) || self.at(&TokenKind::Eof) {
             return Err(self.expression_statement(&value));
         }
         Ok(IfItem::Statement(Statement::Let {
@@ -22,6 +35,60 @@ impl Parser {
             span: value.span.merge(end),
             value,
         }))
+    }
+}
+
+impl Parser {
+    /// The statement behind `@audit("reason")` that is no `unsafe` block:
+    /// `f(x);` or `let name = f(x);`. The reason is source provenance only.
+    pub(super) fn audited_call(
+        &mut self,
+        reason: String,
+        attribute: Span,
+    ) -> Result<Statement, Diagnostic> {
+        let refuse = |parser: &Self, message| {
+            Diagnostic::error("SPX-N103", message, attribute)
+                .at_path(&parser.path)
+                .with_help("write `@audit(\"reason\") f(x);`, `@audit(\"reason\") let name = f(x);` or `@audit(\"summary\") unsafe { ... }`")
+        };
+        if reason.trim().is_empty() {
+            return Err(refuse(self, "@audit needs a reason, not only spaces"));
+        }
+        let mut statement = if self.at_keyword("let") {
+            self.let_statement()?
+        } else {
+            let value = self.expression(0)?;
+            if !self.at(&TokenKind::Semicolon) {
+                return Err(refuse(self, "@audit covers a statement that ends with `;`"));
+            }
+            let end = self.bump().span;
+            Statement::Let {
+                syntax: LetSyntax::ExpressionStatement,
+                name: self.discard_name(),
+                name_span: value.span,
+                mutable: false,
+                declared: None,
+                span: value.span.merge(end),
+                value,
+            }
+        };
+        if let Statement::Let {
+            syntax,
+            value,
+            span,
+            ..
+        } = &mut statement
+        {
+            if AuditedCall::call(value).is_none() {
+                return Err(refuse(self, "@audit covers exactly one call"));
+            }
+            *span = attribute.merge(*span);
+            *syntax = LetSyntax::Audited(Box::new(AuditedCall {
+                reason,
+                discarded: *syntax == LetSyntax::ExpressionStatement,
+            }));
+        }
+        Ok(statement)
     }
 }
 
@@ -153,16 +220,20 @@ impl Parser {
                 block.statements.push(statement);
                 block.trailing_if = Some(checkpoint);
             }
-            statement_if::IfItem::Value(tail) => match self.scalar_statement(tail)? {
-                statement_if::IfItem::Statement(statement) => {
-                    block.statements.push(statement);
-                    block.trailing_if = None;
+            statement_if::IfItem::Value(tail) => {
+                // A terminated exit guard still needs a following item.
+                let last = block.optional_tail && !tail.contains_lexical_exit();
+                match self.scalar_statement(tail, last)? {
+                    statement_if::IfItem::Statement(statement) => {
+                        block.statements.push(statement);
+                        block.trailing_if = None;
+                    }
+                    statement_if::IfItem::Value(tail) => {
+                        let statements = std::mem::take(&mut block.statements);
+                        return self.block_tail_end(statements, tail).map(Some);
+                    }
                 }
-                statement_if::IfItem::Value(tail) => {
-                    let statements = std::mem::take(&mut block.statements);
-                    return self.block_tail_end(statements, tail).map(Some);
-                }
-            },
+            }
         }
         Ok(None)
     }
@@ -180,28 +251,47 @@ impl Parser {
             if self.at_keyword("if") {
                 return Ok(None);
             }
+            if self.at_tuple_statement() {
+                self.tuple_statement(&mut block.statements)?;
+                block.trailing_if = None;
+                continue;
+            }
+            if self.map_assignment(&mut block.statements)? {
+                block.trailing_if = None;
+                continue;
+            }
             let statement = if self.at_keyword("let") {
                 self.let_statement()?
             } else if self.at_assign_statement() {
-                self.assign_statement()?
+                let mut assign = self.assign_statement()?;
+                self.bind_own_reads(&mut assign, &mut block.statements);
+                assign
             } else if self.at_unsafe_statement() {
                 self.unsafe_statement()?
-            } else if self.at_keyword("while") {
+            } else if self.at_keyword("while") || self.at_loop() {
                 self.while_statement()?
             } else if self.at_keyword("for") {
-                for_loop::parse(self)?
+                for_loop::parse(self, &mut block.statements)?;
+                block.trailing_if = None;
+                continue;
             } else {
                 if self.at(&TokenKind::RBrace) {
                     break;
                 }
-                if let Some(diagnostic) = self
-                    .foreign_statement()
-                    .or_else(|| self.compound_assignment())
-                {
+                if let Some(diagnostic) = self.foreign_statement() {
                     return Err(diagnostic);
                 }
+                self.mark_statement_match();
                 let value = self.expression(0)?;
-                match self.scalar_statement(value)? {
+                let value = match self.unit_match_statement(value, block.optional_tail)? {
+                    Ok(statement) => {
+                        block.statements.push(statement);
+                        block.trailing_if = None;
+                        continue;
+                    }
+                    Err(value) => value,
+                };
+                match self.scalar_statement(value, block.optional_tail)? {
                     statement_if::IfItem::Statement(statement) => statement,
                     statement_if::IfItem::Value(value) => {
                         let statements = std::mem::take(&mut block.statements);
@@ -223,10 +313,7 @@ impl Parser {
             }
             return Err(self.error_here("SPX-P203", "block requires a final value expression"));
         }
-        if let Some(diagnostic) = self
-            .foreign_statement()
-            .or_else(|| self.compound_assignment())
-        {
+        if let Some(diagnostic) = self.foreign_statement() {
             return Err(diagnostic);
         }
         let tail = self.expression(0)?;
@@ -240,6 +327,9 @@ impl Parser {
     ) -> Result<BlockContents, Diagnostic> {
         if self.take(&TokenKind::Semicolon) {
             return Err(self.expression_statement(&tail));
+        }
+        if self.at_implied_zero() {
+            return Err(self.forgotten_result());
         }
         let end = self.expect(&TokenKind::RBrace, "`}` after block")?.span;
         Ok((statements, Some(tail), end))

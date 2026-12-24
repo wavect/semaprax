@@ -1,0 +1,11 @@
+@id("v005.safe_div")
+fn safe_div(a: int, b: int) -> int
+    requires b != 0 && (a != -9223372036854775808 || b != -1)
+    ensures result == a / b
+{
+    a / b
+}
+
+fn main() -> int {
+    safe_div(20, 4)
+}

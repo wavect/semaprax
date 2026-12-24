@@ -124,10 +124,12 @@ use crate::package_range::{self, Version};
 pub mod artifact_manifest;
 pub mod binding;
 pub mod catalog;
+pub mod cooldown;
 pub mod federation;
 pub mod leaf_manifest_v1;
 #[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
 pub mod mirror_transport;
+pub mod publication_index;
 pub mod registry_v2;
 pub mod registry_v3;
 pub mod trust;
@@ -346,6 +348,7 @@ fn apply_yank_policy(
                 path: None,
                 span: None,
                 help: None,
+                related: None,
             });
         }
     }

@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::ast::{
     Expr, ExprKind, Function, ModuleUse, ModuleUseKind, Program, Type, TypeDeclaration,
-    TypeDeclarationKind,
+    TypeDeclarationKind, TypeParameterDeclaration,
 };
 use crate::bounded_output::budgeted_format;
 use crate::diagnostic::Diagnostic;
@@ -483,9 +483,7 @@ fn generic_instance_source_cost_with_imports(
         let Some(provider) = programs.iter().find(|p| p.module == target.module) else {
             continue;
         };
-        if crate::vec_ops::source_wrapper(provider, function).is_none()
-            && crate::box_ops::source_wrapper(provider, function).is_none()
-        {
+        if !super::generic_function_import::carries_body(provider, function) {
             continue;
         }
         let mut instances = 0usize;
@@ -851,7 +849,21 @@ fn collect_expected_edges_impl<const VISIT_EMPTY_CALL_IMPORTS: bool>(
                     )?;
                 }
             }
-            TypeDeclarationKind::Class { fields, methods } => {
+            TypeDeclarationKind::Class { fields, .. } => {
+                if let Some(parent) = &declaration.extends {
+                    let path =
+                        budgeted_format(format_args!("type.{}.extends", declaration.stable_id));
+                    collect_type_reference_edge(
+                        program,
+                        &declaration.stable_id,
+                        parent,
+                        &path,
+                        declaration_type_uses,
+                        module_paths,
+                        authored,
+                        edges,
+                    )?;
+                }
                 for (index, field) in fields.iter().enumerate() {
                     collect_type_reference_edge(
                         program,
@@ -861,33 +873,6 @@ fn collect_expected_edges_impl<const VISIT_EMPTY_CALL_IMPORTS: bool>(
                             "type.{}.field.{index}",
                             declaration.stable_id
                         )),
-                        declaration_type_uses,
-                        module_paths,
-                        authored,
-                        edges,
-                    )?;
-                }
-                for method in methods {
-                    for (param_index, param) in method.params.iter().enumerate() {
-                        collect_type_reference_edge(
-                            program,
-                            &method.stable_id,
-                            &param.ty,
-                            &budgeted_format(format_args!(
-                                "fn.{}.param.{param_index}",
-                                method.stable_id
-                            )),
-                            declaration_type_uses,
-                            module_paths,
-                            authored,
-                            edges,
-                        )?;
-                    }
-                    collect_type_reference_edge(
-                        program,
-                        &method.stable_id,
-                        &method.return_type,
-                        &budgeted_format(format_args!("fn.{}.return", method.stable_id)),
                         declaration_type_uses,
                         module_paths,
                         authored,
@@ -916,10 +901,10 @@ fn collect_expected_edges_impl<const VISIT_EMPTY_CALL_IMPORTS: bool>(
             }
         }
     }
-    for function in &program.functions {
+    for (function, type_parameters) in authored_callables(program) {
         let function_type_uses = ScopedTypeUses {
             uses: &type_uses,
-            shadowed: &function.type_parameters,
+            shadowed: type_parameters,
         };
         for (index, param) in function.params.iter().enumerate() {
             collect_type_reference_edge(
@@ -1013,6 +998,57 @@ fn collect_expected_edges_impl<const VISIT_EMPTY_CALL_IMPORTS: bool>(
                     edges,
                 )?;
             }
+        }
+    }
+    // A clause depends on what it names. Its record declares it, so the record
+    // is the caller; the expression belongs to the synthesized precondition.
+    for derived in super::invariant_functions::derive(program) {
+        let owner = derived.invariant_id();
+        let mut clauses = Vec::new();
+        for (index, clause) in derived.record.invariants().iter().enumerate() {
+            let root = budgeted_format(format_args!("requires.{index}"));
+            let mut ordinal = 0usize;
+            visit_ast_call_sites(clause, &root, &mut |name, path| {
+                let call = ordinal;
+                ordinal += 1;
+                let Some(module_use) = function_uses.get(name) else {
+                    return Ok(());
+                };
+                use crate::bounded_output::budgeted_clone;
+                let target = &authored[module_use.persistent_id.as_str()];
+                push_edge(
+                    &mut clauses,
+                    WorkspaceEdge {
+                        caller_path: budgeted_clone(&program.path),
+                        caller: String::new(),
+                        target_path: budgeted_clone(module_paths[target.module]),
+                        target: budgeted_clone(&module_use.persistent_id),
+                        kind: "call",
+                        site: "requires",
+                        expression: super::edge_expression_identity(&owner, path),
+                        ast_path: budgeted_clone(path),
+                        alias: budgeted_clone(&module_use.alias),
+                        ordinal: call,
+                    },
+                )
+            })?;
+            collect_expression_type_edges(
+                program,
+                &owner,
+                clause,
+                &root,
+                ScopedTypeUses {
+                    uses: &type_uses,
+                    shadowed: &[],
+                },
+                module_paths,
+                authored,
+                &mut clauses,
+            )?;
+        }
+        for mut edge in clauses {
+            edge.caller = crate::bounded_output::budgeted_clone(&derived.record.stable_id);
+            push_edge(edges, edge)?;
         }
     }
     record_traversal::collect_edges(program, programs, module_paths, authored, edges)?;
@@ -1299,14 +1335,14 @@ fn collect_expression_type_edges(
                 program,
                 owner,
                 receiver,
-                &budgeted_format(format_args!("{path}.receiver")),
+                &budgeted_format(format_args!("{path}.arg.0")),
                 type_uses,
                 module_paths,
                 authored,
                 edges,
             )?;
             for (index, argument) in args.iter().enumerate() {
-                let child = budgeted_format(format_args!("{path}.arg.{index}"));
+                let child = budgeted_format(format_args!("{path}.arg.{}", index + 1));
                 collect_expression_type_edges(
                     program,
                     owner,
@@ -1321,7 +1357,7 @@ fn collect_expression_type_edges(
         }
         ExprKind::SuperMethod { args, .. } => {
             for (index, argument) in args.iter().enumerate() {
-                let child = budgeted_format(format_args!("{path}.arg.{index}"));
+                let child = budgeted_format(format_args!("{path}.arg.{}", index + 1));
                 collect_expression_type_edges(
                     program,
                     owner,
@@ -1676,11 +1712,33 @@ fn collect_record_pattern_type_edges(
     Ok(())
 }
 
+/// Every authored body that may call an import, with the type parameters its
+/// types may name: free functions, then class methods.
+fn authored_callables(
+    program: &Program,
+) -> impl Iterator<Item = (&Function, &[TypeParameterDeclaration])> {
+    let functions = program
+        .functions
+        .iter()
+        .map(|function| (function, function.type_parameters.as_slice()));
+    let methods = program.types.iter().flat_map(|class| {
+        let methods = match &class.kind {
+            TypeDeclarationKind::Class { methods, .. } => methods.as_slice(),
+            _ => &[],
+        };
+        methods
+            .iter()
+            .map(|method| (method, class.type_parameters.as_slice()))
+    });
+    functions.chain(methods)
+}
+
 pub(super) fn verify_resolved_call_edges(
     program: &Program,
     resolved: &hir::ResolvedProgram,
     authored: &BTreeMap<&str, AuthoredDeclaration<'_>>,
 ) -> Result<(), Vec<Diagnostic>> {
+    let sites = super::invariant_functions::verify(program, resolved)?;
     sort_keys::verify(program, resolved, authored)?;
     field_unique::verify(program, resolved, authored)?;
     string_slots::verify(program, resolved)?;
@@ -1695,7 +1753,7 @@ pub(super) fn verify_resolved_call_edges(
         return Ok(());
     }
     let mut expected = Vec::new();
-    for function in &program.functions {
+    for (function, _) in authored_callables(program) {
         let owner = crate::bounded_output::borrowed_clone_view(&function.stable_id);
         // A resolved imported function value is a dependency even before
         // invocation. Reconstruct direct immutable bindings independently
@@ -1776,13 +1834,32 @@ pub(super) fn verify_resolved_call_edges(
             })?;
         }
     }
+    let invariants = super::invariant_functions::derive(program)
+        .map(|derived| (derived.invariant_id(), derived.record.invariants()))
+        .collect::<Vec<_>>();
+    for (owner, clauses) in &invariants {
+        for (index, clause) in clauses.iter().enumerate() {
+            let root = budgeted_format(format_args!("requires.{index}"));
+            visit_ast_call_sites(clause, &root, &mut |name, path| {
+                if let Some(target) = aliases.get(name) {
+                    reserve_builder_structure(std::mem::size_of::<(&str, String, &str)>())?;
+                    let expression = super::edge_expression_identity(owner, path);
+                    expected.push((owner.as_str(), expression, *target));
+                }
+                Ok(())
+            })?;
+        }
+    }
     let target_ids = program
         .module_uses
         .iter()
         .filter(|item| item.kind == ModuleUseKind::Function)
         .map(|item| item.persistent_id.as_str())
         .collect::<BTreeSet<_>>();
-    let mut actual = call_sites::imported_call_sites(resolved, &target_ids)?;
+    let mut actual = call_sites::imported_call_sites(resolved, &target_ids)?
+        .into_iter()
+        .map(|(owner, expression, target)| (owner, sites.source(expression), target))
+        .collect::<Vec<_>>();
     expected.sort();
     actual.sort();
     if expected
@@ -1790,7 +1867,7 @@ pub(super) fn verify_resolved_call_edges(
         .map(|(owner, expression, target)| (*owner, expression.as_str(), *target))
         .ne(actual
             .iter()
-            .map(|(owner, expression, target)| (owner.as_ref(), *expression, *target)))
+            .map(|(owner, expression, target)| (owner.as_ref(), expression.as_ref(), *target)))
         || expected
             .iter()
             .any(|(_, _, target)| !authored.contains_key(target))

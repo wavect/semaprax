@@ -399,7 +399,7 @@ mod witness_tests {
     use super::*;
     const SCALAR: &str = "module witness; @id(\"w.f\") fn f(x:i64)->i64 {match x {0=>1, n=>n,}} @id(\"w.main\") fn main()->i64 {f(0)}";
     const MIXED_GUARD_RETURN: &str =
-        "module mixed; @id(\"main\") fn main()->i64 {match 0 {0=>{return 1;}, _=>2,}}";
+        "module mixed; @id(\"main\") fn main()->i64 {match 0 {0=>{return 1;}, _=>2,} + 3}";
     pub(super) fn sources() -> Vec<String> {
         let mut nested = "0".to_owned();
         for _ in 0..16 {

@@ -8,7 +8,10 @@ from state import State, bv, offset, size
 HELPER = "_spx_decl_6c69622e646f776e"
 CONTRACT = "_spx_rt_contract_with_arguments"
 PUSH = "_spx_status_arena_push"
-FORMAT = b"SEMAPRAX runtime failure: call depth exceeded (%u frames)\n"
+FORMAT = (
+    b"SEMAPRAX runtime failure: call depth exceeded (%u frames)\n"
+    b"  help: a direct self call in tail position has no frame limit in a scalar function without effects or `ensures`; otherwise use a `while` loop\n"
+)
 DOMAIN = b"semaprax.runtime.v1"
 
 

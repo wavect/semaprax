@@ -168,6 +168,40 @@ are not yet linked by Project builds. A source file may still vendor a library
 module explicitly. `std.bytes` requires the `useful-data.v1` profile and
 `std.text` requires `useful-text-consumer.v1`.
 
+### Everyday text functions
+
+`std.text.ops` is an additive Partial alloc package beside the frozen borrowed
+`std.text` surface. It provides `ends_with`, non-overlapping `count`,
+`replace_all`, `to_ascii_lower`, `to_ascii_upper`, `repeat`, `pad_start`,
+`pad_end`, `trim_start`, `trim_end`, `field_count`, `field`, `split` and `join`.
+Consume it through `[dependencies] std.text.ops = "^0.1.0"` with the
+`owned-data-api.v1` profile; it adds no public host ABI. Targets are the
+interpreter, native C11 and Core Wasm. A project's public Web or npm export
+must have a contract-free, acyclic closure (`SPX-J113`), so an export cannot
+call these functions yet; a standalone `build <file> --target web` can.
+
+Offsets and size limits are UTF-8 bytes; padding width counts Unicode scalar
+values. Case mapping and trimming are ASCII only. An empty needle or
+separator, a field index out of range, a repeat result above 65,536 bytes and
+a split above 8,192 fields are precondition failures. Owned results are built
+from whole UTF-8 slices joined by halving, without byte buffers, so the
+functions stay callable in `while` loops; `split` returns a `Vec<string>` and
+is refused there (`SPX-T252`). The
+[package guide](../std/text-ops/README.md) states the rest.
+
+### SHA-256 and HMAC-SHA-256
+
+`std.crypto` is a Partial alloc package written in SEMAPRAX. It provides
+`sha256` and `hmac_sha256` over `borrow Slice<u8>`, the `Digest` record of eight
+32-bit words, `equal`, `digest_byte`, `matches_hex`, `to_hex` and `hex`.
+Consume it through `[dependencies] std.crypto = "^0.1.0"` with the
+`owned-data-api.v1` profile. Targets are the interpreter, native C11 and Core
+Wasm. Its conformance covers the FIPS 180 example messages, the padding
+boundaries and the RFC 4231 HMAC-SHA-256 cases.
+
+It is not an audited cryptographic module and no operation is claimed to run in
+constant time. The [package guide](../std/crypto/README.md) states the rest.
+
 ### Exact unsigned decimal integers
 
 `std.int.decimal` is an additive Partial alloc package for unrestricted digit
@@ -178,8 +212,8 @@ nonempty ASCII digits including leading zeros; `canonicalize` strips them.
 `subtract`, and `divide` compute exact canonical results digit by digit.
 Subtraction refuses unsigned underflow; division computes the floor quotient
 and refuses zero. Malformed arithmetic inputs fail `semaprax.contract.v1`
-with the requires-false code. `Option<string>` is outside the executable
-generic profile (`SPX-T223`), so these calls use checked preconditions rather
+with the requires-false code. Project function signatures do not admit
+`Option<string>` (`SPX-G172`), so these calls use checked preconditions rather
 than an owning Option result. Callers can use `digits`, `valid`, and `compare`
 to admit untrusted input first.
 

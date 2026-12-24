@@ -294,10 +294,12 @@ pub(super) fn oracle_call(
                 types, op, ty,
             ) && !crate::vec_ops::source_parameter_is_admitted(program, current, op, ty)
         }) {
-            diagnostics.push(error(
+            diagnostics.push(hints::vector_element(
                 program,
-                "SPX-T281",
-                format!("vector operation `{name}` requires one explicit admitted type argument"),
+                name,
+                op,
+                type_arguments,
+                args,
                 expr.span,
             ));
         }
@@ -719,15 +721,18 @@ pub(super) fn oracle_call(
             if let Some(actual) = actual {
                 reject_native_unit_value(program, arg, &actual, diagnostics);
                 if !actual.native_unit && !crate::literal_format::accepts_ast_type(&actual.ty) {
-                    diagnostics.push(error(
-                        program,
-                        "SPX-T205",
-                        format!(
+                    diagnostics.push(
+                        error(
+                            program,
+                            "SPX-T205",
+                            format!(
                             "string_format value {} must be i64, u8, usize, bool, or own string",
                             index - 1
                         ),
-                        arg.span,
-                    ));
+                            arg.span,
+                        )
+                        .with_help(hints::FORMAT_VALUE_HELP),
+                    );
                 }
                 let parameter = Param {
                     name: format!("value{}", index - 1),
@@ -758,7 +763,7 @@ pub(super) fn oracle_call(
         return Some(CheckedValue::returned(Type::String, true));
     }
     if crate::map_ops::by_generic_name(name, type_arguments).is_some()
-        || crate::string_ops::by_name(name).is_some()
+        || crate::string_ops::by_call(name, args.len()).is_some()
         || crate::str_ops::by_name(name).is_some()
     {
         return super::intrinsic_calls::check_call(
@@ -995,7 +1000,7 @@ pub(super) fn oracle_call(
                 program,
                 "SPX-T225",
                 format!(
-                    "generic function `{name}` accepts only direct `i64` or `bool` type arguments, except admitted Copy scalars in an owned-record relay"
+                    "generic function `{name}` accepts as type arguments only scalars, `string`, and records or variants of plain data; one that handles a collection or an owned record, variant or `Result` accepts only scalars"
                 ),
                 expr.span,
             ));
@@ -1158,13 +1163,16 @@ pub(super) fn oracle_method_call(
         return None;
     };
     if !class_arguments.is_empty() {
-        diagnostics.push(error(
-            program,
-            "SPX-T203",
-            format!(
+        diagnostics.push(hints::with_optional_help(
+            error(
+                program,
+                "SPX-T203",
+                format!(
                 "method `{method}` on generic class `{class_name}` is not supported in this slice"
             ),
-            expr.span,
+                expr.span,
+            ),
+            hints::method_receiver_help(&receiver_value.ty, method).filter(|_| class_name == "Vec"),
         ));
         return None;
     }

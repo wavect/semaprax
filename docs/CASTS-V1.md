@@ -1,0 +1,50 @@
+# Casts v1
+
+Status: implemented parse-level normalization with focused local source, graph, interpreter and native C11 evidence.
+
+Audience: language users, agent authors, and compiler contributors.
+
+`value as T` spells the conversion function for the type of `value`. Canonical
+text prints the function.
+
+| From | To | Functions |
+| --- | --- | --- |
+| `i64` | `f64`, `usize`, `u8`, `char` | `f64_from_i64`, `usize_from_i64`, `u8_from_i64`, `char_from_i64` |
+| `usize` | `i64`, `f64`, `u8` | `i64_from_usize`, then `f64_from_i64` or `u8_from_i64` |
+| `f64` | `i64`, `usize` | `i64_from_f64` (truncates toward zero), then `usize_from_i64` |
+| `u8` | `i64`, `usize`, `char`, `f64` | `i64_from_u8`, `usize_from_u8`, `char_from_u8` |
+| `i32` | `i64`, `f64`, `usize` | `i64_from_i32`, then the `i64` conversion |
+| `char` | `i64`, `usize` | `i64_from_char`, the Unicode scalar value, then `usize_from_i64` |
+
+- **Checked.** A value that does not fit fails as it does in the function.
+  `300 as u8` never wraps, unlike in C or Rust.
+- **Declared types only.** The operand is a literal, a declared or counted name,
+  arithmetic over those, a call whose result type is declared, compiler
+  functions included, or an element `t.0` of a tuple whose type the source
+  shows. A traversal `at` index is a `usize`, the item of a loop over a declared
+  scalar `Vec<T>` is a `T`, and the name `Some(name)` binds has the scalar type
+  of a value declared as an `Option`. For any other operand, such as a `Result`
+  payload, `SPX-P106` asks for a typed binding.
+- A cast to the operand's own type changes nothing. Any other pair is refused.
+- `as` binds tighter than `*` and looser than unary `-`.
+
+## Without `as` and without `usize`
+
+Where the declarations around a value already say which of the two counts it is,
+neither has to be written:
+
+- A literal without a suffix is a `usize` where it is the other operand of a
+  `usize`, a `usize` parameter, a declared `usize` binding, result or
+  assignment target, or the other bound of a range: `i + 1`, `for i in
+  0..v.len()`.
+- A `usize` name, field or call is converted with `i64_from_usize` where an
+  `i64` is declared: a result, a parameter, a binding, or the other operand of
+  an `i64` that is not itself a literal.
+
+Only a name, field or call is converted, so no arithmetic changes its type:
+`let x: i64 = v.len() - 1;` stays refused, and each overflow and range check is
+the one the printed form shows. The other direction, `i64` to `usize`, always
+needs `as usize`. Where a type is not declared in the file, such as an imported
+function, nothing is inferred.
+
+The owning gates are `language::casts` and `language::inferred_spellings`.

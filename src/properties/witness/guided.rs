@@ -4,6 +4,7 @@ mod mutations;
 
 struct Domain<'a> {
     name: &'a str,
+    ty: &'a Type,
     boolean: bool,
     // Strict inequalities at either i64 endpoint can produce an empty interval.
     low: i128,
@@ -50,10 +51,12 @@ impl Domain<'_> {
         debug_assert!(rank < self.size());
         let index = self.gaps.partition_point(|&gap| gap <= rank);
         let n = self.low + rank as i128 + index as i128;
-        if self.boolean {
-            Value::Bool(n != 0)
-        } else {
-            Value::Int(n as i64)
+        match self.ty {
+            Type::Bool => Value::Bool(n != 0),
+            Type::I32 => Value::Int32(n as i32),
+            Type::U8 => Value::Uint8(n as u8),
+            Type::Usize => Value::Usize(n as u64),
+            _ => Value::Int(n as i64),
         }
     }
 
@@ -70,7 +73,7 @@ impl Domain<'_> {
                 }
             })
             .collect::<Vec<_>>();
-        json!({"parameter":self.name,"type":if self.boolean {"bool"} else {"i64"},
+        json!({"parameter":self.name,"type":data::result_type_text(self.ty),
             "min":(size>0).then(||self.at(0).render()),"max":(size>0).then(||self.at(size-1).render()),
             "excluded":excluded,"size":size.to_string()})
     }
@@ -79,12 +82,16 @@ impl Domain<'_> {
 fn literal(expr: &Expr) -> Option<i128> {
     match &expr.kind {
         ExprKind::Int(n) => Some(i128::from(*n)),
+        ExprKind::Int32(n) => Some(i128::from(*n)),
+        ExprKind::Uint8(n) => Some(i128::from(*n)),
+        ExprKind::Usize(n) => Some(i128::from(*n)),
         ExprKind::Bool(b) => Some(i128::from(*b)),
         ExprKind::Unary {
             op: UnaryOp::Neg,
             value,
         } => match &value.kind {
             ExprKind::Int(n) => n.checked_neg().map(i128::from),
+            ExprKind::Int32(n) => n.checked_neg().map(i128::from),
             _ => None,
         },
         _ => None,
@@ -129,13 +136,16 @@ fn infer(f: &Function) -> (Vec<Domain<'_>>, usize) {
         .iter()
         .map(|p| {
             let boolean = p.ty == Type::Bool;
-            let (low, high) = if boolean {
-                (0, 1)
-            } else {
-                (i128::from(i64::MIN), i128::from(i64::MAX))
+            let (low, high) = match &p.ty {
+                Type::Bool => (0, 1),
+                Type::I32 => (i128::from(i32::MIN), i128::from(i32::MAX)),
+                Type::U8 => (0, i128::from(u8::MAX)),
+                Type::Usize => (0, i128::from(u64::MAX)),
+                _ => (i128::from(i64::MIN), i128::from(i64::MAX)),
             };
             Domain {
                 name: &p.name,
+                ty: &p.ty,
                 boolean,
                 low,
                 high,
@@ -244,7 +254,7 @@ fn samples(domains: &[Domain<'_>], options: &PropertyTestOptions, index: usize) 
         let mut candidate: Vec<_> = domains
             .iter()
             .zip(&mut streams)
-            .map(|(d, s)| u128::from(next_sample(s)) % d.size())
+            .map(|(d, s)| u128::from(splitmix64(s)) % d.size())
             .collect();
         while !seen.insert(candidate.clone()) {
             candidate = product(domains, fallback);
@@ -277,8 +287,17 @@ impl Counts {
         let i = self.attempted;
         self.attempted += 1;
         a.nested_failure = None;
-        let case = a.checked_result(f, env.clone());
-        if let Some((id, clause)) = a.nested_failure {
+        // The mutation audit needs the result as a scalar; every other search
+        // takes the evaluator that `admit` chose.
+        let case = if self.audit.is_some() {
+            a.checked_result(f, env.clone()).map(Some)
+        } else {
+            match a.classify(f, env.clone()) {
+                Case::Passed => Ok(None),
+                other => Err(other),
+            }
+        };
+        if let Some((id, clause)) = a.nested_failure.take() {
             self.first_nested.get_or_insert_with(
                 || json!({"callee_id":id,"ensures_index":clause,"case_index":i}),
             );
@@ -286,7 +305,7 @@ impl Counts {
         match case {
             Ok(actual) => {
                 self.passed += 1;
-                if let Some(audit) = &mut self.audit {
+                if let (Some(audit), Some(actual)) = (&mut self.audit, actual) {
                     audit.observe(a, f, &env, actual, i, cap);
                 }
             }
@@ -298,19 +317,12 @@ impl Counts {
                     "arguments":env.iter().map(|(name,v)|json!({"name":name,"value":v.render()})).collect::<Vec<_>>() }));
             }
             Err(Case::Failed(ordinal, result)) => {
-                let mut failure = Failure {
-                    original: tuple(&env, result),
-                    arguments: env,
-                    result,
-                    ordinal,
-                    probes: 0,
-                    accepted: 0,
-                };
+                let mut failure = Failure::new(env, result, ordinal);
                 let spent = self.audit.as_ref().map_or(0, |audit| audit.attempted);
                 let stop = failure.reduce(a, f, cap - spent);
                 return Some(
                     json!({"outcome":"counterexample","case_index":i,"ensures_index":ordinal,
-                    "original":failure.original,"reduced":tuple(&failure.arguments,failure.result),
+                    "original":failure.original,"reduced":tuple(&failure.arguments,&failure.result),
                     "probes":failure.probes,"accepted":failure.accepted,"stop":stop}),
                 );
             }
@@ -337,18 +349,34 @@ pub(super) fn search<'a>(
         audit: mutate.then(mutations::Audit::default),
         ..Counts::default()
     };
-    let deferred = Analyzer::admission(f)
-        .or_else(|| {
-            f.params
-                .iter()
-                .any(|p| !matches!(p.ty, Type::I64 | Type::Bool))
-                .then_some(REASON_UNSUPPORTED_PARAMETER_TYPE)
-        })
-        .or_else(|| {
-            (mutate && !matches!(f.return_type, Type::I64 | Type::Bool))
-                .then_some(REASON_UNSUPPORTED_RESULT_TYPE)
-        })
-        .or_else(|| a.scan_function_contracts_and_body(f));
+    let deferred = if mutate {
+        Analyzer::admission(f)
+            .or_else(|| {
+                f.params
+                    .iter()
+                    .any(|p| !matches!(p.ty, Type::I64 | Type::Bool))
+                    .then_some(REASON_UNSUPPORTED_PARAMETER_TYPE)
+            })
+            .or_else(|| {
+                (!matches!(f.return_type, Type::I64 | Type::Bool))
+                    .then_some(REASON_UNSUPPORTED_RESULT_TYPE)
+            })
+            .or_else(|| a.scan_function_contracts_and_body(f))
+    } else {
+        // The admission of the bulk report: `match`, `?`, variants and a
+        // `Result` or `Option` result go to the reference interpreter.
+        f.params
+            .iter()
+            .any(|p| {
+                p.mode != ParamMode::Value
+                    || !matches!(
+                        p.ty,
+                        Type::I64 | Type::I32 | Type::U8 | Type::Usize | Type::Bool
+                    )
+            })
+            .then_some(REASON_UNSUPPORTED_PARAMETER_TYPE)
+            .or_else(|| a.admit(f))
+    };
     let mut result = json!({"mode":"deferred","domains":[],"residual_guards":0,"total":null,"complete":false,
         "attempted":0,"passed":0,"runtime":0,"filtered":0,"ensures":f.ensures.len(),"first_runtime":null});
     if let Some(audit) = &counts.audit {

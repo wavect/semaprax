@@ -538,6 +538,7 @@ fn owned_result_keeps_every_cleanup_storage_and_scratch_failure_keeps_carriers()
                 column: 220
             }),
             help: Some("split the expression or block into named helper functions".into()),
+            related: None,
         }
     );
 }
@@ -586,6 +587,7 @@ fn native_import_priority_and_malformed_or_runtime_censuses_keep_old_charges() {
                 column: 68
             }),
             help: None,
+            related: None,
         }
     );
     // Imports are admitted only inside an interface, including real Rust

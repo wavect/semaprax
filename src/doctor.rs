@@ -96,6 +96,23 @@ impl Check {
         }
     }
 
+    fn optional(id: &'static str, passed: bool, detail: impl Into<String>) -> Self {
+        Self {
+            id,
+            required: false,
+            passed,
+            detail: detail.into(),
+        }
+    }
+
+    fn status(&self) -> &'static str {
+        match (self.passed, self.required) {
+            (true, _) => "ok",
+            (false, true) => "failed",
+            (false, false) => "note",
+        }
+    }
+
     fn failed(id: &'static str, detail: impl Into<String>) -> Self {
         Self {
             id,
@@ -184,9 +201,10 @@ fn parse(arguments: &[String]) -> Result<DoctorOptions, DoctorError> {
                     return Err(DoctorError::new("duplicate doctor option `--profile`"));
                 }
                 let value = arguments.get(index + 1).ok_or_else(|| {
-                    DoctorError::new(
-                        "doctor option `--profile` requires an offline profile identifier",
-                    )
+                    DoctorError::new(format!(
+                        "doctor option `--profile` requires an offline profile identifier; {}",
+                        offline_profile::VALID_PROFILES
+                    ))
                 })?;
                 offline_profile::validate_selector(value)?;
                 profile = Some(value.clone());
@@ -342,9 +360,9 @@ fn rust_version(version: &str) -> Option<(u64, u64)> {
 fn render_human(target: DoctorTarget, checks: &[Check]) -> String {
     let mut output = format!("semaprax doctor ({})\n", target.text());
     for check in checks {
-        let status = if check.passed { "ok" } else { "failed" };
         output.push_str(&format!(
-            "{status} {}: {}\n",
+            "{} {}: {}\n",
+            check.status(),
             check.id,
             escape_human(&check.detail)
         ));
@@ -360,7 +378,7 @@ fn render_json(target: DoctorTarget, checks: &[Check]) -> String {
                 "{{\"id\":{},\"required\":{},\"status\":{},\"detail\":{}}}",
                 quote_json(check.id),
                 check.required,
-                quote_json(if check.passed { "ok" } else { "failed" }),
+                quote_json(check.status()),
                 quote_json(&check.detail),
             )
         })

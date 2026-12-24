@@ -303,6 +303,12 @@ pub(super) fn validate_singleton_history(
         incoming.live_order.len() + 1,
         "ordinary singleton history iterator controls",
     )?;
+    // A strictly rising history already names each flag once.
+    if renewal::settled_prefix(&[&incoming.live_order], budget) == incoming.live_order.len() {
+        #[cfg(test)]
+        tests::unique_history(incoming.live_order.len());
+        return Ok(());
+    }
     let mut flags = BTreeSet::new();
     for flag in &incoming.live_order {
         // This is the original complete flags-set insertion and node tariff.

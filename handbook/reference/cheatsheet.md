@@ -63,11 +63,12 @@ Run `semaprax help all` for the full list, or see the
 | Stable identity | `@id("app.name.fn")` before every declaration | [Essentials](../language/essentials.md) |
 | Entry point | exactly `fn main() -> i64` | [Essentials](../language/essentials.md) |
 | Result of a block | A tail expression without a trailing `;`, or `return value;` in an ordinary function | [Essentials](../language/essentials.md) |
-| Bindings | `let x = 1;` immutable; `let mut n = 0;` then `n = n + 1;` | [Essentials](../language/essentials.md) |
-| Number types | `i64` (default), `i32`, `u8`, `usize`, `f64`, `f32`; suffix `5i32`, `3usize`; operators never mix types | [Types](../language/types.md) |
+| Bindings | `let x = 1;` immutable; `let mut n = 0;` then `n += 1;`; `const` for module constants | [Essentials](../language/essentials.md) |
+| Number types | `i64` (default), `i32`, `u8`, `usize`, `f64`, `f32`; suffix `5i32`, `3usize`; operators never mix types; checked `x as f64` | [Types](../language/types.md) |
 | Other scalars | `bool`, `char` (`'a'`), `string` (owned UTF-8), `str` (borrowed view) | [Ownership](../language/ownership.md) |
-| Conditional | `if c { a } else { b }`; always an expression, no `else if` | [Essentials](../language/essentials.md) |
-| Loop on a condition | `while cond { ...; 0 }`; `break;` leaves the loop and `continue;` checks `cond` again | [Loops](../language/loops.md) |
+| Conditional | `if c { a } else { b }`; `else if` works; a statement `if` needs no `else` | [Essentials](../language/essentials.md) |
+| Count | `for i in 0..n { total += i; }` | [Loops](../language/loops.md) |
+| Loop on a condition | `while cond { ... }`; `break;` leaves the loop and `continue;` checks `cond` again | [Loops](../language/loops.md) |
 | Loop over a vector | `for item in values { ...; 0 }` over an immutable `Vec` binding | [Loops](../language/loops.md) |
 | Consume an iterator | `for own item in it { ... }`; `match own` on `IterStep` | [Loops](../language/loops.md) |
 | Record | `record P { @id("p.x") x: i64, }`; build `P { x: 1 }`; update `p with { x: 2 }` | [Types](../language/types.md) |
@@ -81,8 +82,8 @@ Run `semaprax help all` for the full list, or see the
 | Effects | `permit { process.stdout.write }` on the module, `uses { ... }` on each function | [Contracts](../language/contracts-effects.md) |
 | Ownership | `own T` consumes; `borrow T` reads; a moved value cannot be reused | [Ownership](../language/ownership.md) |
 | Resources | `resource R { drop trivial; }` or `drop import "host.symbol";` | [Resources](../language/resources.md) |
-| Strings | `string_concat(a, b)`; view `string_as_str(binding)`; bytes `str_as_bytes(view)` | [Built-ins](builtins.md) |
-| Vectors | `vec_with_capacity<i64>(4usize)`; `v = vec_push<i64>(v, 1);` | [Collections](../language/collections.md) |
+| Strings | `a + b` or `string_concat(a, b)`; view `string_as_str(binding)`; bytes `str_as_bytes(view)` | [Built-ins](builtins.md) |
+| Vectors | `let v: Vec<i64> = [1, 2];`, `v[0]`, `v[i] = 5;`; `v = vec_push<i64>(v, 1);` | [Collections](../language/collections.md) |
 | Laws | `@id("l.order") law relational (a: i64, b: i64) a <= b \|\| b < a evidence smt_proved;` | [Laws](../language/laws.md) |
 | Session protocol | `session protocol "name" { states {...} initial S; on S label: send T via "id" -> S2; }` | `semaprax help language` |
 | Import across files | `use function @id("pkg.fn") from other.module as name;` right after `module` | [Modules](../projects/modules.md) |
@@ -90,8 +91,8 @@ Run `semaprax help all` for the full list, or see the
 | Standard library | `[dependencies] std.core = "^0.1.0"` then `use function @id("std.core.min") ...` | [Standard library](stdlib.md) |
 
 Common syntax errors include `return;` without a value, a missing semicolon
-after a loop exit, `else if`, `x += 1`, tuples, `a[0]`, `"a" + "b"`,
-`Some(1)`, `i++`, `as` casts, and macros. The fix for each is in
+after a loop exit, nested tuples, `a[0]` on a byte array, `Some(1)` without a declared
+type, `i++`, and macros. The fix for each is in
 [Diagnostics](diagnostics.md).
 
 ## A complete syntax reminder

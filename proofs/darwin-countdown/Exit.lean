@@ -44,10 +44,19 @@ def bound : Prop :=
   (address+0x164)/4096 = (address+0x254)/4096 ∧
   domainBytes = Arena.expectedDomain ∧
   outBytes = [37,108,108,100,10,0] ∧
-  errorBytes = [83,69,77,65,80,82,65,88,32,114,117,110,116,105,109,101,32,
-                102,97,105,108,117,114,101,58,32,99,97,108,108,32,100,101,
-                112,116,104,32,101,120,99,101,101,100,101,100,32,40,37,117,
-                32,102,114,97,109,101,115,41,10,0]
+  errorBytes = [83,69,77,65,80,82,65,88,32,114,117,110,116,105,109,101,
+                32,102,97,105,108,117,114,101,58,32,99,97,108,108,32,100,
+                101,112,116,104,32,101,120,99,101,101,100,101,100,32,40,37,
+                117,32,102,114,97,109,101,115,41,10,32,32,104,101,108,112,
+                58,32,97,32,100,105,114,101,99,116,32,115,101,108,102,32,
+                99,97,108,108,32,105,110,32,116,97,105,108,32,112,111,115,
+                105,116,105,111,110,32,104,97,115,32,110,111,32,102,114,97,
+                109,101,32,108,105,109,105,116,32,105,110,32,97,32,115,99,
+                97,108,97,114,32,102,117,110,99,116,105,111,110,32,119,105,
+                116,104,111,117,116,32,101,102,102,101,99,116,115,32,111,114,
+                32,96,101,110,115,117,114,101,115,96,59,32,111,116,104,101,
+                114,119,105,115,101,32,117,115,101,32,97,32,96,119,104,105,
+                108,101,96,32,108,111,111,112,10,0]
 instance : Decidable bound := by unfold bound; infer_instance
 
 set_option maxRecDepth 4096 in
@@ -60,7 +69,7 @@ structure Result where
   stdout : String
   stderr : String
 
-def depthMessage : String := "SEMAPRAX runtime failure: call depth exceeded (256 frames)\n"
+def depthMessage : String := "SEMAPRAX runtime failure: call depth exceeded (256 frames)\n  help: a direct self call in tail position has no frame limit in a scalar function without effects or `ensures`; otherwise use a `while` loop\n"
 
 /-- Offsets 0xbc–0xf8, 0x1e4–0x204 and 0x240–0x25c. Select token-1
 at the native stride, inspect the class, compare the copied NUL-terminated

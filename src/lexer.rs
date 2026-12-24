@@ -72,10 +72,12 @@ pub enum TokenKind {
     Ge,
     AndAnd,
     OrOr,
-    /// Refutable Match v1: a single `|` separating or-pattern alternatives.
-    /// The expression grammar never accepts it, so only pattern positions
-    /// observe the new token.
+    /// Refutable Match v1: a single `|` separating or-pattern alternatives,
+    /// and the bit operator between operands.
     Pipe,
+    Amp,
+    Caret,
+    Tilde,
     Eof,
 }
 
@@ -167,6 +169,36 @@ fn lex_source(
     .lex_all()
 }
 
+/// Whether a `>` after these tokens closes the type arguments of a `let`, as in
+/// `let xs: Vec<i64>=[1];`. Only a type can stand between that `:` and `=`.
+fn closes_a_let_type(tokens: &[Token]) -> bool {
+    let mut open = 1usize;
+    for (at, token) in tokens.iter().enumerate().rev() {
+        match token.kind {
+            TokenKind::Gt => open += 1,
+            TokenKind::Lt if open == 0 => return false,
+            TokenKind::Lt => open -= 1,
+            TokenKind::Ident(_)
+            | TokenKind::Dot
+            | TokenKind::Comma
+            | TokenKind::LParen
+            | TokenKind::RParen
+            | TokenKind::Arrow => {}
+            TokenKind::Colon => {
+                let word = |back: usize, words: &[&str]| {
+                    at.checked_sub(back).is_some_and(|at| {
+                        matches!(&tokens[at].kind, TokenKind::Ident(word)
+                            if words.is_empty() || words.contains(&word.as_str()))
+                    })
+                };
+                return open == 0 && word(1, &[]) && word(2, &["let", "mut"]);
+            }
+            _ => return false,
+        }
+    }
+    false
+}
+
 struct Lexer<'a> {
     source: &'a str,
     path: &'a str,
@@ -189,7 +221,19 @@ impl Lexer<'_> {
             if self.offset >= self.source.len() {
                 break;
             }
-            tokens.push(self.next_token()?);
+            let mut token = self.next_token()?;
+            if token.kind == TokenKind::Ge && closes_a_let_type(&tokens) {
+                token.kind = TokenKind::Eq;
+                let mut close = token.span;
+                close.end = close.start + 1;
+                token.span.start = close.end;
+                token.span.column += 1;
+                tokens.push(Token {
+                    kind: TokenKind::Gt,
+                    span: close,
+                });
+            }
+            tokens.push(token);
             self.token_on_line = true;
             self.previous_token_line = self.line;
         }
@@ -275,9 +319,15 @@ impl Lexer<'_> {
             '&' if self.take('&') => TokenKind::AndAnd,
             '|' if self.take('|') => TokenKind::OrOr,
             '|' => TokenKind::Pipe,
+            '&' => TokenKind::Amp,
+            '^' => TokenKind::Caret,
+            '~' => TokenKind::Tilde,
             '"' => return self.string_token(start, line, column),
             '\'' => return self.char_token(start, line, column),
             value if value.is_ascii_digit() => {
+                if let Some(token) = self.spelled_integer(start, line, column) {
+                    return token;
+                }
                 while matches!(self.peek(), Some(next) if next.is_ascii_digit()) {
                     self.bump();
                 }
@@ -306,7 +356,10 @@ impl Lexer<'_> {
                             "integer literals accept only an `i32`, `u8`, or `usize` suffix",
                             self.span_from(start, line, column),
                         )
-                        .with_help("an unsuffixed integer is `i64`: write `4` instead of `4i64`; explicit integer suffixes are `i32`, `u8`, and `usize`"));
+                        .with_help(integers::malformed_help(
+                            &self.source[start..self.offset],
+                            self.peek(),
+                        )));
                 }
                 let text = &self.source[start..self.offset];
                 match text.parse::<i64>() {
@@ -332,13 +385,6 @@ impl Lexer<'_> {
                     self.bump();
                 }
                 TokenKind::Ident(self.source[start..self.offset].to_owned())
-            }
-            '&' => {
-                return Err(self.error(
-                    "SPX-P002",
-                    format!("unexpected `{character}`; did you mean `{character}{character}`?"),
-                    self.span_from(start, line, column),
-                ));
             }
             _ => {
                 let diagnostic = self.error(
@@ -662,11 +708,18 @@ impl Lexer<'_> {
                 self.bump();
             }
             Some(_) => {
-                return Err(self.error(
+                let error = self.error(
                     "SPX-P008",
                     "char literal requires exactly one Unicode scalar value",
                     self.span_from(start, line, column),
-                ));
+                );
+                // `'outer: for …`, or `break 'outer;` where one is left.
+                let rest = self.source[start + 1..].trim_start_matches(is_ident_continue);
+                return Err(if rest.starts_with([':', ';']) {
+                    error.with_help(LABEL_HELP)
+                } else {
+                    error
+                });
             }
             None => {
                 return Err(self.error(
@@ -786,6 +839,13 @@ impl Lexer<'_> {
     }
 }
 
+/// What replaces a loop label of another language.
+pub(crate) const LABEL_HELP: &str =
+    "`break` and `continue` act on the nearest loop, and a loop has no label. Put both loops into \
+     a function and leave them with `return value;`, or leave the outer one by a flag: `let mut \
+     done = false;` before it, `done = true; break;` in the inner one, and `if done { break; }` \
+     after the inner one";
+
 /// The decimal magnitude of `i64::MIN`, which is one past `i64::MAX`.
 const I64_MIN_MAGNITUDE: &str = "9223372036854775808";
 
@@ -827,5 +887,6 @@ fn is_ident_continue(character: char) -> bool {
     character == '_' || character.is_ascii_alphanumeric()
 }
 
+mod integers;
 #[cfg(test)]
 mod tests;

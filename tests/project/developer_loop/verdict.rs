@@ -1,0 +1,315 @@
+//! `check <project> --contract-verdict` says what was proved, run or skipped.
+
+use crate::cli_fixture::{cli, Fixture};
+use crate::standalone_cli::{stderr, stdout};
+use serde_json::{json, Value};
+use std::fs;
+
+const MANIFEST: &str = r#"schema = "semaprax.manifest.v1"
+
+[package]
+name = "aff"
+version = "0.1.0"
+
+[modules]
+entry = "aff.app"
+sources = ["src/app.spx", "src/core.spx", "src/tests.spx"]
+tests = ["aff.tests"]
+
+[exports]
+web = ["aff.add"]
+"#;
+const CORE: &str = r#"module aff.core;
+
+@id("aff.add")
+fn add(left: i64, right: i64) -> i64
+    requires left >= 0
+    ensures result == left + right
+{
+    left + right
+}
+"#;
+const APP: &str = r#"module aff.app;
+use function @id("aff.add") from aff.core as add;
+
+@id("aff.app.main")
+fn main() -> i64
+{
+    add(19, 23)
+}
+"#;
+const TESTS: &str = r#"module aff.tests;
+use function @id("aff.add") from aff.core as add;
+
+@id("aff.tests.main")
+fn main() -> i64
+{
+    add(19, 23) - 42
+}
+"#;
+
+const UNCALLED: &str = r#"
+@id("aff.%NAME%")
+fn %NAME%(value: i64) -> i64
+    %CLAUSE%
+{
+    value
+}
+"#;
+
+fn project(label: &str, core: &str, tests: &str) -> Fixture {
+    let fixture = Fixture::new(label);
+    fs::create_dir(fixture.root.join("src")).unwrap();
+    for (path, text) in [
+        ("semaprax.toml", MANIFEST),
+        ("src/core.spx", core),
+        ("src/app.spx", APP),
+        ("src/tests.spx", tests),
+    ] {
+        fs::write(fixture.root.join(path), text).unwrap();
+    }
+    fixture
+}
+
+fn extended(name: &str, clause: &str) -> String {
+    let function = UNCALLED.replace("%NAME%", name).replace("%CLAUSE%", clause);
+    format!("{CORE}{function}")
+}
+
+/// The JSON report and the exit status.
+fn verdict(fixture: &Fixture) -> (Value, i32) {
+    let output = cli(
+        &fixture.root,
+        &["check", ".", "--contract-verdict", "--json"],
+    );
+    assert!(output.stderr.is_empty(), "{output:?}");
+    let value: Value = serde_json::from_str(stdout(&output).trim())
+        .unwrap_or_else(|error| panic!("{error}: {}", stderr(&output)));
+    assert_eq!(value["schema"], "semaprax.project-contract-verdict.v1");
+    (value, output.status.code().unwrap())
+}
+
+fn lock(fixture: &Fixture) {
+    let output = cli(&fixture.root, &["lock", "--write"]);
+    assert!(output.status.success(), "{output:?}");
+}
+
+fn statuses(value: &Value) -> Vec<(String, String, String)> {
+    let text = |row: &Value, key: &str| row[key].as_str().unwrap().to_owned();
+    value["clauses"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| {
+            (
+                text(row, "function"),
+                text(row, "phase"),
+                text(row, "status"),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn a_missing_lock_is_incomplete_and_evaluated_clauses_are_never_called_proved() {
+    let fixture = project("verdict-run-time", CORE, TESTS);
+    let (value, code) = verdict(&fixture);
+    assert_eq!((value["verdict"].clone(), code), (json!("incomplete"), 1));
+    assert_eq!(value["lock"], "skipped");
+    assert!(!fixture.root.join("semaprax.lock").exists());
+    lock(&fixture);
+    let (value, code) = verdict(&fixture);
+    assert_eq!((value["verdict"].clone(), code), (json!("not_proved"), 0));
+    assert_eq!(value["lock"], "verified");
+    assert_eq!(value["tests"]["status"], "passed");
+    assert_eq!(
+        statuses(&value),
+        [
+            (
+                "aff.add".to_owned(),
+                "requires".to_owned(),
+                "run_time".to_owned()
+            ),
+            (
+                "aff.add".to_owned(),
+                "ensures".to_owned(),
+                "run_time".to_owned()
+            ),
+        ]
+    );
+    let output = cli(&fixture.root, &["check", ".", "--contract-verdict"]);
+    let text = stdout(&output);
+    assert!(text.starts_with("contract verdict: not_proved\n"), "{text}");
+    assert!(
+        text.contains("sampled, not proved: aff.add requires[0] src/core.spx:5 `left >= 0`"),
+        "{text}"
+    );
+
+    assert!(text.contains("2 sampled, not proved,"), "{text}");
+    assert_eq!(text.matches("\nsampled, not proved: ").count(), 2, "{text}");
+
+    // A drifted lock fails even though nothing else does.
+    fs::write(
+        fixture.root.join("src/tests.spx"),
+        TESTS.replace("add(19, 23) - 42", "add(1, 2) - 3"),
+    )
+    .unwrap();
+    let (value, code) = verdict(&fixture);
+    assert_eq!((value["verdict"].clone(), code), (json!("failed"), 1));
+    assert_eq!(value["lock"], "mismatch");
+}
+
+#[test]
+fn an_unevaluated_clause_is_incomplete_and_a_violated_one_is_a_counterexample() {
+    // No test calls it and its `requires` admits no sample.
+    let core = extended("idle", "requires value == 123456789");
+    let fixture = project("verdict-idle", &core, TESTS);
+    lock(&fixture);
+    let (value, code) = verdict(&fixture);
+    assert_eq!((value["verdict"].clone(), code), (json!("incomplete"), 1));
+    assert_eq!(value["counts"]["not_checked"], 1, "{value}");
+
+    let core = extended("wrong", "ensures result > 0");
+    let fixture = project("verdict-sampled", &core, TESTS);
+    lock(&fixture);
+    let (value, code) = verdict(&fixture);
+    assert_eq!(
+        (value["verdict"].clone(), code),
+        (json!("counterexample"), 1),
+        "{value}"
+    );
+    assert_eq!(value["counts"]["counterexample"], 1);
+
+    let tests = TESTS.replace("add(19, 23) - 42", "add(0 - 1, 1)");
+    let fixture = project("verdict-tested", CORE, &tests);
+    lock(&fixture);
+    let (value, code) = verdict(&fixture);
+    assert_eq!(
+        (value["verdict"].clone(), code),
+        (json!("counterexample"), 1),
+        "{value}"
+    );
+    assert_eq!(value["tests"]["status"], "failed");
+    assert_eq!(statuses(&value)[0].2, "counterexample");
+}
+
+#[test]
+fn a_project_without_contracts_has_nothing_to_prove() {
+    let core = CORE.replace(
+        "    requires left >= 0\n    ensures result == left + right\n",
+        "",
+    );
+    let fixture = project("verdict-empty", &core, TESTS);
+    lock(&fixture);
+    let (value, code) = verdict(&fixture);
+    assert_eq!((value["verdict"].clone(), code), (json!("no_contracts"), 0));
+}
+
+const BOUNDED: &str = r#"
+@id("aff.bounded")
+record Bounded {
+    @id("aff.bounded.value")
+    value: i64,
+}
+    requires value < 100
+
+@id("aff.make")
+fn make(value: i64) -> i64
+{
+    let item = Bounded { value: value };
+    item.value
+}
+"#;
+
+#[test]
+fn a_record_invariant_is_a_row_that_tests_can_hold_or_violate() {
+    // A record precedes the functions in canonical source.
+    let source = format!("{CORE}{BOUNDED}");
+    let parsed = semaprax::parse(&source, std::path::Path::new("core.spx")).unwrap();
+    let core = semaprax::format::canonical(&parsed);
+    let tests = |argument: &str| {
+        TESTS
+            .replace(
+                "from aff.core as add;\n",
+                "from aff.core as add;\nuse function @id(\"aff.make\") from aff.core as make;\n",
+            )
+            .replace(
+                "add(19, 23) - 42",
+                &format!("add(19, 23) - 42 + make({argument}) - {argument}"),
+            )
+    };
+    let invariant = |value: &Value| {
+        let rows = statuses(value);
+        rows.into_iter()
+            .find(|row| row.1 == "invariant")
+            .unwrap_or_else(|| panic!("{value}"))
+    };
+    let fixture = project("verdict-invariant", &core, &tests("3"));
+    lock(&fixture);
+    let (value, code) = verdict(&fixture);
+    assert_eq!(
+        (value["verdict"].clone(), code),
+        (json!("not_proved"), 0),
+        "{value}"
+    );
+    let row = invariant(&value);
+    assert_eq!(
+        (row.0.as_str(), row.2.as_str()),
+        ("aff.bounded#invariant", "run_time"),
+        "{value}"
+    );
+    let output = cli(&fixture.root, &["check", ".", "--contract-verdict"]);
+    assert!(
+        stdout(&output).contains("sampled, not proved: aff.bounded#invariant invariant[0]"),
+        "{}",
+        stdout(&output)
+    );
+
+    let fixture = project("verdict-invariant-violated", &core, &tests("200"));
+    lock(&fixture);
+    let (value, code) = verdict(&fixture);
+    assert_eq!(
+        (value["verdict"].clone(), code),
+        (json!("counterexample"), 1),
+        "{value}"
+    );
+    assert_eq!(invariant(&value).2, "counterexample", "{value}");
+
+    // No test builds the record.
+    let fixture = project("verdict-invariant-idle", &core, TESTS);
+    lock(&fixture);
+    let (value, code) = verdict(&fixture);
+    assert_eq!((value["verdict"].clone(), code), (json!("incomplete"), 1));
+    assert_eq!(invariant(&value).2, "not_checked", "{value}");
+}
+
+#[test]
+fn a_clause_that_holds_for_every_value_is_counted_apart_with_its_reasoning() {
+    let core = CORE.replace(
+        "    requires left >= 0\n    ensures result == left + right\n",
+        "    requires 1 < 2\n    requires left == left\n    requires left > 0 || left < 5\n    \
+         requires left >= 0\n    requires left + 1 > left || true\n",
+    );
+    let fixture = project("verdict-proved", &core, TESTS);
+    lock(&fixture);
+    let (value, code) = verdict(&fixture);
+    assert_eq!((value["verdict"].clone(), code), (json!("not_proved"), 0));
+    assert_eq!(value["counts"]["proved_statically"], 3, "{value}");
+    assert_eq!(value["counts"]["run_time"], 2, "{value}");
+    let reasoning: Vec<_> = value["clauses"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["reasoning"].clone())
+        .collect();
+    assert_eq!(
+        reasoning,
+        [
+            json!("constant"),
+            json!("identity"),
+            json!("interval"),
+            Value::Null,
+            Value::Null
+        ]
+    );
+}

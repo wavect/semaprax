@@ -1,0 +1,25 @@
+module bench.map_counting;
+
+@id("bench.count")
+fn count(rounds: i64) -> i64
+{
+    let mut counts = map_new(256usize);
+    let mut seed = 7;
+    for i in 0..rounds {
+        seed = (seed * 1103 + 12345) % 65536;
+        counts = map_add(counts, string_from_i64(seed % 200), 1);
+        0
+    }
+    let mut check = 0;
+    for i in 0usize..map_len(counts) {
+        check = (check * 31 + map_value_at(counts, i)) % 1000003;
+        0
+    }
+    check
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    count(2000000)
+}

@@ -1,0 +1,199 @@
+//! `println(text)`: parse-level spelling of one `stdout_write`.
+
+use crate::backend_tools::command_available;
+use std::path::Path;
+
+use semaprax::{format, graph, parse, verify};
+
+const PRINT: &str = r#"module test.println;
+
+permit { process.args.read, process.stdout.write }
+
+@id("print.show")
+fn show(text: string, view: borrow str) -> i64
+    uses { process.stdout.write }
+{
+    if string_len(text) == 0 {
+        println(view);
+    } else {
+        println(text);
+    }
+    string_len(text)
+}
+
+@id("main")
+fn main() -> i64
+    uses { process.stdout.write }
+{
+    let name = "é";
+    let view = string_as_str(name);
+    show("n=" + string_from_i64(4), view)
+}
+"#;
+
+fn program(source: &str) -> semaprax::ast::Program {
+    parse(source, Path::new("println.spx")).unwrap()
+}
+
+fn main_with(permits: &str, statements: &str) -> String {
+    format!("module test.p;\npermit {{ {permits} }}\n@id(\"main\")\nfn main() -> i64\n    uses {{ {permits} }}\n{{\n{statements}\n}}\n")
+}
+
+fn errors(source: &str) -> Vec<semaprax::diagnostic::Diagnostic> {
+    verify::verify(&program(source))
+        .into_iter()
+        .filter(|item| item.severity.is_error())
+        .collect()
+}
+
+#[test]
+fn println_is_the_explicit_write() {
+    let short = program(PRINT);
+    assert!(errors(PRINT).is_empty(), "{:?}", errors(PRINT));
+    let canonical = format::canonical(&short);
+    assert!(!canonical.contains("println("), "{canonical}");
+    for explicit in [
+        "string_concat(string_from_str(string_as_str(text)), \"\\n\")",
+        "string_concat(string_from_str(view), \"\\n\")",
+        "stdout_write(str_as_bytes(",
+        "uses { process.stdout.write }",
+    ] {
+        assert!(canonical.contains(explicit), "{explicit}\n{canonical}");
+    }
+    let explicit = program(&canonical);
+    assert_eq!(format::canonical(&explicit), canonical);
+    assert_eq!(
+        graph::to_json(&short).unwrap(),
+        graph::to_json(&explicit).unwrap()
+    );
+}
+
+/// A program that only prints adds `main`'s value; a command-line program
+/// exits with it.
+#[test]
+fn println_prints_the_same_bytes_on_the_interpreter_and_native_c() {
+    let run = |source: &str, native| {
+        let output = crate::probes::run_cli(source, "println", native);
+        (
+            output.status.code(),
+            String::from_utf8_lossy(&output.stdout).into_owned(),
+            String::from_utf8_lossy(&output.stderr).into_owned(),
+        )
+    };
+    let only_stdout = main_with(
+        "process.stdout.write",
+        "    println(\"n=\" + \"4\");\n    0",
+    );
+    for native in [false, true] {
+        if !native || command_available("clang") {
+            let (code, stdout, stderr) = run(&only_stdout, native);
+            assert_eq!((code, stdout.as_str()), (Some(0), "n=4\n0\n"), "{stderr}");
+            let (code, stdout, stderr) = run(PRINT, native);
+            assert_eq!((code, stdout.as_str()), (Some(3), "n=4\n"), "{stderr}");
+        }
+    }
+    let command = |statements: &str| {
+        main_with(
+            "process.args.read, process.stdout.write",
+            &format!("    let count = args_len();\n{statements}"),
+        )
+    };
+    for (statements, expected) in [
+        ("    println(\"literal é\");\n    0", "literal é\n"),
+        ("    println(str\"static\");\n    0", "static\n"),
+        ("    println(\"\");\n    0", "\n"),
+        ("    println(string_from_usize(count) + \"!\");\n    0", "0!\n"),
+        ("    println(string_format(\"id={}\", 3));\n    0", "id=3\n"),
+        ("    let text = \"kept\";\n    println(text);\n    string_len(text) - 4", "kept\n"),
+        ("    let mut out = \"\";\n    for i in 0..3 { out += string_from_i64(i); }\n    println(out);\n    0", "012\n"),
+        ("    let names: Vec<string> = vec_of<string>(\"a\", \"b\");\n    println(vec_str_at(names, 1usize));\n    0", "b\n"),
+        ("    let text = \"four\";\n    let written = println(text);\n    if written == 5usize { 0 } else { 1 }", "four\n"),
+    ] {
+        let source = command(statements);
+        for native in [false, true] {
+            if native && !command_available("clang") {
+                continue;
+            }
+            let (code, stdout, stderr) = run(&source, native);
+            assert_eq!(
+                (code, stdout.as_str()),
+                (Some(0), expected),
+                "native={native}\n{statements}\n{stderr}"
+            );
+        }
+    }
+}
+
+/// Core Wasm packages refuse the short form exactly as the explicit one.
+#[test]
+fn println_is_refused_by_core_wasm_like_the_explicit_write() {
+    let short = program(PRINT);
+    let explicit = program(&format::canonical(&short));
+    let code = |program| {
+        semaprax::wasm::emit_module(program)
+            .map(|_| ())
+            .unwrap_err()
+            .code
+    };
+    assert_eq!(code(&short), code(&explicit));
+}
+
+/// A file that prints may leave the output effect out (#3029): the parser
+/// writes it into `uses` and `permit`, extending a set that already exists,
+/// and canonical text shows it. Any other effect stays declared by hand.
+#[test]
+fn println_without_authority_gains_the_declared_lines() {
+    let bare =
+        "module test.p;\n@id(\"main\")\nfn main() -> i64\n{\n    println(\"hi\");\n    0\n}\n";
+    assert_eq!(errors(bare).len(), 0, "{:?}", errors(bare));
+    let written = format::canonical(&program(bare));
+    assert!(written.contains("permit { process.stdout.write }"), "{written}");
+    assert!(written.contains("    uses { process.stdout.write }\n"), "{written}");
+    assert_eq!(format::canonical(&program(&written)), written);
+    let other = main_with(
+        "process.args.read",
+        "    let count = args_len();\n    println(\"hi\");\n    0",
+    );
+    assert_eq!(errors(&other).len(), 0, "{:?}", errors(&other));
+    let written = format::canonical(&program(&other));
+    assert!(
+        written.contains("permit { process.args.read, process.stdout.write }")
+            && written.contains("uses { process.args.read, process.stdout.write }"),
+        "{written}"
+    );
+    let unread = "module test.p;\n@id(\"main\")\nfn main() -> i64\n{\n    let count = args_len();\n    println(\"hi\");\n    0\n}\n";
+    let found = errors(unread);
+    assert!(!found.is_empty(), "{unread}");
+    for refusal in &found {
+        assert_eq!(refusal.code, "SPX-E102", "{found:?}");
+        assert!(refusal.message.contains("`process.args.read`"), "{found:?}");
+    }
+}
+
+#[test]
+fn println_stays_closed_for_other_types_and_repeated_writes() {
+    for statements in [
+        "    let n = 4;\n    println(n);\n    0",
+        "    println();\n    0",
+        "    println(\"a\", \"b\");\n    0",
+    ] {
+        let found = errors(&main_with("process.stdout.write", statements));
+        assert_eq!(found[0].code, "SPX-T203", "{statements}: {found:?}");
+        let help = found[0].help.as_deref().unwrap();
+        assert!(help.contains("println(string_from_i64(n));"), "{help}");
+    }
+    // A program whose `main` prints may repeat (`printing_programs`); a file
+    // without such a `main` keeps one write per path.
+    let twice = "module test.p;\npermit { process.stdout.write }\n@id(\"p.two\")\nfn two() -> i64\n    uses { process.stdout.write }\n{\n    println(\"a\");\n    println(\"b\");\n    0\n}\n@id(\"main\")\nfn main() -> i64\n{\n    0\n}\n";
+    let found = errors(twice);
+    assert_eq!(found[0].code, "SPX-T269", "{found:?}");
+    let help = found[0].help.as_deref().unwrap();
+    assert!(help.contains("println(first + \"\\n\" + second)"), "{help}");
+}
+
+#[test]
+fn a_declared_println_keeps_its_meaning() {
+    let own = "module test.p;\n@id(\"println\")\nfn println(text: string) -> i64\n{\n    string_len(text)\n}\n@id(\"main\")\nfn main() -> i64\n{\n    println(\"abc\") - 3\n}\n";
+    assert!(errors(own).is_empty(), "{:?}", errors(own));
+    assert!(format::canonical(&program(own)).contains("println(\"abc\") - 3"));
+}

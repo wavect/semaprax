@@ -2,8 +2,8 @@
   "rows": [
     {
       "source": "src/hir/validation/lexical_exit.rs",
-      "current_length": 49690,
-      "current_sha256": "34000196b76eac82438e2df5a5fbd04cea79a6ec79a3dde87135373eef368c02",
+      "current_length": 49694,
+      "current_sha256": "b220ea30581de6d2c729daf9c691da84b2ac3b356a8f2f200c54e2d36f8424bb",
       "before_length": 48442,
       "before_sha256": "efd93bf8154b11c5399749f8592bae4ee73617448a12a62f488d0b158bd94302",
       "edits": [
@@ -32,56 +32,62 @@
           "before": ""
         },
         {
-          "start": 15111,
-          "end": 15156,
+          "start": 15023,
+          "end": 15115,
+          "after": "        \"module mixed; @id(\\\"main\\\") fn main()->i64 {match 0 {0=>{return 1;}, _=>2,} + 3}\";\n",
+          "before": "        \"module mixed; @id(\\\"main\\\") fn main()->i64 {match 0 {0=>{return 1;}, _=>2,}}\";\n"
+        },
+        {
+          "start": 15115,
+          "end": 15160,
           "after": "    pub(super) fn sources() -> Vec<String> {\n",
           "before": "    fn sources() -> Vec<String> {\n"
         },
         {
-          "start": 25134,
-          "end": 25164,
+          "start": 25138,
+          "end": 25168,
           "after": "    pub(super) fn run_public(\n",
           "before": "    fn run_public(\n"
         },
         {
-          "start": 25821,
-          "end": 27684,
+          "start": 25825,
+          "end": 27688,
           "after": "        // This corpus has only authored monomorphic functions: two full HIR\n        // validation passes, each with both original comparison receivers.\n        assert!(checked\n            .functions\n            .iter()\n            .all(|f| f.type_parameters.is_empty()));\n        assert!(checked.agents.is_empty() && checked.implementations.is_empty());\n        assert!(checked\n            .types\n            .iter()\n            .all(|ty| !matches!(ty.kind, crate::ast::TypeDeclarationKind::Class { .. })));\n        let receivers = checked.functions.len().checked_mul(4).unwrap();\n        let (((success, metrics), refused, paid, receipt), _, _) =\n            crate::cleanup_plan::with_financed_validation_test_oracles(receivers, || {\n                let observed = crate::bounded_output::with_limit_usage_refusal(limit, || {\n                    assert!(crate::bounded_output::set_active_floor(floor));\n                    let measured = crate::test_allocation_observer::measure_with_capacity(\n                        1 << 16,\n                        || {\n                            phase.set(\"hir::resolve\");\n                            let resolved = match crate::hir::resolve(checked) {\n                                Ok(resolved) => resolved,\n                                Err(errors) => {\n                                    for error in &errors {\n                                        writeln!(&mut diagnostic_report, \"OPT904_DIAGNOSTIC phase=hir::resolve code={:?} severity={:?} message={:?} path={:?} span={:?} help={:?}\", error.code, error.severity, error.message, error.path, error.span, error.help).unwrap();\n                                    }\n                                    assert!(errors.iter().all(|error| error.code == \"SPX-H006\"));\n                                    drop(errors);\n                                    return false;\n",
           "before": "        let ((success, metrics), refused, paid, receipt) =\n            crate::bounded_output::with_limit_usage_refusal(limit, || {\n                assert!(crate::bounded_output::set_active_floor(floor));\n                let measured = crate::test_allocation_observer::measure_with_capacity(\n                    1 << 16,\n                    || {\n                        phase.set(\"hir::resolve\");\n                        let resolved = match crate::hir::resolve(checked) {\n                            Ok(resolved) => resolved,\n                            Err(errors) => {\n                                for error in &errors {\n                                    writeln!(&mut diagnostic_report, \"OPT904_DIAGNOSTIC phase=hir::resolve code={:?} severity={:?} message={:?} path={:?} span={:?} help={:?}\", error.code, error.severity, error.message, error.path, error.span, error.help).unwrap();\n"
         },
         {
-          "start": 27718,
-          "end": 28276,
+          "start": 27722,
+          "end": 28280,
           "after": "                            };\n                            phase.set(\"second hir::validate\");\n                            let outcome = crate::hir::validate(&resolved);\n                            if let Err(error) = &outcome {\n                                writeln!(&mut diagnostic_report, \"OPT904_DIAGNOSTIC phase=hir::validate code={:?} severity={:?} message={:?} path={:?} span={:?} help={:?}\", error.code, error.severity, error.message, error.path, error.span, error.help).unwrap();\n                                assert_eq!(error.code, \"SPX-H006\");\n",
           "before": "                                assert!(errors.iter().all(|error| error.code == \"SPX-H006\"));\n                                drop(errors);\n                                return false;\n"
         },
         {
-          "start": 28306,
-          "end": 29447,
+          "start": 28310,
+          "end": 29451,
           "after": "                            let success = outcome.is_ok();\n                            if success {\n                                phase.set(\"both full passes completed\");\n                            }\n                            drop(outcome);\n                            drop(resolved);\n                            success\n                        },\n                    );\n                    let ledger =\n                        crate::bounded_output::classifier_string::ClassifierLedger::capture();\n                    let first = ledger.first_refusal();\n                    let remaining = crate::bounded_output::active_remaining();\n                    if first.is_some() {\n                        assert!(scope_checkpoint::charge::reserve(Some(0)).is_err());\n                        assert_eq!(ledger.first_refusal(), first);\n                        assert_eq!(crate::bounded_output::active_remaining(), remaining);\n                    }\n                    crate::bounded_output::clear_active_floor();\n                    measured\n                });\n                let success = (observed.0).0;\n                (observed, success)\n",
           "before": "                        };\n                        phase.set(\"second hir::validate\");\n                        let outcome = crate::hir::validate(&resolved);\n                        if let Err(error) = &outcome {\n                            writeln!(&mut diagnostic_report, \"OPT904_DIAGNOSTIC phase=hir::validate code={:?} severity={:?} message={:?} path={:?} span={:?} help={:?}\", error.code, error.severity, error.message, error.path, error.span, error.help).unwrap();\n                            assert_eq!(error.code, \"SPX-H006\");\n                        }\n                        let success = outcome.is_ok();\n                        if success {\n                            phase.set(\"both full passes completed\");\n                        }\n                        drop(outcome);\n                        drop(resolved);\n                        success\n                    },\n                );\n                let ledger = crate::bounded_output::classifier_string::ClassifierLedger::capture();\n                let first = ledger.first_refusal();\n                let remaining = crate::bounded_output::active_remaining();\n                if first.is_some() {\n                    assert!(scope_checkpoint::charge::reserve(Some(0)).is_err());\n                    assert_eq!(ledger.first_refusal(), first);\n                    assert_eq!(crate::bounded_output::active_remaining(), remaining);\n                }\n                crate::bounded_output::clear_active_floor();\n                measured\n"
         },
         {
-          "start": 34444,
-          "end": 34501,
+          "start": 34448,
+          "end": 34505,
           "after": "                .checked_mul(lexical_join::LEXICAL_JOIN)\n",
           "before": "                .checked_mul(WITNESS_JOIN)\n"
         },
         {
-          "start": 40883,
-          "end": 40911,
+          "start": 40887,
+          "end": 40915,
           "after": "            body.push('1');\n",
           "before": "            body.push_str(\"1\");\n"
         },
         {
-          "start": 41920,
-          "end": 41977,
+          "start": 41924,
+          "end": 41981,
           "after": "                .checked_mul(lexical_join::LEXICAL_JOIN)\n",
           "before": "                .checked_mul(WITNESS_JOIN)\n"
         },
         {
-          "start": 49596,
-          "end": 49690,
+          "start": 49600,
+          "end": 49694,
           "after": "\n#[cfg(test)]\n#[path = \"lexical_exit/arm_context_tests.rs\"]\npub(super) mod arm_context_tests;\n",
           "before": ""
         }

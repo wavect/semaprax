@@ -27,7 +27,7 @@ pub fn run(path: &Path, funding: RuntimeAccount) -> Result<Interpretation, Vec<D
     std::thread::scope(|scope| {
         std::thread::Builder::new()
             .name("semaprax-interpret-partition".into())
-            .stack_size(super::EVALUATION_STACK_BYTES)
+            .stack_size(super::evaluation_stack_bytes())
             .spawn_scoped(scope, || run_on_current_thread(path, funding))
             .map_err(|error| {
                 vec![super::guard_error(&format!(
@@ -123,6 +123,7 @@ fn run_on_current_thread(
     Ok(Interpretation {
         envelope: report.to_string(),
         returned,
+        failure: None,
     })
 }
 

@@ -8,6 +8,8 @@ mod block_work;
 mod factored;
 #[path = "replay_tests/lexical_boundary.rs"]
 mod lexical_boundary;
+#[path = "replay_tests/scope_leaves.rs"]
+mod scope_leaves;
 #[path = "replay_tests/transition_mutations.rs"]
 mod transition_mutations;
 const SOURCE: &str = r#"module test.replay_paths;

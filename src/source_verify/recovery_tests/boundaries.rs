@@ -231,7 +231,7 @@ fn unchanged_recursive_receiver_keeps_its_original_scalar_verdicts() {
         "let ignored = { let ended = missing; 0 }; ended",
         "let bad = -true; bad",
         "let bad = !1; bad",
-        "let bad = \"a\" + \"b\"; bad",
+        "let bad = \"a\" - \"b\"; bad",
         "let held = 1; let held = missing; held",
     ] {
         let source = source(body);

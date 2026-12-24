@@ -18,7 +18,7 @@ fn parsed(source: &str, path: &str) -> crate::ast::Program {
 
 fn resolver(program: &crate::ast::Program) -> Resolver<'_, '_> {
     Resolver {
-        function_cells: std::borrow::Cow::Owned(crate::source_verify::function_cells(program)),
+        function_cells: crate::source_verify::function_cells(program).into(),
         program,
         byte_helpers: crate::loop_calls::byte_writer::SourceIndex::new(program),
         declarations: DeclarationIndex::from_verified(program).expect("declarations index"),
@@ -201,11 +201,17 @@ fn generic_type_arguments_are_limited_to_copy_scalars_and_the_owned_byte_prelude
         vec![crate::ast::Type::Bytes, crate::ast::Type::Bytes]
     ))
     .is_ok());
+    assert!(resolve(named("Option", vec![crate::ast::Type::String])).is_ok());
+    assert!(resolve(named(
+        "Result",
+        vec![crate::ast::Type::I64, crate::ast::Type::String]
+    ))
+    .is_ok());
 
     // Anything else leaves the admitted profile.
     for rejected in [
         named("Option", vec![crate::ast::Type::Usize]),
-        named("Option", vec![crate::ast::Type::String]),
+        named("Option", vec![crate::ast::Type::Str]),
         // Arity is checked in the same place: `Option` takes exactly one.
         named("Option", Vec::new()),
         named("Option", vec![crate::ast::Type::I64, crate::ast::Type::I64]),

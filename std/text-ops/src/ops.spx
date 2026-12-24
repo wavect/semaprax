@@ -1,0 +1,363 @@
+module std.text.ops;
+
+// Every owned result is built from whole UTF-8 slices joined by halving the
+// input. No function allocates a byte buffer, so all of them stay callable
+// from a consumer's loop.
+@id("std.text.ops.internal-matches-at")
+fn matches_at(value: borrow Slice<u8>, needle: borrow Slice<u8>, at: usize) -> bool
+{
+    let length = byte_len(value);
+    let size = byte_len(needle);
+    let mut matched = at <= length && size <= length - at;
+    let mut index = 0usize;
+    while matched && index < size {
+        let left = match byte_get(value, at + index) { Option::Some { value: found } => found, Option::None {} => 0u8, };
+        let right = match byte_get(needle, index) { Option::Some { value: found } => found, Option::None {} => 1u8, };
+        matched = left == right;
+        index = index + 1usize;
+        0
+    }
+    matched
+}
+
+// True when `value` ends with the bytes of `suffix`. Every text ends with "".
+@id("std.text.ops.ends_with")
+fn ends_with(value: borrow str, suffix: borrow str) -> bool
+{
+    let bytes = str_as_bytes(value);
+    let tail = str_as_bytes(suffix);
+    let length = byte_len(bytes);
+    let size = byte_len(tail);
+    if size <= length { matches_at(bytes, tail, length - size) } else { false }
+}
+
+// Byte offset of the first match at or after `from`, or the byte length.
+@id("std.text.ops.internal-next-match")
+fn next_match(value: borrow Slice<u8>, needle: borrow Slice<u8>, from: usize) -> usize
+    requires byte_len(needle) > 0usize
+{
+    let length = byte_len(value);
+    let mut index = from;
+    let mut found = length;
+    while found == length && index < length {
+        let hit = matches_at(value, needle, index);
+        found = if hit { index } else { length };
+        index = index + 1usize;
+        0
+    }
+    found
+}
+
+// Non-overlapping occurrences of `needle`, scanning left to right:
+// "aaaa" holds "aa" twice. An empty needle is a precondition failure.
+@id("std.text.ops.count")
+fn count(value: borrow str, needle: borrow str) -> i64
+    requires str_len_bytes(needle) > 0
+{
+    let bytes = str_as_bytes(value);
+    let pattern = str_as_bytes(needle);
+    let length = byte_len(bytes);
+    let size = byte_len(pattern);
+    let mut at = next_match(bytes, pattern, 0usize);
+    let mut hits = 0;
+    while at < length {
+        hits = hits + 1;
+        at = next_match(bytes, pattern, at + size);
+        0
+    }
+    hits
+}
+
+// The text of a slice that starts and ends on UTF-8 boundaries.
+@id("std.text.ops.internal-copy")
+fn copy(value: borrow Slice<u8>) -> string
+{
+    string_from_utf8(value)
+}
+
+@id("std.text.ops.internal-continues")
+fn continues(value: borrow Slice<u8>, at: usize) -> bool
+{
+    match byte_get(value, at) { Option::Some { value: byte } => byte >= 128u8 && byte < 192u8, Option::None {} => false, }
+}
+
+// The split point of a range: the first greedy token boundary at or after its
+// middle, so halving never cuts a match or a UTF-8 scalar.
+@id("std.text.ops.internal-replace-cut")
+fn replace_cut(value: borrow Slice<u8>, needle: borrow Slice<u8>, first: usize) -> usize
+{
+    let length = byte_len(value);
+    let size = byte_len(needle);
+    let middle = length / 2usize;
+    let mut at = 0usize;
+    while at < middle {
+        let hit = matches_at(value, needle, at);
+        at = if hit { at + size } else { at + 1usize };
+        0
+    }
+    let mut inside = at < length && continues(value, at);
+    while inside {
+        at = at + 1usize;
+        inside = at < length && continues(value, at);
+        0
+    }
+    if at < length { at } else { if first > 0usize { first } else { size } }
+}
+
+@id("std.text.ops.internal-replace-range")
+fn replace_range(value: borrow Slice<u8>, needle: borrow Slice<u8>, insert: borrow Slice<u8>) -> string
+    requires byte_len(needle) > 0usize
+{
+    let length = byte_len(value);
+    let first = next_match(value, needle, 0usize);
+    if first == length { copy(value) } else { if first == 0usize && byte_len(needle) == length { copy(insert) } else { let cut = replace_cut(value, needle, first); let head = byte_range(value, 0usize, cut); let tail = byte_range(value, cut, length); string_concat(replace_range(head, needle, insert), replace_range(tail, needle, insert)) } }
+}
+
+// Replace each occurrence that `count` counts. The replacement is never
+// rescanned. An empty needle is a precondition failure. Worst-case time is
+// O(n * m * log n) for a text of n bytes and a needle of m bytes.
+@id("std.text.ops.replace_all")
+fn replace_all(value: borrow str, needle: borrow str, replacement: borrow str) -> string
+    requires str_len_bytes(needle) > 0
+{
+    let bytes = str_as_bytes(value);
+    let pattern = str_as_bytes(needle);
+    let insert = str_as_bytes(replacement);
+    replace_range(bytes, pattern, insert)
+}
+
+// True when a byte lies in `low..=low + 25`, one ASCII letter case.
+@id("std.text.ops.internal-has-case")
+fn has_case(value: borrow Slice<u8>, low: u8) -> bool
+{
+    let length = byte_len(value);
+    let mut index = 0usize;
+    let mut found = false;
+    while !found && index < length {
+        found = match byte_get(value, index) { Option::Some { value: byte } => byte >= low && byte <= low + 25u8, Option::None {} => false, };
+        index = index + 1usize;
+        0
+    }
+    found
+}
+
+// Replace each letter of the case starting at `low` with the same position of
+// `letters`, the 26 letters of the other case.
+@id("std.text.ops.internal-map-case")
+fn map_case(value: borrow Slice<u8>, letters: borrow Slice<u8>, low: u8) -> string
+{
+    let length = byte_len(value);
+    let changes = has_case(value, low);
+    if !changes { copy(value) } else { if length == 1usize { let at = match byte_get(value, 0usize) { Option::Some { value: byte } => usize_from_i64(i64_from_u8(byte) - i64_from_u8(low)), Option::None {} => 0usize, }; let letter = byte_range(letters, at, at + 1usize); copy(letter) } else { let mut cut = length / 2usize; let mut inside = continues(value, cut); while inside { cut = cut - 1usize; inside = cut > 0usize && continues(value, cut); 0 } let mut forward = cut == 0usize; cut = if forward { 1usize } else { cut }; while forward { forward = cut < length && continues(value, cut); cut = if forward { cut + 1usize } else { cut }; 0 } let head = byte_range(value, 0usize, cut); let tail = byte_range(value, cut, length); string_concat(map_case(head, letters, low), map_case(tail, letters, low)) } }
+}
+
+// Map only the ASCII letters A-Z to a-z. All other UTF-8 is unchanged.
+@id("std.text.ops.to_ascii_lower")
+fn to_ascii_lower(value: borrow str) -> string
+{
+    let bytes = str_as_bytes(value);
+    let alphabet = str"abcdefghijklmnopqrstuvwxyz";
+    let letters = str_as_bytes(alphabet);
+    map_case(bytes, letters, 65u8)
+}
+
+// Map only the ASCII letters a-z to A-Z. All other UTF-8 is unchanged.
+@id("std.text.ops.to_ascii_upper")
+fn to_ascii_upper(value: borrow str) -> string
+{
+    let bytes = str_as_bytes(value);
+    let alphabet = str"ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    let letters = str_as_bytes(alphabet);
+    map_case(bytes, letters, 97u8)
+}
+
+@id("std.text.ops.internal-repeat-bytes")
+fn repeat_bytes(value: borrow Slice<u8>, times: i64) -> string
+{
+    if times == 0 { "" } else { if times == 1 { copy(value) } else { let half = times / 2; string_concat(repeat_bytes(value, half), repeat_bytes(value, times - half)) } }
+}
+
+// `value` written `times` times. The result is at most 65,536 bytes; a
+// negative count or a larger result is a precondition failure. Repeating ""
+// gives "" for any count.
+@id("std.text.ops.repeat")
+fn repeat(value: borrow str, times: i64) -> string
+    requires times >= 0
+    requires str_len_bytes(value) == 0 || times <= 65536 / str_len_bytes(value)
+{
+    let bytes = str_as_bytes(value);
+    let size = byte_len(bytes);
+    let count = if size == 0usize { 0 } else { times };
+    repeat_bytes(bytes, count)
+}
+
+// Unicode scalar count of a UTF-8 view: every byte that is not a continuation.
+@id("std.text.ops.internal-scalar-count")
+fn scalar_count(value: borrow Slice<u8>) -> i64
+{
+    let length = byte_len(value);
+    let mut index = 0usize;
+    let mut scalars = 0;
+    while index < length {
+        let inside = continues(value, index);
+        scalars = if inside { scalars } else { scalars + 1 };
+        index = index + 1usize;
+        0
+    }
+    scalars
+}
+
+@id("std.text.ops.internal-padding")
+fn padding(value: borrow str, width: i64, fill: borrow str) -> string
+{
+    let bytes = str_as_bytes(value);
+    let filler = str_as_bytes(fill);
+    let scalars = scalar_count(bytes);
+    let missing = if width > scalars { width - scalars } else { 0 };
+    repeat_bytes(filler, missing)
+}
+
+// Prepend `fill` until `value` holds `width` Unicode scalar values. A text
+// already that wide is returned unchanged. `fill` is one ASCII character and
+// `width` is 0..=65,536; anything else is a precondition failure.
+@id("std.text.ops.pad_start")
+fn pad_start(value: borrow str, width: i64, fill: borrow str) -> string
+    requires width >= 0 && width <= 65536 && str_len_bytes(fill) == 1
+{
+    let added = padding(value, width, fill);
+    let kept = copy(str_as_bytes(value));
+    string_concat(added, kept)
+}
+
+// Append `fill` until `value` holds `width` Unicode scalar values, with the
+// preconditions of `pad_start`.
+@id("std.text.ops.pad_end")
+fn pad_end(value: borrow str, width: i64, fill: borrow str) -> string
+    requires width >= 0 && width <= 65536 && str_len_bytes(fill) == 1
+{
+    let kept = copy(str_as_bytes(value));
+    let added = padding(value, width, fill);
+    string_concat(kept, added)
+}
+
+@id("std.text.ops.internal-is-space")
+fn is_space(byte: u8) -> bool
+{
+    byte == 32u8 || byte >= 9u8 && byte <= 13u8
+}
+
+@id("std.text.ops.internal-copy-range")
+fn copy_range(value: borrow Slice<u8>, start: usize, end: usize) -> string
+    requires start <= end && end <= byte_len(value)
+{
+    let view = byte_range(value, start, end);
+    copy(view)
+}
+
+// Drop leading ASCII whitespace: space, tab, line feed, vertical tab, form
+// feed and carriage return. Other Unicode spaces are kept.
+@id("std.text.ops.trim_start")
+fn trim_start(value: borrow str) -> string
+{
+    let source = str_as_bytes(value);
+    let length = byte_len(source);
+    let mut start = 0usize;
+    let mut leading = true;
+    while leading && start < length {
+        let byte = match byte_get(source, start) { Option::Some { value: found } => found, Option::None {} => 0u8, };
+        leading = is_space(byte);
+        start = if leading { start + 1usize } else { start };
+        0
+    }
+    copy_range(source, start, length)
+}
+
+// Drop trailing ASCII whitespace, as `trim_start` defines it.
+@id("std.text.ops.trim_end")
+fn trim_end(value: borrow str) -> string
+{
+    let source = str_as_bytes(value);
+    let length = byte_len(source);
+    let mut end = length;
+    let mut trailing = true;
+    while trailing && end > 0usize {
+        let byte = match byte_get(source, end - 1usize) { Option::Some { value: found } => found, Option::None {} => 0u8, };
+        trailing = is_space(byte);
+        end = if trailing { end - 1usize } else { end };
+        0
+    }
+    copy_range(source, 0usize, end)
+}
+
+// Number of fields `separator` splits `value` into: its `count` plus one, so
+// "" has one empty field and "a," has two. An empty separator is a
+// precondition failure.
+@id("std.text.ops.field_count")
+fn field_count(value: borrow str, separator: borrow str) -> i64
+    requires str_len_bytes(separator) > 0
+{
+    count(value, separator) + 1
+}
+
+// The field at zero-based `index`, without its separators. An index outside
+// 0..field_count is a precondition failure. Each call scans from the start;
+// use `split` to visit every field.
+@id("std.text.ops.field")
+fn field(value: borrow str, separator: borrow str, index: i64) -> string
+    requires str_len_bytes(separator) > 0
+    requires index >= 0 && index < field_count(value, separator)
+{
+    let bytes = str_as_bytes(value);
+    let pattern = str_as_bytes(separator);
+    let size = byte_len(pattern);
+    let mut start = 0usize;
+    let mut seen = 0;
+    while seen < index {
+        start = next_match(bytes, pattern, start) + size;
+        seen = seen + 1;
+        0
+    }
+    let end = next_match(bytes, pattern, start);
+    copy_range(bytes, start, end)
+}
+
+// Every field in order, at most 8,192 of them (the vector capacity). A text
+// with more fields, or an empty separator, is a precondition failure.
+@id("std.text.ops.split")
+fn split(value: borrow str, separator: borrow str) -> Vec<string>
+    requires str_len_bytes(separator) > 0
+    requires field_count(value, separator) <= 8192
+{
+    let bytes = str_as_bytes(value);
+    let pattern = str_as_bytes(separator);
+    let length = byte_len(bytes);
+    let size = byte_len(pattern);
+    let total = usize_from_i64(field_count(value, separator));
+    let mut fields = vec_with_capacity<string>(total);
+    let mut start = 0usize;
+    let mut made = 0usize;
+    while made < total {
+        let end = next_match(bytes, pattern, start);
+        fields = vec_push<string>(fields, copy_range(bytes, start, end));
+        start = if end < length { end + size } else { length };
+        made = made + 1usize;
+        0
+    }
+    fields
+}
+
+@id("std.text.ops.internal-join-range")
+fn join_range(parts: borrow Vec<string>, between: borrow Slice<u8>, start: usize, end: usize) -> string
+    requires start < end
+{
+    if end - start == 1usize { let part = str_as_bytes(vec_str_at(parts, start)); copy(part) } else { let middle = start + (end - start) / 2usize; let head = string_concat(join_range(parts, between, start, middle), copy(between)); string_concat(head, join_range(parts, between, middle, end)) }
+}
+
+// The parts with `separator` between neighbours. No parts give "".
+@id("std.text.ops.join")
+fn join(parts: borrow Vec<string>, separator: borrow str) -> string
+{
+    let between = str_as_bytes(separator);
+    let length = vec_len<string>(parts);
+    if length == 0usize { "" } else { join_range(parts, between, 0usize, length) }
+}

@@ -30,7 +30,7 @@ const NDJSON_USAGE: &str = concat!(
     "```\nGuide: docs/BOUNDED-NDJSON-FRAMING-V1.md\n",
 );
 
-pub(super) fn library_help(query: Option<&str>) -> Result<String, String> {
+pub(crate) fn library_help(query: Option<&str>) -> Result<String, String> {
     match query {
         None => Ok(library_index()),
         Some("all") => Ok(LIBRARY_CATALOG.to_owned()),
@@ -54,17 +54,13 @@ pub(super) fn library_index() -> String {
             .expect("generated standard-library module must have an identity");
         writeln!(output, "  {id}").expect("writing to a string cannot fail");
     }
-    writeln!(
-        output,
-        "\nExact lookup: semaprax help library <module|name|stable-id>"
-    )
-    .expect("writing to a string cannot fail");
-    writeln!(output, "Full catalog: semaprax help library all")
+    writeln!(output, "\nsemaprax help library <module|name|stable-id>")
         .expect("writing to a string cannot fail");
+    writeln!(output, "semaprax help library all").expect("writing to a string cannot fail");
     output
 }
 
-pub(super) fn library_entry(query: &str) -> Result<String, String> {
+pub(crate) fn library_entry(query: &str) -> Result<String, String> {
     let catalog: serde_json::Value =
         serde_json::from_str(LIBRARY_INDEX).expect("generated standard-library JSON must parse");
     let modules = catalog["modules"]

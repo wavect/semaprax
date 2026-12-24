@@ -1,0 +1,110 @@
+# Owned Prelude Strings v1
+
+Status: implemented with focused local source, graph, interpreter, native C11
+and Core Wasm evidence; no hosted run and no public ABI.
+
+Audience: language users, agent authors, and compiler contributors.
+
+A function can return an error message, or text that may be absent:
+
+```semaprax
+module example.parse;
+
+@id("example.parse")
+fn parse_positive(value: i64) -> Result<i64, string>
+{
+    if value > 0 { Ok(value) } else { Err(string_concat("bad ", string_from_i64(value))) }
+}
+
+@id("example.double")
+fn double(value: i64) -> Result<i64, string>
+{
+    let checked = parse_positive(value)?;
+    Ok(checked * 2)
+}
+
+@id("example.describe")
+fn describe(value: i64) -> string
+{
+    match own double(value) { Ok(number) => string_from_i64(number), Err(message) => message, }
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    string_len(describe(0))
+}
+```
+
+## Admitted types
+
+- `Option<string>`
+- `Result<string, string>`
+- `Result<T, string>` and `Result<string, T>`, where `T` is `i64`, `i32`, `u8`,
+  `usize`, `char`, `f32`, `f64` or `bool`
+
+The list is closed. These are the compiler-owned `Option` and `Result`; no
+other generic type gains a `string` argument.
+
+## What they can do
+
+- Construct them, also with [short constructors](PRELUDE-SHORTHAND-V1.md), bind
+  them with `let`, and return them from functions.
+- Pass them as `own` or `borrow` parameters. A parameter without a mode is
+  refused with `SPX-T263`.
+- A plain `match` or `if let` over a value that the file declares as owned is
+  [`match own`](PATTERN-SUGAR-V1.md#rules).
+- `match own` consumes the value and moves the payload into the arm. The arm may
+  use it, ignore it, or return it. All arms yield one Copy scalar type, `string`,
+  or one admitted type from the list above.
+- `match borrow` reads a named value and keeps it alive. Its arms yield a Copy
+  scalar.
+- Postfix `?` accepts an admitted `Result` in a function that returns an
+  admitted `Result` with the same error type. The success type may change only
+  when the error is `string`. No other owned value may be live across `?`
+  (`SPX-T218`).
+- An unused value is dropped at the end of its scope.
+
+## Cleanup
+
+These types use the conditional-case cleanup of
+[Generic Owned Result v1](GENERIC-OWNED-RESULT-V1.md) and the `core.string.drop`
+lifecycle of [Owned String Variants v1](OWNED-STRING-VARIANTS-V1.md). A `string`
+payload has one owner. Construction, binding, matching, propagation and return
+move it; scope exit, a failed argument, a failed arm and a failed postcondition
+release it once. The plan replay derives the same facts without reading the
+builder's classifier.
+
+## Outside this profile
+
+| Shape | Refusal |
+| --- | --- |
+| Records, nested `Option`/`Result` or `Bytes` beside `string` as an argument | `SPX-T223`, `SPX-T268` |
+| Generic functions over `Result<T, string>` | `SPX-T224` |
+| Fields of records, classes and variants | `SPX-T223`, `SPX-T234`, `SPX-T215` |
+| `Vec`, `Box` and map elements | the collection's own code |
+| Construction, calls and matches inside loop bodies | `SPX-T252` |
+| Replacing a `let mut` value | `SPX-U105` |
+| `_` arms and guards in `match own` or `match borrow` | `SPX-O117`, `SPX-T254` |
+| `?` on `Option<string>` | `SPX-T218` |
+| Consuming a value in only one branch of an `if` or `match` | `SPX-H006` |
+| Signatures of Project functions | `SPX-G172`, `SPX-G174` |
+
+For another payload, declare a variant with one case per outcome.
+
+## Engines
+
+The interpreter, native C11, the default Web package and
+`--profile text-toolkit-v1` run every admitted shape. The older String profiles
+(`internal-strings-v1`, `string-replacement-v1`, `general-loop-match-v1`) keep
+their closed scope and refuse these types with `SPX-W111`. Layouts are internal
+and may change.
+
+## Evidence
+
+`cargo test --locked -p semaprax --test language -- owned_prelude_strings` runs
+one program on all four routes, including failures in an arm, an argument and a
+postcondition. The native probe aborts on a second or foreign free and requires
+zero live allocations after each call at `-O0` and `-O2`. The Web ledger must be
+empty after each of 32 entries, and the text toolkit arena must settle after
+each call.

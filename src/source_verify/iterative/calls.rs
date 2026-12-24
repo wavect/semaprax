@@ -2,7 +2,7 @@
 //! the ownership transfers at each call boundary.
 
 use crate::ast::{Expr, Function, ImportResult, ParamMode, Type};
-use crate::diagnostic::Diagnostic;
+use crate::diagnostic::{Diagnostic, RelatedLocation};
 use crate::source_verify::arguments::{
     check_argument_ownership, release_borrowed_bytes_call_loans,
 };
@@ -20,6 +20,12 @@ use crate::source_verify::IterativeVerifier;
 mod calls_before_components;
 #[cfg(test)]
 mod calls_before_extended;
+
+/// The authored declaration of the parameter an argument was checked against.
+fn parameter_site(function: &Function, index: usize) -> RelatedLocation {
+    let param = &function.params[index];
+    RelatedLocation::declared(&param.name, param.span).owned_by(&function.stable_id)
+}
 
 impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
     #[allow(clippy::too_many_arguments)]
@@ -71,7 +77,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                                 crate::literal_format::accepts_ast_type,
                             )
                         {
-                            self.diagnostics.push(error(self.program, "SPX-T205", format!("string_format value {} must be i64, u8, usize, bool, or own string", index - 1), argument.span));
+                            self.diagnostics.push(error(self.program, "SPX-T205", format!("string_format value {} must be i64, u8, usize, bool, or own string", index - 1), argument.span).with_help(hints::FORMAT_VALUE_HELP));
                         }
                         let parameter = crate::ast::Param {
                             name: format!("value{}", index - 1),
@@ -162,18 +168,26 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                             && actual.ty != param.ty
                             && !self.recovery.explains(argument, &param.ty)
                     }) {
-                        self.diagnostics.push(hints::with_optional_help(
-                            error(
-                                self.program,
-                                "SPX-T205",
-                                format!(
-                                    "argument `{}` to `{name}` expects {}, received {}",
-                                    param.name,
-                                    type_name(self.program, self.types, &param.ty),
-                                    type_name(self.program, self.types, &actual.ty)
-                                ),
-                                argument.span,
+                        let mut diagnostic = error(
+                            self.program,
+                            "SPX-T205",
+                            format!(
+                                "argument `{}` to `{name}` expects {}, received {}",
+                                param.name,
+                                type_name(self.program, self.types, &param.ty),
+                                type_name(self.program, self.types, &actual.ty)
                             ),
+                            argument.span,
+                        );
+                        if let Some(function) = specialized
+                            .as_ref()
+                            .and_then(VerifierFunctionSignature::source_function)
+                        {
+                            diagnostic =
+                                diagnostic.with_related(parameter_site(function.payload(), index));
+                        }
+                        self.diagnostics.push(hints::with_optional_help(
+                            diagnostic,
                             hints::argument_view_help(name, &param.ty, &actual.ty),
                         ));
                     }
@@ -432,13 +446,17 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
             return Ok(());
         };
         if !class_arguments.is_empty() {
-            self.diagnostics.push(error(
-                self.program,
-                "SPX-T203",
-                format!(
-                    "method `{method}` on generic class `{class_name}` is not supported in this slice"
+            let vector = class_name == "Vec";
+            self.diagnostics.push(hints::with_optional_help(
+                error(
+                    self.program,
+                    "SPX-T203",
+                    format!(
+                        "method `{method}` on generic class `{class_name}` is not supported in this slice"
+                    ),
+                    expression.span,
                 ),
-                expression.span,
+                hints::method_receiver_help(&receiver_value.ty, method).filter(|_| vector),
             ));
             self.values.push(None);
             return Ok(());
@@ -593,7 +611,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                     && actual.ty != param.ty
                     && !self.recovery.explains(argument, &param.ty)
             }) {
-                self.diagnostics.push(error(
+                let diagnostic = error(
                     self.program,
                     "SPX-T205",
                     format!(
@@ -604,7 +622,9 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                         actual.as_ref().expect("type checked above").ty
                     ),
                     argument.span,
-                ));
+                );
+                self.diagnostics
+                    .push(diagnostic.with_related(parameter_site(method, index + 1)));
             }
             check_argument_ownership(
                 self.program,
@@ -695,12 +715,15 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
         if self.scopes[scope].bindings.values().any(|binding| {
             binding.availability != Availability::Moved && self.types.needs_drop(&binding.ty)
         }) {
-            self.diagnostics.push(error(
-                self.program,
-                "SPX-T218",
-                "`?` with a live resource binding is not supported yet",
-                expression.span,
-            ));
+            self.diagnostics.push(
+                error(
+                    self.program,
+                    "SPX-T218",
+                    "`?` with a live resource binding is not supported yet",
+                    expression.span,
+                )
+                .with_help(hints::LIVE_OWNER_TRY_HELP),
+            );
         }
         if let Some((ok, error_ty)) = ordinary_result_arguments(&operand_value.ty) {
             let Some((_residual_ok_ty, residual_error_ty)) =
@@ -728,14 +751,14 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
             }
             let exact_owned = exact_owned_result;
             if !exact_owned
-                && (!matches!(ok, Type::I64 | Type::Bool)
-                    || !matches!(error_ty, Type::I64 | Type::Bool)
-                    || !matches!(residual_error_ty, Type::I64 | Type::Bool))
+                && (!crate::source_verify::is_scalar_source_type(ok)
+                    || !crate::source_verify::is_scalar_source_type(error_ty)
+                    || !crate::source_verify::is_scalar_source_type(residual_error_ty))
             {
                 self.diagnostics.push(error(
                     self.program,
                     "SPX-T218",
-                    "Result `?` accepts only direct `i64` or `bool` success and error payloads",
+                    "Result `?` accepts only direct Copy scalar success and error payloads",
                     expression.span,
                 ));
             }
@@ -751,13 +774,13 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                     format!("function `{}` must return the ordinary compiler-owned Option to propagate an Option with `?`", self.current.name()),
                     expression.span,
                 ));
-            } else if !matches!(some, Type::I64 | Type::Bool)
-                || outer.is_some_and(|value| !matches!(value, Type::I64 | Type::Bool))
+            } else if !crate::source_verify::is_scalar_source_type(some)
+                || outer.is_some_and(|value| !crate::source_verify::is_scalar_source_type(value))
             {
                 self.diagnostics.push(error(
                     self.program,
                     "SPX-T218",
-                    "Option `?` accepts only direct `i64` or `bool` source and enclosing payloads",
+                    "Option `?` accepts only direct Copy scalar source and enclosing payloads",
                     expression.span,
                 ));
             }
@@ -828,13 +851,9 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
         };
         reject_native_unit_value(self.program, base, &base_value, self.diagnostics);
         if self.loop_depth != 0
-            && !crate::source_verify::declared_type::owned_leaf_collection::copy_or_leaf_admitted(
+            && !crate::source_verify::declared_type::copy_record_collection::loop_projection_admitted(
                 self.types,
                 &base_value.ty,
-            )
-            && !crate::source_verify::declared_type::collection_record::admitted(
-                &base_value.ty,
-                self.types,
             )
         {
             self.diagnostics.push(error(

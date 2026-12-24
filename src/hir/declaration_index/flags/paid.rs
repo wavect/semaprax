@@ -235,7 +235,7 @@ mod query {
                                 && !native_owned_container
                                 && item.kind != DeclarationKind::Record
                                 && arguments.iter().any(|argument| {
-                                    !matches!(argument, ResolvedType::I64 | ResolvedType::Bool)
+                                    !crate::hir::variant_argument(&declaration, argument)
                                 }))
                         {
                             return None;

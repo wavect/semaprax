@@ -69,7 +69,10 @@ fn misspelled_builtin_suggests_the_nearest_reserved_name() {
         "SPX-T203",
     );
     assert_eq!(diagnostic.message, "unknown function `string_length`");
-    assert_eq!(help(&diagnostic), "did you mean `string_len`?");
+    assert_eq!(
+        help(&diagnostic),
+        "did you mean `string_len`?\n    built-in string_len(s: string) -> i64"
+    );
 }
 
 #[test]
@@ -78,12 +81,15 @@ fn misspelled_declared_function_suggests_the_declaration() {
         "module habit.decl;\n@id(\"habit.compute_total\")\nfn compute_total(v: i64) -> i64\n{\n    v\n}\n@id(\"app.main\")\nfn main() -> i64\n{\n    compute_totals(1)\n}\n",
         "SPX-T203",
     );
-    assert_eq!(help(&diagnostic), "did you mean `compute_total`?");
+    assert_eq!(
+        help(&diagnostic),
+        "did you mean `compute_total`?\n    function compute_total(v: i64) -> i64"
+    );
 }
 
 #[test]
 fn print_family_points_at_stdout_write() {
-    for name in ["print", "println", "printf", "puts", "console_log", "echo"] {
+    for name in ["print", "printf", "puts", "console_log", "echo"] {
         let diagnostic = only(
             &format!(
                 "module habit.print;\n@id(\"app.main\")\nfn main() -> i64\n{{\n    let n = {name}(\"hi\");\n    0\n}}\n"
@@ -95,6 +101,34 @@ fn print_family_points_at_stdout_write() {
             "{name}: {diagnostic}"
         );
     }
+}
+
+#[test]
+fn reserved_type_names_propose_a_free_name() {
+    for (declarations, expected) in [
+        ("variant List { Nil, Cons { head: i64 } }", "`MyList`"),
+        (
+            "record MyList { a: i64, }\nvariant List { Nil, Cons { head: i64 } }",
+            "`MyList2`",
+        ),
+        ("variant Option { Some, None }", "`MyOption`"),
+        ("record Vec { a: i64, }", "`MyVec`"),
+    ] {
+        let source = format!("module habit.own;\n{declarations}\n@id(\"app.main\")\nfn main() -> i64\n{{\n    0\n}}\n");
+        let found = diagnostics(&source);
+        let refusal = found
+            .iter()
+            .find(|diagnostic| diagnostic.code == "SPX-S113")
+            .unwrap_or_else(|| panic!("{declarations}: {found:?}"));
+        assert!(help(refusal).contains(expected), "{refusal}");
+    }
+    // The proposed name works.
+    let renamed = "module habit.own;\n@id(\"own.list\")\nvariant MyList { @id(\"own.nil\") Nil, @id(\"own.cons\") Cons { @id(\"own.head\") head: i64, }, }\n@id(\"app.main\")\nfn main() -> i64\n{\n    match MyList::Cons { head: 3 } { MyList::Cons { head } => head, MyList::Nil => 0, }\n}\n";
+    assert!(
+        diagnostics(renamed).is_empty(),
+        "{:?}",
+        diagnostics(renamed)
+    );
 }
 
 #[test]
@@ -169,10 +203,11 @@ fn byte_conversion_is_compiler_owned_and_typo_names_intrinsic() {
     assert!(help(&diagnostic).contains("i64_from_u8"));
 }
 
+/// An assigned scalar parameter is a spelling of that copy; a record is not.
 #[test]
 fn immutable_parameter_names_the_mutable_copy_repair() {
     let diagnostic = only(
-        "module habit.param_mut;\n@id(\"habit.bump\")\nfn bump(value: i64) -> i64\n{\n    value = value + 1;\n    value\n}\n@id(\"app.main\")\nfn main() -> i64\n{\n    bump(1)\n}\n",
+        "module habit.param_mut;\n@id(\"habit.count\")\nrecord Count { @id(\"habit.count.at\") at: i64, }\n@id(\"habit.bump\")\nfn bump(value: Count) -> i64\n{\n    value = Count { at: value.at + 1 };\n    value.at\n}\n@id(\"app.main\")\nfn main() -> i64\n{\n    0\n}\n",
         "SPX-U101",
     );
     assert!(
@@ -197,7 +232,7 @@ fn generic_call_with_unsupported_inference_expression_shows_the_call_shape() {
 #[test]
 fn generic_variant_without_type_arguments_shows_the_constructor_shape() {
     let diagnostic = only(
-        "module habit.variant;\n@id(\"habit.f\")\nfn f() -> Option<i64>\n{\n    Option::Some { value: 1 }\n}\n@id(\"app.main\")\nfn main() -> i64\n{\n    0\n}\n",
+        "module habit.variant;\n@id(\"habit.f\")\nfn f() -> i64\n{\n    let loose = Option::Some { value: 1 };\n    0\n}\n@id(\"app.main\")\nfn main() -> i64\n{\n    0\n}\n",
         "SPX-T221",
     );
     assert!(
@@ -241,20 +276,21 @@ fn misspelled_variant_case_suggests_nearest_without_cascades() {
     assert!(help(errors[0]).contains("Shape::Dot"));
 }
 
+/// A literal beside a `usize` takes that type; `inferred_spellings.rs` has it.
 #[test]
 fn unsuffixed_literal_against_a_narrower_operand_names_the_suffix() {
     let diagnostic = only(
-        "module habit.suffix;\n@id(\"app.main\")\nfn main() -> i64\n{\n    let n = 3usize;\n    if n < 5 { 1 } else { 0 }\n}\n",
+        "module habit.suffix;\n@id(\"app.main\")\nfn main() -> i64\n{\n    let n = 3u8;\n    if n < 5 { 1 } else { 0 }\n}\n",
         "SPX-T208",
     );
-    assert_eq!(diagnostic.message, "operator `<` expects usize operands");
-    assert!(help(&diagnostic).contains("5usize"), "{diagnostic}");
+    assert_eq!(diagnostic.message, "operator `<` expects u8 operands");
+    assert!(help(&diagnostic).contains("5u8"), "{diagnostic}");
 }
 
 #[test]
 fn unsuffixed_literal_in_narrow_integer_arithmetic_is_rejected_at_check() {
     for (declaration, expression, expected_help) in [
-        ("let n = 3usize;", "n + 1", "1usize"),
+        ("let n = 3u8;", "n + 1", "1u8"),
         ("let n = 3u8;", "n * 1", "1u8"),
         ("let n = 3i32;", "n - 1", "1i32"),
     ] {
@@ -270,7 +306,7 @@ fn unsuffixed_literal_in_narrow_integer_arithmetic_is_rejected_at_check() {
 #[test]
 fn mismatched_non_literal_operands_get_no_literal_hint() {
     let diagnostic = only(
-        "module habit.nolit;\n@id(\"app.main\")\nfn main() -> i64\n{\n    let n = 3usize;\n    let m = 4;\n    if n < m { 1 } else { 0 }\n}\n",
+        "module habit.nolit;\n@id(\"app.main\")\nfn main() -> i64\n{\n    let n = 3u8;\n    let m = 4;\n    if n < m { 1 } else { 0 }\n}\n",
         "SPX-T208",
     );
     assert!(diagnostic.help.is_none(), "{diagnostic}");
@@ -308,9 +344,9 @@ fn option() -> Option<i64>
 }
 
 #[test]
-fn owned_string_into_a_borrow_str_parameter_names_the_conversion() {
+fn owned_string_into_a_borrow_str_field_names_the_conversion() {
     let diagnostic = only(
-        "module habit.param;\n@id(\"habit.f\")\nfn f(s: borrow str) -> i64\n{\n    if str_is_empty(s) { 0 } else { 1 }\n}\n@id(\"app.main\")\nfn main() -> i64\n{\n    let owned = \"abc\";\n    f(owned)\n}\n",
+        "module habit.param;\n@id(\"habit.r\")\nrecord R { @id(\"habit.r.text\") text: string, }\n@id(\"habit.f\")\nfn f(s: borrow str) -> i64\n{\n    if str_is_empty(s) { 0 } else { 1 }\n}\n@id(\"app.main\")\nfn main() -> i64\n{\n    let r = R { text: \"abc\" };\n    f(r.text)\n}\n",
         "SPX-T205",
     );
     assert_eq!(
@@ -408,7 +444,7 @@ fn owned_string_into_stdout_write_names_the_conversion() {
 #[test]
 fn variant_shorthand_constructors_show_the_typed_spelling() {
     let some = only(
-        "module habit.some;\n@id(\"habit.f\")\nfn f(flag: bool) -> Option<i64>\n{\n    if flag { Some(1) } else { Option<i64>::None {} }\n}\n@id(\"app.main\")\nfn main() -> i64\n{\n    0\n}\n",
+        "module habit.some;\n@id(\"habit.f\")\nfn f() -> i64\n{\n    let loose = Some(1);\n    0\n}\n@id(\"app.main\")\nfn main() -> i64\n{\n    0\n}\n",
         "SPX-T203",
     );
     assert_eq!(some.message, "unknown function `Some`");
@@ -418,7 +454,7 @@ fn variant_shorthand_constructors_show_the_typed_spelling() {
     );
 
     let none = only(
-        "module habit.none;\n@id(\"habit.f\")\nfn f() -> Option<i64>\n{\n    None\n}\n@id(\"app.main\")\nfn main() -> i64\n{\n    0\n}\n",
+        "module habit.none;\n@id(\"habit.f\")\nfn f() -> i64\n{\n    let loose = None;\n    0\n}\n@id(\"app.main\")\nfn main() -> i64\n{\n    0\n}\n",
         "SPX-T202",
     );
     assert!(help(&none).contains("Option<i64>::None {}"), "{none}");
@@ -453,7 +489,7 @@ fn method_on_a_record_explains_that_records_have_no_methods() {
 fn foreign_type_names_point_at_the_admitted_types() {
     let cases = [
         ("String", "owned text is `string`"),
-        ("int", "`i64` (the literal default)"),
+        ("Int", "`i64` (the literal default)"),
         ("double", "`f64` and `f32`"),
         ("boolean", "spelled `bool`"),
         ("Array", "a list is `Vec<T>`"),
@@ -544,7 +580,7 @@ fn rust_and_python_habits_in_bodies_name_the_admitted_form() {
         format!("module habit.v;\n@id(\"app.main\")\nfn main() -> i64\n{{\n{body}\n}}\n")
     };
     let cases = [
-        (main("    let s = \"a\" + \"b\";\n    0"), "SPX-T250", "string_concat(a, b)"),
+        (main("    let s = \"a\" + 1;\n    0"), "SPX-T250", "string_concat(a, b)"),
         (main("    let x = 1;\n    let x = x + 1;\n    x"), "SPX-T209", "no shadowing"),
         (main("    let a: i32 = 5;\n    0"), "SPX-T232", "`5i32`"),
         (main("    let s: String = \"abc\";\n    0"), "SPX-T232", "owned text is `string`"),
@@ -559,9 +595,9 @@ fn rust_and_python_habits_in_bodies_name_the_admitted_form() {
             "Result::Ok { value: v } => v",
         ),
         (
-            main("    let mut v = vec_with_capacity<i64>(1usize);\n    v = vec_push<i64>(v, 1);\n    for x in v { 0 }\n    0"),
+            main("    let mut v = vec_with_capacity<i64>(1usize);\n    v = vec_push<i64>(v, 1);\n    for x in v { v = vec_clear<i64>(v); }\n    0"),
             "SPX-T284",
-            "`let values = building;`",
+            "collect the changes in a second vector and use that one after the loop",
         ),
     ];
     for (source, code, expected_help) in cases {
@@ -586,21 +622,21 @@ fn nested_views_and_missing_effects_name_the_complete_fix() {
     );
 
     let unpermitted = only(
-        "module habit.fx;\n@id(\"app.main\")\nfn main() -> i64\n{\n    let text = \"hi\";\n    let view = string_as_str(text);\n    let n = stdout_write(str_as_bytes(view));\n    0\n}\n",
+        "module habit.fx;\n@id(\"app.main\")\nfn main() -> i64\n{\n    let n = args_len();\n    0\n}\n",
         "SPX-E102",
     );
     assert!(
-        help(&unpermitted).contains("`uses { process.stdout.write }`")
-            && help(&unpermitted).contains("`permit { process.stdout.write }`"),
+        help(&unpermitted).contains("`uses { process.args.read }`")
+            && help(&unpermitted).contains("`permit { process.args.read }`"),
         "{unpermitted}"
     );
 
     let permitted = only(
-        "module habit.fx;\npermit { process.stdout.write }\n@id(\"app.main\")\nfn main() -> i64\n{\n    let text = \"hi\";\n    let view = string_as_str(text);\n    let n = stdout_write(str_as_bytes(view));\n    0\n}\n",
+        "module habit.fx;\npermit { process.args.read }\n@id(\"app.main\")\nfn main() -> i64\n{\n    let n = args_len();\n    0\n}\n",
         "SPX-E102",
     );
     assert!(
-        help(&permitted).contains("`uses { process.stdout.write }`")
+        help(&permitted).contains("`uses { process.args.read }`")
             && !help(&permitted).contains("permit"),
         "{permitted}"
     );
@@ -685,42 +721,31 @@ fn borrowed_returns_and_scalar_methods_name_the_admitted_form() {
     );
 
     let method = only(
-        "module habit.m;\n@id(\"app.main\")\nfn main() -> i64\n{\n    let x = 3;\n    x.abs()\n}\n",
+        "module habit.m;\n@id(\"app.main\")\nfn main() -> i64\n{\n    let x = 3;\n    x.signum()\n}\n",
         "SPX-T203",
     );
     assert!(
         help(&method).contains("scalars have no methods"),
         "{method}"
     );
-    assert!(help(&method).contains("`abs(x)`"), "{method}");
+    assert!(help(&method).contains("`signum(x)`"), "{method}");
 }
 
 #[test]
 fn a_narrow_integer_generic_argument_names_the_i64_round_trip() {
-    let option = only(
-        "module habit.o;\n@id(\"habit.f\")\nfn f(a: Option<usize>) -> i64\n{\n    0\n}\n@id(\"app.main\")\nfn main() -> i64\n{\n    0\n}\n",
+    let wide = only(
+        "module habit.p;\n@id(\"habit.pair\")\nrecord Pair<T> {\n    @id(\"habit.pair.left\")\n    left: T,\n}\n@id(\"habit.f\")\nfn f(a: Pair<usize>) -> i64\n{\n    0\n}\n@id(\"app.main\")\nfn main() -> i64\n{\n    0\n}\n",
         "SPX-T223",
     );
-    assert!(
-        help(&option).contains("instantiate `Option` with `i64`"),
-        "{option}"
-    );
-    assert!(
-        help(&option).contains("`i64_from_usize(value)`"),
-        "{option}"
-    );
-    assert!(
-        help(&option).contains("`usize_from_i64(value)`"),
-        "{option}"
-    );
-    assert!(
-        help(&option).contains("at most 9223372036854775807 (i64::MAX)"),
-        "{option}"
-    );
-    assert!(
-        help(&option).contains("otherwise the conversion fails"),
-        "{option}"
-    );
+    for part in [
+        "instantiate `Pair` with `i64`",
+        "`i64_from_usize(value)`",
+        "`usize_from_i64(value)`",
+        "at most 9223372036854775807 (i64::MAX)",
+        "otherwise the conversion fails",
+    ] {
+        assert!(help(&wide).contains(part), "{part}: {wide}");
+    }
 
     let record = only(
         "module habit.p;\n@id(\"habit.pair\")\nrecord Pair<T> {\n    @id(\"habit.pair.left\")\n    left: T,\n}\n@id(\"habit.f\")\nfn f(a: Pair<u8>) -> i64\n{\n    0\n}\n@id(\"app.main\")\nfn main() -> i64\n{\n    0\n}\n",
@@ -733,14 +758,14 @@ fn a_narrow_integer_generic_argument_names_the_i64_round_trip() {
         "{record}"
     );
 
-    // The form the hint names verifies, and no hint is invented for an
-    // argument without that round trip.
+    // The form the hint names verifies; `Option` and `Result` need no round
+    // trip, and no hint is invented for an argument without one.
     assert!(diagnostics(
-        "module habit.o;\n@id(\"habit.find\")\nfn find(index: usize) -> Option<i64>\n{\n    Option<i64>::Some { value: i64_from_usize(index) }\n}\n@id(\"app.main\")\nfn main() -> i64\n{\n    match find(3usize) { Option::Some { value: v } => i64_from_usize(usize_from_i64(v)), Option::None {} => 0, }\n}\n",
+        "module habit.o;\n@id(\"habit.find\")\nfn find(index: usize) -> Option<i64>\n{\n    Option<i64>::Some { value: i64_from_usize(index) }\n}\n@id(\"habit.same\")\nfn same(index: usize) -> Result<usize, f64>\n{\n    Result<usize, f64>::Ok { value: index }\n}\n@id(\"app.main\")\nfn main() -> i64\n{\n    match find(3usize) { Option::Some { value: v } => i64_from_usize(usize_from_i64(v)), Option::None {} => 0, }\n}\n",
     )
     .is_empty());
     let float = only(
-        "module habit.o;\n@id(\"habit.f\")\nfn f(a: Option<f64>) -> i64\n{\n    0\n}\n@id(\"app.main\")\nfn main() -> i64\n{\n    0\n}\n",
+        "module habit.p;\n@id(\"habit.pair\")\nrecord Pair<T> {\n    @id(\"habit.pair.left\")\n    left: T,\n}\n@id(\"habit.f\")\nfn f(a: Pair<f64>) -> i64\n{\n    0\n}\n@id(\"app.main\")\nfn main() -> i64\n{\n    0\n}\n",
         "SPX-T223",
     );
     assert!(float.help.is_none(), "{float}");
@@ -766,11 +791,15 @@ fn collection_typos_use_canonical_operation_names_without_admitting_calls() {
 
 #[test]
 fn collection_typo_ties_do_not_guess_or_override_a_declared_function() {
-    let prefix = "module habit.collection;\n@id(\"habit.put\")\nfn vec_put() -> i64 { 0 }\n";
+    // `vec_pusa` and the compiler-owned `vec_push` both extend `vec_pus` by one byte.
+    let prefix = "module habit.collection;\n@id(\"habit.put\")\nfn vec_pusa() -> i64 { 0 }\n";
     let ambiguous = format!("{prefix}@id(\"app.main\")\nfn main() -> i64 {{ vec_pus() }}\n");
     let diagnostic = only(&ambiguous, "SPX-T203");
     assert!(help(&diagnostic).starts_with("declare `vec_pus`"));
     assert!(!help(&diagnostic).contains("did you mean"));
+    // A prefix match ranks above a name one edit away (issue 3008).
+    let ranked = "module habit.collection;\n@id(\"habit.put\")\nfn vec_put() -> i64 { 0 }\n@id(\"app.main\")\nfn main() -> i64 { vec_pus() }\n";
+    assert_eq!(help(&only(ranked, "SPX-T203")), "did you mean `vec_push`?");
     let declared = "module habit.collection;\n@id(\"habit.pus\")\nfn vec_pus() -> i64 { 7 }\n@id(\"app.main\")\nfn main() -> i64 { vec_pus() }\n";
     assert!(diagnostics(declared).is_empty());
 }
@@ -820,7 +849,7 @@ fn pattern_collision_explains_alias_without_replacing_the_outer_binding() {
 
 #[test]
 fn transcript_repeated_writes_explain_bounded_publication() {
-    let source = "module habit.publish; permit { process.stdout.write } @id(\"app.main\") fn main() -> i64 uses { process.stdout.write } { let text = \"hi\"; let bytes = str_as_bytes(string_as_str(text)); let first = stdout_write(bytes); let second = stdout_write(bytes); 0 }";
+    let source = "module habit.publish; permit { process.stdout.write } @id(\"app.main\") fn main() -> i64 { 0 } @id(\"habit.publish\") fn publish() -> i64 uses { process.stdout.write } { let text = \"hi\"; let bytes = str_as_bytes(string_as_str(text)); let first = stdout_write(bytes); let second = stdout_write(bytes); 0 }";
     let diagnostic = only(source, "SPX-T269");
     assert_eq!(
         diagnostic.message,
@@ -942,7 +971,7 @@ fn catalog_typo_requires_one_spelling_and_owner_after_local_resolution() {
     let one = "@id(\"habit.local\") fn canonicalizz(v: i64) -> i64 { v }\n";
     assert_eq!(
         help(&unresolved_call("canonicaliz", one)),
-        "did you mean `canonicalizz`?"
+        "did you mean `canonicalizz`?\n    function canonicalizz(v: i64) -> i64"
     );
     let two = format!("{one}@id(\"habit.other\") fn canonicalizy(v: i64) -> i64 {{ v }}\n");
     assert!(help(&unresolved_call("canonicaliz", &two)).starts_with("declare `canonicaliz`"));
@@ -1047,10 +1076,10 @@ fn member_repair(source: &str, code: &str, typo: &str, kind: &str, name: &str) {
     let span = diagnostic.span.unwrap();
     assert!(source[span.start..span.end].contains(typo), "{diagnostic}");
     assert_eq!(diagnostic.path.as_deref(), Some("habit.spx"));
-    assert_eq!(
-        help(&diagnostic),
-        format!("did you mean the {kind} `{name}`?")
-    );
+    let text = help(&diagnostic);
+    let (first, line) = text.split_once('\n').unwrap_or((text, ""));
+    assert_eq!(first, format!("did you mean the {kind} `{name}`?"));
+    assert!(line.starts_with(&format!("    {kind} {name}")), "{text}");
     checked_member(&source.replacen(typo, name, 1));
 }
 
@@ -1177,3 +1206,218 @@ fn member_patterns_select_only_the_matched_payload_and_preserve_binders() {
     let record = member_source(MEMBER_RECORD, &format!("{MEMBER_LOCAL} match p {{ Dimensions {{ widht: w, height: h, weight: k }} => w + h + k, }}"));
     member_repair(&record, "SPX-M104", "widht", "field", "width");
 }
+
+fn main_with(body: &str) -> String {
+    format!("module habit.form;\n@id(\"app.main\")\nfn main() -> i64\n{{\n{body}\n}}\n")
+}
+
+#[test]
+fn vec_get_on_a_string_vector_names_vec_str_at() {
+    let found = only(
+        &main_with(
+            "let parts = vec_of<string>(\"a\"); let part = vec_get<string>(parts, 0usize); 0",
+        ),
+        "SPX-T281",
+    );
+    assert_eq!(
+        found.message,
+        "vector operation `vec_get` reads Copy elements only, not `string`"
+    );
+    assert!(help(&found).contains("`vec_str_at(parts, i)`"), "{found}");
+
+    let suggested = main_with(
+        "let parts = vec_of<string>(\"a\"); \
+         let owned = string_from_utf8(str_as_bytes(vec_str_at(parts, 0usize))); \
+         string_len(owned) - 1",
+    );
+    assert!(diagnostics(&suggested).is_empty());
+}
+
+#[test]
+fn map_put_names_map_set_and_reports_nothing_else_about_the_call() {
+    let insert = "m = map_put<string, i64>(m, \"a\", 1);";
+    let looped = format!("for i in 0..2 {{ {insert} }}");
+    for body in [insert, looped.as_str()] {
+        let source = main_with(&format!(
+            "let mut m = map_new(4usize); {body} map_get_or(m, \"a\", 0) - 1"
+        ));
+        let found = diagnostics(&source);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].code, "SPX-T203");
+        assert!(
+            help(&found[0]).contains("`map_set(map, key, value)`"),
+            "{found:?}"
+        );
+        let suggested = source.replace("map_put", "map_set");
+        assert!(diagnostics(&suggested).is_empty());
+    }
+}
+
+#[test]
+fn for_over_a_string_vector_names_the_indexed_form() {
+    for head in ["for name in names", "for borrow name in names"] {
+        let found = only(
+            &main_with(&format!(
+                "let names = if true {{ vec_of<string>(\"a\") }} else {{ vec_of<string>(\"b\") }}; {head} {{ 0 }} 0"
+            )),
+            "SPX-T284",
+        );
+        assert!(
+            help(&found).contains(
+                "for i in 0usize..vec_len<string>(names) { let item = vec_str_at(names, i);"
+            ),
+            "{found}"
+        );
+        assert!(help(&found).contains("let names: Vec<string> = ...;"));
+    }
+    let suggested = main_with(
+        "let names = vec_of<string>(\"a\", \"bb\"); let mut total = 0usize; \
+         for i in 0usize..vec_len<string>(names) { let item = vec_str_at(names, i); \
+         let bytes = str_as_bytes(item); total = total + byte_len(bytes); } \
+         if total == 3usize { 0 } else { 1 }",
+    );
+    assert!(diagnostics(&suggested).is_empty());
+}
+
+#[test]
+fn a_callee_without_an_identity_is_named_by_the_contract_trace() {
+    use semaprax::interpreter::{contract_trace, InterpreterOptions};
+
+    let source = "module habit.id;\nfn helper(v: i64) -> i64\n{\n    v\n}\n@id(\"app.main\")\nfn main() -> i64\n{\n    helper(1)\n}\n";
+    let path = std::env::temp_dir().join(format!("spx-hint-id-{}.spx", std::process::id()));
+    std::fs::write(&path, source).unwrap();
+    let run = |selection: &str| {
+        contract_trace::run(&path, selection, &InterpreterOptions::default()).map(|_| ())
+    };
+    let called = run("app.main").expect_err("the callee has no identity");
+    assert_eq!(called[0].code, "SPX-F102");
+    assert!(
+        called[0].message.contains("function `helper` has no `@id`"),
+        "{called:?}"
+    );
+    assert!(
+        help(&called[0]).contains("@id(\"habit.id.helper\")"),
+        "{called:?}"
+    );
+
+    let fixed = source.replace("fn helper", "@id(\"habit.id.helper\")\nfn helper");
+    std::fs::write(&path, fixed).unwrap();
+    run("app.main").expect("the suggested identity is admitted");
+    std::fs::remove_file(&path).unwrap();
+}
+
+/// Issue 3019: the method spellings of other languages on text, vectors and
+/// maps name the form to write, from one table.
+#[test]
+fn foreign_methods_on_text_vectors_and_maps_name_the_form_to_write() {
+    const ITEM: &str =
+        "@id(\"habit.item\")\nrecord Item {\n    @id(\"habit.item.price\")\n    price: i64,\n}\n";
+    for (declarations, body, expected) in [
+        (
+            "",
+            "    let text = \"a b\";\n    let parts = text.split_whitespace();\n    0",
+            "let fields = string_split(text, \" \");",
+        ),
+        (
+            "",
+            "    let text = \"a\\nb\";\n    let rows = text.splitlines();\n    0",
+            "write `string_lines(text)`",
+        ),
+        (
+            ITEM,
+            "    let mut items: Vec<Item> = [Item { price: 2 }, Item { price: 1 }];\n    items.sort_by(fn(a: Item, b: Item) -> bool { a.price < b.price });\n    0",
+            "vec_sort_by<Item>(v, \"field:asc\")",
+        ),
+        (
+            "",
+            "    let values: Vec<u8> = [1u8, 2u8];\n    if values.contains(2u8) { 1 } else { 0 }",
+            "compare any other in a loop",
+        ),
+        (
+            "",
+            "    let counts: Map<string, i64> = map_new(4usize);\n    let keys = counts.keys();\n    0",
+            "for (k, v) in m { … }",
+        ),
+        (
+            "",
+            "    let counts: Map<string, i64> = map_new(4usize);\n    if counts.includes(\"a\") { 1 } else { 0 }",
+            "map_has(m, key)",
+        ),
+        (
+            "",
+            "    let mut counts: Map<string, i64> = map_new(4usize);\n    let old = counts.insert(\"a\", 1);\n    0",
+            "m[key] = value;",
+        ),
+    ] {
+        let source = format!(
+            "module habit.methods;\n{declarations}@id(\"app.main\")\nfn main() -> i64\n{{\n{body}\n}}\n"
+        );
+        let refusal = only(&source, "SPX-T203");
+        assert!(help(&refusal).contains(expected), "{body}: {refusal}");
+        assert!(
+            !help(&refusal).ends_with("with the value as its argument"),
+            "{refusal}"
+        );
+    }
+}
+
+/// `text_lines` is near `string_len`; the table entry wins. `string_lines`
+/// itself is a provided function (`printing_web/split.rs`).
+#[test]
+fn a_text_function_of_the_table_is_not_answered_with_a_near_name() {
+    let refusal = only(
+        "module habit.lines;\n@id(\"app.main\")\nfn main() -> i64\n{\n    let text = \"a\\nb\";\n    let rows = text_lines(text);\n    0\n}\n",
+        "SPX-T203",
+    );
+    assert!(
+        help(&refusal).contains("write `string_lines(text)`"),
+        "{refusal}"
+    );
+    assert!(!help(&refusal).contains("did you mean"), "{refusal}");
+}
+
+/// An owner that the parser knows as text is borrowed in place; the result of
+/// a call is not.
+#[test]
+fn comparing_a_string_with_a_view_names_the_conversion() {
+    let refusal = only(
+        "module habit.equal;\n@id(\"habit.made\")\nfn made() -> string\n{\n    \"ab\"\n}\n@id(\"habit.same\")\nfn same(view: borrow str) -> bool\n{\n    made() == view\n}\n@id(\"app.main\")\nfn main() -> i64\n{\n    0\n}\n",
+        "SPX-T207",
+    );
+    assert!(
+        help(&refusal).contains("`string_from_str(view)`"),
+        "{refusal}"
+    );
+    assert!(
+        help(&refusal).contains("`string_as_str(name)`"),
+        "{refusal}"
+    );
+}
+
+/// `m.len()` on a map whose type the source spells is `map_len`.
+#[test]
+fn len_on_a_spelled_map_is_map_len() {
+    let source = "module habit.maplen;\n@id(\"app.main\")\nfn main() -> i64\n{\n    let mut counts: Map<string, i64> = map_new(4usize);\n    counts[\"a\"] = 1;\n    i64_from_usize(counts.len())\n}\n";
+    let found = diagnostics(source);
+    assert!(found.is_empty(), "{found:?}");
+    let program = parse(source, Path::new("habit.spx")).unwrap();
+    assert!(semaprax::format::canonical(&program).contains("map_len"));
+}
+
+/// The example of `SPX-T262` has the element type the list was written with.
+#[test]
+fn an_undeclared_list_of_text_shows_a_text_declaration() {
+    let refusal = parse(
+        "module habit.list;\n@id(\"app.main\")\nfn main() -> i64\n{\n    let words = [\"level\", \"noon\"];\n    0\n}\n",
+        Path::new("habit.spx"),
+    )
+    .unwrap_err();
+    assert_eq!(refusal.code, "SPX-T262");
+    assert!(
+        help(&refusal).contains("`let items: Vec<string> = [\"a\", \"b\"];`"),
+        "{refusal}"
+    );
+}
+
+#[path = "verifier_hints/printed_forms.rs"]
+mod printed_forms;

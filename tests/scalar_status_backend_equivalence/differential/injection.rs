@@ -399,12 +399,12 @@ fn record_construction_returns_42_and_the_checker_detects_the_historical_refusal
         assert!(comparison.agrees(), "{:?}", comparison.findings);
         assert_eq!(comparison.compared, [Lane::NativeO0, Lane::NativeO2]);
     }
-    let error = semaprax::wasm::build_web_with_scalar_exports(
+    // The record stays inside the body, so the scalar web package carries it.
+    semaprax::wasm::build_web_with_scalar_exports(
         &program,
         &root.join("web"),
         &["app.main".to_owned()],
     )
-    .unwrap_err();
-    assert_eq!(error.code, "SPX-W115");
+    .unwrap();
     let _ = std::fs::remove_dir_all(root);
 }

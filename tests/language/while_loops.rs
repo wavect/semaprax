@@ -238,12 +238,14 @@ fn record_content_inside_loops_is_spx_t252() {
 module test.while_record;
 record Point {
     x: i64,
+    name: string,
 }
 @id("app.main")
 fn main() -> i64 {
     let mut count = 0;
     while count < 3 {
-        let point = Point { x: count };
+        let mut point = Point { x: count, name: "a" };
+        point = point with { x: 1 };
         count = count + point.x;
         count < 3
     }
@@ -253,7 +255,7 @@ fn main() -> i64 {
     );
     assert!(
         report.iter().any(|item| item.code == "SPX-T252"),
-        "record construction stays outside the loop slice: {report:?}"
+        "an owned record stays outside the loop slice: {report:?}"
     );
 }
 
@@ -405,7 +407,7 @@ fn main() -> i64 {{
 }
 
 #[test]
-fn borrowed_copy_scalar_vec_helpers_keep_owned_noncopy_and_vec_result_shapes_closed() {
+fn borrowed_copy_scalar_vec_helpers_keep_outer_owner_and_noncopy_shapes_closed() {
     for (label, declaration, setup, call) in [
         (
             "owned Vec parameter",
@@ -418,12 +420,6 @@ fn borrowed_copy_scalar_vec_helpers_keep_owned_noncopy_and_vec_result_shapes_clo
             "fn inspect(values: borrow Vec<Bytes>) -> usize { vec_len<Bytes>(values) }",
             "let values = vec_push<Bytes>(vec_with_capacity<Bytes>(1usize), bytes_zeroed(1usize));",
             "inspect(values)",
-        ),
-        (
-            "Vec result",
-            "fn inspect() -> Vec<i64> { vec_with_capacity<i64>(1usize) }",
-            "",
-            "inspect()",
         ),
     ] {
         let source = format!(
@@ -444,9 +440,9 @@ fn main() -> i64 {{
         );
         let report = verify_diagnostics(&source);
         assert!(
-            report
-                .iter()
-                .any(|item| item.code == "SPX-T252" && item.message.contains("`inspect`")),
+            report.iter().any(|item| item.code == "SPX-T252"
+                && (item.message.contains("`inspect`")
+                    || item.message.contains("ownership of `values` changes"))),
             "{label} stays outside loop calls: {report:?}"
         );
     }
@@ -463,13 +459,13 @@ module test.while_record_renewal_argument;
 @id("cursor.renew")
 fn renew(value: own Cursor, amount: i64) -> Cursor { value }
 @id("cursor.identity")
-fn identity<T>(value: T) -> T { value }
+fn identity<T>(tag: T, value: string) -> i64 { string_len(value) }
 @id("app.main")
 fn main() -> i64 {
     let mut cursor = Cursor { data: bytes_zeroed(0usize), position: 0usize };
     let mut count = 0;
     while count < 1 {
-        cursor = renew(cursor, identity<i64>(count));
+        cursor = renew(cursor, identity<i64>(count, "a"));
         count = count + 1;
         count < 1
     }
@@ -484,7 +480,7 @@ fn main() -> i64 {
         "renewal must not hide a disallowed nested argument: {report:?}"
     );
 
-    let admitted = rejected.replace("identity<i64>(count)", "count");
+    let admitted = rejected.replace("identity<i64>(count, \"a\")", "count");
     let parsed = semaprax::check(&admitted, "while-record-renewal-argument.spx").unwrap();
     let mut hostile = hir::resolve(&parsed).unwrap();
     hir::validate(&hostile).unwrap();
@@ -1083,3 +1079,46 @@ mod ascii_pattern_source;
 
 #[path = "while_loops/lexical_exits.rs"]
 mod lexical_exits;
+
+/// Issue #3027: a `for` over a vector of Copy scalars compared no ownership
+/// state, so its body gave a text of outside away in every pass. Every `for`
+/// form now refuses that as a `while` loop does, and a body that leaves the
+/// bindings of outside as it found them stays admitted.
+#[test]
+fn a_for_body_may_not_give_an_outer_text_away() {
+    let file = |body: &str| {
+        format!(
+            "module test.for_drift;\n\n@id(\"d.take\")\nfn take(text: string) -> i64\n{{\n    string_len(text)\n}}\n\n@id(\"app.main\")\nfn main() -> i64\n{{\n    let mut i = 0;\n    let s = \"abc\";\n    let xs: Vec<i64> = [1, 2];\n    let mut kept: Vec<string> = vec_with_capacity<string>(4usize);\n    let mut sums: Vec<i64> = vec_with_capacity<i64>(4usize);\n{body}\n    i + string_len(s) + i64_from_usize(vec_len<string>(kept)) + i64_from_usize(vec_len<i64>(sums))\n}}\n"
+        )
+    };
+    for body in [
+        "    for x in xs { i = i + take(s); 0 }",
+        "    for x in xs { kept = vec_push<string>(kept, s); 0 }",
+    ] {
+        // The read of `s` after the loop is not part of the refused shape.
+        let source = file(body).replace("i + string_len(s) + ", "i + ");
+        let program = parse(&source, Path::new("for_drift.spx")).unwrap();
+        let report = verify::verify(&program);
+        let drift = report
+            .iter()
+            .find(|item| item.code == "SPX-T252")
+            .unwrap_or_else(|| panic!("{source}\n{report:?}"));
+        assert_eq!(
+            drift.message,
+            "ownership of `s` changes inside a for loop, which is not yet admitted"
+        );
+    }
+    for body in [
+        "    for x in xs { i = i + x; sums = vec_push<i64>(sums, x); 0 }",
+        "    for x in xs { let local = string_from_i64(x); i = i + take(local); 0 }",
+        "    for x in xs { if x == 2 { return take(s); }; 0 }",
+    ] {
+        let source = file(body);
+        let program = parse(&source, Path::new("for_drift.spx")).unwrap();
+        let report = verify::verify(&program);
+        assert!(
+            !report.iter().any(|item| item.severity.is_error()),
+            "{source}\n{report:?}"
+        );
+    }
+}

@@ -15,7 +15,7 @@ fn program(body: &str) -> crate::ast::Program {
 }
 fn resolver(program: &crate::ast::Program) -> Resolver<'_, '_> {
     Resolver {
-        function_cells: std::borrow::Cow::Owned(crate::source_verify::function_cells(program)),
+        function_cells: crate::source_verify::function_cells(program).into(),
         program,
         byte_helpers: crate::loop_calls::byte_writer::SourceIndex::new(program),
         declarations: DeclarationIndex::from_verified(program).unwrap(),
@@ -178,6 +178,7 @@ fn nested_byte_actual_resolver_keeps_ancestry_local_and_entry_scope_fixed() {
                 help: Some(
                     "remove the unreachable code or put it on a non-returning guard path".into()
                 ),
+                related: None,
             }
         );
     }

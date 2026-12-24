@@ -13,6 +13,9 @@ number of dynamic arguments. The permitted argument types are `i64`, `u8`,
 `usize`, `bool`, and owned `string`; the result is owned `string`. The name and
 stable identity `core.string.format.literal.v1` are reserved.
 
+A precision or a width, as in `{:.2}` and `{:>8}`, is a source spelling that the
+parser replaces with `{}`
+([case and float text](STRING-PLUS-V1.md#case-and-float-text)).
 For example, `string_format("{}: {{}}", 7)` produces `7: {}`. The source
 formatter preserves the ordinary call spelling. The graph projects the
 dedicated `literal_format` node with its decoded raw `template` and dynamic
@@ -58,7 +61,8 @@ all staged String argument drops to the existing 262,144 cleanup-action bound.
 The browser host recognizes that exact private import in the authenticated
 module and admits up to 64 live owned byte entries for this selected shape, so
 all 32 owned fields and the worker's scratch owners fit. Earlier modules keep
-their 16-entry host bound. An explicit smaller host limit remains a checked
+their 16-entry host bound, and a program that can hold more values gets a
+[derived limit](WASM-SCALAR-EXPORTS-V1.md#live-owned-values). An explicit smaller host limit remains a checked
 resource policy and can trigger `semaprax.string-format.v1/1` after commit.
 
 The first admission is monomorphic ordinary functions, including blocks,

@@ -1,0 +1,83 @@
+# Pattern and Literal Sugar v1
+
+Status: implemented parse-level normalization with focused local source, graph, interpreter and native C11 evidence.
+
+Audience: language users, agent authors, and compiler contributors.
+
+These spellings normalize in the parser to forms every later stage already
+admits. Canonical text prints the explicit form.
+
+| Written | Normalized to |
+| --- | --- |
+| `loop { body }` | `while true { body }` |
+| `if let P = v { a } else { b }` | `match v { P => { a }, _ => { b }, }` |
+| statement `match v { P => { a; }, Q => x += 1, R => (), }` | `match v { P => { a; 0 }, Q => { x = x + 1; 0 }, R => 0, };` |
+| `match v { P => Ok(a), _ => Err("no"), }` where `Result<i64, string>` is declared | a selecting `match` and a plain `if` that builds the value |
+| pattern `a..=b`, `a..b` | a fresh binding guarded by both bounds |
+| `0xff`, `0o17`, `0b1010`, `1_000` | the decimal integer, with the same suffixes |
+
+## Rules
+
+- `loop` is a loop only before `{`. It has no value; `break` leaves it.
+  A variable named `loop` keeps its other uses, such as `loop[2]`.
+- A statement `if let` may omit `else` and its branch values; a branch value of
+  any type is discarded. Where a value is required, every branch must end with
+  one (`SPX-P203`); none is invented.
+- `else if` and `else if let` mix in any order. An `if let` that ends a branch
+  is the value of that branch.
+- `break`, `continue` and `return` work inside a statement `if let`. The
+  canonical form is then the statement `match v { … };`, which admits the same
+  exits, also written by hand. An initializer or argument admits none
+  (`SPX-T312`).
+- A `match` whose arms all end with a value is a statement too when another
+  item of the block follows its `}`:
+  `match o { Some(n) => show(n), None => show(0), }` and then `total`. It is
+  that `match` followed by `;`: the arms are unchanged and agree on a type as
+  before. A name, a keyword other than `as` and `with`, or a literal must
+  follow; before an operator or the end of the block it stays a value.
+- An arm that is a block may leave out its `,`, also the last one:
+  `Some(n) => { total += n; }` and the next arm on the next line. The
+  canonical text has the `,`, and every other arm needs it (`SPX-P106`).
+- A `match` that begins a statement may have arms without a value: a block
+  that ends in a statement or is empty, one assignment (`x = v`, `x += v`,
+  `p.f = v`, `v[i] = n`), or `()`. Such an arm yields `0`. In the same `match`
+  an arm that does end with a value keeps an integer literal or an exit; any
+  other value is discarded as `{ value; 0 }`. The `;` after the closing `}` is
+  optional. Patterns, guards, exhaustiveness (`SPX-M101`, `SPX-T257`) and
+  left-to-right evaluation are those of the value `match`, which is the
+  canonical form. Such a `match` has no value: as the last item of a block
+  that needs one, bound with `let`, or continued by an operator it keeps
+  `SPX-P203`, and an assignment arm of a bound `match` keeps `SPX-P201`. A
+  `match` on string literals with such arms is the discarded `if` chain.
+- A by-value `match` or `if let` may build `Option<string>` or a `Result`
+  that carries `string` where a function result or `let name: T` declares the
+  type and every arm ends in `Some`, `None`, `Ok` or `Err`, also after
+  statements in a block arm. It becomes
+  `let _if1 = v; let _if2 = match _if1 { P => 0, _ => 1, };` and
+  `if _if2 == 0 { Ok(match _if1 { P => a, _ => 0, }) } else { Err("no") }`:
+  the scrutinee and each guard run once, only the selected payload is
+  evaluated, and a named scrutinee is read in place. The other payload types
+  are `i64`, `bool`, `usize` and `u8`. An arm that ends in anything else, such
+  as a nested `if`, keeps `SPX-T258`. `match own` and `match borrow` are
+  untouched.
+- An operator after a value `if let` continues it, as after a value `if`.
+- `if let None = v` names the empty case unless the file declares its own `None`.
+- `if let` and a plain `match` consume an owned `Option` or `Result` such as
+  `Result<i64, string>`: they become `match own`, and a final `_` or `else`
+  becomes the pattern of the case that is left. The file must declare the value:
+  a call of one of its functions, a local bound to such a call or with a type,
+  or an `own` parameter. A borrowed value, an imported call or a guarded arm is
+  refused with one `SPX-O111` whose help writes the accepted `match`.
+- Range bounds are integer literals of one type. An empty range, a mixed type,
+  an open end or a `char` bound is refused with `SPX-P206`. An arm's own guard
+  runs after both bounds hold. Ranges do not combine with `|`;
+  the help asks for one arm per alternative.
+- `_` separates two digits. Out-of-range values keep the codes of the decimal
+  spelling. Floating-point literals do not group digits.
+- `while let pattern = value { … }` is
+  `loop { if let pattern = value { … } else { break; } }`, which is also its
+  canonical text. The value is read again before each round. A value that starts
+  with `if` or `match` is refused; bind it first.
+
+The owning gates are `language::pattern_sugar`, `language::owned_match` and,
+for the statement `match`, `language::statement_match`.

@@ -2,7 +2,8 @@
 //! (`docs/TEXT-TOOLKIT-V1.md`, "Command-line programs").
 //!
 //! Generated semantic functions see only the invocation context. The adapter
-//! snapshots argv before the root runs, stages stdout and stderr in memory,
+//! snapshots argv, and standard input when the module permits
+//! `process.stdin.read`, before the root runs, stages stdout and stderr in memory,
 //! and writes them only after the root and its cleanup settle. `main`'s `i64`
 //! result becomes the process exit status. `file_read_text` reads regular
 //! files below the directory the process started in: the root descriptor is
@@ -11,10 +12,30 @@
 //! bound, and aggregate budget are those of Filesystem I/O v1.
 
 use super::COutput;
+use crate::ast::Program;
+use crate::diagnostic::Diagnostic;
+
+/// Resolve source and emit a single-file command-line program
+/// (`docs/TEXT-TOOLKIT-V1.md`): a process whose `main` receives argv, stages
+/// stdout and stderr, reads text files below the invocation directory when it
+/// permits `fs.read`, and exits with `main`'s result. A program that permits
+/// only `process.stdout.write` prints that result after its output instead.
+pub fn emit_c_with_source_command(program: &Program) -> Result<String, Diagnostic> {
+    let resolved = crate::hir::resolve(program).map_err(super::first_backend_diagnostic)?;
+    crate::source_command::validate_single_file_authority(&resolved)?;
+    super::reject_native_rust_for_native(&resolved)?;
+    let labels = super::contract_labels(program, &resolved);
+    let profile = super::NativeOutputProfile::SourceCommand;
+    let source = super::emit_hir_c_with_labels(&resolved, &labels, profile, None)?;
+    super::native_clock::attach(&resolved, source)
+}
 
 /// Emit the argument, two-channel output, and file-text runtime.
 pub(super) fn emit_runtime(output: &mut impl COutput, program: &crate::hir::ResolvedProgram) {
-    super::native_host_output::emit_language_command_runtime(output);
+    super::native_host_output::emit_source_command_runtime(output);
+    if appends_output(program) {
+        super::native_host_output::emit_command_append_runtime(output);
+    }
     super::native_command_io::emit_line_runtime(output);
     output.push_str(
         r#"static __attribute__((unused)) void spx_source_command_output_table_v1(void) {
@@ -28,7 +49,6 @@ struct spx_source_command_state_v1 {
     struct spx_language_command_state_v1 command;
     int file_root;
     uint64_t file_operations;
-    uint64_t file_reserved;
 };
 
 _Static_assert(
@@ -43,6 +63,78 @@ _Static_assert(
     }
 }
 
+pub(super) fn appends_output(program: &crate::hir::ResolvedProgram) -> bool {
+    use crate::hir::{ResolvedExprKind, ResolvedHostCommandOperation as Operation};
+    let instances = program.function_instances.iter().map(|item| &item.function);
+    let mut pending: Vec<_> = program
+        .functions
+        .iter()
+        .chain(instances)
+        .map(|function| &function.body)
+        .collect();
+    while let Some(expression) = pending.pop() {
+        if let ResolvedExprKind::HostCommandCall(call) = &expression.kind {
+            if matches!(
+                call.operation,
+                Operation::StdoutAppend | Operation::StderrAppend
+            ) {
+                return true;
+            }
+        }
+        crate::hir::push_resolved_expression_children_in_authored_order(expression, &mut pending);
+    }
+    false
+}
+
+/// The process `main` of a program that only prints: no arguments and no file
+/// root. It writes the settled output and then `main`'s result on its own
+/// line, as a program without permits prints it, and exits with 0.
+fn emit_printing_adapter(output: &mut impl COutput, root_symbol: &str) {
+    writeln!(
+        output,
+        r#"#if defined(_WIN32)
+#include <fcntl.h>
+#include <io.h>
+#endif
+
+#ifndef SPX_NO_ENTRY_WRAPPER
+int main(void) {{
+    static struct spx_source_command_state_v1 state;
+    static const struct spx_language_command_input_v1 input = {{0}};
+    if (!spx_language_command_input_is_valid_v1(&input)) return 72;
+    state.command.input = &input;
+    state.file_root = -1;
+    struct spx_status_entry spx_status_entries[UINT32_C(1)];
+    struct spx_context spx_ctx = {{0}};
+    if (!spx_context_init(&spx_ctx, UINT64_C(1), spx_status_entries, UINT32_C(1), NULL, NULL, &state)) {{
+        fputs("SEMAPRAX native runtime invariant failure: context initialization\n", stderr);
+        return 72;
+    }}
+    int64_t result = INT64_C(0);
+    spx_status_token status = {root_symbol}(&spx_ctx, &result);
+    if (status != SPX_STATUS_SUCCESS) {{
+        (void)spx_public_failure(&spx_ctx, status);
+        return 1;
+    }}
+#if defined(_WIN32)
+    if (_setmode(_fileno(stdout), _O_BINARY) == -1) {{
+        fputs("SEMAPRAX native runtime invariant failure: stdout binary mode\n", stderr);
+        return 72;
+    }}
+#endif
+    size_t length = (size_t)state.command.output.stdout_length;
+    if ((length != 0u && fwrite(state.command.output.stdout_bytes, 1u, length, stdout) != length) ||
+        printf("%lld\n", (long long)result) < 0 || fflush(stdout) != 0) {{
+        fputs("SEMAPRAX program: cannot write stdout\n", stderr);
+        return 1;
+    }}
+    return 0;
+}}
+#endif"#
+    )
+    .expect("writing the native printing adapter cannot fail");
+}
+
 pub(super) const FILE_TEXT_RUNTIME_C: &str = r#"#if !defined(_WIN32)
 #include <errno.h>
 #include <fcntl.h>
@@ -50,9 +142,8 @@ pub(super) const FILE_TEXT_RUNTIME_C: &str = r#"#if !defined(_WIN32)
 #include <unistd.h>
 #endif
 #define SPX_SOURCE_FILE_STATUS_DOMAIN_V1 "semaprax.filesystem.v1"
-#define SPX_SOURCE_FILE_TEXT_MAX_V1 UINT64_C(65536)
+#define SPX_SOURCE_FILE_TEXT_MAX_V1 UINT64_C(1048576)
 #define SPX_SOURCE_FILE_OPERATIONS_MAX_V1 UINT64_C(64)
-#define SPX_SOURCE_FILE_RESERVED_MAX_V1 UINT64_C(1048576)
 #define SPX_SOURCE_FILE_PATH_MAX_V1 UINT64_C(4096)
 
 static spx_status_token spx_source_file_status_v1(struct spx_context *spx_ctx, uint32_t code) {
@@ -99,14 +190,12 @@ static spx_status_token spx_host_file_read_text_v1(
         spx_runtime_invariant_failure("file_read_text state is unavailable");
     struct spx_source_command_state_v1 *state =
         (struct spx_source_command_state_v1 *)spx_ctx->target_state;
-    /* Reservation precedes validation and is never refunded. */
-    if (state->file_operations >= SPX_SOURCE_FILE_OPERATIONS_MAX_V1 ||
-        state->file_reserved > SPX_SOURCE_FILE_RESERVED_MAX_V1 - SPX_SOURCE_FILE_TEXT_MAX_V1) {
+    /* An attempt counts before validation. */
+    if (state->file_operations >= SPX_SOURCE_FILE_OPERATIONS_MAX_V1) {
         state->file_operations += UINT64_C(1);
         return spx_source_file_status_v1(spx_ctx, UINT32_C(4));
     }
     state->file_operations += UINT64_C(1);
-    state->file_reserved += SPX_SOURCE_FILE_TEXT_MAX_V1;
     if (!spx_source_path_valid_v1(path)) return spx_source_file_status_v1(spx_ctx, UINT32_C(1));
 #if defined(_WIN32)
     return spx_source_file_status_v1(spx_ctx, UINT32_C(6));
@@ -168,21 +257,67 @@ static spx_status_token spx_host_file_read_text_v1(
         free(buffer);
         return spx_source_file_status_v1(spx_ctx, code);
     }
-    if (!spx_command_utf8_v1(length == UINT64_C(0) ? NULL : buffer, length)) {
+    if (!spx_utf8_within_v1(length == UINT64_C(0) ? NULL : buffer, length, SPX_SOURCE_FILE_TEXT_MAX_V1)) {
         free(buffer);
         return spx_text_failure_v1(spx_ctx, UINT32_C(3));
     }
     *result_out = spx_string_from_literal((const char *)buffer, length);
     free(buffer);
-    return SPX_STATUS_SUCCESS;
+    return *result_out == NULL ? spx_string_memory_failure_v1(spx_ctx) : SPX_STATUS_SUCCESS;
 #endif
 }
 
 "#;
 
+/// Standard input of a program that permits `process.stdin.read`: read whole
+/// before the root runs, within the bytes the arguments left of the shared
+/// input capacity. `stdin_read` copies it out once.
+const STDIN_SNAPSHOT_C: &str = r#"    static uint8_t spx_source_command_stdin_v1[SPX_COMMAND_INPUT_CAPACITY_V1 + UINT64_C(1)];
+    uint64_t stdin_length = UINT64_C(0);
+#if defined(_WIN32)
+    if (_setmode(_fileno(stdin), _O_BINARY) == -1)
+        return spx_source_command_usage_v1("{refusal}\n");
+#endif
+    while (stdin_length <= SPX_COMMAND_INPUT_CAPACITY_V1) {
+        size_t count = fread(spx_source_command_stdin_v1 + (size_t)stdin_length, sizeof(uint8_t),
+            (size_t)(SPX_COMMAND_INPUT_CAPACITY_V1 + UINT64_C(1) - stdin_length), stdin);
+        stdin_length += (uint64_t)count;
+        if (count == 0u) break;
+    }
+    if (ferror(stdin) != 0 || stdin_length > SPX_COMMAND_INPUT_CAPACITY_V1 - total)
+        return spx_source_command_usage_v1("{refusal}\n");
+    input.stdin_snapshot = (spx_slice_u8_v1){
+        .ptr = stdin_length == UINT64_C(0) ? NULL : spx_source_command_stdin_v1,
+        .len = stdin_length
+    };
+"#;
+
 /// Emit the process `main`: snapshot argv, run the root, settle, then publish
 /// stderr and stdout and exit with the root's result.
-pub(super) fn emit_process_adapter(output: &mut impl COutput, root_symbol: &str) {
+pub(super) fn emit_process_adapter(
+    output: &mut impl COutput,
+    root_symbol: &str,
+    program: &crate::hir::ResolvedProgram,
+) {
+    if crate::source_command::prints_only(&program.permits) {
+        return emit_printing_adapter(output, root_symbol);
+    }
+    // Line and column of `main`, as the interpreter's SPX-F116 gives them.
+    let main_at = program
+        .functions
+        .iter()
+        .find(|function| function.id == program.entrypoint)
+        .map_or_else(String::new, |main| {
+            format!(
+                " (`main` at line {}, column {})",
+                main.span.line, main.span.column
+            )
+        });
+    let stdin_snapshot = if crate::source_command::reads_stdin(&program.permits) {
+        STDIN_SNAPSHOT_C.replace("{refusal}", crate::source_command::STDIN_REFUSAL)
+    } else {
+        String::new()
+    };
     writeln!(
         output,
         r#"#if defined(_WIN32)
@@ -231,7 +366,7 @@ int main(int argc, char **argv) {{
         }};
         total += length;
     }}
-    if (!spx_language_command_input_is_valid_v1(&input))
+{stdin_snapshot}    if (!spx_language_command_input_is_valid_v1(&input))
         return spx_source_command_usage_v1("SEMAPRAX single-file command arguments are invalid\n");
     state.command.input = &input;
 #if defined(_WIN32)
@@ -255,7 +390,7 @@ int main(int argc, char **argv) {{
         return 1;
     }}
     if (result < INT64_C(0) || result > INT64_C(255)) {{
-        fprintf(stderr, "SEMAPRAX single-file command: main returned %lld, outside the exit status range 0..=255\n", (long long)result);
+        fprintf(stderr, "SEMAPRAX single-file command: main returned %lld, outside the exit status range 0..=255{main_at}\n", (long long)result);
         return 1;
     }}
     if (!spx_source_command_flush_v1(stderr, state.command.output.stderr_bytes, state.command.output.stderr_length) ||

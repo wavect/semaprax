@@ -40,6 +40,34 @@ impl Parser {
         };
         Ok(expression)
     }
+    /// Typed Holes v1: `?` where an expression starts is a hole, named by an
+    /// identifier that touches it. A hole takes no postfix operator, so the
+    /// postfix `?` of an expression is never read as one.
+    #[inline(never)]
+    pub(super) fn hole_atom(&mut self, question: Span) -> Expr {
+        let mut expression = Expr {
+            kind: ExprKind::Var("?".to_owned()),
+            span: question,
+        };
+        let name = match &self.current().kind {
+            TokenKind::Ident(name) if self.current().span.start == question.end => name.clone(),
+            _ => return expression,
+        };
+        expression.span = question.merge(self.bump().span);
+        expression.kind = ExprKind::Var(format!("?{name}"));
+        expression
+    }
+    /// Whether the cursor sits on `?name`: a `?` that an identifier touches.
+    /// After an expression this starts the next item and is not the postfix
+    /// `?`, which no identifier but `as` and `with` may follow.
+    pub(super) fn at_named_hole(&self) -> bool {
+        let question = self.current();
+        question.kind == TokenKind::Question
+            && self.tokens.get(self.cursor + 1).is_some_and(|next| {
+                next.span.start == question.span.end
+                    && matches!(&next.kind, TokenKind::Ident(word) if word != "as" && word != "with")
+            })
+    }
     #[inline(never)]
     pub(super) fn identifier_atom(
         &mut self,
@@ -55,7 +83,7 @@ impl Parser {
             }),
             "fn" => self.closure_expression(span),
             "if" => self.if_expression(span),
-            "match" => self.match_expression(span),
+            "match" => self.match_atom(span),
             "yield" => self.yield_expression(span, allow_record_literals),
             _ => self.ident_or_own_closure(value, span),
         }
@@ -66,27 +94,44 @@ impl Parser {
         token: Token,
         allow_record_literals: bool,
     ) -> Result<Expr, Diagnostic> {
-        let mut ops: Vec<(UnaryOp, crate::ast::Span)> = Vec::new();
+        // `None` is `~`.
+        let mut ops: Vec<(Option<UnaryOp>, crate::ast::Span)> = Vec::new();
         let mut current_token = token;
+        let mut minimum = None;
         loop {
-            let op = if matches!(current_token.kind, TokenKind::Minus) {
-                UnaryOp::Neg
-            } else {
-                UnaryOp::Not
+            let op = match current_token.kind {
+                TokenKind::Minus => Some(UnaryOp::Neg),
+                TokenKind::Bang => Some(UnaryOp::Not),
+                _ => None,
             };
-            if op == UnaryOp::Neg && self.at_signed_minimum() {
-                return self.signed_minimum_literal(current_token.span);
+            if op == Some(UnaryOp::Neg) && self.at_signed_minimum() {
+                minimum = Some(self.signed_minimum_literal(current_token.span)?);
+                break;
             }
             ops.push((op, current_token.span));
-            if self.at(&TokenKind::Minus) || self.at(&TokenKind::Bang) {
+            if matches!(
+                self.current().kind,
+                TokenKind::Minus | TokenKind::Bang | TokenKind::Tilde
+            ) {
                 current_token = self.bump().clone();
             } else {
                 break;
             }
         }
-        let mut value = self.expression_with_record_literals(7, allow_record_literals)?;
+        // Above every binary operator, and a cast applies to the negated value.
+        let mut value = self.below(ops.len(), |parser| match minimum {
+            Some(literal) => Ok(literal),
+            None => parser.expression_with_record_literals(
+                super::casts::UNARY_OPERAND,
+                allow_record_literals,
+            ),
+        })?;
         for (op, span) in ops.into_iter().rev() {
             let new_span = span.merge(value.span);
+            let Some(op) = op else {
+                value = self.complement(value, new_span)?;
+                continue;
+            };
             if op == UnaryOp::Neg && matches!(value.kind, ExprKind::Usize(_)) {
                 return Err(Diagnostic::error(
                     "SPX-T260",
@@ -108,8 +153,8 @@ impl Parser {
     #[inline(never)]
     pub(super) fn parenthesized_atom(&mut self, start: Span) -> Result<Expr, Diagnostic> {
         let inner = self.expression(0)?;
-        if let Some(diagnostic) = self.tuple_literal() {
-            return Err(diagnostic);
+        if self.at(&TokenKind::Comma) {
+            return self.tuple_literal(start, inner);
         }
         let end = self
             .expect(&TokenKind::RParen, "`)` after expression")?

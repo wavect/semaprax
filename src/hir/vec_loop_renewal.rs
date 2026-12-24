@@ -1,6 +1,9 @@
-//! Exact same-cell admitted Vec renewal in ordinary while bodies (not iterator lowering).
+//! Exact same-cell admitted Vec renewal in ordinary while bodies (not iterator lowering)
+//! and in branches that would otherwise disagree with their join.
 use super::*;
+use branch::Scope;
 use std::collections::{BTreeMap, BTreeSet};
+pub(crate) mod branch;
 pub(crate) mod consuming;
 mod funded;
 pub(crate) use funded::bindings_in_funded;
@@ -94,13 +97,13 @@ fn collect<'a>(
         push_resolved_expression_children_in_authored_order(expression, &mut pending);
     }
     let mut found = BTreeMap::new();
-    let mut pending = vec![(&function.body, false)];
-    while let Some((expression, in_loop)) = pending.pop() {
+    let mut pending = vec![(&function.body, Scope::Straight)];
+    while let Some((expression, scope)) = pending.pop() {
         if matches!(expression.kind, ResolvedExprKind::Closure { .. }) {
             continue;
         }
         if let ResolvedExprKind::Block { statements, tail } = &expression.kind {
-            pending.push((tail, in_loop));
+            pending.push((tail, scope));
             for statement in statements {
                 match statement {
                     ResolvedStatement::Assign {
@@ -108,12 +111,14 @@ fn collect<'a>(
                         field: None,
                         value,
                         ..
-                    } if in_loop
+                    } if scope != Scope::Straight
                         && mutable.contains(&binding.id)
                         && same_cell(binding, value, admission) =>
                     {
-                        found.insert(value.id.clone(), binding);
-                        pending.push((value, in_loop));
+                        if scope == Scope::Loop || branch_renews(function, binding, value) {
+                            found.insert(value.id.clone(), binding);
+                        }
+                        pending.push((value, scope));
                     }
                     ResolvedStatement::While {
                         condition, body, ..
@@ -124,24 +129,37 @@ fn collect<'a>(
                         // Source for-own lowers to a while with an authenticated protocol.
                         // Its v12 conditional renewal remains a separate frozen profile.
                         let ordinary = super::iterator_loop::recognize(condition, body).is_none();
-                        pending.push((body, ordinary));
-                        pending.push((condition, false));
+                        pending.push((body, Scope::body(ordinary)));
+                        pending.push((condition, Scope::Straight));
                     }
                     ResolvedStatement::Let { value, .. }
                     | ResolvedStatement::Assign { value, .. }
-                    | ResolvedStatement::CopyDiscard { value, .. } => {
-                        pending.push((value, in_loop))
-                    }
+                    | ResolvedStatement::CopyDiscard { value, .. } => pending.push((value, scope)),
                     _ => {}
                 }
             }
         } else {
             let mut children = Vec::new();
             push_resolved_expression_children_in_authored_order(expression, &mut children);
-            pending.extend(children.into_iter().map(|child| (child, in_loop)));
+            pending.extend(
+                children
+                    .into_iter()
+                    .map(|child| (child, scope.enter(expression, child))),
+            );
         }
     }
     found
+}
+fn branch_renews(
+    function: &ResolvedFunction,
+    binding: &ResolvedBinding,
+    value: &ResolvedExpr,
+) -> bool {
+    crate::bounded_output::reserve_active_required(branch::SCRATCH_BYTES)
+        && branch::renews(function, binding, value, &mut |_| {
+            Ok::<_, std::convert::Infallible>(())
+        })
+        .unwrap_or(false)
 }
 fn same_cell(
     binding: &ResolvedBinding,

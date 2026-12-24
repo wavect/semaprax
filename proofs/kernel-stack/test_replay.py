@@ -217,7 +217,7 @@ class Live(unittest.TestCase):
         work = self.work / tag
         work.mkdir()
         (work / "case.spx").write_bytes(source)
-        r.run(work, self.compiler, "build", "case.spx", "--target", "wasm", "-o", "web")
+        r.run(work, self.compiler, "build", "case.spx", *r.TARGET, "-o", "web")
         return work / "web/app.wasm"
 
     def test_complete_decoder_refusals(self):
@@ -343,7 +343,8 @@ example : Budgeted program 2 [0,1,2,3] = false := by decide
             row = r.trace.observe(self.node, self.work, path)
             self.assertEqual(row["outcome"], observed)
             self.assertEqual(row["depth"], 257 if n == 255 else 0)
-            self.assertEqual(len(row["events"]), 2 * n + (n == 255))
+            # Additions follow the returns, so a refusal records none.
+            self.assertEqual(len(row["events"]), n + 1 if n == 255 else 2 * n)
             if n == 255:
                 self.assertEqual(row["events"][-1], [6, [18], None])
                 self.assertEqual(
@@ -365,7 +366,7 @@ example : Budgeted program 2 [0,1,2,3] = false := by decide
         # At legal depth 256 the arithmetic failure still wins. One
         # further frame would throw on entry before attempting division.
         path = self.compile(
-            template.replace(b"count(6,", b"count(254,").replace(
+            template.replace(b"count(6, 0)", b"count(254, 32385)").replace(
                 b"{ acc }", b"{ acc / n }"
             ),
             "last-division",

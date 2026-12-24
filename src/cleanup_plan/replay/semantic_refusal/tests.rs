@@ -99,6 +99,7 @@ pub(super) fn complete_original_legacy(
                 path: None,
                 span: None,
                 help: None,
+                related: None,
             };
         }
         Atom::RepeatedStatus(id) => format!("status source for `{id}` is repeated"),

@@ -1,5 +1,10 @@
 //! Whole String publication after a fully checked owning RHS.
 use super::*;
+
+/// A named view keeps its owner borrowed until its block ends, even after the
+/// last read of that name.
+pub(super) const VIEW_HELP: &str = "a view of this string is still in scope, so it cannot be replaced; read through the view in its own block first: `let size = { let view = string_as_str(text); str_len_bytes(view) };`";
+
 pub(super) fn reopen(scope: &mut dyn ScopeWrite, id: &ValueId) -> Result<(), Diagnostic> {
     let target = scope
         .get_mut(id)?
@@ -8,9 +13,12 @@ pub(super) fn reopen(scope: &mut dyn ScopeWrite, id: &ValueId) -> Result<(), Dia
         || target.ownership != OwnershipMode::Own
         || !target.active_loans.is_empty()
     {
-        return Err(hir_error(
-            "String replacement requires an unborrowed whole owner",
-        ));
+        let refusal = hir_error("String replacement requires an unborrowed whole owner");
+        return Err(if target.active_loans.is_empty() {
+            refusal
+        } else {
+            refusal.with_help(VIEW_HELP)
+        });
     }
     target.availability = Availability::Available;
     target.moved_places.clear();

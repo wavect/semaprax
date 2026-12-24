@@ -794,7 +794,7 @@ pub(super) fn check_expr(
                     "SPX-T218",
                     "`?` with a live resource binding is not supported yet",
                     expr.span,
-                ));
+                ).with_help(super::hints::LIVE_OWNER_TRY_HELP));
             }
             if let Some((ok, error_ty)) = ordinary_result_arguments(&operand_value.ty) {
                 let Some((_residual_ok_ty, residual_error_ty)) =
@@ -823,14 +823,14 @@ pub(super) fn check_expr(
                 }
                 let exact_owned = exact_owned_result;
                 if !exact_owned
-                    && (!matches!(ok, Type::I64 | Type::Bool)
-                        || !matches!(error_ty, Type::I64 | Type::Bool)
-                        || !matches!(residual_error_ty, Type::I64 | Type::Bool))
+                    && (!crate::source_verify::is_scalar_source_type(ok)
+                        || !crate::source_verify::is_scalar_source_type(error_ty)
+                        || !crate::source_verify::is_scalar_source_type(residual_error_ty))
                 {
                     diagnostics.push(error(
                         program,
                         "SPX-T218",
-                        "Result `?` accepts only direct `i64` or `bool` success and error payloads",
+                        "Result `?` accepts only direct Copy scalar success and error payloads",
                         expr.span,
                     ));
                 }
@@ -848,13 +848,13 @@ pub(super) fn check_expr(
                         ),
                         expr.span,
                     ));
-                } else if !matches!(some, Type::I64 | Type::Bool)
-                    || outer.is_some_and(|value| !matches!(value, Type::I64 | Type::Bool))
+                } else if !crate::source_verify::is_scalar_source_type(some)
+                    || outer.is_some_and(|value| !crate::source_verify::is_scalar_source_type(value))
                 {
                     diagnostics.push(error(
                         program,
                         "SPX-T218",
-                        "Option `?` accepts only direct `i64` or `bool` source and enclosing payloads",
+                        "Option `?` accepts only direct Copy scalar source and enclosing payloads",
                         expr.span,
                     ));
                 }
@@ -884,6 +884,7 @@ pub(super) fn check_expr(
                 diagnostics,
             )?;
             reject_native_unit_value(program, base, &base_value, diagnostics);
+            if matching::in_loop_scope() { super::diagnostics::reject_loop_record_update(program, types, expr, &base_value, diagnostics)?; }
             if super::declared_type::collection_record::admitted(&base_value.ty, types) {
                 diagnostics.push(error(program, "SPX-T268", "Vec-bearing record update is outside the nested collection-record profile", expr.span));
                 return None;
@@ -1029,7 +1030,7 @@ pub(super) fn check_expr(
                 if let Some(place) = source_place(&owner, variables, types) { check_source_place_availability(program, &place, variables, expr.span, diagnostics); }
                 return Some(value);
             }
-            if matching::in_loop_scope() && source_place(base, variables, types).is_some_and(|place| !crate::source_verify::declared_type::owned_leaf_collection::copy_or_leaf_admitted(types, &place.ty) && !crate::source_verify::declared_type::collection_record::admitted(&place.ty, types)) {
+            if matching::in_loop_scope() && source_place(base, variables, types).is_some_and(|place| !crate::source_verify::declared_type::copy_record_collection::loop_projection_admitted(types, &place.ty)) {
                 diagnostics.push(error(program, "SPX-T252", "record field projection is not yet admitted in while bodies", expr.span));
             }
             if let Some(place) = source_place(expr, variables, types) {
@@ -1058,7 +1059,7 @@ pub(super) fn check_expr(
                 diagnostics,
             )?;
             reject_native_unit_value(program, base, &base_value, diagnostics);
-            if matching::in_loop_scope() && !crate::source_verify::declared_type::owned_leaf_collection::copy_or_leaf_admitted(types, &base_value.ty) && !crate::source_verify::declared_type::collection_record::admitted(&base_value.ty, types) {
+            if matching::in_loop_scope() && !crate::source_verify::declared_type::copy_record_collection::loop_projection_admitted(types, &base_value.ty) {
                 diagnostics.push(error(program, "SPX-T252", "record field projection is not yet admitted in while bodies", expr.span));
             }
             let Some(fields) = effective_record_fields(types, &base_value.ty) else {

@@ -14,14 +14,15 @@ use crate::diagnostic::Diagnostic;
 use crate::{ast::Program, hir};
 
 use super::{
-    graph_error, loan_retention::RetentionScratch, retained_function_loan_bytes,
-    AuthoredDeclaration, WorkspaceDeclarationFact, WorkspaceResolvedModule,
-    GRAPH_ACCOUNTED_RESOLVED_FUNCTION_INSTANCE_BYTES,
+    generic_function_import, graph_error, loan_retention::RetentionScratch,
+    retained_function_loan_bytes, AuthoredDeclaration, WorkspaceDeclarationFact,
+    WorkspaceResolvedModule, GRAPH_ACCOUNTED_RESOLVED_FUNCTION_INSTANCE_BYTES,
 };
 
 mod available;
 #[cfg(test)]
 mod borrowed_inventory_tests;
+pub(super) mod command;
 mod retention;
 use available::BorrowedFunction;
 
@@ -136,11 +137,24 @@ pub(super) fn retain_module_instances(
         |item| retention::selected(program, programs, authored, item),
         retained_output_only,
     )?;
-    Ok(retained.into_iter().partition(|item| {
+    let (own, mut imported): (Vec<_>, Vec<_>) = retained.into_iter().partition(|item| {
         authored
             .get(item.template.as_str())
             .is_some_and(|owner| owner.module == program.module)
-    }))
+    });
+    // An import may rename the function; an instance has its declared name in
+    // every module that needs it.
+    for instance in &mut imported {
+        let declared = program
+            .module_uses
+            .iter()
+            .filter(|module_use| module_use.persistent_id == instance.template.as_str())
+            .find_map(|module_use| generic_function_import::imported(programs, module_use));
+        if let Some(function) = declared.filter(|item| item.name != instance.function.name) {
+            instance.function.name = crate::bounded_output::budgeted_clone(&function.name);
+        }
+    }
+    Ok((own, imported))
 }
 
 pub(super) fn merge_imported_vec_instances(
@@ -156,7 +170,7 @@ pub(super) fn merge_imported_vec_instances(
             std::collections::btree_map::Entry::Occupied(_) => {
                 return Err(vec![graph_error(
                     "SPX-G173",
-                    "imported vector wrapper instance meaning is not canonical",
+                    "imported generic instance meaning is not canonical",
                 )]);
             }
         }
@@ -172,29 +186,31 @@ pub(super) fn attach_imported_vec_instances(
         return Ok(());
     }
     for instance in retained.into_values() {
-        let module = if crate::box_ops::wrapper_by_id(instance.template.as_str()).is_some() {
-            crate::box_ops::MODULE
-        } else {
-            crate::vec_ops::MODULE
-        };
         let provider = modules
             .iter_mut()
-            .find(|candidate| candidate.module == module)
+            .find(|module| {
+                let mut templates = module.function_templates.iter();
+                templates.any(|template| template.id == instance.template)
+            })
             .ok_or_else(|| {
                 vec![graph_error(
                     "SPX-G173",
-                    "imported wrapper instances have no authenticated provider module",
+                    "imported generic instance has no authenticated provider template",
                 )]
             })?;
-        if !provider
-            .function_templates
+        // The provider may have the same instance for a call of its own.
+        let own = provider
+            .function_instances
             .iter()
-            .any(|template| template.id == instance.template)
-        {
-            return Err(vec![graph_error(
-                "SPX-G173",
-                "imported wrapper instance has no authenticated provider template",
-            )]);
+            .find(|own| own.id == instance.id);
+        if let Some(own) = own {
+            if *own != instance {
+                return Err(vec![graph_error(
+                    "SPX-G173",
+                    "imported generic instance meaning is not canonical",
+                )]);
+            }
+            continue;
         }
         provider.function_instances.push(instance);
     }
@@ -325,8 +341,11 @@ impl<'a> OwnedGenericInventory<'a> {
         let mut ordered = Vec::new();
         let mut seen = BTreeSet::new();
         let mut pending = std::collections::VecDeque::new();
-        for linked in functions {
-            visit_call_sites(&linked.function, &mut |_, instance, _| {
+        // Every linker sorts its functions by identity, and the replay reads them so.
+        let mut roots = functions.iter().map(|f| &f.function).collect::<Vec<_>>();
+        roots.sort_by(|left, right| left.id.cmp(&right.id));
+        for function in roots {
+            visit_call_sites(function, &mut |_, instance, _| {
                 if let Some(instance) = instance {
                     pending.push_back(instance.clone());
                 }
@@ -381,9 +400,58 @@ impl<'a> OwnedGenericInventory<'a> {
 }
 
 pub(super) struct RetainedScalarParts {
+    pub(super) class_parents: BTreeMap<hir::DeclarationId, hir::DeclarationId>,
     pub(super) types: Vec<hir::ResolvedTypeDeclaration>,
     pub(super) function_templates: Vec<hir::ResolvedFunctionTemplate>,
     pub(super) function_instances: Vec<hir::ResolvedFunctionInstance>,
+}
+
+/// The declarations that the selected functions name, with the ancestors of each
+/// class and the types of every member. Unlike `reachable_scalar_types`, this
+/// closure admits classes; the linker still refuses what its profile excludes.
+fn reachable_class_types(
+    modules: &[WorkspaceResolvedModule],
+    functions: &[hir::LinkedScalarFunction],
+    instances: &[hir::ResolvedFunctionInstance],
+) -> Vec<hir::ResolvedTypeDeclaration> {
+    let mut pending = functions
+        .iter()
+        .map(|linked| &linked.function)
+        .chain(instances.iter().map(|instance| &instance.function))
+        .flat_map(hir::authored_nominal_declarations)
+        .collect::<Vec<_>>();
+    let mut selected = BTreeSet::new();
+    while let Some(id) = pending.pop() {
+        if !selected.insert(id.clone()) {
+            continue;
+        }
+        let owner = modules
+            .iter()
+            .find_map(|module| Some((module, module.types.iter().find(|item| item.id == id)?)));
+        if let Some((module, declaration)) = owner {
+            pending.extend(module.class_parent(&id).cloned());
+            pending.extend(hir::member_nominal_declarations(declaration));
+        }
+    }
+    modules
+        .iter()
+        .flat_map(|module| module.types.iter())
+        .filter(|item| selected.contains(&item.id))
+        .cloned()
+        .collect()
+}
+
+/// The retained parents of the selected classes.
+fn class_parents(
+    modules: &[WorkspaceResolvedModule],
+    types: &[hir::ResolvedTypeDeclaration],
+) -> BTreeMap<hir::DeclarationId, hir::DeclarationId> {
+    modules
+        .iter()
+        .flat_map(WorkspaceResolvedModule::class_parents)
+        .filter(|(class, _)| types.iter().any(|item| item.id == **class))
+        .map(|(class, parent)| (class.clone(), parent.clone()))
+        .collect()
 }
 
 pub(super) fn retained_scalar_generics(
@@ -408,10 +476,57 @@ pub(super) fn retained_scalar_generics(
     let generics = OwnedGenericInventory::collect(modules, declarations)?;
     let closure = close_owned_data_closure(&available, &generics, roots)?;
     Ok(RetainedScalarParts {
+        class_parents: class_parents(modules, &types),
         types,
         function_templates: generics.retained_templates(&closure.templates)?,
         function_instances: generics.retained_instances(functions, &closure)?,
     })
+}
+
+/// The functions of these roots, and all that they call or name. Its size has no
+/// limit of its own, since every member is already retained.
+pub(super) fn retained_closure(
+    modules: &[WorkspaceResolvedModule],
+    declarations: &BTreeMap<String, WorkspaceDeclarationFact>,
+    roots: BTreeSet<hir::DeclarationId>,
+) -> Result<(Vec<hir::LinkedScalarFunction>, RetainedScalarParts), Vec<Diagnostic>> {
+    let mut available = BTreeMap::new();
+    for module in modules {
+        for function in module.linked_functions() {
+            let origin = declarations
+                .get(function.id.as_str())
+                .filter(|fact| fact.path.as_deref() == Some(module.path.as_str()))
+                .map(|fact| fact.origin);
+            let member = origin.map(|origin| BorrowedFunction { function, origin });
+            if member.is_none_or(|member| available.insert(function.id.clone(), member).is_some()) {
+                return Err(vec![graph_error(
+                    "SPX-G173",
+                    "retained function disagrees with its declaration fact",
+                )]);
+            }
+        }
+    }
+    let generics = OwnedGenericInventory::collect(modules, declarations)?;
+    let closure = close_within(&available, &generics, roots, usize::MAX)?;
+    let functions = available
+        .iter()
+        .filter(|(id, _)| closure.functions.contains(*id))
+        .map(|(_, member)| hir::LinkedScalarFunction {
+            function: member.function.clone(),
+            origin: member.origin,
+        })
+        .collect::<Vec<_>>();
+    let function_instances = generics.retained_instances(&functions, &closure)?;
+    let types = reachable_class_types(modules, &functions, &function_instances);
+    Ok((
+        functions,
+        RetainedScalarParts {
+            class_parents: class_parents(modules, &types),
+            types,
+            function_templates: generics.retained_templates(&closure.templates)?,
+            function_instances,
+        },
+    ))
 }
 
 pub(super) fn select_scalar_generic_closure(
@@ -456,21 +571,21 @@ pub(super) fn retained_scalar_parts(
     declarations: &BTreeMap<String, WorkspaceDeclarationFact>,
     functions: &[hir::LinkedScalarFunction],
     closure: &OwnedGenericClosure,
-    base_types: Vec<hir::ResolvedTypeDeclaration>,
+    base_types: &[hir::ResolvedTypeDeclaration],
 ) -> Result<RetainedScalarParts, Vec<Diagnostic>> {
     let generics = OwnedGenericInventory::collect(modules, declarations)?;
     let templates = generics.retained_templates(&closure.templates)?;
     let instances = generics.retained_instances(functions, closure)?;
-    let types = if functions.iter().any(|linked| {
-        declarations
-            .get(linked.function.id.as_str())
-            .is_some_and(|fact| fact.owner.is_some())
-    }) {
-        base_types
+    let types = if base_types
+        .iter()
+        .any(|item| matches!(item.kind, hir::ResolvedTypeDeclarationKind::Class { .. }))
+    {
+        reachable_class_types(modules, functions, &instances)
     } else {
         reachable_scalar_types(modules, functions, &instances)?
     };
     Ok(RetainedScalarParts {
+        class_parents: class_parents(modules, &types),
         types,
         function_templates: templates,
         function_instances: instances,
@@ -485,6 +600,16 @@ pub(super) fn close_owned_data_closure<F: available::FunctionView>(
     available: &BTreeMap<hir::DeclarationId, F>,
     generics: &OwnedGenericInventory<'_>,
     roots: BTreeSet<hir::DeclarationId>,
+) -> Result<OwnedGenericClosure, Vec<Diagnostic>> {
+    let limit = crate::project::MAX_PUBLIC_API_CLOSURE_FUNCTIONS;
+    close_within(available, generics, roots, limit)
+}
+
+fn close_within<F: available::FunctionView>(
+    available: &BTreeMap<hir::DeclarationId, F>,
+    generics: &OwnedGenericInventory<'_>,
+    roots: BTreeSet<hir::DeclarationId>,
+    limit: usize,
 ) -> Result<OwnedGenericClosure, Vec<Diagnostic>> {
     let mut closure = OwnedGenericClosure {
         functions: BTreeSet::new(),
@@ -506,13 +631,10 @@ pub(super) fn close_owned_data_closure<F: available::FunctionView>(
             if !closure.functions.insert(function_id) {
                 continue;
             }
-            if closure.functions.len() > crate::project::MAX_PUBLIC_API_CLOSURE_FUNCTIONS {
+            if closure.functions.len() > limit {
                 return Err(vec![graph_error(
                     "SPX-G172",
-                    format!(
-                        "workspace owned-data linked inventory exceeds {} functions",
-                        crate::project::MAX_PUBLIC_API_CLOSURE_FUNCTIONS
-                    ),
+                    format!("workspace owned-data linked inventory exceeds {limit} functions"),
                 )]);
             }
             linked.function()
@@ -636,6 +758,7 @@ pub(super) fn private_signature(
         || (function.name != "main"
             && hir::indexed_owner_helper_signature(&module.types, &module.interfaces, function))
         || hir::generic_result::concrete_signature(function)
+        || hir::generic_result::copy_signature(function)
         || hir::generic_collection::concrete_signature(function)
         || (hir::generic_variant::concrete_signature(&module.types, function)
             && function
@@ -993,7 +1116,7 @@ impl super::WorkspaceGraphBuild {
         let mut available = BTreeMap::<hir::DeclarationId, BorrowedFunction<'_>>::new();
         let mut entrypoints = Vec::new();
         for module in &self.hir.modules {
-            for function in &module.functions {
+            for function in module.linked_functions() {
                 let Some(fact) = self.hir.declarations.get(function.id.as_str()) else {
                     return Err(vec![graph_error(
                         "SPX-G173",

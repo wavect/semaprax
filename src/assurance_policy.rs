@@ -25,13 +25,21 @@
 //!   rejects independently of [`crate::assurance_manifest::verify_envelope`]).
 //! - `SPX-Z602`: output byte-budget exhaustion; fail closed, never truncated.
 
+use std::path::Path;
+
 use serde_json::{json, Value};
 
 use crate::assurance_manifest::{self, AssuranceClass, ObligationKind};
 use crate::diagnostic::Diagnostic;
 
+pub(crate) mod contracts;
+mod effects;
+
 pub const SCHEMA: &str = "semaprax.assurance-policy.v1";
 pub const DELTA_POLICY_SCHEMA: &str = "semaprax.assurance-policy-delta.v1";
+/// The source-bound delta [`evaluate_source_delta`] renders: v1's obligation
+/// delta plus every changed contract clause and effect call.
+pub const SOURCE_DELTA_POLICY_SCHEMA: &str = "semaprax.assurance-policy-delta.v2";
 pub const MAX_POLICY_REPORT_BYTES: usize = 16 * 1024 * 1024;
 
 const NONCLAIMS: &[&str] = &[
@@ -41,6 +49,19 @@ const NONCLAIMS: &[&str] = &[
     "suggested_next_action_is_a_deterministic_label_not_a_verified_repair",
     "never_converts_an_open_obligation_to_assumed_on_its_own",
     "profile_precedence_is_caller_supplied_not_looked_up_from_project_or_deployment_configuration",
+];
+
+const SOURCE_DELTA_NONCLAIMS: &[&str] = &[
+    "proof_data_not_authority",
+    "grants_no_execution_publication_signing_or_repair_authority",
+    "never_converts_an_open_obligation_to_assumed_on_its_own",
+    "profile_precedence_is_caller_supplied_not_looked_up_from_project_or_deployment_configuration",
+    "contract_clauses_are_compared_as_canonical_text_not_as_meaning",
+    "a_changed_clause_is_not_claimed_to_be_weaker_or_stronger",
+    "an_unchanged_clause_does_not_show_that_the_body_parameters_or_called_functions_are_unchanged",
+    "record_invariants_and_clause_order_are_not_compared",
+    "effect_calls_are_counted_in_the_source_not_observed_in_a_run",
+    "effect_changes_do_not_alter_the_ci_status",
 ];
 
 type Result<T> = std::result::Result<T, Diagnostic>;
@@ -440,6 +461,10 @@ fn classification_of_id<'a>(
 /// or any newly `added` obligation's candidate classification does not
 /// satisfy `profile`. `PolicyProfile::ReportOnly` never fails: it always
 /// reports `ci_status: "pass"`, matching its name.
+///
+/// An envelope names a contract clause by position, not by text, so this
+/// envelope-only report cannot see a rewritten `requires`/`ensures` clause.
+/// Use [`evaluate_source_delta`] when the two sources are available.
 pub fn evaluate_delta(
     base_envelope: &str,
     candidate_envelope: &str,
@@ -506,6 +531,39 @@ pub fn evaluate_delta(
         }),
         MAX_POLICY_REPORT_BYTES,
     )
+}
+
+/// Generate both envelopes from source, apply [`evaluate_delta`], and also
+/// report every added, removed and changed `requires`/`ensures` clause per
+/// stable function identity, with its canonical text on both sides, and the
+/// effects and effect calls each function gained or lost.
+///
+/// Besides the [`evaluate_delta`] conditions, every profile except
+/// [`PolicyProfile::ReportOnly`] fails on a removed or changed `ensures`, and
+/// on an added or changed `requires` of a function the base already had.
+pub fn evaluate_source_delta(
+    base_path: &Path,
+    candidate_path: &Path,
+    options: &assurance_manifest::AssuranceManifestOptions,
+    as_of: Option<&str>,
+    profile: PolicyProfile,
+) -> std::result::Result<String, Vec<Diagnostic>> {
+    let (base_envelope, base) = assurance_manifest::generate_with_program(base_path, options)?;
+    let (candidate_envelope, candidate) =
+        assurance_manifest::generate_with_program(candidate_path, options)?;
+    let obligations = evaluate_delta(&base_envelope, &candidate_envelope, as_of, profile)
+        .map_err(|error| vec![error])?;
+    let mut report: Value = serde_json::from_str(&obligations)
+        .map_err(|_| vec![invalid("invalid derived assurance policy delta")])?;
+    let contracts = contracts::compare(&base, &candidate);
+    if contracts.violates_policy() && !matches!(profile, PolicyProfile::ReportOnly) {
+        report["ci_status"] = json!("fail");
+    }
+    report["contracts"] = contracts.into_json();
+    report["effects"] = effects::compare(&base, &candidate)?;
+    report["nonclaims"] = json!(SOURCE_DELTA_NONCLAIMS);
+    report["schema"] = json!(SOURCE_DELTA_POLICY_SCHEMA);
+    render(report, MAX_POLICY_REPORT_BYTES).map_err(|error| vec![error])
 }
 
 #[cfg(test)]

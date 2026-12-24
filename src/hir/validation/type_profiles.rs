@@ -175,6 +175,12 @@ pub(super) fn generic_instance_arguments_are_admitted(
     if super::super::generic_result::profile(template) {
         return super::super::generic_result::arguments(&template.return_type, arguments);
     }
+    if super::super::generic_plain::profile(template) {
+        return arguments.len() == template.type_parameters.len()
+            && arguments.iter().all(|argument| {
+                super::super::generic_plain::argument(&program.declarations, argument)
+            });
+    }
     let nested = template_contains_nested_owned_record_type(program, template);
     (arguments
         .iter()
@@ -209,11 +215,7 @@ pub(crate) fn resolved_type_contains_owned_bytes(
                 if !visited.insert(declaration) {
                     continue;
                 }
-                let Some(item) = program
-                    .types
-                    .iter()
-                    .find(|candidate| candidate.id == *declaration)
-                else {
+                let Some(item) = program.type_declaration(declaration) else {
                     continue;
                 };
                 match &item.kind {
@@ -249,6 +251,25 @@ pub(crate) fn resolved_type_contains_owned_bytes(
         }
     }
     false
+}
+
+/// Whether a variant or outcome has a direct `string` payload.
+pub(crate) fn variant_owns_string(program: &ResolvedProgram, ty: &ResolvedType) -> bool {
+    let ResolvedType::Nominal {
+        declaration,
+        arguments,
+    } = ty
+    else {
+        return false;
+    };
+    program.type_declaration(declaration).is_some_and(|item| {
+        matches!(&item.kind, ResolvedTypeDeclarationKind::Variant { cases }
+            if arguments.contains(&ResolvedType::String)
+                || cases
+                    .iter()
+                    .flat_map(|case| &case.fields)
+                    .any(|field| field.ty == ResolvedType::String))
+    })
 }
 
 pub(super) fn validate_nested_update_base_shape(

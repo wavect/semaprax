@@ -29,7 +29,8 @@ to eight direct scalar fields. It uses existing syntax, graph nodes, HIR
 type and ownership joins and aggregate destinations. The selected arm
 constructs the result once. Scalar scrutinees, owning inputs, nested
 results and nine-field records retain their refusals in the focused cases.
-There is no change to project boundary or export admission.
+There is no change to project boundary or export admission. Scalar
+scrutinees were [admitted later](REFUTABLE-MATCH-V1.md#semantics) (#2855).
 
 The [optional converter](../scripts/graph_review/transpose_record.rs)
 now requires checked input and still validates its separate output.

@@ -12,7 +12,8 @@ pub(crate) fn by_id_with_work(
         crate::hir::renewal_probes::units(work, field_update::PREFIX.len() + 1)?;
         return Ok(Some(VecOp::UpdateField));
     }
-    // Borrowed field uniqueness is deliberately unclassified here: every
+    // Borrowed field uniqueness and the nested-vector reads are deliberately
+    // unclassified here: every
     // renewal-profile caller admits only owner-reopening or Push operations, so
     // its None result is equivalent and existing lookup work stays unchanged.
     const KEYS: [(&str, VecOp); 15] = [

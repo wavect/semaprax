@@ -1,0 +1,11 @@
+@id("v002.clamp")
+fn clamp(val: int, lo: int, hi: int) -> int
+    requires lo <= hi
+    ensures result >= lo && result <= hi
+{
+    if val < lo { lo } else if val > hi { hi } else { val }
+}
+
+fn main() -> int {
+    clamp(3, 1, 10)
+}

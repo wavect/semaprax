@@ -176,7 +176,21 @@ impl Resolver<'_, '_> {
                         .flat_map(|interface| &interface.imports)
                         .find(|import| import.stable_id == import_id.as_str())
                         .expect("native Rust import index is built from source imports");
-                    if !type_arguments.is_empty() || args.len() != import.params.len() {
+                    let mismatch = !type_arguments.is_empty() || args.len() != import.params.len();
+                    // A selected import takes its signature from the index, so
+                    // without one the call cannot be typed at all.
+                    if mismatch && import.index_selected && import.selected_index_digest.is_none() {
+                        return Err(self
+                            .error(
+                                "SPX-B107",
+                                format!(
+                                    "the authenticated Rust API index of `import rust selected fn {name}` is missing, so its signature is unknown"
+                                ),
+                                expr.span,
+                            )
+                            .with_help("plain `check`, `run` and `build` read no Rust API index; the indexed Project SDK of `semaprax-native-rust-interop` supplies it, as in `cargo run --locked --manifest-path examples/ri13-m1-regex-url/prepare/Cargo.toml`"));
+                    }
+                    if mismatch {
                         return Err(self.error(
                             "SPX-B107",
                             "Native Rust Interop declaration set is unsupported: scalar value signature required",
@@ -277,7 +291,7 @@ impl Resolver<'_, '_> {
                         id,
                     );
                 }
-                if let Some(op) = crate::string_ops::by_name(name)
+                if let Some(op) = crate::string_ops::by_call(name, args.len())
                     .filter(|_| crate::map_ops::by_generic_name(name, type_arguments).is_none())
                 {
                     // Oracle parity: the recursive-reference resolver admits string operations exactly like the iterative resolver.

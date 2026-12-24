@@ -18,6 +18,26 @@ fn main() -> i64 uses { process.stdout.write } {
 }
 "#;
 
+/// Every value that decides the write and the result passes a generic call.
+const GENERIC: &str = r#"
+module test.stdout_generic;
+
+permit { process.stdout.write }
+
+@id("app.pick")
+fn pick<T>(first: T, second: T, take: bool) -> T {
+    if take { first } else { second }
+}
+
+@id("app.main")
+fn main() -> i64 uses { process.stdout.write } {
+    let data = [65u8, 0u8, 66u8];
+    let view = array_as_slice(data);
+    let written = pick<usize>(stdout_write(view), 0usize, true);
+    if pick<bool>(written == 3usize, false, true) { pick<i64>(7, 8, true) } else { 0 }
+}
+"#;
+
 fn resolved(source: &str) -> hir::ResolvedProgram {
     let ast = parse(source, Path::new("stdout-transcript.spx")).unwrap();
     let diagnostics = verify::verify(&ast);
@@ -43,30 +63,77 @@ fn exact_effectful_write_seals_bytes_only_on_success_and_selects_graph_v18() {
 }
 
 #[test]
-fn missing_authority_and_multiple_or_looped_writes_fail_closed() {
+fn missing_authority_and_uncalled_or_condition_writes_fail_closed() {
     let missing_uses = SOURCE.replace(
         "fn main() -> i64 uses { process.stdout.write }",
         "fn main() -> i64",
     );
+    // The parser writes the output effect that a file leaves out (#3029).
     let ast = parse(&missing_uses, Path::new("missing-uses.spx")).unwrap();
-    let diagnostics = verify::verify(&ast);
-    assert!(diagnostics.iter().any(|item| item.code == "SPX-E102"));
+    assert!(ast.functions.iter().any(|function| function.effects == ["process.stdout.write"]));
+    assert!(!verify::verify(&ast).iter().any(|item| item.code == "SPX-E102"));
 
     let two = SOURCE.replace(
         "let written = stdout_write(view);",
         "let first = stdout_write(view);\n    let written = stdout_write(view);",
     );
-    let ast = parse(&two, Path::new("two-writes.spx")).unwrap();
+    // Repeated writes of a printing `main` become cumulative appends
+    // (`docs/PRINTLN-V1.md`), which this single-write profile refuses.
+    assert!(codegen::emit_hir_c_with_stdout_transcript(&resolved(&two)).is_err());
+    let uncalled = two.replace(
+        "@id(\"app.main\")\nfn main()",
+        "@id(\"app.main\")\nfn main() -> i64 { 0 }\n\n@id(\"app.emit\")\nfn emit()",
+    );
+    let ast = parse(&uncalled, Path::new("two-writes.spx")).unwrap();
     let diagnostics = verify::verify(&ast);
     assert!(diagnostics.iter().any(|item| item.code == "SPX-T269"));
 
     let looped = SOURCE.replace(
         "let written = stdout_write(view);",
-        "let mut written = 0usize;\n    while written == 0usize { written = stdout_write(view); written == 0usize }",
+        "let mut written = 0usize;\n    while stdout_write(view) == 0usize { written = 3usize; false }",
     );
     let ast = parse(&looped, Path::new("looped-write.spx")).unwrap();
     let diagnostics = verify::verify(&ast);
     assert!(diagnostics.iter().any(|item| item.code == "SPX-T269"));
+}
+
+#[test]
+fn generic_calls_write_like_their_concrete_counterpart() {
+    let result = execute_stdout_transcript(&resolved(GENERIC), "app.main", 10_000).unwrap();
+    assert_eq!(
+        result.evaluation.outcome,
+        ResolvedEvaluationOutcome::ReturnedI64(7)
+    );
+    assert_eq!(result.transcript, [65, 0, 66]);
+    // A failure inside an instance discards the staged bytes.
+    let failing = GENERIC.replace("{ first }", "{ if 1 / 0 == 0 { first } else { second } }");
+    let result = execute_stdout_transcript(&resolved(&failing), "app.main", 10_000).unwrap();
+    assert!(matches!(
+        result.evaluation.outcome,
+        ResolvedEvaluationOutcome::LanguageFailure(_)
+    ));
+    assert!(result.transcript.is_empty());
+}
+
+#[test]
+fn a_forged_instance_is_refused_by_the_transcript_profile() {
+    let program = resolved(GENERIC);
+    let refused = |hostile: &hir::ResolvedProgram| {
+        let hosted = execute_stdout_transcript(hostile, "app.main", 10_000).unwrap_err();
+        assert_eq!(hosted.first().map(|item| item.code), Some("SPX-H006"));
+        let native = codegen::emit_hir_c_with_stdout_transcript(hostile).unwrap_err();
+        assert_eq!(native.code, "SPX-H006");
+    };
+    let mut absent = program.clone();
+    absent.function_instances.remove(0);
+    refused(&absent);
+    let mut swapped = program.clone();
+    let other = swapped.function_instances[1].function.clone();
+    swapped.function_instances[0].function = other;
+    refused(&swapped);
+    let mut retyped = program;
+    retyped.function_instances[0].type_arguments = vec![hir::ResolvedType::Char];
+    refused(&retyped);
 }
 
 #[test]
@@ -130,10 +197,16 @@ interface Host permits {} {
     let with_interface = hir::resolve(&ast).unwrap();
     assert_hosted_and_native_authority_rejection(&with_interface);
 
-    let generic = resolved(&source_with_unused_inventory(
-        r#"@id("unused.identity")
-fn identity<T>(value: T) -> T { value }"#,
-    ));
+    let mut generic = resolved(GENERIC);
+    generic.function_templates[0]
+        .effects
+        .push("process.stdout.write".to_owned());
+    assert_hosted_and_native_authority_rejection(&generic);
+    let mut generic = resolved(GENERIC);
+    generic.function_instances[0]
+        .function
+        .effects
+        .push("process.stdout.write".to_owned());
     assert_hosted_and_native_authority_rejection(&generic);
 
     let authored_type_inventories = [
@@ -256,6 +329,7 @@ fn native_o0_o2_publish_exact_bytes_and_discard_after_failure() {
         return;
     }
     let success = codegen::emit_hir_c_with_stdout_transcript(&resolved(SOURCE)).unwrap();
+    let generic = codegen::emit_hir_c_with_stdout_transcript(&resolved(GENERIC)).unwrap();
     assert!(success.contains("spx_stdout_transcript_run_v1"));
     assert!(!success.contains("printf(\"%lld\\n\""));
     let failed_source = SOURCE.replace(
@@ -286,6 +360,7 @@ int main(void) {
     for optimization in ["-O0", "-O2"] {
         for (kind, generated, probe) in [
             ("success", success.as_str(), success_probe),
+            ("generic", generic.as_str(), success_probe),
             ("failure", failed.as_str(), failure_probe),
         ] {
             let binary = crate::backend::Binary::program(

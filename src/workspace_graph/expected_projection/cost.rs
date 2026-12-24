@@ -205,7 +205,10 @@ impl StructuralCost {
         Ok(())
     }
 
-    pub(super) fn add_identity_carriers(&mut self, count: usize) -> Result<(), Vec<Diagnostic>> {
+    pub(in crate::workspace_graph) fn add_identity_carriers(
+        &mut self,
+        count: usize,
+    ) -> Result<(), Vec<Diagnostic>> {
         self.identity_carriers = checked_usage(
             self.identity_carriers,
             count,
@@ -376,7 +379,7 @@ impl StructuralCost {
         }
     }
 
-    pub(super) fn add(&mut self, bytes: usize) -> Result<(), Vec<Diagnostic>> {
+    pub(in crate::workspace_graph) fn add(&mut self, bytes: usize) -> Result<(), Vec<Diagnostic>> {
         self.total = checked_usage(self.total, bytes, "builder_bytes", active_builder_limit())?;
         Ok(())
     }

@@ -274,6 +274,7 @@ fn held_closure_failure_publication_moves_all_six_fields_without_success_transpo
             column: 4,
         }),
         help: Some("retained help".to_owned()),
+        related: None,
     };
     let expected = error.clone();
     let pointer = error.message.as_ptr();

@@ -31,7 +31,8 @@ verifies it before evaluating its entrypoint in the bounded
 ## A first program
 
 One file defines one module. A function names its result type, and its last
-expression returns the value. This core language has no `return` statement.
+expression returns the value. A function may also finish early with
+`return value;` ([Acyclic Guard Returns](ACYCLIC-GUARD-RETURNS-V1.md)).
 The entrypoint below returns an `i64`.
 
 From [examples/meaning.spx](../examples/meaning.spx):
@@ -399,7 +400,7 @@ That prints `42`, and the example's own condition checks that the original
 
 ## Strings
 
-Use named functions, rather than operators, to compare or join `string` values.
+Join `string` values with `+` or the named function it stands for.
 
 From [examples/string_ops.spx](../examples/string_ops.spx):
 
@@ -544,7 +545,9 @@ semaprax run examples/effects.spx
 semaprax context examples/effects.spx app.main --depth 1 --filters effects
 ```
 
-`run` prints `42`. `context` shows `clock.read` on both caller and callee, so
+`run` exits with status `42` and prints nothing: with a `permit` other than
+`process.stdout.write` alone, the value of `main` is the
+[exit status](TEXT-TOOLKIT-V1.md#exit-status-and-the-value-of-main). `context` shows `clock.read` on both caller and callee, so
 you can check that authority did not widen silently.
 
 [RFC 0001](RFC-0001.md#effects-and-capabilities) owns the model and

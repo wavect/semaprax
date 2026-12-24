@@ -341,24 +341,26 @@ impl super::Emitter<'_> {
 }
 
 pub(super) fn program_uses_byte_range(program: &ResolvedProgram) -> bool {
-    program
-        .functions
-        .iter()
-        .chain(
-            program
-                .function_instances
-                .iter()
-                .map(|instance| &instance.function),
-        )
-        .any(|function| {
-            function.cleanup_plan.status_sources.iter().any(|source| {
-                matches!(
-                    &source.producer,
-                    crate::cleanup_plan::StatusProducer::PropagatedCall { callee }
-                        if callee.as_str() == crate::byte_ops::RANGE_ID
-                )
+    crate::program_scope::fact(program, crate::program_scope::Fact::ByteRange, || {
+        program
+            .functions
+            .iter()
+            .chain(
+                program
+                    .function_instances
+                    .iter()
+                    .map(|instance| &instance.function),
+            )
+            .any(|function| {
+                function.cleanup_plan.status_sources.iter().any(|source| {
+                    matches!(
+                        &source.producer,
+                        crate::cleanup_plan::StatusProducer::PropagatedCall { callee }
+                            if callee.as_str() == crate::byte_ops::RANGE_ID
+                    )
+                })
             })
-        })
+    })
 }
 
 pub(in crate::wasm) fn program_uses_owned_buffer(program: &ResolvedProgram) -> bool {
@@ -405,8 +407,10 @@ pub(super) fn hex_execution_identity(id: &FunctionExecutionId) -> String {
 
 pub(in crate::wasm) fn vec_import_base(program: &ResolvedProgram) -> u32 {
     super::SCALAR_IMPORT_COUNT
-        + if super::super::program_uses_byte_data(program)
-            || super::super::program_uses_strings(program)
+        // A test module has the byte imports whether or not it needs them.
+        + if super::super::declared_io::active()
+            || super::super::program_uses_byte_data(program)
+            || super::super::aggregate_uses_strings(program)
             || super::super::vec_ops::program_uses_owned_leaf_vec(program)
             || crate::iterator_ops::resolved_program_uses_record_iterator(program)
             || super::map_collections::uses(program)
@@ -424,27 +428,12 @@ pub(in crate::wasm) fn vec_import_base(program: &ResolvedProgram) -> u32 {
 
 pub(in crate::wasm) fn box_import_base(program: &ResolvedProgram) -> u32 {
     vec_import_base(program)
-        + if super::super::program_uses_vec(program) {
-            super::VEC_IMPORT_COUNT
-        } else {
-            0
-        }
-        + if super::super::vec_ops::program_uses_extended_vec(program) {
-            super::EXTENDED_VEC_IMPORT_COUNT
-        } else {
-            0
-        }
-        + if super::super::vec_ops::program_uses_record_vec(program) {
-            super::RECORD_VEC_IMPORT_COUNT
-        } else {
-            0
-        }
+        + super::vec_imports::program_count(program)
         + if crate::iterator_ops::resolved_program_uses_owned_iterator(program) {
             super::OWNED_ITER_IMPORT_COUNT
         } else {
             0
         }
-        + u32::from(crate::vec_ops::resolved_program_uses_sort(program))
         + super::iterator_ops::record_import_count(
             crate::iterator_ops::resolved_program_uses_record_iterator(program),
         )

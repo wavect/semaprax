@@ -237,9 +237,13 @@ fn nonfinite_copy_discard_retains_the_existing_nested_projected_loan_route() {
         "{return 0;}",
         "{if byte_len(bytes_as_slice(payload))==0usize {return 0;}else{0}}",
     );
-    // The complete mixed returning/fallthrough arm remains an independent
+    // As a discarded statement the mixed match uses the lexical exits. Inside a
+    // larger expression the returning/fallthrough arm remains an independent
     // parser refusal; an ordinary valued arm supplies the nonfinite success.
-    let mixed = crate::check(&reachable, "graph-v84-composition.spx").unwrap_err();
+    crate::check(&reachable, "graph-v84-composition.spx").unwrap();
+    let operand = reachable.replacen(",};\n 0\n", ",} + 0;\n 0\n", 1);
+    assert_ne!(operand, reachable);
+    let mixed = crate::check(&operand, "graph-v84-composition.spx").unwrap_err();
     assert!(mixed.iter().any(|diagnostic| diagnostic.code == "SPX-P210"));
     let reachable = original.replace(
         "{return 0;}",

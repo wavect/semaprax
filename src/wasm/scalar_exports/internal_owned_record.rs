@@ -4,6 +4,31 @@ use super::*;
 use crate::hir::{ResolvedMatchMode, ResolvedMatchPattern};
 
 pub(super) fn validate_program(program: &ResolvedProgram) -> Result<(), Diagnostic> {
+    let mut actual = program
+        .types
+        .iter()
+        .filter(|declaration| {
+            program
+                .declarations
+                .declaration(&declaration.id)
+                .is_some_and(|item| item.identity_origin != IdentityOrigin::CompilerOwned)
+        })
+        .cloned()
+        .collect::<Vec<_>>();
+    if actual.iter().any(|declaration| {
+        declaration.type_parameters.is_empty()
+            || !matches!(
+                declaration.kind,
+                hir::ResolvedTypeDeclarationKind::Record { .. }
+            )
+    }) {
+        return Err(internal_copy_record::explain(
+            program,
+            admission(
+                "Public Scalar Export Profile v1 does not admit authored resource, record, or variant declarations",
+            ),
+        ));
+    }
     let available = hir::BorrowedTypeInventory::collect(&program.types).map_err(|_| {
         admission("Public Scalar Export Profile v1 internal record identity is duplicated")
     })?;
@@ -31,30 +56,8 @@ pub(super) fn validate_program(program: &ResolvedProgram) -> Result<(), Diagnost
             .map_err(|_| {
                 admission("Public Scalar Export Profile v1 internal record closure is not exact")
             })?;
-    let mut actual = program
-        .types
-        .iter()
-        .filter(|declaration| {
-            program
-                .declarations
-                .declaration(&declaration.id)
-                .is_some_and(|item| item.identity_origin != IdentityOrigin::CompilerOwned)
-        })
-        .cloned()
-        .collect::<Vec<_>>();
     expected.sort_by(|left, right| left.id.cmp(&right.id));
     actual.sort_by(|left, right| left.id.cmp(&right.id));
-    if actual.iter().any(|declaration| {
-        declaration.type_parameters.is_empty()
-            || !matches!(
-                declaration.kind,
-                hir::ResolvedTypeDeclarationKind::Record { .. }
-            )
-    }) {
-        return Err(admission(
-            "Public Scalar Export Profile v1 does not admit authored resource, record, or variant declarations",
-        ));
-    }
     if actual != expected {
         return Err(admission(
             "Public Scalar Export Profile v1 admits only the exact reachable internal generic record closure",

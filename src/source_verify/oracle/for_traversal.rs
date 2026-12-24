@@ -56,26 +56,34 @@ pub(super) fn check(
                             _ => None,
                         });
     if source.is_none() || element.is_none() {
-        diagnostics.push(error(
+        let refusal = error(
             program,
             "SPX-T284",
             "for traversal requires a simple immutable binding of exact Vec<T> for a Copy scalar T",
             values.span,
+        );
+        diagnostics.push(crate::source_verify::hints::string_traversal(
+            refusal,
+            actual.as_ref().map(|actual| &actual.ty),
+            source,
         ));
     }
-    if source.is_some_and(|name| scope.get(name).is_some_and(|binding| binding.mutable)) {
-        diagnostics.push(
-            error(
-                program,
-                "SPX-T284",
-                "for traversal source must be an immutable Vec binding",
-                values.span,
-            )
-            .with_help(crate::source_verify::hints::IMMUTABLE_TRAVERSAL_HELP),
-        );
+    if let Some(refusal) = source.and_then(|name| {
+        crate::source_verify::diagnostics::mutable_traversal_refusal(
+            program,
+            scope.get(name)?,
+            name,
+            values,
+            body,
+        )
+    }) {
+        diagnostics.push(refusal);
     }
     let source_name = source.map(str::to_owned);
     let _ = reject_while_disallowed_oracle(program, body, functions, types, diagnostics);
+    // As in the iterative verifier: the body may not leave a binding of
+    // outside in another ownership state than it found it in (issue #3027).
+    let baseline = scope.clone();
     let item_inserted = !scope.contains_key(item);
     if !item_inserted {
         diagnostics.push(error(
@@ -221,6 +229,29 @@ pub(super) fn check(
             scope.remove(&selected.expect("inserted index").name);
         }
     }
+    if crate::ast::returns_only(body) {
+        for (name, binding) in &baseline {
+            scope.insert(name.clone(), binding.clone());
+        }
+    }
+    let mut names = baseline.keys().collect::<Vec<_>>();
+    names.sort();
+    for name in names {
+        let before = &baseline[name];
+        if scope
+            .get(name)
+            .is_none_or(|after| !crate::source_verify::place::same_ownership(after, before))
+        {
+            diagnostics.push(error(
+                program,
+                "SPX-T252",
+                format!(
+                    "ownership of `{name}` changes inside a for loop, which is not yet admitted"
+                ),
+                body.span,
+            ));
+        }
+    }
     if let Some(source) = source_name {
         let changed = scope.get(&source).is_none_or(|after| {
             after.availability != Availability::Available
@@ -233,7 +264,7 @@ pub(super) fn check(
                                     "SPX-T284",
                                     format!("for traversal source `{source}` cannot be consumed or mutated in the loop body"),
                                     body.span,
-                                ));
+                                ).with_help(crate::source_verify::hints::traversal_source_changed(&source)));
         }
     }
 }

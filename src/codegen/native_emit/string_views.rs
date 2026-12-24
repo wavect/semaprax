@@ -1,6 +1,10 @@
 //! Reachability and C runtime fragments for rooted owned-String views.
 
-use crate::hir::{ResolvedExpr, ResolvedExprKind, ResolvedProgram};
+use std::collections::BTreeSet;
+
+use crate::hir::{
+    ResolvedExpr, ResolvedExprKind, ResolvedProgram, ResolvedStatement, ResolvedType,
+};
 
 pub(super) fn program_has_owned_string_byte_view(program: &ResolvedProgram) -> bool {
     if program
@@ -45,13 +49,35 @@ pub(super) fn program_uses_string_as_str(
     program: &ResolvedProgram,
     include_instances: bool,
 ) -> bool {
+    // Every `str` name comes from a parameter or a `let`. A fused byte view
+    // passed straight to a call has no provenance entry, so a root outside this
+    // set is an owned String.
+    let mut borrowed = BTreeSet::new();
     let mut pending = Vec::new();
     for function in super::string_runtime_functions(program, include_instances) {
+        let views = function.params.iter().filter(|p| p.ty == ResolvedType::Str);
+        borrowed.extend(views.map(|param| &param.id));
         pending.push(&function.body);
         pending.extend(function.requires.iter().chain(&function.ensures));
     }
     while let Some(expression) = pending.pop() {
+        if let ResolvedExprKind::Block { statements, .. }
+        | ResolvedExprKind::VecConstructor { statements, .. } = &expression.kind
+        {
+            borrowed.extend(statements.iter().filter_map(|statement| match statement {
+                ResolvedStatement::Let { binding, .. } if binding.ty == ResolvedType::Str => {
+                    Some(&binding.id)
+                }
+                _ => None,
+            }));
+        }
         if crate::vec_ops::string_slot::inspect(expression).is_some()
+            || matches!(&expression.kind,
+                ResolvedExprKind::BorrowPlace { operation, place }
+                    if operation.as_str() == crate::byte_ops::STR_AS_BYTES_ID
+                        && expression.ty == ResolvedType::SliceU8
+                        && place.projections.is_empty()
+                        && !borrowed.contains(&place.root))
             || is_projected_string_byte_view(program, expression)
             || matches!(&expression.kind, ResolvedExprKind::VecFieldRead { element, field, .. }
                 if crate::hir::vec_field::field(&program.declarations, element, field)

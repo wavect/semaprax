@@ -43,9 +43,7 @@ impl<'source> ValidatedPartitionProgram<'source> {
                 return Err(diagnostic);
             }
             let (program, _) = Resolver {
-                function_cells: std::borrow::Cow::Owned(crate::source_verify::function_cells(
-                    source,
-                )),
+                function_cells: crate::source_verify::function_cells(source).into(),
                 program: source,
                 byte_helpers: crate::loop_calls::byte_writer::SourceIndex::new(source),
                 declarations: DeclarationIndex::from_verified(source)?,
@@ -155,6 +153,7 @@ fn source_shape(source: &crate::ast::Program) -> Result<(), Diagnostic> {
 
 /// The same complete validator sequence, with no descriptor as a substitute.
 pub(super) fn validate_private(program: &ResolvedProgram) -> Result<bool, Diagnostic> {
+    let _scope = crate::program_scope::enter(program);
     agent_validation::validate(program)?;
     let (selected, deferred) = inspection::validate_with_loan_comparison(program, None)?;
     deferred.finish(program)?;

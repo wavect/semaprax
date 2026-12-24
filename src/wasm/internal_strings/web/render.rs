@@ -22,6 +22,7 @@ pub(super) fn artifacts(
         .map_err(|_| super::super::error("invalid emitted descriptor"))?;
     let toolkit = facts["profile"] == "text-toolkit-v1";
     let literal_format = facts["literal_format_v1"] == true;
+    let writes_output = writes_output(&facts);
     // Only compiler-derived hexadecimal and decimal constants enter this
     // executable template. Source names and stable identities never do.
     let mut app = include_str!("app.js")
@@ -52,6 +53,31 @@ pub(super) fn artifacts(
                 "value.profile!=='text-toolkit-v1'",
                 "value.literal_format_v1!==true||value.profile!=='text-toolkit-v1'",
             );
+    }
+    if toolkit {
+        app = replace_once(
+            app,
+            "integer(value.limits.max_string_bytes,0,65536)",
+            "integer(value.limits.max_string_bytes,0,16777216)",
+        );
+    }
+    if writes_output {
+        // Admission closed this list to `fs.read` and the two output effects.
+        app = replace_once(
+            app,
+            "!Array.isArray(value.capabilities)||value.capabilities.length>1||value.capabilities.some(effect=>effect!=='fs.read')",
+            &format!("JSON.stringify(value.capabilities)!=='{}'", facts["capabilities"]),
+        );
+        app = replace_once(
+            app,
+            "transcript.textContent=JSON.stringify(runtime.call(fact.stable_id,...args),",
+            "const {stdout,stderr,...outcome}=runtime.call(fact.stable_id,...args);\n      transcript.textContent=written(stderr)+written(stdout)+JSON.stringify(outcome,",
+        );
+        app = replace_once(
+            app,
+            "function controls(fact){",
+            "// Only a successful call has output; stderr comes first.\nfunction written(bytes){\n  const text=bytes===undefined?'':new TextDecoder('utf-8',{ignoreBOM:true}).decode(bytes);\n  return text===''||text.endsWith('\\n')?text:text+'\\n';\n}\nfunction controls(fact){",
+        );
     }
     let mut files = vec![
         ("app.wasm", module.wasm_bytes().to_vec()),
@@ -99,6 +125,20 @@ pub(super) fn artifacts(
     };
     files.insert(4, ("semaprax.manifest.json", manifest.into_bytes()));
     Ok(files)
+}
+
+fn writes_output(descriptor: &serde_json::Value) -> bool {
+    descriptor["capabilities"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|effect| effect.as_str())
+        .any(crate::wasm::aggregate::text_output::is_effect)
+}
+
+fn replace_once(text: String, from: &str, to: &str) -> String {
+    assert_eq!(text.matches(from).count(), 1, "{from}");
+    text.replacen(from, to, 1)
 }
 
 fn declarations(descriptor: &str) -> Result<String, Diagnostic> {
@@ -159,6 +199,18 @@ fn declarations(descriptor: &str) -> Result<String, Diagnostic> {
                 "StringOutcome<boolean> | LiteralFormatFailure;",
             )
         };
+    }
+    if writes_output(&value) {
+        text = replace_once(
+            text,
+            "{kind: 'success'; value: T}",
+            "{kind: 'success'; value: T; stdout: Uint8Array; stderr: Uint8Array}",
+        );
+        text = replace_once(
+            text,
+            "export type ToolkitFailure = ",
+            "export type ToolkitFailure = Readonly<{kind: 'failure'; domain: 'semaprax.command-output.v1'; code: 1}> | ",
+        );
     }
     Ok(text)
 }

@@ -1,6 +1,8 @@
 //! Default source execution follows the verified declaration named main.
 //! Automatic entry identities are permitted here only; the explicit-ID
-//! interpretation and retained-call profiles keep their existing admission.
+//! interpretation and retained-call profiles keep their entry admission.
+//! Callee identities are internal to one evaluation, so `run` and `interpret`
+//! also call functions written without `@id`.
 
 use super::{Diagnostic, Interpretation, InterpreterOptions, SourceProfile};
 use std::path::Path;
@@ -26,7 +28,52 @@ pub fn interpret_internal_strings(
     )
 }
 
+/// Evaluate caller-owned text with the profiles `run` uses for a file. No file
+/// is read; `label` only names the source in diagnostics and the envelope.
+/// `text_bytes` bounds all owned text the run builds, which steps do not.
+/// Refusal by both profiles reports the effect-free profile's diagnostics.
+pub fn interpret_text(
+    source: &str,
+    label: &Path,
+    entry_id: &str,
+    options: &InterpreterOptions,
+    text_bytes: u64,
+) -> Result<Interpretation, Vec<Diagnostic>> {
+    execute_source(
+        Some((source, text_bytes)),
+        label,
+        entry_id,
+        options,
+        SourceProfile::Legacy,
+    )
+    .or_else(|errors| {
+        execute_source(
+            Some((source, text_bytes)),
+            label,
+            entry_id,
+            options,
+            SourceProfile::InternalStrings,
+        )
+        // Keep a budget refusal of the profile that did run the program.
+        .map_err(|second| if exhausted(&second) { second } else { errors })
+    })
+}
+
+fn exhausted(errors: &[Diagnostic]) -> bool {
+    errors.iter().any(|error| error.code == "SPX-F104")
+}
+
 fn execute(
+    source_path: &Path,
+    entry_id: &str,
+    options: &InterpreterOptions,
+    profile: SourceProfile,
+) -> Result<Interpretation, Vec<Diagnostic>> {
+    execute_source(None, source_path, entry_id, options, profile)
+}
+
+fn execute_source(
+    text: Option<(&str, u64)>,
     source_path: &Path,
     entry_id: &str,
     options: &InterpreterOptions,
@@ -34,20 +81,34 @@ fn execute(
 ) -> Result<Interpretation, Vec<Diagnostic>> {
     InterpreterOptions::new(options.max_bytes, options.max_steps).map_err(|error| vec![error])?;
     let path = source_path.to_path_buf();
+    let text = text.map(|(text, bytes)| (text.to_owned(), bytes));
     let entry = entry_id.to_owned();
     let options = *options;
+    let observed = super::observation::current();
+    let refusal = super::evaluation_stack::current();
     let thread = std::thread::Builder::new()
         .name("semaprax-source-entry".to_owned())
-        .stack_size(super::EVALUATION_STACK_BYTES)
+        .stack_size(super::evaluation_stack_bytes())
         .spawn(move || {
-            super::interpret_on_current_thread(
-                &path,
-                &entry,
-                &[],
-                &options,
-                profile,
-                super::EntryMode::AutomaticMain,
-            )
+            super::observation::adopt(observed);
+            super::evaluation_stack::adopt(refusal);
+            let mode = super::EntryMode::AutomaticMain;
+            match &text {
+                Some((text, bytes)) => super::interpret_source_on_current_thread(
+                    &path,
+                    text,
+                    None,
+                    super::Utf8MaterializationBudget::Bytes(*bytes),
+                    &entry,
+                    &[],
+                    &options,
+                    profile,
+                    mode,
+                ),
+                None => {
+                    super::interpret_on_current_thread(&path, &entry, &[], &options, profile, mode)
+                }
+            }
         })
         .map_err(|error| {
             vec![super::guard_error(&format!(
@@ -75,7 +136,54 @@ pub(super) fn include_entry<'a>(
     }
 }
 
-pub(super) fn resolved_main(
+/// Admits reachable functions that were written without `@id`.
+///
+/// The identity of a callee never reaches the caller of these routes: their
+/// envelopes name the selected entry only, and the evaluator uses the
+/// revision's own automatic identity as a lookup key. Routes that record,
+/// export or replay a callee's identity do not call this.
+pub(super) fn include_automatic_callees<'a>(
+    admitted: &mut std::collections::BTreeMap<&'a str, &'a crate::hir::ResolvedFunction>,
+    program: &'a crate::hir::ResolvedProgram,
+    profile: SourceProfile,
+) {
+    for function in &program.functions {
+        if has_origin(program, function, crate::hir::IdentityOrigin::Automatic)
+            && super::profile_signature_is_admitted(function, program, profile)
+        {
+            admitted.insert(function.id.as_str(), function);
+        }
+    }
+}
+
+/// Identity rule of the single-file host routes: a callee may be automatic or
+/// the check that a record's `requires` clauses synthesize,
+/// but an automatic entry must be the declared `main`.
+pub(super) fn identity_is_admitted(
+    program: &crate::hir::ResolvedProgram,
+    function: &crate::hir::ResolvedFunction,
+    entry_id: &str,
+) -> bool {
+    use crate::hir::IdentityOrigin::{Automatic, Explicit};
+    has_origin(program, function, Explicit)
+        || resolved_main(program, function, entry_id)
+        || (function.id.as_str() != entry_id
+            && (has_origin(program, function, Automatic)
+                || crate::hir::record_invariants::is_synthesized(&function.name)))
+}
+
+fn has_origin(
+    program: &crate::hir::ResolvedProgram,
+    function: &crate::hir::ResolvedFunction,
+    origin: crate::hir::IdentityOrigin,
+) -> bool {
+    program
+        .declarations
+        .declaration(&function.id)
+        .is_some_and(|declaration| declaration.identity_origin == origin)
+}
+
+fn resolved_main(
     program: &crate::hir::ResolvedProgram,
     function: &crate::hir::ResolvedFunction,
     entry_id: &str,

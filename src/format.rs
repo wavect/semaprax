@@ -29,12 +29,16 @@ mod iterative_tests;
 mod kernel_zero_tokens;
 #[path = "format/literals.rs"]
 mod literals;
-pub(crate) use literals::canonical_borrowed_utf8_literal;
+pub(crate) use literals::{canonical_borrowed_utf8_literal, write_test_input};
+#[path = "format/range_for.rs"]
+mod range_for;
 #[path = "format/session_protocol.rs"]
 mod session_protocol;
 #[path = "format/statement_if.rs"]
 mod statement_if;
-use block_statement::write_block_statement;
+#[path = "format/vec_for.rs"]
+mod vec_for;
+use block_statement::write_block_items;
 use capacity::{
     legacy_canonical_temporary_bytes, legacy_expr_temporary_bytes, write_expr_measured,
 };
@@ -54,6 +58,8 @@ enum ExprFormatFrame<'a> {
     BlockNext(&'a [Statement], Option<&'a Expr>, usize),
     BlockNextAfterUnsafe(&'a [Statement], Option<&'a Expr>, usize),
     WhileBody(&'a Expr),
+    MeasuredBody(&'a Expr),
+    RangeBody(&'a Expr),
     BlockNextAfterWhile(&'a [Statement], Option<&'a Expr>, usize),
     StatementIf(
         &'a Expr,
@@ -986,6 +992,14 @@ fn write_format_frames(
             }
             Frame::Block(statements, tail, index) => {
                 if let Some(statement) = statements.get(index) {
+                    if let Some(range) = range_for::prepare(&statements[index..]) {
+                        write!(output, "for {} in ", range.item).unwrap();
+                        let next = index + range.width;
+                        frames.push(Frame::BlockNextAfterWhile(statements, tail, next));
+                        let erased = lengths.as_deref_mut();
+                        range_for::begin(&mut frames, &range, erased, &statements[index..]);
+                        continue;
+                    }
                     if let Some((value, syntax)) = statement_if::prepare(statement) {
                         frames.push(Frame::BlockNextAfterWhile(statements, tail, index + 1));
                         frames.push(Frame::StatementIf(
@@ -1072,8 +1086,34 @@ fn write_format_frames(
                 frames.push(Frame::Block(statements, tail, index));
             }
             Frame::WhileBody(body) => {
+                if let Some(measure) = crate::ast::measure::of(body) {
+                    output.write_str(" decreases ").unwrap();
+                    frames.push(Frame::MeasuredBody(body));
+                    if contains_record_construction(measure) {
+                        output.write_char('(').unwrap();
+                        frames.push(Frame::Close(')'));
+                    }
+                    frames.push(Frame::Expr(measure, 0));
+                    continue;
+                }
                 output.write_char(' ').unwrap();
                 frames.push(Frame::Expr(body, 0));
+            }
+            Frame::MeasuredBody(body) => {
+                let ExprKind::Block { statements, tail } = &body.kind else {
+                    unreachable!("while bodies always parse as blocks");
+                };
+                let measured = lengths.is_some();
+                statement_if::begin_measure(&mut frames, measured, body, output.bytes + 1);
+                output.write_str(" { ").unwrap();
+                let (_, statements) = crate::ast::measure::split(statements);
+                frames.push(Frame::Block(statements, Some(tail), 0));
+            }
+            Frame::RangeBody(body) => {
+                let measured = lengths.is_some();
+                statement_if::begin_measure(&mut frames, measured, body, output.bytes + 1);
+                output.write_str(" { ").unwrap();
+                range_for::open_body(&mut frames, body);
             }
             Frame::BlockNextAfterWhile(statements, tail, index) => {
                 if tail.is_some() || index != statements.len() {
@@ -1312,7 +1352,7 @@ fn write_match_pattern(output: &mut impl std::fmt::Write, pattern: &MatchPattern
     match pattern {
         MatchPattern::Wildcard { .. } => output.write_char('_').unwrap(),
         MatchPattern::Literal { value, .. } => {
-            write_pattern_literal(output, *value);
+            literals::write_pattern_literal(output, *value);
         }
         MatchPattern::Binding { name, .. } => output.write_str(name).unwrap(),
         MatchPattern::Or { alternatives, .. } => {
@@ -1350,23 +1390,6 @@ fn write_match_pattern(output: &mut impl std::fmt::Write, pattern: &MatchPattern
         MatchPattern::Record {
             type_name, fields, ..
         } => write_record_match_pattern(output, type_name, fields),
-    }
-}
-
-fn write_pattern_literal(output: &mut impl std::fmt::Write, value: crate::ast::PatternLiteral) {
-    match value {
-        crate::ast::PatternLiteral::Int(value) => output.write_str(&canonical_int(value)).unwrap(),
-        // The explicit suffix keeps the declared width stable across
-        // canonical round trips, exactly like expression literals.
-        crate::ast::PatternLiteral::Int32(value) => write!(output, "{value}i32").unwrap(),
-        crate::ast::PatternLiteral::Uint8(value) => write!(output, "{value}u8").unwrap(),
-        crate::ast::PatternLiteral::Usize(value) => write!(output, "{value}usize").unwrap(),
-        crate::ast::PatternLiteral::Char(value) => {
-            output.write_str(&canonical_char(value)).unwrap()
-        }
-        crate::ast::PatternLiteral::Bool(value) => {
-            output.write_str(&canonical_bool(value)).unwrap()
-        }
     }
 }
 
@@ -1440,6 +1463,8 @@ fn write_indented_function_body(
     let indent = "    ".repeat(depth);
     writeln!(output, "{{").unwrap();
     if let ExprKind::Block { statements, tail } = &body.kind {
+        // The measure stands with the clauses.
+        let (_, statements) = crate::ast::measure::split(statements);
         write_block_items(output, statements, tail, depth, placement);
         placement.closing(output, body.span.end.saturating_sub(1), depth);
     } else {
@@ -1457,29 +1482,7 @@ fn write_indent(output: &mut impl std::fmt::Write, depth: usize) {
     }
 }
 
-/// Renders the statements and tail of a block body at `depth`, with the
-/// comments that lead or trail each of them.
-fn write_block_items(
-    output: &mut impl std::fmt::Write,
-    statements: &[Statement],
-    tail: &Expr,
-    depth: usize,
-    placement: &comments::Placement,
-) {
-    for statement in statements {
-        let start = statement_start(statement);
-        placement.leading(output, start, depth);
-        write_block_statement(output, statement, depth, placement);
-        placement.trailing(output, start, depth);
-    }
-    placement.leading(output, tail.span.start, depth);
-    write_indent(output, depth);
-    write_expr(output, tail, 0);
-    writeln!(output).unwrap();
-    placement.trailing(output, tail.span.start, depth);
-}
-
-fn statement_start(statement: &Statement) -> usize {
+fn statement_span(statement: &Statement) -> crate::ast::Span {
     match statement {
         Statement::Let { span, .. }
         | Statement::Assign { span, .. }
@@ -1487,6 +1490,6 @@ fn statement_start(statement: &Statement) -> usize {
         | Statement::While { span, .. }
         | Statement::For { span, .. }
         | Statement::ForBorrow { span, .. }
-        | Statement::ForOwn { span, .. } => span.start,
+        | Statement::ForOwn { span, .. } => *span,
     }
 }

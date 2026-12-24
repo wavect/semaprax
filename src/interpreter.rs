@@ -31,7 +31,9 @@
 //! `Result<Bytes, i64|bool>`/`Result<i64|bool, Bytes>` instances, are admitted
 //! only inside that resolved closure. Their explicit `match own`/`match borrow`
 //! forms preserve unique ownership without widening the public interpreter
-//! boundary. Other aggregate construction/projection/
+//! boundary. Postfix `?` runs over Copy `Result`/`Option` with `i64` or `bool`
+//! payloads and over the owned-byte `Result` instances above. Other aggregate
+//! construction/projection/
 //! update, variant construction or matching, postfix `?`, import calls,
 //! generic calls, place projections, strings at the boundary, and
 //! backend-unlowerable scalar
@@ -58,6 +60,7 @@
 //! persistence, no hot reload, no debugger mapping, executes no target, and
 //! changes no source.
 mod api_admission;
+mod binding_slots;
 #[allow(
     dead_code,
     reason = "ordinary partition receiving closure pending targets and public copy-out; no Value installer"
@@ -66,19 +69,23 @@ pub(crate) mod byte_partition;
 mod call_frame;
 mod checked_allocation;
 mod closures;
+pub mod command_journal;
 mod command_state;
 pub(crate) mod construction_fusion;
 pub mod contract_trace;
 mod copy_projection;
+mod copy_try;
 pub(crate) mod hosted_batch;
 pub mod hosted_budget;
 pub mod partition_source;
 use construction_fusion::{BorrowedSliceValue, OwnedBytesValue};
 mod static_text;
 use static_text::{BorrowedRoot, Utf8Backing};
+pub mod effect_trace;
 pub(crate) mod environment;
 mod evaluate_control;
 mod evaluate_remaining;
+mod evaluation_stack;
 mod expression_children;
 mod failure_detail;
 pub mod failure_site;
@@ -95,23 +102,27 @@ mod nested_owned;
 pub(crate) mod network;
 pub(crate) mod process;
 pub mod source_entry;
+mod test_decision;
 use command_state::CommandInputState;
 #[cfg(test)]
 mod byte_traversal_peak_tests;
 #[cfg(test)]
 mod fused_row_backing;
+pub mod observation;
 mod owned_box;
 mod owned_buffer;
 mod owned_try;
 mod owned_vec;
 mod prepared;
 mod projected_string_view;
+pub(crate) mod property_case;
 mod public_api_argument;
 mod row_loan;
 mod string_slot;
 mod vec_field;
 pub use public_api_argument::PublicApiArgument;
 mod map_collections;
+pub(crate) mod measures;
 mod resolved_case;
 pub mod resumable;
 mod resumable_entry;
@@ -119,8 +130,10 @@ pub mod retained_call;
 mod scalar_profile;
 mod semantic_work;
 pub(crate) mod source_command;
+mod string_append;
 mod string_conditions;
 mod string_operations;
+mod string_reads;
 mod value_types;
 use api_admission::{
     owned_utf8_api_result_matches, public_api_argument_matches, public_api_parameter_type_matches,
@@ -131,7 +144,9 @@ use api_admission::{
     validate_public_api_borrowed_input_bound,
 };
 use expression_children::child_expressions;
-pub use failure_detail::{ContractArgument, ContractFailureDetail};
+pub use failure_detail::{
+    ContractArgument, ContractFailureDetail, FailureDetail, FaultSource, RuntimeFaultDetail,
+};
 use hir::ResolvedHostCommandOperation as Operation;
 pub(crate) use prepared::prepare_resolved_i64_with_profile;
 pub(crate) use resolved_case::{
@@ -141,6 +156,7 @@ pub(crate) use resolved_case::{
 use scalar_profile::{is_admitted_resolved_scalar, pattern_value_matches};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::{path::Path, sync::Arc};
+pub use test_decision::{TestComparison, TestDecision};
 
 use crate::digest_hex::payload_digest as domain_digest;
 
@@ -177,6 +193,9 @@ pub const MAX_STEPS_LIMIT: usize = 160_000_000;
 /// Fixed call-depth ceiling; exceeding it is an interpreter-capacity outcome,
 /// never a language status.
 pub const MAX_CALL_DEPTH: usize = 256;
+
+/// What a caller can write instead; native C11 prints the same line.
+pub const CALL_DEPTH_HELP: &str = "  help: a direct self call in tail position has no frame limit in a scalar function without effects or `ensures`; otherwise use a `while` loop; a function with many hundred local values counts as several frames";
 
 /// Fixed cumulative logical UTF-8 materialization count for one retained
 /// Project-v10 evaluation. Callers cannot widen this interpreter capacity.
@@ -278,7 +297,42 @@ fn selection_error(reason: &str, detail: String) -> Diagnostic {
         "SPX-F102",
         format!("interpreter admission failed ({reason}): {detail}"),
     )
-    .with_help(ADMISSION_HELP)
+    .with_help(if reason == REASON_AUTOMATIC_IDENTITY {
+        "add `@id(\"your.namespace.name\")` on the line before the function, or run a single \
+         file natively with `semaprax run <file> --native`"
+    } else {
+        ADMISSION_HELP
+    })
+}
+
+/// A reachable callee written without `@id` on a route that records or exports
+/// function identities. The reason stays
+/// `unsupported_callee`; the message and help name the missing identity.
+fn reject_callee(
+    expression: &ResolvedExpr,
+    callee: &hir::DeclarationId,
+    program: &hir::ResolvedProgram,
+) -> Vec<Diagnostic> {
+    let Some(declaration) = program
+        .declarations
+        .declaration(callee)
+        .filter(|declaration| declaration.identity_origin == hir::IdentityOrigin::Automatic)
+    else {
+        return reject_scan(expression, REASON_UNSUPPORTED_CALLEE);
+    };
+    let name = &declaration.name;
+    let id = callee.as_str().trim_start_matches("auto:");
+    vec![selection_error(
+        REASON_UNSUPPORTED_CALLEE,
+        format!(
+            "function `{name}` has no `@id`; expression `{}` calls it",
+            expression.id
+        ),
+    )
+    .with_help(format!(
+        "add `@id(\"{id}\")` on the line before `fn {name}`; this route records or exports \
+         function identities (`semaprax run <file>` needs none)"
+    ))]
 }
 
 /// The reference interpreter admits a closed subset; the native route admits
@@ -315,6 +369,8 @@ pub enum ArgumentValue {
     Bool(bool),
     BorrowedStr(String),
     BorrowedSlice(Vec<u8>),
+    /// A generated `Vec<i64>`; no command-line literal spells one.
+    ListI64(Vec<i64>),
 }
 
 impl ArgumentValue {
@@ -330,10 +386,11 @@ impl ArgumentValue {
             Self::Bool(_) => "bool",
             Self::BorrowedStr(_) => "str",
             Self::BorrowedSlice(_) => "Slice<u8>",
+            Self::ListI64(_) => "Vec<i64>",
         }
     }
 
-    fn render(&self) -> String {
+    pub(crate) fn render(&self) -> String {
         match self {
             Self::Int(value) => value.to_string(),
             // Suffixed widths always render with their explicit suffix: bare
@@ -351,6 +408,7 @@ impl ArgumentValue {
             }
             Self::BorrowedSlice(value) => serde_json::to_string(value)
                 .expect("byte arrays always serialize as canonical JSON"),
+            Self::ListI64(value) => format!("{value:?}"),
         }
     }
 }
@@ -588,6 +646,9 @@ fn parse_float_argument(
 pub struct Interpretation {
     pub envelope: String,
     pub returned: bool,
+    /// Where a language failure happened, for human reports. The envelope does
+    /// not carry it.
+    pub failure: Option<FailureDetail>,
 }
 
 /// Deterministic facts from evaluating one already-validated resolved entry.
@@ -601,9 +662,12 @@ pub struct ResolvedEvaluation {
     pub outcome: ResolvedEvaluationOutcome,
     pub steps_used: usize,
     pub max_steps: usize,
-    /// The violated clause and call frame when `outcome` is a contract failure
-    /// observed by an evaluator that records frame detail.
-    pub failure: Option<ContractFailureDetail>,
+    /// Where the failure happened when `outcome` is a language failure observed
+    /// by an evaluator that records it.
+    pub failure: Option<FailureDetail>,
+    /// The condition that ended the entry with a nonzero result, when the
+    /// evaluator observed one.
+    pub decision: Option<TestDecision>,
 }
 
 /// Closed outcomes for the zero-argument `i64` resolved-entry profile.
@@ -841,6 +905,7 @@ pub(crate) fn evaluate_resolved_zero_arg_i64(
         steps_used: evaluated.steps_used,
         max_steps: evaluated.max_steps,
         failure: evaluated.failure,
+        decision: evaluated.decision,
     })
 }
 
@@ -929,7 +994,7 @@ pub fn evaluate_resolved_owned_data(
     std::thread::scope(|scope| {
         let worker = std::thread::Builder::new()
             .name("semaprax-owned-data-evaluate".to_owned())
-            .stack_size(EVALUATION_STACK_BYTES)
+            .stack_size(evaluation_stack_bytes())
             .spawn_scoped(scope, || {
                 let (evaluated, steps_used, _) = evaluate_resolved_entry(
                     entry, &arguments, &admitted, program, max_steps, false,
@@ -1151,7 +1216,7 @@ pub(crate) fn evaluate_resolved_public_api(
     std::thread::scope(|scope| {
         let worker = std::thread::Builder::new()
             .name("semaprax-public-api-evaluate".to_owned())
-            .stack_size(EVALUATION_STACK_BYTES)
+            .stack_size(evaluation_stack_bytes())
             .spawn_scoped(scope, || {
                 let (evaluated, steps_used, _) = evaluate_resolved_entry(
                     entry, &arguments, &admitted, program, max_steps, false,
@@ -1365,7 +1430,7 @@ pub(crate) fn evaluate_resolved_flat_owned_record_api(
     std::thread::scope(|scope| {
         let worker = std::thread::Builder::new()
             .name("semaprax-flat-owned-record-evaluate".to_owned())
-            .stack_size(EVALUATION_STACK_BYTES)
+            .stack_size(evaluation_stack_bytes())
             .spawn_scoped(scope, || {
                 let (evaluated, steps_used, _) = evaluate_resolved_entry(
                     entry, &arguments, &admitted, program, max_steps, false,
@@ -1573,7 +1638,7 @@ pub(crate) fn evaluate_resolved_owned_utf8_api(
     std::thread::scope(|scope| {
         let worker = std::thread::Builder::new()
             .name("semaprax-owned-utf8-api-evaluate".to_owned())
-            .stack_size(EVALUATION_STACK_BYTES)
+            .stack_size(evaluation_stack_bytes())
             .spawn_scoped(scope, || {
                 let (evaluated, steps_used, _, (utf8_materializations_used, utf8_bytes_used)) =
                     evaluate_resolved_entry_with_utf8_budget(
@@ -2013,10 +2078,14 @@ fn interpret_worker(
     let source_path = source_path.to_path_buf();
     let function_token = function_token.to_owned();
     let arguments = arguments.to_vec();
+    let observed = observation::current();
+    let refusal = evaluation_stack::current();
     let stack = std::thread::Builder::new()
         .name("semaprax-interpret".to_owned())
-        .stack_size(EVALUATION_STACK_BYTES)
+        .stack_size(evaluation_stack_bytes())
         .spawn(move || {
+            observation::adopt(observed);
+            evaluation_stack::adopt(refusal);
             interpret_on_current_thread(
                 &source_path,
                 &function_token,
@@ -2037,8 +2106,8 @@ fn interpret_worker(
         .unwrap_or_else(|_| Err(vec![guard_error("evaluation thread panicked")]))
 }
 
-/// Fixed evaluation-thread stack size (64 MiB).
-pub const EVALUATION_STACK_BYTES: usize = 64 * 1024 * 1024;
+pub(crate) use evaluation_stack::{adopt as adopt_refusal, current as shared_refusal};
+pub use evaluation_stack::{call_depth_refusal, evaluation_stack_bytes};
 
 fn interpret_on_current_thread(
     source_path: &Path,
@@ -2048,23 +2117,78 @@ fn interpret_on_current_thread(
     profile: SourceProfile,
     mode: EntryMode,
 ) -> Result<Interpretation, Vec<Diagnostic>> {
-    let canonical_source_path = patch::canonical_source_path(source_path)?;
-    let snapshot = match profile {
+    let held = HeldSource::read(source_path, profile, mode)?;
+    interpret_source_on_current_thread(
+        source_path,
+        held.snapshot.source(),
+        Some(&held),
+        Utf8MaterializationBudget::UnlimitedLegacy,
+        function_token,
+        arguments,
+        options,
+        profile,
+        mode,
+    )
+}
+
+/// The file an evaluation read, rechecked before its result is returned.
+struct HeldSource {
+    canonical_path: std::path::PathBuf,
+    snapshot: patch::SourceSnapshot,
+}
+
+impl HeldSource {
+    fn read(
+        source_path: &Path,
+        profile: SourceProfile,
+        mode: EntryMode,
+    ) -> Result<Self, Vec<Diagnostic>> {
+        let canonical_path = patch::canonical_source_path(source_path)?;
+        let snapshot = read_held_snapshot(&canonical_path, profile, mode)?;
+        Ok(Self {
+            canonical_path,
+            snapshot,
+        })
+    }
+}
+
+fn read_held_snapshot(
+    canonical_source_path: &Path,
+    profile: SourceProfile,
+    mode: EntryMode,
+) -> Result<patch::SourceSnapshot, Vec<Diagnostic>> {
+    match profile {
         SourceProfile::Legacy if mode == EntryMode::FailureSite => {
             patch::read_source_snapshot_bounded(
-                &canonical_source_path,
+                canonical_source_path,
                 failure_site::MAX_SOURCE,
                 "SPX-F104",
-            )?
+            )
         }
-        SourceProfile::Legacy => patch::read_source_snapshot(&canonical_source_path)?,
+        SourceProfile::Legacy => patch::read_source_snapshot(canonical_source_path),
         SourceProfile::InternalStrings => patch::read_source_snapshot_bounded(
-            &canonical_source_path,
+            canonical_source_path,
             internal_strings::MAX_SOURCE_BYTES,
             "SPX-F104",
-        )?,
-    };
-    let program = parse(snapshot.source(), source_path).map_err(|error| vec![error])?;
+        ),
+    }
+}
+
+/// Evaluate `source`. With no held file the text is the caller's own, so there
+/// is nothing on disk to recheck and `source_path` is only a label.
+#[allow(clippy::too_many_arguments)]
+fn interpret_source_on_current_thread(
+    source_path: &Path,
+    source: &str,
+    held: Option<&HeldSource>,
+    text_budget: Utf8MaterializationBudget,
+    function_token: &str,
+    arguments: &[String],
+    options: &InterpreterOptions,
+    profile: SourceProfile,
+    mode: EntryMode,
+) -> Result<Interpretation, Vec<Diagnostic>> {
+    let program = parse(source, source_path).map_err(|error| vec![error])?;
     let diagnostics = verify::verify(&program);
     if diagnostics.iter().any(|item| item.severity.is_error()) {
         return Err(diagnostics);
@@ -2085,7 +2209,10 @@ fn interpret_on_current_thread(
         select_function(&program, function_token)?
     };
     let automatic_main = source_entry::admit_automatic(function, mode == EntryMode::AutomaticMain);
-    if let Some(reason) = admission_with_entry_policy(function, automatic_main) {
+    // `interpret` also passes and returns owned text; the failure-site and
+    // internal-strings reports keep their scalar boundary.
+    let owned_text = mode == EntryMode::Explicit && matches!(profile, SourceProfile::Legacy);
+    if let Some(reason) = admission_with_entry_policy(function, automatic_main, owned_text) {
         return Err(vec![selection_error(
             reason,
             format!("function `{}`", function.name),
@@ -2112,7 +2239,12 @@ fn interpret_on_current_thread(
 
     // The source boundary remains scalar/borrow-only on both entry routes.
     let mut admitted = admitted_resolved_functions_with_profile(&resolved, profile);
-    source_entry::include_entry(&mut admitted, entry, automatic_main);
+    source_entry::include_entry(&mut admitted, entry, automatic_main || owned_text);
+    // A failure-site report names the failing function by its identity, so
+    // that route keeps every reachable identity explicit.
+    if mode != EntryMode::FailureSite {
+        source_entry::include_automatic_callees(&mut admitted, &resolved, profile);
+    }
     scan_closure(entry.id.as_str(), &admitted, &resolved)?;
     let evaluated = function_values::evaluate_with_detail(
         entry,
@@ -2121,7 +2253,7 @@ fn interpret_on_current_thread(
         &resolved,
         options.max_steps,
         false,
-        Utf8MaterializationBudget::UnlimitedLegacy,
+        text_budget,
     );
     let steps_used = evaluated.steps;
     let outcome = match evaluated.outcome {
@@ -2134,6 +2266,13 @@ fn interpret_on_current_thread(
                 return Err(vec![guard_error(
                     "unexpected cancellation in legacy source evaluation",
                 )]);
+            }
+            Flow::Utf8MaterializationLimitExceeded { .. } if held.is_none() => {
+                return Err(vec![Diagnostic::io(
+                    "SPX-F104",
+                    "the run built more owned text than its byte budget",
+                )
+                .with_help("build less text, or raise the byte budget")]);
             }
             Flow::Utf8MaterializationLimitExceeded { .. } => {
                 return Err(vec![guard_error(
@@ -2148,7 +2287,7 @@ fn interpret_on_current_thread(
     };
     if mode == EntryMode::FailureSite {
         let report = failure_site::Facts {
-            source: snapshot.source(),
+            source,
             revision: &revision,
             function: function_token,
             arguments: &parsed_arguments,
@@ -2158,26 +2297,32 @@ fn interpret_on_current_thread(
             failure: evaluated.failure,
         }
         .render()?;
-        patch::validate_source_unchanged_bounded(
-            &canonical_source_path,
-            source_path,
-            &snapshot,
-            &revision,
-            failure_site::MAX_SOURCE,
-        )?;
+        if let Some(held) = held {
+            patch::validate_source_unchanged_bounded(
+                &held.canonical_path,
+                source_path,
+                &held.snapshot,
+                &revision,
+                failure_site::MAX_SOURCE,
+            )?;
+        }
         return Ok(report);
     }
-    let digest = source_digest(snapshot.source());
+    let digest = source_digest(source);
     let path_text = source_path.display().to_string();
     let arguments_json = parsed_arguments
         .iter()
         .enumerate()
         .map(|(index, (name, value))| {
+            let type_text = match function.params[index].ty {
+                Type::String => "string",
+                _ => value.type_text(),
+            };
             bformat!(
                 "{{\"index\":{},\"name\":{},\"type\":{},\"value\":{}}}",
                 index,
                 quote_json(name),
-                quote_json(value.type_text()),
+                quote_json(type_text),
                 quote_json(&value.render()),
             )
         })
@@ -2216,26 +2361,27 @@ fn interpret_on_current_thread(
             "interpret output exceeds the max-bytes budget; refusing to truncate".to_owned(),
         )]);
     }
-    match profile {
-        SourceProfile::Legacy => patch::validate_source_unchanged(
-            &canonical_source_path,
+    match (profile, held) {
+        (_, None) => {}
+        (SourceProfile::Legacy, Some(held)) => patch::validate_source_unchanged(
+            &held.canonical_path,
             source_path,
-            &snapshot,
+            &held.snapshot,
             &revision,
         )?,
-        SourceProfile::InternalStrings => {
+        (SourceProfile::InternalStrings, Some(held)) => {
             // Preserve F104 for observable capacity growth. The subsequent
             // identity/revision recheck remains bounded and fail-closed if
             // the source changes again between these two reads.
             patch::read_source_snapshot_bounded(
-                &canonical_source_path,
+                &held.canonical_path,
                 internal_strings::MAX_SOURCE_BYTES,
                 "SPX-F104",
             )?;
             patch::validate_source_unchanged_bounded(
-                &canonical_source_path,
+                &held.canonical_path,
                 source_path,
-                &snapshot,
+                &held.snapshot,
                 &revision,
                 internal_strings::MAX_SOURCE_BYTES,
             )?;
@@ -2244,6 +2390,7 @@ fn interpret_on_current_thread(
     Ok(Interpretation {
         returned: outcome.kind == OUTCOME_RETURNED,
         envelope,
+        failure: evaluated.failure,
     })
 }
 
@@ -2262,10 +2409,15 @@ fn select_function<'a>(program: &'a Program, token: &str) -> Result<&'a Function
 
 #[cfg(test)]
 fn admission(function: &Function) -> Option<&'static str> {
-    admission_with_entry_policy(function, false)
+    admission_with_entry_policy(function, false, false)
 }
 
-fn admission_with_entry_policy(function: &Function, automatic_main: bool) -> Option<&'static str> {
+fn admission_with_entry_policy(
+    function: &Function,
+    automatic_main: bool,
+    owned_text: bool,
+) -> Option<&'static str> {
+    let by_value = |ty: &Type| is_admitted_scalar(ty) || (owned_text && *ty == Type::String);
     if !function.explicit_id && !automatic_main {
         return Some(REASON_AUTOMATIC_IDENTITY);
     }
@@ -2279,7 +2431,7 @@ fn admission_with_entry_policy(function: &Function, automatic_main: bool) -> Opt
         return Some(REASON_DECLARES_YIELDS);
     }
     for param in &function.params {
-        let admitted = (param.mode == ParamMode::Value && is_admitted_scalar(&param.ty))
+        let admitted = (param.mode == ParamMode::Value && by_value(&param.ty))
             || (param.mode == ParamMode::Borrow && matches!(param.ty, Type::Str | Type::SliceU8));
         if !admitted && param.mode != ParamMode::Value {
             return Some(REASON_UNSUPPORTED_PARAMETER_MODE);
@@ -2288,15 +2440,15 @@ fn admission_with_entry_policy(function: &Function, automatic_main: bool) -> Opt
             return Some(REASON_UNSUPPORTED_PARAMETER_TYPE);
         }
     }
-    if !is_admitted_scalar(&function.return_type) {
+    if !by_value(&function.return_type) {
         return Some(REASON_UNSUPPORTED_RESULT_TYPE);
     }
     None
 }
 
 /// The widened direct scalar boundary: exactly the primitive scalar types the
-/// engine already evaluates; strings, records, variants, and generics stay
-/// outside the profile.
+/// engine already evaluates; records, variants, and generics stay outside the
+/// profile, and an owned `string` is admitted by `interpret` alone.
 fn is_admitted_scalar(ty: &Type) -> bool {
     matches!(
         ty,
@@ -2582,7 +2734,7 @@ fn bind_arguments(
                 | (Type::F32, ArgumentValue::Float32(_))
                 | (Type::F64, ArgumentValue::Float64(_))
                 | (Type::Bool, ArgumentValue::Bool(_))
-                | (Type::Str, ArgumentValue::BorrowedStr(_))
+                | (Type::Str | Type::String, ArgumentValue::BorrowedStr(_))
                 | (Type::SliceU8, ArgumentValue::BorrowedSlice(_))
         );
         if !type_matches {
@@ -2647,6 +2799,11 @@ fn scan_closure(
                     Err(reject_scan(expression, REASON_RECORD_PROJECTION))
                 }
             }
+            ResolvedExprKind::Upcast { .. }
+                if copy_projection::upcast_admitted(program, expression) =>
+            {
+                Ok(())
+            }
             ResolvedExprKind::Upcast { .. } => {
                 Err(reject_scan(expression, REASON_RECORD_PROJECTION))
             }
@@ -2694,6 +2851,9 @@ fn scan_closure(
                 // builds its own, exactly as for a scalar result.
                 let owned_byte_variant = (is_admitted_resolved_scalar(&expression.ty)
                     || expression.ty == ResolvedType::String
+                    // Every arm exits, so no value joins.
+                    || (*mode == hir::ResolvedMatchMode::Value
+                        && expression.ty == ResolvedType::Never)
                     || hir::collection_outcome::match_join(declarations, expression))
                     && variant_pattern_is_admitted(declarations, *mode, &scrutinee.ty, arms);
                 let agg = nested_owned::bc_match(declarations, *mode, &scrutinee.ty, arms);
@@ -2712,8 +2872,9 @@ fn scan_closure(
                     Ok(())
                 }
             }
-            ResolvedExprKind::Try { .. }
-                if owned_try::scan_is_admitted(declarations, expression) =>
+            ResolvedExprKind::Try { .. } | ResolvedExprKind::TryOption { .. }
+                if copy_try::is_admitted(expression)
+                    || owned_try::scan_is_admitted(declarations, expression) =>
             {
                 Ok(())
             }
@@ -2756,7 +2917,7 @@ fn scan_closure(
                     if instance.is_some() {
                         return Err(reject_scan(expression, REASON_GENERIC_CALL));
                     }
-                    return Err(reject_scan(expression, REASON_UNSUPPORTED_CALLEE));
+                    return Err(reject_callee(expression, callee, program));
                 }
                 Ok(())
             }
@@ -2945,37 +3106,53 @@ fn admitted_resolved_functions_with_profile(
                         || hir::record_invariants::is_synthesized(&declaration.name)
                 })
         })
-        .filter(|function| match profile {
-            SourceProfile::Legacy => {
-                resolved_signature_is_admitted(function, &program.declarations)
-                    // Shared data admission also serves additive host profiles;
-                    // direct String signatures require the explicit source profile.
-                    && function.return_type != ResolvedType::String
-                    && function
-                        .params
-                        .iter()
-                        .all(|parameter| parameter.ty != ResolvedType::String)
-            }
-            SourceProfile::InternalStrings => {
-                function.effects.is_empty()
-                    && internal_strings::signature_is_admitted(function, &program.declarations)
-            }
-        })
+        .filter(|function| profile_signature_is_admitted(function, program, profile))
         .map(|function| (function.id.as_str(), function))
         .collect::<BTreeMap<_, _>>();
-    if matches!(profile, SourceProfile::Legacy) {
-        admitted.extend(
-            program
-                .function_instances
-                .iter()
-                .filter(|instance| {
-                    owned_vec::instance_is_admitted(program, instance)
-                        || owned_box::instance_is_admitted(program, instance)
-                })
-                .map(|instance| (instance.id.as_str(), &instance.function)),
-        );
-    }
+    admitted.extend(admitted_instances(program));
     admitted
+}
+
+/// The instances of generic functions. Each is an ordinary function of the
+/// closure in every source profile; the scan of its body applies the rules of
+/// the profile to what it calls.
+fn admitted_instances(
+    program: &hir::ResolvedProgram,
+) -> impl Iterator<Item = (&str, &ResolvedFunction)> {
+    let admitted = move |instance: &&hir::ResolvedFunctionInstance| {
+        owned_vec::instance_is_admitted(program, instance)
+            || owned_box::instance_is_admitted(program, instance)
+            || (instance.function.effects.is_empty()
+                && internal_strings::signature_is_admitted(
+                    &instance.function,
+                    &program.declarations,
+                ))
+    };
+    let instances = program.function_instances.iter().filter(admitted);
+    instances.map(|instance| (instance.id.as_str(), &instance.function))
+}
+
+fn profile_signature_is_admitted(
+    function: &ResolvedFunction,
+    program: &hir::ResolvedProgram,
+    profile: SourceProfile,
+) -> bool {
+    match profile {
+        SourceProfile::Legacy => {
+            resolved_signature_is_admitted(function, &program.declarations)
+                // Shared data admission also serves additive host profiles;
+                // direct String signatures require the explicit source profile.
+                && function.return_type != ResolvedType::String
+                && function
+                    .params
+                    .iter()
+                    .all(|parameter| parameter.ty != ResolvedType::String)
+        }
+        SourceProfile::InternalStrings => {
+            function.effects.is_empty()
+                && internal_strings::signature_is_admitted(function, &program.declarations)
+        }
+    }
 }
 
 pub(crate) fn evaluate_resolved_stdout_transcript(
@@ -3003,15 +3180,7 @@ pub(crate) fn evaluate_resolved_stdout_transcript(
     let admitted = program
         .functions
         .iter()
-        .filter(|function| {
-            program
-                .declarations
-                .declaration(&function.id)
-                .is_some_and(|declaration| {
-                    declaration.identity_origin == hir::IdentityOrigin::Explicit
-                        || source_entry::resolved_main(program, function, entry_id)
-                })
-        })
+        .filter(|function| source_entry::identity_is_admitted(program, function, entry_id))
         .filter(|function| {
             resolved_data_signature_is_admitted(function, &program.declarations)
                 && function
@@ -3020,6 +3189,7 @@ pub(crate) fn evaluate_resolved_stdout_transcript(
                     .all(|effect| effect == crate::host_io_ops::STDOUT_WRITE_EFFECT)
         })
         .map(|function| (function.id.as_str(), function))
+        .chain(admitted_instances(program))
         .collect::<BTreeMap<_, _>>();
     let entry = admitted.get(entry_id).copied().ok_or_else(|| {
         vec![selection_error(
@@ -3035,9 +3205,17 @@ pub(crate) fn evaluate_resolved_stdout_transcript(
     }
     hir::analyze_byte_data_capacity(program).map_err(|diagnostic| vec![diagnostic])?;
     scan_closure(entry_id, &admitted, program)?;
-    let (evaluated, steps_used, mut transcript) =
-        evaluate_resolved_entry(entry, &[], &admitted, program, max_steps, true);
-    let outcome = match evaluated {
+    let evaluated = function_values::evaluate_with_detail(
+        entry,
+        &[],
+        &admitted,
+        program,
+        max_steps,
+        true,
+        Utf8MaterializationBudget::UnlimitedLegacy,
+    );
+    let mut transcript = evaluated.transcript;
+    let outcome = match evaluated.outcome {
         Ok(Value::Int(value)) => ResolvedEvaluationOutcome::ReturnedI64(value),
         Ok(_) => ResolvedEvaluationOutcome::GuardError(
             "hosted zero-argument i64 entry returned a non-i64 value".to_owned(),
@@ -3064,9 +3242,10 @@ pub(crate) fn evaluate_resolved_stdout_transcript(
     Ok((
         ResolvedEvaluation {
             outcome,
-            steps_used,
+            steps_used: evaluated.steps,
             max_steps,
-            failure: None,
+            failure: evaluated.failure,
+            decision: None,
         },
         transcript,
     ))
@@ -3083,8 +3262,15 @@ pub(crate) fn evaluate_resolved_language_command(
     stdin: &[u8],
     max_steps: usize,
 ) -> Result<(CommandEvaluation, Vec<u8>, Vec<u8>), Vec<Diagnostic>> {
-    let (evaluation, stdout, stderr, _) =
-        evaluate_language_command_inner(program, entry_id, arguments, stdin, max_steps, None)?;
+    let (evaluation, stdout, stderr, _) = evaluate_language_command_inner(
+        program,
+        entry_id,
+        arguments,
+        stdin,
+        max_steps,
+        None,
+        HostedExtras::default(),
+    )?;
     Ok((evaluation, stdout, stderr))
 }
 
@@ -3095,6 +3281,7 @@ pub(crate) fn evaluate_resolved_language_command_budgeted(
     stdin: &[u8],
     max_steps: usize,
     budget: hosted_budget::HostedCommandBudget,
+    extras: HostedExtras<'_>,
 ) -> Result<
     (
         CommandEvaluation,
@@ -3111,6 +3298,7 @@ pub(crate) fn evaluate_resolved_language_command_budgeted(
         stdin,
         max_steps,
         Some(budget),
+        extras,
     )?;
     Ok((
         evaluation,
@@ -3127,6 +3315,7 @@ fn evaluate_language_command_inner(
     stdin: &[u8],
     max_steps: usize,
     budget: Option<hosted_budget::HostedCommandBudget>,
+    extras: HostedExtras<'_>,
 ) -> Result<
     (
         CommandEvaluation,
@@ -3143,11 +3332,24 @@ fn evaluate_language_command_inner(
         stdin,
         max_steps,
         budget.as_ref(),
+        extras.files.is_some(),
+        extras.clock_ms,
     )?;
-    execute_prepared_hosted_command(program, &prepared, arguments, stdin, max_steps, budget)
+    execute_prepared_hosted_command(
+        program, &prepared, arguments, stdin, max_steps, budget, extras,
+    )
+}
+
+/// What one budgeted run may reach beside its immutable input snapshot.
+#[derive(Default)]
+pub(crate) struct HostedExtras<'a> {
+    pub(crate) files: Option<&'a mut dyn crate::filesystem_provider::FileProvider>,
+    pub(crate) journal: Option<command_journal::CommandJournal>,
+    pub(crate) clock_ms: Option<i64>,
 }
 
 struct PreparedHostedCommand<'a> {
+    clock_ms: Option<i64>,
     admitted: BTreeMap<&'a str, &'a ResolvedFunction>,
     entry: &'a ResolvedFunction,
 }
@@ -3198,6 +3400,8 @@ fn prepare_hosted_command<'a>(
     stdin: &[u8],
     max_steps: usize,
     budget: Option<&hosted_budget::HostedCommandBudget>,
+    file_reads: bool,
+    clock_ms: Option<i64>,
 ) -> Result<PreparedHostedCommand<'a>, Vec<Diagnostic>> {
     if budget
         .as_ref()
@@ -3210,13 +3414,48 @@ fn prepare_hosted_command<'a>(
     hir::validate(program).map_err(|diagnostic| vec![diagnostic])?;
     validate_hosted_input(arguments, stdin, max_steps)?;
 
-    let required_effects = [
+    // Canonical permit order. Only a caller that supplies a file provider also
+    // admits a module that permits `fs.read`, and only one that supplies a time
+    // admits a module that permits `clock.read`.
+    let clock_ms = crate::clock_ops::admit(&program.permits, clock_ms)
+        .map_err(|message| vec![option_error(message)])?;
+    let command_permits = crate::clock_ops::without_clock(&program.permits);
+    let command_effects = [
+        crate::filesystem_ops::READ_EFFECT,
         crate::command_io_ops::ARGS_READ_EFFECT,
         crate::command_io_ops::STDERR_WRITE_EFFECT,
         crate::command_io_ops::STDIN_READ_EFFECT,
         crate::host_io_ops::STDOUT_WRITE_EFFECT,
     ];
-    if program.permits.as_slice() != required_effects {
+    let reads_files = file_reads
+        && program
+            .permits
+            .iter()
+            .any(|permit| permit == crate::filesystem_ops::READ_EFFECT);
+    let required_effects = &command_effects[usize::from(!reads_files)..];
+    if budget.is_some() {
+        // A budget meters every operation, so a module may permit only the
+        // effects it uses.
+        let other: Vec<&str> = command_permits
+            .iter()
+            .map(String::as_str)
+            .filter(|permit| !required_effects.contains(permit))
+            .collect();
+        if !other.is_empty() {
+            return Err(vec![selection_error(
+                REASON_UNSUPPORTED_CALLEE,
+                format!(
+                    "a hosted command under a budget does not admit the module's permit of {}",
+                    other.join(", ")
+                ),
+            )
+            .with_help(
+                "under `run --policy`, `fs.read` needs its `--caps` grant and a `files` \
+                 allowlist, and only the four command permits and `clock.read` are admitted \
+                 beside it; remove every other permit",
+            )]);
+        }
+    } else if command_permits != required_effects {
         return Err(vec![selection_error(
             REASON_UNSUPPORTED_CALLEE,
             "hosted command requires exactly the Language Command I/O v1 permits".to_owned(),
@@ -3238,9 +3477,10 @@ fn prepare_hosted_command<'a>(
                 && function
                     .effects
                     .iter()
-                    .all(|effect| required_effects.iter().any(|admitted| effect == admitted))
+                    .all(|effect| program.permits.contains(effect))
         })
         .map(|function| (function.id.as_str(), function))
+        .chain(admitted_instances(program))
         .collect::<BTreeMap<_, _>>();
     let entry = admitted.get(entry_id).copied().ok_or_else(|| {
         vec![selection_error(
@@ -3256,18 +3496,17 @@ fn prepare_hosted_command<'a>(
     }
     hir::analyze_byte_data_capacity(program).map_err(|diagnostic| vec![diagnostic])?;
     scan_closure(entry_id, &admitted, program)?;
-    if budget.as_ref().is_some_and(|budget| {
-        budget
-            .functions
-            .keys()
-            .any(|id| !admitted.contains_key(id.as_str()))
-    }) {
-        return Err(vec![option_error(
-            "budget function is not an admitted persistent function".to_owned(),
-        )]);
+    if let Some(message) =
+        budget.and_then(|budget| hosted_budget::unknown_scope(program, budget, &admitted))
+    {
+        return Err(vec![option_error(message)]);
     }
 
-    Ok(PreparedHostedCommand { admitted, entry })
+    Ok(PreparedHostedCommand {
+        clock_ms,
+        admitted,
+        entry,
+    })
 }
 
 fn execute_prepared_hosted_command(
@@ -3277,6 +3516,7 @@ fn execute_prepared_hosted_command(
     stdin: &[u8],
     max_steps: usize,
     budget: Option<hosted_budget::HostedCommandBudget>,
+    extras: HostedExtras<'_>,
 ) -> Result<
     (
         CommandEvaluation,
@@ -3293,11 +3533,17 @@ fn execute_prepared_hosted_command(
             .collect(),
         stdin: Arc::from(stdin),
         stdin_consumed: false,
+        clock_ms: prepared.clock_ms,
         network: None,
-        filesystem: None,
+        // A closure for the same trait-object lifetime reason as
+        // `source_command`.
+        #[allow(clippy::redundant_closure)]
+        filesystem: extras
+            .files
+            .map(|provider| filesystem::FileState::new(provider)),
         environment: None,
         process: None,
-        hosted_budget: budget.map(hosted_budget::Meter::new),
+        hosted_budget: budget.map(|spec| hosted_budget::Meter::new(spec, extras.journal)),
     };
     let mut evaluator = Evaluator {
         admitted: FunctionLookup::Borrowed(&prepared.admitted),
@@ -3324,10 +3570,21 @@ fn execute_prepared_hosted_command(
         failure_detail: None,
         resumption: resumable::Resumption::Refused,
         semantic: Default::default(),
-        string_condition_reads: Default::default(),
+        in_contract: false,
+        self_tail: Default::default(),
+        string_appends: Default::default(),
+        frame_facts: Default::default(),
         checked_allocation: None,
+        observer: observation::recorder(),
     };
     let mut evaluated = evaluator.call_frame(prepared.entry, Vec::new(), 0);
+    if let Some(files) = evaluator
+        .command_input
+        .as_mut()
+        .and_then(|input| input.filesystem.take())
+    {
+        files.settle();
+    }
     let budget_report = evaluator
         .command_input
         .as_mut()
@@ -3412,8 +3669,10 @@ enum Value {
     CheckedString(checked_allocation::OwnedUtf8),
     BorrowedStr(BorrowedStrValue),
     BorrowedSlice(BorrowedSliceValue),
+    /// A `byte_get` or `str_byte_at` result under the `match` that reads it.
+    /// Every other place holds the ordinary `Variant` carrier.
     OptionU8(Option<u8>),
-    /// The `string_to_i64` result; no other producer reaches the interpreter.
+    /// The `string_to_i64` result, likewise.
     OptionI64(Option<i64>),
     /// Private, monomorphic flat-record carrier. Field lookup is exclusively
     /// by authenticated declaration identity; source display names never
@@ -3460,8 +3719,8 @@ fn borrowed_text(value: &Value) -> Option<&str> {
 enum Flow {
     Lexical(lexical_control::ExitFlow),
     Failure(NormalizedStatus),
-    /// Function-local early return synthesized by an authenticated owned
-    /// postfix `?`. `call_frame_inner` catches it before postconditions.
+    /// Function-local early return synthesized by an authenticated Copy or
+    /// owned postfix `?`. `call_frame_inner` catches it before postconditions.
     Residual(Value),
     Exhausted,
     DepthExceeded,
@@ -3482,6 +3741,8 @@ enum Utf8MaterializationBudget {
         used_materializations: u64,
         used_bytes: u64,
     },
+    /// Bytes of owned text one caller-supplied source may still build.
+    Bytes(u64),
 }
 
 impl Utf8MaterializationBudget {
@@ -3494,7 +3755,7 @@ impl Utf8MaterializationBudget {
 
     fn usage(self) -> (u64, u64) {
         match self {
-            Self::UnlimitedLegacy => (0, 0),
+            Self::UnlimitedLegacy | Self::Bytes(_) => (0, 0),
             Self::Fixed {
                 used_materializations,
                 used_bytes,
@@ -3503,6 +3764,16 @@ impl Utf8MaterializationBudget {
     }
 
     fn charge(&mut self, byte_len: usize) -> Result<(), Flow> {
+        if let Self::Bytes(remaining) = self {
+            let attempted_bytes = u64::try_from(byte_len).unwrap_or(u64::MAX);
+            *remaining = remaining.checked_sub(attempted_bytes).ok_or(
+                Flow::Utf8MaterializationLimitExceeded {
+                    attempted_materializations: 1,
+                    attempted_bytes,
+                },
+            )?;
+            return Ok(());
+        }
         let Self::Fixed {
             used_materializations,
             used_bytes,
@@ -3532,8 +3803,9 @@ struct OutcomeJson {
     json: String,
 }
 
-fn returned_outcome(value: &Value) -> OutcomeJson {
-    let (type_text, rendered) = match value {
+/// The type and canonical rendering of a scalar result.
+fn rendered_scalar(value: &Value) -> Option<(&'static str, String)> {
+    Some(match value {
         Value::Int(value) => ("i64", value.to_string()),
         // Suffixed widths always render with their explicit suffix so each
         // canonical rendering replays uniquely against the closed grammars.
@@ -3547,7 +3819,19 @@ fn returned_outcome(value: &Value) -> OutcomeJson {
         Value::Float32(value) => ("f32", format!("{:08x}", value.to_bits())),
         Value::Float64(value) => ("f64", format!("{:016x}", value.to_bits())),
         Value::Bool(value) => ("bool", value.to_string()),
-        other => unreachable!("admitted boundary types keep results on scalars, found {other:?}"),
+        _ => return None,
+    })
+}
+
+fn returned_outcome(value: &Value) -> OutcomeJson {
+    let (type_text, rendered) = match value {
+        Value::String(text) => (
+            "string",
+            serde_json::to_string(text).expect("Rust strings always serialize as JSON"),
+        ),
+        _ => rendered_scalar(value).unwrap_or_else(|| {
+            unreachable!("admitted boundary types keep results on scalars, found {value:?}")
+        }),
     };
     OutcomeJson {
         kind: OUTCOME_RETURNED,
@@ -3611,24 +3895,21 @@ fn normalize_byte_range(code: u32) -> NormalizedStatus {
 /// One call frame with constant-time binding lookup.
 ///
 /// Resolved value identities are unique within a live frame. Blocks truncate
-/// their suffix in structural order, so the index never needs to search or
-/// rebuild the retained prefix.
+/// their suffix in structural order, so a retained binding keeps its position.
 struct Environment {
+    self_tail: call_frame::SelfTailSites,
     slot_function: Option<usize>,
     slot_views: bool,
     control: Option<Box<lexical_control::FrameControl>>,
     bindings: Vec<(ValueId, Value)>,
-    slots: HashMap<ValueId, usize>,
+    slots: binding_slots::BindingSlots,
 }
 
 impl From<Vec<(ValueId, Value)>> for Environment {
     fn from(bindings: Vec<(ValueId, Value)>) -> Self {
-        let slots = bindings
-            .iter()
-            .enumerate()
-            .map(|(index, (id, _))| (id.clone(), index))
-            .collect();
+        let slots = binding_slots::BindingSlots::new(&bindings);
         Self {
+            self_tail: None,
             slot_function: None,
             slot_views: false,
             control: None,
@@ -3644,10 +3925,12 @@ impl Environment {
     }
 
     fn push(&mut self, binding: (ValueId, Value)) {
-        let index = self.bindings.len();
-        let previous = self.slots.insert(binding.0.clone(), index);
-        debug_assert!(previous.is_none(), "resolved frame identities are unique");
+        debug_assert!(
+            self.position(&binding.0).is_none(),
+            "resolved frame identities are unique"
+        );
         self.bindings.push(binding);
+        self.slots.bound(&self.bindings);
     }
 
     fn extend(&mut self, bindings: impl IntoIterator<Item = (ValueId, Value)>) {
@@ -3657,9 +3940,7 @@ impl Environment {
     }
 
     fn pop(&mut self) -> Option<(ValueId, Value)> {
-        let binding = self.bindings.pop()?;
-        self.slots.remove(&binding.0);
-        Some(binding)
+        self.bindings.pop()
     }
 
     fn truncate(&mut self, length: usize) {
@@ -3668,21 +3949,20 @@ impl Environment {
         }
     }
 
+    fn position(&self, id: &ValueId) -> Option<usize> {
+        self.slots.find(&self.bindings, id)
+    }
+
     fn get(&self, id: &ValueId) -> Option<&Value> {
-        self.slots
-            .get(id)
-            .and_then(|index| self.bindings.get(*index))
-            .map(|(_, value)| value)
+        self.binding(id).map(|(_, value)| value)
     }
 
     fn binding(&self, id: &ValueId) -> Option<&(ValueId, Value)> {
-        self.slots
-            .get(id)
-            .and_then(|index| self.bindings.get(*index))
+        self.bindings.get(self.position(id)?)
     }
 
     fn get_mut(&mut self, id: &ValueId) -> Option<&mut Value> {
-        let index = *self.slots.get(id)?;
+        let index = self.position(id)?;
         self.bindings.get_mut(index).map(|(_, value)| value)
     }
 
@@ -3749,17 +4029,33 @@ struct Evaluator<'a> {
     current_function: Option<Arc<str>>,
     trace_identities: BTreeMap<String, Arc<str>>,
     trace_phase: ResolvedTracePhase,
-    failure_detail: Option<ContractFailureDetail>,
+    failure_detail: Option<FailureDetail>,
     resumption: resumable::Resumption,
     semantic: semantic_work::SemanticMeter,
-    string_condition_reads: BTreeSet<hir::ExpressionId>,
+    /// Whether a contract clause, not a function body, is being evaluated.
+    in_contract: bool,
+    self_tail: HashMap<usize, call_frame::SelfTailSites>,
+    string_appends: HashMap<usize, bool>,
+    frame_facts: call_frame::FrameFactCache,
     checked_allocation: Option<checked_allocation::Invocation<'a>>,
+    observer: Option<Box<observation::Recorder>>,
 }
 
 use function_values::{evaluate_resolved_entry, evaluate_resolved_entry_with_utf8_budget};
 
 impl Evaluator<'_> {
-    fn charge_hosted_effect(&mut self, effect: hosted_budget::CommandEffect) -> Result<(), Flow> {
+    /// Charge one command operation, then record it or compare it with the
+    /// recording. `call` runs only for a journaled command.
+    fn charge_hosted_effect(
+        &mut self,
+        effect: hosted_budget::CommandEffect,
+        call: impl FnOnce() -> command_journal::JournalCall,
+    ) -> Result<(), Flow> {
+        // Declared inputs have no budget and no journal.
+        if effect_trace::is_active() {
+            effect_trace::note_journaled(call());
+            return Ok(());
+        }
         if let Some(meter) = self
             .command_input
             .as_mut()
@@ -3768,10 +4064,18 @@ impl Evaluator<'_> {
             meter
                 .charge(effect)
                 .map_err(|()| Flow::Guard("hosted command budget exhausted"))?;
+            if let Some(journal) = meter.journal() {
+                journal
+                    .call(call())
+                    .map_err(|_| Flow::Guard("hosted command journal stopped the run"))?;
+            }
         }
         Ok(())
     }
 
+    /// The compiler itself evaluates through here (the formatter's checked
+    /// handoff), so only a caller that runs the user's program attaches an
+    /// observer.
     fn new_prepared<'a>(
         admitted: FunctionLookup<'a>,
         closure_functions: BTreeMap<hir::ExpressionId, ResolvedFunction>,
@@ -3805,8 +4109,12 @@ impl Evaluator<'_> {
             failure_detail: None,
             resumption: resumable::Resumption::Refused,
             semantic: Default::default(),
-            string_condition_reads: Default::default(),
+            in_contract: false,
+            self_tail: Default::default(),
+            string_appends: Default::default(),
+            frame_facts: Default::default(),
             checked_allocation: None,
+            observer: None,
         }
     }
 
@@ -3822,11 +4130,17 @@ impl Evaluator<'_> {
             });
         }
         self.steps += 1;
+        if let Some(observer) = &mut self.observer {
+            observer.step();
+        }
         Ok(())
     }
 
     fn begin_expression(&mut self, expression: &ResolvedExpr, depth: usize) -> Result<(), Flow> {
         self.charge()?;
+        if let Some(observer) = &mut self.observer {
+            observer.expression(&expression.id);
+        }
         if self.trace_limit == 0 {
             return Ok(());
         }
@@ -4066,11 +4380,19 @@ impl Evaluator<'_> {
                         bytes: Arc::<[u8]>::from(inner.as_bytes()).into(),
                     })
                 }
+                (ResolvedType::String, ArgumentValue::BorrowedStr(inner)) => {
+                    Value::String(inner.clone())
+                }
                 (ResolvedType::SliceU8, ArgumentValue::BorrowedSlice(inner)) => {
                     Value::BorrowedSlice(BorrowedSliceValue::whole(
                         param.id.clone(),
                         Arc::from(inner.as_slice()),
                     ))
+                }
+                (ty, ArgumentValue::ListI64(inner))
+                    if crate::vec_ops::resolved_vec_matches(ty, &ResolvedType::I64) =>
+                {
+                    owned_vec::i64_list(inner)
                 }
                 _ => return Err(Flow::Guard("argument/parameter binding mismatch")),
             };
@@ -4088,7 +4410,11 @@ impl Evaluator<'_> {
         values: Vec<(ValueId, Value)>,
         depth: usize,
     ) -> Result<Value, Flow> {
-        if depth >= MAX_CALL_DEPTH {
+        // A function with a very large native frame counts as several frames.
+        let extra = self.frame_facts(function).0 as usize - 1;
+        if depth + self.frame_facts.extra + extra >= MAX_CALL_DEPTH
+            || evaluation_stack::is_low(depth)
+        {
             if function.cleanup_plan.lexical_control.is_some() {
                 let mut frame = Environment::from(values);
                 frame.control = lexical_control::frame_control(function)?;
@@ -4105,18 +4431,26 @@ impl Evaluator<'_> {
             .command_input
             .as_mut()
             .and_then(|state| state.hosted_budget.as_mut())
-            .is_some_and(|meter| meter.enter(function.id.as_str()));
-        let result = if self.trace_limit == 0 {
-            self.call_frame_inner(function, values, depth)
-        } else {
-            let function_id = self.intern_trace_identity(function.id.as_str());
-            let previous_function = self.current_function.replace(function_id);
-            let previous_phase = self.trace_phase;
-            let result = self.call_frame_inner(function, values, depth);
-            self.current_function = previous_function;
-            self.trace_phase = previous_phase;
+            .is_some_and(|meter| meter.enter(hosted_budget::scope_id(function)));
+        self.frame_facts.extra += extra;
+        let measured = measures::mark();
+        let result = self.observe_frame(function.id.as_str(), |evaluator| {
+            if evaluator.trace_limit == 0 {
+                return evaluator.call_frame_inner(function, values, depth);
+            }
+            let function_id = evaluator.intern_trace_identity(function.id.as_str());
+            let previous_function = evaluator.current_function.replace(function_id);
+            let previous_phase = evaluator.trace_phase;
+            let result = evaluator.call_frame_inner(function, values, depth);
+            evaluator.current_function = previous_function;
+            evaluator.trace_phase = previous_phase;
             result
-        };
+        });
+        measures::restore(measured);
+        self.frame_facts.extra -= extra;
+        if matches!(result, Err(Flow::Failure(_))) {
+            self.attribute_failure(function);
+        }
         if selected
             && self
                 .command_input
@@ -4138,21 +4472,25 @@ impl Evaluator<'_> {
         depth: usize,
     ) -> Result<Value, Flow> {
         self.begin_expression(expression, depth)?;
-        match &expression.kind {
+        let outcome = match &expression.kind {
             ResolvedExprKind::Binary { .. } => {
                 self.evaluate_binary_expression(expression, environment, depth)
             }
             ResolvedExprKind::If { .. } => {
                 self.evaluate_conditional_expression(expression, environment, depth)
             }
-            ResolvedExprKind::Call { .. } => {
-                self.evaluate_call_expression(expression, environment, depth)
-            }
+            ResolvedExprKind::Call { .. } => self
+                .evaluate_call_expression(expression, environment, depth)
+                .and_then(|value| copy_try::named_carrier(&expression.ty, value)),
             ResolvedExprKind::Block { .. } | ResolvedExprKind::VecConstructor { .. } => {
                 self.evaluate_block_expression(expression, environment, depth)
             }
             _ => self.evaluate_remaining(expression, environment, depth),
+        };
+        if matches!(outcome, Err(Flow::Failure(_))) {
+            self.site_failure(expression);
         }
+        outcome
     }
 
     fn intern_trace_identity(&mut self, identity: &str) -> Arc<str> {
@@ -4176,6 +4514,15 @@ impl Evaluator<'_> {
 /// on verified programs); `Some(Err(..))` is the exact compiler-owned failure
 /// status selected by the checked operation.
 fn combine(op: BinaryOp, lhs: Value, rhs: Value) -> Option<Result<Value, NormalizedStatus>> {
+    combine_operands(op, &lhs, &rhs)
+}
+
+/// [`combine`] for a caller that still reports its operands afterwards.
+fn combine_operands(
+    op: BinaryOp,
+    lhs: &Value,
+    rhs: &Value,
+) -> Option<Result<Value, NormalizedStatus>> {
     // The status owns its domain text; build it only for an actual failure.
     let arithmetic = |outcome: Option<Value>, case: StatusCase| {
         outcome.map_or_else(
@@ -4196,7 +4543,7 @@ fn combine(op: BinaryOp, lhs: Value, rhs: Value) -> Option<Result<Value, Normali
         Some(Ok(Value::Bool(value)))
     };
     match (lhs, rhs) {
-        (Value::Int(a), Value::Int(b)) => match op {
+        (&Value::Int(a), &Value::Int(b)) => match op {
             BinaryOp::Add => arithmetic(a.checked_add(b).map(Value::Int), StatusCase::AddOverflow),
             BinaryOp::Sub => arithmetic(a.checked_sub(b).map(Value::Int), StatusCase::SubOverflow),
             BinaryOp::Mul => arithmetic(a.checked_mul(b).map(Value::Int), StatusCase::MulOverflow),
@@ -4220,7 +4567,7 @@ fn combine(op: BinaryOp, lhs: Value, rhs: Value) -> Option<Result<Value, Normali
             }
             _ => ordered(a < b, a == b),
         },
-        (Value::Int32(a), Value::Int32(b)) => match op {
+        (&Value::Int32(a), &Value::Int32(b)) => match op {
             BinaryOp::Add => {
                 arithmetic(a.checked_add(b).map(Value::Int32), StatusCase::AddOverflow)
             }
@@ -4250,7 +4597,7 @@ fn combine(op: BinaryOp, lhs: Value, rhs: Value) -> Option<Result<Value, Normali
             }
             _ => ordered(a < b, a == b),
         },
-        (Value::Uint8(a), Value::Uint8(b)) => match op {
+        (&Value::Uint8(a), &Value::Uint8(b)) => match op {
             BinaryOp::Add => {
                 arithmetic(a.checked_add(b).map(Value::Uint8), StatusCase::AddOverflow)
             }
@@ -4273,7 +4620,7 @@ fn combine(op: BinaryOp, lhs: Value, rhs: Value) -> Option<Result<Value, Normali
             ),
             _ => ordered(a < b, a == b),
         },
-        (Value::Usize(a), Value::Usize(b)) => match op {
+        (&Value::Usize(a), &Value::Usize(b)) => match op {
             BinaryOp::Add => {
                 arithmetic(a.checked_add(b).map(Value::Usize), StatusCase::AddOverflow)
             }
@@ -4293,22 +4640,22 @@ fn combine(op: BinaryOp, lhs: Value, rhs: Value) -> Option<Result<Value, Normali
             ),
             _ => ordered(a < b, a == b),
         },
-        (Value::Char(a), Value::Char(b)) => ordered(a < b, a == b),
-        (Value::Float32(a), Value::Float32(b)) => match op {
+        (&Value::Char(a), &Value::Char(b)) => ordered(a < b, a == b),
+        (&Value::Float32(a), &Value::Float32(b)) => match op {
             BinaryOp::Add => Some(Ok(Value::Float32(a + b))),
             BinaryOp::Sub => Some(Ok(Value::Float32(a - b))),
             BinaryOp::Mul => Some(Ok(Value::Float32(a * b))),
             BinaryOp::Div => Some(Ok(Value::Float32(a / b))),
             _ => float_ordered(op, a.partial_cmp(&b), a == b).map(Ok),
         },
-        (Value::Float64(a), Value::Float64(b)) => match op {
+        (&Value::Float64(a), &Value::Float64(b)) => match op {
             BinaryOp::Add => Some(Ok(Value::Float64(a + b))),
             BinaryOp::Sub => Some(Ok(Value::Float64(a - b))),
             BinaryOp::Mul => Some(Ok(Value::Float64(a * b))),
             BinaryOp::Div => Some(Ok(Value::Float64(a / b))),
             _ => float_ordered(op, a.partial_cmp(&b), a == b).map(Ok),
         },
-        (Value::Bool(a), Value::Bool(b)) => match op {
+        (&Value::Bool(a), &Value::Bool(b)) => match op {
             BinaryOp::Eq => Some(Ok(Value::Bool(a == b))),
             BinaryOp::Ne => Some(Ok(Value::Bool(a != b))),
             _ => None,
@@ -4602,6 +4949,7 @@ fn verify_envelope_with_profile(envelope: &str, profile: SourceProfile) -> Resul
                 type_text @ ("i64" | "i32" | "u8" | "usize" | "char" | "f32" | "f64" | "bool"
                 | "str" | "Slice<u8>"),
             ) => type_text,
+            Some("string") if matches!(profile, SourceProfile::Legacy) => "string",
             _ => {
                 return Err(consistency_error(
                     "argument type is outside the canonical interpreter boundary".to_owned(),
@@ -4707,6 +5055,7 @@ fn verify_envelope_with_profile(envelope: &str, profile: SourceProfile) -> Resul
                     Some(type_text @ ("i64" | "i32" | "u8" | "usize" | "char" | "f32" | "f64" | "bool")) => {
                         type_text
                     }
+                    Some("string") if matches!(profile, SourceProfile::Legacy) => "string",
                     _ => return Err(consistency_error(
                         "returned outcome type must be one of i64, i32, u8, usize, char, f32, f64, bool"
                             .to_owned(),
@@ -4789,6 +5138,10 @@ fn canonical_scalar_value_matches(type_text: &str, value_text: &str) -> bool {
             Ok(ArgumentValue::BorrowedStr(value))
                 if serde_json::to_string(&value).ok().as_deref() == Some(value_text)
         ),
+        // A result may be longer than any argument.
+        "string" => serde_json::from_str::<String>(value_text)
+            .and_then(|value| serde_json::to_string(&value))
+            .is_ok_and(|canonical| canonical == value_text),
         "Slice<u8>" => matches!(
             parse_argument(value_text),
             Ok(ArgumentValue::BorrowedSlice(value))
@@ -5217,8 +5570,12 @@ fn main() -> i64 { 0 }
                 failure_detail: None,
                 resumption: resumable::Resumption::Refused,
                 semantic: Default::default(),
-                string_condition_reads: Default::default(),
+                in_contract: false,
+                self_tail: Default::default(),
+                string_appends: Default::default(),
+                frame_facts: Default::default(),
                 checked_allocation: None,
+                observer: None,
             };
             let outcome = evaluator.call_frame(
                 inspect,
@@ -5309,8 +5666,12 @@ fn inspect(value: borrow Either<Bytes, Bytes>) -> i64 {
                 failure_detail: None,
                 resumption: resumable::Resumption::Refused,
                 semantic: Default::default(),
-                string_condition_reads: Default::default(),
+                in_contract: false,
+                self_tail: Default::default(),
+                string_appends: Default::default(),
+                frame_facts: Default::default(),
                 checked_allocation: None,
+                observer: None,
             };
             let outcome = evaluator.call_frame(
                 inspect,

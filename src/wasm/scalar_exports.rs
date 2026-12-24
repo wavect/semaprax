@@ -1,8 +1,8 @@
 //! Admission and wrapper planning for Public Scalar Export Profile v1.
 //!
 //! The profile is intentionally stricter than the ordinary core-Wasm path:
-//! every executable function is direct, monomorphic, effect-free scalar HIR,
-//! while only explicitly selected stable identities receive public wrappers.
+//! every executable function, an instance of a generic function included, is
+//! direct, effect-free scalar HIR, while only explicitly selected stable identities receive public wrappers.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -15,6 +15,7 @@ use crate::hir::{
 use super::{write_i32, write_u32, ByteOutput, F32, F64, I32, I64};
 
 mod internal_collections;
+mod internal_copy_record;
 mod internal_owned_record;
 
 const MAX_EXPORTS: usize = 32;
@@ -322,11 +323,13 @@ pub(super) fn prepare(
                         admission(format!(
                             "selected scalar export identity `{stable_id}` has a non-scalar parameter"
                         ))
+                        .with_help("take each field as a parameter and build the record in the body")
                     })?,
                 result: scalar_type(&function.return_type).ok_or_else(|| {
                     admission(format!(
                         "selected scalar export identity `{stable_id}` has a non-scalar result"
                     ))
+                    .with_help("return one field, and select one export for each field you need")
                 })?,
                 stable_id,
             })
@@ -386,9 +389,17 @@ fn validate_program_profile(program: &ResolvedProgram) -> Result<(), Diagnostic>
             .declaration(&declaration.id)
             .is_none_or(|item| item.identity_origin != IdentityOrigin::CompilerOwned)
     });
+    let has_generics =
+        !program.function_templates.is_empty() || !program.function_instances.is_empty();
+    if has_authored_types && !has_generics && internal_copy_record::selected(program) {
+        return program
+            .functions
+            .iter()
+            .try_for_each(|function| internal_copy_record::validate_function(program, function));
+    }
     if has_authored_types {
         internal_owned_record::validate_program(program)?;
-    } else if !program.function_templates.is_empty() || !program.function_instances.is_empty() {
+    } else if has_generics && !instances_are_scalar(program) {
         return Err(admission(
             "Public Scalar Export Profile v1 does not admit generic function templates or instances",
         ));
@@ -414,6 +425,28 @@ fn validate_program_profile(program: &ResolvedProgram) -> Result<(), Diagnostic>
     Ok(())
 }
 
+/// A generic function may stay inside the module: each instance has to be an
+/// ordinary scalar function of this profile. No template is ever an export.
+fn instances_are_scalar(program: &ResolvedProgram) -> bool {
+    !super::aggregate::map_collections::uses(program)
+        && program.function_instances.iter().all(|instance| {
+            let function = &instance.function;
+            function.params.len() <= MAX_PARAMETERS
+                && function.effects.is_empty()
+                && internal_scalar_type(&function.return_type)
+                && function.params.iter().all(|parameter| {
+                    parameter.ownership == OwnershipMode::Value
+                        && internal_scalar_type(&parameter.ty)
+                })
+                && function
+                    .requires
+                    .iter()
+                    .chain(std::iter::once(&function.body))
+                    .chain(&function.ensures)
+                    .all(|expression| validate_expression_profile(expression, &function.id).is_ok())
+        })
+}
+
 fn validate_function_profile(
     program: &ResolvedProgram,
     function: &ResolvedFunction,
@@ -431,18 +464,22 @@ fn validate_function_profile(
             function.id
         )));
     }
-    let integer_profile = super::numeric_conversions::used(program);
+    let collections = super::aggregate::map_collections::uses(program);
+    let admitted = |ty: &ResolvedType| {
+        internal_scalar_type(ty)
+            || (!has_internal_owned_records
+                && !collections
+                && hir::generic_result::copy_outcome(ty))
+    };
     for parameter in &function.params {
-        if parameter.ownership != OwnershipMode::Value
-            || !internal_scalar_type(&parameter.ty, integer_profile)
-        {
+        if parameter.ownership != OwnershipMode::Value || !admitted(&parameter.ty) {
             return Err(admission(format!(
                 "Public Scalar Export Profile v1 function `{}` has a non-value scalar parameter",
                 function.id
             )));
         }
     }
-    if !internal_scalar_type(&function.return_type, integer_profile) {
+    if !admitted(&function.return_type) {
         return Err(admission(format!(
             "Public Scalar Export Profile v1 function `{}` has a non-scalar result",
             function.id
@@ -456,10 +493,10 @@ fn validate_function_profile(
     {
         if has_internal_owned_records {
             internal_owned_record::validate_expression(program, expression, &function.id)?;
-        } else if super::aggregate::map_collections::uses(program) {
+        } else if collections {
             internal_collections::validate_expression(program, expression, &function.id)?;
         } else {
-            validate_expression_profile(expression, &function.id, integer_profile)?;
+            validate_expression_profile(expression, &function.id)?;
         }
     }
     Ok(())
@@ -468,19 +505,19 @@ fn validate_function_profile(
 fn validate_expression_profile(
     expression: &ResolvedExpr,
     function_id: &DeclarationId,
-    integer_profile: bool,
 ) -> Result<(), Diagnostic> {
     let mut pending = vec![expression];
     while let Some(expression) = pending.pop() {
         if expression.ownership != OwnershipMode::Value
-            || (!internal_scalar_type(&expression.ty, integer_profile)
+            || (!internal_value_type(&expression.ty)
                 // prepare() has independently validated the full HIR first.
                 // Completion is expression-only: never a scalar ABI/storage type.
                 && !(expression.ty == ResolvedType::Never
                     && matches!(expression.kind,
                         ResolvedExprKind::LexicalExit { .. }
                         | ResolvedExprKind::Block { .. }
-                        | ResolvedExprKind::If { .. }))
+                        | ResolvedExprKind::If { .. }
+                        | ResolvedExprKind::Match { .. }))
                 && !hir::function_value::is_signature(&expression.ty)
                 && !expression.ty.is_mut_function())
         {
@@ -540,7 +577,8 @@ fn validate_expression_profile(
                 args,
                 ..
             } => {
-                if !type_arguments.is_empty() || instance.is_some() {
+                // `instances_are_scalar` has proved each instance of the program.
+                if !type_arguments.is_empty() && instance.is_none() {
                     return Err(admission(format!(
                         "Public Scalar Export Profile v1 function `{function_id}` calls a generic function"
                     )));
@@ -566,7 +604,7 @@ fn validate_expression_profile(
                 for statement in statements {
                     if let ResolvedStatement::Let { binding, .. } = statement {
                         if binding.ownership != OwnershipMode::Value
-                            || !internal_scalar_type(&binding.ty, integer_profile)
+                            || !internal_value_type(&binding.ty)
                         {
                             return Err(admission(format!(
                                 "Public Scalar Export Profile v1 function `{function_id}` binds a non-value scalar"
@@ -592,14 +630,33 @@ fn validate_expression_profile(
                 pending.push(then_branch);
                 pending.push(else_branch);
             }
+            ResolvedExprKind::Match {
+                mode,
+                scrutinee,
+                arms,
+            } if internal_copy_record::selects_copy_value(
+                *mode,
+                scrutinee,
+                arms,
+            ) =>
+            {
+                pending.push(scrutinee);
+                for arm in arms {
+                    pending.extend(arm.guard.as_deref());
+                    pending.push(&arm.value);
+                }
+            }
+            // The type check above admits only `Option` and `Result` here.
+            ResolvedExprKind::ConstructVariant { fields, .. } => {
+                pending.extend(fields.iter().map(|field| &field.value));
+            }
+            ResolvedExprKind::Try { operand, .. }
+            | ResolvedExprKind::TryOption { operand, .. } => pending.push(operand),
             ResolvedExprKind::ConstructRecord { .. }
             | ResolvedExprKind::LiteralFormat { .. }
             | ResolvedExprKind::VecFieldRead { .. }
             | ResolvedExprKind::RowLoan { .. }
-            | ResolvedExprKind::ConstructVariant { .. }
             | ResolvedExprKind::Match { .. }
-            | ResolvedExprKind::Try { .. }
-            | ResolvedExprKind::TryOption { .. }
             | ResolvedExprKind::UpdateRecord { .. }
             | ResolvedExprKind::Project { .. }
             | ResolvedExprKind::Upcast { .. }
@@ -613,10 +670,15 @@ fn validate_expression_profile(
     Ok(())
 }
 
-// Integer Numeric Profile v2 admits portable u64 usize internally. Public
+// A body may use `usize`, which lowers to a portable u64. Public
 // wrappers still use the frozen scalar_type inventory below.
-fn internal_scalar_type(ty: &ResolvedType, integer_profile: bool) -> bool {
-    scalar_type(ty).is_some() || (integer_profile && *ty == ResolvedType::Usize)
+fn internal_scalar_type(ty: &ResolvedType) -> bool {
+    scalar_type(ty).is_some() || *ty == ResolvedType::Usize
+}
+
+/// A value inside a body, which may also be a Copy `Option` or `Result`.
+fn internal_value_type(ty: &ResolvedType) -> bool {
+    internal_scalar_type(ty) || hir::generic_result::copy_outcome(ty)
 }
 
 fn scalar_type(ty: &ResolvedType) -> Option<ScalarType> {

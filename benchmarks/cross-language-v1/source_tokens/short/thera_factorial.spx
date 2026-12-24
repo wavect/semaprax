@@ -1,0 +1,8 @@
+@id("app.factorial")
+fn factorial(n: int) -> int {
+    if n < 2 { 1 } else { n * factorial(n - 1) }
+}
+
+fn main() -> int {
+    factorial(6)
+}

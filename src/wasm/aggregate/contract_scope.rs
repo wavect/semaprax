@@ -1,4 +1,5 @@
 //! Complete the exact successful contract child scope in its selected domain.
+//! Text that a contract copied for one read ends here, on every successful check.
 use super::*;
 
 impl Emitter<'_> {
@@ -6,9 +7,6 @@ impl Emitter<'_> {
         &mut self,
         at: &ExpressionId,
     ) -> Result<(), Diagnostic> {
-        if self.cleanup_plan.lexical_control.is_none() {
-            return Ok(());
-        }
         let plan = self.cleanup_plan;
         let mut edges = plan.edges.iter().filter(|edge| {
             plan.lexical_block_in_context(self.lexical_resume, edge.from)
@@ -16,15 +14,15 @@ impl Emitter<'_> {
         });
         let edge = edges
             .next()
-            .ok_or_else(|| error("lexical contract lacks its successful edge"))?;
+            .ok_or_else(|| error("contract lacks its successful edge"))?;
         if edges.next().is_some() {
-            return Err(error("lexical contract repeats its successful edge"));
+            return Err(error("contract repeats its successful edge"));
         }
         let block = plan
             .blocks
             .get(edge.to.0 as usize)
             .filter(|block| block.id == edge.to)
-            .ok_or_else(|| error("lexical contract successful block is absent"))?;
+            .ok_or_else(|| error("contract successful block is absent"))?;
         let mut exits = plan.exits.iter().filter(|exit| {
             exit.from == block.id
                 && exit.leaves_regions.as_slice() == [block.region]
@@ -35,11 +33,9 @@ impl Emitter<'_> {
         });
         let exit = exits
             .next()
-            .ok_or_else(|| error("lexical contract lacks successful scope completion"))?;
+            .ok_or_else(|| error("contract lacks successful scope completion"))?;
         if exits.next().is_some() {
-            return Err(error(
-                "lexical contract repeats successful scope completion",
-            ));
+            return Err(error("contract repeats successful scope completion"));
         }
         self.emit_cleanup_actions(&exit.finalize_in_order)
     }

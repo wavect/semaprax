@@ -5,7 +5,7 @@ pub(super) fn reject_reserved_identities(program: &ResolvedProgram) -> Result<()
     for declaration in program.declarations.declarations() {
         if crate::string_ops::by_id(declaration.id.as_str()).is_some()
             || (declaration.kind == DeclarationKind::Function
-                && crate::string_ops::by_name(&declaration.name).is_some())
+                && crate::string_ops::by_call(&declaration.name, 0).is_some())
         {
             return Err(hir_error(format!(
                 "resolved {:?} declaration `{}` aliases a compiler-owned string operation",
@@ -19,16 +19,17 @@ pub(super) fn reject_reserved_identities(program: &ResolvedProgram) -> Result<()
             .iter()
             .map(|instance| &instance.function),
     ) {
-        reject_function(&function.id, &function.name)?;
+        reject_function(&function.id, &function.name, function.params.len())?;
     }
     for template in &program.function_templates {
-        reject_function(&template.id, &template.name)?;
+        reject_function(&template.id, &template.name, template.params.len())?;
     }
     Ok(())
 }
 
-fn reject_function(id: &DeclarationId, name: &str) -> Result<(), Diagnostic> {
-    if crate::string_ops::by_id(id.as_str()).is_some() || crate::string_ops::by_name(name).is_some()
+fn reject_function(id: &DeclarationId, name: &str, arity: usize) -> Result<(), Diagnostic> {
+    if crate::string_ops::by_id(id.as_str()).is_some()
+        || crate::string_ops::by_call(name, arity).is_some()
     {
         return Err(hir_error(format!(
             "resolved function `{id}` aliases a compiler-owned string operation"

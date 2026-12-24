@@ -66,13 +66,7 @@ pub(super) fn schedule<'expr>(
             span,
         ));
     }
-    if source_binding.mutable {
-        return Err(resolver.error(
-            "SPX-H006",
-            "for traversal source must be immutable",
-            values.span,
-        ));
-    }
+    reject_changed_source(resolver, source_binding, source_name, values, body)?;
     if scope.contains_key(item) {
         return Err(resolver.error(
             "SPX-H006",
@@ -84,7 +78,7 @@ pub(super) fn schedule<'expr>(
     if bytes::admits(source_binding) {
         resolver.reject_while_disallowed_in_scope(body, None, byte_entry.or(Some(&scope)))?;
     } else {
-        resolver.reject_while_disallowed(body)?;
+        resolver.reject_loop_disallowed(body, None, None, Some(&scope))?;
     }
     let source = ResolvedBinding {
         id: source_binding.id.clone(),
@@ -235,13 +229,7 @@ pub(super) fn resolve_reference(
             values.span,
         )
     })?;
-    if source_binding.mutable {
-        return Err(resolver.error(
-            "SPX-H006",
-            "for traversal source must be immutable",
-            values.span,
-        ));
-    }
+    reject_changed_source(resolver, source_binding, source_name, values, body)?;
     if scope.contains_key(item) {
         return Err(resolver.error(
             "SPX-H006",
@@ -294,6 +282,26 @@ pub(super) fn resolve_reference(
         authored_body,
         span,
     )
+}
+
+/// The source must hold the same vector for the whole traversal. A mutable
+/// `Vec` binding qualifies when the body never assigns it; a mutable view
+/// stays closed.
+fn reject_changed_source(
+    resolver: &Resolver<'_, '_>,
+    source: &Binding,
+    name: &str,
+    values: &crate::ast::Expr,
+    body: &crate::ast::Expr,
+) -> Result<(), crate::diagnostic::Diagnostic> {
+    if source.mutable && (bytes::admits(source) || crate::loop_calls::body_assigns(body, name)) {
+        return Err(resolver.error(
+            "SPX-H006",
+            "for traversal source must not change during the loop",
+            values.span,
+        ));
+    }
+    Ok(())
 }
 
 /// The exact traversal item type: a Copy-scalar `Vec<T>` element, or the `u8`

@@ -4,10 +4,20 @@ use super::project::{
     is_project_manifest, normalize_project_path, resolve_positional, DEFAULT_MANIFEST,
 };
 
+/// Row bound of `run --step-profile`.
+const MAX_PROFILE_ROWS: usize = 1000;
+
 #[derive(Debug, Eq, PartialEq)]
 pub(crate) enum ExecutionInput {
     Source(PathBuf),
     Project(PathBuf),
+}
+
+/// The recording of a policy run: a file to create, or one to follow.
+#[derive(Debug, Eq, PartialEq)]
+pub(crate) enum CommandJournalFile {
+    Record(PathBuf),
+    Replay(PathBuf),
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -16,6 +26,7 @@ pub(crate) struct CommandPolicy {
     pub(crate) caps: String,
     pub(crate) wasm: bool,
     pub(crate) preview: bool,
+    pub(crate) journal: Option<CommandJournalFile>,
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -24,6 +35,10 @@ pub(crate) struct ExecutionOptions {
     pub(crate) input: ExecutionInput,
     pub(crate) json: bool,
     pub(crate) summary: bool,
+    /// Report unreached functions and branches after the test result.
+    pub(crate) coverage: bool,
+    /// Print this many functions by interpreter steps after a run.
+    pub(crate) step_profile: Option<usize>,
     pub(crate) max_steps: Option<usize>,
     pub(crate) max_bytes: Option<usize>,
     pub(crate) native: bool,
@@ -38,6 +53,8 @@ pub(crate) struct ExecutionOptions {
 
 #[derive(Debug, Eq, PartialEq)]
 pub(crate) struct TestSelection {
+    /// `--affected-by` targets; when present the named cases that can reach one run.
+    pub(crate) affected_by: Vec<String>,
     pub(crate) brief: bool,
     pub(crate) lines: bool,
     pub(crate) cases: Vec<String>,
@@ -46,6 +63,8 @@ pub(crate) struct TestSelection {
 
 #[derive(Debug, Eq, PartialEq, Clone, Copy)]
 pub(crate) struct NativeTestLimits {
+    /// Run tests on declared inputs as Core Wasm instead of native programs.
+    pub(crate) wasm: bool,
     pub(crate) collection_record_pure: bool,
     pub(crate) diagnostic_timing: bool,
     pub(crate) timeout_ms: u64,
@@ -165,6 +184,8 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
     let mut manifest = None::<PathBuf>;
     let mut json = false;
     let mut summary = false;
+    let mut coverage = false;
+    let mut step_profile = None;
     let mut max_steps = None;
     let mut max_bytes = None;
     let mut native = false;
@@ -172,6 +193,7 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
     let mut caps = None;
     let mut policy = None;
     let mut preview = false;
+    let mut journal = None;
     let mut profile = None::<String>;
     let mut managed = None;
     let mut target = None;
@@ -179,6 +201,7 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
     let mut brief = false;
     let mut lines = false;
     let mut cases = Vec::new();
+    let mut affected_by: Vec<String> = Vec::new();
     let mut revision = None;
     let mut native_timing = false;
     let mut native_timeout_ms = None;
@@ -236,6 +259,25 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
                 summary = true;
                 index += 1;
             }
+            "--step-profile" if allow_source && step_profile.is_none() => {
+                let rows = positive_number(
+                    command,
+                    argument,
+                    number_option_value(args, index, command, argument)?,
+                )?;
+                if rows > MAX_PROFILE_ROWS {
+                    eprintln!(
+                        "run option `--step-profile` accepts at most {MAX_PROFILE_ROWS} functions"
+                    );
+                    return Err(2);
+                }
+                step_profile = Some(rows);
+                index += 2;
+            }
+            "--coverage" if command == "test" && !coverage => {
+                coverage = true;
+                index += 1;
+            }
             "--brief" if command == "test" && !brief => {
                 brief = true;
                 index += 1;
@@ -261,6 +303,19 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
                 cases.push(id.to_owned());
                 index += 2;
             }
+            "--affected-by" if command == "test" => {
+                let id = option_value(args, index, command, argument)?;
+                if affected_by.len() >= semaprax::project::ProjectRevision::MAX_SELECTED_TESTS
+                    || id.is_empty()
+                    || id.len() > semaprax::project::MAX_STABLE_ID_BYTES
+                    || affected_by.iter().any(|seen| seen == id)
+                {
+                    eprintln!("test --affected-by requires at most 64 distinct bounded stable IDs");
+                    return Err(2);
+                }
+                affected_by.push(id.to_owned());
+                index += 2;
+            }
             "--if-revision" if command == "test" && revision.is_none() => {
                 let value = option_value(args, index, command, argument)?;
                 if !value.strip_prefix("sha256:").is_some_and(|hex| {
@@ -279,9 +334,9 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
                 let value = option_value(args, index, command, argument)?;
                 if !matches!(
                     value,
-                    "native" | "interpreter" | "native-collection-record-pure.v1"
+                    "native" | "wasm" | "interpreter" | "native-collection-record-pure.v1"
                 ) {
-                    eprintln!("test option `--target` requires native or interpreter");
+                    eprintln!("test option `--target` requires native, wasm or interpreter");
                     return Err(2);
                 }
                 target = Some(value.to_owned());
@@ -320,6 +375,16 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
             "--policy-preview" if allow_source && !preview => {
                 preview = true;
                 index += 1;
+            }
+            "--record" if allow_source && journal.is_none() => {
+                let path = PathBuf::from(option_value(args, index, command, argument)?);
+                journal = Some(CommandJournalFile::Record(path));
+                index += 2;
+            }
+            "--replay" if allow_source && journal.is_none() => {
+                let path = PathBuf::from(option_value(args, index, command, argument)?);
+                journal = Some(CommandJournalFile::Replay(path));
+                index += 2;
             }
             "--wasm" if allow_source && !wasm => {
                 wasm = true;
@@ -367,6 +432,9 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
         (Some(path), None) => match resolve_positional(path) {
             path if is_project_manifest(&path) => ExecutionInput::Project(path),
             path if allow_source => ExecutionInput::Source(path),
+            path if path.extension().is_some_and(|extension| extension == "spx") => {
+                ExecutionInput::Source(path)
+            }
             path if path.extension().is_none() => ExecutionInput::Project(path),
             _ => {
                 eprintln!("{command} requires a Project v1 semaprax.toml manifest");
@@ -376,23 +444,33 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
         (Some(_), Some(_)) => unreachable!("ambiguity rejected above"),
     };
     let command_policy = match (policy, caps) {
-        (None, None) if !wasm && !preview => None,
+        (None, None) if !wasm && !preview && journal.is_none() => None,
         (Some(path), Some(caps))
             if matches!(input, ExecutionInput::Source(_))
                 && profile.is_none()
                 && managed.is_none()
                 && max_bytes.is_none()
-                && !(wasm && (native || json || max_steps.is_some())) =>
+                && !(wasm && (native || json || max_steps.is_some()))
+                // A replay takes its arguments and its fuel from the file.
+                && match &journal {
+                    None => true,
+                    Some(CommandJournalFile::Record(_)) => !(native || wasm || preview),
+                    Some(CommandJournalFile::Replay(_)) => {
+                        !(native || wasm || preview || max_steps.is_some())
+                            && arguments.is_empty()
+                    }
+                } =>
         {
             Some(CommandPolicy {
                 path,
                 caps,
                 wasm,
                 preview,
+                journal,
             })
         }
         _ => {
-            eprintln!("policy execution requires run <file> --caps <effects|none> --policy <file> [--policy-preview] [--native|--wasm|[--json] [--max-steps N]]");
+            eprintln!("policy execution requires run <file> --caps <effects|none> --policy <file> [--policy-preview|--record <new-file>|--replay <file>] [--native|--wasm|[--json] [--max-steps N]]; --record and --replay use the interpreter, and --replay takes no arguments or --max-steps");
             return Err(2);
         }
     };
@@ -463,14 +541,14 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
     }
     let native_test = if matches!(
         target.as_deref(),
-        Some("native" | "native-collection-record-pure.v1")
+        Some("native" | "wasm" | "native-collection-record-pure.v1")
     ) {
         if max_steps.is_some() || max_bytes.is_some() {
             eprintln!("native test cannot use interpreter --max-steps or --max-bytes");
             return Err(2);
         }
-        if native_timing && target.as_deref() == Some("native-collection-record-pure.v1") {
-            eprintln!("native-collection-record-pure.v1 does not admit diagnostic timing");
+        if native_timing && target.as_deref() != Some("native") {
+            eprintln!("only `--target native` admits diagnostic timing");
             return Err(2);
         }
         if native_timing && !json {
@@ -484,6 +562,7 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
             return Err(2);
         }
         Some(NativeTestLimits {
+            wasm: target.as_deref() == Some("wasm"),
             collection_record_pure: target.as_deref() == Some("native-collection-record-pure.v1"),
             diagnostic_timing: native_timing,
             timeout_ms,
@@ -502,12 +581,41 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
             || brief
             || list
             || native_test.is_some()
-            || (revision.is_some() && cases.is_empty()))
+            || (revision.is_some() && cases.is_empty() && affected_by.is_empty()))
     {
         eprintln!("test --summary requires interpreter execution and cannot combine with list, json, brief or lines");
         return Err(2);
     }
-    let test_selection = if list || !cases.is_empty() || revision.is_some() || brief || lines {
+    if step_profile.is_some() && (native || command_policy.is_some() || profile.is_some()) {
+        eprintln!("run --step-profile counts ordinary interpreter steps; it cannot combine with --native, --caps or --profile");
+        return Err(2);
+    }
+    if coverage
+        && (json
+            || lines
+            || brief
+            || list
+            || !cases.is_empty()
+            || !affected_by.is_empty()
+            || revision.is_some()
+            || native_test.is_some())
+    {
+        eprintln!("test --coverage runs the whole interpreted suite and prints text; it combines only with --summary, --max-steps and --max-bytes");
+        return Err(2);
+    }
+    let test_selection = if !affected_by.is_empty() {
+        if list || !cases.is_empty() || brief || lines || native_test.is_some() {
+            eprintln!("test --affected-by combines only with --summary or --json, --if-revision, --max-steps and --max-bytes, without a native target");
+            return Err(2);
+        }
+        Some(TestSelection {
+            affected_by,
+            cases,
+            revision,
+            brief,
+            lines: !summary && !json,
+        })
+    } else if list || !cases.is_empty() || revision.is_some() || brief || lines {
         if (!summary && json == lines)
             || (lines && brief)
             || list != cases.is_empty()
@@ -517,6 +625,7 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
             return Err(2);
         }
         Some(TestSelection {
+            affected_by,
             cases,
             revision,
             brief,
@@ -525,12 +634,24 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
     } else {
         None
     };
+    if command == "test"
+        && matches!(input, ExecutionInput::Source(_))
+        && (test_selection.is_some()
+            || coverage
+            || max_bytes.is_some()
+            || native_test.is_some_and(|limits| limits.collection_record_pure))
+    {
+        eprintln!("test <file.spx> combines only with --json, --summary, --max-steps, and --target native or wasm with its limits");
+        return Err(2);
+    }
     Ok(ExecutionOptions {
         command_policy,
         test_selection,
         input,
         json,
         summary,
+        coverage,
+        step_profile,
         max_steps,
         max_bytes,
         native,
@@ -608,6 +729,8 @@ mod tests {
                 input: ExecutionInput::Source(PathBuf::from("legacy.spx")),
                 json: false,
                 summary: false,
+                coverage: false,
+                step_profile: None,
                 max_steps: None,
                 max_bytes: None,
                 native: false,
@@ -625,6 +748,8 @@ mod tests {
                 input: ExecutionInput::Project(PathBuf::from(DEFAULT_MANIFEST)),
                 json: false,
                 summary: false,
+                coverage: false,
+                step_profile: None,
                 max_steps: None,
                 max_bytes: None,
                 native: false,
@@ -653,6 +778,8 @@ mod tests {
                 ))),
                 json: true,
                 summary: false,
+                coverage: false,
+                step_profile: None,
                 max_steps: Some(4096),
                 max_bytes: Some(65536),
                 native: false,
@@ -678,6 +805,8 @@ mod tests {
                 input: ExecutionInput::Source(PathBuf::from("legacy.spx")),
                 json: true,
                 summary: false,
+                coverage: false,
+                step_profile: None,
                 max_steps: Some(4096),
                 max_bytes: Some(65536),
                 native: false,
@@ -723,6 +852,8 @@ mod tests {
                 ))),
                 json: false,
                 summary: false,
+                coverage: false,
+                step_profile: None,
                 max_steps: Some(1),
                 native: false,
                 fused_account: None,
@@ -733,7 +864,12 @@ mod tests {
                 arguments: Vec::new(),
             }
         );
-        assert!(parse_test(&strings(&["legacy.spx"])).is_err());
+        assert_eq!(
+            parse_test(&strings(&["legacy.spx"])).unwrap().input,
+            ExecutionInput::Source(PathBuf::from("legacy.spx"))
+        );
+        assert!(parse_test(&strings(&["legacy.txt"])).is_err());
+        assert!(parse_test(&strings(&["legacy.spx", "--coverage"])).is_err());
         assert_eq!(
             parse_test(&strings(&["missing-project"])).unwrap().input,
             ExecutionInput::Project(PathBuf::from("missing-project"))
@@ -784,6 +920,7 @@ mod tests {
         assert_eq!(
             options.native_test,
             Some(NativeTestLimits {
+                wasm: false,
                 collection_record_pure: false,
                 diagnostic_timing: false,
                 timeout_ms: 25,
@@ -795,6 +932,7 @@ mod tests {
                 .unwrap()
                 .native_test,
             Some(NativeTestLimits {
+                wasm: false,
                 collection_record_pure: false,
                 diagnostic_timing: false,
                 timeout_ms: 10_000,
@@ -806,7 +944,7 @@ mod tests {
             &["--target", "native", "--max-bytes", "10"][..],
             &["--native-timeout-ms", "10"][..],
             &["--target", "native", "--target", "native"][..],
-            &["--target", "wasm"][..],
+            &["--target", "web"][..],
             &["--target", "native", "--native-timeout-ms", "0"][..],
             &["--target", "native", "--native-timeout-ms", "600001"][..],
             &["--target", "native", "--native-max-output-bytes", "1048577"][..],
@@ -891,5 +1029,44 @@ mod tests {
         ] {
             assert!(parse_test(&strings(arguments)).is_err());
         }
+    }
+
+    #[test]
+    fn coverage_is_a_whole_suite_text_report() {
+        let options = parse_test(&strings(&[
+            ".",
+            "--coverage",
+            "--summary",
+            "--max-bytes",
+            "9",
+        ]))
+        .unwrap();
+        assert!(options.coverage && options.summary);
+        for other in [
+            &["--json"][..],
+            &["--coverage"][..],
+            &["--list", "--lines"][..],
+            &["--case", "a.b", "--lines"][..],
+            &["--target", "native"][..],
+        ] {
+            let args = [&[".", "--coverage"][..], other].concat();
+            assert!(parse_test(&strings(&args)).is_err(), "{other:?}");
+        }
+        assert!(parse_run(&strings(&["a.spx", "--coverage"])).is_err());
+    }
+
+    #[test]
+    fn step_profile_selects_ordinary_interpretation() {
+        let options = parse_run(&strings(&["a.spx", "--step-profile", "5", "--json"])).unwrap();
+        assert_eq!(options.step_profile, Some(5));
+        for refused in [
+            &["a.spx", "--step-profile"][..],
+            &["a.spx", "--step-profile", "0"][..],
+            &["a.spx", "--step-profile", "1001"][..],
+            &["a.spx", "--step-profile", "5", "--native"][..],
+        ] {
+            assert!(parse_run(&strings(refused)).is_err(), "{refused:?}");
+        }
+        assert!(parse_test(&strings(&["--step-profile", "5"])).is_err());
     }
 }

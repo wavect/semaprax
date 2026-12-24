@@ -265,6 +265,14 @@ fn ast_expr_cost_at(
                     crate::ast::Statement::Let { name, .. }
                     | crate::ast::Statement::Assign { name, .. } => cost.embedded_string(name)?,
                 }
+                if let crate::ast::Statement::Let {
+                    syntax: crate::ast::LetSyntax::Audited(audited),
+                    ..
+                } = statement
+                {
+                    cost.value(audited.as_ref())?;
+                    cost.embedded_string(audited.reason())?;
+                }
                 if cost.is_raw_fallback() {
                     match statement {
                         crate::ast::Statement::Assign {

@@ -13,6 +13,8 @@ pub(crate) const MAX_OWNED_FIELDS: usize = 2;
 pub(crate) enum OwnedLeafKind {
     String,
     Bytes,
+    /// A whole `Vec` of one Copy scalar: one row of a nested vector.
+    ScalarVec,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -22,7 +24,10 @@ pub(crate) struct OwnedField {
 }
 
 /// Positions are declaration positions, never owner IDs or physical handles.
-/// `fields == None` denotes primitive String; its sole leaf has position zero.
+/// The record declares its own `@id`; a field may keep its automatic identity,
+/// as in Copy-record collections, because no layout position depends on it.
+/// `fields == None` denotes primitive String or a Copy-scalar Vec row; its
+/// sole leaf has position zero and `owned_fields[0]` names which one.
 #[derive(Clone, Copy)]
 pub(crate) struct ElementLayout<'a> {
     pub(crate) fields: Option<&'a [ResolvedFieldDeclaration]>,
@@ -46,23 +51,31 @@ impl ElementLayout<'_> {
     }
 }
 
+/// The elements that are one owned leaf themselves rather than a record of
+/// leaves. A row's scalar element stays outside the leaf inventory: dropping
+/// the row settles its storage and nothing inside it owns anything.
+fn whole_leaf(element: &ResolvedType) -> Option<ElementLayout<'static>> {
+    let kind = if *element == ResolvedType::String {
+        OwnedLeafKind::String
+    } else if crate::vec_ops::resolved_copy_vec(element) {
+        OwnedLeafKind::ScalarVec
+    } else {
+        return None;
+    };
+    Some(ElementLayout {
+        fields: None,
+        owned_fields: [Some(OwnedField { index: 0, kind }), None],
+        owned_count: 1,
+        scalar_count: 0,
+    })
+}
+
 pub(crate) fn layout<'a>(
     index: &'a DeclarationIndex,
     element: &ResolvedType,
 ) -> Option<ElementLayout<'a>> {
-    if *element == ResolvedType::String {
-        return Some(ElementLayout {
-            fields: None,
-            owned_fields: [
-                Some(OwnedField {
-                    index: 0,
-                    kind: OwnedLeafKind::String,
-                }),
-                None,
-            ],
-            owned_count: 1,
-            scalar_count: 0,
-        });
+    if let Some(layout) = whole_leaf(element) {
+        return Some(layout);
     }
     let ResolvedType::Nominal {
         declaration,
@@ -97,9 +110,7 @@ pub(super) fn record_layout<'a>(
     let mut scalar_count = 0;
     for (position, field) in fields.iter().enumerate() {
         let declared_field = index.declaration(&field.id)?;
-        if declared_field.kind != DeclarationKind::Field
-            || declared_field.identity_origin != IdentityOrigin::Explicit
-        {
+        if declared_field.kind != DeclarationKind::Field {
             return None;
         }
         let kind = match field.ty {
@@ -132,19 +143,8 @@ pub(crate) fn layout_with_work<'a>(
     element: &ResolvedType,
     work: &mut super::renewal_probes::Work<'_>,
 ) -> Result<Option<ElementLayout<'a>>, ()> {
-    if *element == ResolvedType::String {
-        return Ok(Some(ElementLayout {
-            fields: None,
-            owned_fields: [
-                Some(OwnedField {
-                    index: 0,
-                    kind: OwnedLeafKind::String,
-                }),
-                None,
-            ],
-            owned_count: 1,
-            scalar_count: 0,
-        }));
+    if let Some(layout) = whole_leaf(element) {
+        return Ok(Some(layout));
     }
     let ResolvedType::Nominal {
         declaration,
@@ -179,9 +179,7 @@ pub(crate) fn layout_with_work<'a>(
         let Some(declared_field) = index.declaration(&field.id, work)? else {
             return Ok(None);
         };
-        if declared_field.kind != DeclarationKind::Field
-            || declared_field.identity_origin != IdentityOrigin::Explicit
-        {
+        if declared_field.kind != DeclarationKind::Field {
             return Ok(None);
         }
         let kind = match field.ty {
@@ -237,7 +235,9 @@ pub(crate) fn operation_with_work(
     {
         return Ok(true);
     }
-    Ok(op.admits_owned_leaf() && layout_with_work(index, element, work)?.is_some())
+    Ok(op.admits_owned_leaf()
+        && op.admits_row(crate::vec_ops::resolved_copy_vec(element))
+        && layout_with_work(index, element, work)?.is_some())
 }
 pub(crate) fn runtime_with_work(
     index: &dyn super::renewal_probes::Index,
@@ -259,7 +259,9 @@ pub(crate) fn admits_operation(
     op: crate::vec_ops::VecOp,
     element: &ResolvedType,
 ) -> bool {
-    op.admits_owned_leaf() && layout(index, element).is_some()
+    op.admits_owned_leaf()
+        && op.admits_row(crate::vec_ops::resolved_copy_vec(element))
+        && layout(index, element).is_some()
 }
 
 pub(crate) fn copy_or_leaf_admitted(index: &DeclarationIndex, element: &ResolvedType) -> bool {
@@ -333,6 +335,7 @@ pub(crate) fn clone_byte_flow(site: &str, count: usize) -> crate::byte_data_capa
         (0..count)
             .map(|index| crate::byte_data_capacity::CapacityFlow::BytesCopy {
                 site: format!("{site}.owned-clone.{index}"),
+                operation: "vec_clone_at",
                 conservative_payload_bytes: crate::byte_ops::MAX_OWNED_BYTE_VALUE_BYTES,
             })
             .collect(),

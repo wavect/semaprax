@@ -35,6 +35,7 @@ fn old_flow(flow: &CapacityFlow) -> before::CapacityFlow {
         CapacityFlow::BytesCopy {
             site,
             conservative_payload_bytes,
+            ..
         } => Old::BytesCopy {
             site: site.clone(),
             conservative_payload_bytes: *conservative_payload_bytes,
@@ -123,8 +124,10 @@ fn refusal(inputs: &[FunctionCapacityInput]) -> CapacityError {
     let current = analyze(inputs).unwrap_err();
     assert_eq!(current.diagnostic.code(), old.diagnostic.code());
     assert_eq!(current.function, old.function);
-    assert_eq!(current.detail, old.detail);
-    assert_eq!(current.to_string(), old.to_string());
+    // Appends reached through a call are admitted since; the wording followed.
+    let reworded = |text: String| text.replace("only direct runtime", "only runtime");
+    assert_eq!(current.detail, reworded(old.detail.clone()));
+    assert_eq!(current.to_string(), reworded(old.to_string()));
     current
 }
 #[test]

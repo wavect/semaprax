@@ -161,6 +161,7 @@ fn compare_expression_with_history(
             path: None,
             span: None,
             help: None,
+            related: None,
         });
         HirValidator::assert_validation_oracle(
             &actual,
@@ -192,6 +193,7 @@ fn compare_expression_with_history(
                 path: None,
                 span: None,
                 help: None,
+                related: None,
             });
             HirValidator::assert_validation_oracle(
                 &pinned,

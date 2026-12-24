@@ -354,7 +354,7 @@ fn lock_reports_the_interface_kind_per_profile_and_rejects_bad_usage() {
     assert!(help.status.success());
     assert_eq!(
         stdout(&help),
-        "Usage:\n  semaprax lock [<dir>|semaprax.toml] [--write|--verify|--compare <baseline.lock>|--emit-interface|--compare-interface <baseline.json>]\n"
+        "Usage:\n  semaprax lock [<dir>|semaprax.toml] [--write|--verify|--compare <baseline.lock>|--emit-interface|--compare-interface <baseline.json>]\n  semaprax lock [<dir>|semaprax.toml] --contracts [--write|--verify]\n"
     );
 }
 
@@ -471,7 +471,7 @@ fn compare_classifies_the_project_interface_against_a_baseline_lock() {
     let help = cli(&fixture.root, &["lock", "--help"]);
     assert_eq!(
         stdout(&help),
-        "Usage:\n  semaprax lock [<dir>|semaprax.toml] [--write|--verify|--compare <baseline.lock>|--emit-interface|--compare-interface <baseline.json>]\n"
+        "Usage:\n  semaprax lock [<dir>|semaprax.toml] [--write|--verify|--compare <baseline.lock>|--emit-interface|--compare-interface <baseline.json>]\n  semaprax lock [<dir>|semaprax.toml] --contracts [--write|--verify]\n"
     );
     let both = cli(
         &fixture.root,

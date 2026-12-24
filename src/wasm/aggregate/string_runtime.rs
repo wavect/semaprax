@@ -247,6 +247,107 @@ pub(super) fn insert_function_indexes(
     }
 }
 
+/// The String imports of a test on declared inputs. Its module answers
+/// `file_read_text` itself and imports the UTF-8 check for it.
+pub(super) struct Imports {
+    binary: u32,
+    unary: u32,
+    from_char: u32,
+    text_binary: u32,
+    ordering: bool,
+    toolkit: Vec<(crate::string_ops::StringOp, u32)>,
+    format: Option<u32>,
+    reads_text: bool,
+}
+
+impl Imports {
+    pub(super) fn select(
+        program: &ResolvedProgram,
+        types: &mut Vec<Signature>,
+        indexes: &mut HashMap<Signature, u32>,
+    ) -> Option<Self> {
+        use crate::string_ops::StringOp;
+        if !program_uses_runtime(program) {
+            return None;
+        }
+        let mut selected = text_toolkit::selected(program);
+        let used = selected.len();
+        selected.retain(|operation| *operation != StringOp::FileReadText);
+        let reads_text = selected.len() != used;
+        if reads_text && !selected.contains(&StringOp::FromStr) {
+            selected.push(StringOp::FromStr);
+        }
+        let mut ty = |params: &[u8], result: u8| {
+            let signature = Signature {
+                params: params.to_vec(),
+                results: vec![result],
+            };
+            intern_type(signature, types, indexes)
+        };
+        Some(Self {
+            binary: ty(&[I64, I64], I64),
+            unary: ty(&[I64], I64),
+            from_char: ty(&[I32], I64),
+            text_binary: ty(&[I64, I64], I32),
+            ordering: program_uses_ordering(program),
+            toolkit: text_toolkit::import_selected_types(selected, types, indexes),
+            format: literal_format::import_type(program, types, indexes),
+            reads_text,
+        })
+    }
+
+    pub(super) fn count(&self) -> u32 {
+        import_count_from_selection(self.ordering, self.toolkit.len(), self.format.is_some())
+    }
+
+    pub(super) fn emit(&self, output: &mut Vec<u8>) {
+        emit_imports(
+            output,
+            self.binary,
+            self.unary,
+            self.from_char,
+            self.text_binary,
+            self.ordering,
+        );
+        for (operation, ty) in &self.toolkit {
+            function_import(output, "env", text_toolkit::import_name(*operation), *ty);
+        }
+        literal_format::emit_import(output, self.format);
+    }
+
+    /// Index these imports, the last ones before the module's own functions
+    /// from `first_local`. Gives the UTF-8 check when `file_read_text` needs it.
+    pub(super) fn insert(
+        &self,
+        indexes: &mut HashMap<FunctionExecutionId, u32>,
+        first_local: u32,
+    ) -> Option<u32> {
+        use crate::string_ops::StringOp;
+        let base = first_local - self.count();
+        insert_function_indexes(indexes, base, self.ordering);
+        let toolkit = base + IMPORT_COUNT + u32::from(self.ordering);
+        let mut check = None;
+        for (index, (operation, _)) in (toolkit..).zip(&self.toolkit) {
+            let id = FunctionExecutionId::Monomorphic(operation.resolved_id());
+            indexes.insert(id, index);
+            check = check.or((*operation == StringOp::FromStr).then_some(index));
+        }
+        literal_format::insert_index(
+            indexes,
+            base,
+            self.ordering,
+            self.toolkit.len(),
+            self.format,
+        );
+        check.filter(|_| self.reads_text).inspect(|_| {
+            indexes.insert(
+                FunctionExecutionId::Monomorphic(StringOp::FileReadText.resolved_id()),
+                super::super::declared_io::file_read_text(first_local),
+            );
+        })
+    }
+}
+
 impl Emitter<'_> {
     pub(super) fn emit_aggregate_string_ordering(
         &mut self,
@@ -349,6 +450,10 @@ impl Emitter<'_> {
         for (parameter_index, (argument, expected)) in
             args.iter().zip(operation.param_types()).enumerate()
         {
+            if let Some(view) = self.emit_view_operand(argument)? {
+                values.push(view);
+                continue;
+            }
             let value = self.emit_expr(argument)?;
             require_type(value_type(&value), expected, "String operation argument")?;
             if operation.consumes_arguments() {
@@ -445,6 +550,12 @@ impl Emitter<'_> {
             for value in &values {
                 self.drop_internal_string(value)?;
             }
+            // The import returns zero for a text over the bound. The plan has
+            // an exit for a refused join.
+            self.output.push(0x20);
+            write_u32(self.output, destination);
+            self.output.push(0x50); // i64.eqz
+            self.emit_vec_failure_if(expr, STATUS_TEXT_LIMIT)?;
         }
         Ok(Value::Scalar {
             local: destination,

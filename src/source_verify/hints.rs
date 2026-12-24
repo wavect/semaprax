@@ -19,7 +19,13 @@ use crate::ast::{
 };
 use crate::diagnostic::Diagnostic;
 
+mod foreign_functions;
 pub(super) mod members;
+pub(crate) use foreign_functions::path_help;
+pub(super) mod method_table;
+mod nested_vec;
+pub(super) mod record_elements;
+mod text_methods;
 
 /// A single file of a multi-file project checked on its own. Both diagnostics
 /// are correct and both leave an agent editing one project module without a
@@ -27,6 +33,10 @@ pub(super) mod members;
 pub(super) const PROJECT_IMPORTS_HELP: &str = "this module imports other modules, so check it \
                                               through the project that owns it: `semaprax check \
                                               <project-dir>` or its `semaprax.toml`";
+/// `?` beside an owned text, and a value `string_format` does not take.
+pub(super) const LIVE_OWNER_TRY_HELP: &str = "apply `?` before the owned value is created, take the text as `borrow str` parameters, or `match` each Result";
+pub(super) const FORMAT_VALUE_HELP: &str =
+    "convert the value to text first, as in `string_from_char(c)`, and pass that `string`";
 pub(super) const LIBRARY_MODULE_HELP: &str = "a module without `fn main() -> i64` is a library \
                                              module: check it through the project that owns it with \
                                              `semaprax check <project-dir>`, or add `main` to run \
@@ -44,9 +54,16 @@ const PRINT_FAMILY: [&str; 8] = [
     "write",
 ];
 const PRINT_HELP: &str =
-    "there is no print routine; write bytes with `let view = string_as_str(text); \
-                          let written = stdout_write(str_as_bytes(view));` under `permit { \
+    "print one line with `println(text);`, or exact bytes with `let view = string_as_str(text); \
+                          let written = stdout_write(str_as_bytes(view));`, under `permit { \
                           process.stdout.write }` and `uses { process.stdout.write }`";
+/// What the row of a `println` that did not normalize says. The name is
+/// known; the argument is what the file does not spell as a text.
+const PRINTLN_MESSAGE: &str = "`println` takes one `string` or `str` whose type this file spells";
+/// `println(x)` that did not normalize: its argument is not visibly a text.
+const PRINTLN_HELP: &str = "`println` prints one `string` or `str` whose type this file spells: \
+                            `let text: string = …;` then `println(text);`; print a number with \
+                            `println(string_from_i64(n));`";
 
 /// Compiler-bundled standard-library functions are discoverable without a
 /// checkout through `semaprax help library <name>`. Keep this lookup bound to the
@@ -140,8 +157,8 @@ fn nearby_library_help(name: &str) -> Option<String> {
         return None;
     }
     Some(format!(
-        "did you mean `{candidate}` in `{}`? Check prerequisites with `semaprax help library {}`",
-        owner.provider, owner.id
+        "did you mean `{candidate}` in `{}`? Check prerequisites with `semaprax help library {}`\n    library {}",
+        owner.provider, owner.id, owner.signature
     ))
 }
 
@@ -153,17 +170,116 @@ struct StandardFunction {
     signature: String,
 }
 
+/// `vec_get<string>`: the type argument is present; the operation is wrong.
+pub(super) fn vector_element(
+    program: &dyn ProgramSource,
+    name: &str,
+    op: crate::vec_ops::VecOp,
+    type_arguments: &[Type],
+    args: &[Expr],
+    span: Span,
+) -> Diagnostic {
+    let values = match args.first().map(|arg| &arg.kind) {
+        Some(ExprKind::Var(values)) => values.as_str(),
+        _ => "values",
+    };
+    if let Some(diagnostic) = nested_vec::element(program, name, op, type_arguments, values, span) {
+        return diagnostic;
+    }
+    if op != crate::vec_ops::VecOp::Get || type_arguments != [Type::String] {
+        let refusal = error(
+            program,
+            "SPX-T281",
+            format!("vector operation `{name}` requires one explicit admitted type argument"),
+            span,
+        );
+        return with_optional_help(
+            refusal,
+            record_elements::help(program, type_arguments.first()),
+        );
+    }
+    error(
+        program,
+        "SPX-T281",
+        format!("vector operation `{name}` reads Copy elements only, not `string`"),
+        span,
+    )
+    .with_help(format!(
+        "read a `Vec<string>` element with `vec_str_at({values}, i)`, which takes no type \
+         argument and returns a `str` view; for an owned copy write \
+         `string_from_utf8(str_as_bytes(vec_str_at({values}, i)))`"
+    ))
+}
+
+/// `for` over text or a vector that is not a plain traversal: name the
+/// forms that are admitted.
+pub(super) fn string_traversal(
+    diagnostic: Diagnostic,
+    actual: Option<&Type>,
+    source: Option<&str>,
+) -> Diagnostic {
+    match actual {
+        Some(Type::Named { name, arguments }) if name == "Vec" && arguments == &[Type::String] => {
+            let values = source.unwrap_or("values");
+            diagnostic.with_help(format!(
+                "`for item in {values} {{ ... }}` reads `str` views of a name whose type the \
+                 source spells, as in `let {values}: Vec<string> = ...;`; the indexed form is \
+                 `for i in 0usize..vec_len<string>({values}) {{ let item = vec_str_at({values}, i); \
+                 ... }}`, where `item` is a `str` view"
+            ))
+        }
+        Some(Type::String | Type::Str) => diagnostic.with_help(
+            "bind the text to a name first: `let text: string = ...; for ch in text { ... }` \
+             visits its Unicode scalars",
+        ),
+        Some(Type::Named { name, arguments }) if name == "Vec" => {
+            let values = source.unwrap_or("values");
+            match arguments.as_slice() {
+                [row] if crate::vec_ops::ast_copy_vec(row) => diagnostic.with_help(format!(
+                    "`for` does not lend out rows; index them instead: \
+                     `for row in 0usize..vec_len<{row}>({values}) {{ ... }}` with \
+                     `vec_row_len<{row}>({values}, row)` and \
+                     `vec_cell<{row}>({values}, row, column)`"
+                )),
+                // The parser lends rows only for a vector whose type the source spells.
+                [Type::Named { arguments, .. }] if arguments.is_empty() => {
+                    diagnostic.with_help(format!(
+                        "visit records with `for borrow item in {values} {{ ... }}` and read \
+                         their fields as `item.field`; a record with its own `@id` and at most \
+                         two `string` or `Bytes` fields qualifies"
+                    ))
+                }
+                _ => diagnostic,
+            }
+        }
+        _ => diagnostic,
+    }
+}
+
+/// Whether `name` is a spelling from another language that SPX-T203 already
+/// explains, so no second rule about the call should be reported.
+pub(super) fn is_foreign_function(name: &str) -> bool {
+    foreign_function_help(name).is_some()
+}
+
 /// Foreign spellings of an operation the language provides under another name.
 fn foreign_function_help(name: &str) -> Option<&'static str> {
     match name {
         "to_string" | "toString" | "str" | "itoa" | "string" | "String" => Some(
             "render an integer with the compiler-owned `string_from_i64(value)` or \
-             `string_from_usize(value)`",
+             `string_from_usize(value)`, an `f64` with `string_from_f64(value)`, and any number, \
+             `bool`, `char` or text with `string_format(\"{}\", value)`",
+        ),
+        "map_put" => Some(
+            "use `map_set(map, key, value)`, which inserts or replaces and returns the map \
+             (`map_add(map, key, delta)` adds to the value): declare the map with `let mut` and \
+             write `counts = map_set(counts, key, value);`, \
+             or `counts[key] = value;`",
         ),
         "assert" | "assert_eq" | "assertEqual" | "expect" | "panic" => Some(
-            "there is no assert or panic; a test returns `0` on success, as in \
-             `if <condition> { 0 } else { 1 }`, and a checked condition is a `requires` or \
-             `ensures` line",
+            "a test function may use the statements `assert(condition);` and \
+             `assert_eq(a, b);`, and a test returns `0` on success; elsewhere a checked condition is a \
+             `requires` or `ensures` line, and there is no panic",
         ),
         _ => None,
     }
@@ -183,6 +299,14 @@ pub(super) fn unknown_function(
         format!("unknown function `{name}`"),
         span,
     );
+    if name == "println" {
+        let mut diagnostic = diagnostic.with_help(PRINTLN_HELP);
+        diagnostic.message = PRINTLN_MESSAGE.into();
+        return diagnostic;
+    }
+    if let Some(help) = text_methods::spelling_help(name) {
+        return diagnostic.with_help(help);
+    }
     if PRINT_FAMILY.contains(&name) {
         return diagnostic.with_help(PRINT_HELP);
     }
@@ -191,7 +315,17 @@ pub(super) fn unknown_function(
     }
     // An exact standard-library name outranks a near local spelling: `min`
     // is `std.core`'s, not a typo of `main`.
-    if let Some(owners) = standard_functions().get(name) {
+    // `string_replace_all` means the library function without the prefix.
+    let library = ["string_", "str_"]
+        .iter()
+        .find_map(|prefix| name.strip_prefix(prefix))
+        .filter(|bare| standard_functions().contains_key(*bare))
+        .unwrap_or(name);
+    if let Some(owners) = standard_functions().get(library) {
+        // `min` and `pow` have a form that needs no Project and no import.
+        let local = foreign_functions::function(name)
+            .map(|form| format!("; without the import, {form}"))
+            .unwrap_or_default();
         let [function] = owners.as_slice() else {
             let choices = owners
                 .iter()
@@ -200,7 +334,7 @@ pub(super) fn unknown_function(
                 .collect::<Vec<_>>()
                 .join(", ");
             return diagnostic.with_help(format!(
-                "`{name}` has {} library matches including {choices}. Compare signatures with `semaprax help library {name}` before choosing an import",
+                "`{library}` has {} library matches including {choices}. Compare signatures with `semaprax help library {library}` before choosing an import{local}",
                 owners.len()
             ));
         };
@@ -214,12 +348,17 @@ pub(super) fn unknown_function(
         return diagnostic.with_help(format!(
             "`{signature}` is in `{provider}`: add `[dependencies] {dependency}` to \
              `semaprax.toml`, select the required `[package] profile = \"{profile}\"`, and import it directly after the `module` line: `use function \
-             @id(\"{id}\") from {provider} as {name};`"
+             @id(\"{id}\") from {provider} as {library};`{local}"
         ));
+    }
+    if let Some(help) = method_table::function(name).or_else(|| foreign_functions::function(name)) {
+        return diagnostic.with_help(help);
     }
     match nearest_function_name(name, functions) {
         Nearest::Unique(candidate) => {
-            return diagnostic.with_help(format!("did you mean `{candidate}`?"))
+            let declared = functions.get(&candidate).map(|function| function.payload());
+            return diagnostic
+                .with_help(crate::name_suggestions::function_help(&candidate, declared));
         }
         Nearest::Absent => {
             if let Some(help) = nearby_library_help(name) {
@@ -234,17 +373,12 @@ pub(super) fn unknown_function(
     ))
 }
 
-enum Nearest {
-    Unique(String),
-    Tied,
-    Absent,
-}
+use crate::name_suggestions::Nearest;
 
 fn nearest_function_name(
     name: &str,
     functions: &crate::source_verify::function_map::FunctionMap<'_>,
 ) -> Nearest {
-    let threshold = 1 + name.len() / 5;
     let mut candidates = functions
         .keys()
         .map(|key| (*key).to_owned())
@@ -252,6 +386,13 @@ fn nearest_function_name(
     candidates.extend(
         crate::string_ops::StringOp::ALL
             .iter()
+            .map(|op| op.name().to_owned()),
+    );
+    candidates.extend(
+        crate::string_ops::StringOp::BITWISE
+            .iter()
+            .chain(&crate::string_ops::StringOp::FLOAT_FUNCTIONS)
+            .chain(&crate::string_ops::StringOp::INTEGER_FUNCTIONS)
             .map(|op| op.name().to_owned()),
     );
     candidates.extend(
@@ -270,7 +411,9 @@ fn nearest_function_name(
             crate::str_ops::STARTS_WITH_NAME,
             crate::str_ops::CONTAINS_NAME,
             crate::str_ops::BYTE_AT_NAME,
+            crate::str_ops::CHAR_AT_NAME,
             crate::host_io_ops::STDOUT_WRITE_NAME,
+            crate::clock_ops::NAME,
             crate::command_io_ops::ARGS_LEN_NAME,
             crate::command_io_ops::ARG_UTF8_NAME,
             crate::command_io_ops::STDIN_READ_NAME,
@@ -295,27 +438,7 @@ fn nearest_function_name(
     );
     candidates.sort();
     candidates.dedup();
-    let mut nearest = None;
-    let mut nearest_distance = usize::MAX;
-    let mut ambiguous = false;
-    for candidate in candidates {
-        if candidate.len() > 64 || candidate == name {
-            continue;
-        }
-        let distance = edit_distance(name.as_bytes(), candidate.as_bytes());
-        if distance < nearest_distance {
-            nearest = Some(candidate);
-            nearest_distance = distance;
-            ambiguous = false;
-        } else if distance == nearest_distance {
-            ambiguous = true;
-        }
-    }
-    match nearest {
-        Some(_) if nearest_distance <= threshold && ambiguous => Nearest::Tied,
-        Some(candidate) if nearest_distance <= threshold => Nearest::Unique(candidate),
-        _ => Nearest::Absent,
-    }
+    crate::name_suggestions::nearest(name, candidates)
 }
 
 pub(super) fn nearest_variant_case_name(
@@ -344,8 +467,8 @@ pub(super) fn nearest_variant_case_name(
         .flatten()
 }
 
-/// Levenshtein distance over bytes, bounded to 64-byte operands by the caller.
-fn edit_distance(left: &[u8], right: &[u8]) -> usize {
+/// Levenshtein distance over bytes; `right` is at most 64 bytes.
+pub(crate) fn edit_distance(left: &[u8], right: &[u8]) -> usize {
     let mut previous = [0usize; 65];
     let mut current = [0usize; 65];
     for (index, slot) in previous.iter_mut().take(right.len() + 1).enumerate() {
@@ -422,6 +545,28 @@ pub(super) fn literal_suffix_help(expected: &Type, left: &Expr, right: &Expr) ->
     ))
 }
 
+/// The bounds of a range `for`, held in two parser-named locals, differ in type.
+pub(super) fn range_bound_help<'a>(
+    left: &Expr,
+    right: &Expr,
+    mut types: impl Iterator<Item = &'a Type>,
+) -> Option<String> {
+    let bound = |side: &Expr| matches!(&side.kind, ExprKind::Var(name) if name.starts_with("_if"));
+    if !bound(left) || !bound(right) {
+        return None;
+    }
+    let suffix = types.find_map(|ty| match ty {
+        Type::I32 => Some("i32"),
+        Type::U8 => Some("u8"),
+        Type::Usize => Some("usize"),
+        _ => None,
+    })?;
+    Some(format!(
+        "both bounds of a range have one type and an unsuffixed literal is `i64`; suffix the \
+         literal bound, as in `0{suffix}..n`"
+    ))
+}
+
 /// An owned or mismatched value reaches a byte or host operation that takes a
 /// borrowed view.
 pub(super) fn view_argument_help(operation: &str, actual: &Type) -> Option<String> {
@@ -468,6 +613,21 @@ pub(super) fn argument_view_help(name: &str, expected: &Type, actual: &Type) -> 
         (Type::String, Type::Usize) => format!(
             "`{name}` takes a `string`; render the integer first with `string_from_usize(value)`"
         ),
+        (Type::String, Type::Str) if name == "string_byte_at" => {
+            "`str_byte_at(view, index)` reads a view: it takes a `usize` and returns `Option<u8>`"
+                .to_owned()
+        }
+        (Type::String, Type::Str)
+            if crate::string_ops::by_name(name).is_some()
+                || crate::map_ops::by_name(name).is_some() =>
+        {
+            format!("`{name}` takes a `string`; copy the view with `string_from_str(view)`")
+        }
+        (Type::String, Type::Str) => format!(
+            "a view `x` stays with its owner and `{name}` takes a `string` of its own: declare \
+             the parameter `borrow str` if `{name}` only reads the text, or copy the view at the \
+             call with `string_from_str(x)`"
+        ),
         (Type::I32 | Type::U8 | Type::Usize, Type::I64) => format!(
             "integer literals are `i64` unless suffixed; pass a `{expected}` value such as \
              `1{expected}`, since there are no numeric conversions"
@@ -492,6 +652,7 @@ pub(super) fn variant_shorthand_help(name: &str) -> Option<&'static str> {
             "there is no null; an absent value is `Option<T>::None {}` and a present one \
              `Option<T>::Some { value: … }`",
         ),
+        "return" => Some(method_table::BARE_RETURN),
         _ => None,
     }
 }
@@ -509,9 +670,24 @@ pub(super) fn method_receiver_help(receiver: &Type, method: &str) -> Option<Stri
             | Type::Bool
             | Type::Char
     ) {
+        if let Some(form) = method_table::method(method_table::Receiver::Char, method, "") {
+            return Some(format!("scalars have no methods; {form}"));
+        }
         let call = match method {
             "to_string" | "toString" if *receiver == Type::Usize => "string_from_usize(x)",
+            "to_string" | "toString" if *receiver == Type::F64 => "string_from_f64(x)",
+            "to_string" | "toString" if *receiver == Type::Char => "string_from_char(x)",
             "to_string" | "toString" => "string_from_i64(x)",
+            "abs" if *receiver == Type::I64 => "i64_abs(x)",
+            "abs" if *receiver == Type::F64 => "f64_abs(x)",
+            "min" | "max" if *receiver == Type::I64 => "i64_min(x, y)` or `i64_max(x, y)",
+            "min" | "max" if *receiver == Type::F64 => "f64_min(x, y)` or `f64_max(x, y)",
+            "pow" if *receiver == Type::I64 => "i64_pow(x, exponent)",
+            "pow" | "powi" | "powf" if *receiver == Type::F64 => {
+                "f64_powi(x, exponent)` or `f64_pow(x, y)"
+            }
+            "exp" if *receiver == Type::F64 => "f64_exp(x)",
+            "ln" | "log" if *receiver == Type::F64 => "f64_ln(x)",
             _ => return Some(format!(
                 "scalars have no methods; call a function with the value as its argument: `{method}(x)`, \
                  importing it if it comes from the standard library"
@@ -520,33 +696,9 @@ pub(super) fn method_receiver_help(receiver: &Type, method: &str) -> Option<Stri
         return Some(format!("scalars have no methods; write `{call}`"));
     }
     let (family, replacement) = match receiver {
-        Type::String => (
-            "strings",
-            match method {
-                "len" | "length" | "size" | "byte_len" => Some("string_len(s)"),
-                "chars" | "char_count" | "len_chars" | "count" => Some("string_len_chars(s)"),
-                "is_empty" | "empty" => Some("string_is_empty(s)"),
-                "contains" | "includes" | "find" | "index_of" => Some("string_contains(s, needle)"),
-                "starts_with" | "has_prefix" => Some("string_starts_with(s, prefix)"),
-                "concat" | "push_str" | "append" | "add" | "join" => Some("string_concat(a, b)"),
-                "as_str" | "borrow" | "view" => Some("string_as_str(binding)"),
-                "as_bytes" | "bytes" | "to_bytes" => {
-                    Some("let view = string_as_str(s); str_as_bytes(view)")
-                }
-                _ => None,
-            },
-        ),
-        Type::Str => (
-            "borrowed `str` views",
-            match method {
-                "len" | "length" | "size" | "len_bytes" => Some("str_len_bytes(s)"),
-                "is_empty" | "empty" => Some("str_is_empty(s)"),
-                "contains" | "includes" | "find" => Some("str_contains(s, needle)"),
-                "starts_with" | "has_prefix" => Some("str_starts_with(s, prefix)"),
-                "as_bytes" | "bytes" => Some("str_as_bytes(s)"),
-                _ => None,
-            },
-        ),
+        Type::String | Type::Str => {
+            return Some(text_methods::help(*receiver == Type::String, method));
+        }
         Type::SliceU8 | Type::Bytes | Type::ArrayU8(_) => (
             "byte values",
             match method {
@@ -558,6 +710,11 @@ pub(super) fn method_receiver_help(receiver: &Type, method: &str) -> Option<Stri
                 _ => None,
             },
         ),
+        Type::Named { name, arguments } if name == "Vec" && arguments.len() == 1 => {
+            return Some(text_methods::vector_help(&arguments[0].to_string(), method));
+        }
+        Type::StringMap => return Some(method_table::map_help(method)),
+        Type::Named { name, .. } if name == "Map" => return Some(method_table::map_help(method)),
         Type::Named { .. } => {
             return Some(
                 "records and variants have no methods; call a function with the value as an \
@@ -640,14 +797,34 @@ pub(super) fn unknown_type_help(name: &str) -> Option<&'static str> {
     }
 }
 
+fn mentions_string(ty: &Type) -> bool {
+    match ty {
+        Type::String => true,
+        Type::Named { arguments, .. } => arguments.iter().any(mentions_string),
+        _ => false,
+    }
+}
+
 /// `Option<usize>`: a generic Copy type instantiated with an integer that only
 /// `i64` can carry. Names the two conversions that round-trip it.
 pub(super) fn generic_scalar_argument_help(name: &str, arguments: &[Type]) -> Option<String> {
-    let (scalar, widen, narrow) = arguments.iter().find_map(|argument| match argument {
+    let outcome = matches!(name, "Option" | "Result");
+    let converted = arguments.iter().find_map(|argument| match argument {
+        _ if outcome => None,
         Type::Usize => Some(("usize", "i64_from_usize", "usize_from_i64")),
         Type::U8 => Some(("u8", "i64_from_u8", "u8_from_i64")),
         _ => None,
-    })?;
+    });
+    let Some((scalar, widen, narrow)) = converted else {
+        return outcome.then(|| {
+            let help = if arguments.iter().any(mentions_string) {
+                "owned text is admitted as `Option<string>`, or as a `Result` of `string` with `string` or one Copy scalar; for any other payload, declare a variant with a case per outcome"
+            } else {
+                "`Option` and `Result` carry Copy scalars or `string`; for a record or another payload, declare a variant with a case per outcome, such as `Ok { point: Point }` and `Err { code: i64 }`"
+            };
+            help.to_owned()
+        });
+    };
     let range = if scalar == "usize" {
         "; this round trip requires a value at most 9223372036854775807 (i64::MAX), otherwise the conversion fails"
     } else {
@@ -693,7 +870,7 @@ pub(super) fn with_optional_help(diagnostic: Diagnostic, help: Option<String>) -
 
 /// `"a" + "b"`: string concatenation spelled as an operator.
 pub(super) const STRING_OPERATOR_HELP: &str =
-    "join strings with `string_concat(a, b)`, which consumes both; strings compare with `==`, `!=`, `<`, `<=`, `>`, and `>=` (UTF-8 byte order)";
+    "join strings with `string_concat(a, b)`, which consumes both; `+` joins only text the source declares as `string`, so convert numbers with `string_from_i64(n)`; strings compare with `==`, `!=`, `<`, `<=`, `>`, and `>=` (UTF-8 byte order)";
 /// `result` is the postcondition value, not an admitted local name.
 pub(super) const RESULT_NAME_HELP: &str = "`result` names the function's return value only in \
     `ensures`; rename a local binding to `outcome` and update its uses";
@@ -757,7 +934,15 @@ pub(super) fn declared_binding_help(declared: &Type, value: &Expr) -> Option<Str
     unknown_type_help(&declared.to_string()).map(str::to_owned)
 }
 
-/// `for item in values` over the `let mut` binding that built the vector.
+/// A `for item in values` body that replaces or consumes `values`.
+pub(super) fn traversal_source_changed(source: &str) -> String {
+    format!(
+        "the loop reads `{source}` until it ends; collect the changes in a second vector \
+         and use that one after the loop"
+    )
+}
+
+/// A mutable view or a mutable `for borrow` source.
 pub(super) const IMMUTABLE_TRAVERSAL_HELP: &str = "move the finished vector into an immutable binding \
                                                    first: `let values = building;`, then `for item in \
                                                    values { … }`";
@@ -801,9 +986,28 @@ pub(super) fn unpermitted_effect_ref(
         ),
         function.payload().span,
     )
-    .with_help(format!(
-        "add `permit {{ {effect} }}` at module level, below the `module` line"
-    ))
+    .with_help(permit_line(program, effect))
+}
+
+/// A file has one `permit` line and a function one `uses` clause, so a second
+/// effect extends the existing set.
+fn extended_set(keyword: &str, declared: &[String], effect: &str) -> String {
+    let mut effects: Vec<&str> = declared.iter().map(String::as_str).collect();
+    let old = effects.join(", ");
+    effects.push(effect);
+    effects.sort_unstable();
+    format!(
+        "replace `{keyword} {{ {old} }}` with `{keyword} {{ {} }}`",
+        effects.join(", ")
+    )
+}
+
+fn permit_line(program: &dyn ProgramSource, effect: &str) -> String {
+    if program.permits().is_empty() {
+        format!("add `permit {{ {effect} }}` at module level, below the `module` line")
+    } else {
+        extended_set("permit", program.permits(), effect)
+    }
 }
 
 /// A call needs an effect its caller does not declare. Name both edits, so
@@ -842,11 +1046,16 @@ pub(super) fn missing_effect_ref(
     caller: &crate::ast::program_source::FunctionRef<'_>,
     span: Span,
 ) -> Diagnostic {
-    let uses = format!("add `uses {{ {effect} }}` on its own line between the signature and `{{`");
+    let declared = &caller.payload().effects;
+    let uses = if declared.is_empty() {
+        format!("add `uses {{ {effect} }}` on its own line between the signature and `{{`")
+    } else {
+        extended_set("uses", declared, effect)
+    };
     let help = if program.permits().iter().any(|permit| permit == effect) {
         uses
     } else {
-        format!("{uses}, and `permit {{ {effect} }}` at module level, below the `module` line")
+        format!("{uses}, and {}", permit_line(program, effect))
     };
     error(
         program,
@@ -874,6 +1083,19 @@ pub(super) fn equality_types_help(
     } else {
         left_type
     };
+    if matches!((left_type, &right.kind), (Type::Str, ExprKind::String(_))) {
+        return Some(
+            "a `borrow str` compares with a static view, as in `if s == str\"text\" { … }`; a \
+             `match` over text literals takes a `string` value, as in a parameter `s: string`"
+                .to_owned(),
+        );
+    }
+    if matches!(
+        (left_type, right_type),
+        (Type::String, Type::Str) | (Type::Str, Type::String)
+    ) {
+        return Some(method_table::TEXT_EQUALITY.to_owned());
+    }
     Some(match literal_suffix_help(typed_side, left, right) {
         Some(suffix) => format!("comparing `{left_type}` with `{right_type}`: {suffix}"),
         None => format!(
@@ -888,7 +1110,7 @@ pub(super) fn equality_types_help(
 pub(super) fn moved_resource_help(ty: &Type, name: &str) -> String {
     match ty {
         Type::String => format!(
-            "owning calls consume `string`; if an application helper only reads the text, change its parameter to `borrow str` and pass `string_as_str({name})` before the first move; otherwise, provide a distinct owned string at each consuming call"
+            "owning calls consume `string`; if an application helper only reads the text, change its parameter to `borrow str` and pass `string_as_str({name})` before the first move; otherwise, provide a distinct owned string at each consuming call: `string_from_str(string_as_str({name}))` is a copy"
         ),
         Type::Bytes => {
             "`own` parameters consume `Bytes`; pass `bytes_as_slice(name)` to a `borrow \
@@ -899,23 +1121,31 @@ pub(super) fn moved_resource_help(ty: &Type, name: &str) -> String {
     }
 }
 
-/// Presentation-only guidance for exact compiler-authored refusal families.
-/// These strings explain admitted syntax; they do not fabricate a fresh name,
-/// a flow witness, source-edit authority, or a larger execution profile.
+/// Presentation-only guidance for exact refusal families: no fabricated name,
+/// flow witness, source-edit authority, or larger execution profile.
 fn authoring_repair_help(code: &str, message: &str) -> Option<&'static str> {
     match code {
         "SPX-M104" if message.starts_with("invalid or duplicate pattern binding `") => Some(
             "use a valid alias unique in this scope; `result` is reserved. For a payload, keep the field name and write `field: fresh_alias`, then use that alias in the arm; `fresh_alias` is an example, so check it is unused",
         ),
+        "SPX-T267" if message.ends_with(" is reachable from a while condition or body") => Some(
+            "allocate the buffer once before the loop, pass it to the helper and refill it with `buffer = bytes_set(buffer, index, byte)`; dropping a buffer does not refund the allocation budget, so an allocating call cannot repeat",
+        ),
+        "SPX-T267" if message.contains(" path reaches ") || message.contains(" path admits ") => Some(
+            "every reachable allocating call is charged its full bound, and dropping a buffer does not refund it; allocate one buffer and reuse it across the calls, or give `bytes_zeroed_bounded` a smaller literal bound",
+        ),
         "SPX-T269" if message.starts_with("stdout_write path reaches ")
             || message.starts_with("stderr_write path reaches ") => Some(
-            "construct bounded output first, then publish once per stream on each path with stdout_write or stderr_write; keep the selected profile's byte limits",
+            "construct bounded output first, then publish once per stream on each path with stdout_write or stderr_write; keep the selected profile's byte limits. `println` is one such write: join the lines first, as in `println(first + \"\\n\" + second)`",
+        ),
+        "SPX-T269" if message.starts_with("legacy transcript writes and runtime-bounded appends ") => Some(
+            "use `stdout_append` and `stderr_append` for every write of this path, or `println(text);` for lines",
         ),
         "SPX-T269" if message == "transcript output is reachable from a while condition" => Some(
             "keep transcript publication out of the while condition; compute the condition without output and publish bounded output once after the loop",
         ),
-        "SPX-T269" if message == "a while body may contain only direct runtime-bounded append output" => Some(
-            "build output within the selected profile's bounds and publish once after the loop; direct runtime-bounded append is a separate admitted shape, and an indirect writer is not that shape",
+        "SPX-T269" if message == "a while body may contain only runtime-bounded append output" => Some(
+            "a write that repeats is `stdout_append` or `stderr_append`, which `println(text);` becomes in a program whose `main` prints; where the profile has no appends, build the output within its bounds and publish it once after the loop",
         ),
         "SPX-T269" if message == "transcript-write executable closure is cyclic" => Some(
             "keep transcript writers out of cyclic call closures; construct output within the selected profile's bounds and publish once from an acyclic caller",
@@ -1010,249 +1240,37 @@ pub(super) fn with_capacity_witness(mut diagnostic: Diagnostic, witness: String)
     diagnostic
 }
 
+impl super::IterativeVerifier<'_, '_, '_> {
+    /// Typed Holes v1: the report of the hole read in `scope`, with the
+    /// bindings that are still available there.
+    pub(super) fn hole(&self, scope: usize, hole: &crate::ast::Expr) -> Diagnostic {
+        let bindings = self.scopes[scope]
+            .bindings
+            .iter()
+            .filter(|(_, binding)| {
+                binding.availability == super::binding::Availability::Available
+                    && !binding.contract_local
+            })
+            .map(|(name, binding)| crate::typed_holes::ScopeBinding {
+                name: name.clone(),
+                ty: binding.ty.clone(),
+                mode: binding.mode,
+            })
+            .collect();
+        crate::typed_holes::diagnostic(
+            self.program,
+            self.current.name(),
+            Some(self.current.body()),
+            self.result_type
+                .or(Some(&self.current.payload().return_type)),
+            bindings,
+            hole,
+        )
+    }
+}
+
 #[cfg(test)]
 mod before_capacity_witness;
 
 #[cfg(test)]
-mod authoring_repair_tests {
-    use super::*;
-    fn primary() -> Diagnostic {
-        Diagnostic::io_static("SPX-M104", "invalid or duplicate pattern binding `value`")
-    }
-    #[test]
-    fn optional_help_pays_exact_backing_and_preserves_primary() {
-        let original = primary();
-        let length = authoring_repair_help(original.code, &original.message)
-            .unwrap()
-            .len();
-        let (found, overflow, used) = crate::bounded_output::with_limit_usage(length, || {
-            with_authoring_repair_help(original.clone())
-        });
-        assert!(!overflow);
-        assert_eq!(used, length);
-        assert_eq!(found.help.as_ref().unwrap().capacity(), length);
-        let mut stripped = found;
-        stripped.help = None;
-        assert_eq!(stripped, original);
-    }
-    #[test]
-    fn short_zero_and_reserved_floor_keep_the_primary_without_refusal() {
-        let length = authoring_repair_help(primary().code, &primary().message)
-            .unwrap()
-            .len();
-        for limit in [0, length - 1, length] {
-            let (found, overflow, used, refusal) =
-                crate::bounded_output::with_limit_usage_refusal(limit, || {
-                    if limit == length {
-                        assert!(crate::bounded_output::set_active_floor(1));
-                    }
-                    with_authoring_repair_help(primary())
-                });
-            assert_eq!(found, primary());
-            assert!(!overflow);
-            assert_eq!(used, 0);
-            assert_eq!(refusal, None);
-        }
-    }
-    #[test]
-    fn sticky_refusal_and_existing_help_remain_authoritative() {
-        let (found, overflow, used, refusal) =
-            crate::bounded_output::with_limit_usage_refusal(4096, || {
-                assert!(!crate::bounded_output::reserve_active_required(4097));
-                with_authoring_repair_help(primary())
-            });
-        assert_eq!(found, primary());
-        assert!(overflow);
-        assert_eq!(used, 0);
-        assert_eq!(refusal.unwrap().requested, 4097);
-        let original = primary().with_help("existing authoritative help");
-        assert_eq!(with_authoring_repair_help(original.clone()), original);
-    }
-    #[test]
-    fn reasons_do_not_decorate_unrelated_fields_or_transcript_errors() {
-        assert!(
-            authoring_repair_help("SPX-M104", "unknown or duplicate pattern field `x`").is_none()
-        );
-        assert!(authoring_repair_help("SPX-T269", "stdout_write expects Slice<u8>").is_none());
-        for message in [
-            "stdout_write path reaches 2 sites; limit is 1",
-            "stderr_write path reaches 2 sites; limit is 1",
-            "transcript output is reachable from a while condition",
-            "a while body may contain only direct runtime-bounded append output",
-            "transcript-write executable closure is cyclic",
-        ] {
-            assert!(authoring_repair_help("SPX-T269", message).is_some());
-        }
-    }
-
-    #[test]
-    fn publication_witness_keeps_exact_repair_and_primary_at_optional_limits() {
-        use crate::bounded_output::{set_active_floor, with_limit_usage_refusal};
-        let mut original = with_authoring_repair_help(Diagnostic::io_static(
-            "SPX-T269",
-            "stdout_write path reaches 2 sites; limit is 1",
-        ));
-        original.path = Some("publication.spx".to_owned());
-        original.span = Some(crate::ast::Span {
-            start: 7,
-            end: 13,
-            line: 2,
-            column: 3,
-        });
-        let witness = "call path: app.main -> app.write; first and second stdout sites";
-        let expected = format!("{witness}\n\n{}", original.help.as_deref().unwrap());
-        let controls = capacity_witness_receiving_bytes();
-        let exact = controls + expected.len();
-        assert!(controls > 0 && expected.len() > 1);
-        for (limit, floor) in [
-            (0, 0),
-            (controls - 1, 0),
-            (controls, 0),
-            (exact - 1, 0),
-            (exact, 0),
-            (controls, 1),
-            (exact, 1),
-        ] {
-            let input = original.clone();
-            let proof = witness.to_owned();
-            let (actual, refused, used, first) = with_limit_usage_refusal(limit, || {
-                assert!(set_active_floor(floor));
-                with_capacity_witness(input, proof)
-            });
-            assert!(!refused && first.is_none());
-            eprintln!("capacity_witness controls={controls} backing={} limit={limit} floor={floor} used={used}", expected.len());
-            if limit == exact && floor == 0 {
-                assert_eq!(used, exact);
-                assert_eq!(actual, original.clone().with_help(&expected));
-                assert_eq!(actual.help.as_ref().unwrap().capacity(), expected.len());
-                assert!(actual.help.as_deref().unwrap().starts_with(witness));
-            } else {
-                // Paid control work is not refunded when optional backing is short.
-                assert_eq!(
-                    used,
-                    if limit - floor >= controls {
-                        controls
-                    } else {
-                        0
-                    }
-                );
-                assert_eq!(actual, original.clone().with_help(witness));
-            }
-        }
-    }
-
-    #[test]
-    fn publication_witness_never_replaces_a_sticky_refusal_or_invents_a_repair() {
-        use crate::bounded_output::{reserve_active_required, with_limit_usage_refusal};
-        let original = with_authoring_repair_help(Diagnostic::io_static(
-            "SPX-T269",
-            "stderr_write path reaches 2 sites; limit is 1",
-        ));
-        let expected = original.clone().with_help("original witness");
-        let witness = "original witness".to_owned();
-        let (actual, refused, used, first) = with_limit_usage_refusal(0, || {
-            assert!(!reserve_active_required(1));
-            with_capacity_witness(original, witness)
-        });
-        assert!(refused);
-        assert_eq!(used, 0);
-        assert_eq!(first.unwrap().requested, 1);
-        assert_eq!(actual, expected);
-        let unrelated = Diagnostic::io_static("SPX-T269", "stdout_write expects Slice<u8>")
-            .with_help("existing unrelated help");
-        assert_eq!(
-            with_capacity_witness(unrelated.clone(), "witness".to_owned()),
-            unrelated.with_help("witness")
-        );
-        // An absent repair and an explicit empty repair remain distinct inputs;
-        // both preserve the old complete Some("") witness fallback.
-        for help in [None, Some(String::new())] {
-            let mut original =
-                Diagnostic::io_static("SPX-T269", "stdout_write path reaches 2 sites; limit is 1");
-            original.help = help;
-            let expected = original.clone().with_help(String::new());
-            let (actual, refused, used, first) =
-                with_limit_usage_refusal(capacity_witness_receiving_bytes(), || {
-                    with_capacity_witness(original, String::new())
-                });
-            assert_eq!(actual, expected);
-            assert_eq!(actual.help.as_deref(), Some(""));
-            assert_eq!(used, capacity_witness_receiving_bytes());
-            assert!(!refused && first.is_none());
-        }
-    }
-
-    #[test]
-    fn publication_composition_pays_all_backing_and_complete_drop() {
-        use crate::bounded_output::{reserve_active_required, with_limit_usage_refusal};
-        use crate::test_allocation_observer::measure;
-        let (((), allocation), refused, paid, first) = with_limit_usage_refusal(usize::MAX, || {
-            measure(|| {
-                let diagnostic = with_authoring_repair_help(Diagnostic::io_static(
-                    "SPX-T269",
-                    "stdout_write path reaches 2 sites; limit is 1",
-                ));
-                let witness = "original causal witness";
-                assert!(reserve_active_required(witness.len()));
-                let diagnostic = with_capacity_witness(diagnostic, witness.to_owned());
-                assert!(diagnostic.help.as_deref().unwrap().starts_with(witness));
-                assert!(diagnostic
-                    .help
-                    .as_deref()
-                    .unwrap()
-                    .contains("publish once per stream"));
-                drop(diagnostic);
-            })
-        });
-        assert!(!refused && first.is_none());
-        assert!(!allocation.invalid && allocation.live == 0);
-        assert_eq!(allocation.allocated, allocation.freed);
-        assert!(allocation.allocated <= paid);
-        // Input ownership and every partial Drop are inside this second probe.
-        let controls = capacity_witness_receiving_bytes();
-        let (((), allocation), refused, paid, first) = with_limit_usage_refusal(usize::MAX, || {
-            measure(|| {
-                let diagnostic = with_authoring_repair_help(Diagnostic::io_static(
-                    "SPX-T269",
-                    "stdout_write path reaches 2 sites; limit is 1",
-                ));
-                let witness = "original causal witness";
-                assert!(reserve_active_required(witness.len()));
-                let witness = witness.to_owned();
-                // A floor leaves room only for the real control bank. No String
-                // backing is acquired, and the complete old witness is retained.
-                let remaining = crate::bounded_output::active_remaining().unwrap();
-                assert!(crate::bounded_output::set_active_floor(
-                    remaining - controls
-                ));
-                let diagnostic = with_capacity_witness(diagnostic, witness);
-                assert_eq!(diagnostic.code, "SPX-T269");
-                assert_eq!(diagnostic.help.as_deref(), Some("original causal witness"));
-                drop(diagnostic);
-            })
-        });
-        assert!(!refused && first.is_none());
-        assert!(!allocation.invalid && allocation.live == 0);
-        assert_eq!(allocation.allocated, allocation.freed);
-        assert!(allocation.allocated <= paid);
-        complete_capacity_witness_source_custody();
-    }
-
-    fn complete_capacity_witness_source_custody() {
-        let helpers = include_str!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/docs/evidence/capacity-witness-controls-851-next-20261016/helpers.before.rs.txt"
-        ));
-        let tests = include_str!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/docs/evidence/capacity-witness-controls-851-next-20261016/three-tests.before.rs.txt"
-        ));
-        let expected = format!("//! Complete Main8fb capacity-witness receiver and all three original controls.\nuse super::*;\n\n{helpers}\n#[cfg(test)]\nmod tests {{\n    use super::*;\n\n{tests}\n}}\n");
-        assert_eq!(include_str!("hints/before_capacity_witness.rs"), expected);
-        let receiving = include_str!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/docs/evidence/capacity-witness-controls-851-next-20261016/helpers.after.rs.txt"
-        ));
-        assert_eq!(include_str!("hints.rs").matches(receiving).count(), 1);
-    }
-}
+mod authoring_repair_tests;

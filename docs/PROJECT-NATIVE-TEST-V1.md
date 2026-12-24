@@ -82,6 +82,10 @@ integer through 1,048,576. Exceeding either bound fails the root. Timeout
 handling kills and waits for the child. Stdin is null; output is captured, not
 forwarded as ambient host streams.
 
+A test module that [declares inputs](PROJECT-TEST-CASES-V1.md#declared-inputs)
+runs with those inputs instead of the adapter's real authority, and its report
+is `semaprax.declared-input-tests.v1`.
+
 Native tests do not accept interpreter `--max-steps` or `--max-bytes` limits.
 The native limit options require `--target native`; ordinary interpreter test
 options and behavior remain as specified by

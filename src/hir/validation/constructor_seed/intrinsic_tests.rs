@@ -397,6 +397,7 @@ fn original_intrinsic_parameter_mode_fixture_keeps_complete_parser_diagnostic() 
                 column: 110
             }),
             help: None,
+            related: None,
         }]
     );
 }

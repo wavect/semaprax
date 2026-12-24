@@ -43,6 +43,7 @@ mod filesystem_io;
 mod filesystem_io_runtime;
 mod filesystem_io_v2;
 mod filesystem_io_v3;
+mod float_functions;
 mod function_value;
 mod generic_record;
 mod generic_variant;
@@ -62,11 +63,15 @@ mod output_profile;
 mod owned_strings;
 mod resource_strings;
 mod scope_anchors;
+mod str_char_at;
+mod string_append;
 mod string_collections;
 mod string_ops;
 mod string_ordering;
+mod string_reads;
 mod string_views;
 mod symbols;
+mod text_allocation;
 mod text_toolkit;
 #[cfg(test)]
 use compiler::write_and_compile_c_with_runner;
@@ -114,6 +119,7 @@ pub(in crate::codegen) use owned_carrier::is_native_owned_vec_type;
 mod native_scratch;
 #[cfg(all(test, any(unix, windows)))]
 mod scratch_tests;
+mod self_tail;
 mod semantic_work;
 pub(crate) use semantic_work::{
     NativeSemanticMetering, SEMANTIC_EVENT_CAPACITY, SEMANTIC_FUEL_STATUS_DOMAIN,
@@ -280,6 +286,7 @@ fn emit_native_prelude_inner(
     let owned_str_views =
         string_views::program_uses_string_as_str(program, strings.include_instances);
     let needs_borrowed_str = command_carriers
+        || owned_str_views
         || strings.command_carriers
         || program_uses_borrowed_str(program, strings.include_instances);
     native_runtime::StatusRuntimeProfile {
@@ -289,6 +296,7 @@ fn emit_native_prelude_inner(
             || strings.provider_carriers,
         vec_authority: native_vec::program_uses_vec(program)
             || native_iter::program_uses_iterator(program),
+        vec_capacity: crate::wasm::live_vec_bound(program),
         box_authority: native_box::program_uses_box(program),
         owned_iterator: native_iter::program_uses_owned_runtime(program),
         immutable_list: crate::list_ops::resolved_program_uses_list(program),
@@ -316,26 +324,31 @@ fn emit_native_prelude_inner(
             output.push_str(NATIVE_LENGTH_DELIMITED_STRING_RUNTIME_C);
             output.push_str(super::selected_final_utf8::STRING_RUNTIME);
         } else {
-            output.push_str(if strings.resource_strings {
-                resource_strings::LENGTH_DELIMITED_RUNTIME_C
+            if strings.resource_strings {
+                output.push_str(&text_allocation::constructors(
+                    strings,
+                    resource_strings::LENGTH_DELIMITED_RUNTIME_C,
+                ));
             } else if strings.length_delimited {
-                NATIVE_LENGTH_DELIMITED_STRING_RUNTIME_C
+                string_append::emit_owner_runtime(output, program, strings);
             } else {
-                NATIVE_STRING_RUNTIME_C
-            });
+                output.push_str(NATIVE_STRING_RUNTIME_C);
+            }
+            text_allocation::emit_runtime(output, strings);
         }
     }
     string_ordering::emit_runtime(output, program, strings);
     if program_uses_string_ops(program, strings.include_instances) {
         // String operation helpers stay out of programs that cannot reach
         // them, so existing projections keep their exact committed bytes.
-        output.push_str(if strings.resource_strings {
+        let operations = if strings.resource_strings {
             resource_strings::LENGTH_DELIMITED_OPS_RUNTIME_C
         } else if strings.length_delimited {
             NATIVE_LENGTH_DELIMITED_STRING_OPS_RUNTIME_C
         } else {
             NATIVE_STRING_OPS_RUNTIME_C
-        });
+        };
+        output.push_str(&text_allocation::constructors(strings, operations));
     }
     if program_uses_string_ops_v2(program, strings.include_instances) {
         // Breadth-v2 string operation helpers gate as their own group so
@@ -349,11 +362,15 @@ fn emit_native_prelude_inner(
     if program_uses_numeric_text(program, strings.include_instances) {
         output.push_str(NATIVE_NUMERIC_TEXT_RUNTIME_C);
     }
+    float_functions::emit_runtime(output, program);
     literal_format::emit_runtime(output, program, strings);
     if strings.length_delimited
         && text_toolkit::program_uses_text_toolkit(program, strings.include_instances)
     {
-        output.push_str(text_toolkit::RUNTIME_C);
+        text_toolkit::emit_runtime(output, strings);
+    }
+    if string_reads::program_reads_views(program, strings.include_instances) {
+        output.push_str(string_reads::RUNTIME_C);
     }
     map_collections::emit_runtime(output, program, strings);
     if needs_borrowed_str {
@@ -366,6 +383,7 @@ fn emit_native_prelude_inner(
         } else {
             NATIVE_BORROWED_STR_RUNTIME_C
         });
+        str_char_at::emit_runtime(output, program);
     }
     if owned_str_views {
         output.push_str(if strings.length_delimited {
@@ -379,15 +397,21 @@ fn emit_native_prelude_inner(
             native_byte_data::emit_stream_epoch_runtime(output);
         } else if strings.reserved_bytes {
             native_byte_data::emit_reserved_runtime(output);
+        } else if owned_str_views {
+            native_byte_data::emit_text_view_runtime(output);
         } else {
             native_byte_data::emit_runtime(output);
         }
-        if program_uses_bounded_byte_allocation(program) {
+        if program_uses_bounded_byte_allocation(program)
+            || (program_copies_bytes(program) && (owned_str_views || strings.resource_strings))
+        {
             native_byte_data::emit_bounded_allocation_check(output);
         }
         if program_uses_additive_byte_operations(program) {
             if strings.stream_epochs {
                 native_byte_data::emit_stream_epoch_additive_operations(output);
+            } else if owned_str_views && !strings.reserved_bytes {
+                native_byte_data::emit_text_view_additive_operations(output);
             } else {
                 native_byte_data::emit_additive_operations(output);
             }
@@ -424,7 +448,7 @@ fn program_uses_byte_data(program: &ResolvedProgram) -> bool {
             matches!(
                 param.ty,
                 ResolvedType::SliceU8 | ResolvedType::Bytes | ResolvedType::ArrayU8(_)
-            )
+            ) || crate::hir::resolved_type_contains_owned_bytes(program, &param.ty)
         }) {
             return true;
         }
@@ -449,6 +473,12 @@ fn program_uses_byte_data(program: &ResolvedProgram) -> bool {
         || crate::vec_ops::resolved_program_uses_owned_payload(program)
 }
 fn program_uses_bounded_byte_allocation(program: &ResolvedProgram) -> bool {
+    program_calls_byte_op(program, crate::byte_ops::ByteOp::ZeroedBounded)
+}
+fn program_copies_bytes(program: &ResolvedProgram) -> bool {
+    program_calls_byte_op(program, crate::byte_ops::ByteOp::Copy)
+}
+fn program_calls_byte_op(program: &ResolvedProgram, op: crate::byte_ops::ByteOp) -> bool {
     let mut found = false;
     for function in program
         .functions
@@ -457,7 +487,7 @@ fn program_uses_bounded_byte_allocation(program: &ResolvedProgram) -> bool {
     {
         hir::function_value::walk(function, |expression| {
             found |= matches!(&expression.kind, ResolvedExprKind::Call { callee, .. }
-                if crate::byte_ops::by_id(callee.as_str()) == Some(crate::byte_ops::ByteOp::ZeroedBounded));
+                if crate::byte_ops::by_id(callee.as_str()) == Some(op));
         });
     }
     found
@@ -505,7 +535,14 @@ fn program_uses_strings(program: &ResolvedProgram, include_instances: bool) -> b
             ResolvedTypeDeclarationKind::Record { fields }
                 if fields.iter().any(|field| string_collections::owns_text(&field.ty))
         )
-    }) || string_runtime_functions(program, include_instances).any(function_uses_strings)
+    }) || string_runtime_functions(program, include_instances).any(|function| {
+        // An outcome names its text in no declaration of the program.
+        function
+            .params
+            .iter()
+            .any(|param| crate::hir::variant_owns_string(program, &param.ty))
+            || function_uses_strings(function)
+    })
 }
 
 fn string_runtime_functions(
@@ -749,21 +786,31 @@ fn emit_aggregate_declarations_for_profile(
             .expect("writing to a string cannot fail");
     }
     output.push('\n');
-    read_snapshot::emit_independent_variants(output, program, resource_abi, &variants)?;
     let mut visiting = BTreeSet::new();
     let mut emitted = BTreeSet::new();
+    read_snapshot::emit_independent_variants(
+        output,
+        program,
+        resource_abi,
+        &variants,
+        &records,
+        &mut emitted,
+    )?;
     for record in &records {
         emit_record_declaration(
             output,
             program,
             resource_abi,
-            record_layouts,
+            (record_layouts, variant_layouts),
             &record.instance,
             &mut visiting,
             &mut emitted,
         )?;
     }
-    for variant in variants.iter().filter(|variant| variant.has_payload()) {
+    for variant in variants
+        .iter()
+        .filter(|variant| !emitted.contains(&variant.instance))
+    {
         if profile == NativeOutputProfile::SelectedPartition
             && crate::iterator_ops::is_step(&variant.instance)
             && crate::iterator_ops::element(&variant.instance) == Some(&ResolvedType::Bytes)
@@ -782,7 +829,7 @@ fn emit_record_declaration(
     output: &mut impl COutput,
     program: &ResolvedProgram,
     resource_abi: &native_resource::NativeResourceAbi,
-    layouts: &AggregateLayoutCache,
+    layouts: (&AggregateLayoutCache, &VariantLayoutCache),
     instance: &ResolvedType,
     visiting: &mut BTreeSet<ResolvedType>,
     emitted: &mut BTreeSet<ResolvedType>,
@@ -796,19 +843,41 @@ fn emit_record_declaration(
             instance.identity_key()
         )));
     }
-    let layout = layouts.layout(instance)?.clone();
+    let layout = layouts.0.layout(instance)?.clone();
     layout.validate(program)?;
     for field in &layout.fields {
-        if record_declaration_id(program, &field.ty)?.is_some() {
-            emit_record_declaration(
-                output,
-                program,
-                resource_abi,
-                layouts,
-                &field.ty,
-                visiting,
-                emitted,
-            )?;
+        let carrier = (field.value_kind
+            == crate::aggregate_layout::AggregateFieldValueKind::Aggregate
+            && variant_declaration_id(program, &field.ty)?.is_some()
+            && !emitted.contains(&field.ty))
+        .then(|| layouts.1.layout(&field.ty))
+        .transpose()?;
+        // C needs the records of a payload before the variant, and that before
+        // the record that holds it.
+        let held = carrier.map_or_else(
+            || vec![&field.ty],
+            |carrier| {
+                let cases = carrier.cases.iter();
+                cases
+                    .flat_map(|case| case.fields.iter().map(|field| &field.ty))
+                    .collect()
+            },
+        );
+        for ty in held {
+            if record_declaration_id(program, ty)?.is_some() {
+                emit_record_declaration(
+                    output,
+                    program,
+                    resource_abi,
+                    layouts,
+                    ty,
+                    visiting,
+                    emitted,
+                )?;
+            }
+        }
+        if let Some(carrier) = carrier.filter(|carrier| emitted.insert(carrier.instance.clone())) {
+            emit_variant_declaration(output, program, resource_abi, carrier)?;
         }
     }
 
@@ -1341,17 +1410,25 @@ static __attribute__((unused)) char *spx_string_from_char(uint32_t scalar) {
 }
 "#;
 
-const NATIVE_NUMERIC_TEXT_RUNTIME_C: &str = r#"static __attribute__((unused)) char *spx_string_from_i64(int64_t value) {
-    char text[21];
-    int written = snprintf(text, sizeof text, "%lld", (long long)value);
-    if (written < 1 || written >= (int)sizeof text) spx_runtime_invariant_failure("i64 text rendering failed");
-    return spx_string_from_literal(text, (uint64_t)written);
+// Digits are written directly: a `snprintf` call dominated loops that render numbers.
+const NATIVE_NUMERIC_TEXT_RUNTIME_C: &str = r#"static __attribute__((unused)) char *spx_string_from_digits(
+    uint64_t magnitude, bool negative
+) {
+    char text[20];
+    size_t start = sizeof text;
+    do {
+        text[--start] = (char)('0' + (int)(magnitude % UINT64_C(10)));
+        magnitude /= UINT64_C(10);
+    } while (magnitude != UINT64_C(0));
+    if (negative) text[--start] = '-';
+    return spx_string_from_literal(text + start, (uint64_t)(sizeof text - start));
+}
+static __attribute__((unused)) char *spx_string_from_i64(int64_t value) {
+    bool negative = value < INT64_C(0);
+    return spx_string_from_digits(negative ? UINT64_C(0) - (uint64_t)value : (uint64_t)value, negative);
 }
 static __attribute__((unused)) char *spx_string_from_usize(uint64_t value) {
-    char text[21];
-    int written = snprintf(text, sizeof text, "%llu", (unsigned long long)value);
-    if (written < 1 || written >= (int)sizeof text) spx_runtime_invariant_failure("usize text rendering failed");
-    return spx_string_from_literal(text, (uint64_t)written);
+    return spx_string_from_digits(value, false);
 }
 "#;
 
@@ -1872,7 +1949,13 @@ fn emit_function_with_limits(
     if exact_routes {
         emitter.line("bool spx_canonical_cleanup_done = false;");
     }
-    emitter.line("if (spx_ctx->call_depth >= SPX_MAX_CALL_DEPTH) {");
+    // One frame, except for a function whose own frame is very large.
+    let units = crate::hir::call_units::call_units(&program.declarations, function);
+    emitter.line(&if units == 1 {
+        "if (spx_ctx->call_depth >= SPX_MAX_CALL_DEPTH) {".to_owned()
+    } else {
+        format!("if (spx_ctx->call_depth > SPX_MAX_CALL_DEPTH - UINT32_C({units})) {{")
+    });
     emitter.indent += 1;
     emitter.line("spx_status = spx_rt_call_depth_failure(spx_ctx);");
     emitter.emit_execution_boundary_failure(
@@ -1881,8 +1964,13 @@ fn emit_function_with_limits(
     )?;
     emitter.indent -= 1;
     emitter.line("}");
-    emitter.line("++spx_ctx->call_depth;");
+    emitter.line(&if units == 1 {
+        "++spx_ctx->call_depth;".to_owned()
+    } else {
+        format!("spx_ctx->call_depth += UINT32_C({units});")
+    });
     emitter.line("spx_call_entered = true;");
+    emitter.enter_self_tail();
     emitter.semantic_metered = semantic_ordinal.is_some();
     emitter.semantic_charge(
         crate::cleanup_plan::ExecutionBoundaryKind::FunctionEntry,
@@ -1969,6 +2057,7 @@ fn emit_function_with_limits(
     if body.ty != ResolvedType::Never || has_try {
         emitter.emit_postconditions()?;
     }
+    emitter.emit_unplanned_exits()?;
     let string_cells = emitter.owned_strings.take();
     drop(emitter);
     if let owned_strings::FunctionOutput::Staged(body) = function_body {
@@ -1982,7 +2071,11 @@ fn emit_function_with_limits(
         // Common lexical terminal writes remain valid with or without byte-plan guards.
         output.push_str("    (void)spx_canonical_cleanup_done;\n");
     }
-    output.push_str("    if (spx_call_entered) {\n        if (spx_ctx->call_depth == UINT32_C(0)) spx_runtime_invariant_failure(\"call depth underflow\");\n        --spx_ctx->call_depth;\n    }\n");
+    output.push_str(&if units == 1 {
+        "    if (spx_call_entered) {\n        if (spx_ctx->call_depth == UINT32_C(0)) spx_runtime_invariant_failure(\"call depth underflow\");\n        --spx_ctx->call_depth;\n    }\n".to_owned()
+    } else {
+        format!("    if (spx_call_entered) {{\n        if (spx_ctx->call_depth < UINT32_C({units})) spx_runtime_invariant_failure(\"call depth underflow\");\n        spx_ctx->call_depth -= UINT32_C({units});\n    }}\n")
+    });
     if crate::list_ops::resolved_program_uses_list(program) {
         output.push_str("    if (spx_call_entered && spx_ctx->call_depth == UINT32_C(0)) spx_list_release(spx_ctx);\n");
     }
@@ -2309,10 +2402,19 @@ struct CEmitter<'a, O: COutput> {
     output_profile: NativeOutputProfile,
     owned_str_views: bool,
     semantic_metered: bool,
+    /// Self tail calls lowered as a jump to `spx_self_tail`.
+    self_tail: BTreeSet<ExpressionId>,
     owned_strings: Option<owned_strings::OwnedStrings>,
     try_target_enabled: bool,
     string_owner_moves: BTreeSet<hir::ExpressionId>,
+    string_appends: BTreeSet<hir::ExpressionId>,
     string_condition_reads: BTreeSet<hir::ExpressionId>,
+    /// The body has a jump to the exit for a string without memory.
+    text_memory_used: bool,
+    /// The body has a jump to the exit for a refusal that the plan does not name.
+    unplanned_exit_used: bool,
+    /// Whether the plan admits one release order for that exit, once asked.
+    shared_unplanned_exit: Option<bool>,
     next_local: usize,
     indent: usize,
 }

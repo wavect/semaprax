@@ -21,6 +21,7 @@ pub(super) fn flow(
     match operation {
         ResolvedHostCommandOperation::ProcessRun => Some(CapacityFlow::BytesCopy {
             site,
+            operation: crate::command_io_ops::name(operation),
             conservative_payload_bytes: crate::process_ops::output_capacity(
                 args.get(6).and_then(|e| {
                     if let crate::ast::ExprKind::Usize(v) = &e.kind {
@@ -62,21 +63,25 @@ pub(super) fn flow(
         // conservative chunk payload; it is not a stdin read.
         ResolvedHostCommandOperation::NetRecv => Some(CapacityFlow::BytesCopy {
             site,
+            operation: crate::command_io_ops::name(operation),
             conservative_payload_bytes: crate::network_io_ops::MAX_CHUNK_BYTES,
         }),
         ResolvedHostCommandOperation::FileRead | ResolvedHostCommandOperation::FileList => {
             Some(CapacityFlow::BytesCopy {
                 site,
+                operation: crate::command_io_ops::name(operation),
                 conservative_payload_bytes: crate::filesystem_ops::MAX_FILE_BYTES,
             })
         }
         ResolvedHostCommandOperation::HttpsGet | ResolvedHostCommandOperation::HttpsPost => {
             Some(CapacityFlow::BytesCopy {
                 site,
+                operation: crate::command_io_ops::name(operation),
                 conservative_payload_bytes: crate::network_io_ops::MAX_CHUNK_BYTES,
             })
         }
-        ResolvedHostCommandOperation::EnvLen
+        ResolvedHostCommandOperation::ClockRead
+        | ResolvedHostCommandOperation::EnvLen
         | ResolvedHostCommandOperation::EnvNameUtf8
         | ResolvedHostCommandOperation::EnvValueUtf8
         | ResolvedHostCommandOperation::FileWriteNew

@@ -8,6 +8,7 @@ use crate::diagnostic::Diagnostic;
 use crate::source_verify::binding::Binding;
 use crate::source_verify::diagnostics::{error, reject_native_unit_value};
 use crate::source_verify::oracle::check_expr;
+use crate::source_verify::place::same_ownership;
 use crate::source_verify::type_table::TypeTable;
 use std::collections::HashMap;
 
@@ -72,11 +73,10 @@ pub(super) fn check_while_statement(
     names.sort();
     for name in names {
         let before = &baseline[name];
-        if variables.get(name).is_none_or(|now| {
-            now.availability != before.availability
-                || now.moved_places != before.moved_places
-                || now.definitely_partial != before.definitely_partial
-        }) {
+        if variables
+            .get(name)
+            .is_none_or(|now| !same_ownership(now, before))
+        {
             diagnostics.push(error(
                 program,
                 "SPX-T252",
@@ -105,11 +105,7 @@ pub(super) fn check_while_statement(
     }
     for (name, before) in &baseline {
         let drifted = match variables.get(name) {
-            Some(now) => {
-                now.availability != before.availability
-                    || now.moved_places != before.moved_places
-                    || now.definitely_partial != before.definitely_partial
-            }
+            Some(now) => !same_ownership(now, before),
             None => true,
         };
         if drifted {
@@ -262,9 +258,13 @@ pub(in crate::source_verify) fn reject_with_scratch(
         } => {
             let vec_operation = crate::vec_ops::by_name(name);
             if !type_arguments.is_empty()
+                && !crate::source_verify::is_foreign_function(name)
                 && vec_operation.is_none()
                 && name != crate::vec_field::NAME
                 && crate::map_ops::by_generic_name(name, type_arguments).is_none()
+                && !functions.get(name.as_str()).is_some_and(|declared| {
+                    crate::loop_calls::ast_generic_call_admitted(declared.payload(), type_arguments)
+                })
             {
                 diagnostics.push(error(
                     program,
@@ -345,7 +345,10 @@ pub(in crate::source_verify) fn reject_with_scratch(
                     return Err(());
                 }
             }
-            if let Some(declared) = functions.get(name.as_str()) {
+            if let Some(declared) = functions
+                .get(name.as_str())
+                .filter(|_| type_arguments.is_empty())
+            {
                 let scalar_signature = crate::loop_calls::byte_writer::SourceIndex::new(program).target_ref(declared)
                     || crate::stdin_stream_ops::ast_forward_signature(declared.payload())
                     || (crate::loop_calls::effects_admitted(&declared.payload().effects)
@@ -369,7 +372,7 @@ pub(in crate::source_verify) fn reject_with_scratch(
                         program,
                         "SPX-T252",
                         format!(
-                            "call `{name}` is not admitted in loop bodies; use scalar/text signatures with read-only input effects. For output, build one string in the loop and write it once afterwards"
+                            "call `{name}` is not admitted in loop bodies; use scalar/text signatures whose effects only read arguments, files or the environment, or write stdout or stderr"
                         ),
                         expression.span,
                     ));
@@ -384,14 +387,27 @@ pub(in crate::source_verify) fn reject_with_scratch(
             }
             result
         }
-        ExprKind::MethodCall { .. } => {
-            diagnostics.push(error(
-                program,
-                "SPX-T252",
-                "method calls are not yet admitted in while bodies",
-                expression.span,
-            ));
-            Err(())
+        ExprKind::MethodCall {
+            receiver,
+            method,
+            args,
+            ..
+        } => {
+            if !crate::loop_calls::ast_method_call_admitted(program, method) {
+                diagnostics.push(error(
+                    program,
+                    "SPX-T252",
+                    crate::loop_calls::method_call_refusal(method),
+                    expression.span,
+                ));
+                return Err(());
+            }
+            let receiver =
+                reject_with_scratch(program, receiver, functions, types, diagnostics, scratch);
+            let arguments = args.iter().try_for_each(|argument| {
+                reject_with_scratch(program, argument, functions, types, diagnostics, scratch)
+            });
+            receiver.and(arguments)
         }
         ExprKind::Project { base, .. } => {
             reject_with_scratch(program, base, functions, types, diagnostics, scratch)
@@ -406,7 +422,7 @@ pub(in crate::source_verify) fn reject_with_scratch(
                 name: type_name.clone(),
                 arguments: type_arguments.clone(),
             };
-            if crate::source_verify::declared_type::owned_leaf_collection::copy_or_leaf_admitted(
+            if crate::source_verify::declared_type::copy_record_collection::loop_record_admitted(
                 types, &ty,
             ) {
                 let mut result = Ok(());
@@ -466,14 +482,20 @@ pub(in crate::source_verify) fn reject_with_scratch(
             }
             Ok(())
         }
-        ExprKind::UpdateRecord { .. } => {
-            diagnostics.push(error(
-                program,
-                "SPX-T252",
-                "record updates are not yet admitted in while bodies",
-                expression.span,
-            ));
-            Err(())
+        // The typed update check narrows the base to flat Copy records.
+        ExprKind::UpdateRecord { base, fields } => {
+            let base = reject_with_scratch(program, base, functions, types, diagnostics, scratch);
+            for field in fields {
+                reject_with_scratch(
+                    program,
+                    &field.value,
+                    functions,
+                    types,
+                    diagnostics,
+                    scratch,
+                )?;
+            }
+            base
         }
         // Owned String Loops v2: the typed scrutinee rule lives in the
         // match checker; the admission scan visits every operand.

@@ -159,6 +159,46 @@ pub(crate) fn is_synthesized(name: &str) -> bool {
     name.ends_with("#check") || name.ends_with("#invariant")
 }
 
+/// Whether `function` is a synthesized function of one of the linked records.
+/// The scalar linker admits no other function over record values.
+pub(super) fn is_linked_function(
+    types: &[super::nodes::ResolvedTypeDeclaration],
+    function: &super::nodes::ResolvedFunction,
+) -> bool {
+    use super::nodes::{OwnershipMode, ResolvedTypeDeclarationKind};
+    let (id, name) = (function.id.as_str(), function.name.as_str());
+    types.iter().any(|record| {
+        let ResolvedTypeDeclarationKind::Record { fields } = &record.kind else {
+            return false;
+        };
+        let suffix = id.strip_prefix(record.id.as_str());
+        if suffix.is_none() || suffix != name.strip_prefix(record.name.as_str()) {
+            return false;
+        }
+        let is_record = |ty: &ResolvedType| {
+            matches!(ty, ResolvedType::Nominal { declaration, arguments }
+                if declaration == &record.id && arguments.is_empty())
+        };
+        match suffix {
+            Some("#invariant") => {
+                function.return_type == ResolvedType::Bool
+                    && function.params.len() == fields.len()
+                    && function
+                        .params
+                        .iter()
+                        .zip(fields.iter())
+                        .all(|(param, field)| param.ty == field.ty)
+            }
+            Some("#check") => {
+                is_record(&function.return_type)
+                    && matches!(function.params.as_slice(), [param]
+                        if is_record(&param.ty) && param.ownership == OwnershipMode::Value)
+            }
+            _ => false,
+        }
+    })
+}
+
 /// The synthesized check name for record `name`.
 pub(crate) fn check_name(name: &str) -> String {
     format!("{name}#check")

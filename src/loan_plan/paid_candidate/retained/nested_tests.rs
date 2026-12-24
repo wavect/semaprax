@@ -160,6 +160,7 @@ fn actual_classifier_preserves_full_semantics_and_original_child_refusal_and_for
             column: 4,
         }),
         help: Some("retain the exact malformed receiver diagnostic".into()),
+        related: None,
     };
     let expected = semantic_error.clone();
     let ((), refused, _) = with_limit_usage(1 << 26, || {

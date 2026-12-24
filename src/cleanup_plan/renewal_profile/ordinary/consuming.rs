@@ -129,13 +129,22 @@ pub(super) fn collect<'a>(
     admission: &mut Admission<'_>,
 ) -> Result<(), Refusal> {
     let mut candidate = false;
-    for declaration in program.declarations.declarations() {
-        admission.units(1)?;
-        if declaration.kind == crate::hir::DeclarationKind::Record
-            && declaration.identity_origin == crate::hir::IdentityOrigin::Explicit
-        {
-            candidate = true;
-            break;
+    if let Some(position) = crate::program_scope::held_record_position(&program.declarations) {
+        // The search below pays one unit for each declaration it reads.
+        candidate = position.is_some();
+        admission.units(match position {
+            Some(position) => position + 1,
+            None => program.declarations.declarations().len(),
+        })?;
+    } else {
+        for declaration in program.declarations.declarations() {
+            admission.units(1)?;
+            if declaration.kind == crate::hir::DeclarationKind::Record
+                && declaration.identity_origin == crate::hir::IdentityOrigin::Explicit
+            {
+                candidate = true;
+                break;
+            }
         }
     }
     if !candidate {

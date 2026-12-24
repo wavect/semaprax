@@ -23,8 +23,7 @@ impl Severity {
     }
 }
 
-#[derive(Clone, Debug)]
-#[cfg_attr(test, derive(Eq, PartialEq))]
+#[derive(Clone)]
 pub struct Diagnostic {
     pub code: &'static str,
     pub severity: Severity,
@@ -32,6 +31,8 @@ pub struct Diagnostic {
     pub path: Option<String>,
     pub span: Option<Span>,
     pub help: Option<String>,
+    /// Where the violated expectation was declared; see [`related`].
+    pub related: Option<related::RelatedLocations>,
 }
 
 impl Diagnostic {
@@ -43,6 +44,7 @@ impl Diagnostic {
             path: None,
             span: Some(span),
             help: None,
+            related: None,
         }
     }
 
@@ -54,6 +56,7 @@ impl Diagnostic {
             path: None,
             span: Some(span),
             help: None,
+            related: None,
         }
     }
 
@@ -65,6 +68,7 @@ impl Diagnostic {
             path: None,
             span: None,
             help: None,
+            related: None,
         }
     }
 
@@ -78,6 +82,7 @@ impl Diagnostic {
             path: None,
             span: None,
             help: None,
+            related: None,
         }
     }
 
@@ -97,6 +102,22 @@ impl Diagnostic {
 
     pub fn with_help(mut self, help: impl Into<String>) -> Self {
         self.help = Some(help.into());
+        self
+    }
+
+    /// Place an internal refusal of checked source. The first position wins, so
+    /// the innermost stage that knows one decides. An empty message belongs to
+    /// a resource ledger, which owns its own report, and stays untouched.
+    pub(crate) fn refused_at(mut self, span: Span) -> Self {
+        if self.code == "SPX-H006"
+            && self.span.is_none()
+            && !self.message.is_empty()
+            && span.start < span.end
+            && span.line != 0
+            && span.column != 0
+        {
+            self.span = Some(span);
+        }
         self
     }
 
@@ -157,6 +178,7 @@ impl fmt::Display for Diagnostic {
             (None, Some(span)) => write!(f, " at {}:{}", span.line, span.column)?,
             (None, None) => {}
         }
+        self.write_related(f)?;
         if let Some(help) = &self.help {
             write!(f, "\n  help: {}", TerminalText(help, true))?;
         }
@@ -371,8 +393,11 @@ mod refusal_tests;
 )]
 #[rustfmt::skip]
 mod before_writer;
+/// Declarations that set the expectation a diagnostic reports.
+pub mod related;
 /// Shared borrowed diagnostic output; caller storage remains ordinary output.
 pub mod writer;
+pub use related::RelatedLocation;
 
 pub mod positions {
     //! Reusable per-document index for zero-based UTF-16 editor coordinates.

@@ -33,7 +33,7 @@ pub(super) fn check_call(
             return None;
         };
         signature
-    } else if let Some(op) = crate::string_ops::by_name(name) {
+    } else if let Some(op) = crate::string_ops::by_call(name, args.len()) {
         if op == crate::string_ops::StringOp::Take
             && !crate::string_ops::take::source_operand(args, allow_moves)
         {

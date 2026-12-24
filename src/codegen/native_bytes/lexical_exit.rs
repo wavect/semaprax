@@ -19,6 +19,26 @@ impl NativeBytesPlan {
     ) -> Result<String, Diagnostic> {
         self.finalizers_in_order(&exit.finalize_in_order, terminal)
     }
+    /// Release the live owners after a refusal without a planned exit. `order`
+    /// comes from `CleanupPlan::unplanned_release_order` or its variant for one
+    /// site. With `epilogue`, the shared epilogue follows; it performs the end
+    /// that both orders have in common.
+    pub(in crate::codegen) fn unplanned_finalizers(
+        &self,
+        mut order: Vec<crate::cleanup_plan::FinalizeAction>,
+        epilogue: bool,
+    ) -> Result<String, Diagnostic> {
+        // Resources of the user stay under native resource cleanup.
+        order.retain(|action| self.slots.contains_key(&action.source));
+        if epilogue {
+            let common = (order.iter().rev())
+                .zip(self.finalizers.iter().rev())
+                .take_while(|(action, slot)| action.source == slot.place)
+                .count();
+            order.truncate(order.len() - common);
+        }
+        self.finalizers_in_order(&order, true)
+    }
     pub(in crate::codegen) fn finalizers_in_order(
         &self,
         actions: &[crate::cleanup_plan::FinalizeAction],

@@ -50,6 +50,38 @@ The authenticated consuming `for own` lowering is excluded. Its conditional
 CleanupPlan v12/Graph v40 protocol. An ordinary nested `while` has its own
 context; consuming traversal itself does not gain unconditional renewal.
 
+## Updates on one path outside loops
+
+The same exact update may also run on one path only, outside every loop: in a
+branch of `if`, an arm of `match`, or the right side of `&&` or `||`. There is
+no `else` to write:
+
+```spx
+module branch_vec_renewal;
+@id("branch.main") fn main()->i64 {
+    let mut values = vec_with_capacity<i64>(2usize);
+    let name = "ab";
+    if string_len(name) == 2 {
+        values = vec_push<i64>(values, 7);
+    }
+    if vec_len<i64>(values) == 1usize { 7 } else { 0 }
+}
+```
+
+Without a reservation the update would move its owner to the end of the history
+on that path only. The two paths then disagree exactly when another owner was
+initialized after the vector: declared or assigned later in an enclosing block,
+or bound by an enclosing consuming match arm. Text that a condition or an
+earlier statement read counts too, because its copy lives until the scope ends:
+`if word == "ab" { values[0] = 7; }`. Only such an update is selected; every
+other one keeps its earlier plan and Graph schema. An owner that exists only as
+an unnamed operand of an unfinished call is not counted; name it first.
+
+The proof below is unchanged. The site classifier supplies no order: the
+constructor and the replay each reserve, renew and join, and compare exact
+histories. A move on one path is no renewal and stays refused where the owner is
+used afterwards.
+
 ## Canonical proof
 
 An affected function selects `semaprax.cleanup-plan.v15`. Before evaluating the
@@ -57,7 +89,13 @@ RHS, `ReserveRenewal(at, binding)` reserves its one live Vec leaf's position in
 canonical initialization history. Arguments stage left to right and transfer
 together at the existing commit boundary. `Renew(at, source, destination)`
 transfers the successful replacement back to that position. Unrelated live
-owners must retain their exact history; neither constructor nor replay sorts
+owners must retain their exact history. Owners that the new value created and
+that are still live, such as the copy in `vec_push<i64>(sizes,
+string_len(name))`, follow in creation order, so an exit releases them before
+the vector. That is admitted only when the vector owns all it reaches: scalars,
+`Bytes`, `string`, scalar rows, and records of those. Such a value cannot refer
+to another owner, and text moved into it is no longer a live owner of its own.
+The constructor and both replay paths check this; neither constructor nor replay sorts
 or repairs a vector. A branch that skips the update retains the same history.
 Zero iterations execute no update.
 
@@ -100,7 +138,8 @@ transitions; this profile grants no backend exception. The owning executable
 gates are `owned_data::vec_loop_renewal` (source/canonical graph, interpreter,
 native O0/O2 and repeated Wasm settlement) and library
 `cleanup_plan::replay::renewal::tests` (v15 hostile proofs and frozen v12 control).
-They cover untouched versus updated secondary owners, conditional and skipped
+The same owner covers one-path updates outside loops and the plans they leave
+alone. They cover untouched versus updated secondary owners, conditional and skipped
 updates, all four operations and failure settlement. Those focused gates pass locally; this evidence does not claim hosted cross-target execution.
 
 The owned-element composition adds regression definitions in

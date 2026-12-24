@@ -9,5 +9,5 @@ use function @id("rpg.resolve-round") from rpg.combat as resolve_round;
 fn main() -> i64
 {
     let health = make_health(10, 0);
-    if !is_alive(0) && is_alive(1) && calculate_damage(10, 3) == 7 && calculate_damage(3, 10) == 1 && buff_attack(5, 3) == 8 && resolve_round(10, 10, 0, 5, 1, 0) == 2 { 0 } else { 1 }
+    if health == 10 && !is_alive(0) && is_alive(1) && calculate_damage(10, 3) == 7 && calculate_damage(3, 10) == 1 && buff_attack(5, 3) == 8 && resolve_round(10, 10, 0, 5, 1, 0) == 2 { 0 } else { 1 }
 }

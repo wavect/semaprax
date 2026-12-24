@@ -80,6 +80,7 @@ fn collect_paid(
     owner: &CfgReservation,
     plans: &mut Staging,
 ) -> Result<(), Diagnostic> {
+    let _scope = crate::program_scope::enter(program);
     owner.reserve(0).map_err(|_| refused())?;
     for index in 0..group.len(program) {
         let plan = match crate::loan_plan::build_plan_with_reservation(
@@ -92,7 +93,12 @@ fn collect_paid(
                 debug_assert_eq!(owner.first(), Some(reason));
                 return Err(refused());
             }
-            Err(crate::loan_plan::FundedError::Semantic(error)) => return Err(error),
+            Err(crate::loan_plan::FundedError::Semantic(error)) => {
+                let function = group.function(program, index);
+                return Err(crate::loan_plan::guidance::place_refusal(
+                    program, function, error,
+                ));
+            }
         };
         // First independent plan still precedes any fallible directory backing.
         plans.push(plan, group.len(program), owner)?;
@@ -105,10 +111,16 @@ fn collect(
     group: Group,
     captured: Option<&CfgReservation>,
 ) -> Result<Vec<LoanPlan>, Diagnostic> {
+    let _scope = crate::program_scope::enter(program);
     let Some(owner) = captured else {
         // Keep the original unobserved planner and exact-size collection route.
         return (0..group.len(program))
-            .map(|index| crate::loan_plan::build_plan(program, group.function(program, index)))
+            .map(|index| {
+                let function = group.function(program, index);
+                crate::loan_plan::build_plan(program, function).map_err(|error| {
+                    crate::loan_plan::guidance::place_refusal(program, function, error)
+                })
+            })
             .collect();
     };
     owner.reserve(0).map_err(|_| refused())?;
@@ -126,7 +138,12 @@ fn collect(
                 debug_assert_eq!(owner.first(), Some(reason));
                 return Err(refused());
             }
-            Err(crate::loan_plan::FundedError::Semantic(error)) => return Err(error),
+            Err(crate::loan_plan::FundedError::Semantic(error)) => {
+                let function = group.function(program, index);
+                return Err(crate::loan_plan::guidance::place_refusal(
+                    program, function, error,
+                ));
+            }
         };
         // Preserve the original fallible collection's first-element-before-
         // storage order. The paid route deliberately uses an exact directory;

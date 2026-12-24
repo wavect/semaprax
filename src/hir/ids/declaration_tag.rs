@@ -66,6 +66,9 @@ fn all_closed() -> Vec<CompilerDeclaration> {
                 StringOp::CharFromU8,
                 StringOp::CharFromI64,
             ])
+            .chain(StringOp::BITWISE)
+            .chain(StringOp::FLOAT_FUNCTIONS)
+            .chain(StringOp::INTEGER_FUNCTIONS)
             .map(StringOperation),
     );
     ids.extend(crate::vec_ops::ALL.into_iter().map(VecOperation));
@@ -116,6 +119,7 @@ fn all_closed() -> Vec<CompilerDeclaration> {
             crate::hir::ResolvedHostCommandOperation::EnvNameUtf8,
             crate::hir::ResolvedHostCommandOperation::EnvValueUtf8,
             crate::hir::ResolvedHostCommandOperation::ProcessRun,
+            crate::hir::ResolvedHostCommandOperation::ClockRead,
         ]
         .into_iter()
         .map(Command),

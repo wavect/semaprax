@@ -11,7 +11,7 @@ Audience: CLI/platform contributors and reviewers.
 ## Scope
 
 Both standalone and full-toolchain `semaprax doctor` use the policy in
-`src/doctor.rs`. They require an explicit offline tool profile, not PATH/home
+`src/doctor.rs`. A tool probe requires an explicit offline tool profile, not PATH/home
 discovery. Selecting a profile grants no authority: the platform backend must
 admit the complete offline execution/input closure before any lookup or probe.
 The separate signed [Linux production provisioner](DOCTOR-PRODUCTION-PROVISIONER-V1.md)
@@ -32,6 +32,19 @@ platform-sys quarantine owns the Linux/macOS and Windows OS operations. The
 private Linux provisioner adds pinned Ed25519 verification only in that sys
 quarantine; no unsafe code enters the root compiler and the authenticated build
 runner is unchanged.
+
+## Report without a profile
+
+Without `--profile`, `doctor` reports readiness per capability and exits `0`
+when the core compiler works. After the version/OS/arch/release rows come the
+required `core` row and the optional `native-c` (Clang), `web` (Node.js) and,
+for the default or `all` target, `rust` rows. `--target native` or `web`
+narrows the list. An optional row is `ok` or `note`; a note names the fix.
+The only lookup is whether an executable file exists in an absolute `PATH`
+entry: nothing is executed, no version is checked, and nothing uses the
+network. No valid profile identifier exists in this compiler, and the refusals
+for a missing or unavailable one say so. The rules below apply to
+`--profile`.
 
 ## Offline profile selection
 
@@ -83,8 +96,8 @@ web requests Node >=22, and all requests Clang, Node, then Rust.
 
 - All options and selector syntax are validated before any host callback.
   Malformed or duplicate options are CLI errors (exit 2, no report).
-- A missing selector emits failed required profile/tool checks without acquiring
-  a profile. A valid selector makes exactly one acquisition attempt for the
+- A missing selector acquires no profile and emits the report described above.
+  A valid selector makes exactly one acquisition attempt for the
   entire report. Unavailability emits failed required checks (exit 1), without
   tool lookup or execution.
 - An admitted host is scoped to that report. Its returned selector and OS/arch

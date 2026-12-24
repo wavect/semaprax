@@ -201,7 +201,14 @@ pub(super) fn validate_reference_coverage(
     for source in &plan.status_sources {
         insert_status(function, &mut declared_statuses, &source.id, budget)?;
     }
-    if status_references != declared_statuses {
+    if status_references != declared_statuses
+        && !unreachable_step::explains_missing(
+            function,
+            status_references.len(),
+            |source| status_references.contains(source),
+            budget,
+        )?
+    {
         return Err(replay_error(
             function,
             "declared and referenced cleanup status sources differ",

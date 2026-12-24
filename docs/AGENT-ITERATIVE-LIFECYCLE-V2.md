@@ -163,7 +163,8 @@ and at no other point:
 
 1. entering the frame of a source function: the stage entry and every direct
    call to a monomorphic source function, charged in the callee after
-   call-depth admission and before its preconditions; and
+   call-depth admission and before its preconditions. A
+   [self tail call](SELF-TAIL-CALLS-V1.md) is charged in the reused frame; and
 2. entering a `while` body, charged after its condition evaluated `true`.
 
 Call-depth admission itself is unconditional and backend-neutral, not scoped

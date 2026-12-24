@@ -361,6 +361,7 @@ fn step_element<'a>(
         && (crate::iterator_ops::resolved_element_is_admitted(element)
             || *element == ResolvedType::String
             || matches!(element, ResolvedType::Nominal { arguments, .. } if arguments.is_empty())
+            || crate::vec_ops::resolved_copy_vec(element)
             || owner.is_some_and(|(owner, count)| {
                 generic_collection::parameter(element, owner, count)
             })))
@@ -369,8 +370,7 @@ fn step_element<'a>(
 /// Symbolic templates have no executable cleanup plan. Their exact scoped
 /// protocol still belongs to the additive graph grammar before instantiation.
 pub(crate) fn template_contains(template: &ResolvedFunctionTemplate) -> bool {
-    if !(1..=2).contains(&template.type_parameters.len()) || !generic_collection::profile(template)
-    {
+    if !(1..=2).contains(&template.type_parameters.len()) {
         return false;
     }
     let mut pending = vec![&template.body];

@@ -540,7 +540,7 @@ pub(crate) fn bind_follows(program: &dyn ProgramSource) -> Result<(), Diagnostic
         .map(|declaration| declaration.stable_id.as_str())
         .collect();
     for function in program.functions() {
-        if let Some(follows) = &function.follows {
+        if let Some(follows) = function.session_follows() {
             if !declared.contains(follows.protocol_id.as_str()) {
                 return Err(Diagnostic::io(
                     "SPX-K107",
@@ -565,7 +565,7 @@ pub(crate) fn bind_follows(program: &dyn ProgramSource) -> Result<(), Diagnostic
 /// named protocol's declared graph (`docs/SESSION-PROTOCOL-TYPES-V1.md`,
 /// "Legal order is still not authority"); it grants nothing.
 pub(crate) fn follows_json(function: &Function) -> Option<String> {
-    let follows = function.follows.as_ref()?;
+    let follows = function.session_follows()?;
     Some(format!(
         "{{\"function\":{},\"protocol\":{},\"result\":\"typestate_checked\",\"authority\":\"none\",\"span\":{}}}",
         quote_json(&function.stable_id),

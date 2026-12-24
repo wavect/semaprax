@@ -2,7 +2,7 @@
 
 Status: implemented for the in-process project runner (`semaprax run` and
 `semaprax test` over a `semaprax.toml` project). The gate is
-`tests/project.rs::developer_loop` together with the unit tests in
+`tests/project.rs::developer_loop` and `language::test_assertions` together with the unit tests in
 `src/project/execution/tests.rs`. The completion matrix owns product status.
 
 Audience: coding agents and people running project tests, tool authors
@@ -60,6 +60,467 @@ fn test_add() -> i64
 }
 ```
 
+`semaprax test` also samples every [`law`](FILE-LAWS-V1.md) of the Project or the
+file. `--list`, `--case` and `--affected-by` treat a law as a case; the counts of
+the ordinary report do not include it.
+
+## Assertions
+
+In a function of the exact shape `fn test_<name>() -> i64`, two statements end
+the test when they fail. A test without a declared result, `fn test_<name>()
+{ … }`, has that shape too and returns `0` at its end.
+
+| Written as the second assertion | Same as |
+| --- | --- |
+| `assert(condition);` | `if !condition { return 2; }` |
+| `assert_eq(a, b);` | `if a != b { return 2; }` |
+
+- The returned value is the assertion's position in the function, counted from
+  1 in source order. Later assertions do not run. A passing test still returns
+  `0`, so results, envelopes and engines keep their rules.
+- The parser rewrites them, and `fmt` prints the explicit `if`. A Project runs
+  only canonical source, so run `semaprax fmt <project>` before `semaprax test`,
+  as for any other shorthand. `assert_eq` accepts what `!=` accepts.
+- Inside a loop an assertion is a `return` from that loop, and Projects admit it
+  as they admit [every other exit](LEXICAL-STRUCTURED-EXITS-V1.md#exits-in-a-project-module).
+- Elsewhere they are refused with `SPX-P106`. An ordinary function has no result
+  that means failure to its caller. Use `requires` for what a caller owes and
+  `ensures` for what the function promises. `main` and helpers with parameters
+  are ordinary functions here.
+- A message argument, `assert!` and an assertion used as a value are refused.
+- One function takes at most 63 assertions outside loops, the existing bound on
+  early returns (`SPX-P207`). Split longer tests.
+- A file that declares or imports `assert` or `assert_eq` keeps its own function.
+
+## Declared inputs
+
+A test of a function that reads files, the environment, stdin or arguments
+declares the answers itself. Attributes between the test's `@id` and its `fn`
+give the inputs and state the expected output:
+
+```semaprax
+module greet.tests;
+
+permit { fs.read, fs.write, process.args.read }
+
+@id("greet.copy")
+fn copy_greeting() -> bool
+    uses { fs.read, fs.write, process.args.read }
+{
+    let from = "greeting.txt";
+    let text = file_read_text(string_as_str(from));
+    let bytes = str_as_bytes(string_as_str(text));
+    let name = "out";
+    let path = str_as_bytes(string_as_str(name));
+    let written = file_write_new(path, byte_len(path), bytes, byte_len(bytes));
+    args_len() == 1usize && written == 5usize
+}
+
+@id("greet.tests.test_copy")
+@given_file("greeting.txt", "hello")
+@given_args("--quiet")
+@expect_file("out", "hello")
+fn test_copy() -> i64
+    uses { fs.read, fs.write, process.args.read }
+{
+    if copy_greeting() { 0 } else { 1 }
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    0
+}
+```
+
+| Attribute | Meaning | Needs in `uses` |
+| --- | --- | --- |
+| `@given_file("path", "text", …)` | the file at this path; once per path | `fs.read` or `fs.write` |
+| `@given_env("NAME", "value", …)` | one environment variable; once per name | `process.environment.read` |
+| `@given_stdin("text", …)` | all of stdin | `process.stdin.read` |
+| `@given_args("a", "b")` | the arguments; may be empty; each repetition is one more answer | `process.args.read` |
+| `@expect_stdout("text")` | the whole of stdout | `process.stdout.write` |
+| `@expect_stderr("text")` | the whole of stderr | `process.stderr.write` |
+| `@expect_file("path", "text")` | the test wrote this file with this text | `fs.write` |
+| `@expect_called("call")` | the test made this call | the call's effect |
+| `@expect_not_called("call")` | the test did not make this call | the call's effect |
+| `@expect_followed_by("first", "second")` | the test made the first call, and each time a second one later | both effects |
+| `@expect_call_count("call", "2")` | the test made this call so many times | the call's effect |
+
+Design and rules:
+
+- They are attributes, so there is no new keyword, and `fmt` keeps them. They
+  take string literals only. Outside `semaprax test` they do nothing.
+- Only a [case](#named-test-cases) can carry them. A wrong place, an unknown
+  shape, a repeated path or name, or an effect missing from `uses` is
+  `SPX-P131` at `check` time.
+- **They grant nothing.** The test still names each effect in `uses`, under the
+  module's `permit`. The runner has no provider for the real files,
+  environment, stdin or arguments: the interpreter reads a map in memory, and
+  the generated C holds the text as constants and calls no function that opens
+  a file or reads the environment. The Wasm module holds it as data segments and
+  imports no function for files, environment, stdin or arguments. A path is
+  never looked up on disk.
+- **Nothing is read silently.** A test that uses arguments, stdin or the
+  environment without declaring it is `SPX-P131`. A read of another file fails
+  the test: ``read the undeclared file "b.txt"; add `@given_file("b.txt", "…")` to
+  the test``. The environment is read by position, so a declared environment
+  has exactly the listed variables, sorted by name, and a missing one is absent.
+- **Writes are kept in memory.** A later read sees them. Output or a file
+  without an `@expect_…` is allowed, and `--json` shows it. Expectations are
+  compared after the test returned `0`. `file_write_new` fails for a declared
+  file and `file_write_atomic` replaces it; neither needs a directory.
+- Paths, sizes and counts keep the limits of
+  [Filesystem I/O v1](FILESYSTEM-IO-V1.md) and the command inputs: 64
+  file operations and 1 MiB reserved in total (`file_read_text` reserves
+  nothing), 64 KiB a file, 16 arguments, and 64 KiB of arguments, stdin
+  and environment together. A test declares at most 64 files.
+- `file_stat`, `file_list`, the other file operations, network, processes and
+  streamed stdin have no declared answers. A program that contains one is
+  refused with `SPX-F118`; test its other functions from another file.
+
+`semaprax test <file.spx>` runs every case of one file. In a Project, once one
+function of the test module declares inputs, `main` and all its cases run on
+declared inputs only, so none of them needs, or gets, real access. Both accept
+`--target native` and `--target wasm`, which compile one program for each test,
+and give equal results. Wasm tests run in Node, found on `PATH`, without the
+caller's environment; the native time limits apply to them. `--target wasm` runs
+a Project's tests the same way when none declares inputs; a test there that needs
+arguments, stdin or the environment is then `SPX-P131`. Every collection works
+there, also `Box` and vectors whose elements own memory. On every engine a list
+holds at most 8,192 items and a run at most 4,096 boxes at once; the test fails by
+status past either. The Project's profile still decides which effects its modules may
+permit; a `source-command.v1` Project needs no native target for such a test.
+Projects with `--case`, `--affected-by`, `--coverage` or `--list`, and the
+larger source-command profiles, answer `SPX-F118`.
+
+### Several answers
+
+An input with more than one text has several answers, and the test runs once for
+each combination:
+
+```semaprax
+module size.tests;
+
+permit { process.args.read, process.stdin.read }
+
+@id("size.tests.test_input")
+@given_stdin("", "a", "a longer line")
+@given_args()
+@given_args("--quiet")
+fn test_input() -> i64
+    uses { process.args.read, process.stdin.read }
+{
+    let input = stdin_read();
+    if byte_len(bytes_as_slice(input)) <= 13usize && args_len() <= 1usize { 0 } else { 1 }
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    0
+}
+```
+
+This test has six runs. The expectations hold for every one. The order is that
+of the attributes, and the last one changes first. A failure names the answers
+of its run as attributes that repeat it alone:
+
+```text
+failed size.tests.test_input: returned 1
+  given: @given_stdin("a longer line") @given_args("--quiet")
+```
+
+A test has at most 64 runs. One with more combinations runs the first 64, is
+reported as `incomplete`, and the command exits with status 1 even when these
+pass. The same answer twice is `SPX-P131`, and the size limits hold for the
+largest answers together. `--json` has one row in `tests` for each run, with
+the chosen answers in `given`; `incomplete` lists each such test with `ran` and
+`combinations`. `--summary` counts the runs left out as skipped.
+
+### Expected calls
+
+A call is written as its operation, which means every call of it, or as a file
+operation, one space and the path: `"file_read_text"` or
+`"file_read_text in/a.txt"`. The operations are `args_len`, `arg_utf8`,
+`stdin_read`, `env_len`, `env_name_utf8`, `env_value_utf8`, `file_read`,
+`file_read_text`, `file_write_new`, `file_write_atomic`, `stdout_write` and
+`stderr_write`. As in a [recording](HOSTED-COMMAND-BUDGETS-V1.md#record-and-replay-a-run),
+`stdout_append` and `println` are `stdout_write` calls, one for each write, and
+`stderr_append` and `eprintln` are `stderr_write` calls.
+
+```semaprax
+module order.tests;
+
+permit { fs.read, process.stdout.write }
+
+@id("order.tests.test_reads_before_writing")
+@given_file("a.txt", "one")
+@given_file("b.txt", "two")
+@expect_followed_by("file_read_text a.txt", "file_read_text b.txt")
+@expect_followed_by("file_read_text", "stdout_write")
+@expect_call_count("stdout_write", "1")
+fn test_reads_before_writing() -> i64
+    uses { fs.read, process.stdout.write }
+{
+    let first = "a.txt";
+    let second = "b.txt";
+    let one: string = file_read_text(string_as_str(first));
+    let two: string = file_read_text(string_as_str(second));
+    let both = string_concat(one, two);
+    let count = stdout_write(str_as_bytes(string_as_str(both)));
+    0
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    0
+}
+```
+
+`@expect_followed_by` fails when the first call is missing, or when no second
+call comes after its last one. A failure lists the calls:
+`` `stdin_read` was not called; the calls were args_len ``. They are compared
+after the test returned `0`, like the other expectations. Only the interpreter
+keeps the calls, so `--target native` and `--target wasm` refuse such a test
+with `SPX-F118`. `--json` shows them as `calls` for a test that expects some.
+A test that expects calls fails when it makes more than 4,096 of them, or passes
+more than 2 MiB to them, because the rest is not kept.
+
+### Boundary answers
+
+```sh
+semaprax test app.spx --boundary-answers
+```
+
+This runs each test of the file, or of a Project, on answers its author may not have thought of
+(#3014). A run changes one declared input and keeps the first given answer of
+each other one:
+
+| Answer | File | Stdin | Arguments | Environment variable |
+| --- | --- | --- | --- | --- |
+| `empty` | No bytes | No bytes | No argument | An empty value |
+| `largest` | 65,536 bytes | What the others leave of their shared 65,536 bytes | 16 equal shares of that rest | That rest |
+| `missing` | No such file | | | No such variable |
+| `invalid_utf8` | The given text and the byte `0xff` | The same | The same, in the first argument | |
+
+The largest answer repeats the given text and fills the rest with `a`. Files hold
+at most 1 MiB together, so a file next to many others may be smaller.
+
+```text
+boundary returned app.test_size, file in.txt empty (0 bytes): returned 1
+boundary refused app.test_size, file in.txt missing (0 bytes): failed with `semaprax.filesystem.v1` status 2
+boundary failed app.test_size, stdin largest (65536 bytes): exceeded its step budget
+boundary answers: 1 returned, 1 refused, 1 failed
+```
+
+The expected output and the result `0` belong to the given answers, so these runs
+do not pass or fail the test. Each has its own ending:
+
+- `returned`: the test returned, with any value;
+- `refused`: a file operation ended the run by its status, or the
+  `invalid_utf8` answer was refused where it is read as text;
+- `failed`: anything else, such as a contract, an index out of range, arithmetic,
+  a read of an undeclared file, or `--max-steps`.
+
+The exit status is 1 when a run `failed`, or when no test declares an input, and
+2 for a wrong option. A run that returned may still have a wrong value: the
+report shows the value and does not judge it. `--json` prints
+`semaprax.boundary-answers.v1` with `passed`, the three counts and `runs`; each
+has `stable_id`, `input`, `answer`, `bytes`, `ending`, `outcome` and `detail`.
+
+The tests' own answers are not run; use `semaprax test` for them. These runs use
+the interpreter. `--target native`, `--case`, `--coverage` and `--summary` do not
+go with the option.
+
+### A test from a recording
+
+`semaprax test <file.spx> --from-recording <recording.json> [--name test_<name>]`
+prints a test that repeats a
+[recorded run](HOSTED-COMMAND-BUDGETS-V1.md#record-and-replay-a-run) of a
+function in that file, to append to the file. The name is `test_recorded` when
+none is given. It declares the arguments, stdin and files that the run read,
+expects its output, and checks its result. It changes no file.
+
+The command first runs the test, and prints nothing when it does not pass, so a
+program that changed since the recording is reported with the difference. It
+also refuses what the attributes cannot state, with status 1: a run that did
+not return, a failed read, a read of the clock, a file that changed between two
+reads, and bytes that are not UTF-8. A recording contains the data the run
+read, and so does the test.
+
+`--json` prints one object: `schema` is `semaprax.declared-input-tests.v1`,
+with `target`, `passed`, and `tests`; each test has `stable_id`, `name`,
+`passed`, `outcome` (`returned`, `undeclared_read`, `language_failure`,
+`fuel_exhausted`, `call_depth_exceeded` or `stopped`), `result`, `failure`,
+`stdout`, `stderr` and the written `files`.
+
+The attributes are part of the test's text wherever the compiler shows it. `fmt`
+keeps them and their order. The semantic graph lists
+them in source order under `test_inputs`, with `"authority":"none"`: `tests`
+has one `function` identity with its `attributes`, each an `attribute` name and
+its `values`. A module without them keeps its graph bytes. Checked HIR does not
+carry them, because they change no meaning outside `semaprax test`, and so the
+Project graph, which is built from it, does not list them. `semaprax doc` shows
+them in the signature and as the `Test inputs` fact.
+
+### A given clock
+
+No attribute declares a time yet, so a test that uses
+[`clock.read`](TEXT-TOOLKIT-V1.md#read-the-clock) is `SPX-P131`. A Rust runner
+supplies one fixed time with `declared_inputs::tests_at`: every test that uses
+`clock.read` then reads that number on both engines, and never the real clock.
+`--target wasm` refuses a program in which any function reads the clock, with
+`SPX-F118`. Projects do not admit `clock.read`;
+[pass the time in](TEXT-TOOLKIT-V1.md#time-in-a-project) instead. For the host's own checks, a
+[file allowlist](HOSTED-COMMAND-BUDGETS-V1.md) narrows real reads, and
+`--record` replays them.
+
+### Compare two versions
+
+```sh
+semaprax test before.spx --against after.spx
+semaprax test old-project --against .
+```
+
+This runs each test of the first version in both versions, on its declared inputs, and
+compares the effect calls in the order they are made, then the test's result
+(#3016). Tests are paired by `@id`. A test can call the function of interest, or
+`main`, and needs no expected value: `@expect_…` attributes and the pass rule are
+not judged here.
+
+```text
+differs app.test_ann:
+  before, call 3: stdout_write("Ann")
+  after, call 3: returned 0
+  if intended: --allow 'app.test_ann:3:stdout_write:removed'
+agrees app.test_empty: 3 calls
+1 of 2 cases agree
+```
+
+A call is its operation, named as in a
+[recording](HOSTED-COMMAND-BUDGETS-V1.md), and its operands: the bytes written,
+the path and the limit of a read, the index of an argument.
+`file_read_text` has its own name and no limit. The report shows the
+first call that differs in each test. Later calls of that test are not judged.
+
+`--allow <case-id>:<position>:<operation>:<change>` accepts one intended
+difference in one test and may be repeated, at most 256 times:
+
+| Change | Meaning | Position, from 1 |
+| --- | --- | --- |
+| `changed` | Both versions make the call, with other operands. For another result, the operation is `result`. | In the first version |
+| `added` | Only the second version makes the call. | In the second version |
+| `removed` | Only the first version makes the call. | In the first version |
+
+After an accepted difference the comparison continues, so a moved call needs one
+`added` and one `removed`. An exception that accepted nothing is an error, unless
+its test did not agree.
+
+A test whose inputs have several answers is compared once for each combination.
+Its runs are named `<case-id>#1`, `<case-id>#2` and so on, also in `--allow`, and
+the report shows their answers.
+
+A test is `incomplete` when the second file lacks it or declares other inputs, or
+when a run exceeds `--max-steps`, reads an undeclared file or makes more than
+4,096 calls, and when it has more than 64 combinations. The exit status is 0 only when every test agrees and every
+exception was used; otherwise 1, and 2 for a wrong option. A test or an
+answer that is only in the second file is listed and does not fail the run.
+
+`--json` prints one object on one line, with the same exit status:
+
+```text
+schema            "semaprax.effect-comparison.v1"
+passed            true exactly when the exit status is 0
+counts            { agrees, differs, incomplete }: numbers of cases
+cases             one entry for each run, in the order of the first version
+only_after        identities of tests with inputs only in the second version
+unused_exceptions the `--allow` texts that accepted nothing
+```
+
+Every case has `stable_id` and `status`; one of several runs adds its number `run`
+and its answers `given`. The other fields depend on `status`:
+
+| `status` | Fields |
+| --- | --- |
+| `agrees` | `calls`, the number in the first version, and `allowed`, the differences that exceptions accepted |
+| `differs` | `before` and `after`, each `{ position, operation, call }`, and `allow`, the exceptions to pass if the difference is intended |
+| `incomplete` | `reason`, a sentence for a person |
+
+`operation` is `result` when that version had no call left; `call` is a shortened
+text for a person. A source that does not check prints its diagnostics
+instead of this object, and a wrong option prints text on stderr.
+
+Two Projects are named by their directory or `semaprax.toml`. The `main` and the
+cases of the test module are compared, and the calls of the functions they reach
+in any module; `@given_…` attributes are not required. Compare two commits of
+one Project through a second checkout, such as `git worktree add ../base main`.
+A file and a Project cannot be compared.
+
+The comparison uses the interpreter.
+Agreement covers the declared inputs only. A file operation counts as a call also
+when it is refused, such as one with an invalid path.
+
+### Keep a change inside its scope
+
+```sh
+semaprax test before.spx --against after.spx --only app.greet,app.test_ann
+semaprax test old-project --against . --only-file scope.txt --json
+```
+
+With `--only`, the two versions are not run. Their declarations are compared, and
+the command fails when a declaration that the scope does not list differs
+(#3024). `--only` takes stable IDs separated by commas, `--only-file` a file of
+stable IDs separated by commas, spaces or line ends; both may be repeated, up to
+4,096 IDs. `--allow` and `--max-steps` do not go with them.
+
+```text
+in scope: changed app.greet at after.spx:11
+outside scope: changed app.main at after.spx:5
+outside scope: added app.helper at after.spx:24
+2 of 3 differing declarations are outside the scope
+```
+
+A declaration is everything from its attributes to its closing `}` or `;`, named
+by its `@id`. Members of a record or class belong to their declaration. It is
+`changed` when its tokens differ, `added` when only the second version has it and
+`removed` when only the first has it; a removed declaration is located in the
+first version, every other one in the second.
+
+| Difference | Counts |
+| --- | --- |
+| Comments, blank lines, line breaks, indentation | no |
+| A body, a contract, a signature, an attribute | yes |
+| A new name for a declaration that keeps its `@id`, in the declaration and where others name it | no |
+| Moving a declaration within its file or to another module file | no |
+| `module`, `permit` and `use` lines, as `module:<module name>` | yes |
+| A `main` without `@id`, as `main:<module name>` | yes |
+
+A name stands for an `@id` when exactly one function, record, class, variant, law
+or constant of that version declares it. The comparison reads tokens, not types:
+two spellings of one meaning, such as `(a)` for `a`, differ. Format both versions
+with `semaprax fmt` first.
+
+The exit status is 0 when no declaration outside the scope differs, 1 otherwise,
+and 2 for a wrong option. A listed ID that neither version declares is reported
+and does not fail the run. `--json` prints one object on one line:
+
+```text
+schema   "semaprax.edit-scope.v1"
+passed   true exactly when the exit status is 0
+only     the stable IDs of the scope, sorted
+changes  one entry for each differing declaration, sorted by stable ID
+outside  the number of entries that are not in the scope
+unknown  listed IDs that neither version declares
+```
+
+Every entry of `changes` has `stable_id`, `change` (`changed`, `added` or
+`removed`), `in_scope`, `path`, `line`, and `before` and `after`: the
+`sha256:` fingerprint of the declaration in that version, or `null` where it is
+absent. The fingerprints are comparable only within one report. Both versions
+must check; a source that does not prints its diagnostics instead.
+
 ## Human report
 
 `semaprax test` prints exactly one of:
@@ -74,21 +535,62 @@ fn test_add() -> i64
 `<outcome>` is `returned <value>`, `language status <status-json>`, `step
 budget exhausted`, or `call-depth bound exceeded`. When the outcome is a
 contract failure with retained detail, two indented lines follow the `failed`
-line (see below). The help line reads `a test passes by returning 0; a nonzero
+line (see below). When one condition ended a test with a nonzero result, the
+report shows it with its position and the values of its deciding comparison:
+
+```text
+failed calculator.tests.test_add: returned 2
+  condition: add(2, 2) != 5 was true at src/tests.spx:6:39
+  values: left = 4, right = 5
+failed calculator.tests.test_name: returned 7
+  condition: name != "Eve" was true at src/tests.spx:14:5
+  values: left = "Ada", right = "Eve"
+```
+
+A condition with several parts adds the deciding one, as in `in a < b`. A
+condition that ends in a call has no `values` line. A result computed from
+several conditions, such as a sum of failure bits, names none. Text is escaped
+and cut after 256 bytes, and other data shows its kind. The help line reads `a test passes by returning 0; a nonzero
 return is the failing check's code or count` and, when the module has no
 cases, continues `` , so give each check its own `fn test_<name>() -> i64` in
 the test module to have it reported by name ``.
 
 `semaprax run` keeps its lines `project execution failed with language status
-<status-json>`, `project execution exhausted its step budget`, and `project
-execution exceeded its call-depth bound`; the contract-failure lines follow the
-first of them when detail is retained.
+<status-json>`, `project execution exhausted its step budget of <n>; <what it
+needs>`, and `project execution exceeded the 256-frame call-depth limit`; the
+contract-failure lines follow the first of them when detail is retained.
 
 For compiler-owned arithmetic failures, both human commands append the
 [single-file explanation](../src/cli_driver/source_execution.rs) after
 the status object. For example, `semaprax.arithmetic.v1` code 4 appends
 ` (division by zero)`. Contract detail lines and machine-readable
 `--json` envelopes retain their existing formats.
+
+## Coverage
+
+`semaprax test --coverage` runs the same suite, prints the ordinary result and
+then what the tests did not reach:
+
+```text
+coverage: 3 of 4 functions called; 5 of 7 branches run in them
+src/core.spx:12:4 demo.unused: never called
+src/core.spx:21:12 demo.clamp: else branch not run
+```
+
+Functions are those of every declared source except the test module. A
+function that never ran is one row, and its branches are not counted. In a
+function that ran, the branches are both sides of each `if` (`omitted else`
+when none is written), match arms, loop bodies and closure bodies. Loops and
+other forms that normalize to these appear as what they normalize to. The
+instances of a generic function share its rows. Short-circuit operands, `?`
+and contract clauses are not counted.
+
+Rows are ordered by path, line and column. `--max-bytes N` bounds the coverage
+text (default 4096); when rows do not fit, the last line gives their number.
+The record is made by the reference interpreter and changes no result, step
+count or exit status. Without the option, output is unchanged. It combines
+with `--summary`, `--max-steps` and `--max-bytes`; `--json`, case selection
+and native targets are refused.
 
 ## Contract-failure detail
 
@@ -124,6 +626,11 @@ The human form is two lines indented by two spaces:
 
 `arguments: none` names a zero-parameter function.
 
+Any other language failure, such as an overflow or an index out of bounds,
+prints the [failing expression, its operands and its
+position](INTERPRETER-V1.md#locate-a-run-time-fault) instead. The envelope does
+not carry them.
+
 ## Envelope additions
 
 The `semaprax.project-execution.v1` envelope is unchanged for the entry role
@@ -158,6 +665,8 @@ keeps working, while one that pins whole test-envelope bytes observes the new
 
 ## Nonclaims
 
+- The deciding condition appears only in the human report of the interpreter
+  route. `--json`, selected cases and `test --target native` do not carry it.
 - No filesystem discovery. The envelope's `no_test_discovery` nonclaim holds:
   cases are selected by name inside the linked program of the manifest-declared
   test module; no file, directory, or module outside `sources` and `tests` is

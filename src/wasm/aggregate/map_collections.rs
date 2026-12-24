@@ -1,7 +1,7 @@
 //! Private typed Map/Set host adapter. Checked failures settle canonical owners.
 use super::*;
 use crate::map_ops::MapOp;
-const CHECKED_ID: FunctionExecutionId =
+pub(super) const CHECKED_ID: FunctionExecutionId =
     compiler_function(CompilerDeclaration::WasmCollectionChecked);
 pub(super) const DROP_ID: FunctionExecutionId =
     compiler_function(CompilerDeclaration::WasmCollectionDrop);

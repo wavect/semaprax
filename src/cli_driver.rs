@@ -21,8 +21,14 @@ mod check_batch;
 mod cli;
 #[path = "cli_driver/context_dispatch.rs"]
 mod context_dispatch;
+#[path = "cli_driver/declared_tests.rs"]
+mod declared_tests;
 #[path = "cli_driver/doc_examples.rs"]
 mod doc_examples;
+#[path = "cli_driver/edit_scope.rs"]
+mod edit_scope;
+#[path = "cli_driver/effect_comparison.rs"]
+mod effect_comparison;
 #[path = "cli_driver/graph_batch.rs"]
 mod graph_batch;
 #[path = "cli_driver/help_dispatch.rs"]
@@ -48,6 +54,8 @@ mod project_overlay;
 mod project_scaffold_options;
 #[path = "cli_driver/report_options.rs"]
 mod report_options;
+#[path = "cli_driver/sarif.rs"]
+mod sarif;
 #[path = "cli_driver/source_execution.rs"]
 mod source_execution;
 #[path = "cli_driver/supply_chain.rs"]
@@ -95,15 +103,15 @@ pub struct PrivateHost {
 
 // Windows reserves a smaller main-thread stack than the admitted compiler
 // depth requires. One explicit worker keeps the CLI's stack budget identical
-// across targets without changing the library entry points.
-const CLI_STACK_BYTES: usize = 16 * 1024 * 1024;
+// across targets without changing the library entry points. A program with
+// effects is evaluated on this worker, so it has the evaluation stack.
 
 pub fn main_with_host(host: Option<&'static PrivateHost>) -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let recovery_hint = cli::help::usage_recovery_hint(&args, host.is_some());
     let worker = match std::thread::Builder::new()
         .name("semaprax-cli".to_owned())
-        .stack_size(CLI_STACK_BYTES)
+        .stack_size(interpreter::evaluation_stack_bytes())
         .spawn(move || run(args, host))
     {
         Ok(worker) => worker,
@@ -152,6 +160,7 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
     use cli::help::CommandId;
     match command_id {
         CommandId::Dev => hot_reload::run(&args[1..], host.and_then(|host| host.source_agent_dev)),
+        CommandId::Lsp => cli::lsp::run(&args[1..]),
         CommandId::EditorBuffer => cli::editor_buffer::run(&args[1..]),
         CommandId::SourceLive => {
             let host = require_private_host(host, "source-live")?;
@@ -176,7 +185,9 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
             Ok(())
         }
         CommandId::Check if check_batch::selected(&args[1..]) => check_batch::run(&args[1..]),
+        CommandId::Check if sarif::selected(&args) => sarif::run(&args),
         CommandId::Check if matrix::selected(&args) => matrix::run(&args, host.is_some()),
+        CommandId::Check if contract_verdict::selected(&args) => contract_verdict::run(&args),
         CommandId::Check if diagnostic_pages::selected(&args) => diagnostic_pages::run(&args),
         CommandId::Check if doc_examples::selected(&args) => doc_examples::run(&args),
         CommandId::Check if lint::selected(&args) => lint::run(&args),
@@ -187,18 +198,20 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
             let path = match options.input {
                 cli::project::CheckInput::Source(path) => path,
                 cli::project::CheckInput::Project(manifest_path) => {
-                    let (name, revision) = project::with_authenticated_project_reporting(
+                    let (name, revision, warnings) = project::with_authenticated_project_reporting(
                         &manifest_path,
                         |snapshot| {
                             snapshot.check()?;
                             Ok((
                                 snapshot.manifest().name().to_owned(),
                                 snapshot.project_revision().to_owned(),
+                                cli::project_lock::contract_warnings(snapshot),
                             ))
                         },
                         |errors| cli::manifest_hint::hint_missing_manifest(errors, &manifest_path),
                     )
                     .map_err(|failure| report_workspace(&failure, json))?;
+                    report_all(&warnings, json);
                     if json {
                         println!(
                             "{{\"status\":\"verified\",\"name\":{},\"revision\":{}}}",
@@ -211,12 +224,12 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
                     return Ok(());
                 }
             };
-            let program = load(&path).map_err(|errors| report(&errors, json))?;
-            let diagnostics = hir::analyze(&program).diagnostics;
+            let (program, source) = load_checked(&path, json)?;
+            let diagnostics = semaprax::verify::analyze(&program).diagnostics;
             let failed = diagnostics
                 .iter()
                 .any(|item| item.severity == Severity::Error);
-            report_all(&diagnostics, json);
+            report_fixable(&source, &path, &diagnostics, json);
             if failed {
                 Err(1)
             } else {
@@ -258,73 +271,15 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
         | CommandId::SemanticCacheLoad
         | CommandId::SemanticCacheEvict
         | CommandId::SemanticCacheLifecycle => {
-            let arity = if command == "semantic-cache-init" {
-                2
-            } else {
-                3
-            };
-            if args.len() != arity
-                || args[1..]
-                    .iter()
-                    .any(|argument| argument.is_empty() || argument.starts_with('-'))
-            {
-                eprintln!("{command} requires its exact positional operands; see --help");
-                return Err(2);
-            }
-            let output = match command {
-                "semantic-cache-init" => cli::semantic_cache::initialize(Path::new(&args[1])),
-                "semantic-cache-persist" => {
-                    cli::semantic_cache::persist(Path::new(&args[1]), Path::new(&args[2]))
-                }
-                "semantic-cache-load" => cli::semantic_cache::load(Path::new(&args[1]), &args[2]),
-                "semantic-cache-evict" => cli::semantic_cache::evict(Path::new(&args[1]), &args[2]),
-                _ => cli::semantic_cache::lifecycle(Path::new(&args[1]), Path::new(&args[2])),
-            }
-            .map_err(|errors| report(&errors, false))?;
-            print!("{output}");
-            Ok(())
+            persistence_dispatch::semantic_cache_store(command, &args)
         }
         CommandId::SemanticCacheColdOpen
         | CommandId::SemanticCacheWarmOpen
         | CommandId::SemanticCacheRefresh => {
-            let arity = if command == "semantic-cache-cold-open" {
-                2
-            } else {
-                4
-            };
-            if args.len() != arity
-                || args[1..]
-                    .iter()
-                    .any(|argument| argument.is_empty() || argument.starts_with('-'))
-            {
-                eprintln!("{command} requires its exact positional operands; see --help");
-                return Err(2);
-            }
-            let output = match command {
-                "semantic-cache-cold-open" => cli::semantic_cache::cold_open(Path::new(&args[1])),
-                "semantic-cache-warm-open" => cli::semantic_cache::warm_open(
-                    Path::new(&args[1]),
-                    Path::new(&args[2]),
-                    &args[3],
-                ),
-                "semantic-cache-refresh" => {
-                    cli::semantic_cache::refresh(Path::new(&args[1]), Path::new(&args[2]), &args[3])
-                }
-                _ => unreachable!("semantic-cache command selector disagrees with its command ID"),
-            }
-            .map_err(|errors| report(&errors, false))?;
-            print!("{output}");
-            Ok(())
+            persistence_dispatch::semantic_cache_open(command, &args)
         }
         CommandId::RetentionMetadataInventory => {
-            if args.len() != 2 || args[1].is_empty() || args[1].starts_with('-') {
-                eprintln!("{command} requires exactly <declarations.json>");
-                return Err(2);
-            }
-            let output = cli::retention_metadata::inventory(Path::new(&args[1]))
-                .map_err(|errors| report(&errors, false))?;
-            print!("{output}");
-            Ok(())
+            persistence_dispatch::retention_metadata_inventory(command, &args)
         }
         CommandId::RetentionMetadataPlan => {
             persistence_dispatch::retention_metadata_plan(command, &args)
@@ -519,7 +474,11 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
             .map_err(|errors| report(&errors, false))
         }
         CommandId::Service => {
-            let options = cli::service::parse(&args[1..])?;
+            let options = if command == "mcp" {
+                cli::service::parse_mcp(&args[1..])?
+            } else {
+                cli::service::parse(&args[1..])?
+            };
             cli::service::run(options, |errors| report(errors, false))
         }
         CommandId::PatchReceipt => {
@@ -768,34 +727,27 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
             if let Some(policy) = &options.command_policy {
                 return run_with_policy(&options, policy);
             }
-            match &options.input {
-                cli::execution::ExecutionInput::Source(path) if options.fused_account.is_some() => {
-                    run_fused_source(path, &options)
-                }
-                cli::execution::ExecutionInput::Source(path) if options.native => {
-                    run_native_source(path, &options.arguments)
-                }
-                cli::execution::ExecutionInput::Source(path) => {
-                    run_interpreted_source(path, &options)
-                }
-                cli::execution::ExecutionInput::Project(manifest_path) => {
-                    cli::project_runtime::execute_held("run", manifest_path, &options)
-                }
-            }
+            run_selected_input(&options)
         }
         CommandId::NetworkRun => {
             let options = cli::execution::parse_network_run(&args[1..])?;
             run_network_project(&options)
         }
         CommandId::Test => {
+            if let Some(mode) = declared_tests::mode(&args[1..]) {
+                return mode(&args[1..]);
+            }
             let options = cli::execution::parse_test(&args[1..])?;
-            let cli::execution::ExecutionInput::Project(manifest_path) = &options.input else {
-                unreachable!("project test parser rejects source inputs")
-            };
-            if let Some(limits) = options.native_test {
-                native_test::execute(manifest_path, limits, options.json)
-            } else {
-                cli::project_runtime::execute_held("test", manifest_path, &options)
+            match &options.input {
+                cli::execution::ExecutionInput::Source(path) => {
+                    declared_tests::run_source(path, &options)
+                }
+                cli::execution::ExecutionInput::Project(path) if options.native_test.is_some() => {
+                    native_test::execute(path, &options)
+                }
+                cli::execution::ExecutionInput::Project(path) => {
+                    cli::project_runtime::execute_held("test", path, &options)
+                }
             }
         }
         CommandId::Fmt => {

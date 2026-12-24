@@ -14,12 +14,26 @@ for borrow row in rows { body }
 for borrow row at index in rows { body }
 ```
 
-`rows` is one immutable, available named binding with type `Vec<R>` and owning
-or shared-borrow mode. `R` is an existing admitted explicit monomorphic flat
+`for row in rows { body }` means the first form when `rows` is a parameter or
+local whose type the source spells as a `Vec` of a plain nominal type: an
+annotation, a typed `vec_*<R>` call, or a function of the same file. The parser
+normalizes it and canonical source prints `for borrow`. Annotate the result of
+an imported function, or write `for borrow`.
+
+`rows` is one available named binding with type `Vec<R>` and owning
+or shared-borrow mode. It may be `let mut` when the body never assigns or moves
+it (`SPX-T284`). `R` is an existing admitted explicit monomorphic flat
 Copy record, or an existing flat owned-leaf record. This route adds no record
 layout, vector capacity, runtime meter, allocation exemption or refund.
 Nested records, generic rows, primitive owned vectors, computed/projected
-iterables and nested `for` statements remain refused.
+iterables and nested `for own` statements remain refused.
+
+Vector traversals nest, also over the same vector. The row of every enclosing
+traversal stays readable and lendable in the inner one. Each traversal keeps its
+own freeze; the freeze proof of an outer region reconstructs each nested region
+over the same owner and accepts exactly that region's row index beside its own.
+An inner region accepts an index from outside itself only as a named place; the
+row replay then requires it to be the row index of an enclosing traversal.
 
 The loop snapshots length once, then visits indices `0..length` in ascending
 order. Empty vectors execute no body. The optional index is an immutable
@@ -47,7 +61,7 @@ Statement-tail `break` and `continue` additionally use the selective
 views settle before `continue` advances the authenticated index exactly once;
 `break` ends the loop freeze before ordinary root use resumes. The focused
 backend checks cover both exits and the owning source checks retain the
-existing nested-for refusal.
+remaining nested-for refusals.
 
 ## Independent proof and representation
 

@@ -404,18 +404,22 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                                 }
                                 if mutable
                                     && (actual.mode != ParamMode::Value
-                                        || !crate::source_verify::closure::scoped_scalar(
+                                        || !(crate::source_verify::closure::scoped_scalar(
                                             self.current.payload(),
                                             &actual.ty,
-                                        ))
+                                        ) || (!direct_yield
+                                            && crate::source_verify::declared_type::copy_record_collection::assignable(
+                                                self.types,
+                                                &actual.ty,
+                                            ))))
                                     && !owned_reopen
                                 {
                                     self.diagnostics.push(error(
                                         self.program,
                                         "SPX-U105",
-                                        "explicit mutation v1 supports only scalar Copy values",
+                                        crate::hir::copy_record_collection::REASSIGNMENT_REFUSAL,
                                         value.span,
-                                    ));
+                                    ).with_help(crate::hir::copy_record_collection::REASSIGNMENT_HELP));
                                 }
                             }
                             if mutable && owned_reopen {

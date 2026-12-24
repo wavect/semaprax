@@ -106,6 +106,8 @@ impl<'a, O: COutput> CEmitter<'a, O> {
             | crate::vec_ops::VecOp::SortOwned
             | crate::vec_ops::VecOp::SortBy
             | crate::vec_ops::VecOp::UniqueBy
+            | crate::vec_ops::VecOp::Cell
+            | crate::vec_ops::VecOp::RowLen
             | crate::vec_ops::VecOp::UpdateField => {
                 Err(backend_error("owned operation reached scalar Vec lowering"))
             }

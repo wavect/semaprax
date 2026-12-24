@@ -1060,13 +1060,15 @@ impl Ord for Observations {
 }
 
 impl SkeletonWork<'_, '_> {
+    /// Whether this path may join others of equal state. Its continuation says
+    /// all that an earlier loop or exit left behind, so a normal path depends
+    /// on nothing before it; without the join, consecutive loops multiply.
     pub(in crate::cleanup_plan::replay) fn lexical_merge_normal(
         &self,
         path: &ExprSkeletonPath,
     ) -> bool {
         self.function.cleanup_plan.lexical_control.is_none()
-            || (self.active_copy_region.is_some()
-                && !path.failed
+            || (!path.failed
                 && !path.residual
                 && path.owned_source.is_none()
                 && path.continuation == lexical_skeleton::Continuation::Normal)

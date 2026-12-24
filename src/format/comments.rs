@@ -206,15 +206,24 @@ pub fn canonical_with_comments(program: &Program, comments: &Comments) -> String
 fn root_sequence(program: &Program) -> Sequence {
     let mut items = Vec::new();
     items.extend(program.module_uses.iter().map(|use_| leaf(use_.span)));
-    items.extend(program.types.iter().map(|declaration| Item {
-        start: declaration.span.start,
-        end: declaration.span.end,
-        body: Some(Sequence {
-            items: type_members(&declaration.kind),
-            open: declaration.name_span.end,
-            close: Some(declaration.span.end.saturating_sub(1)),
-        }),
-    }));
+    // A tuple record the parser declared has no source text to comment.
+    let written =
+        |declaration: &&crate::ast::TypeDeclaration| declaration.span.start != declaration.span.end;
+    items.extend(
+        program
+            .types
+            .iter()
+            .filter(written)
+            .map(|declaration| Item {
+                start: declaration.span.start,
+                end: declaration.span.end,
+                body: Some(Sequence {
+                    items: type_members(&declaration.kind),
+                    open: declaration.name_span.end,
+                    close: Some(declaration.span.end.saturating_sub(1)),
+                }),
+            }),
+    );
     items.extend(
         program
             .interfaces
@@ -295,13 +304,42 @@ fn block_sequence(body: &Expr) -> Option<Sequence> {
     let ExprKind::Block { statements, tail } = &body.kind else {
         return None;
     };
-    let mut items: Vec<Item> = statements.iter().map(statement_item).collect();
+    let mut items = statement_items(statements);
     items.push(leaf(tail.span));
     Some(Sequence {
         items,
         open: body.span.start,
         close: Some(body.span.end.saturating_sub(1)),
     })
+}
+
+/// One item per authored statement; a normalized range, text or vector `for` is one item.
+fn statement_items(statements: &[Statement]) -> Vec<Item> {
+    // A measure stands before the body.
+    let (_, statements) = crate::ast::measure::split(statements);
+    let mut items = Vec::with_capacity(statements.len() + 1);
+    let mut index = 0;
+    while let Some(statement) = statements.get(index) {
+        if let Some(range) = super::range_for::prepare(&statements[index..]) {
+            let mut inner = statement_items(range.statements);
+            inner.push(leaf(range.tail.span));
+            let span = super::statement_span(statement);
+            items.push(Item {
+                start: span.start,
+                end: span.end,
+                body: Some(Sequence {
+                    items: inner,
+                    open: range.body.span.start,
+                    close: Some(range.body.span.end.saturating_sub(1)),
+                }),
+            });
+            index += range.width;
+        } else {
+            items.push(statement_item(statement));
+            index += 1;
+        }
+    }
+    items
 }
 
 fn statement_item(statement: &Statement) -> Item {

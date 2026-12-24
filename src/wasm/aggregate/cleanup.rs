@@ -93,7 +93,8 @@ impl Emitter<'_> {
                 self.output.push(0x21);
                 write_u32(self.output, carrier);
                 self.clear_scalar(&value)?;
-                owned_strings::emit_drop(self.output, carrier);
+                let drop = self.text_drop_function();
+                owned_strings::emit_drop(self.output, drop, carrier);
             } else {
                 if iter_leaf {
                     let Value::Aggregate { pointer, ty } = &value else {
@@ -130,46 +131,44 @@ impl Emitter<'_> {
                 } else {
                     self.get_scalar(&value);
                 }
+                let function = if map_leaf {
+                    *self
+                        .function_indexes
+                        .get(&map_collections::DROP_ID)
+                        .ok_or_else(|| error("collection drop import absent"))?
+                } else if iter_leaf
+                    && crate::iterator_ops::element(value_type(&value)).is_some_and(|element| {
+                        crate::hir::owned_record_collection::
+                            is_admitted_owned_record_collection_element(
+                                &self.program.declarations,
+                                element,
+                            )
+                    })
+                {
+                    iterator_ops::record_import_base(self.program) + 2
+                } else if iter_leaf
+                    && crate::iterator_ops::element(value_type(&value)).is_some_and(|element| {
+                        crate::hir::owned_leaf_collection::layout(&self.program.declarations, element)
+                            .is_some()
+                            && !crate::hir::owned_record_collection::
+                                is_admitted_owned_record_collection_element(&self.program.declarations, element)
+                    })
+                {
+                    vec_owned_leaf::import_base(self.program) + vec_owned_leaf::ITER_DROP
+                } else if iter_leaf
+                    && *value_type(&value)
+                        == crate::iterator_ops::resolved_iter(ResolvedType::Bytes)
+                {
+                    iterator_ops::owned_import_base(self.program) + 2
+                } else if vec_leaf || iter_leaf {
+                    self.vec_drop_function()
+                } else if box_leaf {
+                    box_import_base(self.program) + 3
+                } else {
+                    BYTE_DROP_IMPORT
+                };
                 self.output.push(0x10);
-                write_u32(
-                    self.output,
-                    if map_leaf {
-                        *self
-                            .function_indexes
-                            .get(&map_collections::DROP_ID)
-                            .ok_or_else(|| error("collection drop import absent"))?
-                    } else if iter_leaf
-                        && crate::iterator_ops::element(value_type(&value)).is_some_and(|element| {
-                            crate::hir::owned_record_collection::
-                                is_admitted_owned_record_collection_element(
-                                    &self.program.declarations,
-                                    element,
-                                )
-                        })
-                    {
-                        iterator_ops::record_import_base(self.program) + 2
-                    } else if iter_leaf
-                        && crate::iterator_ops::element(value_type(&value)).is_some_and(|element| {
-                            crate::hir::owned_leaf_collection::layout(&self.program.declarations, element)
-                                .is_some()
-                                && !crate::hir::owned_record_collection::
-                                    is_admitted_owned_record_collection_element(&self.program.declarations, element)
-                        })
-                    {
-                        vec_owned_leaf::import_base(self.program) + vec_owned_leaf::ITER_DROP
-                    } else if iter_leaf
-                        && *value_type(&value)
-                            == crate::iterator_ops::resolved_iter(ResolvedType::Bytes)
-                    {
-                        iterator_ops::owned_import_base(self.program) + 2
-                    } else if vec_leaf || iter_leaf {
-                        vec_import_base(self.program) + 5
-                    } else if box_leaf {
-                        box_import_base(self.program) + 3
-                    } else {
-                        BYTE_DROP_IMPORT
-                    },
-                );
+                write_u32(self.output, function);
                 if iter_leaf {
                     self.clear_iterator(&value)?;
                 } else {
@@ -194,7 +193,26 @@ impl Emitter<'_> {
         _scalar_match: &ResolvedExpr,
         guard: &ResolvedExpr,
     ) -> Result<(), Diagnostic> {
-        let owners = self.string_temporary_owner_regions(guard, "guard")?;
+        let mut owners = self.string_temporary_owner_regions(guard, "guard")?;
+        owners.extend(self.temporary_owner_regions(guard, "guard")?);
+        self.emit_guard_region_cleanup(guard, owners)
+    }
+
+    /// The condition of a loop has a region of its own only for a `string`
+    /// temporary, so only such a temporary may anchor its exit.
+    pub(super) fn emit_loop_condition_cleanup(
+        &mut self,
+        condition: &ResolvedExpr,
+    ) -> Result<(), Diagnostic> {
+        let owners = self.string_temporary_owner_regions(condition, "guard")?;
+        self.emit_guard_region_cleanup(condition, owners)
+    }
+
+    fn emit_guard_region_cleanup(
+        &mut self,
+        guard: &ResolvedExpr,
+        owners: std::collections::BTreeSet<crate::cleanup_plan::CleanupRegionId>,
+    ) -> Result<(), Diagnostic> {
         let regions = owners
             .into_iter()
             .map(|owner| self.guard_cleanup_region(owner, &guard.id))
@@ -220,7 +238,8 @@ impl Emitter<'_> {
         scalar_match: &ResolvedExpr,
         value: &ResolvedExpr,
     ) -> Result<(), Diagnostic> {
-        let owners = self.string_temporary_owner_regions(value, "value")?;
+        let mut owners = self.string_temporary_owner_regions(value, "value")?;
+        owners.extend(self.temporary_owner_regions(value, "value")?);
         if owners.is_empty() {
             return Ok(());
         }
@@ -242,6 +261,33 @@ impl Emitter<'_> {
             ));
         }
         self.emit_scalar_match_region_cleanup(region, "value")
+    }
+
+    /// Owned temporaries that `value` evaluates directly in the region around
+    /// it. They anchor a match arm or guard that binds no owner itself.
+    pub(super) fn region_temporaries(
+        &self,
+        value: &ResolvedExpr,
+    ) -> std::collections::BTreeSet<crate::cleanup_plan::StorageId> {
+        let mut anchors = std::collections::BTreeSet::new();
+        super::expressions::region_temporaries(
+            &self.plan.cleanup_storage_types,
+            vec![value],
+            &mut anchors,
+        );
+        anchors.retain(|storage| self.plan.runtime_cleanup_storage.contains(storage));
+        anchors
+    }
+
+    fn temporary_owner_regions(
+        &self,
+        value: &ResolvedExpr,
+        child_kind: &str,
+    ) -> Result<std::collections::BTreeSet<crate::cleanup_plan::CleanupRegionId>, Diagnostic> {
+        self.region_temporaries(value)
+            .iter()
+            .map(|anchor| self.exact_storage_region(anchor, child_kind))
+            .collect()
     }
 
     /// Return the direct owner regions for String temporaries authored under

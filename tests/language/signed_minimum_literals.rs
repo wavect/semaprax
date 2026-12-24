@@ -475,3 +475,34 @@ console.log("signed-minimum-wasm-overflow-ok");
         "signed-minimum-wasm-overflow-ok"
     );
 }
+
+#[test]
+fn operators_before_a_signed_minimum_are_kept() {
+    for (written, operators) in [
+        ("--9223372036854775808", 1),
+        ("---9223372036854775808", 2),
+        ("!-9223372036854775808", 1),
+        ("--2147483648i32", 1),
+    ] {
+        let source = format!(
+            "module test.minimum;\n@id(\"main\")\nfn main() -> i64\n{{\n    let x = {written};\n    0\n}}\n"
+        );
+        let parse =
+            |text: &str| semaprax::parse(text, std::path::Path::new("minimum.spx")).unwrap();
+        let program = parse(&source);
+        let semaprax::ast::ExprKind::Block { statements, .. } = &program.functions[0].body.kind
+        else {
+            panic!("expected a block");
+        };
+        let shown = format!("{statements:?}");
+        assert_eq!(
+            shown.matches("Unary {").count(),
+            operators,
+            "{written}: {shown}"
+        );
+        let canonical = semaprax::format::canonical(&program);
+        assert_eq!(semaprax::format::canonical(&parse(&canonical)), canonical);
+        let again = format!("{:?}", parse(&canonical).functions[0].body.kind);
+        assert_eq!(again.matches("Unary {").count(), operators, "{canonical}");
+    }
+}

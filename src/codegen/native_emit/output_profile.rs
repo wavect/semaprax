@@ -58,6 +58,9 @@ pub(crate) enum NativeOutputProfile {
     FilesystemCommandIoV3,
     EnvironmentCommandIo,
     ProcessCommandIo,
+    /// One test on the inputs it declares: every source-command, environment
+    /// and file operation, answered from constants of the program.
+    DeclaredInputs,
 }
 
 /// Representation and provider carrier support are separate decisions:
@@ -75,6 +78,9 @@ pub(super) struct StringRuntimeSelection {
     pub(super) command_carriers: bool,
     pub(super) resource_strings: bool,
     pub(super) selected_final_utf8: bool,
+    /// A `string` constructor without memory returns `NULL`, and its call site
+    /// ends the call with `semaprax.allocation.v1` code 1.
+    pub(super) allocation_status: bool,
 }
 
 impl StringRuntimeSelection {
@@ -87,6 +93,7 @@ impl StringRuntimeSelection {
         command_carriers: false,
         resource_strings: false,
         selected_final_utf8: false,
+        allocation_status: false,
     };
 }
 
@@ -122,30 +129,32 @@ impl NativeOutputProfile {
                 selected_final_utf8: true,
                 ..StringRuntimeSelection::FROZEN
             },
-            Self::Legacy
-            | Self::CheckedAllocation
-            | Self::SelectedPartition
-            | Self::StdoutTranscript
-            | Self::OwnedDataProvider => StringRuntimeSelection {
+            Self::Legacy | Self::StdoutTranscript => StringRuntimeSelection {
                 length_delimited: true,
-                provider_carriers: false,
                 include_instances: true,
-                reserved_bytes: false,
-                stream_epochs: false,
-                command_carriers: false,
-                resource_strings: false,
-                selected_final_utf8: false,
+                allocation_status: true,
+                ..StringRuntimeSelection::FROZEN
             },
-            Self::SourceCommand | Self::SourceSelectedFileCommand => StringRuntimeSelection {
-                length_delimited: true,
-                provider_carriers: false,
-                include_instances: true,
-                reserved_bytes: false,
-                stream_epochs: false,
-                command_carriers: true,
-                resource_strings: false,
-                selected_final_utf8: false,
-            },
+            Self::CheckedAllocation | Self::SelectedPartition | Self::OwnedDataProvider => {
+                StringRuntimeSelection {
+                    length_delimited: true,
+                    include_instances: true,
+                    ..StringRuntimeSelection::FROZEN
+                }
+            }
+            Self::SourceCommand | Self::SourceSelectedFileCommand | Self::DeclaredInputs => {
+                StringRuntimeSelection {
+                    length_delimited: true,
+                    provider_carriers: false,
+                    include_instances: true,
+                    reserved_bytes: false,
+                    stream_epochs: false,
+                    command_carriers: true,
+                    resource_strings: false,
+                    selected_final_utf8: false,
+                    allocation_status: true,
+                }
+            }
             Self::SourceResourceCommand | Self::SourceSelectedFileResourceCommand => {
                 StringRuntimeSelection {
                     length_delimited: true,
@@ -156,6 +165,7 @@ impl NativeOutputProfile {
                     command_carriers: true,
                     resource_strings: true,
                     selected_final_utf8: false,
+                    allocation_status: true,
                 }
             }
             Self::OwnedUtf8Provider => StringRuntimeSelection {
@@ -167,6 +177,7 @@ impl NativeOutputProfile {
                 command_carriers: false,
                 resource_strings: false,
                 selected_final_utf8: false,
+                allocation_status: false,
             },
             Self::ReservedBytesProvider => StringRuntimeSelection {
                 length_delimited: true,
@@ -177,6 +188,7 @@ impl NativeOutputProfile {
                 command_carriers: false,
                 resource_strings: false,
                 selected_final_utf8: false,
+                allocation_status: false,
             },
             Self::StdinStreamTextCommandIo | Self::StdinStreamDataCommandIo => {
                 StringRuntimeSelection {
@@ -225,6 +237,7 @@ impl NativeOutputProfile {
                 | Self::SelectedFinalUtf8
                 | Self::StdoutTranscript
                 | Self::SourceCommand
+                | Self::DeclaredInputs
                 | Self::SourceSelectedFileCommand
                 | Self::SourceSelectedFileResourceCommand
                 | Self::SourceResourceCommand
@@ -244,6 +257,7 @@ impl NativeOutputProfile {
             self,
             Self::StdoutTranscript
                 | Self::SourceCommand
+                | Self::DeclaredInputs
                 | Self::SourceSelectedFileCommand
                 | Self::SourceSelectedFileResourceCommand
                 | Self::SourceResourceCommand
@@ -312,6 +326,7 @@ impl NativeOutputProfile {
                 | Self::EnvironmentCommandIo
                 | Self::ProcessCommandIo
                 | Self::SourceCommand
+                | Self::DeclaredInputs
                 | Self::SourceSelectedFileCommand
                 | Self::SourceSelectedFileResourceCommand
                 | Self::SourceResourceCommand

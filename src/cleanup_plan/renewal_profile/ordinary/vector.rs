@@ -1,5 +1,6 @@
 //! Ordinary Vec emissions retain the old two-pass traversal and short circuits.
 use super::{compare, iterator_shape, leaf, Admission, Directory, Entry, Family, Refusal, Scratch};
+use crate::hir::vec_loop_renewal::branch::{self, Scope};
 use crate::hir::{
     OwnershipMode as M, ResolvedBinding as B, ResolvedExpr as E, ResolvedExprKind as K,
     ResolvedFunction as F, ResolvedProgram as P, ResolvedStatement as S, ResolvedType as T,
@@ -126,8 +127,8 @@ pub(super) fn same_cell(
 }
 fn children<'a>(
     expression: &'a E,
-    pending: &mut Scratch<(&'a E, bool)>,
-    in_loop: bool,
+    pending: &mut Scratch<(&'a E, Scope)>,
+    scope: Scope,
     admission: &mut Admission<'_>,
 ) -> Result<(), Refusal> {
     let start = pending.as_slice().len();
@@ -135,7 +136,7 @@ fn children<'a>(
         for capture in captures {
             admission.units(1)?;
             let child = &capture.value;
-            pending.push((child, in_loop), admission)?;
+            pending.push((child, scope.enter(expression, child)), admission)?;
         }
     } else {
         let mut cursor = crate::hir::lexical_exit::ChildCursor::new(expression);
@@ -144,7 +145,7 @@ fn children<'a>(
             let Some(child) = cursor.next() else {
                 break;
             };
-            pending.push((child, in_loop), admission)?;
+            pending.push((child, scope.enter(expression, child)), admission)?;
         }
     }
     pending.reverse_suffix(start, admission)
@@ -157,7 +158,7 @@ pub(super) fn collect<'a>(
 ) -> Result<(), Refusal> {
     let mut mutable = Scratch::new(admission)?;
     let mut pending = Scratch::new(admission)?;
-    pending.push((&function.body, false), admission)?;
+    pending.push((&function.body, Scope::Straight), admission)?;
     // The original declaration census includes closures; the candidate pass
     // below prunes them. Do not unify these distinct traversal universes.
     while let Some((expression, _)) = pending.pop(admission)? {
@@ -175,19 +176,19 @@ pub(super) fn collect<'a>(
                 }
             }
         }
-        children(expression, &mut pending, false, admission)?;
+        children(expression, &mut pending, Scope::Straight, admission)?;
     }
     let mut mutable = mutable.into_vec();
     super::sort::heap(&mut mutable, admission, |left, right, admission| {
         leaf::compare(left, right, admission)
     })?;
-    pending.push((&function.body, false), admission)?;
-    while let Some((expression, in_loop)) = pending.pop(admission)? {
+    pending.push((&function.body, Scope::Straight), admission)?;
+    while let Some((expression, scope)) = pending.pop(admission)? {
         if matches!(expression.kind, K::Closure { .. }) {
             continue;
         }
         if let K::Block { statements, tail } = &expression.kind {
-            pending.push((tail, in_loop), admission)?;
+            pending.push((tail, scope), admission)?;
             for statement in statements {
                 admission.units(1)?;
                 match statement {
@@ -196,13 +197,19 @@ pub(super) fn collect<'a>(
                         field: None,
                         value,
                         ..
-                    } if in_loop => {
+                    } if scope != Scope::Straight => {
                         if leaf::mutable(&mutable, &binding.id, admission)?
                             && same_cell(program, binding, value, admission)?
+                            && (scope == Scope::Loop || {
+                                admission.reserve(branch::SCRATCH_BYTES)?;
+                                branch::renews(function, binding, value, &mut |units| {
+                                    admission.units(units)
+                                })?
+                            })
                         {
                             Directory::emit(output, Family::Vec, &value.id, binding, admission)?;
                         }
-                        pending.push((value, in_loop), admission)?;
+                        pending.push((value, scope), admission)?;
                     }
                     S::While {
                         condition, body, ..
@@ -212,17 +219,17 @@ pub(super) fn collect<'a>(
                     } => {
                         let ordinary =
                             iterator_shape::recognize(condition, body, admission)?.is_none();
-                        pending.push((body, ordinary), admission)?;
-                        pending.push((condition, false), admission)?;
+                        pending.push((body, Scope::body(ordinary)), admission)?;
+                        pending.push((condition, Scope::Straight), admission)?;
                     }
                     S::Let { value, .. } | S::Assign { value, .. } => {
-                        pending.push((value, in_loop), admission)?
+                        pending.push((value, scope), admission)?
                     }
                     _ => {}
                 }
             }
         } else {
-            children(expression, &mut pending, in_loop, admission)?;
+            children(expression, &mut pending, scope, admission)?;
         }
     }
     Ok(())

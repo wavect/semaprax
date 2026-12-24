@@ -9,9 +9,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::diagnostic::Diagnostic;
 use crate::hir::{
-    self, ByteSliceExtent, ByteSliceRootKind, DeclarationId, IdentityOrigin, OwnershipMode,
-    ResolvedExpr, ResolvedExprKind, ResolvedFunction, ResolvedProgram, ResolvedStatement,
-    ResolvedType, ValueId,
+    self, ByteSliceExtent, ByteSliceRootKind, DeclarationId, FunctionInstanceId, IdentityOrigin,
+    OwnershipMode, ResolvedExpr, ResolvedExprKind, ResolvedFunction, ResolvedProgram,
+    ResolvedStatement, ResolvedType, ValueId,
 };
 
 const MAX_FUNCTIONS: usize = 256;
@@ -28,7 +28,9 @@ impl CommandProfilePlan {
         validate_id(command_id)?;
         hir::validate(program)?;
         crate::host_io_ops::validate_stdout_profile_authority(program)?;
-        if program.functions.is_empty() || program.functions.len() > MAX_FUNCTIONS {
+        if program.functions.is_empty()
+            || program.functions.len() + program.function_instances.len() > MAX_FUNCTIONS
+        {
             return Err(capacity(format!(
                 "Useful Data Command v2 admits 1..={MAX_FUNCTIONS} functions"
             )));
@@ -117,7 +119,15 @@ impl CommandProfilePlan {
             )?;
             callees.sort();
             callees.dedup();
-            call_graph.insert(function.id.clone(), callees);
+            call_graph.insert(function.id.as_str().to_owned(), callees);
+        }
+        // The backends emit every instance, so each meets the same rules.
+        for instance in &program.function_instances {
+            let mut callees = Vec::new();
+            validate_function(program, &instance.function, &functions, &mut callees, None)?;
+            callees.sort();
+            callees.dedup();
+            call_graph.insert(instance.id.as_str().to_owned(), callees);
         }
         reject_call_cycles(&call_graph)?;
 
@@ -136,11 +146,27 @@ impl CommandProfilePlan {
     }
 }
 
+/// The identity of the instance that a generic call executes. `hir::validate`
+/// has compared the instance with its template; this binds the call to it.
+pub(crate) fn instance_target(
+    program: &ResolvedProgram,
+    callee: &DeclarationId,
+    type_arguments: &[ResolvedType],
+    instance: &FunctionInstanceId,
+) -> Option<String> {
+    program
+        .function_instances
+        .iter()
+        .find(|candidate| candidate.id == *instance)
+        .filter(|found| found.template == *callee && found.type_arguments == type_arguments)
+        .map(|found| found.id.as_str().to_owned())
+}
+
 fn validate_function(
     program: &ResolvedProgram,
     function: &ResolvedFunction,
     functions: &BTreeMap<&str, &ResolvedFunction>,
-    callees: &mut Vec<DeclarationId>,
+    callees: &mut Vec<String>,
     stdout_external_roots: Option<&BTreeSet<ValueId>>,
 ) -> Result<(), Diagnostic> {
     if !function.requires.is_empty() || !function.ensures.is_empty() {
@@ -198,14 +224,20 @@ fn validate_function(
                 instance,
                 args,
             } => {
-                if instance.is_some() || !type_arguments.is_empty() {
+                let target = match instance {
+                    Some(instance) => instance_target(program, callee, type_arguments, instance),
+                    None => None,
+                };
+                if target.is_none() && (instance.is_some() || !type_arguments.is_empty()) {
                     return Err(admission(format!(
-                        "Useful Data Command v2 function `{}` reaches a generic call",
+                        "Useful Data Command v2 function `{}` reaches an unavailable generic call",
                         function.id
                     )));
                 }
                 pending.extend(args);
-                if crate::host_io_ops::by_id(callee.as_str()).is_some() {
+                if let Some(target) = target {
+                    callees.push(target);
+                } else if crate::host_io_ops::by_id(callee.as_str()).is_some() {
                     let roots = stdout_external_roots.ok_or_else(|| {
                         admission(format!(
                             "non-command function `{}` may not write stdout",
@@ -215,7 +247,7 @@ fn validate_function(
                     validate_stdout_external_argument(program, function, args, roots)?;
                 } else if crate::byte_ops::by_id(callee.as_str()).is_none()
                     && !crate::string_ops::by_id(callee.as_str())
-                        .is_some_and(|op| op.is_integer_conversion())
+                        .is_some_and(|op| op.is_direct_scalar())
                 {
                     if !functions.contains_key(callee.as_str()) {
                         return Err(admission(format!(
@@ -223,7 +255,7 @@ fn validate_function(
                             function.id
                         )));
                     }
-                    callees.push(callee.clone());
+                    callees.push(callee.as_str().to_owned());
                 }
             }
             ResolvedExprKind::LexicalExit { .. } => {
@@ -402,19 +434,17 @@ fn require_explicit(
     Ok(())
 }
 
-fn reject_call_cycles(
-    call_graph: &BTreeMap<DeclarationId, Vec<DeclarationId>>,
-) -> Result<(), Diagnostic> {
+fn reject_call_cycles(call_graph: &BTreeMap<String, Vec<String>>) -> Result<(), Diagnostic> {
     fn visit(
-        id: &DeclarationId,
-        call_graph: &BTreeMap<DeclarationId, Vec<DeclarationId>>,
-        active: &mut BTreeSet<DeclarationId>,
-        complete: &mut BTreeSet<DeclarationId>,
+        id: &str,
+        call_graph: &BTreeMap<String, Vec<String>>,
+        active: &mut BTreeSet<String>,
+        complete: &mut BTreeSet<String>,
     ) -> Result<(), Diagnostic> {
         if complete.contains(id) {
             return Ok(());
         }
-        if !active.insert(id.clone()) {
+        if !active.insert(id.to_owned()) {
             return Err(admission(format!(
                 "Useful Data Command v2 reaches a recursive call cycle at `{id}`"
             )));
@@ -425,7 +455,7 @@ fn reject_call_cycles(
             }
         }
         active.remove(id);
-        complete.insert(id.clone());
+        complete.insert(id.to_owned());
         Ok(())
     }
 
@@ -482,6 +512,80 @@ fn run(input: borrow Slice<u8>, needle: borrow Slice<u8>) -> bool
 }
 @id("main") fn main() -> i64 { 0 }
 "#;
+
+    const GENERIC: &str = r#"
+module test.command_v2_generic;
+permit { process.stdout.write }
+@id("command.pick")
+fn pick<T>(first: T, second: T, take: bool) -> T {
+    if take { first } else { second }
+}
+@id("command.run")
+fn run(input: borrow Slice<u8>, needle: borrow Slice<u8>) -> bool
+    uses { process.stdout.write }
+{
+    let empty = byte_len(needle) == 0usize;
+    let expected = pick<usize>(byte_len(input), 1usize, empty);
+    if pick<bool>(empty, false, empty) {
+        stdout_write(input) == expected
+    } else {
+        false
+    }
+}
+@id("main") fn main() -> i64 { 0 }
+"#;
+
+    #[test]
+    fn generic_calls_are_admitted_and_their_instances_checked() {
+        let program = resolved(GENERIC);
+        assert_eq!(program.function_instances.len(), 2);
+        let plan = CommandProfilePlan::prepare(&program, "command.run").unwrap();
+        assert_eq!(plan.function_id().as_str(), "command.run");
+        crate::wasm::emit_resolved_useful_data_command_v2(&program, "command.run").unwrap();
+
+        // The command is one declared function: neither a template nor an instance.
+        let instance = program.function_instances[0].id.as_str();
+        for id in ["command.pick", instance] {
+            let error = CommandProfilePlan::prepare(&program, id).unwrap_err();
+            assert_eq!(error.code, "SPX-W121");
+        }
+        // An instance meets the scalar rules of any other function.
+        let wide = GENERIC.replace(
+            "pick<bool>(empty, false, empty)",
+            "pick<char>('a', 'b', empty) == 'a'",
+        );
+        let error = CommandProfilePlan::prepare(&resolved(&wide), "command.run").unwrap_err();
+        assert_eq!(error.code, "SPX-W121");
+        let contract = GENERIC.replace("take: bool) -> T {", "take: bool) -> T requires take {");
+        let error = CommandProfilePlan::prepare(&resolved(&contract), "command.run").unwrap_err();
+        assert_eq!(error.code, "SPX-W121");
+    }
+
+    #[test]
+    fn a_forged_instance_is_refused_by_every_command_backend() {
+        let program = resolved(GENERIC);
+        let mut absent = program.clone();
+        absent.function_instances.remove(0);
+        let mut swapped = program.clone();
+        let other = swapped.function_instances[1].function.clone();
+        swapped.function_instances[0].function = other;
+        for hostile in [absent, swapped] {
+            let plan = CommandProfilePlan::prepare(&hostile, "command.run").unwrap_err();
+            assert_eq!(plan.code, "SPX-H006");
+            let native = crate::codegen::emit_hir_c_with_native_command(&hostile, "command.run")
+                .unwrap_err();
+            assert_eq!(native.code, "SPX-H006");
+            let wasm = crate::wasm::emit_resolved_useful_data_command_v2(&hostile, "command.run")
+                .unwrap_err();
+            assert_eq!(wasm.code, "SPX-H006");
+        }
+        let mut widened = program;
+        widened.function_instances[0]
+            .function
+            .effects
+            .push(crate::host_io_ops::STDOUT_WRITE_EFFECT.to_owned());
+        assert!(CommandProfilePlan::prepare(&widened, "command.run").is_err());
+    }
 
     fn resolved(source: &str) -> crate::hir::ResolvedProgram {
         let parsed = crate::parse(source, Path::new("command-v2.spx")).unwrap();

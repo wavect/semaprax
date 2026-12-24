@@ -1,5 +1,6 @@
 //! Source-level byte-data storage, call-path, and transcript capacity projection.
 use super::*;
+use crate::ast::expression_statement::is_hidden;
 use crate::ast::program_source::ProgramSource;
 mod command_io;
 mod empty_clone;
@@ -15,6 +16,8 @@ pub(super) struct SourceCapacityContext<'a> {
     pub(super) types: &'a TypeTable<'a>,
     pub(super) ordinary: &'a BTreeMap<&'a str, &'a FunctionRef<'a>>,
     pub(super) enclosing_class: Option<&'a str>,
+    /// No expression of the function reads a hidden name of a discarded value.
+    pub(super) hidden_unread: bool,
     /// Held `FusedConstructionV1` selection; `None` on every default path.
     pub(super) fused: Option<&'a crate::source_verify::fused_construction::SourceProof<'a>>,
 }
@@ -458,6 +461,10 @@ pub(super) fn source_capacity_expr_type(
                         else {
                             continue;
                         };
+                        // Every branch copies its scope; keep hidden names out.
+                        if context.hidden_unread && is_hidden(statement) {
+                            continue;
+                        }
                         if let Some(ty) = declared {
                             bindings.borrow_mut().insert(name.clone(), ty.clone());
                             continue;
@@ -1009,18 +1016,21 @@ fn source_capacity_expr(
                         } else if name == crate::byte_ops::COPY_NAME {
                             Some(CapacityFlow::BytesCopy {
                                 site: path.clone(),
+                                operation: crate::byte_ops::COPY_NAME,
                                 conservative_payload_bytes:
                                     crate::byte_ops::MAX_OWNED_BYTE_VALUE_BYTES,
                             })
                         } else if name == crate::byte_ops::ZEROED_BOUNDED_NAME {
                             Some(CapacityFlow::BytesCopy {
                                 site: path.clone(),
+                                operation: crate::byte_ops::ZEROED_BOUNDED_NAME,
                                 conservative_payload_bytes:
                                     super::owned_buffer::bounded_allocation_payload_bytes(args),
                             })
                         } else if name == crate::byte_ops::ZEROED_NAME {
                             Some(CapacityFlow::BytesCopy {
                                 site: path.clone(),
+                                operation: crate::byte_ops::ZEROED_NAME,
                                 conservative_payload_bytes:
                                     super::owned_buffer::allocation_payload_bytes(args),
                             })
@@ -1392,7 +1402,11 @@ fn source_capacity_expr(
                                 value,
                                 format!("{statement_path}.value"),
                                 true,
-                                BlockUpdate::Let { name, ty, source },
+                                if context.hidden_unread && is_hidden(statement) {
+                                    BlockUpdate::None
+                                } else {
+                                    BlockUpdate::Let { name, ty, source }
+                                },
                             )
                         }
                         Statement::Assign { name, value, .. } => (

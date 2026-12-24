@@ -7,16 +7,33 @@ Audience: language users, tool authors, and compiler contributors.
 `semaprax interpret` runs one selected function from a verified single-file
 module. It reads checked HIR and needs no native or Wasm toolchain. The
 function must have an explicit ID, be monomorphic and effect-free, and use the
-admitted scalar boundary. This is a deterministic, read-only development aid,
-not target execution, a debugger, JIT/AOT compilation, hot reload, or source
-mutation. The [completion matrix](COMPLETION-MATRIX.md) owns its product status.
+admitted scalar boundary. Functions it calls need no `@id`. This is a
+deterministic, read-only development aid, not target execution, a debugger,
+JIT/AOT compilation, hot reload, or source mutation. The
+[completion matrix](COMPLETION-MATRIX.md) owns its product status.
 
 Default `semaprax run <file>` selects the verified declaration named `main`
 and forwards its persistent identity to pure, stdout, and source-command
 execution. A renamed helper retaining `app.main` cannot replace that entry.
 The source-run entry seam admits an automatically assigned identity for that
 exact `main`; explicit `interpret --function` and retained-call admission keep
-their explicit-identity requirement. Internal helper admission is unchanged.
+their explicit-identity requirement.
+
+### Functions without `@id`
+
+Default `run`, `interpret` and `interpret-strings` call functions written
+without `@id`, with the result `run --native` gives. The evaluator uses the
+revision's automatic identity only to find the callee; the envelope names the
+selected entry and no callee. The callee still needs an admitted signature and
+body.
+
+An explicit identity is still required to select a function with `--function`,
+and for every reachable function on routes that record, export or replay
+identities: `--failure-site`, `--contract-trace`, Project execution, Project
+test cases, Project command-line programs, public API evaluation, retained
+calls and resumable evaluation. They refuse with `SPX-F102`
+(`automatic_identity` for the selection, `unsupported_callee` for a callee)
+and name the function and the `@id` to add.
 
 ## Command
 
@@ -96,6 +113,59 @@ Refusals exit 1 with no report. Invalid CLI options exit 2. A match
 preserves the original return or failure status and grants no repair,
 proof or publication authority. See the [focused regressions](../tests/interpreter_v1/failure_site.rs).
 
+`semaprax run <file>` prints the same facts for people on standard error,
+after its status line:
+
+```text
+  contract: requires x > 0 in trace.inner
+  arguments: x = 0, valid = true
+  source: trace.spx:4:34
+```
+
+Clause text and argument lists longer than 4096 bytes are cut, with the
+number of omitted bytes. Standard output, exit codes and `run --json` do not
+change. Runs with `--policy` or `--profile` keep only their status.
+
+## Locate a run-time fault
+
+Every other language failure ends `semaprax run` with the expression that
+failed: an overflow, a division by zero, an index or slice bound, a text
+offset, a refused conversion.
+
+```text
+  fault: v[i] in fault.at
+  operands: index 7, length 3
+  source: fault.spx:2:64
+```
+
+- `fault` is the expression as written, so `v[i]` and `total += i` keep their
+  short form. It names the function that contains it. A fault in a generic
+  instance is located in the template; one in a closure names the function
+  the closure is written in.
+- `operands` are the values the operation had already received. Nothing is
+  evaluated again. They follow the rule of contract arguments: a scalar is
+  shown, while text and data appear as kind and length. The line is absent
+  when the evaluator did not keep the operands.
+- When compiler-owned work inside a block failed, only the function is named.
+
+Project `run` and `test` print the same lines, with the path of the module
+that contains the expression. JSON envelopes and `--failure-site` (whose v1
+`site` describes contract clauses) do not change, and neither do statuses.
+
+Native code keeps only the kind of a failure. After such a failure,
+`run --native` replays a program without `permit` in the interpreter, from the
+text it compiled and within the default step budget, and prints the location
+as found by that replay. The status of `run --native` is then 1, as on the
+interpreter ([rule](TEXT-TOOLKIT-V1.md#exit-status-and-the-value-of-main)). Programs with
+effects are never replayed. Command-line programs, native Project tests and
+executables made by `build` print the kind only.
+
+A contract failure needs no replay for its clause: every native executable
+prints the clause of the function or class method and the arguments. For a
+program without `permit`, `run --native` adds the same `source:` line as
+`run`, from the replay.
+[Tests](../tests/interpreter_v1/runtime_faults.rs) cover the routes.
+
 ## Optional contract trace
 
 ```sh
@@ -129,6 +199,32 @@ were dropped. An observed execution failure exits 1. Use the
 the report. This line is outside the ordinary interpretation envelope and
 has no independent proof or commit authority.
 
+## Step profile
+
+```sh
+semaprax run <file|project> --step-profile N
+```
+
+This counts interpreter steps per function, a deterministic measure of work
+without timing noise. After the program's own output, stderr receives the total
+and the `N` most expensive functions (1 through 1000):
+
+```text
+step profile: 1520 steps in 3 functions
+      1400 steps       20 calls  app.inner
+       110 steps        1 calls  app.main
+omitted: 1 functions, 10 steps
+```
+
+A step counts for the function whose contract or body is evaluated, not for its
+caller; argument evaluation counts for the caller. The counts add up to
+`steps_used`. Rows are ordered by steps and then identity. Instances of one
+generic function share a row, and a closure has its own. Stdout, the exit
+status, `--json` output and `--max-steps` accounting are those of a run without
+the option. A run that fails or exhausts its budget still prints the profile of
+the steps it used; a program that never starts prints none. Steps are not time
+on any backend. `--native`, `--caps` and `--profile` are refused.
+
 ## Admission model
 
 The separate opt-in [Internal String Interpreter v1](INTERPRETER-INTERNAL-STRINGS-V1.md)
@@ -137,9 +233,12 @@ this command's admission, output, or replay rules.
 
 The selected function must have an explicit stable identity, be monomorphic,
 declare no effects, take only by-value direct parameters of the admitted
-scalar types and return one direct scalar value. Mixed scalar signatures
-are admitted. The closure scan checks every reachable callee against the
-internal admission rules, including the bounded carrier rules below.
+scalar types and return one direct scalar value. It may also take `borrow str`
+or `string`, written as a JSON string of at most 64 KiB, and return a `string`,
+reported with type `string` as a JSON string. A callee that takes or returns a
+`string` is still refused here. Mixed scalar signatures are admitted. The closure scan checks every reachable callee against the
+internal admission rules, including the bounded carrier rules below. A callee
+may have an [automatic identity](#functions-without-id).
 Anything else fails the whole command closed (`SPX-F102`)
 with exactly one closed reason: `automatic_identity`,
 `generic_function`, `declared_effects`, `unsupported_parameter_mode`,
@@ -171,15 +270,19 @@ work. Supported uses include construction, named field reads, direct scalar
 field stores and immutable `with` updates. Internal calls can pass Copy
 records under their own signature checks. The selected entry remains scalar.
 
-Scalar field reads on temporary values, including method results such as
-`counter.bumped(1).value`, require a flat Copy record or class. For classes
-the interpreter checks an explicit declaration identity, no generic
-parameters or arguments, one through eight direct scalar fields, and
+Scalar field reads on temporary values, including function and method results
+such as `f(p).x`, require a flat Copy record or class, with or without `@id`.
+The interpreter checks no generic parameters or arguments, one through eight direct scalar fields, and
 by-value ownership of the base and result. The selected field identity
 and type must match the declaration. Even one nested sibling excludes the
 class from this temporary read profile (`SPX-F102`, `record_projection`).
-The class check is local to expression evaluation. Collection element
+The check is local to expression evaluation. Collection element
 admission stays unchanged.
+
+An [inheritance upcast](CLASS-INHERITANCE-V1.md#value-semantics-and-upcasts) runs
+when the class is a Copy value. Inherited methods and `super` calls therefore run
+with their contract clauses, in and outside loops. Any other upcast refuses with
+`SPX-F102` (`record_projection`).
 
 An update evaluates its base once and evaluates replacements from left to
 right in source order. The first failure stops the update. Each replacement
@@ -201,14 +304,43 @@ invalid updates.
 
 Local variants with only Copy-scalar payloads also admit construction and
 by-value matching, including `Option<i64>`, `Option<bool>` and
-`Result<i64, bool>`. Existing source generic-argument restrictions remain in
-force. Payload types are substituted
+`Result<i64, bool>`. `Option` and `Result` take each Copy scalar; a declared
+generic variant takes `i64` and `bool`. A record may hold a Copy `Option` or
+`Result`, or a declared variant whose payloads are Copy scalars or Copy records.
+The `Option` that `byte_get`, `str_byte_at` or `string_to_i64` returns is an
+ordinary value of its type wherever it goes. Payload types are substituted
 from the authenticated declaration index; ordinary HIR replay checks exact
 case/field inventories and ownership before evaluation. Named values can be
 matched repeatedly in loops and reused afterwards without cleanup leaves.
 `tests/language/owned_string_loops_v2.rs` compares this behavior with native
 C11 and retains non-Copy scrutinee and hostile ownership refusals. The
 selected boundary, envelope schema, and callee-signature profiles are unchanged.
+
+### Copy `Result` and `Option` propagation
+
+Postfix `?` runs for the Copy profile the verifier admits: `Result<T, E>`
+into `Result<U, E>` and `Option<T>` into `Option<U>`, with only direct Copy
+scalar payloads. The interpreter checks the carrier, case and field
+identities and both concrete instances before evaluation.
+
+The operand runs once, in its ordinary left-to-right position. `Ok` and
+`Some` produce the payload. `Err` and `None` skip the rest of the function
+body and become its result, rebuilt in the enclosing return type. Every
+`ensures` clause then checks that result, exactly as after a normal
+completion. A failed clause selects the contract status.
+
+`?` may also occur in the value of an early `return`. A named operand stays
+readable after `?`. A loop may call a function that
+uses `?`, but `?` inside a `while` condition or body is still rejected with
+`SPX-T252`. The verifier also rejects `?` in contracts, `?` next to a live
+owner and other payload types (`SPX-T218`). An owned value may follow a `?`:
+`let first = parse(n)?; let text = "a";` releases nothing on the early exit. The owned `Result<Bytes, E>`
+profile is [specified separately](OWNED-BYTE-VARIANT-ALGEBRA-V1.md). Any
+other resolved shape is refused with `SPX-F102` (`try_expression`).
+[Property tests](PROPERTY-TESTS-V1.md) and [hygienic generation](HYGIENIC-GEN-V1.md)
+keep their own scalar-only profiles, which exclude `?`.
+[The regressions](../tests/language/copy_try_engines.rs) compare values,
+early returns and failures with native C11 and Core Wasm.
 
 ## Outcome envelope
 
@@ -244,13 +376,26 @@ Outcomes:
   evaluation finishes; each expression node, statement, and contract clause
   consumes exactly one step (library default 1,000,000), exhaustion pins
   `steps_used == budget`, and exhausted evaluations are fail-closed capacity
-  facts, never language statuses;
+  facts, never language statuses. For a person, `run` without `--json` repeats
+  an effect-free evaluation with a larger budget (20,000,000 steps, or four
+  times the given one, up to 160,000,000) and names the steps it needs. Runs
+  with effects are not repeated and name only the budget;
 - `{"kind":"call_depth_exceeded"}` at the fixed call-depth ceiling of 256
-  SPX frames.
+  SPX frames. A [self tail call](SELF-TAIL-CALLS-V1.md) reuses its frame, and a
+  function with a [large frame](SELF-TAIL-CALLS-V1.md#functions-with-a-large-frame)
+  counts as several. A call that could outgrow the evaluation stack has the same
+  outcome kind. For a person, the first case reads `exceeded the 256-frame
+  call-depth limit`, and the second `ran out of evaluation stack space at call
+  depth N, before the 256-frame limit`.
 
-Evaluation runs on a dedicated fixed-size-stack thread so the depth ceiling
-is reachable without native stack exhaustion; this changes nothing about the
-output bytes.
+Evaluation runs on a thread with 512 MiB of reserved stack so that the depth
+ceiling is reachable: 256 calls inside expressions of 100 levels fit even in an
+unoptimized build. The reservation is address space; only pages a program
+reaches use memory. On a host that refuses it, for example with a low `ulimit
+-v`, the thread gets 64 MiB, and a call in deep expressions can run out of stack
+space earlier. This changes nothing else about the output bytes. An embedder
+that evaluates a program with effects does so on its own thread, and should give
+that thread `interpreter::evaluation_stack_bytes()`.
 
 ## Replay verification
 
@@ -319,7 +464,7 @@ render as their exact big-endian IEEE-754 bit patterns (`f32` eight lowercase
 hex digits, `f64` sixteen), which makes `-0.0`, infinities, and NaN payloads
 directly observable without trusting any platform's decimal formatting.
 
-Nonclaims of this widening: no strings, records, variants, generics, effects,
+Nonclaims of this widening: no records, variants, generics, effects,
 or Option/Result returns are admitted; `--arg` binding stays exact (a bare
 decimal canonically denotes only `i64`; narrower widths require their
 suffix; float literals must carry the matching precision); engine arithmetic,

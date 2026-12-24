@@ -59,6 +59,13 @@ impl<O: COutput> CEmitter<'_, O> {
             let tag = format!("spx_leaf_iter_tag_{suffix}");
             self.line(&format!("unsigned char {row}[{}] = {{0}};", layout.stride));
             self.line(&format!("spx_iter_v1 {rest} = {{0}}; uint32_t {tag} = 0;"));
+            let is_row = crate::vec_ops::resolved_copy_vec(element);
+            if is_row {
+                self.line(&format!(
+                    "spx_status = spx_leaf_row_room(spx_ctx, {source}.cursor < {source}.vec.len);"
+                ));
+                self.emit_operation_failure_check()?;
+            }
             self.line(&format!(
                 "spx_status = spx_leaf_iter_next(spx_ctx, &{source}, &{}, &{tag}, {row}, &{rest});",
                 layout.symbol
@@ -85,7 +92,12 @@ impl<O: COutput> CEmitter<'_, O> {
                     (target.clone(), ResolvedType::String)
                 };
                 let offset = layout.offsets[k];
-                if *kind >= 9 {
+                if is_row {
+                    self.line(&format!(
+                        "spx_leaf_row_load(spx_ctx, {row}, &{}, &({code}));",
+                        layout.symbol
+                    ));
+                } else if *kind >= 9 {
                     self.line(&format!(
                         "memcpy(&({code}), {row} + {offset}, sizeof({code}));"
                     ));

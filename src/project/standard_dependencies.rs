@@ -10,7 +10,9 @@ use std::collections::BTreeSet;
 use crate::diagnostic::Diagnostic;
 use crate::package_range::{self, Version};
 use crate::semantic_workspace::SemanticWorkspaceSource;
+use crate::source_verify::edit_distance;
 
+use super::manifest::PackageDependency;
 use super::ProjectManifest;
 
 const VERSION: Version = Version(0, 1, 0);
@@ -67,6 +69,12 @@ const PACKAGES: &[BundledPackage] = &[
         name: "std.core",
         path: "dependencies/std.core/0.1.0/core.spx",
         source: include_str!("../../std/core/src/core.spx"),
+        dependencies: &[],
+    },
+    BundledPackage {
+        name: "std.crypto",
+        path: "dependencies/std.crypto/0.1.0/crypto.spx",
+        source: include_str!("../../std/crypto/src/crypto.spx"),
         dependencies: &[],
     },
     BundledPackage {
@@ -331,6 +339,12 @@ const PACKAGES: &[BundledPackage] = &[
         dependencies: &[],
     },
     BundledPackage {
+        name: "std.text.ops",
+        path: "dependencies/std.text.ops/0.1.0/ops.spx",
+        source: include_str!("../../std/text-ops/src/ops.spx"),
+        dependencies: &[],
+    },
+    BundledPackage {
         name: "std.time",
         path: "dependencies/std.time/0.1.0/time.spx",
         source: include_str!("../../std/time/src/time.spx"),
@@ -363,28 +377,9 @@ pub(super) fn extend_sources(
     let mut selected = BTreeSet::new();
     let mut pending = Vec::new();
     for dependency in manifest.dependencies() {
-        let Some(package) = package(dependency.name()) else {
-            if manifest
-                .dependency_sources()
-                .iter()
-                .any(|source| source.name() == dependency.name())
-            {
-                continue;
-            }
-            return Err(unresolved(format!(
-                "dependency `{}` is not a compiler-bundled standard-library package",
-                dependency.name()
-            )));
+        let Some(package) = admit(manifest, dependency)? else {
+            continue;
         };
-        let range = package_range::parse_range(dependency.range(), range_error)
-            .map_err(|error| vec![error])?;
-        if !range.contains(VERSION) {
-            return Err(unresolved(format!(
-                "dependency `{}` range `{}` does not admit bundled version 0.1.0",
-                dependency.name(),
-                dependency.range()
-            )));
-        }
         pending.push(package.name);
     }
     while let Some(name) = pending.pop() {
@@ -422,6 +417,87 @@ pub(super) fn extend_sources(
         }
     }
     Ok(())
+}
+
+/// The one rule `check` and `add` share for a `[dependencies]` row: a bundled
+/// `std.*` package whose range admits the bundled version (`Some`), or an
+/// ordinary package that `[dependency-sources]` supplies (`None`).
+fn admit(
+    manifest: &ProjectManifest,
+    dependency: &PackageDependency,
+) -> Result<Option<&'static BundledPackage>, Vec<Diagnostic>> {
+    let name = dependency.name();
+    let Some(package) = package(name) else {
+        if manifest
+            .dependency_sources()
+            .iter()
+            .any(|source| source.name() == name)
+        {
+            return Ok(None);
+        }
+        return Err(unresolved(format!(
+            "dependency `{name}` is not a compiler-bundled standard-library package"
+        )));
+    };
+    let range =
+        package_range::parse_range(dependency.range(), range_error).map_err(|error| vec![error])?;
+    if !range.contains(VERSION) {
+        return Err(unresolved(format!(
+            "dependency `{name}` range `{}` does not admit bundled version 0.1.0",
+            dependency.range()
+        )));
+    }
+    Ok(Some(package))
+}
+
+impl ProjectManifest {
+    /// Refuse a declared row that `check` could not resolve, before `add`
+    /// writes it. `external` declares an ordinary package whose Subject-v3
+    /// files are still to be fetched and listed; it never admits an unknown
+    /// `std.*` name or a range the bundled version does not satisfy.
+    pub fn admit_dependency(&self, name: &str, external: bool) -> Result<(), Vec<Diagnostic>> {
+        let Some(dependency) = self.dependencies().iter().find(|row| row.name() == name) else {
+            return Err(unresolved(format!("dependency `{name}` is not declared")));
+        };
+        if external && package(name).is_none() && !name.starts_with("std.") {
+            return Ok(());
+        }
+        admit(self, dependency).map(drop).map_err(|errors| {
+            let help = add_help(name);
+            errors
+                .into_iter()
+                .map(|error| error.with_help(help.clone()))
+                .collect()
+        })
+    }
+}
+
+fn add_help(name: &str) -> String {
+    if is_bundled(name) {
+        return format!("the available version is 0.1.0: `{name} ^0.1.0`");
+    }
+    let unqualified = format!("std.{name}");
+    let nearest = PACKAGES
+        .iter()
+        .map(|package| {
+            let distance = if package.name == unqualified {
+                0
+            } else if package.name.len() <= 64 {
+                edit_distance(name.as_bytes(), package.name.as_bytes())
+            } else {
+                usize::MAX
+            };
+            (distance, package.name)
+        })
+        .min()
+        .filter(|(distance, _)| *distance <= 2);
+    let external = "an ordinary package needs `--external`, then `fetch`, `resolve`, and a `[dependency-sources]` row before `check` accepts it";
+    match nearest {
+        Some((_, nearest)) => {
+            format!("did you mean `{nearest}` (version 0.1.0)? Otherwise {external}")
+        }
+        None => format!("`semaprax help library` lists the bundled packages; {external}"),
+    }
 }
 
 fn package(name: &str) -> Option<&'static BundledPackage> {

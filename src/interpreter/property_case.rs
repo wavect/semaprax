@@ -1,0 +1,155 @@
+//! One property case: a call of one checked function with generated inputs.
+//!
+//! [`crate::properties`] evaluates functions over text and lists here, so a
+//! case means what `run` and `interpret` compute for the same call.
+
+use super::measures::{self, MeasureFailure, Sites};
+use super::*;
+
+/// Evaluation steps of one case. A generated count such as `i64::MAX` must not
+/// spend the budget of every other case and function.
+const CASE_STEPS: usize = 20_000;
+/// Bytes of owned text one case may build.
+const CASE_TEXT_BYTES: u64 = 1024 * 1024;
+
+/// How one call ended, seen from the selected function.
+pub(crate) enum CaseOutcome {
+    Returned,
+    /// The selected function's own `requires` rejected the inputs.
+    Filtered,
+    /// Its own `ensures` clause was false for the rendered result.
+    Failed {
+        clause: usize,
+        result: String,
+    },
+    CalleeRequires,
+    CalleeEnsures {
+        function: String,
+        clause: usize,
+        /// The rendered result of that function.
+        result: String,
+    },
+    Status(NormalizedStatus),
+    DepthExceeded,
+    /// The case needed more steps or text than one case may use.
+    Limit,
+    /// A `decreases` measure did not decrease.
+    Measure(MeasureFailure),
+    Refused,
+}
+
+/// A checked program whose functions can be called with generated inputs.
+pub(crate) struct Cases {
+    program: hir::ResolvedProgram,
+    measures: Sites,
+}
+
+impl Cases {
+    pub(crate) fn new(program: &Program) -> Option<Self> {
+        let desugared = hir::closure::desugar_owning_closures(program);
+        hir::resolve(desugared.as_ref().unwrap_or(program))
+            .ok()
+            .map(|resolved| Self {
+                program: resolved,
+                measures: measures::sites(program),
+            })
+    }
+
+    /// The functions of a Project program, where imports are resolved. Its
+    /// places belong to several files, so no `decreases` measure is compared.
+    pub(crate) fn linked(program: &hir::ResolvedProgram) -> Self {
+        Self {
+            program: program.clone(),
+            measures: Sites::new(),
+        }
+    }
+
+    /// The functions that either source profile of `run` admits.
+    fn admitted(&self) -> BTreeMap<&str, &ResolvedFunction> {
+        let mut admitted = BTreeMap::new();
+        for profile in [SourceProfile::InternalStrings, SourceProfile::Legacy] {
+            admitted.extend(admitted_resolved_functions_with_profile(
+                &self.program,
+                profile,
+            ));
+            source_entry::include_automatic_callees(&mut admitted, &self.program, profile);
+        }
+        admitted
+    }
+
+    pub(crate) fn admits(&self, function: &str) -> bool {
+        let admitted = self.admitted();
+        admitted.contains_key(function) && scan_closure(function, &admitted, &self.program).is_ok()
+    }
+
+    /// Call `function`, which [`Self::admits`], and report the steps used.
+    pub(crate) fn run(
+        &self,
+        function: &str,
+        arguments: &[(String, ArgumentValue)],
+        fuel: usize,
+    ) -> (usize, CaseOutcome) {
+        let admitted = self.admitted();
+        let Some(entry) = admitted.get(function).copied() else {
+            return (0, CaseOutcome::Refused);
+        };
+        std::thread::scope(|scope| {
+            std::thread::Builder::new()
+                .name("semaprax-property-case".to_owned())
+                .stack_size(evaluation_stack_bytes())
+                .spawn_scoped(scope, || {
+                    let (evaluated, measure) = measures::watch(&self.measures, || {
+                        function_values::evaluate_with_detail(
+                            entry,
+                            arguments,
+                            &admitted,
+                            &self.program,
+                            fuel.min(CASE_STEPS),
+                            false,
+                            Utf8MaterializationBudget::Bytes(CASE_TEXT_BYTES),
+                        )
+                    });
+                    let outcome = match (measure, evaluated.outcome) {
+                        (Some(failure), _) => CaseOutcome::Measure(failure),
+                        (None, Ok(_)) => CaseOutcome::Returned,
+                        (None, Err(flow)) => ended(flow, evaluated.failure),
+                    };
+                    (evaluated.steps, outcome)
+                })
+                .ok()
+                .and_then(|thread| thread.join().ok())
+                .unwrap_or((0, CaseOutcome::Refused))
+        })
+    }
+}
+
+fn ended(flow: Flow, failure: Option<FailureDetail>) -> CaseOutcome {
+    let status = match flow {
+        Flow::Failure(status) => status,
+        Flow::Exhausted | Flow::Utf8MaterializationLimitExceeded { .. } => {
+            return CaseOutcome::Limit
+        }
+        Flow::DepthExceeded => return CaseOutcome::DepthExceeded,
+        _ => return CaseOutcome::Refused,
+    };
+    let Some(detail) = failure
+        .as_ref()
+        .and_then(FailureDetail::contract)
+        .filter(|detail| crate::runtime_status::normalize_contract(detail.phase) == status)
+    else {
+        return CaseOutcome::Status(status);
+    };
+    match (detail.phase, detail.entry) {
+        (ContractPhase::Requires, true) => CaseOutcome::Filtered,
+        (ContractPhase::Requires, false) => CaseOutcome::CalleeRequires,
+        (ContractPhase::Ensures, true) => CaseOutcome::Failed {
+            clause: detail.clause_index,
+            result: detail.result.clone().unwrap_or_else(|| "<data>".to_owned()),
+        },
+        (ContractPhase::Ensures, false) => CaseOutcome::CalleeEnsures {
+            function: detail.function_id.clone(),
+            clause: detail.clause_index,
+            result: detail.result.clone().unwrap_or_else(|| "<data>".to_owned()),
+        },
+    }
+}

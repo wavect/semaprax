@@ -1203,6 +1203,73 @@ fn service_scaffold_configuration_is_closed_and_credential_free() {
     }
 }
 
+/// Issue #2918: the generated test must fail when the generated code is
+/// wrong, in every template that has a function of its own.
+/// `source-command-file-text` has none besides its command.
+#[test]
+fn breaking_the_generated_function_fails_the_generated_test() {
+    for (template, path, from, to) in [
+        ("calculator", "src/core.spx", "left + right", "left - right"),
+        (
+            "library",
+            "src/lib.spx",
+            "    value * 2\n}",
+            "    value * 3\n}",
+        ),
+        (
+            "service",
+            "src/core.spx",
+            "task_owner_account_id == session_account_id\n",
+            "task_owner_account_id != session_account_id\n",
+        ),
+        (
+            "stdin-stream-text",
+            "src/input.spx",
+            "string_trim(text)",
+            "text",
+        ),
+        (
+            "stdin-stream-data",
+            "src/input.spx",
+            "{ index }",
+            "{ 0usize }",
+        ),
+        (
+            "stdin-stream-collection-record",
+            "src/core.spx",
+            "selected: 10",
+            "selected: 11",
+        ),
+    ] {
+        let scaffold =
+            derive_project_scaffold_v1_with_layout(NAME, template, ScaffoldLayout::Current)
+                .unwrap();
+        let root = crate::temp_dir::TempDir::new(&format!("scaffold-broken-{template}"));
+        for file in scaffold.files() {
+            let target = root.join(file.path());
+            std::fs::create_dir_all(target.parent().unwrap()).unwrap();
+            let mut text = file.utf8().to_owned();
+            if file.path() == path {
+                assert!(text.contains(from), "{template}: {text}");
+                text = text.replacen(from, to, 1);
+            }
+            std::fs::write(&target, text).unwrap();
+        }
+        let tested = with_authenticated_project(&root.join("semaprax.toml"), |snapshot| {
+            snapshot.execute_test(&Default::default())
+        });
+        root.close().unwrap();
+        // A violated contract is a failing test as well as a nonzero result.
+        if let Ok(tested) = tested {
+            assert_ne!(
+                tested.outcome(),
+                &semaprax::project::ProjectExecutionOutcome::Returned(0),
+                "`{template}` tests pass with a broken function"
+            );
+        }
+    }
+}
+
 #[test]
 fn current_guidance_capsule_preserves_legacy_sources_and_replays_all_templates() {
     for template in PROJECT_SCAFFOLD_TEMPLATES {
@@ -1220,14 +1287,36 @@ fn current_guidance_capsule_preserves_legacy_sources_and_replays_all_templates()
         .unwrap();
         assert_eq!(
             current.schema(),
+            semaprax::project::PROJECT_SCAFFOLD_SCHEMA_V9
+        );
+        let previous = derive_project_scaffold_v1_with_layout(
+            "current-guide",
+            template,
+            ScaffoldLayout::CurrentV8,
+        )
+        .unwrap();
+        assert_eq!(
+            previous.schema(),
             semaprax::project::PROJECT_SCAFFOLD_SCHEMA_V8
         );
+        assert!(previous.files()[1]
+            .utf8()
+            .contains("is no range `for`, cast"));
+        assert!(!current.files()[1].utf8().contains("is no range `for`"));
+        assert!(current.files()[1].utf8().contains("`for i in a..b`"));
         assert_eq!(current.project_schema(), legacy.project_schema());
         assert_ne!(current.digest(), legacy.digest());
-        assert_eq!(current.files().len(), legacy.files().len());
+        // v9 adds the ignore file; v8 keeps the earlier inventory and bytes.
+        assert_eq!(previous.files().len(), legacy.files().len());
+        assert_eq!(current.files().len(), legacy.files().len() + 1);
+        let ignore = current.files().last().unwrap();
+        assert_eq!(ignore.path(), ".gitignore");
+        assert_eq!(ignore.utf8(), "/app\n/dist/\n/web/\n");
         for (old, new) in legacy.files().iter().zip(current.files()) {
             assert_eq!(old.path(), new.path());
-            if old.path() != "AGENTS.md" {
+            if template == "calculator" && old.path() == "src/tests.spx" {
+                assert!(new.utf8().contains("add(19, 23) == 42"));
+            } else if old.path() != "AGENTS.md" {
                 assert_eq!(old.bytes(), new.bytes(), "{template}: {}", old.path());
                 assert_eq!(old.sha256(), new.sha256());
             } else {
@@ -1253,7 +1342,7 @@ fn current_guidance_capsule_preserves_legacy_sources_and_replays_all_templates()
                 assert_ne!(old.sha256(), new.sha256());
             }
         }
-        for artifact in [&legacy, &current] {
+        for artifact in [&legacy, &previous, &current] {
             let replay = replay_project_scaffold_v1(
                 "current-guide",
                 template,

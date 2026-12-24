@@ -204,11 +204,15 @@ fn byte_for_matches_manual_loop_and_oracle_on_every_engine() {
         }
     }
 
-    // The complete fixture selects aggregate byte-data lowering. The legacy
-    // scalar Web package deliberately has no String runtime; retain its refusal
-    // rather than adding an authored aggregate merely to change that selector.
-    let refused = semaprax::wasm::build_web(&program, &root.join("legacy-string")).unwrap_err();
-    assert_eq!(refused.code, "SPX-W116");
+    // The complete fixture selects aggregate byte-data lowering, whose imports
+    // the default Web package supplies since #2965: it builds and holds the
+    // same module.
+    let web = root.join("web");
+    semaprax::wasm::build_web(&program, &web).unwrap();
+    assert_eq!(
+        std::fs::read(web.join("app.wasm")).unwrap(),
+        semaprax::wasm::emit_module(&program).unwrap()
+    );
     for (name, program, value) in [("success", &program, expected), ("failure", &failure, 0)] {
         let module = semaprax::wasm::emit_module(program).unwrap();
         raw_wasm(&root, name, &module, value);

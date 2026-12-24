@@ -99,7 +99,6 @@ impl Evaluator<'_> {
                         Value::BorrowedSlice(BorrowedSliceValue::whole(place.root.clone(), bytes)),
                     ),
                     (crate::byte_ops::ByteOp::StrAsBytes, Value::BorrowedStr(value)) => {
-                        string_slot::validate_slice_extent(&value.bytes)?;
                         Ok(Value::BorrowedSlice(BorrowedSliceValue::from_view(
                             value.invocation_root,
                             value.bytes,
@@ -126,6 +125,7 @@ impl Evaluator<'_> {
                     return Err(Flow::Guard("ill-typed compiler-owned byte range"));
                 };
                 if start > end {
+                    self.note_operands(format!("start {start}, end {end}"));
                     return Err(Flow::Failure(normalize_byte_range(
                         crate::byte_ops::RANGE_START_AFTER_END_CODE,
                     )));
@@ -136,7 +136,9 @@ impl Evaluator<'_> {
                         crate::byte_ops::RANGE_END_OUT_OF_BOUNDS_CODE,
                     )));
                 };
-                if end > source.read(&mut self.fused, <[u8]>::len)? {
+                let length = source.read(&mut self.fused, <[u8]>::len)?;
+                if end > length {
+                    self.note_operands(format!("start {start}, end {end}, length {length}"));
                     return Err(Flow::Failure(normalize_byte_range(
                         crate::byte_ops::RANGE_END_OUT_OF_BOUNDS_CODE,
                     )));
@@ -148,6 +150,7 @@ impl Evaluator<'_> {
                 match (*op, inner) {
                     (UnaryOp::Neg, Value::Int(inner)) => inner.checked_neg().map_or_else(
                         || {
+                            self.note_operands(failure_detail::value_text(&Value::Int(inner)));
                             Err(Flow::Failure(normalize_arithmetic(
                                 StatusCase::NegationOverflow,
                             )))
@@ -156,6 +159,7 @@ impl Evaluator<'_> {
                     ),
                     (UnaryOp::Neg, Value::Int32(inner)) => inner.checked_neg().map_or_else(
                         || {
+                            self.note_operands(failure_detail::value_text(&Value::Int32(inner)));
                             Err(Flow::Failure(normalize_arithmetic(
                                 StatusCase::NegationOverflow,
                             )))
@@ -191,11 +195,30 @@ impl Evaluator<'_> {
                     if !call.args.is_empty() {
                         return Err(Flow::Guard("invalid args_len arity"));
                     }
-                    self.charge_hosted_effect(hosted_budget::CommandEffect::ArgumentsRead)?;
+                    self.charge_hosted_effect(hosted_budget::CommandEffect::ArgumentsRead, || {
+                        command_journal::JournalCall::ArgsLen
+                    })?;
                     let input = self.command_input.as_ref().ok_or(Flow::Guard(
                         "args_len reached an evaluator without command input",
                     ))?;
                     Ok(Value::Usize(input.arguments.len() as u64))
+                }
+                Operation::ClockRead => {
+                    if !call.args.is_empty() {
+                        return Err(Flow::Guard("invalid clock_read arity"));
+                    }
+                    let input = self.command_input.as_ref();
+                    let ms = input.and_then(|input| input.clock_ms).ok_or(Flow::Guard(
+                        "clock_read reached an evaluator without a host clock",
+                    ))?;
+                    effect_trace::note("clock_read", Vec::new);
+                    let meter = input.and_then(|input| input.hosted_budget.as_ref());
+                    if let Some(journal) = meter.and_then(hosted_budget::Meter::journal) {
+                        journal
+                            .call(command_journal::JournalCall::ClockRead { ms })
+                            .map_err(|_| Flow::Guard("hosted command journal stopped the run"))?;
+                    }
+                    Ok(Value::Int(ms))
                 }
                 env if environment::handles(env) => {
                     self.evaluate_environment_operation(call, environment, depth)
@@ -208,7 +231,10 @@ impl Evaluator<'_> {
                         Value::Usize(value) => usize::try_from(value).ok(),
                         _ => return Err(Flow::Guard("ill-typed arg_utf8 index")),
                     };
-                    self.charge_hosted_effect(hosted_budget::CommandEffect::ArgumentsRead)?;
+                    let requested = index.map_or(u64::MAX, |index| index as u64);
+                    self.charge_hosted_effect(hosted_budget::CommandEffect::ArgumentsRead, || {
+                        command_journal::JournalCall::ArgUtf8 { index: requested }
+                    })?;
                     let bytes = index
                         .and_then(|index| {
                             self.command_input
@@ -222,6 +248,7 @@ impl Evaluator<'_> {
                             ))
                         })?;
                     if std::str::from_utf8(bytes.as_ref()).is_err() {
+                        effect_trace::note_not_utf8();
                         return Err(Flow::Failure(normalize_command_input(
                             crate::command_io_ops::ARG_INVALID_UTF8,
                         )));
@@ -239,7 +266,9 @@ impl Evaluator<'_> {
                     if !call.args.is_empty() {
                         return Err(Flow::Guard("invalid stdin_read arity"));
                     }
-                    self.charge_hosted_effect(hosted_budget::CommandEffect::StdinRead)?;
+                    self.charge_hosted_effect(hosted_budget::CommandEffect::StdinRead, || {
+                        command_journal::JournalCall::StdinRead
+                    })?;
                     let input = self.command_input.as_ref().ok_or(Flow::Guard(
                         "stdin_read reached an evaluator without command input",
                     ))?;
@@ -298,10 +327,22 @@ impl Evaluator<'_> {
                     let Value::BorrowedSlice(value) = value else {
                         return Err(Flow::Guard("ill-typed command output operand"));
                     };
-                    self.charge_hosted_effect(match call.operation {
-                        Operation::StdoutAppend => hosted_budget::CommandEffect::StdoutWrite,
-                        _ => hosted_budget::CommandEffect::StderrWrite,
-                    })?;
+                    let to_stdout = matches!(call.operation, Operation::StdoutAppend);
+                    self.charge_hosted_effect(
+                        if to_stdout {
+                            hosted_budget::CommandEffect::StdoutWrite
+                        } else {
+                            hosted_budget::CommandEffect::StderrWrite
+                        },
+                        || {
+                            let bytes = value.bytes().to_vec();
+                            if to_stdout {
+                                command_journal::JournalCall::StdoutWrite(bytes)
+                            } else {
+                                command_journal::JournalCall::StderrWrite(bytes)
+                            }
+                        },
+                    )?;
                     let bytes = value.bytes();
                     let stdout_length = self.stdout_transcript.as_ref().map_or(0, Vec::len);
                     let stderr_length = self.stderr_transcript.as_ref().map_or(0, Vec::len);
@@ -310,11 +351,6 @@ impl Evaluator<'_> {
                         .and_then(|length| length.checked_add(bytes.len()))
                         .ok_or(Flow::Guard("command transcript length overflowed"))?;
                     if combined > crate::command_io_ops::MAX_OUTPUT_BYTES as usize {
-                        if matches!(call.operation, Operation::StderrWrite) {
-                            return Err(Flow::Guard(
-                                "combined command transcript exceeds verified capacity",
-                            ));
-                        }
                         return Err(Flow::Failure(normalize_command_output(
                             crate::command_io_ops::OUTPUT_CAPACITY_EXCEEDED,
                         )));
@@ -451,7 +487,7 @@ impl Evaluator<'_> {
                     self.lookup(environment, &place.root)?
                         .ok_or(Flow::Guard("borrowed record owner is unavailable"))?
                 } else {
-                    self.evaluate(scrutinee, environment, depth)?
+                    self.evaluate_scrutinee(scrutinee, environment, depth)?
                 };
                 if let Value::Record(record) = staged {
                     let [arm] = arms.as_slice() else {
@@ -807,14 +843,22 @@ impl Evaluator<'_> {
                 }
                 update_owned_record(self.declarations, &expression.ty, base, replacements)
             }
-            ResolvedExprKind::Try { .. } => self.evaluate_owned_try(expression, environment, depth),
+            ResolvedExprKind::Try { operand, .. }
+                if operand.ownership == hir::OwnershipMode::Own =>
+            {
+                self.evaluate_owned_try(expression, environment, depth)
+            }
+            ResolvedExprKind::Try { .. } | ResolvedExprKind::TryOption { .. } => {
+                self.evaluate_copy_try(expression, environment, depth)
+            }
             ResolvedExprKind::Project { .. } => {
                 self.evaluate_copy_projection(expression, environment, depth)
             }
-            ResolvedExprKind::Upcast { .. }
-            | ResolvedExprKind::TryOption { .. }
-            | ResolvedExprKind::NativeRustImportCall(_) => Err(Flow::Guard(
-                "aggregate/import/match/try shape reached evaluation",
+            ResolvedExprKind::Upcast { .. } => {
+                self.evaluate_copy_upcast(expression, environment, depth)
+            }
+            ResolvedExprKind::NativeRustImportCall(_) => Err(Flow::Guard(
+                "aggregate/import/match shape reached evaluation",
             )),
             ResolvedExprKind::Binary { .. }
             | ResolvedExprKind::If { .. }

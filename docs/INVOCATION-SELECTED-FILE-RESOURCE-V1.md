@@ -24,12 +24,14 @@ regular-file, metadata drift, sticky failure, held descriptor, symlink policy,
 no-reopen, reservation and settlement rules are identical to v33. File text
 remains 65536 bytes, attempts at most 64 and reserved reads at most 1048576 bytes.
 The source String and authenticated String-derived byte-view limit is 1048576
-bytes. Combined staged stdout/stderr is 1048576 bytes, allocated as the existing
+bytes; a longer concatenation ends with the command-output status of
+[v28](PROJECT-MANIFEST-V28.md#resource-output). Combined staged stdout/stderr is 1048576 bytes, allocated as the existing
 v28 two-channel heap envelope; owning Bytes and ordinary Slice bounds remain
 frozen. Staging is erased and released after settlement and publication or
 failure. Provider close failure cannot replace a selected root status. Output
 allocation failure exits without root execution, file acquisition or publication.
-Physical ordinary String allocation recovery remains separately incomplete.
+A `string` without memory ends the root with a
+[host status](STRING-OPS-V1.md#a-host-without-memory).
 
 The new native output classifier uses the exact same resource-provenance and
 checked output helpers as v28. No new borrowed representation, public provider

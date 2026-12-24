@@ -5,7 +5,15 @@
 //! spawns, or invokes a backend. The enclosing authenticated-project operation
 //! retains ownership of the final held-input recheck.
 
+mod affected;
 pub(super) mod cases;
+mod coverage;
+pub use affected::AffectedTests;
+mod verdict;
+pub use verdict::{
+    ProjectContractVerdict, ProjectLockStatus, ProjectProvedClauses,
+    PROJECT_CONTRACT_VERDICT_SCHEMA,
+};
 mod report;
 mod selection;
 
@@ -15,9 +23,10 @@ use crate::interpreter::{self, ResolvedEvaluation, ResolvedEvaluationOutcome, DE
 
 use super::{ProjectExecutionCancellation, ProjectRevision};
 pub use cases::{
-    ProjectContractArgument, ProjectContractFailure, ProjectTestCase, SkippedTestCase,
-    TEST_CASE_PREFIX,
+    ProjectContractArgument, ProjectContractFailure, ProjectRuntimeFault, ProjectTestCase,
+    ProjectTestComparison, ProjectTestDecision, SkippedTestCase, TEST_CASE_PREFIX,
 };
+pub use coverage::DEFAULT_COVERAGE_BYTES;
 #[cfg(test)]
 use report::render;
 use report::render_full;
@@ -90,6 +99,8 @@ pub struct ProjectExecution {
     steps_used: usize,
     max_steps: usize,
     failure: Option<ProjectContractFailure>,
+    fault: Option<ProjectRuntimeFault>,
+    decision: Option<ProjectTestDecision>,
     cases: Vec<ProjectTestCase>,
     skipped_cases: Vec<SkippedTestCase>,
     envelope: String,
@@ -139,6 +150,17 @@ impl ProjectExecution {
         self.failure.as_ref()
     }
 
+    /// The failing expression when the outcome is another language failure.
+    /// Human reports show it; the envelope does not carry it.
+    pub const fn fault(&self) -> Option<&ProjectRuntimeFault> {
+        self.fault.as_ref()
+    }
+
+    /// The condition that ended a failing test closure's `main`.
+    pub const fn decision(&self) -> Option<&ProjectTestDecision> {
+        self.decision.as_ref()
+    }
+
     /// The individually executed `test_` cases of the test module, ordered by
     /// stable identity; always empty for the entry role.
     pub fn cases(&self) -> &[ProjectTestCase] {
@@ -173,6 +195,9 @@ pub(super) fn execute(
 ) -> Result<ProjectExecution, Vec<Diagnostic>> {
     // Revalidate public option construction even if a caller assembled the
     // public fields directly.
+    if role == ProjectExecutionRole::Test {
+        snapshot.refuse_declared_tests()?;
+    }
     super::source_command::require_interpreter(snapshot.manifest.project_profile())
         .map_err(|error| vec![error])?;
     interpreter::InterpreterOptions::new(options.max_bytes, options.max_steps)
@@ -244,6 +269,9 @@ pub(super) fn execute_cancellable(
     options: &ProjectExecutionOptions,
     cancellation: &ProjectExecutionCancellation,
 ) -> Result<CancellableProjectExecution, Vec<Diagnostic>> {
+    if role == ProjectExecutionRole::Test {
+        snapshot.refuse_declared_tests()?;
+    }
     super::source_command::require_interpreter(snapshot.manifest.project_profile())
         .map_err(|error| vec![error])?;
     interpreter::InterpreterOptions::new(options.max_bytes, options.max_steps)
@@ -265,11 +293,13 @@ pub(super) fn execute_cancellable(
         entry_id,
         interpreter::ResolvedFunctionProfile::for_project(snapshot.manifest.project_profile()),
     )?;
+    let refusal = interpreter::shared_refusal();
     let evaluated = std::thread::scope(|scope| {
         let worker = std::thread::Builder::new()
             .name("semaprax-resolved-cancellable".to_owned())
-            .stack_size(interpreter::EVALUATION_STACK_BYTES)
+            .stack_size(interpreter::evaluation_stack_bytes())
             .spawn_scoped(scope, || {
+                interpreter::adopt_refusal(refusal);
                 interpreter::evaluate_prepared_resolved_zero_arg_i64(
                     program,
                     &prepared,
@@ -348,6 +378,7 @@ pub(super) fn execute_cancellable(
             steps_used: evaluated.steps_used,
             max_steps: evaluated.max_steps,
             failure: evaluated.failure,
+            decision: evaluated.decision,
         },
         cases,
         options,
@@ -368,16 +399,23 @@ fn finish(
         cases,
         skipped: skipped_cases,
     } = cases;
-    let failure = evaluated
-        .failure
-        .as_ref()
-        .filter(|_| {
-            matches!(
-                evaluated.outcome,
-                ResolvedEvaluationOutcome::LanguageFailure(_)
-            )
-        })
+    let detail = evaluated.failure.as_ref().filter(|_| {
+        matches!(
+            evaluated.outcome,
+            ResolvedEvaluationOutcome::LanguageFailure(_)
+        )
+    });
+    let failure = detail
+        .and_then(interpreter::FailureDetail::contract)
         .map(|detail| cases::contract_failure(snapshot, detail));
+    let fault = detail
+        .and_then(interpreter::FailureDetail::fault)
+        .map(|detail| cases::runtime_fault(snapshot, detail));
+    let decision = evaluated
+        .decision
+        .as_ref()
+        .filter(|_| role == ProjectExecutionRole::Test)
+        .and_then(|decision| cases::test_decision(snapshot, entry_id, decision));
     let outcome = match evaluated.outcome {
         ResolvedEvaluationOutcome::ReturnedI64(value) => ProjectExecutionOutcome::Returned(value),
         ResolvedEvaluationOutcome::LanguageFailure(status) => {
@@ -414,6 +452,8 @@ fn finish(
         steps_used: evaluated.steps_used,
         max_steps: evaluated.max_steps,
         failure,
+        fault,
+        decision,
         cases,
         skipped_cases,
         envelope,

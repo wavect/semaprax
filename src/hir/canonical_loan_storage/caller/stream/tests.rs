@@ -660,7 +660,14 @@ fn entire_immediate_sources_and_independent_old_receivers_are_authenticated() {
         "src/hir/canonical_loan_storage/caller/stream.rs",
         include_str!("../stream.rs"),
     );
-    let shared_plan_actual = include_str!("../../../../../docs/SHARED-LOAN-PLAN-V1.md");
+    let shared_plan_current = include_str!("../../../../../docs/SHARED-LOAN-PLAN-V1.md");
+    // Later contract text restores the pinned stage before the original guards.
+    let shared_plan_stage = crate::source_reflows::original_fixture_source(
+        "docs/SHARED-LOAN-PLAN-V1.md",
+        "f914ca617ca0b06482d4c548b8a698f94f865322006399ca21e33b9897321901",
+        shared_plan_current,
+    );
+    let shared_plan_actual = shared_plan_stage.as_str();
     let shared_plan_before = include_str!(
         "../../../../../e/06a8c5b29fa2fd8513a0f56cdcc59b1c97657213600b0cec4df7b9f58cccd6f1"
     );
@@ -683,8 +690,8 @@ fn entire_immediate_sources_and_independent_old_receivers_are_authenticated() {
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/SHARED-LOAN-PLAN-V1.md");
     check_physical(
         &shared_plan_path,
-        shared_plan_actual,
-        &digest(shared_plan_actual.as_bytes()),
+        shared_plan_current,
+        &digest(shared_plan_current.as_bytes()),
     );
     #[rustfmt::skip]
     let cases: &[(&str, &str)] = &[
@@ -989,8 +996,8 @@ fn entire_immediate_sources_and_independent_old_receivers_are_authenticated() {
     assert!(current.contains(&format!("fn prepare_sealed_before<'a, T>({original}")));
     check_physical(
         &shared_plan_path,
-        shared_plan_actual,
-        &digest(shared_plan_actual.as_bytes()),
+        shared_plan_current,
+        &digest(shared_plan_current.as_bytes()),
     );
 }
 

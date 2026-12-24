@@ -16,6 +16,7 @@ pub(super) struct Control<'a> {
     return_depth: Option<u32>,
     result_local: u32,
     loops: Vec<LoopLabel<'a>>,
+    self_tail: &'a [&'a ResolvedExpr],
 }
 impl<'a> Control<'a> {
     pub(super) fn legacy() -> Self {
@@ -25,7 +26,24 @@ impl<'a> Control<'a> {
             return_depth: None,
             result_local: 0,
             loops: Vec::new(),
+            self_tail: &[],
         }
+    }
+
+    /// Restarts the function when `call` is a self tail call. The arguments are
+    /// already on the stack, so every parameter changes after all of them ran.
+    pub(super) fn emit_self_tail(&self, output: &mut impl ByteOutput, call: &ResolvedExpr) -> bool {
+        if !self.self_tail.iter().any(|site| site.id == call.id) {
+            return false;
+        }
+        if let ResolvedExprKind::Call { args, .. } = &call.kind {
+            for index in (0..args.len()).rev() {
+                local_set(output, index as u32);
+            }
+        }
+        output.push(0x0c);
+        write_u32(output, self.depth);
+        true
     }
     pub(super) fn enter_loop(&mut self, condition: &ResolvedExpr) -> Result<(), Diagnostic> {
         let Some(function) = self.function else {
@@ -195,15 +213,19 @@ pub(super) fn emit_body(
     function_indexes: &HashMap<FunctionExecutionId, u32>,
     layout: &LocalLayout,
     result_local: u32,
+    self_tail: &[&ResolvedExpr],
 ) -> Result<(), Diagnostic> {
     if function.cleanup_plan.lexical_control.is_none() {
-        scalar_emit::emit_expr(
+        let mut control = Control::legacy();
+        control.self_tail = self_tail;
+        scalar_emit::emit_with_control(
             output,
             &function.body,
             value_indexes,
             function_indexes,
             layout,
             None,
+            &mut control,
         )?;
         local_set(output, result_local);
         return Ok(());
@@ -229,6 +251,7 @@ pub(super) fn emit_body(
         return_depth: Some(1),
         result_local,
         loops: Vec::new(),
+        self_tail,
     };
     output.extend_bytes(&[0x02, 0x40]);
     scalar_emit::emit_with_control(

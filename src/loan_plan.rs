@@ -47,13 +47,13 @@ mod children;
 #[cfg(test)]
 mod children_tests;
 mod compact_ids;
-use call_arguments::borrowed_call_arguments;
+use call_arguments::{borrowed_call_arguments, text_read};
 use children::evaluation_children;
 mod directory_access;
 mod funded_flat;
 #[cfg(test)]
 mod funded_flat_legacy;
-mod guidance;
+pub(crate) mod guidance;
 #[cfg(test)]
 mod legacy_adjacency;
 mod lexical_exit;
@@ -1107,18 +1107,14 @@ fn reject_cfg_overlaps(
 ) -> Result<(), Diagnostic> {
     let mut nonconsuming = BTreeSet::new();
     for expression in &cfg.expressions {
-        for (_, argument) in borrowed_call_arguments(program, expression) {
-            nonconsuming.insert(argument.id.clone());
-        }
+        call_arguments::insert_reads(program, expression, &mut nonconsuming);
         match &expression.kind {
             ResolvedExprKind::Match {
                 mode: crate::hir::ResolvedMatchMode::Borrow,
-                scrutinee,
+                scrutinee: source,
                 ..
-            } => {
-                nonconsuming.insert(scrutinee.id.clone());
             }
-            ResolvedExprKind::ByteRange { source, .. } => {
+            | ResolvedExprKind::ByteRange { source, .. } => {
                 nonconsuming.insert(source.id.clone());
             }
             _ => {}
@@ -1136,7 +1132,8 @@ fn reject_cfg_overlaps(
                     drafts,
                     live,
                     expression.span,
-                )?;
+                )
+                .or_else(|refused| text_read(program, &cfg.expressions, expression, refused))?;
             }
         }
         if let ResolvedExprKind::Block { statements, .. }
@@ -1202,10 +1199,7 @@ fn reject_overlap_at<S, N: paid_live::Membership>(
             && loan.origin_span.line > 0
             && loan.origin_span.column > 0
         {
-            diagnostic = diagnostic.with_help(format!(
-                "the active shared loan begins at {}:{}; end its uses before moving, mutating, or transferring the owner",
-                loan.origin_span.line, loan.origin_span.column
-            ));
+            diagnostic = diagnostic.with_help(guidance::overlap(span, loan.origin_span));
         }
         Err(diagnostic)
     } else {
@@ -1309,6 +1303,7 @@ fn materialize_cfg_plan(
 }
 
 pub fn validate_program(program: &ResolvedProgram) -> Result<(), Diagnostic> {
+    let _scope = crate::program_scope::enter(program);
     for function in program.functions.iter().chain(
         program
             .function_instances

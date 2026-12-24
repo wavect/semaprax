@@ -64,8 +64,10 @@ const LOADER_MODULE: &str = "env";
 /// `env` function the generated loader supplies on the branch it will take.
 ///
 /// `owned_branch` is true exactly when the package carries owned exports,
-/// which is when the loader also links the owned-ABI imports.
-pub(super) fn admit(bytes: &[u8], owned_branch: bool) -> Result<(), Diagnostic> {
+/// which is when the loader also links the owned-ABI imports. The result is
+/// true when the package needs the runtime text of [`super::owned_vec_web`].
+pub(super) fn admit(bytes: &[u8], owned_branch: bool) -> Result<bool, Diagnostic> {
+    let mut uses_owned_vec = false;
     for payload in Parser::new(0).parse_all(bytes) {
         let payload = payload.map_err(malformed)?;
         let Payload::ImportSection(section) = payload else {
@@ -73,16 +75,20 @@ pub(super) fn admit(bytes: &[u8], owned_branch: bool) -> Result<(), Diagnostic> 
         };
         for import in section.into_imports() {
             let import = import.map_err(malformed)?;
+            let owned_vec = super::owned_vec_web::IMPORT_NAMES.contains(&import.name);
+            uses_owned_vec |= owned_vec;
             let supplied = import.module == LOADER_MODULE
                 && matches!(import.ty, TypeRef::Func(_))
-                && (LOADER_BASE_IMPORTS.contains(&import.name)
+                && (owned_vec
+                    || LOADER_BASE_IMPORTS.contains(&import.name)
+                    || import.name == super::aggregate::text_output::WEB_IMPORT_NAME
                     || (owned_branch && super::owned::IMPORT_NAMES.contains(&import.name)));
             if !supplied {
                 return Err(unsupported(import.module, import.name, import.ty));
             }
         }
     }
-    Ok(())
+    Ok(uses_owned_vec)
 }
 
 fn kind(ty: TypeRef) -> &'static str {
@@ -96,8 +102,41 @@ fn kind(ty: TypeRef) -> &'static str {
     }
 }
 
+/// The source shape that needs an import the loader lacks, and its rewrite.
+fn shape(name: &str) -> Option<(&'static str, &'static str)> {
+    if name.starts_with("spx_box_") {
+        Some((
+            "a `Box<T>` value needs it",
+            "keep the value in a local, a parameter or a record field instead of a `Box<T>`",
+        ))
+    } else if name == "spx_vec_record_push_v2" || name.starts_with("spx_iter_record_") {
+        Some((
+            "a vector of records with two `Bytes` fields and one scalar field needs it",
+            "store the text in `string` fields; a `Vec` of such records builds for the Web",
+        ))
+    } else if name.starts_with("spx_iter_bytes_") {
+        Some((
+            "a consuming iterator over `Vec<Bytes>` needs it",
+            "store the text in a `Vec<string>`; its iterator builds for the Web",
+        ))
+    } else {
+        None
+    }
+}
+
 fn unsupported(module: &str, name: &str, ty: TypeRef) -> Diagnostic {
     let kind = kind(ty);
+    if let Some((shape, rewrite)) = shape(name).filter(|_| module == LOADER_MODULE) {
+        return Diagnostic::io(
+            "SPX-W131",
+            format!(
+                "legacy scalar Web packages do not supply the required runtime import {module}.{name} ({kind}); {shape}"
+            ),
+        )
+        .with_help(format!(
+            "{rewrite}, or run the program with `semaprax run` or build a native target"
+        ));
+    }
     Diagnostic::io(
         "SPX-W131",
         format!(
@@ -105,7 +144,7 @@ fn unsupported(module: &str, name: &str, ty: TypeRef) -> Diagnostic {
         ),
     )
     .with_help(
-        "the generated browser loader supplies only a fixed inventory of checked-arithmetic, byte and String-toolkit, collection-check and owned-ABI imports; imports outside it, such as the Vec imports env.spx_vec_*, are refused on this route; run the program with `semaprax run` or build a native target instead",
+        "the generated browser loader supplies only a fixed inventory of checked-arithmetic, byte and String-toolkit, collection-check, owned-ABI and Vec imports; imports outside it are refused on this route; run the program with `semaprax run` or build a native target instead",
     )
 }
 
@@ -211,21 +250,37 @@ mod tests {
     }
 
     #[test]
-    fn vec_import_is_refused_with_its_qualified_name() {
-        let bytes = module_with(&[
-            ("env", "spx_add", true),
-            ("env", "spx_vec_with_capacity", true),
-        ]);
+    fn box_import_is_refused_with_its_name_shape_and_rewrite() {
+        let bytes = module_with(&[("env", "spx_add", true), ("env", "spx_box_new", true)]);
         for owned in [false, true] {
             let error = refusal(&bytes, owned);
             assert_eq!(error.code, "SPX-W131");
             assert!(
                 error
                     .message
-                    .contains("env.spx_vec_with_capacity (function)"),
+                    .contains("env.spx_box_new (function); a `Box<T>` value needs it"),
                 "{}",
                 error.message
             );
+            assert!(error.help.unwrap().contains("instead of a `Box<T>`"));
+        }
+    }
+
+    #[test]
+    fn vec_imports_select_the_spliced_runtime() {
+        for name in ["spx_vec_leaf_push_v1", "spx_vec_push", "spx_vec_sort_by_v1"] {
+            assert!(admit(&module_with(&[("env", name, true)]), false).unwrap());
+        }
+        assert!(!admit(&module_with(&[("env", "spx_add", true)]), false).unwrap());
+        let foreign = module_with(&[("host", "spx_vec_leaf_push_v1", true)]);
+        assert_eq!(refusal(&foreign, false).code, "SPX-W131");
+        for refused in [
+            "spx_vec_record_push_v2",
+            "spx_iter_bytes_into_v2",
+            "spx_iter_record_into_v3",
+        ] {
+            let bytes = module_with(&[("env", refused, true)]);
+            assert_eq!(refusal(&bytes, false).code, "SPX-W131");
         }
     }
 
@@ -250,17 +305,14 @@ mod tests {
 
     #[test]
     fn first_unsupported_import_in_section_order_is_reported() {
-        let bytes = module_with(&[
-            ("env", "spx_vec_len", true),
-            ("env", "spx_vec_with_capacity", true),
-        ]);
+        let bytes = module_with(&[("env", "spx_box_get", true), ("env", "spx_box_new", true)]);
         let error = refusal(&bytes, false);
         assert!(
-            error.message.contains("env.spx_vec_len"),
+            error.message.contains("env.spx_box_get"),
             "{}",
             error.message
         );
-        assert!(!error.message.contains("spx_vec_with_capacity"));
+        assert!(!error.message.contains("spx_box_new"));
     }
 
     #[test]

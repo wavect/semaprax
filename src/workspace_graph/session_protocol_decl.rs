@@ -73,7 +73,7 @@ pub(super) fn follows_facts(program: &Program) -> Result<Vec<String>, Vec<Diagno
     if !program
         .functions
         .iter()
-        .any(|function| function.follows.is_some())
+        .any(|function| function.session_follows().is_some())
     {
         return Ok(Vec::new());
     }

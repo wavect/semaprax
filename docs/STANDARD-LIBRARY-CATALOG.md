@@ -1269,6 +1269,94 @@ fn implies(premise: bool, conclusion: bool) -> bool
     ensures result == (!premise || conclusion)
 ```
 
+## `std.crypto`
+
+Package `std/crypto`, tier `alloc`, status partial. Required project profile: `owned-data-api.v1`. Dependency: `std.crypto = "^0.1.0"`. Targets: `interpreter`, `native-c11`, `core-wasm`.
+
+### `std.crypto.digest`
+
+SHA-256 (FIPS 180-4) and HMAC-SHA-256 (RFC 2104). Words are unsigned 32-bit
+values held in `i64` and reduced with `& 4294967295` after every addition.
+Nothing allocates a buffer: the message is read through a borrowed view and
+the schedule is a 16-word window in two records. Timing is not claimed to be
+constant and the module is not audited.
+The eight 32-bit words of a SHA-256 digest, `h0` first.
+
+```semaprax
+record Digest {
+    h0: i64,
+    h1: i64,
+    h2: i64,
+    h3: i64,
+    h4: i64,
+    h5: i64,
+    h6: i64,
+    h7: i64,
+}
+```
+
+### `std.crypto.sha256`
+
+SHA-256 of the viewed bytes.
+
+```semaprax
+fn sha256(data: borrow Slice<u8>) -> Digest
+```
+
+### `std.crypto.hmac_sha256`
+
+HMAC-SHA-256 of `message` under `key`. A key longer than 64 bytes is hashed
+first, as RFC 2104 requires.
+
+```semaprax
+fn hmac_sha256(key: borrow Slice<u8>, message: borrow Slice<u8>) -> Digest
+```
+
+### `std.crypto.equal`
+
+True when two digests hold the same 256 bits. Every word is read, but the
+execution time is not claimed to be constant.
+
+```semaprax
+fn equal(left: Digest, right: Digest) -> bool
+```
+
+### `std.crypto.digest_byte`
+
+Byte `index` of the 32-byte digest, most significant byte of `h0` first.
+
+```semaprax
+fn digest_byte(digest: Digest, index: i64) -> u8
+    requires index >= 0 && index < 32
+```
+
+### `std.crypto.matches_hex`
+
+True when `expected` is the 64 lowercase hex digits of `digest`. Any other
+text, including uppercase hex, gives false. Timing is not claimed constant.
+
+```semaprax
+fn matches_hex(digest: Digest, expected: borrow str) -> bool
+```
+
+### `std.crypto.hex`
+
+Lowercase hex of the viewed bytes, two digits each. At most 32,768 bytes; a
+longer view is a precondition failure.
+
+```semaprax
+fn hex(data: borrow Slice<u8>) -> string
+    requires byte_len(data) <= 32768usize
+```
+
+### `std.crypto.to_hex`
+
+The 64 lowercase hex digits of a digest.
+
+```semaprax
+fn to_hex(digest: Digest) -> string
+```
+
 ## `std.data.csv`
 
 Package `std/data-csv`, tier `portable`, status partial. Required project profile: `useful-data.v2`. Dependency: `std.data.csv = "^0.1.0"`. Targets: `interpreter`, `native-c11`, `core-wasm`.
@@ -7355,6 +7443,147 @@ fn is_empty(value: borrow str) -> bool
 
 ```semaprax
 fn starts_with(value: borrow str, prefix: borrow str) -> bool
+```
+
+## `std.text.ops`
+
+Package `std/text-ops`, tier `alloc`, status partial. Required project profile: `owned-data-api.v1`. Dependency: `std.text.ops = "^0.1.0"`. Targets: `interpreter`, `native-c11`, `core-wasm`.
+
+### `std.text.ops.ends_with`
+
+True when `value` ends with the bytes of `suffix`. Every text ends with "".
+
+```semaprax
+fn ends_with(value: borrow str, suffix: borrow str) -> bool
+```
+
+### `std.text.ops.count`
+
+Non-overlapping occurrences of `needle`, scanning left to right:
+"aaaa" holds "aa" twice. An empty needle is a precondition failure.
+
+```semaprax
+fn count(value: borrow str, needle: borrow str) -> i64
+    requires str_len_bytes(needle) > 0
+```
+
+### `std.text.ops.replace_all`
+
+Replace each occurrence that `count` counts. The replacement is never
+rescanned. An empty needle is a precondition failure. Worst-case time is
+O(n * m * log n) for a text of n bytes and a needle of m bytes.
+
+```semaprax
+fn replace_all(value: borrow str, needle: borrow str, replacement: borrow str) -> string
+    requires str_len_bytes(needle) > 0
+```
+
+### `std.text.ops.to_ascii_lower`
+
+Map only the ASCII letters A-Z to a-z. All other UTF-8 is unchanged.
+
+```semaprax
+fn to_ascii_lower(value: borrow str) -> string
+```
+
+### `std.text.ops.to_ascii_upper`
+
+Map only the ASCII letters a-z to A-Z. All other UTF-8 is unchanged.
+
+```semaprax
+fn to_ascii_upper(value: borrow str) -> string
+```
+
+### `std.text.ops.repeat`
+
+`value` written `times` times. The result is at most 65,536 bytes; a
+negative count or a larger result is a precondition failure. Repeating ""
+gives "" for any count.
+
+```semaprax
+fn repeat(value: borrow str, times: i64) -> string
+    requires times >= 0
+    requires str_len_bytes(value) == 0 || times <= 65536 / str_len_bytes(value)
+```
+
+### `std.text.ops.pad_start`
+
+Prepend `fill` until `value` holds `width` Unicode scalar values. A text
+already that wide is returned unchanged. `fill` is one ASCII character and
+`width` is 0..=65,536; anything else is a precondition failure.
+
+```semaprax
+fn pad_start(value: borrow str, width: i64, fill: borrow str) -> string
+    requires width >= 0 && width <= 65536 && str_len_bytes(fill) == 1
+```
+
+### `std.text.ops.pad_end`
+
+Append `fill` until `value` holds `width` Unicode scalar values, with the
+preconditions of `pad_start`.
+
+```semaprax
+fn pad_end(value: borrow str, width: i64, fill: borrow str) -> string
+    requires width >= 0 && width <= 65536 && str_len_bytes(fill) == 1
+```
+
+### `std.text.ops.trim_start`
+
+Drop leading ASCII whitespace: space, tab, line feed, vertical tab, form
+feed and carriage return. Other Unicode spaces are kept.
+
+```semaprax
+fn trim_start(value: borrow str) -> string
+```
+
+### `std.text.ops.trim_end`
+
+Drop trailing ASCII whitespace, as `trim_start` defines it.
+
+```semaprax
+fn trim_end(value: borrow str) -> string
+```
+
+### `std.text.ops.field_count`
+
+Number of fields `separator` splits `value` into: its `count` plus one, so
+"" has one empty field and "a," has two. An empty separator is a
+precondition failure.
+
+```semaprax
+fn field_count(value: borrow str, separator: borrow str) -> i64
+    requires str_len_bytes(separator) > 0
+```
+
+### `std.text.ops.field`
+
+The field at zero-based `index`, without its separators. An index outside
+0..field_count is a precondition failure. Each call scans from the start;
+use `split` to visit every field.
+
+```semaprax
+fn field(value: borrow str, separator: borrow str, index: i64) -> string
+    requires str_len_bytes(separator) > 0
+    requires index >= 0 && index < field_count(value, separator)
+```
+
+### `std.text.ops.split`
+
+Every field in order, at most 8,192 of them (the vector capacity). A text
+with more fields, or an empty separator, is a precondition failure.
+
+```semaprax
+fn split(value: borrow str, separator: borrow str) -> Vec<string>
+    requires str_len_bytes(separator) > 0
+    requires field_count(value, separator) <= 8192
+```
+
+### `std.text.ops.join`
+
+The parts with `separator` between neighbours. No parts give "".
+
+```semaprax
+fn join(parts: borrow Vec<string>, separator: borrow str) -> string
 ```
 
 ## `std.time`

@@ -77,6 +77,11 @@ pub(in crate::source_verify) fn verify_selected_capacity_with_cells(
                 types,
                 ordinary: &ordinary,
                 enclosing_class: enclosing_class.map(|declaration| declaration.name.as_str()),
+                hidden_unread: crate::ast::expression_statement::hidden_names_are_unread(
+                    std::iter::once(function.body())
+                        .chain(function.requires())
+                        .chain(function.ensures()),
+                ),
                 fused: selected,
             };
             let mut slots = Vec::new();

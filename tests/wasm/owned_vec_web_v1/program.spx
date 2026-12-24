@@ -1,0 +1,55 @@
+module web.vec;
+
+@id("web.vec.row")
+record Row {
+    @id("web.vec.row.name")
+    name: string,
+    @id("web.vec.row.rank")
+    rank: i64,
+}
+
+@id("web.vec.names")
+fn names(size: usize) -> Vec<string>
+{
+    let mut out = vec_with_capacity<string>(size);
+    out = vec_push<string>(out, "pear");
+    out = vec_push<string>(out, "é世界");
+    out = vec_push<string>(out, "");
+    out = vec_push<string>(out, "apple");
+    out
+}
+
+@id("web.vec.strings")
+fn strings() -> i64
+{
+    let mut parts = names(4usize);
+    parts = vec_reserve_owned<string>(parts, 3usize);
+    let room = i64_from_usize(vec_capacity<string>(parts));
+    parts = vec_replace<string>(parts, 1usize, "fig");
+    parts = vec_sort_owned<string>(parts);
+    let last = vec_clone_at<string>(parts, 3usize);
+    let shown = string_len(last) * 10 + str_len_bytes(vec_str_at(parts, 1usize));
+    let mut total = 0;
+    for own part in vec_into_iter<string>(parts) {
+        total = total * 10 + string_len(part);
+        0
+    }
+    room * 1000000 + shown * 10000 + total
+}
+
+@id("web.vec.rows")
+fn rows() -> i64
+{
+    let mut held = vec_with_capacity<Row>(2usize);
+    held = vec_push<Row>(held, Row { name: "b", rank: 2 });
+    held = vec_push<Row>(held, Row { name: "aa", rank: -1 });
+    held = vec_sort_owned<Row>(held);
+    let first = vec_clone_at<Row>(held, 0usize);
+    first.rank + string_len(first.name)
+}
+
+@id("web.vec.main")
+fn main() -> i64
+{
+    strings() + rows()
+}

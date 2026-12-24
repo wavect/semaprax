@@ -3,7 +3,7 @@
 
 use super::binding::{Availability, Binding, CheckedValue};
 use super::iterative::check_expr_with_signature_cell;
-use super::type_table::TypeTable;
+use super::type_table::{effective_record_fields, TypeTable};
 use crate::ast::program_source::ProgramSource;
 use crate::ast::{Expr, ExprKind, Function, ParamMode, Span, Type};
 use crate::diagnostic::Diagnostic;
@@ -24,6 +24,9 @@ pub(super) fn reject_native_unit_value(
         ));
     }
 }
+
+/// `if let` is a `match`, so the help names the plain `if` that builds the value.
+pub(super) const AGGREGATE_MATCH_RESULT_HELP: &str = "an arm of `match` or `if let` yields a scalar, a `string`, or a Copy record or variant; take the scalars out of the arms first, `let ok = match o { Some(_) => true, None => false, };` and `let n = match o { Some(n) => n, None => 0, };`, then build the value with a plain `if ok { Ok(n) } else { Err(\"bad\") }`";
 
 pub(super) fn reject_aggregate_match_result(
     program: &dyn ProgramSource,
@@ -54,9 +57,7 @@ pub(super) fn reject_aggregate_match_result(
                 "aggregate-valued match arms are outside the executable match profile",
                 expression.span,
             )
-            .with_help(
-                "build the aggregate with `if`, or make the match arms extract scalar values",
-            ),
+            .with_help(AGGREGATE_MATCH_RESULT_HELP),
         );
     }
 }
@@ -64,6 +65,68 @@ pub(super) fn reject_aggregate_match_result(
 /// Owned String Loops v2: a `match` inside a loop condition or body admits a
 /// Copy scalar scrutinee or a variant whose every payload is a Copy scalar.
 /// HIR validation re-checks the same rule on resolved types.
+/// A mutable traversal source is admitted for `for item in values` over a
+/// `Vec` that the body never assigns. Views and `for borrow` rows freeze their
+/// owner through the binding itself and keep requiring an immutable one.
+pub(super) fn mutable_traversal_refusal(
+    program: &dyn ProgramSource,
+    binding: &Binding,
+    source: &str,
+    values: &Expr,
+    body: &Expr,
+) -> Option<Diagnostic> {
+    if !binding.mutable {
+        return None;
+    }
+    let vector = matches!(&binding.ty, Type::Named { name, .. } if name == "Vec");
+    if !vector {
+        return Some(
+            error(
+                program,
+                "SPX-T284",
+                "for traversal source must be an immutable Vec binding",
+                values.span,
+            )
+            .with_help(super::hints::IMMUTABLE_TRAVERSAL_HELP),
+        );
+    }
+    crate::loop_calls::body_assigns(body, source).then(|| {
+        error(
+            program,
+            "SPX-T284",
+            format!("for traversal source `{source}` is assigned in the loop body"),
+            values.span,
+        )
+        .with_help(super::hints::traversal_source_changed(source))
+    })
+}
+
+/// `base with { … }` repeats in a loop only for a flat Copy record: an owned
+/// base would move its unchanged leaves on every iteration.
+pub(super) fn reject_loop_record_update(
+    program: &dyn ProgramSource,
+    types: &TypeTable<'_>,
+    expression: &Expr,
+    base: &CheckedValue,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Option<()> {
+    if effective_record_fields(types, &base.ty).is_none()
+        || super::declared_type::copy_record_collection::reassignable(types, &base.ty)
+    {
+        return Some(());
+    }
+    diagnostics.push(error(
+        program,
+        "SPX-T252",
+        format!(
+            "record update in a loop body needs a record whose every field is a Copy scalar; this one updates `{}`",
+            base.ty
+        ),
+        expression.span,
+    ));
+    None
+}
+
 pub(super) fn reject_loop_match_scrutinee(
     program: &dyn ProgramSource,
     types: &TypeTable<'_>,
@@ -428,5 +491,31 @@ pub(crate) fn is_scalar_source_type(ty: &Type) -> bool {
             | Type::F32
             | Type::F64
             | Type::Bool
+    )
+}
+
+/// A call of a native import whose arguments do not fit its signature. A
+/// selected import takes that signature from the Rust API index, so without one
+/// there is none to fit.
+pub(super) fn native_signature(
+    program: &dyn ProgramSource,
+    import: &crate::ast::ImportDeclaration,
+    span: Span,
+) -> Diagnostic {
+    if import.index_selected && import.selected_index_digest.is_none() {
+        let name = &import.name;
+        return error(
+            program,
+            "SPX-B107",
+            format!("the authenticated Rust API index of `import rust selected fn {name}` is missing, so its signature is unknown"),
+            span,
+        )
+        .with_help("plain `check`, `run` and `build` read no Rust API index; the indexed Project SDK of `semaprax-native-rust-interop` supplies it, as in `cargo run --locked --manifest-path examples/ri13-m1-regex-url/prepare/Cargo.toml`");
+    }
+    error(
+        program,
+        "SPX-B107",
+        "Native Rust Interop declaration set is unsupported: scalar value signature required",
+        span,
     )
 }

@@ -36,7 +36,7 @@ pub(crate) fn graph_schema_from_parts_and_instances_with_renewal_authority(
     f: &(impl crate::hir::items::ItemSource<ResolvedFunction> + ?Sized),
     x: &(impl crate::hir::items::ItemSource<hir::ResolvedFunctionTemplate> + ?Sized),
     n: &[hir::ResolvedFunctionInstance],
-    renewal_authority: Option<&dyn Fn(&ResolvedFunction) -> bool>,
+    renewal_authority: Option<&dyn super::RetainedAuthority>,
 ) -> Result<&'static str, Diagnostic> {
     let prior = match renewal_authority {
         None => super::filesystem_outcome::graph_schema_from_parts_and_instances(i, t, f, x, n),

@@ -15,6 +15,7 @@ fn program() -> ResolvedProgram {
             path: Some("funded-arrays.spx".to_owned()),
             span: Some(crate::ast::Span { start: 31, end: 167, line: 1, column: 32 }),
             help: Some("a module without `fn main() -> i64` is a library module: check it through the project that owns it with `semaprax check <project-dir>`, or add `main` to run this file alone".to_owned()),
+            related: None,
         }]
     );
     // Preserve the complete original function and give it an executable caller.

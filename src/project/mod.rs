@@ -9,18 +9,15 @@ mod admission;
 mod agent_contract_facts;
 pub(crate) mod agent_linked;
 mod agent_lowering;
+mod application_starter;
 mod authority;
 mod bounded_json;
 mod build;
 mod candidate;
-pub use candidate::apply_protected_law_publication;
-pub use candidate::{
-    apply_strict_law_publication, prepare_strict_law_publication, StrictCandidateLawInputs,
-    StrictLawPublication, STRICT_CANDIDATE_LAW_SCHEMA, STRICT_LAW_PUBLICATION_SCHEMA,
-};
-mod application_starter;
 mod canonical_sources;
 mod canonical_workspace_revision;
+mod checked_modules;
+mod contract_lock;
 mod contracts_and_tests_facts;
 mod create;
 pub use application_starter::{
@@ -71,6 +68,7 @@ mod image_targets;
 pub(crate) mod incremental;
 pub(crate) mod indexed_rust;
 pub use indexed_rust::{with_authenticated_indexed_rust_project, ProjectIndexedRustImport};
+mod declared_tests;
 mod interface_artifact_facts;
 mod manifest;
 mod native_publication;
@@ -153,9 +151,12 @@ use authority::{authentication, DeclaredPathSelection, HeldDirectory, HeldFile};
 #[cfg(all(test, windows))]
 use authority::{declared_absolute_path, has_declared_alias_component};
 pub use candidate::{
-    apply_approved_owned_workflow_publication, prepare_approved_owned_workflow_publication,
-    require_owned_targets_unchanged, reselect_owned_workflow, OwnedWorkflowApproval,
-    OwnedWorkflowCandidate, MAX_OWNED_WORKFLOW_APPROVAL_BYTES, OWNED_WORKFLOW_APPROVAL_SCHEMA,
+    apply_approved_owned_workflow_publication, apply_protected_law_publication,
+    apply_strict_law_publication, prepare_approved_owned_workflow_publication,
+    prepare_strict_law_publication, require_owned_targets_unchanged, reselect_owned_workflow,
+    OwnedWorkflowApproval, OwnedWorkflowCandidate, StrictCandidateLawInputs, StrictLawPublication,
+    MAX_OWNED_WORKFLOW_APPROVAL_BYTES, OWNED_WORKFLOW_APPROVAL_SCHEMA, STRICT_CANDIDATE_LAW_SCHEMA,
+    STRICT_LAW_PUBLICATION_SCHEMA,
 };
 pub use candidate::{
     apply_candidate_git_publication, apply_candidate_publication, prepare_candidate_publication,
@@ -358,6 +359,11 @@ pub use canonical_workspace_revision::{
     MAX_SEMANTIC_WORKSPACE_AGENT_DEFINITION_INPUT_BYTES, MAX_SEMANTIC_WORKSPACE_REVISION_BYTES,
     SEMANTIC_WORKSPACE_REVISION_COMPATIBILITY, SEMANTIC_WORKSPACE_REVISION_SCHEMA,
 };
+pub use checked_modules::{operation_effects, CheckedModule, CheckedModules};
+pub use contract_lock::{
+    compare_contract_lock, render_contract_lock, ContractLock, ContractLockComparison,
+    CONTRACT_LOCK_FILE, CONTRACT_LOCK_SCHEMA, MAX_CONTRACT_LOCK_BYTES,
+};
 pub use contracts_and_tests_facts::{
     ContractSourceFact, ContractsAndTestsFacts, DeclaredFunctionContractFacts, DeclaredTestFact,
     CONTRACTS_AND_TESTS_FACTS_SCHEMA, MAX_CONTRACTS_AND_TESTS_FACTS_BYTES,
@@ -374,9 +380,12 @@ pub use exact_program_context::{
     MAX_EXACT_PROGRAM_CONTEXT_V2_BYTES,
 };
 pub use execution::{
-    verify_execution_envelope, ProjectContractArgument, ProjectContractFailure, ProjectExecution,
-    ProjectExecutionOptions, ProjectExecutionOutcome, ProjectExecutionRole, ProjectTestCase,
-    SkippedTestCase, PROJECT_EXECUTION_SCHEMA, TEST_CASE_PREFIX,
+    verify_execution_envelope, AffectedTests, ProjectContractArgument, ProjectContractFailure,
+    ProjectContractVerdict, ProjectExecution, ProjectExecutionOptions, ProjectExecutionOutcome,
+    ProjectExecutionRole, ProjectLockStatus, ProjectProvedClauses, ProjectRuntimeFault,
+    ProjectTestCase, ProjectTestComparison, ProjectTestDecision, SkippedTestCase,
+    DEFAULT_COVERAGE_BYTES, PROJECT_CONTRACT_VERDICT_SCHEMA, PROJECT_EXECUTION_SCHEMA,
+    TEST_CASE_PREFIX,
 };
 pub use flat_owned_record::{
     derive_flat_owned_record_api_descriptor, render_flat_owned_record_c_header,
@@ -435,9 +444,9 @@ pub use interface_artifact_facts::{
 };
 use manifest::{capacity, grammar};
 pub use manifest::{
-    ManifestLayout, PackageDependency, PackageDependencySource, ProjectManifest, RustDependency,
-    MAX_DEPENDENCIES, MAX_DEPENDENCY_SOURCES, MAX_MANIFEST_BYTES, MAX_MODULE_BYTES, MAX_NAME_BYTES,
-    MAX_PATH_BYTES, MAX_RUST_DEPENDENCIES, MAX_SOURCES, MAX_STABLE_ID_BYTES,
+    DependencyPolicy, ManifestLayout, PackageDependency, PackageDependencySource, ProjectManifest,
+    RustDependency, MAX_DEPENDENCIES, MAX_DEPENDENCY_SOURCES, MAX_MANIFEST_BYTES, MAX_MODULE_BYTES,
+    MAX_NAME_BYTES, MAX_PATH_BYTES, MAX_RUST_DEPENDENCIES, MAX_SOURCES, MAX_STABLE_ID_BYTES,
     MAX_TOTAL_SOURCE_BYTES, MAX_VERSION_BYTES, MAX_WEB_EXPORTS, PACKAGE_MANIFEST_RESERVED_TABLES,
     PACKAGE_MANIFEST_SCHEMA, PACKAGE_MANIFEST_SCHEMA_V2, PACKAGE_MANIFEST_TABLES,
     PACKAGE_RESERVED_KEYS, PACKAGE_TARGET_NATIVE64, PACKAGE_TARGET_WASM32, PROJECT_SCHEMA,
@@ -643,7 +652,8 @@ pub use scaffold::{
     PROJECT_SCAFFOLD_LIBRARY_FILE_COUNT, PROJECT_SCAFFOLD_LIBRARY_INVENTORY,
     PROJECT_SCAFFOLD_SCHEMA, PROJECT_SCAFFOLD_SCHEMA_V3, PROJECT_SCAFFOLD_SCHEMA_V4,
     PROJECT_SCAFFOLD_SCHEMA_V5, PROJECT_SCAFFOLD_SCHEMA_V6, PROJECT_SCAFFOLD_SCHEMA_V7,
-    PROJECT_SCAFFOLD_SCHEMA_V8, PROJECT_SCAFFOLD_SOURCE_COMMAND_FILE_TEXT_FILE_COUNT,
+    PROJECT_SCAFFOLD_SCHEMA_V8, PROJECT_SCAFFOLD_SCHEMA_V9,
+    PROJECT_SCAFFOLD_SOURCE_COMMAND_FILE_TEXT_FILE_COUNT,
     PROJECT_SCAFFOLD_SOURCE_COMMAND_FILE_TEXT_INVENTORY,
     PROJECT_SCAFFOLD_STDIN_STREAM_COLLECTION_RECORD_FILE_COUNT,
     PROJECT_SCAFFOLD_STDIN_STREAM_COLLECTION_RECORD_INVENTORY,

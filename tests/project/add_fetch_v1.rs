@@ -53,7 +53,10 @@ fn cli_display_path(path: &Path) -> String {
 fn add_appends_sorted_rows_canonically_and_rejects_without_writing() {
     let fixture = fixture("add", MANIFEST);
     let root = &fixture.root;
-    let first = cli(root, &["add", ".", "examples.meaning", "^1.0.0"]);
+    let first = cli(
+        root,
+        &["add", ".", "examples.meaning", "^1.0.0", "--external"],
+    );
     assert!(first.status.success(), "{}", text(&first.stderr));
     assert_eq!(
         text(&first.stdout),
@@ -72,7 +75,13 @@ fn add_appends_sorted_rows_canonically_and_rejects_without_writing() {
     // A second row is byte-sorted before the first; the manifest path form works too.
     let second = cli(
         root,
-        &["add", "semaprax.toml", "examples.calculator", "=2.0.0"],
+        &[
+            "add",
+            "semaprax.toml",
+            "examples.calculator",
+            "=2.0.0",
+            "--external",
+        ],
     );
     assert!(second.status.success(), "{}", text(&second.stderr));
     let after_second = manifest_text(root);
@@ -116,6 +125,56 @@ fn add_appends_sorted_rows_canonically_and_rejects_without_writing() {
         assert_eq!(output.status.code(), Some(2), "{arguments:?}");
         assert!(output.stdout.is_empty());
     }
+}
+
+/// Issue #2920: `add` must not write a row the next `check` refuses.
+#[test]
+fn add_refuses_what_check_could_not_resolve() {
+    let fixture = fixture("add-unknown", MANIFEST);
+    let root = &fixture.root;
+    for (arguments, hint) in [
+        (
+            &["add", ".", "leftpad", "^0.1.0"][..],
+            "lists the bundled packages",
+        ),
+        (
+            &["add", ".", "std.text.ops", "^9.9.9"][..],
+            "the available version is 0.1.0",
+        ),
+        (
+            &["add", ".", "std.text.ops", "^9.9.9", "--external"][..],
+            "the available version is 0.1.0",
+        ),
+        (
+            &["add", ".", "std.txt", "^0.1.0"][..],
+            "did you mean `std.text`",
+        ),
+        (
+            &["add", ".", "std.txt", "^0.1.0", "--external"][..],
+            "did you mean `std.text`",
+        ),
+    ] {
+        let rejected = cli(root, arguments);
+        assert_eq!(rejected.status.code(), Some(1), "{arguments:?}");
+        assert!(rejected.stdout.is_empty(), "{arguments:?}");
+        let stderr = text(&rejected.stderr);
+        assert!(
+            stderr.contains("SPX-J121") && stderr.contains(hint),
+            "{arguments:?}: {stderr}"
+        );
+        assert_eq!(manifest_text(root), MANIFEST, "{arguments:?}");
+    }
+    let bundled = cli(root, &["add", ".", "std.text.ops", "^0.1.0"]);
+    assert!(bundled.status.success(), "{}", text(&bundled.stderr));
+
+    // An ordinary package already supplied by `[dependency-sources]` needs no flag.
+    let listed = format!(
+        "{}\n[dependency-sources]\nexamples.meaning = \"vendor/meaning.json\"\n",
+        manifest_text(root)
+    );
+    std::fs::write(root.join("semaprax.toml"), listed).unwrap();
+    let ordinary = cli(root, &["add", ".", "examples.meaning", "^1.0.0"]);
+    assert!(ordinary.status.success(), "{}", text(&ordinary.stderr));
 }
 
 #[test]

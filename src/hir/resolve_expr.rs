@@ -324,9 +324,11 @@ impl Resolver<'_, '_> {
                                 bindings,
                                 path,
                             )?);
-                        } else if let Some(op) = crate::string_ops::by_name(name).filter(|_| {
-                            crate::map_ops::by_generic_name(name, type_arguments).is_none()
-                        }) {
+                        } else if let Some(op) = crate::string_ops::by_call(name, args.len())
+                            .filter(|_| {
+                                crate::map_ops::by_generic_name(name, type_arguments).is_none()
+                            })
+                        {
                             if !type_arguments.is_empty() {
                                 return Err(self.error(
                                     "SPX-H006",
@@ -483,8 +485,8 @@ impl Resolver<'_, '_> {
                                     )
                                 })?;
                             let target = self
-                                .source_functions()
-                                .find(|function| function.payload().stable_id == template.as_str())
+                                .source_functions_with_id(template.as_str())
+                                .next()
                                 .ok_or_else(|| {
                                     self.error(
                                         "SPX-H003",
@@ -620,13 +622,12 @@ impl Resolver<'_, '_> {
                                 )
                             })?;
                         let template_record = matches!(function, FunctionExecutionId::Monomorphic(owner)
-                        if self.source_functions().any(|candidate|
-                            candidate.payload().stable_id == owner.as_str() && !candidate.payload().type_parameters.is_empty())
+                        if self.source_functions_with_id(owner.as_str()).any(|candidate| !candidate.payload().type_parameters.is_empty())
                         && super::type_reachability::is_nested_owned_byte_record_template(
                             &self.declarations,
                             &ResolvedType::Nominal { declaration: record.clone(), arguments: arguments.clone() },
                             owner,
-                            self.source_functions().find(|candidate| candidate.payload().stable_id == owner.as_str()).map_or(0, |candidate| candidate.payload().type_parameters.len()),
+                            self.source_functions_with_id(owner.as_str()).next().map_or(0, |candidate| candidate.payload().type_parameters.len()),
                         ));
                         if arguments.len() != parameters.len()
                             || (!template_record
@@ -1302,7 +1303,12 @@ impl Resolver<'_, '_> {
                             | BinaryOp::Mul
                             | BinaryOp::Div
                             | BinaryOp::Rem,
-                            ResolvedType::I32 | ResolvedType::U8 | ResolvedType::Usize,
+                            // A value of a type parameter keeps its type: an
+                            // instance substitutes it like every other `T`.
+                            ResolvedType::I32
+                            | ResolvedType::U8
+                            | ResolvedType::Usize
+                            | ResolvedType::TypeParameter { .. },
                         ) => left.ty.clone(),
                         (
                             BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div,
@@ -1457,15 +1463,17 @@ impl Resolver<'_, '_> {
                             Statement::While {
                                 condition, body, ..
                             } => {
-                                self.reject_while_disallowed_in_scope(
+                                self.reject_loop_disallowed(
                                     condition,
                                     Some(function),
                                     byte_ancestry.entry(),
+                                    Some(&scope),
                                 )?;
-                                self.reject_while_disallowed_in_scope(
+                                self.reject_loop_disallowed(
                                     body,
                                     Some(function),
                                     byte_ancestry.entry(),
+                                    Some(&scope),
                                 )?;
                                 frames.push(Frame::BlockWhileCondition {
                                     span,

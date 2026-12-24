@@ -16,7 +16,7 @@ sys.path.insert(0, str(HERE.parent / "verification_audit"))
 import check as audit  # noqa: E402
 
 require = search.require
-GUIDE = "sha256:aae7f925e723d64913b34d065123c22ba9543353faa239616551c5b823b9daf5"
+GUIDE = "sha256:eb4de65ca15f0a320fae08667db1280e627f84d6f813e6ebc1907a9b2364e991"
 # Fence ordinal, exact UTF-8 bytes and expected i64 computed independently.
 CASES = {
     "hello": (
@@ -25,12 +25,12 @@ CASES = {
         42,
     ),
     "convert": (
-        1,
+        2,
         "e2374f5111946d54bc7956aa9940f855b31626dd108075aa45446735bbeadfed",
         10 * 10 // 4,
     ),
     "recursion": (
-        3,
+        1,
         "ae069fb5138e8ee40bca786a9347e55ad07cb06b03c0ab6e3cee42b938328764",
         sum(range(11)),
     ),
@@ -45,29 +45,19 @@ CASES = {
         "fd07713b2d1aa04b3cd66d66a1b9acb52bd7db070ecf934d430fc60bccbee6ce",
         len("é\0".encode()),
     ),
-    "buffer": (
-        10,
-        "de311b3ca0cac7f5a9abe4fc1df074881d8091a5f2fd5d9485a1bab6227a76b1",
-        0,
-    ),
     "buffer_loop": (
-        11,
+        10,
         "a6a37a54ade69afbaadbc36f30904f2a49e2d49dfd7896ebee4c00490856b56b",
         0,
     ),
     "tally": (
-        15,
+        12,
         "1cee189f975622ef906d7315d915526990b6e1316c8d63669bae68b5dedc0968",
         "b a c a".split().count("a"),
     ),
-    "constructor": (
-        16,
-        "0b09c766cad0b9c45fd3474c82294190300b1e44e4df5c20eb80d8105b158696",
-        42,
-    ),
     "vec": (
-        17,
-        "2068f60ba2d5c82e0abbdbf1ef56dab6b5cb3604527d9b5c05d7120594f9d287",
+        13,
+        "ed0fcde7dc98aefeed7867aefd03c006bd3c07cde6a9e431e5822df50fecc014",
         sum((10, 32)),
     ),
 }

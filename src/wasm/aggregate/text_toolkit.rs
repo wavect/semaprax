@@ -35,6 +35,7 @@ pub(in crate::wasm) fn selected_functions<'a>(
                 found.insert(index);
             }
             byte_get |= callee.as_str() == crate::byte_ops::GET_ID
+                || callee.as_str() == crate::str_ops::CHAR_AT_ID
                 || callee.as_str() == StringOp::FileReadText.id();
         }
         crate::hir::push_resolved_expression_children_in_authored_order(expr, &mut pending);
@@ -120,6 +121,23 @@ pub(in crate::wasm) fn import_name(operation: StringOp) -> &'static str {
 }
 
 impl Emitter<'_> {
+    /// The named `str` view behind an operand that is read in place. Its carrier
+    /// addresses the same bytes, and every host text reader accepts any carrier.
+    pub(super) fn emit_view_operand(
+        &mut self,
+        argument: &ResolvedExpr,
+    ) -> Result<Option<Value>, Diagnostic> {
+        if !self.string_condition_reads.contains(&argument.id) {
+            return Ok(None);
+        }
+        let Some(view) = crate::string_ops::conditions::view_source(argument) else {
+            return Ok(None);
+        };
+        let value = self.emit_expr(view)?;
+        require_type(value_type(&value), &ResolvedType::Str, "text view operand")?;
+        Ok(Some(value))
+    }
+
     pub(super) fn emit_checked_text_operation(
         &mut self,
         expression: &ResolvedExpr,
@@ -136,8 +154,14 @@ impl Emitter<'_> {
         )?;
         let mut values = Vec::new();
         for (argument, ty) in args.iter().zip(operation.param_types()) {
-            let value = self.emit_expr(argument)?;
-            require_type(value_type(&value), ty, "checked text argument")?;
+            let value = match self.emit_view_operand(argument)? {
+                Some(view) => view,
+                None => {
+                    let value = self.emit_expr(argument)?;
+                    require_type(value_type(&value), ty, "checked text argument")?;
+                    value
+                }
+            };
             if *ty == ResolvedType::SliceU8 {
                 self.validate_byte_slice(&value);
             }
@@ -252,7 +276,7 @@ impl Emitter<'_> {
             self.output.push(0x21);
             write_u32(self.output, local);
             if self.standalone_strings && expression.ty == ResolvedType::String {
-                self.string_capacity_guard(local)?;
+                self.string_capacity_guard(local, &expression.id)?;
             }
             Ok(Value::Scalar {
                 local,

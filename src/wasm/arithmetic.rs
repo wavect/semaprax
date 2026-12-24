@@ -38,7 +38,7 @@ pub(super) fn needs_i32_wide_scratch(expression: &ResolvedExpr) -> bool {
             | ResolvedExprKind::RowLoan { args, .. } => pending.extend(args.iter()),
             ResolvedExprKind::Call { callee, args, .. } => {
                 if crate::string_ops::by_id(callee.as_str())
-                    .is_some_and(|op| op.is_integer_conversion())
+                    .is_some_and(|op| op.needs_wasm_scratch())
                 {
                     return true;
                 }

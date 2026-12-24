@@ -53,8 +53,35 @@ The CLI adapters are:
 
 ```text
 semaprax skills get <agent|language|graph|stdlib|packages|effects>
+semaprax skills get language --text
+semaprax skills install [<dir>]
 semaprax query --capabilities
 ```
+
+`skills install` writes the short language skill into an existing project
+(`.` when no directory is given):
+
+- `.claude/skills/semaprax/SKILL.md` is created with the skill between the
+  lines `<!-- semaprax:skills:start -->` and `<!-- semaprax:skills:end -->`.
+- `AGENTS.md` gets a short section between the same two lines. A guide the
+  project already has keeps its text; the section is added at its end.
+
+A later run replaces only the text between the markers and prints one line for
+each file: `created`, `updated` or `unchanged`. It refuses, with status 1 and
+before writing anything, a skill file without the markers, markers that are
+missing, repeated or reversed, a link, and text that is not UTF-8.
+Each file is written beside its target and renamed over it. A target that
+changed after it was read is refused and left as it is. The refusals are plain
+messages, like the other `skills` usage errors.
+
+`--text` is admitted for `language` alone and prints the short Markdown skill
+[`skills/semaprax/SKILL.md`](../skills/semaprax/SKILL.md) instead of the JSON
+envelope. That file and [`llms.txt`](../llms.txt) (copied to
+[`handbook/llms.txt`](../handbook/llms.txt) for the documentation site) are
+generated from `help language` output; `tests/documentation.rs` fails when they
+drift and compiles the skill's examples. Regenerate them with
+`cargo test --locked -p semaprax --test documentation -- --ignored
+regenerate_agent_entry_files`.
 
 Each successful CLI command writes the exact bytes returned by the
 corresponding library constructor. The grammar accepts no skill aliases,

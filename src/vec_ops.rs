@@ -10,6 +10,7 @@ use crate::hir::{
 mod by_id_metered;
 pub(crate) mod field_unique;
 pub(crate) mod field_update;
+pub(crate) mod nested;
 mod sort;
 pub(crate) mod sort_keys;
 pub(crate) mod string_slot;
@@ -73,9 +74,11 @@ pub(crate) enum VecOp {
     StrAt,
     UniqueBy,
     UpdateField,
+    Cell,
+    RowLen,
 }
 
-pub(crate) const ALL: [VecOp; 17] = [
+pub(crate) const ALL: [VecOp; 19] = [
     VecOp::WithCapacity,
     VecOp::Push,
     VecOp::Len,
@@ -93,6 +96,8 @@ pub(crate) const ALL: [VecOp; 17] = [
     VecOp::StrAt,
     VecOp::UniqueBy,
     VecOp::UpdateField,
+    VecOp::Cell,
+    VecOp::RowLen,
 ];
 
 /// Runtime operands after literal selectors have been encoded in the callee.
@@ -116,7 +121,21 @@ impl VecOp {
                 | Self::SortOwned
                 | Self::StrAt
                 | Self::UpdateField
+                | Self::Cell
+                | Self::RowLen
         )
+    }
+
+    /// Whether an owned-leaf operation applies to an element that is itself a
+    /// vector row (`row == true`) or to every other owned leaf.
+    pub(crate) const fn admits_row(self, row: bool) -> bool {
+        match self {
+            Self::Cell | Self::RowLen => row,
+            Self::SortOwned | Self::SortBy | Self::UniqueBy | Self::UpdateField | Self::StrAt => {
+                !row
+            }
+            _ => true,
+        }
     }
     pub(crate) const fn admits_owned_leaf(self) -> bool {
         matches!(
@@ -168,6 +187,8 @@ impl VecOp {
                 | Self::Capacity
                 | Self::Get
                 | Self::StrAt
+                | Self::Cell
+                | Self::RowLen
                 | Self::Set
                 | Self::Clear
                 | Self::Sort
@@ -207,6 +228,8 @@ impl VecOp {
             Self::StrAt => string_slot::NAME,
             Self::UniqueBy => field_unique::NAME,
             Self::UpdateField => field_update::NAME,
+            Self::Cell => nested::CELL_NAME,
+            Self::RowLen => nested::ROW_LEN_NAME,
         }
     }
     pub(crate) const fn id(self) -> &'static str {
@@ -228,6 +251,8 @@ impl VecOp {
             Self::StrAt => string_slot::ID,
             Self::UniqueBy => field_unique::PREFIX,
             Self::UpdateField => field_update::PREFIX,
+            Self::Cell => nested::CELL_ID,
+            Self::RowLen => nested::ROW_LEN_ID,
         }
     }
     const fn operands(self) -> &'static [Operand] {
@@ -242,9 +267,13 @@ impl VecOp {
             | Self::Sort
             | Self::SortOwned
             | Self::SortBy => &[Vector],
-            Self::Get | Self::CloneAt | Self::StrAt | Self::ReserveExact | Self::ReserveOwned => {
-                &[Vector, Size]
-            }
+            Self::Get
+            | Self::CloneAt
+            | Self::StrAt
+            | Self::RowLen
+            | Self::ReserveExact
+            | Self::ReserveOwned => &[Vector, Size],
+            Self::Cell => &[Vector, Size, Size],
             Self::Set | Self::Replace => &[Vector, Size, Element],
             Self::UpdateField => &[Vector, Size, FieldValue],
         }
@@ -310,7 +339,8 @@ impl VecOp {
             | Self::ReserveOwned
             | Self::SortOwned
             | Self::SortBy => resolved_vec(element.clone()),
-            Self::Len | Self::Capacity => ResolvedType::Usize,
+            Self::Len | Self::Capacity | Self::RowLen => ResolvedType::Usize,
+            Self::Cell => nested::resolved_cell(element),
             Self::Get | Self::CloneAt => element.clone(),
             Self::StrAt => ResolvedType::Str,
             Self::UniqueBy => ResolvedType::Bool,
@@ -329,7 +359,8 @@ impl VecOp {
             | Self::ReserveOwned
             | Self::SortOwned
             | Self::SortBy => ast_vec(element.clone()),
-            Self::Len | Self::Capacity => Type::Usize,
+            Self::Len | Self::Capacity | Self::RowLen => Type::Usize,
+            Self::Cell => nested::ast_cell(element),
             Self::Get | Self::CloneAt => element.clone(),
             Self::StrAt => Type::Str,
             Self::UniqueBy => Type::Bool,
@@ -380,6 +411,8 @@ pub(crate) fn by_name(name: &str) -> Option<VecOp> {
         string_slot::NAME => Some(VecOp::StrAt),
         field_unique::NAME => Some(VecOp::UniqueBy),
         field_update::NAME => Some(VecOp::UpdateField),
+        nested::CELL_NAME => Some(VecOp::Cell),
+        nested::ROW_LEN_NAME => Some(VecOp::RowLen),
         _ => None,
     }
 }
@@ -408,6 +441,8 @@ pub(crate) fn by_id(id: &str) -> Option<VecOp> {
         REPLACE_ID => Some(VecOp::Replace),
         RESERVE_OWNED_ID => Some(VecOp::ReserveOwned),
         SORT_OWNED_ID => Some(VecOp::SortOwned),
+        nested::CELL_ID => Some(VecOp::Cell),
+        nested::ROW_LEN_ID => Some(VecOp::RowLen),
         _ => None,
     }
 }

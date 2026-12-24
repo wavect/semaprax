@@ -79,9 +79,12 @@
 //!
 //! A value the target type cannot hold selects the checked
 //! `semaprax.convert.v1` status: code 1 for out of range, code 2 for NaN.
+//!
+//! Numeric Functions v1 (`docs/NUMERIC-FUNCTIONS-V1.md`) lives in [`numeric`].
 
 mod concat_funded;
 pub(crate) mod conditions;
+pub(crate) mod numeric;
 pub(crate) use concat_funded::same_owner_concat_operands_funded;
 pub(crate) mod take;
 
@@ -210,9 +213,15 @@ pub(crate) const TEXT_NOT_CHAR_BOUNDARY_CODE: u32 = 2;
 pub(crate) const TEXT_INVALID_UTF8_CODE: u32 = 3;
 /// The effect `file_read_text` requires.
 pub(crate) const FILE_READ_TEXT_EFFECT: &str = "fs.read";
-/// The bounded file size `file_read_text` admits, equal to the Filesystem
-/// I/O per-file maximum.
-pub(crate) const MAX_FILE_TEXT_BYTES: u64 = 65_536;
+/// The bounded file size `file_read_text` admits.
+pub(crate) const MAX_FILE_TEXT_BYTES: u64 = crate::filesystem_provider::MAX_TEXT_FILE_BYTES as u64;
+/// The longest text a join builds, on every engine. Only joins make a text
+/// longer than its input, so no other operation tests it.
+pub(crate) const MAX_TEXT_BYTES: u64 = 16_777_216;
+/// The status of a `string_concat` over that bound. A literal format over it
+/// ends with its own failure status.
+pub(crate) const TEXT_LIMIT_STATUS_DOMAIN: &str = "semaprax.runtime.v1";
+pub(crate) const TEXT_LIMIT_CODE: u32 = 3;
 
 /// One admitted string operation intrinsic.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -293,6 +302,38 @@ pub(crate) enum StringOp {
     CharFromU8,
     /// Checked conversion to a Unicode scalar, excluding surrogate code points.
     CharFromI64,
+    /// Bitwise conjunction.
+    I64BitAnd,
+    /// Bitwise disjunction.
+    I64BitOr,
+    /// Bitwise exclusive or.
+    I64BitXor,
+    /// Bitwise complement.
+    I64BitNot,
+    /// Checked left shift that discards high bits.
+    I64Shl,
+    /// Checked arithmetic right shift.
+    I64Shr,
+    /// Checked logical right shift.
+    I64Ushr,
+    /// Correctly rounded square root.
+    F64Sqrt,
+    /// Largest integral value not above the operand.
+    F64Floor,
+    /// Smallest integral value not below the operand.
+    F64Ceil,
+    /// Integral value toward zero.
+    F64Trunc,
+    /// Magnitude with the sign bit cleared.
+    F64Abs,
+    /// The smaller operand.
+    I64Min,
+    /// The larger operand.
+    I64Max,
+    /// Checked magnitude; the minimum value has none.
+    I64Abs,
+    /// The Unicode scalar value of a `char`; it cannot fail.
+    I64FromChar,
 }
 
 impl StringOp {
@@ -388,6 +429,22 @@ impl StringOp {
             StringOp::CharFromU8 => CHAR_FROM_U8_NAME,
             StringOp::CharFromI64 => CHAR_FROM_I64_NAME,
             StringOp::I64FromUsize => I64_FROM_USIZE_NAME,
+            StringOp::I64BitAnd => "i64_bit_and",
+            StringOp::I64BitOr => "i64_bit_or",
+            StringOp::I64BitXor => "i64_bit_xor",
+            StringOp::I64BitNot => "i64_bit_not",
+            StringOp::I64Shl => "i64_shl",
+            StringOp::I64Shr => "i64_shr",
+            StringOp::I64Ushr => "i64_ushr",
+            StringOp::F64Sqrt => "f64_sqrt",
+            StringOp::F64Floor => "f64_floor",
+            StringOp::F64Ceil => "f64_ceil",
+            StringOp::F64Trunc => "f64_trunc",
+            StringOp::F64Abs => "f64_abs",
+            StringOp::I64Min => "i64_min",
+            StringOp::I64Max => "i64_max",
+            StringOp::I64Abs => "i64_abs",
+            StringOp::I64FromChar => "i64_from_char",
         }
     }
 
@@ -431,6 +488,22 @@ impl StringOp {
             StringOp::CharFromU8 => CHAR_FROM_U8_ID,
             StringOp::CharFromI64 => CHAR_FROM_I64_ID,
             StringOp::I64FromUsize => I64_FROM_USIZE_ID,
+            StringOp::I64BitAnd => "core.num.i64_bit_and",
+            StringOp::I64BitOr => "core.num.i64_bit_or",
+            StringOp::I64BitXor => "core.num.i64_bit_xor",
+            StringOp::I64BitNot => "core.num.i64_bit_not",
+            StringOp::I64Shl => "core.num.i64_shl",
+            StringOp::I64Shr => "core.num.i64_shr",
+            StringOp::I64Ushr => "core.num.i64_ushr",
+            StringOp::F64Sqrt => "core.num.f64_sqrt",
+            StringOp::F64Floor => "core.num.f64_floor",
+            StringOp::F64Ceil => "core.num.f64_ceil",
+            StringOp::F64Trunc => "core.num.f64_trunc",
+            StringOp::F64Abs => "core.num.f64_abs",
+            StringOp::I64Min => "core.num.i64_min",
+            StringOp::I64Max => "core.num.i64_max",
+            StringOp::I64Abs => "core.num.i64_abs",
+            StringOp::I64FromChar => "core.num.i64_from_char",
         }
     }
 
@@ -473,7 +546,21 @@ impl StringOp {
             | StringOp::U8FromI64
             | StringOp::CharFromU8
             | StringOp::CharFromI64
-            | StringOp::I64FromUsize => &["value"],
+            | StringOp::I64FromUsize
+            | StringOp::I64BitNot
+            | StringOp::F64Sqrt
+            | StringOp::F64Floor
+            | StringOp::F64Ceil
+            | StringOp::F64Trunc
+            | StringOp::F64Abs
+            | StringOp::I64Abs
+            | StringOp::I64FromChar => &["value"],
+            StringOp::I64BitAnd
+            | StringOp::I64BitOr
+            | StringOp::I64BitXor
+            | StringOp::I64Min
+            | StringOp::I64Max => &["a", "b"],
+            StringOp::I64Shl | StringOp::I64Shr | StringOp::I64Ushr => &["value", "count"],
         }
     }
 
@@ -484,7 +571,7 @@ impl StringOp {
             StringOp::Take | StringOp::Len | StringOp::IsEmpty | StringOp::LenChars => {
                 &[ResolvedType::String]
             }
-            StringOp::FromChar => &[ResolvedType::Char],
+            StringOp::FromChar | StringOp::I64FromChar => &[ResolvedType::Char],
             StringOp::FromI64 => &[ResolvedType::I64],
             StringOp::FromUsize => &[ResolvedType::Usize],
             StringOp::Concat | StringOp::StartsWith | StringOp::Contains => {
@@ -524,6 +611,20 @@ impl StringOp {
             StringOp::CharFromU8 => &[ResolvedType::U8],
             StringOp::CharFromI64 => &[ResolvedType::I64],
             StringOp::I64FromUsize => &[ResolvedType::Usize],
+            StringOp::I64BitNot | StringOp::I64Abs => &[ResolvedType::I64],
+            StringOp::F64Sqrt
+            | StringOp::F64Floor
+            | StringOp::F64Ceil
+            | StringOp::F64Trunc
+            | StringOp::F64Abs => &[ResolvedType::F64],
+            StringOp::I64BitAnd
+            | StringOp::I64BitOr
+            | StringOp::I64BitXor
+            | StringOp::I64Shl
+            | StringOp::I64Shr
+            | StringOp::I64Ushr
+            | StringOp::I64Min
+            | StringOp::I64Max => &[ResolvedType::I64, ResolvedType::I64],
         }
     }
 
@@ -590,19 +691,20 @@ impl StringOp {
     /// Whether the operation reads or produces a String value. The numeric
     /// conversions do not, so they never select a String runtime.
     pub(crate) fn touches_string(self) -> bool {
-        !matches!(
-            self,
-            StringOp::F64FromI64
-                | StringOp::I64FromF64
-                | StringOp::UsizeFromI64
-                | StringOp::I64FromU8
-                | StringOp::I64FromI32
-                | StringOp::UsizeFromU8
-                | StringOp::U8FromI64
-                | StringOp::CharFromU8
-                | StringOp::CharFromI64
-                | StringOp::I64FromUsize
-        )
+        !self.is_numeric_function()
+            && !matches!(
+                self,
+                StringOp::F64FromI64
+                    | StringOp::I64FromF64
+                    | StringOp::UsizeFromI64
+                    | StringOp::I64FromU8
+                    | StringOp::I64FromI32
+                    | StringOp::UsizeFromU8
+                    | StringOp::U8FromI64
+                    | StringOp::CharFromU8
+                    | StringOp::CharFromI64
+                    | StringOp::I64FromUsize
+            )
     }
 
     /// Operations no Core Wasm lane lowers: Text Toolkit v1, String
@@ -650,13 +752,28 @@ impl StringOp {
             | StringOp::MapGetOr
             | StringOp::MapValueAt
             | StringOp::I64FromF64
-            | StringOp::I64FromUsize => ResolvedType::I64,
-            StringOp::I64FromU8 => ResolvedType::I64,
+            | StringOp::I64FromUsize
+            | StringOp::I64BitAnd
+            | StringOp::I64BitOr
+            | StringOp::I64BitXor
+            | StringOp::I64BitNot
+            | StringOp::I64Shl
+            | StringOp::I64Shr
+            | StringOp::I64Ushr
+            | StringOp::I64Min
+            | StringOp::I64Max
+            | StringOp::I64Abs => ResolvedType::I64,
+            StringOp::I64FromU8 | StringOp::I64FromChar => ResolvedType::I64,
             StringOp::I64FromI32 => ResolvedType::I64,
             StringOp::UsizeFromU8 => ResolvedType::Usize,
             StringOp::U8FromI64 => ResolvedType::U8,
             StringOp::CharFromU8 | StringOp::CharFromI64 => ResolvedType::Char,
             StringOp::F64FromI64 => ResolvedType::F64,
+            StringOp::F64Sqrt
+            | StringOp::F64Floor
+            | StringOp::F64Ceil
+            | StringOp::F64Trunc
+            | StringOp::F64Abs => ResolvedType::F64,
             StringOp::UsizeFromI64 => ResolvedType::Usize,
             StringOp::MapNew | StringOp::MapAdd | StringOp::MapSet | StringOp::MapRemove => {
                 ResolvedType::StringMap
@@ -689,13 +806,28 @@ impl StringOp {
             | StringOp::MapGetOr
             | StringOp::MapValueAt
             | StringOp::I64FromF64
-            | StringOp::I64FromUsize => Type::I64,
-            StringOp::I64FromU8 => Type::I64,
+            | StringOp::I64FromUsize
+            | StringOp::I64BitAnd
+            | StringOp::I64BitOr
+            | StringOp::I64BitXor
+            | StringOp::I64BitNot
+            | StringOp::I64Shl
+            | StringOp::I64Shr
+            | StringOp::I64Ushr
+            | StringOp::I64Min
+            | StringOp::I64Max
+            | StringOp::I64Abs => Type::I64,
+            StringOp::I64FromU8 | StringOp::I64FromChar => Type::I64,
             StringOp::I64FromI32 => Type::I64,
             StringOp::UsizeFromU8 => Type::Usize,
             StringOp::U8FromI64 => Type::U8,
             StringOp::CharFromU8 | StringOp::CharFromI64 => Type::Char,
             StringOp::F64FromI64 => Type::F64,
+            StringOp::F64Sqrt
+            | StringOp::F64Floor
+            | StringOp::F64Ceil
+            | StringOp::F64Trunc
+            | StringOp::F64Abs => Type::F64,
             StringOp::UsizeFromI64 => Type::Usize,
             StringOp::MapNew | StringOp::MapAdd | StringOp::MapSet | StringOp::MapRemove => {
                 Type::StringMap
@@ -744,6 +876,18 @@ pub(crate) fn is_to_i64_call_hir(scrutinee: &crate::hir::ResolvedExpr) -> bool {
     )
 }
 
+/// Resolve a call by name and argument count. `i64_min` and `i64_max` are the
+/// compiler functions only with arguments: `std.num` publishes nullary
+/// constants under the same names.
+pub(crate) fn by_call(name: &str, arity: usize) -> Option<StringOp> {
+    by_name(name).filter(|op| arity != 0 || !matches!(op, StringOp::I64Min | StringOp::I64Max))
+}
+
+/// Whether a source function's name is taken by a compiler function.
+pub(crate) fn reserves(function: &crate::ast::Function) -> bool {
+    by_call(&function.name, function.params.len()).is_some()
+}
+
 /// Resolve a source-level call name to its intrinsic operation.
 pub(crate) fn by_name(name: &str) -> Option<StringOp> {
     match name {
@@ -785,7 +929,7 @@ pub(crate) fn by_name(name: &str) -> Option<StringOp> {
         CHAR_FROM_U8_NAME => Some(StringOp::CharFromU8),
         CHAR_FROM_I64_NAME => Some(StringOp::CharFromI64),
         I64_FROM_USIZE_NAME => Some(StringOp::I64FromUsize),
-        _ => None,
+        _ => numeric::by_name(name),
     }
 }
 
@@ -830,7 +974,7 @@ pub(crate) fn by_id(id: &str) -> Option<StringOp> {
         CHAR_FROM_U8_ID => Some(StringOp::CharFromU8),
         CHAR_FROM_I64_ID => Some(StringOp::CharFromI64),
         I64_FROM_USIZE_ID => Some(StringOp::I64FromUsize),
-        _ => None,
+        _ => numeric::by_id(id),
     }
 }
 
@@ -1285,6 +1429,12 @@ pub(crate) fn by_id_with_work<E>(
         paid::tick(work, paid::str_units(key, id))?;
         if *key == id {
             return Ok(Some(*op));
+        }
+    }
+    for op in numeric::all() {
+        paid::tick(work, paid::str_units(op.id(), id))?;
+        if op.id() == id {
+            return Ok(Some(op));
         }
     }
     Ok(None)

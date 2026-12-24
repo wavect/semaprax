@@ -6,13 +6,58 @@
 //! evaluator therefore also records, at the failing frame, which function and
 //! clause failed and what the call's arguments were. The record is proof-free
 //! data for reporting: it changes no status, no cleanup, and no result.
+//!
+//! Every other language failure (overflow, division by zero, an index out of
+//! bounds, a refused conversion) is recorded the same way: the innermost
+//! expression that produced it, its function, and its operands. Nothing is
+//! recorded, and nothing is evaluated again, unless an operation failed.
 
 use crate::ast::Span;
 use crate::cleanup_plan::ContractPhase;
-use crate::hir::ResolvedFunction;
+use crate::hir::{ResolvedExpr, ResolvedExprKind, ResolvedFunction};
 use crate::runtime_status::normalize_contract;
 
-use super::{Environment, Evaluator, Flow, Value};
+use super::{owned_vec, Environment, Evaluator, Flow, Value};
+
+/// Where the failure that ended an evaluation happened.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum FailureDetail {
+    /// A `requires` or `ensures` clause was false.
+    Contract(ContractFailureDetail),
+    /// Any other language failure.
+    Fault(RuntimeFaultDetail),
+}
+
+impl FailureDetail {
+    pub const fn contract(&self) -> Option<&ContractFailureDetail> {
+        match self {
+            Self::Contract(detail) => Some(detail),
+            Self::Fault(_) => None,
+        }
+    }
+
+    pub const fn fault(&self) -> Option<&RuntimeFaultDetail> {
+        match self {
+            Self::Contract(_) => None,
+            Self::Fault(detail) => Some(detail),
+        }
+    }
+}
+
+/// The expression whose checked operation failed.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct RuntimeFaultDetail {
+    /// Stable identity of the function whose source contains the expression.
+    pub function_id: String,
+    /// Source span of the expression in the declaring file. `None` when only
+    /// the function is known.
+    pub span: Option<Span>,
+    /// The operand values the operation had already received, rendered under
+    /// the rule of contract arguments: scalars by value, data by kind.
+    pub operands: Option<String>,
+    /// The innermost expression was seen, so no enclosing one may claim it.
+    sited: bool,
+}
 
 /// The frame facts of one violated contract clause.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -29,6 +74,10 @@ pub struct ContractFailureDetail {
     pub clause_span: Span,
     /// The call's parameters in declaration order with their rendered values.
     pub arguments: Vec<ContractArgument>,
+    /// Whether the failing frame is the call the evaluation started with.
+    pub(crate) entry: bool,
+    /// The result that a failed `ensures` clause of that call saw.
+    pub(crate) result: Option<String>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -45,6 +94,48 @@ impl ContractFailureDetail {
             ContractPhase::Requires => "requires",
             ContractPhase::Ensures => "ensures",
         }
+    }
+}
+
+/// The authored text of a failing expression and where it starts.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct FaultSource {
+    pub line: usize,
+    pub column: usize,
+    /// The text on one line.
+    pub expression: String,
+}
+
+impl RuntimeFaultDetail {
+    /// Locate the expression in `source`, the text of the declaring file.
+    pub fn locate(&self, source: &str) -> Option<FaultSource> {
+        let span = self.span?;
+        let text = source.get(span.start..span.end)?;
+        // An operator spans its operands, not the parentheses around them.
+        let count = |bracket: char| text.matches(bracket).count();
+        let (mut start, mut end) = (span.start, span.end);
+        for _ in count(')')..count('(') {
+            match source[end..].trim_start().strip_prefix(')') {
+                Some(rest) => end = source.len() - rest.len(),
+                None => break,
+            }
+        }
+        for _ in count('(')..count(')') {
+            match source[..start].trim_end().strip_suffix('(') {
+                Some(rest) => start = rest.len(),
+                None => break,
+            }
+        }
+        // An index assignment is a statement and ends with its semicolon.
+        let text = source[start..end].trim_end_matches(';');
+        let expression = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        let before = &source[..start];
+        let line_start = before.rfind('\n').map_or(0, |at| at + 1);
+        (!expression.is_empty()).then(|| FaultSource {
+            line: before.matches('\n').count() + 1,
+            column: before[line_start..].chars().count() + 1,
+            expression,
+        })
     }
 }
 
@@ -76,15 +167,169 @@ impl Evaluator<'_> {
                     .map_or_else(|| "<moved>".to_owned(), |(_, value)| value_text(value)),
             })
             .collect();
-        self.failure_detail = Some(ContractFailureDetail {
+        self.failure_detail = Some(FailureDetail::Contract(ContractFailureDetail {
             function_id: function.id.as_str().to_owned(),
             phase,
             clause_index,
             clause_id: clause.id.as_str().to_owned(),
             clause_span: clause.span,
             arguments,
-        });
+            entry: false,
+            result: None,
+        }));
         Flow::Failure(normalize_contract(phase))
+    }
+
+    /// Mark the failure just recorded as the evaluated call's own.
+    pub(super) fn entry_failure(&mut self, result: Option<&Value>) {
+        if let Some(FailureDetail::Contract(detail)) = &mut self.failure_detail {
+            detail.entry = true;
+            detail.result = result.map(result_text);
+        }
+    }
+
+    /// Keep the result that the failed `ensures` clause just recorded saw.
+    /// `entry` marks the failure as the evaluated call's own.
+    pub(super) fn ensures_result(&mut self, result: &Value, entry: bool) {
+        let text = self.carrier_text(result);
+        if let Some(FailureDetail::Contract(detail)) = &mut self.failure_detail {
+            detail.entry = entry;
+            detail.result = Some(text);
+        }
+    }
+
+    /// A `Result`, `Option` or other variant as its case name and payload,
+    /// `Ok(3)` or `None`; every other value as [`result_text`] renders it.
+    fn carrier_text(&self, value: &Value) -> String {
+        let variant = match value {
+            Value::Variant(variant) => variant,
+            Value::OptionU8(Some(byte)) => return format!("Some({byte}u8)"),
+            Value::OptionI64(Some(number)) => return format!("Some({number})"),
+            Value::OptionU8(None) | Value::OptionI64(None) => return "None".to_owned(),
+            other => return result_text(other),
+        };
+        let name = self
+            .declarations
+            .declaration(&variant.case)
+            .map_or("<variant>", |case| case.name.as_str());
+        if variant.fields.is_empty() {
+            return name.to_owned();
+        }
+        let fields: Vec<_> = variant
+            .fields
+            .values()
+            .map(|field| self.carrier_text(field))
+            .collect();
+        format!("{name}({})", fields.join(", "))
+    }
+
+    /// Keep the operands of an operation that is about to fail. A language
+    /// failure is never caught, so an earlier record cannot be a live one.
+    #[cold]
+    pub(super) fn note_operands(&mut self, operands: String) {
+        self.failure_detail = Some(FailureDetail::Fault(RuntimeFaultDetail {
+            operands: Some(operands),
+            ..RuntimeFaultDetail::default()
+        }));
+    }
+
+    /// Keep `values` when `outcome` is a language failure.
+    pub(super) fn note_failed_call(&mut self, outcome: &Result<Value, Flow>, values: &[Value]) {
+        if matches!(outcome, Err(Flow::Failure(_))) {
+            let operands = values.iter().map(operand_text).collect::<Vec<_>>();
+            self.note_operands(operands.join(", "));
+        }
+    }
+
+    /// The vector bounds failure, with its index and the length it exceeded.
+    #[cold]
+    pub(super) fn index_failure(&mut self, index: u64, length: usize) -> Flow {
+        self.note_operands(format!("index {index}, length {length}"));
+        Flow::Failure(owned_vec::normalize_vec(
+            crate::vec_ops::GET_OUT_OF_BOUNDS_CODE,
+        ))
+    }
+
+    fn open_fault(&mut self) -> Option<&mut RuntimeFaultDetail> {
+        match self
+            .failure_detail
+            .get_or_insert_with(|| FailureDetail::Fault(RuntimeFaultDetail::default()))
+        {
+            FailureDetail::Fault(fault) => Some(fault),
+            FailureDetail::Contract(_) => None,
+        }
+    }
+
+    /// Called for every expression a language failure leaves, innermost first.
+    #[cold]
+    pub(super) fn site_failure(&mut self, expression: &ResolvedExpr) {
+        let Some(fault) = self.open_fault().filter(|fault| !fault.sited) else {
+            return;
+        };
+        fault.sited = true;
+        // These run other expressions and check nothing themselves. A failure
+        // that starts in one belongs to compiler-owned work inside it.
+        let own_check = !matches!(
+            expression.kind,
+            ResolvedExprKind::Block { .. }
+                | ResolvedExprKind::VecConstructor { .. }
+                | ResolvedExprKind::If { .. }
+                | ResolvedExprKind::Match { .. }
+                | ResolvedExprKind::LexicalExit { .. }
+        );
+        fault.span = own_check.then_some(expression.span);
+    }
+
+    /// Called for every frame a language failure leaves, innermost first.
+    #[cold]
+    pub(super) fn attribute_failure(&mut self, function: &ResolvedFunction) {
+        if let Some(fault) = self
+            .open_fault()
+            .filter(|fault| fault.function_id.is_empty())
+        {
+            fault.sited = true;
+            let id = function.id.as_str();
+            id.clone_into(&mut fault.function_id);
+            if let Some(owner) = closure_owner(id) {
+                owner.clone_into(&mut fault.function_id);
+            }
+        }
+    }
+}
+
+/// Longest text or list result rendered with its payload.
+const MAX_RESULT_TEXT: usize = 1024;
+
+/// Render a result exactly where it is a scalar, a short text or a short list.
+fn result_text(value: &Value) -> String {
+    match value {
+        Value::String(text) if text.len() <= MAX_RESULT_TEXT => {
+            super::ArgumentValue::BorrowedStr(text.clone()).render()
+        }
+        Value::Vec(list) if list.values.len() <= MAX_RESULT_TEXT / 8 => {
+            let items: Vec<_> = list.values.iter().map(value_text).collect();
+            format!("[{}]", items.join(", "))
+        }
+        _ => super::rendered_scalar(value).map_or_else(|| value_text(value), |(_, text)| text),
+    }
+}
+
+/// The function a closure is written in. Its own identity is structural:
+/// `<prefix>declaration:<length>:<function id>:expression:…`.
+fn closure_owner(id: &str) -> Option<&str> {
+    let (length, rest) = id
+        .strip_prefix(crate::hir::closure::ID_PREFIX)?
+        .strip_prefix("declaration:")?
+        .split_once(':')?;
+    rest.get(..length.parse().ok()?)
+}
+
+/// An operand of a failed operation: a borrowed view also shows its length.
+fn operand_text(value: &Value) -> String {
+    match value {
+        Value::BorrowedStr(text) => format!("<str {} bytes>", text.bytes.as_ref().len()),
+        Value::BorrowedSlice(bytes) => format!("<slice {} bytes>", bytes.end - bytes.start),
+        _ => value_text(value),
     }
 }
 
@@ -131,5 +376,34 @@ mod tests {
             "<string 3 bytes>"
         );
         assert_eq!(value_text(&Value::Moved), "<moved>");
+    }
+
+    #[test]
+    fn a_located_expression_keeps_the_parentheses_of_its_operands() {
+        let source = "let é = 1;\n  (a +\n b) / (c - d);";
+        let start = source.find("a +").unwrap();
+        let fault = RuntimeFaultDetail {
+            span: Some(Span {
+                start,
+                end: source.len() - 2,
+                line: 2,
+                column: 4,
+            }),
+            ..RuntimeFaultDetail::default()
+        };
+        let located = fault.locate(source).unwrap();
+        assert_eq!(located.expression, "(a + b) / (c - d)");
+        assert_eq!((located.line, located.column), (2, 3));
+        assert_eq!(RuntimeFaultDetail::default().locate(source), None);
+    }
+
+    #[test]
+    fn a_closure_is_attributed_to_the_function_it_is_written_in() {
+        let id = format!(
+            "{}declaration:8:app.main:expression:13:body.s1.value",
+            crate::hir::closure::ID_PREFIX
+        );
+        assert_eq!(closure_owner(&id), Some("app.main"));
+        assert_eq!(closure_owner("app.main"), None);
     }
 }

@@ -252,16 +252,12 @@ fn derive(
                         "droppable supplemental slot is not nominal",
                     ));
                 };
-                let item = program
-                    .types()
-                    .iter()
-                    .find(|item| item.id == *declaration)
-                    .ok_or_else(|| {
-                        replay_error(
-                            function,
-                            format_args!("unknown cleanup type `{declaration}`"),
-                        )
-                    })?;
+                let item = program.type_declaration(declaration).ok_or_else(|| {
+                    replay_error(
+                        function,
+                        format_args!("unknown cleanup type `{declaration}`"),
+                    )
+                })?;
                 match &item.kind {
                     ResolvedTypeDeclarationKind::Resource { drop } => {
                         if !arguments.is_empty() {

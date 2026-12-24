@@ -58,6 +58,12 @@ pub(super) fn emit_runtime(output: &mut impl COutput, program: &ResolvedProgram)
     }
     super::native_host_output::emit_line_command_runtime(output);
     super::native_command_io::emit_line_runtime(output);
+    emit_operations(output);
+}
+
+/// The snapshot carrier and the environment operations, over a command state
+/// the caller has already emitted.
+pub(in crate::codegen) fn emit_operations(output: &mut impl COutput) {
     output.push_str(include_str!("environment_runtime.c"));
 }
 

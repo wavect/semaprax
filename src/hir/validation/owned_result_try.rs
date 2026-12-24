@@ -6,9 +6,13 @@ fn owns_carrier(ty: &ResolvedType) -> bool {
     matches!(ty, ResolvedType::Nominal { declaration, arguments }
         if declaration.as_str() == crate::prelude::RESULT_ID
             && matches!(arguments.as_slice(), [ok, error]
-                if (*ok == ResolvedType::Bytes || *error == ResolvedType::Bytes)
-                    && (*ok == ResolvedType::Bytes || crate::hir::is_scalar_resolved_type(ok))
-                    && (*error == ResolvedType::Bytes || crate::hir::is_scalar_resolved_type(error))))
+                if (owned_leaf(ok) || owned_leaf(error))
+                    && (owned_leaf(ok) || crate::hir::is_scalar_resolved_type(ok))
+                    && (owned_leaf(error) || crate::hir::is_scalar_resolved_type(error))))
+}
+
+fn owned_leaf(ty: &ResolvedType) -> bool {
+    matches!(ty, ResolvedType::Bytes | ResolvedType::String)
 }
 
 pub(super) fn expression_owns_exact_operand(expression: &ResolvedExpr) -> bool {
@@ -68,13 +72,13 @@ pub(super) fn validate_shape<'a>(
             && operand_arguments
                 .iter()
                 .chain(residual_arguments)
-                .any(|argument| !matches!(argument, ResolvedType::I64 | ResolvedType::Bool)))
+                .any(|argument| !crate::hir::is_scalar_resolved_type(argument)))
     {
         return Err(hir_error(
             "resolved `?` has invalid concrete Result instances",
         ));
     }
-    let expected_ownership = if exact_owned && operand_arguments[0] == ResolvedType::Bytes {
+    let expected_ownership = if exact_owned && owned_leaf(&operand_arguments[0]) {
         OwnershipMode::Own
     } else {
         OwnershipMode::Value

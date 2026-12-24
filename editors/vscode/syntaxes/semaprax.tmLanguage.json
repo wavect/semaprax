@@ -23,7 +23,7 @@
     },
     "attributes": {
       "name": "meta.attribute.id.semaprax",
-      "begin": "(@)(id)\\s*(\\()",
+      "begin": "(@)(id|given_(?:file|env|stdin|args)|expect_(?:stdout|stderr|file))\\s*(\\()",
       "beginCaptures": {
         "1": { "name": "punctuation.definition.attribute.semaprax" },
         "2": { "name": "entity.other.attribute-name.semaprax" },
@@ -56,7 +56,7 @@
     "declarations": {
       "patterns": [
         {
-          "match": "\\b(fn)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "match": "\\b(fn|law)\\s+([A-Za-z_][A-Za-z0-9_]*)",
           "captures": {
             "1": { "name": "keyword.declaration.function.semaprax" },
             "2": { "name": "entity.name.function.semaprax" }
@@ -82,15 +82,15 @@
       "patterns": [
         {
           "name": "keyword.declaration.semaprax",
-          "match": "\\b(module|use|permit|fn|record|variant|class|resource|interface|protocol|session|agent|impl|import|type|types|operations|canonical_json|drop|trivial)\\b"
+          "match": "\\b(module|use|permit|fn|law|record|variant|class|resource|interface|protocol|session|agent|impl|import|type|types|operations|canonical_json|drop|trivial)\\b"
         },
         {
           "name": "keyword.control.semaprax",
-          "match": "\\b(if|else|elif|elseif|match|while|for|in|at|unsafe|with|yield)\\b"
+          "match": "\\b(if|else|elif|elseif|match|while|loop|for|in|at|unsafe|with|yield)\\b"
         },
         {
           "name": "storage.modifier.semaprax",
-          "match": "\\b(let|mut|own|borrow|shared|rust|model|effect)\\b"
+          "match": "\\b(let|const|pub|mut|own|borrow|shared|rust|model|effect)\\b"
         },
         {
           "name": "keyword.other.contract.semaprax",
@@ -114,7 +114,7 @@
     },
     "operators": {
       "name": "keyword.operator.semaprax",
-      "match": "->|=>|==|!=|<=|>=|&&|\\|\\||::|[-+*/%<>=!?|]"
+      "match": "->|=>|==|!=|<=|>=|&&|\\|\\||::|[-+*/%<>=!?|&^~]"
     }
   }
 }

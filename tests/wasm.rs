@@ -16,6 +16,8 @@
 mod backend_tools;
 #[path = "support/calculator_project.rs"]
 mod calculator_project;
+#[path = "wasm/cleanup_growth.rs"]
+mod cleanup_growth;
 #[path = "wasm/core_probe.rs"]
 mod core_probe;
 #[path = "wasm/legacy_web.rs"]
@@ -33,6 +35,8 @@ mod temp_dir;
 mod internal_strings_v1;
 #[path = "wasm/internal_strings_web_v1.rs"]
 mod internal_strings_web_v1;
+#[path = "wasm/kernel_receipt.rs"]
+mod kernel_receipt;
 #[path = "wasm/law_runtime_structured.rs"]
 mod law_runtime_structured;
 #[path = "wasm/legacy_string_admission_v1.rs"]
@@ -41,6 +45,10 @@ mod legacy_string_admission_v1;
 mod legacy_vec_admission_v1;
 #[path = "wasm/owned.rs"]
 mod owned;
+#[path = "wasm/owned_vec_web_v1.rs"]
+mod owned_vec_web_v1;
+#[path = "wasm/program_growth.rs"]
+mod program_growth;
 #[path = "wasm/readme_web_package_commands.rs"]
 mod readme_web_package_commands;
 #[path = "wasm/scalar_browser_ci_contract.rs"]

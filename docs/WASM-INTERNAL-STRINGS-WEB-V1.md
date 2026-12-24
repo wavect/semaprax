@@ -151,12 +151,10 @@ path; a missing parent's `SPX-I301` suggests creating it.
 
 ## Legacy correction and compatibility
 
-Legacy `build_web` currently emits String imports that its browser runtime
-does not supply. It must reject String-bearing ordinary or materialized generic
-functions before directory creation, using `SPX-W116`, instead of reporting
-success for an unlinkable package. Guidance points to this explicit profile
-for admitted scalar exports; it does not promise that generics/resources or
-every rejected legacy program fit the new route.
+`build_web` without this profile lowers a program with Strings to the text
+imports that its own loader supplies. It never publishes the private String
+imports of `emit_module`. A String program with an owned resource export is
+refused with `SPX-W116` before directory creation.
 
 This is an explicit admission correction, not silent migration. Successful
 String-free legacy Web v3 bytes of previously linkable packages, scalar Web v4

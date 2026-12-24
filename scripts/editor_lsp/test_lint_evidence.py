@@ -118,7 +118,7 @@ class Evidence(unittest.TestCase):
             (("functions", 0, "persistent"), False),
             (("findings",), valid["findings"][::-1]),
             (("findings",), valid["findings"][:1] * 2),
-            (("findings", 1, "code"), "SPX-LINT010"),
+            (("findings", 1, "code"), "SPX-LINT014"),
             (("findings", 1, "subject"), digest(b"43")),
             (("findings", 1, "function"), "not-present"),
             (("findings", 0, "line"), 1),
@@ -166,6 +166,65 @@ class Evidence(unittest.TestCase):
             self.unavailable(b"x" * (MAX_SOURCE + 1))
             self.unavailable(b"\xff")
             invoke.assert_not_called()
+
+    @unittest.skipUnless(os.environ.get("SPX"), "SPX compiler path not set")
+    def test_live_repeated_copy_names_the_text(self):
+        self.compiler = Path(os.environ["SPX"]).resolve()
+        source = b"""module lint;
+@id("find") fn find(view: borrow str) -> i64
+    ensures result >= 0
+{ let mut at = 0; while at < 3 { at = string_find(view, "a", at) + 1; } at }
+@id("app.main") fn main() -> i64 { 0 }
+"""
+        doc, rows = self.check(source)
+        self.assertIsNotNone(doc, rows)
+        # Usage analysis skips a function with a view parameter.
+        self.assertEqual(
+            [r["code"] for r in rows], ["SPX-LINT011", "SPX-LINT-INCOMPLETE"]
+        )
+        self.assertEqual(doc["findings"][0]["subject"], "view")
+
+    @unittest.skipUnless(os.environ.get("SPX"), "SPX compiler path not set")
+    def test_live_unread_values_name_the_local_or_the_call(self):
+        self.compiler = Path(os.environ["SPX"]).resolve()
+        source = b"""module lint;
+@id("valid") fn valid(n: i64) -> bool ensures result == (n > 0) { n > 0 }
+@id("app.main") fn main() -> i64 { let ok = valid(1); valid(2); 0 }
+"""
+        doc, rows = self.check(source)
+        self.assertIsNotNone(doc, rows)
+        self.assertEqual([r["code"] for r in rows], ["SPX-LINT014"] * 2)
+        self.assertEqual([f["subject"] for f in doc["findings"]], ["ok", "valid"])
+
+    @unittest.skipUnless(os.environ.get("SPX"), "SPX compiler path not set")
+    def test_live_logic_rules_name_the_kind_of_finding(self):
+        self.compiler = Path(os.environ["SPX"]).resolve()
+        source = b"""module lint;
+permit { fs.read }
+@id("f") fn f(n: i64) -> i64
+    ensures n > 0
+{ let x = match n { 1 => 1, 1 => 2, _ => 3, }; if n > 1 && n < 0 { x } else { f(n) } }
+@id("g") fn g(n: i64) -> i64 uses { fs.read }
+    requires n > 0
+{ if n > 1 { n } else { n } }
+@id("h") fn h(n: i64) -> i64 uses { fs.read } { g(0) }
+@id("app.main") fn main() -> i64 { 0 }
+"""
+        doc, rows = self.check(source)
+        self.assertIsNotNone(doc, rows)
+        found = {f["code"]: f["subject"] for f in doc["findings"]}
+        self.assertEqual(
+            found,
+            {
+                "SPX-LINT015": "arm",
+                "SPX-LINT016": "false",
+                "SPX-LINT017": "ensures",
+                "SPX-LINT018": "recursion",
+                "SPX-LINT019": "fs.read",
+                "SPX-LINT020": "g",
+                "SPX-LINT021": "branches",
+            },
+        )
 
     @unittest.skipUnless(os.environ.get("SPX"), "SPX compiler path not set")
     def test_live_all_rules_and_incomplete_coverage(self):

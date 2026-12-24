@@ -78,6 +78,74 @@ pub(crate) fn admitted(index: &DeclarationIndex, ty: &ResolvedType) -> bool {
     fields(index, ty).is_some()
 }
 
+/// A record without type arguments that has at least one field and whose
+/// every field is a Copy scalar. It reads the declared fields only, never a
+/// computed type fact, so the walks that compute those facts may ask it.
+#[allow(dead_code)] // Issue #3018: joined by the fact walks, layouts and checks in later steps.
+pub(crate) fn flat_copy_record(index: &DeclarationIndex, ty: &ResolvedType) -> bool {
+    matches!(ty, ResolvedType::Nominal { declaration, arguments }
+        if arguments.is_empty()
+            && index.declaration(declaration).map(|item| item.kind)
+                == Some(DeclarationKind::Record))
+        && reassignable(index, ty)
+}
+
+/// Whether `Option` or `Result` may carry `argument`: what
+/// `hir::variant_argument` admits, or a [`flat_copy_record`]. Such an instance
+/// stays a plain Copy tagged union with no cleanup-plan leaf. A declared
+/// generic variant keeps `i64` and `bool`.
+#[allow(dead_code)] // Issue #3018: see `flat_copy_record`.
+pub(crate) fn outcome_argument(
+    index: &DeclarationIndex,
+    declaration: &super::DeclarationId,
+    argument: &ResolvedType,
+) -> bool {
+    crate::hir::variant_argument(declaration, argument)
+        || (matches!(
+            declaration.as_str(),
+            crate::prelude::OPTION_ID | crate::prelude::RESULT_ID
+        ) && flat_copy_record(index, argument))
+}
+
+pub(crate) const REASSIGNMENT_REFUSAL: &str = "whole-value assignment supports only Copy scalars, and Copy records, classes or variants whose every field is a Copy scalar";
+
+/// Copy Aggregate Reassignment (`docs/EXPLICIT-MUTATION-V1.md`): a record with
+/// at least one field, or a variant, whose every direct field is a Copy scalar
+/// after type substitution, or a class whose every field, inherited ones
+/// included, is a Copy scalar. Nested aggregates and the field-less
+/// compiler-owned carriers (`Vec`, `Box`, `Iter`, `List`) are not admitted.
+pub(crate) fn reassignable(index: &DeclarationIndex, ty: &ResolvedType) -> bool {
+    let ResolvedType::Nominal {
+        declaration,
+        arguments,
+    } = ty
+    else {
+        return false;
+    };
+    let scalar = |field: &ResolvedFieldDeclaration| match &field.ty {
+        ResolvedType::TypeParameter { index, .. } => arguments
+            .get(*index as usize)
+            .is_some_and(super::is_scalar_resolved_type),
+        ty => super::is_scalar_resolved_type(ty),
+    };
+    match index.declaration(declaration).map(|item| item.kind) {
+        Some(DeclarationKind::Record) => index
+            .record_fields(declaration)
+            .is_some_and(|fields| !fields.is_empty() && fields.iter().all(scalar)),
+        Some(DeclarationKind::Variant) => index
+            .variant_cases(declaration)
+            .is_some_and(|cases| cases.iter().all(|case| case.fields.iter().all(scalar))),
+        // The members of a class include the inherited ones.
+        Some(DeclarationKind::Class) => {
+            arguments.is_empty()
+                && index
+                    .record_fields(declaration)
+                    .is_some_and(|fields| !fields.is_empty() && fields.iter().all(scalar))
+        }
+        _ => false,
+    }
+}
+
 pub(crate) fn is_vec(index: &DeclarationIndex, ty: &ResolvedType) -> bool {
     matches!(ty, ResolvedType::Nominal { declaration, arguments }
         if declaration.as_str() == crate::prelude::VEC_ID
@@ -91,31 +159,40 @@ pub(crate) fn capacity(index: &DeclarationIndex, ty: &ResolvedType) -> u64 {
 }
 
 pub(crate) fn program_uses(program: &super::ResolvedProgram) -> bool {
-    let uses = |ty: &ResolvedType| {
-        is_vec(&program.declarations, ty)
-            || super::collection_outcome::admitted(&program.declarations, ty)
-    };
-    program
-        .functions
-        .iter()
-        .chain(program.function_instances.iter().map(|i| &i.function))
-        .any(|f| {
-            if f.params.iter().any(|p| uses(&p.ty)) || uses(&f.return_type) {
-                return true;
-            }
-            let mut pending = std::iter::once(&f.body)
-                .chain(f.requires.iter())
-                .chain(f.ensures.iter())
-                .collect::<Vec<_>>();
-            while let Some(expression) = pending.pop() {
-                if uses(&expression.ty) {
-                    return true;
-                }
-                super::push_resolved_expression_children_in_authored_order(
-                    expression,
-                    &mut pending,
-                );
-            }
-            false
-        })
+    crate::program_scope::fact(
+        program,
+        crate::program_scope::Fact::CopyRecordCollection,
+        || {
+            let uses = |ty: &ResolvedType| {
+                is_vec(&program.declarations, ty)
+                    || super::collection_outcome::admitted(&program.declarations, ty)
+            };
+            program
+                .functions
+                .iter()
+                .chain(program.function_instances.iter().map(|i| &i.function))
+                .any(|f| {
+                    if f.params.iter().any(|p| uses(&p.ty)) || uses(&f.return_type) {
+                        return true;
+                    }
+                    let mut pending = std::iter::once(&f.body)
+                        .chain(f.requires.iter())
+                        .chain(f.ensures.iter())
+                        .collect::<Vec<_>>();
+                    while let Some(expression) = pending.pop() {
+                        if uses(&expression.ty) {
+                            return true;
+                        }
+                        super::push_resolved_expression_children_in_authored_order(
+                            expression,
+                            &mut pending,
+                        );
+                    }
+                    false
+                })
+        },
+    )
 }
+
+/// Help for a whole-value assignment that is refused.
+pub(crate) const REASSIGNMENT_HELP: &str = "bind the new value to a fresh name, as in `let next = counter.bumped(2);`, or assign one field: `counter.value = counter.value + 2;`";

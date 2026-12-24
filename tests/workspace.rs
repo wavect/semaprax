@@ -51,6 +51,8 @@ mod image_project;
 mod interface_artifact_facts;
 #[path = "support/law_fixture.rs"]
 mod law_fixture;
+#[path = "workspace/mcp_language_tools.rs"]
+mod mcp_language_tools;
 #[path = "workspace/next_construct_query.rs"]
 mod next_construct_query;
 #[path = "workspace/patch_fixture.rs"]

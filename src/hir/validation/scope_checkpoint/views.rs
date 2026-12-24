@@ -69,6 +69,10 @@ pub(in crate::hir::validation) trait Read {
     fn get(&self, id: &ValueId) -> Option<&ValidationBinding>;
     fn len(&self) -> usize;
     fn iter(&self) -> Entries<'_>;
+    /// The persistent tree behind this scope, if it has one.
+    fn checkpoint(&self) -> Option<&Scope> {
+        None
+    }
     fn contains_key(&self, id: &ValueId) -> bool {
         self.get(id).is_some()
     }
@@ -99,6 +103,9 @@ impl Read for Scope {
     }
     fn iter(&self) -> Entries<'_> {
         Entries::Checkpoint(TreeIter::new(self.root.as_deref()))
+    }
+    fn checkpoint(&self) -> Option<&Scope> {
+        Some(self)
     }
 }
 
@@ -184,6 +191,12 @@ impl Read for Owned {
             Self::Checkpoint(value) => value.iter(),
         }
     }
+    fn checkpoint(&self) -> Option<&Scope> {
+        match self {
+            Self::Old(_) => None,
+            Self::Checkpoint(value) => Some(value),
+        }
+    }
 }
 impl Write for Owned {
     fn publication_target(&mut self) -> Target<'_> {
@@ -260,6 +273,9 @@ impl<'a> Iterator for IdIter<'a> {
 }
 pub(in crate::hir::validation) trait Ids {
     fn ids(&self) -> IdIter<'_>;
+    fn checkpoint(&self) -> Option<&Scope> {
+        None
+    }
 }
 impl Ids for Vec<ValueId> {
     fn ids(&self) -> IdIter<'_> {
@@ -276,6 +292,76 @@ impl Ids for IdSnapshot {
         match self {
             Self::Old(value) => IdIter::Old(value.iter()),
             Self::Checkpoint(value) => IdIter::Checkpoint(value.keys()),
+        }
+    }
+    fn checkpoint(&self) -> Option<&Scope> {
+        match self {
+            Self::Old(_) => None,
+            Self::Checkpoint(value) => Some(value),
+        }
+    }
+}
+/// The IDs a join has to look at, in order. A subtree that the joined scopes
+/// still share with the scope before the branches holds equal bindings, and a
+/// settled one also has no place to normalize, so the join leaves it as it is.
+pub(in crate::hir::validation) enum ChangedIds<'a> {
+    All(IdIter<'a>),
+    Changed(TreeIter<'a>, [&'a Scope; 2]),
+}
+impl<'a> ChangedIds<'a> {
+    pub(super) fn new(target: &dyn Write, ids: &'a dyn Ids, joined: [&'a dyn Read; 2]) -> Self {
+        let before = target.checkpoint().and_then(|scope| scope.root.as_ref());
+        match (ids.checkpoint(), joined.map(|scope| scope.checkpoint())) {
+            (Some(ids), [Some(left), Some(right)])
+                if ids
+                    .root
+                    .as_ref()
+                    .zip(before)
+                    .is_some_and(|(ids, before)| Rc::ptr_eq(ids, before)) =>
+            {
+                let mut iter = TreeIter {
+                    stack: [None; 2 * usize::BITS as usize],
+                    len: 0,
+                };
+                let joined = [left, right];
+                descend_changed(&mut iter, ids.root.as_deref(), &joined);
+                Self::Changed(iter, joined)
+            }
+            _ => Self::All(ids.ids()),
+        }
+    }
+}
+fn descend_changed<'a>(
+    iter: &mut TreeIter<'a>,
+    mut node: Option<&'a tree::Node>,
+    joined: &[&Scope; 2],
+) {
+    while let Some(current) = node {
+        let shared = current.settled
+            && joined.iter().all(|scope| {
+                tree::node(scope.root.as_deref(), &current.key)
+                    .is_some_and(|other| std::ptr::eq(other, current))
+            });
+        if shared {
+            return;
+        }
+        assert!(iter.len < iter.stack.len(), "private AVL scope depth");
+        iter.stack[iter.len] = Some(current);
+        iter.len += 1;
+        node = current.left.as_deref();
+    }
+}
+impl<'a> Iterator for ChangedIds<'a> {
+    type Item = &'a ValueId;
+    fn next(&mut self) -> Option<Self::Item> {
+        match self {
+            Self::All(ids) => ids.next(),
+            Self::Changed(iter, joined) => {
+                iter.len = iter.len.checked_sub(1)?;
+                let current = iter.stack[iter.len].take().unwrap();
+                descend_changed(iter, current.right.as_deref(), joined);
+                Some(&current.key)
+            }
         }
     }
 }

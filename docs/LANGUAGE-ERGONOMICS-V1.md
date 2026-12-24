@@ -7,8 +7,9 @@ value `if` runs: the reference interpreter, native C11, and Core Wasm.
 Conversions v1 runs on the reference interpreter and native C11 (`run`,
 `run --native`, `build --target native`). The additive
 [Integer Numeric Profile v2](INTEGER-NUMERIC-PROFILE-V2.md) supplies exact
-widening and Core Wasm integer conversion/remainder support. Float conversions
-and `string_from_str` retain the stable Core Wasm refusal (`SPX-W116`).
+widening and Core Wasm integer conversion/remainder support. Core Wasm also
+lowers the float conversions and `string_from_str`; public Wasm exports refuse
+float conversions (`SPX-W116`).
 
 ## Objective
 
@@ -115,12 +116,13 @@ final expression after it. When a statement `if` is the last item of such a
 block, the diagnostic is the one the value grammar always produced for that
 text: `SPX-P104` (``expected `else` ``) for `if c { 42 }`, and `SPX-P203`
 with a help naming both fixes for `if c { x = 1; }`. Expression statements
-inside a branch (`f(x);`) stay `SPX-P106`.
+inside a branch (`f(x);`) stayed `SPX-P106` in this profile;
+[Range For v1](RANGE-FOR-V1.md) now admits them.
 
 ## Conversions v1
 
-There are no casts: `x as f64` stays `SPX-P106`, and its help names the
-functions below. They are compiler-owned and reserved like the `string_*`
+[Casts v1](CASTS-V1.md) later added `x as f64` as a spelling of the functions
+below. They are compiler-owned and reserved like the `string_*`
 names (declaring one is `SPX-S113`); each call resolves to an ordinary
 monomorphic call with the stable identity below, so no prelude byte, graph
 schema version, or earlier program's projection changes.
@@ -187,9 +189,10 @@ is not consumed.
 
 The reference interpreter and native C11 implement the family; native C
 inlines each numeric conversion and its range checks without a runtime
-helper. Core Wasm refuses the float and string members up front with
-`SPX-W116`: "Conversions v1 operation `f64_from_i64` is not lowered to Core
-Wasm; run it on the reference interpreter or native C11".
+helper. Core Wasm lowers them in the aggregate lane with the same checks. Public
+Wasm exports refuse a program that uses a float conversion with `SPX-W116`:
+"Conversions v1 operation `f64_from_i64` is not lowered to Core Wasm; run it on
+the reference interpreter or native C11".
 
 ## Evidence
 

@@ -471,9 +471,9 @@ fn api_subject() -> project::PublicApiSubject<'static> {
 /// The Public Scalar Export Profile v1 (`wasm::build_web_with_scalar_exports`)
 /// is the mechanism `tests/scalar_status_backend_equivalence.rs` uses for its
 /// own zero-arg i64 cross-engine parity, and it is the first one this module
-/// tried. It refuses ANY module with an authored `record`/`variant`
-/// declaration -- `SPX-W115` -- regardless of what an exported function's own
-/// signature looks like. Since Task/State/Observation/Decision/Outcome/Report
+/// tried. It refuses ANY module with an authored `variant` declaration, or a
+/// record with an owned member -- `SPX-W115` -- regardless of what an exported
+/// function's own signature looks like. Since Task/State/Observation/Decision/Outcome/Report
 /// are intrinsic to an Agent lifecycle's role types (not a fixture artifact:
 /// `stages.rs::payload_shape`/`decision` require exactly these record/variant
 /// shapes), this profile can never carry an Agent-stage-shaped module to a

@@ -147,10 +147,10 @@ impl Resolver<'_, '_> {
         span: Span,
     ) -> Result<OwnershipMode, Diagnostic> {
         if let super::FunctionExecutionId::Monomorphic(owner) = function {
-            if let Some(template) = self.source_functions().find(|candidate| {
-                candidate.payload().stable_id == owner.as_str()
-                    && !candidate.payload().type_parameters.is_empty()
-            }) {
+            if let Some(template) = self
+                .source_functions_with_id(owner.as_str())
+                .find(|candidate| !candidate.payload().type_parameters.is_empty())
+            {
                 if super::generic_variant::slot(
                     &self.declarations,
                     ty,

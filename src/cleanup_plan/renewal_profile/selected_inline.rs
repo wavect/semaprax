@@ -3,6 +3,7 @@
 use super::child_refusal::Refusal;
 use super::{HelperSites, RenewalBindings};
 use crate::cleanup_plan::{replay_btree_node_upper, ReplayPhysicalReservation};
+use crate::hir::vec_loop_renewal::branch::{self, Scope};
 use crate::hir::{
     ExpressionId, ResolvedBinding, ResolvedExprKind, ResolvedFunction, ResolvedStatement, ValueId,
 };
@@ -11,7 +12,7 @@ mod append;
 pub(crate) use append::admitted as selected_string_append_inline;
 mod cells;
 const DEPTH: usize = 514;
-type Frame<'a> = Option<(crate::hir::lexical_exit::ChildCursor<'a>, bool, bool)>;
+type Frame<'a> = Option<(crate::hir::lexical_exit::ChildCursor<'a>, bool, Scope)>;
 fn error() -> Refusal {
     Refusal::RenewalCensus
 }
@@ -50,7 +51,7 @@ pub(crate) fn bindings_with_reservation_and_work_inline<'a>(
         function,
         &mut frames,
         charge,
-        |statement, _in_loop, charge| {
+        |statement, _in_scope, charge| {
             if let ResolvedStatement::Let {
                 binding,
                 mutable: true,
@@ -79,7 +80,7 @@ pub(crate) fn bindings_with_reservation_and_work_inline<'a>(
         function,
         &mut frames,
         charge,
-        |statement, in_loop, charge| {
+        |statement, in_scope, charge| {
             if let ResolvedStatement::Assign {
                 binding,
                 field: None,
@@ -120,10 +121,17 @@ pub(crate) fn bindings_with_reservation_and_work_inline<'a>(
                 if mutable.contains(&binding.id)
                     && (crate::byte_ops::is_same_owner_set_hir(value, &binding.id)
                         || (crate::string_ops::replacement::admitted(binding, value) && !appended)
-                        || (in_loop && {
-                            prepay::<bool>(physical, charge)?;
-                            cells::vector(program, binding, value, charge)?
-                        }))
+                        || (in_scope != Scope::Straight
+                            && {
+                                prepay::<bool>(physical, charge)?;
+                                cells::vector(program, binding, value, charge)?
+                            }
+                            && (in_scope == Scope::Loop || {
+                                physical
+                                    .reserve(branch::SCRATCH_BYTES)
+                                    .map_err(|_| error())?;
+                                branch::renews(function, binding, value, charge)?
+                            })))
                 {
                     if !legacy.contains_key(&value.id) {
                         physical
@@ -155,7 +163,7 @@ fn walk<'a>(
     charge: &mut dyn FnMut(usize) -> Result<(), Refusal>,
     mut statement: impl FnMut(
         &'a ResolvedStatement,
-        bool,
+        Scope,
         &mut dyn FnMut(usize) -> Result<(), Refusal>,
     ) -> Result<(), Refusal>,
 ) -> Result<(), Refusal> {
@@ -163,12 +171,12 @@ fn walk<'a>(
     frames[0] = Some((
         crate::hir::lexical_exit::ChildCursor::new(&function.body),
         false,
-        false,
+        Scope::Straight,
     ));
     let mut depth = 1;
     while depth != 0 {
         charge(1)?;
-        let (cursor, entered, in_loop) = frames[depth - 1].ok_or_else(error)?;
+        let (cursor, entered, in_scope) = frames[depth - 1].ok_or_else(error)?;
         let expression = cursor.expression();
         if !entered {
             if let ResolvedExprKind::Block { statements, .. }
@@ -176,10 +184,10 @@ fn walk<'a>(
             {
                 charge(statements.len())?;
                 for item in statements {
-                    statement(item, in_loop, charge)?;
+                    statement(item, in_scope, charge)?;
                 }
             }
-            frames[depth - 1] = Some((cursor, true, in_loop));
+            frames[depth - 1] = Some((cursor, true, in_scope));
             continue;
         }
         if matches!(expression.kind, ResolvedExprKind::Closure { .. }) {
@@ -193,8 +201,8 @@ fn walk<'a>(
             if depth == DEPTH {
                 return Err(error());
             }
-            frames[depth - 1] = Some((cursor, true, in_loop));
-            let mut child_loop = in_loop;
+            frames[depth - 1] = Some((cursor, true, in_scope));
+            let mut child_scope = in_scope.enter(expression, child);
             if let Some((
                 ResolvedStatement::While {
                     condition, body, ..
@@ -206,16 +214,18 @@ fn walk<'a>(
             )) = cursor.last_statement_child()
             {
                 if std::ptr::eq(condition.as_ref(), child) {
-                    child_loop = false;
+                    child_scope = Scope::Straight;
                 }
                 if std::ptr::eq(body.as_ref(), child) {
-                    child_loop = crate::hir::iterator_loop::recognize(condition, body).is_none();
+                    child_scope = Scope::body(
+                        crate::hir::iterator_loop::recognize(condition, body).is_none(),
+                    );
                 }
             }
             frames[depth] = Some((
                 crate::hir::lexical_exit::ChildCursor::new(child),
                 false,
-                child_loop,
+                child_scope,
             ));
             depth += 1;
         } else {

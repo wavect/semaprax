@@ -1,4 +1,11 @@
 //! Deterministic, read-only Property-Test Generation v1.
+mod carrier;
+mod data;
+mod laws;
+pub use carrier::strict_failures;
+pub(crate) use laws::sample_selected_laws;
+pub use laws::{sample_laws, LawSample};
+mod sampler;
 mod scalar_types;
 mod witness;
 use witness::Case;
@@ -8,7 +15,7 @@ pub use witness::{
 };
 
 use crate::ast::{
-    BinaryOp, Expr, ExprKind, Function, ParamMode, Program, Statement, Type, UnaryOp,
+    BinaryOp, Expr, ExprKind, Function, LetSyntax, ParamMode, Program, Statement, Type, UnaryOp,
 };
 use crate::bounded_output::{bformat, with_limit, BudgetedJoin as _};
 use crate::diagnostic::{quote_json, Diagnostic};
@@ -51,6 +58,7 @@ const REASON_UNSUPPORTED_CALLEE: &str = "unsupported_callee";
 const REASON_ILL_TYPED_EXPRESSION: &str = "ill_typed_expression";
 const REASON_METHOD_CALL: &str = "method_call";
 const REASON_BYTE_DATA_EXPRESSION: &str = "byte_data_expression";
+const REASON_DECREASES_CLAUSE: &str = "decreases_clause";
 
 const RUNTIME_ARITHMETIC_OVERFLOW: &str = "arithmetic_overflow";
 const RUNTIME_DIVISION_BY_ZERO: &str = "division_by_zero";
@@ -205,6 +213,19 @@ fn option_error(message: String) -> Diagnostic {
     Diagnostic::io("SPX-P101", message)
 }
 
+/// The property report of one source that a Project check already admitted.
+/// A call into another module is unresolved here and defers its function.
+pub(crate) fn sample_checked_source(source: &str, path: &Path) -> Result<String, Diagnostic> {
+    let program = parse(source, path)?;
+    let options = PropertyTestOptions::new(
+        DEFAULT_MAX_CASES,
+        MAX_FUNCTIONS_LIMIT,
+        graph::MAX_AGENT_CONTEXT_BYTES,
+        DEFAULT_SEED,
+    )?;
+    Ok(build_report(source, path, &program, &options))
+}
+
 pub fn generate(
     source_path: &Path,
     options: &PropertyTestOptions,
@@ -260,13 +281,14 @@ struct Summary {
     runtime_failure_cases: usize,
 }
 
-fn build_report(
-    source: &str,
+fn build_report<'a>(
+    source: &'a str,
     source_path: &Path,
-    program: &Program,
+    program: &'a Program,
     options: &PropertyTestOptions,
 ) -> String {
     let mut analyzer = Analyzer::new(program);
+    analyzer.source = Some(source);
     let mut entries: Vec<String> = Vec::new();
     let mut summary = Summary::default();
     let mut used_cases = 0usize;
@@ -442,15 +464,20 @@ fn deferred_entry_json(function: &Function, reason: &str) -> String {
     )
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 enum Value {
     Int(i64),
     Int32(i32),
     Uint8(u8),
+    Usize(u64),
     Char(u32),
     Float32(f32),
     Float64(f64),
     Bool(bool),
+    Text(std::sync::Arc<str>),
+    List(std::sync::Arc<[i64]>),
+    /// A result of the reference interpreter in its report rendering.
+    Rendered(std::sync::Arc<str>),
 }
 
 impl Value {
@@ -462,21 +489,27 @@ impl Value {
     /// - floats as their exact big-endian IEEE-754 bit pattern, the same
     ///   convention the interpreter's envelopes use, so `-0.0`, infinities,
     ///   and NaN results stay distinguishable without relying on any
-    ///   platform's decimal formatting.
-    fn render(self) -> String {
+    ///   platform's decimal formatting;
+    /// - text as the JSON string that `interpret --arg` takes, and a list as
+    ///   its literal.
+    fn render(&self) -> String {
         match self {
             Value::Int(value) => value.to_string(),
             Value::Int32(value) => format!("{value}i32"),
             Value::Uint8(value) => format!("{value}u8"),
-            Value::Char(value) => crate::format::canonical_char(value),
+            Value::Usize(value) => format!("{value}usize"),
+            Value::Char(value) => crate::format::canonical_char(*value),
             Value::Float32(value) => format!("{:08x}", value.to_bits()),
             Value::Float64(value) => format!("{:016x}", value.to_bits()),
             Value::Bool(value) => value.to_string(),
+            Value::Text(value) => data::render_text(value),
+            Value::List(value) => data::render_list(value),
+            Value::Rendered(value) => value.to_string(),
         }
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 enum RuntimeReason {
     ArithmeticOverflow,
     DivisionByZero,
@@ -485,10 +518,14 @@ enum RuntimeReason {
     CallDepthExceeded,
     CalleeRequiresViolated,
     CalleeEnsuresViolated,
+    CaseLimit,
+    MeasureNotDecreasing,
+    /// Any other checked failure, as `domain/code`.
+    Status(std::sync::Arc<str>),
 }
 
 impl RuntimeReason {
-    fn text(self) -> &'static str {
+    fn text(&self) -> &str {
         match self {
             RuntimeReason::ArithmeticOverflow => RUNTIME_ARITHMETIC_OVERFLOW,
             RuntimeReason::DivisionByZero => RUNTIME_DIVISION_BY_ZERO,
@@ -497,6 +534,9 @@ impl RuntimeReason {
             RuntimeReason::CallDepthExceeded => RUNTIME_CALL_DEPTH_EXCEEDED,
             RuntimeReason::CalleeRequiresViolated => RUNTIME_CALLEE_REQUIRES_VIOLATED,
             RuntimeReason::CalleeEnsuresViolated => "callee_ensures_violated",
+            RuntimeReason::CaseLimit => "case_limit",
+            RuntimeReason::MeasureNotDecreasing => "measure_not_decreasing",
+            RuntimeReason::Status(status) => status,
         }
     }
 }
@@ -530,15 +570,25 @@ fn lookup(environment: &Environment, name: &str) -> Option<Value> {
         .iter()
         .rev()
         .find(|(key, _)| key == name)
-        .map(|(_, value)| *value)
+        .map(|(_, value)| value.clone())
 }
 
 struct Analyzer<'a> {
+    program: &'a Program,
     admitted: BTreeMap<&'a str, &'a Function>,
     names: BTreeSet<&'a str>,
     steps: usize,
     strict_nested: bool,
-    nested_failure: Option<(&'a str, usize)>,
+    nested_failure: Option<(String, usize)>,
+    /// The last `decreases` measure that did not decrease.
+    measure_failure: Option<crate::interpreter::measures::MeasureFailure>,
+    /// The text of the program, when a report shows places in it.
+    source: Option<&'a str>,
+    route: data::Route,
+    /// The program for [`data::Route::Interpreter`], resolved on first use.
+    cases: Option<Option<crate::interpreter::property_case::Cases>>,
+    /// The program for [`data::Route::Calling`] of the selected function.
+    calling: Option<crate::interpreter::property_case::Cases>,
 }
 
 impl<'a> Analyzer<'a> {
@@ -550,11 +600,17 @@ impl<'a> Analyzer<'a> {
             admitted.entry(function.name.as_str()).or_insert(function);
         }
         Self {
+            program,
             admitted,
             names,
             steps: 0,
             strict_nested: false,
             nested_failure: None,
+            measure_failure: None,
+            source: None,
+            route: data::Route::Scalar,
+            cases: None,
+            calling: None,
         }
     }
 
@@ -630,6 +686,10 @@ impl<'a> Analyzer<'a> {
                     // Field Mutation v1 targets stay outside the scalar
                     // property slice.
                     Statement::Assign { field: Some(_), .. } => Some(REASON_RECORD_PROJECTION),
+                    Statement::Let {
+                        syntax: LetSyntax::Decreases,
+                        ..
+                    } => Some(REASON_DECREASES_CLAUSE),
                     _ => (0..statement.child_count()).find_map(|index| {
                         statement.child(index).and_then(|child| self.scan(child))
                     }),
@@ -802,6 +862,14 @@ impl<'a> Analyzer<'a> {
                 let mut interrupted = None;
                 for statement in statements {
                     match statement {
+                        // The reference interpreter compares the measures.
+                        Statement::Let {
+                            syntax: LetSyntax::Decreases,
+                            ..
+                        } => {
+                            interrupted = Some(Outcome::Unsupported(REASON_DECREASES_CLAUSE));
+                            break;
+                        }
                         Statement::Let { name, value, .. } => {
                             match self.evaluate(value, environment, depth) {
                                 Outcome::Value(value) => environment.push((name.clone(), value)),
@@ -925,17 +993,9 @@ impl<'a> Analyzer<'a> {
         function: &'a Function,
         options: &PropertyTestOptions,
     ) -> FunctionOutcome {
-        if let Some(reason) = Self::admission(function) {
+        if let Some(reason) = self.admit(function) {
             return FunctionOutcome::Deferred(reason);
         }
-        if let Some(reason) = self.scan_function_contracts_and_body(function) {
-            return FunctionOutcome::Deferred(reason);
-        }
-        let parameter_kinds: Vec<ScalarKind> = function
-            .params
-            .iter()
-            .map(|param| ScalarKind::of(&param.ty))
-            .collect();
         let mut streams: Vec<u64> = function
             .params
             .iter()
@@ -958,11 +1018,11 @@ impl<'a> Analyzer<'a> {
             .ensures
             .iter()
             .enumerate()
-            .map(|(index, clause)| {
+            .map(|(index, _)| {
                 bformat!(
                     "{{\"index\":{},\"text\":{}}}",
                     index,
-                    quote_json(&format::expr(clause, 0))
+                    quote_json(&function.ensures_text(index))
                 )
             })
             .collect();
@@ -971,41 +1031,32 @@ impl<'a> Analyzer<'a> {
         let mut filtered_cases = 0usize;
         let mut runtime_failure_cases = 0usize;
         let mut discharged_cases = 0usize;
-        let mut runtime_reasons: BTreeSet<&'static str> = BTreeSet::new();
+        let mut runtime_reasons: BTreeSet<String> = BTreeSet::new();
         let mut counterexample: Option<String> = None;
+        let mut measure_json = String::new();
 
         for case_index in 0..options.max_cases {
             if self.steps >= MAX_TOTAL_STEPS {
                 return FunctionOutcome::Exhausted;
             }
             cases_attempted += 1;
-            let mut arguments = Vec::with_capacity(parameter_kinds.len());
-            let mut environment: Environment = Vec::with_capacity(function.params.len());
-            for (position, kind) in parameter_kinds.iter().enumerate() {
-                let value = scalar_value(*kind, &mut streams[position], case_index);
-                arguments.push((function.params[position].name.clone(), value));
-                environment.push((function.params[position].name.clone(), value));
-            }
-            let arguments_json = arguments
-                .iter()
-                .map(|(name, value)| {
-                    bformat!(
-                        "{{\"name\":{},\"value\":{}}}",
-                        quote_json(name),
-                        quote_json(&value.render())
-                    )
-                })
-                .collect::<Vec<_>>()
-                .budgeted_join(",");
+            let environment: Environment = streams
+                .iter_mut()
+                .enumerate()
+                .map(|(position, stream)| data::input(function, position, stream, case_index))
+                .collect();
 
-            match self.classify(function, environment) {
+            match self.classify(function, environment.clone()) {
                 Case::Filtered => filtered_cases += 1,
                 Case::Passed => discharged_cases += 1,
                 Case::Failed(clause_index, result_value) => {
+                    let (arguments, result_value) =
+                        data::reported(self, function, environment, result_value, clause_index);
+                    let arguments_json = arguments_json(&arguments);
                     counterexample = Some(bformat!(
                         "{{\"index\":{},\"text\":{},\"arguments\":[{}],\"result\":{}}}",
                         clause_index,
-                        quote_json(&format::expr(&function.ensures[clause_index], 0)),
+                        quote_json(&function.ensures_text(clause_index)),
                         arguments_json,
                         quote_json(&result_value.render())
                     ));
@@ -1013,7 +1064,11 @@ impl<'a> Analyzer<'a> {
                 }
                 Case::Runtime(reason) => {
                     runtime_failure_cases += 1;
-                    runtime_reasons.insert(reason.text());
+                    runtime_reasons.insert(reason.text().to_owned());
+                    let failure = self.measure_failure.take();
+                    if let (true, Some(failure)) = (measure_json.is_empty(), failure) {
+                        measure_json = self.measure_failure_json(&failure, &environment);
+                    }
                 }
                 Case::Unsupported(reason) => return FunctionOutcome::Deferred(reason),
                 Case::Exhausted => return FunctionOutcome::Exhausted,
@@ -1031,7 +1086,7 @@ impl<'a> Analyzer<'a> {
 \"signature\":{{\"params\":[{}],\"result\":\"{}\"}},\
 \"requires\":[{}],\"ensures\":[{}],\
 \"cases_attempted\":{},\"filtered_cases\":{},\"runtime_failures\":{},\
-\"runtime_reasons\":[{}],\"discharged_cases\":{},\"counterexample\":{}}}",
+\"runtime_reasons\":[{}],\"discharged_cases\":{},\"counterexample\":{}{}}}",
             quote_json(&function.stable_id),
             quote_json(&function.name),
             function
@@ -1041,12 +1096,12 @@ impl<'a> Analyzer<'a> {
                     bformat!(
                         "{{\"name\":{},\"type\":\"{}\"}}",
                         quote_json(&param.name),
-                        scalar_type_text(&param.ty)
+                        data::parameter_type_text(param)
                     )
                 })
                 .collect::<Vec<_>>()
                 .budgeted_join(","),
-            scalar_type_text(&function.return_type),
+            data::result_type_text(&function.return_type),
             requires_json.budgeted_join(","),
             ensures_json.budgeted_join(","),
             cases_attempted,
@@ -1055,6 +1110,7 @@ impl<'a> Analyzer<'a> {
             runtime_reasons_json.budgeted_join(","),
             discharged_cases,
             counterexample_json,
+            measure_json,
         );
         FunctionOutcome::Analyzed(AnalyzedEntry {
             json,
@@ -1065,40 +1121,81 @@ impl<'a> Analyzer<'a> {
             counterexample: found_counterexample,
         })
     }
+
+    /// The additive `measure_failure` member: the clause, the call that repeated
+    /// the function unless a loop did, and the measure before and after.
+    fn measure_failure_json(
+        &self,
+        failure: &crate::interpreter::measures::MeasureFailure,
+        arguments: &Environment,
+    ) -> String {
+        let text = |span: crate::ast::Span| {
+            let source = self.source.unwrap_or_default();
+            quote_json(source.get(span.start..span.end).unwrap_or_default())
+        };
+        let call = failure.call.map_or_else(
+            || "null".to_owned(),
+            |call| {
+                bformat!(
+                    "{{\"line\":{},\"column\":{},\"text\":{}}}",
+                    call.line,
+                    call.column,
+                    text(call)
+                )
+            },
+        );
+        bformat!(
+            ",\"measure_failure\":{{\"decreases\":{},\"line\":{},\"call\":{},\
+\"before\":\"{}\",\"after\":\"{}\",\"arguments\":[{}]}}",
+            text(failure.measure),
+            failure.measure.line,
+            call,
+            failure.before,
+            failure.after,
+            arguments_json(arguments),
+        )
+    }
 }
 
-/// The widened direct scalar boundary: exactly the primitive Copy-scalar
-/// types the interpreter engine evaluates; strings, records, variants, and
-/// generics stay outside the profile.
-fn is_admitted_scalar(ty: &Type) -> bool {
-    matches!(
-        ty,
-        Type::I64 | Type::I32 | Type::U8 | Type::F32 | Type::F64 | Type::Char | Type::Bool
-    )
+fn arguments_json(arguments: &Environment) -> String {
+    arguments
+        .iter()
+        .map(|(name, value)| {
+            bformat!(
+                "{{\"name\":{},\"value\":{}}}",
+                quote_json(name),
+                quote_json(&value.render())
+            )
+        })
+        .collect::<Vec<_>>()
+        .budgeted_join(",")
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum ScalarKind {
+enum InputKind {
     Int,
     Int32,
     Uint8,
+    Usize,
     Char,
     Float32,
     Float64,
     Bool,
+    Text,
+    List,
 }
 
-impl ScalarKind {
+impl InputKind {
     fn of(ty: &Type) -> Self {
         match ty {
             Type::Never => unreachable!("compiler-only completion marker is not an admitted property scalar"),
-            Type::I64 => ScalarKind::Int,
-            Type::I32 => ScalarKind::Int32,
-            Type::U8 => ScalarKind::Uint8,
-            Type::Char => ScalarKind::Char,
-            Type::F32 => ScalarKind::Float32,
-            Type::F64 => ScalarKind::Float64,
-            Type::Bool => ScalarKind::Bool,
+            Type::I64 => InputKind::Int,
+            Type::I32 => InputKind::Int32,
+            Type::U8 => InputKind::Uint8,
+            Type::Char => InputKind::Char,
+            Type::F32 => InputKind::Float32,
+            Type::F64 => InputKind::Float64,
+            Type::Bool => InputKind::Bool,
             Type::Usize
             | Type::String
             | Type::Str
@@ -1111,7 +1208,7 @@ impl ScalarKind {
             | Type::MutFunctionI64
             | Type::Function { .. }
             | Type::Named { .. } => unreachable!(
-                "ScalarKind::of called for unsupported type `{:?}`; admitted scalars are the seven primitive Copy types",
+                "InputKind::of called for unsupported type `{:?}`; admitted scalars are the seven primitive Copy types",
                 ty
             ),
         }
@@ -1119,41 +1216,52 @@ impl ScalarKind {
 
     fn lattice_len(self) -> usize {
         match self {
-            ScalarKind::Int
-            | ScalarKind::Int32
-            | ScalarKind::Char
-            | ScalarKind::Float32
-            | ScalarKind::Float64 => 11,
-            ScalarKind::Uint8 => U8_LATTICE.len(),
-            ScalarKind::Bool => 2,
+            InputKind::Int
+            | InputKind::Int32
+            | InputKind::Char
+            | InputKind::Float32
+            | InputKind::Float64 => 11,
+            InputKind::Uint8 => U8_LATTICE.len(),
+            InputKind::Usize => data::size_lattice_len(),
+            InputKind::Bool => 2,
+            InputKind::Text => data::text_lattice_len(),
+            InputKind::List => data::list_lattice_len(),
         }
     }
 }
 
-use scalar_types::scalar_type_text;
+use sampler::{parameter_stream_seed, splitmix64};
+use scalar_types::{is_admitted_scalar, scalar_type_text};
 
 /// Deterministic per-kind candidate values. The first cases walk the fixed
-/// boundary lattice; later cases draw from the parameter's xorshift64* stream.
-fn scalar_value(kind: ScalarKind, state: &mut u64, case_index: usize) -> Value {
+/// boundary lattice; later cases draw from the parameter's splitmix64 stream.
+fn input_value(kind: InputKind, state: &mut u64, case_index: usize) -> Value {
+    match kind {
+        InputKind::Text => return data::text_value(state, case_index),
+        InputKind::List => return data::list_value(state, case_index),
+        InputKind::Usize => return data::usize_value(state, case_index),
+        _ => {}
+    }
     if case_index < kind.lattice_len() {
         return match kind {
-            ScalarKind::Int => Value::Int(I64_LATTICE[case_index]),
-            ScalarKind::Int32 => Value::Int32(I32_LATTICE[case_index]),
-            ScalarKind::Uint8 => Value::Uint8(U8_LATTICE[case_index]),
-            ScalarKind::Char => Value::Char(CHAR_LATTICE[case_index]),
-            ScalarKind::Float32 => Value::Float32(F32_LATTICE[case_index]),
-            ScalarKind::Float64 => Value::Float64(F64_LATTICE[case_index]),
-            ScalarKind::Bool => Value::Bool(case_index == 0),
+            InputKind::Int => Value::Int(I64_LATTICE[case_index]),
+            InputKind::Int32 => Value::Int32(I32_LATTICE[case_index]),
+            InputKind::Uint8 => Value::Uint8(U8_LATTICE[case_index]),
+            InputKind::Char => Value::Char(CHAR_LATTICE[case_index]),
+            InputKind::Float32 => Value::Float32(F32_LATTICE[case_index]),
+            InputKind::Float64 => Value::Float64(F64_LATTICE[case_index]),
+            InputKind::Bool => Value::Bool(case_index == 0),
+            _ => unreachable!("handled above"),
         };
     }
-    let sample = next_sample(state);
+    let sample = splitmix64(state);
     match kind {
-        ScalarKind::Int => Value::Int(sample as i64),
-        ScalarKind::Int32 => Value::Int32(sample as i32),
-        ScalarKind::Uint8 => Value::Uint8((sample & 0xFF) as u8),
+        InputKind::Int => Value::Int(sample as i64),
+        InputKind::Int32 => Value::Int32(sample as i32),
+        InputKind::Uint8 => Value::Uint8((sample & 0xFF) as u8),
         // Uniform over the 0x10F800 valid scalars; samples landing in the
         // surrogate range skip past it.
-        ScalarKind::Char => {
+        InputKind::Char => {
             let mut scalar = (sample % CHAR_SCALAR_SPACE) as u32;
             if (0xD800..0xE000).contains(&scalar) {
                 scalar += 0x800;
@@ -1162,7 +1270,7 @@ fn scalar_value(kind: ScalarKind, state: &mut u64, case_index: usize) -> Value {
         }
         // A 24-bit magnitude divided by 2^24 lands exactly in [-1, 1); every
         // sampled float stays finite by construction.
-        ScalarKind::Float32 => {
+        InputKind::Float32 => {
             let magnitude = ((sample & 0x00FF_FFFF) as f32) / 16_777_216.0;
             Value::Float32(if sample >> 63 == 1 {
                 -magnitude
@@ -1171,40 +1279,17 @@ fn scalar_value(kind: ScalarKind, state: &mut u64, case_index: usize) -> Value {
             })
         }
         // Same construction at double precision with a 53-bit magnitude.
-        ScalarKind::Float64 => {
-            let magnitude = ((sample & 0x000F_FFFF_FFFF_FFFF) as f64) / 9_007_199_254_740_992.0;
+        InputKind::Float64 => {
+            let magnitude = ((sample & 0x001F_FFFF_FFFF_FFFF) as f64) / 9_007_199_254_740_992.0;
             Value::Float64(if sample >> 63 == 1 {
                 -magnitude
             } else {
                 magnitude
             })
         }
-        ScalarKind::Bool => Value::Bool(sample & 1 == 1),
+        InputKind::Bool => Value::Bool(sample & 1 == 1),
+        _ => unreachable!("handled above"),
     }
-}
-
-fn next_sample(state: &mut u64) -> u64 {
-    let mut x = *state;
-    x ^= x >> 12;
-    x ^= x >> 25;
-    x ^= x >> 27;
-    *state = x;
-    x.wrapping_mul(0x2545_F491_4F6C_DD1D)
-}
-
-fn splitmix64(state: &mut u64) -> u64 {
-    *state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
-    let mut z = *state;
-    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-    z ^ (z >> 31)
-}
-
-fn parameter_stream_seed(base: u64, function_index: usize, parameter_index: usize) -> u64 {
-    let mut state = base
-        ^ ((function_index as u64).wrapping_mul(0xA24B_AED4_963E_E407))
-        ^ ((parameter_index as u64).wrapping_mul(0x9FB2_1C65_1E98_DF25));
-    splitmix64(&mut state)
 }
 
 fn combine_binary(op: BinaryOp, left: Value, right: Value) -> Outcome {
@@ -1345,135 +1430,4 @@ fn checked_uint8(value: Option<u8>) -> Outcome {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn write_temp(source: &str) -> crate::test_source::TempSource {
-        crate::test_source::TempSource::write(source, "property-tests")
-    }
-
-    const VALID_SOURCE: &str = r#"
-module test.probe;
-
-@id("probe.ok")
-fn ok(value: i64) -> bool
-    ensures result == true
-{
-    true
-}
-
-@id("app.main")
-fn main() -> i64
-    ensures result == 1
-{
-    if ok(3) { 1 } else { 0 }
-}
-"#;
-
-    #[test]
-    fn options_reject_out_of_bounds_values() {
-        assert!(PropertyTestOptions::new(0, 8, DEFAULT_MAX_BYTES, 1).is_err());
-        assert!(PropertyTestOptions::new(MAX_CASES_LIMIT + 1, 8, DEFAULT_MAX_BYTES, 1).is_err());
-        assert!(PropertyTestOptions::new(8, 0, DEFAULT_MAX_BYTES, 1).is_err());
-        assert!(
-            PropertyTestOptions::new(8, MAX_FUNCTIONS_LIMIT + 1, DEFAULT_MAX_BYTES, 1).is_err()
-        );
-        assert!(PropertyTestOptions::new(8, 8, 512, 1).is_err());
-        assert!(PropertyTestOptions::new(8, 8, graph::MAX_AGENT_CONTEXT_BYTES + 1, 1).is_err());
-        assert!(PropertyTestOptions::new(1, 1, graph::MIN_AGENT_CONTEXT_BYTES, u64::MAX).is_ok());
-    }
-
-    #[test]
-    fn defaults_are_stable() {
-        let options = PropertyTestOptions::default();
-        assert_eq!(options.max_cases, 64);
-        assert_eq!(options.max_functions, 64);
-        assert_eq!(options.max_bytes, 64 * 1024);
-        assert_eq!(options.seed, DEFAULT_SEED);
-    }
-
-    #[test]
-    fn stream_seeds_are_stable_and_distinct() {
-        assert_eq!(
-            parameter_stream_seed(7, 3, 1),
-            parameter_stream_seed(7, 3, 1)
-        );
-        assert_ne!(
-            parameter_stream_seed(7, 3, 1),
-            parameter_stream_seed(7, 3, 2)
-        );
-        assert_ne!(
-            parameter_stream_seed(7, 1, 1),
-            parameter_stream_seed(7, 2, 1)
-        );
-        let mut first = parameter_stream_seed(DEFAULT_SEED, 0, 0);
-        let a = next_sample(&mut first);
-        let mut second = parameter_stream_seed(DEFAULT_SEED, 0, 0);
-        let b = next_sample(&mut second);
-        assert_eq!(a, b);
-    }
-
-    #[test]
-    fn lattice_covers_boundaries_before_sampling() {
-        let mut state = parameter_stream_seed(DEFAULT_SEED, 0, 0);
-        assert_eq!(scalar_value(ScalarKind::Int, &mut state, 0), Value::Int(0));
-        assert_eq!(
-            scalar_value(ScalarKind::Int, &mut state, 7),
-            Value::Int(i64::MIN)
-        );
-        assert_eq!(
-            scalar_value(ScalarKind::Bool, &mut state, 0),
-            Value::Bool(true)
-        );
-        assert_eq!(
-            scalar_value(ScalarKind::Bool, &mut state, 1),
-            Value::Bool(false)
-        );
-    }
-
-    #[test]
-    fn parse_errors_surface_as_diagnostics() {
-        let path = write_temp("this is not semaprax");
-        let outcome = generate(&path, &PropertyTestOptions::default());
-        assert!(outcome.is_err());
-    }
-
-    #[test]
-    fn verification_errors_fail_closed() {
-        let source = r#"
-module test.probe;
-
-@id("probe.bad")
-fn bad(value: i64) -> i64
-    ensures result == missing
-{
-    value
-}
-"#;
-        let path = write_temp(source);
-        let outcome = generate(&path, &PropertyTestOptions::default());
-        let errors = outcome.expect_err("verification errors must fail closed");
-        assert!(errors.iter().any(|item| item.severity.is_error()));
-    }
-
-    #[test]
-    fn drift_after_parse_fails_closed() {
-        let path = write_temp(VALID_SOURCE);
-        let mut mutate = |_phase: HookPhase, canonical: &Path| {
-            let mut current = std::fs::read_to_string(canonical)?;
-            current.push('\n');
-            std::fs::write(canonical, current)
-        };
-        let outcome = generate_with_hook(&path, &PropertyTestOptions::default(), &mut mutate);
-        assert!(outcome.is_err(), "drift after parse must reject the report");
-    }
-
-    #[test]
-    fn clean_hooks_preserve_success() {
-        let path = write_temp(VALID_SOURCE);
-        let mut noop = |_phase, _canonical: &Path| Ok(());
-        let outcome = generate_with_hook(&path, &PropertyTestOptions::default(), &mut noop);
-        let report = outcome.expect("clean hooks must not interfere");
-        assert!(report.contains(SCHEMA));
-    }
-}
+mod tests;

@@ -319,7 +319,7 @@ fn compute(
                 {
                     for argument in arguments {
                         metadata::step(payer, 1)?;
-                        if !matches!(argument, ResolvedType::I64 | ResolvedType::Bool) {
+                        if !crate::hir::variant_argument(declaration, argument) {
                             return Ok(None);
                         }
                     }

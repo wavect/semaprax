@@ -96,8 +96,9 @@ spelling rule covers them:
 | Match a generic variant | without them | `Option::Some { value: v } => …` |
 | Call a generic function | with type arguments | `identity<i64>(4)` |
 
-`Some(1)` and bare `None` do not exist (`SPX-T203`, `SPX-T202`). Leaving off
-the type arguments when you build one is `SPX-T221`.
+Where the function result or `let x: T` declares the type, `Some(1)`, `None`,
+`Ok(v)` and `Err(e)` work and `fmt` prints the explicit form. Elsewhere they
+are `SPX-T203` or `SPX-T202`, and omitted type arguments are `SPX-T221`.
 
 <!-- native-checked: {"stdout":"20\n"} -->
 ```semaprax

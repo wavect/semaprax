@@ -93,11 +93,63 @@ an ordinary inline record. The box holds one Copy scalar only, with no shared
 ownership. See
 [Owned Bounded Box v1](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/OWNED-BOUNDED-BOX-V1.md).
 
+## Write and index a list
+
+`[10, 20]` is a `Vec<i64>`. Any other element type needs a declaration, as in
+`let weights: Vec<f64> = [0.5];`, or the literal fails with `SPX-T262`.
+`scores[1]` reads an element and `scores[1] = 25;` replaces one in a `let mut`
+list. An index is a `usize`. An index past the end stops the program, exactly as
+`vec_get` and `vec_set` do, and `semaprax fmt` writes those functions out.
+
+<!-- handbook-smoke: {"stdout":"65\n"} -->
+```semaprax
+module app.scores;
+
+@id("app.main")
+fn main() -> i64
+{
+    let mut scores = [10, 20, 30];
+    scores[1] = 25;
+    let mut total = 0;
+    for i in 0usize..vec_len<i64>(scores) {
+        total += scores[i];
+    }
+    total
+}
+```
+
+## Look up values by key
+
+A `Map<K, V>` has `string`, `i64` or `bool` keys. Give it a capacity.
+`stock["fig"] = 5;` inserts or replaces, and `stock["fig"]` reads. Reading a
+missing key stops the program; `map_get_or(stock, "plum", 0)` answers with a
+default instead. A `for` loop visits the entries in key order.
+
+<!-- handbook-smoke: {"stdout":"17\n"} -->
+```semaprax
+module app.stock;
+
+@id("app.main")
+fn main() -> i64
+{
+    let mut stock = map_new<string, i64>(8usize);
+    stock["pear"] = 12;
+    stock["fig"] = 4;
+    stock["fig"] = stock["fig"] + 1;
+    let mut total = map_get_or(stock, "plum", 0);
+    for (name, count) in stock {
+        if string_len(name) > 0 {
+            total += count;
+        }
+    }
+    total
+}
+```
+
 ## Use a fixed byte array
 
-`[97u8, 98u8]` has type `[u8; 2]`. An array literal holds bytes only. A list of
-`i64` is a `Vec<i64>`, not `[1, 2, 3]` (`SPX-T262`). There is no `a[0]`
-(`SPX-P106`). Borrow a view and read with `byte_get`, which returns an
+`[97u8, 98u8]` has type `[u8; 2]`. A byte array has no `a[0]` (`SPX-P106`).
+Borrow a view and read with `byte_get`, which returns an
 `Option<u8>` so you handle the missing case:
 
 <!-- handbook-smoke: {"stdout":"0\n"} -->

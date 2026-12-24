@@ -487,6 +487,13 @@ pub(super) fn check_declared_fields<'p>(
                         field.span,
                     ));
                 }
+                // `Option<T>` in a record of `T`: no other declaration admits it.
+                if !is_class
+                    && !parameters.is_empty()
+                    && crate::prelude::ast_copy_outcome_template(&field.ty, &parameters)
+                {
+                    continue;
+                }
                 check_declared_type(
                     program,
                     &field.ty,
@@ -520,6 +527,25 @@ pub(super) fn check_declared_fields<'p>(
                             field.span,
                         ));
                     }
+                } else if matches!(
+                    &field.ty,
+                    Type::Named { name, arguments }
+                        if super::super::type_table::owned_string_prelude_instance_is_admitted(name, arguments)
+                ) {
+                    diagnostics.push(
+                        error(
+                            program,
+                            "SPX-T223",
+                            format!(
+                                "record field `{}.{}` cannot store `{}`",
+                                declaration.name, field.name, field.ty
+                            ),
+                            field.span,
+                        )
+                        .with_help(
+                            "match the value first and store its Copy payload, or pass it as its own `own` parameter",
+                        ),
+                    );
                 } else if matches!(
                     &field.ty,
                     Type::Named { name, arguments }

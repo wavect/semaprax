@@ -20,11 +20,11 @@ use std::collections::HashSet;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::ast::{
-    BinaryOp, Expr, ExprKind, Function, MatchPattern, RecordMatchFieldPattern, Statement, Type,
-    TypeDeclarationKind,
+    BinaryOp, Expr, ExprKind, Function, MatchPattern, RecordMatchFieldPattern, Span, Statement,
+    Type, TypeDeclarationKind,
 };
 #[cfg(test)]
-use crate::ast::{Param, ParamMode, Span};
+use crate::ast::{Param, ParamMode};
 use crate::diagnostic::Diagnostic;
 
 mod arguments;
@@ -57,14 +57,19 @@ pub(crate) mod function_value_inventory;
 pub(crate) mod fused_construction;
 mod generic_inference;
 mod hints;
+pub(crate) use hints::edit_distance;
 pub(crate) use hints::has_unique_library_function;
+pub(crate) use hints::path_help as foreign_path_help;
+use hints::is_foreign_function;
 mod iterative;
 mod lexical_exit;
+pub(crate) use lexical_exit::guard_completion;
 mod loans;
 mod mutable_closure;
 mod owned_buffer;
 mod owning_closure;
 mod place;
+mod plain_match;
 pub(crate) mod private_names;
 mod record_invariants;
 mod record_traversal;
@@ -95,6 +100,7 @@ pub(crate) use declared_type::copy_record_collection::{
     resolved_source_admitted as copy_record_resolved_source_admitted,
     source_admitted as copy_record_source_admitted,
 };
+pub(crate) use declared_type::substitute_function_type;
 pub(crate) use diagnostics::is_scalar_source_type;
 pub(crate) use record_traversal::row_loan::field_reader_proof as row_loan_field_reader_proof;
 
@@ -202,6 +208,8 @@ struct IterativeVerifier<'a, 'v, 'p> {
     current: &'v FunctionRef<'p>,
     constructor_hygiene: Option<bool>,
     byte_helpers: Option<&'a dyn crate::loop_calls::byte_writer::SourceHelpers>,
+    /// Nothing in the checked expression reads a hidden name of a discarded value.
+    hidden_unread: bool,
     functions: &'p crate::source_verify::function_map::FunctionMap<'p>,
     types: &'p TypeTable<'p>,
     result_type: Option<&'p Type>,
@@ -236,6 +244,9 @@ struct IterativeVerifier<'a, 'v, 'p> {
     /// Byte spans of traversal-row arguments admitted as Row Loan v1 by
     /// their exact enclosing ordinary call before that argument is entered.
     row_loan_sites: std::collections::BTreeSet<(usize, usize)>,
+    /// Where each `let mut` name was declared. Shadowing is refused, so the
+    /// latest declaration of a visible name is the one it refers to.
+    mutable_sites: HashMap<&'p str, Span>,
 }
 
 /// Declared in the module root, rather than beside the frame loop, because the
@@ -303,6 +314,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
             current,
             constructor_hygiene: None,
             byte_helpers: None,
+            hidden_unread: false,
             functions,
             types,
             result_type,
@@ -326,6 +338,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
             owned_iterator_items: Vec::new(),
             fused_producer: None,
             row_loan_sites: std::collections::BTreeSet::new(),
+            mutable_sites: HashMap::new(),
         }
     }
 
@@ -351,7 +364,10 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
 #[path = "source_verify/iterative_verifier_tests.rs"]
 mod iterative_verifier_tests;
 
-pub(crate) use declared_type::generic_collection::profile as generic_collection_profile;
+pub(crate) use declared_type::generic_collection::{
+    body_takes_collections as generic_body_takes_collections, profile as generic_collection_profile,
+};
+pub(crate) use declared_type::generic_plain::profile as generic_plain_profile;
 
 pub(crate) fn generic_variant_profile(program: &dyn ProgramSource, function: &Function) -> bool {
     declared_type::generic_variant::profile(function, &type_table::TypeTable::new(program))

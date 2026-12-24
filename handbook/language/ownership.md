@@ -88,10 +88,9 @@ Every conversion takes a **named binding**, not a literal or a call result.
 | You write | Error | Write this |
 | --- | --- | --- |
 | `string_as_str("hi")` | `SPX-T266` | `let s = "hi"; string_as_str(s)` |
-| `str_as_bytes(string_as_str(s))` | `SPX-T266` | `let v = string_as_str(s); str_as_bytes(v)` |
 | `str_as_bytes(text)` with a `string` | `SPX-T263` | Take the `str` view first. |
 | `f("abc")` for a `borrow str` parameter | `SPX-T205` | `let s = "abc"; f(string_as_str(s))` |
-| `"a" + "b"` | `SPX-T250` | `string_concat("a", "b")` |
+| `"n=" + 5` | `SPX-T250` | `"n=" + string_from_i64(5)` |
 | `string_concat("n=", 5)` | `SPX-T205` | `string_concat("n=", string_from_i64(5))` |
 
 Going up: `bytes_copy(view)` makes an owned `Bytes`. `array_as_slice(array)` and

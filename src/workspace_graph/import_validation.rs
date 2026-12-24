@@ -162,7 +162,7 @@ pub(super) fn validate_uses_with_registry(
                 .get(module_use.persistent_id.as_str())
                 .ok_or_else(|| {
                     vec![diagnostics::unknown_import_error(
-                        program, module_use, modules,
+                        program, module_use, modules, authored,
                     )]
                 })?;
             let expected = match module_use.kind {
@@ -193,7 +193,12 @@ pub(super) fn validate_uses_with_registry(
                         programs,
                         &mut private_layout,
                         registry,
-                    )?
+                    )
+                    // The layout closure also walks later imports and cannot
+                    // name one that no provider declares, so name it here.
+                    .map_err(|errors| {
+                        missing_identity(programs, modules, authored).unwrap_or(errors)
+                    })?
                 }
                 ModuleUseKind::Type => {
                     validate_imported_type(program, module_use, target, authored, programs)?;
@@ -203,4 +208,32 @@ pub(super) fn validate_uses_with_registry(
         }
     }
     Ok(())
+}
+
+fn missing_identity(
+    programs: &[Program],
+    modules: &BTreeMap<&str, &str>,
+    authored: &BTreeMap<&str, AuthoredDeclaration<'_>>,
+) -> Option<Vec<Diagnostic>> {
+    programs.iter().find_map(|program| {
+        program
+            .module_uses
+            .iter()
+            .find(|module_use| {
+                modules.contains_key(module_use.target_module.as_str())
+                    && !authored.contains_key(module_use.persistent_id.as_str())
+                    && ![
+                        crate::vec_ops::field_update::PREFIX,
+                        crate::vec_ops::sort_keys::PREFIX,
+                        crate::vec_ops::field_unique::PREFIX,
+                    ]
+                    .iter()
+                    .any(|prefix| module_use.persistent_id.starts_with(prefix))
+            })
+            .map(|module_use| {
+                vec![diagnostics::unknown_import_error(
+                    program, module_use, modules, authored,
+                )]
+            })
+    })
 }

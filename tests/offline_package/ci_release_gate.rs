@@ -469,6 +469,59 @@ fn existing_core_matrix_and_global_authority_remain_bounded() {
 }
 
 #[test]
+fn every_macos_blocker_queues_without_replacing_pending_jobs() {
+    let workflow = workflow();
+    let mut groups = std::collections::BTreeSet::new();
+    let mut queued = 0;
+    for blocker in RELEASE_BLOCKERS {
+        let body = job(&workflow, blocker);
+        if !body.lines().any(|line| {
+            let line = line.trim();
+            line.starts_with("runs-on: macos-")
+                || (line.starts_with("os: [") && line.contains("macos-"))
+        }) {
+            continue;
+        }
+        queued += 1;
+        let queue = super::ci_workflow::block_body(body, "    concurrency:")
+            .unwrap_or_else(|| panic!("missing macOS queue for {blocker}"));
+        assert!(queue.contains("group: ci-${{ github.run_id }}-"));
+        assert!(queue.contains("      queue: max\n"));
+        assert!(!queue.contains("cancel-in-progress"));
+        if body.contains("runs-on: ${{ matrix.os }}") {
+            assert!(queue.contains("strategy.job-index"));
+        }
+        if *blocker == "verify-tests" {
+            assert!(queue.contains("matrix.mac_queue ||"));
+            let include = super::ci_workflow::block_body(body, "        include:").unwrap();
+            let mut shards = std::collections::BTreeSet::new();
+            for entry in include.split("          - os: ").skip(1) {
+                if !entry.starts_with("macos-latest\n") {
+                    assert!(!entry.contains("mac_queue:"));
+                    continue;
+                }
+                let mut lines = entry.lines().skip(1).map(str::trim);
+                assert!(shards.insert(lines.next().unwrap().strip_prefix("shard: ").unwrap()));
+                groups.insert(lines.next().unwrap().strip_prefix("mac_queue: ").unwrap());
+            }
+            assert_eq!(shards.len(), 11);
+        } else if body.contains("runs-on: ${{ matrix.os }}") {
+            let (_, key) = queue
+                .split_once("startsWith(matrix.os, 'macos-') && '")
+                .unwrap();
+            groups.insert(key.split_once("' ||").unwrap().0);
+        } else {
+            groups.insert(queue.lines().next().unwrap().split_once("}}-").unwrap().1);
+        }
+    }
+    assert_eq!(queued, 14);
+    assert_eq!(
+        groups.into_iter().collect::<Vec<_>>(),
+        ["mac-1", "mac-2", "mac-3", "mac-4", "mac-5", "mac-6", "mac-7"]
+    );
+}
+
+#[test]
 fn docs_workflow_cancels_superseded_publish_runs() {
     let workflow = docs_workflow();
 

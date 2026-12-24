@@ -1,0 +1,13 @@
+@id("v015.count_positive")
+fn count_positive(values: borrow Vec<int>) -> int
+    ensures result >= 0
+{
+    let mut count = 0;
+    for x in values { if x > 0 { count += 1; } }
+    count
+}
+
+fn main() -> int {
+    let values = [-1, 2, -3, 4, 5];
+    count_positive(values)
+}

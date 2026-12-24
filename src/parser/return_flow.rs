@@ -5,10 +5,11 @@
 //! staging, ownership and cleanup stay under the existing independent gates.
 //! Loops, closures and returns embedded in value expressions remain closed.
 
-use crate::ast::{Expr, ExprKind, Span, Statement};
+use crate::ast::{Expr, ExprKind, LetSyntax, Span, Statement};
 use crate::diagnostic::Diagnostic;
 use crate::lexer::TokenKind;
 
+use super::statement_if::IfTest;
 use super::{for_loop, statement_if, Parser};
 
 mod match_tail;
@@ -19,7 +20,11 @@ impl Parser {
         let before = self.explicit_lexical_exits;
         self.explicit_lexical_exits = false;
         if !self.needs_explicit_lexical_exits(self.cursor) {
-            let result = self.acyclic_function_return_body();
+            let result = if self.return_in_block(self.cursor) {
+                self.guarded_function_body()
+            } else {
+                self.acyclic_function_return_body()
+            };
             self.explicit_lexical_exits = before;
             return result;
         }
@@ -38,6 +43,40 @@ impl Parser {
         self.explicit_lexical_exits = before;
         result
     }
+
+    /// A final `if` or `match` may return from one arm and give its value in
+    /// another, and a statement `if` may return from some arms while the others
+    /// go on. The normalization has no form for either, the explicit exits do.
+    /// Every other body keeps the diagnostic of the normalization.
+    fn guarded_function_body(&mut self) -> Result<Expr, Diagnostic> {
+        let start = self.cursor;
+        let checkpoint = self.discards.checkpoint();
+        let refused = match self.acyclic_function_return_body() {
+            Err(refused) if matches!(refused.code, "SPX-P106" | "SPX-P210") => refused,
+            result => {
+                self.discards.finish(checkpoint, result.is_err());
+                return result;
+            }
+        };
+        self.discards.finish(checkpoint, true);
+        let stopped = std::mem::replace(&mut self.cursor, start);
+        self.explicit_lexical_exits = true;
+        let explicit = self.block("function body");
+        self.explicit_lexical_exits = false;
+        match explicit {
+            Ok(body)
+                if ends_in_returning_choice(&body)
+                    || (refused.code == "SPX-P210" && returns_from_statements(&body)) =>
+            {
+                Ok(body)
+            }
+            _ => {
+                self.cursor = stopped;
+                Err(refused)
+            }
+        }
+    }
+
     fn acyclic_function_return_body(&mut self) -> Result<Expr, Diagnostic> {
         if !self.return_in_block(self.cursor) {
             return self.block("function body");
@@ -67,6 +106,7 @@ impl Parser {
         loop {
             if self.starts_return(self.cursor) {
                 self.bump();
+                self.refuse_returned_value()?;
                 let value = self.expression(0)?;
                 self.expect(&TokenKind::Semicolon, "`;` after return value")?;
                 let end = self.return_end()?;
@@ -74,24 +114,23 @@ impl Parser {
             }
             if self.at_keyword("if") {
                 let guard_start = self.keyword("if")?.span;
-                let condition = self.expression_with_record_literals(0, false)?;
+                let test = self.if_test()?;
                 if self.return_in_block(self.cursor) {
-                    let (value, consumed_end) = self.return_guard_after_condition(
-                        guard_start,
-                        condition,
-                        require_return,
-                        depth + 1,
-                    )?;
+                    let (value, consumed_end) =
+                        self.return_guard_after_test(guard_start, test, require_return, depth + 1)?;
                     let end = match consumed_end {
                         Some(end) => end,
                         None => self.return_end()?,
                     };
                     return Ok(block(start.merge(end), statements, value));
                 }
-                match self.statement_if_after_condition(guard_start, condition)? {
+                if self.alternative_returns(self.cursor) {
+                    return Err(self.required_guard_return());
+                }
+                match self.statement_if_after_test(guard_start, test)? {
                     statement_if::IfItem::Statement(statement) => statements.push(statement),
                     statement_if::IfItem::Value(value) => {
-                        let value = match self.scalar_statement(value)? {
+                        let value = match self.scalar_statement(value, false)? {
                             statement_if::IfItem::Statement(statement) => {
                                 statements.push(statement);
                                 continue;
@@ -118,11 +157,18 @@ impl Parser {
                     let end = self.return_end()?;
                     return Ok(block(start.merge(end), statements, value));
                 }
+                let value = match self.unit_match_statement(value, false)? {
+                    Ok(statement) => {
+                        statements.push(statement);
+                        continue;
+                    }
+                    Err(value) => value,
+                };
                 // A suffix match with no explicit returns keeps the complete
                 // ordinary postfix/binary tail grammar; it is parsed once.
                 let value = self.postfix(value, true)?;
                 let value = self.binary_continuation(value, 0, true)?;
-                let value = match self.scalar_statement(value)? {
+                let value = match self.scalar_statement(value, false)? {
                     statement_if::IfItem::Statement(statement) => {
                         statements.push(statement);
                         continue;
@@ -139,28 +185,32 @@ impl Parser {
                     value.expect("value tail"),
                 ));
             }
+            if self.at_tuple_statement() {
+                self.tuple_statement(&mut statements)?;
+                continue;
+            }
             let statement = if self.at_keyword("let") {
                 self.let_statement()?
             } else if self.at_assign_statement() {
-                self.assign_statement()?
+                let mut assign = self.assign_statement()?;
+                self.bind_own_reads(&mut assign, &mut statements);
+                assign
             } else if self.at_unsafe_statement() {
                 self.unsafe_statement()?
-            } else if self.at_keyword("while") {
+            } else if self.at_keyword("while") || self.at_loop() {
                 self.while_statement()?
             } else if self.at_keyword("for") {
-                for_loop::parse(self)?
+                for_loop::parse(self, &mut statements)?;
+                continue;
             } else {
                 if self.at(&TokenKind::RBrace) {
                     break;
                 }
-                if let Some(diagnostic) = self
-                    .foreign_statement()
-                    .or_else(|| self.compound_assignment())
-                {
+                if let Some(diagnostic) = self.foreign_statement() {
                     return Err(diagnostic);
                 }
                 let value = self.expression(0)?;
-                match self.scalar_statement(value)? {
+                match self.scalar_statement(value, false)? {
                     statement_if::IfItem::Statement(statement) => statement,
                     statement_if::IfItem::Value(value) => {
                         if require_return {
@@ -183,10 +233,7 @@ impl Parser {
         if self.at(&TokenKind::RBrace) {
             return Err(self.error_here("SPX-P203", "block requires a final value expression"));
         }
-        if let Some(diagnostic) = self
-            .foreign_statement()
-            .or_else(|| self.compound_assignment())
-        {
+        if let Some(diagnostic) = self.foreign_statement() {
             return Err(diagnostic);
         }
         let value = self.expression(0)?;
@@ -206,14 +253,14 @@ impl Parser {
         depth: usize,
     ) -> Result<(Expr, Option<Span>), Diagnostic> {
         let start = self.keyword("if")?.span;
-        let condition = self.expression_with_record_literals(0, false)?;
-        self.return_guard_after_condition(start, condition, require_return, depth)
+        let test = self.if_test()?;
+        self.return_guard_after_test(start, test, require_return, depth)
     }
 
-    fn return_guard_after_condition(
+    fn return_guard_after_test(
         &mut self,
         start: Span,
-        condition: Expr,
+        test: IfTest,
         require_return: bool,
         depth: usize,
     ) -> Result<(Expr, Option<Span>), Diagnostic> {
@@ -248,6 +295,18 @@ impl Parser {
             (continuation, Some(end))
         };
         let span = start.merge(else_branch.span);
+        let condition = match test {
+            IfTest::Condition(condition) => condition,
+            // Code after the chain would move into a match arm, whose value
+            // profile is narrower; the explicit exits keep it in place.
+            IfTest::Let(..) if consumed_end.is_some() => {
+                return Err(self.required_guard_return());
+            }
+            IfTest::Let(pattern, scrutinee) => {
+                let value = self.if_let_match(start, pattern, scrutinee, then_branch, else_branch);
+                return Ok((value, None));
+            }
+        };
         Ok((
             Expr {
                 kind: ExprKind::If {
@@ -262,6 +321,7 @@ impl Parser {
     }
 
     pub(super) fn return_end(&mut self) -> Result<Span, Diagnostic> {
+        self.skip_implied_zero();
         if !self.at(&TokenKind::RBrace) {
             return Err(self
                 .error_here(
@@ -277,7 +337,27 @@ impl Parser {
         self.error_here(
             "SPX-P210",
             "a returning guard arm must end in an explicit return on every path",
-        ).with_help("end this arm with `return value;`; mixed fallthrough arms and loop exits are outside acyclic guard returns v1")
+        ).with_help("end every arm of this `if` with `return value;`, or test the returning case on its own first, as in `if a && b { return value; }`; keep the `return`: without it the function goes on")
+    }
+
+    /// Whether an `else` part of the chain whose first branch opens at `open`
+    /// returns while that branch does not.
+    fn alternative_returns(&self, open: usize) -> bool {
+        let mut close = self.strings.closing(open);
+        while matches!(self.tokens.get(close + 1).map(|token| &token.kind),
+            Some(TokenKind::Ident(word)) if word == "else")
+        {
+            let Some(next) = (close + 2..self.tokens.len())
+                .find(|index| self.tokens[*index].kind == TokenKind::LBrace)
+            else {
+                return false;
+            };
+            if self.return_in_block(next) {
+                return true;
+            }
+            close = self.strings.closing(next);
+        }
+        false
     }
 
     fn return_in_block(&self, start: usize) -> bool {
@@ -306,6 +386,18 @@ impl Parser {
         false
     }
 
+    /// `return (…)`, such as a returned tuple, unless the file declares the
+    /// name `return` and this could be a call of it.
+    fn returns_parenthesized(&self, index: usize) -> bool {
+        let kind = |index: usize| self.tokens.get(index).map(|token| &token.kind);
+        matches!(kind(index), Some(TokenKind::Ident(name)) if name == "return")
+            && kind(index + 1) == Some(&TokenKind::LParen)
+            && index
+                .checked_sub(1)
+                .is_none_or(|before| kind(before) != Some(&TokenKind::Dot))
+            && !self.introduces("return")
+    }
+
     /// Preserve existing uses of the ordinary identifier `return`, including
     /// calls and arithmetic. Only formerly refused adjacent operands opt in.
     pub(super) fn starts_return(&self, index: usize) -> bool {
@@ -316,6 +408,34 @@ impl Parser {
                 .is_some_and(|token| token.kind == TokenKind::Minus)
         {
             return self.unary_return_statement(index);
+        }
+        // `return &x` is a borrow habit, unless this file names a value `return`.
+        if matches!(self.tokens.get(index).map(|token| &token.kind), Some(TokenKind::Ident(name)) if name == "return")
+            && self
+                .tokens
+                .get(index + 1)
+                .is_some_and(|token| token.kind == TokenKind::Amp)
+            && !self.introduces("return")
+        {
+            return true;
+        }
+        if self.returns_parenthesized(index) {
+            return true;
+        }
+        // `return ?name` returns a typed hole. A bare `?` stays the postfix
+        // operator of a value named `return`.
+        if let (Some(word), Some(question), Some(name)) = (
+            self.tokens.get(index),
+            self.tokens.get(index + 1),
+            self.tokens.get(index + 2),
+        ) {
+            if matches!(&word.kind, TokenKind::Ident(word) if word == "return")
+                && question.kind == TokenKind::Question
+                && question.span.end == name.span.start
+                && matches!(&name.kind, TokenKind::Ident(name) if !matches!(name.as_str(), "as" | "with"))
+            {
+                return true;
+            }
         }
         matches!(self.tokens.get(index).map(|token| &token.kind), Some(TokenKind::Ident(name)) if name == "return")
             && matches!(
@@ -334,9 +454,43 @@ impl Parser {
                         | TokenKind::LBracket
                         | TokenKind::LBrace
                         | TokenKind::Bang
+                        | TokenKind::Tilde
                 )
             )
     }
+}
+
+/// Whether the value of `body` is an `if` or `match` that also returns.
+fn ends_in_returning_choice(body: &Expr) -> bool {
+    matches!(&body.kind, ExprKind::Block { tail, .. }
+        if matches!(tail.kind, ExprKind::If { .. } | ExprKind::Match { .. })
+            && tail.contains_lexical_exit())
+}
+
+/// Whether every exit of `body` stands in a statement `if` whose other arms
+/// yield nothing, or is its final `return`. An arm that yields a value, which
+/// the code after the `if` would drop, keeps its refusal.
+fn returns_from_statements(body: &Expr) -> bool {
+    let ExprKind::Block { statements, tail } = &body.kind else {
+        return false;
+    };
+    let mut found = false;
+    for statement in statements {
+        match statement {
+            Statement::Let {
+                syntax: LetSyntax::StatementIf(_) | LetSyntax::ExpressionStatement,
+                value,
+                ..
+            } if value.contains_lexical_exit() => {
+                if !crate::source_verify::guard_completion(value, 0) {
+                    return false;
+                }
+                found = true;
+            }
+            _ => {}
+        }
+    }
+    found && (matches!(tail.kind, ExprKind::LexicalExit { .. }) || !tail.contains_lexical_exit())
 }
 
 fn block(span: Span, statements: Vec<Statement>, tail: Expr) -> Expr {

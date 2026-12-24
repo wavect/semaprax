@@ -1,0 +1,239 @@
+//! `value as f64`: parse-level spelling of the checked conversion functions.
+//!
+//! The function depends on the operand's type, so a cast is accepted where the
+//! source certainly spells that type. Every conversion stays checked: a value
+//! that does not fit fails and never wraps.
+
+use crate::ast::{BinaryOp, Expr, ExprKind, Type, UnaryOp};
+use crate::diagnostic::Diagnostic;
+
+use super::{hints, list_syntax::vec_element, Parser};
+
+const SCALARS: [(&str, Type); 8] = [
+    ("i64", Type::I64),
+    ("i32", Type::I32),
+    ("u8", Type::U8),
+    ("usize", Type::Usize),
+    ("f64", Type::F64),
+    ("f32", Type::F32),
+    ("char", Type::Char),
+    ("bool", Type::Bool),
+];
+
+/// The minimum precedence that parses only the operand of a unary operator.
+pub(super) const UNARY_OPERAND: u8 = 12;
+
+const COUNTS: [&str; 6] = [
+    "string_len",
+    "string_len_chars",
+    "string_find",
+    "string_byte_at",
+    "string_compare",
+    "str_len_bytes",
+];
+
+const SIZES: [&str; 4] = ["vec_len", "byte_len", "map_len", "args_len"];
+
+/// The functions that convert `from` into `to`, applied in order.
+fn conversion(from: &Type, to: &Type) -> Option<&'static [&'static str]> {
+    Some(match (from, to) {
+        (Type::I64, Type::F64) => &["f64_from_i64"],
+        (Type::I64, Type::Usize) => &["usize_from_i64"],
+        (Type::I64, Type::U8) => &["u8_from_i64"],
+        (Type::I64, Type::Char) => &["char_from_i64"],
+        (Type::F64, Type::I64) => &["i64_from_f64"],
+        (Type::F64, Type::Usize) => &["i64_from_f64", "usize_from_i64"],
+        (Type::Usize, Type::I64) => &["i64_from_usize"],
+        (Type::Usize, Type::F64) => &["i64_from_usize", "f64_from_i64"],
+        (Type::Usize, Type::U8) => &["i64_from_usize", "u8_from_i64"],
+        (Type::U8, Type::I64) => &["i64_from_u8"],
+        (Type::U8, Type::Usize) => &["usize_from_u8"],
+        (Type::U8, Type::Char) => &["char_from_u8"],
+        (Type::U8, Type::F64) => &["i64_from_u8", "f64_from_i64"],
+        (Type::Char, Type::I64) => &["i64_from_char"],
+        (Type::Char, Type::Usize) => &["i64_from_char", "usize_from_i64"],
+        (Type::I32, Type::I64) => &["i64_from_i32"],
+        (Type::I32, Type::F64) => &["i64_from_i32", "f64_from_i64"],
+        (Type::I32, Type::Usize) => &["i64_from_i32", "usize_from_i64"],
+        _ => return None,
+    })
+}
+
+/// The scalar result of a compiler function outside [`SIZES`] and [`COUNTS`]
+/// whose name does not start with it; some take it from their type arguments.
+fn compiler_result(name: &str, type_arguments: &[Type]) -> Option<Type> {
+    let ty = match name {
+        "vec_capacity" | "vec_row_len" | "set_len" | "stdout_write" | "stderr_write"
+        | "stdout_append" | "stderr_append" => Type::Usize,
+        "str_char_at" => Type::Char,
+        "vec_cell" => vec_element(type_arguments.first()?)?.clone(),
+        "box_get" => type_arguments.first()?.clone(),
+        "map_get_or" | "map_value_at" => match type_arguments {
+            [] => Type::I64,
+            [_, value] => value.clone(),
+            _ => return None,
+        },
+        _ => return None,
+    };
+    is_scalar(&ty).then_some(ty)
+}
+
+pub(super) fn is_scalar(ty: &Type) -> bool {
+    SCALARS.iter().any(|(_, scalar)| scalar == ty)
+}
+
+pub(super) fn scalar_word(word: &str) -> Option<Type> {
+    SCALARS
+        .iter()
+        .find(|(name, _)| *name == word)
+        .map(|(_, ty)| ty.clone())
+}
+
+pub(super) fn spelled(ty: &Type) -> &'static str {
+    SCALARS
+        .iter()
+        .find(|(_, scalar)| scalar == ty)
+        .map_or("this type", |(name, _)| name)
+}
+
+impl Parser {
+    /// Any `as Type` after `value`. It binds tighter than every binary operator
+    /// and looser than a unary one.
+    pub(super) fn casts(&mut self, mut value: Expr) -> Result<Expr, Diagnostic> {
+        while self.at_keyword("as") {
+            self.raise(1)?;
+            self.bump();
+            let (word, span) = self.ident("type after `as`")?;
+            let refuse = |message: String, help: &str| {
+                Err(Diagnostic::error("SPX-P106", message, span)
+                    .at_path(&self.path)
+                    .with_help(help))
+            };
+            let Some(to) = scalar_word(&word) else {
+                return refuse(
+                    format!("`as {word}` is not a numeric conversion"),
+                    hints::CAST_HELP,
+                );
+            };
+            let Some(from) = self.scalar_type(&value) else {
+                return refuse(
+                    format!("the type converted by `as {word}` is not declared here"),
+                    "bind the value first with its type: `let n: i64 = …;` then `n as f64`",
+                );
+            };
+            if from == to {
+                value.span = value.span.merge(span);
+                continue;
+            }
+            let Some(functions) = conversion(&from, &to) else {
+                return refuse(
+                    format!(
+                        "there is no conversion from `{}` to `{word}`",
+                        spelled(&from)
+                    ),
+                    if spelled(&from) == "char" {
+                        hints::CHAR_CAST_HELP
+                    } else {
+                        hints::CAST_HELP
+                    },
+                );
+            };
+            for function in functions {
+                value = Expr {
+                    span: value.span.merge(span),
+                    kind: ExprKind::Call {
+                        name: (*function).to_owned(),
+                        type_arguments: Vec::new(),
+                        args: vec![value],
+                    },
+                };
+            }
+        }
+        Ok(value)
+    }
+
+    /// The scalar type `value` certainly has, from what the source spells.
+    pub(super) fn scalar_type(&self, value: &Expr) -> Option<Type> {
+        if let Some(ty) = super::map_syntax::read_type(value) {
+            return Some(ty.clone()).filter(|ty| *ty != Type::String);
+        }
+        Some(match &value.kind {
+            ExprKind::Int(_) => Type::I64,
+            ExprKind::Int32(_) => Type::I32,
+            ExprKind::Uint8(_) => Type::U8,
+            ExprKind::Usize(_) => Type::Usize,
+            ExprKind::Float64(_) => Type::F64,
+            ExprKind::Float32(_) => Type::F32,
+            ExprKind::Char(_) => Type::Char,
+            ExprKind::Bool(_) => Type::Bool,
+            ExprKind::Unary {
+                op: UnaryOp::Neg,
+                value,
+            } => return self.scalar_type(value),
+            ExprKind::Binary {
+                op: BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Rem,
+                left,
+                right,
+            } => return self.scalar_type(left).or_else(|| self.scalar_type(right)),
+            ExprKind::Var(name) => {
+                let declared = self.strings.declared(name, self.cursor)?;
+                return is_scalar(declared).then(|| declared.clone());
+            }
+            // An element of a tuple whose type the source shows.
+            ExprKind::Project { .. } => return scalar_word(&self.certain_type(value)?),
+            ExprKind::Call {
+                name,
+                type_arguments,
+                args,
+                ..
+            } => {
+                return self.scalar_result(name, type_arguments).or_else(|| {
+                    // `pick(2.5, 1.5, true)` is what its first `T` argument is.
+                    let at = type_arguments
+                        .is_empty()
+                        .then(|| self.strings.generic_result_argument(&self.tokens, name))
+                        .flatten()?;
+                    self.scalar_type(args.get(at)?)
+                });
+            }
+            _ => return None,
+        })
+    }
+
+    pub(super) fn scalar_result(&self, name: &str, type_arguments: &[Type]) -> Option<Type> {
+        if name == crate::vec_ops::GET_NAME {
+            return type_arguments.first().cloned();
+        }
+        if SIZES.contains(&name) {
+            return Some(Type::Usize);
+        }
+        if COUNTS.contains(&name) {
+            return Some(Type::I64);
+        }
+        if !self.introduces(name) {
+            if let Some(ty) = compiler_result(name, type_arguments) {
+                return Some(ty);
+            }
+        }
+        // `pick<f64>(…)` of `fn pick<T>(…) -> T` is the argument the call spells.
+        if let Some(index) = self.strings.generic_result(&self.tokens, name) {
+            return type_arguments
+                .get(index)
+                .filter(|ty| is_scalar(ty))
+                .cloned();
+        }
+        if let Some((_, ty)) = SCALARS
+            .iter()
+            .find(|(word, _)| self.strings.returns(&self.tokens, name, word).is_some())
+        {
+            return Some(ty.clone());
+        }
+        // Compiler functions such as `f64_sqrt` and `u8_from_i64` start with
+        // their result type; a function of this file was answered above.
+        let compiler = name.contains("_from_")
+            || crate::string_ops::by_name(name).is_some_and(|op| op.is_numeric_function());
+        compiler
+            .then(|| name.split_once('_').and_then(|(word, _)| scalar_word(word)))
+            .flatten()
+    }
+}

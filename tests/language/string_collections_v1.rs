@@ -501,7 +501,7 @@ fn misplaced_maps_have_stable_diagnostics() {
         "SPX-T204"
     );
     assert_eq!(
-        first_code("", "    let m = map_new(3);\n    0").0,
+        first_code("", "    let m = map_new(true);\n    0").0,
         "SPX-T205"
     );
     // A while condition may allocate its key, but cannot consume an outer map.

@@ -13,6 +13,7 @@ const ORIGINAL: &[(&str, &str)] = &[
         include_str!("language_details/field-views.md"),
     ),
     ("imports", include_str!("language_details/imports.md")),
+    ("loops", include_str!("language_details/loops.md")),
 ];
 #[test]
 fn exact_language_details_preserve_all_complete_original_cli_sections() {
@@ -40,6 +41,7 @@ fn exact_language_details_preserve_all_complete_original_cli_sections() {
 #[test]
 fn bounded_topics_name_exact_single_detail_queries_and_keep_full_reference() {
     for (topic, slugs) in [
+        ("control-flow", &["loops"][..]),
         ("records", &["records", "imports"][..]),
         ("strings", &["io"][..]),
         ("builtins", &["boxes"][..]),

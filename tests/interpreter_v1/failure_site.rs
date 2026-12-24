@@ -223,3 +223,71 @@ fn malformed_or_over_budget_inputs_never_publish_partial_evidence() {
         );
     }
 }
+
+/// `run` names the clause, function, arguments and position on standard error;
+/// standard output, exit codes and `--json` envelopes stay as they were.
+#[test]
+fn single_file_run_reports_the_failed_clause_and_arguments() {
+    let status = |code| {
+        format!("single-file execution failed with language status semaprax.status.v1/semaprax.contract.v1/{code}")
+    };
+    let path = write_temp(&SOURCE.replace("outer(7)", "outer(-1)"));
+    let shown = path.to_str().unwrap();
+    let (code, output, error) = cli(&["run", shown]);
+    assert_eq!((code, output.as_str()), (1, ""));
+    assert_eq!(
+        error,
+        format!(
+            "{} (a `requires` precondition was false)\n  contract: requires x > 0 in trace.inner\n  arguments: x = 0, valid = true\n  source: {shown}:4:34\n",
+            status(1)
+        )
+    );
+    let (code, output, error) = cli(&["run", shown, "--json"]);
+    assert_eq!((code, error.as_str()), (1, ""));
+    let envelope: Value = serde_json::from_str(&output).unwrap();
+    assert_eq!(envelope["payload"]["outcome"]["kind"], "failed");
+
+    // A clause written over several lines is reported on one.
+    let path = write_temp(SOURCE);
+    let (_, _, error) = cli(&["run", path.to_str().unwrap()]);
+    assert!(error.contains("  contract: ensures result == x + 1 in trace.inner\n  arguments: x = 8, valid = true\n"), "{error}");
+
+    // Arithmetic failures have no clause to name.
+    let path = write_temp(&SOURCE.replace("outer(7)", "divide(0)"));
+    let (_, _, error) = cli(&["run", path.to_str().unwrap()]);
+    assert!(
+        error.contains("(division by zero)\n  fault: 10 / n in trace.divide\n")
+            && !error.contains("contract: "),
+        "{error}"
+    );
+}
+
+#[test]
+fn single_file_run_detail_covers_the_output_profiles_and_is_bounded() {
+    let program = |permit: &str, call: &str| {
+        format!("module trace.io;\npermit {{ {permit} }}\n@id(\"trace.need\") fn need(n: i64) -> i64 requires n > 0 {{ n }}\n@id(\"app.main\") fn main() -> i64 uses {{ {permit} }} {{ {call} need(0) }}\n")
+    };
+    for source in [
+        program(
+            "process.stdout.write",
+            "let text = \"hi\"; let view = string_as_str(text); let _ = stdout_write(str_as_bytes(view));",
+        ),
+        program("process.args.read", "let _ = args_len();"),
+    ] {
+        let path = write_temp(&source);
+        let (code, output, error) = cli(&["run", path.to_str().unwrap()]);
+        assert_eq!((code, output.as_str()), (1, ""), "{error}");
+        assert!(
+            error.contains("  contract: requires n > 0 in trace.need\n  arguments: n = 0\n"),
+            "{error}"
+        );
+    }
+
+    let long = "a".repeat(5000);
+    let path = write_temp(&format!(
+        "module trace.long;\n@id(\"trace.need\") fn need({long}: i64) -> i64 requires {long} > 0 {{ {long} }}\n@id(\"app.main\") fn main() -> i64 {{ need(0) }}\n"
+    ));
+    let (_, _, error) = cli(&["run", path.to_str().unwrap()]);
+    assert!(error.contains("bytes omitted]"), "{error}");
+    assert!(error.len() < 9000, "{}", error.len());
+}

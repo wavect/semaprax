@@ -9,14 +9,17 @@ pub(super) fn check(
     statement: &Statement,
     actual: &CheckedValue,
 ) -> Option<Diagnostic> {
-    let Statement::Let {
-        syntax: LetSyntax::ExpressionStatement,
-        span,
-        ..
-    } = statement
-    else {
+    let Statement::Let { syntax, span, .. } = statement else {
         return None;
     };
+    let discarded = match syntax {
+        LetSyntax::ExpressionStatement => true,
+        LetSyntax::Audited(audited) => audited.discarded,
+        _ => false,
+    };
+    if !discarded {
+        return None;
+    }
     if crate::ast::expression_statement::value(statement).is_none()
         || actual.mode != ParamMode::Value
         || actual.native_unit

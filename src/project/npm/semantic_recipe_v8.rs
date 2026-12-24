@@ -1147,7 +1147,7 @@ pub(super) fn legacy_intrinsic_recipe_name(callee: &str) -> Option<String> {
         .or_else(|| crate::host_io_ops::by_id(callee).map(|operation| operation.name().to_owned()))
         .or_else(|| {
             crate::string_ops::by_id(callee)
-                .filter(|operation| operation.is_integer_conversion())
+                .filter(|operation| operation.is_direct_scalar())
                 .map(|operation| operation.name().to_owned())
         })
 }

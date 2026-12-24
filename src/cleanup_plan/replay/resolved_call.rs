@@ -21,16 +21,20 @@ use super::{
 };
 
 pub(super) fn exact_owned_try(source: &[ResolvedType], target: &[ResolvedType]) -> bool {
-    let admitted_source = matches!(source, [ResolvedType::Bytes, error]
-        if *error == ResolvedType::Bytes || crate::hir::is_scalar_resolved_type(error))
-        || matches!(source, [success, ResolvedType::Bytes]
-            if crate::hir::is_scalar_resolved_type(success));
-    let admitted_target = matches!(target, [ResolvedType::Bytes, _])
-        || matches!(target, [success, ResolvedType::Bytes]
-            if crate::hir::is_scalar_resolved_type(success));
-    admitted_source
+    // Rederived here rather than read from the builder's classifier: two direct
+    // scalar or owned leaves, at least one owned, never `Bytes` beside `string`.
+    let owned = |ty: &ResolvedType| matches!(ty, ResolvedType::Bytes | ResolvedType::String);
+    let admitted = |arguments: &[ResolvedType]| {
+        matches!(arguments, [success, error]
+            if (owned(success) || owned(error))
+                && (owned(success) || crate::hir::is_scalar_resolved_type(success))
+                && (owned(error) || crate::hir::is_scalar_resolved_type(error))
+                && (success == error || !(owned(success) && owned(error))))
+    };
+    admitted(source)
+        && admitted(target)
         && source.get(1) == target.get(1)
-        && (source == target || (source.get(1) == Some(&ResolvedType::Bytes) && admitted_target))
+        && (source == target || source.get(1).is_some_and(owned))
 }
 
 pub(super) fn owned_try_residual_places(

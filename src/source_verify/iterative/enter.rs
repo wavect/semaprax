@@ -231,7 +231,9 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                         .and_then(|function| function_value_signature(function.payload()))
                         .map(CheckedValue::value)
                 });
-                if value.is_none() && !self.recovery.reads_refused(scope, name) {
+                if crate::typed_holes::is_hole_name(name) {
+                    self.diagnostics.push(self.hole(scope, expression));
+                } else if value.is_none() && !self.recovery.reads_refused(scope, name) {
                     self.diagnostics.push(hints::with_optional_help(
                         error(
                             self.program,
@@ -403,12 +405,12 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                     }
                 } else if let Some(import) = native {
                     if !type_arguments.is_empty() || args.len() != import.params.len() {
-                        self.diagnostics.push(error(
-                            self.program,
-                            "SPX-B107",
-                            "Native Rust Interop declaration set is unsupported: scalar value signature required",
-                            expression.span,
-                        ));
+                        self.diagnostics
+                            .push(crate::source_verify::diagnostics::native_signature(
+                                self.program,
+                                import,
+                                expression.span,
+                            ));
                     }
                     for effect in &import.effects {
                         if !self.current.payload().effects.contains(effect) {
@@ -521,7 +523,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                         ));
                     }
                     VerifierCallTarget::LiteralFormat
-                } else if let Some(op) = crate::string_ops::by_name(name) {
+                } else if let Some(op) = crate::string_ops::by_call(name, args.len()) {
                     // Compiler-owned string operations verify through
                     // the ordinary monomorphic machinery with one
                     // synthetic signature; consuming arguments use the
@@ -614,12 +616,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                                 && !crate::vec_ops::source_parameter_is_admitted_ref(self.program, self.current, op, ty)
                         })
                     {
-                        self.diagnostics.push(error(
-                            self.program,
-                            "SPX-T281",
-                            format!("vector operation `{name}` requires one explicit admitted type argument"),
-                            expression.span,
-                        ));
+                        self.diagnostics.push(hints::vector_element(self.program, name, op, type_arguments, args, expression.span));
                     }
                     if args.len() != op.arity() {
                         self.diagnostics.push(error(
@@ -916,7 +913,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                             self.diagnostics.push(error(
                                 self.program,
                                 "SPX-T225",
-                                format!("generic function `{name}` accepts only direct `i64` or `bool` type arguments, except admitted Copy scalars in an owned-record relay"),
+                                format!("generic function `{name}` accepts as type arguments only scalars, `string`, and records or variants of plain data; one that handles a collection or an owned record, variant or `Result` accepts only scalars"),
                                 expression.span,
                             ));
                             return None;
@@ -1265,9 +1262,9 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                 if self.loop_depth != 0 && !rooted_string_view
                     && source_place(base, &self.scopes[scope].bindings, self.types).is_some_and(
                         |place| {
-                            !crate::source_verify::declared_type::owned_leaf_collection::copy_or_leaf_admitted(
+                            !crate::source_verify::declared_type::copy_record_collection::loop_projection_admitted(
                                 self.types, &place.ty,
-                            ) && !crate::source_verify::declared_type::collection_record::admitted(&place.ty, self.types)
+                            )
                         },
                     )
                 {

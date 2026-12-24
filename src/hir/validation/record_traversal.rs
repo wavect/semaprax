@@ -1,4 +1,4 @@
-//! A loop freeze must refer to an available immutable carrier in the live scope.
+//! A loop freeze must refer to an available whole carrier in the live scope.
 use super::*;
 impl HirValidator<'_> {
     pub(super) fn validate_record_traversal(
@@ -16,14 +16,15 @@ impl HirValidator<'_> {
             .get(&place.root)
             .ok_or_else(|| hir_error("record traversal source is absent from its live scope"))?;
         let (ty, ownership) = self.resolve_place(place, binding)?;
-        if binding.mutable
-            || !place.projections.is_empty()
+        // A `let mut` carrier is stable here: the freeze proof above refuses
+        // every assignment, transfer and renewal of its root inside the loop.
+        if !place.projections.is_empty()
             || ty != proof.source.ty
             || ownership != proof.source.ownership
             || Self::place_availability(binding, &[]) != Availability::Available
         {
             return Err(hir_error(
-                "record traversal source must be an available immutable whole carrier",
+                "record traversal source must be an available whole carrier",
             ));
         }
         Ok(())
@@ -35,17 +36,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn mutable_carrier_forgery_is_refused_by_live_hir_scope() {
+    fn forged_assignment_of_a_mutable_carrier_is_refused_by_the_freeze_proof() {
         let source = r#"module app;
 @id("row") record Row { @id("row.number") number:i64, }
 @id("main") fn main()->i64 {
  let initial=vec_with_capacity<Row>(1usize);
- let rows=vec_push<Row>(initial,Row{number:7});
+ let mut rows=initial;
+ rows=vec_push<Row>(rows,Row{number:7});
  for borrow row in rows { let observed=row.number; 0 }
  0
 }"#;
         let program = crate::check(source, std::path::Path::new("traversal-mutable.spx"))
-            .expect("original immutable source is admitted");
+            .expect("an unchanged mutable source is admitted");
         let mut resolved = crate::hir::resolve(&program).unwrap();
         crate::hir::validate(&resolved).unwrap();
         let main = resolved
@@ -56,15 +58,30 @@ mod tests {
         let ResolvedExprKind::Block { statements, .. } = &mut main.body.kind else {
             panic!("main block");
         };
+        let renewal = statements[2].clone();
+        assert!(matches!(renewal, ResolvedStatement::Assign { .. }));
+        let ResolvedStatement::Let { value: region, .. } = &mut statements[3] else {
+            panic!("lowered traversal");
+        };
+        let ResolvedExprKind::Block { statements, .. } = &mut region.kind else {
+            panic!("traversal region");
+        };
+        let ResolvedStatement::While { body, .. } = &mut statements[2] else {
+            panic!("traversal loop");
+        };
+        let ResolvedExprKind::Block { statements, .. } = &mut body.kind else {
+            panic!("iteration");
+        };
         let ResolvedStatement::Let {
-            binding, mutable, ..
+            value: authored, ..
         } = &mut statements[1]
         else {
-            panic!("carrier binding");
+            panic!("authored body");
         };
-        assert_eq!(binding.name, "rows");
-        assert!(!*mutable);
-        *mutable = true;
+        let ResolvedExprKind::Block { statements, .. } = &mut authored.kind else {
+            panic!("authored block");
+        };
+        statements.push(renewal);
         assert_eq!(
             crate::hir::validate(&resolved).unwrap_err().code,
             "SPX-H006"

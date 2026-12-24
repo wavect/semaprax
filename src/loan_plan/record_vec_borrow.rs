@@ -25,7 +25,10 @@ pub(super) fn argument(
     };
     let expected_args = match op {
         crate::vec_ops::VecOp::Len | crate::vec_ops::VecOp::Capacity => 1,
-        crate::vec_ops::VecOp::Get | crate::vec_ops::VecOp::CloneAt => 2,
+        crate::vec_ops::VecOp::Get
+        | crate::vec_ops::VecOp::CloneAt
+        | crate::vec_ops::VecOp::RowLen => 2,
+        crate::vec_ops::VecOp::Cell => 3,
         _ => return false,
     };
     position == 0
@@ -35,8 +38,12 @@ pub(super) fn argument(
                 crate::vec_ops::VecOp::Len
                     | crate::vec_ops::VecOp::Capacity
                     | crate::vec_ops::VecOp::CloneAt
+                    | crate::vec_ops::VecOp::RowLen
+                    | crate::vec_ops::VecOp::Cell
             ) && crate::hir::owned_leaf_collection::layout(program.declarations(), element)
-                .is_some_and(|layout| layout.fields.is_some())))
+                .is_some_and(|layout| {
+                    layout.fields.is_some() || crate::vec_ops::resolved_copy_vec(element)
+                })))
         && op.param_ownership_for(position, element) == OwnershipMode::Borrow
         && op.accepts_resolved(position, &argument.ty, element)
         && matches!(&argument.kind, ResolvedExprKind::Place(place) if place.projections.is_empty())

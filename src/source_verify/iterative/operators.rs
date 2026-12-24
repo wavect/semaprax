@@ -368,7 +368,16 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                     format!("operator `{}` expects {expected} operands", op.text()),
                     expression.span,
                 ),
-                hints::literal_suffix_help(&expected, left, right),
+                hints::literal_suffix_help(&expected, left, right).or_else(|| {
+                    hints::range_bound_help(
+                        left,
+                        right,
+                        [&left_value, &right_value]
+                            .into_iter()
+                            .flatten()
+                            .map(|value| &value.ty),
+                    )
+                }),
             ));
         }
         self.values.push(

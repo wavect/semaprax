@@ -72,6 +72,57 @@ regressions are in `tests/projections/doc_projection.rs`. Standalone schema and
 renderings remain compatible. This route creates no workspace generation and
 provides no publication authority.
 
+## Budgeted overview
+
+```sh
+semaprax doc examples/calculator-project --max-bytes 4096
+```
+
+This is the first call for an unfamiliar project. It prints plain text: the
+project name and revision, then each module with its path, and one line per
+declaration with its identity, canonical header, members and effects. Contracts
+follow on their own lines. `(entry)` and `(tests)` mark the two module roles.
+A single source file and `--module <source-path>` work too.
+
+`--max-bytes N` is an integer from 1 through 1048576 and covers all of stdout.
+If the complete overview does not fit, detail is dropped for the whole
+overview, one class at a time, in this order:
+
+1. descriptions (leading comments)
+2. contracts (`requires`, `ensures`, record invariants)
+3. members (fields, cases, imports, protocol methods)
+4. effects (`uses` and `permits`)
+5. signatures; kind and name remain
+6. declarations; a count per module remains
+
+The last line then names the dropped classes and the budget the complete
+overview needs. If the module list alone does not fit, the command prints
+nothing to stdout and reports `SPX-V213` with the smallest working budget.
+Equal inputs and budgets give equal bytes. The overview is text only; `--json`
+with `--max-bytes` and no query is refused. Native law sources appear as
+`laws <path>` lines.
+
+## Contracts view
+
+```sh
+semaprax doc <file|project> --contracts [--module <source-path>] [--json]
+```
+
+For a reader who reviews what a module promises. It prints, for each
+declaration with a declared `@id` in source order, the kind and name, the
+description, the canonical header, the identity and the `requires`, `ensures`
+and invariants. It prints no body, member list or relationship. A function or
+method without `requires` and `ensures` is marked `Contracts: none`, and the
+head of each module counts them.
+
+With `--json` one module is a `semaprax.doc-contracts.v1` document on one line:
+`module`, `revision` and `declarations`, each with `id`, `kind`, `name`,
+`description`, `signature`, `requires`, `ensures` and `invariants`. A Project
+is a `semaprax.project-doc-contracts.v1` document with `project`,
+`project_revision`, `selected_path` and `modules`, each a `path` and its
+`document`. Equal inputs give equal bytes. `--contracts` refuses `--id`,
+`--links` and `--max-bytes` with status two.
+
 ## Exact lookup and checked references
 
 ```sh
@@ -81,9 +132,10 @@ semaprax doc examples/calculator-project --links --max-bytes 8192
 ```
 
 Choose exactly one of `--id <persistent-id>` and `--links`. Both print one
-complete JSON line. An explicit `--json` is optional. Only these queries
-accept `--max-bytes N`, a decimal integer from 1 through 1048576. The default
-4096 bytes include final LF. Each option can appear once.
+complete JSON line. An explicit `--json` is optional. They accept
+`--max-bytes N`, a decimal integer from 1 through 1048576. The default 4096
+bytes include final LF. Without a query, `--max-bytes` selects the
+[overview](#budgeted-overview). Each option can appear once.
 
 `--id` returns `semaprax.doc-lookup.v1` for one exact, explicit identity.
 The `declaration` contains its module, path, ID, persistence, kind, name,
@@ -155,7 +207,8 @@ its description, its signature, its facts, and its members.
   as [Canonical Comments v1](CANONICAL-COMMENTS-V1.md) places them, without
   the comment marker and one leading space.
 - The signature is the declaration header in canonical source syntax with
-  bodies omitted: the `@id` line when explicit, the `fn`, `record`, `variant`,
+  bodies omitted: the `@id` line when explicit, the lines of a test's
+  [declared inputs](PROJECT-TEST-CASES-V1.md#declared-inputs), the `fn`, `record`, `variant`,
   `class`, `resource`, `interface`, `protocol`, `session protocol`, or `impl`
   header, `uses`, `requires`, and `ensures` lines, fields, cases, lifecycles,
   imports, and method headers. A `session protocol`'s signature is its full
@@ -164,7 +217,8 @@ its description, its signature, its facts, and its members.
   own and so are never members.
 - Facts are labelled lists: `Type parameters`, `Parameters` (canonical
   `name: mode Type` text, so ownership modes are visible), `Returns`,
-  `Effects`, `Requires`, `Ensures`, `Invariants` (a record's `requires`
+  `Effects`, `Test inputs` (a test's `@given_…` and `@expect_…` attributes in
+  source order), `Requires`, `Ensures`, `Invariants` (a record's `requires`
   clauses), `Extends`, `Methods`, `Owner`, `Permits`,
   `Protocol`, `Receiver`, and, for a `session_protocol` entry only, `States`,
   `Initial`, `Terminals`, and `Authority` (always `none`; see

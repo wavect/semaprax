@@ -226,6 +226,7 @@ fn old_foreign_order_and_occupied_failures_keep_raw_diagnostics_without_current_
                     path: None,
                     span: None,
                     help: None,
+                    related: None,
                 };
                 assert_eq!(owner.error.as_ref(), Some(&expected));
                 assert!(owner.ledger.first_refusal().is_none());

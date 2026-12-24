@@ -1,0 +1,176 @@
+# Method Calls v1
+
+Status: implemented parse-level normalization with focused local source, graph, interpreter and native C11 evidence; Core Wasm evidence covers the text methods.
+
+Audience: language users, agent authors, and compiler contributors.
+
+Text and vectors have no methods of their own. These spellings normalize in the
+parser to compiler-owned functions. Canonical text prints the function.
+
+| Written | Normalized to |
+| --- | --- |
+| `s.is_empty()` | `string_is_empty(s)` |
+| `s.contains(x)`, `s.starts_with(x)` | `string_contains(s, x)`, `string_starts_with(s, x)` |
+| `s.as_str()` on a name | `string_as_str(s)` |
+| `s.to_string()` on a name | `string_from_str(string_as_str(s))` |
+| `"abc".to_string()`, `make().to_string()` | the value itself, already an owned `string` |
+| `t.is_empty()`, `t.contains(x)`, `t.starts_with(x)` | `str_is_empty(t)`, `str_contains(t, x)`, `str_starts_with(t, x)` |
+| `t.to_string()` | `string_from_str(t)` |
+| `s.split(x)`, `s.lines()` on a `string` or `str` | `string_split(s, x)`, `string_lines(s)`, the [provided functions](TEXT-TOOLKIT-V1.md#split-and-lines) |
+| `s.ends_with(x)` on a `string` or `str` | `string_ends_with(s, x)`, a [provided function](TEXT-TOOLKIT-V1.md#more-provided-functions) |
+| `s.trim_chars(x)`, `s.trim_start(x)`, `s.trim_end(x)`, `s.chars()` | `string_trim_chars(s, x)` and so on, likewise |
+| `for c in s.chars()` | `for c in s` |
+| `v.join(x)` on a named `Vec<string>` | `string_join(v, x)`, likewise |
+| `v.index_of(x)`, `v.contains(x)` for `i64`, `f64`, `char` or `string` | `vec_index_of_i64(v, x)`, `vec_index_of_i64(v, x) >= 0`, by element type, likewise |
+| `v.sum()` for `i64` or `f64` | `vec_sum_i64(v)`, by element type, likewise |
+| `v.reverse()` as a value | `vec_reverse<T>(v)`, for texts `vec_reverse_string(v)`, likewise; it takes `v` |
+| `v.sort();` for Copy scalars and texts | `v = vec_sort<T>(v);`, for texts `v = vec_sort_owned<string>(v);` |
+| `s.replace(a, b)`, also `replace_all`, `replaceAll`, on a `string` or `str` | `string_replace(s, a, b)`, a [provided function](TEXT-TOOLKIT-V1.md#replace-and-character-classes) |
+| `c.is_digit()`, `c.is_alpha()`, `c.is_alnum()`, `c.is_whitespace()`, `c.is_upper()`, `c.is_lower()` on a `char` literal, a name declared `char` or the item of `for c in text` | `char_is_digit(c)` and its five siblings, likewise; `is_ascii_digit`, `isdigit`, `is_alphabetic`, `isalpha`, `isspace` and their kin mean the same |
+| `v.len()` | `vec_len<T>(v)`, a `usize` |
+| `v.is_empty()` | `vec_len<T>(v) == 0usize` |
+| `v.push(x);` | `v = vec_push<T>(v, x);`, after a reserve when `v` is full (see "Push grows") |
+| `m.len()` | `map_len<K, V>(m)`, a `usize` |
+| `m.get(k)`, `m.get_or(k, d)`, `m.contains_key(k)`, `m.is_empty()`, `m.insert(k, x);`, `m.remove(k);` | see [Map Syntax](MAP-SYNTAX-V1.md) |
+| `v.iter()`, `v.enumerate()`, `v.rev()`, `m.keys()`, `m.values()`, `m.items()` in a `for` header | see [Range For](RANGE-FOR-V1.md) |
+| `n.abs()`, `n.min(k)`, `n.max(k)`, `n.clamp(a, b)`, `n.pow(k)` | `i64_abs(n)` and so on |
+| `x.abs()`, `x.min(y)`, `x.max(y)`, `x.clamp(a, b)`, `x.powi(k)`, `x.sqrt()`, `x.floor()`, `x.ceil()`, `x.trunc()` | `f64_abs(x)` and so on |
+
+Here `s` is a `string`, `t` a `str`, `v` a `Vec<T>`, `m` a `Map<K, V>`, `n` an
+`i64` and `x` an `f64` whose type the source shows. The functions of numbers are
+in [Numeric Functions](NUMERIC-FUNCTIONS-V1.md).
+
+A method that is not rewritten is `SPX-T203`. For the common spellings on
+text, vectors and maps (`split`, `lines`, `sort_by`, `contains`, `get`,
+`insert`, `keys` and their synonyms) the help line names the form to write.
+
+```semaprax
+module app.methods;
+
+@id("app.main")
+fn main() -> i64
+{
+    let word = "banana";
+    let mut found = vec_with_capacity<i64>(3usize);
+    for i in 0..3 {
+        if word.contains("nan") && !word.is_empty() {
+            found.push(i * 10);
+        }
+    }
+    if found.len() == 3usize { found[2] } else { 0 }
+}
+```
+
+This returns `20`.
+
+## When a receiver is known
+
+The parser uses only what the source declares, by the rules of
+[String Plus v1](STRING-PLUS-V1.md#when-it-applies) and
+[List Syntax v1](LIST-SYNTAX-V1.md#when-an-element-type-is-known): a parameter
+or local with that type in scope, and for text also a literal or a call that
+returns it. Contracts and record `requires` clauses know their parameters,
+fields and `result`. A vector must be a name, because its functions borrow one.
+
+Any other receiver keeps `SPX-T203`, including a field such as `user.name` and
+the result of an imported function; bind it with a declared type first. A class
+method with the same name is always the method of the class.
+
+## Ownership
+
+Reading methods never consume a name. When one side of `contains` or
+`starts_with` is a `string` and the other a `str`, the named `string` is lent
+through `string_as_str`. A literal or other owned value beside a `str` receiver
+is first bound to a generated name inside a block. Both sides are otherwise
+evaluated left to right, exactly as call arguments.
+
+Each engine admits a method where it admits the function. The Core Wasm text
+profile has the `string_*` functions and refuses `str_contains`,
+`str_starts_with` and `str_is_empty`; it has no vectors. A generated Web package
+admits the vector methods.
+
+`v.push(x);` is a statement and needs `let mut v`. It has the rules of
+`vec_push`: it consumes `v` before it evaluates `x`, so bind a read of `v`
+first. It may run on one path only, as in `if hot { v.push(x); }`, inside or
+outside a [loop](VEC-LOOP-RENEWAL-V1.md#updates-on-one-path-outside-loops).
+
+## Push grows
+
+A list literal has room for its elements only, and `vec_with_capacity<T>(n)`
+for `n`. The function `vec_push` fails with `semaprax.vec.v1` code 1 when the
+room is used up. The statement `v.push(x);` reserves room first when the vector
+is full, so this prints the same on the interpreter, native C11 and the web
+package:
+
+```text
+let mut squares: Vec<i64> = [];
+for i in 0..100 {
+    squares.push(i * i);
+}
+```
+
+The statement means, with three names that the file does not use:
+
+```text
+let done = {
+    let full = if vec_len<T>(v) == vec_capacity<T>(v) {
+        let n = vec_len<T>(v);
+        v = vec_reserve_exact<T>(v, if n < 4096usize { n + 1usize } else { 8192usize - n });
+        0
+    } else {
+        0
+    };
+    v = vec_push<T>(v, x);
+    0
+};
+```
+
+A full vector of `n` elements gets room for `2n + 1`, so any number of pushes
+copies each element fewer than two times on average. A vector holds at most
+8192 elements: from 4096 on the reserve asks for the limit itself, and the push
+after the 8192nd element fails with `semaprax.vec.v1` code 1. `fmt` prints the
+statement in this explicit form.
+
+| Element of `v` | Reserve |
+| --- | --- |
+| a Copy scalar (`i64`, `i32`, `u8`, `usize`, `f64`, `f32`, `bool`, `char`) | `vec_reserve_exact<T>` |
+| a record of this file whose fields are Copy scalars | `vec_reserve_exact<T>` |
+| `string`, or a record of this file whose fields are Copy scalars and `string` | `vec_reserve_owned<T>` |
+| anything else (`Vec<…>`, `Bytes`, a record declared in another file) | none: the statement is `v = vec_push<T>(v, x);` |
+
+`v` grows only where the nearest `let` of the name is a `let mut`; any other
+push is the plain assignment and is refused once (`SPX-U101`). A push in a
+function that took the vector with `own` grows the same way:
+`let mut out = v; out.push(x); out`. A vector field of a record cannot be
+changed in place: build the vector in a `let mut` name and construct the record
+from it.
+
+### A push that is certain to fail
+
+`check` refuses with `SPX-T281` a function in which a name is bound once, by
+`let mut` to a list literal, and assigned only by `name = vec_push<T>(name, x);`.
+Nothing gives that vector room, so the first push that runs fails. This is the
+function form on any element, and `v.push(x);` on an element without a reserve.
+The help names `v.push(x);` for a Copy scalar or `string` element and
+otherwise the declaration `let mut v: Vec<T> = vec_with_capacity<T>(64usize);`,
+which is right for a record of this file and of another one. A name that is also
+reserved, cleared, replaced or bound a second time is not refused.
+
+## Names that stay refused
+
+A method that other languages define differently would be accepted with a
+silently different meaning. These keep `SPX-T203`, and the help names each
+function.
+
+| Written | Why | Write |
+| --- | --- | --- |
+| `s.len()` on text | bytes in Rust, characters in Python, UTF-16 units in JavaScript | `string_len(s)` or `str_len_bytes(t)` for UTF-8 bytes, `string_len_chars(s)` for characters |
+| `s.find(x)` | an `Option`, a character index or a byte offset | `string_find(s, x, 0)`, a byte offset or `-1` |
+| `s.trim()` | other languages also remove Unicode spaces | `string_trim(s)`, ASCII whitespace only |
+| `v.get(i)` | an `Option` in Rust, a failure in Java | `v[i]`, which fails outside the vector |
+| `v.reverse();` as a statement | only a compiler-owned function gives a vector back to its name | `let turned = v.reverse();` |
+| `m.insert(k, x)` or `m.remove(k)` as a value | the old value, or nothing, by language | the statement, after `m[k]` or `m.get(k)` |
+| `v.sort()` as a value | a new list or nothing, by language | the statement `v.sort();` |
+| `v.push(x)` as a value | its result differs between languages | the statement `v.push(x);` |
+
+The owning gate is `language::method_calls`.

@@ -7,15 +7,34 @@
 //! that consumes a body-local `string`, or returns a new `string`, settles
 //! like any other owned call in that region: its staged arguments transfer
 //! at the call's commit boundary and an unconsumed result is released when
-//! the iteration ends. Exact compiler-owned Copy-scalar Vec parameters may be
-//! borrowed without transferring their owner. Declared read-only input effects
-//! are allowed. A consumed outer binding still changes ownership liveness
-//! inside the loop and keeps its existing diagnostic.
+//! the iteration ends. A consumed or returned `Vec<string>` settles the same way: its
+//! elements and buffer are one owner in the region. Exact compiler-owned
+//! Copy-scalar Vec parameters may be borrowed without transferring their
+//! owner. Declared read-only input effects and output effects are allowed. A consumed outer
+//! binding still changes ownership liveness inside the loop and keeps its
+//! existing diagnostic. Calls of generic functions repeat only when nothing
+//! owned crosses them.
 
 use crate::ast::program_source::ProgramSource;
 use crate::ast::{ParamMode, Type, TypeDeclarationKind};
 use crate::hir::{OwnershipMode, ResolvedType};
 use crate::source_verify::is_scalar_source_type;
+
+/// Whether a traversal body assigns `source` at any depth. `for item in source`
+/// reads one length snapshot and then the vector on every iteration, so a
+/// mutable source is admitted only when nothing in the body replaces it. Names
+/// are compared without scopes: a body-local shadow of `source` is refused too.
+pub(crate) fn body_assigns(body: &crate::ast::Expr, source: &str) -> bool {
+    let mut assigned = false;
+    body.visit_all_nodes(&mut |expression| {
+        if let crate::ast::ExprKind::Block { statements, .. } = &expression.kind {
+            assigned |= statements.iter().any(|statement| {
+                matches!(statement, crate::ast::Statement::Assign { name, .. } if name == source)
+            });
+        }
+    });
+    assigned
+}
 
 /// Loop-body parameters include Copy scalars, flat Copy variants and the flat Copy
 /// records of `docs/COPY-RECORD-COLLECTIONS-V1.md`, alongside the admitted borrowed
@@ -25,12 +44,13 @@ pub(crate) fn ast_param_admitted(program: &dyn ProgramSource, mode: ParamMode, t
     match mode {
         ParamMode::Value => {
             ast_copy_variant(program, ty)
-                || crate::source_verify::copy_record_source_admitted(program, ty)
+                || ast_copy_record(program, ty)
                 || is_scalar_source_type(ty)
                 || *ty == Type::String
         }
         ParamMode::Own => {
             *ty == Type::String
+                || ast_string_vec(ty)
                 || crate::map_ops::ast_collection(ty)
                 || crate::source_verify::owned_leaf_source_admitted(program, ty)
         }
@@ -46,6 +66,17 @@ pub(crate) fn ast_param_admitted(program: &dyn ProgramSource, mode: ParamMode, t
     }
 }
 
+/// `Vec<string>`: one owner whose elements and buffer settle together.
+fn ast_string_vec(ty: &Type) -> bool {
+    matches!(ty, Type::Named { name, arguments }
+        if name == "Vec" && arguments.as_slice() == [Type::String])
+}
+
+/// The resolved twin of [`ast_string_vec`].
+pub(crate) fn resolved_string_vec(ty: &ResolvedType) -> bool {
+    crate::vec_ops::resolved_vec_matches(ty, &ResolvedType::String)
+}
+
 /// The view subset reusable by whole-record owner renewal. Admission here
 /// establishes only the carrier; ordinary ownership and loan replay must still
 /// authenticate its named origin and reject overlap with the renewed owner.
@@ -57,7 +88,10 @@ pub(crate) fn resolved_renewal_view(ty: &ResolvedType) -> bool {
     matches!(ty, ResolvedType::SliceU8 | ResolvedType::Str)
 }
 
-/// User loop calls may repeat only these already-declared read authorities.
+/// User loop calls may repeat only these already-declared authorities: reads,
+/// and writes of the staged stdout and stderr. The capacity analysis still
+/// refuses a repeated `stdout_write`/`stderr_write`, which cannot fail; only
+/// the appends, whose runtime checks the whole invocation, may repeat.
 /// The normal effect checker still requires the caller and module to grant
 /// each effect; this predicate does not confer authority.
 pub(crate) fn effects_admitted(effects: &[String]) -> bool {
@@ -67,20 +101,169 @@ pub(crate) fn effects_admitted(effects: &[String]) -> bool {
             crate::command_io_ops::ARGS_READ_EFFECT
                 | crate::filesystem_ops::READ_EFFECT
                 | crate::environment_ops::EFFECT
+                | crate::clock_ops::EFFECT
+                | crate::host_io_ops::STDOUT_WRITE_EFFECT
+                | crate::command_io_ops::STDERR_WRITE_EFFECT
         )
     })
 }
 
 /// Loop-body results include Copy scalars, flat Copy variants, flat Copy records
-/// (`docs/COPY-RECORD-COLLECTIONS-V1.md`), new `string` values and the independently
-/// authenticated owned-leaf/collection profiles below.
+/// (`docs/COPY-RECORD-COLLECTIONS-V1.md`), new `string` values, a new
+/// `Vec<string>` and the independently authenticated owned-leaf/collection
+/// profiles below.
 pub(crate) fn ast_result_admitted(program: &dyn ProgramSource, ty: &Type) -> bool {
     is_scalar_source_type(ty)
         || *ty == Type::String
         || ast_copy_variant(program, ty)
-        || crate::source_verify::copy_record_source_admitted(program, ty)
+        || ast_copy_record(program, ty)
         || crate::source_verify::owned_leaf_source_admitted(program, ty)
         || crate::map_ops::ast_collection(ty)
+        || ast_string_vec(ty)
+}
+
+/// A class whose every member, inherited ones included, is a Copy scalar. Its
+/// chain is given nearest first.
+fn ast_copy_class(chain: &[&crate::ast::TypeDeclaration]) -> bool {
+    let mut members = 0usize;
+    for class in chain {
+        let TypeDeclarationKind::Class { fields, .. } = &class.kind else {
+            return false;
+        };
+        if !class.type_parameters.is_empty()
+            || !fields.iter().all(|field| is_scalar_source_type(&field.ty))
+        {
+            return false;
+        }
+        members += fields.len();
+    }
+    members != 0
+}
+
+/// Whether a loop body may call the class method `name`. A method is a function
+/// whose first parameter is its receiver, so the call needs the signature that
+/// a function call needs, and a receiver that is a Copy value: then the
+/// iteration neither moves nor releases it, also when an inherited method takes
+/// the receiver through a prefix upcast.
+///
+/// These checks run before receivers have types, so they refuse a name only
+/// when no class that answers to it, by declaring or inheriting it, qualifies.
+/// HIR validation knows the receiver's class and decides on the exact callee,
+/// with the same diagnostic. A name that no class answers to is left to the
+/// ordinary unknown-method diagnostic.
+pub(crate) fn ast_method_call_admitted(program: &dyn ProgramSource, name: &str) -> bool {
+    let types = program.types();
+    let mut answers = types
+        .iter()
+        .filter(|class| matches!(class.kind, TypeDeclarationKind::Class { .. }))
+        .filter_map(|class| {
+            let mut chain = vec![class];
+            while let Some(Type::Named { name, .. }) = chain[chain.len() - 1].extends.as_ref() {
+                match types.iter().find(|parent| parent.name == *name) {
+                    // Unknown parents and cycles have their own diagnostics.
+                    Some(parent) if chain.len() <= types.len() => chain.push(parent),
+                    _ => break,
+                }
+            }
+            let method = chain.iter().find_map(|holder| match &holder.kind {
+                TypeDeclarationKind::Class { methods, .. } => {
+                    methods.iter().find(|method| method.name == name)
+                }
+                _ => None,
+            })?;
+            Some(ast_copy_class(&chain) && ast_method_admitted(program, method))
+        })
+        .peekable();
+    answers.peek().is_none() || answers.any(|admitted| admitted)
+}
+
+/// The signature half of [`ast_method_call_admitted`].
+fn ast_method_admitted(program: &dyn ProgramSource, method: &crate::ast::Function) -> bool {
+    method.type_parameters.is_empty()
+        && effects_admitted(&method.effects)
+        && ast_result_admitted(program, &method.return_type)
+        && method
+            .params
+            .iter()
+            .skip(1)
+            .all(|param| ast_param_admitted(program, param.mode, &param.ty))
+}
+
+/// The `SPX-T252` refusal for any other class method call in a loop body.
+pub(crate) fn method_call_refusal(name: &str) -> String {
+    format!(
+        "method `{name}` is not admitted in loop bodies; use a class with only Copy scalar fields and scalar/text signatures whose effects only read arguments, files or the environment, or write stdout or stderr"
+    )
+}
+
+/// [`method_call_refusal`] for a call whose receiver has the class `class`.
+pub(crate) fn exact_method_call_refusal(
+    declarations: &crate::hir::DeclarationIndex,
+    method: &crate::hir::DeclarationId,
+    class: &crate::hir::DeclarationId,
+    span: crate::ast::Span,
+) -> crate::diagnostic::Diagnostic {
+    let name = |id: &crate::hir::DeclarationId| {
+        declarations
+            .declaration(id)
+            .map_or_else(|| id.to_string(), |item| item.name.clone())
+    };
+    let mut refusal = crate::diagnostic::Diagnostic::io(
+        "SPX-T252",
+        format!(
+            "{} (receiver class `{}`)",
+            method_call_refusal(&name(method)),
+            name(class)
+        ),
+    );
+    refusal.span = Some(span);
+    refusal
+}
+
+/// The resolved twin of [`ast_copy_class`]: the members of a class include the
+/// inherited ones.
+pub(crate) fn resolved_copy_class(
+    declarations: &crate::hir::DeclarationIndex,
+    ty: &ResolvedType,
+) -> bool {
+    let ResolvedType::Nominal {
+        declaration,
+        arguments,
+    } = ty
+    else {
+        return false;
+    };
+    arguments.is_empty()
+        && declarations
+            .declaration(declaration)
+            .is_some_and(|item| item.kind == crate::hir::DeclarationKind::Class)
+        && declarations
+            .record_fields(declaration)
+            .is_some_and(|fields| {
+                !fields.is_empty()
+                    && fields
+                        .iter()
+                        .all(|field| crate::hir::is_scalar_resolved_type(&field.ty))
+            })
+}
+
+/// Whether `index` is the receiver of the class method `target` and is a Copy
+/// value.
+pub(crate) fn resolved_receiver_admitted(
+    declarations: &crate::hir::DeclarationIndex,
+    target: &crate::hir::ResolvedFunction,
+    index: usize,
+) -> bool {
+    index == 0
+        && target.params[0].ownership == OwnershipMode::Value
+        && declarations
+            .declaration(&target.id)
+            .and_then(|method| method.owner.as_ref())
+            .is_some_and(|owner| {
+                matches!(&target.params[0].ty, ResolvedType::Nominal { declaration, .. }
+                    if declaration == owner)
+            })
+        && resolved_copy_class(declarations, &target.params[0].ty)
 }
 
 /// The resolved twin of [`ast_param_admitted`].
@@ -94,10 +277,11 @@ pub(crate) fn resolved_param_admitted(
             crate::hir::is_scalar_resolved_type(ty)
                 || *ty == ResolvedType::String
                 || resolved_match_scrutinee_admitted(declarations, ty)
-                || crate::hir::copy_record_collection::admitted(declarations, ty)
+                || crate::hir::copy_record_collection::reassignable(declarations, ty)
         }
         OwnershipMode::Own => {
             *ty == ResolvedType::String
+                || resolved_string_vec(ty)
                 || crate::map_ops::is_collection(ty)
                 || crate::hir::owned_leaf_collection::layout(declarations, ty).is_some()
         }
@@ -121,8 +305,50 @@ pub(crate) fn resolved_result_admitted(
     crate::hir::is_scalar_resolved_type(ty)
         || *ty == ResolvedType::String
         || resolved_match_scrutinee_admitted(declarations, ty)
+        || crate::hir::copy_record_collection::reassignable(declarations, ty)
         || crate::hir::owned_leaf_collection::copy_or_leaf_admitted(declarations, ty)
         || crate::map_ops::is_collection(ty)
+        || resolved_string_vec(ty)
+}
+
+/// A call of a declared generic function repeats per iteration only when its
+/// type arguments and its instantiated by-value parameters and result are all
+/// Copy scalars. Nothing owned crosses the call, so the iteration needs no
+/// cleanup edge for it. Abstract type arguments stay refused.
+pub(crate) fn ast_generic_call_admitted(
+    function: &crate::ast::Function,
+    type_arguments: &[Type],
+) -> bool {
+    let value = |ty: &Type| {
+        crate::source_verify::substitute_function_type(function, type_arguments, ty)
+            .is_some_and(|ty| is_scalar_source_type(&ty))
+    };
+    !type_arguments.is_empty()
+        && type_arguments.len() == function.type_parameters.len()
+        && type_arguments.iter().all(is_scalar_source_type)
+        && effects_admitted(&function.effects)
+        && function
+            .params
+            .iter()
+            .all(|param| param.mode == ParamMode::Value && value(&param.ty))
+        && value(&function.return_type)
+}
+
+/// The resolved twin of [`ast_generic_call_admitted`], over the instance.
+pub(crate) fn resolved_generic_call_admitted(
+    instance: &crate::hir::ResolvedFunction,
+    type_arguments: &[ResolvedType],
+) -> bool {
+    !type_arguments.is_empty()
+        && type_arguments
+            .iter()
+            .all(crate::hir::is_scalar_resolved_type)
+        && effects_admitted(&instance.effects)
+        && instance.params.iter().all(|param| {
+            param.ownership == OwnershipMode::Value
+                && crate::hir::is_scalar_resolved_type(&param.ty)
+        })
+        && crate::hir::is_scalar_resolved_type(&instance.return_type)
 }
 
 /// Owned String Loops v2: a `match` in a loop body is cleanup-inert when its
@@ -164,6 +390,46 @@ pub(crate) fn match_scrutinee_refusal(ty: &str) -> String {
     format!(
         "a match in a loop body needs a Copy scalar or a variant with only Copy scalar payloads; this one matches `{ty}`, so match it before the loop"
     )
+}
+
+/// A record with at least one field whose every direct field is a Copy scalar
+/// after type substitution. Width, type parameters and a missing `@id` do not
+/// matter: a loop body only builds, copies and replaces the value. The source
+/// twin of `hir::copy_record_collection::reassignable` for records.
+pub(crate) fn ast_copy_record(program: &dyn ProgramSource, ty: &Type) -> bool {
+    let Type::Named { name, arguments } = ty else {
+        return false;
+    };
+    let types = program.types();
+    let Some(declaration) = types.iter().find(|item| item.name == *name) else {
+        return false;
+    };
+    if matches!(declaration.kind, TypeDeclarationKind::Class { .. }) {
+        // A class of Copy scalars, inherited ones included, is such a value.
+        let mut chain = vec![declaration];
+        while let Some(Type::Named { name, .. }) = chain[chain.len() - 1].extends.as_ref() {
+            match types.iter().find(|item| item.name == *name) {
+                Some(parent) if chain.len() <= types.len() => chain.push(parent),
+                _ => return false,
+            }
+        }
+        return arguments.is_empty() && ast_copy_class(&chain);
+    }
+    let TypeDeclarationKind::Record { fields } = &declaration.kind else {
+        return false;
+    };
+    arguments.len() == declaration.type_parameters.len()
+        && !fields.is_empty()
+        && fields.iter().all(|field| {
+            is_scalar_source_type(&field.ty)
+                || matches!(&field.ty, Type::Named { name, arguments: nested } if nested.is_empty()
+                    && declaration
+                        .type_parameters
+                        .iter()
+                        .position(|parameter| parameter.name == *name)
+                        .and_then(|index| arguments.get(index))
+                        .is_some_and(is_scalar_source_type))
+        })
 }
 
 /// Exact source twin of the flat concrete Copy-payload variant classifier.
@@ -212,3 +478,5 @@ pub(crate) fn ast_copy_variant(program: &dyn ProgramSource, ty: &Type) -> bool {
 }
 
 pub(crate) mod byte_writer;
+mod method_names;
+pub(crate) use method_names::undecided as methods_undecided;

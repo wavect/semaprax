@@ -91,8 +91,22 @@ manifest's `tests` entry. A `test_*` function with another shape is not a case.
 | --- | --- |
 | `project tests passed` | `main` returned `0` and there are no named cases. |
 | `project tests passed (N named cases)` | `main` and all `N` cases returned `0`. |
-| `failed <id>: returned 2` | That case returned `2`. Use distinct codes per assertion. |
+| `failed <id>: returned 2` | That case returned `2`. The next lines show the condition and both compared values. |
 | `project tests failed: 1 of 2 named cases in demo.tests` | The summary line. Exit code is `1`. |
+
+In a test function you can also write `assert(condition);` and
+`assert_eq(a, b);`. The first one that fails ends the test with its position,
+and the report shows both values:
+
+```text
+failed demo.tests.test_divide: returned 1
+  condition: divide(84, 2) != 41 was true at src/tests.spx:7:5
+  values: left = 42, right = 41
+```
+
+End such a test with `0`, and run `semaprax fmt .` before `semaprax test .`: it
+writes the assertions as the `if` that a project runs. Other functions state conditions as `requires` and
+`ensures`.
 
 Options: `--json` for the full case list (`semaprax.project-execution.v1`),
 `--max-steps N`, `--max-bytes N`. Tests run in the bounded interpreter only.
@@ -149,6 +163,14 @@ semaprax lock . --compare base.lock         # CI: fail on breaking interfaces
 
 `fmt .` parses every file before it rewrites any. `check`, `test`, `build` and
 `fmt` accept `.`, a directory, `semaprax.toml` or `--manifest-path`.
+
+## Compare two versions
+
+`semaprax test before.spx --against after.spx` runs each test of the first file in
+both files, on its declared inputs, and reports the first effect call or result
+that differs. `--allow <case-id>:<position>:<operation>:<changed|added|removed>`
+accepts one intended difference; the report prints the option to use. Two Project
+directories work the same way, and `--json` gives the report to a program.
 
 ## Check handbook examples
 

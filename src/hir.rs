@@ -135,6 +135,8 @@ pub(crate) use function_directory::retained_scalar_directory_bound;
 pub mod function_value;
 mod ids;
 mod inspection;
+mod loop_methods;
+pub(crate) use loop_methods::refusal as loop_method_refusal;
 mod monomorphize;
 mod nodes;
 mod owned_result_try;
@@ -166,6 +168,7 @@ mod resolve_vec_call;
 mod resolve_yield;
 mod selected_function;
 pub(crate) mod selected_fused_candidate;
+mod source_cells;
 mod type_reachability;
 pub(crate) mod vec_constructor;
 pub(crate) use resolve_expr::path_arena::ExprPath;
@@ -219,6 +222,8 @@ fn validate_selected_with_static_text(
     let _allocation_phase = crate::test_allocation_observer::function_phase_guard(
         "hir::validate_selected_with_static_text",
     );
+    let _scope = crate::program_scope::enter(program);
+    crate::typed_holes::refuse_resolved(program)?;
     byte_partition::refuse_default(program)?;
     {
         #[cfg(test)]
@@ -318,26 +323,30 @@ pub(crate) use inspection::{
 use inspection::{path_is_prefix, reject_nul_identity, validate_nul_free_identities};
 pub(crate) use inspection::{visit_resolved_calls, visit_workspace_call_sites};
 
+pub(crate) use generic_result::variant_argument;
 pub(crate) use inspection::validate_core_with_storage as validate_core;
 #[cfg(test)]
 pub(crate) use type_reachability::owned_oracle::owned_reachable_types as owned_reachable_types_oracle;
 pub(crate) use type_reachability::{
-    authored_nominal_declarations, is_admitted_nested_owned_byte_record, is_flat_owned_byte_record,
-    reachable_authored_types, reachable_authored_types_with_roots, reachable_scalar_authored_types,
-    BorrowedTypeInventory,
+    all_member_nominal_declarations, authored_nominal_declarations,
+    is_admitted_nested_owned_byte_record, is_flat_owned_byte_record, member_nominal_declarations,
+    nominal_declarations, reachable_authored_types, reachable_authored_types_with_roots,
+    reachable_scalar_authored_types, template_nominal_declarations, BorrowedTypeInventory,
 };
-pub(crate) use validation::resolved_type_contains_owned_bytes;
+pub(crate) use validation::{resolved_type_contains_owned_bytes, variant_owns_string};
 #[cfg(test)]
 use validation::HirValidator;
 pub(crate) use workspace_link::{
-    copy_scalar_type, link_https_command_io_workspace, link_https_entry_workspace,
+    command_generic_instance_admitted, command_generic_template_admitted, copy_scalar_type,
+    link_https_command_io_workspace, link_https_entry_workspace,
     link_language_command_io_workspace, link_line_command_io_workspace,
     link_network_command_io_workspace, link_network_entry_workspace, link_owned_data_api_workspace,
-    link_package_scalar_workspace, link_scalar_project_exports, link_scalar_project_workspace,
-    link_stdin_stream_command_workspace, link_stdin_stream_data_command_workspace,
-    link_stdin_stream_data_entry_workspace, link_stdin_stream_exit_command_workspace,
-    link_stdin_stream_text_command_workspace, link_stdin_stream_text_entry_workspace,
-    link_useful_data_command_workspace, link_useful_data_workspace, link_useful_text_workspace,
+    link_package_scalar_workspace, link_retained_closure, link_scalar_project_exports,
+    link_scalar_project_workspace, link_stdin_stream_command_workspace,
+    link_stdin_stream_data_command_workspace, link_stdin_stream_data_entry_workspace,
+    link_stdin_stream_exit_command_workspace, link_stdin_stream_text_command_workspace,
+    link_stdin_stream_text_entry_workspace, link_useful_data_command_workspace,
+    link_useful_data_workspace, link_useful_text_workspace,
     owned_data_api_workspace_return_admitted, package_scalar_type,
     stream_collection_record_signature_admitted, stream_data_parameter_admitted,
     stream_nested_outcome_signature_admitted, stream_owned_signature_admitted,
@@ -346,8 +355,8 @@ pub(crate) use workspace_link::{
     useful_data_workspace_parameter_admitted, useful_data_workspace_return_admitted,
     validate_stream_collection_record_program, validate_stream_data_program,
     validate_stream_nested_outcome_program, validate_stream_owned_program,
-    validate_stream_record_program, validate_stream_text_program, LinkedScalarProjectParts,
-    COPY_SCALAR_NAMES, PACKAGE_SCALAR_NAME,
+    validate_stream_record_program, validate_stream_text_program, LinkedCommandGenerics,
+    LinkedScalarProjectParts, COPY_SCALAR_NAMES, PACKAGE_SCALAR_NAME,
 };
 
 #[allow(dead_code, reason = "private Workspace Semantic Graph Phase-A seam")]
@@ -425,51 +434,64 @@ pub(crate) fn bounded_owned_record_template_for_function<'a>(
     program: &'a dyn crate::cleanup::ReplayContext,
     function: &ResolvedFunction,
 ) -> Option<&'a ResolvedFunctionTemplate> {
-    let mut matched = None;
-    for template in program.function_templates() {
-        let owned = template
-            .params
-            .iter()
-            .filter(|parameter| parameter.ownership == OwnershipMode::Own)
-            .collect::<Vec<_>>();
-        let exact_relay = !owned.is_empty()
-            && type_reachability::is_nested_owned_byte_record_template(
-                program.declarations(),
-                &template.return_type,
-                &template.id,
-                template.type_parameters.len(),
-            )
-            && owned.iter().all(|parameter| {
-                type_reachability::is_nested_owned_byte_record_template(
+    let search = || {
+        let mut matched = None;
+        for (at, template) in program.function_templates().iter().enumerate() {
+            // Equal meaning includes the identity, which costs no substitution.
+            if template.id != function.id {
+                continue;
+            }
+            let owned = template
+                .params
+                .iter()
+                .filter(|parameter| parameter.ownership == OwnershipMode::Own)
+                .collect::<Vec<_>>();
+            let exact_relay = !owned.is_empty()
+                && type_reachability::is_nested_owned_byte_record_template(
                     program.declarations(),
-                    &parameter.ty,
+                    &template.return_type,
                     &template.id,
                     template.type_parameters.len(),
                 )
-            });
-        if !exact_relay || !(1..=2).contains(&template.type_parameters.len()) {
-            continue;
-        }
-        let exact = program.function_instances().iter().any(|instance| {
-            instance.template == template.id
-                && same_function_meaning(&instance.function, function)
-                && is_exact_materialized_function_instance(template, instance)
-        }) || resolved_owned_record_substitutions(template.type_parameters.len())
-            .into_iter()
-            .filter_map(|arguments| materialize_function_template(template, &arguments).ok())
-            .any(|candidate| same_function_meaning(&candidate, function));
-        if exact {
-            if matched.is_some() {
-                return None;
+                && owned.iter().all(|parameter| {
+                    type_reachability::is_nested_owned_byte_record_template(
+                        program.declarations(),
+                        &parameter.ty,
+                        &template.id,
+                        template.type_parameters.len(),
+                    )
+                });
+            if !exact_relay || !(1..=2).contains(&template.type_parameters.len()) {
+                continue;
             }
-            matched = Some(template);
+            let exact = program.function_instances().iter().any(|instance| {
+                instance.template == template.id
+                    && same_function_meaning(&instance.function, function)
+                    && is_exact_materialized_function_instance(template, instance)
+            }) || resolved_owned_record_substitutions(template.type_parameters.len())
+                .into_iter()
+                .filter_map(|arguments| materialize_function_template(template, &arguments).ok())
+                .any(|candidate| same_function_meaning(&candidate, function));
+            if exact {
+                if matched.is_some() {
+                    return None;
+                }
+                matched = Some(at);
+            }
         }
-    }
-    matched
+        matched
+    };
+    crate::program_scope::instance_origin(
+        program,
+        function,
+        crate::program_scope::Origin::OwnedRecord,
+        search,
+    )
+    .map(|at| &program.function_templates()[at])
 }
 pub(crate) use nodes::{
     admitted_owned_byte_prelude_instance, is_refutable_match_scalar, is_scalar_resolved_type,
-    LinkedDeclarationFact, LinkedOwnedDataParts, LinkedScalarFunction,
+    match_arms_share_region, LinkedDeclarationFact, LinkedOwnedDataParts, LinkedScalarFunction,
 };
 pub use nodes::{
     ByteSliceExtent, ByteSliceProvenance, ByteSliceRangeStep, ByteSliceRootKind, Declaration,
@@ -674,7 +696,7 @@ fn resolve_source_pass(
     program: &dyn ProgramSource,
 ) -> Result<(ResolvedProgram, FunctionResolutionWork), Vec<Diagnostic>> {
     (Resolver {
-        function_cells: std::borrow::Cow::Owned(crate::source_verify::function_cells(program)),
+        function_cells: crate::source_verify::function_cells(program).into(),
         program,
         byte_helpers: crate::loop_calls::byte_writer::SourceIndex::new(program),
         declarations: DeclarationIndex::from_verified_with_prelude(
@@ -702,9 +724,7 @@ fn resolve_verified(
     let clause_program = record_invariants::clause_program(program);
     let inventory_program = clause_program.as_ref().unwrap_or(program);
     let resolved = (Resolver {
-        function_cells: std::borrow::Cow::Owned(crate::source_verify::function_cells(
-            inventory_program,
-        )),
+        function_cells: crate::source_verify::function_cells(inventory_program).into(),
         program: inventory_program,
         byte_helpers: crate::loop_calls::byte_writer::SourceIndex::new(inventory_program),
         declarations: DeclarationIndex::from_verified(inventory_program)?,
@@ -722,7 +742,7 @@ fn resolve_verified(
         return Ok(resolved);
     };
     (Resolver {
-        function_cells: std::borrow::Cow::Owned(crate::source_verify::function_cells(&desugared)),
+        function_cells: crate::source_verify::function_cells(&desugared).into(),
         program: &desugared,
         byte_helpers: crate::loop_calls::byte_writer::SourceIndex::new(&desugared),
         declarations: DeclarationIndex::from_verified(&desugared)?,
@@ -828,7 +848,7 @@ struct FunctionReuse<'a> {
 }
 
 struct Resolver<'v, 'a> {
-    function_cells: std::borrow::Cow<'v, [crate::ast::program_source::FunctionCell<'a>]>,
+    function_cells: source_cells::SourceCells<'v, 'a>,
     program: &'a dyn ProgramSource,
     byte_helpers: crate::loop_calls::byte_writer::SourceIndex<'a>,
     declarations: DeclarationIndex,
@@ -932,521 +952,7 @@ mod function_reuse_environment_tests {
 }
 
 #[cfg(test)]
-mod generic_environment_reuse_tests {
-    use super::*;
-    const LIMIT: usize = 67_108_864;
-    const SOURCE: &str = r#"module reuse.generic;
-@id("reuse.first") fn first<T>(one:T,two:T)->T {one}
-@id("reuse.other") fn other<T>(one:T,two:T)->T {two}
-@id("reuse.relay") fn relay<T>(one:T,two:T)->T {first<T>(one,two)}
-@id("reuse.helper") fn helper()->i64 {relay<i64>(3,4)}
-@id("reuse.main") fn main()->i64 {if relay<i64>(3,4)==3 {helper()+1} else {0}}
-"#;
-    fn parse(source: &str) -> Program {
-        crate::parse(source, "generic-reuse.spx").unwrap()
-    }
-    // Full ordinary current source resolution is the independent nonreuse oracle.
-    fn fresh(program: &Program) -> (ResolvedProgram, FunctionResolutionWork) {
-        let (result, refused, _) = crate::bounded_output::with_limit_usage(LIMIT, || {
-            resolve_with_function_reuse(program, None, None, None, None)
-        });
-        assert!(!refused);
-        result.unwrap()
-    }
-    fn reuse(
-        current: &Program,
-        previous: &Program,
-        old: &ResolvedProgram,
-        costs: &BTreeMap<String, usize>,
-    ) -> (ResolvedProgram, FunctionResolutionWork) {
-        let (result, refused, _) = crate::bounded_output::with_limit_usage(LIMIT, || {
-            resolve_with_function_reuse(current, Some(previous), Some(old), Some(costs), None)
-        });
-        assert!(!refused);
-        result.unwrap()
-    }
-    fn parity(
-        current: &Program,
-        previous: &Program,
-        old: &ResolvedProgram,
-        costs: &BTreeMap<String, usize>,
-    ) -> ResolvedProgram {
-        let oracle = fresh(current);
-        let actual = reuse(current, previous, old, costs);
-        assert_eq!(actual.0, oracle.0);
-        assert_eq!(actual.1.static_text(), oracle.1.static_text());
-        assert!(actual.1.reused() > 0);
-        assert!(!actual.0.function_instances.is_empty());
-        // Complete Eq above includes ordered current template/instance bodies,
-        // identities, substitutions and every rebuilt cleanup/loan attachment.
-        actual.0
-    }
-    #[test]
-    fn generic_environment_reuses_call_bearing_helpers_and_rebuilds_current_closure() {
-        let previous = parse(SOURCE);
-        let (old, work) = fresh(&previous);
-        let costs = work.costs();
-        for source in [
-            SOURCE.replace("helper()+1", "helper()+2"),
-            SOURCE.replace("->T {one}", "->T {two}"),
-            SOURCE.replace("{first<T>(one,two)}", "{other<T>(one,two)}"),
-        ] {
-            let current = parse(&source);
-            assert!(function_reuse_environment_is_exact(&current, &previous));
-            parity(&current, &previous, &old, &costs);
-        }
-        // Keep the original longer boolean replacement as an explicit drift
-        // case: function_signature_is_exact includes the complete function span.
-        let drifted = parse(&SOURCE.replace("relay<i64>(3,4)==3", "relay<bool>(true,false)    "));
-        assert!(!function_reuse_environment_is_exact(&drifted, &previous));
-        let expected = fresh(&drifted);
-        let actual = reuse(&drifted, &previous, &old, &costs);
-        assert_eq!(actual.0, expected.0);
-        assert_eq!(actual.1.static_text(), expected.1.static_text());
-        assert_eq!(actual.1.reused(), 0);
-        assert!(!actual.0.function_instances.is_empty());
-
-        // A separately resolved padded prior source gives the admitted boolean
-        // call the exact original body width, preserving all declaration spans.
-        let original_call = "relay<i64>(3,4)==3";
-        let boolean_call = "relay<bool>(true,false)";
-        let padding = " ".repeat(boolean_call.len() - original_call.len());
-        let padded = parse(&SOURCE.replace(original_call, &format!("{original_call}{padding}")));
-        let (padded_old, padded_work) = fresh(&padded);
-        let changed = parse(&SOURCE.replace(original_call, boolean_call));
-        assert!(function_reuse_environment_is_exact(&changed, &padded));
-        parity(&changed, &padded, &padded_old, &padded_work.costs());
-
-        // Deliberately corrupt every previous generic payload. None is a reuse
-        // source: only complete previous monomorphic functions can be cloned.
-        let mut stale = old.clone();
-        stale.function_templates.reverse();
-        stale.function_templates[0].body.ty = ResolvedType::String;
-        stale.function_instances.reverse();
-        stale.function_instances[0].type_arguments = vec![ResolvedType::String];
-        stale.function_instances[0].function.body.ty = ResolvedType::Bytes;
-        let current = parse(&SOURCE.replace("helper()+1", "helper()+2"));
-        parity(&current, &previous, &stale, &costs);
-        stale.function_instances.clear();
-        stale.function_templates.clear();
-        parity(&current, &previous, &stale, &costs);
-    }
-    #[test]
-    fn generic_environment_drift_disables_reuse_and_detached_capability_is_not_current() {
-        let previous = parse(SOURCE);
-        let (old, work) = fresh(&previous);
-        let costs = work.costs();
-        let mut reordered = previous.clone();
-        reordered.functions.swap(0, 1);
-        let mut removed = previous.clone();
-        removed.functions.remove(1);
-        let mut added = previous.clone();
-        let extra = parse("module reuse.generic; @id(\"reuse.extra\") fn extra()->i64 {0}");
-        added.functions.push(extra.functions[0].clone());
-        let mut parameter = previous.clone();
-        parameter.functions[0].type_parameters[0].name = "U".into();
-        for current in [&reordered, &removed, &added, &parameter] {
-            assert!(!function_reuse_environment_is_exact(current, &previous));
-        }
-        for current in [&reordered, &removed, &added] {
-            let oracle = fresh(current);
-            let actual = reuse(current, &previous, &old, &costs);
-            assert_eq!(actual.0, oracle.0);
-            assert_eq!(actual.1.reused(), 0);
-        }
-        let detached = previous.clone();
-        let oracle = fresh(&detached);
-        let (actual, refused, _) = crate::bounded_output::with_limit_usage(LIMIT, || {
-            resolve_verified(
-                &detached,
-                Some(FunctionReuse {
-                    current: &previous,
-                    program: &previous,
-                    resolved: &old,
-                    costs: &costs,
-                }),
-            )
-        });
-        assert!(!refused);
-        let actual = actual.unwrap();
-        assert_eq!(actual.0, oracle.0);
-        assert_eq!(actual.1.reused(), 0);
-    }
-    #[test]
-    fn yields_and_follows_signature_drift_matches_full_nonreuse_verdict() {
-        let previous = parse(SOURCE);
-        let (old, work) = fresh(&previous);
-        let costs = work.costs();
-        let mut clauses = previous.clone();
-        let span = clauses.functions[0].span;
-        clauses.functions[0].yields = Some(crate::ast::YieldsClause {
-            request_type: crate::ast::Type::I64,
-            response_type: crate::ast::Type::Bool,
-            span,
-        });
-        clauses.functions[0].follows = Some(Box::new(crate::ast::SessionProtocolFollowsClause {
-            protocol_id: "reuse.missing.protocol".into(),
-            protocol_id_span: span,
-            span,
-        }));
-        // Direct AST mutations also exercise hostile clauses without relying
-        // on the source parser admitting an invalid generic/effect profile.
-        let mut variants = vec![clauses.clone()];
-        for attack in 0..6 {
-            let mut changed = clauses.clone();
-            let function = &mut changed.functions[0];
-            match attack {
-                0 => function.yields.as_mut().unwrap().request_type = crate::ast::Type::Bool,
-                1 => function.yields.as_mut().unwrap().response_type = crate::ast::Type::I64,
-                2 => function.yields.as_mut().unwrap().span = function.name_span,
-                3 => function.follows.as_mut().unwrap().protocol_id = "reuse.other.protocol".into(),
-                4 => function.follows.as_mut().unwrap().protocol_id_span = function.name_span,
-                _ => function.follows.as_mut().unwrap().span = function.name_span,
-            }
-            assert!(!function_signature_is_exact(
-                &changed.functions[0],
-                &clauses.functions[0]
-            ));
-            assert!(!function_reuse_environment_is_exact(&changed, &clauses));
-            variants.push(changed);
-        }
-        for current in &variants {
-            let mut pairs = vec![(current, &previous), (&previous, current)];
-            if current != &clauses {
-                pairs.push((current, &clauses));
-                pairs.push((&clauses, current));
-            }
-            for (current, prior) in pairs {
-                assert!(!function_reuse_environment_is_exact(current, prior));
-                let run = |reuse: bool| {
-                    let (result, refused, _) =
-                        crate::bounded_output::with_limit_usage(LIMIT, || {
-                            resolve_with_function_reuse(
-                                current,
-                                reuse.then_some(prior),
-                                reuse.then_some(&old),
-                                reuse.then_some(&costs),
-                                None,
-                            )
-                        });
-                    assert!(!refused);
-                    result.map(|(resolved, work)| {
-                        assert_eq!(work.reused(), 0);
-                        resolved
-                    })
-                };
-                // Complete programs on success, or all diagnostics in exact
-                // order including spans/messages on refusal, stay identical.
-                assert_eq!(run(true), run(false));
-            }
-        }
-    }
-    fn full_verdict(
-        current: &Program,
-        previous: Option<(&Program, &ResolvedProgram, &BTreeMap<String, usize>)>,
-    ) -> Result<(ResolvedProgram, usize), Vec<Diagnostic>> {
-        let (result, refused, _) = crate::bounded_output::with_limit_usage(LIMIT, || {
-            resolve_with_function_reuse(
-                current,
-                previous.map(|p| p.0),
-                previous.map(|p| p.1),
-                previous.map(|p| p.2),
-                None,
-            )
-        });
-        assert!(!refused);
-        result.map(|(program, work)| (program, work.reused()))
-    }
-    #[test]
-    fn current_byte_helper_body_proofs_keep_full_fresh_verdict_and_scalar_generic_reuse() {
-        const BYTES: &str = include_str!("../tests/owned_data/byte_helper_renewal.spx");
-        let source = format!(
-            "{BYTES}\n@id(\"reuse.scalar\") fn scalar<T>(value:T)->T {{value}}\n@id(\"reuse.extra\") fn extra()->i64 {{scalar<i64>(7)}}\n"
-        );
-        let previous = parse(&source);
-        let (old, work) = fresh(&previous);
-        let costs = work.costs();
-        for id in ["helper.relay", "app.main"] {
-            let function = old.functions.iter().find(|f| f.id.as_str() == id).unwrap();
-            assert!(function_requires_current_byte_helper_resolution(
-                &previous, function
-            ));
-        }
-        let scalar = old
-            .functions
-            .iter()
-            .find(|f| f.id.as_str() == "reuse.extra")
-            .unwrap();
-        assert!(!function_requires_current_byte_helper_resolution(
-            &previous, scalar
-        ));
-        assert!(costs["reuse.extra"] > 0);
-        let original = "next=bytes_set(next,index,value);";
-        let cycle = "next=leaf(next,index,value);";
-        let cycle = format!("{cycle}{}", " ".repeat(original.len() - cycle.len()));
-        let mut allocating = previous.clone();
-        let donor = parse(
-            "module donor; @id(\"donor.main\") fn main()->i64 {let ignored=bytes_zeroed(1usize);0}",
-        );
-        let crate::ast::ExprKind::Block {
-            statements: donor, ..
-        } = &donor.functions[0].body.kind
-        else {
-            panic!("donor block")
-        };
-        let crate::ast::ExprKind::Block { statements, .. } = &mut allocating.functions[0].body.kind
-        else {
-            panic!("helper block")
-        };
-        statements.insert(0, donor[0].clone());
-        // Keep exact declaration spans/signatures while changing a source-valid
-        // callee body into an allocating profile. Its unchanged loop callers
-        // must reproduce the ordinary source refusal, before HIR replay.
-        assert!(function_reuse_environment_is_exact(&allocating, &previous));
-        assert_eq!(
-            allocating.functions[1], previous.functions[1],
-            "wrapper caller is unchanged"
-        );
-        let (_, refused, _) = crate::bounded_output::with_limit_usage(LIMIT, || {
-            let index = crate::loop_calls::byte_writer::SourceIndex::new(&allocating);
-            assert!(!index.target(&allocating.functions[1]));
-            assert!(
-                index.failure().is_none(),
-                "body profile refusal is not resource refusal"
-            );
-        });
-        assert!(!refused);
-        let invalid_oracle = full_verdict(&allocating, None);
-        assert_eq!(invalid_oracle.as_ref().unwrap_err()[0].code, "SPX-T252");
-        assert!(invalid_oracle.as_ref().unwrap_err()[0]
-            .message
-            .contains("call `leaf` is not admitted in loop bodies"));
-        assert_eq!(
-            full_verdict(&allocating, Some((&previous, &old, &costs)))
-                .as_ref()
-                .map(|p| &p.0),
-            invalid_oracle.as_ref().map(|p| &p.0),
-        );
-        let variants = [
-            (source.clone(), true),
-            (
-                source.replace("bytes_set(next,index,value)", "bytes_set(next,index,33u8 )"),
-                true,
-            ),
-            (source.replace("at=at+1usize", "at=at+2usize"), true),
-            (source.replace(original, &cycle), false),
-        ];
-        for (variant, (source, admitted)) in variants.into_iter().enumerate() {
-            let current = parse(&source);
-            assert!(function_reuse_environment_is_exact(&current, &previous));
-            let oracle = full_verdict(&current, None);
-            let actual = full_verdict(&current, Some((&previous, &old, &costs)));
-            assert_eq!(actual.as_ref().map(|p| &p.0), oracle.as_ref().map(|p| &p.0));
-            assert_eq!(actual.is_ok(), admitted);
-            if let Ok((_, reused)) = actual {
-                assert!(
-                    reused > 0,
-                    "ordinary generic scalar helper remains genuinely reusable"
-                );
-                if variant == 1 {
-                    // Leaf changed, relay/main require current proofs, and the
-                    // generic declaration resolves fresh. Only extra can clone.
-                    assert_eq!(
-                        reused, 1,
-                        "the unchanged generic call-bearing extra was reused"
-                    );
-                }
-            }
-        }
-        let ((result, observed), refused, required) =
-            crate::bounded_output::with_limit_usage(LIMIT, || {
-                crate::test_allocation_observer::measure(|| {
-                    let actual = resolve_with_function_reuse(
-                        &previous,
-                        Some(&previous),
-                        Some(&old),
-                        Some(&costs),
-                        None,
-                    )?;
-                    assert_eq!(actual.0, old);
-                    assert!(actual.1.reused() > 0);
-                    drop(actual);
-                    Ok::<_, Vec<Diagnostic>>(())
-                })
-            });
-        result.unwrap();
-        assert!(!refused && !observed.invalid);
-        assert!(observed.allocated > 0);
-        assert_eq!(observed.live, 0);
-        assert_eq!(observed.allocated, observed.freed);
-        assert!(required > 0);
-        let (exact, refused, used) = crate::bounded_output::with_limit_usage(required, || {
-            resolve_with_function_reuse(&previous, Some(&previous), Some(&old), Some(&costs), None)
-        });
-        assert!(!refused);
-        assert_eq!(used, required);
-        assert_eq!(exact.unwrap().0, old);
-        let (short, refused, _) = crate::bounded_output::with_limit_usage(required - 1, || {
-            resolve_with_function_reuse(&previous, Some(&previous), Some(&old), Some(&costs), None)
-        });
-        assert!(refused);
-        assert!(short.is_err());
-    }
-    #[test]
-    fn current_agent_metadata_replays_with_no_previous_agent_authority() {
-        let source = format!(
-            "{}\n@id(\"reuse.scalar\") fn scalar<T>(value:T)->T {{value}}\n@id(\"reuse.extra\") fn extra()->i64 {{scalar<i64>(7)}}\n",
-            crate::parser::agent_embedded_tests::source()
-        );
-        let previous = parse(&source);
-        let (old, work) = fresh(&previous);
-        let costs = work.costs();
-        let mut stale = old.clone();
-        stale.agents[0].name = "stale".into();
-        stale.agents[0].runtime_v1_json = "stale authority".into();
-        stale.agents[0].operations.clear();
-        let mut renamed = previous.clone();
-        renamed.agents[0].name = "CurrentAgent".into();
-        let mut invalid_origin = previous.clone();
-        invalid_origin.agents[0].operations[0].embedded_function_index = Some(usize::MAX);
-        let mut invalid_target = previous.clone();
-        invalid_target.agents[0].operations[0].stable_id = "missing.operation".into();
-        let mut invalid_kind = previous.clone();
-        invalid_kind.agents[0].operations[0].kind = crate::ast::AgentOperationKind::Model;
-        let mut invalid_wait = previous.clone();
-        invalid_wait.agents[0].model_wait = Some(Box::new(crate::ast::AgentModelWaitBinding {
-            helper_id: "op.initialize".into(),
-            span: previous.agents[0].span,
-        }));
-        for (current, admitted) in [
-            (&renamed, true),
-            (&invalid_origin, false),
-            (&invalid_target, false),
-            (&invalid_kind, false),
-            (&invalid_wait, false),
-        ] {
-            assert!(function_reuse_environment_is_exact(current, &previous));
-            let oracle = full_verdict(current, None);
-            let actual = full_verdict(current, Some((&previous, &stale, &costs)));
-            assert_eq!(actual.as_ref().map(|p| &p.0), oracle.as_ref().map(|p| &p.0));
-            assert_eq!(actual.is_ok(), admitted);
-            if let Ok((resolved, reused)) = actual {
-                assert!(reused > 0);
-                assert_eq!(resolved.agents[0].name, "CurrentAgent");
-                assert_eq!(
-                    resolved.agents[0].runtime_v1_json,
-                    current.agents[0].runtime_v1_json
-                );
-                assert!(!resolved.agents[0].operations.is_empty());
-            }
-        }
-    }
-    fn helper_call(body: &mut ResolvedExpr) -> &mut ResolvedExpr {
-        if matches!(&body.kind, ResolvedExprKind::Block { .. }) {
-            let ResolvedExprKind::Block { tail, .. } = &mut body.kind else {
-                unreachable!()
-            };
-            helper_call(tail)
-        } else {
-            body
-        }
-    }
-    #[test]
-    fn stale_reused_generic_call_identity_and_arguments_fail_current_binding() {
-        let previous = parse(SOURCE);
-        let (old, work) = fresh(&previous);
-        let costs = work.costs();
-        let current = parse(&SOURCE.replace("helper()+1", "helper()+2"));
-        for attack in 0..3 {
-            let mut stale = old.clone();
-            let helper = stale
-                .functions
-                .iter_mut()
-                .find(|f| f.id.as_str() == "reuse.helper")
-                .unwrap();
-            let ResolvedExprKind::Call {
-                callee,
-                instance,
-                type_arguments,
-                ..
-            } = &mut helper_call(&mut helper.body).kind
-            else {
-                panic!("call-bearing helper")
-            };
-            match attack {
-                0 => *instance = Some(FunctionInstanceId::derive(callee, &[ResolvedType::Bool])),
-                1 => type_arguments[0] = ResolvedType::Bool,
-                _ => {
-                    *callee = DeclarationId::new("reuse.missing");
-                    *instance = Some(FunctionInstanceId::derive(callee, type_arguments));
-                }
-            }
-            let (result, refused, _) = crate::bounded_output::with_limit_usage(LIMIT, || {
-                resolve_with_function_reuse(
-                    &current,
-                    Some(&previous),
-                    Some(&stale),
-                    Some(&costs),
-                    None,
-                )
-            });
-            assert!(!refused);
-            let errors = result.err().expect("stale generic binding rejects");
-            assert_eq!(errors[0].code, "SPX-H006");
-            assert_eq!(
-                errors[0].message,
-                if attack == 2 {
-                    "generic function call has no resolved template"
-                } else {
-                    "generic function call has an inconsistent instance identity"
-                }
-            );
-        }
-    }
-    #[test]
-    fn generic_reuse_paid_clone_and_current_instances_settle_and_keep_exact_limit() {
-        let previous = parse(SOURCE);
-        let (old, work) = fresh(&previous);
-        let costs = work.costs();
-        assert!(costs["reuse.helper"] > 0);
-        let current = parse(&SOURCE.replace("helper()+1", "helper()+2"));
-        let oracle = fresh(&current);
-        let ((result, observed), refused, required) =
-            crate::bounded_output::with_limit_usage(LIMIT, || {
-                crate::test_allocation_observer::measure(|| {
-                    let actual = resolve_with_function_reuse(
-                        &current,
-                        Some(&previous),
-                        Some(&old),
-                        Some(&costs),
-                        None,
-                    )?;
-                    assert_eq!(actual.0, oracle.0);
-                    assert!(actual.1.reused() > 0);
-                    drop(actual);
-                    Ok::<_, Vec<Diagnostic>>(())
-                })
-            });
-        result.unwrap();
-        assert!(!refused);
-        assert!(required > 0);
-        assert!(!observed.invalid);
-        assert!(observed.allocated > 0);
-        assert_eq!(observed.live, 0);
-        assert_eq!(observed.allocated, observed.freed);
-        let (exact, refused, used) = crate::bounded_output::with_limit_usage(required, || {
-            resolve_with_function_reuse(&current, Some(&previous), Some(&old), Some(&costs), None)
-        });
-        assert!(!refused);
-        assert_eq!(used, required);
-        assert_eq!(exact.unwrap().0, oracle.0);
-        let (short, refused, _) = crate::bounded_output::with_limit_usage(required - 1, || {
-            resolve_with_function_reuse(&current, Some(&previous), Some(&old), Some(&costs), None)
-        });
-        assert!(refused);
-        assert!(short.is_err());
-    }
-}
+mod generic_environment_reuse_tests;
 
 #[cfg(test)]
 #[path = "hir/iterative_validator_tests.rs"]
@@ -1460,6 +966,7 @@ mod scope_publication_tests;
 #[path = "hir/record_tests.rs"]
 mod record_tests;
 
+pub(crate) mod call_units;
 pub(crate) mod collection_outcome;
 pub(crate) mod copy_record_collection;
 pub(crate) mod declared_collection;
@@ -1470,9 +977,11 @@ pub(crate) mod iterator_loop;
 pub(crate) mod owned_leaf_collection;
 pub(crate) mod owned_record_collection;
 pub(crate) mod renewal_probes;
+pub(crate) mod self_tail;
 pub(crate) mod vec_loop_renewal;
 
 pub(crate) mod generic_mapping;
+pub(crate) mod generic_plain;
 
 pub(crate) mod generic_variant;
 

@@ -13,7 +13,7 @@ target or generated backend and changes no source.
 ## Command
 
 ```sh
-semaprax properties <file> [--max-cases N] [--max-functions N] [--max-bytes N] [--seed N]
+semaprax properties <file> [--max-cases N] [--max-functions N] [--max-bytes N] [--seed N] [--strict]
 ```
 
 - `--max-cases` (default 64, maximum 4096): candidate input tuples generated
@@ -25,13 +25,17 @@ semaprax properties <file> [--max-cases N] [--max-functions N] [--max-bytes N] [
   reports `byte_budget`.
 - `--seed` (default 11400714819323198485 = `0x9e3779b97f4a7c15`): decimal seed
   for the deterministic per-parameter sampling streams.
+- `--strict`: after the report is printed, exit with status 1 when a function
+  is `deferred` or a case ended with `call_depth_exceeded`. Standard error
+  names each one. Without it the command exits 0 for any report.
 
 ## Admission and evaluation model
 
 A function is admitted only when it is monomorphic, declares no effects, has
 only by-value direct parameters over the admitted Copy-scalar types
-(`i64`, `i32`, `u8`, `char`, `f32`, `f64`, `bool`), and returns one of those
-types. Every other function is reported as `deferred` with one closed reason:
+(`i64`, `i32`, `u8`, `char`, `f32`, `f64`, `bool`), or `usize`, `string`,
+`borrow str` or `Vec<i64>` parameters, and returns one of these types except
+`str` ([Text and lists](#text-and-lists)). Every other function is reported as `deferred` with one closed reason:
 `generic_function`, `declared_effects`, `unsupported_parameter_mode`,
 `unsupported_parameter_type`, `unsupported_result_type`, or the first
 unsupported construct found by the pre-case scan (`record_construction`,
@@ -39,7 +43,8 @@ unsupported construct found by the pre-case scan (`record_construction`,
 `record_update`,
 `record_projection`, `match_expression`, `try_expression`, `generic_call`,
 `unresolved_call`, `unresolved_variable`, `unsupported_callee`,
-`ill_typed_expression`) or `evaluation_step_budget_exhausted`.
+`ill_typed_expression`), `property_helper_defined`
+([below](#match--variants-result-and-option)) or `evaluation_step_budget_exhausted`.
 
 For each admitted function the generator produces deterministic candidates:
 the first cases use a fixed boundary lattice per parameter (`0`, `±1`, `±2`,
@@ -48,8 +53,8 @@ the first cases use a fixed boundary lattice per parameter (`0`, `±1`, `±2`,
 named escapes, and `\u{10ffff}` for `char`; finite literals
 `0.0`, `±1.0`, `±2.0`, `±3.0`, `f32::MIN`, `f32::MAX`, `±0.5` for `f32` and
 the analogous `f64` set; `true`, `false` for `bool`),
-and later cases draw full-range samples from independent xorshift64* streams
-seeded through splitmix64 mixing of `(base seed, authored function index,
+and later cases draw full-range samples from independent splitmix64 streams
+seeded by mixing `(base seed, authored function index,
 parameter position)`. Sampled floats are constructed from exact 24-bit
 (`f32`) and 53-bit (`f64`) magnitudes scaled by a power of two, so every
 generated float is finite by construction.
@@ -82,6 +87,101 @@ Each candidate tuple is classified exactly once:
 Evaluation shares one invocation-wide step budget; exhaustion stops the run
 and reports `step_budget` truncation for unprocessed functions.
 
+### `match`, `?`, variants, `Result` and `Option`
+
+A function whose body or contracts hold a `match`, a `?` or a variant
+construction is evaluated by the reference interpreter, as a function over
+[text and lists](#text-and-lists) is. It is deferred with `match_expression`,
+`try_expression` or `variant_construction` only when `interpret` refuses it
+too.
+
+A function that returns `Result<T, E>` or `Option<T>` is called from one
+generated function, `semaprax.property.case`, which has the same parameters
+and `requires` clauses and discards the result. The first false `ensures`
+clause of the function is its counterexample, with the rendered result. Its
+signature shows the result type as written, for example `Result<i64, i64>`.
+The result of a counterexample is the case and its payload, `Ok(3)`,
+`Err("no")`, `Some(1)` or `None`. The function stays deferred with
+`unsupported_result_type` when a parameter is not a generated type or is
+`own`, or when `interpret` refuses the call. It is deferred with
+`property_helper_defined` when the file itself declares a function named
+`semaprax_property_case` or the identity `semaprax.property.case`; `--strict`
+then says which name to change.
+
+### Sample domain
+
+A function states its sample domain in its `requires` clauses. When they give
+both ends for an `i64`, `i32`, `u8` or `usize` parameter (zero is the lower
+end of `u8` and `usize` without a clause), as `-1000 <= x && x <= 1000` or as two
+clauses, every candidate for that parameter lies inside: a fixed case outside
+moves to the nearer end, the first two sampled cases are the two ends, and
+the rest spread over the whole interval. The comparisons `<`, `<=`, `>`, `>=`
+and `==` with an integer literal count, on either side, alone or joined by
+`&&`. A one-sided guard such as `x > 0`, a guard under `||`, and a bound that
+is not a literal leave the full-range sample, and other clauses still filter.
+[`--guided`](PROPERTY-GUIDED-V1.md) reads the same clauses, and also `!=`,
+into an exact domain that it enumerates when it is small.
+
+### `decreases` clauses
+
+A `decreases` clause names an `i64` that gets smaller with every repetition. A
+function has at most one, beside `requires` and `ensures`; a `while` has it after
+its condition. For a size write a conversion, such as `decreases n as i64`.
+
+```semaprax
+module demo.measure;
+
+@id("demo.total")
+fn total(n: i64) -> i64
+    requires 0 <= n && n <= 100
+    decreases n
+{
+    let mut i = 0;
+    while i < n decreases n - i {
+        i += 1;
+    }
+    if n == 0 { 0 } else { i + total(n - 1) }
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    total(3)
+}
+```
+
+While a case runs, the measure of a function is compared with that of the nearest
+enclosing call of the same function, also through other functions and for a tail
+call. The measure of a loop is compared with that of the iteration before. The
+value before must be zero or more and the value after smaller. Otherwise the case
+stops with the runtime reason `measure_not_decreasing`, and the function has the
+member `measure_failure` for its first such case:
+
+```json
+{"decreases":"n","line":6,"call":{"line":8,"column":28,"text":"stuck(n)"},"before":"1","after":"1","arguments":[{"name":"n","value":"1"}]}
+```
+
+`line` is that of the clause, `call` the call that repeated the function, or `null`
+for a loop. `--strict` fails such a report.
+
+- The reference interpreter evaluates a function with a clause. Where it refuses
+  the function, the reason is `decreases_clause`.
+- `run` and compiled programs evaluate the measure at the start of the body and
+  compare nothing. An overflow in it stops the program like any other.
+- Sampled cases are not a proof of termination, and no solver discharges the
+  clause. [`check --lint`](LINT-V1.md#a-loop-or-recursion-without-progress) finds
+  a measure that stays the same or grows without running anything.
+- `loop` and `for` take no clause. Use `while`; a `for` always ends.
+- A [`law`](FILE-LAWS-V1.md) takes no clause. A single file compares the measures of
+  the functions a law calls, and one that does not decrease fails the law. The laws
+  of a Project are sampled without this comparison.
+
+### Laws
+
+A [`law`](FILE-LAWS-V1.md) states a fact over several calls, such as
+`add(a, b) == add(b, a)`. It is sampled like a function, and the text of its
+`ensures` clause is the proposition.
+
 ## Output
 
 The report is canonical compact JSON with schema
@@ -100,6 +200,43 @@ canonical escape projection (`'a'`, `'\n'`, `'\u{10ffff}'`), and floats as
 their exact big-endian IEEE-754 bit pattern — the same convention the
 interpreter's envelopes use — so `-0.0`, infinities, and NaN results stay
 distinguishable without relying on any platform's decimal formatting.
+
+## Text and lists
+
+`borrow str`, `string`, `usize` and `Vec<i64>` parameters (lists owned or
+borrowed) are generated. A record or other list parameter stays deferred.
+
+- The first cases use fixed texts and lists. The texts include the empty text,
+  characters of two, three and four bytes, NUL, quotes, a combining character
+  and 64 bytes of `a`. The first integers of the scalar lattice then fall inside
+  those characters when used as an index. The lists include the empty one and
+  ones whose sum overflows. A `str` is always valid UTF-8, so no invalid bytes
+  are generated.
+- Later cases draw up to 16 characters from a small alphabet, or up to 16
+  integers. In such a function every other sampled `i64` lies in `-2..=18`,
+  where an index or a count usually is.
+- A `usize` is `0`, `1`, `2`, `3` or one of the three largest values first. Every
+  other sampled one is at most 18, the rest cover the full range.
+- These functions run in the reference interpreter, so a case computes what
+  `run` computes, for every body the interpreter admits. A function over scalars
+  changes to it at the first text, list or `usize` in its body.
+- A callee's postconditions are checked here. A false one is the runtime reason
+  `callee_ensures_violated`.
+- One case may use 20,000 steps and build 1 MiB of text. More is the runtime
+  reason `case_limit`, and the search continues. A checked failure outside
+  arithmetic is reported as its status, `domain/code`.
+- A counterexample is reduced before it is reported, with at most 256 probes,
+  under the [reduction rules](PROPERTY-WITNESS-V1.md#search-and-reduction).
+
+The report spells a text as a JSON string, which `semaprax interpret --arg`
+takes unchanged for a `str` or a `string`, a size as its literal, such as `3usize`, and a list
+as its literal, such as `[1, -2]`. A list has the
+capacity of that literal, its length. The same call fails the same clause in the
+interpreter and in native code. The schema is unchanged.
+
+Until 2026-12-23 the samples of a scalar parameter repeated after eight draws.
+A report whose cases go beyond the fixed values can therefore differ from an
+older one with the same seed.
 
 ## Widening — full Copy-scalar surface (2026-08-24)
 
@@ -128,6 +265,7 @@ tranche does not move any completion-matrix status.
 cargo test --locked -p semaprax --lib properties::
 cargo test --locked -p semaprax --test property_tests_v1 -- --test-threads=1
 cargo test --locked -p semaprax --all-features --test language property_widen:: -- --test-threads=1
+cargo test --locked -p semaprax --test language -- property_data::
 ```
 
 For an opt-in single-function reduction and exact replay, see [Property witnesses](PROPERTY-WITNESS-V1.md).

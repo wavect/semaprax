@@ -3,6 +3,7 @@
 use super::*;
 use std::fmt::{self, Write};
 mod byte_helper;
+mod lexical_closure;
 mod nominal_context;
 mod scalar_lexical;
 mod static_text;
@@ -101,7 +102,6 @@ fn record_mode(
         return None;
     }
     let mut owned_count = 0usize;
-    let mut all_fields_explicit = true;
     for (position, field) in fields.iter().enumerate() {
         let field_origin = facts.get(field.id.as_str())?;
         if field_origin.kind != hir::DeclarationKind::Field
@@ -125,7 +125,6 @@ fn record_mode(
             }
             _ => scalar_layout(&field.ty)?,
         };
-        all_fields_explicit &= field_origin.origin == hir::IdentityOrigin::Explicit;
         if owned_count > hir::owned_leaf_collection::MAX_OWNED_FIELDS {
             return None;
         }
@@ -145,7 +144,6 @@ fn record_mode(
     if !layout.0.is_empty()
         || checked.copy != (owned_count == 0)
         || checked.needs_drop != (owned_count != 0)
-        || (owned_count != 0 && !all_fields_explicit)
     {
         return None;
     }
@@ -256,8 +254,16 @@ pub(super) fn schema_receiving_paid<'a>(
     }
     let mut lexical_static = false;
     if static_schema.is_some() {
-        lexical_static = static_text::replay_lexical_paid(module, modules, facts, form)
-            .map_err(ViewRefusal::Replay)?;
+        let replayed = static_text::replay_lexical_paid(module, modules, facts, form);
+        lexical_static = matches!(replayed, Ok(true));
+        if !lexical_static {
+            if lexical_closure::answers_beside_text(module, modules, facts, &mut proofs.linked)? {
+                proofs.answered = Some(module);
+                lexical_static = true;
+            } else {
+                replayed.map_err(ViewRefusal::Replay)?;
+            }
+        }
     }
     select(
         module,
@@ -312,6 +318,9 @@ fn select<'a>(
             return Some(hir::OwnershipMode::Value);
         }
         if *element == hir::ResolvedType::String && operation.admits_owned_leaf()
+            || crate::vec_ops::resolved_copy_vec(element)
+                && operation.admits_owned_leaf()
+                && operation.admits_row(true)
             || *element == hir::ResolvedType::Bytes
                 && crate::vec_ops::resolved_operation_element_is_admitted(operation, element)
         {
@@ -458,6 +467,21 @@ fn select<'a>(
         modules,
         facts,
     };
+    if let Some(program) = proofs.linked.program(module, modules, facts)? {
+        let authority = lexical_closure::Authority {
+            program: &program,
+            renews: &authority,
+        };
+        return graph::graph_schema_from_parts_and_instances_with_renewal_authority(
+            &module.interfaces,
+            &types,
+            &module.functions,
+            &module.function_templates,
+            &module.function_instances,
+            Some(&authority),
+        )
+        .map_err(|error| vec![error]);
+    }
     if !module
         .functions
         .iter()

@@ -730,6 +730,12 @@ fn visit_ids<'a>(
     Ok(())
 }
 
+/// The table of one module whose whole Project the caller has checked. It says
+/// nothing about bodies.
+pub fn declared_facts(program: &Program) -> Result<Value, Vec<Diagnostic>> {
+    declaration_facts(program)
+}
+
 /// Original-source table for a caller already holding the independently
 /// admitted workspace. The result deliberately does not claim body admission.
 pub(crate) fn declaration_facts(program: &dyn ProgramSource) -> Result<Value, Vec<Diagnostic>> {

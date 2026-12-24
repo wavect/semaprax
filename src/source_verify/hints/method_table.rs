@@ -1,0 +1,820 @@
+//! One table of the method and function spellings that other languages use on
+//! text, vectors and maps, each with the compiler-owned form that does the
+//! work. The receiver helps of `hints` and `text_methods` keep their own
+//! entries; this table answers where they had only "call a compiler-owned
+//! function", and before a nearest-name guess such as `string_len` for
+//! `text_lines`.
+
+mod literal_push;
+
+/// What the method is called on.
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub(super) enum Receiver {
+    Text,
+    Vector,
+    Map,
+    Char,
+}
+
+/// The provided functions of `docs/TEXT-TOOLKIT-V1.md`, split and lines. The
+/// parser reads `text.split(sep)` and `text.lines()` itself where the source
+/// spells the receiver as text; these entries answer every other receiver and
+/// the other spellings.
+const SPLIT: &str = "write `string_split(text, sep)`, a `Vec<string>` of every field with the \
+                     empty ones; `text.split(sep)` is the same call on a named text";
+/// Not `string_split(text, " ")` alone: two neighbouring spaces hold an empty
+/// field, and a tab or a line end is no separator.
+const WORDS: &str = "there is no split at runs of whitespace: write `let fields = \
+                     string_split(text, \" \");` and skip the empty fields that two \
+                     neighbouring spaces leave, as in `for field in fields { if \
+                     string_len(field) > 0 { … } }`; a tab or a line end does not separate";
+const LINES: &str = "write `string_lines(text)`, a `Vec<string>` of every line without its \
+                     `\\n` or `\\r\\n`; `text.lines()` is the same call on a named text";
+const PARSE: &str = "write `string_to_i64(text)`, an `Option<i64>` that is `None` unless the \
+                     text is an optional `-` and digits only: `match string_to_i64(text) { \
+                     Some(n) => n, None => fallback, }`; a decimal number is \
+                     `string_to_f64(text)`";
+const PARSE_F64: &str = "write `string_to_f64(text)`, an `Option<f64>` that is `None` unless the \
+                         text is an optional `-`, digits and optionally `.` with 1 to 54 digits: \
+                         `match string_to_f64(text) { Some(x) => x, None => fallback, }`";
+const MAP_KEYS: &str = "write `for (k, v) in m { … }`, `for k in m.keys() { … }` or `for v in \
+                        m.values() { … }` over a named map, or `map_key_at(m, i)` and \
+                        `map_value_at(m, i)` for `i < map_len(m)`";
+
+/// Receiver, the spellings, and the form to write. `{T}` is the element type
+/// of the vector.
+const TABLE: &[(Receiver, &[&str], &str)] = &[
+    (Receiver::Text, &["split"], SPLIT),
+    (
+        Receiver::Text,
+        &["replace", "replace_all", "replaceAll"],
+        "write `string_replace(text, from, to)`, which replaces every occurrence and reads \
+         `text` without consuming it; `text.replace(from, to)` is the same call on a named text",
+    ),
+    (
+        Receiver::Char,
+        &["is_digit", "is_ascii_digit", "isdigit", "isDigit", "is_numeric"],
+        "write `char_is_digit(c)`, true for `'0'` to `'9'`; `c.is_digit()` is the same call on a name declared `char`",
+    ),
+    (
+        Receiver::Char,
+        &["is_alpha", "is_alphabetic", "is_ascii_alphabetic", "isalpha", "isLetter"],
+        "write `char_is_alpha(c)`, true for an ASCII letter; `c.is_alpha()` is the same call on a name declared `char`",
+    ),
+    (
+        Receiver::Char,
+        &["is_alnum", "is_alphanumeric", "is_ascii_alphanumeric", "isalnum", "isLetterOrDigit"],
+        "write `char_is_alnum(c)`, true for an ASCII letter or digit; `c.is_alnum()` is the same call on a name declared `char`",
+    ),
+    (
+        Receiver::Char,
+        &["is_whitespace", "is_ascii_whitespace", "isspace", "is_space", "isWhitespace"],
+        "write `char_is_whitespace(c)`, true for a space or tab to carriage return; `c.is_whitespace()` is the same call on a name declared `char`",
+    ),
+    (
+        Receiver::Char,
+        &["is_upper", "is_uppercase", "is_ascii_uppercase", "isupper", "isUpperCase"],
+        "write `char_is_upper(c)`, true for `'A'` to `'Z'`; `c.is_upper()` is the same call on a name declared `char`",
+    ),
+    (
+        Receiver::Char,
+        &["is_lower", "is_lowercase", "is_ascii_lowercase", "islower", "isLowerCase"],
+        "write `char_is_lower(c)`, true for `'a'` to `'z'`; `c.is_lower()` is the same call on a name declared `char`",
+    ),
+    (Receiver::Text, &["split_whitespace", "words"], WORDS),
+    (
+        Receiver::Text,
+        &["repeat", "repeated", "times"],
+        "write `string_repeat(text, count)`",
+    ),
+    (
+        Receiver::Text,
+        &["pad_left", "pad_start", "padStart", "rjust", "lpad"],
+        "write `string_pad_left(text, width, fill)`, which puts `fill` in front as often as it \
+         fits into `width` characters",
+    ),
+    (
+        Receiver::Text,
+        &["pad_right", "pad_end", "padEnd", "ljust", "rpad"],
+        "write `string_pad_right(text, width, fill)`, which puts `fill` behind as often as it \
+         fits into `width` characters",
+    ),
+    (
+        Receiver::Text,
+        &[
+            "parse",
+            "parse_int",
+            "parseInt",
+            "parse_i64",
+            "to_int",
+            "to_i64",
+            "atoi",
+            "i64_parse",
+            "i64_from_string",
+        ],
+        PARSE,
+    ),
+    (
+        Receiver::Text,
+        &[
+            "parse_f64",
+            "parse_float",
+            "parseFloat",
+            "to_f64",
+            "to_float",
+            "atof",
+            "strtod",
+            "f64_parse",
+            "f64_from_string",
+            "f64_from_str",
+        ],
+        PARSE_F64,
+    ),
+    (
+        Receiver::Text,
+        &["chars", "to_chars", "characters", "string_to_chars"],
+        "write `for c in text { … }`, or `string_chars(text)` for a `Vec<char>`; `text.chars()` \
+         is the same call on a named text",
+    ),
+    (
+        Receiver::Text,
+        &[
+            "strip",
+            "strip_chars",
+            "trim_matches",
+            "trim_start_matches",
+            "trim_end_matches",
+            "trim_left",
+            "trim_right",
+            "trim_chars",
+            "trim_start",
+            "trim_end",
+            "lstrip",
+            "rstrip",
+            "ltrim",
+            "rtrim",
+        ],
+        "write `string_trim(text)` for ASCII whitespace at both ends, or \
+         `string_trim_chars(text, set)`, `string_trim_start(text, set)` and \
+         `string_trim_end(text, set)`, which remove every character of `set` there",
+    ),
+    (
+        Receiver::Vector,
+        &["join"],
+        "write `string_join(v, sep)` for a `Vec<string>`; `v.join(sep)` is the same call on a \
+         named vector",
+    ),
+    (
+        Receiver::Text,
+        &["lines", "split_lines", "splitlines"],
+        LINES,
+    ),
+    (
+        Receiver::Vector,
+        &["sort_by", "sort_by_key", "sorted_by", "sortBy"],
+        "write `v = vec_sort_by<{T}>(v, \"field:asc\");` for a flat record, with `:desc` for the \
+         other order and up to eight comma-separated keys; a vector of Copy scalars is `v = \
+         vec_sort<{T}>(v);`",
+    ),
+    (
+        Receiver::Vector,
+        &["sort", "sorted"],
+        "write the statement `v.sort();` on a `let mut` name for scalars and texts, or `v = \
+         vec_sort_by<{T}>(v, \"field:asc\");` for a flat record",
+    ),
+    (
+        Receiver::Vector,
+        &["contains", "includes", "index_of", "indexOf", "find"],
+        "`v.contains(x)` and `v.index_of(x)` search a named vector of `i64`, `f64`, `char` or \
+         `string`; compare any other in a loop, as in `for x in v { if x == wanted { found = \
+         true; } }`",
+    ),
+    (
+        Receiver::Vector,
+        &["reverse", "reversed"],
+        "write `let turned = v.reverse();`, which takes a named vector of scalars or texts and \
+         gives it back in the other order",
+    ),
+    (
+        Receiver::Vector,
+        &["sum"],
+        "`v.sum()` adds up a named `Vec<i64>` or `Vec<f64>`; add any other in a loop, as in `for \
+         x in v { total += x; }`",
+    ),
+    (
+        Receiver::Vector,
+        &["insert", "unshift", "push_front"],
+        "a vector grows only at its end: `v = vec_push<{T}>(v, x);` on a `let mut` name",
+    ),
+    (
+        Receiver::Vector,
+        &["keys", "values", "iter", "enumerate", "rev", "into_iter"],
+        "write `for x in v { … }`, `for (i, x) in v.enumerate() { … }` or `for x in v.rev() { … \
+         }` over a named vector, or `for i in 0usize..vec_len<{T}>(v) { … }` with `v[i]`",
+    ),
+    (
+        Receiver::Map,
+        &["len", "length", "size", "count"],
+        "write `map_len(m)`, a `usize`",
+    ),
+    (
+        Receiver::Map,
+        &["contains", "contains_key", "has", "includes", "has_key"],
+        "write `map_has(m, key)`; `m.contains_key(key)` is the same call on a named map",
+    ),
+    (
+        Receiver::Map,
+        &["get", "at", "lookup"],
+        "write `m[key]`, which fails when the key is missing, `map_get_or(m, key, fallback)`, or \
+         `m.get(key)`, an `Option`, on a named map",
+    ),
+    (
+        Receiver::Map,
+        &["remove", "delete", "pop", "erase"],
+        "write the statement `m.remove(key);` on a `let mut` name, which is `m = map_remove(m, \
+         key);`; read `m[key]` before it to keep the value",
+    ),
+    (
+        Receiver::Map,
+        &["clear"],
+        "there is no clear: declare a second map, `let mut fresh: Map<K, V> = map_new(8usize);`",
+    ),
+    (
+        Receiver::Map,
+        &["insert", "set", "put", "push"],
+        "write `m[key] = value;` on a `let mut` name, or `m = map_set(m, key, value);`; `m = \
+         map_add(m, key, n);` adds to an `i64` value and inserts a missing key",
+    ),
+    (
+        Receiver::Map,
+        &["keys", "values", "items", "entries", "iter"],
+        MAP_KEYS,
+    ),
+];
+
+/// The form to write for `receiver.method(…)`, with `element` for `{T}`.
+pub(super) fn method(receiver: Receiver, method: &str, element: &str) -> Option<String> {
+    TABLE
+        .iter()
+        .find(|(family, names, _)| *family == receiver && names.contains(&method))
+        .map(|(_, _, form)| form.replace("{T}", element))
+}
+
+/// The help of a method call on a map.
+pub(super) fn map_help(name: &str) -> String {
+    match method(Receiver::Map, name, "") {
+        Some(form) => format!("a map has no such method here; {form}"),
+        None => "a map has no such method; call a compiler-owned `map_*` function with the map as \
+                 its argument, such as `map_len(m)`, `map_has(m, key)` or `map_get_or(m, key, \
+                 fallback)`"
+            .to_owned(),
+    }
+}
+
+/// An unknown function that spells one of the text entries, such as
+/// `lines(text)`, `text_lines(text)` or `split(text, sep)`. A nearest-name
+/// guess would offer `string_len`. `string_split` and `string_lines`
+/// themselves never arrive here: the parser provides them.
+pub(super) fn function(name: &str) -> Option<&'static str> {
+    let bare = ["string_", "str_", "text_", "char_"]
+        .iter()
+        .find_map(|prefix| name.strip_prefix(prefix))
+        .unwrap_or(name);
+    TABLE
+        .iter()
+        .find(|(family, names, _)| {
+            matches!(family, Receiver::Text | Receiver::Char) && names.contains(&bare)
+        })
+        .map(|(_, _, form)| *form)
+}
+
+/// `return;` in a function that has a result reads as a value named `return`.
+pub(super) const BARE_RETURN: &str = "`return` needs the value here: write `return 42;`, or end \
+                                      the function with the value as its last expression";
+
+/// `string == str`: the two text types never compare with each other.
+pub(super) const TEXT_EQUALITY: &str = "comparing `string` with `str`: copy the view with \
+                                        `string_from_str(view)` to compare two `string` values, \
+                                        or borrow the text with `string_as_str(name)` to compare \
+                                        two `str` views";
+
+/// The rows the verifier leaves for the whole list: an arity refusal gains
+/// the signature it was measured against, a refused `string_format` field the
+/// fields there are, and `println` is not reported as
+/// unknown when its argument is itself refused, since the refusal of the
+/// argument is the one edit to make.
+pub(in crate::source_verify) fn settle(
+    program: &dyn crate::ast::program_source::ProgramSource,
+    diagnostics: &mut Vec<crate::diagnostic::Diagnostic>,
+) {
+    literal_push::refuse(program, diagnostics);
+    drop_cascades(program, diagnostics);
+    drop_transcript_cascade(program, diagnostics);
+    // A vector parameter without a mode is refused once, as `SPX-O001` with
+    // its form; the reads of that parameter are not refused again.
+    if diagnostics.iter().any(|row| row.code == "SPX-O001") {
+        diagnostics.retain(|row| row.code != "SPX-O118");
+    }
+    let refused: Vec<(usize, usize)> = diagnostics
+        .iter()
+        .filter(|row| row.severity.is_error() && !is_unknown_println(row))
+        .filter_map(|row| row.span.map(|span| (span.start, span.end)))
+        .collect();
+    diagnostics.retain(|row| {
+        let Some(span) = row.span.filter(|_| is_unknown_println(row)) else {
+            return true;
+        };
+        !refused
+            .iter()
+            .any(|(start, end)| span.start <= *start && *end <= span.end)
+    });
+    for row in diagnostics.iter_mut() {
+        if row.code == "SPX-T204" && row.help.is_none() {
+            row.help = if row.message == FIELD_REFUSAL {
+                Some(super::foreign_functions::FORMAT_FIELDS.to_owned())
+            } else {
+                arity_help(program, &row.message)
+            };
+        }
+        if row.help.is_none() && row.message.starts_with(ROW_ESCAPES) {
+            row.help = row_help(program, row);
+        }
+        if row.help.is_none() && row.message.starts_with("operator `") {
+            row.help = generic_operator_help(program, row);
+        }
+        if row.help.is_none() {
+            row.help = ownership_help(&row.message);
+        }
+    }
+    generic_vector_help(program, diagnostics);
+    for row in diagnostics.iter_mut() {
+        if row.message.starts_with("resource parameter `") {
+            if let Some(help) = parameter_mode_help(program, row) {
+                row.help = Some(help);
+            }
+        }
+    }
+}
+
+/// Both modes for a vector, map, record or variant parameter written without
+/// one: reading leaves the value with the caller, taking moves it. A declared
+/// `resource` keeps the help of the verifier.
+fn parameter_mode_help(
+    program: &dyn crate::ast::program_source::ProgramSource,
+    row: &crate::diagnostic::Diagnostic,
+) -> Option<String> {
+    use crate::ast::{ParamMode, Type, TypeDeclarationKind};
+    let span = row.span?;
+    let functions = program.functions();
+    let (function, param) = functions.iter().find_map(|function| {
+        let param = function.params.iter().find(|param| {
+            param.span.start == span.start
+                && param.span.end == span.end
+                && param.mode == ParamMode::Value
+        })?;
+        Some((function.name.clone(), param))
+    })?;
+    let Type::Named { name, .. } = &param.ty else {
+        return None;
+    };
+    let data = matches!(name.as_str(), "Vec" | "Map")
+        || program.types().iter().any(|declaration| {
+            declaration.name == *name
+                && matches!(
+                    declaration.kind,
+                    TypeDeclarationKind::Record { .. } | TypeDeclarationKind::Variant { .. }
+                )
+        });
+    data.then(|| {
+        format!(
+            "write `{}: borrow {}` when `{function}` only reads it, so the caller keeps it and \
+             may pass it again, or `{}: own {}` when `{function}` takes it or moves a part out \
+             of it; the call stays the same",
+            param.name, param.ty, param.name, param.ty
+        )
+    })
+}
+
+/// An operator on a value of the type parameter: which scalar types lack it,
+/// and what a generic body can do today.
+fn generic_operator_help(
+    program: &dyn crate::ast::program_source::ProgramSource,
+    row: &crate::diagnostic::Diagnostic,
+) -> Option<String> {
+    use crate::ast::ExprKind;
+    let operator = row
+        .message
+        .strip_prefix("operator `")?
+        .strip_suffix("` expects i64 operands")?;
+    let lacking = match operator {
+        "<" | "<=" | ">" | ">=" => "`bool` has",
+        "+" | "-" | "*" | "/" => "`bool` and `char` have",
+        "%" => "`bool`, `char`, `f32` and `f64` have",
+        _ => return None,
+    };
+    let span = row.span?;
+    let (function, around) = crate::typed_holes::locate(program, span.start, span.end)?;
+    let mut read = Vec::new();
+    around.visit_all_nodes(&mut |node| {
+        if let ExprKind::Var(name) = &node.kind {
+            if span.start <= node.span.start && node.span.end <= span.end {
+                read.push(name.clone());
+            }
+        }
+    });
+    let bindings = crate::typed_holes::lexical_bindings(program, function, around);
+    let (name, parameter) = read.iter().find_map(|name| {
+        let (_, ty, _) = bindings.iter().find(|(bound, _, _)| bound == name)?;
+        let parameter = function
+            .type_parameters
+            .iter()
+            .find(|parameter| Some(parameter.name.as_str()) == ty.as_deref())?;
+        Some((name, &parameter.name))
+    })?;
+    let example = if lacking == "`bool` has" {
+        format!("fn larger(a: i64, b: i64) -> i64 {{ if a {operator} b {{ a }} else {{ b }} }}")
+    } else {
+        format!("fn combine(a: i64, b: i64) -> i64 {{ a {operator} b }}")
+    };
+    Some(format!(
+        "`{name}` has the generic type `{parameter}`, and this body is checked for every scalar \
+         type, of which {lacking} no `{operator}`: `==` and `!=` work on `{parameter}`; for \
+         `{operator}` write the function once per type, as in `{example}`"
+    ))
+}
+
+/// A vector of the type parameter that is not passed by ownership: the form
+/// that is admitted, without the rows that the same parameter caused in the
+/// checks of the body for each scalar type.
+fn generic_vector_help(
+    program: &dyn crate::ast::program_source::ProgramSource,
+    diagnostics: &mut Vec<crate::diagnostic::Diagnostic>,
+) {
+    use crate::ast::{ParamMode, Type};
+    let functions = program.functions();
+    let mut helped = Vec::new();
+    for row in diagnostics.iter_mut() {
+        let Some(span) = row.span.filter(|_| {
+            row.help.is_none()
+                && row.message.starts_with("generic function `")
+                && row.message.contains("` must use the direct-scalar profile")
+        }) else {
+            continue;
+        };
+        for function in functions.iter() {
+            let Some(param) = function.params.iter().find(|param| {
+                param.span.start == span.start
+                    && param.span.end == span.end
+                    && param.mode != ParamMode::Own
+            }) else {
+                continue;
+            };
+            let Type::Named { name, arguments } = &param.ty else {
+                continue;
+            };
+            let [Type::Named {
+                name: element,
+                arguments: none,
+            }] = arguments.as_slice()
+            else {
+                continue;
+            };
+            if name != "Vec"
+                || !none.is_empty()
+                || !function
+                    .type_parameters
+                    .iter()
+                    .any(|parameter| parameter.name == *element)
+            {
+                continue;
+            }
+            row.help = Some(format!(
+                "a vector of `{element}` is passed by ownership and holds Copy scalars: write \
+                 `{}: own Vec<{element}>`; to read the vector of the caller in place, write the \
+                 function for one element type, as in `{}: borrow Vec<i64>`",
+                param.name, param.name
+            ));
+            helped.push((
+                format!(
+                    "resource parameter `{}.{}` needs",
+                    function.name, param.name
+                ),
+                function.body.span.start,
+                function.body.span.end,
+            ));
+        }
+    }
+    diagnostics.retain(|row| {
+        !helped.iter().any(|(mode, start, end)| {
+            row.message.starts_with(mode.as_str())
+                || (row
+                    .message
+                    .starts_with("borrowed Vec requires a named carrier")
+                    && row
+                        .span
+                        .is_some_and(|span| *start <= span.start && span.end <= *end))
+        })
+    });
+}
+
+/// The form to write for three ownership refusals that ordinary programs
+/// reach and whose messages name the compiler's own terms. Each form was run
+/// on the interpreter and natively (2026-12-23).
+fn ownership_help(message: &str) -> Option<String> {
+    if message.contains("a lexical byte view") {
+        return Some(
+            "a `str` from `string_as_str(name)` or read from a `Vec<string>`, as in `let first \
+             = items[0];`, and a slice of bytes are views into their owner, and this statement \
+             changes the owner while the view is still used: copy a text where it is read, \
+             `let first = string_from_str(items[0]);`"
+                .to_owned(),
+        );
+    }
+    if message.starts_with("borrowed Vec requires a named carrier") {
+        return Some(
+            "a vector is lent from a name: bind it first, `let items: Vec<i64> = …;`, and \
+             pass or read `items`"
+                .to_owned(),
+        );
+    }
+    let changed = message.strip_prefix("ownership of `")?;
+    let name = changed
+        .strip_suffix("` changes inside a while loop, which is not yet admitted")
+        .or_else(|| {
+            changed.strip_suffix("` changes inside a for loop, which is not yet admitted")
+        })?;
+    Some(format!(
+        "the loop would give `{name}` away in its first pass: for a text declare the parameter \
+         `{name}: borrow str` and join a copy, `out = out + string_from_str({name});`, or copy an \
+         owned text with `string_from_str(string_as_str({name}))`"
+    ))
+}
+
+/// A `string_format` template with a field it does not take.
+const FIELD_REFUSAL: &str = crate::literal_format::ScanError::InvalidBrace.message();
+
+fn is_unknown_println(row: &crate::diagnostic::Diagnostic) -> bool {
+    row.code == "SPX-T203" && row.message == super::PRINTLN_MESSAGE
+}
+
+/// The signature of the function an arity refusal names, as a hole report
+/// shows it; a method or an unlisted name gains nothing.
+fn arity_help(
+    program: &dyn crate::ast::program_source::ProgramSource,
+    message: &str,
+) -> Option<String> {
+    let (name, rest) = message.strip_prefix('`')?.split_once('`')?;
+    if !rest.starts_with(" expects ") {
+        return None;
+    }
+    let functions = program.functions();
+    let declared = functions.iter().find(|function| function.name == name);
+    crate::name_suggestions::function_line(name, declared)
+        .map(|line| format!("pass the arguments of its signature:\n    {line}"))
+}
+
+/// How the refusal of a whole `for` row starts.
+const ROW_ESCAPES: &str = "record traversal row cannot escape";
+/// The field types a record literal may copy out of a row.
+const COPY_SCALARS: &[&str] = &["i64", "i32", "u8", "usize", "bool", "char", "f64", "f32"];
+
+/// The rows that only follow from a `let` whose value was refused. Such a
+/// binding holds nothing, so a row at a read of it, a `println` or text
+/// spelling that reads it, a `for` over it and the item of that loop are
+/// refused for that alone. Each of these rows disappears with the first one;
+/// the refused value keeps its row, so the program stays refused.
+/// `SPX-T269` beside an `SPX-E102` of the same function is not reported: the
+/// transcript of a function is not measured before its effects are declared,
+/// and the missing effect is the one edit to make.
+fn drop_transcript_cascade(
+    program: &dyn crate::ast::program_source::ProgramSource,
+    diagnostics: &mut Vec<crate::diagnostic::Diagnostic>,
+) {
+    if !diagnostics.iter().any(|row| row.code == "SPX-E102") {
+        return;
+    }
+    // A refusal belongs to the first function that ends behind its start.
+    let ends: Vec<usize> = (program.functions().iter())
+        .map(|function| function.span.end)
+        .collect();
+    let owner = |row: &crate::diagnostic::Diagnostic| {
+        // A refusal of the whole file has no place.
+        let span = row.span.filter(|span| span.end > 0)?;
+        ends.iter().copied().filter(|end| *end >= span.start).min()
+    };
+    let refused: Vec<usize> = (diagnostics.iter())
+        .filter(|row| row.code == "SPX-E102")
+        .filter_map(&owner)
+        .collect();
+    diagnostics.retain(|row| {
+        row.code != "SPX-T269" || owner(row).is_none_or(|function| !refused.contains(&function))
+    });
+}
+
+fn drop_cascades(
+    program: &dyn crate::ast::program_source::ProgramSource,
+    diagnostics: &mut Vec<crate::diagnostic::Diagnostic>,
+) {
+    use crate::ast::{Expr, ExprKind, LetSyntax, Statement, TypeDeclarationKind};
+    let errors: Vec<(usize, usize)> = diagnostics
+        .iter()
+        .filter(|row| row.severity.is_error())
+        .filter_map(|row| row.span.map(|span| (span.start, span.end)))
+        .collect();
+    if errors.len() < 2 {
+        return;
+    }
+    // The reads of a refused binding, the calls that read one, and the loops
+    // over one: the bytes of the statement, of its body, and the item.
+    let mut read_at: Vec<(usize, usize)> = Vec::new();
+    let mut calls: Vec<(usize, usize)> = Vec::new();
+    let mut loops: Vec<(usize, usize, usize, usize, String)> = Vec::new();
+    let mut scan = |root: &Expr| {
+        // Name, and the bytes from the end of the `let` to the end of its block.
+        let mut refused: Vec<(String, usize, usize)> = Vec::new();
+        root.visit_all_nodes(&mut |node| {
+            let ExprKind::Block { statements, .. } = &node.kind else {
+                return;
+            };
+            for statement in statements {
+                if let Statement::Let {
+                    syntax: LetSyntax::Authored,
+                    name,
+                    value,
+                    span,
+                    ..
+                } = statement
+                {
+                    let inside = errors
+                        .iter()
+                        .any(|(start, end)| value.span.start <= *start && *end <= value.span.end);
+                    if inside {
+                        refused.push((name.clone(), span.end, node.span.end));
+                    }
+                }
+            }
+        });
+        if refused.is_empty() {
+            return;
+        }
+        let reads = |read: &Expr| {
+            matches!(&read.kind, ExprKind::Var(name) if refused.iter().any(|(held, from, until)| {
+                held == name && *from <= read.span.start && read.span.end <= *until
+            }))
+        };
+        root.visit_all_nodes(&mut |node| match &node.kind {
+            ExprKind::Var(_) => {
+                if reads(node) {
+                    read_at.push((node.span.start, node.span.end));
+                }
+            }
+            ExprKind::Call { name, args, .. } => {
+                let spelling =
+                    name == "println" || super::text_methods::spelling_help(name).is_some();
+                if spelling && args.iter().any(|argument| reads(argument)) {
+                    calls.push((node.span.start, node.span.end));
+                }
+            }
+            ExprKind::Block { statements, .. } => {
+                for statement in statements {
+                    if let Statement::For {
+                        item,
+                        values,
+                        body,
+                        span,
+                        ..
+                    } = statement
+                    {
+                        if reads(&**values) {
+                            loops.push((
+                                span.start,
+                                span.end,
+                                body.span.start,
+                                body.span.end,
+                                item.clone(),
+                            ));
+                        }
+                    }
+                }
+            }
+            _ => {}
+        });
+    };
+    for function in program.functions().iter() {
+        scan(&function.body);
+    }
+    for declaration in program.types().iter() {
+        if let TypeDeclarationKind::Class { methods, .. } = &declaration.kind {
+            for method in methods {
+                scan(&method.body);
+            }
+        }
+    }
+    if read_at.is_empty() {
+        return;
+    }
+    diagnostics.retain(|row| {
+        let Some(span) = row.span.filter(|_| row.severity.is_error()) else {
+            return true;
+        };
+        if read_at.contains(&(span.start, span.end))
+            || (row.code == "SPX-T203" && calls.contains(&(span.start, span.end)))
+        {
+            return false;
+        }
+        let item = row
+            .message
+            .strip_prefix("unknown value `")
+            .and_then(|rest| rest.split_once('`'))
+            .map(|(name, _)| name);
+        !loops
+            .iter()
+            .any(|(start, end, body_start, body_end, held)| {
+                (row.code == "SPX-T284" && *start <= span.start && span.end <= *end)
+                    || (item == Some(held.as_str())
+                        && *body_start <= span.start
+                        && span.end <= *body_end)
+            })
+    });
+}
+
+/// What to write where a whole row of `for row in rows` was read: the fields,
+/// or for a record of Copy scalars the copy a record literal builds.
+fn row_help(
+    program: &dyn crate::ast::program_source::ProgramSource,
+    row: &crate::diagnostic::Diagnostic,
+) -> Option<String> {
+    use crate::ast::{ExprKind, Statement, TypeDeclarationKind};
+    let span = row.span?;
+    let (function, read) = crate::typed_holes::locate(program, span.start, span.end)?;
+    // A generated call around the row has its bytes; the name is inside.
+    let mut item = None;
+    read.visit_all_nodes(&mut |node| {
+        if let ExprKind::Var(name) = &node.kind {
+            if node.span.start == span.start && node.span.end == span.end {
+                item = Some(name.clone());
+            }
+        }
+    });
+    let item = &item?;
+    // The innermost loop of this item around the read names the vector.
+    let mut source = None;
+    function.body.visit_all_nodes(&mut |node| {
+        let ExprKind::Block { statements, .. } = &node.kind else {
+            return;
+        };
+        for statement in statements {
+            if let Statement::For {
+                item: held,
+                values,
+                body,
+                ..
+            } = statement
+            {
+                if held == item && body.span.start <= span.start && span.end <= body.span.end {
+                    if let ExprKind::Var(vector) = &values.kind {
+                        source = Some(vector.clone());
+                    }
+                }
+            }
+        }
+    });
+    let source = source?;
+    let bindings = crate::typed_holes::lexical_bindings(program, function, read);
+    let (_, ty, _) = bindings.iter().find(|(name, _, _)| *name == source)?;
+    let record = ty.as_deref()?.strip_prefix("Vec<")?.strip_suffix('>')?;
+    let declaration = program
+        .types()
+        .iter()
+        .find(|declaration| declaration.name == record)?;
+    let TypeDeclarationKind::Record { fields } = &declaration.kind else {
+        return None;
+    };
+    if fields.is_empty() {
+        return None;
+    }
+    let copy = fields
+        .iter()
+        .all(|field| COPY_SCALARS.contains(&field.ty.to_string().as_str()));
+    Some(if copy {
+        let copied = fields
+            .iter()
+            .map(|field| format!("{}: {item}.{}", field.name, field.name))
+            .collect::<Vec<_>>()
+            .join(", ");
+        format!(
+            "a row is read in place and is not a value: pass the fields the call needs, or \
+             the copy `{record} {{ {copied} }}`"
+        )
+    } else {
+        let read = fields
+            .iter()
+            .map(|field| format!("`{item}.{}`", field.name))
+            .collect::<Vec<_>>()
+            .join(", ");
+        format!(
+            "a row is read in place and is not a value: pass the fields the call needs \
+             ({read}); a text field goes to a `borrow str` parameter"
+        )
+    })
+}

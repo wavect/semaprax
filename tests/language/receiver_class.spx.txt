@@ -1,0 +1,8 @@
+@id("x.pair")
+record Pair { @id("x.pair.a") a: i64, }
+@id("x.nest")
+class Nest { @id("x.nest.pair") pair: Pair, @id("x.nest.size") fn size(self: Nest) -> i64 { 1 } }
+@id("x.one")
+class One { @id("x.one.n") n: i64, @id("x.one.size") fn size(self: One) -> i64 { self.n } }
+@id("x.sum")
+fn sum() -> i64 { let nest = Nest { pair: Pair { a: 1 } }; let mut n = 0; for i in 0..2 { n = n + nest.size(); } n }

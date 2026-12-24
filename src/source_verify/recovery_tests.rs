@@ -253,7 +253,7 @@ fn existing_bindings_function_values_moves_and_match_coverage_keep_complete_old_
 #[test]
 fn refused_operators_do_not_publish_synthetic_checked_types_and_keep_first_diagnostic() {
     for (body, code) in [
-        ("let bad = \"a\" + \"b\"; bad", "SPX-T250"),
+        ("let bad = \"a\" - \"b\"; bad", "SPX-T250"),
         ("let bad = -true; bad", "SPX-T206"),
         ("let bad = !1; bad", "SPX-T206"),
     ] {

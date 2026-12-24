@@ -186,6 +186,10 @@ impl WorkspaceValidationIndex {
             self.resolved_record_iterator = true;
         }
         let private = Current::derive(authority, source, programs, authored)?;
+        super::invariant_functions::verify(source, resolved)?;
+        super::class_shapes::verify(source, programs, resolved)?;
+        replay_invariant_clauses(source, resolved)?;
+        replay_inherited_classes(source, programs, resolved)?;
         let expected_module_compiler = prelude_binding::expected_module_declaration_facts(
             source,
             programs,
@@ -202,7 +206,10 @@ impl WorkspaceValidationIndex {
             && !self.expected_compiler.contains_key(synthetic_main.as_str());
         let mut compiler = BTreeMap::new();
         for declaration in resolved.declarations.workspace_declarations() {
-            if declaration.identity_origin == hir::IdentityOrigin::CompilerOwned {
+            // An invariant function is compiler-owned, but its record declares it.
+            if declaration.identity_origin == hir::IdentityOrigin::CompilerOwned
+                && !self.expected.contains_key(declaration.id.as_str())
+            {
                 reserve_validation_entry::<WorkspaceDeclarationFact>()?;
                 let fact = WorkspaceDeclarationFact {
                     kind: declaration.kind,
@@ -367,10 +374,8 @@ impl WorkspaceValidationIndex {
                                     && stub.params == authority.params
                                     && stub.return_type == authority.return_type
                                     && stub.effects == authority.effects
-                                    && ((stub.vec_wrapper.is_some()
-                                        && stub.vec_wrapper == authority.vec_wrapper)
-                                        || (stub.box_wrapper.is_some()
-                                            && stub.box_wrapper == authority.box_wrapper))
+                                    && stub.vec_wrapper == authority.vec_wrapper
+                                    && stub.box_wrapper == authority.box_wrapper
                             });
                         if !monomorphic_matches && !generic_matches {
                             return Err(vec![graph_error(
@@ -387,6 +392,13 @@ impl WorkspaceValidationIndex {
                             .is_some_and(|(stub, authority)| {
                                 stub.type_parameters == authority.type_parameters
                                     && stub.kind == authority.kind
+                                    && class_methods(&stub.kind).iter().all(|method| {
+                                        let (stub, authority) = (
+                                            caller_facts.functions.get(method.as_str()),
+                                            target_facts.functions.get(method.as_str()),
+                                        );
+                                        stub.is_some() && stub == authority
+                                    })
                             });
                         if !matches {
                             return Err(vec![graph_error(
@@ -667,6 +679,26 @@ mod clone_cost {
     }
 }
 
+/// An imported class repeats the signature of every method.
+fn class_methods(kind: &hir::ResolvedTypeDeclarationKind) -> &[hir::DeclarationId] {
+    match kind {
+        hir::ResolvedTypeDeclarationKind::Class { methods, .. } => methods,
+        _ => &[],
+    }
+}
+
+fn method_signature<'a>(
+    program: &'a hir::ResolvedProgram,
+    method: &hir::DeclarationId,
+) -> Option<(
+    &'a [hir::ResolvedParam],
+    &'a hir::ResolvedType,
+    &'a [String],
+)> {
+    let found = program.functions.iter().find(|item| item.id == *method)?;
+    Some((&found.params, &found.return_type, &found.effects))
+}
+
 #[cfg(test)]
 pub(super) fn validate_stub_signatures(
     programs: &[Program],
@@ -727,7 +759,9 @@ pub(super) fn validate_stub_signatures_authored(
                                 && stub.return_type == authority.return_type
                                 && stub.effects == authority.effects
                         });
-                    let vec_matches = caller_hir
+                    // Import admission proved that this body may be copied; the
+                    // two templates still have to agree on what they wrap.
+                    let generic_matches = caller_hir
                         .function_templates
                         .iter()
                         .find(|item| item.id.as_str() == id)
@@ -738,38 +772,16 @@ pub(super) fn validate_stub_signatures_authored(
                                 .find(|item| item.id.as_str() == id),
                         )
                         .is_some_and(|(stub, authority)| {
-                            crate::vec_ops::hir_wrapper_in_program(caller_hir, stub).is_some_and(
-                                |operation| {
-                                    crate::vec_ops::hir_wrapper_in_program(target_hir, authority)
-                                        == Some(operation)
-                                },
-                            ) && stub.type_parameters == authority.type_parameters
+                            crate::vec_ops::hir_wrapper_in_program(caller_hir, stub)
+                                == crate::vec_ops::hir_wrapper_in_program(target_hir, authority)
+                                && crate::box_ops::hir_wrapper_in_program(caller_hir, stub)
+                                    == crate::box_ops::hir_wrapper_in_program(target_hir, authority)
+                                && stub.type_parameters == authority.type_parameters
                                 && stub.params == authority.params
                                 && stub.return_type == authority.return_type
                                 && stub.effects == authority.effects
                         });
-                    let box_matches = caller_hir
-                        .function_templates
-                        .iter()
-                        .find(|item| item.id.as_str() == id)
-                        .zip(
-                            target_hir
-                                .function_templates
-                                .iter()
-                                .find(|item| item.id.as_str() == id),
-                        )
-                        .is_some_and(|(stub, authority)| {
-                            crate::box_ops::hir_wrapper_in_program(caller_hir, stub).is_some_and(
-                                |operation| {
-                                    crate::box_ops::hir_wrapper_in_program(target_hir, authority)
-                                        == Some(operation)
-                                },
-                            ) && stub.type_parameters == authority.type_parameters
-                                && stub.params == authority.params
-                                && stub.return_type == authority.return_type
-                                && stub.effects == authority.effects
-                        });
-                    if !monomorphic_matches && !vec_matches && !box_matches {
+                    if !monomorphic_matches && !generic_matches {
                         return Err(vec![graph_error(
                             "SPX-G173",
                             "workspace function signature stub disagrees with authored HIR authority",
@@ -785,6 +797,10 @@ pub(super) fn validate_stub_signatures_authored(
                         .is_some_and(|(stub, authority)| {
                             stub.type_parameters == authority.type_parameters
                                 && stub.kind == authority.kind
+                                && class_methods(&stub.kind).iter().all(|method| {
+                                    let stub = method_signature(caller_hir, method);
+                                    stub.is_some() && stub == method_signature(target_hir, method)
+                                })
                         })
                     {
                         return Err(vec![graph_error(
@@ -815,6 +831,187 @@ pub(super) fn validate_stub_signatures_authored(
     }
     Ok(())
 }
+
+/// A second reading of Record Invariants v1, sharing nothing with
+/// `invariant_functions`: every authored clause occurs as one precondition, in
+/// order and at its authored span, and no other precondition claims to be one.
+/// The spans come from the parser, so a derivation that lost, moved or invented
+/// a clause cannot satisfy both readings.
+fn replay_invariant_clauses(
+    source: &Program,
+    resolved: &hir::ResolvedProgram,
+) -> Result<(), Vec<Diagnostic>> {
+    let mut authored = Vec::new();
+    for item in &source.types {
+        for clause in item.invariants.iter().flat_map(|clauses| clauses.iter()) {
+            authored.push((item.stable_id.as_str(), clause.span));
+        }
+    }
+    let mut stated = Vec::new();
+    for function in &resolved.functions {
+        if let Some((record, "invariant")) = function.id.as_str().rsplit_once('#') {
+            stated.extend(function.requires.iter().map(|clause| (record, clause.span)));
+        }
+    }
+    // Both sorts are stable, so clauses keep their order within one record.
+    authored.sort_by_key(|(record, _)| *record);
+    stated.sort_by_key(|(record, _)| *record);
+    if authored != stated {
+        return Err(vec![graph_error(
+            "SPX-G173",
+            "record invariant preconditions disagree with the authored clauses",
+        )]);
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[path = "invariant_functions/clause_replay_tests.rs"]
+mod clause_replay_tests;
+
+/// A second reading of Class Inheritance v1, sharing nothing with
+/// `class_shapes`. It takes the members of each resolved class off from the
+/// back, one declaring class at a time, until none remains. Then it looks for
+/// the target of each `super` call by climbing the declarations.
+fn replay_inherited_classes(
+    source: &Program,
+    programs: &[Program],
+    resolved: &hir::ResolvedProgram,
+) -> Result<(), Vec<Diagnostic>> {
+    let refuse = |class: &str| {
+        Err(vec![graph_error(
+            "SPX-G173",
+            format!("class `{class}` disagrees with the classes it extends"),
+        )])
+    };
+    for class in &resolved.types {
+        let hir::ResolvedTypeDeclarationKind::Class { fields, .. } = &class.kind else {
+            continue;
+        };
+        let mut rest = fields.as_slice();
+        let mut level = authored_class(programs, class.id.as_str());
+        let mut stated = Some(&class.id);
+        while let Some(authored) = level {
+            if stated.map(hir::DeclarationId::as_str) != Some(authored.id) {
+                return refuse(class.id.as_str());
+            }
+            for field in authored.fields.iter().rev() {
+                match rest.split_last() {
+                    Some((last, before))
+                        if last.id.as_str() == field.stable_id && last.name == field.name =>
+                    {
+                        rest = before;
+                    }
+                    _ => return refuse(class.id.as_str()),
+                }
+            }
+            stated = stated.and_then(|class| resolved.declarations.class_parent(class));
+            level = authored.parent(programs);
+        }
+        if stated.is_some() || !rest.is_empty() {
+            return refuse(class.id.as_str());
+        }
+    }
+    for declaration in source.types.iter().filter(|item| item.extends.is_some()) {
+        let class = declaration.stable_id.as_str();
+        let Some(authored) = authored_class(programs, class) else {
+            return refuse(class);
+        };
+        for method in authored.methods {
+            let mut expected = Vec::new();
+            let mut pending = method.requires.iter().collect::<Vec<_>>();
+            pending.extend(&method.ensures);
+            pending.push(&method.body);
+            while let Some(expression) = pending.pop() {
+                if let crate::ast::ExprKind::SuperMethod { method, .. } = &expression.kind {
+                    let mut ancestor = authored.parent(programs);
+                    while let Some(level) = &ancestor {
+                        if let Some(target) = level.methods.iter().find(|m| m.name == *method) {
+                            let at = (expression.span.start, expression.span.end);
+                            expected.push((at, target.stable_id.as_str()));
+                            break;
+                        }
+                        ancestor = level.parent(programs);
+                    }
+                }
+                pending.extend(expression.children());
+            }
+            let mut resolved_methods = resolved.functions.iter();
+            let Some(function) = resolved_methods.find(|item| item.id.as_str() == method.stable_id)
+            else {
+                return refuse(class);
+            };
+            let mut actual = Vec::new();
+            let mut pending = function.requires.iter().collect::<Vec<_>>();
+            pending.extend(&function.ensures);
+            pending.push(&function.body);
+            while let Some(expression) = pending.pop() {
+                if let hir::ResolvedExprKind::Call { callee, .. } = &expression.kind {
+                    let at = (expression.span.start, expression.span.end);
+                    if expected.iter().any(|(authored, _)| *authored == at) {
+                        actual.push((at, callee.as_str()));
+                    }
+                }
+                if let hir::ResolvedExprKind::Closure { body, .. } = &expression.kind {
+                    pending.push(body);
+                }
+                hir::push_resolved_expression_children_in_authored_order(expression, &mut pending);
+            }
+            expected.sort_unstable();
+            actual.sort_unstable();
+            if expected != actual {
+                return refuse(class);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// One authored class and the module that gives its names their meaning.
+struct AuthoredClass<'a> {
+    module: &'a Program,
+    id: &'a str,
+    extends: Option<&'a crate::ast::Type>,
+    fields: &'a [crate::ast::FieldDeclaration],
+    methods: &'a [crate::ast::Function],
+}
+
+fn authored_class<'a>(programs: &'a [Program], id: &str) -> Option<AuthoredClass<'a>> {
+    programs.iter().find_map(|module| {
+        let declaration = module.types.iter().find(|item| item.stable_id == id)?;
+        let TypeDeclarationKind::Class { fields, methods } = &declaration.kind else {
+            return None;
+        };
+        Some(AuthoredClass {
+            module,
+            id: &declaration.stable_id,
+            extends: declaration.extends.as_ref(),
+            fields,
+            methods,
+        })
+    })
+}
+
+impl AuthoredClass<'_> {
+    /// Source verification refuses a cycle before any graph exists.
+    fn parent<'a>(&self, programs: &'a [Program]) -> Option<AuthoredClass<'a>> {
+        let Some(crate::ast::Type::Named { name, .. }) = self.extends else {
+            return None;
+        };
+        let mut imports = self.module.module_uses.iter();
+        match imports.find(|item| item.kind == ModuleUseKind::Type && item.alias == *name) {
+            Some(import) => authored_class(programs, &import.persistent_id),
+            None => {
+                let local = self.module.types.iter().find(|item| item.name == *name)?;
+                authored_class(programs, &local.stable_id)
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "class_shapes/replay_tests.rs"]
+mod class_replay_tests;
 
 pub(super) fn expected_declaration_facts(
     programs: &[Program],
@@ -906,6 +1103,18 @@ pub(super) fn expected_declaration_facts(
                         }
                     }
                 }
+            }
+        }
+        for derived in super::invariant_functions::derive(program) {
+            for id in derived.function_ids() {
+                insert_expected_declaration(
+                    &mut facts,
+                    program,
+                    &id,
+                    hir::DeclarationKind::Function,
+                    hir::IdentityOrigin::CompilerOwned,
+                    None,
+                )?;
             }
         }
         for interface in &program.interfaces {

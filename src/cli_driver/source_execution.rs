@@ -5,9 +5,15 @@ use super::*;
 #[path = "source_execution/failure_site.rs"]
 mod failure_site;
 
+#[path = "source_execution/contract_detail.rs"]
+pub(crate) mod contract_detail;
+
+#[path = "source_execution/native_fault.rs"]
+mod native_fault;
+
 #[path = "source_execution/command_policy.rs"]
 mod command_policy;
-pub(super) use command_policy::run_with_policy;
+pub(super) use command_policy::{print_case, run_with_policy};
 
 pub(super) fn run_interpret(args: &[String]) -> Result<(), u8> {
     let path = required_path(args, 1)?;
@@ -109,6 +115,8 @@ pub(super) fn run_contract_trace(args: &[String], path: &Path) -> Result<(), u8>
         Err(1)
     }
 }
+#[path = "source_execution/contract_verdict.rs"]
+pub(super) mod contract_verdict;
 #[path = "source_execution/diagnostic_pages.rs"]
 pub(super) mod diagnostic_pages;
 #[path = "source_execution/fused_profile.rs"]
@@ -126,7 +134,10 @@ pub(super) fn checked_for_output(path: &Path, json: bool) -> Result<semaprax::as
     checked_with_text(path, json).map(|(program, _)| program)
 }
 
-fn checked_with_text(path: &Path, json: bool) -> Result<(semaprax::ast::Program, String), u8> {
+pub(super) fn checked_with_text(
+    path: &Path,
+    json: bool,
+) -> Result<(semaprax::ast::Program, String), u8> {
     let (program, text) = load_with_text(path).map_err(|errors| report(&errors, json))?;
     let diagnostics = verify::verify(&program);
     if diagnostics.iter().any(|item| item.severity.is_error()) {
@@ -138,6 +149,52 @@ fn checked_with_text(path: &Path, json: bool) -> Result<(semaprax::ast::Program,
 
 pub(super) fn load(path: &Path) -> Result<semaprax::ast::Program, Vec<Diagnostic>> {
     load_with_text(path).map(|(program, _)| program)
+}
+
+/// Read once, so attached fixes bind to the bytes that were checked.
+pub(super) fn load_checked(
+    path: &Path,
+    json: bool,
+) -> Result<(semaprax::ast::Program, String), u8> {
+    let source = std::fs::read_to_string(path).map_err(|error| {
+        report(
+            &[Diagnostic::io(
+                "SPX-I001",
+                format!("cannot read {}: {error}", path.display()),
+            )],
+            json,
+        )
+    })?;
+    match parse(&source, path) {
+        Ok(program) => Ok((program, source)),
+        Err(error) => {
+            report_fixable(&source, path, &[error], json);
+            Err(1)
+        }
+    }
+}
+
+/// `report_all`, with an additive `fix` member on each JSON row whose exact
+/// edit was checked. Rows without one keep their original bytes.
+pub(super) fn report_fixable(source: &str, path: &Path, errors: &[Diagnostic], json: bool) {
+    if !json {
+        return report_all(errors, json);
+    }
+    let fixes = cli::editor_buffer::attach::attach(source, path, errors);
+    for (error, fix) in errors.iter().zip(fixes) {
+        let Some(fix) = fix else {
+            report_all(std::slice::from_ref(error), json);
+            continue;
+        };
+        let mut row = String::new();
+        let _ = error.write_json_row(&mut row);
+        row.pop();
+        // As in `report_all`, a closed stream keeps the compiler's status.
+        let _ = std::io::Write::write_all(
+            &mut std::io::stdout().lock(),
+            format!("{row},\"fix\":{fix}}}\n").as_bytes(),
+        );
+    }
 }
 
 fn load_with_text(path: &Path) -> Result<(semaprax::ast::Program, String), Vec<Diagnostic>> {
@@ -208,7 +265,7 @@ pub(super) fn build_source(options: &cli::build::BuildOptions, input: &Path) -> 
         "native" => {
             let destination = cli::build::SourceNativeOutput::prepare(output)
                 .map_err(|error| report(&[error], options.json))?;
-            let c_source = if semaprax::source_command::selects(&program.permits) {
+            let c_source = if semaprax::source_command::runs_as_command(&program.permits) {
                 codegen::emit_c_with_source_command(&program)
             } else {
                 codegen::emit_c(&program)
@@ -219,11 +276,23 @@ pub(super) fn build_source(options: &cli::build::BuildOptions, input: &Path) -> 
         }
         "web" | "wasm" => {
             if options.exports.is_empty() {
-                wasm::build_web(&program, output)
-                    .map_err(|error| report(&[error], options.json))?;
+                let build = if options.certify {
+                    wasm::build_web_through_host
+                } else {
+                    wasm::build_web
+                };
+                build(&program, output).map_err(|error| report(&[error], options.json))?;
             } else {
-                wasm::build_web_with_scalar_exports(&program, output, &options.exports)
+                let build = if options.certify {
+                    wasm::build_web_with_scalar_exports_through_host
+                } else {
+                    wasm::build_web_with_scalar_exports
+                };
+                build(&program, output, &options.exports)
                     .map_err(|error| report(&[error], options.json))?;
+            }
+            if options.certify {
+                write_receipt(&program, output).map_err(|errors| report(&errors, options.json))?;
             }
             report_source_build_success(options, "web package", output, None);
         }
@@ -252,6 +321,24 @@ pub(super) fn build_source(options: &cli::build::BuildOptions, input: &Path) -> 
         _ => unreachable!("validated build target"),
     }
     Ok(())
+}
+
+/// Write the Kernel-0 receipt of the published module beside it.
+fn write_receipt(program: &semaprax::ast::Program, output: &Path) -> Result<(), Vec<Diagnostic>> {
+    let failed = |error: std::io::Error| {
+        vec![Diagnostic::io(
+            "SPX-I305",
+            format!("cannot write the receipt of the built module: {error}"),
+        )]
+    };
+    let module = std::fs::read(output.join("app.wasm")).map_err(failed)?;
+    let receipt = semaprax::wasm_receipt::render(program, &module)?;
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(output.join(semaprax::wasm_receipt::FILE_NAME))
+        .and_then(|mut file| file.write_all(receipt.as_bytes()))
+        .map_err(failed)
 }
 
 fn publish_native_source(
@@ -337,14 +424,40 @@ fn compile_native(c_source: &str) -> Result<native_scratch::Scratch, u8> {
     Ok(scratch)
 }
 
+/// Run the selected input. A step profile goes to stderr after the program's
+/// own output, so stdout and the exit status stay those of an ordinary run.
+pub(super) fn run_selected_input(options: &cli::execution::ExecutionOptions) -> Result<(), u8> {
+    use cli::execution::ExecutionInput;
+    let run = || match &options.input {
+        ExecutionInput::Source(path) if options.fused_account.is_some() => {
+            run_fused_source(path, options)
+        }
+        ExecutionInput::Source(path) if options.native => {
+            run_native_source(path, &options.arguments)
+        }
+        ExecutionInput::Source(path) => run_interpreted_source(path, options),
+        ExecutionInput::Project(manifest_path) => {
+            cli::project_runtime::execute_held("run", manifest_path, options)
+        }
+    };
+    let Some(limit) = options.step_profile else {
+        return run();
+    };
+    let (result, observed) = interpreter::observation::observe(false, run);
+    if let Some(profile) = observed.step_profile(limit) {
+        eprint!("{profile}");
+    }
+    result
+}
+
 pub(super) fn run_native_source(path: &Path, arguments: &[String]) -> Result<(), u8> {
     // Source rejection cannot acquire scratch or cleanup authority.
-    let program = checked(path)?;
-    let command = semaprax::source_command::selects(&program.permits);
+    let (program, text) = checked_with_text(path, false)?;
+    let command = semaprax::source_command::selects_single_file(&program.permits);
     if !command && !arguments.is_empty() {
         return Err(refuse_program_arguments());
     }
-    let c_source = if command {
+    let c_source = if semaprax::source_command::runs_as_command(&program.permits) {
         codegen::emit_c_with_source_command(&program)
     } else {
         codegen::emit_c(&program)
@@ -368,7 +481,9 @@ pub(super) fn run_native_source(path: &Path, arguments: &[String]) -> Result<(),
         };
     }
     if !status.success() {
-        return Err(child_result_code(&status));
+        let code = child_result_code(&status);
+        eprint!("{}", native_fault::location(path, &text, &program, code));
+        return Err(native_fault::run_status(code));
     }
     // Failures retain their exact scratch for inspection. Even successful
     // cleanup cannot replace the child status with a secondary cleanup error.
@@ -397,7 +512,7 @@ pub(super) fn run_interpreted_source(
     // canonical `semaprax.interpret.v1` profile is deliberately effect-free.
     // Preliminary loading and verification publish through the requested
     // diagnostic mode so that `run --json` never falls back to human text.
-    let program = checked_for_output(path, options.json)?;
+    let (program, text) = checked_with_text(path, options.json)?;
     // Persistent identities survive renames; default execution follows the
     // verified declaration named main and then forwards its exact identity.
     let entry = program
@@ -405,43 +520,103 @@ pub(super) fn run_interpreted_source(
         .iter()
         .find(|function| function.name == "main")
         .map_or_else(|| "app.main".to_owned(), |main| main.stable_id.clone());
-    if semaprax::source_command::selects(&program.permits) {
+    if semaprax::source_command::selects_single_file(&program.permits) {
         let resolved = hir::resolve(&program).map_err(|errors| report(&errors, options.json))?;
-        return run_source_command(&resolved, &entry, options, &interpreter_options);
+        return run_source_command(
+            path,
+            &resolved,
+            &entry,
+            options,
+            &interpreter_options,
+            |failure| contract_detail::single_file(path, &text, failure),
+        );
     }
     if !options.arguments.is_empty() {
         return Err(refuse_program_arguments());
     }
-    if program.permits == ["process.stdout.write"] {
+    if semaprax::source_command::prints_only(&program.permits) {
         let resolved = hir::resolve(&program).map_err(|errors| report(&errors, options.json))?;
-        let hosted = hosted_interpreter::execute_stdout_transcript(
+        let hosted = hosted_interpreter::execute_source_command(
             &resolved,
             &entry,
+            &[],
+            None,
             interpreter_options.max_steps,
         )
         .map_err(|errors| report(&errors, options.json))?;
-        return publish_interpreted_stdout(hosted, &interpreter_options, options.json);
+        let hosted = hosted_interpreter::HostedStdoutTranscript {
+            evaluation: hosted.evaluation,
+            transcript: hosted.stdout,
+        };
+        let detail = contract_detail::single_file(path, &text, hosted.evaluation.failure.as_ref());
+        return publish_interpreted_stdout(hosted, &interpreter_options, options.json, &detail);
     }
 
     // The canonical profile keeps its pinned closed boundary; a program it
     // refuses whose closure fits the internal String profile (user functions
     // that take or return `string`) runs there instead. Refusal by both
     // reports the canonical profile's diagnostics.
+    let interpret = |limits: &interpreter::InterpreterOptions| {
+        interpreter::source_entry::interpret(path, &entry, limits).or_else(|errors| {
+            interpreter::source_entry::interpret_internal_strings(path, &entry, limits)
+                .map_err(|_| errors)
+        })
+    };
     let interpretation =
-        match interpreter::source_entry::interpret(path, &entry, &interpreter_options) {
-            Ok(interpretation) => interpretation,
-            Err(errors) => interpreter::source_entry::interpret_internal_strings(
-                path,
-                &entry,
-                &interpreter_options,
-            )
-            .map_err(|_| report(&errors, options.json))?,
-        };
+        interpret(&interpreter_options).map_err(|errors| report(&errors, options.json))?;
     if options.json {
         println!("{}", interpretation.envelope);
         return interpretation.returned.then_some(()).ok_or(1);
     }
-    publish_interpretation(&interpretation.envelope)
+    let detail = contract_detail::single_file(path, &text, interpretation.failure.as_ref());
+    let budget = interpreter_options.max_steps;
+    publish_interpretation(&interpretation.envelope, &detail, || {
+        let needed = cli::step_budget::measurement(budget).and_then(|steps| {
+            let limits =
+                interpreter::InterpreterOptions::new(interpreter_options.max_bytes, steps).ok()?;
+            let measured: serde_json::Value = serde_json::from_str(
+                &interpreter::observation::unobserved(|| interpret(&limits))
+                    .ok()?
+                    .envelope,
+            )
+            .ok()?;
+            let fuel = &measured["payload"]["fuel"];
+            let used = usize::try_from(fuel["steps_used"].as_u64()?).ok()?;
+            Some(if fuel["exhausted"] == true {
+                Err(steps)
+            } else {
+                Ok(used)
+            })
+        });
+        cli::step_budget::refusal("single-file", budget, needed)
+    })
+}
+
+/// Standard input of a single-file program that permits `process.stdin.read`:
+/// read whole before `main` starts, within the 65,536 bytes it shares with the
+/// arguments. A longer input is refused with the words and the status 2 of the
+/// native adapter. Without the permit nothing is read.
+fn snapshot_stdin(
+    program: &semaprax::hir::ResolvedProgram,
+    arguments: &[String],
+) -> Result<Vec<u8>, u8> {
+    use std::io::Read;
+
+    const CAPACITY: usize = 65_536;
+    if !semaprax::source_command::reads_stdin(&program.permits) {
+        return Ok(Vec::new());
+    }
+    let used: usize = arguments.iter().map(String::len).sum();
+    let mut bytes = Vec::new();
+    let read = std::io::stdin()
+        .lock()
+        .take(CAPACITY as u64 + 1)
+        .read_to_end(&mut bytes);
+    if read.is_err() || bytes.len() > CAPACITY.saturating_sub(used) {
+        eprintln!("{}", semaprax::source_command::STDIN_REFUSAL);
+        return Err(2);
+    }
+    Ok(bytes)
 }
 
 fn refuse_program_arguments() -> u8 {
@@ -453,13 +628,15 @@ fn refuse_program_arguments() -> u8 {
 
 /// Single-file command-line programs (`docs/TEXT-TOOLKIT-V1.md`): argv after
 /// `--`, read-only file text below the current directory when the module
-/// permits `fs.read`, both staged channels, and `main`'s result as the exit
-/// status.
+/// permits `fs.read`, the time of the start when it permits `clock.read`, both
+/// staged channels, and `main`'s result as the exit status.
 fn run_source_command(
+    path: &Path,
     program: &semaprax::hir::ResolvedProgram,
     entry: &str,
     options: &cli::execution::ExecutionOptions,
     interpreter_options: &interpreter::InterpreterOptions,
+    contract_detail: impl Fn(Option<&interpreter::FailureDetail>) -> String,
 ) -> Result<(), u8> {
     use interpreter::ResolvedEvaluationOutcome;
 
@@ -484,26 +661,34 @@ fn run_source_command(
         .map(|files| files as &mut dyn semaprax::filesystem_provider::FileProvider);
     #[cfg(not(unix))]
     let provider = None;
-    let hosted = hosted_interpreter::execute_source_command(
+    let stdin = snapshot_stdin(program, &options.arguments)?;
+    let hosted = hosted_interpreter::execute_source_command_with_stdin(
         program,
         entry,
         &options.arguments,
+        &stdin,
         provider,
+        hosted_interpreter::system_time_ms(),
         interpreter_options.max_steps,
     )
     .map_err(|errors| report(&errors, options.json))?;
     let exit = match &hosted.evaluation.outcome {
         ResolvedEvaluationOutcome::ReturnedI64(value) => {
             if !semaprax::source_command::EXIT_STATUS_RANGE.contains(value) {
-                return Err(report(
-                    &[Diagnostic::io(
-                        "SPX-F116",
-                        format!(
-                            "command-line program `main` returned {value}, outside the exit status range 0..=255"
-                        ),
-                    )],
-                    options.json,
-                ));
+                let message = format!(
+                    "command-line program `main` returned {value}, outside the exit status range 0..=255"
+                );
+                // The position of `main`, which the native program names too.
+                let main = program
+                    .functions
+                    .iter()
+                    .find(|function| function.id == program.entrypoint);
+                let refusal = match main {
+                    Some(main) => Diagnostic::error("SPX-F116", message, main.span)
+                        .at_path(path.display().to_string()),
+                    None => Diagnostic::io("SPX-F116", message),
+                };
+                return Err(report(&[refusal], options.json));
             }
             Some(*value as u8)
         }
@@ -568,25 +753,29 @@ fn run_source_command(
         }
         (None, ResolvedEvaluationOutcome::LanguageFailure(status)) => {
             if !options.json {
-                eprintln!(
-                    "single-file execution failed with language status {}{}",
+                eprint!(
+                    "single-file execution failed with language status {}{}\n{}",
                     status.to_json(),
-                    status_meaning(status.domain_id(), u64::from(status.code()))
+                    status_meaning(status.domain_id(), u64::from(status.code())),
+                    contract_detail(hosted.evaluation.failure.as_ref())
                 );
             }
             Err(1)
         }
         (None, ResolvedEvaluationOutcome::FuelExhausted) => {
             if !options.json {
-                eprintln!("single-file execution exhausted its step budget");
+                eprintln!(
+                    "{}",
+                    cli::step_budget::refusal("single-file", hosted.evaluation.max_steps, None)
+                );
             }
             Err(1)
         }
         (None, ResolvedEvaluationOutcome::CallDepthExceeded) => {
             if !options.json {
                 eprintln!(
-                    "single-file execution exceeded the {}-frame call-depth limit",
-                    interpreter::MAX_CALL_DEPTH
+                    "{}",
+                    interpreter::call_depth_refusal("single-file execution")
                 );
             }
             Err(1)
@@ -690,7 +879,7 @@ pub(super) fn run_network_project(options: &cli::execution::NetworkRunOptions) -
             Err(1)
         }
         CommandEvaluationOutcome::CallDepthExceeded => {
-            eprintln!("network command exceeded the call-depth limit");
+            eprintln!("{}", interpreter::call_depth_refusal("network command"));
             Err(1)
         }
         CommandEvaluationOutcome::GuardError(detail) => {
@@ -733,50 +922,60 @@ fn read_bounded_file(path: &Path, max_bytes: usize, label: &str) -> Result<Vec<u
     Ok(bytes)
 }
 
-pub(super) fn publish_interpretation(envelope: &str) -> Result<(), u8> {
+/// `exhausted` renders the refusal of a run that spent its step budget.
+pub(super) fn publish_interpretation(
+    envelope: &str,
+    detail: &str,
+    exhausted: impl FnOnce() -> String,
+) -> Result<(), u8> {
+    match interpretation_text(envelope, detail, exhausted) {
+        Ok(Ok(value)) => {
+            println!("{value}");
+            Ok(())
+        }
+        Ok(Err(failure)) => {
+            eprintln!("{failure}");
+            Err(1)
+        }
+        Err(error) => Err(report(&[error], false)),
+    }
+}
+
+/// The returned value, or the text of a run that did not return one.
+pub(crate) fn interpretation_text(
+    envelope: &str,
+    detail: &str,
+    exhausted: impl FnOnce() -> String,
+) -> Result<Result<String, String>, Diagnostic> {
     let parsed: serde_json::Value = serde_json::from_str(envelope).map_err(|error| {
-        report(
-            &[Diagnostic::io(
-                "SPX-F106",
-                format!("interpreter returned an invalid execution envelope: {error}"),
-            )],
-            false,
+        Diagnostic::io(
+            "SPX-F106",
+            format!("interpreter returned an invalid execution envelope: {error}"),
         )
     })?;
     let outcome = &parsed["payload"]["outcome"];
     match outcome["kind"].as_str() {
-        Some("returned") => {
-            println!("{}", outcome["value"].as_str().unwrap_or(""));
-            Ok(())
-        }
+        Some("returned") => Ok(Ok(outcome["value"].as_str().unwrap_or("").to_owned())),
         Some("failed") => {
             let status = &outcome["status"];
             let domain = status["domain_id"].as_str().unwrap_or("unknown");
             let code = status["code"].as_u64().unwrap_or(0);
-            eprintln!(
-                "single-file execution failed with language status {}/{domain}/{code}{}",
+            let mut text = format!(
+                "single-file execution failed with language status {}/{domain}/{code}{}\n{detail}",
                 status["schema"].as_str().unwrap_or("semaprax.status.v1"),
                 status_meaning(domain, code)
             );
-            Err(1)
+            // The caller ends the text with its own line break.
+            text.truncate(text.trim_end_matches('\n').len());
+            Ok(Err(text))
         }
-        Some("fuel_exhausted") => {
-            eprintln!("single-file execution exhausted its step budget");
-            Err(1)
-        }
-        Some("call_depth_exceeded") => {
-            eprintln!(
-                "single-file execution exceeded the {}-frame call-depth limit",
-                interpreter::MAX_CALL_DEPTH
-            );
-            Err(1)
-        }
-        _ => Err(report(
-            &[Diagnostic::io(
-                "SPX-F106",
-                "interpreter envelope has an unknown outcome",
-            )],
-            false,
+        Some("fuel_exhausted") => Ok(Err(exhausted())),
+        Some("call_depth_exceeded") => Ok(Err(interpreter::call_depth_refusal(
+            "single-file execution",
+        ))),
+        _ => Err(Diagnostic::io(
+            "SPX-F106",
+            "interpreter envelope has an unknown outcome",
         )),
     }
 }
@@ -785,6 +984,7 @@ pub(super) fn publish_interpreted_stdout(
     hosted: hosted_interpreter::HostedStdoutTranscript,
     options: &interpreter::InterpreterOptions,
     json: bool,
+    detail: &str,
 ) -> Result<(), u8> {
     use interpreter::ResolvedEvaluationOutcome;
 
@@ -840,8 +1040,8 @@ pub(super) fn publish_interpreted_stdout(
         }
         ResolvedEvaluationOutcome::LanguageFailure(status) => {
             if !json {
-                eprintln!(
-                    "single-file execution failed with language status {}{}",
+                eprint!(
+                    "single-file execution failed with language status {}{}\n{detail}",
                     status.to_json(),
                     status_meaning(status.domain_id(), u64::from(status.code()))
                 );
@@ -850,15 +1050,18 @@ pub(super) fn publish_interpreted_stdout(
         }
         ResolvedEvaluationOutcome::FuelExhausted => {
             if !json {
-                eprintln!("single-file execution exhausted its step budget");
+                eprintln!(
+                    "{}",
+                    cli::step_budget::refusal("single-file", hosted.evaluation.max_steps, None)
+                );
             }
             Err(1)
         }
         ResolvedEvaluationOutcome::CallDepthExceeded => {
             if !json {
                 eprintln!(
-                    "single-file execution exceeded the {}-frame call-depth limit",
-                    interpreter::MAX_CALL_DEPTH
+                    "{}",
+                    interpreter::call_depth_refusal("single-file execution")
                 );
             }
             Err(1)
@@ -917,20 +1120,20 @@ pub(super) fn run_assurance(
     if command_id == CommandId::AssuranceDiff {
         let base_path = required_path(args, 1)?;
         let candidate_path = required_path(args, 2)?;
-        let (options, profile, as_of) = assurance_diff_options(args)?;
-        let base_envelope = assurance_manifest::generate(&base_path, &options)
-            .map_err(|errors| report(&errors, false))?;
-        let candidate_envelope = assurance_manifest::generate(&candidate_path, &options)
-            .map_err(|errors| report(&errors, false))?;
-        let policy_report = assurance_policy::evaluate_delta(
-            &base_envelope,
-            &candidate_envelope,
+        let (options, profile, as_of, strict) = assurance_diff_options(args)?;
+        let policy_report = assurance_policy::evaluate_source_delta(
+            &base_path,
+            &candidate_path,
+            &options,
             as_of.as_deref(),
             profile,
         )
-        .map_err(|error| report(&[error], false))?;
+        .map_err(|errors| report(&errors, false))?;
         print!("{policy_report}");
-        return Ok(());
+        // Anything but an explicit pass fails the opt-in strict exit code.
+        let passed = serde_json::from_str::<serde_json::Value>(&policy_report)
+            .is_ok_and(|report| report["ci_status"] == "pass");
+        return if strict && !passed { Err(1) } else { Ok(()) };
     }
     let path = required_path(args, 1)?;
     let (options, profile) = assurance_policy_options(args)?;
@@ -981,15 +1184,23 @@ pub(super) fn status_meaning(domain: &str, code: u64) -> &'static str {
         ("semaprax.vec.v1", 2) => " (vector index out of bounds)",
         ("semaprax.vec.v1", 3) => " (vector allocation failure)",
         ("semaprax.box.v1", 1) => " (box allocation failure)",
+        ("semaprax.allocation.v1", 1) => " (the host has no memory for a string)",
+        ("semaprax.runtime.v1", 2) => " (a List holds at most 8192 items)",
+        ("semaprax.runtime.v1", 3) => " (a joined text holds at most 16777216 bytes)",
         ("semaprax.text.v1", 1) => " (text offset or index out of range)",
         ("semaprax.text.v1", 2) => " (text slice bound splits a UTF-8 character)",
         ("semaprax.text.v1", 3) => " (file text is not valid UTF-8)",
         ("semaprax.convert.v1", 1) => " (conversion out of range)",
         ("semaprax.convert.v1", 2) => " (conversion of NaN)",
+        ("semaprax.command-output.v1", 1) => {
+            " (one run may write at most 65536 bytes to stdout and stderr together)"
+        }
         ("semaprax.string-format.v1", 1) => " (checked literal formatting failed)",
         ("semaprax.filesystem.v1", 1) => " (invalid relative file path)",
         ("semaprax.filesystem.v1", 2) => " (file not found)",
-        ("semaprax.filesystem.v1", 4) => " (file exceeds the 65536-byte limit)",
+        ("semaprax.filesystem.v1", 4) => {
+            " (file too large or too many file operations; file_read_text takes 1048576 bytes a file, one run 64 operations)"
+        }
         ("semaprax.filesystem.v1", 5) => " (file I/O failure)",
         ("semaprax.filesystem.v1", 6) => " (file access denied)",
         ("semaprax.filesystem.v1", 7) => " (not a regular file)",

@@ -11,6 +11,7 @@
 mod builder_bytes_report;
 mod callee_inventory;
 mod checked_value_retention;
+mod class_shapes;
 #[cfg(test)]
 mod cold_canonical;
 #[path = "workspace_graph/import_validation.rs"]
@@ -22,13 +23,16 @@ pub(crate) mod diagnostics;
 mod expected_projection;
 #[cfg(test)]
 pub(crate) mod forecast_observation;
+mod generic_function_import;
 mod generic_type_import;
 mod identity_resolution;
 mod operation_sidecar;
 mod owned_function_import;
 use callee_inventory::resolved_function_callees;
 mod agent_execution;
+pub(crate) mod generic_imports;
 mod indexed_rust;
+mod invariant_functions;
 mod loan_retention;
 use loan_retention::retained_function_loan_bytes;
 mod native_law;
@@ -39,6 +43,7 @@ pub(crate) use paid_view::{ReceivingSources, ViewRefusal};
 mod prelude_binding;
 mod project_render;
 mod record_traversal;
+mod related;
 mod retain_module;
 mod retained_validation;
 mod retained_vectors;
@@ -294,6 +299,7 @@ pub(crate) struct WorkspaceGraphChangeView {
     edges: Vec<WorkspaceEdge>,
     dependency_depths: BTreeMap<String, usize>,
     shared_prelude_ids: Vec<&'static str>,
+    generic_declarations: BTreeSet<String>,
     usage: WorkspaceGraphWorkUsage,
 }
 pub(crate) struct WorkspaceGraphChangeSourceFact {
@@ -358,9 +364,12 @@ pub(crate) struct WorkspaceGraphProjection {
     declarations: Vec<WorkspaceGraphProjectionDeclaration>,
     edges: Vec<WorkspaceEdge>,
     shared_prelude_ids: Vec<&'static str>,
+    /// The generic declarations that a retained module imports.
+    generic_imports: Vec<String>,
     usage: WorkspaceGraphProjectionUsage,
 }
 pub struct WorkspaceSemanticGraph {
+    schema: &'static str,
     workspace_revision: String,
     graph_digest: String,
     entry: WorkspaceSemanticGraphEntry,
@@ -498,6 +507,15 @@ struct ValidatedWorkspaceHir {
     declarations: BTreeMap<String, WorkspaceDeclarationFact>,
     shared_prelude_ids: BTreeSet<&'static str>,
 }
+/// `types` alone cannot state the parent of a class.
+#[derive(Clone, Debug, Eq, PartialEq)]
+enum LinkFact {
+    Invariant(Box<hir::ResolvedFunction>),
+    Parent {
+        class: hir::DeclarationId,
+        parent: hir::DeclarationId,
+    },
+}
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct WorkspaceDeclarationFact {
     kind: hir::DeclarationKind,
@@ -522,6 +540,9 @@ struct WorkspaceResolvedModule {
     types: Retained<hir::ResolvedTypeDeclaration>,
     interfaces: Vec<hir::ResolvedInterface>,
     functions: Retained<hir::ResolvedFunction>,
+    /// What linking needs and no projection shows. One list, so that a module
+    /// without such facts costs the graph builder nothing.
+    link_facts: Vec<LinkFact>,
     function_templates: Retained<hir::ResolvedFunctionTemplate>,
     function_instances: Vec<hir::ResolvedFunctionInstance>,
     signature_types: BTreeMap<String, (hir::DeclarationKind, hir::TypeFacts)>,
@@ -542,6 +563,34 @@ struct WorkspaceResolvedModule {
     record_source_revision: Option<[u8; 32]>,
     // Live-reconstructed on every retention; never serialized or trusted alone.
     scalar_lexical: Option<Box<static_text::scalar_lexical::Inventory>>,
+}
+impl WorkspaceResolvedModule {
+    fn linked_functions(&self) -> impl Iterator<Item = &hir::ResolvedFunction> {
+        self.functions.iter().chain(self.invariants())
+    }
+
+    /// The synthesized invariant functions of this module's records.
+    fn invariants(&self) -> impl Iterator<Item = &hir::ResolvedFunction> {
+        self.link_facts.iter().filter_map(|fact| match fact {
+            LinkFact::Invariant(function) => Some(function.as_ref()),
+            LinkFact::Parent { .. } => None,
+        })
+    }
+
+    /// Each class of this module that extends another one, with its parent.
+    fn class_parents(&self) -> impl Iterator<Item = (&hir::DeclarationId, &hir::DeclarationId)> {
+        self.link_facts.iter().filter_map(|fact| match fact {
+            LinkFact::Parent { class, parent } => Some((class, parent)),
+            LinkFact::Invariant(_) => None,
+        })
+    }
+
+    fn class_parent(&self, class: &hir::DeclarationId) -> Option<&hir::DeclarationId> {
+        let mut parents = self.class_parents();
+        parents
+            .find(|(child, _)| *child == class)
+            .map(|(_, parent)| parent)
+    }
 }
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub(crate) struct WorkspaceEdge {
@@ -577,6 +626,9 @@ impl WorkspaceGraphProjection {
     }
     pub(crate) fn usage(&self) -> WorkspaceGraphProjectionUsage {
         self.usage
+    }
+    pub(crate) fn imports_generics(&self) -> bool {
+        !self.generic_imports.is_empty()
     }
     #[cfg(test)]
     pub(crate) fn push_analysis_test_edge(
@@ -728,7 +780,7 @@ impl WorkspaceGraphProjectionUsage {
 }
 impl WorkspaceSemanticGraph {
     pub fn schema(&self) -> &str {
-        WORKSPACE_GRAPH_SCHEMA
+        self.schema
     }
     pub fn workspace_manifest_schema(&self) -> &str {
         WORKSPACE_MANIFEST_SCHEMA
@@ -758,7 +810,7 @@ impl WorkspaceSemanticGraph {
         self.budget
     }
     pub fn nonclaims(&self) -> &'static [&'static str] {
-        &NONCLAIMS
+        generic_imports::workspace_nonclaims(self.schema)
     }
     pub fn to_json(&self) -> &str {
         &self.json
@@ -1055,6 +1107,18 @@ impl WorkspaceGraphBuild {
         let modules = self.hir.modules.iter();
         modules.flat_map(|module| module.functions.iter())
     }
+
+    pub(crate) fn checked_modules(
+        &self,
+    ) -> impl Iterator<Item = crate::project::CheckedModule<'_>> {
+        let modules = self.hir.modules.iter();
+        modules.map(|module| crate::project::CheckedModule {
+            path: &module.path,
+            functions: module.functions.iter().collect(),
+            instances: module.function_instances.iter().collect(),
+            types: module.types.iter().collect(),
+        })
+    }
     /// Consume one validated workspace build into the entry module's complete
     /// provider closure and link its real scalar function bodies. This is a
     /// private backend-preparation seam, not a new Workspace authority or a
@@ -1265,16 +1329,14 @@ impl WorkspaceGraphBuild {
         if self.edges.iter().any(|edge| {
             reachable_paths.contains(edge.caller_path.as_str())
                 && edge.kind == "type_import"
+                && !self.imports_scalar_type(profile, edge)
                 && !((profile == crate::project::ProjectProfile::UsefulDataV1)
                     && self.hir.modules.iter().any(|module| {
                         module.path == edge.caller_path
                             && retained_validation::useful_data_v1_dependency_fallback(module)
                     }))
         }) {
-            return Err(vec![graph_error(
-                "SPX-G172",
-                "workspace scalar linker does not admit `use type` imports",
-            )]);
+            return Err(vec![type_import_refusal()]);
         }
 
         // Native Rust callbacks are the only interface the scalar Project
@@ -1304,6 +1366,7 @@ impl WorkspaceGraphBuild {
                 retained_validation::permits_admitted(profile, module, entry_module, &natives);
             let project_shape_admitted = profile.is_owned_api()
                 || matches!(profile, crate::project::ProjectProfile::ScalarV1)
+                || owned_generics::command::shape_admitted(profile, module)
                 || (module.types.is_empty()
                     && module.interfaces.is_empty()
                     && module.function_templates.is_empty()
@@ -1331,7 +1394,7 @@ impl WorkspaceGraphBuild {
             if profile == crate::project::ProjectProfile::ScalarV1 {
                 types.extend(module.types.iter().cloned());
             }
-            for function in &module.functions {
+            for function in module.linked_functions() {
                 // A dependency leaves v1 if its signature or body names an
                 // authored type. The linker retains no authored declarations,
                 // including a type mentioned only in the body.
@@ -1464,6 +1527,7 @@ impl WorkspaceGraphBuild {
         } else {
             owned_generics::RetainedScalarParts {
                 types,
+                class_parents: BTreeMap::new(),
                 function_templates: Vec::new(),
                 function_instances: Vec::new(),
             }
@@ -1484,18 +1548,18 @@ impl WorkspaceGraphBuild {
             | crate::project::ProjectProfile::UsefulDataV2 => {
                 hir::link_useful_data_workspace(entry_module.to_owned(), entrypoint, functions)
             }
-            crate::project::ProjectProfile::UsefulDataCommandV1 => {
+            crate::project::ProjectProfile::UsefulDataCommandV1
+            | crate::project::ProjectProfile::UsefulDataCommandV2 => {
+                let generics = owned_generics::command::retained(
+                    &self.hir.modules,
+                    &self.hir.declarations,
+                    &functions,
+                )?;
                 hir::link_useful_data_command_workspace(
                     entry_module.to_owned(),
                     entrypoint,
                     functions,
-                )
-            }
-            crate::project::ProjectProfile::UsefulDataCommandV2 => {
-                hir::link_useful_data_command_workspace(
-                    entry_module.to_owned(),
-                    entrypoint,
-                    functions,
+                    generics,
                 )
             }
             crate::project::ProjectProfile::LanguageCommandIoV1
@@ -1627,7 +1691,7 @@ impl WorkspaceGraphBuild {
 
         let mut available = BTreeMap::<hir::DeclarationId, hir::LinkedScalarFunction>::new();
         for module in &self.hir.modules {
-            for function in &module.functions {
+            for function in module.linked_functions() {
                 let Some(fact) = self.hir.declarations.get(function.id.as_str()) else {
                     return Err(vec![graph_error(
                         "SPX-G173",
@@ -1676,7 +1740,14 @@ impl WorkspaceGraphBuild {
                 web_entrypoint.clone(),
             )?)
         } else {
-            None
+            owned_generics::command::select_roots(
+                profile,
+                &self.hir.modules,
+                &self.hir.declarations,
+                &available,
+                &base.functions,
+                additional_roots,
+            )?
         };
         let mut retained = if let Some(closure) = &scalar_closure {
             closure.functions.clone()
@@ -1748,7 +1819,7 @@ impl WorkspaceGraphBuild {
                     &self.hir.declarations,
                     &functions,
                     closure,
-                    base.types.clone(),
+                    &base.types,
                 )?;
                 natives.link(
                     module,
@@ -1766,11 +1837,14 @@ impl WorkspaceGraphBuild {
             | crate::project::ProjectProfile::UsefulDataV2 => {
                 hir::link_useful_data_workspace(module, entrypoint, functions)
             }
-            crate::project::ProjectProfile::UsefulDataCommandV1 => {
-                hir::link_useful_data_command_workspace(module, entrypoint, functions)
-            }
-            crate::project::ProjectProfile::UsefulDataCommandV2 => {
-                hir::link_useful_data_command_workspace(module, entrypoint, functions)
+            crate::project::ProjectProfile::UsefulDataCommandV1
+            | crate::project::ProjectProfile::UsefulDataCommandV2 => {
+                let generics = owned_generics::command::retained(
+                    &self.hir.modules,
+                    &self.hir.declarations,
+                    &functions,
+                )?;
+                hir::link_useful_data_command_workspace(module, entrypoint, functions, generics)
             }
             crate::project::ProjectProfile::LanguageCommandIoV1
             | crate::project::ProjectProfile::StdinStreamCommandIoV1
@@ -1981,6 +2055,7 @@ impl WorkspaceGraphBuild {
             )]);
         }
 
+        let generic_declarations = generic_imports::declared(&self.hir.modules);
         let mut dependency_depths = self.hir.dependency_depths;
         let mut modules = Vec::with_capacity(self.hir.modules.len());
         for module in self.hir.modules {
@@ -2059,6 +2134,7 @@ impl WorkspaceGraphBuild {
             },
             modules,
             declarations,
+            generic_imports: generic_imports::imported(&generic_declarations, &edges),
             edges,
             shared_prelude_ids: self.hir.shared_prelude_ids.into_iter().collect(),
         })
@@ -2101,6 +2177,7 @@ impl WorkspaceGraphBuild {
                         | P::StdinStreamNestedOutcomeCommandIoV1
                 ) && retained_validation::record_project_shape(module))
                 || matches!(profile, crate::project::ProjectProfile::ScalarV1)
+                || owned_generics::command::shape_admitted(profile, module)
                 || (module.types.is_empty()
                     && module.interfaces.is_empty()
                     && module.function_templates.is_empty()
@@ -2319,6 +2396,7 @@ impl WorkspaceGraphBuild {
         if !retained_validation::project_type_imports_admitted(profile)
             && self.edges.iter().any(|edge| {
                 edge.kind == "type_import"
+                    && !self.imports_scalar_type(profile, edge)
                     && !(profile == crate::project::ProjectProfile::UsefulDataV1
                         && self.hir.modules.iter().any(|module| {
                             module.path == edge.caller_path
@@ -2326,12 +2404,66 @@ impl WorkspaceGraphBuild {
                         }))
             })
         {
-            return Err(vec![graph_error(
-                "SPX-G172",
-                "workspace scalar linker does not admit `use type` imports",
-            )]);
+            return Err(vec![type_import_refusal()]);
         }
         Ok(())
+    }
+
+    /// The scalar linker keeps every type of a reachable module, so another
+    /// module may name a class, and a record or variant that is Copy throughout.
+    fn imports_scalar_type(
+        &self,
+        profile: crate::project::ProjectProfile,
+        edge: &WorkspaceEdge,
+    ) -> bool {
+        use hir::ResolvedTypeDeclarationKind as Kind;
+        let declared = |id: &str| {
+            let mut types = self.hir.modules.iter().flat_map(|module| &module.types);
+            types.find(|item| item.id.as_str() == id)
+        };
+        let Some(target) = declared(&edge.target) else {
+            return false;
+        };
+        if profile != crate::project::ProjectProfile::ScalarV1 {
+            return false;
+        }
+        if matches!(target.kind, Kind::Class { .. }) {
+            return true;
+        }
+        let mut seen = BTreeSet::from([target.id.as_str()]);
+        let mut pending = vec![target];
+        while let Some(declaration) = pending.pop() {
+            if !declaration.type_parameters.is_empty() {
+                return false;
+            }
+            let fields = match &declaration.kind {
+                Kind::Record { fields } | Kind::Class { fields, .. } => fields.iter().collect(),
+                Kind::Variant { cases } => cases
+                    .iter()
+                    .flat_map(|case| &case.fields)
+                    .collect::<Vec<_>>(),
+                Kind::Resource { .. } => return false,
+            };
+            for field in fields {
+                match &field.ty {
+                    hir::ResolvedType::Nominal {
+                        declaration,
+                        arguments,
+                    } if arguments.is_empty() => {
+                        let Some(nested) = declared(declaration.as_str()) else {
+                            return false;
+                        };
+                        if seen.insert(nested.id.as_str()) {
+                            pending.push(nested);
+                        }
+                    }
+                    ty if hir::is_scalar_resolved_type(ty) => {}
+                    ty if hir::generic_result::copy_outcome(ty) => {}
+                    _ => return false,
+                }
+            }
+        }
+        true
     }
 
     fn validate_entire_scalar_workspace(
@@ -2577,6 +2709,21 @@ impl WorkspaceGraphChangeView {
         format!("{prefix}.0")
     }
 
+    /// The schema of the graph whose digest `projection_digest` gives.
+    pub(crate) fn projection_schema(&self, entry_module: &str) -> &'static str {
+        let entry = self
+            .modules
+            .iter()
+            .find(|module| module.module == entry_module);
+        if entry.is_some_and(|entry| {
+            generic_imports::reached(&self.generic_declarations, &self.edges, &entry.path)
+        }) {
+            generic_imports::SCHEMA
+        } else {
+            WORKSPACE_GRAPH_SCHEMA
+        }
+    }
+
     pub(crate) fn projection_digest(
         &self,
         workspace_revision: &str,
@@ -2681,11 +2828,10 @@ impl WorkspaceGraphChangeView {
             .declarations
             .iter()
             .filter(|declaration| {
-                declaration.origin == hir::IdentityOrigin::CompilerOwned
-                    || declaration
-                        .path
-                        .as_deref()
-                        .is_some_and(|path| reachable.contains(path))
+                declaration.path.as_deref().map_or(
+                    declaration.origin == hir::IdentityOrigin::CompilerOwned,
+                    |path| reachable.contains(path),
+                )
             })
             .map(|declaration| WorkspaceGraphProjectionDeclaration {
                 id: crate::bounded_output::budgeted_clone(&declaration.id),
@@ -2723,6 +2869,7 @@ impl WorkspaceGraphChangeView {
         }
         edges.sort();
         let work = self.usage;
+        let generic_imports = generic_imports::imported(&self.generic_declarations, &edges);
         let projection = WorkspaceGraphProjection {
             workspace_revision: crate::bounded_output::budgeted_clone(workspace_revision),
             entry_module: crate::bounded_output::budgeted_clone(entry_module),
@@ -2730,6 +2877,7 @@ impl WorkspaceGraphChangeView {
             declarations,
             edges,
             shared_prelude_ids: self.shared_prelude_ids.clone(),
+            generic_imports,
             usage: WorkspaceGraphProjectionUsage {
                 used_managed_files: work.managed_files,
                 used_total_source_bytes: work.total_source_bytes,
@@ -3164,6 +3312,7 @@ impl AuthenticatedWorkspaceGraphBuild {
             }
         }
 
+        let generic_declarations = generic_imports::declared(&self.graph.hir.modules);
         let mut source_facts = self.sources;
         let mut dependency_depths = self.graph.hir.dependency_depths;
         let mut modules = Vec::with_capacity(reachable_paths.len());
@@ -3218,11 +3367,12 @@ impl AuthenticatedWorkspaceGraphBuild {
             .declarations
             .into_iter()
             .filter_map(|(id, fact)| {
-                let retained = fact.origin == hir::IdentityOrigin::CompilerOwned
-                    || fact
-                        .path
-                        .as_deref()
-                        .is_some_and(|path| reachable_paths.contains(path));
+                let retained = fact
+                    .path
+                    .as_deref()
+                    .map_or(fact.origin == hir::IdentityOrigin::CompilerOwned, |path| {
+                        reachable_paths.contains(path)
+                    });
                 retained.then_some(WorkspaceGraphProjectionDeclaration {
                     id,
                     kind: fact.kind,
@@ -3276,6 +3426,7 @@ impl AuthenticatedWorkspaceGraphBuild {
             entry_module: entry_module.to_owned(),
             modules,
             declarations,
+            generic_imports: generic_imports::imported(&generic_declarations, &edges),
             edges,
             shared_prelude_ids: self.graph.hir.shared_prelude_ids.into_iter().collect(),
             usage,
@@ -3442,6 +3593,7 @@ fn public_semantic_graph(
     graph_digest: String,
     json: String,
 ) -> WorkspaceSemanticGraph {
+    let schema = generic_imports::workspace_schema(&projection);
     let entry_path = projection
         .modules
         .iter()
@@ -3492,6 +3644,7 @@ fn public_semantic_graph(
         .collect();
     let usage = projection.usage;
     WorkspaceSemanticGraph {
+        schema,
         workspace_revision: projection.workspace_revision,
         graph_digest,
         entry: WorkspaceSemanticGraphEntry {
@@ -3600,18 +3753,9 @@ fn render_graph_json(
             }
         }
     }
+    let schema = generic_imports::workspace_schema(projection);
     output.push_str("{\"schema\":");
-    push_json_string(
-        &mut output,
-        indexed_rust::schema(
-            agent_execution::schema(
-                session_protocol_decl::schema(&session_protocols, &session_protocol_follows),
-                &projection.modules,
-            ),
-            &projection.modules,
-            false,
-        ),
-    );
+    push_json_string(&mut output, schema);
     output.push_str(",\"workspace_manifest_schema\":");
     push_json_string(&mut output, WORKSPACE_MANIFEST_SCHEMA);
     output.push_str(",\"workspace_revision\":");
@@ -3723,7 +3867,10 @@ fn render_graph_json(
     )
     .expect("writing to a string cannot fail");
     output.push_str("},\"nonclaims\":[");
-    for (index, nonclaim) in NONCLAIMS.iter().enumerate() {
+    for (index, nonclaim) in generic_imports::workspace_nonclaims(schema)
+        .iter()
+        .enumerate()
+    {
         if index > 0 {
             output.push(',');
         }
@@ -3739,6 +3886,7 @@ fn render_graph_json(
         &projection.modules,
     ));
     indexed_rust::append(&mut output, &projection.modules);
+    generic_imports::append_workspace(&mut output, projection);
     output.push('}');
     output.into_string()
 }
@@ -4184,7 +4332,8 @@ fn build_resolved_core_current(
                     &synthetic,
                     private,
                 )
-                .map_err(identity_resolution::ModuleFailure::into_legacy)?;
+                .map_err(identity_resolution::ModuleFailure::into_legacy)
+                .map_err(|errors| related::place(errors, programs))?;
             drop(held);
             let resolver_bytes =
                 identity_resolution::local_resolution_bytes(before, shared_before, &core_proofs)?;
@@ -4327,7 +4476,8 @@ fn build_resolved_core_current(
     )?;
     staged!(
         RetainedFacts,
-        validate_retained_declaration_shapes(&modules, &declarations)
+        class_shapes::verify_retained(programs, &modules)
+            .and_then(|()| validate_retained_declaration_shapes(&modules, &declarations))
     )?;
     let owned_module_paths = staged!(
         CoreDirectories,
@@ -5066,7 +5216,7 @@ fn signature_type_is_admitted(
                         )
                 })
         }
-        Type::Named { .. } => false,
+        Type::Named { .. } => prelude::ast_copy_outcome(ty),
     }
 }
 
@@ -5080,6 +5230,17 @@ fn resolve_type_id(module: &str, name: &str, programs: &[Program]) -> Option<Str
         .iter()
         .find(|item| item.kind == ModuleUseKind::Type && item.alias == name)
         .map(|item| crate::bounded_output::budgeted_clone(&item.persistent_id))
+}
+
+const SCALAR_TYPE_IMPORT_HELP: &str =
+    "a scalar Project imports classes, and records and variants whose members are Copy scalars or such types; keep a type with another member in its own module, or select a profile for owned data";
+
+fn type_import_refusal() -> Diagnostic {
+    graph_error(
+        "SPX-G172",
+        "workspace scalar linker does not admit `use type` imports",
+    )
+    .with_help(SCALAR_TYPE_IMPORT_HELP)
 }
 
 fn validate_imported_type(
@@ -5139,9 +5300,10 @@ fn exposed_types_are_directly_imported(
     let admitted = match &declaration.kind {
         TypeDeclarationKind::Resource { .. } => return false,
         TypeDeclarationKind::Record { fields } | TypeDeclarationKind::Class { fields, .. } => {
-            fields.iter().all(|field| {
+            let members = fields.iter().map(|field| &field.ty);
+            members.chain(&declaration.extends).all(|ty| {
                 exposed_type_reference_is_directly_imported(
-                    caller, module, &field.ty, authored, programs, visiting,
+                    caller, module, ty, authored, programs, visiting,
                 )
             })
         }
@@ -5208,7 +5370,7 @@ fn exposed_type_reference_is_directly_imported(
                     })
                 })
         }
-        Type::Named { .. } => false,
+        Type::Named { .. } => prelude::ast_copy_outcome(ty),
     }
 }
 
@@ -5229,9 +5391,10 @@ fn type_is_admitted(
     let valid = match &declaration.kind {
         TypeDeclarationKind::Resource { .. } => return false,
         TypeDeclarationKind::Record { fields } | TypeDeclarationKind::Class { fields, .. } => {
-            fields.iter().all(|field| {
-                type_reference_is_admitted(module, &field.ty, authored, programs, visiting)
-            })
+            let members = fields.iter().map(|field| &field.ty);
+            members
+                .chain(&declaration.extends)
+                .all(|ty| type_reference_is_admitted(module, ty, authored, programs, visiting))
         }
         TypeDeclarationKind::Variant { cases } => {
             cases.iter().flat_map(|case| &case.fields).all(|field| {
@@ -5309,6 +5472,7 @@ fn workspace_declaration_facts(
 ) -> Result<BTreeMap<String, WorkspaceDeclarationFact>, Vec<Diagnostic>> {
     let authored = index_authored(programs)?;
     let facts = reconstruct_workspace_declaration_facts(modules, programs, &authored)?;
+    class_shapes::verify_retained(programs, retained_modules)?;
     validate_retained_declaration_shapes(retained_modules, &facts)?;
     Ok(facts)
 }
@@ -5353,6 +5517,8 @@ fn reconstruct_workspace_declaration_facts_with_authority(
             .iter()
             .find(|program| program.module == *module)
             .expect("resolved workspace module belongs to authenticated source");
+        invariant_functions::verify(source, resolved)?;
+        class_shapes::verify(source, programs, resolved)?;
         let expected_module_compiler = prelude_binding::expected_module_declaration_facts(
             source,
             programs,
@@ -5373,7 +5539,10 @@ fn reconstruct_workspace_declaration_facts_with_authority(
             && !expected_compiler.contains_key(synthetic_main.as_str());
         let mut compiler = BTreeMap::new();
         for declaration in resolved.declarations.workspace_declarations() {
-            if declaration.identity_origin == hir::IdentityOrigin::CompilerOwned {
+            // An invariant function is compiler-owned, but its record declares it.
+            if declaration.identity_origin == hir::IdentityOrigin::CompilerOwned
+                && !expected.contains_key(declaration.id.as_str())
+            {
                 let fact = WorkspaceDeclarationFact {
                     kind: declaration.kind,
                     origin: declaration.identity_origin,
@@ -5540,7 +5709,14 @@ fn validate_retained_declaration_shapes(
                 }
                 hir::ResolvedTypeDeclarationKind::Record { fields }
                 | hir::ResolvedTypeDeclarationKind::Class { fields, .. } => {
-                    for field in fields {
+                    // An ancestor owns the inherited prefix, which
+                    // `class_shapes::verify_retained` compares.
+                    let mut types = modules.iter().flat_map(|module| module.types.iter());
+                    let inherited = module
+                        .class_parent(&declaration.id)
+                        .and_then(|parent| types.find(|item| item.id == *parent))
+                        .map_or(0, hir::ResolvedTypeDeclaration::member_count);
+                    for field in fields.iter().skip(inherited) {
                         require_retained_shape_fact(
                             facts,
                             module,
@@ -5609,7 +5785,7 @@ fn validate_retained_declaration_shapes(
                 )?;
             }
         }
-        for function in &module.functions {
+        for function in module.linked_functions() {
             if facts
                 .get(function.id.as_str())
                 .is_some_and(|fact| fact.owner.is_some())

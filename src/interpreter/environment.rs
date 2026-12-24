@@ -179,6 +179,7 @@ pub(crate) fn evaluate_profile(
                     .all(|effect| admitted_effects.contains(&effect.as_str()))
         })
         .map(|function| (function.id.as_str(), function))
+        .chain(crate::interpreter::admitted_instances(program))
         .collect::<BTreeMap<_, _>>();
     let entry = admitted.get(entry_id).copied().ok_or_else(|| {
         vec![selection_error(
@@ -209,6 +210,7 @@ pub(crate) fn evaluate_profile(
             .collect(),
         stdin: Arc::from(stdin),
         stdin_consumed: false,
+        clock_ms: None,
         hosted_budget: None,
     };
     let mut evaluator = Evaluator {
@@ -237,8 +239,12 @@ pub(crate) fn evaluate_profile(
         failure_detail: None,
         resumption: crate::interpreter::resumable::Resumption::Refused,
         semantic: Default::default(),
-        string_condition_reads: Default::default(),
+        in_contract: false,
+        self_tail: Default::default(),
+        string_appends: Default::default(),
+        frame_facts: Default::default(),
         checked_allocation: None,
+        observer: crate::interpreter::observation::recorder(),
     };
     let mut evaluated = evaluator.call_frame(entry, Vec::new(), 0);
     if let Some(process) = evaluator
@@ -344,6 +350,13 @@ impl Evaluator<'_> {
         } else {
             0
         };
+        super::effect_trace::note(crate::environment_ops::name(call.operation), || {
+            if crate::environment_ops::is_lookup(call.operation) {
+                vec![super::effect_trace::EffectOperand::Number(index as u64)]
+            } else {
+                Vec::new()
+            }
+        });
         let state = self
             .command_input
             .as_ref()

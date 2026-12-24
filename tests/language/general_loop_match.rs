@@ -533,13 +533,19 @@ permit { process.args.read }
         "{diagnostics:?}"
     );
     let write = source
-        .replace("process.args.read", "process.stdout.write")
+        .replace("process.args.read", "fs.write")
         .replace("args_len()==0usize", "true");
-    let diagnostics = verify::verify(&parse(&write, Path::new("guard-write-refusal.spx")).unwrap());
+    // A guard may call a function that is declared to write (#2957).
+    let admitted = parse(&write, Path::new("guard-write.spx")).unwrap();
+    assert!(verify::verify(&admitted).is_empty());
+    hir::validate(&hir::resolve(&admitted).unwrap()).unwrap();
+    // Reading standard input stays outside the loop call effects.
+    let read = write.replace("process.stdout.write", "process.stdin.read");
+    let diagnostics = verify::verify(&parse(&read, Path::new("guard-read-refusal.spx")).unwrap());
     let diagnostic = diagnostics
         .iter()
         .find(|d| d.code == "SPX-T252")
         .unwrap_or_else(|| panic!("{diagnostics:?}"));
     assert!(diagnostic.span.is_some());
-    assert_eq!(diagnostic.path.as_deref(), Some("guard-write-refusal.spx"));
+    assert_eq!(diagnostic.path.as_deref(), Some("guard-read-refusal.spx"));
 }

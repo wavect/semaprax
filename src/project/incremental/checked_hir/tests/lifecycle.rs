@@ -212,6 +212,7 @@ fn actual_cold_warm_cache_core_and_publication_match_owned_receiver_through_drop
                 path: Some("src/core.spx".to_owned()),
                 span: Some(crate::ast::Span { start: 83, end: 92, line: 6, column: 5 }),
                 help: Some("integer literals are `i64` unless suffixed; write `2i32` to match the `i32` operand".to_owned()),
+                related: None,
             },
             crate::diagnostic::Diagnostic {
                 code: "SPX-T105",
@@ -220,6 +221,7 @@ fn actual_cold_warm_cache_core_and_publication_match_owned_receiver_through_drop
                 path: Some("src/core.spx".to_owned()),
                 span: Some(crate::ast::Span { start: 48, end: 94, line: 4, column: 1 }),
                 help: Some("a module without `fn main() -> i64` is a library module: check it through the project that owns it with `semaprax check <project-dir>`, or add `main` to run this file alone".to_owned()),
+                related: None,
             },
         ]
     );

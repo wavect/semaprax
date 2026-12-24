@@ -33,8 +33,8 @@ fn resolve_element(
 ) -> Result<ResolvedType, Diagnostic> {
     if let FunctionExecutionId::Monomorphic(owner) = function {
         if let Some(candidate) = resolver
-            .source_functions()
-            .find(|candidate| candidate.payload().stable_id == owner.as_str())
+            .source_functions_with_id(owner.as_str())
+            .next()
             .filter(|candidate| {
                 crate::vec_ops::source_wrapper_ref(resolver.program, candidate) == Some(op)
                     || crate::source_verify::generic_collection_profile(candidate.payload())
@@ -43,7 +43,7 @@ fn resolve_element(
             return resolver.resolve_function_type_ref(candidate, ty, span);
         }
     }
-    resolver.resolve_type(ty, span)
+    resolver.resolve_call_type_argument(function, ty, span)
 }
 
 pub(super) fn validate_whole_assignment(
@@ -63,7 +63,14 @@ pub(super) fn validate_whole_assignment(
             value.span,
         ));
     }
-    if (value.ownership != OwnershipMode::Value || !is_scalar_resolved_type(&value.ty))
+    if (value.ownership != OwnershipMode::Value
+        || !(is_scalar_resolved_type(&value.ty)
+            // The type parameter of this function. By value it is a Copy
+            // scalar for each admitted type argument, which validation proves.
+            || matches!(&value.ty, ResolvedType::TypeParameter { owner, .. }
+                if execution.monomorphic_declaration() == Some(owner))
+            || crate::hir::copy_record_collection::reassignable(&resolver.declarations, &value.ty)
+            || crate::loop_calls::resolved_copy_class(&resolver.declarations, &value.ty)))
         && !crate::string_ops::replacement::admitted(target, value)
         && !scoped_collection_assignment(resolver, execution, target, value)
         && !crate::vec_ops::is_same_owner_reassignment_hir_source(
@@ -79,7 +86,7 @@ pub(super) fn validate_whole_assignment(
     {
         return Err(resolver.error(
             "SPX-U105",
-            "explicit mutation v1 supports only scalar Copy values",
+            crate::hir::copy_record_collection::REASSIGNMENT_REFUSAL,
             value.span,
         ));
     }
@@ -107,10 +114,7 @@ fn record_owner_renewal(
     else {
         return false;
     };
-    let Some(target) = resolver
-        .source_functions()
-        .find(|function| function.payload().stable_id == callee.as_str())
-    else {
+    let Some(target) = resolver.source_functions_with_id(callee.as_str()).next() else {
         return false;
     };
     target.payload().effects.is_empty()
@@ -347,15 +351,16 @@ fn scoped_collection_assignment(
 ) -> bool {
     if let ResolvedType::TypeParameter { owner, .. } = &value.ty {
         if value.ownership == OwnershipMode::Value
-            && resolver.source_functions().any(|function| {
-                function.payload().stable_id == owner.as_str()
-                    && crate::source_verify::generic_collection_profile(function.payload())
-                    && super::generic_collection::parameter(
-                        &value.ty,
-                        owner,
-                        function.payload().type_parameters.len(),
-                    )
-            })
+            && resolver
+                .source_functions_with_id(owner.as_str())
+                .any(|function| {
+                    crate::source_verify::generic_collection_profile(function.payload())
+                        && super::generic_collection::parameter(
+                            &value.ty,
+                            owner,
+                            function.payload().type_parameters.len(),
+                        )
+                })
         {
             return true;
         }
@@ -363,9 +368,8 @@ fn scoped_collection_assignment(
     let Some(owner) = execution.monomorphic_declaration() else {
         return false;
     };
-    if !resolver.source_functions().any(|f| {
-        f.payload().stable_id == owner.as_str()
-            && crate::source_verify::generic_collection_profile(f.payload())
+    if !resolver.source_functions_with_id(owner.as_str()).any(|f| {
+        crate::source_verify::generic_body_takes_collections(resolver.program, f.payload())
     }) {
         return false;
     }
@@ -416,10 +420,7 @@ fn byte_helper_renewal(
     else {
         return false;
     };
-    let Some(target) = resolver
-        .source_functions()
-        .find(|f| f.payload().stable_id == callee.as_str())
-    else {
+    let Some(target) = resolver.source_functions_with_id(callee.as_str()).next() else {
         return false;
     };
     binding.ty == super::ResolvedType::Bytes && value.ty == binding.ty

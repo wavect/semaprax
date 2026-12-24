@@ -24,10 +24,14 @@ const ORIGINAL: &[(&str, &str)] = &[
         "imports",
         include_str!("../../../../tests/cli_help_surface_v1/language_details/imports.md"),
     ),
+    (
+        "loops",
+        include_str!("../../../../tests/cli_help_surface_v1/language_details/loops.md"),
+    ),
 ];
 #[test]
-fn all_six_exact_details_preserve_complete_original_heading_and_paragraph_bytes() {
-    assert_eq!(DETAILS.len(), 6);
+fn all_exact_details_preserve_complete_original_heading_and_paragraph_bytes() {
+    assert_eq!(DETAILS.len(), ORIGINAL.len());
     for (slug, expected) in ORIGINAL {
         let query = format!("detail:{slug}");
         let actual = super::super::language_topic(&query).unwrap();

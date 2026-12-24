@@ -1,0 +1,241 @@
+// expect: trap map
+module gen.p;
+
+@id("animal")
+class Animal {
+    @id("animal.legs")
+    legs: i64,
+    @id("animal.flag")
+    flag: bool,
+    @id("animal.size")
+    size: i64,
+
+    @id("animal.speak")
+    fn speak(self: Animal, k: i64, n: i64) -> i64
+{
+        i64_from_f64(0.0) % 1000
+    }
+
+    @id("animal.many")
+    fn many(self: Animal, k: i64, n: i64) -> bool
+{
+        self.flag
+    }
+}
+
+@id("dog")
+class Dog : Animal {
+    @id("dog.bark")
+    bark: i64,
+
+    @id("dog.many")
+    fn many(self: Dog, k: i64, n: i64) -> bool
+{
+        super.many(n, n) || 2u8 - 3u8 > 200u8
+    }
+
+    @id("dog.extra")
+    fn extra(self: Dog) -> bool
+{
+        self.flag
+    }
+}
+
+@id("point")
+record Point {
+    @id("point.left_x")
+    left_x: i64,
+    @id("point.size_y")
+    size_y: i64,
+}
+    requires left_x >= -1000
+
+@id("gen.p.tuple_i64_i64")
+record TupleI64I64 {
+    @id("gen.p.tuple_i64_i64.first")
+    first: i64,
+    @id("gen.p.tuple_i64_i64.second")
+    second: i64,
+}
+
+@id("gen.p.tuple_i64_usize_string")
+record TupleI64UsizeString {
+    @id("gen.p.tuple_i64_usize_string.first")
+    first: i64,
+    @id("gen.p.tuple_i64_usize_string.second")
+    second: usize,
+    @id("gen.p.tuple_i64_usize_string.third")
+    third: string,
+}
+
+@id("gen.p.tuple_string_i64")
+record TupleStringI64 {
+    @id("gen.p.tuple_string_i64.first")
+    first: string,
+    @id("gen.p.tuple_string_i64.second")
+    second: i64,
+}
+
+@id("gen.p.tuple_usize_i64")
+record TupleUsizeI64 {
+    @id("gen.p.tuple_usize_i64.first")
+    first: usize,
+    @id("gen.p.tuple_usize_i64.second")
+    second: i64,
+}
+
+@id("point.move")
+fn movedPoint(item: Point, by: i64) -> Point
+{
+    item with { left_x: item.left_x + by * 5 }
+}
+
+@id("f0")
+fn f0(u: f64) -> i64
+{
+    let mut j = 1;
+    let m: usize = 5usize - 3usize;
+    let mut item: i64 = j / 3;
+    let mut n: string = string_concat(string_from_i64(j), "☃☃b");
+    j = i64_bit_xor(j, string_len(n));
+    let _if3 = string_from_i64(string_len(n));
+    n = string_concat(n, _if3);
+    let _if4 = string_from_i64(string_len(n));
+    n = string_concat(n, _if4);
+    j
+}
+
+@id("f1")
+fn f1(n: i64, value: i64) -> i64
+{
+    let mut m = 1;
+    for z in 2u8..5u8 {
+        let mut _if2 = if z + z == z && m == m { 2usize } else { if z <= 10u8 { 200usize } else { 0usize } };
+        let right = i64_bit_or(n + 100, match n { _if8 if _if8 >= 2 && _if8 < 5 => m, _ => value, }) % 1000;
+        0
+    }
+    m = i64_bit_xor(m, n * n);
+    let mut j: Vec<i64> = vec_of<i64>(if value > m { value } else { 5 }, i64_bit_not(value));
+    m = i64_bit_xor(m, value - n);
+    if vec_len<i64>(j) == 0usize { return m; } else { if m >= m { return 0 + i64_bit_or(m, 5); } else { i64_bit_and(2, n) } }
+}
+
+@id("f2")
+fn f2(count: i64, c: string) -> string
+{
+    let mut p = 1;
+    let mut error = map_new<i64, i64>(4usize);
+    let _if13 = (p - if map_has<i64, i64>(error, 3) { if map_has<i64, i64>(error, 3) { map_get_or<i64, i64>(error, 3, 0) } else { map_value_at<i64, i64>(error, map_len<i64, i64>(error)) } } else { { let _if12 = p % 4; if map_has<i64, i64>(error, _if12) { map_get_or<i64, i64>(error, _if12, 0) } else { map_value_at<i64, i64>(error, map_len<i64, i64>(error)) } } }) % 1000;
+    error = map_set<i64, i64>(error, 2, _if13);
+    error = map_set<i64, i64>(error, 1, i64_from_i32(200i32) % 1000);
+    let _if24 = if map_has<i64, i64>(error, if map_has<i64, i64>(error, 200 % 4) { { let _if14 = 200 % 4; if map_has<i64, i64>(error, _if14) { map_get_or<i64, i64>(error, _if14, 0) } else { map_value_at<i64, i64>(error, map_len<i64, i64>(error)) } } } else { count } % 4) { { let _if16 = if map_has<i64, i64>(error, 200 % 4) { { let _if15 = 200 % 4; if map_has<i64, i64>(error, _if15) { map_get_or<i64, i64>(error, _if15, 0) } else { map_value_at<i64, i64>(error, map_len<i64, i64>(error)) } } } else { count } % 4; if map_has<i64, i64>(error, _if16) { map_get_or<i64, i64>(error, _if16, 0) } else { map_value_at<i64, i64>(error, map_len<i64, i64>(error)) } } } else { count } % 4;
+    let _if25 = if map_has<i64, i64>(error, if map_has<i64, i64>(error, if map_has<i64, i64>(error, 200 % 4) { { let _if17 = 200 % 4; if map_has<i64, i64>(error, _if17) { map_get_or<i64, i64>(error, _if17, 0) } else { map_value_at<i64, i64>(error, map_len<i64, i64>(error)) } } } else { count } % 4) { { let _if19 = if map_has<i64, i64>(error, 200 % 4) { { let _if18 = 200 % 4; if map_has<i64, i64>(error, _if18) { map_get_or<i64, i64>(error, _if18, 0) } else { map_value_at<i64, i64>(error, map_len<i64, i64>(error)) } } } else { count } % 4; if map_has<i64, i64>(error, _if19) { map_get_or<i64, i64>(error, _if19, 0) } else { map_value_at<i64, i64>(error, map_len<i64, i64>(error)) } } } else { count } % 4) { { let _if23 = if map_has<i64, i64>(error, if map_has<i64, i64>(error, 200 % 4) { { let _if20 = 200 % 4; if map_has<i64, i64>(error, _if20) { map_get_or<i64, i64>(error, _if20, 0) } else { map_value_at<i64, i64>(error, map_len<i64, i64>(error)) } } } else { count } % 4) { { let _if22 = if map_has<i64, i64>(error, 200 % 4) { { let _if21 = 200 % 4; if map_has<i64, i64>(error, _if21) { map_get_or<i64, i64>(error, _if21, 0) } else { map_value_at<i64, i64>(error, map_len<i64, i64>(error)) } } } else { count } % 4; if map_has<i64, i64>(error, _if22) { map_get_or<i64, i64>(error, _if22, 0) } else { map_value_at<i64, i64>(error, map_len<i64, i64>(error)) } } } else { count } % 4; if map_has<i64, i64>(error, _if23) { map_get_or<i64, i64>(error, _if23, 0) } else { map_value_at<i64, i64>(error, map_len<i64, i64>(error)) } } } else { 0 } + 1;
+    error = map_set<i64, i64>(error, _if24, _if25);
+    let line: string = "é";
+    let _if1: i64 = count;
+    for _if7 in c {
+        error = map_remove<i64, i64>(error, 0);
+        0
+    }
+    p = i64_bit_and(p, map_get_or<i64, i64>(error, _if1 % 4, p));
+    if if map_has<i64, i64>(error, _if1 % 4) { { let _if30 = _if1 % 4; if map_has<i64, i64>(error, _if30) { map_get_or<i64, i64>(error, _if30, 0) } else { map_value_at<i64, i64>(error, map_len<i64, i64>(error)) } } } else { if map_has<i64, i64>(error, 3) { if map_has<i64, i64>(error, 3) { map_get_or<i64, i64>(error, 3, 0) } else { map_value_at<i64, i64>(error, map_len<i64, i64>(error)) } } else { map_get_or<i64, i64>(error, 3, _if1) } } == p { return string_concat("ba😀", "b"); } else { if if 1000.0 < 0.0 { 100usize } else { 0usize } == 200usize && c != "é☃" { "ba" } else { "é" } }
+}
+
+@id("f3")
+fn f3(right: usize, loop: f64) -> string
+{
+    let mut some = 1;
+    let item: TupleStringI64 = TupleStringI64 { first: string_concat("za", "ba"), second: some + some };
+    let a = item.first;
+    let b = item.second;
+    for t in a {
+        let j: string = string_from_char(t);
+        0
+    }
+    let mut q = map_new<string, i64>(4usize);
+    let _if35 = if a < "☃z" { 100 } else { if map_has<string, i64>(q, "ab") { map_get_or<string, i64>(q, "ab", 0) } else { map_value_at<string, i64>(q, map_len<string, i64>(q)) } } % 1000;
+    q = map_set<string, i64>(q, a, _if35);
+    q = map_set<string, i64>(q, "", i64_shr(b, 33) % 1000);
+    let _if36 = if map_has(q, a) { if map_has<string, i64>(q, a) { map_get_or<string, i64>(q, a, 0) } else { map_value_at<string, i64>(q, map_len<string, i64>(q)) } } else { 0 } + 1;
+    q = map_set<string, i64>(q, a, _if36);
+    let mut _if37 = 0usize;
+    let _if38 = map_len<string, i64>(q);
+    while _if37 < _if38 {
+        let p = map_value_at<string, i64>(q, _if37);
+        _if37 = _if37 + 1usize;
+        some = i64_bit_xor(some, b + p);
+        0
+    }
+    string_concat("0", string_from_str(string_as_str(a)))
+}
+
+@id("f4")
+fn f4(range: string, k: i64, t: i64) -> TupleI64I64
+{
+    let mut m = 1;
+    for _if2 in -3..t % 4 {
+        for line in -1..4 {
+            let mut e = if range == "☃b" { if 10u8 != 1u8 { 5i32 } else { 2i32 } } else { if 0 < 200 { 3i32 } else { 1i32 } };
+            0
+        }
+        m = i64_shl(m, 31);
+        for i in range {
+            let _if46: i64 = m;
+            let _if47: string = "😀";
+            let c: usize = 0usize * 200usize;
+            0
+        }
+        0
+    }
+    m = m + if m > t { t } else { 7 } % 1000;
+    m = i64_bit_xor(m, i64_from_f64(0.0));
+    for count in range {
+        for _if7 in 2usize..usize_from_u8(100u8) % 3usize {
+            let mut names = 0;
+            while true {
+                names = names + 1;
+                if names > 3 { break; }
+                m = i64_bit_xor(m, i64_shl(k, 64));
+                0
+            }
+            0
+        }
+        0
+    }
+    TupleI64I64 { first: i64_bit_xor(m, k), second: if 5 <= 200 { m } else { t } }
+}
+
+@id("main")
+fn main() -> i64
+{
+    let mut acc = 0;
+    let r1 = f0(40.5);
+    acc = (acc % 1000003 * 31 + r1 % 1000003) % 1000003;
+    let r2 = f0(-2.25);
+    acc = (acc % 1000003 * 31 + r2 % 1000003) % 1000003;
+    let r3 = f1(3, 10);
+    acc = (acc % 1000003 * 31 + r3 % 1000003) % 1000003;
+    let r4 = f1(1, 10);
+    acc = (acc % 1000003 * 31 + r4 % 1000003) % 1000003;
+    let r5 = f2(6, "abc");
+    acc = (acc % 1000003 * 31 + string_len(r5) % 1000003) % 1000003;
+    let r6 = f2(-4, "0a");
+    acc = (acc % 1000003 * 31 + string_len(r6) % 1000003) % 1000003;
+    let r7 = f3(8usize, 40.5);
+    acc = (acc % 1000003 * 31 + string_len(r7) % 1000003) % 1000003;
+    let r8 = f3(10usize, -2.25);
+    acc = (acc % 1000003 * 31 + string_len(r8) % 1000003) % 1000003;
+    let r9 = f4("", 0, 4);
+    let _if56: TupleI64I64 = r9;
+    let u9 = _if56.first;
+    let w9 = _if56.second;
+    acc = (acc % 1000003 * 31 + u9 % 1000003) % 1000003;
+    acc = (acc % 1000003 * 31 + w9 % 1000003) % 1000003;
+    let r10 = f4("abc", 7, -2);
+    let _if57: TupleI64I64 = r10;
+    let u10 = _if57.first;
+    let w10 = _if57.second;
+    acc = (acc % 1000003 * 31 + u10 % 1000003) % 1000003;
+    acc = (acc % 1000003 * 31 + w10 % 1000003) % 1000003;
+    acc
+}

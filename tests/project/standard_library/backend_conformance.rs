@@ -6,16 +6,16 @@ use semaprax::{codegen, project, wasm};
 use super::filesystem_v3;
 use super::{
     assert_text_interpreter_conformance, compile_c, decimal, environment, filesystem,
-    filesystem_v2, formatting, interpreter_i64, io_lines, json_cursors, logging, path_normalize,
-    pattern_conformance, process, root, run_and_capture_i64, run_collections_backend_conformance,
-    run_text_package_native_conformance, run_text_package_wasm_conformance, temporary, testing,
-    wasm_host, PackageMetadata,
+    filesystem_v2, formatting, interpreter_i64, io_lines, json_cursors, logging, owned_vec_web,
+    path_normalize, pattern_conformance, process, root, run_and_capture_i64,
+    run_collections_backend_conformance, run_text_package_native_conformance,
+    run_text_package_wasm_conformance, temporary, testing, wasm_host, PackageMetadata,
 };
 
-// The CLI compiles on one explicit 16 MiB worker (`cli_driver::CLI_STACK_BYTES`)
+// The CLI compiles on one worker with a large stack (`cli_driver::main_with_host`)
 // because the admitted compiler depth exceeds a default thread stack; the
 // library entry points leave that to their caller. These lanes call the same
-// entry points directly, so give them the CLI's stack instead of the 2 MiB
+// entry points directly, so give them 16 MiB instead of the 2 MiB
 // libtest default. Measured: unoptimized Core Wasm planning of the std.pattern
 // tests closure overflows 2 MiB and completes in 4 MiB.
 const COMPILER_STACK_BYTES: usize = 16 * 1024 * 1024;
@@ -126,6 +126,10 @@ fn run_examples_and_conformance_on_compiler_stack(selected: Vec<PackageMetadata>
                             package.directory
                         );
                     }
+                }
+                // A package that claims no Core Wasm target stops at native.
+                if !package.targets.iter().any(|target| target == "core-wasm") {
+                    return Ok(());
                 }
                 if package.module == "std.text" {
                     assert_text_interpreter_conformance(snapshot);
@@ -267,6 +271,12 @@ fn run_examples_and_conformance_on_compiler_stack(selected: Vec<PackageMetadata>
                     } else {
                         interpreter_tests_value
                     };
+                    if package.module == "std.text.ops" {
+                        // Owned String and Vec imports run on the generated Web
+                        // loader itself, so this lane also covers its runtime.
+                        owned_vec_web::run(&scratch, role, &module_bytes, expected_value);
+                        continue;
+                    }
                     let wasm_path = scratch.join(format!("{}-{role}.wasm", package.directory));
                     std::fs::write(&wasm_path, module_bytes).unwrap();
                     let script = scratch.join(format!("{}-{role}.mjs", package.directory));

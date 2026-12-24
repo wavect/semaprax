@@ -63,6 +63,7 @@ fn borrowed_text_operation(op: crate::str_ops::StrOp) -> bool {
             | crate::str_ops::StrOp::StartsWith
             | crate::str_ops::StrOp::Contains
             | crate::str_ops::StrOp::ByteAt
+            | crate::str_ops::StrOp::CharAt
     )
 }
 fn text_operation(op: crate::string_ops::StringOp) -> bool {

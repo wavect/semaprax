@@ -1,0 +1,4 @@
+fn main() -> int {
+    let m = map_new(0usize);
+    map_len(m) as int
+}

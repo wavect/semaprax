@@ -57,6 +57,24 @@ impl<O: COutput> CEmitter<'_, O> {
                 ty: return_type,
             });
         }
+        let is_row = crate::vec_ops::resolved_copy_vec(element);
+        if matches!(op, VecOp::Cell | VecOp::RowLen) {
+            let bits = self.temporary(&ResolvedType::Usize)?;
+            let (helper, column) = if op == VecOp::Cell {
+                ("spx_leaf_cell", format!("{}, ", values[2].code))
+            } else {
+                ("spx_leaf_row_len", String::new())
+            };
+            self.line(&format!(
+                "spx_status = {helper}(spx_ctx, &({}), {descriptor}, {}, {column}&{bits});",
+                values[0].code, values[1].code
+            ));
+            self.emit_operation_failure_check()?;
+            return Ok(CValue {
+                code: super::vec_bits_to_scalar(&bits, &return_type)?,
+                ty: return_type,
+            });
+        }
         let plan = self
             .bytes_plan
             .ok_or_else(|| backend_error("owned leaf Vec lacks cleanup plan"))?;
@@ -72,6 +90,10 @@ impl<O: COutput> CEmitter<'_, O> {
             VecOp::WithCapacity => self.line(&format!(
                 "spx_status = spx_leaf_new(spx_ctx, {descriptor}, {}, &{out});",
                 values[0].code
+            )),
+            VecOp::CloneAt if is_row => self.line(&format!(
+                "spx_status = spx_leaf_row_clone(spx_ctx, &({}), {descriptor}, {}, &{out});",
+                values[0].code, values[1].code
             )),
             VecOp::CloneAt => {
                 self.line(&format!("unsigned char {row}[{}] = {{0}};", layout.stride));
@@ -139,7 +161,11 @@ impl<O: COutput> CEmitter<'_, O> {
                         (item.code.clone(), ResolvedType::String)
                     };
                     let offset = layout.offsets[k];
-                    if *kind >= 9 {
+                    if is_row {
+                        self.line(&format!(
+                            "spx_leaf_row_store(spx_ctx, &({code}), {descriptor}, {row});"
+                        ));
+                    } else if *kind >= 9 {
                         self.line(&format!(
                             "memcpy({row} + {offset}, &({code}), sizeof({code}));"
                         ));

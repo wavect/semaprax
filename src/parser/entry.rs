@@ -18,19 +18,63 @@ impl Parser {
     }
 
     fn from_tokens(tokens: Vec<Token>, path: String) -> Result<Self, Diagnostic> {
+        let (tokens, provided) = super::text_spellings::split::provide(tokens, &path);
+        let tokens = super::int_alias::normalize(super::law::normalize(tokens));
+        let (tokens, tuples) = super::tuples::normalize(tokens);
+        let tokens = super::declaration_sugar::normalize(tokens, &path)?;
+        let tokens = super::assertions::normalize(tokens, &path)?;
+        let tokens = super::pattern_sugar::while_let::normalize(tokens, &path)?;
+        let (tokens, reordered) = super::let_exit::normalize(tokens);
         let mut generic_closes = super::lookahead::generic_closes(&tokens);
         reject_token_nesting(&tokens, &mut generic_closes, &path)?;
+        let own_short_names = super::prelude_constructor::own_names(&tokens);
+        let mut strings = super::string_plus::Strings::inventory(&tokens);
+        strings.provided = provided;
         Ok(Self {
             tokens,
             generic_closes,
             type_depth: 0,
+            levels: Default::default(),
             in_function_body: false,
             cursor: 0,
             path,
             discards: Default::default(),
+            statement_match: Default::default(),
             explicit_lexical_exits: false,
+            no_result: None,
+            discarded_end: 0,
             constructor_bytes: 0,
+            return_type: None,
+            own_short_names,
+            strings,
+            class_self: None,
+            lists: Default::default(),
+            tuples,
+            reordered,
         })
+    }
+
+    /// Parse the tokens, again with each function that a method call brought
+    /// in (`text_spellings::split`). The tokens returned are
+    /// the file's own.
+    pub(crate) fn parse_with_tokens(mut self) -> Result<(Program, Vec<Token>), Diagnostic> {
+        let mut methods = self.strings.text_methods.clone();
+        let mut provided = std::mem::take(&mut self.strings.provided);
+        let path = self.path.clone();
+        let mut parsed = self.parse_once();
+        // A function brought in may type a name whose method brings in the
+        // next, as in `text.split(x)` and then `parts.join(y)`. `again` answers
+        // only when a parse read a provided function that no round before asked
+        // for. The compiler provides a fixed list of them, so there is at most
+        // one round for each.
+        while let Some(tokens) = provided.again(&methods, &path) {
+            let next = Self::from_tokens(tokens, path.clone())?;
+            methods = next.strings.text_methods.clone();
+            parsed = next.parse_once();
+        }
+        let (program, mut tokens) = parsed?;
+        provided.strip(&mut tokens);
+        Ok((program, tokens))
     }
 
     /// Lex `source`, keep its comments, and parse the tokens. The program is
@@ -100,7 +144,10 @@ fn reject_token_nesting(
             TokenKind::Ident(_) | TokenKind::Dot => angle_chain,
             _ => 0,
         };
-        unary_chain = if matches!(token.kind, TokenKind::Minus | TokenKind::Bang) {
+        unary_chain = if matches!(
+            token.kind,
+            TokenKind::Minus | TokenKind::Bang | TokenKind::Tilde
+        ) {
             unary_chain + 1
         } else {
             0
@@ -110,16 +157,7 @@ fn reject_token_nesting(
             || open.len() > super::depth::MAX_SOURCE_NESTING
             || unary_chain > super::depth::MAX_SOURCE_NESTING
         {
-            return Err(Diagnostic::error(
-                "SPX-P207",
-                format!(
-                    "source nesting depth exceeds the admitted maximum ({})",
-                    super::depth::MAX_SOURCE_NESTING
-                ),
-                token.span,
-            )
-            .at_path(path)
-            .with_help("split the expression or block into named helper functions"));
+            return Err(super::depth::exceeded(token.span, path));
         }
         previous_is_ident = matches!(token.kind, TokenKind::Ident(_));
     }

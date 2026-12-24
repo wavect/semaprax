@@ -3,7 +3,7 @@ module kernel;
 @id("app.spin")
 fn spin() -> bool
 {
-    spin()
+    !spin()
 }
 
 @id("app.main")

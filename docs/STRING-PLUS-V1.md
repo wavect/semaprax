@@ -1,0 +1,171 @@
+# String Plus v1
+
+Status: implemented parse-level normalization with focused local source, graph, interpreter and native C11 evidence; Core Wasm evidence covers the `str` operands.
+
+Audience: language users, agent authors, and compiler contributors.
+
+`left + right` and `text += more` spell `string_concat(left, right)` and
+`text = string_concat(text, more)`. Canonical text prints the call.
+
+## When it applies
+
+`+` never had a string meaning, so the parser rewrites it only when one operand
+is certainly a `string` or a `str`:
+
+- a string literal;
+- a call to a compiler-owned function or a function of the same file whose
+  declared result is `string`;
+- a parameter or local in scope that is declared as `string` or `str`, or
+  initialized with one of these;
+- the item of `for name in names` over a `Vec<string>`, and `string_as_str(s)`.
+
+No previously accepted program changes meaning. A numeric or boolean literal
+beside a string, every other arithmetic operator, and operands whose type the
+source does not spell keep `SPX-T250`. Contracts also keep it, because joining
+text allocates.
+
+## Ownership
+
+Both operands are consumed, exactly as by the call. Using a name after
+`a + b` reports `SPX-O101`. `text += more` is the same-owner append of
+[Owned String Loops v1](OWNED-STRING-LOOPS-V1.md), so it works in loops.
+An assignment whose left text is also read by a later operand binds the
+operands up to that one first, still from left to right, and canonical text
+prints the bindings:
+
+| Written | Normalized to |
+| --- | --- |
+| `s += s.to_string();` | `let _if1 = string_from_str(string_as_str(s)); s = string_concat(s, _if1);` |
+
+`s += s;` stays `SPX-O101`: it needs a copy, so write `s += s.to_string();`. The help
+names the copy as the function call, `string_from_str(string_as_str(s))`.
+Numbers need an explicit conversion such as `string_from_i64(n)`.
+
+A `str` operand is only lent, so the parser copies it into the `string` that
+the call consumes. The owned operand is never copied, and the owner of the view
+keeps its loan rules.
+
+## Views in the text functions
+
+| Written, `t` is a `str` | Normalized to | Copies |
+| --- | --- | --- |
+| `t + "!"`, `s += t` | `string_concat(string_from_str(t), "!")`, `s = string_concat(s, string_from_str(t))` | the view |
+| `string_slice(t, a, b)`, `string_find(t, x, from)`, `string_trim(t)`, `string_to_i64(t)`, `string_compare(t, x)`, `string_len_chars(t)` | the same call over `string_from_str(t)` | the view |
+| `string_len(t)`, `string_is_empty(t)` | `str_len_bytes(t)`, `str_is_empty(t)` | nothing |
+| `string_contains(t, x)`, `string_starts_with(t, x)` | the `str_*` function, as for [methods](METHOD-CALLS-V1.md#ownership) | nothing |
+| `t == "a"`, `t != s` | `t == str"a"`, `t != string_as_str(s)` for a named `string` | nothing |
+
+```semaprax
+module app.initials;
+
+@id("app.main")
+fn main() -> i64
+{
+    let names: Vec<string> = ["ann", "bob"];
+    let mut initials = "";
+    for name in names {
+        if name != "bob" || string_len(initials) > 0 {
+            initials += string_slice(name, 0, 1) + name;
+        }
+    }
+    string_len(initials)
+}
+```
+
+This returns `8`.
+
+In a loop, a function that copies its first operand copies the whole view in
+every pass. If the view is the same in every pass, the loop takes quadratic
+time, and `check --lint` reports
+[`SPX-LINT011`](LINT-V1.md#a-text-copied-in-every-pass). Write
+`let text = string_from_str(t);` before the loop and use `text`. `+` copies only
+the text it adds.
+
+A result or copy used without a name, as in `string_len(string_trim(t))`, lives
+until its pass or block ends. `continue`, `break` and `return` release it.
+
+`string_byte_at(t, i)` stays refused, because `str_byte_at(t, index)` returns an
+`Option<u8>`. `string_split` and `string_lines` are
+[provided functions](TEXT-TOOLKIT-V1.md#split-and-lines) that take views; for a name such as
+`string_join` the help names `join` of
+[`std.text.ops`](STANDARD-LIBRARY-CATALOG.md). Contracts
+admit only the forms that copy nothing.
+
+## Views from the host
+
+`arg_utf8`, `env_name_utf8` and `env_value_utf8` return a view that no name
+owns, and a borrowed argument is read through a name. In a function body, a call
+that receives one directly gets the name from the parser:
+
+```text
+string_from_str(env_value_utf8(0usize))
+{
+    let view = env_value_utf8(0usize);
+    string_from_str(view)
+}
+```
+
+This applies to every function and method that takes a `str`, and to
+`str_as_bytes(view)` as the argument of another call. It needs the
+operands before the view to be names, literals or `string_as_str(name)`, because
+the lookup may fail and must not move in front of other work. Any other call
+stays as written. In a function that also holds a view of a `string` it is then
+refused with `SPX-H006` at the argument, and the help says to bind it with
+`let`. A view of an unnamed owner, such as `string_as_str(string_trim(t))`, is
+refused with `SPX-T266`, whose help also names the `let`.
+
+## Case and float text
+
+Three calls are spellings of a block over functions that every backend already
+lowers, so the interpreter, native C11 and the Core Wasm web package give the
+same bytes. Canonical text prints the block.
+
+| Written | Meaning |
+| --- | --- |
+| `string_to_upper(text)` | a new `string` with `a` to `z` as `A` to `Z` |
+| `string_to_lower(text)` | a new `string` with `A` to `Z` as `a` to `z` |
+| `string_from_f64(x)` | the decimal text of an `f64` with six decimals |
+
+- The case calls change ASCII letters only. Every other scalar, `é` included,
+  is copied. The argument is what `for ch in text` reads: a literal, a compiler
+  text call, a call to a function of the file that returns `string`, or a name
+  declared as `string` or `str`. It is read, not consumed. The block is a
+  [text `for`](TEXT-FOR-V1.md) that appends
+  `string_from_char(char_from_i64(…))` of each `i64_from_char(ch)`.
+- `string_from_f64(7.5)` is `7.500000`, like `%f` in C. The sixth decimal is
+  rounded half up in `f64` arithmetic: the block computes
+  `f64_floor((size - f64_floor(size)) * 1000000.0 + 0.5)` on the magnitude and
+  prints both parts with `string_from_i64`. A negative value that rounds to
+  zero prints `0.000000`. NaN fails with `semaprax.convert.v1` code 2 and a
+  magnitude of 2^63 or more, infinity included, with code 1, exactly as
+  `i64_from_f64` does. The argument is an `f64` whose type the source spells,
+  as for a [cast](CASTS-V1.md).
+- An `f64` value of `string_format` is printed the same way:
+  `string_format("mean={}", mean)` is
+  `string_format("mean={}", string_from_f64(mean))`.
+- A field of a `string_format` template in a function body may have a precision
+  and a width. The parser replaces the field with `{}` and the value with a
+  block over the same functions, so every engine prints the same bytes and
+  canonical text shows `{}`:
+
+  | Field | Meaning |
+  | --- | --- |
+  | `{:.2}` | an `f64` with 0 to 9 decimals; `{:.0}` has no point |
+  | `{:>8}`, `{:<8}` | spaces in front of the text or behind it, up to 1 to 64 characters |
+  | `{:08}` | zeros between the sign and the digits of a number whose type the source spells |
+  | `{:>8.2}`, `{:<8.2}`, `{:08.2}` | both |
+
+  A longer text stays whole. The last decimal is rounded half up on the
+  magnitude, in `f64` arithmetic, by the computation of `string_from_f64` with
+  10^N in place of 1000000.0. So `0.125` with `{:.2}` is `0.13`, where C and
+  Rust round the exact tie to the even `0.12`; `2.675`, whose nearest `f64` is
+  smaller, is `2.67`; and `0.615` is `0.62`, because the product `0.615 * 100.0`
+  is the tie `61.5`, while C prints `0.61`. A value that rounds to zero has no
+  sign. A precision on a value of another type is refused. Every other field,
+  such as `{:?}`, `{name}` or `{:8}`, is `SPX-T204`, whose help lists these.
+- A file that introduces one of the names keeps its meaning. A call whose
+  argument type the source does not spell keeps `SPX-T203`, and the help names
+  the typed binding.
+
+The owning gates are `language::string_plus`, `language::text_views`,
+`language::text_exits` and `language::printing_web::everyday`.

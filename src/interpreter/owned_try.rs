@@ -25,7 +25,7 @@ pub(super) fn scan_is_admitted(
         && matches!(&operand.ty, ResolvedType::Nominal { arguments, .. }
             if arguments.first() == Some(&expression.ty))
         && expression.ownership
-            == if expression.ty == ResolvedType::Bytes {
+            == if matches!(expression.ty, ResolvedType::Bytes | ResolvedType::String) {
                 hir::OwnershipMode::Own
             } else {
                 hir::OwnershipMode::Value
@@ -131,6 +131,10 @@ impl Evaluator<'_> {
         let payload_matches = matches!(
             (payload_type, &payload),
             (ResolvedType::Bytes, Value::Bytes(_))
+                | (
+                    ResolvedType::String,
+                    Value::String(_) | Value::CheckedString(_)
+                )
                 | (ResolvedType::I64, Value::Int(_))
                 | (ResolvedType::Bool, Value::Bool(_))
                 | (ResolvedType::I32, Value::Int32(_))

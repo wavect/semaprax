@@ -15,6 +15,7 @@ import subprocess
 import tempfile
 
 from .core import ReviewRefusal, parse_json, read_held, require, sha256
+from .hir import PROJECT_GRAPH_SCHEMAS
 
 ENV_ALLOWLIST = ("PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "CC", "CLANG",
                  "RUSTC", "SEMAPRAX_ARCHIVER", "SDKROOT", "DEVELOPER_DIR")
@@ -95,8 +96,8 @@ class Compiler:
         graph = parse_json(data, f"graph {input_path}")
         schema = str(graph.get("schema", "")) if isinstance(graph, dict) else ""
         require(schema.startswith("semaprax.graph.v")
-                or schema == "semaprax.project-semantic-graph.v1",
-                "not_a_semaprax_graph", str(input_path))
+                or schema in PROJECT_GRAPH_SCHEMAS,
+                "not_a_semaprax_graph", f"{input_path}: schema {schema!r}")
         return graph, data, held
 
     def admission(self, input_path: pathlib.Path, target: str) -> dict:

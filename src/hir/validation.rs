@@ -42,6 +42,7 @@ mod generic_template;
 mod held_profiles;
 mod host_command;
 mod lexical_exit;
+mod loop_state;
 mod native_borrow;
 mod nominal_facts;
 mod owned_buffer;
@@ -63,7 +64,7 @@ use borrowed_argument::{hir_diagnostic_at_span, hir_error_at_span};
 use call_parameters::CallParameters;
 #[cfg(test)]
 pub(crate) use owner_renewal::validate_core;
-pub(crate) use type_profiles::resolved_type_contains_owned_bytes;
+pub(crate) use type_profiles::{resolved_type_contains_owned_bytes, variant_owns_string};
 use type_profiles::{
     generic_instance_arguments_are_admitted, resolved_type_is_direct_owned_variant,
     resolved_type_is_flat_owned_byte_variant, template_contains_nested_owned_record_type,
@@ -324,7 +325,8 @@ impl<'a> HirValidator<'a> {
                     function,
                     &FunctionExecutionId::Monomorphic(function.id.clone()),
                     Some(&mut scratch),
-                )?;
+                )
+                .map_err(|refusal| refusal.refused_at(function.body.span))?;
             }
         }
         let mut instance_ids = BTreeSet::new();
@@ -403,7 +405,8 @@ impl<'a> HirValidator<'a> {
             self.validate_function(
                 &instance.function,
                 &FunctionExecutionId::Generic(instance.id.clone()),
-            )?;
+            )
+            .map_err(|refusal| refusal.refused_at(instance.function.body.span))?;
         }
         let expected_byte_roots =
             derive_byte_slice_provenance(&self.program.functions, &self.program.declarations)?;
@@ -487,7 +490,8 @@ impl<'a> HirValidator<'a> {
                     template.id
                 )));
             }
-            self.validate_template_expressions(template, &execution)?;
+            self.validate_template_expressions(template, &execution)
+                .map_err(|refusal| refusal.refused_at(template.body.span))?;
             if template_contains_nested_owned_record_type(self.program, template)
                 && !template_has_owned_record_slot(self.program, template)
             {
@@ -516,7 +520,7 @@ impl<'a> HirValidator<'a> {
                 );
                 self.proof_generic_calls = false;
                 self.proof_return = None;
-                validation?;
+                validation.map_err(|refusal| refusal.refused_at(template.body.span))?;
                 self.expression_ids = saved_expression_ids;
                 self.value_ids = saved_value_ids;
             }
@@ -899,6 +903,15 @@ impl<'a> HirValidator<'a> {
                                             hir_error("type parameter index does not fit usize")
                                         })?)
                                         .is_some() => {}
+                            outcome
+                                if matches!(
+                                    declaration.kind,
+                                    ResolvedTypeDeclarationKind::Record { .. }
+                                ) && super::generic_result::copy_outcome_template(
+                                    &declaration.id,
+                                    declaration.type_parameters.len(),
+                                    outcome,
+                                ) => {}
                             ResolvedType::Unit
                             | ResolvedType::TypeParameter { .. }
                             | ResolvedType::Nominal { .. } => {
@@ -1394,6 +1407,10 @@ impl<'a> HirValidator<'a> {
         aggregate_context: (bool, bool),
     ) -> Result<(), Diagnostic> {
         let (_allow_record_reconstruction, allow_aggregate_root) = aggregate_context;
+        // Before the ownership, which a type outside the profile cannot have.
+        if generic_template::body_type_requires_validation(self.program, template, &expression.ty) {
+            generic_template::validate_body_type(self.program, template, &expression.ty)?;
+        }
         if !expression.id.matches(execution, path)
             || !identity_insert::expression(&mut self.expression_ids, &expression.id)?
             || !generic_template::expression_ownership_is_valid(self.program, template, expression)
@@ -1402,9 +1419,6 @@ impl<'a> HirValidator<'a> {
                 "generic template `{}` has invalid expression identity or ownership",
                 template.id
             )));
-        }
-        if generic_template::body_type_requires_validation(self.program, template, &expression.ty) {
-            self.validate_function_template_type(template, &expression.ty)?;
         }
         if generic_variant::handles(self.program, template, expression) {
             return self
@@ -1554,64 +1568,17 @@ impl<'a> HirValidator<'a> {
                 super::vec_constructor::authenticate(expression)?;
                 let mut block_values = values.checkpoint()?;
                 for (index, statement) in statements.iter().enumerate() {
-                    let statement_path = format!("{path}.s{index}");
-                    match statement {
-                        ResolvedStatement::Let { binding, value, .. } => {
-                            self.validate_template_expr_with_context(
-                                template,
-                                execution,
-                                value,
-                                &mut block_values,
-                                &format!("{statement_path}.value"),
-                                (false, allow_aggregate_root),
-                            )?;
-                            if !binding.id.matches_local(execution, &statement_path)
-                                || binding.ownership
-                                    != template_ownership(self.program, template, &binding.ty)
-                                || binding.ty != value.ty
-                            {
-                                return Err(hir_error("generic template binding is not canonical"));
-                            }
-                            // Char and the rooted `str` view are admitted body
-                            // types but never signature slots, exactly as in
-                            // the expression check above.
-                            if binding.ty != ResolvedType::Char && binding.ty != ResolvedType::Str {
-                                self.validate_function_template_type(template, &binding.ty)?;
-                            }
-                            self.insert_value(&binding.id)?;
-                            block_values.insert(binding.id.clone(), &binding.ty)?;
-                        }
-                        ResolvedStatement::CopyDiscard { .. } => {
-                            return Err(hir_error(
-                                "generic templates do not admit lexical discard statements",
-                            ));
-                        }
-                        ResolvedStatement::Assign { .. } => self.validate_template_mutation(
-                            template,
-                            execution,
-                            statement,
-                            &mut block_values,
-                            &statement_path,
-                        )?,
-                        ResolvedStatement::Unsafe { body, .. } => {
-                            self.validate_template_expr(
-                                template,
-                                execution,
-                                body,
-                                &mut block_values,
-                                &format!("{statement_path}.body"),
-                            )?;
-                        }
-                        ResolvedStatement::While { .. }
-                        | ResolvedStatement::LexicalWhile { .. } => self
-                            .validate_template_mutation(
-                                template,
-                                execution,
-                                statement,
-                                &mut block_values,
-                                &statement_path,
-                            )?,
-                    }
+                    self.validate_template_statement(
+                        template,
+                        execution,
+                        statement,
+                        &mut block_values,
+                        &format!("{path}.s{index}"),
+                        allow_aggregate_root,
+                    )
+                    .map_err(|refusal| {
+                        refusal.refused_at(super::monomorphize::statement_span(statement))
+                    })?;
                 }
                 self.validate_template_expr_with_context(
                     template,
@@ -1620,7 +1587,8 @@ impl<'a> HirValidator<'a> {
                     &mut block_values,
                     &format!("{path}.tail"),
                     (false, allow_aggregate_root),
-                )?;
+                )
+                .map_err(|refusal| refusal.refused_at(tail.span))?;
             }
             ResolvedExprKind::If {
                 condition,
@@ -2689,11 +2657,6 @@ impl<'a> HirValidator<'a> {
                     case,
                     fields,
                 } => {
-                    if expression.ty.is_compiler_byte_option() {
-                        return Err(hir_error(
-                            "Option<u8> may be produced only by compiler-owned byte_get",
-                        ));
-                    }
                     let ResolvedType::Nominal {
                         declaration: instance,
                         arguments,
@@ -3660,7 +3623,7 @@ impl<'a> HirValidator<'a> {
                     else {
                         unreachable!("while condition frame resumes at a while statement")
                     };
-                    if scope != entry {
+                    if !loop_state::preserved(&entry, &scope) {
                         return Err(hir_error("while condition changes ownership liveness"));
                     }
                     if condition.ty != ResolvedType::Bool {
@@ -3699,7 +3662,9 @@ impl<'a> HirValidator<'a> {
                     // continuation must preserve the loop-entry ownership state.
                     let after = scopes.pop().expect("while body scope retained");
                     let body = statements[index].child(1).expect("loop body");
-                    if !super::lexical_exit::returns_only(body) && after != entry {
+                    if !super::lexical_exit::returns_only(body)
+                        && !loop_state::preserved(&entry, &after)
+                    {
                         return Err(hir_error("while loop body changes ownership liveness"));
                     }
                     frames.push(Frame::BlockNext {
@@ -3906,7 +3871,8 @@ impl<'a> HirValidator<'a> {
                         iterator_loops::reopen_step(&mut scope, &binding.id)?;
                     } else if crate::string_ops::is_same_owner_concat_hir(assigned, &binding.id) {
                         scope = assigned_scope;
-                        iterator_loops::reopen_string(&mut scope, &binding.id)?;
+                        iterator_loops::reopen_string(&mut scope, &binding.id)
+                            .map_err(|refusal| refusal.refused_at(assigned.span))?;
                     } else if crate::string_ops::replacement::admitted(binding, assigned) {
                         if scope
                             .get(&binding.id)
@@ -3918,7 +3884,8 @@ impl<'a> HirValidator<'a> {
                         }
                         scope = assigned_scope;
                         validator.mark_value_sources_moved(assigned, &mut scope)?;
-                        string_replacement::reopen(&mut scope, &binding.id)?;
+                        string_replacement::reopen(&mut scope, &binding.id)
+                            .map_err(|refusal| refusal.refused_at(assigned.span))?;
                     }
                     let target = scope.get(&binding.id).cloned();
                     let Some(target) = target else {
@@ -3958,7 +3925,7 @@ impl<'a> HirValidator<'a> {
                         None => {
                             validator.require_type(&target.ty, &assigned.ty, "assignment")?;
                             if (target.ownership != OwnershipMode::Value
-                                || !crate::hir::is_scalar_resolved_type(&target.ty))
+                                || !validator.is_reassignable_copy(&target.ty, assigned))
                                 && !crate::string_ops::replacement::admitted(binding, assigned)
                                 && !owner_renewal::assignment_is_admitted(
                                     validator.program,
@@ -3968,7 +3935,7 @@ impl<'a> HirValidator<'a> {
                                 )
                             {
                                 return Err(hir_error(
-                                    "explicit mutation v1 supports only scalar Copy values",
+                                    crate::hir::copy_record_collection::REASSIGNMENT_REFUSAL,
                                 ));
                             }
                         }
@@ -5778,7 +5745,7 @@ impl<'a> HirValidator<'a> {
                 || operand_arguments
                     .iter()
                     .chain(residual_arguments)
-                    .any(|argument| !matches!(argument, ResolvedType::I64 | ResolvedType::Bool))
+                    .any(|argument| !crate::hir::is_scalar_resolved_type(argument))
             {
                 return Err(hir_error(
                     "resolved Option `?` has invalid concrete Option instances",
@@ -6784,10 +6751,12 @@ impl<'a> HirValidator<'a> {
                                 stdin_stream::reopen_reader(&mut block_scope, &binding.id)?;
                             }
                             if crate::string_ops::is_same_owner_concat_hir(assigned, &binding.id) {
-                                iterator_loops::reopen_string(&mut block_scope, &binding.id)?;
+                                iterator_loops::reopen_string(&mut block_scope, &binding.id)
+                                    .map_err(|refusal| refusal.refused_at(assigned.span))?;
                             } else if crate::string_ops::replacement::admitted(binding, assigned) {
                                 self.mark_value_sources_moved(assigned, &mut block_scope)?;
-                                string_replacement::reopen(&mut block_scope, &binding.id)?;
+                                string_replacement::reopen(&mut block_scope, &binding.id)
+                                    .map_err(|refusal| refusal.refused_at(assigned.span))?;
                             }
                             let target = block_scope.get(&binding.id).cloned();
                             let Some(target) = target else {
@@ -6831,7 +6800,7 @@ impl<'a> HirValidator<'a> {
                                 None => {
                                     self.require_type(&target.ty, &assigned.ty, "assignment")?;
                                     if (target.ownership != OwnershipMode::Value
-                                        || !crate::hir::is_scalar_resolved_type(&target.ty))
+                                        || !self.is_reassignable_copy(&target.ty, assigned))
                                         && !crate::string_ops::replacement::admitted(
                                             binding, assigned,
                                         )
@@ -6843,7 +6812,7 @@ impl<'a> HirValidator<'a> {
                                         )
                                     {
                                         return Err(hir_error(
-                                            "explicit mutation v1 supports only scalar Copy values",
+                                            crate::hir::copy_record_collection::REASSIGNMENT_REFUSAL,
                                         ));
                                     }
                                 }
@@ -6914,7 +6883,7 @@ impl<'a> HirValidator<'a> {
                             if condition.ty != ResolvedType::Bool {
                                 return Err(hir_error("`while` condition must be bool"));
                             }
-                            if block_scope != entry_scope {
+                            if !loop_state::preserved(&entry_scope, &block_scope) {
                                 return Err(hir_error(
                                     "while condition changes ownership liveness",
                                 ));
@@ -6928,7 +6897,7 @@ impl<'a> HirValidator<'a> {
                                 allowed_effects,
                             )?;
                             if !super::lexical_exit::returns_only(body)
-                                && block_scope != entry_scope
+                                && !loop_state::preserved(&entry_scope, &block_scope)
                             {
                                 return Err(hir_error(
                                     "while loop body changes ownership liveness",
@@ -7101,11 +7070,6 @@ impl<'a> HirValidator<'a> {
                 case,
                 fields,
             } => {
-                if expression.ty.is_compiler_byte_option() {
-                    return Err(hir_error(
-                        "Option<u8> may be produced only by compiler-owned byte_get",
-                    ));
-                }
                 let ResolvedType::Nominal {
                     declaration: instance_variant,
                     arguments,
@@ -7940,7 +7904,7 @@ impl<'a> HirValidator<'a> {
                     || operand_arguments
                         .iter()
                         .chain(residual_arguments)
-                        .any(|argument| !matches!(argument, ResolvedType::I64 | ResolvedType::Bool))
+                        .any(|argument| !crate::hir::is_scalar_resolved_type(argument))
                 {
                     return Err(hir_error(
                         "resolved Option `?` has invalid concrete Option instances",

@@ -5,8 +5,13 @@ Run from this checkout with Python 3.11+, a previously built compiler, Lean
 temporary directory for the build and proof.
 
 ```sh
-python3 -I proofs/shifted-wasm/replay.py --compiler "$SPX" --lean "$LEAN" --node "$NODE" --controls
+python3 -I proofs/shifted-wasm/replay.py --compiler "$SPX" --lean "$LEAN" --node "$NODE" --controls --certify
 ```
+
+The proof covers the module in which `a + b` is a call of the host import. Later
+compilers emit it only with `--certify` and compute the sum inline otherwise;
+nothing here covers those bytes. Omit `--certify` for the v0.10.1 release, which
+has no such option and emits this module by default.
 
 Add `--artifact /absolute/path/to/app.wasm` to require byte equality with a
 supplied module. Its provenance must be established separately. The

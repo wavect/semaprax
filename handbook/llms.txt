@@ -1,0 +1,33 @@
+# SEMAPRAX
+
+> A systems programming language for coding agents: readable `.spx` source, a checking compiler and stable `SPX-` diagnostic codes.
+
+The installed compiler answers offline: `semaprax help language <topic>`, `semaprax help diagnostic <code>`, `semaprax help library <name>`.
+
+## Start here
+
+- [Language skill](https://raw.githubusercontent.com/wavect/semaprax/main/skills/semaprax/SKILL.md): short authoring guide, also `semaprax skills get language --text`
+- [Install](https://wavect.io/semaprax/getting-started/install.html): one-command installers and checked manual steps
+- [First program](https://wavect.io/semaprax/getting-started/first-program.html): write, check and run a file
+- [Quick reference](https://github.com/wavect/semaprax/blob/main/docs/AGENT-QUICK-REFERENCE.md): every admitted shape, also `semaprax help language all`
+- [Standard library](https://github.com/wavect/semaprax/blob/main/docs/STANDARD-LIBRARY-CATALOG.md): bundled modules and signatures
+
+## Language topics
+
+- [workflow](https://github.com/wavect/semaprax/blob/main/docs/AGENT-QUICK-REFERENCE.md#spend-tokens-on-source-not-on-dumps): Spend tokens on source, not on dumps
+- [module](https://github.com/wavect/semaprax/blob/main/docs/AGENT-QUICK-REFERENCE.md#a-complete-file): A complete file
+- [scalars](https://github.com/wavect/semaprax/blob/main/docs/AGENT-QUICK-REFERENCE.md#scalars-and-literals): Scalars and literals
+- [control-flow](https://github.com/wavect/semaprax/blob/main/docs/AGENT-QUICK-REFERENCE.md#control-flow-mutation-contracts-effects): Control flow, mutation, contracts, effects
+- [records](https://github.com/wavect/semaprax/blob/main/docs/AGENT-QUICK-REFERENCE.md#records-variants-classes): Records, variants, classes
+- [ownership](https://github.com/wavect/semaprax/blob/main/docs/AGENT-QUICK-REFERENCE.md#ownership-and-resources): Ownership and resources
+- [strings](https://github.com/wavect/semaprax/blob/main/docs/AGENT-QUICK-REFERENCE.md#strings-and-bytes): Strings and bytes
+- [builtins](https://github.com/wavect/semaprax/blob/main/docs/AGENT-QUICK-REFERENCE.md#compiler-owned-functions): Compiler-owned functions
+- [cli](https://github.com/wavect/semaprax/blob/main/docs/AGENT-QUICK-REFERENCE.md#command-line-programs): Command-line programs
+- [maps](https://github.com/wavect/semaprax/blob/main/docs/AGENT-QUICK-REFERENCE.md#string-keyed-maps): String-keyed maps
+- [lists](https://github.com/wavect/semaprax/blob/main/docs/AGENT-QUICK-REFERENCE.md#lists-and-iterators): Lists and iterators
+- [mistakes-code](https://github.com/wavect/semaprax/blob/main/docs/AGENT-QUICK-REFERENCE.md#habits-from-other-languages-diagnostic-examples): Habits from other languages: diagnostic examples
+- [mistakes-index](https://github.com/wavect/semaprax/blob/main/docs/AGENT-QUICK-REFERENCE.md#habits-from-other-languages-diagnostic-index): Habits from other languages: diagnostic index
+- [web](https://github.com/wavect/semaprax/blob/main/docs/AGENT-QUICK-REFERENCE.md#web-applications): Web applications
+- [projects](https://github.com/wavect/semaprax/blob/main/docs/AGENT-QUICK-REFERENCE.md#projects): Projects
+- [json](https://github.com/wavect/semaprax/blob/main/docs/AGENT-QUICK-REFERENCE.md#json-documents-and-cursors): JSON documents and cursors
+- [specifications](https://github.com/wavect/semaprax/blob/main/docs/AGENT-QUICK-REFERENCE.md#where-the-rules-live): Where the rules live

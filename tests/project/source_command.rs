@@ -475,6 +475,57 @@ fn main() -> i64 uses { fs.read, process.args.read, process.stderr.write, proces
     }
 }
 
+/// A loop that calls a printing function needs the appends: v26 keeps refusing
+/// it, and v28 runs it within its own budget.
+#[test]
+#[cfg_attr(windows, ignore = "native SourceCommand adapter is Unix-only")]
+fn printing_functions_called_from_a_loop_need_the_resource_output_profile() {
+    let source = r#"module decimal.command;
+permit { process.stderr.write, process.stdout.write }
+@id("decimal.command.show")
+fn show(n: i64) -> i64 uses { process.stderr.write, process.stdout.write }
+{
+    let note = "e";
+    let count = stderr_write(str_as_bytes(string_as_str(note)));
+    println(string_from_i64(n));
+    n
+}
+@id("decimal.command.main")
+fn main() -> i64 uses { process.stderr.write, process.stdout.write }
+{
+    let mut n = 0;
+    for i in 0..3 { n += show(i); }
+    n
+}
+"#;
+    for (manifest, admitted) in [(MANIFEST, false), (RESOURCE_MANIFEST, true)] {
+        let manifest = manifest.replace(
+            "[\"fs.read\", \"process.args.read\", \"process.stderr.write\", \"process.stdout.write\"]",
+            "[\"process.stderr.write\", \"process.stdout.write\"]",
+        );
+        let fixture = Fixture::new(source, &manifest);
+        let binary = fixture.0.join("printing-loop");
+        let built =
+            project::with_authenticated_project(&fixture.0.join("semaprax.toml"), |snapshot| {
+                snapshot.build_native(&binary)
+            });
+        if admitted {
+            built.unwrap();
+            let output = Command::new(&binary).output().unwrap();
+            assert_eq!(output.status.code(), Some(3));
+            assert_eq!(output.stdout, b"0\n1\n2\n");
+            assert_eq!(output.stderr, b"eee");
+        } else {
+            let errors = built.unwrap_err();
+            assert_eq!(errors[0].code, "SPX-T273", "{errors:?}");
+            assert!(errors[0]
+                .message
+                .contains("source-command.resource-output.v1"));
+            assert!(!binary.exists());
+        }
+    }
+}
+
 #[test]
 fn resource_output_refuses_legacy_append_mixtures_at_source_boundary() {
     let mixed = r#"module decimal.command;

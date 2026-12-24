@@ -29,21 +29,12 @@ impl Evaluator<'_> {
         let index = usize::try_from(index)
             .ok()
             .filter(|i| *i < vector.values.len())
-            .ok_or_else(|| {
-                Flow::Failure(owned_vec::normalize_vec(
-                    crate::vec_ops::GET_OUT_OF_BOUNDS_CODE,
-                ))
-            })?;
+            .ok_or_else(|| self.index_failure(index, vector.values.len()))?;
         let Value::String(text) = &vector.values[index] else {
             return Err(Flow::Guard(
                 "String-slot payload is not live String storage",
             ));
         };
-        if slot.bytes && text.len() as u64 > crate::byte_ops::MAX_OWNED_BYTE_VALUE_BYTES {
-            return Err(Flow::Guard(
-                "String-slot bytes exceed the existing internal slice bound",
-            ));
-        }
         let length = text.len();
         let generation = vector.generation;
         let root = BorrowedRoot::VectorStringSlot {
@@ -74,18 +65,6 @@ impl Evaluator<'_> {
             })
         })
     }
-}
-
-/// The shared internal Slice ceiling is independent of an owned Str's extent.
-pub(super) fn validate_slice_extent(backing: &Utf8Backing) -> Result<(), Flow> {
-    if matches!(backing, Utf8Backing::VectorStringSlot { .. })
-        && backing.as_ref().len() as u64 > crate::byte_ops::MAX_OWNED_BYTE_VALUE_BYTES
-    {
-        return Err(Flow::Guard(
-            "String-slot bytes exceed the existing internal slice bound",
-        ));
-    }
-    Ok(())
 }
 
 impl Evaluator<'_> {

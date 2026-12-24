@@ -42,7 +42,7 @@ pub(super) struct Facts<'a> {
     pub(super) steps_used: usize,
     pub(super) options: &'a InterpreterOptions,
     pub(super) outcome: OutcomeJson,
-    pub(super) failure: Option<ContractFailureDetail>,
+    pub(super) failure: Option<FailureDetail>,
 }
 
 fn position(prefix: &str) -> Json {
@@ -100,8 +100,9 @@ impl Facts<'_> {
     pub(super) fn render(self) -> Result<Interpretation, Vec<Diagnostic>> {
         let outcome: Json = serde_json::from_str(&self.outcome.json)
             .map_err(|_| vec![guard_error("invalid interpreter outcome")])?;
-        let location = match self.failure {
-            Some(fail) => site(self.source, &fail, &outcome["status"])?,
+        // v1 locates contract clauses only; `run` reports the other failures.
+        let location = match self.failure.as_ref().and_then(FailureDetail::contract) {
+            Some(fail) => site(self.source, fail, &outcome["status"])?,
             None if outcome["status"]["class"] == "contract" => {
                 return Err(vec![guard_error("missing selected contract frame")])
             }
@@ -126,6 +127,7 @@ impl Facts<'_> {
         }
         Ok(Interpretation {
             envelope,
+            failure: None,
             returned: self.outcome.kind == OUTCOME_RETURNED,
         })
     }

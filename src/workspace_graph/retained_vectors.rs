@@ -9,13 +9,14 @@ use std::collections::BTreeMap;
 pub(super) fn reserve_workspace_module_carrier(count: usize) -> Result<(), Vec<Diagnostic>> {
     reserve_builder_structure(
         count
-            // Empty private signature and Agent facts must not change frozen
+            // Empty private signature, Agent and invariant facts must not change frozen
             // scalar graph accounting. Nonempty carriers are charged separately.
             .checked_mul(
                 std::mem::size_of::<WorkspaceResolvedModule>()
                     - std::mem::size_of::<BTreeMap<String, (hir::DeclarationKind, hir::TypeFacts)>>(
                     )
-                    - std::mem::size_of::<Vec<hir::ResolvedAgentDeclaration>>(),
+                    - std::mem::size_of::<Vec<hir::ResolvedAgentDeclaration>>()
+                    - std::mem::size_of::<Vec<hir::ResolvedFunction>>(),
             )
             .ok_or_else(|| {
                 vec![super::limit_error(

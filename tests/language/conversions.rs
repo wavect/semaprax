@@ -297,7 +297,7 @@ fn diagnostics(body: &str) -> Vec<semaprax::diagnostic::Diagnostic> {
 fn conversion_misuse_has_stable_diagnostics() {
     for (body, code) in [
         ("    i64_from_f64(3)", "SPX-T205"),
-        ("    i64_from_usize(3)", "SPX-T205"),
+        ("    i64_from_usize(3i32)", "SPX-T205"),
         ("    let x = f64_from_i64(1, 2);\n    0", "SPX-T204"),
         ("    let x = usize_from_i64(1.5);\n    0", "SPX-T205"),
     ] {
@@ -317,16 +317,14 @@ fn conversion_misuse_has_stable_diagnostics() {
 #[test]
 fn a_cast_names_the_conversion_functions() {
     let error = parse(
-        "module test.cast;\n\n@id(\"app.main\")\nfn main() -> i64\n{\n    let x = 2.5;\n    x as i64\n}\n",
+        "module test.cast;\n\n@id(\"app.main\")\nfn main() -> i64\n{\n    let x = 2.5;\n    x as i32\n}\n",
         Path::new("cast.spx"),
     )
     .unwrap_err();
     assert_eq!(error.code, "SPX-P106");
     let help = error.help.unwrap_or_default();
     assert!(
-        help.contains("i64_from_f64")
-            && help.contains("f64_from_i64")
-            && help.contains("usize_from_i64"),
+        help.contains("`i64`, `usize`, `u8` and `f64`") && help.contains("suffix literals"),
         "{help}"
     );
 }

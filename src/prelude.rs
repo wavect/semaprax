@@ -33,6 +33,9 @@ pub(crate) const SCHEMA_V12: &str = "semaprax.prelude.v12";
 #[path = "prelude_field_update.rs"]
 pub(crate) mod field_update;
 pub(crate) const SCHEMA_V19: &str = "semaprax.prelude.v19";
+#[path = "prelude_nested_vec.rs"]
+pub(crate) mod nested_vec;
+pub(crate) const SCHEMA_V20: &str = "semaprax.prelude.v20";
 pub(crate) const SCHEMA_V18: &str = "semaprax.prelude.v18";
 #[path = "prelude_field_unique.rs"]
 pub(crate) mod field_unique;
@@ -164,6 +167,45 @@ pub(crate) fn declarations_for_program(program: &dyn ProgramSource) -> &'static 
     } else {
         &declarations()[..2]
     }
+}
+
+/// The source twin of `hir::variant_argument`.
+pub(crate) fn ast_variant_argument(name: &str, argument: &Type) -> bool {
+    matches!(argument, Type::I64 | Type::Bool)
+        || (matches!(name, "Option" | "Result")
+            && crate::source_verify::is_scalar_source_type(argument))
+}
+
+/// What a refusal of such an argument says is admitted.
+pub(crate) fn variant_argument_label(name: &str) -> &'static str {
+    if matches!(name, "Option" | "Result") {
+        "Copy scalar"
+    } else {
+        "`i64` or `bool`"
+    }
+}
+
+/// `Option` or `Result` of Copy scalars, the instances that are Copy. No module
+/// can declare or import a type under these names.
+pub(crate) fn ast_copy_outcome(ty: &Type) -> bool {
+    matches!(ty, Type::Named { name, arguments }
+        if matches!((name.as_str(), arguments.len()), ("Option", 1) | ("Result", 2))
+            && arguments.iter().all(crate::source_verify::is_scalar_source_type))
+}
+
+/// The same instances inside a generic record, where an argument may also be one
+/// of the type parameters of that record.
+pub(crate) fn ast_copy_outcome_template(
+    ty: &Type,
+    parameters: &std::collections::HashSet<&str>,
+) -> bool {
+    matches!(ty, Type::Named { name, arguments }
+    if matches!((name.as_str(), arguments.len()), ("Option", 1) | ("Result", 2))
+        && arguments.iter().all(|argument| {
+            crate::source_verify::is_scalar_source_type(argument)
+                || matches!(argument, Type::Named { name, arguments }
+                    if arguments.is_empty() && parameters.contains(name.as_str()))
+        }))
 }
 
 pub(crate) fn is_reserved_type_name(name: &str) -> bool {
@@ -777,7 +819,9 @@ pub(crate) fn selected_for_program(program: &dyn ProgramSource) -> (&'static str
 
 pub(crate) fn select(program: &dyn ProgramSource) -> Selection {
     let (sort_keys, static_text, string_slots) = sort_keys::selection(program);
-    if crate::vec_ops::field_update::source_uses(program) {
+    if crate::vec_ops::nested::source_uses(program) {
+        Selection::new(SCHEMA_V20, self::nested_vec::contract_bytes)
+    } else if crate::vec_ops::field_update::source_uses(program) {
         Selection::new(SCHEMA_V19, self::field_update::contract_bytes)
     } else if crate::vec_ops::field_unique::source_uses(program) {
         Selection::new(SCHEMA_V18, self::field_unique::contract_bytes)

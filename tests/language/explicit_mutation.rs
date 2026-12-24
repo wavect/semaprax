@@ -4,6 +4,8 @@ use std::path::Path;
 use semaprax::cleanup_plan::CleanupPlan;
 use semaprax::{codegen, format, graph, hir, parse, verify, wasm};
 
+#[path = "explicit_mutation/copy_aggregates.rs"]
+mod copy_aggregates;
 #[path = "explicit_mutation/read_order.rs"]
 mod read_order;
 
@@ -173,25 +175,36 @@ fn main() -> i64 {
 
 #[test]
 fn non_scalar_or_owned_targets_are_spx_u105() {
-    // Records are not part of the Explicit Mutation v1 scalar slice.
-    let report = diagnostics(
-        r#"
+    // A record whose fields are all Copy scalars is reassignable (#2853); one
+    // owned field keeps the same statement outside the slice.
+    let source = |field: &str, value: &str| {
+        format!(
+            r#"
 module test.mut_record;
-record Point {
+record Point {{
     x: i64,
-    y: i64,
-}
+    y: {field},
+}}
 @id("app.main")
-fn main() -> i64 {
-    let mut point = Point { x: 1, y: 2 };
-    point = point with { x: 3 };
+fn main() -> i64 {{
+    let mut point = Point {{ x: 1, y: {value} }};
+    point = point with {{ x: 3 }};
     point.x
-}
-"#,
+}}
+"#
+        )
+    };
+    let report = diagnostics(&source("i64", "2"));
+    assert!(
+        report
+            .iter()
+            .all(|item| item.severity == semaprax::diagnostic::Severity::Warning),
+        "flat Copy record: {report:?}"
     );
+    let report = diagnostics(&source("string", "\"b\""));
     assert!(
         report.iter().any(|item| item.code == "SPX-U105"),
-        "record targets stay outside the v1 slice: {report:?}"
+        "owned record targets stay outside the v1 slice: {report:?}"
     );
 }
 

@@ -27,10 +27,23 @@ The renderer escapes path control characters deterministically with Rust-style
 escapes. A filename therefore cannot inject terminal control sequences or extra
 diagnostic lines. Ordinary ASCII and Unicode path characters stay readable.
 
+## Internal refusals of checked source
+
+`SPX-H006` marks a refusal by a stage behind source verification. When checked
+source reaches one while it is resolved, the diagnostic carries the file and
+the closest position the refusing stage knows: the expression for loop bodies,
+borrowed arguments, `str` names and string replacement, and otherwise the
+function body. The common ones add help naming a form that compiles;
+[the regressions](../tests/language/internal_refusals.rs) compile each form.
+Codes, messages and admission do not change. Forged HIR, module-wide checks and
+exhausted compiler budgets may still have no position.
+
 ## Preservation and authority
 
 Use the unchanged `Diagnostic::json()` interface for automation. Its `path`,
 `location`, and `help` fields keep their existing values and null behavior.
+`check <file> --json` may append one optional member,
+[`fix`](DIAGNOSTIC-EDITS-V1.md), after them.
 Human-readable locations only describe a path. Rendering one does not read or
 navigate to it, grant filesystem authority, or authenticate current source bytes.
 

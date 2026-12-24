@@ -34,7 +34,8 @@ impl Evaluator<'_> {
             | (Value::String(_), ResolvedType::String)
             | (Value::CheckedString(_), ResolvedType::String) => true,
             (Value::Vec(carrier), expected) => {
-                hir::owned_leaf_collection::is_copy_or_leaf_vec(self.declarations, expected)
+                (crate::vec_ops::resolved_copy_vec(expected)
+                    || hir::owned_leaf_collection::is_copy_or_leaf_vec(self.declarations, expected))
                     && matches!(expected, ResolvedType::Nominal{arguments,..} if arguments.as_slice()==[carrier.element.clone()])
                     && carrier.values.len() <= carrier.capacity
                     && carrier.capacity

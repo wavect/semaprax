@@ -116,6 +116,18 @@ pub(super) fn run_cli(source: &str, stem: &str, native: bool) -> Output {
     output
 }
 
+/// A failure report without the lines that quote the source and its position:
+/// two spellings of one operation differ only there.
+pub(super) fn failure_meaning(report: &str) -> Vec<&str> {
+    report
+        .lines()
+        .filter(|line| {
+            let line = line.trim_start();
+            !line.starts_with("fault: ") && !line.starts_with("source: ")
+        })
+        .collect()
+}
+
 pub(super) fn native_cli(source: &str, stem: &str) -> (bool, String, String) {
     let output = run_cli(source, stem, true);
     (
@@ -139,6 +151,20 @@ const bounded = (value, what) => {
   if (value < SPX_MIN || value > SPX_MAX) throw new RangeError(`checked ${what} failure`);
   return value;
 };
+// Copy-scalar vectors: every token is used once and settled before the exit.
+let next = 1n;
+const vectors = new Map();
+const read = (token, tag) => {
+  const vector = vectors.get(token);
+  if (!vector || vector.tag !== tag) throw new Error("vector carrier");
+  return vector;
+};
+const alloc = (tag, capacity, values) => { vectors.set(next, { tag, capacity, values }); return next++; };
+const renew = (token, tag, values) => {
+  const { capacity } = read(token, tag);
+  vectors.delete(token);
+  return alloc(tag, capacity, values);
+};
 const { instance } = await WebAssembly.instantiate(bytes, { env: {
   spx_add: (a, b) => bounded(a + b, "addition"),
   spx_sub: (a, b) => bounded(a - b, "subtraction"),
@@ -147,8 +173,33 @@ const { instance } = await WebAssembly.instantiate(bytes, { env: {
   spx_rem: (a, b) => a % b,
   spx_neg: (a) => bounded(-a, "negation"),
   spx_contract_fail: () => { console.log("contract-failure"); process.exit(0); },
+  spx_vec_with_capacity: (tag, capacity) => alloc(tag, Number(capacity), []),
+  spx_vec_push: (token, tag, bits) => {
+    const { capacity, values } = read(token, tag);
+    return values.length < capacity ? renew(token, tag, [...values, bits]) : 0n;
+  },
+  spx_vec_set: (token, tag, index, bits) => {
+    const { values } = read(token, tag);
+    return Number(index) < values.length ? renew(token, tag, values.with(Number(index), bits)) : 0n;
+  },
+  spx_vec_clear: (token, tag) => { read(token, tag); return renew(token, tag, []); },
+  spx_vec_len: (token, tag) => BigInt(read(token, tag).values.length),
+  spx_vec_get: (token, tag, index) => {
+    const { values } = read(token, tag);
+    if (Number(index) >= values.length) throw new RangeError("vector index");
+    return values[Number(index)];
+  },
+  spx_vec_capacity: (token, tag) => BigInt(read(token, tag).capacity),
+  spx_vec_reserve_exact: (token, tag, additional) => {
+    const { capacity, values } = read(token, tag);
+    vectors.delete(token);
+    return alloc(tag, Math.max(capacity, values.length + Number(additional)), values);
+  },
+  spx_vec_drop: (token) => { if (!vectors.delete(token)) throw new Error("vector drop"); },
 }});
-console.log(String(instance.exports.semaprax_main()));
+const result = instance.exports.semaprax_main();
+if (vectors.size !== 0) throw new Error("vector leak");
+console.log(String(result));
 "#;
     let output = crate::node_probe::run_node_probe(&bytes, NODE_RUNNER, &[]);
     assert!(

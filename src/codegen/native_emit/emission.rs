@@ -22,7 +22,8 @@ pub(in crate::codegen) fn emit_selected_fused_row_prelude(
         &mut output,
         &resource_abi,
         program,
-        NativeOutputProfile::Legacy.string_runtime(),
+        // The fused lowering does not check its own String constructors.
+        NativeOutputProfile::SelectedPartition.string_runtime(),
     );
     Ok(output.into_string())
 }
@@ -43,7 +44,8 @@ pub(in crate::codegen) fn emit_validated_fused_row_prelude(
         &mut output,
         &resource_abi,
         program,
-        NativeOutputProfile::Legacy.string_runtime(),
+        // The fused lowering does not check its own String constructors.
+        NativeOutputProfile::SelectedPartition.string_runtime(),
     );
     Ok(output.into_string())
 }
@@ -323,6 +325,7 @@ fn emit_hir_c_with_validated_kind(
     } else {
         program
     };
+    let _scope = crate::program_scope::enter(program);
     if (output_profile.is_stdin_stream()
         || matches!(
             output_profile,
@@ -438,17 +441,19 @@ fn emit_hir_c_with_validated_kind(
         native_host_output::emit_line_command_runtime(&mut output);
         native_command_io::emit_line_runtime(&mut output);
     } else if output_profile.is_stdin_stream() {
-        native_host_output::emit_language_command_runtime(&mut output);
+        native_host_output::emit_stream_command_runtime(&mut output);
         native_command_io::emit_runtime(&mut output);
         crate::codegen::native_stdin_stream::emit_runtime(&mut output);
         crate::codegen::native_stdin_stream::emit_command_helper_table(&mut output);
     } else if output_profile == NativeOutputProfile::LanguageCommandIo {
         native_host_output::emit_language_command_runtime(&mut output);
-        native_command_io::emit_runtime(&mut output);
+        native_command_io::emit_line_runtime(&mut output);
     } else if output_profile == NativeOutputProfile::SourceSelectedFileResourceCommand {
         crate::codegen::native_selected_file_command::emit_resource_runtime(&mut output);
     } else if output_profile == NativeOutputProfile::SourceSelectedFileCommand {
         crate::codegen::native_selected_file_command::emit_runtime(&mut output, program);
+    } else if output_profile == NativeOutputProfile::DeclaredInputs {
+        crate::codegen::native_declared_inputs::emit_runtime(&mut output, program);
     } else if output_profile == NativeOutputProfile::SourceCommand {
         native_source_command::emit_runtime(&mut output, program);
     } else if output_profile == NativeOutputProfile::SourceResourceCommand {
@@ -516,11 +521,12 @@ fn emit_hir_c_with_validated_kind(
         }
     }
     for instance in &program.function_instances {
-        emit_function(
+        emit_function_with_limits(
             &mut output,
             &instance.function,
             &FunctionExecutionId::Generic(instance.id.clone()),
             &emission,
+            line_frames.and_then(|budget| budget.functions.get(instance.id.as_str())),
         )?;
     }
     if closure::enabled(program) {
@@ -639,8 +645,12 @@ fn emit_hir_c_with_validated_kind(
             crate::codegen::native_selected_file_command::emit_process_adapter(&mut output, symbol);
             return Ok(output.into_string());
         }
+        if output_profile == NativeOutputProfile::DeclaredInputs {
+            crate::codegen::native_declared_inputs::emit_root(&mut output, symbol);
+            return Ok(output.into_string());
+        }
         if output_profile == NativeOutputProfile::SourceCommand {
-            native_source_command::emit_process_adapter(&mut output, symbol);
+            native_source_command::emit_process_adapter(&mut output, symbol, program);
             return Ok(output.into_string());
         }
         if output_profile == NativeOutputProfile::SourceResourceCommand {

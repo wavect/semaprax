@@ -56,24 +56,66 @@ fn toolkit_collections() -> String {
     toolkit.replacen(SLOT, storage, 1)
 }
 
+/// Connect the staging of `runtime/output.js`: a call starts empty, a settled
+/// success carries both channels, and every other outcome drops them.
+fn add_text_output(arena: &mut String, facade: &mut String) {
+    fn insert(text: &mut String, at: &str, new: &str) {
+        assert_eq!(text.matches(at).count(), 1, "{at}");
+        *text = text.replacen(at, new, 1);
+    }
+    insert(
+        arena,
+        "  const imports=Object.create(null);",
+        "  const textOutput=createTextOutput({authenticate,checkedMemory,fail});\n  Object.assign(operations,textOutput.operations);\n  const imports=Object.create(null);",
+    );
+    insert(
+        arena,
+        "active=true;toolkit.begin()",
+        "active=true;toolkit.begin();textOutput.begin()",
+    );
+    insert(
+        arena,
+        "    imports:Object.freeze(imports),",
+        "    imports:Object.freeze(imports),takeOutput:textOutput.take,",
+    );
+    insert(
+        facade,
+        "status>=0&&status<=11||",
+        "status>=0&&status<=11||status===72||",
+    );
+    insert(
+        facade,
+        "const cause=arena.settle(status);",
+        "const cause=arena.settle(status),output=arena.takeOutput(status);",
+    );
+    insert(
+        facade,
+        "Object.freeze({kind:\"success\",value})",
+        "Object.freeze({kind:\"success\",value,stdout:output.stdout,stderr:output.stderr})",
+    );
+    insert(
+        facade,
+        "else result=Object.freeze({kind:\"failure\",domain:",
+        "else if(status===72)result=Object.freeze({kind:\"failure\",domain:\"semaprax.command-output.v1\",code:1});\n      else result=Object.freeze({kind:\"failure\",domain:",
+    );
+}
+
 /// Render the additive profile without changing any byte of the frozen host.
 pub(super) fn render_toolkit(
     descriptor: &str,
     wasm_sha256: &str,
     wasm_byte_length: usize,
     program: &crate::hir::ResolvedProgram,
-    closure: &std::collections::BTreeSet<crate::hir::DeclarationId>,
+    closure: &super::Closure,
     literal_format: bool,
 ) -> String {
-    // Admission already authenticated this monomorphic executable closure.
-    // Borrow its functions: unrelated HIR, proofs, instances and declarations
-    // neither need a second allocation nor contribute host imports.
-    let selected = program
-        .functions
-        .iter()
-        .filter(|function| closure.contains(&function.id));
+    // Admission already authenticated this executable closure. Borrow its
+    // functions: unrelated HIR, proofs, instances and declarations neither
+    // need a second allocation nor contribute host imports.
+    let selected = closure.functions(program);
     let (operations, uses_byte_get) =
         crate::wasm::aggregate::text_toolkit::selected_functions(selected.clone());
+    let writes_output = crate::wasm::aggregate::text_output::selected(selected.clone());
     let collections = crate::wasm::aggregate::map_collections::selected_functions_use(selected);
     let names = ["from_i64", "from_usize", "compare"]
         .into_iter()
@@ -82,6 +124,7 @@ pub(super) fn render_toolkit(
                 .into_iter()
                 .map(crate::wasm::aggregate::text_toolkit::import_name),
         )
+        .chain(writes_output.then_some(crate::wasm::aggregate::text_output::IMPORT_NAME))
         .chain(
             collections
                 .then_some(["spx_collection_checked_v2", "spx_collection_drop_v2"])
@@ -139,7 +182,10 @@ pub(super) fn render_toolkit(
         "Object.freeze({\"semaprax.internal-strings.v1\":arena.imports})",
         "Object.freeze({\"semaprax.internal-strings.v1\":arena.imports,env:arena.imports})",
     );
-    let operations = if collections {
+    if writes_output {
+        add_text_output(&mut arena, &mut facade);
+    }
+    let mut operations = if collections {
         format!(
             "{}\n{}",
             include_str!("runtime/toolkit.js"),
@@ -148,6 +194,10 @@ pub(super) fn render_toolkit(
     } else {
         include_str!("runtime/toolkit.js").to_owned()
     };
+    if writes_output {
+        operations.push('\n');
+        operations.push_str(include_str!("runtime/output.js"));
+    }
     crate::bounded_output::budgeted_format(format_args!(
         "// semaprax.wasm-text-toolkit.runtime.v1\nconst DESCRIPTOR={descriptor};\nconst EXPECTED_SHA256={};\nconst EXPECTED_BYTES={wasm_byte_length};\n{input}\n{operations}\n{arena}\n{facade}",
         quote_json(wasm_sha256)

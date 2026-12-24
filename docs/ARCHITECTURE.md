@@ -426,6 +426,13 @@ The [dependency review](../scripts/project_dependency_review/README.md)
 builds optional v2 impact paths from compiler-checked supplied subjects.
 Its external report can select neither package content nor an upgrade.
 
+The [installed language server](LANGUAGE-SERVER-V1.md) is `src/cli/lsp.rs`.
+`lsp/wire.rs` bounds the frames, `lsp/text.rs` converts UTF-16 positions and
+`file:` URIs, `lsp/project.rs` reads the listed sources of a project and
+`lsp/features.rs` answers requests from the documentation model.
+`src/editor_sites/reference.rs` resolves the name under a cursor from the
+syntax tree. The server has no write, process or network access.
+
 The [external stdio language server](../scripts/editor_lsp/README.md)
 owns private, versioned buffers. `session.py` treats URIs as
 opaque keys. `positions.py` maps negotiated positions to UTF-8 bytes.
@@ -577,6 +584,10 @@ preview to both source and candidate digests. It holds no write authority.
 single verification. The [Quick Fix provider](../editors/vscode/TECHNICAL.md#checked-quick-fix)
 independently reconstructs the candidate at byte and UTF-16 offsets before
 offering an editor-owned edit.
+`src/cli/editor_buffer/suggest/attach.rs` reuses those rules and offsets to
+attach one checked fix per diagnostic in `check <file> --json`. `src/cli/fix.rs`
+applies them through the formatter's staged writer after binding the source
+digest. See [Diagnostic Edits v1](DIAGNOSTIC-EDITS-V1.md).
 `src/editor_sites.rs` joins verified direct call identities to lexer spans for
 [standalone call sites](EDITOR-CALL-SITES-V1.md). Free-function rename requires
 semantic patch preflight. The independent method preview in
@@ -597,7 +608,10 @@ opt-in [contract trace](INTERPRETER-V1.md#optional-contract-trace) worker.
 [Failure locations](INTERPRETER-V1.md#locate-a-failed-contract) use that
 same evaluator. `src/interpreter/failure_site.rs` checks the failing frame
 against the observed status and converts the retained span to byte and
-UTF-16 positions. [Suite coverage](../scripts/verification_audit/SUITE.md)
+UTF-16 positions. `src/interpreter/failure_detail.rs` also keeps the innermost
+expression and operands of [other faults](INTERPRETER-V1.md#locate-a-run-time-fault);
+`src/cli_driver/source_execution/native_fault.rs` replays an effect-free
+native failure for them. [Suite coverage](../scripts/verification_audit/SUITE.md)
 counts complete, passing observations per root and computes the smallest
 subset preserving those counts up to the requested threshold.
 
@@ -685,7 +699,11 @@ the operator supplies `--run` and a fence declares its expected value.
 [Hierarchy](EDITOR-HIERARCHY-V1.md) in `src/cli/editor_buffer/hierarchy.rs`
 reads the checked static protocol facts and the admitted class declarations.
 The [optional lint](LINT-V1.md) in `src/cli_driver/lint.rs` visits source
-and resolved functions only after ordinary admission.
+and resolved functions only after ordinary admission. `lint/flow.rs` follows
+environment text with one bounded summary per function (`lint/flow/summary.rs`),
+field by field (`lint/flow/value.rs`). The operations it watches are tables in
+`lint/flow/rules.rs`. `lint/project.rs` runs the pass on every source of a Project
+through `src/project/checked_modules.rs`.
 `src/cli_driver/lint/repair.rs` binds proposed edits to source bytes and
 checks the shifted findings on the resulting module before preview.
 Its `repair/rename.rs` submodule resolves coordinated reads before rechecking
@@ -712,6 +730,10 @@ execute selected external programs and require separate scratch space.
 two checked locks and binds supplied subject bytes without editing projects.
 `src/interpreter/hosted_budget.rs` meters the [hosted command API](HOSTED-COMMAND-BUDGETS-V1.md)
 inside the reference interpreter. Its observations grant no capabilities.
+`src/filesystem_provider/allowlist.rs` holds the directory handles, the budgets
+and the refusal reason for file reads on that route.
+`src/interpreter/command_journal.rs` records or replays its charged operations.
+The CLI owns the recording file format.
 
 The [graph contract checker](../scripts/graph_review/VERIFY-CONTRACTS.md)
 selects bounded expansion or simultaneous induction over compiler graphs.
@@ -1892,6 +1914,28 @@ lack complete no-network isolation, including discovery, filesystem and broker
 paths; macOS/Windows isolation is unchanged. See the [doctor lifecycle
 contract](DOCTOR-PROBE-V1.md).
 
+### Related locations live outside the diagnostic
+
+`diagnostic/related.rs` keeps the [related locations](DIAGNOSTIC-WRITER-V1.md#related-locations)
+of a diagnostic in a process-wide table. `Diagnostic` holds only a four-byte key,
+in padding it already had. The workspace graph builder charges each fallible step
+for the inline size of its error and publishes the sum as `used_builder_bytes`.
+Each byte added to `Diagnostic` therefore changes the graph and the digest of
+every program, also of one without an error. An assertion beside the table keeps
+the size at 136 bytes on 64-bit targets. Do not add an inline field; keep rare
+data in a table like this one.
+
+One diagnostic owns one key. A clone gets its own key, and a drop removes the
+entry. Keys count up; after the last one they start again at 1 and pass over keys
+in use. Keys and table order never reach an output. Lists are cloned and dropped
+without the lock, and a poisoned lock is recovered. In a debug build the language
+server asserts after each publication that the table is empty, and the `mcp`
+command that a language tool call added no entry.
+
+`used_builder_bytes` also contains the size of the loop helper index
+(`loop_calls/byte_writer/module_index.rs`) once for every index that is built. An
+assertion keeps that type at 168 bytes; its finalizer count is a `u32` in padding.
+
 ### Canonical source
 
 `src/parser/lazy_run.rs` collects a contiguous run in a single precedence
@@ -2571,6 +2615,9 @@ shape; cache encoding retains its exact ordered type vector and renewal facts.
 lowering and lazy Boolean evaluation, keeping the aggregate orchestration
 module within its recorded size budget as additive operations are composed.
 
+`src/cleanup_plan/build/live_flags.rs` finds the live flags of the storages that
+leave a scope, without visiting the other live flags of the function.
+
 `src/cleanup_plan/build/while_condition.rs` derives optional condition child
 regions, settles them before both Boolean outcomes and checks entry-state
 preservation. String condition read classification remains in
@@ -2699,6 +2746,34 @@ Target Evidence reports the pinned wasmparser 0.264.0 validator. Validator
 version facts participate in report hashes and Evidence v2 replay; dependency
 updates require capsule regeneration without granting target execution or
 publication authority. See [Target Evidence v1](SEMANTIC-TARGET-EVIDENCE-V1.md).
+
+### Lookups in large programs
+
+Most phases visit every function and ask the same questions for each one: which
+function or type has this identity, and does any function use this feature. A
+phase that borrows a `ResolvedProgram` calls `program_scope::enter`. Until the
+guard is dropped, lookups by identity on that thread use sorted ordinals, and
+each question about the whole program is answered once.
+
+The guard holds the borrow, so the program cannot change while its index exists.
+A lookup uses the index only when the queried slice has the address and length
+of the entered one; a clone, a rebuilt program or a selection is searched
+itself. Only the innermost phase counts: entering any program hides the outer
+index until the inner guard is dropped. The answer is always the first match in
+program order, as in a linear search.
+
+An index is access data, not proof. Each validator and replay enters the program
+that it reads, so it never uses an index of the phase that it checks. Layout
+validators run once for each layout; `program_scope::check` gives them a second
+index that emission does not read. Programs with fewer than 64 functions,
+instances and types, and code outside a scope, use the linear search. Source
+resolution keeps the same kind of order for its own functions
+(`hir::source_cells`).
+
+New code that runs once for each function must not scan the program. Use
+`resolve_call_target`, `type_declaration` or `program_scope::fact`. The test
+`phases_do_not_search_the_program_for_every_function` counts lookup steps and
+allocations.
 
 ## Compiler and execution lanes
 
@@ -3146,7 +3221,11 @@ String-bearing ordinary and materialized generic functions before output
 creation because its runtime lacks those imports. `src/wasm/web_import_inventory.rs`
 owns the following legacy Web import-inventory admission: `build_web` emits the
 module in memory and refuses, with `SPX-W131` before output creation, any import
-the generated loader does not link on its selected branch. Raw emission and
+the generated loader does not link on its selected branch.
+`src/wasm/owned_vec_web.rs` adds the owned-payload Vec imports of
+`src/wasm/owned_vec_runtime.js` to the loader of a module that needs them.
+`src/wasm/live_entries.rs` raises the loader's limits on live text and collections for a program
+that `wasm/aggregate/owned_stack/live_entries` finds can hold more. Raw emission and
 successful String-free legacy packages whose imports the loader supplies stay
 unchanged. See [Standalone internal String Web
 package v1](WASM-INTERNAL-STRINGS-WEB-V1.md#local-validation-record) for selected
@@ -3494,9 +3573,14 @@ one-page tool discovery, and the closed tools listed in the MCP specification.
 An explicit edit-only initialization restricts both discovery and dispatch to
 brief status, brief edits and latest receipt reads for that session.
 Tool results preserve the complete inner service response as bounded text.
-`src/cli/service.rs` selects this facade only through the exact optional
-`--mcp` suffix after the startup Project. MCP tools cannot select or reopen host
-paths and add no authority. Frozen Project Agent Transport v5 and its distinct
+`src/cli/service.rs` selects this facade through the exact optional `--mcp`
+suffix after the startup Project, or through the `mcp` alias. The service tools
+cannot select or reopen host paths and add no authority. An embedding host can
+add tools through `SemanticServiceMcpHost`; `src/cli/mcp_tools.rs` uses it for
+help, `check_source`, `run_source`, `check_project` and `test_project`. The
+last two read only the startup Project again, through the authenticated loader.
+The `mcp` session starts without a Project and opens the workspace through the
+same loader on the first service tool call that can load it. Frozen Project Agent Transport v5 and its distinct
 MCP adapter are neither imported nor changed. See [Persistent Semantic
 Workspace Service MCP v1](PERSISTENT-SEMANTIC-SERVICE-MCP-V1.md).
 
@@ -3558,8 +3642,8 @@ admitted `SPX-S103` `assign_function_id` repair class. The current plan
 delegates held-source authentication, eligibility, and final drift checking to
 `src/repair.rs`, embeds its exact discovery report under a separate digest,
 and never calls repair instantiation or patch application. `src/cli/fix.rs`
-parses only the catalog and explicit-source `--plan` forms and prints exact
-core bytes. These modules own no source write, persistent-ID selection,
+parses the catalog and explicit-source `--plan` forms and prints exact
+core bytes. Its `--apply` form is the editor-rule route described above. The plan modules own no source write, persistent-ID selection,
 candidate, patch, ranking, process, transport, or publication authority. See
 [Installed Fix Plan v1](INSTALLED-FIX-PLAN-V1.md).
 

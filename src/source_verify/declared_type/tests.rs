@@ -153,7 +153,7 @@ fn type_argument_arity_and_element_admission_have_separate_codes() {
     // A correctly shaped instance with a non-copy argument is T223, which is a
     // different repair from an arity mistake.
     assert_eq!(
-        declared_type_codes(&named("Option", vec![Type::Usize]), &[]),
+        declared_type_codes(&named("Option", vec![Type::Never]), &[]),
         ["SPX-T223"]
     );
     assert_eq!(

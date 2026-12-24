@@ -49,7 +49,7 @@ the authority on what is covered.
 | --- | --- | --- | --- |
 | `examples/net_http_get.spx` | The six `net_*` operations composing a plain-TCP HTTP/1.1 `GET`: connect, piecewise `net_send`, `net_wait` readiness, `net_stream_stdout` into the bounded transcript, close. `main` returns `0` without touching the network; `fetch` executes only through the hosted network seam or the native network profile (no CLI command yet) | `semaprax run examples/net_http_get.spx` → `0` | [Bounded Language Network I/O v1](../docs/BOUNDED-LANGUAGE-NETWORK-IO-V1.md) |
 | `examples/http_app_routing.spx` | A typed route/handler dispatch profile over a closed `i64` route-code domain: bounded request-line and `Content-Length` header parsing, five routes (health, echo, not-found, method-not-allowed, malformed) exercised against five literal HTTP/1.1 request byte arrays standing in for a deterministic fixture transport, no sockets | `semaprax run examples/http_app_routing.spx` → `0` | [HTTP Application Routing v1](../docs/HTTP-APPLICATION-ROUTING-V1.md) |
-| `examples/effects.spx` | A module-level `permit` set with a function that declares `uses { clock.read }` | `semaprax run --native examples/effects.spx` → `42` | [RFC 0001](../docs/RFC-0001.md), [Capability Manifest v1](../docs/CAPABILITY-MANIFEST-V1.md) |
+| `examples/effects.spx` | A module-level `permit` set with a function that declares `uses { clock.read }` | `semaprax run --native examples/effects.spx` → exit status `42`, no output | [RFC 0001](../docs/RFC-0001.md), [Capability Manifest v1](../docs/CAPABILITY-MANIFEST-V1.md) |
 | `examples/classes.spx` | A class with a field and two methods, one of them returning a new instance | `semaprax run examples/classes.spx` → `42` | [Class Inheritance v1](../docs/CLASS-INHERITANCE-V1.md) |
 | `examples/inheritance.spx` | A three-level class hierarchy with method override, `super` dispatch and an upcast binding | `semaprax run --native examples/inheritance.spx` → `6` | [Class Inheritance v1](../docs/CLASS-INHERITANCE-V1.md) |
 | `examples/strings.spx` | String literals and structural string equality, nothing else | `semaprax run examples/strings.spx` → `1` | [RFC 0001](../docs/RFC-0001.md) |
@@ -58,11 +58,10 @@ the authority on what is covered.
 | `examples/iterator-operations.spx` | `map`/`filter`/`fold` over `Iter<T>` with owned `for` loops and scalar closures | `semaprax run examples/iterator-operations.spx` → `1` | [Owning Iterators v1](../docs/OWNING-ITERATORS-V1.md), [Generic Iterator Operations v1](../docs/GENERIC-ITERATOR-OPERATIONS-V1.md) |
 | `examples/lazy-iterator-adapters.spx` | Bounded lazy fused `map`/`filter`/`fold` adapters over `Iter<T>` (`first_if`, `map_filter`, `filter_fold`, `map_fold`) with owned `for` loops and `IterStep` dispatch | `semaprax run examples/lazy-iterator-adapters.spx` → `1` | [Owning Iterators v1](../docs/OWNING-ITERATORS-V1.md), [Bounded Lazy Iterator Adapters v1](../docs/BOUNDED-LAZY-ITERATOR-ADAPTERS-V1.md) |
 
-`examples/effects.spx` is a useful reminder that a report generator can refuse
-a program that checks: `semaprax capability-manifest examples/effects.spx`
-reports `error[SPX-K202]` because `clock.read` is outside that report's
-bounded capability vocabulary. Use `examples/ownership.spx` for a manifest that
-does emit.
+`semaprax capability-manifest examples/effects.spx` lists `clock.read` with its
+[status on each target](../docs/CAPABILITY-MANIFEST-V1.md#language-effects-and-targets).
+A program that checks can still get no manifest: an effect with a name of its
+own, such as `audit.write`, is refused with `SPX-K202`.
 
 ## Scalar types
 

@@ -513,6 +513,8 @@ fn retained_call_reports_contract_failure_and_fuel_exhaustion() {
     );
     let detail = failed
         .failure
+        .as_ref()
+        .and_then(|detail| detail.contract())
         .expect("a contract failure records its frame");
     assert_eq!(detail.function_id, "stage.checked");
     assert_eq!(detail.phase_text(), "requires");

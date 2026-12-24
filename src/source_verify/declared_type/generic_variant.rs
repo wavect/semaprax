@@ -118,10 +118,8 @@ pub(in crate::source_verify) fn body(
             ExprKind::Block { statements, tail } => {
                 pending.push(tail);
                 for statement in statements {
-                    match statement {
-                        crate::ast::Statement::Let { value, .. } => pending.push(value),
-                        _ => return false,
-                    }
+                    pending
+                        .extend((0..statement.child_count()).filter_map(|at| statement.child(at)));
                 }
             }
             _ => return false,
@@ -215,4 +213,153 @@ pub(in crate::source_verify) fn match_result(
                 && ownership == ParamMode::Own
                 && types.is_flat_owned_byte_variant(ty)
                 && !matches!(ty,Type::Named{name,..} if matches!(name.as_str(),"Option"|"Result"))))
+}
+
+// Expression shapes that the body of a generic function may use.
+
+/// Shapes that only some generic functions may use.
+#[derive(Clone, Copy, Default)]
+struct Admits {
+    composition: bool,
+    closures: bool,
+}
+
+/// Contract clauses use this set.
+pub(in crate::source_verify) fn generic_function_expression_is_direct_scalar(
+    expression: &Expr,
+) -> bool {
+    refused(expression, Admits::default()).is_none()
+}
+
+#[cfg(test)]
+pub(in crate::source_verify) fn generic_function_expression_is_owned_record_composition(
+    function: &Function,
+    types: &TypeTable<'_>,
+    expression: &Expr,
+) -> bool {
+    super::generic_composition::is_admitted(function, types, expression)
+}
+
+#[cfg(test)]
+pub(in crate::source_verify) fn generic_collection_expression_is_admitted(
+    expression: &Expr,
+) -> bool {
+    generic_function_expression_is_admitted(expression, false, true)
+}
+
+#[cfg(test)]
+pub(in crate::source_verify) fn generic_function_expression_is_admitted(
+    expression: &Expr,
+    composition: bool,
+    closures: bool,
+) -> bool {
+    let admits = Admits {
+        composition,
+        closures,
+    };
+    refused(expression, admits).is_none()
+}
+
+/// The first expression of the body that no generic function of this kind may
+/// use. Everything else is decided by checking each admitted type argument.
+pub(in crate::source_verify) fn generic_function_refused_expression<'a>(
+    function: &'a Function,
+    types: &TypeTable<'_>,
+) -> Option<&'a Expr> {
+    refused(
+        &function.body,
+        Admits {
+            composition: super::generic_function_has_owned_record_composition(function, types),
+            closures: super::generic_collection::profile(function),
+        },
+    )
+}
+
+fn refused(expression: &Expr, admits: Admits) -> Option<&Expr> {
+    let mut pending = vec![expression];
+    while let Some(expression) = pending.pop() {
+        match &expression.kind {
+            ExprKind::LexicalExit { .. } => return Some(expression),
+            ExprKind::Closure { body, .. } => {
+                if !admits.closures {
+                    return Some(expression);
+                }
+                pending.push(body);
+            }
+            ExprKind::Int(_)
+            | ExprKind::Int32(_)
+            | ExprKind::Char(_)
+            | ExprKind::Uint8(_)
+            | ExprKind::Usize(_)
+            | ExprKind::Float32(_)
+            | ExprKind::Float64(_)
+            | ExprKind::Bool(_)
+            | ExprKind::String(_)
+            | ExprKind::BorrowedUtf8Literal(_)
+            | ExprKind::Var(_) => {}
+            ExprKind::ArrayU8(_) | ExprKind::RepeatArrayU8 { .. } => return Some(expression),
+            ExprKind::Call { args, .. } => pending.extend(args.iter().rev()),
+            ExprKind::VecConstructor { value, .. } | ExprKind::Unary { value, .. } => {
+                pending.push(value)
+            }
+            ExprKind::Binary { left, right, .. } => {
+                pending.push(right);
+                pending.push(left);
+            }
+            ExprKind::Block { statements, tail } => {
+                pending.push(tail);
+                for statement in statements.iter().rev() {
+                    for index in (0..statement.child_count()).rev() {
+                        if let Some(child) = statement.child(index) {
+                            pending.push(child);
+                        }
+                    }
+                }
+            }
+            ExprKind::If {
+                condition,
+                then_branch,
+                else_branch,
+            } => {
+                pending.push(else_branch);
+                pending.push(then_branch);
+                pending.push(condition);
+            }
+            ExprKind::ConstructRecord { fields, .. } => {
+                if !admits.composition {
+                    return Some(expression);
+                }
+                pending.extend(fields.iter().rev().map(|field| &field.value));
+            }
+            ExprKind::UpdateRecord { base, fields } => {
+                if !admits.composition {
+                    return Some(expression);
+                }
+                pending.extend(fields.iter().rev().map(|field| &field.value));
+                pending.push(base);
+            }
+            ExprKind::Project { base, .. } if admits.composition => pending.push(base),
+            ExprKind::Match {
+                scrutinee, arms, ..
+            } => {
+                if !admits.composition {
+                    return Some(expression);
+                }
+                for arm in arms.iter().rev() {
+                    pending.push(&arm.value);
+                    if let Some(guard) = &arm.guard {
+                        pending.push(guard);
+                    }
+                }
+                pending.push(scrutinee);
+            }
+            ExprKind::ConstructVariant { .. }
+            | ExprKind::Project { .. }
+            | ExprKind::Try { .. }
+            | ExprKind::Yield { .. }
+            | ExprKind::MethodCall { .. }
+            | ExprKind::SuperMethod { .. } => return Some(expression),
+        }
+    }
+    None
 }

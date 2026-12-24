@@ -49,6 +49,9 @@ impl Parser {
     /// message, and span the lexer reported before the magnitude became its
     /// own token; everything else stays the ordinary `SPX-P201`.
     pub(super) fn prefix_atom_rejection(&self, token: &Token) -> Diagnostic {
+        if let Some(diagnostic) = self.reference_refusal(token) {
+            return diagnostic;
+        }
         match token.kind {
             TokenKind::IntMinMagnitude | TokenKind::Int32MinMagnitude => {
                 out_of_range(token, &self.path)

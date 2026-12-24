@@ -1,0 +1,13 @@
+@id("v011.sum_list")
+fn sum_list(values: borrow Vec<int>) -> int
+    requires !values.is_empty()
+{
+    let mut total = 0;
+    for x in values { total += x; }
+    total
+}
+
+fn main() -> int {
+    let values = [1, 2, 3, 4, 5];
+    sum_list(values)
+}

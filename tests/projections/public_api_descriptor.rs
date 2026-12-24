@@ -592,6 +592,7 @@ fn project_v8_is_activated_only_by_manifest_and_profile_admission() {
         include_str!("../../src/project/manifest/format.rs"),
         include_str!("../../src/project/manifest/stream.rs"),
         include_str!("../../src/project/manifest/tables.rs"),
+        include_str!("../../src/project/manifest/tables/policy.rs"),
         include_str!("../../src/project/manifest/tables/profiles.rs"),
         include_str!("../../src/project/manifest/validation.rs")
     );
@@ -656,11 +657,13 @@ fn project_v8_is_activated_only_by_manifest_and_profile_admission() {
         include_str!("../../src/wasm/string_ops_v2_use.rs"),
         include_str!("../../src/wasm/browser_runtime.js"),
         include_str!("../../src/wasm/arithmetic.rs"),
+        include_str!("../../src/wasm/checked_i64.rs"),
         include_str!("../../src/wasm/numeric_conversions.rs"),
         include_str!("../../src/wasm/function_value.rs"),
         include_str!("../../src/wasm/box_ops.rs"),
         include_str!("../../src/wasm/filesystem_ops.rs"),
         include_str!("../../src/wasm/filesystem_v2.rs"),
+        include_str!("../../src/wasm/declared_io.rs"),
         include_str!("../../src/wasm/environment_io.rs"),
         include_str!("../../src/wasm/environment_text.rs"),
         include_str!("../../src/wasm/process_io.rs"),
@@ -680,7 +683,10 @@ fn project_v8_is_activated_only_by_manifest_and_profile_admission() {
         include_str!("../../src/wasm/web_import_inventory.rs"),
         include_str!("../../src/wasm/output_parent.rs"),
         include_str!("../../src/wasm/legacy_web_output.rs"),
-        include_str!("../../src/wasm/partition_package.rs")
+        include_str!("../../src/wasm/live_entries.rs"),
+        include_str!("../../src/wasm/owned_vec_web.rs"),
+        include_str!("../../src/wasm/partition_package.rs"),
+        include_str!("../../src/wasm/printing_web.rs")
     );
 
     assert!(manifest.contains(PUBLIC_OWNED_DATA_PROJECT_SCHEMA));

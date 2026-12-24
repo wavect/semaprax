@@ -53,11 +53,15 @@ mod owned_try;
 mod post_transitions;
 mod process_io;
 mod provider_lowering;
+mod range_activation;
+pub(super) mod read_windows;
 mod static_text_profile;
 mod string_replacement;
 pub(super) use static_text_profile::{
     emit_partition, emit_scalar_exports_with_static_text, emit_with_static_text,
 };
+mod text_memory;
+pub(super) mod text_output;
 pub(super) mod text_toolkit;
 pub(super) use provider_lowering::{
     lower_public_generic_provider_closure, PUBLIC_GENERIC_PROVIDER_SOURCE_INDEX_MIN,
@@ -69,6 +73,7 @@ pub(crate) fn owned_arena_capacity(
     let layouts = VariantLayoutCache::build(program, crate::variant_layout::VariantTarget::Wasm32)?;
     owned_stack::arena_capacity(program, &layouts, roots)
 }
+pub(super) use owned_stack::live_entry_bounds;
 mod numeric_conversions;
 
 use super::{
@@ -90,11 +95,13 @@ use crate::variant_layout::{VariantLayout, VariantLayoutCache, VariantTarget};
 mod box_ops;
 mod row_loan;
 mod scalar_shape;
+mod self_tail;
 pub(super) mod string_runtime;
 mod string_slot;
 mod variant_equality;
 mod vec_copy_record;
 mod vec_field;
+mod vec_imports;
 mod vec_owned_leaf;
 mod vec_owned_payload;
 mod vec_record_payload;
@@ -195,6 +202,7 @@ pub(super) const STATUS_BYTE_BUFFER_INDEX_OUT_OF_BOUNDS: i32 = 16;
 pub(super) const STATUS_BYTE_BUFFER_CAPACITY_EXCEEDED: i32 = 35;
 pub(super) const STATUS_BOX_ALLOCATION_FAILURE: i32 = 17;
 pub(super) const STATUS_STRING_FORMAT_FAILURE: i32 = 34;
+pub(super) const STATUS_TEXT_LIMIT: i32 = 36;
 pub(super) const STATUS_LIST_LENGTH_LIMIT: i32 = 19;
 pub(super) const STATUS_LIST_MEMORY_LIMIT: i32 = 20;
 pub(super) const STATUS_INTERNAL_INVALID_TAG: i32 = -1;
@@ -300,6 +308,7 @@ struct FunctionPlan {
     literal_format_scratch: HashMap<ExpressionId, [u32; 3]>,
     literal_format_args: HashMap<ExpressionId, Vec<Option<u32>>>,
     range_scratch: Option<RangeScratch>,
+    range_reentry: Option<range_activation::Parameters>,
     copy_record_scratch: Option<[u32; 14]>,
     owned_leaf_scratch: HashMap<ExpressionId, u32>,
     row_loans: row_loan::Plan,
@@ -583,6 +592,7 @@ impl FunctionPlan {
             literal_format_scratch: HashMap::new(),
             literal_format_args: HashMap::new(),
             range_scratch,
+            range_reentry: None,
             copy_record_scratch,
             owned_leaf_scratch: HashMap::new(),
             row_loans: row_loan::Plan::default(),
@@ -629,6 +639,7 @@ impl FunctionPlan {
             )?;
         }
         plan.collect_row_loans(program, function, &mut frame)?;
+        plan.plan_range_reentry(program, function, &mut frame)?;
         plan.frame_size = frame.finish()?;
         Ok(plan)
     }
@@ -839,9 +850,7 @@ fn is_record(program: &ResolvedProgram, ty: &ResolvedType) -> Result<bool, Diagn
         return Ok(false);
     };
     let item = program
-        .types
-        .iter()
-        .find(|item| item.id == *declaration)
+        .type_declaration(declaration)
         .ok_or_else(|| error(format!("unknown aggregate type `{declaration}`")))?;
     if !matches!(
         item.kind,
@@ -874,9 +883,7 @@ fn is_variant(program: &ResolvedProgram, ty: &ResolvedType) -> Result<bool, Diag
         return Ok(false);
     };
     let item = program
-        .types
-        .iter()
-        .find(|item| item.id == *declaration)
+        .type_declaration(declaration)
         .ok_or_else(|| error(format!("unknown aggregate type `{declaration}`")))?;
     if !matches!(item.kind, ResolvedTypeDeclarationKind::Variant { .. }) {
         return Ok(false);
@@ -884,11 +891,9 @@ fn is_variant(program: &ResolvedProgram, ty: &ResolvedType) -> Result<bool, Diag
     if arguments.len() != item.type_parameters.len()
         || (!crate::hir::admitted_owned_byte_prelude_instance(declaration, arguments)
             && !crate::hir::is_admitted_concrete_owned_byte_variant(&program.declarations, ty)
-            && arguments.iter().any(|argument| {
-                !matches!(argument, ResolvedType::I64 | ResolvedType::Bool)
-                    && !(declaration.as_str() == crate::prelude::OPTION_ID
-                        && matches!(argument, ResolvedType::U8 | ResolvedType::Usize))
-            }))
+            && arguments
+                .iter()
+                .any(|argument| !crate::hir::variant_argument(declaration, argument)))
     {
         return Err(error(format!(
             "Wasm variant representation requires admitted exact concrete arguments for `{}`",
@@ -1290,6 +1295,7 @@ fn emit_byte_exports_profile(
             .iter()
             .map(|body| (body, FunctionExecutionId::Monomorphic(body.id.clone()))),
     );
+    let declared = command_io.and_then(|plan| plan.declared.as_ref());
     let static_utf8 = crate::hir::validate_with_static_text(program)?;
     if static_utf8 && (!plans.is_empty() || !owned_plans.is_empty()) {
         return Err(Diagnostic::io(
@@ -1354,6 +1360,9 @@ fn emit_byte_exports_profile(
         command_io.is_some_and(super::command_io::CommandPlan::is_environment_command);
     let process_io = command_io.is_some_and(super::command_io::CommandPlan::is_process_command);
     target_gates::reject_unsupported_profiles(program)?;
+    if command_io.is_none() {
+        target_gates::reject_host_commands(program)?;
+    }
     let variant_layouts = VariantLayoutCache::build(program, VariantTarget::Wasm32)?;
     let record_layouts = AggregateLayoutCache::build(program, AggregateTarget::Wasm32)?;
     for record_layout in record_layouts.layouts() {
@@ -1363,6 +1372,8 @@ fn emit_byte_exports_profile(
     let command_limits = command_io.and_then(|plan| plan.budget.as_ref());
     let public_global_count = if let Some(budget) = command_limits {
         command_budget::global_count(budget)
+    } else if declared.is_some() {
+        super::declared_io::PUBLIC_GLOBALS
     } else if process_io {
         20_u32
     } else if environment_io {
@@ -1442,6 +1453,10 @@ fn emit_byte_exports_profile(
     let map_types = map_collections::import_types(program, &mut types, &mut type_indexes);
     let byte_set_types =
         owned_buffer::import_types(uses_owned_buffer, &mut types, &mut type_indexes);
+    // Only a test runs a command module with these values.
+    let owners = declared
+        .map(|_| vec_imports::OwnerImports::select(program, &mut types, &mut type_indexes))
+        .unwrap_or_default();
     let text_helper_type = uses_str_ops.then(|| {
         intern_type(
             Signature {
@@ -1606,15 +1621,24 @@ fn emit_byte_exports_profile(
     } else {
         0
     };
+    // A declared test has its own functions in place of the command imports,
+    // after all other imports.
+    let texts = declared
+        .and_then(|_| string_runtime::Imports::select(program, &mut types, &mut type_indexes));
+    let text_count = texts.as_ref().map_or(0, string_runtime::Imports::count);
+    let local_count = declared.map_or(0, |_| command_import_count);
     let import_count = SCALAR_IMPORT_COUNT
         + BYTE_IMPORT_COUNT
         + command_import_count
+        + text_count
         + u32::from(owned_utf8_validate.is_some())
         + if uses_owned_buffer {
             OWNED_BUFFER_IMPORT_COUNT
         } else {
             0
         }
+        + owners.count()
+        + owners.leaf_count()
         + map_count;
     let mut function_indexes = executable_functions
         .iter()
@@ -1635,7 +1659,7 @@ fn emit_byte_exports_profile(
     }
 
     if uses_owned_buffer {
-        let base = SCALAR_IMPORT_COUNT + BYTE_IMPORT_COUNT + command_import_count;
+        let base = SCALAR_IMPORT_COUNT + BYTE_IMPORT_COUNT + command_import_count - local_count;
         for (op, index) in [
             (ByteOp::Zeroed, base),
             (ByteOp::Set, base + 1),
@@ -1650,8 +1674,16 @@ fn emit_byte_exports_profile(
         }
     }
     if map_count != 0 {
-        map_collections::insert_indexes(&mut function_indexes, import_count - map_count);
+        map_collections::insert_indexes(
+            &mut function_indexes,
+            import_count - local_count - text_count - map_count,
+        );
     }
+    let first_local = import_count - local_count;
+    let _declared = declared.map(|_| super::declared_io::activate(first_local));
+    let text_reader = texts
+        .as_ref()
+        .and_then(|texts| texts.insert(&mut function_indexes, first_local));
     let mut module = b"\0asm\x01\0\0\0".to_vec();
     let mut type_section = Vec::new();
     write_u32(&mut type_section, types.len() as u32);
@@ -1663,7 +1695,7 @@ fn emit_byte_exports_profile(
     section(&mut module, 1, type_section);
 
     let mut imports = Vec::new();
-    write_u32(&mut imports, import_count);
+    write_u32(&mut imports, first_local);
     for name in ["spx_add", "spx_sub", "spx_mul", "spx_div", "spx_rem"] {
         function_import(&mut imports, "env", name, binary_checked);
     }
@@ -1673,7 +1705,18 @@ fn emit_byte_exports_profile(
     function_import(&mut imports, "env", "spx_bytes_get", byte_get);
     function_import(&mut imports, "env", "spx_bytes_drop", byte_drop);
     function_import(&mut imports, "env", "spx_bytes_as_slice", byte_unary);
-    if let Some((args_len, arg_utf8, stdin_read, owned_validate)) = command_import_types {
+    let local_types = declared.and_then(|_| {
+        Some(super::declared_io::types(
+            command_import_types?,
+            environment_import_types?,
+            filesystem_import_types?,
+            filesystem_versions.v2()?,
+        ))
+    });
+    let imported = local_types.is_none();
+    if let Some((args_len, arg_utf8, stdin_read, owned_validate)) =
+        command_import_types.filter(|_| imported)
+    {
         function_import(&mut imports, "env", "spx_command_args_len_v1", args_len);
         function_import(&mut imports, "env", "spx_command_arg_utf8_v1", arg_utf8);
         function_import(&mut imports, "env", "spx_command_stdin_read_v1", stdin_read);
@@ -1683,6 +1726,11 @@ fn emit_byte_exports_profile(
             "spx_command_owned_bytes_validate_v1",
             owned_validate,
         );
+        if command_io.is_some_and(|plan| plan.clock) {
+            // The same `() -> i64` signature as the argument count.
+            let name = super::command_io::CLOCK_IMPORT_NAME;
+            function_import(&mut imports, "env", name, args_len);
+        }
     }
     if let Some(types) = &network_import_types {
         super::network_io::emit_imports(&mut imports, types);
@@ -1690,11 +1738,13 @@ fn emit_byte_exports_profile(
     if let Some(types) = &http_import_types {
         super::http_io::emit_imports(&mut imports, types);
     }
-    if let Some(types) = &filesystem_import_types {
+    if let Some(types) = filesystem_import_types.as_ref().filter(|_| imported) {
         super::filesystem_ops::emit_imports(&mut imports, types);
     }
-    filesystem_versions.emit(&mut imports);
-    if let Some(types) = &environment_import_types {
+    if imported {
+        filesystem_versions.emit(&mut imports);
+    }
+    if let Some(types) = environment_import_types.as_ref().filter(|_| imported) {
         super::environment_io::emit_imports(&mut imports, types);
     }
     if let Some(types) = &process_import_types {
@@ -1703,11 +1753,16 @@ fn emit_byte_exports_profile(
     if uses_owned_buffer {
         owned_buffer::emit_imports(&mut imports, byte_unary, &byte_set_types);
     }
+    owners.emit(program, &mut imports);
+    owners.emit_leaves(&mut imports);
     if let Some(ty) = owned_utf8_validate {
         function_import(&mut imports, "env", "spx_owned_utf8_validate_v1", ty);
     }
     if let Some(types) = map_types {
         map_collections::emit_imports(&mut imports, types);
+    }
+    if let Some(texts) = &texts {
+        texts.emit(&mut imports);
     }
     section(&mut module, 2, imports);
 
@@ -1716,8 +1771,12 @@ fn emit_byte_exports_profile(
         u32::try_from(function_types.len() + wrapper_types.len() + adapter_types.len())
             .map_err(|_| error("too many Public Useful Data functions"))?
             .checked_add(text_helper_count + environment_utf8_count + environment_text_count)
+            .and_then(|count| count.checked_add(local_count))
             .ok_or_else(|| error("too many Public Useful Data functions"))?;
     write_u32(&mut functions, function_count);
+    for type_index in local_types.iter().flatten() {
+        write_u32(&mut functions, *type_index);
+    }
     if let Some(text_helper_type) = text_helper_type {
         write_u32(&mut functions, text_helper_type);
         write_u32(&mut functions, text_helper_type);
@@ -1761,8 +1820,16 @@ fn emit_byte_exports_profile(
         } else {
             super::data_exports::FIXED_MEMORY_PAGES
         };
-    let memory_pages = base_memory_pages;
-    memory.extend([0x01, memory_pages, memory_pages]);
+    let memory_pages = declared.map_or(base_memory_pages, super::declared_io::Image::pages);
+    // The list heap of a test follows its other memory and grows.
+    let list_heap = declared
+        .filter(|_| crate::list_ops::resolved_program_uses_list(program))
+        .map(super::declared_io::Image::end);
+    if list_heap.is_some() {
+        memory.extend([0x00, memory_pages]);
+    } else {
+        memory.extend([0x01, memory_pages, memory_pages]);
+    }
     section(&mut module, 5, memory);
 
     // Global 0 is the private shadow-stack top. The public globals follow in
@@ -1780,6 +1847,7 @@ fn emit_byte_exports_profile(
             )
             .and_then(|count| count.checked_add(semantic_work::global_count()))
             .and_then(|count| count.checked_add(call_admission::GLOBAL_COUNT))
+            .and_then(|count| count.checked_add(u32::from(list_heap.is_some())))
             .ok_or_else(|| error("byte-range global count overflows u32"))?,
     );
     globals.extend([I32, 0x01, 0x41]);
@@ -1813,7 +1881,9 @@ fn emit_byte_exports_profile(
         if process_io {
             super::process_io::append_globals(&mut globals);
         }
-        if filesystem_ops {
+        if declared.is_some() {
+            super::declared_io::append_file_globals(&mut globals);
+        } else if filesystem_ops {
             super::filesystem_ops::append_globals(&mut globals);
         }
     }
@@ -1828,13 +1898,15 @@ fn emit_byte_exports_profile(
     call_admission::append_globals(&mut globals);
     let call_admission_base = global_base + semantic_work::global_count();
     let _call_admission = call_admission::activate(call_admission_base)?;
+    let list_heap_global =
+        list_ops::append_heap_global(&mut globals, list_heap, call_admission_base);
     section(&mut module, 6, globals);
     let mut exports = Vec::new();
     write_u32(
         &mut exports,
         (if command_limits.is_some() {
             13_u32
-        } else if process_io {
+        } else if process_io || declared.is_some() {
             14_u32
         } else if environment_io {
             13_u32
@@ -1879,8 +1951,11 @@ fn emit_byte_exports_profile(
         line_command_io,
         network_io,
         http_io,
-        filesystem_ops,
+        filesystem_ops && imported,
     );
+    if declared.is_some() {
+        super::declared_io::append_exports(&mut exports);
+    }
     if environment_io {
         super::line_command_io::append_export(&mut exports);
         super::environment_io::append_export(&mut exports);
@@ -1962,8 +2037,16 @@ fn emit_byte_exports_profile(
     )
     .map_err(|_| error("too many Public Useful Data bodies"))?
     .checked_add(text_helper_count + environment_utf8_count + environment_text_count)
+    .and_then(|count| count.checked_add(local_count))
     .ok_or_else(|| error("too many Public Useful Data bodies"))?;
     write_u32(&mut code, body_count);
+    for body in declared
+        .iter()
+        .flat_map(|image| super::declared_io::functions(image, first_local, text_reader))
+    {
+        write_u32(&mut code, body.len() as u32);
+        code.extend(body);
+    }
     if uses_str_ops {
         let mut starts_with = Vec::new();
         super::text_exports::emit_starts_with_body(&mut starts_with);
@@ -2001,7 +2084,7 @@ fn emit_byte_exports_profile(
             range_bindings.as_ref(),
             has_owned_utf8.then_some(&mut owned_utf8_literals),
             environment_utf8_index,
-            None,
+            list_heap_global,
             false,
             None,
             command_limits,
@@ -2058,13 +2141,23 @@ fn emit_byte_exports_profile(
             .get(&FunctionExecutionId::Monomorphic(plan.function_id.clone()))
             .copied()
             .ok_or_else(|| error("selected Language Command target is not indexed"))?;
-        let body = super::command_io::emit_wrapper_body(target, plan);
+        let body = if declared.is_some() {
+            let mut reset = Vec::new();
+            list_ops::emit_heap_reset(&mut reset, list_heap_global, list_heap.unwrap_or(0));
+            super::declared_io::wrapper(target, &reset)
+        } else {
+            super::command_io::emit_wrapper_body(target, plan)
+        };
         write_u32(&mut code, body.len() as u32);
         code.extend(body);
     }
     closure::append_adapters(program, &mut code, &function_value_plan, &function_indexes)?;
     section(&mut module, 10, code);
-    if has_owned_utf8 {
+    if let Some(image) = declared {
+        let literals =
+            has_owned_utf8.then(|| (owned_utf8_literals.base(), &owned_utf8_literals.bytes[..]));
+        section(&mut module, 11, image.data(literals));
+    } else if has_owned_utf8 {
         let mut data = Vec::new();
         write_u32(&mut data, 1);
         data.push(0x00);
@@ -2090,37 +2183,32 @@ fn emit_profile(
     test_exports: bool,
     host_output: bool,
 ) -> Result<Vec<u8>, Diagnostic> {
-    emit_profile_with_scalar_exports(program, test_exports, host_output, &[], None)
+    emit_profile_with_scalar_exports(program, test_exports, host_output, false, &[], None)
 }
 
 fn emit_profile_with_scalar_exports(
     program: &ResolvedProgram,
     test_exports: bool,
     host_output: bool,
+    web_output: bool,
     scalar_exports: &[super::scalar_exports::ScalarExportPlan],
     checked_static_utf8: Option<bool>,
 ) -> Result<Vec<u8>, Diagnostic> {
+    let _scope = crate::program_scope::enter(program);
     string_runtime::refuse_unimplemented_collections(program)?;
     let uses_string_runtime = string_runtime::program_uses_runtime(program);
     let text_helper_count = u32::from(program_uses_str_ops(program)) * 2;
     let uses_record_iterator = crate::iterator_ops::resolved_program_uses_record_iterator(program);
     let uses_maps = map_collections::uses(program);
     let uses_byte_data = super::program_uses_byte_data(program)
-        || super::program_uses_strings(program)
+        || super::aggregate_uses_strings(program)
         || uses_record_iterator
         || uses_maps
         || super::vec_ops::program_uses_owned_leaf_vec(program);
     let uses_owned_buffer = program_uses_owned_buffer(program);
-    let uses_vec = super::program_uses_vec(program);
-    let uses_extended_vec = super::vec_ops::program_uses_extended_vec(program);
-    let uses_vec_sort = crate::vec_ops::resolved_program_uses_sort(program);
-    let uses_vec_record = super::vec_ops::program_uses_record_vec(program);
-    let uses_owned_leaf_vec = super::vec_ops::program_uses_owned_leaf_vec(program)
-        || vec_owned_leaf::binds_record_keys(program);
-    let uses_owned_iterator = crate::iterator_ops::resolved_program_uses_owned_iterator(program);
-    let uses_box = super::program_uses_box(program);
     let uses_list = crate::list_ops::resolved_program_uses_list(program);
     target_gates::reject_unsupported_profiles(program)?;
+    target_gates::reject_host_commands(program)?;
     let variant_layouts = VariantLayoutCache::build(program, VariantTarget::Wasm32)?;
     let record_layouts = AggregateLayoutCache::build(program, AggregateTarget::Wasm32)?;
     for record_layout in record_layouts.layouts() {
@@ -2229,114 +2317,10 @@ fn emit_profile_with_scalar_exports(
     });
     let byte_set_types =
         owned_buffer::import_types(uses_owned_buffer, &mut types, &mut type_indexes);
-    let vec_alloc = uses_vec.then(|| {
-        intern_type(
-            Signature {
-                params: vec![I32, I64],
-                results: vec![I64],
-            },
-            &mut types,
-            &mut type_indexes,
-        )
-    });
-    let vec_push = uses_vec.then(|| {
-        intern_type(
-            Signature {
-                params: vec![I64, I32, I64],
-                results: vec![I64],
-            },
-            &mut types,
-            &mut type_indexes,
-        )
-    });
-    let vec_read = uses_vec.then(|| {
-        intern_type(
-            Signature {
-                params: vec![I64, I32],
-                results: vec![I64],
-            },
-            &mut types,
-            &mut type_indexes,
-        )
-    });
-    let vec_get = uses_vec.then(|| {
-        intern_type(
-            Signature {
-                params: vec![I64, I32, I64],
-                results: vec![I64],
-            },
-            &mut types,
-            &mut type_indexes,
-        )
-    });
-    let vec_drop = uses_vec.then(|| {
-        intern_type(
-            Signature {
-                params: vec![I64],
-                results: Vec::new(),
-            },
-            &mut types,
-            &mut type_indexes,
-        )
-    });
-    let vec_record_push = uses_vec_record.then(|| {
-        intern_type(
-            Signature {
-                params: vec![I64, I32, I64, I64, I64],
-                results: vec![I64],
-            },
-            &mut types,
-            &mut type_indexes,
-        )
-    });
-    let vec_set = uses_extended_vec.then(|| {
-        intern_type(
-            Signature {
-                params: vec![I64, I32, I64, I64],
-                results: vec![I64],
-            },
-            &mut types,
-            &mut type_indexes,
-        )
-    });
-    let owned_leaf_types =
-        vec_owned_leaf::import_types(program, uses_owned_leaf_vec, &mut types, &mut type_indexes);
-    let (iter_into, iter_next, iter_drop, record_iter_next) = iterator_ops::intern_import_types(
-        uses_owned_iterator,
-        uses_record_iterator,
-        &mut types,
-        &mut type_indexes,
-    );
-    let box_new = uses_box.then(|| {
-        intern_type(
-            Signature {
-                params: vec![I32, I64],
-                results: vec![I64],
-            },
-            &mut types,
-            &mut type_indexes,
-        )
-    });
-    let box_read = uses_box.then(|| {
-        intern_type(
-            Signature {
-                params: vec![I64, I32],
-                results: vec![I64],
-            },
-            &mut types,
-            &mut type_indexes,
-        )
-    });
-    let box_drop = uses_box.then(|| {
-        intern_type(
-            Signature {
-                params: vec![I64],
-                results: Vec::new(),
-            },
-            &mut types,
-            &mut type_indexes,
-        )
-    });
+    let owners = vec_imports::OwnerImports::select(program, &mut types, &mut type_indexes);
+
+    let text_memory =
+        text_memory::TextMemory::select(program, host_output, &mut types, &mut type_indexes);
 
     let function_value_plan = function_value::table_plan(program)?;
     let mut executable_functions = executable_functions(program);
@@ -2405,9 +2389,8 @@ fn emit_profile_with_scalar_exports(
     } else {
         0
     };
-    let owned_leaf_import_count = owned_leaf_types
-        .as_ref()
-        .map_or(0, vec_owned_leaf::Imports::count);
+    let owned_leaf_import_count = owners.leaf_count();
+    let output_type = web_output.then(|| text_output::import_type(&mut types, &mut type_indexes));
     let map_count = if uses_maps {
         map_collections::IMPORT_COUNT
     } else {
@@ -2439,46 +2422,32 @@ fn emit_profile_with_scalar_exports(
                     } else {
                         0
                     }
-                    + if uses_vec { VEC_IMPORT_COUNT } else { 0 }
-                    + if uses_extended_vec {
-                        EXTENDED_VEC_IMPORT_COUNT
-                    } else {
-                        0
-                    }
-                    + if uses_vec_record {
-                        RECORD_VEC_IMPORT_COUNT
-                    } else {
-                        0
-                    }
-                    + u32::from(uses_vec_sort)
-                    + if uses_owned_iterator {
-                        OWNED_ITER_IMPORT_COUNT
-                    } else {
-                        0
-                    }
-                    + iterator_ops::record_import_count(uses_record_iterator)
-                    + if uses_box { BOX_IMPORT_COUNT } else { 0 }
+                    + owners.count()
                     + string_import_count
                     + map_count
                     + owned_leaf_import_count
+                    + u32::from(web_output)
                     + u32::from(partition_type.is_some())
                     + text_helper_count
                     + u32::try_from(index).unwrap_or(u32::MAX),
             )
         })
         .collect::<HashMap<_, _>>();
-    let partition_index = partition_type.map(|_| {
-        function_indexes
-            .values()
-            .copied()
-            .min()
-            .expect("checked main function")
-            - text_helper_count
-            - 1
-    });
+    // The partition import is the last one; the output import precedes it.
+    let imports_end = function_indexes
+        .values()
+        .copied()
+        .min()
+        .expect("checked main function")
+        - text_helper_count;
+    let partition_index = partition_type.map(|_| imports_end - 1);
     str_helpers::insert_indexes(text_helper_count, &mut function_indexes)?;
     if let Some(index) = partition_index {
         function_indexes.insert(byte_partition::PARTITION_ID, index);
+    }
+    if web_output {
+        let index = imports_end - 1 - u32::from(partition_type.is_some());
+        text_output::insert_index(&mut function_indexes, index);
     }
 
     let mut module = b"\0asm\x01\0\0\0".to_vec();
@@ -2501,29 +2470,12 @@ fn emit_profile_with_scalar_exports(
             } else {
                 0
             }
-            + if uses_vec { VEC_IMPORT_COUNT } else { 0 }
-            + if uses_extended_vec {
-                EXTENDED_VEC_IMPORT_COUNT
-            } else {
-                0
-            }
-            + if uses_vec_record {
-                RECORD_VEC_IMPORT_COUNT
-            } else {
-                0
-            }
-            + u32::from(uses_vec_sort)
-            + if uses_owned_iterator {
-                OWNED_ITER_IMPORT_COUNT
-            } else {
-                0
-            }
-            + iterator_ops::record_import_count(uses_record_iterator)
-            + if uses_box { BOX_IMPORT_COUNT } else { 0 }
+            + owners.count()
             + string_import_count
             + map_count
             + u32::from(partition_type.is_some())
-            + owned_leaf_import_count,
+            + owned_leaf_import_count
+            + u32::from(web_output),
     );
     for name in ["spx_add", "spx_sub", "spx_mul", "spx_div", "spx_rem"] {
         function_import(&mut imports, "env", name, binary_checked);
@@ -2544,50 +2496,7 @@ fn emit_profile_with_scalar_exports(
     if uses_owned_buffer {
         owned_buffer::emit_imports(&mut imports, byte_unary.unwrap(), &byte_set_types);
     }
-    if uses_vec {
-        let names = vec_owned_payload::import_names(program);
-        function_import(&mut imports, "env", names[0], vec_alloc.unwrap());
-        function_import(&mut imports, "env", names[1], vec_push.unwrap());
-        function_import(&mut imports, "env", names[2], vec_read.unwrap());
-        function_import(&mut imports, "env", names[3], vec_read.unwrap());
-        function_import(&mut imports, "env", names[4], vec_get.unwrap());
-        function_import(&mut imports, "env", names[5], vec_drop.unwrap());
-        if uses_extended_vec {
-            function_import(&mut imports, "env", names[6], vec_push.unwrap());
-            function_import(&mut imports, "env", names[7], vec_set.unwrap());
-            function_import(&mut imports, "env", names[8], vec_read.unwrap());
-        }
-        if uses_vec_record {
-            function_import(
-                &mut imports,
-                "env",
-                vec_record_payload::RECORD_PUSH_IMPORT,
-                vec_record_push.unwrap(),
-            );
-        }
-        if uses_vec_sort {
-            function_import(&mut imports, "env", "spx_vec_sort_v3", vec_read.unwrap());
-        }
-    }
-    if uses_owned_iterator {
-        let names = iterator_ops::owned_import_names();
-        function_import(&mut imports, "env", names[0], iter_into.unwrap());
-        function_import(&mut imports, "env", names[1], iter_next.unwrap());
-        function_import(&mut imports, "env", names[2], iter_drop.unwrap());
-    }
-    if uses_record_iterator {
-        let names = iterator_ops::record_import_names();
-        function_import(&mut imports, "env", names[0], iter_into.unwrap());
-        function_import(&mut imports, "env", names[1], record_iter_next.unwrap());
-        function_import(&mut imports, "env", names[2], iter_drop.unwrap());
-    }
-    if uses_box {
-        let names = box_ops::import_names(program);
-        function_import(&mut imports, "env", names[0], box_new.unwrap());
-        function_import(&mut imports, "env", names[1], box_read.unwrap());
-        function_import(&mut imports, "env", names[2], box_read.unwrap());
-        function_import(&mut imports, "env", names[3], box_drop.unwrap());
-    }
+    owners.emit(program, &mut imports);
     if uses_string_runtime {
         string_runtime::emit_imports(
             &mut imports,
@@ -2613,25 +2522,7 @@ fn emit_profile_with_scalar_exports(
             } else {
                 0
             }
-            + if uses_vec { VEC_IMPORT_COUNT } else { 0 }
-            + if uses_extended_vec {
-                EXTENDED_VEC_IMPORT_COUNT
-            } else {
-                0
-            }
-            + if uses_vec_record {
-                RECORD_VEC_IMPORT_COUNT
-            } else {
-                0
-            }
-            + u32::from(uses_vec_sort)
-            + if uses_owned_iterator {
-                OWNED_ITER_IMPORT_COUNT
-            } else {
-                0
-            }
-            + iterator_ops::record_import_count(uses_record_iterator)
-            + if uses_box { BOX_IMPORT_COUNT } else { 0 };
+            + owners.count();
         string_runtime::insert_function_indexes(&mut function_indexes, base, uses_string_ordering);
         for (offset, (operation, _)) in toolkit_types.iter().enumerate() {
             function_indexes.insert(
@@ -2657,36 +2548,40 @@ fn emit_profile_with_scalar_exports(
             } else {
                 0
             }
-            + if uses_vec { VEC_IMPORT_COUNT } else { 0 }
-            + if uses_extended_vec {
-                EXTENDED_VEC_IMPORT_COUNT
-            } else {
-                0
-            }
-            + if uses_vec_record {
-                RECORD_VEC_IMPORT_COUNT
-            } else {
-                0
-            }
-            + u32::from(uses_vec_sort)
-            + if uses_owned_iterator {
-                OWNED_ITER_IMPORT_COUNT
-            } else {
-                0
-            }
-            + iterator_ops::record_import_count(uses_record_iterator)
-            + if uses_box { BOX_IMPORT_COUNT } else { 0 }
+            + owners.count()
             + string_import_count;
         map_collections::emit_imports(&mut imports, types);
         map_collections::insert_indexes(&mut function_indexes, base);
     }
-    if let Some(types) = owned_leaf_types {
-        vec_owned_leaf::emit_imports(&mut imports, types);
+    owners.emit_leaves(&mut imports);
+    if let Some(ty) = output_type {
+        function_import(&mut imports, "env", text_output::WEB_IMPORT_NAME, ty);
     }
     if let Some(ty) = partition_type {
         function_import(&mut imports, "env", "spx_bytes_partition", ty);
     }
     section(&mut module, 2, imports);
+
+    let static_utf8 = match checked_static_utf8 {
+        Some(selected) => selected,
+        None => crate::hir::static_text::validate_pool(program)?,
+    };
+    // Text in an unused template alone selects no memory for literals.
+    let owned_utf8 = uses_byte_data && (static_utf8 || super::aggregate_uses_strings(program));
+    let windows = read_windows::Windows::select(
+        program,
+        byte_get.zip(byte_unary).map(|(get, view)| [get, view]),
+        host_output || uses_list,
+    );
+    let memory_types = windows
+        .iter()
+        .flat_map(read_windows::Windows::function_types)
+        .chain(
+            text_memory
+                .iter()
+                .flat_map(|texts| texts.function_types().iter().copied()),
+        )
+        .collect::<Vec<_>>();
 
     let mut function_section = Vec::new();
     write_u32(
@@ -2696,6 +2591,7 @@ fn emit_profile_with_scalar_exports(
                 + 1
                 + scalar_export_types.len()
                 + adapter_types.len()
+                + memory_types.len()
                 + text_helper_count as usize,
         )
         .map_err(|_| error("too many aggregate functions"))?,
@@ -2711,7 +2607,7 @@ fn emit_profile_with_scalar_exports(
     for ty in scalar_export_types {
         write_u32(&mut function_section, ty);
     }
-    for ty in &adapter_types {
+    for ty in adapter_types.iter().chain(&memory_types) {
         write_u32(&mut function_section, *ty);
     }
     section(&mut module, 3, function_section);
@@ -2723,11 +2619,6 @@ fn emit_profile_with_scalar_exports(
         write_u32(&mut tables, function_value_plan.targets.len() as u32);
         section(&mut module, 4, tables);
     }
-    let static_utf8 = match checked_static_utf8 {
-        Some(selected) => selected,
-        None => crate::hir::static_text::validate_pool(program)?,
-    };
-    let owned_utf8 = static_utf8 || super::program_uses_strings(program);
     let mut utf8_literals = OwnedUtf8Literals {
         static_pool: static_utf8,
         ..Default::default()
@@ -2750,11 +2641,32 @@ fn emit_profile_with_scalar_exports(
                 },
             ]);
         } else {
-            let pages = if owned_utf8 { 4 } else { 2 };
-            memory.extend([0x01, pages, pages]);
+            let pages = if let Some(texts) = &text_memory {
+                texts.pages
+            } else if windows.is_some() {
+                u32::from(read_windows::PAGES)
+            } else if owned_utf8 {
+                4
+            } else {
+                2
+            };
+            let most = if text_memory.is_some() {
+                text_memory::MAX_PAGES
+            } else {
+                pages
+            };
+            memory.push(0x01);
+            write_u32(&mut memory, pages);
+            write_u32(&mut memory, most);
         }
     } else {
-        memory.extend([0x00, 0x01]);
+        if let Some(texts) = &text_memory {
+            memory.push(0x01);
+            write_u32(&mut memory, texts.pages);
+            write_u32(&mut memory, text_memory::MAX_PAGES);
+        } else {
+            memory.extend([0x00, 0x01]);
+        }
     }
     section(&mut module, 5, memory);
 
@@ -2792,10 +2704,15 @@ fn emit_profile_with_scalar_exports(
     call_admission::append_globals(&mut globals);
     let call_admission_base = public_global_count + private_range_global_count as u32;
     let _call_admission = call_admission::activate(call_admission_base)?;
-    let list_heap_global =
-        list_ops::append_heap_global(&mut globals, uses_list, call_admission_base);
+    let list_heap_global = list_ops::append_heap_global(
+        &mut globals,
+        uses_list.then_some(list_ops::HEAP_START),
+        call_admission_base,
+    );
     section(&mut module, 6, globals);
 
+    // Without byte data no other export names the memory for the host.
+    let exports_region = windows.is_some() || (text_memory.is_some() && !uses_byte_data);
     let mut exports = Vec::new();
     let extra_exports = if test_exports {
         u32::try_from(executable_functions.len())
@@ -2805,8 +2722,11 @@ fn emit_profile_with_scalar_exports(
     } else {
         0
     };
-    let legacy_export_count =
-        1 + extra_exports + u32::from(uses_byte_data) + if host_output { 4 } else { 0 };
+    let legacy_export_count = 1
+        + extra_exports
+        + u32::from(uses_byte_data)
+        + u32::from(exports_region)
+        + if host_output { 4 } else { 0 };
     write_u32(
         &mut exports,
         if scalar_exports.is_empty() {
@@ -2814,7 +2734,7 @@ fn emit_profile_with_scalar_exports(
         } else {
             u32::try_from(scalar_exports.len())
                 .map_err(|_| error("too many aggregate scalar exports"))?
-                .checked_add(u32::from(uses_byte_data))
+                .checked_add(u32::from(uses_byte_data) + u32::from(exports_region))
                 .ok_or_else(|| error("aggregate scalar export count overflows u32"))?
         },
     );
@@ -2827,38 +2747,11 @@ fn emit_profile_with_scalar_exports(
                 0
             })
         })
-        .and_then(|value| value.checked_add(if uses_vec { VEC_IMPORT_COUNT } else { 0 }))
-        .and_then(|value| {
-            value.checked_add(if uses_extended_vec {
-                EXTENDED_VEC_IMPORT_COUNT
-            } else {
-                0
-            })
-        })
-        .and_then(|value| {
-            value.checked_add(
-                if uses_vec_record {
-                    RECORD_VEC_IMPORT_COUNT
-                } else {
-                    0
-                } + u32::from(uses_vec_sort),
-            )
-        })
-        .and_then(|value| {
-            value.checked_add(if uses_owned_iterator {
-                OWNED_ITER_IMPORT_COUNT
-            } else {
-                0
-            })
-        })
-        .and_then(|value| {
-            value.checked_add(iterator_ops::record_import_count(uses_record_iterator))
-        })
-        .and_then(|value| value.checked_add(if uses_box { BOX_IMPORT_COUNT } else { 0 }))
+        .and_then(|value| value.checked_add(owners.count()))
         .and_then(|value| value.checked_add(string_import_count))
         .and_then(|value| value.checked_add(map_count))
         .and_then(|value| value.checked_add(u32::from(partition_type.is_some())))
-        .and_then(|value| value.checked_add(owned_leaf_import_count))
+        .and_then(|value| value.checked_add(owned_leaf_import_count + u32::from(web_output)))
         .ok_or_else(|| error("aggregate wrapper import count overflows u32"))?
         .checked_add(text_helper_count)
         .ok_or_else(|| error("text helper count overflows u32"))?
@@ -2873,6 +2766,11 @@ fn emit_profile_with_scalar_exports(
     }
     if uses_byte_data {
         write_name(&mut exports, "__spx_byte_memory");
+        exports.push(0x02);
+        write_u32(&mut exports, 0);
+    }
+    if exports_region {
+        write_name(&mut exports, read_windows::EXPORT);
         exports.push(0x02);
         write_u32(&mut exports, 0);
     }
@@ -2943,6 +2841,14 @@ fn emit_profile_with_scalar_exports(
         }
         section(&mut module, 9, elements);
     }
+    let memory_base = closure_adapter_base + adapter_types.len() as u32;
+    if let Some(windows) = &windows {
+        windows.insert_indexes(&mut function_indexes, memory_base);
+    }
+    let text_bodies = text_memory.as_ref().map_or_else(Vec::new, |texts| {
+        let first = memory_base + (memory_types.len() - texts.function_types().len()) as u32;
+        texts.assemble(&mut function_indexes, first)
+    });
     let mut code = Vec::new();
     write_u32(
         &mut code,
@@ -2951,6 +2857,7 @@ fn emit_profile_with_scalar_exports(
                 + 1
                 + scalar_exports.len()
                 + adapter_types.len()
+                + memory_types.len()
                 + text_helper_count as usize,
         )
         .map_err(|_| error("too many aggregate function bodies"))?,
@@ -2992,6 +2899,13 @@ fn emit_profile_with_scalar_exports(
         code.extend(adapter);
     }
     closure::append_adapters(program, &mut code, &function_value_plan, &function_indexes)?;
+    if let Some(windows) = &windows {
+        windows.append_bodies(&mut code);
+    }
+    for body in text_bodies {
+        write_u32(&mut code, body.len() as u32);
+        code.extend(body);
+    }
     section(&mut module, 10, code);
     owned_strings::emit_literal_data(&mut module, owned_utf8, &utf8_literals)?;
     Ok(module)
@@ -3058,6 +2972,7 @@ fn emit_function_profile(
     let mut plan =
         FunctionPlan::build_profile(program, function, variant_layouts, standalone_strings)?;
     let frame = command_budget::Frame::plan(&mut plan, function, command_limits)?;
+    let saved_ranges = range_activation::Saved::plan(&mut plan, range_bindings)?;
     let mut body = Vec::new();
     write_u32(&mut body, plan.local_types.len() as u32);
     for ty in &plan.local_types {
@@ -3209,6 +3124,7 @@ fn emit_function_profile(
         lexical_resume: None,
         iterator_true_match: None,
         status_exit_extra_depth: 1,
+        self_tail: Vec::new(),
         try_target_enabled: false,
         failure_expression: None,
         host_output,
@@ -3221,9 +3137,14 @@ fn emit_function_profile(
         byte_get_import: byte_get_import.unwrap_or(BYTE_GET_IMPORT),
         string_condition_reads: crate::string_ops::conditions::function_reads(function),
         string_owner_moves: None,
+        unplanned_failure: false,
+        shared_release_order: None,
     };
     frame.enter(emitter.output);
+    saved_ranges.enter(emitter.output);
+    emitter.rehome_range_parameters()?;
     emitter.call_depth_admission()?;
+    let restarts = emitter.enter_self_tail();
     emitter.semantic_charge()?;
     for contract in &function.requires {
         let condition = emitter.emit_expr(contract)?;
@@ -3237,7 +3158,7 @@ fn emit_function_profile(
     }
     if plan.has_try {
         emitter.output.extend([0x02, 0x40]);
-        emitter.status_exit_extra_depth = 2;
+        emitter.status_exit_extra_depth += 1;
         emitter.try_target_enabled = true;
     }
     let result = emitter.emit_expr(&function.body)?;
@@ -3247,7 +3168,7 @@ fn emit_function_profile(
         emitter.output.extend([0x41, 0x01, 0x21]);
         write_u32(emitter.output, result_staged);
         emitter.output.push(0x0b);
-        emitter.status_exit_extra_depth = 1;
+        emitter.status_exit_extra_depth -= 1;
         emitter.output.push(0x20);
         write_u32(emitter.output, result_staged);
         emitter.output.extend([0x45, 0x04, 0x40, 0x00, 0x0b]);
@@ -3266,8 +3187,12 @@ fn emit_function_profile(
             emitter.failure_expression = Some(contract.id.clone());
             emitter.fail_if_in_lane(STATUS_ENSURES_FALSE, StatusLane::ContractFalse)?;
             emitter.failure_expression = None;
+            emitter.emit_contract_scope_success(&contract.id)?;
         }
         emitter.emit_success_cleanup(&function.cleanup_plan)?;
+    }
+    if restarts {
+        emitter.leave_self_tail();
     }
     frame.check_minima(emitter.output, plan.status);
     let caller = if is_aggregate(program, &function.return_type)? {
@@ -3305,15 +3230,17 @@ fn emit_function_profile(
         }
     }
     emitter.output.push(0x0b);
-    if standalone_strings {
+    if standalone_strings || emitter.unplanned_failure {
         emitter.emit_string_capacity_cleanup()?;
     }
     drop(emitter);
     frame.restore(&mut body);
+    saved_ranges.restore(&mut body);
     // Every entered frame incremented the call-depth counter exactly once in
     // `call_depth_admission`, refused or not, so this decrement is
     // unconditional too (see `call_admission`'s module documentation).
-    call_admission::emit_decrement(&mut body);
+    let units = crate::hir::call_units::call_units(&program.declarations, function);
+    call_admission::emit_decrement(&mut body, units);
     super::local_get(&mut body, plan.old_stack);
     body.push(0x24);
     write_u32(&mut body, 0);
@@ -3429,6 +3356,7 @@ struct Emitter<'a> {
     lexical_resume: Option<crate::cleanup_plan::BlockId>,
     iterator_true_match: Option<ExpressionId>,
     status_exit_extra_depth: u32,
+    self_tail: Vec<&'a ResolvedExpr>,
     try_target_enabled: bool,
     failure_expression: Option<ExpressionId>,
     host_output: Option<super::host_output::Globals>,
@@ -3441,6 +3369,10 @@ struct Emitter<'a> {
     command_limits: Option<&'a command_budget::Budget>,
     string_condition_reads: std::collections::BTreeSet<ExpressionId>,
     string_owner_moves: Option<std::collections::BTreeSet<ExpressionId>>,
+    /// The frame has a failure without an exit in its cleanup plan.
+    unplanned_failure: bool,
+    /// Whether the plan admits one release order for those, once asked.
+    shared_release_order: Option<bool>,
 }
 
 impl Emitter<'_> {
@@ -4302,6 +4234,7 @@ impl Emitter<'_> {
         &mut self,
         expression: &ExpressionId,
         case: &DeclarationId,
+        match_result: Option<&crate::cleanup_plan::StorageId>,
     ) -> Result<(), Diagnostic> {
         let transitions = self
             .cleanup_plan
@@ -4327,6 +4260,7 @@ impl Emitter<'_> {
                     destination,
                 } => {
                     at == expression
+                        && match_result != Some(&source.storage)
                         && (source.projections.first() == Some(case)
                             || destination.projections.first() == Some(case))
                 }
@@ -4377,7 +4311,7 @@ impl Emitter<'_> {
         carrier: &Value,
         transfer_residual: bool,
     ) -> Result<(), Diagnostic> {
-        self.apply_variant_case_transitions(expression, case)?;
+        self.apply_variant_case_transitions(expression, case, None)?;
         if !transfer_residual {
             return Ok(());
         }
@@ -4690,16 +4624,17 @@ impl Emitter<'_> {
                     self.output
                         .extend([0x10, internal_strings::LITERAL_IMPORT as u8, 0x21]);
                     write_u32(self.output, destination);
-                    self.string_capacity_guard(destination)?;
+                    self.string_capacity_guard(destination, &expr.id)?;
                     return Ok(Value::Scalar {
                         local: destination,
                         ty: ResolvedType::String,
                     });
                 }
+                let copy = self.text_copy_function();
                 self.output.push(0x42);
                 write_i64(self.output, carrier as i64);
                 self.output.push(0x10);
-                write_u32(self.output, BYTE_COPY_IMPORT);
+                write_u32(self.output, copy);
                 self.output.push(0x21);
                 write_u32(self.output, destination);
                 Ok(Value::Scalar {
@@ -4723,19 +4658,17 @@ impl Emitter<'_> {
                     let local = self.plan.expr_scalar(expr)?;
                     owned_strings::emit_empty_guard(self.output, local);
                     self.get_scalar(&value);
+                    let copy = if self.standalone_strings {
+                        internal_strings::CLONE_IMPORT
+                    } else {
+                        self.text_copy_function()
+                    };
                     self.output.push(0x10);
-                    write_u32(
-                        self.output,
-                        if self.standalone_strings {
-                            internal_strings::CLONE_IMPORT
-                        } else {
-                            BYTE_COPY_IMPORT
-                        },
-                    );
+                    write_u32(self.output, copy);
                     self.output.push(0x21);
                     write_u32(self.output, local);
                     if self.standalone_strings {
-                        self.string_capacity_guard(local)?;
+                        self.string_capacity_guard(local, &expr.id)?;
                     }
                     return Ok(Value::Scalar {
                         local,
@@ -4984,6 +4917,10 @@ impl Emitter<'_> {
                             &destination,
                             Some((&match_bindings, false)),
                         )?;
+                    } else if *mode == crate::hir::ResolvedMatchMode::Borrow
+                        && !matches!(value, Value::Bottom)
+                    {
+                        self.emit_unbound_match_arm_cleanup(&arm.value)?;
                     }
                     self.bindings = saved;
                     return Ok(destination);
@@ -5039,6 +4976,10 @@ impl Emitter<'_> {
                 }
                 if aggregate_result {
                     self.apply_variant_match_continuation(expr, &destination)?;
+                } else if *mode == crate::hir::ResolvedMatchMode::Own
+                    && !matches!(destination, Value::Bottom)
+                {
+                    self.apply_owned_match_result_handoff(expr, &destination)?;
                 }
                 Ok(destination)
             }
@@ -5607,7 +5548,11 @@ impl Emitter<'_> {
                 self.output.extend([0x46, 0x04, 0x40]);
                 self.control_depth += 1;
                 if mode == crate::hir::ResolvedMatchMode::Own {
-                    self.apply_variant_case_transitions(expression, case)?;
+                    // The transfer of the match result into a payload field is
+                    // applied after the arm, also when that field belongs to
+                    // the same case.
+                    let result = crate::cleanup_plan::StorageId::Temporary((*expression).clone());
+                    self.apply_variant_case_transitions(expression, case, Some(&result))?;
                 }
                 self.bind_variant_match_fields(
                     fields,
@@ -5625,8 +5570,16 @@ impl Emitter<'_> {
                 let value = self.emit_expr(&arm.value)?;
                 normal |= !matches!(value, Value::Bottom);
                 self.copy_value(destination, &value, "match arm result")?;
-                if mode == crate::hir::ResolvedMatchMode::Own && !matches!(value, Value::Bottom) {
-                    self.emit_owned_variant_match_cleanup(fields)?;
+                if !matches!(value, Value::Bottom) {
+                    match mode {
+                        crate::hir::ResolvedMatchMode::Own => {
+                            self.emit_owned_variant_match_cleanup(fields, &arm.value)?;
+                        }
+                        crate::hir::ResolvedMatchMode::Borrow => {
+                            self.emit_unbound_match_arm_cleanup(&arm.value)?;
+                        }
+                        crate::hir::ResolvedMatchMode::Value => {}
+                    }
                 }
                 self.bindings = saved.clone();
                 self.output.push(0x05);
@@ -5682,7 +5635,13 @@ impl Emitter<'_> {
         };
         let destination = if expr.ty == ResolvedType::Never {
             Value::Bottom
-        } else if crate::variant_guards::copy_variant(&self.program.declarations, &expr.ty) {
+        } else if crate::variant_guards::copy_variant(&self.program.declarations, &expr.ty)
+            || crate::variant_guards::flat_record_result(
+                &self.program.declarations,
+                scrutinee_ty,
+                &expr.ty,
+            )
+        {
             Value::Aggregate {
                 pointer: self.plan.expr_pointer(expr)?,
                 ty: expr.ty.clone(),
@@ -6100,7 +6059,7 @@ impl Emitter<'_> {
     ) -> Result<Value, Diagnostic> {
         if instance.is_none() {
             if let Some(op) =
-                crate::string_ops::by_id(callee.as_str()).filter(|op| op.is_integer_conversion())
+                crate::string_ops::by_id(callee.as_str()).filter(|op| op.is_direct_scalar())
             {
                 return self.emit_integer_conversion(expr, op, args);
             }
@@ -6129,6 +6088,12 @@ impl Emitter<'_> {
             if let Some(operation) = crate::string_ops::by_id(callee.as_str()) {
                 return self.emit_internal_string_operation(expr, operation, args);
             }
+        }
+        if (self.standalone_strings || self.stages_output())
+            && instance.is_none()
+            && crate::host_io_ops::by_id(callee.as_str()).is_some()
+        {
+            return self.emit_text_output(expr);
         }
         if instance.is_none() {
             if let Some(op) = crate::list_ops::by_id(callee.as_str()) {
@@ -6176,6 +6141,7 @@ impl Emitter<'_> {
                         crate::command_io_ops::STDIN_READ_EFFECT,
                         crate::host_io_ops::STDOUT_WRITE_EFFECT,
                     ]
+                    || super::declared_io::active()
                 {
                     self.emit_command_transcript_write(
                         &expr.id,
@@ -6259,6 +6225,9 @@ impl Emitter<'_> {
             }
         }
         self.apply_call_commit(&expr.id)?;
+        if self.self_tail.iter().any(|site| site.id == expr.id) {
+            return self.emit_self_tail(expr, &values);
+        }
         for value in &values {
             match value {
                 Value::Bottom => return Err(error("Never cannot be passed through a call ABI")),
@@ -6425,7 +6394,8 @@ impl Emitter<'_> {
                 write_i64(self.output, i64::from(tag));
                 self.get_scalar(&capacity);
                 self.output.push(0x10);
-                write_u32(self.output, base);
+                let function = self.vec_function(op);
+                write_u32(self.output, function);
                 self.output.push(0x21);
                 write_u32(self.output, scalar_local(&result)?);
                 self.get_scalar(&result);
@@ -6467,7 +6437,8 @@ impl Emitter<'_> {
                 write_i64(self.output, i64::from(tag));
                 self.emit_vec_element_bits(&element_value, element)?;
                 self.output.push(0x10);
-                write_u32(self.output, base + 1);
+                let function = self.vec_function(op);
+                write_u32(self.output, function);
                 self.output.push(0x21);
                 write_u32(self.output, scalar_local(&result)?);
                 self.get_scalar(&result);
@@ -6511,7 +6482,8 @@ impl Emitter<'_> {
                 write_i64(self.output, i64::from(tag));
                 self.get_scalar(&additional);
                 self.output.push(0x10);
-                write_u32(self.output, base + VEC_IMPORT_COUNT);
+                let function = self.vec_function(op);
+                write_u32(self.output, function);
                 self.output.push(0x21);
                 write_u32(self.output, scalar_local(&result)?);
                 self.get_scalar(&result);
@@ -6558,7 +6530,8 @@ impl Emitter<'_> {
                 self.get_scalar(&index);
                 self.emit_vec_element_bits(&element_value, element)?;
                 self.output.push(0x10);
-                write_u32(self.output, base + VEC_IMPORT_COUNT + 1);
+                let function = self.vec_function(op);
+                write_u32(self.output, function);
                 self.output.push(0x21);
                 write_u32(self.output, scalar_local(&result)?);
                 self.get_scalar(&result);
@@ -6612,7 +6585,7 @@ impl Emitter<'_> {
                             0
                         }
                 } else {
-                    base + VEC_IMPORT_COUNT + 2
+                    self.vec_function(op)
                 };
                 write_u32(self.output, operation);
                 self.output.push(0x21);
@@ -6633,15 +6606,9 @@ impl Emitter<'_> {
                 self.get_scalar(&source);
                 self.output.push(0x41);
                 write_i64(self.output, i64::from(tag));
+                let function = self.vec_function(op);
                 self.output.push(0x10);
-                write_u32(
-                    self.output,
-                    base + if op == crate::vec_ops::VecOp::Len {
-                        2
-                    } else {
-                        3
-                    },
-                );
+                write_u32(self.output, function);
                 self.output.push(0x21);
                 write_u32(self.output, scalar_local(&result)?);
                 Ok(result)
@@ -6655,7 +6622,8 @@ impl Emitter<'_> {
                 self.output.push(0x41);
                 write_i64(self.output, i64::from(tag));
                 self.output.push(0x10);
-                write_u32(self.output, base + 2);
+                let function = self.vec_function(crate::vec_ops::VecOp::Len);
+                write_u32(self.output, function);
                 self.output.push(0x5a); // i64.ge_u
                 self.emit_vec_failure_if(expr, STATUS_VEC_GET_OUT_OF_BOUNDS)?;
                 let result = Value::Scalar {
@@ -6667,7 +6635,8 @@ impl Emitter<'_> {
                 write_i64(self.output, i64::from(tag));
                 self.get_scalar(&index);
                 self.output.push(0x10);
-                write_u32(self.output, base + 4);
+                let function = self.vec_function(op);
+                write_u32(self.output, function);
                 self.store_vec_element_bits(&result, element)?;
                 Ok(result)
             }
@@ -6678,6 +6647,8 @@ impl Emitter<'_> {
             | crate::vec_ops::VecOp::SortOwned
             | crate::vec_ops::VecOp::SortBy
             | crate::vec_ops::VecOp::UniqueBy
+            | crate::vec_ops::VecOp::Cell
+            | crate::vec_ops::VecOp::RowLen
             | crate::vec_ops::VecOp::UpdateField => {
                 Err(error("owned-leaf Vec operation has no admitted element"))
             }
@@ -6869,7 +6840,8 @@ impl Emitter<'_> {
                 let local = self.plan.expr_scalar(expr)?;
                 self.get_scalar(&values[0]);
                 self.output.push(0x10);
-                write_u32(self.output, BYTE_AS_SLICE_IMPORT);
+                let function = self.byte_view_function();
+                write_u32(self.output, function);
                 self.output.extend([0xa7, 0xad, 0x21]);
                 write_u32(self.output, local);
                 Ok(Value::Scalar {
@@ -6882,6 +6854,7 @@ impl Emitter<'_> {
             crate::byte_ops::ByteOp::ReadLe => self.emit_indexed_word_get(expr, &values),
             crate::byte_ops::ByteOp::Get => self.emit_indexed_byte_get(expr, &values),
             crate::byte_ops::ByteOp::Copy => {
+                self.text_copy_bound(&values[0], &expr.id)?;
                 let local = self.plan.expr_scalar(expr)?;
                 self.get_scalar(&values[0]);
                 self.output.push(0x10);
@@ -6895,9 +6868,10 @@ impl Emitter<'_> {
             }
             crate::byte_ops::ByteOp::BytesAsSlice => {
                 let local = self.plan.expr_scalar(expr)?;
+                let view = self.byte_view_function();
                 self.get_scalar(&values[0]);
                 self.output.push(0x10);
-                write_u32(self.output, BYTE_AS_SLICE_IMPORT);
+                write_u32(self.output, view);
                 self.output.push(0x21);
                 write_u32(self.output, local);
                 Ok(Value::Scalar {
@@ -6965,9 +6939,14 @@ impl Emitter<'_> {
             self.validate_byte_slice(&values[0]);
             return self.emit_indexed_byte_get(expr, &values);
         }
+        if op == crate::str_ops::StrOp::CharAt {
+            return self.emit_str_char_at(expr, &values);
+        }
         let local = self.plan.expr_scalar(expr)?;
         match op {
-            crate::str_ops::StrOp::ByteAt => unreachable!("byte read returned above"),
+            crate::str_ops::StrOp::ByteAt | crate::str_ops::StrOp::CharAt => {
+                unreachable!("indexed read returned above")
+            }
             crate::str_ops::StrOp::LenBytes | crate::str_ops::StrOp::IsEmpty => {
                 self.get_scalar(&values[0]);
                 self.output.push(0xa7); // i32.wrap_i64: aggregate carrier length
@@ -7197,76 +7176,10 @@ impl Emitter<'_> {
         self.output.extend([0x7d, 0x21]);
         write_u32(self.output, scratch.length);
 
-        let descriptor_offset = self
-            .plan
-            .range_descriptors
-            .get(&expr.id)
-            .copied()
-            .ok_or_else(|| error("byte range has no invocation-local descriptor slot"))?;
-        let descriptor = Pointer {
-            local: self.plan.frame_base,
-            offset: descriptor_offset,
-        };
-        let binding = self
-            .range_bindings
-            .and_then(|bindings| {
-                bindings
-                    .iter()
-                    .find(|(expression, _)| expression == &expr.id)
-                    .map(|(_, binding)| *binding)
-            })
-            .ok_or_else(|| error("byte range has no private descriptor binding"))?;
-        self.emit_pointer(descriptor);
-        self.output.push(0x22);
-        write_u32(self.output, scratch.descriptor);
-        self.output.push(0x41);
-        write_i64(self.output, i64::from(binding.identity));
-        self.output.extend([0x36, 0x02, 0x00]);
-        self.emit_pointer(Pointer {
-            local: descriptor.local,
-            offset: descriptor.offset + 4,
-        });
-        self.output.push(0x20);
-        write_u32(self.output, scratch.descriptor);
-        self.output.extend([0x36, 0x02, 0x00]);
-        for (offset, local) in [
-            (8_u32, scratch.ultimate),
-            (16_u32, scratch.offset),
-            (24_u32, scratch.length),
-        ] {
-            self.emit_pointer(Pointer {
-                local: descriptor.local,
-                offset: descriptor.offset + offset,
-            });
-            self.output.push(0x20);
-            write_u32(self.output, local);
-            self.output.extend([0x37, 0x03, 0x00]);
-        }
-        for (local, global) in [
-            (scratch.ultimate, binding.ultimate_global),
-            (scratch.offset, binding.offset_global),
-            (scratch.length, binding.length_global),
-        ] {
-            self.output.push(0x20);
-            write_u32(self.output, local);
-            self.output.push(0x24);
-            write_u32(self.output, global);
-        }
-
         let local = self.plan.expr_scalar(expr)?;
-        self.output.push(0x20);
-        write_u32(self.output, scratch.descriptor);
-        self.output.extend([0x41, 0x03, 0x76, 0x41]); // ptr / 8
-        write_i64(self.output, i64::from(RANGE_DESCRIPTOR_POINTER_MASK));
-        self.output.extend([0x71, 0x41]);
-        write_i64(self.output, i64::from(binding.identity << 16));
-        self.output.push(0x41);
-        write_i64(self.output, i64::from(RANGE_DESCRIPTOR_TAG));
-        self.output.extend([0x72, 0x72, 0xad, 0x42, 0x20, 0x86]);
-        self.output.push(0x20);
-        write_u32(self.output, scratch.length);
-        self.output.extend([0x84, 0x21]);
-        write_u32(self.output, local);
+        self.write_range_descriptor(&expr.id)?;
+        self.bind_range(&expr.id)?;
+        self.set_range_carrier(&expr.id, local)?;
         Ok(Value::Scalar {
             local,
             ty: ResolvedType::SliceU8,
@@ -7444,6 +7357,16 @@ impl Emitter<'_> {
             crate::byte_ops::MAX_OWNED_BYTE_VALUE_BYTES as i64,
         );
         self.output.push(0x58); // i64.le_u
+        if self.holds_long_texts() {
+            // A text view carries a token, not a guest address; the host
+            // checks its length again.
+            self.get_scalar(value);
+            self.output.extend([0xa7, 0xad, 0x42]);
+            write_i64(self.output, crate::string_ops::MAX_TEXT_BYTES as i64);
+            self.output.push(0x58); // i64.le_u
+            self.get_scalar(value);
+            self.output.extend([0x42, 0x00, 0x53, 0x71, 0x72]); // tagged; and; or
+        }
         self.get_scalar(value);
         self.output.extend([0x42, 0x20, 0x88, 0x42]);
         write_i64(self.output, 0x8000_0000u32 as i64);
@@ -8322,9 +8245,11 @@ impl Emitter<'_> {
             | ResolvedType::String => self.output.extend([0x29, 0x03, 0x00]),
             ResolvedType::F64 => self.output.extend([0x2b, 0x03, 0x00]),
             ResolvedType::F32 => self.output.extend([0x2a, 0x02, 0x00]),
-            ResolvedType::Bool | ResolvedType::Char | ResolvedType::I32 | ResolvedType::U8 => {
-                self.output.extend([0x28, 0x02, 0x00])
-            }
+            ResolvedType::Bool
+            | ResolvedType::Char
+            | ResolvedType::I32
+            | ResolvedType::U8
+            | ResolvedType::Function { .. } => self.output.extend([0x28, 0x02, 0x00]),
             ty if owned_vec(self.program, ty) => self.output.extend([0x29, 0x03, 0x00]),
             ty if crate::list_ops::is_list(ty) => self.output.extend([0x28, 0x02, 0x00]),
             ty if crate::cleanup::is_owned_bounded_box_type(ty) => {
@@ -8348,9 +8273,11 @@ impl Emitter<'_> {
             | ResolvedType::String => self.output.extend([0x37, 0x03, 0x00]),
             ResolvedType::F64 => self.output.extend([0x39, 0x03, 0x00]),
             ResolvedType::F32 => self.output.extend([0x38, 0x02, 0x00]),
-            ResolvedType::Bool | ResolvedType::Char | ResolvedType::I32 | ResolvedType::U8 => {
-                self.output.extend([0x36, 0x02, 0x00])
-            }
+            ResolvedType::Bool
+            | ResolvedType::Char
+            | ResolvedType::I32
+            | ResolvedType::U8
+            | ResolvedType::Function { .. } => self.output.extend([0x36, 0x02, 0x00]),
             ty if owned_vec(self.program, ty) => self.output.extend([0x37, 0x03, 0x00]),
             ty if crate::list_ops::is_list(ty) => self.output.extend([0x36, 0x02, 0x00]),
             ty if crate::cleanup::is_owned_bounded_box_type(ty) => {
@@ -8562,7 +8489,7 @@ fn emit_wrapper(main_index: u32, host_output: bool, list_heap_global: Option<u32
     body.push(I32);
     write_u32(&mut body, 1);
     body.push(I32);
-    list_ops::emit_heap_reset(&mut body, list_heap_global);
+    list_ops::emit_heap_reset(&mut body, list_heap_global, list_ops::HEAP_START);
     if host_output {
         super::host_output::emit_reset(&mut body, super::host_output::ROOT_GLOBALS);
     }

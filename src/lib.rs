@@ -107,6 +107,19 @@ pub fn reserve_transcript_witness_preserving(bytes: usize, floor: usize) -> bool
     bounded_output::reserve_active_preserving(bytes, floor)
 }
 
+/// Items compared on this thread by lookups in a program, for tests that keep
+/// build work proportional to the program. It grants and changes nothing.
+#[doc(hidden)]
+pub fn program_lookup_steps() -> u64 {
+    program_scope::steps()
+}
+
+/// Enters a program as a compiler phase does, for tests of that lookup.
+#[doc(hidden)]
+pub fn enter_program_lookup(program: &hir::ResolvedProgram) -> impl Drop + '_ {
+    program_scope::enter(program)
+}
+
 #[cfg(test)]
 #[path = "byte_data_capacity/witness_tests.rs"]
 mod transcript_witness_tests;
@@ -129,6 +142,7 @@ pub mod cleanup;
     reason = "REF-24 (#543) inventoried pre-existing findings in this module; fix forward, never extend"
 )]
 pub mod cleanup_plan;
+pub(crate) mod clock_ops;
 #[allow(
     dead_code,
     unused_variables,
@@ -152,6 +166,7 @@ pub mod conformance;
 )]
 mod construction_fusion;
 pub mod cxx_shim;
+pub mod declared_inputs;
 pub mod diagnostic;
 #[doc(hidden)]
 pub mod digest_hex;
@@ -271,6 +286,7 @@ pub mod model_call_receipt;
     reason = "REF-24 (#543) inventoried pre-existing findings in this module; fix forward, never extend"
 )]
 pub mod model_routing;
+pub mod name_suggestions;
 pub mod native_law_source;
 pub mod native_rust_binding;
 #[cfg(any(test, feature = "unstable-native-host-internal"))]
@@ -343,6 +359,7 @@ pub mod plugin_manifest;
 mod private_capacity_contract;
 pub(crate) mod process_ops;
 pub mod process_provider;
+mod program_scope;
 #[allow(
     dead_code,
     unused_imports,
@@ -487,6 +504,7 @@ pub mod verify;
     reason = "REF-24 (#543) inventoried pre-existing findings in this module; fix forward, never extend"
 )]
 pub mod wasm;
+pub mod wasm_receipt;
 pub mod webapp;
 #[cfg(any(test, feature = "unstable-wit-component-harness"))]
 #[doc(hidden)]
@@ -543,6 +561,7 @@ pub mod session_protocol;
     reason = "REF-24 (#543) inventoried pre-existing findings in this module; fix forward, never extend"
 )]
 mod source_verify;
+pub mod typed_holes;
 pub mod typed_workflow;
 #[cfg(feature = "unstable-workflow-profiling")]
 pub mod workflow_profile;
@@ -560,6 +579,8 @@ thread_local! {
     pub(crate) static TEST_PUBLIC_PARSE_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     pub(crate) static TEST_PUBLIC_PARSE_SITES: std::cell::RefCell<Option<Vec<String>>> = const { std::cell::RefCell::new(None) };
 }
+
+pub use parser::file_defaults::{missing_module_header, write_main_identity};
 
 #[cfg_attr(test, track_caller)]
 pub fn parse(source: &str, path: impl AsRef<Path>) -> Result<Program, Diagnostic> {
@@ -609,6 +630,31 @@ pub fn parse_canonical(
     let (program, comments) = parse_with_comments(source, path)?;
     let canonical = format::comments::canonical_with_comments(&program, &comments);
     Ok((program, canonical))
+}
+
+/// The text `semaprax fmt` prints: [`parse_canonical`] with the identity of a
+/// `main` that leaves it out, and without the functions that the parser
+/// provides again (`docs/TEXT-TOOLKIT-V1.md`).
+pub fn formatted(source: &str, path: impl AsRef<Path>) -> Result<String, Diagnostic> {
+    let path = path.as_ref();
+    let (program, comments, full) = written(source, path)?;
+    let again = |text: &str| written(text, path).ok().map(|(_, _, full)| full);
+    Ok(parser::file_defaults::left_out(&program, &comments, full, again))
+}
+
+/// The text `semaprax fmt` prints for a source of a Project: [`formatted`]
+/// with every write and every provided function in it, the text that a Project
+/// admits as canonical (`SPX-G170`).
+pub fn formatted_in_project(source: &str, path: impl AsRef<Path>) -> Result<String, Diagnostic> {
+    written(source, path.as_ref()).map(|(_, _, full)| full)
+}
+
+/// [`formatted`] with every function of the program in the text.
+fn written(source: &str, path: &Path) -> Result<(Program, lexer::Comments, String), Diagnostic> {
+    let (mut program, comments) = parse_with_comments(source, path)?;
+    write_main_identity(&mut program);
+    let full = format::comments::canonical_with_comments(&program, &comments);
+    Ok((program, comments, full))
 }
 
 pub fn check(source: &str, path: impl AsRef<Path>) -> Result<Program, Vec<Diagnostic>> {

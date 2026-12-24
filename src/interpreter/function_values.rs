@@ -223,9 +223,9 @@ pub(super) fn evaluate_resolved_entry_with_utf8_budget<'a>(
 pub(super) struct EntryEvaluation {
     pub(super) outcome: Result<Value, Flow>,
     pub(super) steps: usize,
-    transcript: Vec<u8>,
+    pub(super) transcript: Vec<u8>,
     utf8_usage: (u64, u64),
-    pub(super) failure: Option<ContractFailureDetail>,
+    pub(super) failure: Option<FailureDetail>,
 }
 
 pub(super) fn evaluate_with_detail<'a>(
@@ -274,8 +274,12 @@ pub(super) fn evaluate_with_detail<'a>(
         failure_detail: None,
         resumption: crate::interpreter::resumable::Resumption::Refused,
         semantic: Default::default(),
-        string_condition_reads: Default::default(),
+        in_contract: false,
+        self_tail: Default::default(),
+        string_appends: Default::default(),
+        frame_facts: Default::default(),
         checked_allocation: None,
+        observer: crate::interpreter::observation::recorder(),
     };
     let outcome = evaluator.evaluate_entry(entry, arguments);
     let utf8_usage = evaluator.utf8_materialization_budget.usage();

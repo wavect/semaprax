@@ -469,7 +469,8 @@ impl Emitter<'_> {
         self.output.push(0x41);
         write_i64(self.output, i64::from(tag));
         self.output.push(0x10);
-        write_u32(self.output, vec_import_base(self.program) + 2);
+        let function = self.vec_function(crate::vec_ops::VecOp::Len);
+        write_u32(self.output, function);
         self.output.push(0x5a); // cursor >= len (unsigned)
         self.output.extend([0x04, 0x40]);
 
@@ -482,7 +483,8 @@ impl Emitter<'_> {
         self.output.push(0x41);
         write_i64(self.output, i64::from(tag));
         self.output.push(0x10);
-        write_u32(self.output, vec_import_base(self.program) + 2);
+        let function = self.vec_function(crate::vec_ops::VecOp::Len);
+        write_u32(self.output, function);
         self.output.push(0x52); // cursor != len
         self.emit_vec_failure_if(expr, STATUS_VEC_GET_OUT_OF_BOUNDS)?;
 
@@ -490,7 +492,8 @@ impl Emitter<'_> {
         self.emit_pointer(handle);
         self.load_scalar(&ResolvedType::I64);
         self.output.push(0x10);
-        write_u32(self.output, vec_import_base(self.program) + 5);
+        let function = self.vec_drop_function();
+        write_u32(self.output, function);
         self.emit_pointer(Pointer {
             offset: result_pointer.offset + STEP_TAG_OFFSET,
             ..*result_pointer
@@ -509,7 +512,8 @@ impl Emitter<'_> {
         self.emit_pointer(cursor);
         self.load_scalar(&ResolvedType::Usize);
         self.output.push(0x10);
-        write_u32(self.output, vec_import_base(self.program) + 4);
+        let function = self.vec_function(crate::vec_ops::VecOp::Get);
+        write_u32(self.output, function);
         self.store_vec_element_memory_bits(element)?;
         self.emit_pointer(Pointer {
             offset: result_pointer.offset + STEP_REST_OFFSET,

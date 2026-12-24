@@ -7,9 +7,20 @@ enum PatternFrame<'a> {
 }
 
 use super::{Expr, ExprKind, LetSyntax, Statement};
+
+/// Whether `name` has the form `_if1` that the parser gives to every local it
+/// makes. `fmt` writes such names out, so provenance alone does not tell.
+pub fn is_generated_name(name: &str) -> bool {
+    name.strip_prefix("_if").is_some_and(|number| {
+        !number.is_empty()
+            && !number.starts_with('0')
+            && number.bytes().all(|byte| byte.is_ascii_digit())
+    })
+}
+
 pub fn value(statement: &Statement) -> Option<&Expr> {
     let Statement::Let {
-        syntax: LetSyntax::ExpressionStatement,
+        syntax,
         name,
         name_span,
         mutable: false,
@@ -20,19 +31,38 @@ pub fn value(statement: &Statement) -> Option<&Expr> {
     else {
         return None;
     };
-    let suffix = name.strip_prefix("_if")?;
-    if suffix.is_empty()
-        || suffix.starts_with('0')
-        || !suffix.bytes().all(|byte| byte.is_ascii_digit())
-        || *name_span != value.span
-        || span.start != value.span.start
-        || span.end <= value.span.end
-        || span.line != value.span.line
-        || span.column != value.span.column
+    // An audited statement starts at its attribute, before its value.
+    let start = match syntax {
+        LetSyntax::ExpressionStatement => {
+            span.start == value.span.start
+                && span.line == value.span.line
+                && span.column == value.span.column
+        }
+        LetSyntax::Audited(audited) => audited.discarded && span.start < value.span.start,
+        _ => false,
+    };
+    if !start || !is_generated_name(name) || *name_span != value.span || span.end <= value.span.end
     {
         return None;
     }
     Some(value)
+}
+
+/// The hidden binding of a statement whose value is discarded. The parser picks
+/// a name that no identifier of the file uses; [`hidden_names_are_unread`]
+/// confirms that for a tree from anywhere.
+pub fn is_hidden(statement: &Statement) -> bool {
+    value(statement).is_some()
+        || matches!(
+            statement,
+            Statement::Let {
+                syntax: LetSyntax::StatementIf(_) | LetSyntax::BranchTail,
+                name,
+                mutable: false,
+                declared: None,
+                ..
+            } if is_generated_name(name)
+        )
 }
 
 fn retain<'a>(
@@ -71,6 +101,24 @@ pub fn projection_with_bindings<'a>(
 pub fn projection_roots<'a>(
     roots: impl Iterator<Item = &'a Expr>,
     bindings: impl Iterator<Item = &'a str>,
+    reserve: impl FnMut(usize) -> bool,
+) -> bool {
+    unread(
+        roots,
+        bindings,
+        |statement| value(statement).is_some(),
+        reserve,
+    )
+}
+/// Whether each hidden name of these expressions is bound once and never used,
+/// so that a scope may leave it out.
+pub fn hidden_names_are_unread<'a>(roots: impl Iterator<Item = &'a Expr>) -> bool {
+    unread(roots, std::iter::empty(), is_hidden, |_| true)
+}
+fn unread<'a>(
+    roots: impl Iterator<Item = &'a Expr>,
+    bindings: impl Iterator<Item = &'a str>,
+    marked: impl Fn(&Statement) -> bool,
     mut reserve: impl FnMut(usize) -> bool,
 ) -> bool {
     // Block children use statement/child positions rather than repeated prefix lookup.
@@ -142,9 +190,7 @@ pub fn projection_roots<'a>(
                     for statement in statements {
                         match statement {
                             Statement::Let { name, .. } => {
-                                let target = if crate::ast::expression_statement::value(statement)
-                                    .is_some()
-                                {
+                                let target = if marked(statement) {
                                     &mut markers
                                 } else {
                                     &mut uses

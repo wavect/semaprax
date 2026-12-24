@@ -4,6 +4,33 @@
 //! Frozen native profiles retain their existing runtime text and 64-KiB
 //! borrowed-carrier ceiling.
 
+use super::{CEmitter, COutput};
+use crate::diagnostic::Diagnostic;
+
+impl<O: COutput> CEmitter<'_, O> {
+    /// Refuse a String over the profile's bound with the status of its output
+    /// budget, before the concatenation takes its two owners.
+    pub(super) fn emit_resource_concat_check(
+        &mut self,
+        left: &str,
+        right: &str,
+    ) -> Result<(), Diagnostic> {
+        if !self.output_profile.string_runtime().resource_strings {
+            return Ok(());
+        }
+        self.line(&format!(
+            "if (!spx_source_resource_concat_fits_v1({left}, {right})) {{"
+        ));
+        self.indent += 1;
+        self.string_drop(left);
+        self.string_drop(right);
+        self.line("spx_status = spx_source_resource_output_failure_v1(spx_ctx);");
+        self.indent -= 1;
+        self.line("}");
+        self.emit_refusal_check()
+    }
+}
+
 pub(super) const LENGTH_DELIMITED_RUNTIME_C: &str = r#"#include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -53,6 +80,15 @@ pub(super) const LENGTH_DELIMITED_OPS_RUNTIME_C: &str = r#"static __attribute__(
 }
 static __attribute__((unused)) bool spx_string_is_empty(const char *spx_value) {
     return spx_string_length_v10(spx_value) == UINT64_C(0);
+}
+/* The only operation that grows a String. Its call site tests this first and
+   ends with a status, so the refusal in spx_string_concat is unreachable. */
+static __attribute__((unused)) bool spx_source_resource_concat_fits_v1(
+    const char *left, const char *right
+) {
+    uint64_t left_len = spx_string_length_v10(left), right_len = spx_string_length_v10(right);
+    return left_len <= SPX_SOURCE_RESOURCE_STRING_MAX_V1 &&
+        right_len <= SPX_SOURCE_RESOURCE_STRING_MAX_V1 - left_len;
 }
 static __attribute__((unused)) char *spx_string_concat(char *left, char *right) {
     uint64_t left_len = spx_string_length_v10(left), right_len = spx_string_length_v10(right);

@@ -75,7 +75,16 @@ pub(super) fn rewrite_declaration_runtime_cost(
         }
         Ok(())
     })?;
-    Ok(())
+    if let Some(parent) = &declaration.extends {
+        super::expected_projection::rewrite_type_runtime_cost(
+            parent,
+            target_module,
+            caller,
+            programs,
+            cost,
+        )?;
+    }
+    super::class_shapes::import_cost(declaration, cost)
 }
 
 pub(super) fn rewrite_declaration_runtime_cost_with_layout(
@@ -170,7 +179,10 @@ pub(super) fn rewrite_declaration(
         }
         Ok(())
     })?;
-    Ok(())
+    if let Some(parent) = &mut declaration.extends {
+        super::expected_projection::rewrite_type(parent, target_module, caller, programs)?;
+    }
+    super::reserve_builder_structure(super::class_shapes::import_methods(declaration))
 }
 
 pub(super) fn rewrite_declaration_with_layout(

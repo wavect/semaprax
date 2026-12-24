@@ -21,7 +21,9 @@ pub(crate) fn evaluate_resolved_source_command(
     program: &hir::ResolvedProgram,
     entry_id: &str,
     arguments: &[String],
+    stdin: &[u8],
     files: Option<&mut dyn FileProvider>,
+    clock_ms: Option<i64>,
     max_steps: usize,
 ) -> Result<SourceCommandEvaluation, Vec<Diagnostic>> {
     hir::validate(program).map_err(|diagnostic| vec![diagnostic])?;
@@ -51,27 +53,89 @@ pub(crate) fn evaluate_resolved_source_command(
             crate::command_io_ops::MAX_INPUT_BYTES
         ))]);
     }
-    crate::source_command::validate_authority(program).map_err(|diagnostic| vec![diagnostic])?;
+    // The snapshot shares the argument budget, as in the native adapter.
+    if input_bytes.saturating_add(stdin.len()) > crate::command_io_ops::MAX_INPUT_BYTES as usize {
+        return Err(vec![argument_error(format!(
+            "command-line program arguments and stdin exceed {} bytes",
+            crate::command_io_ops::MAX_INPUT_BYTES
+        ))]);
+    }
+    if !stdin.is_empty() && !crate::source_command::reads_stdin(&program.permits) {
+        return Err(vec![argument_error(
+            "a command-line program receives stdin only with the `process.stdin.read` permit"
+                .to_owned(),
+        )]);
+    }
+    crate::source_command::validate_single_file_authority(program)
+        .map_err(|diagnostic| vec![diagnostic])?;
+    let clock_ms = crate::clock_ops::admit(&program.permits, clock_ms)
+        .map_err(|message| vec![option_error(message)])?;
     if program.entrypoint.as_str() != entry_id {
         return Err(vec![selection_error(
             REASON_UNSUPPORTED_CALLEE,
             format!("command-line entry `{entry_id}` is not the program entry point"),
         )]);
     }
+    evaluate_admitted(
+        program,
+        entry_id,
+        arguments.iter().map(String::as_bytes),
+        stdin,
+        None,
+        files,
+        clock_ms,
+        max_steps,
+    )
+}
+
+/// Run one test function on the answers it declares for itself. Every channel
+/// is a value of the caller: there is no operating-system provider here.
+pub(crate) fn evaluate_declared_inputs(
+    program: &hir::ResolvedProgram,
+    entry_id: &str,
+    arguments: &[Vec<u8>],
+    stdin: &[u8],
+    environment: Option<crate::environment_snapshot::EnvironmentSnapshot>,
+    files: &mut dyn FileProvider,
+    clock_ms: Option<i64>,
+    max_steps: usize,
+) -> Result<SourceCommandEvaluation, Vec<Diagnostic>> {
+    hir::validate(program).map_err(|diagnostic| vec![diagnostic])?;
+    if !(1..=MAX_STEPS_LIMIT).contains(&max_steps) {
+        return Err(vec![option_error(format!(
+            "test max_steps must be between 1 and {MAX_STEPS_LIMIT}"
+        ))]);
+    }
+    evaluate_admitted(
+        program,
+        entry_id,
+        arguments.iter().map(Vec::as_slice),
+        stdin,
+        Some(environment::EnvironmentState::new(environment)),
+        Some(files),
+        clock_ms,
+        max_steps,
+    )
+}
+
+/// Evaluate an entry whose authority and inputs the caller has checked.
+fn evaluate_admitted<'a>(
+    program: &hir::ResolvedProgram,
+    entry_id: &str,
+    arguments: impl Iterator<Item = &'a [u8]>,
+    stdin: &[u8],
+    environment: Option<environment::EnvironmentState>,
+    files: Option<&mut dyn FileProvider>,
+    clock_ms: Option<i64>,
+    max_steps: usize,
+) -> Result<SourceCommandEvaluation, Vec<Diagnostic>> {
     let admitted = program
         .functions
         .iter()
-        .filter(|function| {
-            program
-                .declarations
-                .declaration(&function.id)
-                .is_some_and(|declaration| {
-                    declaration.identity_origin == hir::IdentityOrigin::Explicit
-                        || super::source_entry::resolved_main(program, function, entry_id)
-                })
-        })
+        .filter(|function| super::source_entry::identity_is_admitted(program, function, entry_id))
         .filter(|function| internal_strings::signature_is_admitted(function, &program.declarations))
         .map(|function| (function.id.as_str(), function))
+        .chain(super::admitted_instances(program))
         .collect::<BTreeMap<_, _>>();
     let entry = admitted.get(entry_id).copied().ok_or_else(|| {
         vec![selection_error(
@@ -94,14 +158,12 @@ pub(crate) fn evaluate_resolved_source_command(
         // lifetime shortens to the evaluator's only at this call.
         #[allow(clippy::redundant_closure)]
         filesystem: files.map(|provider| filesystem::FileState::new(provider)),
-        environment: None,
+        environment,
         process: None,
-        arguments: arguments
-            .iter()
-            .map(|value| Arc::<[u8]>::from(value.as_bytes()))
-            .collect(),
-        stdin: Arc::from([]),
+        arguments: arguments.map(Arc::from).collect(),
+        stdin: Arc::from(stdin),
         stdin_consumed: false,
+        clock_ms,
         hosted_budget: None,
     };
     let mut evaluator = Evaluator {
@@ -129,8 +191,12 @@ pub(crate) fn evaluate_resolved_source_command(
         failure_detail: None,
         resumption: resumable::Resumption::Refused,
         semantic: Default::default(),
-        string_condition_reads: Default::default(),
+        in_contract: false,
+        self_tail: Default::default(),
+        string_appends: Default::default(),
+        frame_facts: Default::default(),
         checked_allocation: None,
+        observer: crate::interpreter::observation::recorder(),
     };
     let evaluated = evaluator.call_frame(entry, Vec::new(), 0);
     if let Some(files) = evaluator
@@ -172,7 +238,8 @@ pub(crate) fn evaluate_resolved_source_command(
             outcome,
             steps_used: evaluator.steps,
             max_steps,
-            failure: None,
+            failure: evaluator.failure_detail.take(),
+            decision: None,
         },
         stdout,
         stderr,

@@ -23,12 +23,14 @@ use super::profile::{
 };
 use crate::diagnostic::Diagnostic;
 pub use tables::{
-    ManifestLayout, PackageDependency, PackageDependencySource, RustDependency, MAX_DEPENDENCIES,
-    MAX_DEPENDENCY_SOURCES, MAX_RUST_DEPENDENCIES, PACKAGE_MANIFEST_RESERVED_TABLES,
-    PACKAGE_MANIFEST_SCHEMA, PACKAGE_MANIFEST_SCHEMA_V2, PACKAGE_MANIFEST_TABLES,
-    PACKAGE_RESERVED_KEYS, PACKAGE_TARGET_NATIVE64, PACKAGE_TARGET_WASM32,
+    DependencyPolicy, ManifestLayout, PackageDependency, PackageDependencySource, RustDependency,
+    MAX_DEPENDENCIES, MAX_DEPENDENCY_SOURCES, MAX_RUST_DEPENDENCIES,
+    PACKAGE_MANIFEST_RESERVED_TABLES, PACKAGE_MANIFEST_SCHEMA, PACKAGE_MANIFEST_SCHEMA_V2,
+    PACKAGE_MANIFEST_TABLES, PACKAGE_RESERVED_KEYS, PACKAGE_TARGET_NATIVE64, PACKAGE_TARGET_WASM32,
 };
-use validation::{grammar_with_help, valid_stable_id, V1_SHAPE_HELP};
+use validation::{
+    grammar_with_help, valid_identifiers, valid_numeric_identifier, valid_stable_id, V1_SHAPE_HELP,
+};
 /// Frozen scalar Project Manifest v1 schema.
 pub const PROJECT_SCHEMA: &str = "semaprax.project.v1";
 /// Additive Project Manifest v2 schema; v1 parsing and rendering remain byte-for-byte unchanged.
@@ -115,6 +117,7 @@ pub struct ProjectManifest {
     capabilities: Vec<String>,
     test_module: String,
     dependencies: Vec<PackageDependency>,
+    dependency_policy: Option<DependencyPolicy>,
     dependency_sources: Vec<PackageDependencySource>,
     rust_dependencies: Vec<RustDependency>,
     target_matrix: Option<Vec<String>>,
@@ -145,6 +148,7 @@ impl ProjectManifest {
             .and_then(|line| parse_string_assignment(line, "schema"))?;
         let mut layout = ManifestLayout::Frozen;
         let mut dependencies = Vec::new();
+        let mut dependency_policy = None;
         let mut dependency_sources = Vec::new();
         let mut rust_dependencies = Vec::new();
         let mut target_matrix = None;
@@ -173,6 +177,7 @@ impl ProjectManifest {
             law_sources = parts.law_sources;
             rust_async_exports = parts.rust_async_exports;
             dependencies = parts.dependencies;
+            dependency_policy = parts.dependency_policy;
             dependency_sources = parts.dependency_sources;
             rust_dependencies = parts.rust_dependencies;
             target_matrix = parts.target_matrix;
@@ -920,6 +925,7 @@ impl ProjectManifest {
             capabilities,
             test_module: tests.into_iter().next().expect("one test module"),
             dependencies,
+            dependency_policy,
             dependency_sources,
             rust_dependencies,
             target_matrix,
@@ -1370,25 +1376,6 @@ fn valid_semver(value: &str) -> bool {
     }
     let parts = core.split('.').collect::<Vec<_>>();
     parts.len() == 3 && parts.into_iter().all(valid_numeric_identifier)
-}
-
-fn valid_identifiers(value: &str, reject_numeric_leading_zero: bool) -> bool {
-    !value.is_empty()
-        && value.split('.').all(|identifier| {
-            !identifier.is_empty()
-                && identifier
-                    .bytes()
-                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
-                && (!reject_numeric_leading_zero
-                    || !identifier.bytes().all(|byte| byte.is_ascii_digit())
-                    || valid_numeric_identifier(identifier))
-        })
-}
-
-fn valid_numeric_identifier(value: &str) -> bool {
-    !value.is_empty()
-        && value.bytes().all(|byte| byte.is_ascii_digit())
-        && (value == "0" || !value.starts_with('0'))
 }
 
 fn parse_string_assignment(line: &str, key: &str) -> Result<String, Vec<Diagnostic>> {

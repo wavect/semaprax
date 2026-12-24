@@ -50,7 +50,9 @@ profile through the legacy `main` entry point.
 Both targets use the same command checks before emission. These authenticate
 the selected signature,
 closure, stdout effect and permit, one-write path bound, and external-slice
-provenance. A match may seal one authenticated
+provenance. Generic functions follow the
+[rules of version 4](PROJECT-MANIFEST-V4.md#authority-boundary-and-nonclaims).
+A match may seal one authenticated
 external Slice parameter as the semantic transcript and exits 0 after a
 successful physical flush; the `spxgrep` fixture selects the original stdin
 slice. A non-match publishes no transcript and exits 1. Invalid adapter input,

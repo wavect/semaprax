@@ -228,7 +228,7 @@ impl SourceChecker for StandardChecker {
         // and is never opened as a path (see `parser::Parser::new`, and
         // `unit_name_is_never_read_from_disk` below).
         let program = crate::parse(source, unit_name)?;
-        let diagnostics = crate::hir::analyze(&program).diagnostics;
+        let diagnostics = crate::verify::analyze(&program).diagnostics;
         let ok = !diagnostics.iter().any(|item| item.severity.is_error());
         let revision = ok.then(|| crate::graph::revision(&program));
         Ok(UnitAnalysis {
@@ -274,6 +274,7 @@ fn check_with(checker: &dyn SourceChecker, unit_name: &str, source: &str) -> Che
                      source; report it against the compiler"
                         .to_owned(),
                 ),
+                related: None,
             }],
             revision: None,
         },
@@ -328,7 +329,8 @@ impl SourceFormatter for StandardFormatter {
     fn format(&self, unit_name: &str, source: &str) -> Result<String, Diagnostic> {
         // `crate::parse` reads only `source`; `unit_name` labels diagnostics
         // and is never opened as a path, exactly as in `StandardChecker`.
-        let program = crate::parse(source, unit_name)?;
+        let mut program = crate::parse(source, unit_name)?;
+        crate::write_main_identity(&mut program);
         Ok(crate::format::canonical(&program))
     }
 }
@@ -368,6 +370,7 @@ fn format_with(formatter: &dyn SourceFormatter, unit_name: &str, source: &str) -
                      source; report it against the compiler"
                         .to_owned(),
                 ),
+                related: None,
             }],
             canonical_source: None,
         },
@@ -476,6 +479,7 @@ fn graph_with(grapher: &dyn SourceGrapher, unit_name: &str, source: &str) -> Gra
                      source; report it against the compiler"
                         .to_owned(),
                 ),
+                related: None,
             }],
             graph_json: None,
         },
@@ -703,6 +707,7 @@ fn context_with(
                      source; report it against the compiler"
                         .to_owned(),
                 ),
+                related: None,
             }],
             context_json: None,
         },
@@ -911,6 +916,7 @@ fn context_v2_with(
                      source; report it against the compiler"
                         .to_owned(),
                 ),
+                related: None,
             }],
             context_json: None,
         },
@@ -954,7 +960,7 @@ mod tests {
         // diagnostics on success; this module must not repeat that, or a
         // host embedding it would silently lose every warning on a
         // successful check.
-        let source = "module app.warned;\n\nfn main() -> i64\n{\n    42\n}\n";
+        let source = "module app.warned;\n\nfn answer() -> i64\n{\n    42\n}\n\nfn main() -> i64\n{\n    answer()\n}\n";
         let outcome = check_source("warned.spx", source);
         assert!(outcome.ok, "expected ok, got {:?}", outcome.diagnostics);
         assert!(
@@ -1079,7 +1085,7 @@ mod tests {
         // Formatting does not require semantic (HIR) validity, unlike
         // `check_source`: a syntactically valid program missing `@id`
         // (which only `check_source` would warn about) still formats.
-        let source = "module app.warned;\n\nfn main() -> i64\n{\n    42\n}\n";
+        let source = "module app.warned;\n\nfn answer() -> i64\n{\n    42\n}\n\nfn main() -> i64\n{\n    answer()\n}\n";
         let outcome = format_source("warned.spx", source);
         assert!(outcome.ok, "expected ok, got {:?}", outcome.diagnostics);
         assert!(outcome.diagnostics.is_empty());
@@ -1207,7 +1213,7 @@ mod tests {
         // `check_source` keeps a successful check's warnings (its own test
         // above proves this), but `graph_source` forwards through
         // `hir::resolve`, which discards them on success.
-        let source = "module app.warned;\n\nfn main() -> i64\n{\n    42\n}\n";
+        let source = "module app.warned;\n\nfn answer() -> i64\n{\n    42\n}\n\nfn main() -> i64\n{\n    answer()\n}\n";
         let checked = check_source("warned.spx", source);
         assert!(
             checked

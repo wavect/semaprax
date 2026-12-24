@@ -99,9 +99,19 @@ pub(crate) fn validate_stdout_profile_authority(
             "interfaces and imports are not admitted",
         ));
     }
-    if !program.function_templates.is_empty() || !program.function_instances.is_empty() {
+    // Generic functions are effect-free, so no instance can hold authority.
+    // The backends check each instance against its template.
+    if program
+        .function_templates
+        .iter()
+        .any(|template| !template.effects.is_empty())
+        || program
+            .function_instances
+            .iter()
+            .any(|instance| !instance.function.effects.is_empty())
+    {
         return Err(profile_authority_error(
-            "generic function templates and instances are not admitted",
+            "generic functions and their instances must be effect-free",
         ));
     }
     if program.types.iter().any(|declaration| {

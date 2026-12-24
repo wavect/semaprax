@@ -429,6 +429,7 @@ fn panic_diagnostics(operation: &str) -> Vec<Diagnostic> {
         path: None,
         span: None,
         help: Some("this names an embedding-boundary defect; reopen the session and report it against the compiler".to_owned()),
+        related: None,
     }]
 }
 
@@ -440,6 +441,7 @@ fn poisoned_diagnostics() -> Vec<Diagnostic> {
         path: None,
         span: None,
         help: Some("drop this handle and open a new Project session from explicit source bytes".to_owned()),
+        related: None,
     }]
 }
 

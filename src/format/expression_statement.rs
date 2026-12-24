@@ -44,6 +44,15 @@ pub(super) fn value(statement: &Statement) -> Option<&Expr> {
         .flatten()
 }
 pub(super) fn write_let_prefix(output: &mut impl std::fmt::Write, statement: &Statement) {
+    if let Statement::Let {
+        syntax: crate::ast::LetSyntax::Audited(audited),
+        ..
+    } = statement
+    {
+        write!(output, "@audit(\"").unwrap();
+        super::write_escaped(output, audited.reason());
+        write!(output, "\") ").unwrap();
+    }
     if value(statement).is_some() {
         return;
     }

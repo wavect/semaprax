@@ -91,7 +91,7 @@ fn run_native(source: &str, stem: &str) -> Option<(bool, String, String)> {
 
 /// Runs `semaprax_main` of the module's Wasm bytes in Node; the printed
 /// result, or `contract-failure` when the contract import fired.
-fn run_wasm(source: &str, stem: &str) -> Option<String> {
+pub(super) fn run_wasm(source: &str, stem: &str) -> Option<String> {
     crate::probes::checked_scalar_wasm(source, stem, "vareq-wasm.spx")
 }
 
@@ -432,7 +432,7 @@ fn rejected_or_patterns_keep_stable_diagnostics() {
             "Shape::Dot {} | Shape::Emty {} => 0, _ => 1,",
             vec![
                 "SPX-M103 pattern `Shape::Emty` is incompatible with the match scrutinee | \
-                  did you mean `Shape::Empty { ... }`?"
+                  did you mean `Shape::Empty { ... }`?\n    case Shape::Empty {}"
                     .to_owned(),
             ],
         ),
@@ -566,4 +566,62 @@ fn sg04_payload_free_variant_fields_compose_with_copy_records() {
     assert!(graph::to_json(&reparsed)
         .unwrap()
         .contains("review.row.status"));
+}
+
+/// A guard on an or-arm runs once, only after one of its cases matched; false
+/// falls through to later arms in order. `case` selects the variant.
+const GUARDED_OR: &str = r#"module app.orguard;
+
+@id("orguard.status")
+variant Status {
+    @id("orguard.status.todo")
+    Todo,
+    @id("orguard.status.doing")
+    Doing,
+    @id("orguard.status.done")
+    Done,
+}
+
+@id("orguard.pick")
+fn pick(case: i64, k: i64) -> i64
+{
+    let s = if case == 0 { Status::Todo {} } else { if case == 1 { Status::Doing {} } else { Status::Done {} } };
+    match s { Status::Todo {} | Status::Doing {} if k > 0 => 1, Status::Done {} if 1 / k > 0 => 2, Status::Doing {} | Status::Done {} if k == 0 - 1 => 3, _ => 4, }
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    pick(0, 1) + pick(1, 1) * 10 + pick(0, 0) * 100 + pick(1, 0 - 1) * 1000 + pick(2, 1) * 10000 + pick(2, 0 - 1) * 100000
+}
+"#;
+
+#[test]
+fn guarded_or_patterns_agree_on_interpreter_native_and_wasm() {
+    let program = parse(GUARDED_OR, Path::new("orguard.spx")).unwrap();
+    assert!(verify::verify(&program).is_empty());
+    assert_eq!(format::canonical(&program), GUARDED_OR);
+    // `pick(0, 0)` proves a false or-guard skips the guard of the unmatched
+    // `Done` arm, which would divide by zero.
+    let expected = "323411";
+    // `Done` with `k = 0` evaluates that guard and selects its failure.
+    let failing = GUARDED_OR.replace("pick(0, 1) +", "pick(2, 0) +");
+    let parsed = interpret_main(GUARDED_OR, "orguard-interpret");
+    assert_eq!(parsed["payload"]["outcome"]["value"], expected, "{parsed}");
+    let failed = crate::probes::run_cli(&failing, "orguard-failing", false);
+    assert!(!failed.status.success(), "{failed:?}");
+    assert!(
+        String::from_utf8_lossy(&failed.stderr).contains("semaprax.arithmetic.v1"),
+        "{failed:?}"
+    );
+    if let Some((success, stdout, stderr)) = run_native(GUARDED_OR, "orguard-native") {
+        assert!(success, "{stderr}");
+        assert_eq!(stdout, expected);
+        let (success, _, stderr) = run_native(&failing, "orguard-native-failing").unwrap();
+        assert!(!success);
+        assert!(stderr.contains("arithmetic failure"), "{stderr}");
+    }
+    if let Some(stdout) = run_wasm(GUARDED_OR, "orguard-wasm") {
+        assert_eq!(stdout, expected);
+    }
 }

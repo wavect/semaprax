@@ -26,6 +26,11 @@ pub(super) fn normalize_byte_buffer(code: u32) -> NormalizedStatus {
     .expect("compiler-owned owned byte buffer status table is valid")
 }
 
+/// A length over the bound of the allocation, before anything is allocated.
+pub(super) fn capacity_exceeded() -> NormalizedStatus {
+    normalize_byte_buffer(crate::byte_ops::CAPACITY_EXCEEDED_CODE)
+}
+
 /// Charge one allocation site and return the zeroed buffer it allocates.
 pub(super) fn zeroed(
     capacity: u64,
@@ -318,6 +323,7 @@ impl Evaluator<'_> {
                     .ok()
                     .filter(|index| length.checked_sub(*index).is_some_and(|left| left >= width))
                     .ok_or_else(|| {
+                        self.note_operands(format!("index {index}, length {length}"));
                         Flow::Failure(normalize_byte_buffer(
                             crate::byte_ops::SET_INDEX_OUT_OF_BOUNDS_CODE,
                         ))
@@ -332,9 +338,8 @@ impl Evaluator<'_> {
                 [Value::Usize(requested), Value::Usize(bound)],
             ) => {
                 if requested > bound {
-                    return Err(Flow::Failure(normalize_byte_buffer(
-                        crate::byte_ops::CAPACITY_EXCEEDED_CODE,
-                    )));
+                    self.note_operands(format!("capacity {requested}, bound {bound}"));
+                    return Err(Flow::Failure(capacity_exceeded()));
                 }
                 self.zeroed_bytes(*requested).map(Value::Bytes)
             }
@@ -344,28 +349,43 @@ impl Evaluator<'_> {
             (
                 crate::byte_ops::ByteOp::Set,
                 [Value::Moved, Value::Usize(index), Value::Uint8(byte)],
-            ) => set(take_buffer(owner)?, *index, *byte).map(Value::Bytes),
+            ) => self.byte_store(owner, *index, |buffer| set(buffer, *index, *byte)),
             (
                 crate::byte_ops::ByteOp::Set5,
                 [Value::Moved, Value::Usize(index), Value::Uint8(first), Value::Uint8(second), Value::Uint8(third), Value::Uint8(fourth), Value::Uint8(fifth)],
-            ) => set5(
-                take_buffer(owner)?,
-                *index,
-                [*first, *second, *third, *fourth, *fifth],
-            )
-            .map(Value::Bytes),
+            ) => self.byte_store(owner, *index, |buffer| {
+                set5(buffer, *index, [*first, *second, *third, *fourth, *fifth])
+            }),
             (
                 crate::byte_ops::ByteOp::Set1Or5,
                 [Value::Moved, Value::Usize(index), Value::Uint8(one), Value::BorrowedSlice(source), Value::Usize(selector)],
-            ) => set1_or5(take_buffer(owner)?, *index, *one, source.bytes(), *selector)
-                .map(Value::Bytes),
+            ) => self.byte_store(owner, *index, |buffer| {
+                set1_or5(buffer, *index, *one, source.bytes(), *selector)
+            }),
             (
                 crate::byte_ops::ByteOp::Set1Or6Or48,
                 [Value::Moved, Value::Usize(index), Value::Uint8(one), Value::BorrowedSlice(source), Value::Usize(selector)],
-            ) => set1_or6_or48(take_buffer(owner)?, *index, *one, source.bytes(), *selector)
-                .map(Value::Bytes),
+            ) => self.byte_store(owner, *index, |buffer| {
+                set1_or6_or48(buffer, *index, *one, source.bytes(), *selector)
+            }),
             _ => Err(Flow::Guard("ill-typed borrowed byte operation operand")),
         }
+    }
+
+    /// Run one store; a refused one reports its index and the buffer length.
+    fn byte_store(
+        &mut self,
+        owner: Option<Value>,
+        index: u64,
+        store: impl FnOnce(OwnedBytesValue) -> Result<OwnedBytesValue, Flow>,
+    ) -> Result<Value, Flow> {
+        let buffer = take_buffer(owner)?;
+        let length = buffer.bytes.len();
+        let outcome = store(buffer);
+        if matches!(outcome, Err(Flow::Failure(_))) {
+            self.note_operands(format!("index {index}, length {length}"));
+        }
+        outcome.map(Value::Bytes)
     }
 }
 

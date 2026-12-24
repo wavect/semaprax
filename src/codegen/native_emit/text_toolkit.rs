@@ -47,28 +47,32 @@ impl<O: COutput> CEmitter<'_, O> {
             )));
         }
         let argument = |index: usize| arguments[index].code.as_str();
+        // Text operands travel as address and length: an owner and a view read
+        // the same helper, and neither is copied for it.
+        let span = |emitter: &Self, index: usize| emitter.text_span(&arguments[index]);
         let fallible = match op {
             StringOp::Slice => format!(
                 "spx_string_slice_v1(spx_ctx, {}, {}, {}, &{temporary})",
-                argument(0),
+                span(self, 0),
                 argument(1),
                 argument(2)
             ),
             StringOp::Find => format!(
                 "spx_string_find_v1(spx_ctx, {}, {}, {}, &{temporary})",
-                argument(0),
-                argument(1),
+                span(self, 0),
+                span(self, 1),
                 argument(2)
             ),
             StringOp::ByteAt => format!(
                 "spx_string_byte_at_v1(spx_ctx, {}, {}, &{temporary})",
-                argument(0),
+                span(self, 0),
                 argument(1)
             ),
             StringOp::FileReadText => {
                 if !matches!(
                     self.output_profile,
                     super::NativeOutputProfile::SourceCommand
+                        | super::NativeOutputProfile::DeclaredInputs
                         | super::NativeOutputProfile::SourceSelectedFileCommand
                         | super::NativeOutputProfile::SourceSelectedFileResourceCommand
                         | super::NativeOutputProfile::SourceResourceCommand
@@ -83,13 +87,12 @@ impl<O: COutput> CEmitter<'_, O> {
                 )
             }
             StringOp::Trim => {
-                self.line(&format!(
-                    "{temporary} = spx_string_trim_v1({});",
-                    argument(0)
-                ));
+                let text = span(self, 0);
+                self.line(&format!("{temporary} = spx_string_trim_v1({text});"));
+                self.emit_text_allocation_check(temporary)?;
                 return Ok(());
             }
-            StringOp::ToI64 => return self.emit_text_to_i64(argument(0), temporary),
+            StringOp::ToI64 => return self.emit_text_to_i64(&span(self, 0), temporary),
             _ => return Err(backend_error("operation is not part of Text Toolkit v1")),
         };
         self.line(&format!("spx_status = {fallible};"));
@@ -126,6 +129,20 @@ impl<O: COutput> CEmitter<'_, O> {
     }
 }
 
+const SLICED: &str = "(uint64_t)(end - start));\n    return SPX_STATUS_SUCCESS;";
+
+/// The helpers, with a slice that reports missing memory where its profile does.
+pub(super) fn emit_runtime(
+    output: &mut impl COutput,
+    strings: super::output_profile::StringRuntimeSelection,
+) {
+    if strings.allocation_status {
+        output.push_str(&RUNTIME_C.replacen(SLICED, "(uint64_t)(end - start));\n    return *result_out == NULL ? spx_string_memory_failure_v1(spx_ctx) : SPX_STATUS_SUCCESS;", 1));
+    } else {
+        output.push_str(RUNTIME_C);
+    }
+}
+
 /// Text Toolkit v1 helpers over the length-delimited String header.
 pub(super) const RUNTIME_C: &str = r#"#define SPX_TEXT_STATUS_DOMAIN_V1 "semaprax.text.v1"
 static __attribute__((unused)) spx_status_token spx_text_failure_v1(
@@ -142,9 +159,8 @@ static __attribute__((unused)) bool spx_text_boundary_v1(const char *value, uint
         (((const uint8_t *)value)[offset] & UINT8_C(0xc0)) != UINT8_C(0x80);
 }
 static __attribute__((unused)) spx_status_token spx_string_slice_v1(
-    struct spx_context *spx_ctx, const char *value, int64_t start, int64_t end, char **result_out
+    struct spx_context *spx_ctx, const char *value, uint64_t length, int64_t start, int64_t end, char **result_out
 ) {
-    uint64_t length = spx_string_length_v10(value);
     if (start < INT64_C(0) || start > end || (uint64_t)end > length)
         return spx_text_failure_v1(spx_ctx, UINT32_C(1));
     if (!spx_text_boundary_v1(value, length, (uint64_t)start) ||
@@ -154,9 +170,9 @@ static __attribute__((unused)) spx_status_token spx_string_slice_v1(
     return SPX_STATUS_SUCCESS;
 }
 static __attribute__((unused)) spx_status_token spx_string_find_v1(
-    struct spx_context *spx_ctx, const char *value, const char *needle, int64_t from, int64_t *result_out
+    struct spx_context *spx_ctx, const char *value, uint64_t length,
+    const char *needle, uint64_t needle_length, int64_t from, int64_t *result_out
 ) {
-    uint64_t length = spx_string_length_v10(value), needle_length = spx_string_length_v10(needle);
     if (from < INT64_C(0) || (uint64_t)from > length) return spx_text_failure_v1(spx_ctx, UINT32_C(1));
     int64_t found = INT64_C(-1);
     if (needle_length == UINT64_C(0)) found = from;
@@ -167,9 +183,9 @@ static __attribute__((unused)) spx_status_token spx_string_find_v1(
     return SPX_STATUS_SUCCESS;
 }
 static __attribute__((unused)) spx_status_token spx_string_byte_at_v1(
-    struct spx_context *spx_ctx, const char *value, int64_t index, int64_t *result_out
+    struct spx_context *spx_ctx, const char *value, uint64_t length, int64_t index, int64_t *result_out
 ) {
-    if (index < INT64_C(0) || (uint64_t)index >= spx_string_length_v10(value))
+    if (index < INT64_C(0) || (uint64_t)index >= length)
         return spx_text_failure_v1(spx_ctx, UINT32_C(1));
     *result_out = (int64_t)((const uint8_t *)value)[index];
     return SPX_STATUS_SUCCESS;
@@ -177,15 +193,15 @@ static __attribute__((unused)) spx_status_token spx_string_byte_at_v1(
 static __attribute__((unused)) bool spx_text_space_v1(uint8_t byte) {
     return byte == UINT8_C(0x20) || (byte >= UINT8_C(0x09) && byte <= UINT8_C(0x0d));
 }
-static __attribute__((unused)) char *spx_string_trim_v1(const char *value) {
+static __attribute__((unused)) char *spx_string_trim_v1(const char *value, uint64_t length) {
     const uint8_t *bytes = (const uint8_t *)value;
-    uint64_t start = UINT64_C(0), end = spx_string_length_v10(value);
+    uint64_t start = UINT64_C(0), end = length;
     while (start < end && spx_text_space_v1(bytes[start])) ++start;
     while (end > start && spx_text_space_v1(bytes[end - UINT64_C(1)])) --end;
     return spx_string_from_literal(value + start, end - start);
 }
-static __attribute__((unused)) bool spx_string_to_i64_v1(const char *value, int64_t *result_out) {
-    uint64_t length = spx_string_length_v10(value), offset = UINT64_C(0);
+static __attribute__((unused)) bool spx_string_to_i64_v1(const char *value, uint64_t length, int64_t *result_out) {
+    uint64_t offset = UINT64_C(0);
     bool negative = length != UINT64_C(0) && value[0] == '-';
     if (negative) offset = UINT64_C(1);
     if (offset == length) return false;

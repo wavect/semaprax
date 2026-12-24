@@ -10,10 +10,42 @@ use std::process::Command;
 use semaprax::wasm;
 
 const ITERATOR_OPERATIONS: &str = include_str!("../../examples/iterator-operations.spx");
-const LAZY_ITERATOR_ADAPTERS: &str = include_str!("../../examples/lazy-iterator-adapters.spx");
-const VEC_EXAMPLES: [(&str, &str); 2] = [
-    ("iterator-operations.spx", ITERATOR_OPERATIONS),
-    ("lazy-iterator-adapters.spx", LAZY_ITERATOR_ADAPTERS),
+/// Shapes the loader has no imports for, the import each one stops at, and the
+/// rewrite the help names.
+const REFUSED: [(&str, &str, &str, &str); 2] = [
+    (
+        "box.spx",
+        "module web.box;
+
+@id(\"web.box.main\")
+fn main() -> i64
+{
+    let value = box_new<i64>(7);
+    box_into_inner<i64>(value)
+}
+",
+        "env.spx_box_new (function); a `Box<T>` value needs it",
+        "instead of a `Box<T>`",
+    ),
+    (
+        "rows.spx",
+        "module web.rows;
+
+@id(\"web.rows.row\")
+record Row { a: Bytes, b: Bytes, n: i64, }
+
+@id(\"web.rows.main\")
+fn main() -> i64
+{
+    let data = [1u8];
+    let rows = vec_with_capacity<Row>(1usize);
+    let full = vec_push<Row>(rows, Row { a: bytes_copy(array_as_slice(data)), b: bytes_copy(array_as_slice(data)), n: 1 });
+    i64_from_usize(vec_len<Row>(full))
+}
+",
+        "env.spx_vec_record_push_v2 (function); a vector of records with two `Bytes` fields",
+        "store the text in `string` fields",
+    ),
 ];
 
 fn imports(bytes: &[u8]) -> Vec<(String, String, bool)> {
@@ -34,8 +66,8 @@ fn imports(bytes: &[u8]) -> Vec<(String, String, bool)> {
 }
 
 #[test]
-fn vec_imports_reject_before_legacy_web_output_effects() {
-    for (name, source) in VEC_EXAMPLES {
+fn unsupplied_imports_reject_before_legacy_web_output_effects() {
+    for (name, source, import, rewrite) in REFUSED {
         let program = semaprax::check(source, name).unwrap();
         let canonical = semaprax::format::canonical(&program);
         let reparsed = semaprax::check(&canonical, "canonical.spx").unwrap();
@@ -47,15 +79,12 @@ fn vec_imports_reject_before_legacy_web_output_effects() {
         let root = temporary();
         let existing = root.join("existing");
         let message = assert_rejected(&program, &root, "SPX-W131");
-        assert!(
-            message.contains("env.spx_vec_with_capacity (function)"),
-            "{name}: {message}"
-        );
-        let input = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("examples")
-            .join(name);
-        assert_cli_rejected(&input, &root, "SPX-W131", &["spx_vec_with_capacity"]);
-        assert_inventory(&root, &["existing"]);
+        assert!(message.contains(import), "{name}: {message}");
+        let input = root.join(name);
+        fs::write(&input, source).unwrap();
+        assert_cli_rejected(&input, &root, "SPX-W131", &[rewrite]);
+        assert_inventory(&root, &[name, "existing"]);
+        fs::remove_file(&input).unwrap();
         fs::remove_file(existing.join("sentinel")).unwrap();
         fs::remove_dir(&existing).unwrap();
         fs::remove_dir(&root).unwrap();

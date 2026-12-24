@@ -3,8 +3,10 @@ use super::*;
 
 pub(crate) mod nested;
 mod owned;
+mod prelude_string;
 mod stream_input;
 pub(crate) use owned::admitted as owned_admitted;
+pub(crate) use prelude_string::instance as prelude_string_instance;
 
 pub(crate) fn runtime_admitted(index: &DeclarationIndex, ty: &ResolvedType) -> bool {
     admitted(index, ty) || owned_admitted(index, ty) || nested::admitted(index, ty)
@@ -23,6 +25,7 @@ pub(crate) fn match_result(
         return false;
     };
     stream_input::match_result(index, &scrutinee.ty, *mode, &arm.ty, arm.ownership)
+        || prelude_string::match_result(&scrutinee.ty, *mode, &arm.ty, arm.ownership)
         || (*mode != ResolvedMatchMode::Value
             && runtime_admitted(index, &scrutinee.ty)
             && ((arm.ownership == OwnershipMode::Value

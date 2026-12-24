@@ -1,0 +1,26 @@
+module bench.word_counters;
+
+@id("bench.word")
+fn word(number: i64) -> string
+{
+    let name = "word";
+    string_concat(name, string_from_i64(number))
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    let mut counts = map_new(8192usize);
+    let mut seed = 7;
+    for i in 0..500000 {
+        seed = (seed * 1103 + 12345) % 1000003;
+        counts = map_add(counts, word(seed % 5000), 1);
+        0
+    }
+    let mut check = 0;
+    for i in 0usize..map_len(counts) {
+        check = (check * 31 + map_value_at(counts, i)) % 1000003;
+        0
+    }
+    check
+}

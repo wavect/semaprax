@@ -185,7 +185,7 @@ fn unknown_match_keeps_independent_aggregate_body_refusal_without_scalar_unreach
             arms[0].value.span
         )
         .at_path("scoped-recovery.spx")
-        .with_help("build the aggregate with `if`, or make the match arms extract scalar values")
+        .with_help(crate::source_verify::diagnostics::AGGREGATE_MATCH_RESULT_HELP)
     );
     assert_eq!(current.1.len(), 2);
     let source = with_choice("match missing { 1 => 0, 1 => 0, _ => 0, _ => 0, }");

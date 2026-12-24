@@ -706,7 +706,7 @@ fn vec_and_box_actual_finish_keep_complete_owned_oracle_diagnostics_and_drop() {
     )
     .unwrap();
     let resolver = Resolver {
-        function_cells: std::borrow::Cow::Owned(crate::source_verify::function_cells(&program)),
+        function_cells: crate::source_verify::function_cells(&program).into(),
         program: &program,
         byte_helpers: crate::loop_calls::byte_writer::SourceIndex::new(&program),
         declarations: crate::hir::DeclarationIndex::from_verified(&program).unwrap(),
@@ -955,7 +955,7 @@ fn stdin_actual_inspections_keep_full_owned_oracle_scope_refusals_and_drop() {
     )
     .unwrap();
     let resolver = Resolver {
-        function_cells: std::borrow::Cow::Owned(crate::source_verify::function_cells(&program)),
+        function_cells: crate::source_verify::function_cells(&program).into(),
         program: &program,
         byte_helpers: crate::loop_calls::byte_writer::SourceIndex::new(&program),
         declarations: crate::hir::DeclarationIndex::from_verified(&program).unwrap(),

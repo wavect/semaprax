@@ -47,7 +47,7 @@ impl Diagnostic {
     /// Borrow every diagnostic field, using its original human Display contract.
     pub fn write_to(&self, output: &mut (impl fmt::Write + ?Sized), json: bool) -> fmt::Result {
         if json {
-            self.write_json(output)
+            self.write_json_row(output)
         } else {
             write!(output, "{self}")
         }

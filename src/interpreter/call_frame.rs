@@ -1,12 +1,66 @@
 //! Function result staging and the single postcondition/publication epilogue.
 use super::*;
 
+/// Addresses of the running function's self tail calls, when it has any.
+pub(super) type SelfTailSites = Option<Arc<[usize]>>;
+/// How many frames one activation takes, and its self tail calls.
+type FrameFacts = (u32, SelfTailSites);
+
+#[derive(Default)]
+pub(super) struct FrameFactCache {
+    /// By function address: every function outlives its evaluator.
+    known: HashMap<usize, FrameFacts>,
+    /// Frames the active calls take beyond one each.
+    pub(super) extra: usize,
+}
+
 impl Evaluator<'_> {
+    /// Runs one frame. A self tail call restarts it with new parameters, so it
+    /// takes no further call depth but repeats every charge and precondition.
     pub(super) fn call_frame_inner(
+        &mut self,
+        function: &ResolvedFunction,
+        mut values: Vec<(ValueId, Value)>,
+        depth: usize,
+    ) -> Result<Value, Flow> {
+        let sites = self.frame_facts(function).1;
+        let mut entry = depth == 0;
+        loop {
+            match self.call_frame_iteration(function, values, depth, entry, &sites) {
+                Err(Flow::Lexical(lexical_control::ExitFlow::SelfTail(next))) => {
+                    values = next;
+                    entry = false;
+                }
+                outcome => return outcome,
+            }
+        }
+    }
+
+    pub(super) fn frame_facts(&mut self, function: &ResolvedFunction) -> FrameFacts {
+        let declarations = self.declarations;
+        self.frame_facts
+            .known
+            .entry(function as *const ResolvedFunction as usize)
+            .or_insert_with(|| {
+                let sites = hir::self_tail::sites(function);
+                let sites = (!sites.is_empty()).then(|| {
+                    sites
+                        .into_iter()
+                        .map(|site| site as *const ResolvedExpr as usize)
+                        .collect()
+                });
+                (hir::call_units::call_units(declarations, function), sites)
+            })
+            .clone()
+    }
+
+    fn call_frame_iteration(
         &mut self,
         function: &ResolvedFunction,
         values: Vec<(ValueId, Value)>,
         depth: usize,
+        entry: bool,
+        sites: &SelfTailSites,
     ) -> Result<Value, Flow> {
         if let Some(receiving) = &self.checked_allocation {
             if !receiving
@@ -24,6 +78,7 @@ impl Evaluator<'_> {
         let mut frame = Environment::from(values);
         frame.slot_function = Some(function as *const ResolvedFunction as usize);
         frame.control = lexical_control::frame_control(function)?;
+        frame.self_tail.clone_from(sites);
         if let Err(failure) = self.semantic_charge() {
             self.settle_execution_boundary(
                 function,
@@ -36,7 +91,9 @@ impl Evaluator<'_> {
         self.set_trace_phase(ResolvedTracePhase::Requires);
         for (index, clause) in function.requires.iter().enumerate() {
             self.charge()?;
+            let outer = std::mem::replace(&mut self.in_contract, true);
             let checked = self.evaluate(clause, &mut frame, depth);
+            self.in_contract = outer;
             super::contract_trace::record(
                 function.id.as_str(),
                 "requires",
@@ -50,18 +107,21 @@ impl Evaluator<'_> {
             match checked? {
                 Value::Bool(true) => {}
                 Value::Bool(false) => {
-                    return Err(self.contract_failure(
-                        function,
-                        &frame,
-                        ContractPhase::Requires,
-                        index,
-                    ));
+                    let failure =
+                        self.contract_failure(function, &frame, ContractPhase::Requires, index);
+                    if entry {
+                        self.entry_failure(None);
+                    }
+                    return Err(failure);
                 }
                 _ => return Err(Flow::Guard("non-boolean requires clause")),
             }
         }
         self.set_trace_phase(ResolvedTracePhase::Body);
-        let mut value = match self.evaluate(&function.body, &mut frame, depth) {
+        let outer = std::mem::replace(&mut self.in_contract, false);
+        let evaluated = self.evaluate(&function.body, &mut frame, depth);
+        self.in_contract = outer;
+        let mut value = match evaluated {
             Ok(value) | Err(Flow::Residual(value)) => value,
             Err(Flow::Lexical(lexical_control::ExitFlow::Return {
                 target,
@@ -74,6 +134,7 @@ impl Evaluator<'_> {
                 frame.control.as_deref_mut().unwrap().resume = resume;
                 value
             }
+            Err(flow @ Flow::Lexical(lexical_control::ExitFlow::SelfTail(_))) => return Err(flow),
             Err(Flow::Lexical(_)) => {
                 return Err(Flow::Guard(
                     "lexical control escaped its exact runtime target",
@@ -106,7 +167,9 @@ impl Evaluator<'_> {
         self.set_trace_phase(ResolvedTracePhase::Ensures);
         for (index, clause) in function.ensures.iter().enumerate() {
             self.charge()?;
+            let outer = std::mem::replace(&mut self.in_contract, true);
             let checked = self.evaluate(clause, &mut frame, depth);
+            self.in_contract = outer;
             super::contract_trace::record(
                 function.id.as_str(),
                 "ensures",
@@ -122,6 +185,7 @@ impl Evaluator<'_> {
                 Value::Bool(false) => {
                     let failure =
                         self.contract_failure(function, &frame, ContractPhase::Ensures, index);
+                    self.ensures_result(&value, entry);
                     if frame.control.is_some() {
                         // Remove the contract-only alias before settling the canonical
                         // provisional result; it is never a second owning epoch.

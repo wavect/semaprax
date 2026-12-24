@@ -3,13 +3,36 @@
 
 use crate::ast::program_source::ProgramSource;
 use crate::ast::{
-    ImportDeclaration, InterfaceDeclaration, ResourceLifecycleKind, Type, TypeDeclarationKind,
+    ImportDeclaration, InterfaceDeclaration, ResourceLifecycleKind, Type, TypeDeclaration,
+    TypeDeclarationKind,
 };
 use crate::diagnostic::Diagnostic;
 use crate::source_verify::diagnostics::{
     error, invalid_stable_id, reject_reserved_host_id, source_identifier,
 };
 use std::collections::{HashMap, HashSet};
+
+/// A free name for a declaration that reuses a prelude type name. The prelude
+/// types are recognized by name in every compiler stage, so an authored type
+/// cannot shadow them.
+fn reserved_type_help(program: &dyn ProgramSource, declaration: &TypeDeclaration) -> String {
+    let base = format!("My{}", declaration.name);
+    let taken = |name: &str| program.types().into_iter().any(|other| other.name == name);
+    let free = std::iter::once(base.clone())
+        .chain((2..).map(|suffix| format!("{base}{suffix}")))
+        .find(|name| !taken(name))
+        .expect("a finite program leaves a name free");
+    let mut help = format!(
+        "every module already has the built-in type `{}`; rename this declaration and its uses, for example to `{free}`",
+        declaration.name
+    );
+    if declaration.name == "List" {
+        help.push_str(
+            "; a type cannot contain itself, so keep a growing sequence in the built-in `Vec<T>`",
+        );
+    }
+    help
+}
 
 pub(super) fn check_type_identities<'p>(
     program: &'p dyn ProgramSource,
@@ -35,20 +58,23 @@ pub(super) fn check_type_identities<'p>(
             ));
         }
         if crate::prelude::is_reserved_type_name(&declaration.name) {
-            diagnostics.push(error(
-                program,
-                "SPX-S113",
-                format!(
-                    "type name `{}` is reserved by compiler prelude `{}`",
-                    declaration.name,
-                    if declaration.name == "Vec" {
-                        crate::prelude::SCHEMA_V2
-                    } else {
-                        crate::prelude::SCHEMA_V1
-                    }
-                ),
-                declaration.name_span,
-            ));
+            diagnostics.push(
+                error(
+                    program,
+                    "SPX-S113",
+                    format!(
+                        "type name `{}` is reserved by compiler prelude `{}`",
+                        declaration.name,
+                        if declaration.name == "Vec" {
+                            crate::prelude::SCHEMA_V2
+                        } else {
+                            crate::prelude::SCHEMA_V1
+                        }
+                    ),
+                    declaration.name_span,
+                )
+                .with_help(reserved_type_help(program, declaration)),
+            );
         }
         if matches!(declaration.kind, TypeDeclarationKind::Resource { .. })
             && !declaration.type_parameters.is_empty()

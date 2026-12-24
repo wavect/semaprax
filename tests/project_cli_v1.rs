@@ -4,9 +4,21 @@ use std::path::Path;
 
 use wasmparser::{ExternalKind, Parser, Payload};
 
+#[path = "project_cli_v1/boundary_answers.rs"]
+mod boundary_answers;
+#[path = "project_cli_v1/declared_collections.rs"]
+mod declared_collections;
+#[path = "project_cli_v1/declared_inputs.rs"]
+mod declared_inputs;
+#[path = "project_cli_v1/edit_scope.rs"]
+mod edit_scope;
+#[path = "project_cli_v1/effect_comparison.rs"]
+mod effect_comparison;
 #[path = "project_cli_v1/native_test.rs"]
 mod native_test;
 
+#[path = "support/backend_tools.rs"]
+mod backend_tools;
 #[path = "support/calculator_project.rs"]
 mod calculator_project;
 #[allow(

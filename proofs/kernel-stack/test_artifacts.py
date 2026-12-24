@@ -87,11 +87,13 @@ class ArtifactTests(unittest.TestCase):
 
     def test_runtime_requires_exact_module_and_template(self):
         template = a.RUNTIME.read_bytes()
-        runtime = template.replace(
-            b"__SEMAPRAX_OWNED_EXPORTS__", b"Object.freeze({})"
-        ).replace(
-            b"__SEMAPRAX_WASM_SHA256__", hashlib.sha256(MIXED).hexdigest().encode()
-        )
+        runtime = a.expected_runtime(template, MIXED)
+        self.assertIn(hashlib.sha256(MIXED).hexdigest().encode(), runtime)
+        self.assertEqual(runtime.count(b"liveBytes += "), 1)
+        with self.assertRaisesRegex(ValueError, "runtime marker"):
+            a.expected_runtime(
+                template.replace(b"entries.set(", b"entries.put("), MIXED
+            )
         with tempfile.TemporaryDirectory(
             dir=Path(__file__).resolve().parent
         ) as scratch:

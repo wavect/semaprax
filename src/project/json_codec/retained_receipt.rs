@@ -47,9 +47,10 @@ fn digest(bytes: &[u8]) -> String {
     )
 }
 fn retain(snapshot: &mut ProjectSnapshot) -> Result<Vec<JsonCodecRetainedInput>, Vec<Diagnostic>> {
+    let pins = crate::project::external_dependencies::pin::required(snapshot.revision.manifest());
     if snapshot.held_sources.len() != snapshot.revision.manifest().sources().len()
         || snapshot.held_dependency_sources.len()
-            != snapshot.revision.manifest().dependency_sources().len()
+            != snapshot.revision.manifest().dependency_sources().len() + pins.len()
     {
         return Err(crate::project::authority::authentication(
             "codec receipt held inventory differs from manifest",
@@ -87,6 +88,13 @@ fn retain(snapshot: &mut ProjectSnapshot) -> Result<Vec<JsonCodecRetainedInput>,
         .zip(&mut snapshot.held_dependency_sources)
     {
         append("dependency_subject", dependency.path(), held)?;
+    }
+    let subjects = snapshot.held_dependency_sources.len() - pins.len();
+    for ((file, _), held) in pins
+        .iter()
+        .zip(&mut snapshot.held_dependency_sources[subjects..])
+    {
+        append("dependency_resolution", file, held)?;
     }
     Ok(inputs)
 }

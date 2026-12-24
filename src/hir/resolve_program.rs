@@ -29,7 +29,133 @@ use super::nodes::{
 };
 use super::{validate, Binding, Resolver};
 
+/// A placed internal refusal also names the file, like any source diagnostic.
+fn refused_in(program: &dyn super::ProgramSource, refusal: Diagnostic) -> Diagnostic {
+    // `SPX-T252` here is validation's refusal of one exact method call in a loop,
+    // `SPX-T218` the cleanup plan's refusal of a `?` beside a live owned value.
+    if matches!(refusal.code, "SPX-H006" | "SPX-T218" | "SPX-T252")
+        && refusal.span.is_some()
+        && refusal.path.is_none()
+    {
+        refusal.at_path(program.path())
+    } else {
+        refusal
+    }
+}
+
+/// The refusals of a template that source can reach: each names a construct that
+/// the generic profile leaves out. Every other `SPX-H006` is a defect of the
+/// resolved program and keeps its code.
+const TEMPLATE_LIMITS: [&str; 8] = [
+    "a value of type `",
+    "a field of a record cannot be assigned inside a generic function",
+    "generic record match must have one complete unguarded arm",
+    "generic template uses portable byte data outside the generic slice",
+    "generic templates cannot call generic function instances",
+    "generic templates cannot construct literal formats",
+    "generic templates do not admit lexical discard statements",
+    "iterator elements must be concrete Copy scalars",
+];
+/// How the refusal of an element type by a vector or box operation ends.
+const ELEMENT_LIMIT: &str = "` has an inadmissible element type";
+
+/// A generic body passed every source check, but the closed set of shapes that a
+/// template admits is decided here. A shape outside it is a limit of the
+/// language, not a defect, so the refusal names the statement and a rewrite.
+fn template_refusal(program: &dyn super::ProgramSource, refusal: Diagnostic) -> Diagnostic {
+    let owner = refusal.span.and_then(|at| {
+        program.functions().iter().find(|function| {
+            let body = function.payload().body.span;
+            !function.payload().type_parameters.is_empty()
+                && body.start <= at.start
+                && at.end <= body.end
+        })
+    });
+    let limit = matches!(refusal.code, "SPX-H006" | "SPX-T290")
+        && (refusal.message.ends_with(ELEMENT_LIMIT)
+            || TEMPLATE_LIMITS
+                .iter()
+                .any(|limit| refusal.message.starts_with(limit)));
+    let Some(function) = owner.filter(|_| limit) else {
+        return refused_in(program, refusal);
+    };
+    Diagnostic {
+        code: "SPX-T226",
+        message: format!(
+            "generic function `{}` cannot use this statement: {}",
+            function.payload().name,
+            refusal.message
+        )
+        .into(),
+        ..refused_in(program, refusal)
+    }
+    .with_help("move the statement into a function without type parameters and call that function")
+}
+
+/// Cleanup replay names its function instead of carrying a position. Its fixed
+/// work limits, which only a very large function or program reaches, are size
+/// limits of the source like its nesting depth, not defects of the plan, so
+/// they carry the same code.
+fn placed_refusal(
+    program: &dyn super::ProgramSource,
+    resolved: &ResolvedProgram,
+    mut refusal: Diagnostic,
+) -> Diagnostic {
+    let is = |limits: &[&str]| limits.iter().any(|limit| refusal.message.contains(limit));
+    // These name no function; the longest body needs the most of them.
+    let census = is(&[
+        "census exceeds admitted scratch",
+        "finalizer census exceeds",
+    ]);
+    let whole = census || is(&["program-wide cleanup work budget exhausted"]);
+    let one = is(&["cleanup replay work budget exhausted", "the global budget"]);
+    let named = if census {
+        crate::cleanup_plan::work_limit::largest(resolved)
+    } else {
+        let instances = resolved.function_instances.iter().map(|i| &i.function);
+        resolved.functions.iter().chain(instances).find(|function| {
+            refusal
+                .message
+                .contains(&format!("function `{}`", function.id))
+        })
+    };
+    let Some(function) = named else {
+        return template_refusal(program, refusal);
+    };
+    if census {
+        // Construction places it at the function it had reached.
+        refusal.span = Some(function.body.span);
+    }
+    let refusal = refused_in(program, refusal.refused_at(function.body.span));
+    let (message, help) = if whole {
+        (
+            format!(
+                "the program exceeds the admitted cleanup work; function `{}` needs the most of it",
+                function.id
+            ),
+            "move part of its body into a helper function, or use a generic function with fewer types",
+        )
+    } else if one {
+        (
+            format!(
+                "function `{}` exceeds the admitted cleanup work: too many branches and owned values to check at once",
+                function.id
+            ),
+            "move part of its body into a helper function",
+        )
+    } else {
+        return template_refusal(program, refusal);
+    };
+    Diagnostic {
+        code: "SPX-P207",
+        message: message.into(),
+        ..refusal
+    }
+    .with_help(help)
+}
+
 include!("resolve_program_methods.rs");
+include!("resolve_type_methods.rs");
 
 #[cfg(test)]
 mod tests;

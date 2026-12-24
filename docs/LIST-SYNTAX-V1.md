@@ -1,0 +1,92 @@
+# List Syntax v1
+
+Status: implemented parse-level normalization with focused local source, graph, interpreter and native C11 evidence.
+
+Audience: language users, agent authors, and compiler contributors.
+
+These spellings normalize in the parser to the functions of
+[Owned Bounded Vec v1](OWNED-BOUNDED-VEC-V1.md) and
+[Typed Vec Constructors v1](TYPED-VEC-CONSTRUCTORS-V1.md). Canonical text prints
+the explicit form.
+
+| Written | Normalized to |
+| --- | --- |
+| `[a, b]` | `vec_of<T>(a, b)` |
+| `v[i]` | `vec_get<T>(v, i)` |
+| `v[i]` with `v: Vec<string>` | `vec_str_at(v, i)`, a borrowed `str` |
+| `v[i] = x;` | `v = vec_set<T>(v, i, x);` |
+| `grid[r][c]` with `grid: Vec<Vec<T>>` | `vec_cell<Vec<T>>(grid, r, c)` ([Nested Vec](NESTED-VEC-V1.md)) |
+
+```semaprax
+module app.lists;
+
+@id("app.main")
+fn main() -> i64
+{
+    let mut scores = [10, 20, 30];
+    scores[1] = 25;
+    let weights: Vec<f64> = [0.5, 1.5];
+    let mut total = 0;
+    for i in 0usize..vec_len<i64>(scores) {
+        total += scores[i];
+    }
+    if weights[0] == 0.5 { total } else { 0 }
+}
+```
+
+This returns `65`.
+
+## When an element type is known
+
+The parser uses only what the source declares, never a later use.
+
+A list literal takes its type from the first rule that applies:
+
+1. its place declares `Vec<T>`: `let v: Vec<T> = […]`, a function result or its
+   `return`, including the branch values of an `if` in that place;
+2. its first element is an integer literal without a suffix, which is always
+   `i64`.
+
+An indexed name must be a parameter or local whose vector type is spelled: a
+declared `Vec<T>`, a list literal, a `vec_*<T>` call that returns the vector, a
+call to a function of the same file that declares a `Vec<T>` result, or another
+such name. Parameters are also indexable in contracts.
+
+## Byte arrays
+
+`[1u8, 2u8]` and `[0u8; 4]` are byte arrays everywhere, also beside a declared
+`Vec<u8>`; write `vec_of<u8>(…)` there. An empty `[]` is a byte array unless
+its place declares a `Vec<T>`.
+
+## Rules of the functions
+
+Bounds, failure status, ownership, capacity and evaluation order are those of
+the functions. An index outside the length fails with `semaprax.vec.v1` code 2.
+
+An unsuffixed literal index such as `v[0]` is a `usize`. Every other index must
+be a `usize` already (`SPX-T205`). An `i64` needs an explicit `usize_from_i64(i)`, which
+has its own failure for a negative value, so the parser does not insert it.
+
+`v[i] = x;` needs `let mut v`. It consumes `v` before it evaluates `x`. Where
+`i` or `x` reads `v` and the elements are scalars, as in `v[i] = v[i - 1];`, both
+are named first, the index before the element, and `fmt` prints those names.
+Other element types still bind the read first.
+
+A `while` or `for` body cannot build a list (`SPX-T283`), exactly as with
+`vec_of`; reading and replacing elements there is admitted.
+
+A `let` annotation accepts `Vec<T>` for every Copy scalar `T`, as parameters and
+results already did.
+
+## Refused forms
+
+| Written | Code | Write |
+| --- | --- | --- |
+| `[x, y]`, `[1.5]`, `["a"]` without a declared type | `SPX-T262` | `let v: Vec<T> = […];` or `vec_of<T>(…)` |
+| a list literal in a contract | `SPX-T262` | contracts do not allocate |
+| `n[i]` on any other name, `f(x)[i]`, `r.items[i]` | `SPX-P106` | bind it: `let v: Vec<T> = …;` |
+| `v[i]` read on `Vec<Bytes>` | `SPX-P106` | `vec_clone_at<Bytes>(v, i)` |
+| `v[i] += x` | `SPX-P106` | `let next = v[i] + x; v[i] = next;` |
+| `v[i] = x` on `Vec<string>` or `Vec<Bytes>` | `SPX-P106` | `v = vec_replace<string>(v, i, x);` |
+
+The owning gate is `language::list_syntax`.

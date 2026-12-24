@@ -47,8 +47,11 @@ pub(crate) enum CapacityFlow {
         site: String,
         callee: String,
     },
+    /// One owned byte allocation. `operation` is the authored builtin name and
+    /// only names the refusal; it carries no capacity fact.
     BytesCopy {
         site: String,
+        operation: &'static str,
         conservative_payload_bytes: u64,
     },
     StdinRead {
@@ -64,7 +67,8 @@ pub(crate) enum CapacityFlow {
         source: TranscriptSource,
     },
     /// Runtime-bounded transcript publication. Unlike the legacy write
-    /// operations, an append may execute repeatedly; the command runtime owns
+    /// operations, an append may execute repeatedly, also through a call from a
+    /// loop body; the command runtime owns
     /// the exact cumulative `MAX_COMBINED_TRANSCRIPT_BYTES` check.
     StdoutAppend {
         site: String,
@@ -278,7 +282,6 @@ struct TranscriptPath {
     stderr_sites: u64,
     stdout_append_sites: u64,
     stderr_append_sites: u64,
-    indirect_append_sites: u64,
     sources: Vec<TranscriptSource>,
 }
 
@@ -433,7 +436,8 @@ pub(crate) fn analyze_with_strategy(
             return Err(allocation_error(
                 identity,
                 format!(
-                    "bytes_copy path reaches {} sites; limit is {MAX_BYTES_COPY_SITES}",
+                    "{} path reaches {} sites; limit is {MAX_BYTES_COPY_SITES}",
+                    operations::named(&item.input.execution, &by_id),
                     allocation.sites
                 ),
             ));
@@ -451,7 +455,8 @@ pub(crate) fn analyze_with_strategy(
             return Err(allocation_error(
                 identity,
                 format!(
-                    "bytes_copy path admits {} payload bytes; limit is {MAX_OWNED_BYTE_PAYLOAD_BYTES}",
+                    "{} path admits {} payload bytes; limit is {MAX_OWNED_BYTE_PAYLOAD_BYTES}",
+                    operations::named(&item.input.execution, &by_id),
                     allocation.payload_bytes
                 ),
             ));
@@ -630,6 +635,7 @@ fn validate_flow<'a>(
             }
             CapacityFlow::BytesCopy {
                 site,
+                operation,
                 conservative_payload_bytes,
             } => {
                 require_identity(site, Some(&function.function), "bytes_copy site")?;
@@ -643,7 +649,7 @@ fn validate_flow<'a>(
                     return Err(allocation_error(
                         &function.function,
                         format!(
-                            "bytes_copy site `{site}` admits {conservative_payload_bytes} bytes; per-value limit is {}",
+                            "{operation} site `{site}` admits {conservative_payload_bytes} bytes; per-value limit is {}",
                             crate::byte_ops::MAX_OWNED_BYTE_VALUE_BYTES,
                         ),
                     ));
@@ -827,15 +833,28 @@ fn relevant_topological_order<'a>(
             .find_map(|(identity, degree)| (*degree != 0).then_some(*identity))
             .expect("incomplete topological order has a cycle member");
         let detail = match diagnostic {
-            CapacityDiagnostic::Array => "call-graph cycle can reach nonzero inline array storage",
-            CapacityDiagnostic::Allocation => "bytes_copy executable closure is cyclic",
-            CapacityDiagnostic::Transcript => "transcript-write executable closure is cyclic",
+            CapacityDiagnostic::Array => {
+                "call-graph cycle can reach nonzero inline array storage".to_owned()
+            }
+            CapacityDiagnostic::Allocation => {
+                let inputs = functions
+                    .iter()
+                    .map(|(identity, item)| (*identity, item.input))
+                    .collect();
+                format!(
+                    "{} executable closure is cyclic",
+                    operations::named(&functions[identity].input.execution, &inputs)
+                )
+            }
+            CapacityDiagnostic::Transcript => {
+                "transcript-write executable closure is cyclic".to_owned()
+            }
             CapacityDiagnostic::Invariant => unreachable!(),
         };
         return Err(CapacityError {
             diagnostic,
             function: Some(identity.to_owned()),
-            detail: detail.to_owned(),
+            detail,
             witness_help: (diagnostic == CapacityDiagnostic::Transcript)
                 .then(|| witnesses::cycle(functions, &indegree, identity))
                 .flatten(),
@@ -867,21 +886,6 @@ fn fold_flow(
                 )),
                 CapacityFlow::Call { callee, .. } => {
                     let summary = &summaries[callee];
-                    let mut transcript_paths = summary.transcript_paths.clone();
-                    for path in &mut transcript_paths {
-                        let direct = path
-                            .stdout_append_sites
-                            .checked_add(path.stderr_append_sites)
-                            .ok_or_else(|| {
-                                transcript_error(function, "append site count overflowed")
-                            })?;
-                        path.indirect_append_sites = path
-                            .indirect_append_sites
-                            .checked_add(direct)
-                            .ok_or_else(|| {
-                                transcript_error(function, "indirect append site count overflowed")
-                            })?;
-                    }
                     values.push((
                         summary.active_array_call_path_bytes,
                         AllocationSummary {
@@ -891,7 +895,7 @@ fn fold_flow(
                             fused: summary.fused_backing_events,
                         },
                         TranscriptSummary {
-                            paths: transcript_paths,
+                            paths: summary.transcript_paths.clone(),
                         },
                     ));
                 }
@@ -931,7 +935,6 @@ fn fold_flow(
                                 stderr_sites: 0,
                                 stdout_append_sites: 0,
                                 stderr_append_sites: 0,
-                                indirect_append_sites: 0,
                                 sources: vec![*source],
                             }],
                         },
@@ -947,7 +950,6 @@ fn fold_flow(
                                 stderr_sites: 1,
                                 stdout_append_sites: 0,
                                 stderr_append_sites: 0,
-                                indirect_append_sites: 0,
                                 sources: vec![*source],
                             }],
                         },
@@ -962,7 +964,6 @@ fn fold_flow(
                             stderr_sites: 0,
                             stdout_append_sites: 1,
                             stderr_append_sites: 0,
-                            indirect_append_sites: 0,
                             sources: Vec::new(),
                         }],
                     },
@@ -976,7 +977,6 @@ fn fold_flow(
                             stderr_sites: 0,
                             stdout_append_sites: 0,
                             stderr_append_sites: 1,
-                            indirect_append_sites: 0,
                             sources: Vec::new(),
                         }],
                     },
@@ -1085,7 +1085,10 @@ fn fold_flow(
                 {
                     return Err(allocation_error(
                         function,
-                        "bytes_copy is reachable from a while condition or body",
+                        format!(
+                            "{} is reachable from a while condition or body",
+                            operations::named(node, inputs)
+                        ),
                     ));
                 }
                 if matches!(mode, FoldMode::Transcript)
@@ -1115,14 +1118,14 @@ fn fold_flow(
                             witnesses::loop_output(component, function, inputs, "condition");
                         return Err(selected);
                     }
-                    if body.paths.iter().any(|path| {
-                        path.stdout_sites != 0
-                            || path.stderr_sites != 0
-                            || path.indirect_append_sites != 0
-                    }) {
+                    if body
+                        .paths
+                        .iter()
+                        .any(|path| path.stdout_sites != 0 || path.stderr_sites != 0)
+                    {
                         let mut selected = transcript_error(
                             function,
-                            "a while body may contain only direct runtime-bounded append output",
+                            "a while body may contain only runtime-bounded append output",
                         );
                         let component = match node {
                             CapacityFlow::Loop { body, .. }
@@ -1216,12 +1219,6 @@ fn sequence_transcripts(
                         .checked_add(suffix.stderr_append_sites)
                         .ok_or_else(|| {
                             transcript_error(function, "stderr_append site count overflowed")
-                        })?,
-                    indirect_append_sites: prefix
-                        .indirect_append_sites
-                        .checked_add(suffix.indirect_append_sites)
-                        .ok_or_else(|| {
-                            transcript_error(function, "indirect append site count overflowed")
                         })?,
                     sources,
                 });
@@ -1399,5 +1396,7 @@ mod fused_tests;
     reason = "complete historical receiver retained for independent test comparisons"
 )]
 pub(crate) mod before;
+#[path = "byte_data_capacity/operations.rs"]
+mod operations;
 #[path = "byte_data_capacity/witnesses.rs"]
 pub(crate) mod witnesses;

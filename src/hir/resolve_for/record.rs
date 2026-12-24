@@ -288,7 +288,7 @@ fn prepare<'expr>(
     region_edge: Step,
 ) -> Result<PreparedTraversal<'expr>, crate::diagnostic::Diagnostic> {
     let fail = || {
-        resolver.error("SPX-H006", "borrowed record traversal requires an immutable named Vec of an admitted explicit record", values.span)
+        resolver.error("SPX-H006", "borrowed record traversal requires a named Vec of an admitted explicit record that the body leaves unchanged", values.span)
     };
     let crate::ast::ExprKind::Var(name) = &values.kind else {
         return Err(fail());
@@ -304,7 +304,9 @@ fn prepare<'expr>(
     let [element] = arguments.as_slice() else {
         return Err(fail());
     };
-    if source_binding.mutable
+    // The freeze proof refuses every assignment and move of the root inside
+    // the loop, so a `let mut` carrier is stable for the whole traversal.
+    if source_binding.mutable && crate::loop_calls::body_assigns(body, name)
         || declaration.as_str() != crate::prelude::VEC_ID
         || !matches!(
             source_binding.ownership,
@@ -328,7 +330,7 @@ fn prepare<'expr>(
             item_span,
         ));
     }
-    resolver.reject_while_disallowed(body)?;
+    resolver.reject_loop_disallowed(body, None, None, Some(&scope))?;
     let source = ResolvedBinding {
         id: source_binding.id.clone(),
         name: name.clone(),

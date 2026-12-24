@@ -73,6 +73,14 @@ pub(super) fn response(query: &str, entries: &[serde_json::Value]) -> Result<Str
     Ok(output)
 }
 
+/// The curated card, or for any other installed code what the compiler
+/// sources say about it.
+pub(super) fn answer(query: &str, entries: &[serde_json::Value]) -> Result<String, String> {
+    response(query, entries).or_else(|missing| {
+        semaprax::installed_diagnostics::installed_diagnostic_advice(query).ok_or(missing)
+    })
+}
+
 fn shortlist(entries: &[serde_json::Value]) -> String {
     // Ordinary diagnostic advice precedes advice for the explicit fused
     // source profile. Within each group, prioritize indexed failed forms and
@@ -204,7 +212,7 @@ mod tests {
         assert!(original_fused.len() <= 1_024);
         let expected = concat!(
             "Common diagnostic codes:\n",
-            "  SPX-P106 SPX-H006 SPX-T252 SPX-T203 SPX-G170 SPX-P003 SPX-P201 SPX-T205 SPX-T266 SPX-B104 SPX-F102 SPX-G171\n",
+            "  SPX-P106 SPX-T203 SPX-H006 SPX-T252 SPX-G170 SPX-P003 SPX-T204 SPX-T205 SPX-T208 SPX-T266 SPX-T274 SPX-T281\n",
             "Fix: semaprax help diagnostic <code>\n",
             "All: semaprax help language mistakes-index\n",
         );

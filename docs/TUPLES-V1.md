@@ -1,0 +1,86 @@
+# Tuples v1
+
+Status: implemented parse-level normalization with focused local source, graph, interpreter and native C11 evidence, and Core Wasm evidence for Copy elements.
+
+Audience: language users, agent authors, and compiler contributors.
+
+A tuple groups two to four values without a hand-written record. The parser
+normalizes it to an ordinary record named after its element types, and
+canonical text prints that record.
+
+| Written | Normalized to |
+| --- | --- |
+| type `(i64, bool)` | `TupleI64Bool` |
+| `(1, true)` | `TupleI64Bool { first: 1, second: true }` |
+| `t.0`, `t.1`, `t.2`, `t.3` | `t.first`, `t.second`, `t.third`, `t.fourth` |
+| `let (a, b) = pair();` | one hidden `let`, then `let a = ….first;` and `let b = ….second;` |
+| `(a, b) = (b, a);` | one hidden `let` per element, then the assignments |
+
+Elements are `i64`, `i32`, `u8`, `usize`, `char`, `f32`, `f64`, `bool` and
+`string`. `(x)` stays a parenthesized expression and `()` keeps its meaning.
+
+## The record
+
+`fmt` declares each used shape once, after the module's own types:
+
+```text
+@id("app.main.tuple_i64_bool")
+record TupleI64Bool {
+    @id("app.main.tuple_i64_bool.first")
+    first: i64,
+    @id("app.main.tuple_i64_bool.second")
+    second: bool,
+}
+```
+
+The identities consist of the module name and the element types, so they do not
+depend on order or position. If the module already declares this record or
+imports a type under this name, the tuple means that type and nothing is added.
+A different type with that name is refused with `SPX-P106`.
+
+The record belongs to its module, so equal shapes in two modules are two types.
+A module that imports the record under its own name,
+`use type @id("app.main.tuple_i64_bool") from app.main as TupleI64Bool;`,
+means the imported type by `(i64, bool)`. Signatures follow the rules for
+records: the default Project profile admits only Copy scalars at function
+boundaries and refuses a function that returns a tuple with `SPX-G174`, as it
+refuses one that returns a record. Tuples inside functions work there.
+
+## Where the type comes from
+
+A literal takes its type from its elements when the source shows them:
+literals, arithmetic, and names and functions this file declares. Otherwise it
+takes the declared type of a `let` or the function result. Without either it is
+refused with `SPX-P106`; write `let t: (i64, i64) = (…);`.
+
+Destructuring names every element, and `_` skips one. It also needs a visible
+type, because a wrong count must not drop a value silently:
+`let (a, b): (i64, i64) = value;` supplies it.
+
+`return (a, b);` returns a tuple, and `return (x);` returns `x`. Only a file that
+introduces the name `return` itself keeps reading this as a call.
+
+## Evaluation and ownership
+
+The value is evaluated once, elements left to right, before any name is bound
+or assigned. A name of the list is therefore not in scope in the value, and a
+swap reads both old values. Taking a `string` element moves it out of the
+tuple; taking it twice reports `SPX-O109`. A loop may follow, and the taken
+text may be its source: `let (name, n) = split(line); for ch in name { … }`.
+
+An assignment releases the old text of a `string` name, so the name must still
+own it. Where a value of the list is such a name, or joins one with `+`, the
+parser reads it through a copy: `(a, b) = (b, a);` over strings prints
+`let _if1 = string_from_str(string_as_str(b));`. Other uses that move the name,
+such as passing it to a function, report `SPX-O101`.
+
+## Outside this profile
+
+Nested tuples, other element types, tuple patterns in `match`, equality of
+whole tuples, and `Option` or `Result` of a tuple stay refused, the last two as
+for every record. Declare a record with named fields for these shapes.
+
+Generic records were not used, neither in the prelude nor per module: generic
+Copy records admit only `i64` and `bool` arguments and are closed in loops.
+
+The owning gate is `language::tuples`.

@@ -97,8 +97,26 @@ fn chain_contains(
     block: BlockId,
     region: CleanupRegionId,
 ) -> Result<bool, Diagnostic> {
-    let start = function.cleanup_plan.blocks[block.0 as usize].region;
-    Ok(region_chain_to_root(function, start)?.contains(&region))
+    // Asked for every region and edge, so the chain is walked, not collected.
+    // The walk ends: `validate_regions` refuses a region whose
+    // parent does not precede it before any certificate is read.
+    let plan = &function.cleanup_plan;
+    let mut current = Some(plan.blocks[block.0 as usize].region);
+    let mut found = false;
+    while let Some(id) = current {
+        found |= id == region;
+        current = plan
+            .regions
+            .get(id.0 as usize)
+            .ok_or_else(|| {
+                replay_error(
+                    function,
+                    "cleanup region chain references an unknown region",
+                )
+            })?
+            .parent;
+    }
+    Ok(found)
 }
 
 /// How a certified exit enters its finite proof fragment.
@@ -175,6 +193,67 @@ pub(super) fn owned_continue_leaves(
     Ok(Some(chain[..index - 1].to_vec()))
 }
 
+/// The price of every graph traversal of one certificate. A walk from a region
+/// to the root costs the longest such chain, not the number of all regions:
+/// consecutive loops add regions beside each other and make no chain longer.
+fn certificate_units(
+    plan: &CleanupPlan,
+    control: &crate::cleanup_plan::LexicalControlPlan,
+) -> usize {
+    // Region validation has proved that each parent precedes its child.
+    let chain = plan
+        .regions
+        .iter()
+        .map(|region| {
+            std::iter::successors(region.parent, |parent| {
+                plan.regions
+                    .get(parent.0 as usize)
+                    .and_then(|region| region.parent)
+            })
+            .take(plan.regions.len())
+            .count()
+            .saturating_add(1)
+        })
+        .max()
+        .unwrap_or(0);
+    let graph = plan
+        .blocks
+        .len()
+        .saturating_add(plan.edges.len())
+        .saturating_add(plan.exits.len());
+    let traversals = control
+        .loops
+        .len()
+        .saturating_mul(2)
+        .saturating_add(control.resumes.len().saturating_mul(2))
+        .saturating_add(1);
+    traversals
+        .saturating_mul(graph)
+        .saturating_add(plan.exits.len().saturating_add(control.exits.len()))
+        .saturating_add(
+            control
+                .abrupt_only_regions
+                .len()
+                .saturating_mul(plan.edges.len())
+                .saturating_mul(chain)
+                // One walk from each end of the edge.
+                .saturating_mul(2),
+        )
+        .saturating_add(plan.edges.len().saturating_mul(plan.regions.len()))
+        .saturating_add(
+            plan.regions.len().saturating_mul(
+                plan.blocks
+                    .len()
+                    .saturating_add(plan.exits.len().saturating_mul(chain)),
+            ),
+        )
+        .saturating_add(
+            plan.edges
+                .len()
+                .saturating_mul(control.execution_boundaries.len()),
+        )
+}
+
 pub(super) fn authenticate(
     program: &dyn crate::cleanup::ReplayContext,
     function: &ResolvedFunction,
@@ -196,41 +275,7 @@ pub(super) fn authenticate(
     // every block, edge and exit and scanning the exit certificates, plus the
     // per-edge region-chain walks of each abrupt-only region and the one
     // dominance walk per execution boundary.
-    let graph = plan
-        .blocks
-        .len()
-        .saturating_add(plan.edges.len())
-        .saturating_add(plan.exits.len());
-    let traversals = control
-        .loops
-        .len()
-        .saturating_mul(2)
-        .saturating_add(control.resumes.len().saturating_mul(2))
-        .saturating_add(1);
-    // Index the complete certificate list once for ordinary paid replay too.
-    let units = traversals
-        .saturating_mul(graph)
-        .saturating_add(plan.exits.len().saturating_add(control.exits.len()))
-        .saturating_add(
-            control
-                .abrupt_only_regions
-                .len()
-                .saturating_mul(plan.edges.len())
-                .saturating_mul(plan.regions.len()),
-        )
-        .saturating_add(plan.edges.len().saturating_mul(plan.regions.len()))
-        .saturating_add(
-            plan.regions.len().saturating_mul(
-                plan.blocks
-                    .len()
-                    .saturating_add(plan.exits.len().saturating_mul(plan.regions.len())),
-            ),
-        )
-        .saturating_add(
-            plan.edges
-                .len()
-                .saturating_mul(control.execution_boundaries.len()),
-        );
+    let units = certificate_units(plan, control);
     budget.charge(function, units, "lexical certificate replay")?;
     let latch_resumes = storage::latch_resumes(function, budget)?;
     let owned_result = type_needs_drop(program, function, &function.return_type)?;
@@ -841,6 +886,66 @@ pub(super) fn loop_branch(
     }
 }
 
+/// A failing postfix `?` leaves its scopes as abruptly as `return` does, but
+/// joins the shared root epilogue instead of owning a certified exit. Admit
+/// only an edge into the root region from a block that is entered solely by the
+/// failure edge of a `?` found in the typed body.
+fn residual_escape(
+    function: &ResolvedFunction,
+    edge: &crate::cleanup_plan::CleanupEdge,
+    budget: &mut ReplayBudget,
+) -> Result<bool, Diagnostic> {
+    let plan = &function.cleanup_plan;
+    if edge.condition != EdgeCondition::Always || plan.blocks[edge.to.0 as usize].region.0 != 0 {
+        return Ok(false);
+    }
+    budget.charge(function, plan.edges.len(), "postfix residual entries")?;
+    let mut entries = plan.edges.iter().filter(|entry| entry.to == edge.from);
+    let (Some(entry), None) = (entries.next(), entries.next()) else {
+        return Ok(false);
+    };
+    match &entry.condition {
+        EdgeCondition::VariantCase {
+            scrutinee,
+            case,
+            matches: false,
+        } if [crate::prelude::RESULT_OK_ID, crate::prelude::OPTION_SOME_ID]
+            .contains(&case.as_str()) =>
+        {
+            is_try_operand(function, &function.body, scrutinee, 0, budget)
+        }
+        _ => Ok(false),
+    }
+}
+
+fn is_try_operand(
+    function: &ResolvedFunction,
+    expression: &ResolvedExpr,
+    operand_id: &ExpressionId,
+    depth: usize,
+    budget: &mut ReplayBudget,
+) -> Result<bool, Diagnostic> {
+    budget.charge(function, 1, "postfix residual operand")?;
+    if depth > lexical_hir::MAX_SCAN_DEPTH {
+        return Ok(false);
+    }
+    if let ResolvedExprKind::Try { operand, .. } | ResolvedExprKind::TryOption { operand, .. } =
+        &expression.kind
+    {
+        if operand.id == *operand_id {
+            return Ok(true);
+        }
+    }
+    let mut index = 0;
+    while let Some(child) = replay_expression_child(expression, index) {
+        if is_try_operand(function, child, operand_id, depth + 1, budget)? {
+            return Ok(true);
+        }
+        index += 1;
+    }
+    Ok(false)
+}
+
 /// Normal scope ends are real scope exits; a provisional end must be an
 /// abrupt-only region whose ordinary subtree has no normal continuation or
 /// escape. Proof fragments complete scopes already entered by authored flow and
@@ -929,9 +1034,12 @@ fn validate_normal_ends(
             continue;
         }
         for exit in &plan.exits {
-            if matches!(exit.continuation, ExitContinuation::Continue(_))
-                && exit.leaves_regions == [region.id]
+            let ExitContinuation::Continue(edge) = exit.continuation else {
+                continue;
+            };
+            if exit.leaves_regions == [region.id]
                 && domains[exit.from.0 as usize].is_none()
+                && !residual_escape(function, &plan.edges[edge.0 as usize], budget)?
             {
                 return Err(fail("abrupt-only region has a normal scope exit"));
             }
@@ -941,6 +1049,7 @@ fn validate_normal_ends(
                 && storage::chain_contains(function, edge.from, region.id, budget.selected())?
                 && !storage::chain_contains(function, edge.to, region.id, budget.selected())?
                 && !lexical_edges.contains(&edge.id)
+                && !residual_escape(function, edge, budget)?
             {
                 return Err(fail(
                     "abrupt-only region flow escapes without a lexical exit",

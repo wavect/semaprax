@@ -10,14 +10,17 @@ pub(super) struct CompletedString {
     pub(super) epoch: usize,
     pub(super) value: Value,
 }
+/// A map temporary ends with its consumer and is never retained. Its flag stays
+/// in the inventory, so that an exit which finalizes it finds it inactive.
+fn finalizable(ty: &ResolvedType) -> bool {
+    *ty == ResolvedType::String || crate::map_ops::is_collection(ty)
+}
 pub(super) fn inventory(function: &ResolvedFunction) -> Result<Vec<CompletedString>, Flow> {
     let count = function
         .cleanup_plan
         .slots
         .iter()
-        .filter(|slot| {
-            slot.ty == ResolvedType::String && matches!(slot.storage, StorageId::Temporary(_))
-        })
+        .filter(|slot| finalizable(&slot.ty) && matches!(slot.storage, StorageId::Temporary(_)))
         .count();
     let bytes = std::alloc::Layout::array::<CompletedString>(count)
         .map_err(|_| Flow::Guard("completed String inventory size overflow"))?
@@ -36,7 +39,7 @@ pub(super) fn inventory(function: &ResolvedFunction) -> Result<Vec<CompletedStri
         return Err(Flow::Guard("completed String inventory capacity differs"));
     }
     for slot in &function.cleanup_plan.slots {
-        if slot.ty != ResolvedType::String {
+        if !finalizable(&slot.ty) {
             continue;
         }
         let StorageId::Temporary(expression) = &slot.storage else {
@@ -98,6 +101,7 @@ impl Evaluator<'_> {
         &self,
         operation: crate::string_ops::StringOp,
         arguments: &[ResolvedExpr],
+        reads: crate::string_ops::conditions::Reads<'_>,
         values: &mut [Value],
         environment: &mut Environment,
     ) -> Result<(), Flow> {
@@ -105,7 +109,10 @@ impl Evaluator<'_> {
             return Ok(());
         }
         for (index, (argument, value)) in arguments.iter().zip(values).enumerate() {
-            if operation.param_ownership(index) != hir::OwnershipMode::Borrow {
+            // An operand read in place left its owner where it was.
+            if operation.param_ownership(index) != hir::OwnershipMode::Borrow
+                || reads.contains(index)
+            {
                 continue;
             }
             self.retain_completed_string_value(argument, value, environment)?;
@@ -158,7 +165,7 @@ impl Evaluator<'_> {
     }
 
     pub(super) fn combine_completed(
-        &self,
+        &mut self,
         expression: &ResolvedExpr,
         lhs: Value,
         rhs: Value,
@@ -174,9 +181,17 @@ impl Evaluator<'_> {
             || left.ty != ResolvedType::String
             || right.ty != ResolvedType::String
         {
-            return match combine(*op, lhs, rhs) {
+            return match combine_operands(*op, &lhs, &rhs) {
                 Some(Ok(value)) => Ok(value),
-                Some(Err(status)) => Err(Flow::Failure(status)),
+                Some(Err(status)) => {
+                    self.note_operands(format!(
+                        "{} {} {}",
+                        failure_detail::value_text(&lhs),
+                        op.text(),
+                        failure_detail::value_text(&rhs)
+                    ));
+                    Err(Flow::Failure(status))
+                }
                 None => Err(Flow::Guard("ill-typed operands")),
             };
         }

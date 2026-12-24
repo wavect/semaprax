@@ -76,6 +76,73 @@ pub(super) fn emit_scalar(
             output.extend_bytes(&[0x00, 0x0b]);
             local_get(output, scratch);
         }
+        _ if op.is_shift() => {
+            let count = layout.wide_scratch[0];
+            local_set(output, count);
+            local_get(output, count);
+            output.push(0x42);
+            write_i64(output, 63);
+            output.push(0x56); // i64.gt_u also rejects every negative count
+            scalar_range_failure(output);
+            local_get(output, count);
+            numeric_opcode(output, op)?;
+        }
+        StringOp::I64Min | StringOp::I64Max | StringOp::I64Abs => {
+            for index in (0..op.arity()).rev() {
+                local_set(output, layout.wide_scratch[index]);
+            }
+            if op == StringOp::I64Abs {
+                local_get(output, layout.wide_scratch[0]);
+                output.push(0x42);
+                write_i64(output, i64::MIN);
+                output.push(0x51); // i64.eq
+                super::emit_arithmetic_failure_if(output, super::aggregate::STATUS_NEG_OVERFLOW);
+            }
+            for index in operand_reads(op) {
+                local_get(output, layout.wide_scratch[*index]);
+            }
+            numeric_opcode(output, op)?;
+        }
+        _ if op.is_numeric_function() => numeric_opcode(output, op)?,
+        _ => return Err(crate::string_ops::text_toolkit_wasm_refusal(op)),
+    }
+    Ok(())
+}
+
+/// The operands [`numeric_opcode`] expects on the stack, by position.
+pub(super) fn operand_reads(op: StringOp) -> &'static [usize] {
+    match op {
+        StringOp::I64Min | StringOp::I64Max => &[0, 1, 0, 1],
+        StringOp::I64Abs => &[0, 0, 0],
+        _ if op.arity() == 1 => &[0],
+        _ => &[0, 1],
+    }
+}
+
+/// The Core Wasm instructions of a numeric function whose [`operand_reads`]
+/// are on the stack; the caller has already checked a shift count and the
+/// operand of `i64_abs`.
+pub(super) fn numeric_opcode(output: &mut impl ByteOutput, op: StringOp) -> Result<(), Diagnostic> {
+    match op {
+        StringOp::I64BitAnd => output.push(0x83),
+        StringOp::I64BitOr => output.push(0x84),
+        StringOp::I64BitXor => output.push(0x85),
+        StringOp::I64BitNot => output.extend_bytes(&[0x42, 0x7f, 0x85]), // i64.const -1; i64.xor
+        StringOp::I64Shl => output.push(0x86),
+        StringOp::I64Shr => output.push(0x87),
+        StringOp::I64Ushr => output.push(0x88),
+        StringOp::F64Abs => output.push(0x99),
+        StringOp::F64Ceil => output.push(0x9b),
+        StringOp::F64Floor => output.push(0x9c),
+        StringOp::F64Trunc => output.push(0x9d),
+        StringOp::F64Sqrt => output.push(0x9f),
+        StringOp::I64FromChar => output.push(0xad), // i64.extend_i32_u
+        StringOp::I64Min => output.extend_bytes(&[0x53, 0x1b]), // i64.lt_s; select
+        StringOp::I64Max => output.extend_bytes(&[0x55, 0x1b]), // i64.gt_s; select
+        // value - 2 * (value & (value >> 63))
+        StringOp::I64Abs => {
+            output.extend_bytes(&[0x42, 0x3f, 0x87, 0x83, 0x42, 0x01, 0x86, 0x7d]);
+        }
         _ => return Err(crate::string_ops::text_toolkit_wasm_refusal(op)),
     }
     Ok(())
@@ -91,7 +158,7 @@ fn scalar_range_failure(output: &mut impl ByteOutput) {
 pub(super) fn expression_uses_integer_conversion(expression: &crate::hir::ResolvedExpr) -> bool {
     let mut pending = vec![expression];
     while let Some(expression) = pending.pop() {
-        if matches!(&expression.kind, ResolvedExprKind::Call { callee, .. } if crate::string_ops::by_id(callee.as_str()).is_some_and(|op| op.is_integer_conversion()))
+        if matches!(&expression.kind, ResolvedExprKind::Call { callee, .. } if crate::string_ops::by_id(callee.as_str()).is_some_and(|op| op.selects_convert_status()))
         {
             return true;
         }
@@ -120,12 +187,16 @@ pub(crate) fn used(program: &ResolvedProgram) -> bool {
 }
 
 pub(super) fn runtime(program: &ResolvedProgram) -> String {
-    let runtime = super::browser_runtime();
+    const FAILURE: &str = "    spx_contract_fail: code => {";
+    let mut runtime = super::browser_runtime().to_owned();
     if used(program) {
-        runtime.replace("    spx_contract_fail: code => {", "    spx_contract_fail: code => {\n      if (code === 21) throw new SpxSemanticFailure(\"semaprax.convert.v1\", 1, \"SEMAPRAX conversion out of range\");")
-    } else {
-        runtime.to_owned()
+        runtime = runtime.replace(FAILURE, "    spx_contract_fail: code => {\n      if (code === 21) throw new SpxSemanticFailure(\"semaprax.convert.v1\", 1, \"SEMAPRAX conversion out of range\");");
     }
+    // Only a package with lists can fail this way, so others keep their bytes.
+    if crate::list_ops::resolved_program_uses_list(program) {
+        runtime = runtime.replace(FAILURE, "    spx_contract_fail: code => {\n      if (code === 19 || code === 20) throw new SpxSemanticFailure(\"semaprax.runtime.v1\", 2, \"SEMAPRAX List limit exceeded\");");
+    }
+    runtime
 }
 
 pub(super) fn declarations(text: String, program: &ResolvedProgram) -> String {

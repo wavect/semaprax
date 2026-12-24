@@ -2,6 +2,7 @@
 //! module-local primitive retained lexical replay context.
 use super::*;
 mod helpers;
+pub(in crate::workspace_graph::source_schema) use helpers::builtin;
 mod records;
 use crate::cleanup::ReplayContext;
 use crate::cleanup_plan::{SelectedReplayRefusal, SelectedReplayReport, SelectedReplayReportForm};

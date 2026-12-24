@@ -1,0 +1,264 @@
+module std.text.ops.tests;
+use function @id("std.text.ops.ends_with") from std.text.ops as ends_with;
+use function @id("std.text.ops.count") from std.text.ops as count;
+use function @id("std.text.ops.replace_all") from std.text.ops as replace_all;
+use function @id("std.text.ops.to_ascii_lower") from std.text.ops as to_ascii_lower;
+use function @id("std.text.ops.to_ascii_upper") from std.text.ops as to_ascii_upper;
+use function @id("std.text.ops.repeat") from std.text.ops as repeat;
+use function @id("std.text.ops.pad_start") from std.text.ops as pad_start;
+use function @id("std.text.ops.pad_end") from std.text.ops as pad_end;
+use function @id("std.text.ops.trim_start") from std.text.ops as trim_start;
+use function @id("std.text.ops.trim_end") from std.text.ops as trim_end;
+use function @id("std.text.ops.field_count") from std.text.ops as field_count;
+use function @id("std.text.ops.field") from std.text.ops as field;
+use function @id("std.text.ops.split") from std.text.ops as split;
+use function @id("std.text.ops.join") from std.text.ops as join;
+
+@id("std.text.ops.tests.ends_with")
+fn check_ends_with() -> i64
+{
+    let t0 = str"hello";
+    let t1 = str"llo";
+    let t2 = str"";
+    let t3 = str"a";
+    let t4 = str"lo";
+    let t5 = str"hel";
+    let t6 = str"café";
+    let t7 = str"é";
+    let mut failures = 0;
+    failures = failures + if ends_with(t0, t1) { 0 } else { 1 };
+    failures = failures + if ends_with(t0, t2) { 0 } else { 1 };
+    failures = failures + if ends_with(t2, t2) { 0 } else { 1 };
+    failures = failures + if !ends_with(t2, t3) { 0 } else { 1 };
+    failures = failures + if !ends_with(t4, t0) { 0 } else { 1 };
+    failures = failures + if !ends_with(t0, t5) { 0 } else { 1 };
+    failures = failures + if ends_with(t6, t7) { 0 } else { 1 };
+    failures
+}
+
+@id("std.text.ops.tests.count")
+fn check_count() -> i64
+{
+    let t0 = str"aaaa";
+    let t1 = str"aa";
+    let t2 = str"aaa";
+    let t3 = str"abc";
+    let t4 = str"x";
+    let t5 = str"";
+    let t6 = str"a";
+    let t7 = str"a,b,";
+    let t8 = str",";
+    let t9 = str"éé";
+    let t10 = str"é";
+    let t11 = str"ab";
+    let mut failures = 0;
+    failures = failures + if count(t0, t1) == 2 { 0 } else { 1 };
+    failures = failures + if count(t2, t1) == 1 { 0 } else { 1 };
+    failures = failures + if count(t3, t4) == 0 { 0 } else { 1 };
+    failures = failures + if count(t5, t6) == 0 { 0 } else { 1 };
+    failures = failures + if count(t7, t8) == 2 { 0 } else { 1 };
+    failures = failures + if count(t9, t10) == 2 { 0 } else { 1 };
+    failures = failures + if count(t11, t3) == 0 { 0 } else { 1 };
+    failures
+}
+
+@id("std.text.ops.tests.replace")
+fn check_replace() -> i64
+{
+    let t0 = str"aaa";
+    let t1 = str"aa";
+    let t2 = str"b";
+    let t3 = str"a.b.c";
+    let t4 = str".";
+    let t5 = str"::";
+    let t6 = str"abab";
+    let t7 = str"ab";
+    let t8 = str"";
+    let t9 = str"abc";
+    let t10 = str"x";
+    let t11 = str"y";
+    let t12 = str"a";
+    let t13 = str"éxé";
+    let t14 = str"é";
+    let t15 = str"e";
+    let mut failures = 0;
+    failures = failures + if replace_all(t0, t1, t2) == "ba" { 0 } else { 1 };
+    failures = failures + if replace_all(t3, t4, t5) == "a::b::c" { 0 } else { 1 };
+    failures = failures + if replace_all(t6, t7, t8) == "" { 0 } else { 1 };
+    failures = failures + if replace_all(t9, t10, t11) == "abc" { 0 } else { 1 };
+    failures = failures + if replace_all(t8, t12, t2) == "" { 0 } else { 1 };
+    failures = failures + if replace_all(t13, t14, t15) == "exe" { 0 } else { 1 };
+    failures = failures + if replace_all(t1, t12, t1) == "aaaa" { 0 } else { 1 };
+    failures
+}
+
+@id("std.text.ops.tests.case")
+fn check_case() -> i64
+{
+    let t0 = str"AZaz@[é É 09";
+    let t1 = str"AZaz`{é 09";
+    let t2 = str"";
+    let mut failures = 0;
+    failures = failures + if to_ascii_lower(t0) == "azaz@[é É 09" { 0 } else { 1 };
+    failures = failures + if to_ascii_upper(t1) == "AZAZ`{é 09" { 0 } else { 1 };
+    failures = failures + if to_ascii_lower(t2) == "" { 0 } else { 1 };
+    failures = failures + if to_ascii_upper(t2) == "" { 0 } else { 1 };
+    failures
+}
+
+@id("std.text.ops.tests.repeat")
+fn check_repeat() -> i64
+{
+    let t0 = str"ab";
+    let t1 = str"";
+    let t2 = str"é";
+    let t3 = str"x";
+    let mut failures = 0;
+    failures = failures + if repeat(t0, 3) == "ababab" { 0 } else { 1 };
+    failures = failures + if repeat(t0, 0) == "" { 0 } else { 1 };
+    failures = failures + if repeat(t1, 5) == "" { 0 } else { 1 };
+    failures = failures + if repeat(t2, 2) == "éé" { 0 } else { 1 };
+    failures = failures + if repeat(t3, 1) == "x" { 0 } else { 1 };
+    failures = failures + if repeat(t1, 9223372036854775807) == "" { 0 } else { 1 };
+    failures
+}
+
+@id("std.text.ops.tests.pad")
+fn check_pad() -> i64
+{
+    let t0 = str"7";
+    let t1 = str"0";
+    let t2 = str"1234";
+    let t3 = str"é";
+    let t4 = str" ";
+    let t5 = str"";
+    let t6 = str"-";
+    let t7 = str"ab";
+    let t8 = str"é€";
+    let t9 = str".";
+    let mut failures = 0;
+    failures = failures + if pad_start(t0, 3, t1) == "007" { 0 } else { 1 };
+    failures = failures + if pad_start(t2, 3, t1) == "1234" { 0 } else { 1 };
+    failures = failures + if pad_start(t3, 3, t4) == "  é" { 0 } else { 1 };
+    failures = failures + if pad_start(t5, 2, t6) == "--" { 0 } else { 1 };
+    failures = failures + if pad_start(t7, 0, t6) == "ab" { 0 } else { 1 };
+    failures = failures + if pad_end(t8, 4, t9) == "é€.." { 0 } else { 1 };
+    failures = failures + if pad_end(t7, 2, t9) == "ab" { 0 } else { 1 };
+    failures = failures + if pad_end(t5, 0, t9) == "" { 0 } else { 1 };
+    failures
+}
+
+@id("std.text.ops.tests.trim")
+fn check_trim() -> i64
+{
+    let t0 = str" \t\n\u{b}\u{c}\r a b ";
+    let t1 = str" a b \t\n\u{b}\u{c}\r ";
+    let t2 = str"   ";
+    let t3 = str"";
+    let t4 = str" x";
+    let t5 = str"é ";
+    let mut failures = 0;
+    failures = failures + if trim_start(t0) == "a b " { 0 } else { 1 };
+    failures = failures + if trim_end(t1) == " a b" { 0 } else { 1 };
+    failures = failures + if trim_start(t2) == "" { 0 } else { 1 };
+    failures = failures + if trim_end(t2) == "" { 0 } else { 1 };
+    failures = failures + if trim_start(t3) == "" { 0 } else { 1 };
+    failures = failures + if trim_end(t3) == "" { 0 } else { 1 };
+    failures = failures + if trim_start(t4) == " x" { 0 } else { 1 };
+    failures = failures + if trim_end(t5) == "é" { 0 } else { 1 };
+    failures
+}
+
+@id("std.text.ops.tests.fields")
+fn check_fields() -> i64
+{
+    let t0 = str"";
+    let t1 = str",";
+    let t2 = str"a,b,c";
+    let t3 = str"a::b::";
+    let t4 = str"::";
+    let t5 = str"aaa";
+    let t6 = str"aa";
+    let t7 = str"abc";
+    let t8 = str"x";
+    let t9 = str"a::é::";
+    let mut failures = 0;
+    failures = failures + if field_count(t0, t1) == 1 { 0 } else { 1 };
+    failures = failures + if field_count(t2, t1) == 3 { 0 } else { 1 };
+    failures = failures + if field_count(t1, t1) == 2 { 0 } else { 1 };
+    failures = failures + if field_count(t3, t4) == 3 { 0 } else { 1 };
+    failures = failures + if field_count(t5, t6) == 2 { 0 } else { 1 };
+    failures = failures + if field_count(t7, t8) == 1 { 0 } else { 1 };
+    failures = failures + if field(t2, t1, 0) == "a" { 0 } else { 1 };
+    failures = failures + if field(t2, t1, 2) == "c" { 0 } else { 1 };
+    failures = failures + if field(t0, t1, 0) == "" { 0 } else { 1 };
+    failures = failures + if field(t1, t1, 1) == "" { 0 } else { 1 };
+    failures = failures + if field(t9, t4, 1) == "é" { 0 } else { 1 };
+    failures = failures + if field(t5, t6, 1) == "a" { 0 } else { 1 };
+    failures
+}
+
+@id("std.text.ops.tests.split_0")
+fn check_split_0() -> i64
+{
+    let value = str"a,b,c";
+    let separator = str",";
+    let parts = split(value, separator);
+    let joined = join(parts, separator);
+    if vec_len<string>(parts) == 3usize && joined == "a,b,c" { 0 } else { 1 }
+}
+
+@id("std.text.ops.tests.split_1")
+fn check_split_1() -> i64
+{
+    let value = str"";
+    let separator = str",";
+    let parts = split(value, separator);
+    let joined = join(parts, separator);
+    if vec_len<string>(parts) == 1usize && joined == "" { 0 } else { 1 }
+}
+
+@id("std.text.ops.tests.split_2")
+fn check_split_2() -> i64
+{
+    let value = str",";
+    let separator = str",";
+    let parts = split(value, separator);
+    let joined = join(parts, separator);
+    if vec_len<string>(parts) == 2usize && joined == "," { 0 } else { 1 }
+}
+
+@id("std.text.ops.tests.split_3")
+fn check_split_3() -> i64
+{
+    let value = str"é::::z";
+    let separator = str"::";
+    let parts = split(value, separator);
+    let joined = join(parts, separator);
+    if vec_len<string>(parts) == 3usize && joined == "é::::z" { 0 } else { 1 }
+}
+
+@id("std.text.ops.tests.split_4")
+fn check_split_4() -> i64
+{
+    let value = str"abc";
+    let separator = str"x";
+    let parts = split(value, separator);
+    let joined = join(parts, separator);
+    if vec_len<string>(parts) == 1usize && joined == "abc" { 0 } else { 1 }
+}
+
+@id("std.text.ops.tests.join_empty")
+fn check_join_empty() -> i64
+{
+    let separator = str",";
+    let parts = vec_with_capacity<string>(0usize);
+    let joined = join(parts, separator);
+    if joined == "" { 0 } else { 1 }
+}
+
+@id("std.text.ops.tests.main")
+fn main() -> i64
+{
+    check_ends_with() + check_count() + check_replace() + check_case() + check_repeat() + check_pad() + check_trim() + check_fields() + check_split_0() + check_split_1() + check_split_2() + check_split_3() + check_split_4() + check_join_empty()
+}

@@ -137,6 +137,7 @@ impl AggregateLayout {
 
     /// Reconstructs this layout from HIR and rejects any changed byte.
     pub(crate) fn validate(&self, program: &ResolvedProgram) -> Result<(), Diagnostic> {
+        let _scope = crate::program_scope::check(program);
         let expected = Self::for_type(program, self.target, &self.instance)?;
         if *self != expected {
             return Err(layout_error(format!(
@@ -467,12 +468,13 @@ fn layout_nominal(
             visiting.remove(&instance_key);
             result
         }
-        ResolvedTypeDeclarationKind::Variant { cases }
-            if arguments.is_empty() && item.type_parameters.is_empty()
-                && cases.iter().all(|case| case.fields.is_empty()) =>
+        ResolvedTypeDeclarationKind::Variant { .. }
+            if crate::hir::generic_result::copy_carrier(&program.declarations, &ResolvedType::Nominal {
+                declaration: declaration.clone(), arguments: arguments.to_vec(),
+            }) =>
         {
             let instance = ResolvedType::Nominal {
-                declaration: declaration.clone(), arguments: Vec::new(),
+                declaration: declaration.clone(), arguments: arguments.to_vec(),
             };
             let layout = crate::variant_layout::VariantLayout::for_type(program, target, &instance)?;
             Ok(ValueLayout {
@@ -481,7 +483,7 @@ fn layout_nominal(
             })
         }
         ResolvedTypeDeclarationKind::Variant { .. } => Err(layout_error(format!(
-            "variant `{declaration}` requires the variant-layout profile; record fields admit only non-generic payload-free variants"
+            "variant `{declaration}` requires the variant-layout profile; record fields admit only variants whose payloads are Copy"
         ))),
     }
 }
@@ -604,6 +606,8 @@ fn bounded_layout_instance_is_admitted(
                     return false;
                 }
             }
+            Frame::Type(ty, _)
+                if crate::hir::generic_result::copy_carrier(&program.declarations, &ty) => {}
             Frame::Type(ResolvedType::Bytes, _) => {
                 owned_leaves += 1;
                 if owned_leaves
@@ -799,11 +803,9 @@ fn unique_type<'a>(
     program: &'a ResolvedProgram,
     declaration: &DeclarationId,
 ) -> Result<&'a ResolvedTypeDeclaration, Diagnostic> {
-    let mut matches = program.types.iter().filter(|item| item.id == *declaration);
-    let item = matches
-        .next()
+    let (item, repeated) = crate::program_scope::unique_type(program, declaration)
         .ok_or_else(|| layout_error(format!("unknown aggregate type `{declaration}`")))?;
-    if matches.next().is_some() {
+    if repeated {
         return Err(layout_error(format!(
             "aggregate type `{declaration}` is duplicated"
         )));
@@ -843,9 +845,14 @@ fn collect_record_type(
             }
         }
     } else if let ResolvedTypeDeclarationKind::Variant { cases } = &item.kind {
-        // Signature-only outcome carriers still require every possible payload
-        // record layout, even when the executable body constructs only errors.
-        if crate::hir::collection_outcome::runtime_admitted(&program.declarations, ty) {
+        // Signature-only carriers still require every possible payload record
+        // layout, even when no executable body constructs that payload. No
+        // variant holds a variant, so this ends.
+        let authored = program
+            .declarations
+            .declaration(declaration)
+            .is_some_and(|item| item.identity_origin != crate::hir::IdentityOrigin::CompilerOwned);
+        if authored || crate::hir::collection_outcome::runtime_admitted(&program.declarations, ty) {
             for field in cases.iter().flat_map(|case| &case.fields) {
                 let field_ty = crate::hir::substitute_type(&field.ty, declaration, arguments)?;
                 collect_record_type(program, &field_ty, instances)?;

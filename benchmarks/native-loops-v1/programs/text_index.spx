@@ -1,0 +1,32 @@
+module bench.text_index;
+
+@id("bench.commas")
+fn commas(text: borrow str) -> i64
+{
+    let mut count = 0;
+    let mut index = 0usize;
+    while i64_from_usize(index) < str_len_bytes(text) {
+        let byte = match str_byte_at(text, index) { Option::Some { value } => value, Option::None {} => 0u8, };
+        if byte == 44u8 { count = count + 1; }
+        index = index + 1usize;
+        0
+    }
+    count
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    let mut text = "";
+    for i in 0..10 {
+        text = string_concat(text, "alpha,beta,gamma,delta\n");
+        0
+    }
+    let view = string_as_str(text);
+    let mut total = 0;
+    for round in 0..40000 {
+        total = (total * 31 + commas(view) + round) % 1000003;
+        0
+    }
+    total
+}

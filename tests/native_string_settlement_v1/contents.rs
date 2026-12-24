@@ -100,6 +100,27 @@ module strings.nul_generic;
 }
 "#;
 
+/// Text that grew in place, then read, sliced, compared, copied and stored.
+const APPENDED: &str = r#"
+module strings.collected;
+@id("s.main") fn main() -> i64 {
+    let mut text = "";
+    for i in 0..100 { text = string_concat(text, "a\u{0}b"); 0 }
+    let view = string_as_str(text);
+    let copied = string_from_str(view);
+    let measured = str_len_bytes(view) == 300 && copied == text && copied != "a\u{0}b" && "a" < copied && string_slice(text, 0, 300) == copied;
+    let mut items = vec_with_capacity<string>(2usize);
+    items = vec_push<string>(items, text);
+    items = vec_push<string>(items, string_concat(copied, "!"));
+    let first = vec_str_at(items, 0usize);
+    let second = vec_str_at(items, 1usize);
+    let owned = string_from_str(first);
+    let stored = str_len_bytes(first) == 300 && str_len_bytes(second) == 301
+        && string_slice(owned, 297, 300) == "a\u{0}b" && string_concat(owned, "!") == string_from_str(second);
+    if measured && stored { 42 } else { 0 }
+}
+"#;
+
 fn native(source: &str) -> String {
     let program = checked(source);
     let generated = codegen::emit_c(&program).unwrap();
@@ -231,6 +252,8 @@ fn provisioned_embedded_nul_native_values_asan_ubsan() {
     ] {
         compile_and_run(group, &native(source), true);
     }
+    compile_and_run("appended", &appended(), true);
+    compile_and_run("append-in-place", &append_probe(), true);
 }
 
 #[test]
@@ -239,7 +262,7 @@ fn nul_does_not_widen_string_operators_or_invalid_unicode_admission() {
     let ordering = r#"module strings.ordering; @id("s.main") fn main() -> i64 { if "a\u{0}" < "b\u{0}" { 1 } else { 0 } }"#;
     let admitted = checked(ordering);
     semaprax::hir::validate(&semaprax::hir::resolve(&admitted).unwrap()).unwrap();
-    let invalid_operator = r#"module strings.invalid; @id("s.main") fn main() -> i64 { string_len("a\u{0}" + "b\u{0}") }"#;
+    let invalid_operator = r#"module strings.invalid; @id("s.main") fn main() -> i64 { string_len("a\u{0}" - "b\u{0}") }"#;
     let program = semaprax::parse(invalid_operator, Path::new("invalid-operator.spx")).unwrap();
     assert!(semaprax::verify::verify(&program)
         .iter()
@@ -330,4 +353,104 @@ int main(void) {{
 "#
     );
     compile_and_run("concat-single-allocation", &probe, false);
+}
+
+#[test]
+fn native_append_reuses_its_only_owner_and_leaves_other_text_exact() {
+    compile_and_run("append-in-place", &append_probe(), false);
+}
+
+#[test]
+fn appended_text_keeps_its_exact_length_when_copied_compared_and_stored() {
+    let generated = codegen::emit_c(&checked(APPENDED)).unwrap();
+    assert!(generated.contains(" = spx_string_append(") && generated.contains("GROWN_V1"));
+    compile_and_run("appended", &appended(), false);
+    let root = crate::physical::reserve("string-contents-appended");
+    let path = root.join("source.spx");
+    fs::write(&path, APPENDED).unwrap();
+    let options = semaprax::interpreter::InterpreterOptions::default();
+    let outcome = semaprax::interpreter::interpret(&path, "s.main", &[], &options).unwrap();
+    assert!(outcome.returned && outcome.envelope.contains("\"value\":\"42\""));
+    fs::remove_file(path).unwrap();
+    fs::remove_dir(root).unwrap();
+}
+
+/// The vector buffer comes from `calloc`, so the observer tracks it as well.
+fn appended() -> String {
+    format!("#define FIXTURE_TRACK_CALLOC\n{}", native(APPENDED))
+}
+
+fn append_probe() -> String {
+    let source = r#"module strings.append;
+@id("s.main") fn main() -> i64 {
+    let mut text = "";
+    for i in 0..1000 { text = string_concat(text, "a\u{0}"); 0 }
+    let kept = string_concat("x", "y");
+    string_len(text) + string_len(kept)
+}
+"#;
+    let generated = codegen::emit_c(&checked(source)).unwrap();
+    let calls = |name: &str| generated.matches(&format!(" = {name}(")).count();
+    assert_eq!(calls("spx_string_append"), 1);
+    assert_eq!(calls("spx_string_concat"), 1);
+    // A program without an append keeps the exact runtime.
+    let plain = codegen::emit_c(&checked(
+        r#"module strings.plain; @id("s.main") fn main() -> i64 { string_len(string_concat("a", "b")) }"#,
+    ))
+    .unwrap();
+    assert!(!plain.contains("spx_string_append") && !plain.contains("SPX_STRING_GROWN_V1"));
+    let main = symbol("s.main");
+    format!(
+        r#"{STDIO}
+{OBSERVER}
+{generated}
+#undef malloc
+#undef free
+static size_t size_of(const char *text) {{
+    for (size_t slot = 0; slot < 512; ++slot)
+        if (fixture_table[slot].pointer == spx_string_header_v10(text)) return fixture_table[slot].size;
+    REQUIRE(false);
+    return 0;
+}}
+int main(void) {{
+    REQUIRE(fixture_binary_stdout());
+    const size_t fixed = offsetof(struct spx_string_v10, data) + 1u;
+    REQUIRE(fixed == 9u);
+    char *text = spx_string_from_literal("", 0);
+    char *piece = spx_string_from_literal("\0\xc3\xa9", 3);
+    size_t before = fixture_allocations;
+    for (uint64_t count = 1; count <= 5000; ++count) {{
+        size_t requests = fixture_allocations, held = size_of(text);
+        text = spx_string_append(text, piece);
+        size_t length = (size_t)count * 3u, size = size_of(text);
+        REQUIRE(spx_string_length_v10(text) == length && text[length] == '\0');
+        /* One request exactly when the text outgrows its allocation. */
+        REQUIRE(fixture_allocations - requests == (size_t)(count == 1 || fixed + length > held));
+        REQUIRE(size >= fixed + length && size < 2u * (fixed + length));
+        REQUIRE(fixture_live == 2 && fixture_frees + 2u == fixture_allocations);
+    }}
+    REQUIRE(fixture_allocations - before == 11); /* 16 bytes to 16 KiB */
+    for (size_t at = 0; at < 15000; ++at) REQUIRE(text[at] == "\0\xc3\xa9"[at % 3u]);
+    /* Copies and ordinary concatenation of grown text stay exact. */
+    char *copy = spx_string_clone(text), *joined = spx_string_concat(text, piece);
+    REQUIRE(spx_string_eq(copy, text) && size_of(copy) == fixed + 15000u);
+    REQUIRE(spx_string_len(joined) == 15003 && size_of(joined) == fixed + 15003u);
+    char *empty = spx_string_from_literal("", 0), *grown = spx_string_append(copy, empty);
+    REQUIRE(spx_string_eq(grown, text));
+    spx_string_drop(joined); spx_string_drop(grown); spx_string_drop(empty);
+    spx_string_drop(piece); spx_string_drop(text);
+    REQUIRE(fixture_live == 0 && fixture_allocations == fixture_frees);
+    struct spx_status_entry entries[1]; struct spx_context context = {{0}};
+    REQUIRE(spx_context_init(&context, 91, entries, 1, NULL, NULL, NULL));
+    int64_t result = 0;
+    before = fixture_allocations;
+    REQUIRE({main}(&context, &result) == SPX_STATUS_SUCCESS && result == 2002);
+    /* The pieces, the start value, few growths and one join. */
+    REQUIRE(fixture_allocations - before < 1030);
+    REQUIRE(fixture_live == 0 && fixture_allocations == fixture_frees);
+    (void)puts("native-ordinary-strings-settled");
+    return 0;
+}}
+"#
+    )
 }

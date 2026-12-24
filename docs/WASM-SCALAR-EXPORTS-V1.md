@@ -61,19 +61,79 @@ The complete emitted program must satisfy all of these conditions:
 - 1–32 distinct selected functions, each with an explicit persistent ID;
 - export IDs contain 1–128 bytes from lowercase ASCII `a-z`, `0-9`, `.`, `_`,
   and `-`;
-- every function is monomorphic and effect-free;
+- every selected function is monomorphic, and every function is effect-free;
 - the program contains at most 256 monomorphic executable functions, and every
-  function has an explicit persistent ID;
+  function has an explicit persistent ID, apart from the two functions that
+  [Record Invariants v1](RECORD-INVARIANTS-V1.md) derives for a record;
 - parameters are 0–8 by-value Copy scalars, and results are Copy scalars, drawn
   from `i64`, `i32`, `u8`, `char`, `f32`, `f64`, and `bool` — the same widened
   surface the reference interpreter, `semaprax.abi-report.v1`, and the schema
   projections admit. `usize` is deliberately excluded: its width is a host fact
   rather than a public fact of this profile;
-- no module permits, authored interfaces/imports, resources, variants,
-  borrowed/shared values, callbacks, or async; records and generic templates or
-  instances remain excluded except for the exact reachable internal flat
-  generic-owned-record composition below;
+- no module permits, authored interfaces/imports, resources, authored variants,
+  borrowed/shared values, callbacks, or async; records remain excluded except
+  for internal Copy records and classes, and the exact reachable internal flat generic-owned-record composition below;
+- a generic function may be called inside the module, in a program without
+  authored types and maps, when each instance takes and returns Copy scalars and
+  its body fits this profile; an instance counts toward the 256 functions;
 - no implicit ABI fallback for an excluded declaration or expression.
+
+### `match`, `Option` and `Result` inside a body
+
+The body of a selected export, and any function it calls, may match on a scalar.
+It may also build, match and unwrap with `?` an `Option` or `Result` whose
+arguments are Copy scalars:
+
+```text
+@id("shop.part")
+fn part(value: i64) -> i64
+{
+    match half(value) { Option::Some { value: part } => part, Option::None {} => 0, }
+}
+```
+
+An internal function such as `half` may take and return such a value. The selected
+export itself may not. Neither appears in the manifest or the bindings. This holds
+with and without records in the program, but not beside a generic owned record. A
+body may also use `usize` values, alone or as such an argument; only the
+signature of a selected export excludes them.
+
+### Records and classes inside a body
+
+A selected export, and any function it calls, may build and read records and
+classes whose members are Copy scalars or other such records:
+
+```text
+@id("shop.total")
+fn total(count: i64, price: i64) -> i64
+{
+    let line = Line { count: count, price: price };
+    line.count * line.price
+}
+```
+
+Admitted are record literals, updates with `with`, field reads and assignments,
+record parameters and results of internal functions, class methods, inheritance
+and `requires` clauses of a record. A `match` may take a scalar, such as a field
+of the record, or the record itself. A violated clause is the ordinary contract
+status of the call. The record never crosses the host boundary: the selected
+export itself takes and returns scalars, and the manifest and the bindings name no
+record. All types of one program must fit: these records do not combine with the
+generic owned record below.
+
+`main` belongs to the program unless the first selected export takes no parameter
+and returns `i64`. So a use that is refused in `main` also refuses the package.
+
+Each refusal names the use and a rewrite in its help text:
+
+| Refused in an export or a function it reaches | Rewrite |
+| --- | --- |
+| record parameter or result of the selected export | take or return the fields |
+| authored variant | a scalar code, or a record of Copy scalars |
+| record with a `string`, `Bytes` or other owned member | Copy scalar members |
+| generic function, in a program with a record | concrete parameter types |
+
+### Generic owned records inside a body
 
 This internal-body admission is based on the exact reachable ResolvedProgram,
 not source or dependency provenance. A body may compose the admitted flat
@@ -84,7 +144,8 @@ adapter signature. The focused cross-package evidence reaches this same
 classifier through an independently replayed Subject-v3/Report-v2 dependency
 whose exported interface is exactly `fn() -> i64`. Public scalar manifest,
 descriptor, Wasm, JavaScript and TypeScript schema spellings and prior-program
-bytes are unchanged; selecting an aggregate-bearing function still fails with
+bytes are unchanged; selecting a function with an aggregate in its
+signature still fails with
 `SPX-W115`.
 
 Selection is canonicalized into bytewise stable-ID order. Duplicate, missing,
@@ -125,15 +186,69 @@ export the legacy `semaprax_main`, memory, unselected functions, or owned
 resource adapters. Successful String-free builds without `--export` whose
 imports the generated loader supplies retain the unchanged legacy
 `semaprax.web.v3` package and `semaprax_main` behavior.
-Legacy scalar-only String Web builds reject with `SPX-W116` before output
-creation: that lowering uses the separate internal String import ABI.
-After that check, legacy Web builds also reject with `SPX-W131`, before output
+A program with Strings but no record, class, variant, vector, map or
+String-toolkit call takes the lowering of a program with them, whose String
+imports the generated loader supplies. `emit_module` still gives it the separate
+internal String import ABI. Beside an owned resource adapter it is refused with
+`SPX-W116` before output creation.
+Legacy Web builds also reject with `SPX-W131`, before output
 creation, any module with an import outside the inventory the generated
 loader links on the branch it selects: `env` functions from the checked
 arithmetic, byte and String-toolkit set always, plus the owned-ABI imports only
-when the package has owned exports. The unversioned `env.spx_vec_*` Vec imports
-are the current example; such builds previously reported success with a
-package their own loader could not instantiate, and now refuse.
+when the package has owned exports.
+For a program with a `Vec`, the builder adds `src/wasm/owned_vec_runtime.js` to
+the loader. It serves both import families: the unversioned `env.spx_vec_*`
+names of a program whose vectors hold only scalars or Copy records, and the
+versioned names of a program with a `Vec<string>`, flat owned-leaf rows or
+nested scalar vectors. It implements construction, push, length, capacity,
+indexed reads and borrows, clone, replace, reserve, sort, explicit sort keys,
+field uniqueness, scalar field updates, clear and consuming iteration, with the
+element limits and `semaprax.vec.v1` status codes of the other engines, and
+bounds live owned values as [below](#live-owned-values).
+
+The message of `SPX-W131` names the import and, for the known shapes, the value
+that needs it:
+
+| Refused shape | Rewrite |
+| --- | --- |
+| `Box<T>` | a local, a parameter or a record field |
+| `Vec` of records with two `Bytes` fields and one scalar field | `string` fields |
+| consuming iterator over `Vec<Bytes>` | `Vec<string>` |
+
+### Live owned values
+
+The loader holds each live `string`, `Bytes`, `Map` and `Set` value of a
+program, including compiler temporaries, and bounds how many exist at once. The
+build derives both numbers:
+
+| Program can hold | Limit |
+| --- | --- |
+| up to 16 `string` and `Bytes` values, or 64 with `string_format` | 16, or 64 |
+| more of them | the derived number, at most 65,536, and 64 MiB of payload together |
+| a `Vec` | 65,536, and 64 MiB of payload together |
+| up to 16 maps and sets | 16 |
+| more maps and sets | the derived number, at most 65,536, and 1,048,576 entries together |
+
+A program that fits 16 or 64 keeps the unchanged loader. Text inside maps and
+sets has its own bound of 8 MiB in every package.
+
+The derived number adds the owners of every function on the longest call path,
+or takes 256 times the widest function when functions call each other in a
+cycle, because 256 is the call-depth limit of every engine. A program with more
+than 256 function values and closures gets the ceiling of 65,536.
+
+The ceiling and the payload bounds can still stop a program at run time, and
+`build` cannot tell from the source whether it reaches them. The errors are:
+
+- `SEMAPRAX owned Bytes live entry limit exceeded` and `live byte limit exceeded`;
+- `SEMAPRAX collection arena exhausted`, `collection entry limit exceeded` and
+  `collection byte arena exhausted`.
+
+The options `maxOwnedByteEntries`, `maxOwnedCollections` and
+`maxOwnedCollectionBytes` of `instantiateBytes(bytes, options)` lower a limit
+and never raise it. Wasm releases values at the same points as native C11;
+moving work into a helper function keeps fewer alive.
+
 Aggregate String builds use the private carrier adapter specified by
 [owned String variants v1](OWNED-STRING-VARIANTS-V1.md).
 The separate explicit [internal String Web profile](WASM-INTERNAL-STRINGS-WEB-V1.md)
@@ -204,7 +319,8 @@ therefore never exposed as an unclassified Wasm trap by the generated runtime.
 Every exported function, and every function it can reach, also carries
 call-depth admission (issue #293 P2-2): a private live-frame counter global,
 incremented at each function's entry before its own preconditions and
-decremented on its one normal-return path. A call one frame past the fixed
+decremented on its one normal-return path. A
+[self tail call](SELF-TAIL-CALLS-V1.md) reuses its frame. A call one frame past the fixed
 ceiling (256, identical to the interpreter's `MAX_CALL_DEPTH` and the native
 C11 backend's `SPX_MAX_CALL_DEPTH`) calls `spx_contract_fail` with the same
 wire value the aggregate builder's own call-depth admission uses, then traps

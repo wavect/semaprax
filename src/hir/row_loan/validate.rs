@@ -56,6 +56,7 @@ struct Region<'a> {
 /// Validate every row loan and prove every lent parameter. Programs without
 /// row loans pay one ordinary walk and change no other validation result.
 pub(crate) fn validate_program(program: &ResolvedProgram) -> Result<(), Diagnostic> {
+    let _scope = crate::program_scope::enter(program);
     let mut work = Work(0);
     let mut proven: Vec<(&DeclarationId, usize)> = new_vec()?;
     let mut referenced: Vec<&DeclarationId> = new_vec()?;
@@ -159,7 +160,7 @@ fn walk<'a>(
                     expression,
                     element,
                     args,
-                    regions.last(),
+                    enclosing(&regions, args.get(1), work)?,
                     monomorphic,
                     closure,
                     work,
@@ -172,8 +173,15 @@ fn walk<'a>(
                         "record traversal row cannot be lent from a closure or generic body",
                     ));
                 }
-                let index =
-                    check_loan(program, expression, loan, args, slot, regions.last(), work)?;
+                let index = check_loan(
+                    program,
+                    expression,
+                    loan,
+                    args,
+                    slot,
+                    enclosing(&regions, args.get(1), work)?,
+                    work,
+                )?;
                 let mut already = false;
                 for (callee, parameter) in proven.iter() {
                     if work.equal(callee.as_str(), loan.callee.as_str())? && *parameter == index {
@@ -240,6 +248,23 @@ fn walk<'a>(
         }
     }
     Ok(())
+}
+
+/// The open traversal whose row index a read or loan names, innermost first.
+/// The caller then authenticates every other fact against that region.
+fn enclosing<'r, 'a>(
+    regions: &'r [Region<'a>],
+    index: Option<&ResolvedExpr>,
+    work: &mut Work,
+) -> Result<Option<&'r Region<'a>>, Diagnostic> {
+    if let Some(ResolvedExprKind::Place(place)) = index.map(|index| &index.kind) {
+        for region in regions.iter().rev() {
+            if work.equal(place.root.as_str(), region.facts.row_index.as_str())? {
+                return Ok(Some(region));
+            }
+        }
+    }
+    Ok(regions.last())
 }
 
 /// Replays one descriptor and returns its exact callee parameter index.
@@ -315,9 +340,7 @@ fn check_loan(
         work.identities(region.id.as_str(), loan.traversal.as_str())?;
     }
     let Some(region) = region.filter(|region| *region.id == loan.traversal) else {
-        return Err(invalid(
-            "is not inside its exact innermost record traversal",
-        ));
+        return Err(invalid("is not inside its exact record traversal"));
     };
     let facts = &region.facts;
     work.places(owner, facts.owner)?;

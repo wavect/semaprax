@@ -2,13 +2,16 @@
 //! loop-invariance checks a `while` body must satisfy.
 
 use crate::ast::{Expr, ParamMode, Span, Statement, Type};
-use crate::diagnostic::Diagnostic;
+use crate::diagnostic::{Diagnostic, RelatedLocation};
 use crate::source_verify::binding::{Availability, Binding};
-use crate::source_verify::diagnostics::{error, is_scalar_source_type, reject_native_unit_value};
+use crate::source_verify::diagnostics::{
+    error, is_scalar_source_type, mutable_traversal_refusal, reject_native_unit_value,
+};
 use crate::source_verify::loans::{
     activate_local_loan, has_active_overlapping_loan, local_borrow_origin,
     mark_value_sources_moved, merge_moved, release_dead_local_loans,
 };
+use crate::source_verify::place::same_ownership;
 use crate::source_verify::IterativeVerifier;
 use std::collections::{BTreeSet, HashMap, HashSet};
 
@@ -27,12 +30,17 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
         {
             if let Some(binding) = self.scopes[scope].bindings.get(name) {
                 if binding.ty == Type::String && binding.availability != Availability::Available {
-                    self.diagnostics.push(error(
-                        self.program,
-                        "SPX-O101",
-                        "String replacement starts with an unavailable owner",
-                        *name_span,
-                    ));
+                    self.diagnostics.push(
+                        error(
+                            self.program,
+                            "SPX-O101",
+                            "String replacement starts with an unavailable owner",
+                            *name_span,
+                        )
+                        .with_help(format!(
+                            "`{name}` was moved before this assignment, which releases its old text; replace it in one statement, as in `{name} = {name} + \"x\";`, or read it before through `string_from_str(string_as_str({name}))`"
+                        )),
+                    );
                 }
             }
         }
@@ -89,13 +97,21 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                         .with_help(crate::source_verify::hints::SHADOW_HELP),
                     );
                 } else if let Some(actual) = actual {
-                    if let Some(diagnostic) = crate::source_verify::expression_statement::check(
+                    let refused = crate::source_verify::expression_statement::check(
                         self.program,
                         &statements[index],
                         &actual,
-                    ) {
-                        self.diagnostics.push(diagnostic);
-                    }
+                    );
+                    // Nothing reads this name of a discarded value, and the value
+                    // is a Copy scalar without ownership.
+                    // Every branch copies its scope, so it stays out of it.
+                    let unread = self.hidden_unread
+                        && refused.is_none()
+                        && crate::ast::expression_statement::is_hidden(&statements[index])
+                        && actual.mode == ParamMode::Value
+                        && !actual.native_unit
+                        && (is_scalar_source_type(&actual.ty) || actual.ty == Type::Never);
+                    self.diagnostics.extend(refused);
                     if matches!(actual.ty, Type::SliceU8 | Type::Str) && *mutable {
                         self.diagnostics.push(error(
                             self.program,
@@ -205,7 +221,8 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                                         )
                                     ),
                                     value.span,
-                                ),
+                                )
+                                .with_related(RelatedLocation::declared(name, *name_span)),
                                 help,
                             ));
                             }
@@ -253,22 +270,27 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                         self.scopes[block_scope].local_borrow_count += 1;
                     }
                     self.recovery.clear(block_scope, name);
-                    self.scopes[block_scope].bindings.insert(
-                        name.clone(),
-                        Binding {
-                            contract_local,
-                            traversal_row: None,
-                            ty: binding_ty,
-                            mode: binding_mode,
-                            availability: Availability::Available,
-                            moved_places: HashMap::new(),
-                            definitely_partial: HashSet::new(),
-                            native_unit_discard: actual.native_unit,
-                            mutable: *mutable,
-                            active_loans: BTreeSet::new(),
-                            borrow_origin,
-                        },
-                    );
+                    if *mutable {
+                        self.mutable_sites.insert(name, *name_span);
+                    }
+                    if !unread {
+                        self.scopes[block_scope].bindings.insert(
+                            name.clone(),
+                            Binding {
+                                contract_local,
+                                traversal_row: None,
+                                ty: binding_ty,
+                                mode: binding_mode,
+                                availability: Availability::Available,
+                                moved_places: HashMap::new(),
+                                definitely_partial: HashSet::new(),
+                                native_unit_discard: actual.native_unit,
+                                mutable: *mutable,
+                                active_loans: BTreeSet::new(),
+                                borrow_origin,
+                            },
+                        );
+                    }
                     // The refusal view is independent of the actual type,
                     // mode, place state, move effects and activated loan above.
                     // A successful explicit annotation provides a fresh type
@@ -382,11 +404,13 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                                             .types
                                             .record_field_type(&binding_ty, declared)
                                             .unwrap_or_else(|| declared.ty.clone());
-                                        if !is_scalar_source_type(&field_ty) {
+                                        if !is_scalar_source_type(&field_ty)
+                                            && !crate::prelude::ast_copy_outcome(&field_ty)
+                                        {
                                             self.diagnostics.push(error(
                                                 self.program,
                                                 "SPX-U109",
-                                                "field mutation v1 supports only direct scalar Copy record fields",
+                                                "field mutation v1 supports only Copy scalar fields, and `Option` or `Result` fields of Copy scalars",
                                                 field.span,
                                             ));
                                         }
@@ -498,7 +522,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                             }
                             if let Some(actual) = &actual {
                                 if mutable && actual.ty != binding_ty && !direct_yield {
-                                    self.diagnostics.push(error(
+                                    let mut diagnostic = error(
                                         self.program,
                                         "SPX-U102",
                                         format!(
@@ -506,22 +530,31 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                                             actual.ty, binding_ty
                                         ),
                                         value.span,
-                                    ));
+                                    );
+                                    if let Some(site) = self.mutable_sites.get(name.as_str()) {
+                                        diagnostic = diagnostic
+                                            .with_related(RelatedLocation::declared(name, *site));
+                                    }
+                                    self.diagnostics.push(diagnostic);
                                 }
                                 if mutable
                                     && (actual.mode != ParamMode::Value
-                                        || !crate::source_verify::closure::scoped_scalar(
+                                        || !(crate::source_verify::closure::scoped_scalar(
                                             self.current.payload(),
                                             &actual.ty,
-                                        ))
+                                        ) || (!direct_yield
+                                            && crate::source_verify::declared_type::copy_record_collection::assignable(
+                                                self.types,
+                                                &actual.ty,
+                                            ))))
                                     && !owned_reopen
                                 {
                                     self.diagnostics.push(error(
                                         self.program,
                                         "SPX-U105",
-                                        "explicit mutation v1 supports only scalar Copy values",
+                                        crate::hir::copy_record_collection::REASSIGNMENT_REFUSAL,
                                         value.span,
-                                    ));
+                                    ).with_help(crate::hir::copy_record_collection::REASSIGNMENT_HELP));
                                 }
                             }
                             if mutable && owned_reopen {
@@ -650,11 +683,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
             if self.scopes[block_scope]
                 .bindings
                 .get(name)
-                .is_none_or(|now| {
-                    now.availability != before.availability
-                        || now.moved_places != before.moved_places
-                        || now.definitely_partial != before.definitely_partial
-                })
+                .is_none_or(|now| !same_ownership(now, before))
             {
                 self.diagnostics.push(error(
                     self.program,
@@ -711,11 +740,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                 self.scopes[block_scope].bindings.get(name),
                 baseline_bindings.get(name),
             ) {
-                (Some(now), Some(before)) => {
-                    now.availability != before.availability
-                        || now.moved_places != before.moved_places
-                        || now.definitely_partial != before.definitely_partial
-                }
+                (Some(now), Some(before)) => !same_ownership(now, before),
                 (Some(_), None) | (None, Some(_)) => true,
                 (None, None) => false,
             };
@@ -785,9 +810,39 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
             _ => None,
         });
         if (!consuming && source.is_none()) || element.is_none() {
-            self.diagnostics.push(error(self.program, "SPX-T284",
-                if consuming { "for own traversal requires an owned Iter<T> for an admitted scalar, Bytes, or owned-record T" }
-                else { "for traversal requires a simple immutable binding of exact Vec<T> for a Copy scalar T" }, values.span));
+            let refusal = error(
+                self.program,
+                "SPX-T284",
+                if consuming {
+                    "for own traversal requires an owned Iter<T> for an admitted scalar, Bytes, or owned-record T"
+                } else {
+                    "for traversal requires a simple immutable binding of exact Vec<T> for a Copy scalar T"
+                },
+                values.span,
+            );
+            self.diagnostics.push(if consuming {
+                refusal
+            } else {
+                crate::source_verify::hints::string_traversal(
+                    refusal,
+                    actual.as_ref().map(|actual| &actual.ty),
+                    source,
+                )
+            });
+        }
+        if !consuming
+            && !borrowing
+            && actual
+                .as_ref()
+                .is_some_and(|actual| actual.ty == Type::SliceU8)
+            && self.loop_local_byte_source(values)
+        {
+            self.diagnostics.push(error(
+                self.program,
+                "SPX-T284",
+                "a byte view is traversed inside another loop only when every enclosing `for` reads bytes and the view exists before the outermost one",
+                values.span,
+            ));
         }
         if consuming {
             if !self.allow_moves {
@@ -816,24 +871,23 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                 && !borrowing,
         );
         if let Some(source) = source {
-            if self.scopes[block_scope]
+            let refusal = self.scopes[block_scope]
                 .bindings
                 .get(source)
-                .is_some_and(|binding| binding.mutable)
-            {
-                self.diagnostics.push(
-                    error(
-                        self.program,
-                        "SPX-T284",
-                        "for traversal source must be an immutable Vec binding",
-                        values.span,
-                    )
-                    .with_help(crate::source_verify::hints::IMMUTABLE_TRAVERSAL_HELP),
-                );
+                .and_then(|binding| {
+                    mutable_traversal_refusal(self.program, binding, source, values, body)
+                });
+            if let Some(refusal) = refusal {
+                self.diagnostics.push(refusal);
+            } else {
+                let _ = self.reject_for_body_in_scope(body, source, byte_entry_scope);
             }
-            let _ = self.reject_for_body_in_scope(body, source, byte_entry_scope);
         }
-        let baseline = consuming.then(|| self.scopes[block_scope].bindings.clone());
+        // Every `for` form runs its body zero or more times, so a body may
+        // not leave a binding of outside in another ownership state than it
+        // found it in (issue #3027: only `for own` was compared before, and a
+        // traversal of Copy scalars gave an outer text away in every pass).
+        let baseline = Some(self.scopes[block_scope].bindings.clone());
         let owned_record_item = element.as_ref().is_some_and(|element| {
             crate::source_verify::declared_type::owned_leaf_collection::runtime_element(
                 self.types, element,
@@ -1103,16 +1157,18 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                 if self.scopes[block_scope]
                     .bindings
                     .get(name)
-                    .is_none_or(|after| {
-                        after.availability != before.availability
-                            || after.moved_places != before.moved_places
-                            || after.definitely_partial != before.definitely_partial
-                    })
+                    .is_none_or(|after| !same_ownership(after, before))
                 {
                     self.diagnostics.push(error(
                         self.program,
                         "SPX-T252",
-                        format!("ownership of `{name}` changes inside a for own loop"),
+                        if matches!(statements[index], Statement::ForOwn { .. }) {
+                            format!("ownership of `{name}` changes inside a for own loop")
+                        } else {
+                            format!(
+                                "ownership of `{name}` changes inside a for loop, which is not yet admitted"
+                            )
+                        },
                         statements[index]
                             .child(1)
                             .map_or(Span::default(), |body| body.span),
@@ -1134,7 +1190,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                     self.program, "SPX-T284",
                     format!("for traversal source `{source}` cannot be consumed or mutated in the loop body"),
                     statements[index].child(1).map_or(Span::default(), |body| body.span),
-                ));
+                ).with_help(crate::source_verify::hints::traversal_source_changed(source)));
             }
         }
         self.advance_block_statement(

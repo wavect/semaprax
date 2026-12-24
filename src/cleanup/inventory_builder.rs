@@ -472,11 +472,8 @@ pub(super) trait OrdinaryShape<'program> {
                             ty.identity_key()
                         )));
                     };
-                    let declaration_item = program
-                        .types()
-                        .iter()
-                        .find(|item| item.id == *declaration)
-                        .ok_or_else(|| {
+                    let declaration_item =
+                        program.type_declaration(declaration).ok_or_else(|| {
                             cleanup_error(format!("unknown cleanup type `{declaration}`"))
                         })?;
                     match &declaration_item.kind {

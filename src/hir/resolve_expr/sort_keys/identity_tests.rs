@@ -21,7 +21,7 @@ const SOURCE: &str = r#"module descriptor.identity;
 
 fn make_resolver(program: &crate::Program) -> Resolver<'_, '_> {
     Resolver {
-        function_cells: std::borrow::Cow::Owned(crate::source_verify::function_cells(program)),
+        function_cells: crate::source_verify::function_cells(program).into(),
         program,
         byte_helpers: crate::loop_calls::byte_writer::SourceIndex::new(program),
         declarations: DeclarationIndex::from_verified_with_prelude(

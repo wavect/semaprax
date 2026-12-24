@@ -1,10 +1,11 @@
 //! Independent in-memory standalone checks sharing only process initialization.
-use super::cli::editor_buffer::{session_inventory, Inventory};
+use super::cli::editor_buffer::{attach::attach, session_inventory, Inventory};
 use semaprax::diagnostic::Severity;
-use semaprax::{graph, hir, parse};
+use semaprax::{graph, parse};
 use sha2::{Digest, Sha256};
 use std::fmt::{self, Write as _};
 use std::io::{self, BufRead as _, Read as _, Write as _};
+use std::path::Path;
 
 const REQUEST: usize = 1 << 20;
 const SOURCE: usize = 256 << 10;
@@ -37,7 +38,7 @@ fn analyze(
 ) {
     match parse(source, "probe.spx") {
         Ok(program) => {
-            let diagnostics = hir::analyze(&program).diagnostics;
+            let diagnostics = semaprax::verify::analyze(&program).diagnostics;
             (Some(program), diagnostics)
         }
         Err(error) => (None, vec![error]),
@@ -84,7 +85,7 @@ fn fs_readonly() -> Result<(), u8> {
     let hash = semaprax::digest_hex::LowerHex(Sha256::digest(source.as_bytes()));
     let (program, diagnostics) = match parse(&source, "probe.spx") {
         Ok(program) => {
-            let analysis = hir::analyze(&program);
+            let analysis = semaprax::verify::analyze(&program);
             (analysis.resolved.map(|_| program), analysis.diagnostics)
         }
         Err(error) => (None, vec![error]),
@@ -232,7 +233,7 @@ fn render_triage(sources: &[String], request: &[u8]) -> Result<(Response, bool),
 fn render_lint(source: &str, request: &[u8]) -> Result<(Response, bool), fmt::Error> {
     let (diagnostics, review) = match parse(source, "probe.spx") {
         Ok(program) => {
-            let checked = hir::analyze(&program);
+            let checked = semaprax::verify::analyze(&program);
             let review = super::lint::session_review(source, &program, &checked);
             (checked.diagnostics, review)
         }
@@ -295,11 +296,28 @@ fn render(
                 r#"{{"index":{index},"source":"sha256:{hash:x}","rows":["#
             )?;
         }
+        // The rows a single `check --json` prints; a verdict stays compact.
+        let mut fixes = if verdict_request.is_some() {
+            Vec::new()
+        } else {
+            attach(source, Path::new("probe.spx"), &diagnostics)
+        }
+        .into_iter();
         for (i, diagnostic) in diagnostics.iter().enumerate() {
             if i != 0 || verdict_request.is_some() {
                 out.write_char(',')?;
             }
-            diagnostic.write_json(&mut out)?;
+            if verdict_request.is_some() {
+                diagnostic.write_json(&mut out)?;
+                continue;
+            }
+            let mut row = String::new();
+            diagnostic.write_json_row(&mut row)?;
+            if let Some(fix) = fixes.next().flatten() {
+                row.pop();
+                write!(row, ",\"fix\":{fix}}}")?;
+            }
+            out.write_str(&row)?;
         }
         if verdict_request.is_some() {
             out.write_char(']')?;

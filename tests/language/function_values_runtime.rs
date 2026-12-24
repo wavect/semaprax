@@ -262,3 +262,40 @@ for(let i=0;i<3;i++){{
         );
     }
 }
+
+/// A callback elsewhere in the file does not forbid ordinary recursion; a
+/// cycle that a callable value can enter stays refused (#2955).
+#[test]
+fn recursion_beside_a_callback_runs_on_every_engine() {
+    const APPLY: &str = "module test.beside;\n@id(\"b.apply\") fn apply(callback: fn(i64) -> i64, value: i64) -> i64 { callback(value) }\n@id(\"b.inc\") fn inc(value: i64) -> i64 { value + 1 }\n";
+    let accepted = format!(
+        "{APPLY}@id(\"b.sum\") fn sum(n: i64) -> i64 {{ if n == 0 {{ 0 }} else {{ n + sum(n - 1) }} }}\n\
+         @id(\"b.tail\") fn tail(n: i64, total: i64) -> i64 {{ if n == 0 {{ total }} else {{ tail(n - 1, total + n) }} }}\n\
+         @id(\"b.even\") fn even(n: i64) -> bool {{ if n == 0 {{ true }} else {{ odd(n - 1) }} }}\n\
+         @id(\"b.odd\") fn odd(n: i64) -> bool {{ if n == 0 {{ false }} else {{ even(n - 1) }} }}\n\
+         @id(\"app.main\") fn main() -> i64 {{ let more = 5; let extra = if even(6) {{ 1000 }} else {{ 0 }}; apply(inc, 1) + apply(|x| x + more, 1) * 10 + sum(4) * 100 + tail(20, 0) + extra }}\n"
+    );
+    let checked = semaprax::check(&accepted, "beside.spx").unwrap();
+    let text = format::canonical(&checked);
+    let again = semaprax::check(&text, "beside.spx").unwrap();
+    assert_eq!(format::canonical(&again), text);
+    assert_eq!(
+        semaprax::graph::to_json(&checked).unwrap(),
+        semaprax::graph::to_json(&again).unwrap()
+    );
+    super::copy_try_engines::engines_return(&accepted, "beside", 2272);
+    for cycle in [
+        "@id(\"b.f\") fn f(n: i64) -> i64 { if n == 0 { 1 } else { f(n - 1) } }\n@id(\"app.main\") fn main() -> i64 { apply(f, 3) }",
+        "@id(\"b.g\") fn g(n: i64) -> i64 { if n == 0 { 1 } else { h(n - 1) } }\n@id(\"b.h\") fn h(n: i64) -> i64 { g(n) }\n@id(\"b.k\") fn k(n: i64) -> i64 { g(n) }\n@id(\"app.main\") fn main() -> i64 { apply(k, 3) }",
+        "@id(\"b.f\") fn f(callback: fn(i64) -> i64, n: i64) -> i64 { if n == 0 { callback(1) } else { f(callback, n - 1) } }\n@id(\"app.main\") fn main() -> i64 { f(inc, 3) }",
+    ] {
+        let program = semaprax::check(&format!("{APPLY}{cycle}\n"), "beside.spx").unwrap();
+        let errors = semaprax::hir::resolve(&program).unwrap_err();
+        assert!(
+            errors
+                .iter()
+                .any(|error| error.message.contains("candidate dependencies contain a cycle")),
+            "{errors:?}"
+        );
+    }
+}

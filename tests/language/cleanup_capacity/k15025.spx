@@ -1,0 +1,206 @@
+// expect: 658786
+module gen.p;
+
+@id("animal")
+class Animal {
+    @id("animal.legs")
+    legs: i64,
+
+    @id("animal.speak")
+    fn speak(self: Animal, k: i64, n: i64) -> i64
+{
+        let mut total = 0;
+        for i in 0..4 {
+            total = total + i % 1000;
+            0
+        }
+        total + if self.legs == n { n } else { self.legs } % 1000
+    }
+
+    @id("animal.many")
+    fn many(self: Animal) -> bool
+{
+        0usize <= 10usize
+    }
+}
+
+@id("dog")
+class Dog : Animal {
+    @id("dog.bark")
+    bark: usize,
+    @id("dog.deep")
+    deep: i64,
+
+    @id("dog.extra")
+    fn extra(self: Dog, k: i64) -> i64
+        requires k < 1001
+{
+        i64_shr(5, 62) % 1000
+    }
+}
+
+@id("gen.p.tuple_f64_usize")
+record TupleF64Usize {
+    @id("gen.p.tuple_f64_usize.first")
+    first: f64,
+    @id("gen.p.tuple_f64_usize.second")
+    second: usize,
+}
+
+@id("gen.p.tuple_string_f64_usize")
+record TupleStringF64Usize {
+    @id("gen.p.tuple_string_f64_usize.first")
+    first: string,
+    @id("gen.p.tuple_string_f64_usize.second")
+    second: f64,
+    @id("gen.p.tuple_string_f64_usize.third")
+    third: usize,
+}
+
+@id("gen.p.tuple_string_i64")
+record TupleStringI64 {
+    @id("gen.p.tuple_string_i64.first")
+    first: string,
+    @id("gen.p.tuple_string_i64.second")
+    second: i64,
+}
+
+@id("f0")
+fn f0(r: borrow Map<i64, i64>, d: i64) -> i64
+{
+    let mut i = 1;
+    for _if3 in "z😀" {
+        let mut p = 0;
+        while true {
+            p = p + 1;
+            if p > 1 { break; }
+            i = i64_shl(i, 63);
+            i = d % 1000;
+            let _ = 0;
+            0
+        }
+        i = i + (if map_has<i64, i64>(r, 2) { if map_has<i64, i64>(r, 2) { map_get_or<i64, i64>(r, 2, 0) } else { map_value_at<i64, i64>(r, map_len<i64, i64>(r)) } } else { d } / 7 + (d + if map_has<i64, i64>(r, map_get_or<i64, i64>(r, 2, map_get_or<i64, i64>(r, 1, d)) % 4) { { let _if12 = map_get_or<i64, i64>(r, 2, map_get_or<i64, i64>(r, 1, d)) % 4; if map_has<i64, i64>(r, _if12) { map_get_or<i64, i64>(r, _if12, 0) } else { map_value_at<i64, i64>(r, map_len<i64, i64>(r)) } } } else { i })) % 1000;
+        if 3u8 <= 0u8 { i = i - i % 1000; } else { let _ = 0; }
+        0
+    }
+    let item = Dog { legs: if map_get_or<i64, i64>(r, 1, i) <= i { d } else { map_get_or<i64, i64>(r, 3, 0) } % 1000, bark: 100usize % 50usize, deep: if map_has<i64, i64>(r, i % 4) { i } else { if map_has<i64, i64>(r, 1) { if map_has<i64, i64>(r, 1) { map_get_or<i64, i64>(r, 1, 0) } else { map_value_at<i64, i64>(r, map_len<i64, i64>(r)) } } else { if map_has<i64, i64>(r, d % 4) { { let _if15 = d % 4; if map_has<i64, i64>(r, _if15) { map_get_or<i64, i64>(r, _if15, 0) } else { map_value_at<i64, i64>(r, map_len<i64, i64>(r)) } } } else { map_get_or<i64, i64>(r, 0, i) } } } % 1000 };
+    d
+}
+
+@id("f1")
+fn f1(x: i64, range: i64) -> i64
+{
+    let mut e = 1;
+    for b in 2..6 {
+        e = if if x >= 0 { x } else { range } != b { i64_shr(range, 0) } else { if 1.5 <= 0.0 { b } else { range } } % 1000;
+        0
+    }
+    let y: string = string_from_i64(x);
+    let p: i64 = x / 3;
+    for _if2 in y {
+        if u8_from_i64(p) < 2u8 && e == 1 { let mut first: f64 = if i64_shl(3, 63) < 7 && range >= range { f64_from_i64(i64_from_usize(10usize)) } else { if _if2 == '\u{2603}' { 1000.0 } else { 2.0 } }; e = i64_bit_or(5, e - 200) % 1000; }
+        if if 0u8 == 7u8 { x } else { range } != 7 || 200 >= e { e = if range < p || 0.0 <= 2.0 { i64_shl(p, 2) } else { 10 } % 1000; } else if i64_bit_or(e, e) == range || 5u8 != 200u8 { let _if22: f64 = if _if2 == '0' { 3.75 } else { 1000.0 }; let right: usize = 10usize; } else { let mut b: i32 = 0i32; }
+        e = i64_bit_or(e, range);
+        0
+    }
+    e = e + 1 % 1000;
+    if range > 5 { 7 - range } else { if 0.5 * 3.75 < 2.0 { return 0 + if x != p { range } else { range }; } else { 200 / 3 } }
+}
+
+@id("f2")
+fn f2(d: borrow Map<string, i64>, n: i64) -> i64
+{
+    let mut _if1 = 1;
+    let mut _if25 = -3i32;
+    let _if26 = -1i32;
+    while _if25 < _if26 {
+        let w = _if25;
+        _if25 = _if25 + 1i32;
+        let x: u8 = 200u8;
+        0
+    }
+    i64_shl(_if1, 63)
+}
+
+@id("f3")
+fn f3(j: f64, names: usize, k: i64) -> i64
+{
+    let mut a = 1;
+    let mut line: Map<i64, i64> = map_new<i64, i64>(4usize);
+    line = map_set<i64, i64>(line, k % 4, i64_shl(100, 0) % 1000);
+    line = map_set<i64, i64>(line, 0, 2 % 1000);
+    let mut _if27 = 0usize;
+    let _if28 = map_len<i64, i64>(line);
+    while _if27 < _if28 {
+        let _if7 = map_key_at<i64, i64>(line, _if27);
+        let m = map_value_at<i64, i64>(line, _if27);
+        _if27 = _if27 + 1usize;
+        for _if3 in "é" {
+            let mut _if1: string = "😀é";
+            let loop: f64 = j;
+            let mut n: usize = if m >= a { 5usize } else { 200usize };
+            0
+        }
+        0
+    }
+    line = map_remove<i64, i64>(line, 1);
+    if map_has<i64, i64>(line, 3) { let loop: string = string_concat("😀zz", ""); let some: i64 = i64_bit_and(k, k); for second in loop { let mut m: u8 = 2u8; line = map_remove<i64, i64>(line, 0); a = a - i64_shl(some + some, 0) % 1000; 0 } } else if map_has<i64, i64>(line, a % 4) { line = map_remove<i64, i64>(line, 2); } else if 1 >= k { line = map_set<i64, i64>(line, 3 % 4, i64_from_i32(2i32)); } else { let count = if map_get_or<i64, i64>(line, 2, map_get_or<i64, i64>(line, a % 4, a)) + a <= 1 { map_get_or<i64, i64>(line, a % 4, map_get_or<i64, i64>(line, a % 4, map_get_or<i64, i64>(line, 2, if map_has<i64, i64>(line, 1) { map_get_or<i64, i64>(line, 1, 0) } else { map_value_at<i64, i64>(line, map_len<i64, i64>(line)) }))) } else { if names != names { a } else { k } } % 1000; }
+    for i in string_from_i64(a) {
+        if u8_from_i64(k) != 100u8 { line = map_set<i64, i64>(line, a % 4, k % 1000); } else if if map_has<i64, i64>(line, 2) { if map_has<i64, i64>(line, { let _if43 = 10 % 4; if map_has<i64, i64>(line, _if43) { map_get_or<i64, i64>(line, _if43, 0) } else { map_value_at<i64, i64>(line, map_len<i64, i64>(line)) } } % 4) { { let _if45 = { let _if44 = 10 % 4; if map_has<i64, i64>(line, _if44) { map_get_or<i64, i64>(line, _if44, 0) } else { map_value_at<i64, i64>(line, map_len<i64, i64>(line)) } } % 4; if map_has<i64, i64>(line, _if45) { map_get_or<i64, i64>(line, _if45, 0) } else { map_value_at<i64, i64>(line, map_len<i64, i64>(line)) } } } else { 10 } } else { if map_has<i64, i64>(line, 0) { map_get_or<i64, i64>(line, 0, 0) } else { map_value_at<i64, i64>(line, map_len<i64, i64>(line)) } } < a { for view in 2usize..5usize { break; } }
+        for c in 0..4 {
+            line = map_set<i64, i64>(line, k % 4, c / 7 % 1000);
+            0
+        }
+        if map_get_or<i64, i64>(line, map_get_or<i64, i64>(line, 100 % 4, 7) % 4, a) <= k || map_has<i64, i64>(line, k % 4) { line = map_remove<i64, i64>(line, 1); line = map_remove<i64, i64>(line, 0); } else { let mut _if51 = 0usize; let _if52 = map_len<i64, i64>(line); while _if51 < _if52 { let view = map_value_at<i64, i64>(line, _if51); _if51 = _if51 + 1usize; a = i64_bit_or(a, if 5 <= 100 { map_get_or<i64, i64>(line, view % 4, map_get_or<i64, i64>(line, if map_has<i64, i64>(line, map_get_or<i64, i64>(line, a % 4, a) % 4) { { let _if53 = map_get_or<i64, i64>(line, a % 4, a) % 4; if map_has<i64, i64>(line, _if53) { map_get_or<i64, i64>(line, _if53, 0) } else { map_value_at<i64, i64>(line, map_len<i64, i64>(line)) } } } else { a } % 4, k)) } else { map_get_or<i64, i64>(line, k % 4, a) }); let mut n: u8 = 1u8; 0 } }
+        0
+    }
+    if map_has<i64, i64>(line, 0) { if map_has<i64, i64>(line, 0) { map_get_or<i64, i64>(line, 0, 0) } else { map_value_at<i64, i64>(line, map_len<i64, i64>(line)) } } else { k }
+}
+
+@id("f4")
+fn f4(r: i64, value: i64) -> i64
+{
+    let mut e = 1;
+    e = e + 10 * e % 2 % 1000;
+    e = e + if if 200u8 <= 10u8 { 200 } else { value } >= e { f3(1000.0, 2usize, 5) } else { e } % 1000;
+    match r { 0 => { return 100; }, _if56 if _if56 >= 1 && _if56 <= 4 => 3 % e, _ => { return r; }, }
+}
+
+@id("main")
+fn main() -> i64
+{
+    let mut acc = 0;
+    let mut l2: Map<i64, i64> = map_new<i64, i64>(4usize);
+    l2 = map_set<i64, i64>(l2, 3, 14);
+    l2 = map_set<i64, i64>(l2, 0, -3);
+    let r2 = f0(l2, 8);
+    acc = (acc % 1000003 * 31 + r2 % 1000003) % 1000003;
+    let mut l4: Map<i64, i64> = map_new<i64, i64>(4usize);
+    l4 = map_set<i64, i64>(l4, 1, 16);
+    let r4 = f0(l4, 1);
+    acc = (acc % 1000003 * 31 + r4 % 1000003) % 1000003;
+    let r5 = f1(-1, 5);
+    acc = (acc % 1000003 * 31 + r5 % 1000003) % 1000003;
+    let r6 = f1(0, 4);
+    acc = (acc % 1000003 * 31 + r6 % 1000003) % 1000003;
+    let mut l8: Map<string, i64> = map_new(4usize);
+    l8 = map_set<string, i64>(l8, "", 0);
+    l8 = map_set<string, i64>(l8, "", 20);
+    l8 = map_set<string, i64>(l8, "a", 6);
+    let r8 = f2(l8, 7);
+    acc = (acc % 1000003 * 31 + r8 % 1000003) % 1000003;
+    let mut l10: Map<string, i64> = map_new(4usize);
+    l10 = map_set<string, i64>(l10, "a", -3);
+    l10 = map_set<string, i64>(l10, "ab", 18);
+    let r10 = f2(l10, -1);
+    acc = (acc % 1000003 * 31 + r10 % 1000003) % 1000003;
+    let r11 = f3(1.5, 5usize, 6);
+    acc = (acc % 1000003 * 31 + r11 % 1000003) % 1000003;
+    let r12 = f3(0.0, 9usize, 0);
+    acc = (acc % 1000003 * 31 + r12 % 1000003) % 1000003;
+    let r13 = f4(8, 6);
+    acc = (acc % 1000003 * 31 + r13 % 1000003) % 1000003;
+    let r14 = f4(6, -3);
+    acc = (acc % 1000003 * 31 + r14 % 1000003) % 1000003;
+    acc
+}

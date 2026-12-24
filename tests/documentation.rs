@@ -10,14 +10,24 @@ mod archived_sources;
 #[path = "documentation/held_auth_sources.rs"]
 mod held_auth_sources;
 
+#[path = "documentation/agent_cli.rs"]
+mod agent_cli;
+#[path = "documentation/agent_entry_files.rs"]
+mod agent_entry_files;
 #[path = "documentation/benchmark_fixtures.rs"]
 mod benchmark_fixtures;
 #[path = "documentation/benchmark_project_equivalence.rs"]
 mod benchmark_project_equivalence;
 #[path = "documentation/cross_language_benchmark_suite.rs"]
 mod cross_language_benchmark_suite;
+#[path = "documentation/diagnostic_advice.rs"]
+mod diagnostic_advice;
+#[path = "documentation/diagnostic_extractor.rs"]
+mod diagnostic_extractor;
 #[path = "documentation/performance_benchmark_suite.rs"]
 mod performance_benchmark_suite;
+#[path = "documentation/release_pins.rs"]
+mod release_pins;
 #[cfg(feature = "unstable-workflow-profiling")]
 #[path = "documentation/workflow_profile.rs"]
 mod workflow_profile;
@@ -752,3 +762,6 @@ mod agent_quick_reference {
         }
     }
 }
+
+#[path = "documentation/source_spellings.rs"]
+mod source_spellings;

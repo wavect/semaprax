@@ -63,6 +63,10 @@ impl<'a, O: COutput> CEmitter<'a, O> {
         // canonical region finalizer selects their cleanup.
         let mut arguments = Vec::with_capacity(args.len());
         for (index, argument) in args.iter().enumerate() {
+            if let Some(view) = self.emit_view_operand(argument)? {
+                arguments.push(view);
+                continue;
+            }
             let value = self.emit_expr(argument)?;
             self.require_type(
                 &value.ty,
@@ -92,7 +96,9 @@ impl<'a, O: COutput> CEmitter<'a, O> {
         } else {
             self.temporary(&op.return_type())?
         };
-        if !self.emit_checked_string_operation(op, &arguments, &temporary, expression)? {
+        if !self.emit_checked_string_operation(op, &arguments, &temporary, expression)?
+            && !self.emit_view_read(op, &arguments, &temporary)?
+        {
             match op {
                 crate::string_ops::StringOp::Take => {
                     let input = &arguments[0].code;
@@ -109,11 +115,18 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                 crate::string_ops::StringOp::Concat => {
                     let left = &arguments[0].code;
                     let right = &arguments[1].code;
-                    self.line(&format!(
-                        "{temporary} = spx_string_concat({left}, {right});"
-                    ));
-                    self.string_drop(left);
-                    self.string_drop(right);
+                    self.emit_text_join_check(left, right)?;
+                    if self.string_appends.contains(expression) {
+                        self.emit_string_append(&temporary, left, right)?;
+                    } else {
+                        self.emit_resource_concat_check(left, right)?;
+                        self.line(&format!(
+                            "{temporary} = spx_string_concat({left}, {right});"
+                        ));
+                        self.string_drop(left);
+                        self.string_drop(right);
+                        self.emit_text_allocation_check(&temporary)?;
+                    }
                 }
                 crate::string_ops::StringOp::StartsWith => {
                     let value = &arguments[0].code;
@@ -136,14 +149,17 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                 crate::string_ops::StringOp::FromChar => {
                     let scalar = &arguments[0].code;
                     self.line(&format!("{temporary} = spx_string_from_char({scalar});"));
+                    self.emit_text_allocation_check(&temporary)?;
                 }
                 crate::string_ops::StringOp::FromI64 => {
                     let value = &arguments[0].code;
                     self.line(&format!("{temporary} = spx_string_from_i64({value});"));
+                    self.emit_text_allocation_check(&temporary)?;
                 }
                 crate::string_ops::StringOp::FromUsize => {
                     let value = &arguments[0].code;
                     self.line(&format!("{temporary} = spx_string_from_usize({value});"));
+                    self.emit_text_allocation_check(&temporary)?;
                 }
                 crate::string_ops::StringOp::Slice
                 | crate::string_ops::StringOp::Find
@@ -179,6 +195,24 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                 | crate::string_ops::StringOp::I64FromUsize => {
                     self.emit_conversion_op(op, &arguments[0].code, &temporary)?;
                 }
+                crate::string_ops::StringOp::I64BitAnd
+                | crate::string_ops::StringOp::I64BitOr
+                | crate::string_ops::StringOp::I64BitXor
+                | crate::string_ops::StringOp::I64BitNot
+                | crate::string_ops::StringOp::I64Shl
+                | crate::string_ops::StringOp::I64Shr
+                | crate::string_ops::StringOp::I64Ushr
+                | crate::string_ops::StringOp::F64Sqrt
+                | crate::string_ops::StringOp::F64Floor
+                | crate::string_ops::StringOp::F64Ceil
+                | crate::string_ops::StringOp::F64Trunc
+                | crate::string_ops::StringOp::F64Abs
+                | crate::string_ops::StringOp::I64Min
+                | crate::string_ops::StringOp::I64Max
+                | crate::string_ops::StringOp::I64Abs
+                | crate::string_ops::StringOp::I64FromChar => {
+                    self.emit_numeric_function(op, &arguments, &temporary)?;
+                }
             }
         }
         let code = if is_direct_plan_owned(self.program, &op.return_type()) {
@@ -202,6 +236,60 @@ impl<'a, O: COutput> CEmitter<'a, O> {
             code,
             ty: op.return_type(),
         })
+    }
+
+    /// Numeric Functions v1 (`docs/NUMERIC-FUNCTIONS-V1.md`). Shifts run on
+    /// `uint64_t` after the count check, so no C operand is ever undefined.
+    fn emit_numeric_function(
+        &mut self,
+        op: crate::string_ops::StringOp,
+        arguments: &[CValue],
+        temporary: &str,
+    ) -> Result<(), Diagnostic> {
+        use crate::string_ops::{StringOp, CONVERT_OUT_OF_RANGE_CODE, CONVERT_STATUS_DOMAIN};
+        let a = arguments[0].code.as_str();
+        if let Some(helper) = super::float_functions::helper(op) {
+            self.line(&format!("{temporary} = {helper}({a});"));
+            return Ok(());
+        }
+        if op == StringOp::I64BitNot {
+            self.line(&format!("{temporary} = ~({a});"));
+            return Ok(());
+        }
+        if op == StringOp::I64FromChar {
+            self.line(&format!("{temporary} = (int64_t)({a});"));
+            return Ok(());
+        }
+        if op == StringOp::I64Abs {
+            let jump = self.operation_failure_jump()?;
+            self.line(&format!(
+                "if (({a}) < INT64_C(0)) {{ spx_status = spx_rt_neg(spx_ctx, {a}, &{temporary}); if (spx_status != SPX_STATUS_SUCCESS) {{ {jump} }} }} else {{ {temporary} = {a}; }}"
+            ));
+            return Ok(());
+        }
+        let b = arguments[1].code.as_str();
+        let value = match op {
+            StringOp::I64Min => format!("({a}) < ({b}) ? ({a}) : ({b})"),
+            StringOp::I64Max => format!("({a}) > ({b}) ? ({a}) : ({b})"),
+            StringOp::I64BitAnd => format!("({a}) & ({b})"),
+            StringOp::I64BitOr => format!("({a}) | ({b})"),
+            StringOp::I64BitXor => format!("({a}) ^ ({b})"),
+            StringOp::I64Shl => format!("(int64_t)((uint64_t)({a}) << (unsigned)({b}))"),
+            StringOp::I64Ushr => format!("(int64_t)((uint64_t)({a}) >> (unsigned)({b}))"),
+            // Shifting the complement of a negative value fills with ones.
+            StringOp::I64Shr => format!(
+                "({a}) < INT64_C(0) ? (int64_t)~(~(uint64_t)({a}) >> (unsigned)({b})) : (int64_t)((uint64_t)({a}) >> (unsigned)({b}))"
+            ),
+            _ => return Err(backend_error("operation is not a Numeric Functions v1 call")),
+        };
+        if op.is_shift() {
+            let jump = self.operation_failure_jump()?;
+            self.line(&format!(
+                "if ((uint64_t)({b}) > UINT64_C(63)) {{ if (!spx_status_record_adapter(spx_ctx, \"{CONVERT_STATUS_DOMAIN}\", UINT32_C({CONVERT_OUT_OF_RANGE_CODE}), SPX_STATUS_CLASS_ADAPTER, SPX_RETRYABILITY_FALSE, &spx_status)) spx_runtime_invariant_failure(\"shift status could not be recorded\"); {jump} }}"
+            ));
+        }
+        self.line(&format!("{temporary} = {value};"));
+        Ok(())
     }
 
     /// Conversions v1 (`docs/LANGUAGE-ERGONOMICS-V1.md`). A checked operand
@@ -233,22 +321,22 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                 // Slice authority/range came from ordinary argument replay; do
                 // not reapply a foreign-root byte limit to an internal view.
                 // Stream places retain their descriptor, so authenticate its
-                // current epoch and owned-view shape before any pointed read.
+                // current epoch and shape before any pointed read.
                 if self.output_profile.string_runtime().stream_epochs {
-                    self.line(&format!(
-                        "spx_slice_u8_require_owned_view_valid({operand});"
-                    ));
+                    self.line(&format!("spx_slice_u8_require_text_view_valid({operand});"));
                 }
                 self.line(&format!("if (({operand}).len > (uint64_t)SIZE_MAX || (({operand}).len != UINT64_C(0) && ({operand}).ptr == NULL)) spx_runtime_invariant_failure(\"invalid UTF-8 input slice\");"));
                 let jump = self.operation_failure_jump()?;
                 self.line(&format!("if (!spx_status_domain_is_utf8((const char *)({operand}).ptr, (size_t)({operand}).len)) {{ if (!spx_status_record_adapter(spx_ctx, \"{}\", UINT32_C(1), SPX_STATUS_CLASS_ADAPTER, SPX_RETRYABILITY_FALSE, &spx_status)) spx_runtime_invariant_failure(\"conversion status could not be recorded\"); {jump} }}", crate::string_ops::CONVERT_STATUS_DOMAIN));
                 self.line(&format!("{temporary} = spx_string_from_literal((const char *)({operand}).ptr, ({operand}).len);"));
+                self.emit_text_allocation_check(temporary)?;
                 return Ok(());
             }
             StringOp::FromStr => {
                 self.line(&format!(
                     "{temporary} = spx_string_from_literal((const char *)({operand}).data, ({operand}).len);"
                 ));
+                self.emit_text_allocation_check(temporary)?;
                 return Ok(());
             }
             StringOp::F64FromI64 => {

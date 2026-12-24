@@ -25,7 +25,7 @@ fn old(program: &Program) -> Result<(ResolvedProgram, FunctionResolutionWork), D
     // Full frozen receiver with the independently saved complete index. No
     // shared constructor, payload oracle, schema substitute, or partial view.
     (Resolver {
-        function_cells: std::borrow::Cow::Owned(crate::source_verify::function_cells(program)),
+        function_cells: crate::source_verify::function_cells(program).into(),
         program,
         byte_helpers: crate::loop_calls::byte_writer::SourceIndex::new(program),
         declarations: DeclarationIndex::nominal_original_with_prelude(
@@ -108,8 +108,8 @@ fn nominal_full_constructor_refuses_at_every_actual_acquisition_and_releases_all
     // Preserve the original inadmitted fixture as its complete negative control.
     let rejected = crate::check(&nested, "nominal-shared.spx").unwrap_err();
     let expected = [
-        ("SPX-T223", "generic copy type `Option` accepts only direct `i64` or `bool` arguments", 65, 87, 2, 43),
-        ("SPX-T223", "generic copy type `Option` accepts only direct `i64` or `bool` arguments", 411, 433, 12, 52),
+        ("SPX-T223", "generic copy type `Option` accepts only direct Copy scalar arguments", 65, 87, 2, 43),
+        ("SPX-T223", "generic copy type `Option` accepts only direct Copy scalar arguments", 411, 433, 12, 52),
         ("SPX-T215", "case field `Choice::Left.x` must have a direct admitted Copy scalar or an in-scope variant type parameter in Copy Variants v1", 411, 433, 12, 52),
     ].map(|(code, message, start, end, line, column)| {
         Diagnostic::error(code, message, crate::ast::Span { start, end, line, column })

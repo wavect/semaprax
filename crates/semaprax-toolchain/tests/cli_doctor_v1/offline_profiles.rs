@@ -24,6 +24,7 @@ struct Profiles {
     acquired: RefCell<Vec<String>>,
     facts: Cell<usize>,
     returned_selector: Option<&'static str>,
+    installed: Vec<&'static str>,
 }
 
 impl Profiles {
@@ -38,6 +39,7 @@ impl Profiles {
             acquired: RefCell::new(Vec::new()),
             facts: Cell::new(0),
             returned_selector: None,
+            installed: Vec::new(),
         }
     }
 
@@ -56,6 +58,9 @@ impl doctor::OfflineProfileHost for Profiles {
     fn arch(&self) -> &str {
         self.facts.set(self.facts.get() + 1);
         "test-arch"
+    }
+    fn locate(&self, tool: &str) -> Option<PathBuf> {
+        self.installed.contains(&tool).then(|| tool_path(tool))
     }
     fn acquire(&self, selector: &str) -> Result<doctor::AdmittedProfile<'_>, DoctorError> {
         self.acquired.borrow_mut().push(selector.to_owned());
@@ -127,8 +132,8 @@ fn malformed_profile_requests_precede_every_host_callback() {
 }
 
 #[test]
-fn missing_and_unavailable_profiles_fail_required_checks_without_tool_access() {
-    for selector in [None, Some("unavailable-v1")] {
+fn unavailable_profiles_fail_required_checks_without_tool_access() {
+    for selector in [Some("unavailable-v1")] {
         let host = Profiles::new();
         let outcome =
             doctor::inspect_profile(&host, DoctorTarget::All, true, false, selector).unwrap();
@@ -153,6 +158,32 @@ fn missing_and_unavailable_profiles_fail_required_checks_without_tool_access() {
         );
         host.assert_no_tools();
     }
+}
+
+/// Issue #2926: a working installation passes, and a missing optional tool is
+/// a note with its fix.
+#[test]
+fn readiness_without_a_profile_notes_missing_tools_and_runs_none() {
+    let mut host = Profiles::new();
+    host.installed = vec!["clang"];
+    let outcome = doctor::inspect_profile(&host, DoctorTarget::All, true, false, None).unwrap();
+    assert_eq!(outcome.exit_code, 0);
+    let rows = checks(&outcome);
+    assert_eq!(
+        rows.iter()
+            .map(|row| (row["id"].as_str().unwrap(), row["status"].as_str().unwrap()))
+            .collect::<Vec<_>>()[4..],
+        [
+            ("core", "ok"),
+            ("native-c", "ok"),
+            ("web", "note"),
+            ("rust", "note")
+        ]
+    );
+    assert_eq!(rows[6]["required"], false);
+    assert!(rows[6]["detail"].as_str().unwrap().contains("install"));
+    assert!(host.acquired.borrow().is_empty());
+    host.assert_no_tools();
 }
 
 #[test]

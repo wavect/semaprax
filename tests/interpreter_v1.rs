@@ -24,6 +24,8 @@ const REQUIRE_ENV: &str = "SEMAPRAX_REQUIRE_INTERPRETER_BACKEND_PARITY";
 
 const MEANING_PATH: &str = "examples/meaning.spx";
 
+#[path = "interpreter_v1/binding_slots.rs"]
+mod binding_slots;
 #[path = "interpreter_v1/copy_records.rs"]
 mod copy_records;
 #[path = "interpreter_v1/failure_site.rs"]
@@ -32,6 +34,10 @@ mod failure_site;
 mod report_support;
 #[path = "interpreter_v1/retained_call.rs"]
 mod retained_call;
+#[path = "interpreter_v1/runtime_faults.rs"]
+mod runtime_faults;
+#[path = "interpreter_v1/step_profile.rs"]
+mod step_profile;
 #[path = "support/temp_dir.rs"]
 mod temp_dir;
 #[path = "support/temp_source.rs"]
@@ -1000,9 +1006,23 @@ fn main() -> i64 { 40 + 2 }
     let (code, stdout, stderr) = cli(&["run", path_text, "--max-steps", "1"]);
     assert_eq!(code, 1);
     assert_eq!(stdout, "");
-    assert_eq!(stderr, "single-file execution exhausted its step budget\n");
-}
+    let needed = stderr
+        .strip_prefix("single-file execution exhausted its step budget of 1; it needs ")
+        .and_then(|rest| rest.split_once(", so run it with `--max-steps "))
+        .map(|(steps, rest)| {
+            assert_eq!(rest, format!("{steps}`\n"));
+            steps.to_owned()
+        })
+        .expect("the refusal names the needed budget");
 
+    // The named budget is exact: it suffices and one step less does not.
+    let (code, stdout, _) = cli(&["run", path_text, "--max-steps", &needed]);
+    assert_eq!((code, stdout.as_str()), (0, "42\n"));
+    let less = (needed.parse::<usize>().unwrap() - 1).to_string();
+    let (code, _, stderr) = cli(&["run", path_text, "--max-steps", &less]);
+    assert_eq!(code, 1);
+    assert!(stderr.contains(&format!("it needs {needed}, ")), "{stderr}");
+}
 #[test]
 fn single_file_run_executes_the_bounded_stdout_interpreter_profile() {
     let source = r#"
@@ -1085,7 +1105,7 @@ module test.interpreter_depth;
 
 @id("depth.down")
 fn down(value: i64) -> i64 {
-    if value <= 0 { 0 } else { down(value - 1) }
+    if value <= 0 { 0 } else { 1 + down(value - 1) }
 }
 
 @id("app.main")
@@ -1174,7 +1194,7 @@ fn main() -> i64 { make_y() }
     assert!(interpretation.returned);
     assert!(interpretation.envelope.contains("\"value\":\"2\""));
 
-    // Callees outside the profile poison an otherwise admitted entry.
+    // Callees are admitted by signature and body, not by selection rules.
     let mixed_callees = r#"
 module test.interpreter_callees;
 
@@ -1195,17 +1215,15 @@ fn main() -> i64 { 0 }
     let path = write_temp(mixed_callees);
     let envelope = interpret_case(&path, "mixed.entry", &[]).expect("admitted callee chain");
     assert!(envelope.contains("\"value\":\"2\""));
-    let errors = interpreter::interpret(
-        &path,
-        "calls_automatic",
-        &[],
-        &InterpreterOptions::default(),
-    )
-    .expect_err("callee with automatic identity is rejected");
+    // A callee may have an automatic identity; selecting it may not.
+    let envelope = interpret_case(&path, "mixed.calls-automatic", &[]).expect("automatic callee");
+    assert!(envelope.contains("\"value\":\"0\""));
+    let errors = interpreter::interpret(&path, "unannotated", &[], &InterpreterOptions::default())
+        .expect_err("a selected automatic identity is rejected");
     assert!(
         errors
             .iter()
-            .any(|item| item.code == "SPX-F102" && item.message.contains("unsupported_callee")),
+            .any(|item| item.code == "SPX-F102" && item.message.contains("automatic_identity")),
         "{errors:?}"
     );
 }

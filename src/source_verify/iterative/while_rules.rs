@@ -39,6 +39,11 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                     pending.push(Item::Expr(body));
                 }
                 Item::Statement(
+                    Statement::For { values, body, .. } | Statement::ForBorrow { values, body, .. },
+                ) if self.nested_vector_source(byte_entry_scope, values) => {
+                    pending.push(Item::Expr(body));
+                }
+                Item::Statement(
                     Statement::For { span, .. }
                     | Statement::ForBorrow { span, .. }
                     | Statement::ForOwn { span, .. },
@@ -187,6 +192,13 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                     Statement::For { values, body, .. }
                         if byte_entry_scope
                             .is_some_and(|scope| self.nested_byte_source(scope, values)) =>
+                    {
+                        frames.push(Frame::Expression(body));
+                        continue;
+                    }
+                    Statement::For { values, body, .. }
+                    | Statement::ForBorrow { values, body, .. }
+                        if self.nested_vector_source(byte_entry_scope, values) =>
                     {
                         frames.push(Frame::Expression(body));
                         continue;
@@ -376,10 +388,20 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                 } => {
                     let vec_operation = crate::vec_ops::by_name(name);
                     if !type_arguments.is_empty()
+                        && !crate::source_verify::is_foreign_function(name)
                         && vec_operation.is_none()
                         && name != crate::vec_field::NAME
                         && crate::map_ops::by_generic_name(name, type_arguments).is_none()
                     {
+                        if self.functions.get(name.as_str()).is_some_and(|declared| {
+                            crate::loop_calls::ast_generic_call_admitted(
+                                declared.payload(),
+                                type_arguments,
+                            )
+                        }) {
+                            frames.push(Frame::CallNext { args, next: 0 });
+                            continue;
+                        }
                         self.diagnostics.push(error(
                             self.program,
                             "SPX-T252",
@@ -499,7 +521,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                             self.program,
                             "SPX-T252",
                             format!(
-                                "call `{name}` is not admitted in loop bodies; use scalar/text signatures with read-only input effects. For output, build one string in the loop and write it once afterwards"
+                                "call `{name}` is not admitted in loop bodies; use scalar/text signatures whose effects only read arguments, files or the environment, or write stdout or stderr"
                             ),
                             expression.span,
                         ));
@@ -518,14 +540,25 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                     ));
                     results.push(Err(()));
                 }
-                ExprKind::MethodCall { .. } => {
-                    self.diagnostics.push(error(
-                        self.program,
-                        "SPX-T252",
-                        "method calls are not yet admitted in while bodies",
-                        expression.span,
-                    ));
-                    results.push(Err(()));
+                ExprKind::MethodCall {
+                    receiver,
+                    method,
+                    args,
+                    ..
+                } => {
+                    if crate::loop_calls::ast_method_call_admitted(self.program, method) {
+                        frames.push(Frame::JoinAll(2));
+                        frames.push(Frame::CallNext { args, next: 0 });
+                        frames.push(Frame::Expression(receiver));
+                    } else {
+                        self.diagnostics.push(error(
+                            self.program,
+                            "SPX-T252",
+                            crate::loop_calls::method_call_refusal(method),
+                            expression.span,
+                        ));
+                        results.push(Err(()));
+                    }
                 }
                 ExprKind::Project { base, .. } => frames.push(Frame::Expression(base)),
                 ExprKind::ConstructRecord {
@@ -538,7 +571,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                         name: type_name.clone(),
                         arguments: type_arguments.clone(),
                     };
-                    if crate::source_verify::declared_type::owned_leaf_collection::copy_or_leaf_admitted(
+                    if crate::source_verify::declared_type::copy_record_collection::loop_record_admitted(
                         self.types, &ty,
                     ) {
                         frames.push(Frame::FieldsNext { fields, next: 0 });
@@ -574,14 +607,11 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                         results.push(Err(()));
                     }
                 }
-                ExprKind::UpdateRecord { .. } => {
-                    self.diagnostics.push(error(
-                        self.program,
-                        "SPX-T252",
-                        "record updates are not yet admitted in while bodies",
-                        expression.span,
-                    ));
-                    results.push(Err(()));
+                // The typed update frame narrows the base to flat Copy records.
+                ExprKind::UpdateRecord { base, fields } => {
+                    frames.push(Frame::JoinAll(2));
+                    frames.push(Frame::FieldsNext { fields, next: 0 });
+                    frames.push(Frame::Expression(base));
                 }
                 // Owned String Loops v2: a match is scanned like any
                 // branch; the verifier's typed scrutinee rule and HIR

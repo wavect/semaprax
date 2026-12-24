@@ -436,13 +436,19 @@ mod missing_lexical_authority {
         assert_ne!(source, malformed_source);
         // Fixing the parse error does not admit lexical exits in a generic
         // template. Keep that independent frontend boundary explicit.
-        let ast = crate::parse(&source, "writer.spx").unwrap();
+        let exit = source.find("continue").unwrap();
         let expected = Diagnostic::error(
             "SPX-T226",
             "generic function `generic` uses an expression outside the direct-scalar slice",
-            ast.functions[0].span,
+            crate::ast::Span {
+                start: exit,
+                end: exit + "continue".len(),
+                line: 1,
+                column: exit + 1,
+            },
         )
-        .at_path("writer.spx");
+        .at_path("writer.spx")
+        .with_help("move it into a function without type parameters and call that function");
         assert_eq!(
             crate::check(&source, "writer.spx").unwrap_err(),
             vec![expected]
@@ -476,6 +482,25 @@ mod missing_lexical_authority {
             .unwrap(),
             "semaprax.graph.v77"
         );
+        // The template puts the module outside the closed profile, and the
+        // capture recorded that: the linked program is the authority.
+        let inventory = writer(&build).static_text.as_deref().unwrap();
+        assert!(inventory.declined);
+        assert_eq!(
+            build.source_graph_schemas().unwrap()["writer.spx"],
+            "semaprax.graph.v77"
+        );
+        // An absence that the capture did not record stays refused.
+        let inventory = writer_mut(&mut build).static_text.as_mut().unwrap();
+        inventory.declined = false;
+        assert_eq!(build.source_graph_schemas().unwrap_err(), REPORT.legacy());
+        // So does a changed plan.
+        let writer = writer_mut(&mut build);
+        writer.static_text.as_mut().unwrap().declined = true;
+        let mut functions = writer.functions.iter_mut();
+        let lexical = functions.find(|item| item.id.as_str() == "static.lexical");
+        let control = &mut lexical.unwrap().cleanup_plan.lexical_control;
+        control.as_mut().unwrap().exits.clear();
         assert_eq!(build.source_graph_schemas().unwrap_err(), REPORT.legacy());
     }
 

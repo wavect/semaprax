@@ -394,6 +394,9 @@ fn reject_cfg_overlaps_paid<N: paid_live::Membership>(
         {
             cfg_directory::set_insert(&mut nonconsuming, argument.id.clone(), payer)?;
         }
+        for argument in call_arguments::read_vectors(program, expression) {
+            cfg_directory::set_insert(&mut nonconsuming, argument.id.clone(), payer)?;
+        }
         match &expression.kind {
             ResolvedExprKind::Match {
                 mode: crate::hir::ResolvedMatchMode::Borrow,
@@ -421,7 +424,10 @@ fn reject_cfg_overlaps_paid<N: paid_live::Membership>(
                     drafts,
                     live,
                     expression.span,
-                )?;
+                )
+                .or_else(|refused| {
+                    call_arguments::text_read(program, &cfg.expressions, expression, refused)
+                })?;
             }
         }
         if let ResolvedExprKind::Block { statements, .. }

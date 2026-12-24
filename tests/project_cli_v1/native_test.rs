@@ -3,7 +3,7 @@ use super::*;
 use std::path::PathBuf;
 use std::process::Output;
 
-const MANIFEST: &str = r#"schema = "semaprax.manifest.v1"
+pub(super) const MANIFEST: &str = r#"schema = "semaprax.manifest.v1"
 
 [package]
 name = "decimal-command"
@@ -60,8 +60,8 @@ fn main() -> i64 uses { fs.read, process.args.read, process.stderr.write, proces
 }
 "#;
 
-struct NativeFixture {
-    root: temp_dir::TempDir,
+pub(super) struct NativeFixture {
+    pub(super) root: temp_dir::TempDir,
     scratch: PathBuf,
 }
 
@@ -70,7 +70,7 @@ impl NativeFixture {
         Self::with_project(label, MANIFEST, APP, tests)
     }
 
-    fn with_project(label: &str, manifest: &str, app: &str, tests: &str) -> Self {
+    pub(super) fn with_project(label: &str, manifest: &str, app: &str, tests: &str) -> Self {
         let root = temp_dir::TempDir::new_canonical(&format!("project-native-test-cli-{label}"));
         let scratch = root.join("scratch");
         std::fs::create_dir(&scratch).unwrap();
@@ -83,7 +83,7 @@ impl NativeFixture {
         Self { root, scratch }
     }
 
-    fn cli(&self, arguments: &[&str]) -> Output {
+    pub(super) fn cli(&self, arguments: &[&str]) -> Output {
         if let Some(directory) = std::env::var_os("SEMAPRAX_NATIVE_TEST_DIAGNOSTICS") {
             return diagnostic_capture::run(self, arguments, Path::new(&directory));
         }
@@ -93,7 +93,7 @@ impl NativeFixture {
             .unwrap()
     }
 
-    fn scratch_empty(&self) {
+    pub(super) fn scratch_empty(&self) {
         let native = std::fs::read_dir(&self.scratch)
             .unwrap()
             .map(|entry| entry.unwrap().file_name())

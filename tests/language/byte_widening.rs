@@ -192,6 +192,7 @@ fn byte_widening_core_wasm_all_bytes_and_borrowed_text() {
         (SCALARS, "32640"),
         (BORROWED, "360"),
         (super::borrowed_text_byte_at::DIRECT, "360"),
+        (super::text_for::VIEWS, "111115"),
     ] {
         let ast = parse(source, Path::new("wasm.spx")).unwrap();
         let bytes = wasm::emit_module(&ast).unwrap();

@@ -49,6 +49,16 @@ pub(super) struct OwnedVecValue {
     pub(super) generation: u64,
 }
 
+/// The value that the list literal `[a, b, …]` of `i64` items builds.
+pub(super) fn i64_list(items: &[i64]) -> Value {
+    Value::Vec(Arc::new(OwnedVecValue {
+        element: ResolvedType::I64,
+        values: items.iter().copied().map(Value::Int).collect(),
+        capacity: items.len(),
+        generation: items.len() as u64,
+    }))
+}
+
 fn scalar_value_matches_type(value: &Value, ty: &ResolvedType) -> bool {
     matches!(
         (value, ty),
@@ -63,6 +73,21 @@ fn scalar_value_matches_type(value: &Value, ty: &ResolvedType) -> bool {
             | (Value::Bytes(_), ResolvedType::Bytes)
             | (Value::String(_), ResolvedType::String)
     )
+}
+
+/// A nested vector's row is a complete Copy-scalar `Vec` value of exactly the
+/// declared row type.
+fn row_matches_type(value: &Value, ty: &ResolvedType) -> bool {
+    let Value::Vec(row) = value else {
+        return false;
+    };
+    crate::vec_ops::resolved_copy_vec(ty)
+        && crate::vec_ops::resolved_vec_matches(ty, &row.element)
+        && row.values.len() <= row.capacity
+        && row
+            .values
+            .iter()
+            .all(|value| scalar_value_matches_type(value, &row.element))
 }
 
 /// `true` when one element value is a faithful carrier for `ty` under the
@@ -80,7 +105,7 @@ pub(super) fn element_value_matches_type(
     value: &Value,
     ty: &ResolvedType,
 ) -> bool {
-    if scalar_value_matches_type(value, ty) {
+    if scalar_value_matches_type(value, ty) || row_matches_type(value, ty) {
         return true;
     }
     let Value::Record(record) = value else {
@@ -206,6 +231,8 @@ impl Evaluator<'_> {
                         | crate::vec_ops::VecOp::Get
                         | crate::vec_ops::VecOp::CloneAt
                         | crate::vec_ops::VecOp::UniqueBy
+                        | crate::vec_ops::VecOp::Cell
+                        | crate::vec_ops::VecOp::RowLen
                 )
             {
                 self.charge()?;
@@ -222,6 +249,9 @@ impl Evaluator<'_> {
                 "String-slot operation requires exact borrowed call dispatch",
             )),
             crate::vec_ops::VecOp::CloneAt => self.clone_owned_vec_element(&element, &values),
+            crate::vec_ops::VecOp::Cell | crate::vec_ops::VecOp::RowLen => {
+                self.read_row(&element, op, &values)
+            }
             crate::vec_ops::VecOp::SortOwned => self.sort_owned_vec_elements(&element, values),
             crate::vec_ops::VecOp::SortBy => self.sort_record_vec_by(&element, identity, values),
             crate::vec_ops::VecOp::UniqueBy => {
@@ -284,6 +314,11 @@ impl Evaluator<'_> {
                 let mut vector = Arc::try_unwrap(vector)
                     .map_err(|_| Flow::Guard("aliased owned bounded Vec carrier"))?;
                 if vector.values.len() == vector.capacity {
+                    self.note_operands(format!(
+                        "length {}, capacity {}",
+                        vector.values.len(),
+                        vector.capacity
+                    ));
                     return Err(Flow::Failure(normalize_vec(crate::vec_ops::PUSH_FULL_CODE)));
                 }
                 self.fused.publish(expression, &value)?;
@@ -366,9 +401,7 @@ impl Evaluator<'_> {
                 let index = usize::try_from(index)
                     .ok()
                     .filter(|index| *index < vector.values.len())
-                    .ok_or_else(|| {
-                        Flow::Failure(normalize_vec(crate::vec_ops::GET_OUT_OF_BOUNDS_CODE))
-                    })?;
+                    .ok_or_else(|| self.index_failure(index, vector.values.len()))?;
                 let mut vector = Arc::try_unwrap(vector)
                     .map_err(|_| Flow::Guard("aliased owned bounded Vec carrier"))?;
                 self.fused.preflight_value(&vector.values[index])?;
@@ -477,9 +510,7 @@ impl Evaluator<'_> {
                     let value = usize::try_from(*index)
                         .ok()
                         .and_then(|index| vector.values.get(index))
-                        .ok_or_else(|| {
-                            Flow::Failure(normalize_vec(crate::vec_ops::GET_OUT_OF_BOUNDS_CODE))
-                        })?;
+                        .ok_or_else(|| self.index_failure(*index, vector.values.len()))?;
                     self.clone_value(value)
                 }
                 _ => Err(Flow::Guard(
@@ -488,6 +519,57 @@ impl Evaluator<'_> {
             },
         }
     }
+}
+
+impl Evaluator<'_> {
+    /// `vec_cell` and `vec_row_len`: the row bound is checked before the column.
+    fn read_row(
+        &mut self,
+        element: &ResolvedType,
+        op: crate::vec_ops::VecOp,
+        values: &[Value],
+    ) -> Result<Value, Flow> {
+        let [Value::Vec(grid), Value::Usize(row), column @ ..] = values else {
+            return Err(Flow::Guard("invalid nested Vec read operands"));
+        };
+        if grid.element != *element {
+            return Err(Flow::Guard("forged nested Vec element type"));
+        }
+        let row = usize::try_from(*row)
+            .ok()
+            .and_then(|row| grid.values.get(row))
+            .ok_or_else(|| self.index_failure(*row, grid.values.len()))?;
+        let Value::Vec(cells) = row else {
+            return Err(Flow::Guard("forged nested Vec row"));
+        };
+        if !row_matches_type(row, element) {
+            return Err(Flow::Guard("forged nested Vec row"));
+        }
+        match (op, column) {
+            (crate::vec_ops::VecOp::RowLen, []) => Ok(Value::Usize(cells.values.len() as u64)),
+            (crate::vec_ops::VecOp::Cell, [Value::Usize(column)]) => usize::try_from(*column)
+                .ok()
+                .and_then(|column| cells.values.get(column))
+                .and_then(copy_scalar)
+                .ok_or_else(|| self.index_failure(*column, cells.values.len())),
+            _ => Err(Flow::Guard("invalid nested Vec read operands")),
+        }
+    }
+}
+
+/// The exact bits of one Copy scalar; `None` for every other value.
+fn copy_scalar(value: &Value) -> Option<Value> {
+    Some(match value {
+        Value::Int(value) => Value::Int(*value),
+        Value::Int32(value) => Value::Int32(*value),
+        Value::Uint8(value) => Value::Uint8(*value),
+        Value::Usize(value) => Value::Usize(*value),
+        Value::Char(value) => Value::Char(*value),
+        Value::Float32(value) => Value::Float32(*value),
+        Value::Float64(value) => Value::Float64(*value),
+        Value::Bool(value) => Value::Bool(*value),
+        _ => return None,
+    })
 }
 
 fn compare_scalar(a: &Value, b: &Value) -> std::cmp::Ordering {

@@ -113,9 +113,7 @@ pub(super) fn record_declaration_id<'a>(
         return Ok(None);
     }
     let item = program
-        .types
-        .iter()
-        .find(|item| item.id == *declaration)
+        .type_declaration(declaration)
         .ok_or_else(|| backend_error(format!("unknown native type `{declaration}`")))?;
     if !matches!(
         item.kind,
@@ -148,9 +146,7 @@ pub(super) fn variant_declaration_id<'a>(
         return Ok(None);
     };
     let item = program
-        .types
-        .iter()
-        .find(|item| item.id == *declaration)
+        .type_declaration(declaration)
         .ok_or_else(|| backend_error(format!("unknown native type `{declaration}`")))?;
     if !matches!(item.kind, ResolvedTypeDeclarationKind::Variant { .. }) {
         return Ok(None);
@@ -159,11 +155,9 @@ pub(super) fn variant_declaration_id<'a>(
         || (!crate::iterator_ops::step_shape(&program.declarations, ty)
             && !crate::hir::admitted_owned_byte_prelude_instance(declaration, arguments)
             && !crate::hir::is_admitted_concrete_owned_byte_variant(&program.declarations, ty)
-            && arguments.iter().any(|argument| {
-                !matches!(argument, ResolvedType::I64 | ResolvedType::Bool)
-                    && !(declaration.as_str() == crate::prelude::OPTION_ID
-                        && matches!(argument, ResolvedType::U8 | ResolvedType::Usize))
-            }))
+            && arguments
+                .iter()
+                .any(|argument| !crate::hir::variant_argument(declaration, argument)))
     {
         return Err(backend_error(format!(
             "native variant representation requires admitted exact concrete arguments for `{}`",

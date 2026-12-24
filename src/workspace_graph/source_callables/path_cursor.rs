@@ -133,7 +133,7 @@ fn walk(
                         // the authored body is resolved at
                         // `.value.s2.body.s1.value` behind the item binding at
                         // `.value.s2.body.s0`. The source is admitted only as
-                        // an immutable binding (`SPX-T284`), so it reaches the
+                        // a named binding (`SPX-T284`), so it reaches the
                         // lowering as the place argument of the `vec_len`
                         // call. Naming the authored paths is what keeps this
                         // reconstruction independent of the HIR while still
@@ -237,11 +237,20 @@ fn walk(
         | ExprKind::String(_)
         | ExprKind::BorrowedUtf8Literal(_)
         | ExprKind::Var(_) => {}
-        // Method calls resolve to hoisted functions in HIR; the AST-level
-        // call-site walk sees them through the resolved Call edge instead.
-        ExprKind::MethodCall { .. } => {}
-        // `super.method(...)` also resolves to a hoisted parent method in HIR.
-        ExprKind::SuperMethod { .. } => {}
+        // A method resolves as a function whose argument zero is the receiver.
+        // The method call itself names no import, but its operands may.
+        ExprKind::MethodCall { receiver, args, .. } => {
+            child(receiver, format_args!(".arg.0"), path, visit)?;
+            for (index, argument) in args.iter().enumerate() {
+                child(argument, format_args!(".arg.{}", index + 1), path, visit)?;
+            }
+        }
+        // The receiver of `super.method(...)` is the enclosing `self`.
+        ExprKind::SuperMethod { args, .. } => {
+            for (index, argument) in args.iter().enumerate() {
+                child(argument, format_args!(".arg.{}", index + 1), path, visit)?;
+            }
+        }
     }
     Ok(())
 }

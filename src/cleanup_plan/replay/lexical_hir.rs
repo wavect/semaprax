@@ -43,7 +43,7 @@ pub(super) struct LexicalFacts<'a> {
 
 /// Maximum nesting this scan admits; the HIR lexical validator bounds the same
 /// resolved tree, so a deeper tree fails closed here rather than recursing.
-const MAX_SCAN_DEPTH: usize = 512;
+pub(super) const MAX_SCAN_DEPTH: usize = 512;
 
 pub(super) fn collect<'a>(
     function: &'a ResolvedFunction,

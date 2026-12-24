@@ -39,6 +39,9 @@ const GRAPH_KINDS: &[(&str, &str)] = &[
     ("import", "import"),
 ];
 
+#[path = "doc_projection/contracts.rs"]
+mod contracts;
+
 fn cli(arguments: &[&str]) -> Output {
     command("doc").args(arguments).output().unwrap()
 }
@@ -436,7 +439,7 @@ fn bounded_doc_identity_locates_declarations_methods_and_members() {
         vec!["--links", "--id", "demo.main"],
         vec!["--id"],
         vec!["--links", "--links"],
-        vec!["--max-bytes", "4096"],
+        vec!["--max-bytes", "4096", "--json"],
         vec!["--links", "--max-bytes", "0"],
         vec!["--links", "--max-bytes", "1048577"],
         vec!["--links", "--max-bytes", "4K"],
@@ -610,4 +613,71 @@ fn bounded_doc_link_examples_and_markdown_labels_are_inert() {
     assert_eq!(links[1]["reference"], "demo.counter.value");
     assert_eq!(links[1]["description_line"], 12);
     assert_eq!(report["valid"], true);
+}
+
+#[test]
+fn doc_overview_drops_detail_in_a_fixed_order_within_its_budget() {
+    let project = "examples/calculator-project";
+    let overview = |budget: usize| {
+        let output = cli(&[project, "--max-bytes", &budget.to_string()]);
+        assert!(output.stdout.len() <= budget, "{output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let complete = overview(65_536);
+    assert_eq!(complete, overview(65_536));
+    assert_eq!(complete, overview(complete.len()));
+    assert!(!complete.contains("omitted:"), "{complete}");
+    for text in [
+        "project calculator\nrevision sha256:",
+        "\nmodule calculator.app src/app.spx (entry)\n",
+        "\nmodule calculator.tests src/tests.spx (tests)\n",
+        "  calculator.divide: fn divide(left: i64, right: i64) -> i64\n    requires ",
+    ] {
+        assert!(complete.contains(text), "{text}\n{complete}");
+    }
+    // Every budget yields a prefix of the documented order, or no output.
+    let mut last = complete.len();
+    let mut seen = std::collections::BTreeSet::new();
+    while last > 1 {
+        let text = overview(last - 1);
+        assert!(text.len() < last);
+        last = text.len();
+        let Some(line) = text.lines().last() else {
+            break;
+        };
+        let (omitted, needed) = line
+            .strip_prefix("omitted: ")
+            .and_then(|line| line.split_once("; the complete overview needs --max-bytes "))
+            .unwrap();
+        assert_eq!(needed, complete.len().to_string());
+        assert!(doc::overview::DROPPED.join(", ").starts_with(omitted));
+        seen.insert(omitted.to_owned());
+    }
+    assert!(
+        seen.contains(&doc::overview::DROPPED.join(", ")),
+        "{seen:?}"
+    );
+    let refused = cli(&[project, "--max-bytes", "1"]);
+    assert_eq!(refused.status.code(), Some(1));
+    assert!(String::from_utf8(refused.stderr)
+        .unwrap()
+        .contains("the smallest overview needs --max-bytes "));
+
+    let effects = cli(&["examples/effects.spx", "--max-bytes", "4096"]);
+    let effects = String::from_utf8(effects.stdout).unwrap();
+    assert!(
+        effects.contains("  clock.logical_tick: fn logical_tick(value: i64) -> i64 uses { clock.read }\n    ensures result == value + 1\n"),
+        "{effects}"
+    );
+    let path = write_named("overview.spx", COMMENTED);
+    let commented = cli(&[path.to_str().unwrap(), "--max-bytes", "4096"]);
+    let commented = String::from_utf8(commented.stdout).unwrap();
+    assert!(
+        commented.contains("  // A counter that only grows.\n  // Two lines of description.\n  demo.counter: class Counter { value: i64 }\n"),
+        "{commented}"
+    );
+    let selected = cli(&[project, "--max-bytes", "4096", "--module", "src/core.spx"]);
+    let selected = String::from_utf8(selected.stdout).unwrap();
+    assert!(selected.contains("module calculator.core "));
+    assert!(!selected.contains("module calculator.app "));
 }

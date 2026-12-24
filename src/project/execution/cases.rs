@@ -12,7 +12,8 @@ use std::sync::atomic::AtomicBool;
 use crate::diagnostic::Diagnostic;
 use crate::hir;
 use crate::interpreter::{
-    self, ContractFailureDetail, PreparedCancellation, PreparedResolvedEvaluationOutcome,
+    self, ContractFailureDetail, FailureDetail, FaultSource, PreparedCancellation,
+    PreparedResolvedEvaluationOutcome, RuntimeFaultDetail, TestDecision,
 };
 
 use super::{guard_error, ProjectExecutionOptions, ProjectExecutionOutcome};
@@ -46,6 +47,40 @@ pub struct ProjectContractArgument {
     pub value: String,
 }
 
+/// The expression whose checked operation failed, projected for human reports.
+/// The execution envelope does not carry it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ProjectRuntimeFault {
+    /// Stable identity of the function that contains the expression.
+    pub function_id: String,
+    /// The operand values the failed operation had received.
+    pub operands: Option<String>,
+    /// The project-relative path of the declaring module and the expression.
+    /// Absent when only the function is known.
+    pub source: Option<(String, FaultSource)>,
+}
+
+/// The condition that ended a failing test, projected for reports.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ProjectTestDecision {
+    pub path: String,
+    pub line: usize,
+    pub column: usize,
+    /// The condition's source text on one line.
+    pub condition: String,
+    /// The value of the condition the test branched on.
+    pub value: bool,
+    pub comparison: Option<ProjectTestComparison>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ProjectTestComparison {
+    /// The deciding comparison when the condition has several parts.
+    pub part: Option<String>,
+    pub left: String,
+    pub right: String,
+}
+
 /// A `test_`-prefixed function of the declared test module that is not a
 /// case, with the shape rule it misses, so the report can say so instead of
 /// skipping it silently.
@@ -64,6 +99,8 @@ pub struct ProjectTestCase {
     pub(super) steps_used: usize,
     pub(super) max_steps: usize,
     pub(super) failure: Option<ProjectContractFailure>,
+    pub(super) fault: Option<ProjectRuntimeFault>,
+    pub(super) decision: Option<ProjectTestDecision>,
 }
 
 impl ProjectTestCase {
@@ -91,6 +128,15 @@ impl ProjectTestCase {
         self.failure.as_ref()
     }
 
+    /// The failing expression when the outcome is another language failure.
+    pub const fn fault(&self) -> Option<&ProjectRuntimeFault> {
+        self.fault.as_ref()
+    }
+
+    pub const fn decision(&self) -> Option<&ProjectTestDecision> {
+        self.decision.as_ref()
+    }
+
     /// A case passes only by returning zero.
     pub const fn passed(&self) -> bool {
         matches!(self.outcome, ProjectExecutionOutcome::Returned(0))
@@ -103,7 +149,7 @@ pub(super) enum CaseRun {
 }
 
 /// Project the interpreter's frame detail onto the retained sources.
-pub(super) fn contract_failure(
+pub(in crate::project) fn contract_failure(
     snapshot: &ProjectRevision,
     detail: &ContractFailureDetail,
 ) -> ProjectContractFailure {
@@ -116,6 +162,17 @@ pub(super) fn contract_failure(
                 .sources
                 .iter()
                 .find(|source| source.path() == function.path)
+        })
+        .or_else(|| {
+            // A record clause fails in the synthesized `#invariant` function.
+            // No other module can import that record, so one source names it.
+            let record = detail.function_id.strip_suffix("#invariant")?;
+            let attribute = format!("@id(\"{record}\")");
+            let mut declaring = snapshot
+                .sources
+                .iter()
+                .filter(|source| source.source().contains(&attribute));
+            declaring.next().filter(|_| declaring.next().is_none())
         })
         .and_then(|source| source.source().get(span.start..span.end))
         .map(|text| text.trim().to_owned())
@@ -137,6 +194,68 @@ pub(super) fn contract_failure(
             })
             .collect(),
     }
+}
+
+/// Project the interpreter's fault detail onto the retained sources.
+pub(in crate::project) fn runtime_fault(
+    snapshot: &ProjectRevision,
+    detail: &RuntimeFaultDetail,
+) -> ProjectRuntimeFault {
+    let source = snapshot
+        .semantic
+        .rename_function(&detail.function_id)
+        .and_then(|function| {
+            snapshot
+                .sources
+                .iter()
+                .find(|source| source.path() == function.path)
+        })
+        .and_then(|source| Some((source.path().to_owned(), detail.locate(source.source())?)));
+    ProjectRuntimeFault {
+        function_id: detail.function_id.clone(),
+        operands: detail.operands.clone(),
+        source,
+    }
+}
+
+/// Project the condition that ended a failing test onto the retained sources.
+pub(super) fn test_decision(
+    snapshot: &ProjectRevision,
+    function_id: &str,
+    decision: &TestDecision,
+) -> Option<ProjectTestDecision> {
+    let function = snapshot.semantic.rename_function(function_id)?;
+    let source = snapshot
+        .sources
+        .iter()
+        .find(|source| source.path() == function.path)?;
+    let text = |span: crate::ast::Span| {
+        source
+            .source()
+            .get(span.start..span.end)
+            .map(|text| text.split_whitespace().collect::<Vec<_>>().join(" "))
+            .filter(|text| !text.is_empty())
+    };
+    Some(ProjectTestDecision {
+        path: function.path.to_string(),
+        line: decision.header.line,
+        column: decision.header.column,
+        condition: {
+            let header = text(decision.header)?;
+            header.strip_prefix("if ").unwrap_or(&header).to_owned()
+        },
+        value: decision.value,
+        comparison: decision.comparison.as_ref().and_then(|comparison| {
+            Some(ProjectTestComparison {
+                part: match comparison.whole {
+                    true => None,
+                    false => Some(text(comparison.span)?),
+                },
+                left: comparison.left.clone(),
+                right: comparison.right.clone(),
+            })
+        }),
+    })
 }
 
 /// The `test_` cases of `module` in the linked program, in the program's
@@ -272,11 +391,20 @@ pub(super) fn run_selected<'a>(
                 ))]);
             }
         };
-        let failure = evaluated
+        let detail = evaluated
             .failure
             .as_ref()
-            .filter(|_| matches!(outcome, ProjectExecutionOutcome::LanguageFailure(_)))
+            .filter(|_| matches!(outcome, ProjectExecutionOutcome::LanguageFailure(_)));
+        let failure = detail
+            .and_then(FailureDetail::contract)
             .map(|detail| contract_failure(snapshot, detail));
+        let fault = detail
+            .and_then(FailureDetail::fault)
+            .map(|detail| runtime_fault(snapshot, detail));
+        let decision = evaluated
+            .decision
+            .as_ref()
+            .and_then(|decision| test_decision(snapshot, stable_id, decision));
         cases.push(ProjectTestCase {
             stable_id: stable_id.to_owned(),
             name: function.name.clone(),
@@ -284,6 +412,8 @@ pub(super) fn run_selected<'a>(
             steps_used: evaluated.steps_used,
             max_steps: evaluated.max_steps,
             failure,
+            fault,
+            decision,
         });
     }
     Ok(CaseRun::Completed(cases))

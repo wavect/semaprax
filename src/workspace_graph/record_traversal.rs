@@ -48,12 +48,22 @@ struct Binding<'a> {
     element: Option<(&'a str, &'a TypeDeclaration)>,
     id: hir::ValueId,
 }
-struct Row<'a> {
+struct Row<'a, 'o> {
+    /// The enclosing traversal, whose row stays readable in this one.
+    outer: Option<&'o Row<'a, 'o>>,
     name: &'a str,
     declaration: &'a TypeDeclaration,
     root: hir::ValueId,
     index: hir::ValueId,
     region: String,
+}
+
+/// The innermost traversal row named by `base`.
+fn named<'r, 'a>(row: Option<&'r Row<'a, 'r>>, base: &Expr) -> Option<&'r Row<'a, 'r>> {
+    let ExprKind::Var(name) = &base.kind else {
+        return None;
+    };
+    std::iter::successors(row, |row| row.outer).find(|row| row.name == name)
 }
 
 fn declaration<'a>(
@@ -285,7 +295,7 @@ fn walk<'a>(
     expression: &'a Expr,
     path: &str,
     bindings: &mut Vec<Binding<'a>>,
-    row: Option<&Row<'a>>,
+    row: Option<&Row<'a, '_>>,
     out: &mut Expected<'a>,
 ) -> Result<()> {
     if let Some((arguments, inner)) = field_origin::explicit(expression) {
@@ -318,9 +328,9 @@ fn walk<'a>(
         return Ok(());
     }
     let selected = match &expression.kind {
-        ExprKind::Project { base, field, .. } => row
-            .filter(|row| matches!(&base.kind, ExprKind::Var(name) if name == row.name))
-            .map(|row| (row, field.as_str(), false)),
+        ExprKind::Project { base, field, .. } => {
+            named(row, base).map(|row| (row, field.as_str(), false))
+        }
         ExprKind::Call {
             name,
             type_arguments,
@@ -329,9 +339,7 @@ fn walk<'a>(
             [Expr {
                 kind: ExprKind::Project { base, field, .. },
                 ..
-            }] => row
-                .filter(|row| matches!(&base.kind, ExprKind::Var(name) if name == row.name))
-                .map(|row| (row, field.as_str(), true)),
+            }] => named(row, base).map(|row| (row, field.as_str(), true)),
             _ => None,
         },
         _ => None,
@@ -415,9 +423,6 @@ fn walk<'a>(
                         body,
                         ..
                     } => {
-                        if row.is_some() {
-                            return Err(refusal());
-                        }
                         let ExprKind::Var(name) = &values.kind else {
                             return Err(refusal());
                         };
@@ -434,6 +439,7 @@ fn walk<'a>(
                         );
                         reserve_builder_structure(4 * std::mem::size_of::<Loop<'_>>())?;
                         let context = Row {
+                            outer: row,
                             name: item,
                             declaration,
                             root: binding.id.clone(),
@@ -478,7 +484,7 @@ fn walk<'a>(
             bindings.truncate(base);
         }
         ExprKind::Call { name, args, .. } => {
-            if let Some(row) = row {
+            for row in std::iter::successors(row, |row| row.outer) {
                 row_loan::collect(program, programs, function, path, name, args, row, out)?;
             }
             for (index, argument) in args.iter().enumerate() {
@@ -621,6 +627,8 @@ pub(super) fn validate(programs: &[Program], modules: &[WorkspaceResolvedModule]
                 continue;
             }
             let execution = hir::FunctionExecutionId::Monomorphic(resolved.id.clone());
+            let mut checks = super::invariant_functions::Sites::default();
+            checks.function(program, resolved)?;
             let mut pending = vec![&resolved.body];
             let mut matched_loops = 0;
             let mut actual_loops = 0;
@@ -628,6 +636,17 @@ pub(super) fn validate(programs: &[Program], modules: &[WorkspaceResolvedModule]
             let mut matched_explicit = 0;
             let mut matched_loans = 0;
             while let Some(expression) = pending.pop() {
+                hir::push_resolved_expression_children_in_authored_order(expression, &mut pending);
+                if checks.is_wrapper(expression.id.as_str()) {
+                    continue;
+                }
+                // Compare an operand of a checked production at its source path.
+                let moved = checks.authored(expression.id.as_str()).map(|id| {
+                    let mut moved = expression.clone();
+                    moved.id = hir::ExpressionId::from_owned(id);
+                    moved
+                });
+                let expression = moved.as_ref().unwrap_or(expression);
                 hir::vec_constructor::authenticate(expression).map_err(|_| refusal())?;
                 matched_explicit +=
                     field_origin::validate(&expected, function, &execution, expression)?;
@@ -737,7 +756,6 @@ pub(super) fn validate(programs: &[Program], modules: &[WorkspaceResolvedModule]
                 if row_loan::matches(&expected.loans, function, &execution, expression)? {
                     matched_loans += 1;
                 }
-                hir::push_resolved_expression_children_in_authored_order(expression, &mut pending);
             }
             if matched_explicit
                 != expected

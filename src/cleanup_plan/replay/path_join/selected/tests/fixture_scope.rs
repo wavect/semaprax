@@ -63,6 +63,7 @@ fn unreachable_fixtures() {
                 help: Some(
                     "remove the unreachable code or put it on a non-returning guard path".into()
                 ),
+                related: None,
             }],
         );
     }

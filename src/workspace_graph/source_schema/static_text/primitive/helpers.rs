@@ -186,7 +186,7 @@ fn calls(
     }
     Ok(())
 }
-fn builtin(id: &hir::DeclarationId) -> bool {
+pub(in crate::workspace_graph::source_schema) fn builtin(id: &hir::DeclarationId) -> bool {
     crate::byte_ops::by_id(id.as_str()).is_some()
         || crate::string_ops::by_id(id.as_str()).is_some()
         || crate::str_ops::by_id(id.as_str()).is_some()

@@ -70,9 +70,11 @@ pub(crate) struct PreparedResolvedEvaluation {
     pub(crate) max_steps: usize,
     pub(crate) events: Vec<ResolvedTraceEvent>,
     pub(crate) dropped_events: usize,
-    /// Retained contract-failure frame detail; `None` unless `outcome` is a
-    /// contract failure.
-    pub(crate) failure: Option<super::ContractFailureDetail>,
+    /// Where the failure happened; meaningful only when `outcome` is a
+    /// language failure.
+    pub(crate) failure: Option<super::FailureDetail>,
+    /// The condition that ended the function with a nonzero result.
+    pub(crate) decision: Option<super::TestDecision>,
 }
 
 /// Authority-free cached closure index. It contains only owned identities and
@@ -332,7 +334,9 @@ pub(crate) fn evaluate_prepared_resolved_zero_arg_i64(
         max_events,
         cancellation,
     );
+    super::test_decision::begin(entry);
     let evaluated = evaluator.call_frame(entry, Vec::new(), 0);
+    let decision = super::test_decision::finish(&evaluated);
     let outcome = match evaluated {
         Ok(Value::Int(value)) => PreparedResolvedEvaluationOutcome::ReturnedI64(value),
         Ok(_) => PreparedResolvedEvaluationOutcome::GuardError(
@@ -363,6 +367,7 @@ pub(crate) fn evaluate_prepared_resolved_zero_arg_i64(
         events: evaluator.trace_events,
         dropped_events: evaluator.dropped_trace_events,
         failure: evaluator.failure_detail.take(),
+        decision,
     })
 }
 

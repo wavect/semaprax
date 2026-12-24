@@ -96,6 +96,7 @@ pub(super) fn verify(
     if !source_has_marker && !hir::vec_constructor::program_uses(resolved).map_err(|e| vec![e])? {
         return Ok(());
     }
+    let checks = crate::workspace_graph::invariant_functions::Sites::of(source, resolved)?;
     let mut work = Work(0);
     for function in &source.functions {
         let ordinary = resolved
@@ -178,7 +179,7 @@ pub(super) fn verify(
                     let mut found = 0usize;
                     for typed in &sites {
                         work.debit(typed.id.as_str().len().max(identity.len()))?;
-                        if typed.id.as_str() != identity {
+                        if checks.source(typed.id.as_str()) != identity {
                             continue;
                         }
                         let Some(typed_expansion) = hir::vec_constructor::expansion(typed) else {

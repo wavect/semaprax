@@ -42,6 +42,20 @@ For library functions you import, see [Standard library](stdlib.md).
 | `bytes_as_slice` | `(b: borrow Bytes) -> Slice<u8>` |
 | `array_as_slice` | `(a: borrow [u8; N]) -> Slice<u8>` |
 
+## Numbers
+
+| Function | Signature |
+| --- | --- |
+| `i64_min`, `i64_max` | `(a: i64, b: i64) -> i64` |
+| `i64_abs` | `(value: i64) -> i64`; the minimum value fails at run time |
+| `i64_from_char` | `(value: char) -> i64`; the Unicode scalar value, also written `c as i64` |
+| `string_from_f64` | `(x: f64) -> string`; six decimals, as in `7.500000`; two are `string_format("{:.2}", x)` |
+| `string_to_upper`, `string_to_lower` | `(text) -> string`; ASCII letters only |
+
+`semaprax help language builtins` also lists the bitwise, shift and `f64`
+functions. On `i64` you can write `a & b`, `a | b`, `a ^ b`, `~a`, `a << n` and
+`a >> n`; `fmt` prints the function.
+
 ## Vectors, iterators and boxes
 
 `T` is one of the eight Copy scalars (`i64`, `i32`, `u8`, `usize`, `f64`, `f32`,

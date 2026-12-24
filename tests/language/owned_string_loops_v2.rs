@@ -457,7 +457,7 @@ fn shapes_outside_owned_string_loops_v2_stay_refused() {
     assert_eq!(found[0].code, "SPX-T252");
     assert_eq!(
         found[0].message,
-        "call `inner` is not admitted in loop bodies; use scalar/text signatures with read-only input effects. For output, build one string in the loop and write it once afterwards"
+        "call `inner` is not admitted in loop bodies; use scalar/text signatures whose effects only read arguments, files or the environment, or write stdout or stderr"
     );
 }
 

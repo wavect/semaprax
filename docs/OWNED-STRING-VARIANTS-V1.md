@@ -9,7 +9,9 @@ admission. Text still requires cleanup; it is not a Copy scalar.
 ## Admission and authority
 
 An authored monomorphic variant may contain direct `string` and the existing
-admitted Copy scalars. This profile does not admit generic string substitutions,
+admitted Copy scalars. [Owned Prelude Strings v1](OWNED-PRELUDE-STRINGS-V1.md)
+separately admits `string` in `Option` and `Result`.
+This profile does not admit generic string substitutions,
 nested owned records, classes, or mixtures with `Bytes`. Existing Copy record
 variant payloads and owned byte profiles keep their separate admission rules.
 Construction, own/borrow parameters and exhaustive matching use the same

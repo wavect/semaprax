@@ -1,0 +1,259 @@
+# Agent programs v1
+
+Audience: compiler contributors who look for slow paths in any route.
+
+This suite times one compiler on every route a program can take: `check`, the
+native and web builds, the native program, the Wasm program under Node, and the
+interpreter. It covers:
+
+- five programs in [`programs/`](programs/), for work that agents write often;
+- the seven programs of [`native-loops-v1`](../native-loops-v1/README.md);
+- the ten Kōdo comparison programs, `sum64` and `map100000`, which have recorded
+  competitor times.
+
+The first two groups have a JavaScript counterpart in [`js/`](js/) that prints
+the same answer.
+
+| Program | Work in one run |
+| --- | --- |
+| `text_append` | 600,000 appends to one text, 2.3 MB at the end |
+| `word_counters` | 500,000 `map_add` calls over 5,000 text keys |
+| `insertion_sort` | insertion sort of 3,000 `i64` values |
+| `path_count` | recursive path count with a `requires` clause |
+| `line_parse` | builds 1 MiB of `fieldN=value` lines, then finds, slices and parses each |
+
+`line_parse` builds its input in memory. A single-file program cannot read 1 MB:
+`file_read_text` accepts at most 65,536 bytes.
+
+## Run
+
+```sh
+python3 benchmarks/agent-programs-v1/measure.py --semaprax target/release/semaprax \
+  --profile release --commit "$(git rev-parse --short HEAD)" --output receipt.json
+```
+
+Each figure is the median of three interleaved runs. A new executable is started
+once untimed, because macOS inspects it on first start. The receipt also holds
+CPU time, peak memory, retired instructions, every refusal, and the load average
+around each program.
+
+## Results
+
+Measured on 2026-12-23 at `af7edf325` on an arm64 Mac with 11 cores, macOS 26.5.1,
+Apple clang 21.0.0 and Node 24.15.0. The compiler was a release build without LTO
+and with 16 codegen units; the shipped profile uses thin LTO and one unit. Other
+builds kept the load average between 4.6 and 13.7. The full receipt is
+[`results/2026-12-23.json`](results/2026-12-23.json). Times are wall milliseconds.
+
+| Program | `check` | Native build | Native run | Wasm run | Interpreter | Node JS | Native peak MB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `text_append` | 67 | 89 | 16 | refused (a) | 25,859 | 107 | 7.6 |
+| `word_counters` | 84 | 169 | 86 | 1,369 | 1,049 | 107 | 1.8 |
+| `insertion_sort` | 74 | 149 | 24 | 638 | 3,507 | 77 | 1.3 |
+| `path_count` | 75 | 158 | 17 | 196 | 4,339 | 80 | 1.3 |
+| `line_parse` | 80 | 161 | 3,818 | failed (b) | 11,587 | 95 | 8.7 |
+| `byte_scan` | 67 | 110 | 120 | 18,870 | refused (c) | 403 | 1.4 |
+| `map_counting` | 86 | 169 | 116 | 1,544 | 2,332 | 129 | 1.3 |
+| `nested_loops` | 71 | 94 | 107 | 8,770 | refused (c) | 233 | 1.3 |
+| `recursion` | 65 | 85 | 255 | 2,913 | refused (c) | 351 | 1.3 |
+| `string_building` | 68 | 99 | 82 | refused (a) | 3,769 | 136 | 1.5 |
+| `text_index` | 187 | 460 | 10 | 957 | refused (c) | 119 | 1.3 |
+| `vector_sum` | 94 | 155 | 78 | 12,451 | refused (c) | 209 | 1.3 |
+| `map100000` | 76 | 151 | 10 | 226 | 192 | not written | 5.5 |
+| `sum64` | 73 | 165 | 3 | 77 | 73 | not written | 1.4 |
+| Kōdo programs, median of ten | 78 | 162 | 3 | 81 | 78 | not written | 1.3 |
+
+- (a) The default web build refuses the program with `SPX-W116`.
+- (b) The program stops at run time: Wasm text joins are limited to 65,536 bytes.
+- (c) The program needs more than 160,000,000 steps, the highest `--max-steps`.
+
+`text_index` ran while the machine was busy: its `check` took 187 ms of wall time
+but 102 ms of CPU time. Wasm, interpreter and Node times include process start.
+
+### Wasm after issue 2996
+
+One run each on 2026-12-23, in wall seconds with Node start included, at a load
+average between 5.5 and 7.2. "Before" is the compiler without the changes of the
+issue. The compilers were built with different profiles, which does not matter
+here: only the generated package ran. Every pair printed the same answer.
+
+| Program | Before | Now |
+| --- | ---: | ---: |
+| `byte_scan` | 20.18 | 1.62 |
+| `vector_sum` | 11.85 | 0.40 |
+| `nested_loops` | 8.01 | 0.46 |
+| `recursion` | 2.98 | 0.41 |
+
+The first version of the windows made `insertion_sort` slower, because every
+write gave its window up: 1.94 seconds. With windows that survive a write it
+takes 0.57. That second figure comes from the built package with the new module
+functions and host text put in by hand; no compiler had been built from the
+change yet.
+
+One run of the whole set on the same day, at a load average between 8.1 and 9.3,
+printed the same answers natively and on Wasm. An empty `main` takes 78 ms on
+Wasm, nearly all of it Node start, and 4 ms natively. With those taken off, these
+programs take more than three times as long as native code:
+
+| Program | Native ms | Wasm ms | Times | Most frequent host calls, or likely cause |
+| --- | ---: | ---: | ---: | --- |
+| `string_building` | 75 | 4,390 | 58 | host calls that join, copy and drop texts |
+| `line_parse` | 11 | 624 | 56 | the same, and text search |
+| `text_append` | 12 | 601 | 51 | the same |
+| `map100000` | 5 | 220 | 41 | map calls |
+| `text_index` | 2 | 90 | 37 | not examined |
+| `word_counters` | 88 | 2,419 | 27 | map calls and text drops |
+| `insertion_sort` | 19 | 492 | 26 | one host call for each write |
+| `map_counting` | 112 | 1,974 | 18 | map calls and text drops |
+| `byte_scan` | 118 | 1,426 | 12 | no host calls in the loop; each read goes through a checked function |
+| `vector_sum` | 77 | 398 | 5 | no host calls in the loop; each read goes through a checked function |
+| `nested_loops` | 114 | 557 | 5 | not examined |
+
+`recursion` and `path_count` stay below three times. `sum64` and the Kōdo
+programs finish within the noise of Node start, so they show no ratio.
+
+#### Texts in module memory
+
+A module with text now holds its texts itself and calls the host only when a
+limit or its 16 MiB of room is reached. These figures come from built packages
+with the new module functions and host text put in by hand; no compiler had been
+built from the change yet. Both packages ran in turn in one Node process, without
+its start, at a load average between 32 and 34. Each figure is the least CPU time
+of four runs, so do not compare it with the table above. Every pair returned the
+same value.
+
+| Program | Before, CPU ms | Now, CPU ms | Host calls before | Now |
+| --- | ---: | ---: | ---: | ---: |
+| `string_building` | 6,192 | 122 | 16,016,000 | 0 |
+| `text_append` | 939 | 18 | 2,400,002 | 0 |
+| `line_parse` | 898 | 20 | 2,211,370 | 0 |
+| `word_counters` | 3,396 | 692 | 4,505,003 | 505,003 |
+| `map_counting` | 2,888 | 1,163 | 6,000,053 | 2,000,053 |
+| `map100000` | 315 | 172 | not counted | not counted |
+| `text_index` | 73 | 62 | 52 | 0 |
+| `byte_scan` | 1,717 | 1,754 | 14,020 | 0 |
+
+The other programs use no text, so their packages did not change. What remained in
+`word_counters`, `map_counting` and `map100000` was one host call for each map
+operation. With maps in module memory too, they make none (same method, least of
+three runs, load average above 40):
+
+| Program | Before both changes, CPU ms | Now, CPU ms |
+| --- | ---: | ---: |
+| `map_counting` | 2,867 | 133 |
+| `word_counters` | 3,193 | 108 |
+| `map100000` | 300 | 21 |
+
+The memory of a module with text or maps starts at 320 KiB, or 576 KiB if it also
+reads single bytes, and grows on demand up to 17 MiB. For a program that joins and prints
+"hello world" (medians of 300 starts, compile and run included, load above 40):
+
+| Hello-world package | Memory | Module | Start and run |
+| --- | ---: | ---: | ---: |
+| Texts with the host | 256 KiB | 1,982 bytes | 0.36 ms |
+| Texts in 17 MiB of fixed memory | 16,960 KiB | 3,322 bytes | 0.41 ms |
+| Texts in growing memory | 320 KiB | 3,402 bytes | 0.41 ms |
+
+`text_append` grows to 133 pages and `line_parse` to 69, which took up to 5 ms of
+the run in one comparison. `string_building` never grows.
+
+#### Vectors in module memory
+
+Vectors of scalars, and of records of scalars, live there too. The windows for
+their elements are gone: the module reads the vector itself. The host still sorts,
+and gives the vector back. Same method, least of seven runs, load average between 28
+and 40; `sorts` sorts 4,000 numbers and reads them back, 60 times:
+
+| Program | Before, CPU ms | Now, CPU ms | Host calls before | Now |
+| --- | ---: | ---: | ---: | ---: |
+| `insertion_sort` | 744 | 18 | 2,256,558 | 0 |
+| `vector_sum` | 493 | 460 | 4,114 | 0 |
+| `sorts` | 329 | 233 | 241,080 | 60 |
+
+A vector takes 8 bytes for each element it has room for, plus 16, rounded up to a
+power of two: 128 KiB for the longest, 8,192 elements. The memory holds about 130 of
+those. The host keeps any more, and each access to them is a host call. The
+functions add about 0.8 to 1.1 KiB to a module.
+
+#### The whole set from a compiled package
+
+Texts and maps as compiled at `62e44cbd0`, vectors added by hand as above; one Node
+process for each program, least CPU time of three runs, load average from 2 to 14.
+"Host" is the same package with every text, map and vector at the host. All three
+returned the same value for every program.
+
+| Program | Host, CPU ms | Texts and maps, CPU ms | And vectors, CPU ms | Host calls at the end |
+| --- | ---: | ---: | ---: | ---: |
+| `byte_scan` | 1,429 | 1,369 | 1,346 | 0 |
+| `map_counting` | 1,734 | 94 | 94 | 0 |
+| `nested_loops` | 227 | 226 | 226 | 0 |
+| `recursion` | 291 | 290 | 286 | 0 |
+| `string_building` | 4,013 | 86 | 84 | 0 |
+| `text_index` | 63 | 54 | 54 | 0 |
+| `vector_sum` | 400 | 419 | 384 | 0 |
+| `insertion_sort` | 625 | 576 | 16 | 0 |
+| `line_parse` | 758 | 16 | 23 | 0 |
+| `path_count` | 17 | 18 | 18 | 0 |
+| `text_append` | 676 | 19 | 14 | 0 |
+| `word_counters` | 2,653 | 111 | 116 | 0 |
+| `map100000` | 251 | 5 | 20 | 0 |
+
+`map100000` and `line_parse` have the same code in both later columns, so differences
+there show the noise of so short a run.
+
+A word count with `text.split(" ")` over 1,801 words gained nothing from texts and maps
+alone: the text of a `str` came from the host, and every part, key and map followed it
+there. With that function in the module too it takes 3.0 ms in place of 8.0, and its
+7,208 host calls are for the vector of texts, which the host still owns.
+
+## Recorded competitor times
+
+No competitor toolchain is installed on this machine. These are the times
+recorded in earlier reviews, not current ones. Machine load differed, so treat
+small differences as unknown.
+
+| Work | Competitor, as recorded | SEMAPRAX now | Outcome |
+| --- | ---: | ---: | --- |
+| Check one small file | AILANG 1.1.0 (`154bc3a`, December 2026): 26 ms | 78 ms | about 3 times slower |
+| Build a small program | Kōdo `a39961b4` (2026-12-20): 701 ms | 162 ms | faster |
+| Run a small program | Kōdo `a39961b4` (2026-12-20): 5.7 ms | 3.4 ms | faster |
+| `sum64`, native | AiVM beta.58 (`4d7b1431`, 2026-12-21): 13.1 ms | 3.4 ms | faster |
+| `sum64`, Wasm in Node | AiVM beta.58 (`4d7b1431`, 2026-12-21): 78.6 ms | 77.0 ms | no difference shown |
+| `map100000`, native | AiVM beta.58 (`4d7b1431`, 2026-12-21): 85.3 ms | 10.1 ms | faster |
+
+Sources: [AILANG](../../docs/AILANG-SEVENTH-REVIEW.md),
+[Kōdo](../../docs/KODO-SECOND-REVIEW.md),
+[AiVM scale](../../docs/AILANGCORE-SCALE-REVIEW.md), [AiVM execution](../../docs/AILANGCORE-EXECUTION-REVIEW.md).
+
+## Causes of the largest costs
+
+- **Reading a large text copies it.** `string_find` and `string_slice` copy the
+  whole text for each argument, whether it is an owned `string` or a
+  `borrow str`. `line_parse` spends its time in `memmove`, and doubling the text
+  takes about four times as long. With those three copies removed by hand from
+  the generated C, the program prints the same answer in about 20 ms, with
+  344 million instructions in place of 45,930 million.
+  Fixed after this measurement: a named text or view is read in place, and
+  `line_parse` takes about 10 ms of CPU time.
+- **Wasm calls JavaScript for each checked operation.** Addition, subtraction,
+  multiplication and remainder are imported functions, as are vector and byte
+  reads. In `nested_loops` those calls take about three quarters of the time. A
+  hand-written Wasm loop with inline overflow checks gives the same answer in
+  about 340 ms, process start excluded.
+  Fixed after this measurement for programs without vectors, bytes or records:
+  `nested_loops` takes 0.47 seconds and `recursion` 0.33.
+  Vector and byte elements are now read from the module's memory, which the web
+  host fills. A write is still one call, and so is a read in no order over a text
+  longer than 256 KiB.
+- **The interpreter copies text on append.** `string_concat` copies its input
+  and then builds the joined text. Going from 300,000 to 600,000 appends raised
+  the time from 5.5 to 26.6 seconds.
+  Fixed after this measurement: 200,000 appends went from 28.4 to 0.3 seconds.
+- **Each compiler process verifies its own integer printer.** The source digest
+  uses the canonical formatter, which first replays embedded renderer programs.
+  This takes about 55 ms of CPU time in every `check`, build and run of a program
+  that contains an integer literal. Larger programs add about 0.45 ms per
+  function.
+
+These figures describe one loaded machine and small programs. Node stands in for
+TypeScript; its counterparts do not check integer overflow.

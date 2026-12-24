@@ -1,0 +1,14 @@
+@id("v008.gcd")
+fn gcd(a: int, b: int) -> int
+    requires a > 0 && b > 0
+    ensures result > 0
+{
+    let mut x = a;
+    let mut y = b;
+    while y > 0 { (x, y) = (y, x % y); }
+    x
+}
+
+fn main() -> int {
+    gcd(12, 8)
+}

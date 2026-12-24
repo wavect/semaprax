@@ -22,6 +22,7 @@ pub(super) fn validate_with_loan_comparison<'a>(
     let _allocation_phase = crate::test_allocation_observer::function_phase_guard(
         "hir::inspection::validate_with_loan_comparison",
     );
+    let _scope = crate::program_scope::enter(program);
     let directory = {
         #[cfg(test)]
         let _allocation_phase = crate::test_allocation_observer::function_phase_guard(

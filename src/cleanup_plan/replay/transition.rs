@@ -624,18 +624,42 @@ pub(super) fn replay_exit(
             .collect::<BTreeSet<_>>(),
         _ => BTreeSet::new(),
     };
-    let expected = state
-        .live_order
-        .iter()
-        .rev()
-        .filter_map(|flag| {
-            let leaf = &leaves[flag];
-            let region = storage_regions[&leaf.place.storage];
-            ((leaving.contains(&region) || extra_disposed.contains(&leaf.place.storage))
-                && !protected_result.contains(flag))
-            .then_some(*flag)
-        })
-        .collect::<Vec<_>>();
+    let regions = &function.cleanup_plan.regions;
+    let slots = || leaving.iter().flat_map(|id| &regions[id.0 as usize].slots);
+    // A scope that owns fewer storages than are live names its own flags;
+    // looking up the region of every live flag instead makes each exit cost
+    // as much as the whole function before it. Both ways agree on every flag:
+    // `validate_slots` admits a leaf only under a declared storage, and
+    // `validate_regions` has refused a plan with a storage outside exactly one
+    // region ("storage not assigned to exactly one region") before any path
+    // runs; the exit check has refused unknown regions.
+    let left_flags = (slots().count() < state.live_order.len()).then(|| {
+        slots()
+            .flat_map(|storage| leaves.under(&CleanupPlace::whole(storage.clone())))
+            .collect::<BTreeSet<_>>()
+    });
+    let leaves_region = |flag: &LivenessFlagId| match &left_flags {
+        Some(flags) => flags.contains(flag),
+        None => leaving.contains(&storage_regions[&leaves[flag].place.storage]),
+    };
+    let nothing_leaves =
+        left_flags.as_ref().is_some_and(BTreeSet::is_empty) && extra_disposed.is_empty();
+    let expected = if nothing_leaves {
+        Vec::new()
+    } else {
+        state
+            .live_order
+            .iter()
+            .rev()
+            .filter(|flag| {
+                (leaves_region(flag)
+                    || (!extra_disposed.is_empty()
+                        && extra_disposed.contains(&leaves[flag].place.storage)))
+                    && !protected_result.contains(flag)
+            })
+            .copied()
+            .collect::<Vec<_>>()
+    };
     let mut expected_conditional = Vec::new();
     for variant in state.conditional_variants.iter().rev() {
         let region = storage_regions[&variant.root.storage];
@@ -663,14 +687,21 @@ pub(super) fn replay_exit(
             }
         }
     }
+    // A search of all live flags for each of many finalizers would make one
+    // exit cost the square of the function before it.
+    let live = (exit.finalize_in_order.len() > 8)
+        .then(|| state.live_order.iter().copied().collect::<BTreeSet<_>>());
     let actual = exit
         .finalize_in_order
         .iter()
         .filter_map(|action| {
-            state
-                .live_order
-                .contains(&action.guard_flag)
-                .then_some(action.guard_flag)
+            let flag = &action.guard_flag;
+            live.as_ref()
+                .map_or_else(
+                    || state.live_order.contains(flag),
+                    |live| live.contains(flag),
+                )
+                .then_some(*flag)
         })
         .collect::<Vec<_>>();
     if actual != expected {
@@ -689,7 +720,7 @@ pub(super) fn replay_exit(
             action
                 .active_case
                 .as_ref()
-                .map(|condition| (action.guard_flag, condition.clone()))
+                .map(|condition| (action.guard_flag, condition.as_ref().clone()))
         })
         .collect::<Vec<_>>();
     if actual_conditional != expected_conditional {
@@ -698,8 +729,10 @@ pub(super) fn replay_exit(
             "exit does not preserve exact conditional variant finalizers",
         ));
     }
-    let finalized = expected.into_iter().collect::<BTreeSet<_>>();
-    state.live_order.retain(|flag| !finalized.contains(flag));
+    if !expected.is_empty() {
+        let finalized = expected.into_iter().collect::<BTreeSet<_>>();
+        state.live_order.retain(|flag| !finalized.contains(flag));
+    }
     state.conditional_variants.retain(|variant| {
         !(leaving.contains(&storage_regions[&variant.root.storage])
             || extra_disposed.contains(&variant.root.storage))
@@ -710,10 +743,12 @@ pub(super) fn replay_exit(
                 } if storage == &variant.root
             )
     });
-    if state.live_order.iter().any(|flag| {
-        let leaf = &leaves[flag];
-        leaving.contains(&storage_regions[&leaf.place.storage]) && !protected_result.contains(flag)
-    }) {
+    if !nothing_leaves
+        && state
+            .live_order
+            .iter()
+            .any(|flag| leaves_region(flag) && !protected_result.contains(flag))
+    {
         return Err(replay_error(
             function,
             "cleanup exit retains a live non-result leaf in a region it leaves",

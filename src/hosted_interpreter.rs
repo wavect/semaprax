@@ -8,7 +8,7 @@
 use crate::diagnostic::Diagnostic;
 use crate::environment_snapshot::EnvironmentSnapshot;
 use crate::hir::ResolvedProgram;
-use crate::interpreter::{CommandEvaluation, ResolvedEvaluation};
+use crate::interpreter::{CommandEvaluation, HostedExtras, ResolvedEvaluation};
 use crate::network_provider::NetworkProvider;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -193,6 +193,24 @@ pub fn execute_language_command_budgeted(
     max_steps: usize,
     budget: HostedCommandBudget,
 ) -> Result<HostedBudgetedCommandResult, Vec<Diagnostic>> {
+    execute_budgeted(
+        program,
+        entry_id,
+        input,
+        max_steps,
+        budget,
+        HostedExtras::default(),
+    )
+}
+
+fn execute_budgeted(
+    program: &ResolvedProgram,
+    entry_id: &str,
+    input: &HostedCommandInput,
+    max_steps: usize,
+    budget: HostedCommandBudget,
+    extras: HostedExtras<'_>,
+) -> Result<HostedBudgetedCommandResult, Vec<Diagnostic>> {
     let (evaluation, stdout, stderr, budget) =
         crate::interpreter::evaluate_resolved_language_command_budgeted(
             program,
@@ -201,6 +219,7 @@ pub fn execute_language_command_budgeted(
             &input.stdin,
             max_steps,
             budget,
+            extras,
         )?;
     let completed = matches!(
         &evaluation.outcome,
@@ -216,6 +235,70 @@ pub fn execute_language_command_budgeted(
         },
         budget,
     })
+}
+
+/// What one policy run may reach or keep beside its input snapshot.
+#[derive(Default)]
+pub struct HostedCommandAccess<'a> {
+    /// Admits a module that permits `fs.read` beside the four command effects.
+    pub files: Option<&'a mut crate::filesystem_provider::FileReadAllowlist>,
+    /// Records every charged operation, or replays a recording.
+    pub journal: Option<crate::interpreter::command_journal::CommandJournal>,
+    /// The time that `clock_read` returns, in milliseconds since 1970. A module
+    /// that permits `clock.read` is refused without it.
+    pub clock_ms: Option<i64>,
+}
+
+/// Execute the command profile with directory-limited file reads, a journal,
+/// or both. Every refused read is a guard failure without a language status and
+/// without output, as for a denied channel; `files` keeps the reason and the
+/// counts. A journal that stopped the command keeps its reason as well.
+pub fn execute_language_command_with_access(
+    program: &ResolvedProgram,
+    entry_id: &str,
+    input: &HostedCommandInput,
+    max_steps: usize,
+    budget: HostedCommandBudget,
+    policy: &HostedPublicationPolicy,
+    access: HostedCommandAccess<'_>,
+) -> Result<HostedPolicyCommandResult, Vec<Diagnostic>> {
+    use crate::filesystem_ops::{INVALID_PATH, STATUS_DOMAIN};
+    use crate::interpreter::CommandEvaluationOutcome;
+    let HostedCommandAccess {
+        mut files,
+        journal,
+        clock_ms,
+    } = access;
+    if let (Some(files), Some(journal)) = (&mut files, &journal) {
+        files.follow(journal.clone());
+    }
+    let extras = HostedExtras {
+        files: files
+            .as_deref_mut()
+            .map(|files| files as &mut dyn crate::filesystem_provider::FileProvider),
+        journal: journal.clone(),
+        clock_ms,
+    };
+    let mut result = execute_budgeted(program, entry_id, input, max_steps, budget, extras)?;
+    let mut stopped = journal.and_then(|journal| journal.stop()).is_some();
+    if let Some(files) = files {
+        // The evaluator checks the path grammar before it calls a provider.
+        if matches!(&result.command.evaluation.outcome,
+            CommandEvaluationOutcome::LanguageFailure(status)
+                if status.domain_id() == STATUS_DOMAIN && status.code() == INVALID_PATH)
+        {
+            files.deny_path();
+        }
+        stopped |= files.denial().is_some();
+    }
+    if stopped {
+        result.completed = false;
+        result.command.stdout.clear();
+        result.command.stderr.clear();
+        result.command.evaluation.outcome =
+            CommandEvaluationOutcome::GuardError("hosted command access denied".to_owned());
+    }
+    Ok(settle_publication(result, policy))
 }
 
 /// Execute one Environment I/O v1 command against caller-owned argv, stdin,
@@ -359,6 +442,10 @@ pub struct HostedSourceCommand {
     pub stderr: Vec<u8>,
 }
 
+/// The host's own clock for `clock_read`: milliseconds since 1970, or `None`
+/// outside the years 1970 to 9999. A test passes a fixed number instead.
+pub use crate::clock_ops::{system_time_ms, MAX_MS as MAX_CLOCK_MS};
+
 /// Execute a single-file command-line program's `fn main() -> i64` against
 /// caller-owned arguments and an optional explicitly supplied read-only file
 /// provider. Without a provider, `file_read_text` reports
@@ -370,8 +457,44 @@ pub fn execute_source_command(
     files: Option<&mut dyn crate::filesystem_provider::FileProvider>,
     max_steps: usize,
 ) -> Result<HostedSourceCommand, Vec<Diagnostic>> {
+    execute_source_command_at(program, entry_id, arguments, files, None, max_steps)
+}
+
+/// [`execute_source_command`] at an explicitly supplied time, which a program
+/// that permits `clock.read` requires.
+pub fn execute_source_command_at(
+    program: &ResolvedProgram,
+    entry_id: &str,
+    arguments: &[String],
+    files: Option<&mut dyn crate::filesystem_provider::FileProvider>,
+    clock_ms: Option<i64>,
+    max_steps: usize,
+) -> Result<HostedSourceCommand, Vec<Diagnostic>> {
+    execute_source_command_with_stdin(
+        program,
+        entry_id,
+        arguments,
+        &[],
+        files,
+        clock_ms,
+        max_steps,
+    )
+}
+
+/// [`execute_source_command_at`] with the snapshot of standard input that a
+/// program permitting `process.stdin.read` reads once with `stdin_read`.
+/// Arguments and snapshot share one budget of 65,536 bytes.
+pub fn execute_source_command_with_stdin(
+    program: &ResolvedProgram,
+    entry_id: &str,
+    arguments: &[String],
+    stdin: &[u8],
+    files: Option<&mut dyn crate::filesystem_provider::FileProvider>,
+    clock_ms: Option<i64>,
+    max_steps: usize,
+) -> Result<HostedSourceCommand, Vec<Diagnostic>> {
     let settled = crate::interpreter::source_command::evaluate_resolved_source_command(
-        program, entry_id, arguments, files, max_steps,
+        program, entry_id, arguments, stdin, files, clock_ms, max_steps,
     )?;
     Ok(HostedSourceCommand {
         evaluation: settled.evaluation,

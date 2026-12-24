@@ -154,7 +154,7 @@ class Pages(TestCase):
             ("limit", [None, True, 0, 65, 1.0]),
             ("maxBytes", [False, -1, 0, 1.5, 1048577]),
             ("function", [False, "", "app", "implicit", None, []]),
-            ("code", [None, [], "SPX-LINT000", "SPX-LINT010", 42]),
+            ("code", [None, [], "SPX-LINT000", "SPX-LINT014", 42]),
             ("cursor", [None, False, "", "0." + "0" * 64, "9" * 100]),
             ("unknown", [True]),
         ):

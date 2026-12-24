@@ -282,10 +282,31 @@ pub(super) fn run_properties(args: &[String]) -> Result<(), u8> {
     if args.get(2).is_some_and(|s| s == "--guided") {
         return guided::run(&path, &args[3..]);
     }
-    let options = property_options(args)?;
+    // `--strict` takes no value: a deferred function or a case that exceeded
+    // the call depth fails the run after the report is printed.
+    let strict = args.iter().skip(2).any(|argument| argument == "--strict");
+    let plain: Vec<String> = args
+        .iter()
+        .enumerate()
+        .filter(|(index, argument)| *index < 2 || *argument != "--strict")
+        .map(|(_, argument)| argument.clone())
+        .collect();
+    let options = property_options(&plain)?;
     let report = properties::generate(&path, &options).map_err(|errors| report(&errors, false))?;
     println!("{report}");
-    Ok(())
+    let failures = if strict {
+        properties::strict_failures(&report)
+    } else {
+        Vec::new()
+    };
+    for failure in &failures {
+        eprintln!("properties --strict: {failure}");
+    }
+    if failures.is_empty() {
+        Ok(())
+    } else {
+        Err(1)
+    }
 }
 
 pub(super) fn property_options(args: &[String]) -> Result<properties::PropertyTestOptions, u8> {
@@ -805,6 +826,7 @@ pub(super) fn assurance_diff_options(
         assurance_manifest::AssuranceManifestOptions,
         assurance_policy::PolicyProfile,
         Option<String>,
+        bool,
     ),
     u8,
 > {
@@ -819,7 +841,7 @@ pub(super) fn assurance_diff_options(
         let option = args[index].as_str();
         if !matches!(
             option,
-            "--profile" | "--max-bytes" | "--max-obligations" | "--as-of"
+            "--profile" | "--max-bytes" | "--max-obligations" | "--as-of" | "--strict"
         ) {
             eprintln!("unknown assurance-diff option `{option}`");
             return Err(2);
@@ -827,6 +849,10 @@ pub(super) fn assurance_diff_options(
         if !seen.insert(option.to_owned()) {
             eprintln!("duplicate assurance-diff option `{option}`");
             return Err(2);
+        }
+        if option == "--strict" {
+            index += 1;
+            continue;
         }
         let value = args.get(index + 1).ok_or_else(|| {
             eprintln!("assurance-diff option `{option}` requires a value");
@@ -850,7 +876,7 @@ pub(super) fn assurance_diff_options(
             eprintln!("{error}");
             2
         })?;
-    Ok((options, profile, as_of))
+    Ok((options, profile, as_of, seen.contains("--strict")))
 }
 
 pub(super) fn simd_report_options(args: &[String]) -> Result<simd_report::SimdReportOptions, u8> {

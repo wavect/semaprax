@@ -1,10 +1,10 @@
 use crate::ast::{
     BinaryOp, Expr, ExprKind, FieldDeclaration, FieldInitializer, FieldTarget, Function,
-    ImportDeclaration, ImportFailure, ImportResult, InterfaceDeclaration, MatchArm, ModuleUse,
-    ModuleUseKind, Param, ParamMode, Program, ProtocolDeclaration, ProtocolImplementation,
-    ProtocolImplementationMember, ProtocolMethod, ResourceLifecycleDeclaration,
-    ResourceLifecycleKind, Span, Statement, TypeDeclaration, TypeDeclarationKind, UnaryOp,
-    VariantCaseDeclaration, YieldsClause,
+    FunctionAnnex, ImportDeclaration, ImportFailure, ImportResult, InterfaceDeclaration, MatchArm,
+    ModuleUse, ModuleUseKind, Param, ParamMode, Program, ProtocolDeclaration,
+    ProtocolImplementation, ProtocolImplementationMember, ProtocolMethod,
+    ResourceLifecycleDeclaration, ResourceLifecycleKind, Span, Statement, TypeDeclaration,
+    TypeDeclarationKind, UnaryOp, VariantCaseDeclaration, YieldsClause,
 };
 use crate::diagnostic::Diagnostic;
 use crate::lexer::{Token, TokenKind};
@@ -15,39 +15,95 @@ pub(crate) mod agent_embedded_tests;
 #[path = "parser/agent_tests.rs"]
 mod agent_tests;
 mod agents;
+mod assertions;
+mod bit_operators;
+mod byte_array_literal;
+mod casts;
 mod closures;
+mod declaration_sugar;
 mod depth;
 mod entry;
+mod env_text;
 mod expression_statement;
+pub(crate) mod file_defaults;
 #[path = "parser/for_loop.rs"]
 mod for_loop;
+mod format_fields;
+mod function_paths;
 mod hints;
+mod implied_output;
+#[path = "parser/inferred.rs"]
+mod inferred;
+mod int_alias;
 mod interface;
+mod law;
 mod lazy_run;
+mod let_exit;
 mod lexical_exit;
+mod list_syntax;
 mod lookahead;
+mod map_syntax;
+mod member_sugar;
+mod method_calls;
+mod no_result;
+mod owned_arms;
+mod owned_match;
+mod pattern_sugar;
 mod patterns;
 mod prefix_atoms;
+mod prelude_constructor;
+mod println;
+mod repeated_writes;
 mod return_flow;
 pub(crate) mod session_protocol;
+mod short_closures;
 mod signed_minimum;
 mod statement_if;
+mod statement_match;
 mod static_text;
+mod string_plus;
+mod test_inputs;
+mod text_for;
+mod text_match;
+mod text_operands;
+mod text_spellings;
+mod tuples;
 mod types;
 mod vec_constructor;
+mod vec_for;
+use bit_operators::Compound;
 use types::expression_path;
 mod yields;
 pub struct Parser {
     tokens: Vec<Token>,
     generic_closes: Vec<lookahead::GenericClose>,
     type_depth: usize,
+    levels: depth::Levels,
     in_function_body: bool,
     cursor: usize,
     path: String,
     /// Names already given to statement-`if` discards in this file.
     discards: statement_if::DiscardNames,
+    statement_match: statement_match::StatementMatch,
     explicit_lexical_exits: bool,
+    /// Where the function being parsed omits its result type.
+    no_result: Option<Span>,
+    /// The token after a final statement `if` that discards a branch value.
+    discarded_end: usize,
     constructor_bytes: usize,
+    /// The declared result of the function body being parsed.
+    return_type: Option<crate::ast::Type>,
+    /// Prelude short names this file declares for itself.
+    own_short_names: prelude_constructor::OwnNames,
+    /// Names and functions this file declares as strings or lists.
+    strings: string_plus::Strings,
+    /// The class whose method is being parsed, for a bare `self`.
+    class_self: Option<crate::ast::Type>,
+    lists: list_syntax::Lists,
+    /// Tuple shapes this file uses.
+    tuples: tuples::Tuples,
+    /// Whether `let_exit` moved tokens out of their source order.
+    reordered: bool,
 }
 
 impl Parser {
@@ -55,10 +111,8 @@ impl Parser {
         self.parse_with_tokens().map(|(program, _)| program)
     }
 
-    pub(crate) fn parse_with_tokens(mut self) -> Result<(Program, Vec<Token>), Diagnostic> {
-        self.module_header()?;
-        let (module, _) = self.qualified_ident("module name")?;
-        self.take(&TokenKind::Semicolon);
+    pub(super) fn parse_once(mut self) -> Result<(Program, Vec<Token>), Diagnostic> {
+        let (module, module_span) = self.module_header()?;
         let mut module_uses = Vec::new();
         while self.at_keyword("use") {
             module_uses.push(self.module_use()?);
@@ -85,7 +139,11 @@ impl Parser {
                 ));
             }
             let stable_id = self.stable_id_attribute()?;
-            if self.at_keyword("agent") {
+            let inputs = self.test_inputs()?;
+            self.skip_visibility();
+            if !inputs.is_empty() {
+                functions.push(self.test_function(&module, stable_id, inputs)?);
+            } else if self.at_keyword("agent") {
                 agents.push(self.agent(&module, &mut functions, stable_id)?);
             } else if self.at_keyword("resource") {
                 types.push(self.resource(&module, stable_id)?);
@@ -119,18 +177,16 @@ impl Parser {
                 }
                 implementations.push(self.protocol_implementation(stable_id)?);
             } else {
-                if let Some(diagnostic) = self.foreign_declaration() {
-                    return Err(diagnostic);
-                }
-                functions.push(self.function(&module, stable_id)?);
+                functions.push(self.function_or_law(&module, stable_id)?);
             }
         }
         self.reject_duplicate_protocols(&protocols)?;
         if functions.is_empty() {
             return Err(self.error_here("SPX-P101", "a module must declare at least one function"));
         }
-        let program = depth::validate_program(Program {
-            path: self.path,
+        self.declare_tuples(&module, &module_uses, &mut types, module_span)?;
+        let mut program = depth::validate_program(Program {
+            path: std::mem::take(&mut self.path),
             module,
             module_uses,
             permits,
@@ -142,6 +198,15 @@ impl Parser {
             agents,
             functions,
         })?;
+        implied_output::declare(&mut program);
+        self.repeated_writes(&mut program);
+        self.inferred_spellings(&mut program);
+        // The rewrites nest, so the depth limit is applied to their result.
+        let program = depth::validate_program(program)?;
+        if self.reordered {
+            // Editor tools search these tokens by source offset.
+            self.tokens.sort_by_key(|token| token.span.start);
+        }
         Ok((program, self.tokens))
     }
 
@@ -281,10 +346,7 @@ impl Parser {
         }
         let (attribute, _) = self.ident("attribute name")?;
         if attribute != "id" {
-            return Err(self.error_here(
-                "SPX-P102",
-                format!("unknown attribute `@{attribute}`; only `@id` is supported"),
-            ));
+            return Err(self.unknown_attribute(&attribute));
         }
         self.expect(&TokenKind::LParen, "`(` after @id")?;
         let id = match &self.bump().kind {
@@ -547,6 +609,9 @@ impl Parser {
         // The declaration span stays the braced body; each clause keeps its
         // own expression span.
         let mut invariants = Vec::new();
+        if self.at_keyword("requires") {
+            self.declare_clause_names(fields.iter().map(|field| (field.name.as_str(), &field.ty)));
+        }
         while self.at_keyword("requires") {
             self.bump();
             invariants.push(self.expression_with_record_literals(0, false)?);
@@ -658,8 +723,12 @@ impl Parser {
                 return Err(self.error_here("SPX-P106", "expected `}` after class members"));
             }
             let member_id = self.stable_id_attribute()?;
+            self.skip_method_visibility();
             if self.at_keyword("fn") {
-                let method = self.function(module, member_id)?;
+                self.class_self = Some(Self::class_type(&name, &type_parameters));
+                let method = self.function(module, member_id);
+                self.class_self = None;
+                let method = method?;
                 if let Some(yields) = &method.yields {
                     // Resumable Effects v1 (issue #204): deferred scope --
                     // a class method's `yields` clause would also need
@@ -716,6 +785,7 @@ impl Parser {
         module: &str,
         stable_id: Option<String>,
     ) -> Result<Function, Diagnostic> {
+        self.levels = depth::Levels::default();
         let start = self.current().span;
         self.keyword("fn")?;
         let (name, name_span) = self.ident("function name")?;
@@ -728,6 +798,13 @@ impl Parser {
             loop {
                 let (param_name, span) = self.ident("parameter name")?;
                 self.reject_mut_parameter(&param_name, span)?;
+                if let Some(param) = self.bare_self(&param_name, span) {
+                    params.push(param);
+                    if !self.take(&TokenKind::Comma) {
+                        break;
+                    }
+                    continue;
+                }
                 self.expect(&TokenKind::Colon, "`:` after parameter name")?;
                 let mode = if self.at_keyword("own") {
                     self.bump();
@@ -754,7 +831,11 @@ impl Parser {
             }
         }
         self.expect(&TokenKind::RParen, "`)` after parameters")?;
-        self.expect(&TokenKind::Arrow, "`->` before return type")?;
+        let arrow = self
+            .expect(&TokenKind::Arrow, "`->` before return type")?
+            .span;
+        // Only `declaration_sugar` inserts an arrow without a width here.
+        self.no_result = (arrow.start == arrow.end).then_some(arrow);
         let return_type = self.ty()?;
 
         let effects = if self.at_keyword("uses") {
@@ -780,9 +861,13 @@ impl Parser {
         } else {
             None
         };
-        let follows = self.session_protocol_follows_clause()?.map(Box::new);
+        let follows = self
+            .session_protocol_follows_clause()?
+            .map(|clause| Box::new(FunctionAnnex::Follows(clause)));
         let mut requires = Vec::new();
         let mut ensures = Vec::new();
+        let mut measure = None;
+        self.declare_contract_names(&params, &return_type);
         loop {
             if self.at_keyword("requires") {
                 self.bump();
@@ -790,12 +875,27 @@ impl Parser {
             } else if self.at_keyword("ensures") {
                 self.bump();
                 ensures.push(self.expression_with_record_literals(0, false)?);
+            } else if self.at_keyword("decreases") {
+                if measure.is_some() {
+                    return Err(self
+                        .error_here("SPX-P106", "a function has one `decreases` clause")
+                        .with_help("combine both measures in one `i64` expression"));
+                }
+                measure = Some(self.decreases_clause()?);
             } else {
                 break;
             }
         }
         self.in_function_body = true;
-        let body = self.function_return_body()?;
+        self.declare_parameters(params.iter().map(|param| (param.name.as_str(), &param.ty)));
+        self.own_parameters(&params);
+        self.return_type = Some(return_type.clone());
+        self.expect_list_type(Some(&return_type));
+        let mut body = self.function_return_body()?;
+        self.return_type = None;
+        self.expect_constructors(&mut body, &return_type)?;
+        self.settle_lists()?;
+        Self::measure_body(&mut body, measure);
         self.in_function_body = false;
         let end = body.span;
         let function = Function {
@@ -827,8 +927,12 @@ impl Parser {
         minimum_precedence: u8,
         allow_record_literals: bool,
     ) -> Result<Expr, Diagnostic> {
-        let left = self.prefix(allow_record_literals)?;
-        self.binary_continuation(left, minimum_precedence, allow_record_literals)
+        let outer = std::mem::take(&mut self.levels.height);
+        let value = self.prefix(allow_record_literals).and_then(|left| {
+            self.binary_continuation(left, minimum_precedence, allow_record_literals)
+        });
+        self.levels.height = self.levels.height.max(outer);
+        value
     }
 
     /// Continue a binary expression whose left operand is already parsed.
@@ -838,18 +942,35 @@ impl Parser {
         minimum_precedence: u8,
         allow_record_literals: bool,
     ) -> Result<Expr, Diagnostic> {
-        while let Some(op) = self.binary_op() {
-            let precedence = op.precedence();
+        if minimum_precedence < casts::UNARY_OPERAND {
+            left = self.casts(left)?;
+        }
+        loop {
+            // `<<` and `>>` are two tokens, so they are read before `<` and `>`.
+            if let Some(op) = self.bit_operator() {
+                if op.level() < minimum_precedence {
+                    break;
+                }
+                left = self.bit_continuation(left, op, allow_record_literals)?;
+                continue;
+            }
+            let Some(op) = self.binary_op() else {
+                break;
+            };
+            let precedence = bit_operators::level(op);
             if precedence < minimum_precedence {
                 break;
             }
             self.bump();
+            let height = std::mem::take(&mut self.levels.height);
             let right =
                 self.expression_with_record_literals(precedence + 1, allow_record_literals)?;
             left = if matches!(op, BinaryOp::And | BinaryOp::Or) && self.binary_op() == Some(op) {
-                self.lazy_run(left, op, right, allow_record_literals)?
+                self.lazy_run((left, height), op, right, allow_record_literals)?
             } else {
-                lazy_run::pair(left, op, right)
+                self.levels.height = self.levels.height.max(height);
+                self.raise(1)?;
+                self.operation(left, op, right)
             };
         }
         Ok(left)
@@ -857,6 +978,9 @@ impl Parser {
 
     fn prefix(&mut self, allow_record_literals: bool) -> Result<Expr, Diagnostic> {
         let expression = self.prefix_atom(allow_record_literals)?;
+        if crate::typed_holes::is_hole(&expression) {
+            return Ok(expression);
+        }
         self.postfix(expression, allow_record_literals)
     }
 
@@ -865,13 +989,17 @@ impl Parser {
     fn prefix_atom(&mut self, allow_record_literals: bool) -> Result<Expr, Diagnostic> {
         let token = self.bump().clone();
         match token.kind {
-            TokenKind::LBracket => self.byte_array_literal(token.span),
+            TokenKind::LBracket => self.bracket_literal(token.span),
             TokenKind::Ident(value) => {
                 self.identifier_atom(value, token.span, allow_record_literals)
             }
-            TokenKind::Minus | TokenKind::Bang => self.unary_atom(token, allow_record_literals),
+            TokenKind::Minus | TokenKind::Bang | TokenKind::Tilde => {
+                self.unary_atom(token, allow_record_literals)
+            }
             TokenKind::LParen => self.parenthesized_atom(token.span),
             TokenKind::LBrace => self.block_after_open(token.span),
+            TokenKind::Pipe | TokenKind::OrOr => self.short_closure(token),
+            TokenKind::Question => Ok(self.hole_atom(token.span)),
             _ => self.literal_atom(token),
         }
     }
@@ -881,8 +1009,21 @@ impl Parser {
         mut expression: Expr,
         allow_record_literals: bool,
     ) -> Result<Expr, Diagnostic> {
-        loop {
-            let type_arguments = if self.at(&TokenKind::Lt)
+        for link in 0usize.. {
+            if link > 0 {
+                self.raise(1)?;
+            }
+            if self.at(&TokenKind::LBracket) {
+                let read = match self.index_read(&expression)? {
+                    None => self.map_read(&expression)?,
+                    read => read,
+                };
+                if let Some(read) = read {
+                    expression = read;
+                    continue;
+                }
+            }
+            let mut type_arguments = if self.at(&TokenKind::Lt)
                 && matches!(&expression.kind, ExprKind::Var(_))
                 && (self.looks_like_generic_variant_qualifier()
                     || self.looks_like_generic_function_call()
@@ -893,11 +1034,9 @@ impl Parser {
                 Vec::new()
             };
             if self.take(&TokenKind::ColonColon) {
-                let ExprKind::Var(type_name) = expression.kind else {
-                    return Err(self.error_previous(
-                        "SPX-P204",
-                        "variant construction requires a named variant qualifier",
-                    ));
+                let type_name = match expression.kind {
+                    ExprKind::Var(name) => name,
+                    callee => return Err(self.path_refusal(&callee)),
                 };
                 let type_span = expression.span;
                 let (case_name, case_span) = self.ident("variant case name after `::`")?;
@@ -911,6 +1050,15 @@ impl Parser {
                         .expect(&TokenKind::RBrace, "`}` after variant payload")?
                         .span;
                     (fields, end)
+                } else if let Some(field) = self
+                    .at(&TokenKind::LParen)
+                    .then(|| prelude_constructor::payload_field(&type_name, &case_name))
+                    .flatten()
+                {
+                    self.bump();
+                    let value = self.expression(0)?;
+                    let end = self.expect(&TokenKind::RParen, "`)` after payload")?.span;
+                    (vec![prelude_constructor::positional(field, value)], end)
                 } else {
                     (Vec::new(), case_span)
                 };
@@ -1012,10 +1160,9 @@ impl Parser {
             }
 
             if self.take(&TokenKind::LParen) {
-                let ExprKind::Var(name) = expression.kind else {
-                    return Err(
-                        self.error_previous("SPX-P202", "only named functions can be called")
-                    );
+                let mut name = match expression.kind {
+                    ExprKind::Var(name) => name,
+                    callee => return Err(self.callee_refusal(&callee)),
                 };
                 let mut args = Vec::new();
                 if !self.at(&TokenKind::RParen) {
@@ -1030,26 +1177,33 @@ impl Parser {
                     .expect(&TokenKind::RParen, "`)` after call arguments")?
                     .span;
                 let span = expression.span.merge(end);
-                expression = if name == "vec_of" {
+                self.map_call(&mut name, &mut type_arguments, &mut args, span)?;
+                self.float_values(&name, &mut args);
+                let text = self.text_operands(&mut name, &mut args, span);
+                expression = if let Some(text) = text {
+                    self.name_views(text)
+                } else if name == "vec_of" {
                     self.vec_constructor(type_arguments, args, span)?
+                } else if let Some(spelled) = self.spelled_call(&name, &args, span) {
+                    spelled
                 } else {
-                    Expr {
+                    self.name_views(Expr {
                         kind: ExprKind::Call {
                             name,
                             type_arguments,
                             args,
                         },
                         span,
-                    }
+                    })
                 };
                 continue;
             }
 
-            if self.take(&TokenKind::Dot) {
+            if !self.at_range_dots() && self.take(&TokenKind::Dot) {
                 expression = self.dot_suffix(expression)?;
                 continue;
             }
-            if self.at(&TokenKind::Question) {
+            if self.at(&TokenKind::Question) && !self.at_named_hole() {
                 let start = expression.span;
                 let end = self.bump().span;
                 expression = Expr {
@@ -1102,7 +1256,13 @@ impl Parser {
                     span: start.merge(end),
                 });
             }
-            return Ok(Expr {
+            let span = start.merge(end);
+            if method_type_arguments.is_empty() {
+                if let Some(known) = self.known_method(&expression, &field, &args, span) {
+                    return Ok(self.name_views(known));
+                }
+            }
+            return Ok(self.name_views(Expr {
                 kind: ExprKind::MethodCall {
                     receiver: Box::new(expression),
                     method: field,
@@ -1110,8 +1270,8 @@ impl Parser {
                     type_arguments: method_type_arguments,
                     args,
                 },
-                span: start.merge(end),
-            });
+                span,
+            }));
         }
         if !method_type_arguments.is_empty() {
             return Err(self.error_previous(
@@ -1172,10 +1332,17 @@ impl Parser {
             None
         };
         self.expect(&TokenKind::Eq, "`=` in local binding")?;
-        let value = self.expression(0)?;
+        let outer = self.expect_list_type(declared.as_ref());
+        let value = self.expression(0);
+        self.restore_list_type(outer);
+        let mut value = value?;
+        if let Some(declared) = &declared {
+            self.expect_constructors(&mut value, declared)?;
+        }
         let end = self
             .expect(&TokenKind::Semicolon, "`;` after local binding")?
             .span;
+        self.declare_local(&name, declared.as_ref(), &value);
         Ok(Statement::Let {
             syntax: crate::ast::LetSyntax::Authored,
             name,
@@ -1191,7 +1358,10 @@ impl Parser {
         if !matches!(&self.current().kind, TokenKind::Ident(_)) {
             return false;
         }
-        if self.tokens.get(self.cursor + 1).map(|token| &token.kind) == Some(&TokenKind::Eq) {
+        if self.tokens.get(self.cursor + 1).map(|token| &token.kind) == Some(&TokenKind::Eq)
+            || self.compound_operator(self.cursor + 1).is_some()
+            || self.at_index_assignment()
+        {
             return true;
         }
         // Field Mutation v1: `<binding>.<field> = ...`. Deeper chains also
@@ -1207,7 +1377,7 @@ impl Parser {
             match self.tokens.get(index + 2).map(|token| &token.kind) {
                 Some(TokenKind::Eq) => return true,
                 Some(TokenKind::Dot) => index += 2,
-                _ => return false,
+                _ => return self.compound_operator(index + 2).is_some(),
             }
         }
         false
@@ -1232,6 +1402,10 @@ impl Parser {
 
     fn assign_statement(&mut self) -> Result<Statement, Diagnostic> {
         let (name, name_span) = self.ident("assignable binding name")?;
+        self.refuse_traversed(&name, name_span)?;
+        if self.at(&TokenKind::LBracket) {
+            return self.index_assignment(name, name_span);
+        }
         // Field Mutation v1 admits exactly one direct field level; deeper
         // place chains stay outside the slice.
         let field = if self.take(&TokenKind::Dot) {
@@ -1249,11 +1423,37 @@ impl Parser {
         } else {
             None
         };
-        self.expect(&TokenKind::Eq, "`=` in assignment")?;
-        let value = self.expression(0)?;
-        let end = self
-            .expect(&TokenKind::Semicolon, "`;` after assignment")?
-            .span;
+        // `x += value` is exactly `x = x + (value)`, and prints that way.
+        let compound = self.compound_operator(self.cursor);
+        if compound.is_some() {
+            self.bump();
+            self.bump();
+        } else {
+            self.expect(&TokenKind::Eq, "`=` in assignment")?;
+        }
+        let mut value = self.expression(0)?;
+        if let Some(op) = compound {
+            let target = Expr {
+                kind: ExprKind::Var(name.clone()),
+                span: name_span,
+            };
+            let target = match &field {
+                Some(field) => Expr {
+                    span: name_span.merge(field.span),
+                    kind: ExprKind::Project {
+                        base: Box::new(target),
+                        field: field.name.clone(),
+                        field_span: field.span,
+                    },
+                },
+                None => target,
+            };
+            value = match op {
+                Compound::Plain(op) => self.operation(target, op, value),
+                Compound::Bit(op) => self.bit_operation(target, op, value)?,
+            };
+        }
+        let end = self.assignment_end()?;
         Ok(Statement::Assign {
             name,
             name_span,
@@ -1263,22 +1463,8 @@ impl Parser {
         })
     }
 
-    /// Bounded While-Loops v1: `while <condition> { <body> }`. The condition
-    /// excludes record literals exactly like `if` conditions; the body is an
-    /// ordinary block whose discarded value is checked by the verifier.
-    fn while_statement(&mut self) -> Result<Statement, Diagnostic> {
-        let start = self.keyword("while")?.span;
-        let condition = self.expression_with_record_literals(0, false)?;
-        let body = self.block("`while` body")?;
-        let span = start.merge(body.span);
-        Ok(Statement::While {
-            condition: Box::new(condition),
-            body: Box::new(body),
-            span,
-        })
-    }
-
-    /// Unsafe Boundary Mechanics v1: an unsafe boundary statement is
+    /// `@audit("<reason>")` in front of one call records why the call is
+    /// intended (`audited_call`). An unsafe boundary statement is
     /// `@audit("<summary>") unsafe { ... }`. The audit attribute is mandatory
     /// (`SPX-N102`) and its summary must be a non-empty string (`SPX-N103`);
     /// the body is parsed as an ordinary block.
@@ -1331,7 +1517,10 @@ impl Parser {
             )
             .at_path(&self.path));
         }
-        self.keyword("unsafe")?;
+        if !self.at_keyword("unsafe") {
+            return self.audited_call(audit, attribute_span.merge(audit_end));
+        }
+        self.bump();
         let body = self.block("unsafe block body")?;
         let span = attribute_span.merge(body.span);
         Ok(Statement::Unsafe {
@@ -1365,6 +1554,9 @@ impl Parser {
     }
 
     fn if_expression(&mut self, start: Span) -> Result<Expr, Diagnostic> {
+        if self.at_keyword("let") {
+            return self.if_let_expression(start);
+        }
         let condition = self.expression_with_record_literals(0, false)?;
         let then_branch = self.block("`if` condition")?;
         if let Err(diagnostic) = self.keyword("else") {
@@ -1374,7 +1566,7 @@ impl Parser {
         // writes the nested spelling and graphs are unchanged.
         let else_branch = if self.at_keyword("if") {
             let nested_start = self.bump().span;
-            let nested = self.if_expression(nested_start)?;
+            let nested = self.below(2, |parser| parser.if_expression(nested_start))?;
             Expr {
                 span: nested.span,
                 kind: ExprKind::Block {
@@ -1408,25 +1600,33 @@ impl Parser {
         let mode = self.contextual_match_mode()?;
         let scrutinee = self.expression_with_record_literals(0, false)?;
         self.expect(&TokenKind::LBrace, "`{` before match arms")?;
+        if self.at_text_arm() {
+            return self.text_match(start, mode, scrutinee, arm_value);
+        }
         let mut arms = Vec::new();
         while !self.at(&TokenKind::RBrace) {
             if self.at(&TokenKind::Eof) {
                 return Err(self.error_here("SPX-P205", "expected `}` after match arms"));
             }
             let pattern = self.match_pattern()?;
+            let (pattern, range) = self.range_pattern(pattern)?;
             // Refutable Match v1: `pattern if guard => value`. The guard
             // expression ends at `=>` because no operator consumes FatArrow.
             let guard = if self.at_keyword("if") {
                 self.bump();
-                Some(Box::new(self.expression(0)?))
+                let guard = self.expression(0)?;
+                Some(Box::new(match range {
+                    Some(range) => for_loop::binary(BinaryOp::And, range, guard),
+                    None => guard,
+                }))
             } else {
-                None
+                range.map(Box::new)
             };
             if let Some(diagnostic) = self.call_pattern(&pattern) {
                 return Err(diagnostic);
             }
             self.expect(&TokenKind::FatArrow, "`=>` after match pattern")?;
-            let value = arm_value(self)?;
+            let value = arm_value(self).map_err(Self::match_arm_help)?;
             let pattern_end = guard
                 .as_ref()
                 .map_or(pattern.span(), |guard| pattern.span().merge(guard.span));
@@ -1437,8 +1637,10 @@ impl Parser {
                 value,
                 span: arm_span,
             });
-            self.expect(&TokenKind::Comma, "`,` after match arm")?;
+            self.arm_comma(arms.last().map(|arm| &arm.value))?;
         }
+        self.settle_none_arms(&mut arms);
+        let mode = self.settle_match_mode(mode, &scrutinee, &mut arms);
         let end = self
             .expect(&TokenKind::RBrace, "`}` after match arms")?
             .span;
@@ -1490,91 +1692,6 @@ impl Parser {
         Ok(effects)
     }
 
-    fn fixed_array_count(&mut self) -> Result<u32, Diagnostic> {
-        let token = self.bump().clone();
-        let value = match token.kind {
-            TokenKind::Int(value) if value >= 0 => u32::try_from(value).ok(),
-            _ => None,
-        }
-        .filter(|value| *value <= 65_536)
-        .ok_or_else(|| {
-            Diagnostic::error(
-                "SPX-T261",
-                "fixed byte-array length must be a decimal constant in 0..=65536",
-                token.span,
-            )
-            .at_path(&self.path)
-        })?;
-        Ok(value)
-    }
-
-    fn byte_array_literal(&mut self, start: Span) -> Result<Expr, Diagnostic> {
-        if self.at(&TokenKind::RBracket) {
-            let end = self.bump().span;
-            return Ok(Expr {
-                kind: ExprKind::ArrayU8(Vec::new()),
-                span: start.merge(end),
-            });
-        }
-        let first = self.bump().clone();
-        let TokenKind::Uint8(first_value) = first.kind else {
-            return Err(Diagnostic::error(
-                "SPX-T262",
-                "fixed byte-array literal elements must be exact `u8` literals",
-                first.span,
-            )
-            .at_path(&self.path)
-            .with_help(hints::ARRAY_LITERAL_HELP));
-        };
-        if self.take(&TokenKind::Semicolon) {
-            let count = self.fixed_array_count()?;
-            let end = self
-                .expect(
-                    &TokenKind::RBracket,
-                    "`]` after repeated byte-array literal",
-                )?
-                .span;
-            return Ok(Expr {
-                kind: ExprKind::RepeatArrayU8 {
-                    value: first_value,
-                    count,
-                },
-                span: start.merge(end),
-            });
-        }
-        let mut values = vec![first_value];
-        while self.take(&TokenKind::Comma) {
-            if self.at(&TokenKind::RBracket) {
-                break;
-            }
-            let token = self.bump().clone();
-            let TokenKind::Uint8(value) = token.kind else {
-                return Err(Diagnostic::error(
-                    "SPX-T262",
-                    "fixed byte-array literal elements must be exact `u8` literals",
-                    token.span,
-                )
-                .at_path(&self.path));
-            };
-            values.push(value);
-            if values.len() > 65_536 {
-                return Err(Diagnostic::error(
-                    "SPX-T261",
-                    "fixed byte-array literal length exceeds 65536 bytes",
-                    start.merge(token.span),
-                )
-                .at_path(&self.path));
-            }
-        }
-        let end = self
-            .expect(&TokenKind::RBracket, "`]` after byte-array literal")?
-            .span;
-        Ok(Expr {
-            kind: ExprKind::ArrayU8(values),
-            span: start.merge(end),
-        })
-    }
-
     fn binary_op(&self) -> Option<BinaryOp> {
         Some(match self.current().kind {
             TokenKind::Plus => BinaryOp::Add,
@@ -1612,10 +1729,10 @@ impl Parser {
             )
             .at_path(&self.path)),
             TokenKind::Ident(value) => Ok((value, token.span)),
-            _ => Err(
+            _ => Err(self.reference_refusal(&token).unwrap_or_else(|| {
                 Diagnostic::error("SPX-P105", format!("expected {description}"), token.span)
-                    .at_path(&self.path),
-            ),
+                    .at_path(&self.path)
+            })),
         }
     }
 

@@ -73,25 +73,20 @@ semaprax repair app.spx <repair-id> --persistent-id my.namespace.main
 | You wrote | Code | Fix |
 | --- | --- | --- |
 | `return;` without a value | `SPX-P106` | Supply a result such as `return 42;`. |
-| `else if` | `SPX-P106` | `else { if ... }` |
-| `while` body ending in an assignment | `SPX-P203` | End the body with a discarded value such as `0`. |
-| `for i in 0..n` | `SPX-P106` | `while` with a `let mut` counter |
-| `f(x);` as a statement | `SPX-P106` | `let _ = f(x);` |
-| `let t = (1, 2);` | `SPX-P106` | No tuples; declare a `record` |
+| `let t = ((1, 2), 3);` | `SPX-P106` | No nested tuples; declare a `record` |
 | `i = i + 1` on an immutable `i` | `SPX-U101` | `let mut i = ...` |
 | `let x = 1; let x = ...` | `SPX-T209` | No shadowing; new name |
 | `index + 1` with `index: usize` | `SPX-T208` | `index + 1usize` (no mixed types) |
 | `let a: i32 = 5` | `SPX-T232` | `5i32` (literals default to `i64`) |
-| `"a" + "b"` | `SPX-T250` | `string_concat("a", "b")` |
-| `Some(1)` / `None` | `SPX-T203` | `Option<i64>::Some { value: 1 }` / `Option<i64>::None {}` |
-| `Some(b) =>` in a pattern | `SPX-P106` | `Option::Some { value: b } =>` |
+| `"n=" + 5` | `SPX-T250` | `"n=" + string_from_i64(5)` |
+| `Some(1)` / `None` where no type is declared | `SPX-T203` | `let x: Option<i64> = Some(1);` or `Option<i64>::Some { value: 1 }` |
 | `f("abc")` for `borrow str` | `SPX-T205` | Bind, then `f(string_as_str(s))` |
 | `string_as_str("lit")` | `SPX-T266` | Bind the literal first |
 | `point.get()`, `s.len()` | `SPX-T203` | Only classes have methods: `get(point)`, `string_len(s)` |
 | Second use after an `own` move | `SPX-O101` | Callee takes `borrow`, or pass a fresh value |
 | `fn main() -> bool` | `SPX-T104` | `main` returns `i64`; `0` is success |
 | Missing `permit` or `uses` | `SPX-E101`, `SPX-E102` | Declare the effect at module and function level |
-| Last field or arm without `,` | `SPX-P106` | Trailing comma everywhere |
+| Match arm without `,` | `SPX-P106` | End every arm with a comma |
 | Non-canonical manifest | `SPX-J100` | `help` names the first differing line |
 
 `SPX-F102` (interpreter does not admit the program) is not a source error: use
@@ -107,7 +102,7 @@ semaprax repair app.spx <repair-id> --persistent-id my.namespace.main
 | `SPX-J102 cannot inspect ... semaprax.toml` | No manifest in that directory. |
 | `SPX-J102` on `fmt` | A path alias. Use the real path. |
 | `unknown command ...; did you mean ...?` | Use the suggested command. |
-| `doctor`: `failed profile: an explicit offline profile is required` | Expected. Pass `--profile <id>`. See [Targets](../projects/targets.md#check-the-environment). |
+| `doctor`: `failed profile: offline profile … is unavailable` | No profile ids are admitted yet. Run `doctor` without `--profile`. See [Targets](../projects/targets.md#check-the-environment). |
 
 Every rejected command prints `hint: run semaprax <command> --help`. Use it.
 

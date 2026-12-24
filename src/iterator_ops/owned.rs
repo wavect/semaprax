@@ -4,6 +4,7 @@ use crate::ast::program_source::ProgramSource;
 pub(crate) fn item_ownership(element: &ResolvedType, borrowed: bool) -> OwnershipMode {
     if matches!(element, ResolvedType::Bytes | ResolvedType::String)
         || matches!(element, ResolvedType::Nominal { arguments, .. } if arguments.is_empty())
+        || crate::vec_ops::resolved_copy_vec(element)
     {
         if borrowed {
             OwnershipMode::Borrow

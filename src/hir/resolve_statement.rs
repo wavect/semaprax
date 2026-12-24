@@ -129,10 +129,10 @@ impl Resolver<'_, '_> {
                 )
             })?;
         let field_ty = substitute_type(&declared, owner, arguments)?;
-        if !is_scalar_resolved_type(&field_ty) {
+        if !is_scalar_resolved_type(&field_ty) && !super::generic_result::copy_outcome(&field_ty) {
             return Err(self.error(
                 "SPX-U109",
-                "field mutation v1 supports only direct scalar Copy record fields",
+                "field mutation v1 supports only Copy scalar fields, and `Option` or `Result` fields of Copy scalars",
                 field.span,
             ));
         }
@@ -151,9 +151,11 @@ impl Resolver<'_, '_> {
     /// calls, strings, unsafe boundaries, generic calls, non-scalar calls)
     /// is rejected fail-closed outside the admitted per-iteration lifetime profile.
     /// Computed String conditions have a separate per-iteration cleanup region.
+    #[cfg(test)]
     pub(super) fn reject_while_disallowed(&self, expression: &Expr) -> Result<(), Diagnostic> {
         self.reject_while_disallowed_scoped(expression, None)
     }
+    #[cfg(test)]
     pub(super) fn reject_while_disallowed_scoped(
         &self,
         expression: &Expr,
@@ -173,12 +175,22 @@ impl Resolver<'_, '_> {
         execution: Option<&FunctionExecutionId>,
         byte_scope: Option<&BTreeMap<String, Binding>>,
     ) -> Result<(), Diagnostic> {
+        self.reject_loop_disallowed(expression, execution, byte_scope, None)
+    }
+
+    /// `scope` holds the bindings at the enclosing loop. With it, a nested
+    /// `for` over anything but a byte view is scanned like a nested `while`;
+    /// its own schedule authenticates the source and lowers it.
+    pub(super) fn reject_loop_disallowed(
+        &self,
+        expression: &Expr,
+        execution: Option<&FunctionExecutionId>,
+        byte_scope: Option<&BTreeMap<String, Binding>>,
+        scope: Option<&BTreeMap<String, Binding>>,
+    ) -> Result<(), Diagnostic> {
         if execution
             .and_then(FunctionExecutionId::monomorphic_declaration)
-            .and_then(|owner| {
-                self.source_functions()
-                    .find(|f| f.payload().stable_id == owner.as_str())
-            })
+            .and_then(|owner| self.source_functions_with_id(owner.as_str()).next())
             .is_some_and(|function| {
                 crate::finite_owned_record_loop::source(function.payload(), expression).is_some()
             })
@@ -187,11 +199,10 @@ impl Resolver<'_, '_> {
         }
         let generic = execution
             .and_then(FunctionExecutionId::monomorphic_declaration)
-            .and_then(|owner| {
-                self.source_functions()
-                    .find(|f| f.payload().stable_id == owner.as_str())
-            })
-            .filter(|f| crate::source_verify::generic_collection_profile(f.payload()));
+            .and_then(|owner| self.source_functions_with_id(owner.as_str()).next())
+            .filter(|f| {
+                crate::source_verify::generic_body_takes_collections(self.program, f.payload())
+            });
         enum Item<'a> {
             Expression(&'a Expr),
             Statement(&'a Statement),
@@ -236,8 +247,7 @@ impl Resolver<'_, '_> {
                                     owner
                                         .monomorphic_declaration()
                                         .and_then(|id| {
-                                            self.source_functions()
-                                                .find(|f| f.payload().stable_id == id.as_str())
+                                            self.source_functions_with_id(id.as_str()).next()
                                         })
                                         .is_some_and(|function| {
                                             super::resolve_for::bytes::source_byte_ancestry(
@@ -251,6 +261,20 @@ impl Resolver<'_, '_> {
                     {
                         // Same left-to-right pre-scan order as While. Never
                         // skip an inner subtree or its unsafe/call/alloc gates.
+                        pending.push(Item::Expression(body));
+                        pending.push(Item::Expression(values));
+                        continue;
+                    }
+                    Statement::For { values, body, .. }
+                    | Statement::ForBorrow { values, body, .. }
+                        if byte_scope.is_none()
+                            && scope.is_some_and(|scope| {
+                                matches!(&values.kind, ExprKind::Var(name)
+                                if scope.get(name).is_none_or(|source| {
+                                    source.ty != crate::hir::ResolvedType::SliceU8
+                                }))
+                            }) =>
+                    {
                         pending.push(Item::Expression(body));
                         pending.push(Item::Expression(values));
                         continue;
@@ -336,6 +360,19 @@ impl Resolver<'_, '_> {
                         && name != crate::vec_field::NAME
                         && crate::map_ops::by_generic_name(name, type_arguments).is_none()
                     {
+                        if self
+                            .source_functions()
+                            .find(|function| function.name() == name.as_str())
+                            .is_some_and(|declared| {
+                                crate::loop_calls::ast_generic_call_admitted(
+                                    declared.payload(),
+                                    type_arguments,
+                                )
+                            })
+                        {
+                            pending.extend(args.iter().rev().map(Item::Expression));
+                            continue;
+                        }
                         return Err(self.error(
                             "SPX-T252",
                             "generic calls are not yet admitted in while bodies",
@@ -421,7 +458,7 @@ impl Resolver<'_, '_> {
                             return Err(self.error(
                                 "SPX-T252",
                                 format!(
-                                    "call `{name}` is not admitted in loop bodies; use scalar/text signatures with read-only input effects. For output, build one string in the loop and write it once afterwards"
+                                    "call `{name}` is not admitted in loop bodies; use scalar/text signatures whose effects only read arguments, files or the environment, or write stdout or stderr"
                                 ),
                                 expression.span,
                             ));
@@ -429,19 +466,22 @@ impl Resolver<'_, '_> {
                     }
                     pending.extend(args.iter().rev().map(Item::Expression));
                 }
-                ExprKind::MethodCall { .. } => {
+                ExprKind::MethodCall { method, .. } | ExprKind::SuperMethod { method, .. }
+                    if !crate::loop_calls::ast_method_call_admitted(self.program, method) =>
+                {
                     return Err(self.error(
                         "SPX-T252",
-                        "method calls are not yet admitted in while bodies",
+                        crate::loop_calls::method_call_refusal(method),
                         expression.span,
                     ));
                 }
-                ExprKind::SuperMethod { .. } => {
-                    return Err(self.error(
-                        "SPX-T252",
-                        "super method calls are not yet admitted in while bodies",
-                        expression.span,
-                    ));
+                ExprKind::MethodCall { receiver, args, .. } => {
+                    pending.extend(args.iter().rev().map(Item::Expression));
+                    pending.push(Item::Expression(receiver));
+                }
+                // The receiver is the enclosing method's own `self`.
+                ExprKind::SuperMethod { args, .. } => {
+                    pending.extend(args.iter().rev().map(Item::Expression));
                 }
                 ExprKind::Project { base, .. } => pending.push(Item::Expression(base)),
                 ExprKind::ConstructRecord {
@@ -454,7 +494,7 @@ impl Resolver<'_, '_> {
                         name: type_name.clone(),
                         arguments: type_arguments.clone(),
                     };
-                    if !crate::source_verify::copy_record_source_admitted(self.program, &ty)
+                    if !crate::loop_calls::ast_copy_record(self.program, &ty)
                         && !crate::source_verify::owned_leaf_source_admitted(self.program, &ty)
                     {
                         return Err(self.error(
@@ -498,12 +538,15 @@ impl Resolver<'_, '_> {
                             .map(|field| Item::Expression(&field.value)),
                     );
                 }
-                ExprKind::UpdateRecord { .. } => {
-                    return Err(self.error(
-                        "SPX-T252",
-                        "record updates are not yet admitted in while bodies",
-                        expression.span,
-                    ));
+                // HIR validation narrows the base to flat Copy records.
+                ExprKind::UpdateRecord { base, fields } => {
+                    pending.extend(
+                        fields
+                            .iter()
+                            .rev()
+                            .map(|field| Item::Expression(&field.value)),
+                    );
+                    pending.push(Item::Expression(base));
                 }
                 // Owned String Loops v2: HIR validation narrows the
                 // scrutinee to Copy scalars and Copy-payload variants.

@@ -31,7 +31,8 @@ impl Emitter<'_> {
         self.get_scalar(&values[0]);
         self.get_scalar(&values[1]);
         self.output.push(0x10);
-        write_u32(self.output, self.byte_get_import);
+        let function = self.byte_get_function();
+        write_u32(self.output, function);
         self.output.extend([0x22]);
         write_u32(self.output, self.plan.status);
         self.output.extend([0x41, 0x00, 0x4e, 0x04, 0x40]);
@@ -57,6 +58,88 @@ impl Emitter<'_> {
             ty: expr.ty.clone(),
         })
     }
+    /// `str_char_at`: decode one scalar through at most four authenticated byte
+    /// reads. The view is valid UTF-8, so only the first byte needs a check.
+    pub(super) fn emit_str_char_at(
+        &mut self,
+        expr: &ResolvedExpr,
+        values: &[Value],
+    ) -> Result<Value, Diagnostic> {
+        // A standalone String view is an arena token that its import checks.
+        if !self.standalone_strings {
+            self.validate_byte_slice(&values[0]);
+        }
+        let local = self.plan.expr_scalar(expr)?;
+        let lead = self.plan.status;
+        self.emit_view_byte(values, 0);
+        self.output.push(0x22); // local.tee
+        write_u32(self.output, lead);
+        self.output.extend([0x41, 0x00, 0x48]); // past the end: i32.lt_s 0
+        self.emit_lead_bits(lead, 0xc0);
+        self.output.push(0x41);
+        write_i64(self.output, 0x80);
+        self.output.extend([0x46, 0x72]); // inside a scalar: i32.eq; i32.or
+        let saved = self.failure_expression.replace(expr.id.clone());
+        let result = self.fail_if(crate::wasm::numeric_conversions::OUT_OF_RANGE_STATUS);
+        self.failure_expression = saved;
+        result?;
+        self.emit_lead_bits(lead, 0x7f);
+        self.output.push(0x21);
+        write_u32(self.output, local);
+        for (offset, least) in [(1, 0xc0), (2, 0xe0), (3, 0xf0)] {
+            self.output.push(0x20);
+            write_u32(self.output, lead);
+            self.output.push(0x41);
+            write_i64(self.output, least);
+            self.output.extend([0x4e, 0x04, 0x40]); // i32.ge_s; if
+            if offset == 1 {
+                self.emit_lead_bits(lead, 0x1f);
+            } else {
+                self.output.push(0x20);
+                write_u32(self.output, local);
+            }
+            self.output.extend([0x41, 0x06, 0x74]); // i32.shl 6
+            self.emit_view_byte(values, offset);
+            self.output.extend([0x41, 0x3f, 0x71, 0x72, 0x21]); // i32.and 63; i32.or
+            write_u32(self.output, local);
+        }
+        // Four-byte lead 0b11110xxx left its marker bit above the scalar.
+        self.output.push(0x20);
+        write_u32(self.output, local);
+        self.output.push(0x41);
+        write_i64(self.output, 0x1f_ffff);
+        self.output.extend([0x71, 0x21]);
+        write_u32(self.output, local);
+        self.output.extend([0x0b, 0x0b, 0x0b, 0x41, 0x00, 0x21]);
+        write_u32(self.output, lead);
+        Ok(Value::Scalar {
+            local,
+            ty: expr.ty.clone(),
+        })
+    }
+
+    fn emit_lead_bits(&mut self, lead: u32, mask: i64) {
+        self.output.push(0x20);
+        write_u32(self.output, lead);
+        self.output.push(0x41);
+        write_i64(self.output, mask);
+        self.output.push(0x71);
+    }
+
+    /// The byte `offset` places after the index operand, or -1 past the end.
+    fn emit_view_byte(&mut self, values: &[Value], offset: i64) {
+        self.get_scalar(&values[0]);
+        self.get_scalar(&values[1]);
+        if offset > 0 {
+            self.output.push(0x42);
+            write_i64(self.output, offset);
+            self.output.push(0x7c);
+        }
+        self.output.push(0x10);
+        let function = self.byte_get_function();
+        write_u32(self.output, function);
+    }
+
     pub(super) fn emit_prefix_class(
         &mut self,
         expr: &ResolvedExpr,
@@ -64,7 +147,8 @@ impl Emitter<'_> {
     ) -> Result<Value, Diagnostic> {
         self.get_scalar(&values[0]);
         self.output.push(0x10);
-        write_u32(self.output, BYTE_AS_SLICE_IMPORT);
+        let function = self.byte_view_function();
+        write_u32(self.output, function);
         self.output.push(0x1a);
         let local = self.plan.expr_scalar(expr)?;
         self.output.extend([0x42, 0x00, 0x21]);
@@ -79,14 +163,16 @@ impl Emitter<'_> {
         self.output.push(0x7c);
         self.get_scalar(&values[0]);
         self.output.push(0x10);
-        write_u32(self.output, BYTE_AS_SLICE_IMPORT);
+        let function = self.byte_view_function();
+        write_u32(self.output, function);
         self.output.extend([0xa7, 0xad, 0x5a, 0x0d, 0x01]);
         self.get_scalar(&values[0]);
         self.get_scalar(&values[1]);
         self.output.push(0x20);
         write_u32(self.output, local);
         self.output.extend([0x7c, 0x10]);
-        write_u32(self.output, self.byte_get_import);
+        let function = self.byte_get_function();
+        write_u32(self.output, function);
         self.output.push(0x21);
         write_u32(self.output, self.plan.status);
         for (argument, comparison) in [(3, 0x49), (4, 0x4b), (5, 0x46), (6, 0x46)] {
@@ -120,13 +206,15 @@ impl Emitter<'_> {
         write_u32(self.output, local);
         self.get_scalar(&values[0]);
         self.output.push(0x10);
-        write_u32(self.output, BYTE_AS_SLICE_IMPORT);
+        let function = self.byte_view_function();
+        write_u32(self.output, function);
         self.output.extend([0xa7, 0xad, 0x5a, 0x0d, 0x01]);
         self.get_scalar(&values[0]);
         self.output.push(0x20);
         write_u32(self.output, local);
         self.output.push(0x10);
-        write_u32(self.output, self.byte_get_import);
+        let function = self.byte_get_function();
+        write_u32(self.output, function);
         self.output.extend([0x41, 0x00, 0x47, 0x0d, 0x01, 0x20]);
         write_u32(self.output, local);
         self.output.extend([0x42, 0x01, 0x7c, 0x21]);
@@ -176,7 +264,8 @@ impl Emitter<'_> {
         self.output.extend([0x36, 0x02, 0x00]);
         self.get_scalar(&values[0]);
         self.output.push(0x10);
-        write_u32(self.output, BYTE_AS_SLICE_IMPORT);
+        let function = self.byte_view_function();
+        write_u32(self.output, function);
         self.output.extend([0xa7, 0x21]);
         write_u32(self.output, self.plan.status);
         self.get_scalar(&values[2]);
@@ -215,7 +304,8 @@ impl Emitter<'_> {
             self.output.push(0x42);
             write_i64(self.output, byte);
             self.output.extend([0x7c, 0x10]);
-            write_u32(self.output, self.byte_get_import);
+            let function = self.byte_get_function();
+            write_u32(self.output, function);
             self.output.push(0x22);
             write_u32(self.output, self.plan.status);
             self.output.extend([0x41, 0x00, 0x4e, 0x04, 0x40]);

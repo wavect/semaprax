@@ -8,7 +8,6 @@ use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
 use semaprax::diagnostic::Diagnostic;
-use semaprax::format;
 use semaprax::project::ProjectManifest;
 
 use super::manifest_hint::MISSING_MANIFEST_HELP;
@@ -145,6 +144,48 @@ pub(crate) fn editor_preview(source: &str, canonical: &str) -> serde_json::Value
     preview::buffer(source, canonical)
 }
 
+/// The one byte range that differs from the canonical text, and its new text.
+pub(crate) fn editor_edit<'a>(source: &str, canonical: &'a str) -> (usize, usize, &'a str) {
+    preview::trim(source, canonical)
+}
+
+/// Whether the nearest `semaprax.toml` above `path` lists it as a source. A
+/// manifest that cannot be read as one counts: the explicit text is admitted
+/// everywhere, the short text only outside a Project (`SPX-G170`).
+pub(crate) fn in_project(path: &Path) -> bool {
+    let Ok(absolute) = std::path::absolute(path) else {
+        return false;
+    };
+    let manifest = |root: &Path| root.join(super::project::DEFAULT_MANIFEST);
+    let Some(root) = absolute
+        .ancestors()
+        .skip(1)
+        .find(|root| manifest(root).is_file())
+    else {
+        return false;
+    };
+    let listed = std::fs::read_to_string(manifest(root))
+        .ok()
+        .and_then(|text| ProjectManifest::parse(&text).ok())
+        .map(|project| {
+            project
+                .sources()
+                .iter()
+                .any(|relative| root.join(relative) == absolute)
+        });
+    listed.unwrap_or(true)
+}
+
+/// The text every format route prints for the file at `path`: what its
+/// Project admits, or the short text of a file that belongs to none.
+pub(crate) fn formatted_at(source: &str, path: &Path) -> Result<String, Diagnostic> {
+    if in_project(path) {
+        semaprax::formatted_in_project(source, path)
+    } else {
+        semaprax::formatted(source, path)
+    }
+}
+
 /// Format or check every selected file. Diagnostics are reported through
 /// `report`, which returns the exit status for a failed run.
 pub(crate) fn run(
@@ -186,9 +227,19 @@ pub(crate) fn run(
             )
             .at_path(path.display().to_string())])
         })?;
-        let (program, comments) =
-            semaprax::parse_with_comments(&source, &path).map_err(|error| report(&[error]))?;
-        let mut canonical = format::comments::canonical_with_comments(&program, &comments);
+        if let Some(missing) = manifest
+            .as_ref()
+            .and_then(|_| semaprax::missing_module_header(&source, &path.display().to_string()))
+        {
+            return Err(report(&[missing]));
+        }
+        // A Project admits the explicit text only.
+        let mut canonical = if manifest.is_some() {
+            semaprax::formatted_in_project(&source, &path)
+        } else {
+            formatted_at(&source, &path)
+        }
+        .map_err(|error| report(&[error]))?;
         if compact {
             semaprax::check(&source, &path).map_err(|errors| report(&errors))?;
             canonical = super::editor_buffer::compact_source::canonical(&canonical)?;

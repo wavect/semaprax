@@ -466,6 +466,8 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
             .as_ref()
             .is_some_and(|value| value.ty == Type::Never)
             && crate::ast::returns_only(&arm.value);
+        // `SPX-O111` already refused the whole match with its rewrite.
+        let plain_owned = state.mode == MatchMode::Value && state.needs_drop;
         let collection_result = |ty: &Type, mode: ParamMode| {
             state.variant_name.as_ref().is_some_and(|name| {
                 crate::source_verify::declared_type::collection_outcome::match_result(
@@ -505,6 +507,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
         {
             if let Some(value) = &arm_value {
                 if value.ty != Type::Never
+                    && !plain_owned
                     && !flat_record_result(&value.ty, value.mode)
                     && !collection_result(&value.ty, value.mode)
                     && !crate::source_verify::declared_type::generic_variant::match_result(
@@ -539,8 +542,8 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                     &arm_value.ty,
                     arm_value.mode,
                 )
-                && (state.mode == MatchMode::Value
-                    || !matches!(arm_value.ty, Type::I64 | Type::Bool)
+                && !plain_owned
+                && (!matches!(arm_value.ty, Type::I64 | Type::Bool)
                     || arm_value.mode != ParamMode::Value)
             {
                 self.diagnostics.push(error(
@@ -552,6 +555,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
             }
             if let Some(expected) = &state.result {
                 if expected.ty != Type::Never
+                    && !plain_owned
                     && arm_value.ty != Type::Never
                     && (expected.ty != arm_value.ty || expected.mode != arm_value.mode)
                 {
@@ -757,7 +761,12 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
             && crate::ast::returns_only(&arm.value);
         if let Some(value) = &arm_value {
             reject_native_unit_value(self.program, &arm.value, value, self.diagnostics);
-            reject_aggregate_match_result(self.program, &arm.value, value, self.diagnostics);
+            // A flat Copy record joins like a Copy variant: no arm owns a leaf.
+            if value.mode != ParamMode::Value
+                || !crate::source_verify::copy_record_source_admitted(self.program, &value.ty)
+            {
+                reject_aggregate_match_result(self.program, &arm.value, value, self.diagnostics);
+            }
         }
         if let Some(arm_value) = arm_value {
             if let Some(expected) = &state.result {

@@ -381,5 +381,7 @@ fn owning_break_replay_refuses_a_forged_step_renewal_reservation() {
     assert_eq!(failure.code, "SPX-H006");
 }
 
+#[path = "lexical_exits/leaving_arm.rs"]
+mod leaving_arm;
 #[path = "lexical_exits/provisional_result.rs"]
 mod provisional_result;

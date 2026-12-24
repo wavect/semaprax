@@ -12,7 +12,7 @@ use crate::cleanup::CleanupInventory;
 use crate::cleanup_plan::CleanupPlan;
 use crate::loan_plan::LoanPlan;
 
-use super::expr_nodes::ResolvedExpr;
+use super::expr_nodes::{ResolvedExpr, ResolvedMatchArm};
 use super::ids::{DeclarationId, ExpressionId, FunctionInstanceId, ValueId};
 use super::{DeclarationIndex, PlaceProjection};
 
@@ -411,6 +411,8 @@ impl From<MatchMode> for ResolvedMatchMode {
     }
 }
 
+/// Closed compiler-owned `Option`/`Result` instances with an owned `Bytes` or
+/// `string` leaf. Both leaves share one conditional-case cleanup protocol.
 pub(crate) fn admitted_owned_byte_prelude_instance(
     declaration: &DeclarationId,
     arguments: &[ResolvedType],
@@ -450,7 +452,7 @@ pub(crate) fn admitted_owned_byte_prelude_instance(
                 crate::prelude::RESULT_ID,
                 [ResolvedType::Bytes, ResolvedType::Bytes]
             )
-    )
+    ) || super::collection_outcome::prelude_string_instance(declaration, arguments)
 }
 
 pub(super) fn resolver_admits_flat_owned_byte_variant(
@@ -608,6 +610,7 @@ pub enum ResolvedHostCommandOperation {
     EnvNameUtf8,
     EnvValueUtf8,
     ProcessRun,
+    ClockRead,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -624,6 +627,17 @@ pub struct ResolvedTypeDeclaration {
     pub type_parameters: super::NominalPayload<ResolvedTypeParameterDeclaration>,
     pub kind: ResolvedTypeDeclarationKind,
     pub span: Span,
+}
+
+impl ResolvedTypeDeclaration {
+    /// The members of a record or class, including those a class inherits.
+    pub(crate) fn member_count(&self) -> usize {
+        match &self.kind {
+            ResolvedTypeDeclarationKind::Record { fields }
+            | ResolvedTypeDeclarationKind::Class { fields, .. } => fields.len(),
+            _ => 0,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -927,6 +941,19 @@ pub struct ResolvedBinding {
 /// set cannot drift again.
 pub(crate) fn is_refutable_match_scalar(ty: &ResolvedType) -> bool {
     is_scalar_resolved_type(ty) && !matches!(ty, ResolvedType::F32 | ResolvedType::F64)
+}
+
+/// Whether the arm values of a match are evaluated in the cleanup region that
+/// surrounds the match. Every other arm value has a region of its own. This
+/// mirrors the regions that the cleanup plan builder opens.
+pub(crate) fn match_arms_share_region(
+    mode: ResolvedMatchMode,
+    scrutinee: &ResolvedExpr,
+    arms: &[ResolvedMatchArm],
+) -> bool {
+    mode == ResolvedMatchMode::Value
+        && (!is_refutable_match_scalar(&scrutinee.ty)
+            || matches!(arms, [arm] if arm.guard.is_none()))
 }
 
 /// Explicit Mutation v1 admits exactly the checked Copy scalar value types.

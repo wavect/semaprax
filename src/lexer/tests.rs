@@ -455,7 +455,7 @@ fn a_dot_without_a_fraction_stays_an_integer_followed_by_a_dot() {
 #[test]
 fn the_full_operator_inventory_lexes() {
     assert_eq!(
-        kinds("@ ( ) { } [ ] : :: . , ; -> + - * / % ? ! = => == != < <= > >= && || |"),
+        kinds("@ ( ) { } [ ] : :: . , ; -> + - * / % ? ! = => == != < <= > >= && || | & ^ ~"),
         vec![
             TokenKind::At,
             TokenKind::LParen,
@@ -488,6 +488,9 @@ fn the_full_operator_inventory_lexes() {
             TokenKind::AndAnd,
             TokenKind::OrOr,
             TokenKind::Pipe,
+            TokenKind::Amp,
+            TokenKind::Caret,
+            TokenKind::Tilde,
             TokenKind::Eof
         ]
     );
@@ -496,7 +499,7 @@ fn the_full_operator_inventory_lexes() {
 #[test]
 fn glued_operators_take_the_longest_match_first() {
     assert_eq!(
-        kinds("||| ::: === ->- <=<"),
+        kinds("||| ::: === ->- <=< &&& >>"),
         vec![
             TokenKind::OrOr,
             TokenKind::Pipe,
@@ -508,25 +511,13 @@ fn glued_operators_take_the_longest_match_first() {
             TokenKind::Minus,
             TokenKind::Le,
             TokenKind::Lt,
+            TokenKind::AndAnd,
+            TokenKind::Amp,
+            TokenKind::Gt,
+            TokenKind::Gt,
             TokenKind::Eof
         ]
     );
-}
-
-#[test]
-fn a_lone_ampersand_reports_spx_p002_and_names_the_pair() {
-    let diagnostic = rejection("a & b");
-    assert_eq!(diagnostic.code, "SPX-P002");
-    assert_eq!(
-        diagnostic.span,
-        Some(Span {
-            start: 2,
-            end: 3,
-            line: 1,
-            column: 3
-        })
-    );
-    assert_eq!(diagnostic.path.as_deref(), Some(PATH));
 }
 
 #[test]

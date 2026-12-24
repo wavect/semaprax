@@ -52,7 +52,7 @@ def compare(before, after):
             require(
                 key[0] in ids
                 and all(isinstance(x, str) and x for x in key)
-                and re.fullmatch(r"SPX-LINT00[1-9]", key[1]),
+                and re.fullmatch(r"SPX-LINT0(?:0[1-9]|1[0-9]|2[01])", key[1]),
                 "invalid finding",
             )
             start, end = finding["start"], finding["end"]
@@ -106,6 +106,42 @@ def compare(before, after):
         complete=not incomplete,
         passed=not incomplete and not dropped and counts["added"] == 0,
     )
+
+
+def new_accepted(reports, sources):
+    """Outputs that `after` accepts with `@audit` and `before` does not.
+
+    Function, call text, flow and reason identify one acceptance, so a changed
+    call or a new flow into an accepted call needs a new decision.
+    """
+
+    def rows(doc, source):
+        found = []
+        for row in doc.get("accepted", []):
+            start, end = row["start"], row["end"]
+            require(
+                type(start) is int
+                and type(end) is int
+                and 0 <= start < end <= len(source)
+                and isinstance(row["function"], str)
+                and isinstance(row["reason"], str)
+                and (row["subject"] is None or isinstance(row["subject"], str)),
+                "invalid accepted output",
+            )
+            call = source[start:end]
+            found.append((row["function"], call, row["subject"], row["reason"]))
+        return found
+
+    known = rows(reports[0], sources[0])
+    added = []
+    for key, row in zip(
+        rows(reports[1], sources[1]), reports[1].get("accepted", []), strict=True
+    ):
+        if key in known:
+            known.remove(key)
+        else:
+            added.append(row)
+    return added
 
 
 def audit(compiler, before, after, scratch):
@@ -184,6 +220,7 @@ def audit(compiler, before, after, scratch):
         tools=tools,
         before=reports[0],
         after=reports[1],
+        accepted_added=new_accepted(reports, sources),
         **compare(*reports),
     )
 
@@ -193,6 +230,7 @@ def main():
     for name in ("compiler", "scratch", "before", "after"):
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--strict", action="store_true")
+    parser.add_argument("--no-new-accepted", action="store_true")
     parser.add_argument("--brief", action="store_true")
     parser.add_argument("--verify", type=Path)
     args = parser.parse_args()
@@ -217,6 +255,12 @@ def main():
                     authority="none",
                     evidence=review.digest(raw),
                     counts=result["counts"],
+                    # An accepted output is no finding, so count it apart.
+                    accepted=[
+                        len(result[side].get("accepted", []))
+                        for side in ("before", "after")
+                    ],
+                    accepted_added=len(result["accepted_added"]),
                     added_functions=result["added_functions"],
                     compiler_warnings=[
                         result["before"]["compiler_warnings"],
@@ -228,7 +272,12 @@ def main():
                 )
             )
         sys.stdout.buffer.write(raw)
-        return int(args.strict and not result["passed"])
+        return int(
+            args.strict
+            and not result["passed"]
+            or args.no_new_accepted
+            and bool(result["accepted_added"])
+        )
     except (
         ValueError,
         KeyError,

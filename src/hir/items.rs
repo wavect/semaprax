@@ -43,6 +43,10 @@ impl<'a, T> View<'a, T> {
             ordinals: Some(ordinals),
         }
     }
+    /// The plain slice, when this view does not reorder or select items.
+    pub(crate) fn as_slice(self) -> Option<&'a [T]> {
+        self.ordinals.is_none().then_some(self.source)
+    }
     pub(crate) fn len(self) -> usize {
         self.ordinals.map_or(self.source.len(), <[usize]>::len)
     }

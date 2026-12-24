@@ -20,6 +20,49 @@ The general proof does not claim that every typed program serializes.
 The [resource theorem](../total/README.md) gives sufficient conditions
 under which admission guarantees a file.
 
+## Check a module without the compiler
+
+```sh
+semaprax build difference.spx --target wasm --certify -o web
+python3 -I -B certificate.py --module web/app.wasm \
+  --receipt web/app.wasm.receipt.json --lean "$LEAN" --scratch "$SCRATCH"
+```
+
+`--certify` writes `app.wasm.receipt.json` beside the module. The receipt has the
+digest of the module, the canonical source, its graph and one row for each
+export. It is a claim: the build runs no proof.
+
+[certificate.py](certificate.py) needs the module, the receipt, Lean 4.34.0 and
+this directory tree, but neither SEMAPRAX nor Node. It trusts nothing in the
+receipt. Lean checks that the functions read from the graph render to the source
+(`printed`) and compile to exactly the bytes of the module (`exactFile`), and
+derives the result of the entry for a checked call rank (`compiled`). So the
+report says that this file computes what this source means, with the assumptions
+of the [other checks](#how-the-proof-reaches-bytes) about the host arithmetic and
+the engine. Compare the source in the receipt with your own.
+
+| Exit | Meaning |
+| ---: | --- |
+| 0 | Every export is `certified`. |
+| 3 | The receipt fits the module, but an export is `uncertified`, with a reason. No proof ran. |
+| 1 | Refused: another module, a changed receipt, or a proof that fails. Nothing is on standard output. |
+
+The proof covers complete files with one export, the entry. One function outside
+the profile, or one `--export`, therefore leaves every export uncertified. The
+profile has `i64` and `bool`, no contracts, effects, recursion or declarations
+other than functions.
+
+A plain build computes `i64` arithmetic inside the module (#2996), which this
+proof does not cover. `--certify` therefore emits every operation as a call of
+its host import, as builds did before. Such a module is slower. The checks below
+also build with `--certify`.
+
+`SPX`, `LEAN` and `SCRATCH` select the tools of the regression:
+
+```sh
+SPX="$SPX" LEAN="$LEAN" SCRATCH="$SCRATCH" python3 -I -B test_certificate.py -v
+```
+
 ## Verify another file
 
 Use absolute paths to a trusted SEMAPRAX compiler, Node executable,

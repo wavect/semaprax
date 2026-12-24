@@ -52,17 +52,92 @@ supported assignment semantics are restricted:
 
 ## Admitted slice (Explicit Mutation v1 only)
 
-Assignment targets and assigned values must be checked Copy scalar values:
-`i64`, `i32`, `u8`, `char`, `f32`, `f64`, or `bool`, with value ownership.
-Other values are rejected at compile time, not given approximate semantics:
+Assignment targets and assigned values must be checked Copy scalar values
+(`i64`, `i32`, `u8`, `usize`, `char`, `f32`, `f64`, or `bool`) or the Copy
+aggregates described below, with value ownership. Other values are rejected
+at compile time, not given approximate semantics:
 
-- No field mutation (`p.x = ...`), no record/variant replacement-in-place;
-  `with { .. }` stays a pure copy-producing update.
+- No field mutation in this profile (`p.x = ...` belongs to
+  [Field Mutation v1](FIELD-MUTATION-V1.md)); `with { .. }` stays a pure
+  copy-producing update.
 - No collection mutation (no collections exist yet).
 - No reference/mutable-borrow semantics and no escaping-store effects; there
   is no shared or aliasing model to reason about.
 - No cross-task or concurrency/memory-model claims of any kind.
 - No mutation inside contract expressions (`requires`/`ensures` stay pure).
+
+### Copy aggregate reassignment
+
+A `let mut` local may also be replaced whole when its type is:
+
+- a record with at least one field, all of them Copy scalars; or
+- a variant whose every payload field is a Copy scalar, including
+  payload-free variants, `Option<i64>` and `Result<bool, i64>`.
+
+Generic instances are checked after type substitution. Straight-line code and
+loop bodies follow the same rule:
+
+```text
+let mut s = State::Idle {};
+let mut acc = V { x: 0, y: 0 };
+while more(s) {
+    s = step(s);
+    acc = V { x: acc.y, y: acc.x };
+    0
+}
+```
+
+The assigned value is complete before the store, so it may read the old value
+of its own target, and a failure in it leaves no partial store. The store
+copies the value: earlier copies, earlier operands, earlier call arguments and
+the payload bindings of a `match` on the target keep what they read.
+
+A class whose fields, inherited ones included, are all Copy scalars is replaced
+the same way, in straight-line code and in loop bodies:
+`counter = counter.bumped(1);`. A loop body may also build it, read its fields
+and pass it to or receive it from a function or method. The value must have
+exactly the class of the binding (`SPX-U102`).
+
+Classes that hold anything else, nested records, fixed-array fields, record
+payloads, owned, borrowed and resource values keep `SPX-U105`. Loop bodies may build and replace the same
+records, and `point = point with { x: 1 };` is ordinary there; see
+[Bounded While-Loops v1](WHILE-LOOPS-V1.md#copy-records-and-generic-calls).
+
+### Generic functions
+
+The body of a generic function may update `let mut` locals and use `while` and
+`for`, also when it uses no collection. A local may have the type of a type
+parameter that is passed by value:
+
+```text
+fn last<T>(x: T, y: T, n: i64) -> T {
+    let mut kept = x;
+    for i in 0..n { if i == 1 { kept = y; } }
+    kept
+}
+```
+
+A generic function takes every scalar type for `T`. One whose signature holds
+only `T`, `i64`, `bool` and `string` by value, and that uses no collection, also
+takes `string` and declared records and variants of plain data, as in
+`same<string>("a")`. Such a call uses the function that you get by
+writing the type for `T`: a `string` has one owner, so a body that uses `x` after
+it moved is refused for that call, at the place in the body, and the help names
+the call. A type that needs `own`, such as `Vec<i64>` or a record with a text,
+is refused with `SPX-T225`.
+
+Its locals may have any Copy scalar type. Validation checks the generic body,
+and then the complete function for each admitted type argument. A guard
+`if … { return …; }` before the rest of the body is
+[a value of the body](ACYCLIC-GUARD-RETURNS-V1.md) and stays available.
+
+`break`, `continue`, a `return` in a loop or in one arm of the final `if`,
+construction of records, field updates and collections with a fixed element
+type stay outside generic bodies. A function that passes an owned record,
+variant or `Result<T, Bytes>` on may use vectors, boxes and iterators of `T`; one
+that passes a `Result<Bytes, T>` on may not, because `T` can be `Bytes` there. A
+body that takes a `Result` apart with `?` has no updates. `SPX-T226` names the first such place and the reason, for
+example the type of the value; move it into a function without type parameters.
 
 ## Diagnostics (family SPX-U1xx)
 
@@ -72,7 +147,7 @@ Other values are rejected at compile time, not given approximate semantics:
 | `SPX-U102` | Assigned value type does not exactly match the binding type. |
 | `SPX-U103` | `mut` appears outside a local `let` (parameters are immutable). |
 | `SPX-U104` | Duplicate `mut` modifier (`let mut mut x`). |
-| `SPX-U105` | Target or value is outside the v1 slice (non-scalar, non-Copy, or non-value ownership), other than the admitted same-owner reopens (`vec_push`, `bytes_set`, the [Owned String Loops v1](OWNED-STRING-LOOPS-V1.md) append `text = string_concat(text, more)`, additive [whole String replacement](STRING-REPLACEMENT-V1.md), and the [String Collections v1](STRING-COLLECTIONS-V1.md) map updates `counts = map_add(counts, key, n)` / `map_set`). |
+| `SPX-U105` | Target or value is outside the v1 slice (neither a Copy scalar nor an admitted Copy aggregate, or not value-owned), other than the admitted same-owner reopens (`vec_push`, `bytes_set`, the [Owned String Loops v1](OWNED-STRING-LOOPS-V1.md) append `text = string_concat(text, more)`, additive [whole String replacement](STRING-REPLACEMENT-V1.md), and the [String Collections v1](STRING-COLLECTIONS-V1.md) map updates `counts = map_add(counts, key, n)` / `map_set`). |
 | `SPX-U106` | Assignment statement inside a contract expression (`requires`/`ensures`). |
 
 Unknown assignment names reuse the established unknown-value diagnostic
@@ -102,15 +177,16 @@ Unknown assignment names reuse the established unknown-value diagnostic
 - **Native C11**: plain local variables and plain C11 store statements; O0
   and O2 produce identical observable results including checked-arithmetic
   failure statuses. A read of a `let mut` binding whose type is a Copy scalar,
-  or a record or class made only of such values, is copied into a fresh
-  temporary at its own evaluation point. An earlier binary or comparison
-  operand, or an earlier call argument, therefore keeps the value it read
-  when a later operand's nested block assigns to the same binding. Reads of
-  immutable bindings stay plain aliases, and their emitted C is unchanged.
+  a record or class made only of such values, or a variant with only Copy
+  scalar payloads, is copied into a fresh temporary at its own evaluation
+  point. An earlier binary or comparison operand, or an earlier call argument,
+  therefore keeps the value it read when a later operand's nested block
+  assigns to the same binding. Reads of immutable bindings stay plain aliases,
+  and their emitted C is unchanged.
 - **Wasm**: the core scalar lane stores with `local.set` after full RHS
   evaluation; i32 overflow detection traps identically for initializer and
-  assignment positions. Aggregate lanes reuse existing slots and reject
-  anything outside the scalar slice.
+  assignment positions. The aggregate lane copies a complete Copy record or
+  variant into the binding's existing frame slot.
 
 ## Evidence
 
@@ -126,12 +202,16 @@ every admitted Copy scalar type, a mutated record field, a whole Copy record
 argument, lazy `&&` and `||`, and addition overflow selected by the values
 that were read, both when the overflow is real and when only a later store
 would have caused it.
+Its `copy_aggregates` submodule
+(`tests/language/explicit_mutation/copy_aggregates.rs`) compares the same
+three engines on whole record and variant replacement in straight-line code,
+branches, matches and loops, and pins the refused shapes.
 `examples/explicit_mutation.spx` exercises the feature under the example
 check/fmt gates.
 
 ## Non-claims
 
-This tranche does not claim field/aggregate mutation, collection mutation,
+This tranche does not claim nested or owned aggregate mutation, collection mutation,
 reference or mutable-borrow semantics, concurrency or memory-model rules,
 cross-task mutation, closures, or any hosted-CI promotion beyond the gates
 listed above.

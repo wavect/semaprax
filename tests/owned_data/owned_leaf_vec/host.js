@@ -147,6 +147,12 @@ const validUtf8 = bytes => {
 const fields = shape => {
   allocationOutsideSort('descriptor array');
   const raw = BigInt.asUintN(64, shape), result = [];
+  // One nested-vector row: code 11, slot 0, then the row's scalar tag.
+  if ((raw & 255n) === 0xb0n) {
+    const tag = Number(raw >> 8n);
+    if (tag < 1 || tag > 8) throw Error('invalid row shape');
+    return [{code: 11, slot: 0, tag}];
+  }
   for (let i = 0; i < 8; i++) {
     const byte = Number((raw >> BigInt(i * 8)) & 255n);
     if (byte === 0) {
@@ -169,7 +175,8 @@ const limit = shape => {
   return [8192n, scalar ? 8192n / BigInt(scalar) : 8192n,
     131072n / (16n * BigInt(owned))].reduce((a, b) => a < b ? a : b);
 };
-const checkWord = (word, code) => {
+const checkWord = (word, code, tag) => {
+  if (code === 11) { vec(word, tag); return; }
   if (code >= 9) {
     if (word !== 0n && !(split(word).origin & 0x80000000)) throw Error('borrowed owned leaf');
     if (word !== 0n) read(word);
@@ -185,7 +192,7 @@ const rowFromDeclared = (shape, values) => {
   const spec = fields(shape), row = Array(spec.length).fill(0n), seen = new Set();
   for (let i = 0; i < spec.length; i++) {
     const word = values[i], field = spec[i];
-    checkWord(word, field.code);
+    checkWord(word, field.code, field.tag);
     if (field.code >= 9 && word !== 0n) {
       if (seen.has(word)) throw Error('aliased owned leaves');
       seen.add(word);
@@ -196,12 +203,21 @@ const rowFromDeclared = (shape, values) => {
   return row;
 };
 const dropRow = (row, shape) => {
-  for (const field of fields(shape)) if (field.code >= 9) drop(row[field.slot]);
+  for (const field of fields(shape))
+    if (field.code === 11) { vec(row[field.slot], field.tag); releaseVector(row[field.slot]); }
+    else if (field.code >= 9) drop(row[field.slot]);
 };
 const vectorValue = handle => {
   const raw=BigInt.asUintN(64,handle),slot=raw&0xffffffffn;
   const value=vectors.get(slot);
   return value&&value.generation===(raw>>32n)?value:undefined;
+};
+const nestedRow = (handle, identity, shape, index) => {
+  const value=vectorValue(handle),[field]=fields(shape);
+  if(!value||value.tag!==11||value.identity!==identity||value.shape!==shape||field.code!==11)
+    throw Error('stale or foreign nested Vec');
+  if(index<0n||index>=BigInt(value.values.length))throw Error('invalid nested row');
+  return vec(value.values[Number(index)][0],field.tag).values;
 };
 const releaseVector = handle => {
   allocationOutsideSort('authority release');
@@ -526,6 +542,13 @@ const env = {
     const value=bind(handle,identity,shape),spec=fields(shape);
     if(index<0n||index>=BigInt(value.values.length))return 2;
     const target=view(out,64),row=value.values[Number(index)],clones=[0n,0n];
+    if(spec[0].code===11){
+      const source=vec(row[0],spec[0].tag);
+      if(refusal==='row-clone-allocation')return 1;
+      const copy=mint({tag:source.tag,capacity:source.capacity,values:[...source.values]});
+      for(let i=0;i<8;i++)target.setBigInt64(i*8,i===0?BigInt.asIntN(64,copy):0n,true);
+      return 0;
+    }
     let cloneCount=0;
     try {
       const words=[];
@@ -550,6 +573,12 @@ const env = {
       if(error instanceof RangeError)return 1;
       throw error;
     }
+  },
+  spx_vec_leaf_row_len_v1:(handle,identity,shape,index)=>BigInt(nestedRow(handle,identity,shape,index).length),
+  spx_vec_leaf_cell_v1:(handle,identity,shape,index,column)=>{
+    const cells=nestedRow(handle,identity,shape,index);
+    if(column<0n||column>=BigInt(cells.length))throw Error('invalid nested column');
+    return cells[Number(column)];
   },
   spx_vec_update_field_v1:(handle,identity,shape,index,position,word)=>{
     if(refusal==='field-update-bit-matrix'&&updateMetadata===null)updateMetadata=[identity,shape];

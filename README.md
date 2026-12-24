@@ -59,16 +59,25 @@ You can write, check, and run ordinary Semaprax programs without an AI model or 
 
 ### Install a published release and run your first project
 
-1. Open the [latest GitHub release](https://github.com/wavect/semaprax/releases/latest).
-   Choose the archive for macOS (Apple Silicon or Intel), GNU/Linux (x86-64 or
-   ARM64), or Windows (x64).
-2. Verify the archive against `SHA256SUMS` from **the same release**. Extract
-   it and add the directory containing `semaprax` to your `PATH`. The
-   [install guide](handbook/getting-started/install.md) shows the steps with
-   a pinned example. Use the tag and filenames from your chosen release.
-3. Open a terminal in a directory where `first-semaprax` does not yet exist.
-   Run the following commands. This example needs no Git, Rust, Clang,
-   Node.js, or model provider.
+macOS (Apple Silicon or Intel) and GNU/Linux (x86-64 or ARM64):
+
+```sh
+curl -fsSL https://github.com/wavect/semaprax/releases/latest/download/install.sh | sh
+```
+
+Windows x64, in PowerShell:
+
+```powershell
+irm https://github.com/wavect/semaprax/releases/latest/download/install.ps1 | iex
+```
+
+The installer needs no administrator rights. It checks the archive against the
+release's `SHA256SUMS`, and checks the publisher's attestation only when the
+GitHub CLI is installed. To read the script first, pin a version, change the
+location or uninstall, see the
+[install guide](handbook/getting-started/install.md#one-command-installation).
+Open a new terminal afterward, in a directory where `first-semaprax` does not
+yet exist. This example needs no Git, Rust, Clang, Node.js, or model provider.
 
 ```sh
 semaprax --version
@@ -84,6 +93,15 @@ and an `AGENTS.md` with project commands and language-specific guidance.
 packages, or access the network. The
 [full quickstart](handbook/getting-started/first-project.md) takes the project
 further.
+
+### Install by hand
+
+Open the [latest GitHub release](https://github.com/wavect/semaprax/releases/latest),
+download the archive for your computer and `SHA256SUMS` from **the same
+release**, verify the archive, extract it and add the directory containing
+`semaprax` to your `PATH`. The
+[install guide](handbook/getting-started/install.md#macos-and-linux) gives the
+commands for each step, including the checksum and attestation checks.
 
 ### Build from source (development snapshot)
 
@@ -220,6 +238,8 @@ Use the [agent quick reference](docs/AGENT-QUICK-REFERENCE.md),
 [standard library catalog](docs/STANDARD-LIBRARY-CATALOG.md), and
 [language shapes catalog](docs/LANGUAGE-SHAPES-CATALOG.md) as compact context.
 The [VS Code extension](editors/vscode/README.md) adds `.spx` highlighting.
+Other editors can start [`semaprax lsp`](docs/LANGUAGE-SERVER-V1.md).
+MCP clients can start [`semaprax mcp`](docs/PERSISTENT-SEMANTIC-SERVICE-MCP-V1.md#register-the-server).
 
 ## Agents as programs, not just prompts
 

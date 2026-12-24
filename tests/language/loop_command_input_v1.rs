@@ -220,9 +220,9 @@ fn loop_input_preserves_effect_ownership_and_single_read_refusals() {
         );
     }
     let effectful = r#"module test.loop_write;
-permit { process.stdout.write }
-@id("write.helper") fn helper(value: i64) -> i64 uses { process.stdout.write } { value }
-@id("app.main") fn main() -> i64 uses { process.stdout.write } {
+permit { process.stdin.read }
+@id("write.helper") fn helper(value: i64) -> i64 uses { process.stdin.read } { value }
+@id("app.main") fn main() -> i64 uses { process.stdin.read } {
     let mut index = 0;
     while index < 2 { index = helper(index + 1); 0 }
     index
@@ -231,8 +231,9 @@ permit { process.stdout.write }
     let program = parse(effectful, Path::new("loop-write-refused.spx")).unwrap();
     assert!(verify::verify(&program).iter().any(|diagnostic| {
         diagnostic.code == "SPX-T252"
-            && diagnostic.message.contains("read-only input effects")
-            && diagnostic.message.contains("write it once afterwards")
+            && diagnostic
+                .message
+                .contains("only read arguments, files or the environment")
     }));
 }
 
@@ -278,4 +279,191 @@ fn hostile_loop_views_cannot_forge_operation_projection_or_ownership() {
         }
         assert_eq!(hir::validate(&hostile).unwrap_err().code, "SPX-H006");
     }
+}
+
+/// `args_len` cannot fail, so the cleanup plan has no failure exit for it. The
+/// native backend asked for one as soon as a loop could leave early (#2973).
+const EXITS: &str = r#"module test.loop_exits;
+permit { process.args.read, process.stdout.write }
+
+@id("exits.skip")
+fn skip() -> i64
+    uses { process.args.read }
+{
+    let mut n = 0;
+    for i in 0usize..args_len() {
+        if i == 1usize { continue; }
+        let v = arg_utf8(i);
+        n += str_len_bytes(v);
+        if args_len() > i { n += 100; }
+    }
+    n
+}
+
+@id("exits.stop")
+fn stop() -> i64
+    uses { process.args.read }
+{
+    let mut n = 0;
+    let mut kept = "";
+    for i in 0usize..args_len() {
+        if i == 2usize { break; }
+        kept += arg_utf8(i);
+        if args_len() == 3usize { n += 10; }
+    }
+    if args_len() == 3usize { n += string_len(kept); }
+    n
+}
+
+@id("exits.leave")
+fn leave(at: usize) -> i64
+    uses { process.args.read }
+{
+    let mut i = 0usize;
+    while i < args_len() {
+        let text = string_from_str(arg_utf8(i));
+        if i == at { return string_len(text) * 1000; }
+        i = i + 1usize;
+    }
+    let count = args_len();
+    i64_from_usize(count)
+}
+
+@id("app.main")
+fn main() -> i64
+    uses { process.args.read, process.stdout.write }
+{
+    println(string_from_i64(skip()));
+    println(string_from_i64(stop()));
+    println(string_from_i64(leave(1usize)));
+    println(string_from_i64(leave(9usize)));
+    FAILURE
+}
+"#;
+
+fn run_exits(failure: &str, native: bool) -> (Option<i32>, String, String) {
+    let mut fixture = Fixture::new(&EXITS.replace("FAILURE", failure));
+    fixture.write("unused.txt", "");
+    let mut command = Command::new(env!("CARGO_BIN_EXE_semaprax"));
+    command.current_dir(&fixture.root).arg("run");
+    if native {
+        command.arg("--native");
+    }
+    let output = command
+        .args(["source.spx", "--", "ab", "c", "def"])
+        .output()
+        .unwrap();
+    fixture.cleanup();
+    (
+        output.status.code(),
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
+    )
+}
+
+#[test]
+fn argument_input_after_an_early_loop_exit_agrees_on_both_engines() {
+    let engines: &[bool] = if crate::backend_tools::command_available("clang") {
+        &[false, true]
+    } else {
+        &[false]
+    };
+    for &native in engines {
+        let (code, stdout, stderr) = run_exits("0", native);
+        assert_eq!(code, Some(0), "native={native}: {stderr}");
+        assert_eq!(stdout, "205\n23\n1000\n3\n", "native={native}");
+        // The failing read after the exits publishes nothing.
+        let (code, stdout, stderr) = run_exits("leave(9usize) / (skip() - 205)", native);
+        assert_eq!((code, stdout.as_str()), (Some(1), ""), "native={native}");
+        assert!(!stderr.contains("SPX-B103"), "{stderr}");
+        let late = "    for i in 0usize..9usize {\n        if i < 3usize { continue; }\n        let v = arg_utf8(i);\n        println(v);\n    }\n    0";
+        let (code, stdout, stderr) = run_exits(late, native);
+        assert_eq!((code, stdout.as_str()), (Some(1), ""), "native={native}");
+        assert!(
+            stderr.contains("semaprax.command-input.v1"),
+            "native={native}: {stderr}"
+        );
+    }
+}
+
+/// The same shape as a line command, the profile that has arguments on Core
+/// Wasm.
+#[test]
+fn argument_count_after_continue_agrees_on_core_wasm() {
+    let source = r#"module test.loop_wasm;
+permit { process.args.read, process.stderr.write, process.stdin.read, process.stdout.write }
+
+// The profile requires a range and an append; nine arguments never arrive.
+@id("exits.echo")
+fn echo() -> bool
+    uses { process.stdin.read, process.stdout.write }
+{
+    let owned = stdin_read();
+    let input = bytes_as_slice(owned);
+    let view = byte_range(input, 0usize, byte_len(input));
+    stdout_append(view) == 0usize
+}
+
+@id("exits.run")
+fn run() -> bool
+    uses { process.args.read, process.stdin.read, process.stdout.write }
+{
+    let mut n = 0;
+    for i in 0usize..args_len() {
+        if i == 1usize { continue; }
+        let v = arg_utf8(i);
+        n += 1 + str_len_bytes(v);
+        if args_len() == 3usize { n += 10; }
+    }
+    if args_len() == 9usize { echo() } else { n == 22 }
+}
+
+@id("app.main")
+fn main() -> i64 { 0 }
+"#;
+    let program = hir::resolve(&parse(source, Path::new("loop-wasm.spx")).unwrap()).unwrap();
+    let input = semaprax::hosted_interpreter::HostedCommandInput {
+        arguments: vec![String::new(); 3],
+        stdin: Vec::new(),
+    };
+    let interpreted = semaprax::hosted_interpreter::execute_language_command(
+        &program,
+        "exits.run",
+        &input,
+        50_000,
+    )
+    .unwrap();
+    assert_eq!(
+        interpreted.evaluation.outcome,
+        semaprax::interpreter::CommandEvaluationOutcome::ReturnedBool(true)
+    );
+    semaprax::codegen::emit_hir_c_with_line_command_io(&program, "exits.run").unwrap();
+    let wasm = semaprax::wasm::emit_line_command_budget(&program, "exits.run", &Default::default())
+        .unwrap();
+    if !crate::backend_tools::command_available("node") {
+        return;
+    }
+    let directory = crate::temp_dir::TempDir::new("loop-command-wasm");
+    std::fs::write(directory.join("app.wasm"), wasm).unwrap();
+    let script = r#"import fs from 'node:fs';
+const refuse=()=>{throw Error('unexpected operation')};
+let memory;
+const env={spx_add:(a,b)=>a+b,spx_sub:(a,b)=>a-b,spx_mul:(a,b)=>a*b,spx_div:refuse,spx_rem:refuse,spx_neg:refuse,spx_contract_fail:refuse,spx_bytes_copy:refuse,spx_bytes_get:refuse,spx_bytes_drop:refuse,spx_bytes_as_slice:c=>c,spx_command_args_len_v1:()=>3n,spx_command_arg_utf8_v1:(i,p)=>{if(i===1n||i>2n)return 1;new DataView(memory.buffer).setBigInt64(p,0n,true);return 0},spx_command_stdin_read_v1:refuse,spx_command_owned_bytes_validate_v1:refuse};
+const {instance}=await WebAssembly.instantiate(fs.readFileSync('app.wasm'),{env});
+memory=instance.exports.memory;
+const run=instance.exports['spx_data_'+Buffer.from('exits.run').toString('hex')];
+console.log([run(),run()].join(' '),instance.exports.__spx_data_status_v1.value);
+"#;
+    std::fs::write(directory.join("run.mjs"), script).unwrap();
+    let output = Command::new("node")
+        .current_dir(&*directory)
+        .arg("run.mjs")
+        .output()
+        .unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "1 1 0\n",
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
 }

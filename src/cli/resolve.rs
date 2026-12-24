@@ -7,17 +7,20 @@
 //! registry is contacted. The cache is caller-populated: a registry, `fetch`,
 //! or vendoring step places subjects into it, each file named by its own digest.
 
+mod cooldown;
 mod review;
 
 use std::path::{Path, PathBuf};
 
 use semaprax::diagnostic::Diagnostic;
+use semaprax::package_registry::publication_index::Date;
 use semaprax::package_resolver_v2::{
     self, Requirement, ResolutionInput, ResolutionOptions, MAX_REQUIREMENTS, MAX_SUBJECTS,
     MAX_SUBJECT_BYTES,
 };
 use semaprax::project::{
-    ProjectManifest, MAX_MANIFEST_BYTES, PACKAGE_TARGET_NATIVE64, PACKAGE_TARGET_WASM32,
+    PackageDependency, ProjectManifest, MAX_MANIFEST_BYTES, PACKAGE_TARGET_NATIVE64,
+    PACKAGE_TARGET_WASM32,
 };
 
 pub(crate) enum ResolveCliError {
@@ -38,25 +41,39 @@ enum Mode {
 
 /// Run `resolve` and return the text to print on stdout.
 pub(crate) fn run(arguments: &[String]) -> Result<String, ResolveCliError> {
-    if arguments
-        .iter()
-        .any(|arg| matches!(arg.as_str(), "--review" | "--baseline-cache" | "--strict"))
-    {
+    if arguments.iter().any(|arg| {
+        matches!(
+            arg.as_str(),
+            "--review" | "--baseline-cache" | "--baseline-index" | "--strict"
+        )
+    }) {
         return review::run(arguments);
     }
     let parsed = parse(arguments)?;
-    let (manifest, evidence) = resolve(&parsed)?;
+    let Resolved {
+        manifest, output, ..
+    } = resolve(&parsed)?;
     match parsed.mode {
-        Mode::Print => Ok(evidence),
-        Mode::Write => write_resolution(&parsed.manifest, &manifest, &parsed.target, &evidence),
-        Mode::Verify => verify_resolution(&parsed.manifest, &manifest, &parsed.target, &evidence),
+        Mode::Print => Ok(output),
+        Mode::Write => write_resolution(&parsed.manifest, &manifest, &parsed.target, &output),
+        Mode::Verify => verify_resolution(&parsed.manifest, &manifest, &parsed.target, &output),
     }
 }
 
-fn resolve(parsed: &Parsed) -> Result<(ProjectManifest, String), ResolveCliError> {
+struct Resolved {
+    manifest: ProjectManifest,
+    /// The resolver's own evidence.
+    evidence: String,
+    /// What is printed or pinned: the evidence, inside the cooldown document
+    /// when the manifest has a `[dependency-policy]`.
+    output: String,
+}
+
+fn resolve(parsed: &Parsed) -> Result<Resolved, ResolveCliError> {
     let manifest = read_manifest(&parsed.manifest)?;
     let target = admit_target(&manifest, &parsed.target)?;
     let requirements = requirements(&manifest)?;
+    let gate = cooldown::gate(parsed, &manifest)?;
     let subjects = read_cache(&parsed.cache)?;
     let options = ResolutionOptions::new(parsed.max_bytes)
         .map_err(|error| ResolveCliError::Domain(vec![error]))?;
@@ -68,12 +85,20 @@ fn resolve(parsed: &Parsed) -> Result<(ProjectManifest, String), ResolveCliError
     };
     let evidence =
         package_resolver_v2::generate(&input, &options).map_err(ResolveCliError::Domain)?;
-    Ok((manifest, evidence))
+    let output = match gate {
+        None => evidence.clone(),
+        Some(gate) => gate.admit(&manifest, &evidence, &input.subjects, parsed)?,
+    };
+    Ok(Resolved {
+        manifest,
+        evidence,
+        output,
+    })
 }
 
 /// The per-target resolution-lock file name beside the manifest.
 fn resolution_file(target: &str) -> String {
-    format!("semaprax.resolution-{target}.json")
+    semaprax::package_registry::cooldown::pin_file(target)
 }
 
 fn resolution_path(manifest_path: &Path, target: &str) -> PathBuf {
@@ -119,8 +144,16 @@ fn verify_resolution(
             manifest.name()
         ));
     }
+    let (inputs, options) = if manifest.dependency_policy().is_some() {
+        (
+            "cache, policy, index and as-of date no longer produce",
+            " --index <index.json> --as-of <YYYY-MM-DD>",
+        )
+    } else {
+        ("cache no longer produces", "")
+    };
     Err(domain(format!(
-        "{} is stale: the cache no longer produces the recorded resolution; re-run `semaprax resolve --target {target} --cache <dir> --write`",
+        "{} is stale: the {inputs} the recorded resolution; re-run `semaprax resolve --target {target} --cache <dir>{options} --write`",
         resolution_file(target)
     )))
 }
@@ -153,6 +186,8 @@ struct Parsed {
     cache: PathBuf,
     max_bytes: usize,
     mode: Mode,
+    index: Option<PathBuf>,
+    as_of: Option<Date>,
 }
 
 fn parse(arguments: &[String]) -> Result<Parsed, ResolveCliError> {
@@ -160,12 +195,23 @@ fn parse(arguments: &[String]) -> Result<Parsed, ResolveCliError> {
     let mut target = None;
     let mut cache = None;
     let mut mode = None;
+    let mut publication_index = None;
+    let mut as_of = None;
     let mut max_bytes = ResolutionOptions::default().max_bytes;
     let mut index = 0usize;
     while index < arguments.len() {
         match arguments[index].as_str() {
             "--target" => target = Some(value(arguments, &mut index, "--target")?),
             "--cache" => cache = Some(PathBuf::from(value(arguments, &mut index, "--cache")?)),
+            "--index" => {
+                publication_index = Some(PathBuf::from(value(arguments, &mut index, "--index")?));
+            }
+            "--as-of" => {
+                let raw = value(arguments, &mut index, "--as-of")?;
+                as_of = Some(Date::parse(&raw).ok_or_else(|| {
+                    usage("resolve option `--as-of` requires a day written `YYYY-MM-DD`")
+                })?);
+            }
             "--write" => {
                 set_mode(&mut mode, Mode::Write)?;
                 index += 1;
@@ -203,6 +249,8 @@ fn parse(arguments: &[String]) -> Result<Parsed, ResolveCliError> {
         cache: cache.ok_or_else(|| usage("resolve requires `--cache <dir>`"))?,
         max_bytes,
         mode: mode.unwrap_or(Mode::Print),
+        index: publication_index,
+        as_of,
     })
 }
 
@@ -252,11 +300,20 @@ fn read_manifest(path: &Path) -> Result<ProjectManifest, ResolveCliError> {
 }
 
 fn requirements(manifest: &ProjectManifest) -> Result<Vec<Requirement>, ResolveCliError> {
-    let dependencies = manifest.dependencies();
+    // A policy judges publication dates, which bundled packages do not have.
+    let dependencies: Vec<&PackageDependency> = if manifest.dependency_policy().is_some() {
+        manifest.published_dependencies().collect()
+    } else {
+        manifest.dependencies().iter().collect()
+    };
     if dependencies.is_empty() {
         return Err(ResolveCliError::Domain(vec![Diagnostic::io(
             CODE_CACHE,
-            "resolve needs a `[dependencies]` table; this manifest declares none",
+            if manifest.dependencies().is_empty() {
+                "resolve needs a `[dependencies]` table; this manifest declares none"
+            } else {
+                "nothing to resolve: the compiler contains every declared dependency, and `[dependency-policy]` does not apply to those"
+            },
         )]));
     }
     if dependencies.len() > MAX_REQUIREMENTS {

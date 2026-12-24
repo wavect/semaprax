@@ -40,6 +40,7 @@ pub(crate) fn admitted(root: &ResolvedType, index: &DeclarationIndex) -> bool {
             }
             Frame::Enter(ResolvedType::String | ResolvedType::Bytes, _) => leaves += 1,
             Frame::Enter(ty, _) if crate::vec_ops::resolved_element_is_admitted(&ty) => {}
+            Frame::Enter(ty, _) if super::generic_result::copy_field(index, &ty) => {}
             Frame::Enter(
                 ResolvedType::Nominal {
                     declaration,
@@ -179,9 +180,7 @@ pub(crate) fn function_requires_profile(
     program: &super::ResolvedProgram,
     function: &super::ResolvedFunction,
 ) -> bool {
-    function_requires_profile_by(function, |id| {
-        program.types.iter().find(|item| item.id == *id)
-    })
+    function_requires_profile_by(function, |id| program.type_declaration(id))
 }
 
 pub(crate) fn program_requires_profile(program: &super::ResolvedProgram) -> bool {

@@ -489,9 +489,7 @@ pub(in crate::hir) fn resolve_verified_original(
     let clause_program = record_invariants::clause_program(program);
     let inventory_program = clause_program.as_ref().unwrap_or(program);
     let resolved = (Resolver {
-        function_cells: std::borrow::Cow::Owned(crate::source_verify::function_cells(
-            inventory_program,
-        )),
+        function_cells: crate::source_verify::function_cells(inventory_program).into(),
         program: inventory_program,
         byte_helpers: crate::loop_calls::byte_writer::SourceIndex::new(inventory_program),
         declarations: DeclarationIndex::from_verified(inventory_program)?,
@@ -509,7 +507,7 @@ pub(in crate::hir) fn resolve_verified_original(
         return Ok(resolved);
     };
     (Resolver {
-        function_cells: std::borrow::Cow::Owned(crate::source_verify::function_cells(&desugared)),
+        function_cells: crate::source_verify::function_cells(&desugared).into(),
         program: &desugared,
         byte_helpers: crate::loop_calls::byte_writer::SourceIndex::new(&desugared),
         declarations: DeclarationIndex::from_verified(&desugared)?,

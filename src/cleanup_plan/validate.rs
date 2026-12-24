@@ -9,6 +9,7 @@ use super::{CleanupPlan, CleanupSlot};
 pub(in crate::cleanup_plan) mod owned;
 pub(in crate::cleanup_plan) mod scratch_ledger;
 pub(crate) fn validate_program(program: &ResolvedProgram) -> Result<(), Diagnostic> {
+    let _scope = crate::program_scope::enter(program);
     #[cfg(feature = "unstable-workflow-profiling")]
     let _paid_phase = crate::workflow_profile::plan_comparison::active_paid_phase(
         crate::workflow_profile::plan_comparison::PaidPhase::CleanupValidation,

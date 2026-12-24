@@ -32,11 +32,29 @@ printf abc | semaprax "$@" --native
 printf abc | semaprax "$@" --wasm
 ```
 
+The module may permit any part of the four command permits, so it can declare
+only those it uses, on every engine. A grant beyond them gives it nothing. A
+module with another permit is refused, and the refusal names the permit.
+
+A denied run exits 2, releases no output and prints the reason:
+
+```text
+SEMAPRAX language command failed
+  denied process.stdout.write: limit 1, used 1
+```
+
+The second line names the effect and its limit, a minimum that was not met, or
+the publication limit, and never a path or data. A compiled program reports no
+reason itself. After it fails, the interpreter runs the same inputs once more,
+without releasing anything, to find it. The first line stands alone when the
+interpreter finds no denial, for example after a language failure.
+
 The two options must appear together on `run` for one source file.
 They select an explicit persistent `() -> bool` entry in place of
 ordinary source execution. They cannot select a project, another
-execution profile, `--max-bytes`, or any filesystem, environment,
-process-launch or network provider. The read-only capability manifest
+execution profile, `--max-bytes`, or any environment, process-launch or
+network provider. [File reads](#limit-file-reads-to-named-directories) need
+their own grant and allowlist. The read-only capability manifest
 remains an inventory. It cannot grant an operation.
 
 Use `--caps none` for no grants or a comma-separated list without spaces
@@ -51,6 +69,8 @@ semantic input or stage output, including a zero-length write.
 | `process.stdin.read` | `stdin` | Read the command input |
 | `process.stdout.write` | `stdout` | Write or append output |
 | `process.stderr.write` | `stderr` | Write or append error output |
+| `fs.read` | [`files`](#limit-file-reads-to-named-directories) | Read one file below an allowed directory |
+| `clock.read` | [`clock`](#grant-a-clock) | None; the host supplies one time |
 
 Pass application arguments after `--`. The host refuses supplied arguments
 without a positive argument allowance. It disconnects stdin when stdin
@@ -100,13 +120,168 @@ runtime counts. Admission failures use ordinary diagnostics.
   ceiling from the policy.
 - `backend` is `interpreter`, `native` or `wasm`. `interpreter_max_steps`
   gives the fuel for execution or a compiled run's hosted cross-check.
-  It is null for a compiled run without call scopes.
+  It is null for a compiled run without call scopes, which uses the
+  interpreter only to explain a failure.
 
 The report has `authority` equal to `none`. Every live run admits its own
 inputs afresh. A successful preview makes no claim about tool availability,
 the size of unread stdin, actual operation counts or settlement. For example,
 a declared channel can be ungranted when no positive bound requires it.
 Trying to use that channel during execution still fails.
+
+### Limit file reads to named directories
+
+Grant `fs.read` and name the directories in a root `files` object. The grant
+and the object require each other, and all three fields are mandatory.
+
+```json
+{
+  "schema": "semaprax.command-policy.v1",
+  "entry": "line.run",
+  "files": { "directories": ["config", "data/in"], "max_reads": 4, "max_bytes": 4096 }
+}
+```
+
+`semaprax run cat.spx --caps process.args.read,process.stdout.write,fs.read
+--policy policy.json -- data/in/a.txt` then lets the program call `file_read`
+on files at any depth below those directories. Its module may permit
+`fs.read` and any of the four command effects.
+
+- `directories` lists up to 64 distinct paths below the working directory.
+  They follow the [provider path grammar](FILESYSTEM-IO-V1.md#path-and-payload-bounds):
+  relative, with no empty, `.` or `..` component. An empty list allows nothing.
+- `max_reads` counts reads that the policy did not refuse, including one of a
+  missing file. The profile ceiling is 64.
+- `max_bytes` counts the bytes returned. The profile ceiling is 1,048,576. One
+  `file_read` returns at most 65,536 bytes and one `file_read_text` at most
+  1,048,576.
+
+A program path selects a directory by whole components, so `data` never
+matches `data-private/x`. The host opens each allowed directory once, before
+it acquires any input, and keeps the handle. It resolves the rest of a path
+from that handle one component at a time and never follows a symbolic link.
+There is no separate check that a swapped link could outrun, and renaming an
+allowed directory does not redirect it.
+
+These reads are refused, and always in the same way: a path outside every
+allowed directory, an absolute path, one with an empty, `.` or `..` component,
+one with a symbolic link anywhere below the allowed directory (even a link that
+stays inside), and one that names a directory or another special file. The
+command exits 2 with one failure message and releases no output, as for
+any denied channel. `--json` reports `budget_denied` with a `failure` whose
+`effect` is `fs.read` and whose `kind` is `scope`, `maximum` for the read count
+or `maximum_bytes`. It never names the path, and the host never looks at a
+file outside the allowlist, so a refusal cannot tell whether one exists. A
+missing file below an allowed directory is an ordinary language failure. The
+receipt adds `used.files` and `used.file_bytes`, and a preview adds `files`
+with the directory count and both limits.
+
+Only `file_read` and `file_read_text` are admitted. `file_stat`, `file_list`
+and every write stay refused, and `calls` cannot limit files per function.
+The allowlist decides by name: a hard link or a mount below an allowed
+directory belongs to that directory. Keep untrusted writers out of it.
+
+The interpreter is the only backend with this grant. `--native` and `--wasm`
+refuse it before running anything, because their command profiles have no file
+budget. The host also needs directory-relative opens that do not follow links.
+They exist on Unix hosts. On any other host, such as Windows, every run with
+`fs.read` is refused rather than checked by pathname.
+
+The hosted Rust route is `execute_language_command_with_access` with a
+`FileReadAllowlist`. The [file regressions](../tests/useful_data/command_policy_files.rs)
+try each escape, including a component that is swapped while reads run.
+
+### Grant a clock
+
+Grant `clock.read` to supply [`clock_read()`](TEXT-TOOLKIT-V1.md#read-the-clock)
+with one time per run. Its module may permit `clock.read` and any of the four
+command effects. Without the grant the module is refused before it runs. The
+host samples its own clock unless the policy fixes the time:
+
+```json
+{
+  "schema": "semaprax.command-policy.v1",
+  "entry": "line.run",
+  "clock": { "fixed_ms": 1700000000123 }
+}
+```
+
+The `clock` object is optional and requires the grant. `fixed_ms` is in
+`0..=253402300799999`. The interpreter, `--native` and `--wasm` receive the
+same value, as does the interpreter check of a compiled run. Reads are not
+counted, since repeated reads give nothing new. A preview adds
+`clock.fixed_ms`, which is null for the host's clock. The hosted Rust route is
+the `clock_ms` field of `HostedCommandAccess`. The
+[clock regressions](../tests/useful_data/command_policy_clock.rs) compare the
+backends.
+
+### Record and replay a run
+
+`--record <new-file>` writes everything the run took from its host.
+`--replay <file>` runs the program again without that host.
+
+```sh
+semaprax run cat.spx --caps process.args.read,process.stdout.write,fs.read --policy policy.json --record run.json -- data/in/a.txt
+semaprax run cat.spx --caps process.args.read,process.stdout.write,fs.read --policy policy.json --replay run.json
+```
+
+> **A recording contains data.** It holds the arguments, all of stdin, the
+> contents of every file the program read and the output it staged, even when
+> the policy withheld that output. The policy itself is present only as a
+> digest. Treat the file like the data it came from.
+
+On success or failure of the program, the first command leaves one JSON object
+of schema `semaprax.command-recording.v1`:
+
+| Field | Contents |
+| --- | --- |
+| `source_digest`, `policy_digest` | `sha256:` digests as in a preview |
+| `granted` | The granted effects |
+| `max_steps` | The interpreter fuel |
+| `arguments`, `stdin` | The input snapshot |
+| `calls` | Every admitted operation in order, with its operands |
+| `result` | The `semaprax.command-run.v1` receipt, including the counts |
+
+Each call is an object with one key: `args_len`, `arg_utf8`, `stdin_read`,
+`stdout_write`, `stderr_write`, `clock_read` or `file_read`. A `clock_read`
+holds the time as `ms`, which a replay supplies again. A `file_read` holds its path,
+the most bytes the policy left for it, and either the bytes or the
+[filesystem status](FILESYSTEM-IO-V1.md) of the read. Stdin, paths, contents
+and output are lowercase hexadecimal, since they need not be UTF-8. Equal
+inputs give equal recordings, without a host name and with no time but the one
+that the program read.
+
+The host creates the file before it reads any input. It refuses a name that
+exists, including a symbolic link, and lets only the owner read or write the
+file. A run that is not admitted leaves no file. A recording holds at most
+4,096 calls with 2 MiB of paths, contents and output, and its file at most
+8 MiB. A run beyond that is refused, releases nothing and leaves no file.
+
+A replay takes arguments, stdin and fuel from the recording, so it accepts
+neither application arguments nor `--max-steps`. It does not read stdin and
+opens no allowed directory. It requires the same grants and the same policy
+bytes, applies every limit again, and answers a file read only from the
+recording. The recording is untrusted input: unknown fields, invalid paths and
+excess sizes are refused. It is not signed, so it proves nothing about the
+original run.
+
+The source may differ, which makes a recording a regression test. The replay
+stops at the first call whose name or operands differ. It also fails when the
+program ends before the last recorded call or with another result. It then
+exits 2 and releases no output. Stderr names the position, counted from zero,
+and the two operations, never their data. With `--json` the receipt has the
+outcome `replay_differs`. Every replay receipt has a `replay` object with the
+number of matched `calls`, `source_changed`, and a `difference` that is null or
+gives `call`, `recorded` and `actual`. A null name stands for the end of that
+side. Step counts are recorded but not compared.
+
+[`semaprax test <file.spx> --from-recording <file>`](PROJECT-TEST-CASES-V1.md#a-test-from-a-recording)
+prints a recorded run as a test on declared inputs.
+
+Both flags use the interpreter. They refuse `--native`, `--wasm` and
+`--policy-preview`. Recording needs owner-only file creation and is refused
+outside Unix hosts. The [replay regressions](../tests/useful_data/command_policy_replay.rs)
+cover differences at each position, repeated failures and damaged files.
 
 ### Policy file
 
@@ -135,6 +310,16 @@ intervals, nulls, unknown or duplicate fields, duplicate function IDs
 and more than 256 call scopes are refused. Publication fields are optional
 nonnegative byte ceilings representable as host `usize`. They can only
 further restrict release after successful settlement.
+
+#### Limit one generic instance
+
+A generic function has no single body to limit, so naming it is refused. Name
+an instance by its canonical ID, for example
+`semaprax.function-instance.v1:9:line.pick:1:5:usize` for `pick<usize>` with
+the ID `line.pick`. `semaprax graph` lists the instances of a program, and the
+refusal for the generic function names one. Generic functions are effect-free,
+and arguments are charged to the caller. A maximum on an instance therefore
+always holds and a positive minimum always fails. All three engines agree.
 
 The default interpreter accepts independent `--max-steps N` and `--json`.
 The latter suppresses both application transcripts and emits one
@@ -175,12 +360,13 @@ Call `hosted_interpreter::execute_language_command_budgeted` with the checked
 `ResolvedProgram`, selected stable entry ID, `HostedCommandInput`, fuel and a
 `HostedCommandBudget`. The existing unbudgeted API retains its old behavior.
 The budget has one invocation-wide `CommandEffectLimits` and an optional map
-from admitted persistent function IDs to per-call limits. Limits independently
-cover `arguments_read`, `stdin_read`, `stdout_write` and `stderr_write`.
-Every limit has a minimum (default zero) and optional maximum (`None` means
-unlimited, `Some(0)` denies the first operation). Minimum greater than maximum,
-unknown/non-admitted function IDs, more than 256 function limits or an event
-limit above 256 are refused before execution.
+from admitted function IDs to per-call limits. An ID is the persistent ID of a
+function or the ID of [one generic instance](#limit-one-generic-instance).
+Limits independently cover `arguments_read`, `stdin_read`, `stdout_write` and
+`stderr_write`. Every limit has a minimum (default zero) and optional maximum
+(`None` means unlimited, `Some(0)` denies the first operation). Minimum greater
+than maximum, unknown/non-admitted function IDs, more than 256 function limits
+or an event limit above 256 are refused before execution.
 
 Each relevant semantic operation is charged once. `args_len` and `arg_utf8`
 charge argument reads. `stdin_read` charges stdin reads. `stdout_write` and
@@ -328,7 +514,7 @@ required at execution time. The ordinary target runtime and command imports
 are still required. An empty function map with zero event capacity preserves
 the invocation-only policy artifact.
 
-The shared admission check requires persistent admitted function IDs and
+The shared admission check requires admitted function or instance IDs and
 valid ranges. Each configured function must return a scalar. A minimum
 failure after cleanup can therefore suppress the pending result without
 taking ownership of a returned value. Calls to unconfigured helpers still

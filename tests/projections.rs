@@ -11,6 +11,8 @@
 //! `mod` in a test crate root resolves against `tests/`, so each module names
 //! its file explicitly.
 
+#[path = "projections/assurance_diff.rs"]
+mod assurance_diff;
 #[path = "projections/assurance_manifest.rs"]
 mod assurance_manifest;
 #[path = "projections/build_matrix.rs"]
@@ -45,6 +47,8 @@ mod installed_diagnostics;
 mod installed_envelope;
 #[path = "projections/installed_guidance.rs"]
 mod installed_guidance;
+#[path = "projections/language_server.rs"]
+mod language_server;
 #[path = "support/node_probe.rs"]
 mod node_probe;
 #[path = "projections/openapi_generation.rs"]
@@ -73,6 +77,8 @@ mod public_generic_ownership_milestone;
 mod query_projection;
 #[path = "projections/region_report.rs"]
 mod region_report;
+#[path = "projections/related_locations.rs"]
+mod related_locations;
 #[path = "support/report.rs"]
 mod report_support;
 #[path = "projections/shapes_catalog.rs"]

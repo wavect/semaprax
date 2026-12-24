@@ -20,8 +20,8 @@ irm https://github.com/wavect/semaprax/releases/latest/download/install.ps1 | ie
 ```
 
 Open a new terminal afterward. To inspect before running, download the script,
-read it, and run `sh install.sh --version v0.10.1` or
-`.\install.ps1 -Version v0.10.1`. These install the compiler and daemon together.
+read it, and run `sh install.sh --version v0.12.0` or
+`.\install.ps1 -Version v0.12.0`. These install the compiler and daemon together.
 They check archive hashes and, when GitHub CLI is installed, the publisher
 attestation. Add `--require-publisher-verification` or
 `-RequirePublisherVerification` to require that check. A checksum alone does
@@ -44,18 +44,18 @@ The current published release is listed at
 [github.com/wavect/semaprax/releases/latest](https://github.com/wavect/semaprax/releases/latest).
 That address always moves to the newest release, so use it only to find out
 which version is current. The commands below name one exact tag,
-[v0.10.1](https://github.com/wavect/semaprax/releases/tag/v0.10.1), so every
+[v0.12.0](https://github.com/wavect/semaprax/releases/tag/v0.12.0), so every
 download in a session comes from the same release.
 
 | Your computer | Archive to download | Runtime requirement |
 | --- | --- | --- |
-| macOS on Apple Silicon (M1 or newer) | `semaprax-v0.10.1-aarch64-apple-darwin.tar.gz` | macOS 11.0 or newer (the binary's recorded minimum). |
-| Linux on x86-64 | `semaprax-v0.10.1-x86_64-unknown-linux-gnu.tar.gz` | GNU/Linux with glibc 2.35 or newer. The distribution is built and tested on glibc 2.35; musl systems such as Alpine are unsupported. |
-| Windows on x86-64 | `semaprax-v0.10.1-x86_64-pc-windows-msvc.zip` | 64-bit Windows. |
-| macOS on Intel | `semaprax-v0.10.1-x86_64-apple-darwin.tar.gz` | macOS 10.12 or newer. |
-| Linux on ARM64 | `semaprax-v0.10.1-aarch64-unknown-linux-gnu.tar.gz` | GNU/Linux with glibc 2.35 or newer. |
+| macOS on Apple Silicon (M1 or newer) | `semaprax-v0.12.0-aarch64-apple-darwin.tar.gz` | macOS 11.0 or newer (the binary's recorded minimum). |
+| Linux on x86-64 | `semaprax-v0.12.0-x86_64-unknown-linux-gnu.tar.gz` | GNU/Linux with glibc 2.35 or newer. The distribution is built and tested on glibc 2.35; musl systems such as Alpine are unsupported. |
+| Windows on x86-64 | `semaprax-v0.12.0-x86_64-pc-windows-msvc.zip` | 64-bit Windows. |
+| macOS on Intel | `semaprax-v0.12.0-x86_64-apple-darwin.tar.gz` | macOS 10.12 or newer. |
+| Linux on ARM64 | `semaprax-v0.12.0-aarch64-unknown-linux-gnu.tar.gz` | GNU/Linux with glibc 2.35 or newer. |
 
-All five native downloads passed the v0.10.1 [release installation gate](https://github.com/wavect/semaprax/actions/runs/42445765814).
+The v0.12.0 [release run](https://github.com/wavect/semaprax/actions/runs/50804317643) passed its install journey on all five targets.
 Alpine/musl and native Windows ARM64 are unsupported; use [Install from source](#install-from-source) there.
 
 GitHub also shows **Source code (zip)** and **Source code (tar.gz)** under every
@@ -103,7 +103,7 @@ with `x86_64-unknown-linux-gnu` and `shasum -a 256 -c -` with
    download the other platforms' archives.
 
    ```sh
-   TAG=v0.10.1
+   TAG=v0.12.0
    TARGET=aarch64-apple-darwin
    BASE=https://github.com/wavect/semaprax/releases/download/$TAG
    curl -fLO "$BASE/semaprax-$TAG-$TARGET.tar.gz"
@@ -118,7 +118,7 @@ with `x86_64-unknown-linux-gnu` and `shasum -a 256 -c -` with
    grep " semaprax-$TAG-$TARGET.tar.gz$" SHA256SUMS | shasum -a 256 -c -
    ```
 
-   It must print `semaprax-v0.10.1-aarch64-apple-darwin.tar.gz: OK`. If it
+   It must print `semaprax-v0.12.0-aarch64-apple-darwin.tar.gz: OK`. If it
    prints `FAILED` or nothing at all, delete the download and start again; do
    not unpack it.
 
@@ -158,9 +158,9 @@ with `x86_64-unknown-linux-gnu` and `shasum -a 256 -c -` with
 
    | Shell | Add this line | To this file |
    | --- | --- | --- |
-   | zsh (the macOS default) | `export PATH="$HOME/.local/opt/semaprax-v0.10.1-aarch64-apple-darwin:$PATH"` | `~/.zshrc` |
+   | zsh (the macOS default) | `export PATH="$HOME/.local/opt/semaprax-v0.12.0-aarch64-apple-darwin:$PATH"` | `~/.zshrc` |
    | bash | the same `export` line | `~/.bashrc` (and `~/.bash_profile` on macOS) |
-   | fish | `fish_add_path $HOME/.local/opt/semaprax-v0.10.1-aarch64-apple-darwin` | run once; fish remembers it |
+   | fish | `fish_add_path $HOME/.local/opt/semaprax-v0.12.0-aarch64-apple-darwin` | run once; fish remembers it |
 
    A new version unpacks to a new directory, so update this line when you
    upgrade.
@@ -171,7 +171,7 @@ with `x86_64-unknown-linux-gnu` and `shasum -a 256 -c -` with
    `SHA256SUMS` lists every platform, so select your archive's line.
 
    ```powershell
-   $Tag = "v0.10.1"
+   $Tag = "v0.12.0"
    $Target = "x86_64-pc-windows-msvc"
    $Name = "semaprax-$Tag-$Target.zip"
    $Base = "https://github.com/wavect/semaprax/releases/download/$Tag"
@@ -243,7 +243,7 @@ this handbook; keep it beside `semaprax`.
   Linux, `Get-Command semaprax` in PowerShell. If it is not the one you
   unpacked, an earlier directory on `PATH` is shadowing it.
 * `version 'GLIBC_2.35' not found` on Linux means the host's C library is older
-  than the v0.10.1 build requires; use the source route below.
+  than the v0.12.0 build requires; use the source route below.
 
 ## Install from source
 
@@ -281,7 +281,7 @@ installs different programs:
 | `cargo install --locked --path .` | `semaprax` (the standalone build) **and** `semapraxd`. |
 | `cargo install --locked --path . --bin semaprax` | Only the standalone `semaprax`. |
 | `cargo install --locked --path crates/semaprax-toolchain` | Only `semaprax-full`, the full build, under that name. |
-| `cargo install --locked --git https://github.com/wavect/semaprax --tag v0.10.1 semaprax` | The v0.10.1 standalone `semaprax` and `semapraxd`, without a checkout. |
+| `cargo install --locked --git https://github.com/wavect/semaprax --tag v0.12.0 semaprax` | The v0.12.0 standalone `semaprax` and `semapraxd`, without a checkout. |
 
 A release archive's `semaprax` is the **full** build, the same code as
 `semaprax-full`, renamed when packaged. A source-installed `semaprax` is the

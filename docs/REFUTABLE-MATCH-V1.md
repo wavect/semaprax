@@ -69,6 +69,17 @@ identically to pre-feature output.
    expression; failure selection stays sticky and poison-preserving.
 4. Arm values must agree on type and ownership across all arms
    (`SPX-T259`).
+5. An arm value may be a scalar, a `string`, a Copy variant or a flat Copy
+   record: explicitly identified, monomorphic, with one to eight direct
+   scalar fields. Only the selected arm constructs its record. Record
+   invariants run at that construction. Nested, generic and owning records
+   are refused with `SPX-T258`. An owned prelude value such as
+   `Result<i64, string>` whose arms each end in a prelude constructor is
+   [rewritten by the parser](PATTERN-SUGAR-V1.md) to a selecting `match` and a
+   plain `if`; any other arm shape keeps `SPX-T258`, whose help names that
+   form. The
+   [regressions](../tests/language/scalar_match_records.rs) compare the
+   interpreter, native C11 and Core Wasm.
 
 Independent cleanup replay evaluates scalar-match guards and arm values on its
 existing bounded heap continuation machine. Nested scalar matches do not start

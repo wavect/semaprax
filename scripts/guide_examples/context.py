@@ -102,7 +102,8 @@ def diagnostic_codes(status, out, err):
     for row in records:
         search.require(
             type(row) is dict
-            and set(row) == {"path", "severity", "code", "location", "message", "help"}
+            and set(row) - {"related"}
+            == {"path", "severity", "code", "location", "message", "help"}
             and row["path"] == "example.spx"
             and row["severity"] in ("error", "warning")
             and type(row["code"]) is str

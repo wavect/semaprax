@@ -31,6 +31,47 @@ impl DeclarationIndex {
         self.extend_linked_data(types, interfaces, functions, templates, facts, false)
     }
 
+    /// Class Inheritance v1: install the parents of linked classes before their
+    /// members. Each parent must be linked too, and the members of a class must
+    /// start with exactly those of its parent.
+    pub(in crate::hir) fn link_class_parents(
+        &mut self,
+        parents: &BTreeMap<DeclarationId, DeclarationId>,
+        types: &[ResolvedTypeDeclaration],
+    ) -> Result<(), Diagnostic> {
+        let fields = |id: &DeclarationId| {
+            types
+                .iter()
+                .find(|item| item.id == *id)
+                .and_then(|item| match &item.kind {
+                    ResolvedTypeDeclarationKind::Class { fields, .. } => Some(fields.as_slice()),
+                    _ => None,
+                })
+        };
+        for (class, parent) in parents {
+            let agrees = fields(class)
+                .zip(fields(parent))
+                .is_some_and(|(own, inherited)| own.get(..inherited.len()) == Some(inherited));
+            if !agrees {
+                return Err(Diagnostic::io(
+                    "SPX-G173",
+                    format!("linked class `{class}` disagrees with its parent `{parent}`"),
+                ));
+            }
+        }
+        self.class_parents.clone_from(parents);
+        match parents
+            .keys()
+            .find(|class| self.class_extends(class, class))
+        {
+            None => Ok(()),
+            Some(class) => Err(Diagnostic::io(
+                "SPX-G173",
+                format!("linked class `{class}` extends itself"),
+            )),
+        }
+    }
+
     pub(in crate::hir) fn extend_linked_scalar_data(
         &mut self,
         types: &[ResolvedTypeDeclaration],
@@ -133,7 +174,19 @@ impl DeclarationIndex {
             match &declaration.kind {
                 ResolvedTypeDeclarationKind::Record { fields }
                 | ResolvedTypeDeclarationKind::Class { fields, .. } => {
-                    for field in fields {
+                    // Inherited members keep the ancestor that declares them.
+                    let inherited = self
+                        .class_parents
+                        .get(&declaration.id)
+                        .and_then(|parent| types.iter().find(|item| item.id == *parent))
+                        .map_or(0, ResolvedTypeDeclaration::member_count);
+                    for field in fields.iter().take(inherited) {
+                        self.fields_by_owner_name.insert(
+                            (declaration.id.clone(), field.name.clone()),
+                            field.id.clone(),
+                        );
+                    }
+                    for field in fields.iter().skip(inherited) {
                         let fact = require_fact(
                             facts,
                             &mut used,

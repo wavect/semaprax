@@ -5,8 +5,8 @@ Audience: language users, tool authors, and compiler contributors.
 Status: Partial. This tranche adds three source forms that shorten entity-style
 programs: invariants on records, `==`/`!=` on payload-free variants, and
 or-patterns over payload-free variant cases. Evidence lives in
-`tests/language/record_invariants.rs`, `tests/language/payload_free_variants.rs`,
-and `examples/record_rules.spx`.
+`tests/language/record_invariants.rs`, `tests/project/record_invariants.rs`,
+`tests/language/payload_free_variants.rs`, and `examples/record_rules.spx`.
 
 ## Record invariants
 
@@ -59,8 +59,8 @@ calls, and `t.f = v;` assigns `{ let #value = v; let #record = Name { ...,
 f: #value }; #value }`, whose literal is checked. Evaluation order is
 unchanged: initializers still run in authored order and the assigned value runs
 before any field is read. `#` cannot occur in a source identifier, so the
-synthesized names never collide. Every backend that executes a program
-therefore enforces the clauses through its ordinary call and contract path: the
+synthesized names never collide. Every backend that executes a program,
+also one that prints, therefore enforces the clauses through its ordinary call and contract path: the
 reference interpreter, native C (`run --native` prints
 `requires <clause> in <record id>#invariant` with the field values), and Core
 Wasm (`spx_contract_fail`). The semantic graph carries the clauses as the
@@ -73,6 +73,33 @@ production check is implemented. Such a record gets `Name#invariant` without
 `Name#check`: its
 clauses verify, format, reach the graph, and become validation rules in
 `semaprax webapp`, which enforces them in the browser and on the server.
+
+### In a Project
+
+A module of a Project may declare such a record and produce it anywhere the
+module may use a record. Another module cannot import the record; it calls the
+declaring module's functions instead. A clause may call an imported function:
+that dependency belongs to the record, so its `call` edge names the record's
+identity as the caller.
+
+`#invariant` and `#check` are not declarations of a source file, and the graph is
+not believed about them. The compact declaration index, the declaration
+reconstruction, and the call-edge replay each derive both functions from the
+authored record: identities, names, parameters, result, and every clause, plus the
+check around every literal, update, and field assignment. A graph with a missing,
+additional, or altered function, or with an unchecked production, is refused with
+`SPX-G173`. Clauses are compared node by node, with these limits: a block with a
+statement other than `let` is compared by its source span only, and the identity of
+a compiler-owned function, a method, a name bound inside the clause, or a case or
+field of an imported type is not derived again.
+
+The three validators share that derivation, which never calls the lowering. So
+that an error in it cannot make all three agree, the compact declaration index
+also reads the clauses a second way: the authored clauses of each record and the
+preconditions of its `#invariant` function must have the same number, order, and
+source spans. That reading shares no code with the derivation. It proves that no
+clause is lost, moved, or invented; what a clause says is compared once, by the
+derivation.
 
 Nonclaims: invariants on classes, variants, or generic records; invariants
 that relate several records; static discharge of the checks.
@@ -97,9 +124,17 @@ In a plain value `match` over a variant, `|` may join case patterns of the
 scrutinee's own variant whose cases carry no payload. Each alternative covers
 its case for exhaustiveness. Rejected shapes keep stable diagnostics: a payload
 alternative is `SPX-M105`, a duplicate or already-covered case `SPX-M102`, a
-foreign case `SPX-M103`, a mixed literal/case or-pattern or a guard `SPX-T254`
-(its help names the admitted forms), and an explicit `match own`/`match borrow`
-`SPX-O117`. The HIR keeps one arm whose pattern is an `or_pattern` of
+foreign case `SPX-M103`, a mixed literal/case or-pattern `SPX-T254` (its help
+names the admitted forms), and an explicit `match own`/`match borrow`
+`SPX-O117`.
+
+Such an arm may carry a `bool` guard under the
+[General Loop Match guard rules](GENERAL-LOOP-MATCH-V1.md#guards-and-coverage),
+in or outside loops: the guard runs once, after one of the cases matched; false
+falls through to later arms in order; a guarded arm adds no coverage. The owning
+gate is `language::payload_free_variants`.
+
+The HIR keeps one arm whose pattern is an `or_pattern` of
 field-less `variant_pattern` alternatives (Graph v16, as for every refutable
 node). The cleanup plan and its independent replay test one `VariantCase`
 decision per alternative, all selecting the arm's single entry block; the

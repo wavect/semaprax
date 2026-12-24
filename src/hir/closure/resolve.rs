@@ -64,10 +64,7 @@ impl Resolver<'_, '_> {
         }
         let source_function = parent
             .monomorphic_declaration()
-            .and_then(|id| {
-                self.source_functions()
-                    .find(|f| f.payload().stable_id == id.as_str())
-            })
+            .and_then(|id| self.source_functions_with_id(id.as_str()).next())
             .ok_or_else(|| hir_error("nested closures are not admitted"))?;
         if !source_function.payload().type_parameters.is_empty()
             && !crate::source_verify::generic_collection_profile(source_function.payload())
@@ -230,19 +227,35 @@ impl Resolver<'_, '_> {
         span: crate::ast::Span,
     ) -> Result<ResolvedType, Diagnostic> {
         if let Type::Named { name, arguments } = ty {
+            // `byte_get` and `str_byte_at` own this instance, so a binding may
+            // name it. Constructors and signatures keep refusing it.
+            if arguments.as_slice() == [Type::U8] {
+                if let Some(declaration) = self
+                    .declarations
+                    .type_id(name)
+                    .filter(|id| id.as_str() == crate::prelude::OPTION_ID)
+                {
+                    return Ok(ResolvedType::Nominal {
+                        declaration: declaration.clone(),
+                        arguments: vec![ResolvedType::U8],
+                    });
+                }
+            }
             if arguments.is_empty() {
                 for binding in bindings.values() {
                     let ResolvedType::TypeParameter { owner, .. } = &binding.ty else {
                         continue;
                     };
-                    if let Some(function) = self.source_functions().find(|function| {
-                        function.payload().stable_id == owner.as_str()
-                            && function
-                                .payload()
-                                .type_parameters
-                                .iter()
-                                .any(|parameter| parameter.name == *name)
-                    }) {
+                    if let Some(function) =
+                        self.source_functions_with_id(owner.as_str())
+                            .find(|function| {
+                                function
+                                    .payload()
+                                    .type_parameters
+                                    .iter()
+                                    .any(|parameter| parameter.name == *name)
+                            })
+                    {
                         return self.resolve_function_type_ref(function, ty, span);
                     }
                 }

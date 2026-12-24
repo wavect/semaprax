@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use crate::ast::Program;
+use crate::ast::{Program, TypeDeclarationKind};
 use crate::hir::{ExpressionId, ResolvedProgram};
 
 pub(super) fn contract_labels(
@@ -10,12 +10,23 @@ pub(super) fn contract_labels(
     resolved: &ResolvedProgram,
 ) -> HashMap<ExpressionId, String> {
     let mut labels = HashMap::new();
+    // A class method is an ordinary resolved function declared in its class.
+    let methods = program
+        .types
+        .iter()
+        .filter_map(|declaration| match &declaration.kind {
+            TypeDeclarationKind::Class { methods, .. } => Some(methods),
+            _ => None,
+        })
+        .flatten();
+    let sources = program
+        .functions
+        .iter()
+        .chain(methods)
+        .map(|function| (function.stable_id.as_str(), function))
+        .collect::<HashMap<_, _>>();
     for function in &resolved.functions {
-        let Some(source) = program
-            .functions
-            .iter()
-            .find(|candidate| candidate.stable_id == function.id.as_str())
-        else {
+        let Some(source) = sources.get(function.id.as_str()) else {
             continue;
         };
         for (expression, source) in function.requires.iter().zip(&source.requires) {

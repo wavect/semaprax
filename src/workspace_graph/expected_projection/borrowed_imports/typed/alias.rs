@@ -204,8 +204,7 @@ pub(in crate::workspace_graph) fn construct_transient<'p>(
             .iter()
             .find(|provider| provider.module == target.module)
             .is_some_and(|provider| {
-                crate::vec_ops::source_wrapper(provider, original).is_some()
-                    || crate::box_ops::source_wrapper(provider, original).is_some()
+                crate::workspace_graph::generic_function_import::carries_body(provider, original)
             });
         owner.reserve(
             2 * std::mem::size_of::<bool>()
@@ -281,7 +280,7 @@ pub(in crate::workspace_graph) fn construct_transient<'p>(
                     + size_of::<&Vec<crate::ast::Param>>()
                     + 10 * size_of::<bool>()
                     + 2 * size_of::<&Option<crate::ast::YieldsClause>>()
-                    + 2 * size_of::<&Option<Box<crate::ast::SessionProtocolFollowsClause>>>()
+                    + 2 * size_of::<&Option<Box<crate::ast::FunctionAnnex>>>()
                     + original.params.len()
                         * (size_of::<Option<&crate::ast::Param>>()
                             + size_of::<&crate::ast::Param>()

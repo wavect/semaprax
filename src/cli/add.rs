@@ -1,23 +1,30 @@
-//! `semaprax add <dir>|semaprax.toml <package> <range>`: append one
+//! `semaprax add <dir>|semaprax.toml <package> <range> [--external]`: append one
 //! `[dependencies]` row to a Package Manifest v1 table manifest and rewrite it
 //! canonically. The manifest is parsed, extended, re-rendered, and re-parsed
 //! before one write; a rejected name, range, layout, or duplicate leaves the
-//! file untouched. Nothing is fetched, resolved, or contacted.
+//! file untouched. A row `check` could not resolve is rejected too, unless
+//! `--external` declares an ordinary package. Nothing is fetched, resolved, or
+//! contacted.
 
 use std::path::PathBuf;
 
 use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{ProjectManifest, MAX_MANIFEST_BYTES};
 
-const USAGE: &str = "add requires exactly <dir>|semaprax.toml <package> <range>";
+const USAGE: &str = "add requires exactly <dir>|semaprax.toml <package> <range> [--external]";
 
 pub(crate) struct AddOptions {
     pub(crate) manifest: PathBuf,
     pub(crate) package: String,
     pub(crate) range: String,
+    pub(crate) external: bool,
 }
 
 pub(crate) fn parse(args: &[String]) -> Result<AddOptions, u8> {
+    let (args, external) = match args {
+        [rest @ .., flag] if flag == "--external" => (rest, true),
+        _ => (args, false),
+    };
     match args {
         [manifest, package, range]
             if args
@@ -28,6 +35,7 @@ pub(crate) fn parse(args: &[String]) -> Result<AddOptions, u8> {
                 manifest: super::project::resolve_positional(PathBuf::from(manifest)),
                 package: package.clone(),
                 range: range.clone(),
+                external,
             })
         }
         _ => {
@@ -65,6 +73,9 @@ pub(crate) fn run(options: &AddOptions, report: impl Fn(&[Diagnostic]) -> u8) ->
     let manifest = ProjectManifest::parse(&source).map_err(|errors| report(&errors))?;
     let rewritten = manifest
         .with_dependency(&options.package, &options.range)
+        .map_err(|errors| report(&errors))?;
+    ProjectManifest::parse(&rewritten)
+        .and_then(|added| added.admit_dependency(&options.package, options.external))
         .map_err(|errors| report(&errors))?;
     super::fmt::staged_write::replace_file(path, rewritten.as_bytes()).map_err(|error| {
         report(&[Diagnostic::io(

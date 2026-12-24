@@ -11,8 +11,11 @@ and declaration-only logical JSON schemas do not complete #723.
 
 The new element is either primitive `string` or an explicitly identified,
 monomorphic flat record with one through eight fields, of which one or two are
-direct owned `string`/`Bytes` leaves and the rest are direct Copy scalars. Every
-record field has an explicit identity.
+direct owned `string`/`Bytes` leaves and the rest are direct Copy scalars. The
+record declares its own `@id`. A field may keep its automatic identity, as in
+Copy-record collections; renaming such a field changes its identity (`SPX-S112`).
+Typed sort keys still need explicit field identities, and so does a record that
+a function imported from another module borrows (`SPX-G172`).
 SEMAPRAX source spells the text type `string`; `String` below names the
 owned runtime representation, not source syntax.
 The scalar set is `i64`, `i32`, `u8`, `usize`, `char`, `f32`, `f64`, and `bool`.
@@ -25,8 +28,8 @@ construction. Copy-out duplicates an already checked value exactly.
 
 Write the source type as lowercase `string`. A by-value String parameter is
 written `text: string`; it already transfers ownership, so `text: own string`
-is refused (`SPX-O002`). Give user-declared records and every field explicit
-stable IDs. For example:
+is refused (`SPX-O002`). Give each record an explicit stable ID, and each field
+one when its identity must survive a rename. For example:
 
 ```semaprax
 @id("example.user")
@@ -115,6 +118,12 @@ order, including signed zero and NaN payloads. A sort moves complete owning
 carriers and never clones, drops, calls user comparison code, or obtains effects
 while comparing. The private representation must keep the leaf's exact owner
 identity and current generation. No untyped scalar handle is an owning value.
+
+The interpreter and native C11 insert each row at the place a binary search
+finds, so `n` rows take at most `n * ceil(log2(n))` comparisons, 106,496 for the
+largest vector of 8,192, and move rows only inside the vector. The web host uses
+the stable sort of JavaScript. All three compare by the same total order, and an
+order has only one stable arrangement of a vector, so the result is the same.
 
 Sort is infallible after ordinary argument evaluation and authentication. It
 uses the existing row storage and authority entry; it does not allocate a

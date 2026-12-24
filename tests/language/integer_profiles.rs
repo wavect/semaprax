@@ -164,16 +164,13 @@ else {{ if(value!=INT64_MAX) return 92; const struct spx_normalized_status *stat
             ));
             let web = fixture.root.join("web");
             if internal_strings {
-                // The same owning source contains Bytes and private String
-                // helpers: it belongs to the explicit private HIR route, not
-                // the nominal-free standalone String/public Web profiles.
-                assert_eq!(
-                    wasm::build_web(&selected, &web).unwrap_err().code,
-                    "SPX-W116"
-                );
-                assert!(!web.exists());
+                // Bytes beside text take the aggregate lowering, whose imports
+                // the default Web package supplies.
+                wasm::build_web(&selected, &web).unwrap();
                 let resolved = semaprax::hir::resolve(&selected).unwrap();
                 let bytes = wasm::emit_resolved_module(&resolved).unwrap();
+                assert_eq!(std::fs::read(web.join("app.wasm")).unwrap(), bytes);
+                std::fs::remove_dir_all(&web).unwrap();
                 wasmparser::Validator::new().validate_all(&bytes).unwrap();
                 let path = fixture.write("private-strings.wasm", bytes);
                 let (domain, code, value) = if let Some(value) = observation.strip_prefix("ok|") {
@@ -401,5 +398,250 @@ fn integer_profile_types_and_forged_results_fail_closed() {
     assert!(hir::validate(&forged_remainder).is_err());
 }
 
+fn assert_refusals(cases: &[(&str, &str)]) {
+    for (expression, code) in cases {
+        let source = format!("module test.invalid; @id(\"app.main\") fn main() -> i64 {{ let value = {expression}; 0 }}");
+        let program = parse(&source, "invalid.spx").unwrap();
+        let diagnostics = verify::verify(&program);
+        assert!(
+            diagnostics.iter().any(|d| d.code == *code),
+            "{expression}: {diagnostics:?}"
+        );
+    }
+}
+
+#[test]
+fn numeric_function_calls_bind_their_graph_and_refuse_forged_operands() {
+    for (call, id) in [
+        ("i64_bit_and(4, 4)", "i64_bit_and"),
+        ("i64_bit_or(4, 4)", "i64_bit_or"),
+        ("i64_bit_xor(4, 4)", "i64_bit_xor"),
+        ("i64_bit_not(4)", "i64_bit_not"),
+        ("i64_shl(4, 4)", "i64_shl"),
+        ("i64_shr(4, 4)", "i64_shr"),
+        ("i64_ushr(4, 4)", "i64_ushr"),
+        ("f64_sqrt(4.0)", "f64_sqrt"),
+        ("f64_floor(4.0)", "f64_floor"),
+        ("f64_ceil(4.0)", "f64_ceil"),
+        ("f64_trunc(4.0)", "f64_trunc"),
+        ("f64_abs(4.0)", "f64_abs"),
+        ("i64_min(4, 4)", "i64_min"),
+        ("i64_max(4, 4)", "i64_max"),
+        ("i64_abs(4)", "i64_abs"),
+    ] {
+        let program = checked_program(&format!(
+            "module test.forged; @id(\"app.main\") fn main() -> i64 {{ let value = {call}; 0 }}"
+        ));
+        let graph = graph::to_json(&program).unwrap();
+        graph::verify_json(&program, &graph).unwrap();
+        assert!(graph.contains(&format!("\"callee\":\"core.num.{id}\"")));
+        let mut forged = hir::resolve(&program).unwrap();
+        let function = forged
+            .functions
+            .iter_mut()
+            .find(|function| function.id.as_str() == "app.main")
+            .unwrap();
+        let hir::ResolvedExprKind::Block { statements, .. } = &mut function.body.kind else {
+            panic!("block expected")
+        };
+        let hir::ResolvedStatement::Let { value, .. } = &mut statements[0] else {
+            panic!("let expected")
+        };
+        let hir::ResolvedExprKind::Call { args, .. } = &mut value.kind else {
+            panic!("numeric call expected")
+        };
+        args[0].ty = hir::ResolvedType::U8;
+        assert!(hir::validate(&forged).is_err(), "{call}");
+    }
+}
+
+#[path = "integer_profiles/bit_operators.rs"]
+mod bit_operators;
+#[path = "integer_profiles/bitwise.rs"]
+mod bitwise;
+#[path = "integer_profiles/char_codes.rs"]
+mod char_codes;
+#[path = "integer_profiles/float_functions.rs"]
+mod float_functions;
+#[path = "integer_profiles/ordering.rs"]
+mod ordering;
 #[path = "integer_profiles/unicode_scalar.rs"]
 mod unicode_scalar;
+
+/// Every checked operation of every integer type over boundary operands: one
+/// function per type and operation accepts all pairs that have a result, and
+/// each selected failing pair has its own function. Expected values come from `i128`.
+fn checked_operations() -> (String, Vec<(String, String)>) {
+    const MIN: i128 = i64::MIN as i128;
+    const MAX: i128 = i64::MAX as i128;
+    // Products around 2^32 cross the bound of the 64-bit fast path.
+    const WIDE: i128 = 3_037_000_500;
+    let types: [(&str, &str, i128, i128, &[i128]); 4] = [
+        (
+            "i64",
+            "",
+            MIN,
+            MAX,
+            &[
+                MIN,
+                MIN + 1,
+                -WIDE,
+                -(1 << 31),
+                -2,
+                -1,
+                0,
+                1,
+                2,
+                1 << 31,
+                WIDE,
+                MAX - 1,
+                MAX,
+            ],
+        ),
+        (
+            "i32",
+            "i32",
+            i32::MIN as i128,
+            i32::MAX as i128,
+            &[
+                i32::MIN as i128,
+                -46341,
+                -1,
+                0,
+                1,
+                2,
+                46341,
+                i32::MAX as i128,
+            ],
+        ),
+        ("u8", "u8", 0, 255, &[0, 1, 2, 15, 16, 17, 255]),
+        (
+            "usize",
+            "usize",
+            0,
+            u64::MAX as i128,
+            &[0, 1, 2, (1 << 32) - 1, 1 << 32, u64::MAX as i128],
+        ),
+    ];
+    let mut functions = String::new();
+    let mut cases = Vec::new();
+    for (ty, suffix, low, high, values) in types {
+        for (name, op) in [
+            ("add", "+"),
+            ("sub", "-"),
+            ("mul", "*"),
+            ("div", "/"),
+            ("rem", "%"),
+            ("neg", "-"),
+        ] {
+            let unary = name == "neg";
+            if unary && low == 0 {
+                continue;
+            }
+            let callee = format!("{name}_{ty}");
+            functions.push_str(&if unary {
+                format!("@id(\"op.{callee}\") fn {callee}(a: {ty}) -> {ty} {{ -a }}\n")
+            } else {
+                format!(
+                    "@id(\"op.{callee}\") fn {callee}(a: {ty}, b: {ty}) -> {ty} {{ a {op} b }}\n"
+                )
+            });
+            let mut accepted = String::new();
+            let mut failed = 0;
+            for &a in values {
+                for &b in if unary { &values[..1] } else { values } {
+                    let (value, code) = match name {
+                        "add" => (Some(a + b), 1),
+                        "sub" => (Some(a - b), 2),
+                        "mul" => (Some(a * b), 3),
+                        "div" => (a.checked_div(b), if b == 0 { 4 } else { 5 }),
+                        // The remainder fails where the quotient has no result.
+                        "rem" if b == -1 && a == low => (None, 7),
+                        "rem" => (a.checked_rem(b), 6),
+                        _ => (Some(-a), 8),
+                    };
+                    let call = if unary {
+                        format!("{callee}({a}{suffix})")
+                    } else {
+                        format!("{callee}({a}{suffix}, {b}{suffix})")
+                    };
+                    if let Some(value) = value.filter(|value| (low..=high).contains(value)) {
+                        accepted.push_str(&format!(
+                            "    wrong = wrong + if {call} == {value}{suffix} {{ 0 }} else {{ 1 }};\n"
+                        ));
+                    } else if failed < 3 || a == b {
+                        functions.push_str(&format!(
+                            "@id(\"case.{callee}_{failed}\") fn case_{callee}_{failed}() -> i64 {{ let invalid = {call}; 1 }}\n"
+                        ));
+                        cases.push((
+                            format!("case.{callee}_{failed}"),
+                            format!("semaprax.arithmetic.v1|{code}"),
+                        ));
+                        failed += 1;
+                    }
+                }
+            }
+            assert!(failed > 0, "{callee}");
+            functions.push_str(&format!(
+                "@id(\"case.{callee}\") fn case_{callee}() -> i64 {{\n    let mut wrong = 0;\n{accepted}    wrong\n}}\n"
+            ));
+            cases.push((format!("case.{callee}"), "ok|0".to_owned()));
+        }
+    }
+    (functions, cases)
+}
+
+#[test]
+fn checked_operations_select_one_result_or_failure_on_every_engine() {
+    let (functions, cases) = checked_operations();
+    let source = format!(
+        "module test.checked_operations;\n{functions}@id(\"app.main\") fn main() -> i64 {{ case_add_i64() }}\n"
+    );
+    let cases = cases
+        .iter()
+        .map(|(id, observation)| (id.as_str(), observation.as_str()))
+        .collect::<Vec<_>>();
+    // A package exports at most 32 functions.
+    for group in cases.chunks(32) {
+        parity_cases(&source, group, true);
+    }
+}
+
+#[test]
+fn accepted_wasm_operations_never_call_the_host() {
+    let (functions, cases) = checked_operations();
+    let accepted = cases
+        .iter()
+        .filter(|(_, observation)| observation == "ok|0")
+        .map(|(id, _)| format!("case_{}()", id.strip_prefix("case.").unwrap()))
+        .collect::<Vec<_>>()
+        .join(" + ");
+    let program = checked_program(&format!(
+        "module test.checked_operations;\n{functions}@id(\"app.main\") fn main() -> i64 {{ {accepted} }}\n"
+    ));
+    let bytes = wasm::emit_module(&program).unwrap();
+    wasmparser::Validator::new().validate_all(&bytes).unwrap();
+    let mut fixture = Fixture::new("");
+    let module = fixture.write("case.wasm", bytes);
+    let runner = fixture.write(
+        "case.mjs",
+        r#"import { readFile } from 'node:fs/promises';
+const module = await WebAssembly.compile(await readFile(process.argv[2]));
+const env = Object.fromEntries(WebAssembly.Module.imports(module).map(({ name }) =>
+  [name, () => { throw Error(`host call ${name}`); }]));
+process.stdout.write(String((await WebAssembly.instantiate(module, { env })).exports.semaprax_main()));
+"#,
+    );
+    let output = Command::new("node")
+        .arg(runner)
+        .arg(module)
+        .output()
+        .expect("Node required for integer profile");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(output.stdout, b"0");
+    fixture.cleanup();
+}

@@ -1,0 +1,17 @@
+@id("v018.binary_search")
+fn binary_search(values: borrow Vec<int>, target: int) -> int
+    ensures result >= -1
+{
+    let mut low = 0usize;
+    let mut high = values.len();
+    while low < high {
+        let mid = low + (high - low) / 2usize;
+        if values[mid] < target { low = mid + 1usize; } else { high = mid; }
+    }
+    if low < values.len() && values[low] == target { low as int } else { -1 }
+}
+
+fn main() -> int {
+    let values = [1, 3, 5, 7, 9];
+    binary_search(values, 5)
+}

@@ -50,6 +50,32 @@ pub(super) fn hint_unlisted_module(
         .collect()
 }
 
+/// A source without its header is parsed under its file name, so the graph only
+/// says that it is not canonical. Name the missing line instead of `fmt`.
+fn hint_missing_header(errors: Vec<Diagnostic>, root: &Path) -> Vec<Diagnostic> {
+    errors
+        .into_iter()
+        .map(|diagnostic| {
+            let missing = (diagnostic.code == "SPX-G170")
+                .then(|| {
+                    let path = diagnostic
+                        .message
+                        .strip_prefix("workspace semantic source `")?
+                        .strip_suffix("` is not canonical")?;
+                    crate::missing_module_header(&read_bounded(&root.join(path))?, path)
+                })
+                .flatten();
+            match missing {
+                Some(_) => diagnostic.with_help(
+                    "a project source starts with `module dotted.name;`, the name under \
+                     which `semaprax.toml` and other modules know it",
+                ),
+                None => diagnostic,
+            }
+        })
+        .collect()
+}
+
 fn unresolved_use_help(
     diagnostic: &Diagnostic,
     root: &Path,
@@ -225,8 +251,8 @@ pub(super) fn hint_importable_function(
     root: &Path,
     declared_sources: &[String],
 ) -> Vec<Diagnostic> {
-    let mut declarations: Option<Vec<(String, String, String)>> = None;
-    errors
+    let mut declarations: Option<Vec<Declared>> = None;
+    hint_missing_header(errors, root)
         .into_iter()
         .map(|diagnostic| {
             let Some(name) = unknown_function_name(&diagnostic) else {
@@ -239,14 +265,15 @@ pub(super) fn hint_importable_function(
                 .as_deref()
                 .and_then(|path| read_bounded(&root.join(path)))
                 .and_then(|source| declared_module(&source).map(str::to_owned));
-            let mut matches = declarations.iter().filter(|(module, function, _)| {
+            let mut matches = declarations.iter().filter(|(module, function, _, _)| {
                 function == name && Some(module) != importer.as_ref()
             });
             match (matches.next(), matches.next()) {
-                (Some((module, _, id)), None) => {
+                (Some((module, _, id, signature)), None) => {
                     let help = format!(
                         "`{name}` is declared in module `{module}`; import it directly after the \
-                         `module` line: `use function @id(\"{id}\") from {module} as {name};`"
+                         `module` line: `use function @id(\"{id}\") from {module} as {name};`\n    \
+                         function {signature}"
                     );
                     diagnostic.with_help(help)
                 }
@@ -255,7 +282,7 @@ pub(super) fn hint_importable_function(
                 (Some(first), Some(second)) if !crate::source_verify::has_unique_library_function(name) => {
                     let mut owners = BTreeSet::new();
                     let mut total = 0;
-                    for (module, _, id) in [first, second].into_iter().chain(matches) {
+                    for (module, _, id, _) in [first, second].into_iter().chain(matches) {
                         total += 1;
                         if module.len() + id.len() <= 160 {
                             owners.insert((module, id));
@@ -270,10 +297,51 @@ pub(super) fn hint_importable_function(
                     }
                     diagnostic.with_help(help)
                 }
+                (None, _) => near_project_function(diagnostic, declarations, importer.as_ref()),
                 _ => diagnostic,
             }
         })
         .collect()
+}
+
+/// `(module, function name, stable id, signature)` of one project function.
+type Declared = (String, String, String, String);
+
+/// No module declares the unknown name and the verifier found nothing near
+/// it in the importing module or the standard library: suggest the one
+/// project function whose name ranks nearest, with its import and signature.
+fn near_project_function(
+    diagnostic: Diagnostic,
+    declarations: &[Declared],
+    importer: Option<&String>,
+) -> Diagnostic {
+    let generic = diagnostic
+        .help
+        .as_deref()
+        .is_some_and(|help| help.starts_with("declare `"));
+    let Some(name) = unknown_function_name(&diagnostic).filter(|_| generic) else {
+        return diagnostic;
+    };
+    let others = || {
+        declarations
+            .iter()
+            .filter(|(module, _, _, _)| Some(module) != importer)
+    };
+    let crate::name_suggestions::Nearest::Unique(candidate) =
+        crate::name_suggestions::nearest(name, others().map(|(_, function, _, _)| function))
+    else {
+        return diagnostic;
+    };
+    let Some((module, _, id, signature)) =
+        others().find(|(_, function, _, _)| *function == candidate)
+    else {
+        return diagnostic;
+    };
+    let help = format!(
+        "did you mean `{candidate}` in module `{module}`? Import it directly after the `module` \
+         line: `use function @id(\"{id}\") from {module} as {candidate};`\n    function {signature}"
+    );
+    diagnostic.with_help(help)
 }
 
 fn unknown_function_name(diagnostic: &Diagnostic) -> Option<&str> {
@@ -287,9 +355,9 @@ fn unknown_function_name(diagnostic: &Diagnostic) -> Option<&str> {
     Some(name)
 }
 
-/// `(module, function name, stable id)` for every explicitly identified
+/// One [`Declared`] row for every explicitly identified
 /// function in the listed sources, bounded like the unlisted-module scan.
-fn declared_functions(root: &Path, declared_sources: &[String]) -> Vec<(String, String, String)> {
+fn declared_functions(root: &Path, declared_sources: &[String]) -> Vec<Declared> {
     declared_sources
         .iter()
         .take(MAX_SCANNED_FILES)
@@ -307,6 +375,7 @@ fn declared_functions(root: &Path, declared_sources: &[String]) -> Vec<(String, 
                         program.module.clone(),
                         function.name.clone(),
                         function.stable_id.clone(),
+                        crate::typed_holes::signature(function),
                     )
                 })
                 .collect::<Vec<_>>()

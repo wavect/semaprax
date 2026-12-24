@@ -11,6 +11,9 @@ Native: `semaprax build <file> --target native -o <path>`.
 The `fused-construction-v1` opt-in requires `--managed-bytes N`.
 Web source profiles: `internal-strings-v1` or `text-toolkit-v1`.
 
+Count: `for i in 0..n { total += i; }`. Declared `Option`/`Result` types admit
+`Some(x)`, `None`, `Ok(v)`, `Err(e)`.
+
 ## Project
 
 Starters: `semaprax help new`; create: `semaprax new <directory>

@@ -196,8 +196,8 @@ fn resolve_element(
 ) -> Result<ResolvedType, Diagnostic> {
     if let FunctionExecutionId::Monomorphic(owner) = function {
         if let Some(candidate) = resolver
-            .source_functions()
-            .find(|candidate| candidate.payload().stable_id == owner.as_str())
+            .source_functions_with_id(owner.as_str())
+            .next()
             .filter(|candidate| {
                 crate::box_ops::source_wrapper_ref(resolver.program, candidate) == Some(op)
                     || crate::source_verify::generic_collection_profile(candidate.payload())
@@ -206,7 +206,7 @@ fn resolve_element(
             return resolver.resolve_function_type_ref(candidate, ty, span);
         }
     }
-    resolver.resolve_type(ty, span)
+    resolver.resolve_call_type_argument(function, ty, span)
 }
 
 #[allow(clippy::too_many_arguments)]

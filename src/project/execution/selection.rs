@@ -1,17 +1,46 @@
 //! Inert discovery and exact named-case execution on one retained revision.
-//! Neither mode invokes the suite entry as an independent test.
+//! Neither mode invokes the suite entry as an independent test. A law of the
+//! Project (`docs/FILE-LAWS-V1.md`) is a case with its own stable identity.
 use super::{
     cases, guard_error, report, ProjectExecutionOptions, ProjectRevision, ProjectTestCase,
 };
 use crate::bounded_output::{budgeted_format, with_limit};
 use crate::diagnostic::{quote_json, Diagnostic};
 use crate::project::{source_command, MAX_STABLE_ID_BYTES};
+use crate::properties::LawSample;
 use std::collections::BTreeSet;
 
 const DOMAIN: &[u8] = b"semaprax.project-test-selection.payload.v1\0";
 
 fn refusal(text: &str) -> Vec<Diagnostic> {
     vec![Diagnostic::io("SPX-F117", text.to_owned())]
+}
+
+/// The row of one law, with what its samples showed when it ran. No fuel is
+/// reported: samples have the bounds of `semaprax properties`.
+fn law_row(stable_id: &str, name: &str, sample: Option<&LawSample>) -> String {
+    let outcome = match sample.map(|sample| (sample.failure(), sample.held())) {
+        None => String::new(),
+        Some((None, held)) => budgeted_format(format_args!(
+            ",\"outcome\":{{\"kind\":\"law_held\",\"held\":{held}}}"
+        )),
+        Some((Some(reason), _)) => budgeted_format(format_args!(
+            ",\"outcome\":{{\"kind\":\"law_failed\",\"reason\":{}}}",
+            quote_json(&reason)
+        )),
+    };
+    budgeted_format(format_args!(
+        "{{\"stable_id\":{},\"name\":{},\"kind\":\"law\"{outcome}}}",
+        quote_json(stable_id),
+        quote_json(name)
+    ))
+}
+
+/// The rows in stable identity order.
+fn joined(mut rows: Vec<(&str, String)>) -> String {
+    rows.sort_by(|left, right| left.0.cmp(right.0));
+    let rows: Vec<_> = rows.into_iter().map(|(_, row)| row).collect();
+    rows.join(",")
 }
 
 impl ProjectRevision {
@@ -43,6 +72,28 @@ impl ProjectRevision {
         if requested.len() != ids.len() {
             return Err(refusal("test selection repeats a stable ID"));
         }
+        self.evaluate_selection(&requested, ids.is_empty(), options)
+    }
+
+    /// Run the cases `affected_test_cases` chose. None is an empty run, not
+    /// discovery, and the explicit selection limit does not apply.
+    pub fn run_affected_test_cases(
+        &self,
+        ids: &[String],
+        options: &ProjectExecutionOptions,
+    ) -> Result<(String, Option<bool>), Vec<Diagnostic>> {
+        ProjectExecutionOptions::new(options.max_bytes, options.max_steps)
+            .map_err(|error| vec![error])?;
+        let requested = ids.iter().map(String::as_str).collect();
+        self.evaluate_selection(&requested, false, options)
+    }
+
+    fn evaluate_selection(
+        &self,
+        requested: &BTreeSet<&str>,
+        list: bool,
+        options: &ProjectExecutionOptions,
+    ) -> Result<(String, Option<bool>), Vec<Diagnostic>> {
         let program = self.test_program();
         let module = self.manifest().test_module();
         if program.module != module {
@@ -51,7 +102,14 @@ impl ProjectRevision {
             )]);
         }
         let available: Vec<_> = cases::case_selection(self, program, module).collect();
-        let executed = if requested.is_empty() {
+        let law_sources = self.law_sources()?;
+        let laws: Vec<_> = law_sources
+            .iter()
+            .flat_map(|source| source.functions.iter().map(move |law| (source, law)))
+            .filter(|(_, law)| law.is_law())
+            .collect();
+        let mut sampled = Vec::new();
+        let executed = if list {
             Vec::new()
         } else {
             // Validate the entire selection before evaluating any case.
@@ -60,13 +118,24 @@ impl ProjectRevision {
                 .copied()
                 .filter(|f| requested.contains(f.id.as_str()))
                 .collect();
-            if selected.len() != requested.len() {
+            let selected_laws = laws
+                .iter()
+                .filter(|(_, law)| requested.contains(law.stable_id.as_str()))
+                .count();
+            if selected.len() + selected_laws != requested.len() {
                 return Err(refusal(
                     "test selection requires exact named case IDs from --list",
                 ));
             }
-            source_command::require_interpreter(self.manifest().project_profile())
-                .map_err(|error| vec![error])?;
+            // A law reads no input, so laws alone need no runner of cases.
+            if selected_laws == 0 || !selected.is_empty() {
+                self.refuse_declared_tests()?;
+                source_command::require_interpreter(self.manifest().project_profile())
+                    .map_err(|error| vec![error])?;
+            }
+            if selected_laws != 0 {
+                sampled = self.sample_laws_of(&law_sources, &|id| requested.contains(id));
+            }
             match cases::run_selected(self, program, selected.into_iter(), options, None)? {
                 cases::CaseRun::Completed(rows) => rows,
                 cases::CaseRun::Cancelled { .. } => {
@@ -76,23 +145,36 @@ impl ProjectRevision {
                 }
             }
         };
-        let list = requested.is_empty();
-        let passed = (!list).then(|| executed.iter().all(ProjectTestCase::passed));
+        let passed = (!list).then(|| {
+            executed.iter().all(ProjectTestCase::passed)
+                && sampled.iter().all(|law| law.failure().is_none())
+        });
         let (output, overflowed) = with_limit(options.max_bytes, || {
             let (rows, skipped) = if list {
                 let rows = available
                     .iter()
                     .map(|f| {
-                        budgeted_format(format_args!(
+                        let row = budgeted_format(format_args!(
                             "{{\"stable_id\":{},\"name\":{}}}",
                             quote_json(f.id.as_str()),
                             quote_json(&f.name)
-                        ))
+                        ));
+                        (f.id.as_str(), row)
                     })
-                    .collect::<Vec<_>>()
-                    .join(",");
+                    .chain(laws.iter().map(|(_, law)| {
+                        let id = law.stable_id.as_str();
+                        (id, law_row(id, &law.name, None))
+                    }))
+                    .collect();
+                let rows = joined(rows);
                 let skipped = cases::skipped_selection(self, program, module)
                     .iter()
+                    // A law named `test_…` is listed above.
+                    .filter(|f| {
+                        !laws
+                            .iter()
+                            .any(|(source, law)| source.module == module && law.name == f.name)
+                    })
                     .map(|f| {
                         budgeted_format(format_args!(
                             "{{\"name\":{},\"reason\":{}}}",
@@ -107,7 +189,18 @@ impl ProjectRevision {
                     budgeted_format(format_args!(",\"skipped\":[{skipped}]")),
                 )
             } else {
-                (report::cases_json(&executed), String::new())
+                let rows = executed
+                    .iter()
+                    .map(|case| {
+                        let row = report::cases_json(std::slice::from_ref(case));
+                        (case.stable_id(), row)
+                    })
+                    .chain(sampled.iter().map(|law| {
+                        let row = law_row(law.stable_id(), law.name(), Some(law));
+                        (law.stable_id(), row)
+                    }))
+                    .collect();
+                (joined(rows), String::new())
             };
             let payload = budgeted_format(format_args!(
                 concat!(
@@ -119,8 +212,8 @@ impl ProjectRevision {
                 quote_json(self.project_revision()),
                 quote_json(module),
                 quote_json(program.entrypoint.as_str()),
-                available.len(),
-                executed.len(),
+                available.len() + laws.len(),
+                executed.len() + sampled.len(),
                 match passed {
                     Some(true) => "true",
                     Some(false) => "false",

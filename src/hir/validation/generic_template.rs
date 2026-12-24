@@ -110,8 +110,9 @@ pub(super) fn body_type_requires_validation(
     template: &ResolvedFunctionTemplate,
     ty: &ResolvedType,
 ) -> bool {
+    // A body may hold any scalar. Signature slots stay with the narrower set.
     ty != &ResolvedType::Never
-        && ty != &ResolvedType::Char
+        && !super::super::generic_collection::scalar(ty)
         && ty != &ResolvedType::Str
         && !(ty == &ResolvedType::Bytes && has_owned_record_composition(program, template))
 }
@@ -465,6 +466,83 @@ pub(super) fn validate_type(
     })
 }
 
+/// Whether the body may use vectors, boxes and iterators of `T`: beside the
+/// carriers of the collection profile, and in a relay of an owned record,
+/// variant or `Result` in which `T` is a scalar.
+fn body_takes_collections(program: &ResolvedProgram, template: &ResolvedFunctionTemplate) -> bool {
+    super::super::generic_collection::profile(template)
+        || super::super::generic_variant::profile(program, template)
+        || template_has_owned_record_slot(program, template)
+        || (super::super::generic_result::profile(template)
+            && super::super::generic_result::copy_success(&template.return_type))
+}
+
+/// The same rule for a value of the body, with a reason that fits one.
+pub(super) fn validate_body_type(
+    program: &ResolvedProgram,
+    template: &ResolvedFunctionTemplate,
+    ty: &ResolvedType,
+) -> Result<(), Diagnostic> {
+    if super::super::generic_collection::slot(ty, &template.id, template.type_parameters.len())
+        && body_takes_collections(program, template)
+    {
+        return Ok(());
+    }
+    validate_type(program, template, ty).map_err(|_| {
+        hir_error(format!(
+            "a value of type `{}` is not available in the body of a generic function with this signature",
+            source_type(program, template, ty)
+        ))
+    })
+}
+
+/// The type as source spells it.
+fn source_type(
+    program: &ResolvedProgram,
+    template: &ResolvedFunctionTemplate,
+    ty: &ResolvedType,
+) -> String {
+    let list = |types: &[ResolvedType]| {
+        types
+            .iter()
+            .map(|ty| source_type(program, template, ty))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    match ty {
+        ResolvedType::Bytes => "Bytes".to_owned(),
+        ResolvedType::SliceU8 => "Slice<u8>".to_owned(),
+        ResolvedType::ArrayU8(length) => format!("[u8; {length}]"),
+        ResolvedType::StringMap => "Map<string, i64>".to_owned(),
+        ResolvedType::Function { parameters, result } => format!(
+            "fn({}) -> {}",
+            list(parameters),
+            source_type(program, template, result)
+        ),
+        ResolvedType::TypeParameter { owner, index } if *owner == template.id => template
+            .type_parameters
+            .iter()
+            .find(|parameter| parameter.index == *index)
+            .map_or_else(|| ty.identity_key(), |parameter| parameter.name.clone()),
+        ResolvedType::Nominal {
+            declaration,
+            arguments,
+        } => {
+            let name = program
+                .declarations
+                .declaration(declaration)
+                .map_or(declaration.as_str(), |item| item.name.as_str());
+            if arguments.is_empty() {
+                name.to_owned()
+            } else {
+                format!("{name}<{}>", list(arguments))
+            }
+        }
+        // The key of every other type is its spelling.
+        _ => ty.identity_key(),
+    }
+}
+
 pub(super) fn is_vec_wrapper_call(
     program: &ResolvedProgram,
     template: &ResolvedFunctionTemplate,
@@ -473,7 +551,7 @@ pub(super) fn is_vec_wrapper_call(
     instance: &Option<FunctionInstanceId>,
 ) -> bool {
     instance.is_none()
-        && (super::super::generic_collection::profile(template)
+        && (body_takes_collections(program, template)
             && (crate::vec_ops::by_id(callee.as_str()).is_some()
                 || crate::box_ops::by_id(callee.as_str()).is_some()
                 || crate::iterator_ops::by_id(callee.as_str()).is_some())
@@ -612,7 +690,11 @@ pub(super) fn proof_signature(
             Ok(ResolvedParam {
                 id: parameter.id.clone(),
                 name: parameter.name.clone(),
-                ownership: parameter.ownership,
+                ownership: super::super::generic_plain::ownership(
+                    parameter.ownership,
+                    &parameter.ty,
+                    arguments,
+                ),
                 ty: substitute_type(&parameter.ty, &template.id, arguments)?,
                 span: parameter.span,
             })
@@ -638,7 +720,9 @@ pub(super) fn substitutions(
         super::super::generic_result::substitutions(&template.return_type)
     } else if transparent_owned_wrapper {
         vec_wrapper_substitutions()
-    } else if template_has_owned_record_slot(program, template) {
+    } else if super::super::generic_plain::profile(template)
+        || template_has_owned_record_slot(program, template)
+    {
         resolved_owned_record_substitutions(template.type_parameters.len())
     } else {
         resolved_scalar_substitutions(template.type_parameters.len())
@@ -841,11 +925,6 @@ impl HirValidator<'_> {
         values: &mut generic_template::values::Values<'value>,
         path: &str,
     ) -> Result<(), Diagnostic> {
-        if !super::super::generic_collection::profile(template) {
-            return Err(hir_error(
-                "generic mutation requires the bounded collection profile",
-            ));
-        }
         match statement {
             ResolvedStatement::Assign {
                 binding,
@@ -853,14 +932,24 @@ impl HirValidator<'_> {
                 value,
                 ..
             } => {
-                if field.is_some()
-                    || !template_mutable_binding(template, binding)
-                    || values.get(&binding.id) != Some(&binding.ty)
-                    || binding.ty != value.ty
+                if field.is_some() {
+                    return Err(hir_error(
+                        "a field of a record cannot be assigned inside a generic function",
+                    ));
+                }
+                if !template_mutable_binding(template, binding) {
+                    return Err(hir_error(
+                        "generic assignment target is not its mutable declaration",
+                    ));
+                }
+                if values.get(&binding.id) != Some(&binding.ty) {
+                    return Err(hir_error("generic assignment target is out of scope"));
+                }
+                if binding.ty != value.ty
                     || binding.ownership != template_ownership(self.program, template, &binding.ty)
                 {
                     return Err(hir_error(
-                        "generic collection assignment has invalid target or type",
+                        "generic assignment value differs from its target in type or ownership",
                     ));
                 }
                 self.validate_template_expr(
@@ -884,7 +973,7 @@ impl HirValidator<'_> {
                     )
                 {
                     return Err(hir_error(
-                        "generic collection loop requires bool condition and block body",
+                        "generic loop requires bool condition and block body",
                     ));
                 }
                 self.validate_template_expr(
@@ -904,6 +993,68 @@ impl HirValidator<'_> {
             }
             _ => Err(hir_error("expected generic collection mutation")),
         }
+    }
+}
+
+impl HirValidator<'_> {
+    pub(super) fn validate_template_statement<'value>(
+        &mut self,
+        template: &'value ResolvedFunctionTemplate,
+        execution: &FunctionExecutionId,
+        statement: &'value ResolvedStatement,
+        block_values: &mut generic_template::values::Values<'value>,
+        path: &str,
+        allow_aggregate_root: bool,
+    ) -> Result<(), Diagnostic> {
+        match statement {
+            ResolvedStatement::Let { binding, value, .. } => {
+                self.validate_template_expr_with_context(
+                    template,
+                    execution,
+                    value,
+                    block_values,
+                    &format!("{path}.value"),
+                    (false, allow_aggregate_root),
+                )?;
+                if !binding.id.matches_local(execution, path)
+                    || binding.ownership != template_ownership(self.program, template, &binding.ty)
+                    || binding.ty != value.ty
+                {
+                    return Err(hir_error("generic template binding is not canonical"));
+                }
+                // Scalars and the rooted `str` view are admitted body
+                // types but never signature slots, exactly as in
+                // the expression check above.
+                if !super::super::generic_collection::scalar(&binding.ty)
+                    && binding.ty != ResolvedType::Str
+                {
+                    validate_body_type(self.program, template, &binding.ty)?;
+                }
+                self.insert_value(&binding.id)?;
+                block_values.insert(binding.id.clone(), &binding.ty)?;
+            }
+            ResolvedStatement::CopyDiscard { .. } => {
+                return Err(hir_error(
+                    "generic templates do not admit lexical discard statements",
+                ));
+            }
+            ResolvedStatement::Assign { .. } => {
+                self.validate_template_mutation(template, execution, statement, block_values, path)?
+            }
+            ResolvedStatement::Unsafe { body, .. } => {
+                self.validate_template_expr(
+                    template,
+                    execution,
+                    body,
+                    block_values,
+                    &format!("{path}.body"),
+                )?;
+            }
+            ResolvedStatement::While { .. } | ResolvedStatement::LexicalWhile { .. } => {
+                self.validate_template_mutation(template, execution, statement, block_values, path)?
+            }
+        }
+        Ok(())
     }
 }
 

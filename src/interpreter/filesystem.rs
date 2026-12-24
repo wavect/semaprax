@@ -1,5 +1,6 @@
 //! Invocation-scoped filesystem authority and checked owned-byte publication.
 pub(crate) mod command;
+use super::effect_trace::{self, EffectOperand};
 use super::{Environment, Evaluator, Flow, OwnedBytesValue, Value};
 use crate::conformance::{NormalizedStatus, Retryability, StatusClass};
 use crate::filesystem_ops as ops;
@@ -55,6 +56,27 @@ fn prefix(bytes: &[u8], length: u64) -> Result<&[u8], Flow> {
         .get(..count)
         .ok_or_else(|| failure(FileFailure::CapacityExceeded))
 }
+/// Note the call with its path, then the limit of a read or the bytes of a
+/// write. A length beyond its slice, which the operation refuses, notes none.
+fn note_call(operation: Op, values: &[Value]) {
+    effect_trace::note(ops::name(operation), || {
+        let bytes = |bytes: &[u8], length: u64| {
+            EffectOperand::Bytes(prefix(bytes, length).unwrap_or_default().to_vec())
+        };
+        let [Value::BorrowedSlice(path), Value::Usize(length), rest @ ..] = values else {
+            return Vec::new();
+        };
+        let mut operands = vec![bytes(path.bytes(), *length)];
+        match rest {
+            [Value::Usize(max)] => operands.push(EffectOperand::Number(*max)),
+            [Value::BorrowedSlice(data), Value::Usize(length)] => {
+                operands.push(bytes(data.bytes(), *length));
+            }
+            _ => {}
+        }
+        operands
+    });
+}
 impl Evaluator<'_> {
     pub(super) fn evaluate_filesystem_operation(
         &mut self,
@@ -69,6 +91,7 @@ impl Evaluator<'_> {
         for argument in &call.args {
             values.push(self.evaluate(argument, environment, depth)?);
         }
+        note_call(call.operation, &values);
         let state = self
             .command_input
             .as_mut()
@@ -202,17 +225,21 @@ impl Evaluator<'_> {
         }
     }
 
-    /// Text Toolkit v1 `file_read_text`: the same reservation, path grammar,
-    /// per-file bound, and provider as `file_read`, with the whole path view
-    /// as its logical extent. Absent authority is `AUTHORITY_DENIED`.
+    /// Text Toolkit v1 `file_read_text`: the same operation count, path grammar,
+    /// and provider as `file_read`, with the whole path view as its logical
+    /// extent. It has its own per-file bound, which with the operation count
+    /// bounds what a run reads, so it reserves no bytes. Absent authority is `AUTHORITY_DENIED`.
     pub(super) fn read_file_text(&mut self, path: &[u8]) -> Result<Vec<u8>, Flow> {
         let max = crate::string_ops::MAX_FILE_TEXT_BYTES;
+        effect_trace::note(crate::string_ops::FILE_READ_TEXT_NAME, || {
+            vec![EffectOperand::Bytes(path.to_vec())]
+        });
         let state = self
             .command_input
             .as_mut()
             .and_then(|input| input.filesystem.as_mut())
             .ok_or_else(|| failure(FileFailure::AuthorityDenied))?;
-        state.reserve(max)?;
+        state.reserve(0)?;
         crate::filesystem_provider::validate_path(path).map_err(failure)?;
         let bytes = state.provider.read(path, max as usize).map_err(failure)?;
         if bytes.len() as u64 > max {

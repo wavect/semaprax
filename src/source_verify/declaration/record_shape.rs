@@ -53,7 +53,7 @@ pub(super) fn diagnostic(
         ),
         NestedOwnedRecordAdmission::OutsideProfile => Some(error(
             program, "SPX-T268", format!(
-                "owned-Bytes record `{}` must be a monomorphic acyclic record tree with only `Bytes` or direct Copy scalar leaves", declaration.name,
+                "owned-Bytes record `{}` must be a monomorphic acyclic record tree whose leaves are `Bytes`, `string`, a collection, a Copy scalar, or an `Option`, `Result` or declared variant of Copy scalars", declaration.name,
             ), declaration.span,
         )),
         NestedOwnedRecordAdmission::LimitExceeded => Some(error(
@@ -169,6 +169,7 @@ pub(in crate::source_verify) fn seed<'p>(
 
 #[cfg(test)]
 mod tests {
+    use super::super::declarations::check_byte_data_declarations;
     use super::super::record_shape_before as before;
     use super::*;
     use std::path::Path;
@@ -188,7 +189,17 @@ mod tests {
             let mut old = Vec::new();
             let mut current = Vec::new();
             before::check_byte_data_declarations(&parsed, &types, &mut old);
-            super::super::declarations::check_byte_data_declarations(&parsed, &types, &mut current);
+            check_byte_data_declarations(&parsed, &types, &mut current);
+            // The profile admits more leaves than the original wording names.
+            for diagnostic in &mut old {
+                diagnostic.message = diagnostic
+                    .message
+                    .replace(
+                        "with only `Bytes` or direct Copy scalar leaves",
+                        "whose leaves are `Bytes`, `string`, a collection, a Copy scalar, or an `Option`, `Result` or declared variant of Copy scalars",
+                    )
+                    .into();
+            }
             assert_eq!(current, old);
         }
     }
@@ -201,7 +212,7 @@ mod tests {
         ).unwrap();
         let types = TypeTable::new(&parsed);
         let mut receipts = Vec::new();
-        before::check_byte_data_declarations(&parsed, &types, &mut receipts);
+        check_byte_data_declarations(&parsed, &types, &mut receipts);
         assert_eq!(receipts.len(), 1);
         assert_eq!(origin_named(&parsed, &types, "Packet", &receipts), Some(0));
         assert_eq!(origin_named(&parsed, &types, "Valid", &receipts), None);
@@ -227,7 +238,7 @@ mod tests {
         let parsed = crate::parse(source, Path::new("storage-recovery.spx")).unwrap();
         let types = TypeTable::new(&parsed);
         let mut diagnostics = Vec::new();
-        before::check_byte_data_declarations(&parsed, &types, &mut diagnostics);
+        check_byte_data_declarations(&parsed, &types, &mut diagnostics);
         assert_eq!(diagnostics.len(), 1);
         assert!(all_storage_refusals_recoverable(
             &parsed,
@@ -262,7 +273,7 @@ mod tests {
         .unwrap();
         let bounded_types = TypeTable::new(&bounded);
         let mut bounded_diagnostics = Vec::new();
-        before::check_byte_data_declarations(&bounded, &bounded_types, &mut bounded_diagnostics);
+        check_byte_data_declarations(&bounded, &bounded_types, &mut bounded_diagnostics);
         assert_eq!(bounded_diagnostics.len(), 1);
         assert!(!all_storage_refusals_recoverable(
             &bounded,
@@ -276,7 +287,7 @@ mod tests {
         .unwrap();
         let mixed_types = TypeTable::new(&mixed);
         let mut mixed_diagnostics = Vec::new();
-        before::check_byte_data_declarations(&mixed, &mixed_types, &mut mixed_diagnostics);
+        check_byte_data_declarations(&mixed, &mixed_types, &mut mixed_diagnostics);
         assert!(mixed_diagnostics.len() > 1);
         assert!(!all_storage_refusals_recoverable(
             &mixed,

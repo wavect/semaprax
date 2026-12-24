@@ -158,6 +158,26 @@ independently.
   field-by-field after validating prefix offsets against both canonical
   layouts; no other backend logic changed.
 
+## In a Project
+
+A Project may declare the base class and the derived class in one module or in
+two. The second module imports the base class:
+
+```text
+use type @id("till.till") from till.till as Till;
+```
+
+A module that imports a derived class imports its base class too; otherwise the
+refusal names the missing `use type` line.
+
+`check`, `run` and `test` accept both forms, and the interpreter, native C11 and
+Core Wasm agree. Only the scalar Project profile links classes across modules.
+See [Workspace Semantic Graph v1](WORKSPACE-SEMANTIC-GRAPH-V1.md#classes-that-extend-a-class)
+for the validators.
+
+The interpreter evaluates upcasts, inherited methods and `super` calls, in a
+Project and in a single file.
+
 ## Evidence
 
 `tests/language/class_inheritance.rs`: canonical round-trip and prefix-sequence
@@ -167,3 +187,6 @@ graph determinism plus pre-feature byte-identity pins; cleanup-plan schema,
 transfer, and finalizer pins; every diagnostic above exercised with its exact
 code. `examples/inheritance.spx` exercises chains, overrides, `super`,
 string-returning methods, and upcast dispatch under the example gates.
+`tests/project/class_inheritance.rs`: the Project forms on all three engines.
+`tests/language/class_inheritance.rs` also compares the interpreter with native
+code for a single file.

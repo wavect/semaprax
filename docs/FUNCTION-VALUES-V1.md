@@ -61,6 +61,10 @@ analysis. Reference and invocation dependencies participate in checked closure
 and cycle analysis; a callback name must never be mistaken for an unrelated
 same-named global direct call.
 
+A dependency cycle is refused (`SPX-H006`) when a function value can enter it or
+one of its members takes, creates or invokes one. Other direct recursion in the
+same program keeps its ordinary run-time bound.
+
 Graph v36 adds callable types, reference identities, indirect operands and
 candidate edges. Earlier graph versions and programs without function values
 retain their previous bytes. Submitted projections must replay against retained

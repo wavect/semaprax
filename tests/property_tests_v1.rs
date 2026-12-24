@@ -219,8 +219,8 @@ fn effectful(value: i64) -> i64
     uses { clock.read }
 { value + 1 }
 
-@id("probe.stringy")
-fn stringy(value: string) -> string { value }
+@id("probe.paired")
+fn paired(value: Pair) -> i64 { value.left }
 
 @id("probe.constructs")
 fn constructs(value: i64) -> i64 {
@@ -258,13 +258,20 @@ fn main() -> i64 { 0 }
     let expected: &[(&str, &str)] = &[
         ("generic", "generic_function"),
         ("effectful", "declared_effects"),
-        // Widening admitted the seven Copy scalars, so the closed
-        // `unsupported_parameter_type` probe uses `string`.
-        ("stringy", "unsupported_parameter_type"),
+        // Every scalar and `string` are generated now, so the closed
+        // `unsupported_parameter_type` probe takes a record.
+        ("paired", "unsupported_parameter_type"),
         ("constructs", "record_construction"),
-        ("maybe", "unsupported_result_type"),
-        ("branching", "variant_construction"),
     ];
+    // A `Result` result and a variant `match` are evaluated by the reference
+    // interpreter since #3013; `property_tests_v1/carriers.rs` covers them.
+    for name in ["maybe", "branching"] {
+        assert_eq!(
+            function_entry(&report, name)["outcome"],
+            "analyzed",
+            "{name}"
+        );
+    }
     for (name, reason) in expected {
         let entry = function_entry(&report, name);
         assert_eq!(entry["outcome"], "deferred", "{name}");
@@ -504,7 +511,8 @@ fn witness_budgets_admission_and_source_binding() {
         }
     }
     assert_eq!(
-        witness_fixture("(x: usize) -> usize ensures result == x { x }", 1)["outcome"],
+        // `usize` is generated now; a list of another element type is not.
+        witness_fixture("(x: borrow Vec<u8>) -> bool ensures result { true }", 1)["outcome"],
         "deferred"
     );
     assert_eq!(
@@ -1135,7 +1143,10 @@ fn guided_runtime_nested_failures_and_vacuity_stay_inconclusive() {
     let path =
         guided_source("(x: i64) -> i64 requires x == 4 && x % 2 == 1 ensures result == x { x }");
     assert_eq!(guided(&path, 1, 4)["filtered"], 1);
+    // `u8` has a domain since #3013; a float has none.
     let path = guided_source("(x: u8) -> u8 ensures result == x { x }");
+    assert_eq!(guided(&path, 1, 4)["mode"], "sample");
+    let path = guided_source("(x: f64) -> f64 ensures result == x { x }");
     assert_eq!(guided(&path, 1, 4)["mode"], "deferred");
 }
 
@@ -1261,5 +1272,11 @@ fn guided_brief_never_substitutes_for_full_verification() {
         .is_empty());
 }
 
+#[path = "property_tests_v1/carriers.rs"]
+mod carriers;
+#[path = "property_tests_v1/laws.rs"]
+mod laws;
+#[path = "property_tests_v1/measures.rs"]
+mod measures;
 #[path = "property_tests_v1/mutations.rs"]
 mod mutations;

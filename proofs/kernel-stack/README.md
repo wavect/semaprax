@@ -93,7 +93,10 @@ example](cases/countdown.spx) and [lazy example](cases/lazy.spx).
 ## Admission and evidence
 
 [Replay](replay.py) invokes `fmt --check`, `graph` and `build --target
-wasm` on one private copy. [Reification](reify.py) resolves graph-v10
+wasm --certify` on one private copy. With `--certify` every `i64` operation is a
+call of its host import. The model does not cover the inline arithmetic of a
+plain build, so the proofs say nothing about that module. A file given with
+`--artifact` must come from a `--certify` build too. [Reification](reify.py) resolves graph-v10
 identities to typed parameters, de Bruijn slots and table ordinals.
 [Artifact validation](artifacts.py) checks the complete envelope and
 type-checks the instruction stream before running the unmodified module
@@ -114,6 +117,64 @@ encoding, derivation height, symbolic nesting and decoded execution.
 Those measures differ from the actual Wasm call-depth counter.
 The runtime depth-limit status
 is outside the arithmetic theorem and fails admission.
+The model lowers every call to a call. The compiler now lowers a
+[direct self tail call](../../docs/SELF-TAIL-CALLS-V1.md) to a loop,
+so replay refuses such a module. The next section covers the source meaning
+of that loop.
+
+## Self tail calls
+
+[SelfTail](SelfTail.lean) models the loop that replaces a direct self tail
+call. `selfTail` states, for every Kernel-0 program, function, argument list
+and finite result, that the loop has the result exactly when the ordinary
+function body has it. The result is a value or the first arithmetic fault.
+`selfTailCall` carries this to a call expression. `assign_simultaneous` proves
+that popping the evaluated arguments into the parameters, last one first, sets
+all parameters at once.
+
+This file is a theorem about the model. It does not read a Wasm or C file, and
+replay still refuses a module with such a call. It covers `i64` and `bool`
+without `requires`, `match` and `return`, and says nothing about depth limits
+or endless loops. The file is not part of the replay receipts. Check it alone:
+
+```sh
+cat proofs/kernel0-lean/Kernel0.lean proofs/wasm-arithmetic/Host.lean \
+  proofs/kernel-stack/Eval.lean proofs/kernel-stack/SelfTail.lean \
+  > "$SCRATCH/SelfTail.lean"
+"$LEAN" -j1 "$SCRATCH/SelfTail.lean"
+```
+
+The last three lines must name no axiom except `propext`, `Quot.sound` and
+`Classical.choice`.
+
+## Inline arithmetic
+
+[Inline](Inline.lean) is a first step towards plain builds. It states the tests
+that the compiler emits around `i64` add, subtract, multiply, divide, remainder
+and negate as functions of 64-bit words. `binary` and `unary` prove for all
+operands that the test holds exactly when the host import fails, with the listed
+code, and that otherwise the inline result is the result of the import.
+
+The Lean instruction model has the instructions that the inline code needs:
+`local.tee` and the `i32` and `i64` operations `eqz`, `le_u`, `and`, `or`,
+`xor`, `add`, `sub`, `mul`, `div_s`, `rem_s` and `shr_u`. The decoder reads and
+types them, the writer and the round-trip theorem cover them, and a division by
+zero or an overflowing quotient is a trap. The constructive lowering still emits
+host calls, and [artifact validation](artifacts.py) still refuses the new
+instructions, so replay admits the same modules as before.
+
+`Inline.lean` does not read a Wasm file or run instructions: that the emitted
+instructions compute these functions is not proved. It is not part of the replay
+receipts. Check it alone:
+
+```sh
+cat proofs/kernel-stack/core/Wire.lean proofs/kernel0-lean/Kernel0.lean \
+  proofs/wasm-arithmetic/Host.lean proofs/kernel-stack/core/Numeric.lean \
+  proofs/kernel-stack/Inline.lean > "$SCRATCH/Inline.lean"
+"$LEAN" -j1 "$SCRATCH/Inline.lean"
+```
+
+## Limits
 
 The unranked simulation assumes a finite derivation. It gives no
 termination guarantee for arbitrary recursive programs, no equivalence

@@ -230,10 +230,7 @@ fn reserve_entry<T>(id: &ExpressionId) -> bool {
 // without reserving expression scratch; presence grants nothing and retains the
 // complete independent body/protocol/element proof below.
 fn has_record_candidate(program: &dyn crate::cleanup::ReplayContext) -> bool {
-    program.declarations().declarations().any(|declaration| {
-        declaration.kind == crate::hir::DeclarationKind::Record
-            && declaration.identity_origin == crate::hir::IdentityOrigin::Explicit
-    })
+    crate::program_scope::has_authored_record(program.declarations())
 }
 
 pub(crate) fn sites<'a>(

@@ -149,7 +149,7 @@ impl VariantLayout {
                 && !compiler_iterator_step
                 && arguments
                     .iter()
-                    .any(|argument| !matches!(argument, ResolvedType::I64 | ResolvedType::Bool)))
+                    .any(|argument| !crate::hir::variant_argument(variant, argument)))
         {
             return Err(layout_error(format!(
                 "variant `{variant}` has invalid concrete arguments"
@@ -228,6 +228,7 @@ impl VariantLayout {
     }
 
     pub(crate) fn validate(&self, program: &ResolvedProgram) -> Result<(), Diagnostic> {
+        let _scope = crate::program_scope::check(program);
         let expected = Self::for_type(program, self.target, &self.instance)?;
         if *self != expected {
             return Err(layout_error(format!(
@@ -441,6 +442,17 @@ fn layout_case(
             // IterStep reserves one canonical eight-byte item-bits slot for
             // every admitted scalar, independent of the scalar's load width.
             (8, 8, VariantFieldValueKind::Copy)
+        } else if compiler_iterator_item && crate::vec_ops::resolved_copy_vec(&concrete_ty) {
+            // One row of a nested vector: the ordinary scalar Vec carrier.
+            (
+                if target == VariantTarget::Native64 {
+                    40
+                } else {
+                    8
+                },
+                8,
+                VariantFieldValueKind::OwnedVec,
+            )
         } else if compiler_iterator_item
             && crate::hir::owned_leaf_collection::runtime_element(
                 &program.declarations,
@@ -512,11 +524,9 @@ fn unique_variant<'a>(
     program: &'a ResolvedProgram,
     variant: &DeclarationId,
 ) -> Result<&'a crate::hir::ResolvedTypeDeclaration, Diagnostic> {
-    let mut matches = program.types.iter().filter(|item| item.id == *variant);
-    let item = matches
-        .next()
+    let (item, repeated) = crate::program_scope::unique_type(program, variant)
         .ok_or_else(|| layout_error(format!("unknown variant `{variant}`")))?;
-    if matches.next().is_some() {
+    if repeated {
         return Err(layout_error(format!(
             "variant `{variant}` has duplicate declarations"
         )));
@@ -601,9 +611,7 @@ fn collect_variant_type(
         };
         pending.extend(arguments.iter().cloned());
         let item = program
-            .types
-            .iter()
-            .find(|item| item.id == *declaration)
+            .type_declaration(declaration)
             .ok_or_else(|| layout_error(format!("unknown concrete type `{declaration}`")))?;
         match &item.kind {
             ResolvedTypeDeclarationKind::Variant { .. } => {

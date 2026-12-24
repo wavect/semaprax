@@ -24,7 +24,8 @@ the standalone internal String v1 selector continue to refuse this shape.
 `wasm::internal_strings::emit_text_toolkit_module` selects 1–32 explicitly
 identified scalar exports. Public parameters/results remain `i64` or `bool`;
 internal checked calls may transport the admitted Copy scalars, String, borrowed
-`str`, Copy variants and records, and independently admitted owned String
+`str`, Copy variants and records, classes whose every field is a Copy scalar with
+their methods and upcasts, and independently admitted owned String
 variants, typed Map/Set and legacy Map values, and bounded owned text records.
 Own/Borrow parameters and aggregate result pointers use the
 same validated internal ABI as aggregate Wasm. Source verification and independent
@@ -41,8 +42,8 @@ before constructing controls, and the runtime authenticates the exact module
 bytes and closed import/export inventory before instantiation.
 
 `instantiate(bytes, {fileReadText: {read(pathBytes, maximum)}})` supplies optional
-read-only authority. The callback receives a copied relative path and a 65536
-byte maximum; it returns `{ok:true, bytes:Uint8Array}` or
+read-only authority. The callback receives a copied relative path and the
+maximum of 1048576 bytes; it returns `{ok:true, bytes:Uint8Array}` or
 `{ok:false, code:1..7}`. It must be synchronous. No ambient filesystem, browser
 storage, working directory, process, or network operation supplies this authority.
 An absent provider selects filesystem `AUTHORITY_DENIED` before validating the
@@ -95,6 +96,76 @@ one or more ASCII digits, rejects overflow and all trailing text, and permits
 with prefix-before-extension ordering. Borrowed-to-owned conversion copies.
 File reads preserve the existing path grammar and operation/reservation/file
 bounds and validate the complete file as UTF-8 before publishing an owner.
+
+## Generic functions
+
+A selected function may call a generic function. Its checked instances, one for
+each used list of type arguments, are lowered like authored functions: the same
+type and expression rules apply to each, and the bounds on functions, nodes,
+stack, owners and cleanup work count each. The other String selectors refuse
+such a call with `SPX-W111`. Exports stay authored functions.
+
+## Program output
+
+A function may write with `stdout_write`, `stderr_write`, `stdout_append`,
+`stderr_append` and [`println`](PRINTLN-V1.md). When a selected function
+declares `process.stdout.write` or `process.stderr.write`, the module gets one
+more import, `output_write(bytes: i64, flags: i32) -> i32`, after the selected
+text operations. The descriptor and the manifest list the effects under
+`capabilities`. The import is the only way out for these bytes; neither the
+module nor the runtime touches a console. Other modules keep their exact bytes.
+
+| Flag | Meaning |
+| --- | --- |
+| 1 | stderr instead of stdout |
+| 2 | `bytes` is a fixed-array view in guest memory instead of a String token |
+
+The runtime copies each write into a buffer of the running call. Both channels
+share 65,536 bytes. A write over the budget gets wire status 72, which is
+`semaprax.command-output.v1` code 1, and the call releases its owners. An append
+takes its exit in the cleanup plan; a plain write has none and uses the exit of a
+refused allocation.
+
+### Limits
+
+A text may hold a whole file, or be longer than the output budget so that the
+write is what fails. The default limits of a module of this profile are
+therefore larger than those of
+[internal-strings-v1](WASM-INTERNAL-STRINGS-V1.md#runtime-bounds-and-publication):
+
+| Option | Default | Outcome cause above it |
+| --- | ---: | --- |
+| `max_string_bytes` | the live limit, at least 65,536 | `value_bytes` |
+| `max_live_bytes` | 16,777,216 (16 MiB) | `live_bytes` |
+| `max_cumulative_bytes` | 67,108,864 (64 MiB) | `cumulative_bytes` |
+
+An embedder lowers a limit when it generates the module. Every value it gives is
+in force, also one that equals a default of another module; a limit it leaves
+out keeps the default above:
+
+```rust
+let options = InternalStringOptions {
+    max_live_bytes: Some(1_048_576),
+    max_cumulative_bytes: Some(4_194_304),
+    ..Default::default()
+};
+let module = emit_text_toolkit_module(&program, &export_ids, options)?;
+```
+
+The descriptor shows the limits in force. A text over one of them ends the call
+with `kind` `capacity` and the cause of the table, before the write. The CLI web
+builder uses the defaults.
+
+A success outcome of such a module is `{kind, value, stdout, stderr}`, with two
+fresh `Uint8Array` values. The runtime adds them after the exported function,
+its contracts and its cleanup succeeded and the arena settled. Every other
+outcome drops the bytes, and the next call starts empty. The host writes stderr
+before stdout; the generated page shows both above the outcome.
+
+`str_as_bytes(text)` written in place is admitted for a live owned String,
+proved by its loan, and for a `str` parameter. The gate is
+`tests/language/printing_web.rs`; its page test uses a stub of the browser
+objects, not a browser.
 
 ## Ownership, budgets, and gates
 

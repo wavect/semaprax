@@ -2,10 +2,10 @@
 //! A surviving alternate is a concrete ambiguity, never a proof of intent.
 use super::*;
 
-fn alternatives(actual: Value, env: &Environment) -> Vec<Value> {
+fn alternatives(actual: &Value, env: &Environment) -> Vec<Value> {
     let n = match actual {
-        Value::Bool(v) => return vec![Value::Bool(!v)],
-        Value::Int(n) => n,
+        Value::Bool(v) => return vec![Value::Bool(!*v)],
+        Value::Int(n) => *n,
         _ => unreachable!("result type admitted before guided search"),
     };
     let mut values = Vec::new();
@@ -56,7 +56,7 @@ impl Audit {
         if f.ensures.is_empty() || self.probe_limit {
             return;
         }
-        for alternate in alternatives(actual, env) {
+        for alternate in alternatives(&actual, env) {
             if self.attempted == cap {
                 self.probe_limit = true;
                 break;
@@ -65,11 +65,11 @@ impl Audit {
             a.nested_failure = None;
             let witness = || {
                 json!({
-                    "case_index":case_index, "arguments":tuple(env,actual)["arguments"],
+                    "case_index":case_index, "arguments":tuple(env,&actual)["arguments"],
                     "actual":actual.render(),"alternate":alternate.render()
                 })
             };
-            let reason = match a.postconditions(f, env.clone(), alternate) {
+            let reason = match a.postconditions(f, env.clone(), alternate.clone()) {
                 Ok(_) => {
                     self.survived += 1;
                     self.first_survivor.get_or_insert_with(witness);
@@ -80,16 +80,16 @@ impl Audit {
                     *self.by_clause.entry(i).or_default() += 1;
                     continue;
                 }
-                Err(Case::Runtime(r)) => r.text(),
-                Err(Case::Unsupported(r)) => r,
-                Err(Case::Exhausted) => "step_budget",
+                Err(Case::Runtime(r)) => r.text().to_owned(),
+                Err(Case::Unsupported(r)) => r.to_owned(),
+                Err(Case::Exhausted) => "step_budget".to_owned(),
                 Err(Case::Passed | Case::Filtered) => unreachable!("only postconditions run"),
             };
             self.inconclusive += 1;
             self.first_inconclusive.get_or_insert_with(|| {
                 let mut detail = witness();
                 detail["reason"] = json!(reason);
-                if let Some((id, i)) = a.nested_failure {
+                if let Some((id, i)) = &a.nested_failure {
                     detail["callee_id"] = json!(id);
                     detail["ensures_index"] = json!(i);
                 }

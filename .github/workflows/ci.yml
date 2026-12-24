@@ -34,6 +34,10 @@ env:
   NPM_CONFIG_FETCH_RETRIES: "5"
   NPM_CONFIG_FETCH_RETRY_MINTIMEOUT: "10000"
 
+# Throttle requests to the shared hosted Apple Silicon pool per run. Each
+# mac-* group admits one job. Keep queue: max on every participant or GitHub
+# will replace pending checks. Linux and Windows get unique groups per leg.
+# See docs/CI-REQUIRED-CHECKS-V1.md for the distribution and retry policy.
 jobs:
   agent-proposal-clients:
     name: AGENT-06 lifecycle and clients (${{ matrix.os }}, ${{ matrix.part }})
@@ -46,6 +50,9 @@ jobs:
         # two halves were one job that reached the six-hour ceiling.
         part: [lifecycle, revisions]
     runs-on: ${{ matrix.os }}
+    concurrency:
+      group: ci-${{ github.run_id }}-${{ startsWith(matrix.os, 'macos-') && 'mac-5' || format('agent-proposal-clients-{0}', strategy.job-index) }}
+      queue: max
     timeout-minutes: 360
     env:
       CARGO_PROFILE_DEV_DEBUG: "0"
@@ -285,6 +292,9 @@ jobs:
   public-generic-ownership-milestone:
     name: Public generic ownership milestone (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    concurrency:
+      group: ci-${{ github.run_id }}-${{ startsWith(matrix.os, 'macos-') && 'mac-2' || format('public-generic-ownership-milestone-{0}', strategy.job-index) }}
+      queue: max
     timeout-minutes: 240
     strategy:
       fail-fast: false
@@ -786,6 +796,7 @@ jobs:
           python3 scripts/test-release-reconcile-install-claims.py
           python3 scripts/test-channel-manifests.py
           python3 scripts/test-release-surfaces.py
+          python3 scripts/test_ci_runner_retry.py
           python3 -m unittest discover -s scripts -p test_refresh_source_custody.py -v
           python3 -m unittest discover -s scripts -p test_ci_configure_apt.py -v
 
@@ -1176,6 +1187,9 @@ jobs:
   project-product-acceptance-v1:
     name: Project Product Acceptance v1 (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    concurrency:
+      group: ci-${{ github.run_id }}-${{ startsWith(matrix.os, 'macos-') && 'mac-2' || format('project-product-acceptance-v1-{0}', strategy.job-index) }}
+      queue: max
     timeout-minutes: 240
     strategy:
       fail-fast: false
@@ -1305,6 +1319,9 @@ jobs:
   project-v1:
     name: Project Manifest v1 (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    concurrency:
+      group: ci-${{ github.run_id }}-${{ startsWith(matrix.os, 'macos-') && 'mac-1' || format('project-v1-{0}', strategy.job-index) }}
+      queue: max
     timeout-minutes: 240
     strategy:
       fail-fast: false
@@ -1338,6 +1355,9 @@ jobs:
   native-rust-owned-data-sdk-v1:
     name: Public Native Rust Owned-Data SDK v1 (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    concurrency:
+      group: ci-${{ github.run_id }}-${{ startsWith(matrix.os, 'macos-') && 'mac-2' || format('native-rust-owned-data-sdk-v1-{0}', strategy.job-index) }}
+      queue: max
     timeout-minutes: 240
     strategy:
       fail-fast: false
@@ -1432,6 +1452,9 @@ jobs:
   native-rust-sdk-v1:
     name: Public Native Rust SDK v1 (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    concurrency:
+      group: ci-${{ github.run_id }}-${{ startsWith(matrix.os, 'macos-') && 'mac-1' || format('native-rust-sdk-v1-{0}', strategy.job-index) }}
+      queue: max
     timeout-minutes: 240
     strategy:
       fail-fast: false
@@ -1566,6 +1589,9 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    concurrency:
+      group: ci-${{ github.run_id }}-${{ startsWith(matrix.os, 'macos-') && 'mac-6' || format('verify-{0}', strategy.job-index) }}
+      queue: max
     steps:
       - name: Allow Windows to check out long evidence paths
         shell: bash
@@ -1906,6 +1932,9 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    concurrency:
+      group: ci-${{ github.run_id }}-${{ startsWith(matrix.os, 'macos-') && 'mac-4' || format('verify-build-{0}', strategy.job-index) }}
+      queue: max
     steps:
       - name: Allow Windows to check out long evidence paths
         shell: bash
@@ -2110,16 +2139,43 @@ jobs:
         os: [ubuntu-latest, macos-latest, windows-latest]
         shard: [unit, unit-heavy, integration-0, integration-1, integration-2, integration-3, integration-4, integration-5]
         include:
+          # Add queue metadata to existing combinations only.
+          - os: macos-latest
+            shard: unit
+            mac_queue: mac-1
+          - os: macos-latest
+            shard: unit-heavy
+            mac_queue: mac-7
+          - os: macos-latest
+            shard: integration-0
+            mac_queue: mac-6
+          - os: macos-latest
+            shard: integration-1
+            mac_queue: mac-5
+          - os: macos-latest
+            shard: integration-2
+            mac_queue: mac-6
+          - os: macos-latest
+            shard: integration-3
+            mac_queue: mac-2
+          - os: macos-latest
+            shard: integration-4
+            mac_queue: mac-6
+          - os: macos-latest
+            shard: integration-5
+            mac_queue: mac-7
           - os: ubuntu-latest
             shard: unit-projection
           - os: macos-latest
             shard: unit-projection
+            mac_queue: mac-7
           - os: windows-latest
             shard: unit-projection
           - os: ubuntu-latest
             shard: unit-live
           - os: macos-latest
             shard: unit-live
+            mac_queue: mac-3
           - os: windows-latest
             shard: unit-live
           # This single audit can take hours. Keep it off the serial unit shard.
@@ -2127,9 +2183,13 @@ jobs:
             shard: unit-history
           - os: macos-latest
             shard: unit-history
+            mac_queue: mac-4
           - os: windows-latest
             shard: unit-history
     runs-on: ${{ matrix.os }}
+    concurrency:
+      group: ci-${{ github.run_id }}-${{ matrix.mac_queue || format('tests-{0}', strategy.job-index) }}
+      queue: max
     steps:
       - name: Allow Windows to check out long evidence paths
         shell: bash
@@ -2379,6 +2439,9 @@ jobs:
         # shards together run every repair case exactly once.
         shard: [0, 1]
     runs-on: ${{ matrix.os }}
+    concurrency:
+      group: ci-${{ github.run_id }}-${{ startsWith(matrix.os, 'macos-') && 'mac-4' || format('unix-source-repair-{0}', strategy.job-index) }}
+      queue: max
     timeout-minutes: 360
     env:
       CARGO_PROFILE_DEV_DEBUG: "0"
@@ -2554,6 +2617,9 @@ jobs:
   desktop-native-product:
     name: Private desktop + native UI product (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    concurrency:
+      group: ci-${{ github.run_id }}-${{ startsWith(matrix.os, 'macos-') && 'mac-1' || format('desktop-native-product-{0}', strategy.job-index) }}
+      queue: max
     timeout-minutes: 240
     strategy:
       fail-fast: false
@@ -2606,6 +2672,9 @@ jobs:
   doctor-macos-confinement:
     name: Doctor macOS Seatbelt confinement and settlement
     runs-on: macos-15
+    concurrency:
+      group: ci-${{ github.run_id }}-mac-4
+      queue: max
     timeout-minutes: 240
     steps:
       # Seatbelt enforcement is a property of a real macOS kernel. Nothing on a
@@ -2641,6 +2710,9 @@ jobs:
   ios-static-cross-check:
     name: Private iOS static loader + host runtime
     runs-on: macos-latest
+    concurrency:
+      group: ci-${{ github.run_id }}-mac-7
+      queue: max
     timeout-minutes: 240
     steps:
       - name: Allow Windows to check out long evidence paths
@@ -2691,6 +2763,9 @@ jobs:
   ios-swift-app-cross-check:
     name: Private Swift/iOS application + XCFramework runtime
     runs-on: macos-26
+    concurrency:
+      group: ci-${{ github.run_id }}-mac-3
+      queue: max
     timeout-minutes: 240
     steps:
       - name: Allow Windows to check out long evidence paths

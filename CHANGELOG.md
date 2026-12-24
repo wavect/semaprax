@@ -1,3 +1,9 @@
+## Hosted macOS CI capacity (2026-12-24)
+
+- Queue the 26 macOS release checks in seven groups per run. Release-tag CI
+  can retry unassigned hosted Mac jobs up to twice while preserving successful
+  checks and the exact-commit release gate.
+
 ## Exponential, logarithm and power for `f64` (2026-12-24)
 
 - `f64_exp`, `f64_ln` and `f64_pow`, also `x.exp()`, `x.ln()` and `x.powf(y)`, are

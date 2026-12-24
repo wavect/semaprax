@@ -791,6 +791,13 @@ succeeded) with zero problems reported. That is the "explicit candidate
 state, no misleading claim" property: it is the *absence* of a doc edit, kept
 that way by never writing the evidence section until the Release is real.
 
+For a hosted macOS queue failure, first check the attempt number and the
+[automatic recovery conditions](CI-REQUIRED-CHECKS-V1.md#macos-capacity-and-release-retries).
+If the retry budget is exhausted and the only failed blockers never acquired
+runners, use **Re-run failed jobs** on the original tag run. This preserves
+successful jobs and runs the aggregate again. Inspect any job that started
+before deciding how to recover.
+
 Recovery:
 
 1. Confirm what actually happened: `gh run list --branch vX.Y.Z` for the

@@ -26,6 +26,35 @@
   with `SPX-E102` before; a file in the explicit form parses as it did. No
   other effect is implied.
 - `SPX-T269` is no longer reported beside an `SPX-E102` of the same function.
+## Exponential, logarithm and power for `f64` (2026-12-24)
+
+- `f64_exp`, `f64_ln` and `f64_pow`, also `x.exp()`, `x.ln()` and `x.powf(y)`, are
+  provided functions with the same bits on every engine and an error below one
+  unit in the last place. See
+  [Numeric Functions](docs/NUMERIC-FUNCTIONS-V1.md#exponential-and-logarithm) (#3025).
+- `string_format("{}", a) + string_format("{}", b)` joins the texts. `+` now knows
+  every compiler-owned function that returns a `string`.
+
+## Owned match results and scope exits in generated code (2026-12-23)
+
+- `string_len(match own row { Row { name, n } => name, })` read a released text in
+  native programs and returned a wrong number without an error; the result is
+  now read from its own place.
+- `f(match own option { Option::Some { value } => value, Option::None {} => "", })`
+  passed an empty text to `f` in WebAssembly, and an assignment trapped; the
+  result now reaches a call argument, a binding, an assignment and a payload.
+- A branch or a match as the value of an `own` record arm ended a native program
+  with a runtime invariant failure; so did a match on a plain `Option` inside a
+  loop whose arm makes a temporary text or map, natively and in WebAssembly.
+- Temporary texts and maps of match arms and guards are released at the end of
+  the arm or guard; in WebAssembly they stayed until the budget was used up.
+- `row with { field: value }` builds as a call argument, and in WebAssembly for a
+  record whose only owner is a map.
+- An arm of a scalar match that returns early beside a `string` value builds
+  natively; it was refused with `SPX-B104`.
+- The interpreter runs a function with an early exit beside a temporary map; it
+  stopped with `SPX-F105`.
+
 ## Help for the map and vector names newcomers guess (2026-12-23)
 
 - `SPX-T203` for `map_get`, `map_keys`, `map_values`, `vec_new`, `vec_reserve`,
@@ -64,6 +93,22 @@
   with `SPX-E102` before; a file in the explicit form parses as it did. No
   other effect is implied.
 - `SPX-T269` is no longer reported beside an `SPX-E102` of the same function.
+
+## The language skill opens with a program that prints (2026-12-24)
+
+- The skill's complete file is now a printing program with
+  `permit { process.stdout.write }`, `uses { process.stdout.write }`, a growing
+  `Vec`, `while`, `for`, `match` and `string_format`, followed by what `run`
+  does with the value of `main`. A fresh agent given only the skill had
+  written 30 programs of which none checked, each for the missing effect lines
+  (#3029).
+- Its first-hour list adds `v.push(x)` on an empty `let mut` list, `usize`
+  indexes, `m.insert`, `m.get_or`, `for (k, n) in m`, `string_from_str` for a
+  `str` where a `string` is needed, `args_len()`, the `if let … { return Ok(n); }`
+  form for a `Result`, and that there is no shadowing. It no longer tells
+  agents to run `semaprax fmt` first.
+- The quick reference's loop example no longer ends its `while` body with a
+  value, and states what `run` does with the value of `main`.
 
 ## `fmt` of a Project prints the text a Project admits (2026-12-23)
 
@@ -128,6 +173,30 @@
   a `decreases` measure, where the fixed changes around a cycle add up to zero
   or more. The finding names the cycle and the call that does not lower the
   measure (#3023).
+
+## `fmt` keeps format fields (2026-12-24)
+
+- `fmt` keeps `string_format("{:.2}|{:>6}|{:05}", x, n, k)` and
+  `string_from_f64(x)` instead of the block that computes each field: one
+  probe file went from 2,112 bytes back to 352. As with `println`, the short
+  text is kept only where it is read as the same program. See
+  [source spellings](docs/SOURCE-SPELLINGS-V1.md) (#3019).
+
+## Every format route prints what the file's Project admits (2026-12-23)
+
+- `semaprax fmt <file>`, `fmt --compact <file>` and the language server's
+  format print the text with every write and provided function for a file that
+  the nearest `semaprax.toml` above it lists as a source, as `fmt <dir>` does.
+  They printed the short text, which the Project then refused with `SPX-G170`.
+  A file that no Project lists keeps the short text (#3019).
+
+## The text web profile reads an unnamed copy of a view (2026-12-23)
+
+- In a `text-toolkit-v1` web package, `string_len`, `string_len_chars`,
+  `string_starts_with`, `string_contains` and `string_compare` over
+  `string_from_str(view)` built and then failed every call with "internal
+  String runtime is poisoned": the copy was made and never released. They now
+  read the view in place, as `string_find` and `string_slice` did (#3019).
 
 ## A change that leaves its scope fails (2026-12-23)
 

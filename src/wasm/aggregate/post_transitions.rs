@@ -16,7 +16,17 @@ impl Emitter<'_> {
         value: &Value,
         match_phase: Option<(&BTreeSet<crate::cleanup_plan::StorageId>, bool)>,
     ) -> Result<(), Diagnostic> {
-        self.apply_post_transitions_filtered(expression, value, match_phase, None)
+        self.apply_post_transitions_filtered(expression, value, match_phase, None, None)
+    }
+
+    /// Apply only the transfers at `expression` that leave `source` whole.
+    pub(super) fn apply_post_transitions_from(
+        &mut self,
+        expression: &ExpressionId,
+        value: &Value,
+        source: &crate::cleanup_plan::StorageId,
+    ) -> Result<(), Diagnostic> {
+        self.apply_post_transitions_filtered(expression, value, None, None, Some(source))
     }
 
     pub(super) fn apply_post_transitions_storage(
@@ -26,7 +36,13 @@ impl Emitter<'_> {
         storage: &crate::cleanup_plan::StorageId,
         include: bool,
     ) -> Result<(), Diagnostic> {
-        self.apply_post_transitions_filtered(expression, value, None, Some((storage, include)))
+        self.apply_post_transitions_filtered(
+            expression,
+            value,
+            None,
+            Some((storage, include)),
+            None,
+        )
     }
 
     fn apply_post_transitions_filtered(
@@ -35,6 +51,7 @@ impl Emitter<'_> {
         value: &Value,
         match_phase: Option<(&BTreeSet<crate::cleanup_plan::StorageId>, bool)>,
         storage_phase: Option<(&crate::cleanup_plan::StorageId, bool)>,
+        source_phase: Option<&crate::cleanup_plan::StorageId>,
     ) -> Result<(), Diagnostic> {
         let transitions = self
             .cleanup_plan
@@ -67,6 +84,16 @@ impl Emitter<'_> {
                         _ => false,
                     };
                     binding_transfer == entering
+                })
+            })
+            .filter(|transition| {
+                source_phase.is_none_or(|storage| {
+                    matches!(
+                        transition,
+                        crate::cleanup_plan::CleanupTransition::Transfer { source, .. }
+                            | crate::cleanup_plan::CleanupTransition::Renew { source, .. }
+                            if source.storage == *storage && source.projections.is_empty()
+                    )
                 })
             })
             .filter(|transition| {

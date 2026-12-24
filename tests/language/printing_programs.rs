@@ -210,6 +210,32 @@ fn fmt_keeps_the_lines_a_program_prints() {
     assert_eq!(format::canonical(&parse(&short, path).unwrap()), explicit);
 }
 
+/// `fmt` keeps the fields of `string_format` and `string_from_f64`.
+#[test]
+fn fmt_keeps_format_fields() {
+    let path = Path::new("printing.spx");
+    let source = printing(
+        "    let pi = 3.14159;\n    let n = 42;\n    \
+         let line: string = string_format(\"{:.2}|{:>6}|{:05}|{}\", 19.987, n, 7, n);\n    \
+         println(line);\n    \
+         println(string_format(\"{:<8}|{:.3}\", \"left\", pi) + string_from_f64(pi));\n    0",
+    );
+    let explicit = round_trips(&source);
+    assert!(explicit.contains("f64_floor("), "{explicit}");
+    let short = semaprax::formatted(&source, path).unwrap();
+    for kept in [
+        "string_format(\"{:.2}|{:>6}|{:05}|{}\", 19.987, n, 7, n)",
+        "string_format(\"{:<8}|{:.3}\", \"left\", pi)",
+        "string_from_f64(pi)",
+    ] {
+        assert!(short.contains(kept), "{kept}\n{short}");
+    }
+    assert!(!short.contains("f64_floor("), "{short}");
+    assert_eq!(semaprax::formatted(&short, path).unwrap(), short);
+    assert_eq!(semaprax::formatted(&explicit, path).unwrap(), short);
+    assert_eq!(format::canonical(&parse(&short, path).unwrap()), explicit);
+}
+
 /// One write per path keeps the write that cannot fail.
 #[test]
 fn single_writes_are_unchanged() {

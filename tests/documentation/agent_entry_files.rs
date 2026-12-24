@@ -17,14 +17,6 @@ const LLMS: [&str; 2] = ["llms.txt", "handbook/llms.txt"];
 /// Longer bullets are profile detail; the topic itself still prints them.
 const BULLET_BYTES: usize = 560;
 
-/// The rule against fitting a contract to its body, and the step that shows a
-/// check can fail.
-const CONTRACTS: &str = "## Contracts\n\n\
-Never weaken or delete a contract, test or expected value to make a check pass; \
-if the contract is wrong, say so and change it explicitly. After `check` passes, \
-break the body once so it violates the contract, confirm a test or contract \
-catches it, then restore it. See `semaprax doc <path> --contracts`.\n\n";
-
 fn help(arguments: &[&str]) -> String {
     let mut command = vec!["help", "language"];
     command.extend_from_slice(arguments);
@@ -138,44 +130,86 @@ fn example(section: &str, module: &str) -> String {
     format!("{}\n", &section[start..end])
 }
 
-const FIRST_HOUR: &str = "## First hour\n\
+/// The opening of the skill: a printing program as it has to be written,
+/// what a newcomer writes first, and the rule about contracts.
+const TOP: &str = "---\n\
+name: semaprax\n\
+description: Write, check, run and fix SEMAPRAX programs. Use for .spx files, semaprax.toml projects and SPX- diagnostics.\n\
+---\n\
+\n\
+# SEMAPRAX\n\
+\n\
+Run `semaprax run <file>`, fix the first diagnostic and follow its `help:` line. For a code without one: `semaprax help diagnostic <code>`. Run `semaprax fmt <file>` only when a diagnostic asks for it: it rewrites the short forms below into long canonical ones.\n\
+\n\
+## A complete file\n\
+\n\
+```semaprax\n\
+module app.report;\n\
+\n\
+permit { process.stdout.write }\n\
+\n\
+@id(\"app.report.label\")\n\
+fn label(score: i64) -> string\n\
+{\n\
+    match score { 0 => \"none\", n if n < 50 => \"low\", _ => \"high\", }\n\
+}\n\
+\n\
+@id(\"app.report.main\")\n\
+fn main() -> i64\n\
+    uses { process.stdout.write }\n\
+{\n\
+    let mut scores: Vec<i64> = [];\n\
+    let mut next = 20;\n\
+    while next <= 80 {\n\
+        scores.push(next);\n\
+        next += 30;\n\
+    }\n\
+    let mut total = 0;\n\
+    for score in scores {\n\
+        total += score;\n\
+        println(string_format(\"{} is {}\", score, label(score)));\n\
+    }\n\
+    println(string_format(\"total {}\", total));\n\
+    0\n\
+}\n\
+```\n\
+\n\
+Every declaration has an `@id`. `println` needs both effect lines: `permit { process.stdout.write }` once in the file, and `uses { process.stdout.write }` on every function that prints or calls one that prints (`SPX-E101`, `SPX-E102`). `run` prints the value of `main` as a last line and exits 0; in a file that declares `process.stderr.write` or `process.args.read` the value is the exit status and is not printed.\n\
+\n\
+## First hour\n\
 \n\
 - Spell the type of a `let` that holds text, a float or a list: `let text: string = …;`, `let words: Vec<string> = [\"a\"];`. Loops, methods and `println` need it.\n\
-- `semaprax run file.spx -- in.txt` passes arguments: `arg_utf8(0usize)`, `file_read_text(path)`; stdin: `string_from_utf8(bytes_as_slice(input))` after `let input = stdin_read();`.\n\
-- Text: `text.split(\",\")`, `string_lines(text)`, `parts.join(\"+\")`, `text.replace(\"a\", \"x\")`, `string_to_upper(text)`, `c.is_digit()` in `for c in text`, `string_format(\"{:.2}|{:>6}|{:05}\", 19.987, 42, 7)`; `string_to_f64(\"2.5\")` is an `Option<f64>`.\n\
-- `Vec<Vec<i64>>`: `vec_cell<Vec<i64>>(grid, r, c)`, `vec_row_len<Vec<i64>>(grid, r)`; a row is no value.\n\
-- Generic bodies only pass `T` on: no operator on `T`, no `Vec<T>` parameter; write `max_i64` instead.\n\
-- `Map` values are scalars or `string`, never records: `map_new<string, i64>(16usize)`, `m = map_add(m, key, 1);`, `m.len()`. Sort: `vec_sort_by<Row>(rows, \"price:asc\")`.\n\
-- `for borrow row in rows` visits records; pass fields (`row.name` is a `str`), not the row.\n\
+- Lists: `let mut v: Vec<i64> = [];`, `v.push(x);` grows it, `v.len()`, `v[i]` with a `usize` index. `Vec<Vec<i64>>`: `vec_cell<Vec<i64>>(grid, r, c)`, `vec_row_len<Vec<i64>>(grid, r)`; a row is no value. Sort: `vec_sort_by<Row>(rows, \"price:asc\")`.\n\
+- Maps: `let mut m: Map<string, i64> = map_new<string, i64>(16usize);`, `m.insert(k, 1);`, `m = map_add(m, k, 1);`, `m.get_or(k, 0)`, `m.len()`, `for (k, n) in m { … }`. Values are scalars or `string`, never records.\n\
+- `semaprax run file.spx -- in.txt` passes arguments: `args_len()` and `arg_utf8(0usize)`, a `str`, under `process.args.read`; `file_read_text(path)` under `fs.read`; stdin: `string_from_utf8(bytes_as_slice(input))` after `let input = stdin_read();`.\n\
+- A `str` is not a `string`: write `string_from_str(arg_utf8(0usize))` where a `string` is needed, also in `string_format`.\n\
+- `for borrow row in rows` visits records; `row.name` is a `str`; pass fields, not the row.\n\
 - A record or list parameter says `own` or `borrow`: `fn show(user: borrow User)`; copy its text with `string_from_str(string_as_str(user.name))`.\n\
 - A call that takes `string` consumes it: declare `text: borrow str` and pass `string_as_str(text)` to keep it.\n\
-- `Option` and `Result` hold scalars and `string`; such a parameter is `own Result<i64, string>`. Use `?` before the function owns a `string`.\n\
+- Text: `text.split(\",\")`, `string_lines(text)`, `parts.join(\"+\")`, `text.replace(\"a\", \"x\")`, `string_to_upper(text)`, `c.is_digit()` in `for c in text`, `string_format(\"{:.2}|{:>6}|{:05}\", 19.987, 42, 7)`; `string_to_f64(\"2.5\")` is an `Option<f64>`.\n\
+- `Option` and `Result` hold scalars and `string`; such a parameter is `own Result<i64, string>`, read with `match own r { Ok(v) => …, Err(e) => e, }`. Use `?` before the function owns a `string`.\n\
+- A `match` arm cannot yield or return a `Result` or `Option`: write `if let Some(n) = string_to_i64(text) { return Ok(n); }` and end the function with `Err(\"bad number\")`. For a scalar, `let n = match o { Some(n) => n, None => { return -1; }, };` exits early.\n\
+- Generic bodies only pass `T` on: no operator on `T`, no `Vec<T>` parameter; write `max_i64` instead.\n\
 - A test is `fn test_<name>() -> i64` with `assert(c);`, ending in `0`: `semaprax test file.spx`. `@given_env(\"N\", \"v\")` answers `env_get_or(\"N\", \"none\")` under `process.environment.read`, in tests only.\n\
-- Also: `decreases n` after `requires`; `eprintln(text)` under `process.stderr.write`; `match own r { Ok(v) => …, Err(e) => e, }` for an owned `Result`; `let n = match o { Some(n) => n, None => { return -1; }, };` exits early.\n\
+- `eprintln(text)` needs `process.stderr.write`. There is no shadowing: every `let` of a function has its own name.\n\
 \n\
-Native: `semaprax build <file> --target native -o <path>`. Project: `semaprax help new`. Unknown name: `semaprax help language find:<word>:0`. More: `semaprax help language topics`, `semaprax help library <name>`.\n\n";
+Native: `semaprax build <file> --target native -o <path>`. Project: `semaprax help new`. Unknown name: `semaprax help language find:<word>:0`. More: `semaprax help language topics`, `semaprax help library <name>`.\n\
+\n\
+## Contracts\n\
+\n\
+Never weaken or delete a contract, test or expected value to make a check pass; if the contract is wrong, say so and change it explicitly. After `check` passes, break the body once so it violates the contract, confirm a test or contract catches it, then restore it. See `semaprax doc <path> --contracts`.\n\
+\n\
+## Rules of a file\n\n";
 
 fn skill_md() -> String {
     let module = help(&["module"]);
     let flow = help(&["control-flow"]);
     let records = help(&["records"]);
     format!(
-        "---\n\
-name: semaprax\n\
-description: Write, check, run and fix SEMAPRAX programs. Use for .spx files, semaprax.toml projects and SPX- diagnostics.\n\
----\n\n\
-# SEMAPRAX\n\n\
-Run `semaprax fmt <file> && semaprax run <file>`, fix the first diagnostic \
-and follow its `help:` line. For a code without one: \
-`semaprax help diagnostic <code>`.\n\n\
-{CONTRACTS}\
-{FIRST_HOUR}\
-## A complete file\n\n{}\n{}\n\
-## Control flow, contracts, effects\n\n{}\n{}\n\
+        "{TOP}{}\n\
+## Control flow, contracts, effects\n\n{}\n\
 ## Records\n\n{}",
-        example(&module, "app.hello"),
         bullets(&module),
-        example(&flow, "app.flow"),
         bullets(&flow),
         example(&records, "app.rules"),
     )
@@ -213,7 +247,7 @@ fn llms_txt_and_skill_are_generated_from_the_language_help() {
         assert!(diagnostics.is_empty(), "{source}\n{diagnostics:?}");
         checked += 1;
     }
-    assert_eq!(checked, 3);
+    assert_eq!(checked, 2);
     assert_eq!(
         stdout(root, &["skills", "get", "language", "--text"]),
         std::fs::read_to_string(root.join(SKILL)).unwrap()

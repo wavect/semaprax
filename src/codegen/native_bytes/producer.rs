@@ -93,7 +93,7 @@ pub(in crate::codegen) trait NativeBytesProducer: Sized {
         case: &DeclarationId,
         include_variant_transfer: bool,
     ) -> Result<String, Diagnostic> {
-        nested_owned::apply_variant_case_at(self, at, case, include_variant_transfer)
+        nested_owned::apply_variant_case_at(self, at, case, include_variant_transfer, None)
     }
     fn authenticate_variant_case_at(
         &self,
@@ -468,8 +468,11 @@ pub(in crate::codegen) trait NativeBytesProducer: Sized {
         case: &DeclarationId,
     ) -> Result<String, Diagnostic> {
         // Match-keyed TransferVariant rows are post-arm continuations. Only
-        // selected scrutinee-field transfers belong before the arm body.
-        self.apply_variant_case_at_inner(expression, case, false)
+        // selected scrutinee-field transfers belong before the arm body. The
+        // transfer of the match result into a payload field is a continuation
+        // too, also when that field belongs to the same case.
+        let result = StorageId::Temporary(expression.clone());
+        nested_owned::apply_variant_case_at(self, expression, case, false, Some(&result))
     }
 
     fn apply_variant_join_continuation(
@@ -621,6 +624,21 @@ pub(in crate::codegen) trait NativeBytesProducer: Sized {
         self.apply_transitions(self.transitions().get(at).into_iter().flatten().filter(
             |transition| nested_owned::record_match_entry(transition, bindings) == entering,
         ))
+    }
+    /// Where the last transfer after the arm of a record match put its result.
+    fn record_match_consumer_at(
+        &self,
+        at: &ExpressionId,
+        bindings: &BTreeSet<StorageId>,
+    ) -> Option<&str> {
+        self.transitions()
+            .get(at)?
+            .iter()
+            .filter(|transition| !nested_owned::record_match_entry(transition, bindings))
+            .rev()
+            .find_map(nested_owned::transition_destination)
+            .and_then(|destination| self.base().slots.get(destination))
+            .map(|slot| slot.value.as_str())
     }
     fn initialize_variant_result_at(
         &self,

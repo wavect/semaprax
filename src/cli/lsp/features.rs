@@ -454,7 +454,7 @@ fn fenced(code: &str) -> String {
 /// One edit to canonical source, no edit when the source is canonical, and
 /// `None` while it has a syntax error.
 pub(super) fn format(uri: &str, source: &str) -> Option<Value> {
-    let canonical = semaprax::formatted(source, label(uri)).ok()?;
+    let canonical = super::super::fmt::formatted_at(source, &label(uri)).ok()?;
     if canonical == source {
         return Some(json!([]));
     }

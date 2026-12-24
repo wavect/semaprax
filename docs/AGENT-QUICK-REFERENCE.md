@@ -964,7 +964,8 @@ fn main() -> i64
 ## Lists and iterators
 
 `[19, 23]`, `v[i]` and `v[i] = 5;` work where the source declares the element
-type (`let v: Vec<f64> = [1.5];`); an index is a `usize` and `[1u8]` stays a
+type (`let v: Vec<f64> = [1.5];`); an index is a `usize` or an `i64`, which fails
+below zero, and `[1u8]` stays a
 byte array ([List Syntax](LIST-SYNTAX-V1.md)). `fmt` prints `vec_of<T>`,
 `vec_get<T>` and `vec_set<T>`. `vec_of<T>()` is empty; items run once left to
 right with exact capacity. `vec_of` is reserved (`SPX-P220`); generated owner

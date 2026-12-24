@@ -36,6 +36,55 @@
   one run, tests, lints and the Project starters.
 - The skill names `process.stdin.read`.
 
+## `str`, `string` and `i64` indexes in more places (2026-12-24)
+
+- A `str` is also copied inside a list literal (`[w, "x"]`, `[Sale { item: w }]`),
+  in the branches of an `if` or `match` that is a `string_format` value, and as
+  an argument of a method or a generic function of the file. A method lends a
+  literal or a named `string` to its `borrow str` parameter, as a function does.
+- `row.name` in a loop over records is a `str` for `println`, `+`, `==` and the
+  text methods. `println(sale.item)` prints a text field and leaves it there.
+- `string_from_str(s)` of a `string` is a copy of it, also for a map key.
+- `v[i]`, `v[i - 1]` and `v[i] = x;` take an `i64`. The parser writes
+  `usize_from_i64(i)`: a value below zero fails with `semaprax.convert.v1`.
+- [What a loop yields](docs/RANGE-FOR-V1.md#what-a-loop-yields) lists the item of
+  every `for` form. The refusals of a `string` for a `str`, a `str` for a
+  `string` and an `i64` for a `usize` name the form to write (#3032).
+
+## Queries and renames in a Project of several files (2026-12-24)
+
+- `query --calls` and `--called-by` on a Project left out every call inside one
+  source.
+- `query references` works on a Project with a dependency, an agent, a closure or
+  a function value, and for records, variants, cases and fields. The language
+  server shows the call hierarchy of a Project with a dependency.
+- A candidate dropped every comment of a source it rewrote. It keeps them now. A
+  comment in any other source refused a new field, a new case, a new type, a move
+  and an extraction with `SPX-G225`, and one inside a type or function refused the
+  rename of a type with `SPX-G200`.
+- The rename of a type or member has the file and graph limits of a Project (32
+  files, 128 MiB) instead of 16 files and 16 MiB, and admits lists, iterators,
+  boxes, `format` text and command operations.
+- A candidate that changes a source of a dependency is refused with `SPX-G222`,
+  and `available-operations` offers nothing for one. `rename-display-name` on a
+  type names the command that renames it.
+- `test --against --only` read a renamed function as a change of every module that
+  imports it.
+
+## Replace and character classes again (2026-12-24)
+
+- A file that calls `string_replace`, `text.replace(a, b)` or a character class such
+  as `c.is_digit()` was refused with `SPX-S101` "duplicate function" since the change
+  "Provided functions never call a function of the file" of the same day.
+
+## Constants, roots, rounding and divisors (2026-12-24)
+
+- `f64_pi()`, `f64_e()`, `f64_degrees`, `f64_radians`, `f64_hypot`, `f64_cbrt`,
+  `f64_round_to(x, decimals)`, `i64_gcd` and `i64_lcm` are provided functions with the
+  same result on every engine. See
+  [Numeric Functions](docs/NUMERIC-FUNCTIONS-V1.md#constants-roots-and-rounding) (#3025).
+- The help for `PI`, `Math.PI`, `math.pi`, `E`, `I64_MAX`, `INFINITY`, `NaN`, `round`,
+  `gcd`, `lcm`, `divmod`, `sign`, `isnan`, `is_even` and their kin prints the form.
 
 ## Provided functions never call a function of the file (2026-12-24)
 
@@ -112,6 +161,8 @@
 - `x.pow(y)` of two `f64` values is `x.powf(y)`.
 
 
+
+
 ## Hosted macOS CI capacity (2026-12-24)
 
 - Queue the 26 macOS release checks in seven groups per run. Release-tag CI
@@ -142,6 +193,8 @@
   and the older command profiles still abort.
 - The default Web package reports the same status, but releases nothing; discard
   the instance. The interpreter does not report it.
+
+
 
 
 
@@ -203,6 +256,16 @@
   with `SPX-E102` before; a file in the explicit form parses as it did. No
   other effect is implied.
 - `SPX-T269` is no longer reported beside an `SPX-E102` of the same function.
+## An operand that a later operand takes keeps its own copy: pinned (2026-12-24)
+
+- Issue 3033 read `text == show(text)`, `string_compare(text, show(text))`
+  and `{ text } == "x"` followed by a use of `text` as ownership holes. They
+  are not: an owning text that is an operand is copied when it is read, and
+  it is read in place only when no later argument can write, move or end its
+  owner (`string_ops::conditions`). Each form gives the value of the plain
+  reading on the interpreter and natively. `language::string_operand_reads`
+  now pins eight such forms, and that the other order, `string_starts_with(
+  show(text), text)`, is `SPX-O101`. No source changes meaning.
 
 ## A match guard may not give a binding away (2026-12-24)
 
@@ -214,7 +277,6 @@
   guard with `SPX-T254` "match guard changes surrounding ownership" and name
   the bound form, as a Copy variant guard already was.
 - A program with a consuming guard is refused now.
-
 
 ## Skill corrections from the sixth probe (2026-12-24)
 
@@ -286,7 +348,6 @@
   stopped with `SPX-F105`.
 
 
-
 ## A Project names the lines for a module that prints undeclared (2026-12-24)
 
 - A Project module that writes output and leaves `process.stdout.write` or
@@ -327,6 +388,8 @@
   lines, says which effects still need both, and states the rule for the
   value of `main`: printed as a last line with exit 0 only in a file whose
   one effect is `println`, the exit status otherwise (#3029).
+
+
 
 
 

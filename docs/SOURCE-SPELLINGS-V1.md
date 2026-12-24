@@ -117,6 +117,12 @@ Names that start with `_` are generated.
 | `let r: string = names[0];` | `let r: string = string_from_str(vec_str_at(names, 0usize));` | 0.13.0 | [string plus](STRING-PLUS-V1.md) |
 | `s = t;` | `s = string_from_str(t);` | 0.13.0 | [string plus](STRING-PLUS-V1.md) |
 | `let r = string_format("{}", t);` | `let r = string_format("{}", string_from_str(t));` | 0.13.0 | [string plus](STRING-PLUS-V1.md) |
+| `let r: Vec<string> = [t, "a"];` | `let r: Vec<string> = vec_of<string>(string_from_str(t), "a");` | 0.13.0 | [string plus](STRING-PLUS-V1.md) |
+| `let r = string_format("{}", if n > 0 { t } else { "a" });` | `let r = string_format("{}", if n > 0 { string_from_str(t) } else { "a" });` | 0.13.0 | [string plus](STRING-PLUS-V1.md) |
+| `let r = string_from_str(name);` | `let r = string_from_str(string_as_str(name));` | 0.13.0 | [string plus](STRING-PLUS-V1.md) |
+| `let r = v[n];` | `let r = vec_get<i64>(v, usize_from_i64(n));` | 0.13.0 | [list](LIST-SYNTAX-V1.md) |
+| `let r = v[n - 1];` | `let r = vec_get<i64>(v, usize_from_i64(n - 1));` | 0.13.0 | [list](LIST-SYNTAX-V1.md) |
+| `v[n] = 1;` | `v = vec_set<i64>(v, usize_from_i64(n), 1);` | 0.13.0 | [list](LIST-SYNTAX-V1.md) |
 | `let r = u + 1;` | `let r = u + 1usize;` | 0.13.0 | [casts](CASTS-V1.md) |
 | `let r = x < v.len();` | `let r = x < i64_from_usize(vec_len<i64>(v));` | 0.13.0 | [casts](CASTS-V1.md) |
 | `let r: i64 = v.len();` | `let r: i64 = i64_from_usize(vec_len<i64>(v));` | 0.13.0 | [casts](CASTS-V1.md) |

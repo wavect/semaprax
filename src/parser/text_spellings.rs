@@ -46,6 +46,7 @@ mod printed_fields;
 mod printed_lines;
 pub(super) mod replace;
 mod short_forms;
+mod roots;
 pub(super) mod split;
 pub(super) mod statistics;
 mod transcendental;

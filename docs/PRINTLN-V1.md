@@ -35,6 +35,10 @@ here for a `string` named `text`:
 
 ## Arguments
 
+A `string` field of a record that a name holds or borrows, as in
+`println(sale.item)`, is read through `string_as_str(sale.item)` and stays in
+the record.
+
 The argument is one `string` or `str` whose type the file spells: a literal, a
 call to a compiler-owned function or a function of the same file that returns
 `string`, `arg_utf8`, `env_name_utf8`, `env_value_utf8`, `vec_str_at`, `string_as_str`, or a name declared as one

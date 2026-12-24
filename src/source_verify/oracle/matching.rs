@@ -294,14 +294,20 @@ pub(super) fn oracle_match(
                         && arm_value.ty != Type::Never
                         && (expected.ty != arm_value.ty || expected.mode != arm_value.mode)
                     {
-                        diagnostics.push(error(
-                            program,
-                            "SPX-T259",
-                            format!(
-                                "match arms return incompatible values: {} and {}",
-                                expected.ty, arm_value.ty
+                        diagnostics.push(crate::source_verify::hints::with_optional_help(
+                            error(
+                                program,
+                                "SPX-T259",
+                                format!(
+                                    "match arms return incompatible values: {} and {}",
+                                    expected.ty, arm_value.ty
+                                ),
+                                arm.value.span,
                             ),
-                            arm.value.span,
+                            crate::source_verify::hints::text_values::branch_help(
+                                &expected.ty,
+                                &arm_value.ty,
+                            ),
                         ));
                     }
                 }

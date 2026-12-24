@@ -594,6 +594,11 @@ pub(super) fn view_argument_help(operation: &str, actual: &Type) -> Option<Strin
 /// as a borrowed view.
 pub(super) fn argument_view_help(name: &str, expected: &Type, actual: &Type) -> Option<String> {
     let help = match (expected, actual) {
+        (Type::Str, Type::String) if name == "string_from_str" => {
+            "this value is a `string` already: use it as it is, or copy a named one with \
+             `string_from_str(string_as_str(name))`"
+                .to_owned()
+        }
         (Type::Str, Type::String) => format!(
             "`{name}` takes a `str` view; borrow the owned string first: \
              `{name}(string_as_str(binding))`, binding a literal with `let` before that"
@@ -618,7 +623,8 @@ pub(super) fn argument_view_help(name: &str, expected: &Type, actual: &Type) -> 
         }
         (Type::String, Type::Str)
             if crate::string_ops::by_name(name).is_some()
-                || crate::map_ops::by_name(name).is_some() =>
+                || crate::map_ops::by_name(name).is_some()
+                || crate::vec_ops::by_name(name).is_some() =>
         {
             format!("`{name}` takes a `string`; copy the view with `string_from_str(view)`")
         }
@@ -627,7 +633,10 @@ pub(super) fn argument_view_help(name: &str, expected: &Type, actual: &Type) -> 
              the parameter `borrow str` if `{name}` only reads the text, or copy the view at the \
              call with `string_from_str(x)`"
         ),
-        (Type::I32 | Type::U8 | Type::Usize, Type::I64) => format!(
+        (Type::Usize, Type::I64) => "integer literals are `i64` unless suffixed: write `1usize`; \
+             convert another `i64` with `usize_from_i64(n)`, which fails for a negative value"
+            .to_owned(),
+        (Type::I32 | Type::U8, Type::I64) => format!(
             "integer literals are `i64` unless suffixed; pass a `{expected}` value such as \
              `1{expected}`, since there are no numeric conversions"
         ),
@@ -652,8 +661,23 @@ pub(super) fn variant_shorthand_help(name: &str) -> Option<&'static str> {
              `Option<T>::Some { value: … }`",
         ),
         "PI" | "pi" | "Pi" | "M_PI" | "MATH_PI" | "math_pi" => {
-            Some("there is no constant for pi; write `let pi = 3.141592653589793;`")
+            Some("write `f64_pi()`, the nearest `f64` to pi")
         }
+        "E" | "M_E" | "MATH_E" | "math_e" => {
+            Some("write `f64_e()`, the nearest `f64` to Euler's number, or `f64_exp(x)` for `e^x`")
+        }
+        "Math" | "math" | "np" | "numpy" => Some(
+            "there is no such module value; functions of numbers have plain names: `f64_pi()`, \
+             `f64_e()`, `f64_sqrt(x)`, `f64_floor(x)`, `f64_sin(x)`, `i64_max(a, b)`",
+        ),
+        "I64_MAX" | "INT_MAX" | "INT64_MAX" | "MAX_INT" => {
+            Some("write `9223372036854775807`, the largest `i64`")
+        }
+        "I64_MIN" | "INT_MIN" | "INT64_MIN" | "MIN_INT" => {
+            Some("write `-9223372036854775808`, the smallest `i64`")
+        }
+        "INFINITY" | "Infinity" | "inf" => Some("write `1.0 / 0.0` for the infinity of `f64`"),
+        "NaN" | "NAN" | "nan" => Some("write `0.0 / 0.0` for the NaN of `f64`"),
         "return" => Some(method_table::BARE_RETURN),
         _ => None,
     }
@@ -698,6 +722,15 @@ pub(super) fn method_receiver_help(receiver: &Type, method: &str) -> Option<Stri
                 "f64_asin(x)`, `f64_acos(x)` or `f64_atan(x)"
             }
             "atan2" if *receiver == Type::F64 => "f64_atan2(y, x)",
+            "hypot" if *receiver == Type::F64 => "f64_hypot(x, y)",
+            "cbrt" if *receiver == Type::F64 => "f64_cbrt(x)",
+            "round" | "round_to" if *receiver == Type::F64 => {
+                "f64_round_to(x, decimals)"
+            }
+            "to_degrees" | "to_radians" if *receiver == Type::F64 => {
+                "f64_degrees(x)` or `f64_radians(x)"
+            }
+            "gcd" | "lcm" if *receiver == Type::I64 => "i64_gcd(a, b)` or `i64_lcm(a, b)",
             _ => return Some(format!(
                 "scalars have no methods; call a function with the value as its argument: `{method}(x)`, \
                  importing it if it comes from the standard library"

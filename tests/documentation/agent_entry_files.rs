@@ -176,7 +176,7 @@ Every declaration has an `@id`. In a single file `println` and `eprintln` need n
 ## First hour\n\
 \n\
 - Spell the type of a `let` that holds text, a float or a list: `let text: string = …;`, `let words: Vec<string> = [\"a\"];`. Loops, methods and `println` need it.\n\
-- Lists: `let mut v: Vec<i64> = [];`, `v.push(x);` grows it up to 8,192 elements, `v.len()`, `v[i]` with a `usize` index. `Vec<Vec<i64>>`: `vec_cell<Vec<i64>>(grid, r, c)`, `vec_row_len<Vec<i64>>(grid, r)`; a row is no value. Sort: `vec_sort_by<Row>(rows, \"price:asc\")`.\n\
+- Lists: `let mut v: Vec<i64> = [];`, `v.push(x);` grows it up to 8,192 elements, `v.len()`, `v[i]` by `usize` or `i64`. `Vec<Vec<i64>>`: `vec_cell<Vec<i64>>(grid, r, c)`, `vec_row_len<Vec<i64>>(grid, r)`; a row is no value. Sort: `vec_sort_by<Row>(rows, \"price:asc\")`.\n\
 - Maps: `let mut m: Map<string, i64> = map_new<string, i64>(16usize);`, `m.insert(k, 1);`, `m = map_add(m, k, 1);`, `m.get_or(k, 0)`, `m.len()`, `for (k, n) in m { … }` in key order. Values are scalars or `string`, never records.\n\
 - `semaprax run file.spx -- in.txt` passes arguments: `args_len()` and `arg_utf8(0usize)`, a `str`, under `process.args.read`; `file_read_text(str\"in.txt\")` under `fs.read`; stdin: `string_from_utf8(bytes_as_slice(input))` after `let input = stdin_read();`.\n\
 - A `str` is copied where a `let`, field, parameter or `string_format` takes a `string`; elsewhere: `string_from_str(s)`.\n\

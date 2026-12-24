@@ -104,6 +104,10 @@ declares a `string`:
 | `w` or `return w;` in a function that returns `string` | `string_from_str(w)` |
 | `list.push(w);` on a `Vec<string>` | the push of `string_from_str(w)` |
 | `string_format("{}", w)` | `string_format("{}", string_from_str(w))` |
+| `string_format("{}", if b { w } else { "x" })`, also a `match` | the copy in each branch that yields a `str` |
+| `let v: Vec<string> = [w, "x"];`, `[Sale { item: w }]` | the list with `string_from_str(w)` |
+| `shop.sign(w)` for a method of a class of the file, inherited ones included | `shop.sign(string_from_str(w))` |
+| `tag<i64>(w, 3)`, `keep<string>(w)` for a generic function of the file | the call with `string_from_str(w)` where the parameter is a `string` for those type arguments |
 
 - A `str` here is a `str"…"` literal, a name declared `str` or bound to one, the
   item of `for w in words`, `words[i]`, `string_as_str(s)`, a view from the host
@@ -117,12 +121,31 @@ declares a `string`:
 - `check --lint` reports a copy of one text that a loop repeats, as above. A
   parameter `text: borrow str` copies nothing.
 
-Left as written, with a help that names the copy: a field or element inside a
-list literal, an argument of a method, of a generic or imported function and of
-a function value, an `if` or `match` that is itself a `string_format` value, and
-every contract. The text field of a record that a parameter borrows is a
-`string`, not a view, and moving it out stays `SPX-O108`; write
-`string_from_str(string_as_str(row.name))`.
+In a loop that lends the rows of a record vector, `row.name` is a `str` like any
+name: `println(row.name)`, `"- " + row.name`, `row.name == "tea"` and
+`row.name.contains("e")` work.
+
+Left as written, with a help that names the copy: an argument of an imported
+function, of `super.method` and of a function value, an `if` or `match` with a
+`str` in one branch and a `string` in another where no type is declared
+(`SPX-T211`, `SPX-T259`), and every contract. The text field of a record that a
+parameter borrows is a `string`, not a view, and moving it out stays `SPX-O108`;
+write `string_from_str(row.name)`.
+
+## A copy of a `string`
+
+`string_from_str(s)` of a value that certainly is a `string` is its copy, so one
+call copies both kinds of text. `s` keeps its text and can be moved later.
+
+| Written | Normalized to |
+| --- | --- |
+| `string_from_str(s)` for a named `string`, such as the key in `for (k, v) in m` | `string_from_str(string_as_str(s))` |
+| `string_from_str(sale.item)` for a `string` field of a named record | the same through a generated name for the view |
+| `string_from_str("a")` | `string_from_str(str"a")` |
+| `string_from_str(f(x))` for a call that returns a `string` | `f(x)`, which is new already |
+
+Each was `SPX-T205` before. An argument whose type the file does not show stays
+`SPX-T205`; the help says that the value is a `string` already.
 
 ## Views from the host
 

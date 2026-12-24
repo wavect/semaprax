@@ -182,6 +182,7 @@ fn functions() -> impl Iterator<Item = Function> {
         .chain(super::lists::FUNCTIONS)
         .chain(super::arithmetic::FUNCTIONS)
         .chain(super::statistics::FUNCTIONS)
+        .chain(super::trigonometric::FUNCTIONS)
         .chain(super::transcendental::FUNCTIONS)
 }
 

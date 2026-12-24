@@ -1,3 +1,19 @@
+## The language skill opens with a program that prints (2026-12-24)
+
+- The skill's complete file is now a printing program with
+  `permit { process.stdout.write }`, `uses { process.stdout.write }`, a growing
+  `Vec`, `while`, `for`, `match` and `string_format`, followed by what `run`
+  does with the value of `main`. A fresh agent given only the skill had
+  written 30 programs of which none checked, each for the missing effect lines
+  (#3029).
+- Its first-hour list adds `v.push(x)` on an empty `let mut` list, `usize`
+  indexes, `m.insert`, `m.get_or`, `for (k, n) in m`, `string_from_str` for a
+  `str` where a `string` is needed, `args_len()`, the `if let … { return Ok(n); }`
+  form for a `Result`, and that there is no shadowing. It no longer tells
+  agents to run `semaprax fmt` first.
+- The quick reference's loop example no longer ends its `while` body with a
+  value, and states what `run` does with the value of `main`.
+
 ## `fmt` of a Project prints the text a Project admits (2026-12-23)
 
 - `semaprax fmt <dir>` left the provided functions out of the sources of a

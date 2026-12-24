@@ -1,3 +1,22 @@
+## An imported printing function in a Project, and a sentence ahead of a failed Project run (2026-12-24)
+
+- A Project module that calls an imported function which prints got two
+  refusals: `SPX-E102` on the caller, whose help names both lines to write
+  (`uses` on the caller and `permit` in its module), and `SPX-E101` naming
+  the imported function as the module's own, at the position that function
+  has in its own file. The second repeats the `permit` line of the first and
+  is no longer shown beside it. Where nothing else names the line, it reads
+  ``module `m` imports `f` from `other`, which uses `effect`, but does not
+  permit it`` at the `use` line, with the same help.
+- `semaprax run` in a Project prints `error: <what failed>` ahead of
+  `project execution failed with language status {…}`, as a single file with
+  effects does. The status line and the detail lines are unchanged.
+- Left as they are, because benchmark scripts compare them byte for byte:
+  the line of a failed single file without effects
+  (`single-file execution failed with language status semaprax.status.v1/…`)
+  and the native `SEMAPRAX contract failure` and
+  `SEMAPRAX checked arithmetic failure` lines.
+
 ## `print`, plainer refusals and a sentence ahead of a failed run (2026-12-24)
 
 - `print(text)` and `eprint(text)` write a text without the newline of

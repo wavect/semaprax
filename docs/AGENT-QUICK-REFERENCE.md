@@ -792,7 +792,7 @@ other effect is written, once as `permit { … }` below `module` and as
 | --- | --- |
 | `process.args.read` | `args_len()`, a `usize`; `arg_utf8(i)`, a `str`; `arg_i64(i)`, an `Option<i64>` |
 | `process.stdin.read` | `stdin_text()`, all of standard input as `string`; `stdin_read()`, as `Bytes` |
-| `fs.read` | `file_read_text(path)`, a UTF-8 file as `string` |
+| `fs.read` | `file_read_text(path)`, a UTF-8 file as `string`; `file_status(path)`, 0 when it can be read; `file_read_text_or(path, fallback)` |
 | `clock.read` | `clock_read()`, milliseconds since 1970 |
 
 ```semaprax
@@ -852,7 +852,8 @@ numbers` on stderr, exit 1; two arguments: usage, exit 2.
 - Limits of one run: stdin and arguments 65,536 bytes together (exit 2); stdout
   and stderr 65,536 bytes together; a file 1 MiB, its path relative and below
   the current directory. A failed run writes nothing to stdout, names the
-  reason on stderr and exits 1; a missing file is such a failure.
+  reason on stderr and exits 1; a missing file is such a failure unless
+  `file_status(path)` was asked first (2: no such file).
 - `run` neither writes files nor reads the environment: redirect stdout, pass
   values as arguments. `env_get_or("NAME", "fallback")` under
   `process.environment.read` answers in `semaprax test` only (`SPX-F102`,

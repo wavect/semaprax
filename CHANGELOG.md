@@ -1,3 +1,24 @@
+## `file_status(path)`: a file that cannot be read is a value (#3036, 2026-12-24)
+
+- `file_status(path: borrow str) -> i64` under the existing `fs.read` answers
+  what `file_read_text(path)` would meet: 0 for a regular file that opens for
+  reading within 1 MiB, otherwise the `semaprax.filesystem.v1` code (1 path, 2
+  no such file, 4 too large, 5 host, 6 refused, 7 not a regular file). It
+  never ends the run, so a program prints its own message and chooses its
+  exit status. It adds no authority.
+- `file_read_text_or(path, fallback)` and `file_read_text_result(path)`, a
+  `Result<string, i64>`, are provided as source: the check, then the read.
+- The check and the read are two operations with nothing held between them.
+  A file removed or grown in between, and a file that is not UTF-8, still end
+  the run at the read. `docs/TEXT-TOOLKIT-V1.md` states the gap.
+- The reference interpreter and native C11 run it (native: the open and
+  `fstat` half of the read, no links followed); Core Wasm and the browser
+  refuse it. It counts as one of the 64 file operations of a run.
+- `file_status` is now a compiler function name: a file that declared its own
+  function of that name renames it.
+- `file_exists`, `path_exists`, `is_file` and similar names are answered with
+  the form to write.
+
 ## `stdin_text()` and `arg_i64(i)` for command-line programs (#3036, 2026-12-24)
 
 - `stdin_text()` is all of standard input as a `string`, and `arg_i64(i)` an

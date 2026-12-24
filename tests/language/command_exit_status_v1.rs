@@ -249,6 +249,64 @@ fn provided_command_line_functions_run_on_every_engine() {
     }
 }
 
+const FILES: &str = r#"module repro.files;
+
+permit { fs.read }
+
+@id("repro.files.main")
+fn main() -> i64
+    uses { fs.read }
+{
+    println(string_from_i64(file_status(str"present.txt")));
+    println(string_from_i64(file_status(str"absent.txt")));
+    println(string_from_i64(file_status(str"../outside.txt")));
+    println(string_from_i64(file_status(str"dir")));
+    println(string_from_i64(file_status(str"big.txt")));
+    let found: string = file_read_text_or(str"present.txt", str"fallback\n");
+    print(found);
+    let missing: string = file_read_text_or(str"absent.txt", str"fallback\n");
+    print(missing);
+    match file_read_text_result(str"absent.txt") {
+        Ok(text) => string_len(text),
+        Err(code) => code + 40,
+    }
+}
+"#;
+
+/// NOT RUN where it was written (#3036): the frozen binary has no `file_status`.
+#[test]
+fn a_file_that_cannot_be_read_is_a_value_on_every_engine() {
+    let program = Program::new(FILES);
+    std::fs::write(program.0.join("present.txt"), "hello\n").unwrap();
+    std::fs::create_dir(program.0.join("dir")).unwrap();
+    std::fs::write(program.0.join("big.txt"), vec![b'x'; 1_048_577]).unwrap();
+    for &native in engines() {
+        assert_eq!(
+            program.run(native, &[], b""),
+            (
+                42,
+                "0\n2\n1\n7\n4\nhello\nfallback\n".to_owned(),
+                String::new()
+            ),
+            "native={native}"
+        );
+    }
+    // The answer is a value under the same authority as the read: without
+    // the lines the refusal names `fs.read`, and nothing is implied.
+    let bare = FILES
+        .replace("permit { fs.read }\n\n", "")
+        .replace("    uses { fs.read }\n", "");
+    let errors = verify::verify(&parse(&bare, Path::new("source.spx")).unwrap());
+    assert!(
+        errors
+            .iter()
+            .any(|row| row.code == "SPX-E102"
+                && row.help.as_deref().unwrap_or("").contains("fs.read")),
+        "{}",
+        errors.len()
+    );
+}
+
 const STDIN: &str = "module repro.stdin;\n\npermit { process.args.read, process.stdin.read, process.stdout.write }\n\n@id(\"repro.main\")\nfn main() -> i64\n    uses { process.args.read, process.stdin.read, process.stdout.write }\n{\n    let input = stdin_read();\n    println(string_from_usize(byte_len(bytes_as_slice(input))));\n    i64_from_usize(args_len())\n}\n";
 
 #[test]

@@ -1,3 +1,10 @@
+## A comparison in one contract clause no longer opens type arguments (2026-12-24)
+
+- `requires a < b` followed by `ensures c > (0)` was refused with `SPX-P106`,
+  because the `<` and the later `>(` were read as a type argument list. Such a
+  list now ends at a `requires`, `ensures` or `decreases` that follows a name
+  (#3035).
+
 ## The contract verdict decides simple `ensures` clauses from the body (2026-12-23)
 
 - For a function of `i64` and `bool` without calls, loops or effects,

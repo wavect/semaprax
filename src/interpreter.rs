@@ -4171,7 +4171,7 @@ impl Evaluator<'_> {
 
     fn materialize_utf8_copy(&mut self, value: &str) -> Result<String, Flow> {
         self.charge_utf8_materialization(value.len())?;
-        Ok(value.to_owned())
+        string_operations::joined_text(&[value])
     }
 
     /// Field Mutation v1: replace exactly one direct scalar Copy field of a

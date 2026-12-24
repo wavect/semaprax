@@ -222,8 +222,9 @@ aborted. The status is reported like any other, so an executable without
   has no memory for the storage of a value. The call then ends where it stood
   and releases nothing, so discard the instance. Memory that the module cannot
   grow is no failure: the loader holds the value instead.
-- The **interpreter** does not report it. Its values live in Rust containers,
-  whose allocator ends the process.
+- The **interpreter** gives the same status when it has no memory for a `string`
+  or for one more entry of a map or set. For a `Bytes`, which has at most 128 KiB,
+  and for its own small structures, the process still ends.
 - It covers literals, copies of a `string`, `string_concat`, `+=`,
   `string_from_char`, `string_from_i64`, `string_from_usize`, `string_from_str`,
   `string_from_utf8`, `string_trim`, `string_slice` and `file_read_text`.

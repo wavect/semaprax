@@ -5,6 +5,8 @@
   finalizer vectors contradict each other they took the nearest exit's order,
   which could differ. See
   [String Operations](docs/STRING-OPS-V1.md#a-host-without-memory).
+- The interpreter ends with `semaprax.allocation.v1` code 1 when it has no memory
+  for a `string` or a map entry. The process ended before.
 
 ## Hosted macOS CI capacity (2026-12-24)
 

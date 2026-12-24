@@ -883,3 +883,43 @@ int main(void) {{
         );
     }
 }
+
+/// A scalar guard that fails is followed by the next arm, which starts from
+/// the state before the match: a guard that gave a text away let that arm use
+/// it again. The guard may not change ownership; the bound form is accepted.
+#[test]
+fn a_scalar_guard_may_not_give_a_binding_away() {
+    let file = |body: &str| {
+        format!(
+            "module test.guard_moves;\n\n@id(\"g.eat\")\nfn eat(text: string) -> i64\n{{\n    string_len(text)\n}}\n\n@id(\"g.run\")\nfn run(n: i64) -> i64\n{{\n    let s = string_from_i64(123456789);\n{body}\n}}\n\n@id(\"app.main\")\nfn main() -> i64\n{{\n    run(0) + run(1)\n}}\n"
+        )
+    };
+    for body in [
+        "    match n { 0 if eat(s) == 3 => 1, _ => string_len(s), }",
+        "    match n { 0 if eat(s) == 3 => 1, _ => eat(s), }",
+        "    let r = match n { 0 if eat(s) == 3 => { return 1; }, _ => 0, };\n    r + string_len(s)",
+        "    match n { 0 if eat(s) == 3 => 1, 1 if eat(s) == 3 => 2, _ => 0, }",
+    ] {
+        let source = file(body);
+        let program = parse(&source, Path::new("guard-moves.spx")).unwrap();
+        let report = verify::verify(&program);
+        let refusal = report
+            .iter()
+            .find(|item| item.code == "SPX-T254")
+            .unwrap_or_else(|| panic!("{source}\n{report:?}"));
+        assert_eq!(refusal.message, "match guard changes surrounding ownership");
+        assert!(
+            refusal.help.as_deref().unwrap_or_default().contains("let found = f(text);"),
+            "{refusal:?}"
+        );
+    }
+    let source = file(
+        "    let found = eat(s);\n    match n { 0 if found == 3 => 1, 1 if string_len(\"ab\") == 2 => 2, _ => found, }",
+    );
+    let program = parse(&source, Path::new("guard-moves.spx")).unwrap();
+    let report = verify::verify(&program);
+    assert!(
+        !report.iter().any(|item| item.severity.is_error()),
+        "{report:?}"
+    );
+}

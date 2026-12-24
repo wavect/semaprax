@@ -5263,8 +5263,9 @@ impl<'a> HirValidator<'a> {
                     if guard.ty != ResolvedType::Bool || guard.ownership != OwnershipMode::Value {
                         return Err(hir_error("resolved match guard is not exactly bool"));
                     }
-                    // The arm value observes the guard's moves within this
-                    // arm only, so it resolves under the post-guard scope.
+                    // A false guard falls through to arms that start from
+                    // `outer`, so the guard may not consume an outer owner.
+                    variant_guard_state::unchanged(&outer, &scope_after_guard)?;
                     let enabled = publication.enabled;
                     publication.enabled = false;
                     frames.push(Frame::ScalarMatchAfterArm {
@@ -7282,6 +7283,7 @@ impl<'a> HirValidator<'a> {
                             {
                                 return Err(hir_error("resolved match guard is not exactly bool"));
                             }
+                            variant_guard_state::unchanged(scope, &arm_scope)?;
                         }
                         self.validate_expr_recursive_reference(
                             function,

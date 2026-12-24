@@ -13,7 +13,8 @@
 //! left with one function written, before the others that the parser adds
 //! behind it, is read as the program with all of them in the parser's order.
 //! `println` and `eprintln` are kept by the same check (`printed_lines`), and
-//! so are loop headers and map reads (`short_forms`).
+//! so are loop headers and map reads (`short_forms`) and the fields of
+//! `string_format` (`printed_fields`).
 
 use crate::ast::Program;
 use crate::lexer::Comments;
@@ -32,11 +33,18 @@ pub(crate) fn left_out(
     let (short, explicit) = without_provided(program, comments, full, &written);
     // The loops and map reads first, as a line may print one. Then the lines,
     // with `println(name)` for a copied name before the copy spelled.
-    let forms = [true, false]
-        .into_iter()
-        .filter_map(|named| super::short_forms::spelled(&short, named));
+    // Before both, the fields of `string_format`: a text with them written
+    // back, then the text as it is.
+    let fields = super::printed_fields::spelled(&short);
+    let starts: Vec<&str> = fields.as_deref().into_iter().chain([short.as_str()]).collect();
+    let forms = starts.iter().flat_map(|start| {
+        [true, false]
+            .into_iter()
+            .filter_map(move |named| super::short_forms::spelled(start, named))
+            .chain([(*start).to_owned()])
+    });
     let mut tried = Vec::new();
-    for base in forms.chain([short.clone()]) {
+    for base in forms {
         let lines = [true, false]
             .into_iter()
             .filter_map(|named| super::printed_lines::spelled(&base, named));

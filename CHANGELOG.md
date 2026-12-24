@@ -89,6 +89,14 @@
   or more. The finding names the cycle and the call that does not lower the
   measure (#3023).
 
+## `fmt` keeps format fields (2026-12-24)
+
+- `fmt` keeps `string_format("{:.2}|{:>6}|{:05}", x, n, k)` and
+  `string_from_f64(x)` instead of the block that computes each field: one
+  probe file went from 2,112 bytes back to 352. As with `println`, the short
+  text is kept only where it is read as the same program. See
+  [source spellings](docs/SOURCE-SPELLINGS-V1.md) (#3019).
+
 ## Every format route prints what the file's Project admits (2026-12-23)
 
 - `semaprax fmt <file>`, `fmt --compact <file>` and the language server's

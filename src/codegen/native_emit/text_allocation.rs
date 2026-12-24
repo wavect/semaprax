@@ -26,7 +26,7 @@ static __attribute__((unused)) spx_status_token spx_string_memory_failure_v1(
 "#;
 
 /// For runtimes that still have no way to report the failure.
-const REQUIRED_C: &str = r#"static __attribute__((unused)) char *spx_string_required_v1(
+pub(super) const REQUIRED_C: &str = r#"static __attribute__((unused)) char *spx_string_required_v1(
     const char *spx_data, uint64_t spx_len
 ) {
     char *spx_copy = spx_string_from_literal(spx_data, spx_len);
@@ -39,7 +39,6 @@ const REQUIRED_C: &str = r#"static __attribute__((unused)) char *spx_string_requ
 pub(super) fn emit_runtime(output: &mut impl COutput, strings: StringRuntimeSelection) {
     if strings.allocation_status {
         output.push_str(RUNTIME_C);
-        output.push_str(REQUIRED_C);
     }
 }
 

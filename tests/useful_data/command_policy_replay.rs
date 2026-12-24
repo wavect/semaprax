@@ -258,7 +258,7 @@ fn command_policy_replay_options_and_files_are_checked() {
         ("696e3a", "696E3A"),
         ("696e3a", "696"),
         ("\"max\":64", "\"max\":4"),
-        ("\"max\":64", "\"max\":65537"),
+        ("\"max\":64", "\"max\":1048577"),
         ("{\"bytes\":\"616c706861\"}}", "{\"status\":1}}"),
         ("646174612f612e747874", "2e2e2f612e747874"),
         ("\"stdin_read\"", "\"network_read\""),
@@ -268,6 +268,16 @@ fn command_policy_replay_options_and_files_are_checked() {
         refused(
             &run(&dir, &["--replay", "bad.json"], b""),
             "invalid recording",
+        );
+    }
+    // Above the former 64 KiB limit the call is valid, but differs
+    // from the recorded program's request. The 1 MiB boundary is inclusive.
+    for max in [65537, 1048576] {
+        let changed = text.replacen("\"max\":64", &format!("\"max\":{max}"), 1);
+        std::fs::write(dir.join("bad.json"), changed).unwrap();
+        refused(
+            &run(&dir, &["--replay", "bad.json"], b""),
+            "command replay differs at call 3",
         );
     }
     std::fs::write(dir.join("bad.json"), " ".repeat(8 * 1024 * 1024 + 1)).unwrap();

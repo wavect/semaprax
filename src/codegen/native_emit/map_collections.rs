@@ -10,6 +10,9 @@ pub(super) fn emit_runtime(
         && string_collections::program_uses_collections(program, strings.include_instances);
     let typed = crate::map_ops::resolved_program_uses(program);
     if legacy || typed {
+        if strings.allocation_status {
+            output.push_str(text_allocation::REQUIRED_C);
+        }
         output.push_str(include_str!("map_ring.c"));
     }
     if legacy {

@@ -204,15 +204,25 @@ fn byte_for_matches_manual_loop_and_oracle_on_every_engine() {
         }
     }
 
-    // The complete fixture selects aggregate byte-data lowering, whose imports
-    // the default Web package supplies since #2965: it builds and holds the
-    // same module.
+    // The Web loader uses read windows, while standalone Core Wasm
+    // delegates to the host. Each profile is byte deterministic.
     let web = root.join("web");
+    let second = root.join("second");
     semaprax::wasm::build_web(&program, &web).unwrap();
-    assert_eq!(
-        std::fs::read(web.join("app.wasm")).unwrap(),
-        semaprax::wasm::emit_module(&program).unwrap()
-    );
+    semaprax::wasm::build_web(&program, &second).unwrap();
+    let packaged = std::fs::read(web.join("app.wasm")).unwrap();
+    assert_eq!(packaged, std::fs::read(second.join("app.wasm")).unwrap());
+    crate::wasm::fixed_memory(&packaged, 9);
+    let core = semaprax::wasm::emit_module(&program).unwrap();
+    crate::wasm::fixed_memory(&core, 2);
+    assert_eq!(core, semaprax::wasm::emit_module(&program).unwrap());
+    let output = Command::new("node")
+        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/verify-web.mjs"))
+        .arg(&web)
+        .arg(expected.to_string())
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
     for (name, program, value) in [("success", &program, expected), ("failure", &failure, 0)] {
         let module = semaprax::wasm::emit_module(program).unwrap();
         raw_wasm(&root, name, &module, value);

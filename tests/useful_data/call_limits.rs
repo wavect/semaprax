@@ -69,7 +69,10 @@ fn returns(label: &str, source: &str) {
         let out = binary.command().output().unwrap();
         let stderr = String::from_utf8_lossy(&out.stderr);
         assert_eq!(String::from_utf8_lossy(&out.stdout), value, "{stderr}");
-        assert!(stderr.ends_with("live 0\n"), "{label}: {stderr}");
+        assert!(
+            crate::long_writes::without_live_report(&stderr).is_some(),
+            "{label}: {stderr}"
+        );
     }
 }
 

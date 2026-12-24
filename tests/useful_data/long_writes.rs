@@ -20,7 +20,18 @@ const FAILED: &str = "semaprax.command-output.v1/1";
 const TEXTS: [usize; 4] = [65_536, 65_537, 1 << 20, 1 << 21];
 
 /// Counts the live blocks of the generated program.
-pub(super) const COUNTER: &str = "#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\nstatic long spx_test_live;\nstatic void spx_test_report(void) { fprintf(stderr, \"live %ld\\n\", spx_test_live); }\nstatic void *spx_test_malloc(size_t size) { static int once; if (!once) { once = 1; atexit(spx_test_report); } void *found = malloc(size); if (found) ++spx_test_live; return found; }\nstatic __attribute__((unused)) void *spx_test_calloc(size_t count, size_t size) { void *found = spx_test_malloc(count * size); if (found) memset(found, 0, count * size); return found; }\nstatic __attribute__((unused)) void *spx_test_realloc(void *value, size_t size) { if (!value) return spx_test_malloc(size); return realloc(value, size); }\nstatic void spx_test_free(void *value) { if (value) --spx_test_live; free(value); }\n#define malloc spx_test_malloc\n#define calloc spx_test_calloc\n#define realloc spx_test_realloc\n#define free spx_test_free\n";
+pub(super) const COUNTER: &str = "#if defined(__linux__) && !defined(_DEFAULT_SOURCE)\n#define _DEFAULT_SOURCE 1\n#endif\n#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\nstatic long spx_test_live;\nstatic void spx_test_report(void) { fprintf(stderr, \"live %ld\\n\", spx_test_live); }\nstatic void *spx_test_malloc(size_t size) { static int once; if (!once) { once = 1; atexit(spx_test_report); } void *found = malloc(size); if (found) ++spx_test_live; return found; }\nstatic __attribute__((unused)) void *spx_test_calloc(size_t count, size_t size) { void *found = spx_test_malloc(count * size); if (found) memset(found, 0, count * size); return found; }\nstatic __attribute__((unused)) void *spx_test_realloc(void *value, size_t size) { if (!value) return spx_test_malloc(size); return realloc(value, size); }\nstatic __attribute__((unused)) void spx_test_free(void *value) { if (value) --spx_test_live; free(value); }\n#define malloc spx_test_malloc\n#define calloc spx_test_calloc\n#define realloc spx_test_realloc\n#define free spx_test_free\n";
+
+/// Only the probe's final line passes through C's text stream. Measure
+/// the command payload in bytes, excluding the complete native terminator.
+pub(super) fn without_live_report(stderr: &str) -> Option<&str> {
+    if cfg!(windows) {
+        if let Some(sent) = stderr.strip_suffix("live 0\r\n") {
+            return Some(sent);
+        }
+    }
+    stderr.strip_suffix("live 0\n")
+}
 
 /// Statements that write `length` bytes `x` of a text built by doubling.
 fn text(channel: &str, length: usize) -> String {
@@ -63,11 +74,11 @@ fn native(label: &str, c: &str, channel: &str, length: usize, budget: usize) {
     let _ = written;
     let stderr = String::from_utf8_lossy(&out.stderr);
     let context = format!("{label} {channel} {length}: {:?}", out.status);
-    assert!(stderr.ends_with("live 0\n"), "{context}");
+    let payload = without_live_report(&stderr).unwrap_or_else(|| panic!("{context}"));
     let sent = if channel == "stdout" {
         out.stdout.len()
     } else {
-        out.stdout.len() + stderr.len() - "live 0\n".len()
+        out.stdout.len() + payload.len()
     };
     if length <= budget {
         assert_eq!((out.status.code(), sent), (Some(0), length), "{context}");
@@ -211,7 +222,11 @@ fn a_long_write_ends_a_stdout_transcript_with_its_status() {
         let binary = Binary::probe("transcript", &format!("{COUNTER}{c}{harness}"), "-O0");
         let out = binary.command().output().unwrap();
         assert_eq!(out.status.code(), Some(0), "{length}: {out:?}");
-        assert_eq!(out.stderr, b"live 0\n", "{length}");
+        assert_eq!(
+            without_live_report(std::str::from_utf8(&out.stderr).unwrap()),
+            Some(""),
+            "{length}"
+        );
     }
 }
 

@@ -936,6 +936,8 @@ mod loops;
 mod number;
 #[path = "printing_web/angles.rs"]
 mod angles;
+#[path = "printing_web/clash.rs"]
+mod clash;
 #[path = "printing_web/split.rs"]
 mod split;
 #[path = "printing_web/statistics.rs"]

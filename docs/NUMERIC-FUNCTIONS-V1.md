@@ -189,7 +189,9 @@ non-NaN result has the same bits on the interpreter, native C11 and Core Wasm.
 - **Cost on the interpreter:** about 160 steps for `f64_exp`, 740 for a logarithm
   and 1,000 for `f64_pow`.
 - The source also brings `f64_exp_sum`, `f64_log_scaled`, `f64_product_error` and
-  `f64_sum_error`, which are not meant to be called by name.
+  `f64_sum_error`, which are not meant to be called by name. A file that declares
+  one of these names itself and calls a function that needs it is
+  [refused](TEXT-TOOLKIT-V1.md#split-and-lines).
 
 ### Angles
 

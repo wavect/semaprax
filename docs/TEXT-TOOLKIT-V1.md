@@ -150,6 +150,14 @@ verifier names `string_split(text, sep)` where the receiver turns out to be
 text. A file that declares its own `string_split` or `string_lines` keeps its
 meaning, and `text.split(x)` then calls that function.
 
+The file's meaning holds for the file's own calls only. A provided function that
+is offered to programs is never called by another one, so a file may declare its
+name freely: `vec_variance_f64` does not use a `vec_mean_f64` of the file. What
+provided functions share are helpers such as `f64_exp_sum`. A file that declares a
+helper with another text and also calls a provided function that needs it is
+refused with `SPX-S113` at its declaration, and the help proposes another name.
+Without such a call the name is free.
+
 Every part of a provided function has the place of
 the call that brought it in, the first one in the file. A failure inside it,
 such as the empty separator, is reported at that call.

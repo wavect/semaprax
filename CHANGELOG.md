@@ -1,3 +1,14 @@
+## An operand that a later operand takes keeps its own copy: pinned (2026-12-24)
+
+- Issue 3033 read `text == show(text)`, `string_compare(text, show(text))`
+  and `{ text } == "x"` followed by a use of `text` as ownership holes. They
+  are not: an owning text that is an operand is copied when it is read, and
+  it is read in place only when no later argument can write, move or end its
+  owner (`string_ops::conditions`). Each form gives the value of the plain
+  reading on the interpreter and natively. `language::string_operand_reads`
+  now pins eight such forms, and that the other order, `string_starts_with(
+  show(text), text)`, is `SPX-O101`. No source changes meaning.
+
 ## A match guard may not give a binding away (2026-12-24)
 
 - A guard of a `match` on a Copy scalar could pass a text or another owner to

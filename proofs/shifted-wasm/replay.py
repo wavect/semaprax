@@ -121,10 +121,12 @@ def main():
         parser.add_argument("--" + tool, required=True, type=Path)
     parser.add_argument("--artifact", type=Path, help="independently obtained app.wasm")
     parser.add_argument("--controls", action="store_true")
+    parser.add_argument("--certify", action="store_true",
+                        help="build with --certify, which v0.10.1 lacks and later compilers need")
     args = parser.parse_args()
     compiler, lean, node = (p.resolve(strict=True) for p in (args.compiler, args.lean, args.node))
     with tempfile.TemporaryDirectory() as work:
-        d = Path(work)
+        d = Path(work).resolve()
         version = call([lean, "--version"], d).decode().strip()
         require(version.startswith("Lean (version 4.34.0,"), "wrong kernel version")
         src = d / "shifted.spx"
@@ -133,7 +135,8 @@ def main():
         require(sha(graph) == "0e98c1dd32c7cbd59bdb264b6694d611803b8a4e3efb1b1312889422e624ed2b",
                 "checked declaration changed")
         package = d / "web"
-        call([compiler, "build", src, "--target", "wasm", "--export", ID, "-o", package], d)
+        form = ["--certify"] if args.certify else []
+        call([compiler, "build", src, "--target", "wasm", *form, "--export", ID, "-o", package], d)
         emitted = (package / "app.wasm").read_bytes()
         blob = args.artifact.read_bytes() if args.artifact else emitted
         require(blob == emitted, "artifact differs from clean rebuild")

@@ -309,6 +309,7 @@ pub(in crate::source_verify) fn settle(
 ) {
     literal_push::refuse(program, diagnostics);
     drop_cascades(program, diagnostics);
+    drop_transcript_cascade(program, diagnostics);
     // A vector parameter without a mode is refused once, as `SPX-O001` with
     // its form; the reads of that parameter are not refused again.
     if diagnostics.iter().any(|row| row.code == "SPX-O001") {
@@ -582,6 +583,34 @@ const COPY_SCALARS: &[&str] = &["i64", "i32", "u8", "usize", "bool", "char", "f6
 /// spelling that reads it, a `for` over it and the item of that loop are
 /// refused for that alone. Each of these rows disappears with the first one;
 /// the refused value keeps its row, so the program stays refused.
+/// `SPX-T269` beside an `SPX-E102` of the same function is not reported: the
+/// transcript of a function is not measured before its effects are declared,
+/// and the missing effect is the one edit to make.
+fn drop_transcript_cascade(
+    program: &dyn crate::ast::program_source::ProgramSource,
+    diagnostics: &mut Vec<crate::diagnostic::Diagnostic>,
+) {
+    if !diagnostics.iter().any(|row| row.code == "SPX-E102") {
+        return;
+    }
+    // A refusal belongs to the first function that ends behind its start.
+    let ends: Vec<usize> = (program.functions().iter())
+        .map(|function| function.span.end)
+        .collect();
+    let owner = |row: &crate::diagnostic::Diagnostic| {
+        // A refusal of the whole file has no place.
+        let span = row.span.filter(|span| span.end > 0)?;
+        ends.iter().copied().filter(|end| *end >= span.start).min()
+    };
+    let refused: Vec<usize> = (diagnostics.iter())
+        .filter(|row| row.code == "SPX-E102")
+        .filter_map(&owner)
+        .collect();
+    diagnostics.retain(|row| {
+        row.code != "SPX-T269" || owner(row).is_none_or(|function| !refused.contains(&function))
+    });
+}
+
 fn drop_cascades(
     program: &dyn crate::ast::program_source::ProgramSource,
     diagnostics: &mut Vec<crate::diagnostic::Diagnostic>,

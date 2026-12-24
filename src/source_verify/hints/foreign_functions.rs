@@ -229,11 +229,24 @@ const TABLE: &[(&[&str], &str)] = &[
         "write `i64_clamp(x, low, high)` or `f64_clamp(x, low, high)`",
     ),
     (
+        &["pow", "powi", "powf", "ipow", "math_pow", "f64_powf"],
+        "write `i64_pow(base, exponent)`, or for an `f64` `f64_powi(x, exponent)` with an `i64` \
+         exponent and `f64_pow(x, y)` with an `f64` one",
+    ),
+    (&["exp", "math_exp"], "write `f64_exp(x)` for an `f64`"),
+    (
         &[
-            "pow", "powi", "powf", "ipow", "math_pow", "f64_pow", "f64_powf",
+            "log",
+            "ln",
+            "math_log",
+            "f64_log",
+            "log10",
+            "log2",
+            "math_log10",
+            "math_log2",
         ],
-        "write `i64_pow(base, exponent)`, or `f64_powi(x, exponent)` for an `f64`; the exponent \
-         is an `i64`, and there is no power with a fractional one",
+        "write `f64_ln(x)`, the natural logarithm of an `f64`; `f64_ln(x) / f64_ln(10.0)` is the \
+         one to base 10, up to rounding",
     ),
     (
         &["round", "math_round", "f64_round"],

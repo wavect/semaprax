@@ -683,7 +683,11 @@ pub(super) fn method_receiver_help(receiver: &Type, method: &str) -> Option<Stri
             "min" | "max" if *receiver == Type::I64 => "i64_min(x, y)` or `i64_max(x, y)",
             "min" | "max" if *receiver == Type::F64 => "f64_min(x, y)` or `f64_max(x, y)",
             "pow" if *receiver == Type::I64 => "i64_pow(x, exponent)",
-            "pow" | "powi" | "powf" if *receiver == Type::F64 => "f64_powi(x, exponent)",
+            "pow" | "powi" | "powf" if *receiver == Type::F64 => {
+                "f64_powi(x, exponent)` or `f64_pow(x, y)"
+            }
+            "exp" if *receiver == Type::F64 => "f64_exp(x)",
+            "ln" | "log" if *receiver == Type::F64 => "f64_ln(x)",
             _ => return Some(format!(
                 "scalars have no methods; call a function with the value as its argument: `{method}(x)`, \
                  importing it if it comes from the standard library"

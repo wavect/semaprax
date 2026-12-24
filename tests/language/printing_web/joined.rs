@@ -105,6 +105,24 @@ fn the_text_profile_takes_named_text_and_refuses_vectors() {
     }
 }
 
+/// A reading text function over an unnamed copy of a view reads the view: the
+/// text profile made a copy that nothing released, and its package then
+/// refused every call ("runtime is poisoned").
+#[test]
+fn the_text_profile_reads_an_unnamed_copy_of_a_view() {
+    let source = super::main_with(
+        "process.stdout.write",
+        "@id(\"p.count\")\nfn count(text: borrow str, other: borrow str) -> i64\n{\n    \
+         let mut n = string_len(string_from_str(text)) + string_len_chars(string_from_str(text)) + \
+         string_compare(string_from_str(text), string_from_str(other));\n    \
+         if string_starts_with(string_from_str(text), string_from_str(other)) {\n        n = n + 10;\n    }\n    \
+         if string_contains(string_from_str(text), string_from_str(other)) {\n        n = n + 1;\n    }\n    \
+         n + string_find(string_from_str(text), string_from_str(other), 0)\n}\n",
+        "    let word = \"s7é\";\n    let digit = \"7\";\n    println(digit);\n    count(word, digit)",
+    );
+    super::prints(&source, 10, "7\n");
+}
+
 /// A provided function types the name whose method brings in the next one:
 /// no `let` needs a spelled type, and nothing is called that the file lacks.
 #[test]

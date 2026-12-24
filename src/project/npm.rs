@@ -5,6 +5,7 @@
 //! path and never launches npm, Node, or another process.
 mod carrier;
 mod command;
+mod command_recipe;
 mod command_v2;
 mod command_v3;
 mod command_v4;
@@ -23,6 +24,7 @@ mod semantic_recipe_lexical_v1;
 mod semantic_recipe_v8;
 mod validation;
 
+use command_recipe::recipe_type;
 use std::path::Path;
 
 use sha2::{Digest, Sha256};
@@ -478,7 +480,13 @@ fn render_semantic_recipe_profile(
 ) -> Result<String, Diagnostic> {
     use std::collections::BTreeMap;
 
-    if program.functions.is_empty() || program.functions.len() > 256 {
+    if program.functions.is_empty()
+        || program
+            .functions
+            .len()
+            .saturating_add(program.function_instances.len())
+            > 256
+    {
         return Err(package_error(
             "npm semantic recipe function inventory is unbounded",
         ));
@@ -527,6 +535,7 @@ fn render_semantic_recipe_profile(
     } else {
         String::from("module semaprax_npm_recipe;\n\n")
     };
+    command_recipe::templates(program, &mut names, &mut output)?;
     for function in &program.functions {
         let effects_admitted = if command_io {
             function
@@ -617,36 +626,6 @@ fn render_semantic_recipe_profile(
     Ok(output)
 }
 
-fn recipe_type(ty: &crate::hir::ResolvedType) -> Result<String, Diagnostic> {
-    match ty {
-        crate::hir::ResolvedType::I64 => Ok("i64".to_owned()),
-        crate::hir::ResolvedType::Bool => Ok("bool".to_owned()),
-        crate::hir::ResolvedType::U8 => Ok("u8".to_owned()),
-        crate::hir::ResolvedType::Usize => Ok("usize".to_owned()),
-        crate::hir::ResolvedType::Str => Ok("str".to_owned()),
-        crate::hir::ResolvedType::SliceU8 => Ok("Slice<u8>".to_owned()),
-        crate::hir::ResolvedType::Bytes => Ok("Bytes".to_owned()),
-        crate::hir::ResolvedType::ArrayU8(length) => Ok(format!("[u8; {length}]")),
-        crate::hir::ResolvedType::Nominal {
-            declaration,
-            arguments,
-        } if declaration.as_str() == crate::prelude::OPTION_ID && arguments.len() == 1 => {
-            Ok(format!("Option<{}>", recipe_type(&arguments[0])?))
-        }
-        crate::hir::ResolvedType::Nominal {
-            declaration,
-            arguments,
-        } if declaration.as_str() == crate::prelude::RESULT_ID && arguments.len() == 2 => {
-            Ok(format!(
-                "Result<{}, {}>",
-                recipe_type(&arguments[0])?,
-                recipe_type(&arguments[1])?
-            ))
-        }
-        _ => Err(package_error("npm semantic recipe type is unsupported")),
-    }
-}
-
 fn render_recipe_expr(
     expression: &crate::hir::ResolvedExpr,
     functions: &std::collections::BTreeMap<&str, String>,
@@ -719,10 +698,11 @@ fn render_recipe_expr(
             type_arguments,
             instance,
             args,
-        } if type_arguments.is_empty() && instance.is_none() => {
+        } => {
             let name = semantic_recipe_v8::legacy_intrinsic_recipe_name(callee.as_str())
                 .or_else(|| functions.get(callee.as_str()).cloned())
                 .ok_or_else(|| package_error("npm semantic recipe callee is unavailable"))?;
+            let name = command_recipe::application(name, type_arguments, instance.as_ref())?;
             let args = args
                 .iter()
                 .map(|argument| render_recipe_expr(argument, functions, values, local_index))

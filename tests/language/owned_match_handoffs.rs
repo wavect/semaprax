@@ -332,3 +332,17 @@ fn read(n: i64) -> Result<i64, string> {
         924,
     );
 }
+
+#[test]
+fn map_temporary_beside_an_early_exit() {
+    case(
+        "",
+        r#"let mut sum = 0;
+    for i in 0..4 {
+        if map_len(map_of(n)) > 0usize && i == n { break; }
+        sum = sum + 1;
+    }
+    sum"#,
+        18,
+    );
+}

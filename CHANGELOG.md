@@ -15,6 +15,8 @@
   record whose only owner is a map.
 - An arm of a scalar match that returns early beside a `string` value builds
   natively; it was refused with `SPX-B104`.
+- The interpreter runs a function with an early exit beside a temporary map; it
+  stopped with `SPX-F105`.
 
 ## Help for the map and vector names newcomers guess (2026-12-23)
 

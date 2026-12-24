@@ -371,6 +371,14 @@
   with `SPX-E102` before; a file in the explicit form parses as it did. No
   other effect is implied.
 - `SPX-T269` is no longer reported beside an `SPX-E102` of the same function.
+## A native `let` may name a borrowed owner (2026-12-24)
+
+- `let mine = v; vec_len<i64>(mine)` for a `borrow` parameter `v` (a vector,
+  map, set, bytes or box) verified and ran on the interpreter and Wasm, but
+  the native build stopped as `SPX-B103` "owned Bytes binding has no
+  canonical cleanup plan". The immutable name has no storage of its own; the
+  native emitter now reads the owner through it.
+
 ## A host operation holds its view; an annotated borrow stays borrowed (2026-12-24)
 
 - `file_stat(bytes_as_slice(path), take(path))` verified, as a file and as a

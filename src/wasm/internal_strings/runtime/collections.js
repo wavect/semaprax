@@ -37,7 +37,7 @@ function createCollectionOperations({authenticate,mint,checkedMemory,requireActi
       const out=output(offset),failure=code=>(legacy?25:29)+code;
       if(op===1){
         if(typeof keyWord!=="bigint")fail();
-        if(keyWord<0n||keyWord>65536n)return failure(3);
+        if(keyWord<0n||keyWord>(legacy?1048576n:65536n))return failure(3);
         if(token!==0n||valueWord!==0n)fail();
         if(collections.size>=maxOwners)return refuseCapacity("collection_owners");
         if(next>0xffffffffn)return refuseCapacity("collection_tokens");

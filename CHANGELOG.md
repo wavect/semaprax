@@ -1,3 +1,15 @@
+## A `Map<string, i64>` holds 1,048,576 entries (2026-12-24)
+
+- `map_new` of a `Map<string, i64>` accepts a capacity up to 1,048,576 on the
+  interpreter, native C11, the web and `internal-strings-v1` modules. It was
+  65,536. Sets and the other maps keep 65,536: the pinned prelude contract v13
+  names that number for them.
+- The two failure reasons of code 3 name the kind of map and its limit, and
+  `every_engine_states_the_same_limits` compares every engine's text with it.
+- On the web, texts in maps and sets share 64 MiB instead of 8 MiB.
+- `docs/STRING-COLLECTIONS-V2.md` owns the limits and says what a large map
+  costs: building one from keys in random order is quadratic.
+
 ## `stdin_text()` and `arg_i64(i)` for command-line programs (#3036, 2026-12-24)
 
 - `stdin_text()` is all of standard input as a `string`, and `arg_i64(i)` an

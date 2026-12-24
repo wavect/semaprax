@@ -1,5 +1,5 @@
 /* Private storage shared by the two sorted map profiles. Ranks are logical,
- * and only live entries own their contents. All sizes are bounded by 65,536
+ * and only live entries own their contents. All sizes are bounded by 1,048,576
  * times the size of one fixed-width entry. */
 typedef struct spx_map_ring {
     unsigned char *data;

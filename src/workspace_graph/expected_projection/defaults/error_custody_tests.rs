@@ -157,7 +157,12 @@ fn complete_static_error_source_and_independent_old_dispatch_preserve_all_origin
         ),
         record["before_sha256"].as_str().unwrap()
     );
-    let mut current = include_str!("../defaults.rs").to_owned();
+    let mut current = crate::source_reflows::declared_history_inputs::expected_value(
+        "src/workspace_graph/expected_projection/defaults.rs",
+        "2485211074d2424a39b29dcf1ffaee1c48807c7a0368a211395c367162b8cedb",
+        include_str!("../defaults.rs"),
+    )
+    .unwrap();
     let edits = record["edits"].as_array().unwrap();
     // Preserve the twelve original adapters and identify the integrated whole
     // source preinverse explicitly; it is applied first by the reverse walk.

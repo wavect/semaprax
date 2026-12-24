@@ -3,10 +3,10 @@ use super::digest;
 use crate::source_reflows_merge::main_e177_final_inputs::{
     declared_history_inputs, ProjectionInvocation,
 };
-const CURRENT_LENGTH: usize = 2370026;
+const CURRENT_LENGTH: usize = 2370718;
 const SUPERSEDED_CURRENT_LENGTH: usize = 2336970;
 const PRIOR_CURRENT_LENGTH: usize = 2283501;
-const CURRENT_SHA: &str = "1359d90db209bef94827da344e023224b4e42d3327f94177b0c8fa49de84ab86";
+const CURRENT_SHA: &str = "5cd1a7789ac2326bd502a95f299bd1243321fe2aed0e17487dd79e4f585fbc4c";
 const SUPERSEDED_CURRENT_SHA: &str =
     "ad72070c326f26dbd7d3a77f6fafa3a2d3e7a7a2742da33ff9e5a34c21777013";
 const PRIOR_CURRENT_SHA: &str = "d93d71610738c60a5a728f8ffd5a5168f05e272ec048fc3a0b9b579c01c82d29";
@@ -121,7 +121,7 @@ const CURRENT_PARTS: &[(&str, &str, usize, &str)] = &[
     ("src/workspace_graph/expected_projection/borrowed_imports/typed_cost.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/borrowed_imports/typed_cost.rs")), 41916, "f2f3e2251e1f07a737eeeca4e0f12ffea68b1612f67c59b83c2ae5f46a68da01"),
     ("src/workspace_graph/expected_projection/borrowed_imports_original.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/borrowed_imports_original.rs")), 14714, "f2c4873ebc9e093e5d837490cc5b5573a282c9b7efa9fd5bb258af81910917e2"),
     ("src/workspace_graph/expected_projection/borrowed_imports/alias_clone.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/borrowed_imports/alias_clone.rs")), 2171, "b0459d75aafc04ae2d83b59e3683874e0949b9988742bcbc34cc8abeb799c4e3"),
-    ("src/workspace_graph/expected_projection/borrowed_imports/tests.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/borrowed_imports/tests.rs")), 25226, "e886a37ffa2e1e63253fb7dac3f4d80c6084bbda5d184dd920990c7a196be8d1"),
+    ("src/workspace_graph/expected_projection/borrowed_imports/tests.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/borrowed_imports/tests.rs")), 25644, "0d2fcb9740e485ea3a89659609da33e80766f2a8f553d30eb213916cc7177bd3"),
     ("src/workspace_graph/expected_projection/borrowed_imports/tests/alias_helpers.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/borrowed_imports/tests/alias_helpers.rs")), 13089, "f678a67e699714328b79246e9d6962ea4070acd090a0101203e1c09171cf6eac"),
     ("src/workspace_graph/expected_projection/borrowed_imports/tests/old.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/borrowed_imports/tests/old.rs")), 5964, "93bee992f5f49c009e9c40cda5c630fb823dcf109b082c91b7a57b584d798fa1"),
     ("src/workspace_graph/expected_projection/borrowed_imports/tests/full.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/borrowed_imports/tests/full.rs")), 29748, "314f9ae3a20d01def32cee9e4534fab51926d5caf800680c050bc159747052bc"),
@@ -129,7 +129,7 @@ const CURRENT_PARTS: &[(&str, &str, usize, &str)] = &[
     ("src/workspace_graph/expected_projection/borrowed_imports/receiving.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/borrowed_imports/receiving.rs")), 9348, "95c68fb3acd9a625e11acaf488bda7109858f1116e7b2d7a118970e4ff3682c2"),
     ("src/workspace_graph/expected_projection/borrowed_imports/tests/full/receiving.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/borrowed_imports/tests/full/receiving.rs")), 10032, "b17f58e7c4a6e45b67deb0e685bcea5655cfac22f34d6667daf458df989975f0"),
     ("src/workspace_graph/expected_projection/borrowed_imports/tests/full/transient.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/borrowed_imports/tests/full/transient.rs")), 7303, "440e894c8ddcbac79d436f78bde44382308adf3e8ca885b4e2b3592c44bc6131"),
-    ("src/workspace_graph/expected_projection/borrowed_imports/tests/full/publication.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/borrowed_imports/tests/full/publication.rs")), 9661, "ccda5de031a1b7f493181e996e1590caeaf01a44af7459fa2f99b0fe6a8e1a6f"),
+    ("src/workspace_graph/expected_projection/borrowed_imports/tests/full/publication.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/borrowed_imports/tests/full/publication.rs")), 9935, "bbb127a357d6188a6c97b0aebbd68d371545390488d752a7e8fd64e850155dcc"),
     ("src/workspace_graph/expected_projection/borrowed_imports/tests/full/original_construct.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/borrowed_imports/tests/full/original_construct.rs")), 8462, "6c6f059f2a15f756a6c374bbc3cdf89cff93127016bdbe9c438d9520a08d1954"),
     ("src/bounded_output/key_directory.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/bounded_output/key_directory.rs")), 3939, "524be62afd97f136779521a24a9fa9cbd67c2f70be6863e5ecba9f49a28fbe64"),
     ("src/bounded_output/key_directory/tests.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/bounded_output/key_directory/tests.rs")), 5295, "7e89ba70b1a79f9b4fce7629caca44dc0c3c289345ede02d713adf7b1ff3bdbc"),
@@ -165,6 +165,8 @@ const CURRENT_PARTS: &[(&str, &str, usize, &str)] = &[
 // consume their archives, after the complete live join has been verified.
 #[rustfmt::skip]
 const BEFORE_PROJECTION_REFRESH: &[(&str, usize, &str)] = &[
+    ("src/workspace_graph/expected_projection/borrowed_imports/tests.rs", 25226, "e886a37ffa2e1e63253fb7dac3f4d80c6084bbda5d184dd920990c7a196be8d1"),
+    ("src/workspace_graph/expected_projection/borrowed_imports/tests/full/publication.rs", 9661, "ccda5de031a1b7f493181e996e1590caeaf01a44af7459fa2f99b0fe6a8e1a6f"),
     ("src/cleanup_plan/replay/path_join/before_frontier/transition.rs", 35563, "628c1c134e179b8e8ca0db4646b6219e4c3a939968598ac2935ac500de996616"),
     ("src/workspace_graph/expected_projection/shared_local_callees/modular_projection.rs", 15298, "9ec62a40600fbdbf572af999412148d589391a9a8c401d8581ccc8ba7bff6377"),
     ("src/workspace_graph/expected_projection/shared_local_callees/paired_projection.rs", 15246, "d20a1f6c67421a40928bc1dda640d73d4c82c3b6c20afb788c8be8740064ce30"),

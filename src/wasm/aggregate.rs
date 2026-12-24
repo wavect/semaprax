@@ -3423,8 +3423,6 @@ impl Emitter<'_> {
                 }
             }
             nested_owned::emit_update_scope_cleanup(self, expr)?;
-        } else if expr.ty == ResolvedType::String {
-            self.apply_owned_match_handoff(&expr.id, &value)?;
         }
         Ok(value)
     }

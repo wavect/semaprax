@@ -790,8 +790,8 @@ other effect is written, once as `permit { … }` below `module` and as
 
 | Effect | Gives |
 | --- | --- |
-| `process.args.read` | `args_len()`, a `usize`; `arg_utf8(i)`, a `str` |
-| `process.stdin.read` | `stdin_read()`, all of standard input as `Bytes` |
+| `process.args.read` | `args_len()`, a `usize`; `arg_utf8(i)`, a `str`; `arg_i64(i)`, an `Option<i64>` |
+| `process.stdin.read` | `stdin_text()`, all of standard input as `string`; `stdin_read()`, as `Bytes` |
 | `fs.read` | `file_read_text(path)`, a UTF-8 file as `string` |
 | `clock.read` | `clock_read()`, milliseconds since 1970 |
 
@@ -807,8 +807,7 @@ fn text() -> string
     if args_len() == 1usize {
         return file_read_text(arg_utf8(0usize));
     }
-    let input = stdin_read();
-    string_from_utf8(bytes_as_slice(input))
+    stdin_text()
 }
 
 @id("app.lines.main")
@@ -842,7 +841,8 @@ numbers` on stderr, exit 1; two arguments: usage, exit 2.
 
 - The value of `main` is the exit status, `0..=255` (`SPX-F116` outside it); by
   habit 2 is a usage error. `return 2;` leaves early.
-- A number from text: `match string_to_i64(text) { Some(n) => …, None => …, }`;
+- A number: `match string_to_i64(text) { Some(n) => …, None => …, }`, and
+  `arg_i64(0usize)` for an argument, `None` when it is missing or no number;
   `let n = match … { Some(n) => n, None => { eprintln("bad"); return 2; }, };`
   leaves in an arm. An exit inside an assigned value is `SPX-T312`: bind first.
 - Lengths and indexes are `usize`: `usize_from_i64(n)`, `i64_from_usize(k)`,

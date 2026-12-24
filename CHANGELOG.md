@@ -1,3 +1,19 @@
+## `stdin_text()` and `arg_i64(i)` for command-line programs (#3036, 2026-12-24)
+
+- `stdin_text()` is all of standard input as a `string`, and `arg_i64(i)` an
+  argument as an `Option<i64>`, `None` for a missing argument or one that is
+  no number. Both are provided as source, like `string_lines`: nothing is
+  implied, the file writes `permit` and the caller `uses`.
+- A function that lacks two effects got two `SPX-E102` rows, each naming a
+  `uses` set without the other. Every row now names the whole set to write,
+  and every `permit` help of the file the whole permit line.
+- `read_line`, `input`, `io::stdin`, `stdin_read_text` and similar names are
+  answered with `stdin_text()`; `sys`, `os`, `process` and `console` as
+  objects get a help line that names the functions.
+- No file read reports failure as a value: `file_read_text` is the one file
+  operation of a single file and a missing file ends the run.
+  `docs/TEXT-TOOLKIT-V1.md` says what is missing.
+
 ## Help for first command-line programs (#3036, 2026-12-24)
 
 - A single file that permits `fs.write` or `process.environment.read`

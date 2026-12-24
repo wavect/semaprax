@@ -380,6 +380,27 @@ the failing expression, native C prints
 `SEMAPRAX operation failure: <domain>/<code>`. Both exit with 1. A file
 without effects keeps its short status line, which has no JSON.
 
+### Provided command-line functions
+
+Two functions are provided as source by the rule of
+[more provided functions](#more-provided-functions): a file gets the source of
+the one it calls and `fmt` leaves it out again.
+
+| Function | Result | Effect |
+| --- | --- | --- |
+| `stdin_text()` | all of standard input as a `string`; input that is not UTF-8 fails the run as `string_from_utf8` does | `process.stdin.read` |
+| `arg_i64(index: usize)` | the argument as an `Option<i64>`: `None` where there is no such argument or it is not an optional `-` and digits | `process.args.read` |
+
+They grant nothing. Each declares the effect of the operation it calls, so
+the file writes `permit { … }` and every caller `uses { … }`; where a line is
+missing, `SPX-E102` and `SPX-E101` name the whole set to write.
+
+There is no file read that reports its failure as a value. `file_read_text`
+is the one file operation of a single file, and a missing, too large or
+non-UTF-8 file ends the run with status 1 and the reason on stderr: the
+program cannot print a message of its own. A provided function cannot change
+that, because no operation of the profile answers whether a path can be read.
+
 ### Exit status and the value of `main`
 
 This is the rule for `semaprax run <file>` on the interpreter and with

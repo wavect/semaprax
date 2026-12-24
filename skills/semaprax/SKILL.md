@@ -44,7 +44,7 @@ Every declaration has an `@id`. In a single file `println` and `eprintln` need n
 - Spell the type of a `let` that holds text, a float or a list: `let text: string = …;`, `let words: Vec<string> = ["a"];`. Loops, methods and `println` need it.
 - Lists: `let mut v: Vec<i64> = [];`, `v.push(x);` grows it, `v.len()`, `v[i]` with a `usize` index. `Vec<Vec<i64>>`: `vec_cell<Vec<i64>>(grid, r, c)`, `vec_row_len<Vec<i64>>(grid, r)`; a row is no value. Sort: `vec_sort_by<Row>(rows, "price:asc")`.
 - Maps: `let mut m: Map<string, i64> = map_new<string, i64>(16usize);`, `m.insert(k, 1);`, `m = map_add(m, k, 1);`, `m.get_or(k, 0)`, `m.len()`, `for (k, n) in m { … }`. Values are scalars or `string`, never records.
-- `semaprax run file.spx -- in.txt` passes arguments: `args_len()` and `arg_utf8(0usize)`, a `str`, under `process.args.read`; `file_read_text(str"in.txt")` under `fs.read`; stdin, under `process.stdin.read`: `string_from_utf8(bytes_as_slice(input))` after `let input = stdin_read();`.
+- `semaprax run file.spx -- in.txt` passes arguments: `args_len()`, `arg_utf8(0usize)`, a `str`, and `arg_i64(0usize)`, an `Option<i64>`, under `process.args.read`; `file_read_text(str"in.txt")` under `fs.read`; `stdin_text()` under `process.stdin.read`.
 - A `str` is copied where a `let`, field, parameter or `string_format` takes a `string`; elsewhere: `string_from_str(s)`.
 - `for borrow row in rows` visits records; `row.name` is a `str`; pass fields, not the row.
 - A record or list parameter says `own` or `borrow`: `fn show(user: borrow User)`; copy its text with `string_from_str(string_as_str(user.name))`.

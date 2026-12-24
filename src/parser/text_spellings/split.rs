@@ -200,6 +200,7 @@ pub(super) fn functions() -> impl Iterator<Item = Function> {
         .chain(super::statistics::FUNCTIONS)
         .chain(super::trigonometric::FUNCTIONS)
         .chain(super::transcendental::FUNCTIONS)
+        .chain(super::command_line::FUNCTIONS)
 }
 
 /// Whether the compiler provides a function `name`.

@@ -36,6 +36,7 @@ mod arithmetic;
 pub(super) mod char_classes;
 pub(super) mod characters;
 mod clash;
+mod command_line;
 mod grown;
 pub(super) mod joined;
 pub(super) mod left_out;

@@ -212,6 +212,43 @@ fn a_permit_that_run_does_not_serve_is_named_on_every_engine() {
     }
 }
 
+/// `stdin_text()` and `arg_i64(i)` are provided as source: the file writes
+/// the permit and the caller the `uses` line, and both engines agree (#3036).
+const HEAD: &str = "module e.head;\n\npermit { process.args.read, process.stdin.read }\n\n@id(\"e.main\")\nfn main() -> i64\n    uses { process.args.read, process.stdin.read }\n{\n    let limit = match arg_i64(0usize) {\n        Some(n) => n,\n        None => {\n            eprintln(\"usage: head <count>\");\n            return 2;\n        },\n    };\n    let lines: Vec<string> = string_lines(stdin_text());\n    let mut shown = 0;\n    for line in lines {\n        if shown < limit {\n            println(line);\n            shown += 1;\n        }\n    }\n    0\n}\n";
+
+#[test]
+fn provided_command_line_functions_run_on_every_engine() {
+    let program = Program::new(HEAD);
+    for &native in engines() {
+        assert_eq!(
+            program.run(native, &["--", "2"], b"a\nb\nc\n"),
+            (0, "a\nb\n".to_owned(), String::new()),
+            "native={native}"
+        );
+        for arguments in [&[][..], &["--", "two"][..]] {
+            assert_eq!(
+                program.run(native, arguments, b"a\n"),
+                (2, String::new(), "usage: head <count>\n".to_owned()),
+                "native={native}"
+            );
+        }
+    }
+    // Nothing is implied: without the lines, each refusal names the whole
+    // set to write, so one edit of `uses` and one of `permit` settle both.
+    let bare = HEAD
+        .replace("permit { process.args.read, process.stdin.read }\n\n", "")
+        .replace("    uses { process.args.read, process.stdin.read }\n", "");
+    let errors = verify::verify(&parse(&bare, Path::new("source.spx")).unwrap());
+    let missing: Vec<_> = errors.iter().filter(|row| row.code == "SPX-E102").collect();
+    assert_eq!(missing.len(), 2, "{}", errors.len());
+    for row in missing {
+        let help = row.help.as_deref().unwrap_or("");
+        assert!(help.contains("process.args.read, "), "{help}");
+        assert!(help.contains("process.stdin.read"), "{help}");
+        assert!(help.contains("`permit { process.args.read, "), "{help}");
+    }
+}
+
 const STDIN: &str = "module repro.stdin;\n\npermit { process.args.read, process.stdin.read, process.stdout.write }\n\n@id(\"repro.main\")\nfn main() -> i64\n    uses { process.args.read, process.stdin.read, process.stdout.write }\n{\n    let input = stdin_read();\n    println(string_from_usize(byte_len(bytes_as_slice(input))));\n    i64_from_usize(args_len())\n}\n";
 
 #[test]

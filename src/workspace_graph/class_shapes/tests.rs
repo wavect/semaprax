@@ -219,10 +219,6 @@ fn redirect(function: &mut ResolvedFunction, from: &str, to: &str) {
 type FieldEdit = (&'static str, fn(&mut Vec<ResolvedFieldDeclaration>));
 type ModuleEdit = (&'static str, fn(&mut WorkspaceResolvedModule));
 type MethodEdit = (&'static str, bool, fn(&mut ResolvedFunction));
-type CaseEdit = (
-    &'static str,
-    fn(&mut Vec<hir::ResolvedVariantCaseDeclaration>),
-);
 type TypeEdit = (&'static str, bool, fn(&mut ResolvedType));
 
 #[test]
@@ -541,7 +537,7 @@ fn every_shape_validator_refuses_an_altered_record_or_variant() {
             refuse_data(id, case, |declaration| data_members(declaration, edit));
         }
     }
-    let cases: [CaseEdit; 4] = [
+    let cases: [(&str, CaseEdit); 4] = [
         ("missing case", |cases| {
             cases.pop();
         }),

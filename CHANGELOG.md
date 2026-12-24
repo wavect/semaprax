@@ -371,6 +371,20 @@
   with `SPX-E102` before; a file in the explicit form parses as it did. No
   other effect is implied.
 - `SPX-T269` is no longer reported beside an `SPX-E102` of the same function.
+## A host operation holds its view; an annotated borrow stays borrowed (2026-12-24)
+
+- `file_stat(bytes_as_slice(path), take(path))` verified, as a file and as a
+  Project of the filesystem profile, although the operation reads the path
+  after `take` has freed it. The iterative source verifier now holds a view
+  argument of a host or command operation while the later arguments run, as
+  it does for a byte operation: `SPX-T265`. The three HIR validator copies
+  refuse the move as well.
+- `let mine: Vec<i64> = v; take(mine)` for a `borrow` parameter `v` passed
+  the source verifier, because the annotation made the binding an owned
+  local, and stopped as a bare `SPX-H006` of the cleanup plan. The binding
+  stays borrowed, so the transfer is `SPX-O102` as it is without the
+  annotation.
+
 ## A built-in holds the map, set or view it reads for all its arguments (2026-12-24)
 
 - `map_get_or(m, "zz", take(m) + 9)` and `set_has<i64>(s, take(s))` verified,

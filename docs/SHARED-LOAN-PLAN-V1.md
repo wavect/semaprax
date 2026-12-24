@@ -83,7 +83,10 @@ take(s))`, `str_contains(names[0], others[take(names)])` and
 `byte_get(bytes_as_slice(b), take(b))` are `SPX-T265`. HIR validation refuses
 a later argument that moves an owner a borrowing parameter reads in place; a
 text is no such owner, because a text that a later argument could take is its
-own copy.
+own copy. A host or command operation holds a view argument the same way:
+`file_stat(bytes_as_slice(path), take(path))` is `SPX-T265`. An annotated
+binding of a borrowed value, `let mine: Vec<i64> = v;` for a `borrow`
+parameter, stays borrowed, so passing it to an owning parameter is `SPX-O102`.
 
 Mutable loans, ownership through a borrowed/shared boundary, and every
 projection outside the exact direct owned-byte field profile remain closed.

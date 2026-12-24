@@ -322,3 +322,100 @@ fn a_built_in_holds_what_it_reads_in_place_for_all_its_arguments() {
         );
     }
 }
+
+const HOST: &str = r#"module test.host_views;
+
+permit { fs.read }
+
+@id("h.takeb")
+fn takeb(b: own Bytes) -> usize
+{
+    byte_len(bytes_as_slice(b))
+}
+
+@id("h.stat")
+fn stat(path: own Bytes) -> usize
+    uses { fs.read }
+{
+    BODY
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    0
+}
+"#;
+
+/// A host operation reads its path view after its length argument has run.
+/// `file_stat(bytes_as_slice(path), takeb(path))` verified as a file and as a
+/// Project of the filesystem profile; no built-in held the view, and the
+/// parameter list of a host operation lends nothing by itself.
+#[test]
+fn a_host_operation_holds_its_view_for_all_its_arguments() {
+    let kept = HOST.replace(
+        "BODY",
+        "file_stat(bytes_as_slice(path), 3usize) + takeb(path)",
+    );
+    let program = parse(&kept, Path::new("host-views.spx")).unwrap();
+    assert_eq!(verify::verify(&program), Vec::new());
+    for body in [
+        "file_stat(bytes_as_slice(path), takeb(path))",
+        "{ let data = file_read(bytes_as_slice(path), takeb(path), 16usize); byte_len(bytes_as_slice(data)) }",
+    ] {
+        let program = parse(&HOST.replace("BODY", body), Path::new("host-views.spx")).unwrap();
+        let refused = verify::verify(&program);
+        let loan = refused
+            .iter()
+            .find(|item| item.code == "SPX-T265")
+            .unwrap_or_else(|| panic!("{body}: {refused:?}"));
+        assert!(
+            loan.message.contains("a lexical byte view"),
+            "{body}: {loan:?}"
+        );
+    }
+}
+
+const ANNOTATED: &str = r#"module test.annotated_borrow;
+
+@id("a.taker")
+fn taker(v: own Vec<i64>) -> i64
+{
+    i64_from_usize(vec_len<i64>(v))
+}
+
+@id("a.steal")
+fn steal(v: borrow Vec<i64>) -> i64
+{
+    LET
+    BODY
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    let v: Vec<i64> = [7, 8];
+    steal(v) + vec_get<i64>(v, 0usize)
+}
+"#;
+
+/// An annotation names the type of a binding and leaves a borrowed value
+/// borrowed. `let mine: Vec<i64> = v; taker(mine)` for a `borrow` parameter
+/// passed the source verifier as an owned local and stopped as a bare
+/// `SPX-H006` of the cleanup plan; without the annotation it was `SPX-O102`.
+#[test]
+fn an_annotated_binding_of_a_borrowed_value_stays_borrowed() {
+    for declaration in ["let mine = v;", "let mine: Vec<i64> = v;"] {
+        let source = ANNOTATED.replace("LET", declaration);
+        let kept = source.replace("BODY", "i64_from_usize(vec_len<i64>(mine))");
+        let program = parse(&kept, Path::new("annotated-borrow.spx")).unwrap();
+        assert_eq!(verify::verify(&program), Vec::new(), "{declaration}");
+        let taken = source.replace("BODY", "taker(mine)");
+        let program = parse(&taken, Path::new("annotated-borrow.spx")).unwrap();
+        let refused = verify::verify(&program);
+        assert!(
+            refused.iter().any(|item| item.code == "SPX-O102"),
+            "{declaration}: {refused:?}"
+        );
+    }
+}

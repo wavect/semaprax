@@ -6445,6 +6445,15 @@ impl<'a> HirValidator<'a> {
                         self.mark_value_sources_moved(argument, scope)?;
                     }
                 }
+                for (argument, param) in call.args.iter().zip(&params) {
+                    if let Some(place) = Self::lent_argument(argument, param.ownership) {
+                        Self::require_lent_argument(
+                            place,
+                            scope.get(&place.root),
+                            argument.span,
+                        )?;
+                    }
+                }
                 (
                     crate::command_io_ops::return_type(call.operation),
                     crate::command_io_ops::result_ownership(call.operation),

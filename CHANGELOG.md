@@ -1,3 +1,18 @@
+## `str`, `string` and `i64` indexes in more places (2026-12-24)
+
+- A `str` is also copied inside a list literal (`[w, "x"]`, `[Sale { item: w }]`),
+  in the branches of an `if` or `match` that is a `string_format` value, and as
+  an argument of a method or a generic function of the file. A method lends a
+  literal or a named `string` to its `borrow str` parameter, as a function does.
+- `row.name` in a loop over records is a `str` for `println`, `+`, `==` and the
+  text methods. `println(sale.item)` prints a text field and leaves it there.
+- `string_from_str(s)` of a `string` is a copy of it, also for a map key.
+- `v[i]`, `v[i - 1]` and `v[i] = x;` take an `i64`. The parser writes
+  `usize_from_i64(i)`: a value below zero fails with `semaprax.convert.v1`.
+- [What a loop yields](docs/RANGE-FOR-V1.md#what-a-loop-yields) lists the item of
+  every `for` form. The refusals of a `string` for a `str`, a `str` for a
+  `string` and an `i64` for a `usize` name the form to write (#3032).
+
 ## A match guard may not give a binding away (2026-12-24)
 
 - A guard of a `match` on a Copy scalar could pass a text or another owner to

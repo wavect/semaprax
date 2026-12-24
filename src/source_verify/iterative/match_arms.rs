@@ -789,16 +789,23 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                     && arm_value.ty != Type::Never
                     && (expected.ty != arm_value.ty || expected.mode != arm_value.mode)
                 {
-                    self.diagnostics.push(error(
-                        self.program,
-                        "SPX-T259",
-                        format!(
-                            "match arms return incompatible values: {} and {}",
-                            type_name(self.program, self.types, &expected.ty),
-                            type_name(self.program, self.types, &arm_value.ty)
-                        ),
-                        arm.value.span,
-                    ));
+                    self.diagnostics
+                        .push(crate::source_verify::hints::with_optional_help(
+                            error(
+                                self.program,
+                                "SPX-T259",
+                                format!(
+                                    "match arms return incompatible values: {} and {}",
+                                    type_name(self.program, self.types, &expected.ty),
+                                    type_name(self.program, self.types, &arm_value.ty)
+                                ),
+                                arm.value.span,
+                            ),
+                            crate::source_verify::hints::text_values::branch_help(
+                                &expected.ty,
+                                &arm_value.ty,
+                            ),
+                        ));
                 }
             }
             if state

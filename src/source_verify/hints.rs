@@ -594,6 +594,11 @@ pub(super) fn view_argument_help(operation: &str, actual: &Type) -> Option<Strin
 /// as a borrowed view.
 pub(super) fn argument_view_help(name: &str, expected: &Type, actual: &Type) -> Option<String> {
     let help = match (expected, actual) {
+        (Type::Str, Type::String) if name == "string_from_str" => {
+            "this value is a `string` already: use it as it is, or copy a named one with \
+             `string_from_str(string_as_str(name))`"
+                .to_owned()
+        }
         (Type::Str, Type::String) => format!(
             "`{name}` takes a `str` view; borrow the owned string first: \
              `{name}(string_as_str(binding))`, binding a literal with `let` before that"
@@ -618,7 +623,8 @@ pub(super) fn argument_view_help(name: &str, expected: &Type, actual: &Type) -> 
         }
         (Type::String, Type::Str)
             if crate::string_ops::by_name(name).is_some()
-                || crate::map_ops::by_name(name).is_some() =>
+                || crate::map_ops::by_name(name).is_some()
+                || crate::vec_ops::by_name(name).is_some() =>
         {
             format!("`{name}` takes a `string`; copy the view with `string_from_str(view)`")
         }
@@ -627,7 +633,10 @@ pub(super) fn argument_view_help(name: &str, expected: &Type, actual: &Type) -> 
              the parameter `borrow str` if `{name}` only reads the text, or copy the view at the \
              call with `string_from_str(x)`"
         ),
-        (Type::I32 | Type::U8 | Type::Usize, Type::I64) => format!(
+        (Type::Usize, Type::I64) => "integer literals are `i64` unless suffixed: write `1usize`; \
+             convert another `i64` with `usize_from_i64(n)`, which fails for a negative value"
+            .to_owned(),
+        (Type::I32 | Type::U8, Type::I64) => format!(
             "integer literals are `i64` unless suffixed; pass a `{expected}` value such as \
              `1{expected}`, since there are no numeric conversions"
         ),

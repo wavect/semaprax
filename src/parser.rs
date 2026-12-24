@@ -55,6 +55,7 @@ mod prelude_constructor;
 mod println;
 mod repeated_writes;
 mod return_flow;
+mod row_fields;
 pub(crate) mod session_protocol;
 mod short_closures;
 mod signed_minimum;

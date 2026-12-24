@@ -310,14 +310,93 @@ fn a_declared_list_takes_every_scalar_element() {
     assert_eq!(array.code, "SPX-T262");
 }
 
+/// An index computed in `i64` is converted by the checked function: a value
+/// below zero is its failure, and one past the end is the failure of the read.
+#[test]
+fn an_i64_index_is_converted_and_checked() {
+    let source = body(
+        "    let mut v: Vec<i64> = [3, 1, 2];
+    let grid: Vec<Vec<i64>> = [[1, 2], [3, 4]];
+    let names: Vec<string> = [\"ab\", \"cde\"];
+    let n = i64_from_usize(vec_len<i64>(v));
+    for i in 0..n {
+        for j in 0..n - 1 - i {
+            if v[j] > v[j + 1] {
+                let kept = v[j];
+                v[j] = v[j + 1];
+                v[j + 1] = kept;
+            }
+        }
+    }
+    let mut at = 0;
+    while at < v.len() { at += 1; }
+    let one = 1;
+    let half = 1usize;
+    v[at - 1] * 1000 + grid[one][one - 1] * 100 + str_len_bytes(names[one]) * 10 + v[half + one - 1]",
+    );
+    assert_explicit(
+        &source,
+        &[
+            "vec_get<i64>(v, usize_from_i64(j + 1))",
+            "usize_from_i64(j)",
+            "vec_get<i64>(v, usize_from_i64(at - 1))",
+            "vec_cell<Vec<i64>>(grid, usize_from_i64(one), usize_from_i64(one - 1))",
+            "vec_str_at(names, usize_from_i64(one))",
+            "vec_get<i64>(v, usize_from_i64(i64_from_usize(half) + one - 1))",
+        ],
+    );
+    for native in [false, true] {
+        if native && !command_available("clang") {
+            continue;
+        }
+        assert_eq!(run(&source, "lists-i64", native), (true, "3332".to_owned()));
+        for (index, domain) in [
+            ("i - 3", "semaprax.convert.v1"),
+            ("i + 3", "semaprax.vec.v1"),
+        ] {
+            for write in [format!("v[{index}]"), format!("v[{index}] = 1; 0")] {
+                let failing = body(&format!(
+                    "    let mut v: Vec<i64> = [3, 1];\n    let i = 1;\n    {write}"
+                ));
+                let (passed, error) = run(&failing, "lists-i64-fails", native);
+                assert!(!passed && error.contains(domain), "{write}: {error}");
+            }
+        }
+    }
+    // The value of a map has the type its map declares.
+    let map = |value: &str, one: &str| {
+        body(&format!(
+            "    let mut m: Map<string, {value}> = map_new<string, {value}>(4usize);\n    m.insert(\"a\", {one});\n    let v: Vec<i64> = [3, 7];\n    let n = map_get_or(m, \"a\", {one});\n    let mut t = v[n];\n    for (k, at) in m {{\n        t += v[at];\n    }}\n    t"
+        ))
+    };
+    let counted = map("usize", "1usize");
+    assert_explicit(&counted, &["vec_get<i64>(v, n)", "vec_get<i64>(v, at)"]);
+    assert_eq!(
+        run(&counted, "lists-usize-map", false),
+        (true, "14".to_owned())
+    );
+    let summed = map("i64", "1");
+    assert_explicit(&summed, &["usize_from_i64(n)", "usize_from_i64(at)"]);
+    assert_eq!(
+        run(&summed, "lists-i64-map", false),
+        (true, "14".to_owned())
+    );
+    // Only an index is converted: a declared `usize` asks for the conversion.
+    for (statements, code) in [
+        ("    let i = 1;\n    let k: usize = i;\n    0", "SPX-T232"),
+        ("    let v = [1];\n    let i = 1i32;\n    v[i]", "SPX-T205"),
+    ] {
+        let found = refusal(&body(statements));
+        assert_eq!(found.code, code, "{found}");
+    }
+    let found = refusal(&body("    let i = 1;\n    let k: usize = i;\n    0"));
+    assert!(found.help.unwrap().contains("`usize_from_i64(i)`"));
+}
+
 /// The normalized form keeps every type and ownership rule of the functions.
 #[test]
 fn the_functions_rules_still_apply() {
     for (short, explicit) in [
-        (
-            "    let v = [1, 2];\n    let i = 1;\n    v[i]",
-            "    let v = vec_of<i64>(1, 2);\n    let i = 1;\n    vec_get<i64>(v, i)",
-        ),
         (
             "    let v = [1, 2];\n    v[-1]",
             "    let v = vec_of<i64>(1, 2);\n    vec_get<i64>(v, -1)",

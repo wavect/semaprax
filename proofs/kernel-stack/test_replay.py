@@ -419,6 +419,8 @@ example : Budgeted program 2 [0,1,2,3] = false := by decide
         self.assertEqual(raw[-2:], bytes([8, 11]))
         changed = raw[:-2] + bytes([7, 11])
         self.assertEqual(r.artifacts.main_index(changed), 0)
+        plain = (self.work / "0/plain/app.wasm").read_bytes()
+        self.assertEqual(plain[-2:], bytes([8, 11]))
         module.write_bytes(changed)
         r.run(
             self.work,
@@ -430,6 +432,7 @@ example : Budgeted program 2 [0,1,2,3] = false := by decide
         mutations = [
             (r.array(source), r.array(source.replace(b"other()", b"renamed()"))),
             (r.array(raw), r.array(changed)),
+            (r.array(plain), r.array(plain[:-2] + bytes([7, 11]))),
             (".inr (.i (18))", ".inl 4"),
         ]
         for original, replacement in mutations:
@@ -457,9 +460,13 @@ example : runFile original 256 0 ≠ some ⟨.returned 18,0,[⟨0,[1,17],some 18
         )
         self.assertNotEqual(proc.returncode, 0)
         log = proc.stdout + proc.stderr
-        self.assertEqual(log.count(b"\nis false\n"), 6, log[-1000:])
-        self.assertEqual(log.count(b": error:"), 8, log[-1000:])
+        self.assertEqual(log.count(b"\nis false\n"), 8, log[-1000:])
+        self.assertEqual(log.count(b": error:"), 11, log[-1000:])
         self.assert_structural_failure(log, text, "Tampered")
+        number = text[: text.index(b"theorem plainGenerated")].count(b"\n") + 2
+        self.assertRegex(
+            log, rf"Tampered\.lean:{number}:\d+: error: Tactic .rfl. failed".encode()
+        )
         for theorem in (
             "printed",
             "emitted",

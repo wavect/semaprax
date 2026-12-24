@@ -67,7 +67,13 @@ fn map_new kind:i32 capacity:i64 = i64 | serial:i32 slot:i32 tries:i32 map:i32 t
   i32.const 44 call block local.tee map i32.eqz
   if - i64.const 0 return end
   local.get map i32.const 1 i32.store 4
-  local.get map i32.const 16 i32.add local.tee map i32.const 0 i32.const 44 memory.fill
+  local.get map i32.const 16 i32.add local.set map
+  local.get map i64.const 0 i64.store 0
+  local.get map i64.const 0 i64.store 8
+  local.get map i64.const 0 i64.store 16
+  local.get map i64.const 0 i64.store 24
+  local.get map i64.const 0 i64.store 32
+  local.get map i32.const 0 i32.store 40
   local.get map local.get kind i32.store 0
   local.get map local.get capacity i32.wrap_i64 i32.store 4
   local.get slot local.get token i64.store 0

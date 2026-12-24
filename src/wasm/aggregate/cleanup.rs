@@ -567,10 +567,7 @@ impl Emitter<'_> {
         self.load_scalar(&ResolvedType::Bytes);
         self.output.push(0x10);
         write_u32(self.output, BYTE_DROP_IMPORT);
-        self.emit_pointer(pointer);
-        self.output.extend([0x41, 0x00, 0x41]);
-        write_i64(self.output, 80);
-        self.output.extend([0xfc, 0x0b, 0x00]);
+        self.fill(pointer, 0, 80);
         self.semantic_cleanup_event(action.guard_flag.0)?;
         self.output.extend([0x41, 0x00, 0x21]);
         write_u32(self.output, flag);

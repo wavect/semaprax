@@ -496,3 +496,43 @@ console.log(JSON.stringify(calls));
          {\"spx_output_write_v1\":9}\n"
     );
 }
+
+/// An engine may call out for `memory.fill`, which cost more than the read of a
+/// byte that it prepared. Stores clear so few bytes.
+#[test]
+fn a_byte_read_clears_its_result_with_stores() {
+    let source = r#"module test.byte_reads;
+@id("reads.commas")
+fn commas(text: borrow str) -> i64
+{
+    let view = str_as_bytes(text);
+    let mut count = 0;
+    for byte in view {
+        if byte == 44u8 { count = count + 1; }
+        0
+    }
+    count
+}
+@id("app.main")
+fn main() -> i64
+{
+    let text = "a,b,c";
+    commas(string_as_str(text))
+}
+"#;
+    let program = semaprax::check(source, "byte-reads.spx").unwrap();
+    let module = semaprax::wasm::emit_module(&program).unwrap();
+    let mut stores = 0;
+    for payload in wasmparser::Parser::new(0).parse_all(&module) {
+        if let wasmparser::Payload::CodeSectionEntry(body) = payload.unwrap() {
+            for operator in body.get_operators_reader().unwrap() {
+                match operator.unwrap() {
+                    wasmparser::Operator::MemoryFill { .. } => panic!("a small memory.fill"),
+                    wasmparser::Operator::I64Store { .. } => stores += 1,
+                    _ => {}
+                }
+            }
+        }
+    }
+    assert!(stores > 0);
+}

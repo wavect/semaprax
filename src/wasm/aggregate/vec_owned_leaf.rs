@@ -718,12 +718,7 @@ impl Emitter<'_> {
                         .get(&expr.id)
                         .ok_or_else(|| error("owned-leaf clone scratch is absent"))?,
                 };
-                self.emit_pointer(scratch);
-                self.output.push(0x41);
-                write_i64(self.output, 0xa5);
-                self.output.push(0x41);
-                write_i64(self.output, 64);
-                self.output.extend([0xfc, 0x0b, 0x00]);
+                self.fill(scratch, 0xa5, 64);
                 self.get_scalar(&borrowed);
                 self.leaf_metadata(&descriptor);
                 self.get_scalar(&index);

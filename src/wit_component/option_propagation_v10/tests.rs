@@ -55,21 +55,23 @@ fn deterministic_v10_component_is_upstream_valid_and_all_roots_bound() {
         hex(first.plan_digest()),
         "d07fa51fc6f192a43318140264fa0e5964933ed90bc065cc8c74708e258ff92f"
     );
+    // The generated core, the component, and the digest over both and the profile.
     assert_eq!(
-        hex(first.generated_core_digest()),
-        "967b0c4aff16ad55042a1c856079e0b387558909fa857fcf3aabc9fc53f54283"
+        [
+            first.generated_core_digest(),
+            Sha256::digest(first.bytes()).into(),
+            first.digest(),
+        ]
+        .map(hex),
+        [
+            "967b0c4aff16ad55042a1c856079e0b387558909fa857fcf3aabc9fc53f54283",
+            "741ff89e1ee67d1426ae12e576bc7c4187e065913baf5dea5507901bfa16f8db",
+            "1cc90d12b135b79a64b14b04d5c1d9851767bcebfbc4311a2b0fe679c017897d",
+        ]
     );
     assert_eq!(
         hex(first.profile_digest()),
         "f53a0c21638b5a360faa19ad4fdef68f6d861a5baffe39422847128686e82bef"
-    );
-    assert_eq!(
-        hex(Sha256::digest(first.bytes()).into()),
-        "741ff89e1ee67d1426ae12e576bc7c4187e065913baf5dea5507901bfa16f8db"
-    );
-    assert_eq!(
-        hex(first.digest()),
-        "1cc90d12b135b79a64b14b04d5c1d9851767bcebfbc4311a2b0fe679c017897d"
     );
     let validated = validate_private_option_propagation_component_v10(
         first.bytes(),

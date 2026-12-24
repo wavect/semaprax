@@ -214,6 +214,10 @@ pub(in crate::wasm) struct SelectedAggregateLowering<Index = u32> {
     pub(in crate::wasm) selected_index: Index,
 }
 
+/// Most bytes that plain stores set. An engine may call out for `memory.fill`,
+/// which takes V8 longer than these stores up to about 128 bytes.
+const MAX_STORED_FILL: u32 = 96;
+
 #[derive(Clone, Copy)]
 struct Pointer {
     local: u32,
@@ -3749,12 +3753,7 @@ impl Emitter<'_> {
         if !nested_owned::record_contains_owned_bytes(self.program, ty)? {
             return Err(error("owned record poison received a Copy-only record"));
         }
-        self.emit_pointer(*pointer);
-        self.output.push(0x41);
-        write_i64(self.output, 0);
-        self.output.push(0x41);
-        write_i64(self.output, i64::from(record_layout.size));
-        self.output.extend([0xfc, 0x0b, 0x00]);
+        self.fill(*pointer, 0, record_layout.size);
         Ok(())
     }
 
@@ -4770,10 +4769,7 @@ impl Emitter<'_> {
                 // initializer completes, so a later failing initializer must
                 // find the exact token in destination storage. The semantic
                 // tag is still published only after every field succeeds.
-                self.emit_pointer(*pointer);
-                self.output.extend([0x41, 0x00, 0x41]);
-                write_i64(self.output, i64::from(layout.size));
-                self.output.extend([0xfc, 0x0b, 0x00]);
+                self.fill(*pointer, 0, layout.size);
                 for initializer in fields {
                     let field =
                         case_layout
@@ -5145,10 +5141,7 @@ impl Emitter<'_> {
                     local: self.plan.frame_base,
                     offset: residual_offset,
                 };
-                self.emit_pointer(residual_pointer);
-                self.output.extend([0x41, 0x00, 0x41]);
-                write_i64(self.output, i64::from(residual_layout.size));
-                self.output.extend([0xfc, 0x0b, 0x00]);
+                self.fill(residual_pointer, 0, residual_layout.size);
                 let source = Value::ScalarMemory {
                     pointer: Pointer {
                         local: operand_pointer.local,
@@ -5280,10 +5273,7 @@ impl Emitter<'_> {
                     local: self.plan.frame_base,
                     offset: residual_offset,
                 };
-                self.emit_pointer(residual_pointer);
-                self.output.extend([0x41, 0x00, 0x41]);
-                write_i64(self.output, i64::from(residual_layout.size));
-                self.output.extend([0xfc, 0x0b, 0x00]);
+                self.fill(residual_pointer, 0, residual_layout.size);
                 self.emit_pointer(residual_pointer);
                 self.output.push(0x41);
                 write_i64(self.output, i64::from(residual_none.tag));
@@ -5562,10 +5552,7 @@ impl Emitter<'_> {
                     mode,
                 )?;
                 if mode == crate::hir::ResolvedMatchMode::Own {
-                    self.emit_pointer(scrutinee);
-                    self.output.extend([0x41, 0x00, 0x41]);
-                    write_i64(self.output, i64::from(layout.size));
-                    self.output.extend([0xfc, 0x0b, 0x00]);
+                    self.fill(scrutinee, 0, layout.size);
                 }
                 let value = self.emit_expr(&arm.value)?;
                 normal |= !matches!(value, Value::Bottom);
@@ -8083,10 +8070,7 @@ impl Emitter<'_> {
                         );
                         self.output.push(0x4f);
                         self.trap_if();
-                        self.emit_pointer(*destination);
-                        self.output.extend([0x41, 0x00, 0x41]);
-                        write_i64(self.output, i64::from(variant.size));
-                        self.output.extend([0xfc, 0x0b, 0x00]);
+                        self.fill(*destination, 0, variant.size);
                         for case in &variant.cases {
                             self.emit_pointer(*source);
                             self.output.extend([0x28, 0x02, 0x00, 0x41]);
@@ -8134,10 +8118,7 @@ impl Emitter<'_> {
                             self.output.extend([0x36, 0x02, 0x00, 0x0b]);
                         }
                         // The source is now an inert, non-live stage.
-                        self.emit_pointer(*source);
-                        self.output.extend([0x41, 0x00, 0x41]);
-                        write_i64(self.output, i64::from(variant.size));
-                        self.output.extend([0xfc, 0x0b, 0x00]);
+                        self.fill(*source, 0, variant.size);
                         return Ok(());
                     }
                 }
@@ -8219,6 +8200,40 @@ impl Emitter<'_> {
             self.output.push(0x41);
             write_i64(self.output, i64::from(pointer.offset));
             self.output.push(0x6a);
+        }
+    }
+
+    /// Sets every one of `size` bytes to `byte`.
+    fn fill(&mut self, pointer: Pointer, byte: u8, size: u32) {
+        if size > MAX_STORED_FILL {
+            self.emit_pointer(pointer);
+            self.output.push(0x41);
+            write_i64(self.output, i64::from(byte));
+            self.output.push(0x41);
+            write_i64(self.output, i64::from(size));
+            self.output.extend([0xfc, 0x0b, 0x00]);
+            return;
+        }
+        let mut done = 0;
+        while done < size {
+            self.output.push(0x20);
+            write_u32(self.output, pointer.local);
+            let (width, store) = match size - done {
+                8.. => (8, 0x37),
+                4.. => (4, 0x36),
+                2.. => (2, 0x3b),
+                _ => (1, 0x3a),
+            };
+            if width == 8 {
+                self.output.push(0x42);
+                write_i64(self.output, i64::from_le_bytes([byte; 8]));
+            } else {
+                self.output.push(0x41);
+                write_i64(self.output, i64::from(i32::from_le_bytes([byte; 4])));
+            }
+            self.output.extend([store, 0x00]);
+            write_u32(self.output, pointer.offset + done);
+            done += width;
         }
     }
 

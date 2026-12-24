@@ -339,9 +339,11 @@ three to four times as loaded. `text_index` takes about 3 ms natively, so its ra
 rough: 101 / 34 the second time. Nearly all the time is in the loops, and code that V8
 optimizes from the start is no faster:
 
-- `byte_scan` and `text_index` clear 8 bytes with `memory.fill` before each byte they
-  read. With one store in its place, put in by hand, the call of `main` goes from about
-  1,780 to 780 CPU ms and from about 61 to 23. The rest was not examined.
+- `byte_scan` and `text_index` cleared 8 bytes with `memory.fill` before each byte they
+  read. The compiler now writes stores for up to 96 bytes, which V8 runs faster than its
+  `memory.fill` up to about 128. Put in by hand into packages built at `661305405`, the
+  call of `main` went from 1,854 to 798 CPU ms and from 65 to 24, least of five runs at a
+  load average between 20 and 28. The rest was not examined.
 - `vector_sum` calls two module functions for each element, one for the length and one
   for the element, and each looks the vector up again.
 - `nested_loops` checks each addition, multiplication and remainder inline. Which check

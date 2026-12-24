@@ -17,6 +17,30 @@ pub(crate) struct SourceCommandEvaluation {
     pub(crate) stderr: Vec<u8>,
 }
 
+/// The step budget of one command-line program.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CommandSteps {
+    /// This many, whatever the program reads.
+    Exactly(usize),
+    /// [`DEFAULT_MAX_STEPS`], and [`STEPS_FOR_AN_INPUT_BYTE`] more for each byte
+    /// of the arguments, of standard input and of each file text when the
+    /// program reads it, up to [`MAX_STEPS_FOR_INPUT`].
+    ForInput,
+}
+
+/// A pass over a text that looks at every character takes 20 to 50 steps a byte.
+const STEPS_FOR_AN_INPUT_BYTE: usize = 200;
+
+/// The largest budget a run gets without asking for it.
+const MAX_STEPS_FOR_INPUT: usize = 50_000_000;
+
+/// `budget` after the program was given `bytes` more to read.
+pub(super) fn steps_after_input(budget: usize, bytes: usize) -> usize {
+    budget
+        .saturating_add(bytes.saturating_mul(STEPS_FOR_AN_INPUT_BYTE))
+        .min(MAX_STEPS_FOR_INPUT)
+}
+
 pub(crate) fn evaluate_resolved_source_command(
     program: &hir::ResolvedProgram,
     entry_id: &str,
@@ -24,10 +48,10 @@ pub(crate) fn evaluate_resolved_source_command(
     stdin: &[u8],
     files: Option<&mut dyn FileProvider>,
     clock_ms: Option<i64>,
-    max_steps: usize,
+    steps: CommandSteps,
 ) -> Result<SourceCommandEvaluation, Vec<Diagnostic>> {
     hir::validate(program).map_err(|diagnostic| vec![diagnostic])?;
-    if !(1..=MAX_STEPS_LIMIT).contains(&max_steps) {
+    if matches!(steps, CommandSteps::Exactly(steps) if !(1..=MAX_STEPS_LIMIT).contains(&steps)) {
         return Err(vec![option_error(format!(
             "hosted evaluation max_steps must be between 1 and {MAX_STEPS_LIMIT}"
         ))]);
@@ -84,7 +108,13 @@ pub(crate) fn evaluate_resolved_source_command(
         None,
         files,
         clock_ms,
-        max_steps,
+        match steps {
+            CommandSteps::Exactly(steps) => steps,
+            CommandSteps::ForInput => {
+                steps_after_input(DEFAULT_MAX_STEPS, input_bytes + stdin.len())
+            }
+        },
+        steps == CommandSteps::ForInput,
     )
 }
 
@@ -115,10 +145,13 @@ pub(crate) fn evaluate_declared_inputs(
         Some(files),
         clock_ms,
         max_steps,
+        false,
     )
 }
 
 /// Evaluate an entry whose authority and inputs the caller has checked.
+/// `grows_steps`: each file text the program reads adds to `max_steps`.
+#[allow(clippy::too_many_arguments)]
 fn evaluate_admitted<'a>(
     program: &hir::ResolvedProgram,
     entry_id: &str,
@@ -128,6 +161,7 @@ fn evaluate_admitted<'a>(
     files: Option<&mut dyn FileProvider>,
     clock_ms: Option<i64>,
     max_steps: usize,
+    grows_steps: bool,
 ) -> Result<SourceCommandEvaluation, Vec<Diagnostic>> {
     let admitted = program
         .functions
@@ -156,8 +190,11 @@ fn evaluate_admitted<'a>(
         network: None,
         // A closure, not the bare constructor path: the provider's trait-object
         // lifetime shortens to the evaluator's only at this call.
-        #[allow(clippy::redundant_closure)]
-        filesystem: files.map(|provider| filesystem::FileState::new(provider)),
+        filesystem: files.map(|provider| {
+            let mut state = filesystem::FileState::new(provider);
+            state.grows_steps = grows_steps;
+            state
+        }),
         environment,
         process: None,
         arguments: arguments.map(Arc::from).collect(),
@@ -237,11 +274,26 @@ fn evaluate_admitted<'a>(
         evaluation: ResolvedEvaluation {
             outcome,
             steps_used: evaluator.steps,
-            max_steps,
+            max_steps: evaluator.budget,
             failure: evaluator.failure_detail.take(),
             decision: None,
         },
         stdout,
         stderr,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_budget_grows_with_the_input_and_stays_finite() {
+        assert_eq!(steps_after_input(DEFAULT_MAX_STEPS, 0), 1_000_000);
+        assert_eq!(steps_after_input(DEFAULT_MAX_STEPS, 65_536), 14_107_200);
+        assert_eq!(steps_after_input(14_107_200, 10), 14_109_200);
+        assert_eq!(steps_after_input(14_109_200, 1 << 20), MAX_STEPS_FOR_INPUT);
+        assert_eq!(steps_after_input(1, usize::MAX), MAX_STEPS_FOR_INPUT);
+        assert!(MAX_STEPS_FOR_INPUT < MAX_STEPS_LIMIT);
+    }
 }

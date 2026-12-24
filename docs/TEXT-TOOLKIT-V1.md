@@ -433,6 +433,33 @@ printf 'hello\n' | semaprax run count.spx --native
 - A Project reads standard input through its manifest's command profile; this
   section is about a single file.
 
+### Steps and input
+
+The interpreter stops a run at its step budget; native C11 and the Web have none.
+Without `--max-steps`, the budget of a single-file command-line program is
+1,000,000 steps, and 200 more for each byte of the arguments, of standard input,
+and of each file that `file_read_text` has read. It never passes 50,000,000,
+which takes about ten seconds. `--max-steps N` is exactly `N`, up to 160,000,000.
+The `max_steps` of `--json` is the budget the run had at its end.
+
+One pass that looks at every character costs this much:
+
+| Work | Steps |
+| --- | --- |
+| `for c in text` | 21 for each byte of ASCII |
+| `string_to_upper`, `string_to_lower` | 39 for each byte of ASCII |
+| `string_chars` | 22 for each character |
+| `string_split`, `string_lines` | 47 for each field, 66 for each line |
+| `string_join`, `string_replace` | 29 for each part, 30 for each occurrence |
+| `string_repeat`, `string_pad_left`, `string_pad_right` | 15 for each copy |
+| `string_trim_chars`, `string_trim_start`, `string_trim_end` | 35 for each byte removed, none for the others |
+| `string_trim`, `string_find`, `string_contains`, `string_len_chars`, `string_ends_with` | the same for every length |
+
+So the default suffices for five passes over any input of up to 245,000 bytes in
+all, and for one `string_to_upper` of a file of the largest size, 1 MiB. A test with
+[declared inputs](PROJECT-TEST-CASES-V1.md) and a run under `--policy` have the
+fixed budget: 1,000,000 unless `--max-steps` names another.
+
 ### Read the clock
 
 `clock_read() -> i64` (`core.host.clock-read`) returns the time in milliseconds

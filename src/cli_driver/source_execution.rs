@@ -536,20 +536,23 @@ pub(super) fn run_interpreted_source(
     }
     if semaprax::source_command::prints_only(&program.permits) {
         let resolved = hir::resolve(&program).map_err(|errors| report(&errors, options.json))?;
-        let hosted = hosted_interpreter::execute_source_command(
-            &resolved,
-            &entry,
-            &[],
-            None,
-            interpreter_options.max_steps,
-        )
-        .map_err(|errors| report(&errors, options.json))?;
+        let execute =
+            |steps| hosted_interpreter::execute_source_command(&resolved, &entry, &[], None, steps);
+        let hosted = execute(interpreter_options.max_steps)
+            .map_err(|errors| report(&errors, options.json))?;
+        let needed = command_needs(&hosted.evaluation, options.json, execute);
         let hosted = hosted_interpreter::HostedStdoutTranscript {
             evaluation: hosted.evaluation,
             transcript: hosted.stdout,
         };
         let detail = contract_detail::single_file(path, &text, hosted.evaluation.failure.as_ref());
-        return publish_interpreted_stdout(hosted, &interpreter_options, options.json, &detail);
+        return publish_interpreted_stdout(
+            hosted,
+            &interpreter_options,
+            options.json,
+            &detail,
+            needed,
+        );
     }
 
     // The canonical profile keeps its pinned closed boundary; a program it
@@ -589,6 +592,24 @@ pub(super) fn run_interpreted_source(
             })
         });
         cli::step_budget::refusal("single-file", budget, needed)
+    })
+}
+
+/// The steps of a run that exhausted its budget, measured by running it again.
+/// Its output waits for its end, so the measurement publishes nothing.
+fn command_needs(
+    spent: &interpreter::ResolvedEvaluation,
+    json: bool,
+    execute: impl FnOnce(usize) -> Result<hosted_interpreter::HostedSourceCommand, Vec<Diagnostic>>,
+) -> Option<Result<usize, usize>> {
+    use interpreter::ResolvedEvaluationOutcome::FuelExhausted;
+
+    if json || !matches!(spent.outcome, FuelExhausted) {
+        return None;
+    }
+    cli::step_budget::command_needs(spent.max_steps, |steps| {
+        let measured = execute(steps).ok()?.evaluation;
+        Some((!matches!(measured.outcome, FuelExhausted)).then_some(measured.steps_used))
     })
 }
 
@@ -638,40 +659,51 @@ fn run_source_command(
     interpreter_options: &interpreter::InterpreterOptions,
     contract_detail: impl Fn(Option<&interpreter::FailureDetail>) -> String,
 ) -> Result<(), u8> {
+    use hosted_interpreter::CommandSteps;
     use interpreter::ResolvedEvaluationOutcome;
 
-    #[cfg(unix)]
-    let mut files = program
-        .permits
-        .iter()
-        .any(|permit| permit == "fs.read")
-        .then(|| {
-            std::env::current_dir().ok().and_then(|root| {
-                semaprax::filesystem_provider::ScopedFileProvider::open(
-                    root,
-                    semaprax::filesystem_provider::FileAccess::ReadOnly,
-                )
-                .ok()
-            })
-        })
-        .flatten();
-    #[cfg(unix)]
-    let provider = files
-        .as_mut()
-        .map(|files| files as &mut dyn semaprax::filesystem_provider::FileProvider);
-    #[cfg(not(unix))]
-    let provider = None;
     let stdin = snapshot_stdin(program, &options.arguments)?;
-    let hosted = hosted_interpreter::execute_source_command_with_stdin(
-        program,
-        entry,
-        &options.arguments,
-        &stdin,
-        provider,
-        hosted_interpreter::system_time_ms(),
-        interpreter_options.max_steps,
-    )
-    .map_err(|errors| report(&errors, options.json))?;
+    let clock_ms = hosted_interpreter::system_time_ms();
+    let execute = |steps| {
+        #[cfg(unix)]
+        let mut files = program
+            .permits
+            .iter()
+            .any(|permit| permit == "fs.read")
+            .then(|| {
+                std::env::current_dir().ok().and_then(|root| {
+                    semaprax::filesystem_provider::ScopedFileProvider::open(
+                        root,
+                        semaprax::filesystem_provider::FileAccess::ReadOnly,
+                    )
+                    .ok()
+                })
+            })
+            .flatten();
+        #[cfg(unix)]
+        let provider = files
+            .as_mut()
+            .map(|files| files as &mut dyn semaprax::filesystem_provider::FileProvider);
+        #[cfg(not(unix))]
+        let provider = None;
+        hosted_interpreter::execute_source_command_with_stdin(
+            program,
+            entry,
+            &options.arguments,
+            &stdin,
+            provider,
+            clock_ms,
+            steps,
+        )
+    };
+    // Without `--max-steps` the budget grows with what the program reads.
+    let steps = options
+        .max_steps
+        .map_or(CommandSteps::ForInput, CommandSteps::Exactly);
+    let hosted = execute(steps).map_err(|errors| report(&errors, options.json))?;
+    let needed = command_needs(&hosted.evaluation, options.json, |steps| {
+        execute(CommandSteps::Exactly(steps))
+    });
     let exit = match &hosted.evaluation.outcome {
         ResolvedEvaluationOutcome::ReturnedI64(value) => {
             if !semaprax::source_command::EXIT_STATUS_RANGE.contains(value) {
@@ -767,7 +799,7 @@ fn run_source_command(
             if !options.json {
                 eprintln!(
                     "{}",
-                    cli::step_budget::refusal("single-file", hosted.evaluation.max_steps, None)
+                    cli::step_budget::refusal("single-file", hosted.evaluation.max_steps, needed)
                 );
             }
             Err(1)
@@ -986,6 +1018,7 @@ pub(super) fn publish_interpreted_stdout(
     options: &interpreter::InterpreterOptions,
     json: bool,
     detail: &str,
+    needed: Option<Result<usize, usize>>,
 ) -> Result<(), u8> {
     use interpreter::ResolvedEvaluationOutcome;
 
@@ -1054,7 +1087,7 @@ pub(super) fn publish_interpreted_stdout(
             if !json {
                 eprintln!(
                     "{}",
-                    cli::step_budget::refusal("single-file", hosted.evaluation.max_steps, None)
+                    cli::step_budget::refusal("single-file", hosted.evaluation.max_steps, needed)
                 );
             }
             Err(1)

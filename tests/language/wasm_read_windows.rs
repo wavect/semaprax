@@ -1,4 +1,5 @@
-//! Vector and byte elements that a Web module reads from its own memory.
+//! Bytes and elements of vectors that a Web module reads from its own memory.
+//! Bytes come from a window that the host fills, elements from the vector itself.
 //!
 //! Results, failures and values read after a change agree with the interpreter;
 //! the count of host reads shows that a sequence is not read one element per
@@ -123,8 +124,8 @@ fn outside() -> i64
 
 "#;
 
-/// Without text a module has a larger memory, and a captured closure puts
-/// adapters before the functions that read windows.
+/// A module without text or bytes, and a captured closure, which puts adapters
+/// before the functions that read vectors.
 const VECTORS: &str = r#"module test.vector_windows;
 
 @id("read.sum")
@@ -284,17 +285,16 @@ fn random() -> i64
 /// Source, function, observation, and the most host reads one call may make.
 const CASES: &[(&str, &str, &str, u32)] = &[
     (SOURCE, "text", "ok|900901", 60),
-    (SOURCE, "vectors", "ok|82088772", 100),
+    (SOURCE, "vectors", "ok|82088772", 0),
     // A write of one element keeps the window.
     (SOURCE, "changed", "ok|-3792297196", 60),
-    (SOURCE, "outside", "semaprax.vec.v1|2", 30),
-    (VECTORS, "sorted", "ok|835311", 30),
+    (SOURCE, "outside", "semaprax.vec.v1|2", 0),
+    (VECTORS, "sorted", "ok|835311", 0),
     (BYTES, "flags", "ok|17692570", 40),
     // 30,000 reads in no order: they pay for two whole windows first.
     (BYTES, "random", "ok|3788838", 17_000),
-    (VECTORS, "captured", "ok|-5503495", 30),
-    // Each push asks for the length of a new vector.
-    (VECTORS, "records", "ok|224250", 340),
+    (VECTORS, "captured", "ok|-5503495", 0),
+    (VECTORS, "records", "ok|224250", 0),
 ];
 
 fn program(source: &str, name: &str) -> (String, semaprax::ast::Program) {

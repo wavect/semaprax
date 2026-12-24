@@ -243,14 +243,15 @@ function share one exit, `spx_text_memory`, which releases each owner whose live
 flag is set. No cleanup plan names it. A refused `bytes_copy` or single write
 leaves through the same releases. `tests/useful_data/text_memory.rs` fails each allocation of a run once.
 
-The plan has no exit for these points, so it states no order for them. Native C
-and Wasm share one that is derived from the plan, in
-`src/cleanup_plan/unplanned_release.rs`: every finalizer vector keeps its exact
-order, and owners that no vector relates follow the rule of those vectors, latest
-acquisition first and variants last. A join sorts live variants, so two vectors of
-one function can contradict each other. Such a function has no common order: each
-refusal releases on its own, in the order of the nearest complete exit vector,
-counted in joins and then in blocks. The interpreter unwinds
+The plan has no exit for these points, so it states no order for them. The order
+is still that of the plan builder. Native C and Wasm run it again
+(`src/cleanup_plan/unplanned_release.rs`): it must rebuild the plan of the
+function exactly, and at each such point it notes its live owners in the order
+that an exit there would have. If one order holds all those notes and every
+finalizer vector of the plan, the function has the shared exit. A join sorts live
+variants, and an assignment gives an owner away and takes it back, so there can be
+no such order. Each refusal then releases what the builder noted for it. A point
+without a note is refused at compile time. The interpreter unwinds
 such a failure without cleanup actions, so it shows no order. A join over the
 length limit can fail in the language; it takes its own planned exit.
 

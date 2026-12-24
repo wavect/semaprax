@@ -1053,12 +1053,30 @@ fn materialize(
                     crate::bounded_output::with_limit(MAX_TOTAL_SOURCE_BYTES, || {
                         crate::format::canonical(&reparsed)
                     });
-                if overflow || roundtrip != derived {
+                if overflow {
                     return Err(stale(
                         "candidate source is not an exact canonical round trip",
                     ));
                 }
-                derived
+                if roundtrip == derived {
+                    derived
+                } else {
+                    // The parser read a short form of the intention (`+` on
+                    // texts, a lent `str` joined to a `string`) and printed
+                    // its explicit form. That text is the candidate when it
+                    // is canonical itself; the checks that follow read it.
+                    let settled = crate::parse(&roundtrip, &program.path).map_err(|d| vec![d])?;
+                    let (again, overflow) =
+                        crate::bounded_output::with_limit(MAX_TOTAL_SOURCE_BYTES, || {
+                            crate::format::canonical(&settled)
+                        });
+                    if overflow || again != roundtrip {
+                        return Err(stale(
+                            "candidate source is not an exact canonical round trip",
+                        ));
+                    }
+                    roundtrip
+                }
             }
         };
         total = total

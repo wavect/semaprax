@@ -338,7 +338,10 @@ def audit(compiler, scratch):
         for label, permits, effects, expected in (
             ("stdout_good", [stdout], [stdout], None),
             ("stdout_wrong_permit", [args_read], [stdout], "SPX-E101"),
-            ("stdout_wrong_use", [stdout, args_read], [args_read], "SPX-E102"),
+            # A single file may leave the output effect out of `uses`: the
+            # parser writes it, and `fmt` prints it. The permit above stays
+            # required once `uses` is written.
+            ("stdout_implied_use", [stdout, args_read], [args_read], None),
         ):
             _, result = observe(
                 compiler, work, env, label, source(permits, effects, write_body)

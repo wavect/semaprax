@@ -319,12 +319,13 @@ pub(super) const SCHEMA_V22: &str = "semaprax.finite-source-overlay-page.v22";
 const SCHEMA_V23: &str = "semaprax.finite-source-overlay-page.v23";
 const SCHEMA_V24: &str = "semaprax.finite-source-overlay-page.v24";
 const SCHEMA_V25: &str = "semaprax.finite-source-overlay-page.v25";
+const SCHEMA_V26: &str = "semaprax.finite-source-overlay-page.v26";
 const V21_OUTPUT_CAP: usize = 524_288;
 
 fn is_compressed(page: &Value) -> bool {
     matches!(
         page["schema"].as_str(),
-        Some(SCHEMA_V21 | SCHEMA_V22 | SCHEMA_V23 | SCHEMA_V24 | SCHEMA_V25)
+        Some(SCHEMA_V21 | SCHEMA_V22 | SCHEMA_V23 | SCHEMA_V24 | SCHEMA_V25 | SCHEMA_V26)
     )
 }
 
@@ -421,7 +422,15 @@ fn decode_base92(encoded: &str) -> Result<Vec<u8>, &'static str> {
 pub(super) fn is_successor20(page: &Value) -> bool {
     matches!(
         page["schema"].as_str(),
-        Some(SCHEMA_V20 | SCHEMA_V21 | SCHEMA_V22 | SCHEMA_V23 | SCHEMA_V24 | SCHEMA_V25)
+        Some(
+            SCHEMA_V20
+                | SCHEMA_V21
+                | SCHEMA_V22
+                | SCHEMA_V23
+                | SCHEMA_V24
+                | SCHEMA_V25
+                | SCHEMA_V26
+        )
     )
 }
 
@@ -470,7 +479,7 @@ fn expand_digest_trailer(raw: &[u8], length: usize) -> Result<Vec<u8>, &'static 
 }
 
 // STX plus four lowercase hexadecimal digits refers to a trailer digest.
-fn expand_hex_references(raw: &[u8], length: usize) -> Result<Vec<u8>, &'static str> {
+fn expand_references(raw: &[u8], length: usize, filenames: bool) -> Result<Vec<u8>, &'static str> {
     const INVALID: &str = "v25 digest reference";
     let separator = raw.iter().position(|&b| b == 0).ok_or(INVALID)?;
     let skeleton = &raw[..separator];
@@ -481,9 +490,10 @@ fn expand_hex_references(raw: &[u8], length: usize) -> Result<Vec<u8>, &'static 
         "v25 digest trailer"
     );
     let mut refs = 0usize;
+    let mut names = 0usize;
     let mut pos = 0;
     while pos < skeleton.len() {
-        if skeleton[pos] == 2 {
+        if matches!(skeleton[pos], 2 | 3) {
             require!(pos + 5 <= skeleton.len(), "v25 digest reference");
             let mut index = 0usize;
             for &digit in &skeleton[pos + 1..pos + 5] {
@@ -495,15 +505,21 @@ fn expand_hex_references(raw: &[u8], length: usize) -> Result<Vec<u8>, &'static 
                 index = index * 16 + usize::from(nibble);
             }
             require!(index < markers, "v25 digest reference");
-            refs += 1;
+            if skeleton[pos] == 3 {
+                require!(filenames, INVALID);
+                names += 1;
+            } else {
+                refs += 1;
+            }
             pos += 5;
         } else {
             pos += 1;
         }
     }
-    require!(refs > 0, "v25 digest reference");
+    require!(if filenames { names > 0 } else { refs > 0 }, INVALID);
     let expanded_skeleton = refs
         .checked_mul(59)
+        .and_then(|n| n.checked_add(names.checked_mul(38)?))
         .and_then(|n| skeleton.len().checked_add(n))
         .ok_or(INVALID)?;
     require!(
@@ -521,13 +537,19 @@ fn expand_hex_references(raw: &[u8], length: usize) -> Result<Vec<u8>, &'static 
     let mut pos = 0;
     const HEX: &[u8; 16] = b"0123456789abcdef";
     while pos < skeleton.len() {
-        if skeleton[pos] == 2 {
+        if matches!(skeleton[pos], 2 | 3) {
             let index = skeleton[pos + 1..pos + 5].iter().fold(0usize, |n, &b| {
                 n * 16 + usize::from(if b <= b'9' { b - b'0' } else { b - b'a' + 10 })
             });
-            for &byte in &trailer[index * 32..index * 32 + 32] {
-                framed.push(HEX[usize::from(byte >> 4)]);
-                framed.push(HEX[usize::from(byte & 15)]);
+            let hash = &trailer[index * 32..index * 32 + 32];
+            if skeleton[pos] == 3 {
+                use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+                framed.extend_from_slice(URL_SAFE_NO_PAD.encode(hash).as_bytes());
+            } else {
+                for &byte in hash {
+                    framed.push(HEX[usize::from(byte >> 4)]);
+                    framed.push(HEX[usize::from(byte & 15)]);
+                }
             }
             pos += 5;
         } else {
@@ -562,7 +584,7 @@ pub(super) fn decoded20(page: &Value) -> Result<(Cow<'_, Value>, usize), &'stati
         decode_base85(encoded)?
     } else if matches!(
         page["schema"].as_str(),
-        Some(SCHEMA_V23 | SCHEMA_V24 | SCHEMA_V25)
+        Some(SCHEMA_V23 | SCHEMA_V24 | SCHEMA_V25 | SCHEMA_V26)
     ) {
         decode_base92(encoded)?
     } else {
@@ -583,8 +605,12 @@ pub(super) fn decoded20(page: &Value) -> Result<(Cow<'_, Value>, usize), &'stati
         status == Status::StreamEnd && decoder.total_in() == compressed.len() as u64,
         "v21 complete single stream"
     );
-    if page["schema"] == SCHEMA_V25 {
-        raw = expand_hex_references(&raw[..decoder.total_out() as usize], length)?;
+    if page["schema"] == SCHEMA_V25 || page["schema"] == SCHEMA_V26 {
+        raw = expand_references(
+            &raw[..decoder.total_out() as usize],
+            length,
+            page["schema"] == SCHEMA_V26,
+        )?;
     } else if page["schema"] == SCHEMA_V24 {
         raw = expand_digest_trailer(&raw[..decoder.total_out() as usize], length)?;
     } else {

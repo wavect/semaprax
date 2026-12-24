@@ -49,7 +49,11 @@ fn run(text: &str, more: &[&str]) -> (Option<i32>, String, String) {
     // The declared file is missing in one run, and a real one never answers.
     std::fs::write(fixture.join("in.txt"), "a real file").unwrap();
     let output = cli(&fixture, &[&["test", "case.spx"], more].concat());
-    (output.status.code(), stdout(&output), stderr(&output))
+    (
+        output.status.code(),
+        stdout(&output).to_owned(),
+        stderr(&output).to_owned(),
+    )
 }
 
 fn report(text: &str) -> (Option<i32>, Value) {

@@ -670,6 +670,12 @@ fn host_command() -> bool uses { process.stdin.read } {
     stdin_stream_eof(reader)
 }
 
+@id("pin.takev")
+fn takev(v: own Vec<string>) -> usize { vec_len<string>(v) }
+
+@id("pin.compared_view")
+fn compared_view(names: own Vec<string>, spare: own Vec<string>, others: own Vec<string>) -> bool { names[0] == others[takev(spare)] }
+
 @id("app.main")
 fn main() -> i64 { 0 }
 "#;
@@ -792,4 +798,40 @@ fn validator_copies_refuse_a_scalar_guard_that_consumes_an_owner() {
     let expression = hostile.functions[index].body.clone();
     let scope = validate_expression_hostile(&hostile, "pin.scalar_guard", &expression, "body");
     assert_eq!(scope["token"], Availability::Available);
+}
+
+/// A view that is compared is read after the right operand has run, so every
+/// copy refuses a right operand that moves the owner of that view. The source
+/// verifier refuses the source form, so the taking call is pointed at `names`
+/// here: the argument of `takev` becomes the vector the left operand reads.
+#[test]
+fn validator_copies_refuse_a_right_operand_that_moves_a_compared_view_owner() {
+    validate_body_agreeing(&pins(), "pin.compared_view");
+    let mut hostile = pins();
+    let index = function_index(&hostile, "pin.compared_view");
+    let ResolvedExprKind::Block { tail, .. } = &mut hostile.functions[index].body.kind else {
+        unreachable!()
+    };
+    let ResolvedExprKind::Binary { left, right, .. } = &mut tail.kind else {
+        unreachable!("fixture tail is a comparison")
+    };
+    let ResolvedExprKind::Call { args: read, .. } = &left.kind else {
+        unreachable!("fixture left operand reads a slot")
+    };
+    let ResolvedExprKind::Place(viewed) = &read[0].kind else {
+        unreachable!("fixture slot owner is a place")
+    };
+    let ResolvedExprKind::Call { args: slot, .. } = &mut right.kind else {
+        unreachable!("fixture right operand reads a slot")
+    };
+    let ResolvedExprKind::Call { args: taken, .. } = &mut slot[1].kind else {
+        unreachable!("fixture index is a call")
+    };
+    let ResolvedExprKind::Place(taken) = &mut taken[0].kind else {
+        unreachable!("fixture argument is a place")
+    };
+    taken.root = viewed.root.clone();
+    let expression = hostile.functions[index].body.clone();
+    let scope = validate_expression_hostile(&hostile, "pin.compared_view", &expression, "body");
+    assert_eq!(scope["names"], Availability::Moved);
 }

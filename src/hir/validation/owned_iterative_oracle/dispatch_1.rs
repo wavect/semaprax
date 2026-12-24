@@ -212,6 +212,13 @@ macro_rules! owned_dispatch_1 {
                     if direct || matches!(op, BinaryOp::And | BinaryOp::Or) {
                         $publication.publish(&scope);
                     }
+                    if let Some(place) = Self::view_operand_origin(left) {
+                        Self::require_compared_view_owner(
+                            place,
+                            scope.get(&place.root),
+                            left.span,
+                        )?;
+                    }
                     let ResolvedExprKind::Binary { right, .. } = &expression.kind else {
                         unreachable!()
                     };

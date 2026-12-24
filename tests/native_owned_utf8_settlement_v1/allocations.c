@@ -42,7 +42,7 @@ static void *fixture_malloc(size_t size) {
 /* Owned Bytes zero-fill uses calloc; opt in only for probes that exercise it.
  * Register the physical allocation in the same live-pointer inventory so all
  * duplicate, foreign and interior-free checks remain unchanged. */
-static void *fixture_calloc(size_t count, size_t size) {
+static __attribute__((unused)) void *fixture_calloc(size_t count, size_t size) {
     REQUIRE(count != 0 && size != 0);
     REQUIRE(count <= SIZE_MAX / size);
     return fixture_track(calloc(count, size), count * size);

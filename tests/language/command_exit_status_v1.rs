@@ -185,7 +185,7 @@ const STDIN: &str = "module repro.stdin;\n\npermit { process.args.read, process.
 #[test]
 fn a_single_file_reads_standard_input_on_every_engine() {
     let refusal =
-        "SEMAPRAX single-file command: stdin and arguments must be at most 65536 bytes together\n";
+        "SEMAPRAX single-file command: stdin and arguments must be at most 65536 bytes together\nhint: run `semaprax run --help` for usage\n";
     let program = Program::new(STDIN);
     let full = vec![b'x'; 65_536];
     for &native in engines() {

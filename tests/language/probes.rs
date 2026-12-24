@@ -173,6 +173,10 @@ const { instance } = await WebAssembly.instantiate(bytes, { env: {
   spx_rem: (a, b) => a % b,
   spx_neg: (a) => bounded(-a, "negation"),
   spx_contract_fail: () => { console.log("contract-failure"); process.exit(0); },
+  // Aggregate modules declare the byte ABI even when their scalar
+  // operations never use a byte buffer. Reject any unexpected access.
+  ...Object.fromEntries(["copy","get","drop","as_slice"].map(op =>
+    ["spx_bytes_"+op, () => { throw new Error("unexpected byte operation: "+op); }])),
   spx_vec_with_capacity: (tag, capacity) => alloc(tag, Number(capacity), []),
   spx_vec_push: (token, tag, bits) => {
     const { capacity, values } = read(token, tag);

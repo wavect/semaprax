@@ -3,7 +3,7 @@
 //! C11 and the web package, and the limit of 8192 elements keeps the status
 //! of `vec_push`.
 
-use super::{fails, prints};
+use super::{default_fails as fails, default_prints as prints, toolkit_refuses};
 use semaprax::{format, parse, verify};
 use std::path::Path;
 
@@ -108,6 +108,7 @@ fn body(statements: &str) -> String {
 /// names, 20 pairs, 10 rows and 2 reals; 40 squares fill room for 63.
 #[test]
 fn a_push_makes_room_on_every_engine() {
+    toolkit_refuses(LISTS);
     prints(LISTS, 0, "20950 4 47 63\n");
     // The explicit form that `fmt` prints is the same program.
     let printed = format::canonical(&parse(LISTS, Path::new("growing.spx")).unwrap());
@@ -126,6 +127,7 @@ fn a_push_makes_room_on_every_engine() {
 /// with the status of `vec_push` and publishes nothing.
 #[test]
 fn the_push_after_the_limit_keeps_the_status() {
+    toolkit_refuses(&limit(8192));
     prints(&limit(8192), 0, "16384 8192\n");
     fails(
         &limit(8193),

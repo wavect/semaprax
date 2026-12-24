@@ -134,7 +134,10 @@ fn an_empty_separator_is_a_contract_failure() {
     );
     fails(
         &source,
-        ["semaprax.contract.v1/1", "contract failure"],
+        [
+            r#""domain_id":"semaprax.contract.v1","code":1,"class":"contract""#,
+            "contract failure",
+        ],
         "semaprax.contract.v1 1",
     );
 }

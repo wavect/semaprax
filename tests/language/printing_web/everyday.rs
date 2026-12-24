@@ -45,8 +45,8 @@ fn codes(source: &str) -> Vec<String> {
 fn ascii_case_prints_the_same_bytes_on_every_engine() {
     let source = printing(
         "    let name = \"héllo, World 42 [z]{a}\";\n    println(string_to_upper(name));\n    \
-         println(string_to_lower(name));\n    let edges = string_to_lower(\"ÀB@[`{\") + \"|\" + \
-         string_to_upper(\"az`{\" + \"y\");\n    println(edges);\n    println(name);\n    0",
+         println(string_to_lower(name));\n    let left = \"ÀB@[`{\";\n    let right = \"az`{\" + \"y\";\n    \
+         let edges = string_to_lower(left) + \"|\" + string_to_upper(right);\n    println(edges);\n    println(name);\n    0",
     );
     let text = canonical(&source);
     assert!(!text.contains("string_to_"), "{text}");
@@ -182,7 +182,7 @@ fn eprintln_writes_lines_to_standard_error_on_every_engine() {
     let source = main_with(
         "process.stderr.write, process.stdout.write",
         "",
-        "    let name = \"é\";\n    eprintln(\"warn \" + name);\n    println(\"out\");\n    \
+        "    let name = \"é\";\n    eprintln(\"warn \" + string_from_str(string_as_str(name)));\n    println(\"out\");\n    \
          for i in 0..2 {\n        eprintln(name);\n    }\n    0",
     );
     let text = canonical(&source);
@@ -237,7 +237,8 @@ fn a_nested_index_reads_a_cell_on_every_engine() {
     ] {
         assert!(text.contains(cell), "{cell}\n{text}");
     }
-    prints(&source, 0, "423\n");
+    super::toolkit_refuses(&source);
+    super::default_prints(&source, 0, "423\n");
 }
 
 #[test]

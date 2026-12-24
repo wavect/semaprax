@@ -148,7 +148,11 @@ fn run_adds_no_location_to_json_or_to_a_program_that_does_not_fail() {
 #[test]
 fn native_run_locates_by_replay_only_without_effects() {
     for (index, code, kind) in [
-        (0, 1, "SEMAPRAX operation failure: semaprax.vec.v1/2\n"),
+        (
+            0,
+            1,
+            "error: vector index out of bounds\nSEMAPRAX operation failure: semaprax.vec.v1/2\n",
+        ),
         (
             1,
             1,

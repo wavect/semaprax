@@ -1,3 +1,45 @@
+/* One plain sentence for a failed operation, ahead of its status line. The
+   same text as `status_meaning` of the command line
+   (`src/cli_driver/source_execution.rs`), which prints it for the
+   interpreter; generated code has no place to add. */
+static __attribute__((unused)) const char *spx_failure_meaning(
+    const char *domain,
+    uint32_t code
+) {
+    static const struct {
+        const char *domain;
+        uint32_t code;
+        const char *meaning;
+    } rows[] = {
+        {"semaprax.vec.v1", UINT32_C(1), "vec_push beyond capacity; reserve more"},
+        {"semaprax.vec.v1", UINT32_C(2), "vector index out of bounds"},
+        {"semaprax.vec.v1", UINT32_C(3), "vector allocation failure"},
+        {"semaprax.box.v1", UINT32_C(1), "box allocation failure"},
+        {"semaprax.allocation.v1", UINT32_C(1), "the host has no memory for a string"},
+        {"semaprax.runtime.v1", UINT32_C(2), "a List holds at most 8192 items"},
+        {"semaprax.runtime.v1", UINT32_C(3), "a joined text holds at most 16777216 bytes"},
+        {"semaprax.text.v1", UINT32_C(1), "text offset or index out of range"},
+        {"semaprax.text.v1", UINT32_C(2), "text slice bound splits a UTF-8 character"},
+        {"semaprax.text.v1", UINT32_C(3), "file text is not valid UTF-8"},
+        {"semaprax.convert.v1", UINT32_C(1), "conversion out of range"},
+        {"semaprax.convert.v1", UINT32_C(2), "conversion of NaN"},
+        {"semaprax.command-output.v1", UINT32_C(1), "one run may write at most 65536 bytes to stdout and stderr together"},
+        {"semaprax.string-format.v1", UINT32_C(1), "checked literal formatting failed"},
+        {"semaprax.filesystem.v1", UINT32_C(1), "invalid relative file path"},
+        {"semaprax.filesystem.v1", UINT32_C(2), "file not found"},
+        {"semaprax.filesystem.v1", UINT32_C(4), "file too large or too many file operations; file_read_text takes 1048576 bytes a file, one run 64 operations"},
+        {"semaprax.filesystem.v1", UINT32_C(5), "file I/O failure"},
+        {"semaprax.filesystem.v1", UINT32_C(6), "file access denied"},
+        {"semaprax.filesystem.v1", UINT32_C(7), "not a regular file"},
+    };
+    for (size_t at = 0; at < sizeof rows / sizeof rows[0]; at += 1) {
+        if (rows[at].code == code && strcmp(rows[at].domain, domain) == 0) {
+            return rows[at].meaning;
+        }
+    }
+    return NULL;
+}
+
 static __attribute__((unused)) int spx_public_failure(
     const struct spx_context *spx_ctx,
     spx_status_token token
@@ -50,6 +92,10 @@ static __attribute__((unused)) int spx_public_failure(
     if (strcmp(status->domain_id, "semaprax.convert.v1") == 0) {
         if (status->code == UINT32_C(1)) conversion_help = " (conversion out of range)";
         else if (status->code == UINT32_C(2)) conversion_help = " (conversion of NaN)";
+    }
+    const char *meaning = spx_failure_meaning(status->domain_id, status->code);
+    if (meaning != NULL) {
+        fprintf(stderr, "error: %s\n", meaning);
     }
     fprintf(
         stderr,

@@ -249,6 +249,39 @@ The options `maxOwnedByteEntries`, `maxOwnedCollections` and
 and never raise it. Wasm releases values at the same points as native C11;
 moving work into a helper function keeps fewer alive.
 
+### Memory of the module
+
+A module that holds texts, maps or vectors in its own memory starts with 6 to 26
+pages of 64 KiB and grows as values need room. Its memory declares a maximum of
+8,475 pages (555,417,600 bytes, 530 MiB): 16 MiB for texts and maps, 512 MiB for
+vectors, and the tables.
+
+The option `maxMemoryBytes` of `instantiateBytes(bytes, options)` lowers where it
+stops, from 1 to 555,417,600 bytes; the default is that maximum. Any other value
+throws `RangeError: invalid SEMAPRAX memory-byte limit`. Neither the module nor
+the loader asks for a page above the cap. A cap below the size at the start stops
+all growth but does not shrink the memory.
+
+A value that finds no room stays with the loader, as every value did before the
+module held any, and the program goes on with the same result. It then runs slower,
+because each access to such a value is a host call. The same happens when the engine
+refuses to grow the memory. The cap bounds the memory of the module, not what the
+loader holds; the limits above bound that. A package without such values ignores it: its
+memory has a fixed size.
+
+A maximum is not an allocation. The JavaScript API allows up to 65,536 pages and
+lets an engine run out of resources below that, with a `RangeError` or a failed
+growth. By their sources, read in December 2026 and not run in a browser:
+
+| Engine | What a declared maximum of 530 MiB does |
+| --- | --- |
+| V8 (Chrome, Edge, Node.js) | With guard regions it reserves a fixed range of addresses whatever the maximum. Without them it reserves the maximum, and if that fails tries three smaller ones and then the initial size. It commits the initial pages only. |
+| SpiderMonkey (Firefox) | Reserves addresses for the maximum and a guard. A 32-bit build lowers a maximum above 1 GiB, which this one is not. |
+| JavaScriptCore (Safari) | Allocates the initial pages. The maximum is a check at growth, which may copy the memory. |
+
+So a 32-bit browser with little free address space is where instantiation could fail,
+and `maxMemoryBytes` does not change that, because the maximum is part of the module.
+
 Aggregate String builds use the private carrier adapter specified by
 [owned String variants v1](OWNED-STRING-VARIANTS-V1.md).
 The separate explicit [internal String Web profile](WASM-INTERNAL-STRINGS-WEB-V1.md)

@@ -105,7 +105,8 @@ fn require_comment_free_canonical_source(path: &str, source: &str) -> Result<(),
 /// Advisory, discovery-side form of the same rule: the one source a v1
 /// operation on `target` would rewrite must be comment-free canonical. Kept
 /// separate from [`require_comment_free_canonical_rewrites`] because
-/// discovery has no candidate to diff against.
+/// discovery has no candidate to diff against. No operation rewrites a source
+/// of a dependency.
 pub(super) fn comment_free_canonical_rewrite_domain(
     revision: &ProjectRevision,
     owner: Option<&str>,
@@ -116,7 +117,9 @@ pub(super) fn comment_free_canonical_rewrite_domain(
     revision
         .sources()
         .iter()
-        .find(|source| source.path() == owner)
+        .find(|source| {
+            source.path() == owner && revision.manifest().sources().iter().any(|p| p == owner)
+        })
         .is_some_and(|source| {
             require_comment_free_canonical_source(source.path(), source.source()).is_ok()
         })

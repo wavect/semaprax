@@ -176,6 +176,33 @@ fn edit_scope_takes_two_projects() {
 }
 
 #[test]
+fn edit_scope_reads_the_local_name_of_an_import_as_its_id() {
+    let before = calculator_project::calculator("scope-import-before");
+    let after = calculator_project::calculator("scope-import-after");
+    let core = after.join("src/core.spx");
+    let text = std::fs::read_to_string(&core).unwrap();
+    let compare = |text: &str| {
+        std::fs::write(&core, text).unwrap();
+        let other = after.to_str().unwrap();
+        let output = cli(
+            &before,
+            &["test", ".", "--against", other, "--only", "calculator.subtract", "--json"],
+        );
+        let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+        (output.status.code(), report)
+    };
+    // The callers import the renamed function as `add` and did not change.
+    let renamed = text.replace("fn add(", "fn sum(");
+    let (code, found) = compare(&renamed);
+    assert_eq!(code, Some(0), "{found}");
+    assert_eq!(found["changes"], json!([]));
+    let (code, found) = compare(&renamed.replace("    left + right\n", "    right + left\n"));
+    assert_eq!(code, Some(1), "{found}");
+    assert_eq!(found["outside"], 1);
+    assert_eq!(found["changes"][0]["stable_id"], "calculator.add");
+}
+
+#[test]
 fn edit_scope_refuses_options_it_cannot_follow() {
     let refused: [&[&str]; 4] = [
         &["--only", "app.main", "--allow", "app.test_ann:1:stdout_write:added"],

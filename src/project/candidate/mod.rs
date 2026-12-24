@@ -91,6 +91,7 @@ mod rebase;
 mod record_field;
 mod recovery;
 mod schemas;
+mod source_comments;
 mod source_review;
 mod source_type;
 mod strict_law_assurance;
@@ -622,7 +623,14 @@ impl ProjectCandidate {
                 "intent changed permits, effects, or contract inventory",
             ));
         }
-        let sources = materialize(&self.revision, &programs)?;
+        let sources = materialize(
+            &self.revision,
+            &programs,
+            nominal_rename
+                .as_ref()
+                .map_or(&[], type_rename::NominalRename::sources),
+        )?;
+        source_comments::require_own_sources(&self.revision, &sources)?;
         // Candidate meaning must re-enter through canonical human source, never
         // through mutated HIR/graph fields. build_owned performs real Phase A,
         // ownership/cleanup replay, linkage and manifest-profile admission.
@@ -1026,10 +1034,12 @@ fn parse_revision(revision: &ProjectRevision) -> Result<Vec<Program>, Vec<Diagno
 /// source at the same path. That holds for every source an intent did not
 /// mutate, and it fails closed -- any intent that changes what canonical
 /// source a program renders to falls through to the re-derived bytes and
-/// their round-trip check, exactly as before.
+/// their round-trip check, then gets back the comments of the base source
+/// (`source_comments`). `planned` are sources an intent wrote itself.
 fn materialize(
     base: &ProjectRevision,
     programs: &[Program],
+    planned: &[SemanticWorkspaceSource],
 ) -> Result<Vec<SemanticWorkspaceSource>, Vec<Diagnostic>> {
     let base_sources = base
         .sources()
@@ -1058,7 +1068,7 @@ fn materialize(
                         "candidate source is not an exact canonical round trip",
                     ));
                 }
-                if roundtrip == derived {
+                let settled = if roundtrip == derived {
                     derived
                 } else {
                     // The parser read a short form of the intention (`+` on
@@ -1076,7 +1086,9 @@ fn materialize(
                         ));
                     }
                     roundtrip
-                }
+                };
+                let base_source = base_sources.get(program.path.as_str()).copied();
+                source_comments::kept(base_source, planned, program, &settled).unwrap_or(settled)
             }
         };
         total = total

@@ -727,8 +727,23 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                 ));
             }
         }
-        // The arm value observes the guard's moves within this
-        // arm only.
+        // A guard that fails falls through to the arms after it, which start
+        // from the state before the match: the guard may not give anything
+        // away or move a part out, as for a Copy variant guard.
+        if !crate::source_verify::variant_guards::ownership_unchanged(
+            &state.baseline,
+            &self.scopes[arm_scope].bindings,
+        ) {
+            self.diagnostics.push(
+                error(
+                    self.program,
+                    "SPX-T254",
+                    "match guard changes surrounding ownership",
+                    arm.guard.as_ref().map_or(arm.span, |guard| guard.span),
+                )
+                .with_help(crate::source_verify::variant_guards::GUARD_HELP),
+            );
+        }
         self.frames
             .push(VerifierFrame::ResumeScalarMatchArm { state, arm_scope });
         self.frames.push(VerifierFrame::Enter {

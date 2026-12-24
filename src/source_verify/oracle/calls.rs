@@ -721,18 +721,13 @@ pub(super) fn oracle_call(
             if let Some(actual) = actual {
                 reject_native_unit_value(program, arg, &actual, diagnostics);
                 if !actual.native_unit && !crate::literal_format::accepts_ast_type(&actual.ty) {
-                    diagnostics.push(
-                        error(
-                            program,
-                            "SPX-T205",
-                            format!(
-                            "string_format value {} must be i64, u8, usize, bool, or own string",
-                            index - 1
-                        ),
-                            arg.span,
-                        )
-                        .with_help(hints::FORMAT_VALUE_HELP),
-                    );
+                    diagnostics.push(hints::text_values::format_value(
+                        program,
+                        types,
+                        index - 1,
+                        arg,
+                        &actual.ty,
+                    ));
                 }
                 let parameter = Param {
                     name: format!("value{}", index - 1),

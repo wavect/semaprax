@@ -137,7 +137,6 @@ const TABLE: &[(&[&str], &str)] = &[
             "format_f64",
             "string_format_f64",
             "string_from_f64_fixed",
-            "f64_round_to",
         ],
         DECIMALS,
     ),
@@ -250,23 +249,100 @@ const TABLE: &[(&[&str], &str)] = &[
     ),
     (&["exp", "math_exp"], "write `f64_exp(x)` for an `f64`"),
     (
+        &["log", "ln", "math_log", "f64_log"],
+        "write `f64_ln(x)`, the natural logarithm of an `f64`; `f64_log10(x)` and `f64_log2(x)` \
+         have the bases 10 and 2",
+    ),
+    (
+        &["log10", "math_log10"],
+        "write `f64_log10(x)` for an `f64`",
+    ),
+    (&["log2", "math_log2"], "write `f64_log2(x)` for an `f64`"),
+    (
+        &["sin", "cos", "tan", "math_sin", "math_cos", "math_tan"],
+        "write `f64_sin(x)`, `f64_cos(x)` or `f64_tan(x)` for an `f64` in radians; an angle in \
+         degrees is `f64_sin(f64_radians(x))`",
+    ),
+    (
+        &["asin", "acos", "arcsin", "arccos", "math_asin", "math_acos"],
+        "write `f64_asin(x)` or `f64_acos(x)` for an `f64` from `-1.0` to `1.0`; the angle is in \
+         radians",
+    ),
+    (
         &[
-            "log",
-            "ln",
-            "math_log",
-            "f64_log",
-            "log10",
-            "log2",
-            "math_log10",
-            "math_log2",
+            "atan",
+            "atan2",
+            "arctan",
+            "arctan2",
+            "math_atan",
+            "math_atan2",
         ],
-        "write `f64_ln(x)`, the natural logarithm of an `f64`; `f64_ln(x) / f64_ln(10.0)` is the \
-         one to base 10, up to rounding",
+        "write `f64_atan2(y, x)`, the angle of the point `(x, y)` in radians, or `f64_atan(x)`",
+    ),
+    (
+        &[
+            "sinh",
+            "cosh",
+            "tanh",
+            "math_sinh",
+            "math_cosh",
+            "math_tanh",
+        ],
+        "write `f64_sinh(x)`, `f64_cosh(x)` or `f64_tanh(x)` for an `f64`",
+    ),
+    (
+        &[
+            "radians",
+            "to_radians",
+            "deg2rad",
+            "degrees",
+            "to_degrees",
+            "rad2deg",
+        ],
+        "write `f64_radians(x)` for the radians of an angle in degrees and `f64_degrees(x)` for the \
+         way back",
+    ),
+    (
+        &["hypot", "math_hypot"],
+        "write `f64_hypot(x, y)` for `f64` values",
+    ),
+    (
+        &["cbrt", "math_cbrt"],
+        "write `f64_cbrt(x)` for an `f64`",
+    ),
+    (
+        &["pi", "PI", "math_pi", "consts_PI"],
+        "write `f64_pi()`, the nearest `f64` to pi",
+    ),
+    (
+        &["gcd", "math_gcd", "i64_hcf", "hcf"],
+        "write `i64_gcd(a, b)` for `i64` values",
+    ),
+    (
+        &["lcm", "math_lcm"],
+        "write `i64_lcm(a, b)` for `i64` values; a result outside `i64` fails as `*` does",
+    ),
+    (
+        &["sign", "signum", "math_sign", "i64_sign", "i64_signum"],
+        "write `if n < 0 { -1 } else if n > 0 { 1 } else { 0 }`",
+    ),
+    (
+        &["mod", "modulo", "divmod", "fmod", "rem", "i64_mod", "i64_rem"],
+        "write `a % b`, which has the sign of `a`, and `a / b`, which drops the fraction; `((a % \
+         b) + b) % b` has the sign of `b`",
+    ),
+    (
+        &["is_even", "is_odd", "even", "odd"],
+        "write `n % 2 == 0` for an even `n` and `n % 2 != 0` for an odd one",
+    ),
+    (
+        &["isnan", "is_nan", "math_isnan", "f64_is_nan"],
+        "write `x != x`, which is true only for NaN",
     ),
     (
         &["round", "math_round", "f64_round"],
-        "write `f64_floor(x + 0.5)`, which rounds a half up; `string_format(\"{:.2}\", x)` prints \
-         an `f64` with two decimals",
+        "write `f64_round_to(x, 0)` for a whole `f64` and `f64_round_to(x, 2)` for two decimals, a \
+         half away from zero; `string_format(\"{:.2}\", x)` prints an `f64` with two decimals",
     ),
     (
         &[

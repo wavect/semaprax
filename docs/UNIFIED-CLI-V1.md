@@ -188,9 +188,9 @@ binds the exact Project and semantic-graph revisions. Filters are a conjunction:
 
 Call relations come from the persistent call index that `impact` and the
 use, so `--calls` is "semantic references" by stable identity, not a text
-search. Project queries use the already authenticated cross-file graph, so a
-library declaration can name callers in entry and test modules without reading
-the full graph. Without `--json`, a file query prints kind, identity, and
+search. Project queries use the already authenticated cross-file graph and the
+checked modules, so a library declaration can name callers in its own, entry and
+test modules without reading the full graph. Without `--json`, a file query prints kind, identity, and
 canonical header; a Project query prepends the owning path. `--json` prints
 `semaprax.query.v1` for a file or `semaprax.project-query.v1` for a Project.
 The Project result includes its revisions and each match's path, module, source

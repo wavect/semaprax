@@ -1,0 +1,115 @@
+//! Items and expressions of the language itself. No source declares them, so
+//! they have no rename site; the arguments and operands inside them may.
+use super::*;
+
+/// An operation the compiler declares. The command operations include clock,
+/// process, environment, file and network ones.
+pub(crate) fn is_language_operation(id: &str) -> bool {
+    crate::string_ops::by_id(id).is_some()
+        || crate::str_ops::by_id(id).is_some()
+        || crate::byte_ops::by_id(id).is_some()
+        || crate::vec_ops::by_id(id).is_some()
+        || crate::box_ops::by_id(id).is_some()
+        || crate::map_ops::by_id(id).is_some()
+        || crate::list_ops::by_id(id).is_some()
+        || crate::iterator_ops::by_id(id).is_some()
+        || crate::host_io_ops::by_id(id).is_some()
+        || crate::command_io_ops::by_id(id).is_some()
+        || crate::stdin_stream_ops::pure_by_id(id).is_some()
+}
+
+pub(super) fn is_language_type(id: &str) -> bool {
+    crate::map_ops::is_declaration(id)
+        || id == crate::prelude::VEC_ID
+        || id == crate::prelude::BOX_ID
+        || matches!(
+            id,
+            crate::prelude::OPTION_ID
+                | crate::prelude::RESULT_ID
+                | crate::list_ops::LIST_ID
+                | crate::list_ops::STEP_ID
+                | crate::iterator_ops::ITER_ID
+                | crate::iterator_ops::STEP_ID
+                | crate::stdin_stream_ops::READER_ID
+        )
+}
+
+pub(super) fn is_language_member(id: &str) -> bool {
+    matches!(
+        id,
+        crate::prelude::OPTION_NONE_ID
+            | crate::prelude::OPTION_SOME_ID
+            | crate::prelude::OPTION_SOME_VALUE_ID
+            | crate::prelude::RESULT_OK_ID
+            | crate::prelude::RESULT_OK_VALUE_ID
+            | crate::prelude::RESULT_ERR_ID
+            | crate::prelude::RESULT_ERR_ERROR_ID
+            | crate::list_ops::NIL_CASE_ID
+            | crate::list_ops::CONS_CASE_ID
+            | crate::list_ops::HEAD_ID
+            | crate::list_ops::TAIL_ID
+            | crate::iterator_ops::DONE_ID
+            | crate::iterator_ops::YIELD_ID
+            | crate::iterator_ops::ITEM_ID
+            | crate::iterator_ops::REST_ID
+    )
+}
+
+/// The occurrences in the arguments of a language form with its own checked
+/// expression. Every other pair refuses the proof.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn collect(
+    program: &Program,
+    source: &Expr,
+    resolved: &hir::ResolvedExpr,
+    tokens: &[crate::lexer::Token],
+    owner: &str,
+    declaration_index: &BTreeMap<String, usize>,
+    import_index: &BTreeMap<(String, ModuleUseKind, String, String), usize>,
+    declarations: &mut [WorkspaceOperationDeclaration],
+    imports: &mut [WorkspaceOperationImport],
+) -> Result<(), Vec<Diagnostic>> {
+    let ExprKind::Call {
+        name,
+        type_arguments,
+        args,
+    } = &source.kind
+    else {
+        return Err(operation_sidecar_disagreement());
+    };
+    let (args, resolved_args) = match &resolved.kind {
+        // The template is the first authored argument and a literal.
+        hir::ResolvedExprKind::LiteralFormat {
+            template,
+            args: resolved_args,
+        } if name == crate::literal_format::NAME => match args.split_first() {
+            Some((first, rest)) if matches!(&first.kind, ExprKind::String(text) if text == template) => {
+                (rest, resolved_args)
+            }
+            _ => return Err(operation_sidecar_disagreement()),
+        },
+        hir::ResolvedExprKind::HostCommandCall(call)
+            if name == crate::command_io_ops::name(call.operation) =>
+        {
+            (args.as_slice(), &call.args)
+        }
+        _ => return Err(operation_sidecar_disagreement()),
+    };
+    if !type_arguments.is_empty() || args.len() != resolved_args.len() {
+        return Err(operation_sidecar_disagreement());
+    }
+    for (argument, resolved_argument) in args.iter().zip(resolved_args) {
+        collect_operation_expr_occurrences(
+            program,
+            argument,
+            resolved_argument,
+            tokens,
+            owner,
+            declaration_index,
+            import_index,
+            declarations,
+            imports,
+        )?;
+    }
+    Ok(())
+}

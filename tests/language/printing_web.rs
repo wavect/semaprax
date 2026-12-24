@@ -934,7 +934,13 @@ mod joined;
 mod loops;
 #[path = "printing_web/number.rs"]
 mod number;
+#[path = "printing_web/angles.rs"]
+mod angles;
+#[path = "printing_web/clash.rs"]
+mod clash;
 #[path = "printing_web/split.rs"]
 mod split;
 #[path = "printing_web/statistics.rs"]
 mod statistics;
+#[path = "printing_web/text_copies.rs"]
+mod text_copies;

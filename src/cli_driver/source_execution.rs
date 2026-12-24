@@ -753,11 +753,12 @@ fn run_source_command(
         }
         (None, ResolvedEvaluationOutcome::LanguageFailure(status)) => {
             if !options.json {
+                let detail = contract_detail(hosted.evaluation.failure.as_ref());
                 eprint!(
-                    "single-file execution failed with language status {}{}\n{}",
+                    "{}single-file execution failed with language status {}{}\n{detail}",
+                    failure_sentence(status.domain_id(), u64::from(status.code()), &detail),
                     status.to_json(),
                     status_meaning(status.domain_id(), u64::from(status.code())),
-                    contract_detail(hosted.evaluation.failure.as_ref())
                 );
             }
             Err(1)
@@ -1041,7 +1042,8 @@ pub(super) fn publish_interpreted_stdout(
         ResolvedEvaluationOutcome::LanguageFailure(status) => {
             if !json {
                 eprint!(
-                    "single-file execution failed with language status {}{}\n{detail}",
+                    "{}single-file execution failed with language status {}{}\n{detail}",
+                    failure_sentence(status.domain_id(), u64::from(status.code()), &detail),
                     status.to_json(),
                     status_meaning(status.domain_id(), u64::from(status.code()))
                 );
@@ -1168,6 +1170,21 @@ pub(super) fn run_project_assurance(args: &[String]) -> Result<(), u8> {
 /// A plain-language reading of a compiler-owned failure status, so a reader
 /// does not need the status registry to learn that `arithmetic.v1/4` is a
 /// division by zero.
+/// One plain sentence ahead of the status of a failed run: what failed and,
+/// where the detail has it, the place. The status and the detail follow it
+/// unchanged. The generated C `main` prints the same sentence without a
+/// place (`native_scalar_runtime/public_failure.c`, `spx_failure_meaning`).
+pub(super) fn failure_sentence(domain: &str, code: u64, detail: &str) -> String {
+    let meaning = status_meaning(domain, code);
+    let Some(what) = (meaning.strip_prefix(" (")).and_then(|rest| rest.strip_suffix(')')) else {
+        return String::new();
+    };
+    let place = (detail.lines())
+        .find_map(|line| line.strip_prefix("  source: "))
+        .map_or_else(String::new, |source| format!(" at {source}"));
+    format!("error: {what}{place}\n")
+}
+
 pub(super) fn status_meaning(domain: &str, code: u64) -> &'static str {
     match (domain, code) {
         ("semaprax.arithmetic.v1", 1) => " (addition overflow)",

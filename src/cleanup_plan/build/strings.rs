@@ -155,6 +155,20 @@ impl PlanBuilder<'_> {
 }
 
 impl PlanBuilder<'_> {
+    /// The state of the decision after a guarded arm. Two paths reach it: the
+    /// pattern did not match, or the guard ran and was false. Only the second
+    /// one has performed the guard's moves.
+    pub(super) fn after_scalar_guard(
+        &self,
+        missed: FlowState,
+        guard: &FlowState,
+    ) -> Result<FlowState, Diagnostic> {
+        if missed == *guard {
+            return Ok(missed);
+        }
+        self.merge_states(&missed, guard)
+    }
+
     /// Recursive-reference twin for scalar matches. Arm and guard child
     /// regions keep String temporaries out of the parent decision state.
     #[cfg(test)]
@@ -172,7 +186,7 @@ impl PlanBuilder<'_> {
         if arms.is_empty() {
             return Err(plan_error("refutable match has no arms"));
         }
-        let entry_state = branch_state.clone();
+        let mut branch_state = branch_state;
         let mut decision = decision_start;
         let mut arm_results = Vec::with_capacity(arms.len());
         for (index, arm) in arms.iter().enumerate() {
@@ -234,6 +248,7 @@ impl PlanBuilder<'_> {
                 }
                 let (guard_after, guard_state) =
                     self.exit_scope(evaluated_guard.block, evaluated_guard.state, guard_region)?;
+                branch_state = self.after_scalar_guard(branch_state, &guard_state)?;
                 let true_edge = self.new_edge(
                     guard_after,
                     value_entry,
@@ -300,7 +315,7 @@ impl PlanBuilder<'_> {
             completed.push(result);
         }
         let direct_single_catchall = arms.len() == 1 && arms[0].guard.is_none();
-        if !direct_single_catchall && merged_state != entry_state {
+        if !direct_single_catchall && merged_state != branch_state {
             return Err(plan_error(
                 "refutable match changes owned liveness, which the Refutable Match v1 \
                  admission profile forbids",

@@ -346,3 +346,63 @@ fn map_temporary_beside_an_early_exit() {
         18,
     );
 }
+
+#[test]
+fn scalar_guard_that_consumes_a_record() {
+    case(
+        "",
+        r#"let row = Text { value: text_of(n), n: n };
+    match n { 2 if size(match own row { Text { value, n: k } => value, }) > 2 => 4, _ => n, }"#,
+        24,
+    );
+}
+
+#[test]
+fn false_scalar_guard_that_consumed_a_record() {
+    case(
+        "",
+        r#"let both = Both { left: bytes_zeroed(3usize), right: text_of(n), n: n };
+    match n { 1 if total(both) > 90 => 4, 1 => 7, _ => n, }"#,
+        72,
+    );
+}
+
+#[test]
+fn scalar_guard_that_consumes_a_field() {
+    case(
+        "",
+        r#"let row = Data { value: bytes_zeroed(3usize), n: n };
+    match n { 2 if length(row.value) > 2 => 4, _ => n, }"#,
+        24,
+    );
+}
+
+/// A false guard falls through, so a later arm may miss what the guard moved.
+#[test]
+fn an_arm_after_a_consuming_guard_cannot_move_the_owner_again() {
+    for (owner, consumer) in [
+        (
+            "Both { left: bytes_zeroed(3usize), right: text_of(n), n: n }",
+            "total",
+        ),
+        ("text_of(n)", "size"),
+    ] {
+        for arms in [
+            "_ => READ(owner),",
+            "1 => READ(owner), _ => 5,",
+            "1 if READ(owner) > 1 => 7, _ => 5,",
+        ] {
+            let arms = arms.replace("READ", consumer);
+            let source = format!(
+                "{DECLARATIONS}\n@id(\"app.main\")\nfn main() -> i64 {{\n    let n = 1;\n    let owner = {owner};\n    match n {{ 1 if {consumer}(owner) > 90 => 4, {arms} }}\n}}\n"
+            );
+            let program =
+                semaprax::parse(&source, std::path::Path::new("guard-moves.spx")).unwrap();
+            let diagnostics = semaprax::verify::verify(&program);
+            assert!(
+                diagnostics.iter().any(|item| item.code == "SPX-O107"),
+                "{arms}: {diagnostics:?}"
+            );
+        }
+    }
+}

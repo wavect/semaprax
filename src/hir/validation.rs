@@ -5240,7 +5240,7 @@ impl<'a> HirValidator<'a> {
                     expression,
                     arms,
                     index,
-                    outer,
+                    mut outer,
                     outer_ids,
                     arm_scopes,
                     result,
@@ -5255,8 +5255,15 @@ impl<'a> HirValidator<'a> {
                     if guard.ty != ResolvedType::Bool || guard.ownership != OwnershipMode::Value {
                         return Err(hir_error("resolved match guard is not exactly bool"));
                     }
-                    // The arm value observes the guard's moves within this
-                    // arm only, so it resolves under the post-guard scope.
+                    // The arm value observes the guard's moves. A false guard
+                    // falls through, so later arms may miss what it moved.
+                    if variant_guard_state::unchanged(&outer, &scope_after_guard).is_err() {
+                        scope_checkpoint::merge::conditional(
+                            &mut outer,
+                            &scope_after_guard,
+                            &outer_ids,
+                        )?;
+                    }
                     let enabled = publication.enabled;
                     publication.enabled = false;
                     frames.push(Frame::ScalarMatchAfterArm {

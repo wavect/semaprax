@@ -8,7 +8,7 @@ use crate::source_verify::declared_type::generic_function_has_owned_record_compo
 use crate::source_verify::diagnostics::{
     error, reject_aggregate_match_result, reject_native_unit_value, source_identifier,
 };
-use crate::source_verify::loans::merge_moved;
+use crate::source_verify::loans::{join_conditional, merge_moved};
 use crate::source_verify::place::{join_definitely_partial, join_moved_places};
 use crate::source_verify::private_names::{missing_case, type_name};
 use crate::source_verify::scope::{
@@ -696,7 +696,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
 
     pub(super) fn frame_resume_scalar_match_guard(
         &mut self,
-        state: ScalarMatchState<'p>,
+        mut state: ScalarMatchState<'p>,
         arm_scope: usize,
     ) -> Result<(), Diagnostic> {
         #[cfg(test)]
@@ -727,8 +727,13 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                 ));
             }
         }
-        // The arm value observes the guard's moves within this
-        // arm only.
+        // The arm value observes the guard's moves. A false guard falls through
+        // to the later arms, so for them an owner that it moved may be gone.
+        let after_guard = &self.scopes[arm_scope].bindings;
+        if !crate::source_verify::variant_guards::ownership_unchanged(&state.baseline, after_guard)
+        {
+            join_conditional(&mut state.baseline, after_guard, &state.outer_names);
+        }
         self.frames
             .push(VerifierFrame::ResumeScalarMatchArm { state, arm_scope });
         self.frames.push(VerifierFrame::Enter {

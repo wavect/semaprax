@@ -134,3 +134,69 @@ fn retained_project_impact_is_project_bound_reverse_only_and_deterministic() {
     assert_eq!(truncated["truncation"]["truncated"], true);
     assert!(!truncated["frontier"].as_array().unwrap().is_empty());
 }
+
+#[test]
+fn project_impact_and_context_follow_calls_inside_one_file() {
+    let fixture = calculator("project-semantic-unit");
+    let core = fixture.join("src/core.spx");
+    let source = std::fs::read_to_string(&core).unwrap();
+    std::fs::write(
+        &core,
+        source.replace("    left * right\n", "    scale(left, right)\n")
+            + "\n@id(\"calculator.scale\")\nfn scale(left: i64, right: i64) -> i64\n{\n    left * right\n}\n",
+    )
+    .unwrap();
+    let snapshot = crate::project::load_snapshot(&fixture.join("semaprax.toml")).unwrap();
+    let kind = WorkspaceAnalysisTargetKind::Declaration;
+    let impact: serde_json::Value = serde_json::from_str(
+        &snapshot
+            .semantic_impact(kind, "calculator.scale", WorkspaceImpactOptions::default())
+            .unwrap(),
+    )
+    .unwrap();
+    let depth = |id: &str| {
+        impact["affected"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["id"] == id)
+            .map(|row| (row["minimum_depth"].as_u64().unwrap(), &row["reasons"]))
+    };
+    let call = serde_json::json!(["call"]);
+    assert_eq!(depth("calculator.multiply"), Some((1, &call)));
+    // The caller in another file is reached through the call inside this one.
+    assert_eq!(depth("calculator.app.main"), Some((2, &call)));
+    let edge = impact["dependency_edges"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|edge| edge["target"] == "calculator.scale")
+        .unwrap();
+    assert_eq!(edge["caller"], "calculator.multiply");
+    assert_eq!(edge["caller_path"], "src/core.spx");
+    assert_eq!(edge["target_path"], "src/core.spx");
+    assert_eq!(edge["ast_path"], "body.tail");
+
+    let context: serde_json::Value = serde_json::from_str(
+        &snapshot
+            .semantic_context(
+                kind,
+                "calculator.multiply",
+                WorkspaceContextOptions::new(
+                    WorkspaceAnalysisDirection::Forward,
+                    1,
+                    1024 * 1024,
+                    16,
+                )
+                .unwrap(),
+            )
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(context["edges"].as_array().unwrap().len(), 1);
+    assert_eq!(context["nodes"][1]["id"], "calculator.scale");
+    // The graph and its symbol counts stay cross-file.
+    assert!(!snapshot
+        .semantic_graph()
+        .contains("expression:9:body.tail\",\"ast_path\":\"body.tail\",\"alias\":\"\""));
+}

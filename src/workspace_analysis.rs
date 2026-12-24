@@ -28,7 +28,9 @@ pub(crate) const MAX_BUILDER_BYTES: usize = 16 * 1024 * 1024;
 pub(crate) const MIN_OUTPUT_BYTES: usize = 4096;
 pub(crate) const MAX_OUTPUT_BYTES: usize = 16 * 1024 * 1024;
 pub(crate) const MAX_REVIEW_OUTPUT_BYTES: usize = 32 * 1024 * 1024;
+mod local_calls;
 mod nonclaims;
+use local_calls::LocalCalls;
 use nonclaims::*;
 
 const CONTEXT_SCHEMA: &str = "semaprax.workspace-semantic-context.v1";
@@ -339,6 +341,7 @@ pub(crate) struct WorkspaceContextFacts {
     direction: WorkspaceAnalysisDirection,
     nodes: Vec<WorkspaceAnalysisNodeFact>,
     path_edges: Vec<WorkspaceAnalysisPathEdge>,
+    local: LocalCalls,
     truncation: WorkspaceAnalysisTruncationFacts,
     used_builder_bytes: usize,
     aggregate_builder_bytes: usize,
@@ -363,6 +366,7 @@ pub(crate) struct WorkspaceImpactFacts {
     target: WorkspaceAnalysisTarget,
     nodes: Vec<WorkspaceImpactNodeFact>,
     path_edges: Vec<WorkspaceAnalysisPathEdge>,
+    local: LocalCalls,
     truncation: WorkspaceAnalysisTruncationFacts,
     used_builder_bytes: usize,
     aggregate_builder_bytes: usize,
@@ -588,7 +592,14 @@ impl WorkspaceAnalysis {
         options: WorkspaceContextOptions,
     ) -> Result<String, Vec<Diagnostic>> {
         let target = WorkspaceAnalysisTarget::new(target_kind, target)?;
-        let facts = self.context(target, options.direction, options.depth, options.max_nodes)?;
+        let facts = self.context_with_builder_start(
+            target,
+            options.direction,
+            options.depth,
+            options.max_nodes,
+            self.builder_bytes,
+            true,
+        )?;
         let (payload, overflowed) = crate::bounded_output::with_limit(options.max_bytes, || {
             render_project_context_json(self, subject, &facts, options, None)
         });
@@ -629,7 +640,13 @@ impl WorkspaceAnalysis {
         options: WorkspaceImpactOptions,
     ) -> Result<String, Vec<Diagnostic>> {
         let target = WorkspaceAnalysisTarget::new(target_kind, target)?;
-        let facts = self.impact(target, options.depth, options.max_nodes)?;
+        let facts = self.impact_with_builder_start(
+            target,
+            options.depth,
+            options.max_nodes,
+            self.builder_bytes,
+            true,
+        )?;
         render_project_impact_artifact(self, subject, facts, options)
     }
 
@@ -767,7 +784,14 @@ impl WorkspaceAnalysis {
         depth: usize,
         max_nodes: usize,
     ) -> Result<WorkspaceContextFacts, Vec<Diagnostic>> {
-        self.context_with_builder_start(target, direction, depth, max_nodes, self.builder_bytes)
+        self.context_with_builder_start(
+            target,
+            direction,
+            depth,
+            max_nodes,
+            self.builder_bytes,
+            false,
+        )
     }
 
     fn context_with_builder_start(
@@ -777,6 +801,7 @@ impl WorkspaceAnalysis {
         depth: usize,
         max_nodes: usize,
         builder_start: usize,
+        local_calls: bool,
     ) -> Result<WorkspaceContextFacts, Vec<Diagnostic>> {
         let remaining_builder_bytes = MAX_BUILDER_BYTES
             .checked_sub(builder_start)
@@ -785,12 +810,14 @@ impl WorkspaceAnalysis {
             crate::bounded_output::with_limit_usage(remaining_builder_bytes, || {
                 validate_traversal_limits(depth, max_nodes)?;
                 let root = self.select(&target)?;
-                let traversal = self.traverse(&root, direction, depth, max_nodes)?;
+                let local = LocalCalls::build(self, local_calls)?;
+                let traversal = self.traverse(&root, direction, depth, max_nodes, &local)?;
                 Ok(WorkspaceContextFacts {
                     target,
                     direction,
                     nodes: self.materialize_nodes(&traversal)?,
-                    path_edges: self.context_edges(&traversal, direction)?,
+                    path_edges: self.context_edges(&traversal, direction, &local)?,
+                    local,
                     truncation: self.materialize_truncation(&traversal)?,
                     used_builder_bytes: 0,
                     aggregate_builder_bytes: 0,
@@ -812,7 +839,7 @@ impl WorkspaceAnalysis {
         depth: usize,
         max_nodes: usize,
     ) -> Result<WorkspaceImpactFacts, Vec<Diagnostic>> {
-        self.impact_with_builder_start(target, depth, max_nodes, self.builder_bytes)
+        self.impact_with_builder_start(target, depth, max_nodes, self.builder_bytes, false)
     }
 
     fn impact_with_builder_start(
@@ -821,6 +848,7 @@ impl WorkspaceAnalysis {
         depth: usize,
         max_nodes: usize,
         builder_start: usize,
+        local_calls: bool,
     ) -> Result<WorkspaceImpactFacts, Vec<Diagnostic>> {
         let remaining_builder_bytes = MAX_BUILDER_BYTES
             .checked_sub(builder_start)
@@ -829,8 +857,9 @@ impl WorkspaceAnalysis {
             crate::bounded_output::with_limit_usage(remaining_builder_bytes, || {
                 validate_traversal_limits(depth, max_nodes)?;
                 let root = self.select(&target)?;
-                let traversal =
-                    self.traverse(&root, WorkspaceAnalysisDirection::Reverse, depth, max_nodes)?;
+                let local = LocalCalls::build(self, local_calls)?;
+                let direction = WorkspaceAnalysisDirection::Reverse;
+                let traversal = self.traverse(&root, direction, depth, max_nodes, &local)?;
                 let mut nodes = Vec::new();
                 for node in self.materialize_nodes(&traversal)? {
                     reserve_entry::<WorkspaceImpactNodeFact>()?;
@@ -854,7 +883,8 @@ impl WorkspaceAnalysis {
                 Ok(WorkspaceImpactFacts {
                     target,
                     nodes,
-                    path_edges: self.impact_path_edges(&traversal)?,
+                    path_edges: self.impact_path_edges(&traversal, &local)?,
+                    local,
                     truncation: self.materialize_truncation(&traversal)?,
                     used_builder_bytes: 0,
                     aggregate_builder_bytes: 0,
@@ -921,8 +951,14 @@ impl WorkspaceAnalysis {
         output_limit: usize,
         builder_start: usize,
     ) -> Result<WorkspaceContextArtifact, Vec<Diagnostic>> {
-        let facts =
-            self.context_with_builder_start(target, direction, depth, max_nodes, builder_start)?;
+        let facts = self.context_with_builder_start(
+            target,
+            direction,
+            depth,
+            max_nodes,
+            builder_start,
+            false,
+        )?;
         render_context_artifact(self, facts, depth, query_max_bytes, max_nodes, output_limit)
     }
 
@@ -967,7 +1003,8 @@ impl WorkspaceAnalysis {
         output_limit: usize,
         builder_start: usize,
     ) -> Result<WorkspaceImpactArtifact, Vec<Diagnostic>> {
-        let facts = self.impact_with_builder_start(target, depth, max_nodes, builder_start)?;
+        let facts =
+            self.impact_with_builder_start(target, depth, max_nodes, builder_start, false)?;
         render_impact_artifact(self, facts, depth, query_max_bytes, max_nodes, output_limit)
     }
 
@@ -1088,6 +1125,7 @@ impl WorkspaceAnalysis {
         direction: WorkspaceAnalysisDirection,
         max_depth: usize,
         max_nodes: usize,
+        local: &LocalCalls,
     ) -> Result<Traversal, Vec<Diagnostic>> {
         let requested: &[WorkspaceAnalysisReachedBy] = match direction {
             WorkspaceAnalysisDirection::Forward => &[WorkspaceAnalysisReachedBy::Forward],
@@ -1121,11 +1159,9 @@ impl WorkspaceAnalysis {
                 WorkspaceAnalysisReachedBy::Reverse => self.reverse.get(&node),
                 WorkspaceAnalysisReachedBy::Root => None,
             };
-            let Some(adjacency) = adjacency else {
-                continue;
-            };
-            for edge_index in adjacency {
-                let edge = &self.typed_edges[*edge_index];
+            let adjacency = adjacency.map_or(&[][..], Vec::as_slice);
+            for edge_index in adjacency.iter().chain(local.adjacent(&node, reached_by)) {
+                let edge = local.typed(self, *edge_index);
                 let neighbor = match reached_by {
                     WorkspaceAnalysisReachedBy::Forward => &edge.target,
                     WorkspaceAnalysisReachedBy::Reverse => &edge.source,
@@ -1236,9 +1272,11 @@ impl WorkspaceAnalysis {
         &self,
         traversal: &Traversal,
         direction: WorkspaceAnalysisDirection,
+        local: &LocalCalls,
     ) -> Result<Vec<WorkspaceAnalysisPathEdge>, Vec<Diagnostic>> {
         let mut selected = BTreeMap::<usize, (usize, WorkspaceAnalysisReachedBy)>::new();
-        for (edge_index, edge) in self.typed_edges.iter().enumerate() {
+        let edges_in_order = self.typed_edges.iter().chain(local.typed_edges());
+        for (edge_index, edge) in edges_in_order.enumerate() {
             if !traversal.emitted.contains(&edge.source)
                 || !traversal.emitted.contains(&edge.target)
             {
@@ -1308,10 +1346,12 @@ impl WorkspaceAnalysis {
     fn impact_path_edges(
         &self,
         traversal: &Traversal,
+        local: &LocalCalls,
     ) -> Result<Vec<WorkspaceAnalysisPathEdge>, Vec<Diagnostic>> {
         let reached_by = WorkspaceAnalysisReachedBy::Reverse;
         let mut edges = Vec::new();
-        for (edge_index, edge) in self.typed_edges.iter().enumerate() {
+        let edges_in_order = self.typed_edges.iter().chain(local.typed_edges());
+        for (edge_index, edge) in edges_in_order.enumerate() {
             if !traversal.emitted.contains(&edge.source)
                 || !traversal.emitted.contains(&edge.target)
             {
@@ -2320,7 +2360,7 @@ fn push_affected(
     let mut reasons = [false; EDGE_FAMILIES.len()];
     if affected.role != WorkspaceImpactRole::Root {
         for path_edge in &facts.path_edges {
-            let typed = &analysis.typed_edges[path_edge.edge_index];
+            let typed = analysis.typed_edge(&facts.local, path_edge);
             if typed.source == affected.node.node
                 && edge_is_visible(typed, retained_ranks, retained_nodes)
             {
@@ -2757,7 +2797,7 @@ fn render_project_context_json(
         if index > 0 {
             output.push(',');
         }
-        push_edge(&mut output, &analysis.edges()[path_edge.edge_index]);
+        push_edge(&mut output, analysis.edge(&facts.local, path_edge));
     }
     output.push_str("],\"truncation\":");
     push_prefix_truncation(&mut output, &facts.truncation, options.depth, 0);
@@ -2849,14 +2889,14 @@ fn render_project_impact_json(
     output.push_str("],\"dependency_edges\":[");
     let mut first_edge = true;
     for path_edge in &facts.path_edges {
-        let typed = &analysis.typed_edges[path_edge.edge_index];
+        let typed = analysis.typed_edge(&facts.local, path_edge);
         if !edge_is_visible(typed, retained_ranks, retained_nodes) {
             continue;
         }
         if !first_edge {
             output.push(',');
         }
-        push_edge(&mut output, &analysis.edges()[path_edge.edge_index]);
+        push_edge(&mut output, analysis.edge(&facts.local, path_edge));
         first_edge = false;
     }
     output.push_str("],\"truncation\":");
@@ -2874,7 +2914,7 @@ fn render_project_impact_json(
         .iter()
         .filter(|path_edge| {
             edge_is_visible(
-                &analysis.typed_edges[path_edge.edge_index],
+                analysis.typed_edge(&facts.local, path_edge),
                 retained_ranks,
                 retained_nodes,
             )
@@ -2977,14 +3017,14 @@ fn render_context_json_prefix(
     output.push_str("],\"edges\":[");
     let mut first_edge = true;
     for path_edge in &facts.path_edges {
-        let typed = &analysis.typed_edges[path_edge.edge_index];
+        let typed = analysis.typed_edge(&facts.local, path_edge);
         if !edge_is_visible(typed, retained_ranks, retained_nodes) {
             continue;
         }
         if !first_edge {
             output.push(',');
         }
-        push_edge(&mut output, &analysis.edges()[path_edge.edge_index]);
+        push_edge(&mut output, analysis.edge(&facts.local, path_edge));
         first_edge = false;
     }
     output.push_str("],\"nonclaims\":");
@@ -3110,14 +3150,14 @@ fn render_impact_json_prefix(
     output.push_str("],\"dependency_edges\":[");
     let mut first_edge = true;
     for path_edge in &facts.path_edges {
-        let typed = &analysis.typed_edges[path_edge.edge_index];
+        let typed = analysis.typed_edge(&facts.local, path_edge);
         if !edge_is_visible(typed, retained_ranks, retained_nodes) {
             continue;
         }
         if !first_edge {
             output.push(',');
         }
-        push_edge(&mut output, &analysis.edges()[path_edge.edge_index]);
+        push_edge(&mut output, analysis.edge(&facts.local, path_edge));
         first_edge = false;
     }
     output.push_str("],\"nonclaims\":");
@@ -3587,7 +3627,7 @@ fn finalize_context_prefix(
     }
     facts.path_edges.retain(|path_edge| {
         edge_is_visible(
-            &analysis.typed_edges[path_edge.edge_index],
+            analysis.typed_edge(&facts.local, path_edge),
             Some(ranks),
             retained_nodes,
         )
@@ -3637,7 +3677,7 @@ fn finalize_impact_prefix(
     }
     facts.path_edges.retain(|path_edge| {
         edge_is_visible(
-            &analysis.typed_edges[path_edge.edge_index],
+            analysis.typed_edge(&facts.local, path_edge),
             Some(ranks),
             retained_nodes,
         )

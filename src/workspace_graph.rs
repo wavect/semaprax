@@ -1005,6 +1005,31 @@ impl WorkspaceSemanticGraphBudget {
 }
 
 impl WorkspaceEdge {
+    /// A call between two functions of one source. The graph has no such edge.
+    pub(crate) fn local_call(
+        path: &str,
+        caller: &str,
+        target: &str,
+        site: &'static str,
+        expression: &str,
+        ordinal: usize,
+    ) -> Self {
+        use crate::bounded_output::budgeted_clone;
+        let ast_path = expression.rsplit(':').next().unwrap_or(expression);
+        Self {
+            caller_path: budgeted_clone(path),
+            caller: budgeted_clone(caller),
+            target_path: budgeted_clone(path),
+            target: budgeted_clone(target),
+            kind: "call",
+            site,
+            expression: budgeted_clone(expression),
+            ast_path: budgeted_clone(ast_path),
+            alias: String::new(),
+            ordinal,
+        }
+    }
+
     pub(crate) fn caller_path(&self) -> &str {
         &self.caller_path
     }

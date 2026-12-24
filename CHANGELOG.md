@@ -1,4 +1,11 @@
 
+## Project `context` and `impact` follow calls inside one file (2026-12-24)
+
+- Both followed only uses that cross a file. The callers of a function in its
+  own file were missing, and so was each caller in another file that reaches it
+  through them. The impact in a candidate and in a rename follows them too
+  (#3034).
+
 ## Queries and renames in a Project of several files (2026-12-24)
 
 - `query --calls` and `--called-by` on a Project left out every call inside one

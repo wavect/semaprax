@@ -4850,7 +4850,8 @@ Compatibility v1](AGENT-PROPOSAL-RUNTIME-V1-COMPATIBILITY-V1.md).
 The public `context` dispatcher resolves a Project directory or manifest before
 standalone source verification. Project inputs authenticate and retain one
 `ProjectRevision`, then render `semaprax.project-semantic-context.v1` through
-that revision's typed cross-file analysis index. The CLI projects those
+that revision's typed cross-file analysis index and the calls inside one file
+(`src/workspace_analysis/local_calls.rs`). The CLI projects those
 authenticated facts into positional `semaprax.project-agent-context.v1` rows,
 binding the complete underlying artifact digest while applying the caller's
 byte bound only to transferred compact bytes. File inputs retain the existing

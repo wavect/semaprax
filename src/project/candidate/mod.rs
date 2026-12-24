@@ -977,7 +977,7 @@ impl ProjectCandidate {
                 "core_targets": {"base": base_targets.as_ref(), "candidate": targets},
                 "requirements": SEMANTIC_CHANGE_REQUIREMENTS,
                 "required_gates": ["affected_project_tests", "native_and_wasm_runtime_conformance", "full_quality_profile"],
-                "nonclaims": ["no_commit_or_filesystem_authority", "not_external_consumer_compatibility", "not_behavioral_equivalence", "impact_uses_six_cross_file_edge_families", "no_target_or_test_execution", "no_typed_holes_or_semantic_merge_yet"],
+                "nonclaims": ["no_commit_or_filesystem_authority", "not_external_consumer_compatibility", "not_behavioral_equivalence", "impact_uses_six_cross_file_edge_families_and_calls_inside_one_file", "no_target_or_test_execution", "no_typed_holes_or_semantic_merge_yet"],
             }),
             MAX_PROJECT_CANDIDATE_BYTES,
         )?;

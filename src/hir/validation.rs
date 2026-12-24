@@ -6415,6 +6415,9 @@ impl<'a> HirValidator<'a> {
                             "host-command byte slice lacks authenticated root provenance",
                         ));
                     }
+                    if self.argument_transfers(param)? {
+                        self.mark_value_sources_moved(argument, scope)?;
+                    }
                 }
                 (
                     crate::command_io_ops::return_type(call.operation),
@@ -6742,6 +6745,7 @@ impl<'a> HirValidator<'a> {
                                     "String replacement starts with an unavailable owner",
                                 ));
                             }
+                            let renewed = block_scope.get(&binding.id).cloned();
                             self.validate_expr_recursive_reference(
                                 function,
                                 assigned,
@@ -6766,6 +6770,17 @@ impl<'a> HirValidator<'a> {
                                 self.mark_value_sources_moved(assigned, &mut block_scope)?;
                                 string_replacement::reopen(&mut block_scope, &binding.id)
                                     .map_err(|refusal| refusal.refused_at(assigned.span))?;
+                            } else if !crate::hir::iterator_loop::is_step_reassignment(
+                                assigned,
+                                &binding.id,
+                            ) && !crate::stdin_stream_ops::hir_reopen(assigned, &binding.id)
+                            {
+                                // As the iterative validator: the target is
+                                // renewed, every other binding keeps what the
+                                // value did to it.
+                                if let Some(renewed) = renewed {
+                                    block_scope.insert(binding.id.clone(), renewed);
+                                }
                             }
                             let target = block_scope.get(&binding.id).cloned();
                             let Some(target) = target else {
@@ -7195,6 +7210,8 @@ impl<'a> HirValidator<'a> {
                     if arms.is_empty() {
                         return Err(hir_error("resolved match has no arms"));
                     }
+                    let outer_ids = scope.keys().cloned().collect::<Vec<_>>();
+                    let mut arm_scopes = Vec::with_capacity(arms.len());
                     for (arm_index, arm) in arms.iter().enumerate() {
                         let mut arm_scope = scope.clone();
                         match &arm.pattern {
@@ -7293,6 +7310,9 @@ impl<'a> HirValidator<'a> {
                             allow_moves,
                             allowed_effects,
                         )?;
+                        if !super::lexical_exit::returns_only(&arm.value) {
+                            arm_scopes.push(arm_scope);
+                        }
                     }
                     let last = arms.last().expect("empty checked above");
                     let catch_all = matches!(
@@ -7318,6 +7338,16 @@ impl<'a> HirValidator<'a> {
                         return Err(hir_error(
                             "resolved match expression has inconsistent ownership",
                         ));
+                    }
+                    // As the iterative validator: what the arms did to the
+                    // bindings of outside reaches the code after the match.
+                    if let Some((first, rest)) = arm_scopes.split_first() {
+                        let mut joined = first.clone();
+                        for arm_scope in rest {
+                            Self::join_conditional(&mut joined, arm_scope, &outer_ids);
+                        }
+                        Self::merge_availability(scope, &joined, &outer_ids);
+                        Self::merge_lexical_borrows(scope, &joined, &outer_ids);
                     }
                     return Ok(());
                 }

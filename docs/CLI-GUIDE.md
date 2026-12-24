@@ -141,7 +141,9 @@ semaprax context examples/calculator-project calculator.add --direction both --d
 
 Choose `graph` for the whole checked graph or `context` for a bounded answer
 about one identity. Both return deterministic JSON without changing source.
-Project inputs authenticate cross-file context. Project `context` does not
+Project inputs authenticate cross-file context. Project `context` and `impact`
+also follow calls inside one file, with one edge for each caller and callee;
+such an edge has the same `caller_path` and `target_path`. Project `context` does not
 accept single-file `--filters`; its compact schema still records revision,
 traversal, and truncation.
 
@@ -156,8 +158,8 @@ semaprax query examples/calculator-project --calls calculator.add
 
 Each match includes a checked declaration's identity and canonical header.
 `--calls <id>` finds callers; `--called-by <id>` finds callees. Project queries
-search every authenticated source, including cross-module calls, without
-transferring the whole graph.
+search every authenticated source, for calls inside a module and across
+modules, without transferring the whole graph.
 
 Render the module's documentation from the same checked facts:
 

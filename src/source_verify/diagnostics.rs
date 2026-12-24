@@ -54,7 +54,7 @@ pub(super) fn reject_aggregate_match_result(
             error(
                 program,
                 "SPX-T258",
-                "aggregate-valued match arms are outside the executable match profile",
+                "a `match` or `if let` arm yields a scalar, a `string`, or a Copy record or variant, not a value that owns other data",
                 expression.span,
             )
             .with_help(AGGREGATE_MATCH_RESULT_HELP),
@@ -197,6 +197,23 @@ pub(super) fn reject_aggregate_equality(
                 expression.span,
             )
             .with_help(format!("test the case with `match` instead{example}")),
+        );
+        return;
+    }
+    if value.ty == Type::SliceU8 {
+        // No engine compares two byte slices: the interpreter stopped with
+        // SPX-F105 and the native program did not compile.
+        diagnostics.push(
+            error(
+                program,
+                "SPX-T207",
+                "equality on byte slices is outside the executable comparison profile",
+                expression.span,
+            )
+            .with_help(
+                "compare `byte_len` of both slices and then each byte from `byte_get`; two \
+                 texts compare as `str`",
+            ),
         );
         return;
     }

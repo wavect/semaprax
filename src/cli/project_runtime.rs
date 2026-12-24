@@ -168,9 +168,17 @@ pub(crate) fn execute_held(
         }
         ("run", outcome) => {
             if !options.json {
+                let detail = failure_text(execution.failure(), execution.fault());
                 let line = match outcome {
+                    // One plain sentence first, as a single file with effects
+                    // has it; the status and the detail lines follow.
                     project::ProjectExecutionOutcome::LanguageFailure(status) => format!(
-                        "project execution failed with language status {}",
+                        "{}project execution failed with language status {}",
+                        super::super::source_execution::failure_sentence(
+                            status.domain_id(),
+                            u64::from(status.code()),
+                            &detail
+                        ),
                         project_status_text(status)
                     ),
                     project::ProjectExecutionOutcome::FuelExhausted => super::step_budget::refusal(
@@ -180,10 +188,7 @@ pub(crate) fn execute_held(
                     ),
                     _ => semaprax::interpreter::call_depth_refusal("project execution"),
                 };
-                eprint!(
-                    "{line}\n{}",
-                    failure_text(execution.failure(), execution.fault())
-                );
+                eprint!("{line}\n{detail}");
             }
             Err(1)
         }

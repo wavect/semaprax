@@ -168,7 +168,8 @@ four ordered catalogue entries: `rename_display_name`, `replace_block`,
 
 - `available`, derived from the same classifier used by transaction
   validation;
-- the comment-free canonical workspace, explicit identity, monomorphic, and
+- the canonical source (`comment_free_canonical_workspace`, a name from when
+  comments were refused), explicit identity, monomorphic, and
   non-`main` constraint outcomes;
 - the exact `semaprax.semantic-transaction.v1` schema; and
 - an operation-specific nonclaim that availability does not prove an arbitrary

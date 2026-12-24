@@ -63,12 +63,9 @@ impl Emitter<'_> {
         self.output.push(0x42);
         write_i64(self.output, descriptor.shape);
         self.emit_pointer(pointer);
+        let function = self.leaf_import_function(super::super::vec_owned_leaf::INTO_ITER);
         self.output.push(0x10);
-        write_u32(
-            self.output,
-            super::super::vec_owned_leaf::import_base(self.program)
-                + super::super::vec_owned_leaf::INTO_ITER,
-        );
+        write_u32(self.output, function);
         self.emit_owned_iterator_status(expr)?;
         self.validate_iterator_frame(pointer);
         self.apply_call_commit(&expr.id)?;
@@ -150,12 +147,9 @@ impl Emitter<'_> {
         self.output.push(0x42);
         write_i64(self.output, descriptor.shape);
         self.emit_pointer(scratch);
+        let function = self.leaf_import_function(super::super::vec_owned_leaf::ITER_NEXT);
         self.output.push(0x10);
-        write_u32(
-            self.output,
-            super::super::vec_owned_leaf::import_base(self.program)
-                + super::super::vec_owned_leaf::ITER_NEXT,
-        );
+        write_u32(self.output, function);
         self.emit_owned_iterator_status(expr)?;
         self.emit_pointer(scratch);
         self.load_scalar(&ResolvedType::I64);

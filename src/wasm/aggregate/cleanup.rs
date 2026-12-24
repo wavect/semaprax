@@ -154,7 +154,7 @@ impl Emitter<'_> {
                                 is_admitted_owned_record_collection_element(&self.program.declarations, element)
                     })
                 {
-                    vec_owned_leaf::import_base(self.program) + vec_owned_leaf::ITER_DROP
+                    self.leaf_import_function(vec_owned_leaf::ITER_DROP)
                 } else if iter_leaf
                     && *value_type(&value)
                         == crate::iterator_ops::resolved_iter(ResolvedType::Bytes)

@@ -183,6 +183,17 @@ impl Strings {
         self.scope(name, cursor).map(|scope| &scope.ty)
     }
 
+    /// Whether `row.field` is a view that the loop over `row` lends. A closure
+    /// parameter may reuse the name of the row and hides its views.
+    pub(super) fn lends_field(&self, row: &str, field: &str, cursor: usize) -> bool {
+        let view = super::row_fields::view_name(row, field);
+        let Some(lent) = self.scope(&view, cursor) else {
+            return false;
+        };
+        self.scope(row, cursor)
+            .is_none_or(|own| own.from <= lent.from)
+    }
+
     /// The type of `name` when the body owns its value.
     pub(super) fn owned(&self, name: &str, cursor: usize) -> Option<&Type> {
         self.scope(name, cursor)
@@ -480,6 +491,13 @@ impl Parser {
                 type_arguments,
                 ..
             } if type_arguments.is_empty() => self.declared_text(method),
+            // `row.name` in a loop that lends the rows of a record vector.
+            ExprKind::Project { base, field, .. } => match &base.kind {
+                ExprKind::Var(row) if self.strings.lends_field(row, field, self.cursor) => {
+                    Some(Text::View)
+                }
+                _ => None,
+            },
             // A block that ends in a call is what that call is, as the canonical
             // text of `string_from_f64(x)` spells it.
             ExprKind::Block { tail, .. } if matches!(tail.kind, ExprKind::Call { .. }) => {

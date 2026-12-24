@@ -453,6 +453,9 @@ pub(super) fn run_selected_input(options: &cli::execution::ExecutionOptions) -> 
 pub(super) fn run_native_source(path: &Path, arguments: &[String]) -> Result<(), u8> {
     // Source rejection cannot acquire scratch or cleanup authority.
     let (program, text) = checked_with_text(path, false)?;
+    if let Some(refusal) = unsupported_permit(&program.permits, "SPX-B103") {
+        return Err(report(&[refusal], false));
+    }
     let command = semaprax::source_command::selects_single_file(&program.permits);
     if !command && !arguments.is_empty() {
         return Err(refuse_program_arguments());
@@ -513,6 +516,9 @@ pub(super) fn run_interpreted_source(
     // Preliminary loading and verification publish through the requested
     // diagnostic mode so that `run --json` never falls back to human text.
     let (program, text) = checked_with_text(path, options.json)?;
+    if let Some(refusal) = unsupported_permit(&program.permits, "SPX-F102") {
+        return Err(report(&[refusal], options.json));
+    }
     // Persistent identities survive renames; default execution follows the
     // verified declaration named main and then forwards its exact identity.
     let entry = program
@@ -617,6 +623,38 @@ fn snapshot_stdin(
         return Err(2);
     }
     Ok(bytes)
+}
+
+/// A single file that permits writing files or reading the environment
+/// verifies, and neither engine runs it. The interpreter said to run it
+/// natively and the native route named a Project; with arguments both said to
+/// add a permit that was there. Say which permit it is and what works today.
+fn unsupported_permit(permits: &[String], code: &'static str) -> Option<Diagnostic> {
+    let (effect, way) = permits.iter().find_map(|effect| match effect.as_str() {
+        "fs.write" => Some((
+            effect,
+            "write the text with `println` and let the shell keep it, as in `semaprax run \
+             <file> > out.txt`; writing a file from the program needs a Project whose profile \
+             admits `fs.write`",
+        )),
+        "process.environment.read" => Some((
+            effect,
+            "pass the value as an argument, as in `semaprax run <file> -- \"$NAME\"`, read with \
+             `arg_utf8(0usize)` under `process.args.read`; `env_get_or` is answered only by \
+             `semaprax test`, from `@given_env(\"NAME\", \"value\")`",
+        )),
+        _ => None,
+    })?;
+    Some(
+        Diagnostic::io(
+            code,
+            format!(
+                "`semaprax run` does not run a single file that permits `{effect}`, on the \
+                 interpreter or with `--native`"
+            ),
+        )
+        .with_help(way),
+    )
 }
 
 fn refuse_program_arguments() -> u8 {
@@ -753,11 +791,12 @@ fn run_source_command(
         }
         (None, ResolvedEvaluationOutcome::LanguageFailure(status)) => {
             if !options.json {
+                let detail = contract_detail(hosted.evaluation.failure.as_ref());
                 eprint!(
-                    "single-file execution failed with language status {}{}\n{}",
+                    "{}single-file execution failed with language status {}{}\n{detail}",
+                    failure_sentence(status.domain_id(), u64::from(status.code()), &detail),
                     status.to_json(),
                     status_meaning(status.domain_id(), u64::from(status.code())),
-                    contract_detail(hosted.evaluation.failure.as_ref())
                 );
             }
             Err(1)
@@ -1041,7 +1080,8 @@ pub(super) fn publish_interpreted_stdout(
         ResolvedEvaluationOutcome::LanguageFailure(status) => {
             if !json {
                 eprint!(
-                    "single-file execution failed with language status {}{}\n{detail}",
+                    "{}single-file execution failed with language status {}{}\n{detail}",
+                    failure_sentence(status.domain_id(), u64::from(status.code()), &detail),
                     status.to_json(),
                     status_meaning(status.domain_id(), u64::from(status.code()))
                 );
@@ -1168,6 +1208,21 @@ pub(super) fn run_project_assurance(args: &[String]) -> Result<(), u8> {
 /// A plain-language reading of a compiler-owned failure status, so a reader
 /// does not need the status registry to learn that `arithmetic.v1/4` is a
 /// division by zero.
+/// One plain sentence ahead of the status of a failed run: what failed and,
+/// where the detail has it, the place. The status and the detail follow it
+/// unchanged. The generated C `main` prints the same sentence without a
+/// place (`native_scalar_runtime/public_failure.c`, `spx_failure_meaning`).
+pub(super) fn failure_sentence(domain: &str, code: u64, detail: &str) -> String {
+    let meaning = status_meaning(domain, code);
+    let Some(what) = (meaning.strip_prefix(" (")).and_then(|rest| rest.strip_suffix(')')) else {
+        return String::new();
+    };
+    let place = (detail.lines())
+        .find_map(|line| line.strip_prefix("  source: "))
+        .map_or_else(String::new, |source| format!(" at {source}"));
+    format!("error: {what}{place}\n")
+}
+
 pub(super) fn status_meaning(domain: &str, code: u64) -> &'static str {
     match (domain, code) {
         ("semaprax.arithmetic.v1", 1) => " (addition overflow)",
@@ -1184,7 +1239,7 @@ pub(super) fn status_meaning(domain: &str, code: u64) -> &'static str {
         ("semaprax.vec.v1", 2) => " (vector index out of bounds)",
         ("semaprax.vec.v1", 3) => " (vector allocation failure)",
         ("semaprax.box.v1", 1) => " (box allocation failure)",
-        ("semaprax.allocation.v1", 1) => " (the host has no memory for a string)",
+        ("semaprax.allocation.v1", 1) => " (the host has no memory for a value)",
         ("semaprax.runtime.v1", 2) => " (a List holds at most 8192 items)",
         ("semaprax.runtime.v1", 3) => " (a joined text holds at most 16777216 bytes)",
         ("semaprax.text.v1", 1) => " (text offset or index out of range)",

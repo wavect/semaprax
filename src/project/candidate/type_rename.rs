@@ -15,6 +15,14 @@ pub(super) struct NominalRename {
     sources: Vec<SemanticWorkspaceSource>,
 }
 
+impl NominalRename {
+    /// The planned sources. The plan kept their comments, and its spans are no
+    /// longer those of the base.
+    pub(super) fn sources(&self) -> &[SemanticWorkspaceSource] {
+        &self.sources
+    }
+}
+
 /// Eligibility is source ownership/kind discovery, not a guarantee that an
 /// arbitrary name or every reference form passes the shared replay engine.
 pub(super) fn eligible(revision: &ProjectRevision, target: &str) -> Result<bool> {

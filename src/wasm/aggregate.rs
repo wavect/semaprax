@@ -3138,7 +3138,7 @@ fn emit_function_profile(
         string_condition_reads: crate::string_ops::conditions::function_reads(function),
         string_owner_moves: None,
         unplanned_failure: false,
-        shared_release_order: None,
+        refusal_orders: None,
     };
     frame.enter(emitter.output);
     saved_ranges.enter(emitter.output);
@@ -3371,8 +3371,8 @@ struct Emitter<'a> {
     string_owner_moves: Option<std::collections::BTreeSet<ExpressionId>>,
     /// The frame has a failure without an exit in its cleanup plan.
     unplanned_failure: bool,
-    /// Whether the plan admits one release order for those, once asked.
-    shared_release_order: Option<bool>,
+    /// The release orders for those, once asked.
+    refusal_orders: Option<std::rc::Rc<crate::cleanup_plan::RefusalOrders>>,
 }
 
 impl Emitter<'_> {
@@ -6573,17 +6573,8 @@ impl Emitter<'_> {
                 write_i64(self.output, i64::from(tag));
                 self.output.push(0x10);
                 let operation = if op == crate::vec_ops::VecOp::Sort {
-                    base + VEC_IMPORT_COUNT
-                        + if super::vec_ops::program_uses_extended_vec(self.program) {
-                            EXTENDED_VEC_IMPORT_COUNT
-                        } else {
-                            0
-                        }
-                        + if super::vec_ops::program_uses_record_vec(self.program) {
-                            RECORD_VEC_IMPORT_COUNT
-                        } else {
-                            0
-                        }
+                    let import = base + vec_imports::program_count(self.program) - 1;
+                    self.module_function("vec_sort", import)
                 } else {
                     self.vec_function(op)
                 };

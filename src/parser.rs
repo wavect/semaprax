@@ -55,6 +55,7 @@ mod prelude_constructor;
 mod println;
 mod repeated_writes;
 mod return_flow;
+mod row_fields;
 pub(crate) mod session_protocol;
 mod short_closures;
 mod signed_minimum;
@@ -1352,35 +1353,6 @@ impl Parser {
             value,
             span: statement_start.merge(end),
         })
-    }
-
-    fn at_assign_statement(&self) -> bool {
-        if !matches!(&self.current().kind, TokenKind::Ident(_)) {
-            return false;
-        }
-        if self.tokens.get(self.cursor + 1).map(|token| &token.kind) == Some(&TokenKind::Eq)
-            || self.compound_operator(self.cursor + 1).is_some()
-            || self.at_index_assignment()
-        {
-            return true;
-        }
-        // Field Mutation v1: `<binding>.<field> = ...`. Deeper chains also
-        // enter the assignment statement so they can be rejected there.
-        let mut index = self.cursor + 1;
-        while matches!(
-            self.tokens.get(index).map(|token| &token.kind),
-            Some(TokenKind::Dot)
-        ) && matches!(
-            self.tokens.get(index + 1).map(|token| &token.kind),
-            Some(TokenKind::Ident(_))
-        ) {
-            match self.tokens.get(index + 2).map(|token| &token.kind) {
-                Some(TokenKind::Eq) => return true,
-                Some(TokenKind::Dot) => index += 2,
-                _ => return self.compound_operator(index + 2).is_some(),
-            }
-        }
-        false
     }
 
     /// Explicit Mutation v1 admits no mutable parameters: parameters are

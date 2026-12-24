@@ -46,10 +46,10 @@ impl Calls {
         let build = project.build(cache).ok()?;
         let revision = build.revision();
         if let Some(rows) = references::editor_snapshot_index(revision, true, false) {
-            let mut paths: Vec<_> = revision.sources().iter().map(|s| s.path()).collect();
+            let mut paths: Vec<_> = revision.manifest().sources().iter().collect();
             paths.sort_unstable();
             let files = paths.iter().map(|path| {
-                let source = project.sources.iter().find(|s| s.relative == *path)?;
+                let source = project.sources.iter().find(|s| s.relative == **path)?;
                 Some((source.uri.clone(), source.text.clone()))
             });
             return Self::collect(files.collect::<Option<_>>()?, &rows);

@@ -313,3 +313,64 @@ fn a_clause_that_holds_for_every_value_is_counted_apart_with_its_reasoning() {
         ]
     );
 }
+
+#[test]
+fn the_body_proves_and_refutes_comparisons_and_leaves_the_rest_at_run_time() {
+    // `value` is in [0, 10], so `result` is in [1, 11].
+    let function = r#"
+@id("aff.next")
+fn next(value: i64) -> i64
+    requires value >= 0 && value <= 10
+    ensures result > 0
+    ensures result <= 11
+    ensures result > value
+    ensures result > 100
+{
+    value + 1
+}
+"#;
+    let core = format!("{CORE}{function}");
+    let fixture = project("verdict-body", &core, TESTS);
+    lock(&fixture);
+    let (value, code) = verdict(&fixture);
+    assert_eq!(
+        (value["verdict"].clone(), code),
+        (json!("counterexample"), 1),
+        "{value}"
+    );
+    let rows: Vec<_> = value["clauses"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|row| row["function"] == "aff.next" && row["phase"] == "ensures")
+        .collect();
+    assert_eq!(rows[0]["status"], "proved_statically");
+    assert_eq!(rows[0]["reasoning"], "body_interval");
+    assert_eq!(rows[0]["derivation"], json!({"result":["1","11"]}));
+    assert_eq!(rows[1]["status"], "proved_statically");
+    // True, but the intervals do not relate `result` to `value`.
+    assert_eq!(rows[2]["status"], "not_checked");
+    assert_eq!(rows[3]["status"], "counterexample");
+    assert_eq!(
+        rows[3]["evidence"],
+        "refuted from the body: value = 0 gives result = 1"
+    );
+}
+
+#[test]
+fn an_operation_that_can_overflow_proves_nothing() {
+    let function = r#"
+@id("aff.twice")
+fn twice(value: i64) -> i64
+    requires value > 0
+    ensures result > 0
+{
+    value * 2
+}
+"#;
+    let core = format!("{CORE}{function}");
+    let fixture = project("verdict-overflow", &core, TESTS);
+    lock(&fixture);
+    let (value, _) = verdict(&fixture);
+    assert_eq!(value["counts"]["proved_statically"], 0, "{value}");
+}

@@ -72,7 +72,7 @@ use expected_projection::{
 #[cfg(test)]
 use expected_projection::{dependency_depths, synthetic_builder_bytes};
 use operation_sidecar::build_operation_sidecar;
-pub(crate) use operation_sidecar::project_operation_sidecar;
+pub(crate) use operation_sidecar::{is_language_operation, project_operation_sidecar};
 use project_render::render_project_graph_json;
 #[cfg(test)]
 use retained_validation::validate_effect_and_capability_edges;
@@ -1005,6 +1005,31 @@ impl WorkspaceSemanticGraphBudget {
 }
 
 impl WorkspaceEdge {
+    /// A call between two functions of one source. The graph has no such edge.
+    pub(crate) fn local_call(
+        path: &str,
+        caller: &str,
+        target: &str,
+        site: &'static str,
+        expression: &str,
+        ordinal: usize,
+    ) -> Self {
+        use crate::bounded_output::budgeted_clone;
+        let ast_path = expression.rsplit(':').next().unwrap_or(expression);
+        Self {
+            caller_path: budgeted_clone(path),
+            caller: budgeted_clone(caller),
+            target_path: budgeted_clone(path),
+            target: budgeted_clone(target),
+            kind: "call",
+            site,
+            expression: budgeted_clone(expression),
+            ast_path: budgeted_clone(ast_path),
+            alias: String::new(),
+            ordinal,
+        }
+    }
+
     pub(crate) fn caller_path(&self) -> &str {
         &self.caller_path
     }
@@ -3994,7 +4019,7 @@ pub(crate) fn build_owned_retaining_sources_for_operations(
     operations_builder_limit: usize,
 ) -> Result<(WorkspaceGraphBuild, current_source::SourceFacts), Vec<Diagnostic>> {
     assert!(
-        operations_builder_limit <= 67_108_864,
+        operations_builder_limit <= crate::semantic_workspace_operations::MAX_RENAME_BYTES,
         "private Semantic Workspace Operations builder limit cannot exceed the production maximum"
     );
     build_owned_retaining_sources_with_builder_limit(
@@ -4074,7 +4099,7 @@ pub(crate) fn build_owned_retaining_sources_with_report_controls<E: initial_repo
     );
     if let Some(limit) = change_builder_limit {
         if retain_operation_programs {
-            assert!(limit <= 67_108_864, "private Semantic Workspace Operations builder limit cannot exceed the production maximum");
+            assert!(limit <= crate::semantic_workspace_operations::MAX_RENAME_BYTES, "private Semantic Workspace Operations builder limit cannot exceed the production maximum");
         } else {
             assert!(limit <= MAX_CHANGE_BUILDER_BYTES);
         }

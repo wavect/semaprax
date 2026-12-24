@@ -63,6 +63,30 @@ for(let call=0;call<3;call++){
 }
 "#;
 
+/// Calls `semaprax_main` in an engine that has no memory for 4,321 bytes.
+const NO_MEMORY: &str = r#"import {readFile} from 'node:fs/promises';
+import {webcrypto} from 'node:crypto';
+if(globalThis.crypto===undefined)Object.defineProperty(globalThis,'crypto',{value:webcrypto});
+const {instantiateBytes,semanticStatus}=await import('./semaprax.js');
+const {instance}=await instantiateBytes(await readFile('./app.wasm'));
+globalThis.Uint8Array=new Proxy(Uint8Array,{construct(target,values){
+  if(values[0]===4321)throw new RangeError('Array buffer allocation failed');
+  return Reflect.construct(target,values);
+}});
+try{instance.exports.semaprax_main();console.log('returned')}
+catch(error){const status=semanticStatus(error);console.log(status===null?String(error):`${status.domain_id} ${status.code}`)}
+"#;
+
+#[test]
+fn a_web_program_without_memory_reports_the_native_status() {
+    if !command_available("node") {
+        return;
+    }
+    let source = "module app.main;\n\n@id(\"main\")\nfn main() -> i64\n{\n    let held = bytes_zeroed(4321usize);\n    i64_from_usize(byte_len(bytes_as_slice(held)))\n}\n";
+    let output = main_package(source, |web| node(web, NO_MEMORY, &[]));
+    assert_eq!(output, "semaprax.allocation.v1 1\n");
+}
+
 /// The script of the default page, with the one browser object it uses.
 const DEFAULT_PAGE: &str = r#"import {readFile} from 'node:fs/promises';
 import {webcrypto} from 'node:crypto';
@@ -910,5 +934,13 @@ mod joined;
 mod loops;
 #[path = "printing_web/number.rs"]
 mod number;
+#[path = "printing_web/angles.rs"]
+mod angles;
+#[path = "printing_web/clash.rs"]
+mod clash;
 #[path = "printing_web/split.rs"]
 mod split;
+#[path = "printing_web/statistics.rs"]
+mod statistics;
+#[path = "printing_web/text_copies.rs"]
+mod text_copies;

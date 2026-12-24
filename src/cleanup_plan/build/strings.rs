@@ -112,6 +112,7 @@ impl PlanBuilder<'_> {
         block: BlockId,
         state: FlowState,
     ) -> Result<EvalResult, Diagnostic> {
+        self.note_refusal_state(&expression.id, block, &state);
         let region = self.blocks[block.0 as usize].region;
         let (block, mut state) = self.split_allocation(expression, block, state, region)?;
         let destination = self

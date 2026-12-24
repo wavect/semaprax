@@ -386,16 +386,18 @@ fn a_loop_may_call_functions_that_print() {
     }
 }
 
-/// `show(text: string)` takes its own text and a loop item is a view: the help
-/// of the refusal names both ways to write it, and both work.
+/// `show(text: string)` takes its own text and a loop item is a view: the call
+/// copies it (#3032), as the written copy does. `borrow str` copies nothing. In
+/// a contract the refusal names both ways to write it.
 #[test]
-fn a_view_passed_as_a_string_names_both_repairs() {
+fn a_view_passed_as_a_string_is_copied() {
     let source = |parameter: &str, argument: &str| {
         let helper = format!("@id(\"p.show\")\nfn show(text: {parameter})\n    uses {{ process.stdout.write }}\n{{\n    println(text);\n}}\n\n");
         let body = format!("    let items: Vec<string> = vec_of<string>(\"a\", \"b\");\n    for x in items {{ show({argument}); }}\n    0");
         main_with("process.stdout.write", &helper, &body)
     };
-    let found = errors(&source("string", "x"));
+    prints(&source("string", "x"), 0, "a\nb\n0\n");
+    let found = errors("module test.p;\n@id(\"p.size\")\nfn size(text: string) -> i64\n{\n    string_len(text)\n}\n@id(\"p.f\")\nfn f(x: borrow str) -> i64\n    requires size(x) > 0\n{\n    1\n}\n@id(\"main\")\nfn main() -> i64\n{\n    0\n}\n");
     assert_eq!(found.len(), 1, "{found:?}");
     assert_eq!(found[0].code, "SPX-T205");
     let help = found[0].help.as_deref().unwrap();

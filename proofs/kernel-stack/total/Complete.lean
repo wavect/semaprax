@@ -1,6 +1,8 @@
 namespace CoreBytes.StackProof
 open Kernel0 KernelStack Bridge Bridge.Build CoreBytes.Codec
 
+variable {inline : Bool}
+
 def sufficient (fuel : Nat) (m : Image) : Bool :=
   7 + m.funcs.length < 4294967296 &&
     (m.funcs.map fun f => f.params.length).sum ≤ 1048576 &&
@@ -17,15 +19,15 @@ theorem sufficient_iff {fuel m} : sufficient fuel m = true ↔ Capacity fuel m :
     exact ⟨⟨⟨⟨n,p⟩,s⟩,d⟩,b⟩
 
 theorem emits {P main fuel} (ok : admit P main = true)
-    (room : sufficient fuel (image P main) = true) :
-    compileFile fuel P main = some (projected (image P main)) := by
+    (room : sufficient fuel (image P main inline) = true) :
+    compileFile fuel P main inline = some (projected (image P main inline)) := by
   simp [compileFile, buildImage, ok, completeImage ok (sufficient_iff.mp room)]
 
 -- There is no success, evaluation, layout, byte or execution premise.
 theorem completeProgram {P main fuel ranks} (ok : admit P main = true)
-    (room : sufficient fuel (image P main) = true)
+    (room : sufficient fuel (image P main inline) = true)
     (ranked : Budgeted P main ranks = true) :
-    ∃ bytes r o, compileFile fuel P main = some bytes ∧ decode bytes = some (image P main) ∧
+    ∃ bytes r o, compileFile fuel P main inline = some bytes ∧ decode bytes = some (image P main inline) ∧
       Eval P [] (.call main []) r ∧ Reaches P (.call main []) r ∧ MatchesResult r o ∧
       ∃ k, ∀ n ≥ k, ∀ d, runFile bytes n d = some o := by
   have file := emits ok room

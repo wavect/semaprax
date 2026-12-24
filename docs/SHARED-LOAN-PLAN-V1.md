@@ -68,6 +68,14 @@ function that borrows its operand, such as `string_len(s)` or
 (`language::reads_beside_views`). Functions that consume the operand, such as
 `string_concat`, are refused as before.
 
+A view that is the left operand of `==` or `!=` is read after the right operand
+has run. The source verifiers therefore hold its owner until the comparison is
+done, as a view argument holds it for its call: a right operand that moves or
+replaces the owner, as in `names[0] == others[take(names)]`, is `SPX-T265`.
+HIR validation repeats the move half for a view of one place, a slot of a text
+vector and a field of a row vector. The recorded loan of such a view still ends
+after the view itself; the plan and its schema are unchanged.
+
 Mutable loans, ownership through a borrowed/shared boundary, and every
 projection outside the exact direct owned-byte field profile remain closed.
 

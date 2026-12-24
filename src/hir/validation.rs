@@ -3211,6 +3211,13 @@ impl<'a> HirValidator<'a> {
                     if direct || matches!(op, BinaryOp::And | BinaryOp::Or) {
                         publication.publish(&scope)?;
                     }
+                    if let Some(place) = HirValidator::view_operand_origin(left) {
+                        HirValidator::require_compared_view_owner(
+                            place,
+                            scope.get(&place.root),
+                            left.span,
+                        )?;
+                    }
                     let ResolvedExprKind::Binary { right, .. } = &expression.kind else {
                         unreachable!()
                     };
@@ -5263,8 +5270,9 @@ impl<'a> HirValidator<'a> {
                     if guard.ty != ResolvedType::Bool || guard.ownership != OwnershipMode::Value {
                         return Err(hir_error("resolved match guard is not exactly bool"));
                     }
-                    // The arm value observes the guard's moves within this
-                    // arm only, so it resolves under the post-guard scope.
+                    // A false guard falls through to arms that start from
+                    // `outer`, so the guard may not consume an outer owner.
+                    variant_guard_state::unchanged(&outer, &scope_after_guard)?;
                     let enabled = publication.enabled;
                     publication.enabled = false;
                     frames.push(Frame::ScalarMatchAfterArm {
@@ -6414,6 +6422,9 @@ impl<'a> HirValidator<'a> {
                             "host-command byte slice lacks authenticated root provenance",
                         ));
                     }
+                    if self.argument_transfers(param)? {
+                        self.mark_value_sources_moved(argument, scope)?;
+                    }
                 }
                 (
                     crate::command_io_ops::return_type(call.operation),
@@ -6520,6 +6531,9 @@ impl<'a> HirValidator<'a> {
                         allow_moves,
                         allowed_effects,
                     )?;
+                }
+                if let Some(place) = Self::view_operand_origin(left) {
+                    Self::require_compared_view_owner(place, scope.get(&place.root), left.span)?;
                 }
                 let output = match op {
                     BinaryOp::Add
@@ -6741,6 +6755,7 @@ impl<'a> HirValidator<'a> {
                                     "String replacement starts with an unavailable owner",
                                 ));
                             }
+                            let renewed = block_scope.get(&binding.id).cloned();
                             self.validate_expr_recursive_reference(
                                 function,
                                 assigned,
@@ -6765,6 +6780,17 @@ impl<'a> HirValidator<'a> {
                                 self.mark_value_sources_moved(assigned, &mut block_scope)?;
                                 string_replacement::reopen(&mut block_scope, &binding.id)
                                     .map_err(|refusal| refusal.refused_at(assigned.span))?;
+                            } else if !crate::hir::iterator_loop::is_step_reassignment(
+                                assigned,
+                                &binding.id,
+                            ) && !crate::stdin_stream_ops::hir_reopen(assigned, &binding.id)
+                            {
+                                // As the iterative validator: the target is
+                                // renewed, every other binding keeps what the
+                                // value did to it.
+                                if let Some(renewed) = renewed {
+                                    block_scope.insert(binding.id.clone(), renewed);
+                                }
                             }
                             let target = block_scope.get(&binding.id).cloned();
                             let Some(target) = target else {
@@ -7194,6 +7220,8 @@ impl<'a> HirValidator<'a> {
                     if arms.is_empty() {
                         return Err(hir_error("resolved match has no arms"));
                     }
+                    let outer_ids = scope.keys().cloned().collect::<Vec<_>>();
+                    let mut arm_scopes = Vec::with_capacity(arms.len());
                     for (arm_index, arm) in arms.iter().enumerate() {
                         let mut arm_scope = scope.clone();
                         match &arm.pattern {
@@ -7282,6 +7310,7 @@ impl<'a> HirValidator<'a> {
                             {
                                 return Err(hir_error("resolved match guard is not exactly bool"));
                             }
+                            variant_guard_state::unchanged(scope, &arm_scope)?;
                         }
                         self.validate_expr_recursive_reference(
                             function,
@@ -7291,6 +7320,9 @@ impl<'a> HirValidator<'a> {
                             allow_moves,
                             allowed_effects,
                         )?;
+                        if !super::lexical_exit::returns_only(&arm.value) {
+                            arm_scopes.push(arm_scope);
+                        }
                     }
                     let last = arms.last().expect("empty checked above");
                     let catch_all = matches!(
@@ -7316,6 +7348,16 @@ impl<'a> HirValidator<'a> {
                         return Err(hir_error(
                             "resolved match expression has inconsistent ownership",
                         ));
+                    }
+                    // As the iterative validator: what the arms did to the
+                    // bindings of outside reaches the code after the match.
+                    if let Some((first, rest)) = arm_scopes.split_first() {
+                        let mut joined = first.clone();
+                        for arm_scope in rest {
+                            Self::join_conditional(&mut joined, arm_scope, &outer_ids);
+                        }
+                        Self::merge_availability(scope, &joined, &outer_ids);
+                        Self::merge_lexical_borrows(scope, &joined, &outer_ids);
                     }
                     return Ok(());
                 }

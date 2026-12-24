@@ -721,18 +721,13 @@ pub(super) fn oracle_call(
             if let Some(actual) = actual {
                 reject_native_unit_value(program, arg, &actual, diagnostics);
                 if !actual.native_unit && !crate::literal_format::accepts_ast_type(&actual.ty) {
-                    diagnostics.push(
-                        error(
-                            program,
-                            "SPX-T205",
-                            format!(
-                            "string_format value {} must be i64, u8, usize, bool, or own string",
-                            index - 1
-                        ),
-                            arg.span,
-                        )
-                        .with_help(hints::FORMAT_VALUE_HELP),
-                    );
+                    diagnostics.push(hints::text_values::format_value(
+                        program,
+                        types,
+                        index - 1,
+                        arg,
+                        &actual.ty,
+                    ));
                 }
                 let parameter = Param {
                     name: format!("value{}", index - 1),
@@ -1266,16 +1261,21 @@ pub(super) fn oracle_method_call(
             .as_ref()
             .is_some_and(|actual| !actual.native_unit && actual.ty != param.ty)
         {
-            diagnostics.push(error(
-                program,
-                "SPX-T205",
-                format!(
-                    "argument `{}` to `{method}` expects {}, received {}",
-                    param.name,
-                    param.ty,
-                    actual.as_ref().expect("type checked above").ty
+            diagnostics.push(hints::with_optional_help(
+                error(
+                    program,
+                    "SPX-T205",
+                    format!(
+                        "argument `{}` to `{method}` expects {}, received {}",
+                        param.name,
+                        param.ty,
+                        actual.as_ref().expect("type checked above").ty
+                    ),
+                    argument.span,
                 ),
-                argument.span,
+                actual.as_ref().and_then(|actual| {
+                    hints::text_values::copy_help(&param.ty, &actual.ty, argument)
+                }),
             ));
         }
         check_argument_ownership(

@@ -9,6 +9,7 @@ impl PlanBuilder<'_> {
         mut commits: Vec<CallArgumentTransfer>,
         active_region: CleanupRegionId,
     ) -> Result<EvalResult, Diagnostic> {
+        self.note_refusal_state(&expression.id, flow.block, &flow.state);
         let (block, mut state) =
             self.admit_owners(expression, callee, flow.block, flow.state, active_region)?;
         let (vec_op, defer_commit) = super::super::deferred_commit::call_behavior(expression);
@@ -131,6 +132,7 @@ impl PlanBuilder<'_> {
         flow: EvalResult,
         active_region: CleanupRegionId,
     ) -> Result<EvalResult, Diagnostic> {
+        self.note_refusal_state(&expression.id, flow.block, &flow.state);
         self.push_transition(
             flow.block,
             CleanupTransition::CallCommit {

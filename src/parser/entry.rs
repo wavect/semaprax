@@ -73,6 +73,7 @@ impl Parser {
             parsed = next.parse_once();
         }
         let (program, mut tokens) = parsed?;
+        provided.check(&program, &path)?;
         provided.strip(&mut tokens);
         Ok((program, tokens))
     }

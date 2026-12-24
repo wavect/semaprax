@@ -15,14 +15,20 @@
 //! of a provided function has the span of the call that brought it in, so a
 //! failure inside it points at that call.
 //!
+//! A file that declares one of them itself keeps its own for its own calls. A
+//! provided function never calls that one: `clash` refuses the file instead.
+//!
 //! The functions stand in the order of [`functions`], whichever parse brought
 //! them in. The text that `fmt` prints calls each by its name, so parsing it
 //! gives the same order and `left_out` can leave every one of them out.
 
 use std::sync::{Arc, Mutex};
 
-use crate::ast::Span;
+use crate::ast::{Program, Span};
+use crate::diagnostic::Diagnostic;
 use crate::lexer::{self, Token, TokenKind};
+
+use super::clash::{Callers, Clash};
 
 pub(in crate::parser) const SPLIT: &str = "string_split";
 pub(in crate::parser) const LINES: &str = "string_lines";
@@ -99,6 +105,16 @@ fn opens_call(tokens: &[Token], index: usize) -> bool {
     )
 }
 
+/// The name in the declaration or the import of a function `name`.
+fn definition(tokens: &[Token], name: &str) -> Option<Span> {
+    (1..tokens.len())
+        .find(|index| {
+            word(tokens, *index) == Some(name)
+                && matches!(word(tokens, index - 1), Some("fn" | "as"))
+        })
+        .map(|index| tokens[index].span)
+}
+
 /// Whether the file declares a function `name` or names it otherwise, as an
 /// import does. Such a file keeps its own meaning of the name.
 fn declares(tokens: &[Token], name: &str) -> bool {
@@ -172,7 +188,7 @@ const OWN: [Function; 2] = [
 ];
 
 /// Every provided function, in the order a file gets them.
-fn functions() -> impl Iterator<Item = Function> {
+pub(super) fn functions() -> impl Iterator<Item = Function> {
     OWN.into_iter()
         .chain(super::joined::FUNCTIONS)
         .chain(super::replace::FUNCTIONS)
@@ -181,7 +197,11 @@ fn functions() -> impl Iterator<Item = Function> {
         .chain(super::characters::FUNCTIONS)
         .chain(super::lists::FUNCTIONS)
         .chain(super::arithmetic::FUNCTIONS)
+        .chain(super::statistics::FUNCTIONS)
+        .chain(super::roots::FUNCTIONS)
+        .chain(super::trigonometric::FUNCTIONS)
         .chain(super::transcendental::FUNCTIONS)
+        .chain(super::command_line::FUNCTIONS)
 }
 
 /// Whether the compiler provides a function `name`.
@@ -222,6 +242,8 @@ pub(in crate::parser) struct Provided {
     /// has that very span: the name of a function call has, a method call
     /// spans several tokens.
     calls: Vec<(Span, bool)>,
+    /// The functions of the file that a provided one would call.
+    clashes: Vec<Clash>,
 }
 
 /// The tokens of the file followed by the functions that it calls by name and
@@ -239,14 +261,38 @@ impl Provided {
         let own = tokens.len();
         let mut open = false;
         self.calls.clear();
+        self.clashes.clear();
+        let mut callers = Callers::default();
         for (name, methods, source) in functions() {
-            if declares(&tokens, name) {
+            // The rows of one function with several methods bring it in once.
+            if declares(&tokens[own.saturating_sub(1)..], name) {
                 continue;
+            }
+            let file = &tokens[..own.saturating_sub(1)];
+            let inner = callers.of(name);
+            if declares(file, name) {
+                // A name that no function has, such as a local one, leaves the
+                // provided caller its function.
+                let Some((root, call)) = inner else {
+                    continue;
+                };
+                if let Some(declared) = definition(file, name) {
+                    callers.add(source, root, call);
+                    self.clashes.push(Clash {
+                        name,
+                        root,
+                        source,
+                        declared,
+                    });
+                    continue;
+                }
             }
             let by_name = function_call(&tokens, name);
             let read = self.read.iter().find(|(read, _)| *read == name);
             match by_name.or(read.map(|(_, call)| *call)) {
                 Some(call) => {
+                    let root = inner.map_or(name, |(root, _)| root);
+                    callers.add(source, root, call);
                     if append(&mut tokens, source, path, call) {
                         self.calls.push((call, by_name.is_some()));
                     }
@@ -283,6 +329,13 @@ impl Provided {
             }
         }
         (self.read.len() > known).then(|| self.fill(file, path))
+    }
+
+    /// Refuse a file whose own function a provided one would call.
+    pub(in crate::parser) fn check(&self, program: &Program, path: &str) -> Result<(), Diagnostic> {
+        self.clashes
+            .iter()
+            .try_for_each(|clash| clash.check(program, path))
     }
 
     /// Leave the file's own tokens: editor tools search them by source offset.

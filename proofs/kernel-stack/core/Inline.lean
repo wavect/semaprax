@@ -48,7 +48,7 @@ private theorem isMinusOne (x : BitVec 64) : x = -1#64 ↔ x.toInt = -1 := by
 private theorem isZero (x : BitVec 64) : x = 0#64 ↔ x.toInt = 0 := by
   rw [← BitVec.toInt_inj, BitVec.toInt_zero]
 
-private theorem isZeroOrMinusOne (x : BitVec 64) :
+theorem isZeroOrMinusOne (x : BitVec 64) :
     zeroOrMinusOne x = true ↔ x = 0#64 ∨ x = -1#64 := by
   unfold zeroOrMinusOne
   rw [BitVec.ule_iff_toNat_le, ← BitVec.toNat_inj, ← BitVec.toNat_inj, BitVec.toNat_add]
@@ -192,7 +192,7 @@ def code : ArithOp → BitVec 64 → Nat
   | .mod, y => if y = 0#64 then 6 else 7
 
 /-- Only a zero divisor, and minimum by -1, fail. -/
-private theorem divTest (x y : BitVec 64) :
+theorem divTest (x y : BitVec 64) :
     (if zeroOrMinusOne y then y == 0#64 || x == BitVec.intMin 64 else false) = true ↔
       y = 0#64 ∨ (x = BitVec.intMin 64 ∧ y = -1#64) := by
   cases b : zeroOrMinusOne y with

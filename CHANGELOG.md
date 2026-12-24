@@ -1,3 +1,15 @@
+## fmt keeps `v.push(x);` and loop bodies without a value (2026-12-24)
+
+- `semaprax fmt` of a single file prints `scores.push(next);` again where the
+  list grows, in place of a 280-byte line of `vec_reserve_exact` and
+  `vec_push`, and no longer ends the body of a `while` or `for` with a `0`
+  line. As for `println`, the short text is kept only when a parse of it
+  prints the explicit text.
+- The language skill's complete file prints without `permit` and `uses`
+  lines, says which effects still need both, and states the rule for the
+  value of `main`: printed as a last line with exit 0 only in a file whose
+  one effect is `println`, the exit status otherwise (#3029).
+
 ## Help for the map and vector names newcomers guess (2026-12-23)
 
 - `SPX-T203` for `map_get`, `map_keys`, `map_values`, `vec_new`, `vec_reserve`,

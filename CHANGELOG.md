@@ -13,6 +13,9 @@
   the arm or guard; in WebAssembly they stayed until the budget was used up.
 - `row with { field: value }` builds as a call argument, and in WebAssembly for a
   record whose only owner is a map.
+- An arm of a scalar match that returns early beside a `string` value builds
+  natively; it was refused with `SPX-B104`.
+
 ## Help for the map and vector names newcomers guess (2026-12-23)
 
 - `SPX-T203` for `map_get`, `map_keys`, `map_values`, `vec_new`, `vec_reserve`,

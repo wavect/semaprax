@@ -303,3 +303,32 @@ fn variant_guard_map() {
         98,
     );
 }
+
+#[test]
+fn scalar_arm_with_an_early_return() {
+    case(
+        r#"
+@id("h.word")
+fn word(n: i64) -> string {
+    match n { 0 => "zero", _ => { if n > 2 { return "odd"; }; string_concat(text_of(n), "!") }, }
+}
+"#,
+        "size(word(n))",
+        150,
+    );
+}
+
+#[test]
+fn match_result_of_an_owned_result() {
+    case(
+        r#"
+@id("h.read")
+fn read(n: i64) -> Result<i64, string> {
+    if n > 1 { Result<i64, string>::Ok { value: n } } else { Result<i64, string>::Err { error: text_of(n) } }
+}
+"#,
+        r#"let bound = match own read(n) { Result::Ok { value } => "lit", Result::Err { error } => error, };
+    size(match own read(n) { Result::Ok { value } => "lit", Result::Err { error } => error, }) * 10 + size(bound)"#,
+        924,
+    );
+}

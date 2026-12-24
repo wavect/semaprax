@@ -218,6 +218,16 @@
   with `SPX-E102` before; a file in the explicit form parses as it did. No
   other effect is implied.
 - `SPX-T269` is no longer reported beside an `SPX-E102` of the same function.
+## Equality on byte slices is refused (2026-12-24)
+
+- `a == b` on two `Slice<u8>` values verified, but no engine compares them:
+  the interpreter stopped with `SPX-F105` ("ill-typed operands") and the
+  native build failed in C (`SPX-B102`). Both source verifiers now refuse it
+  with `SPX-T207` "equality on byte slices is outside the executable
+  comparison profile" and name `byte_len` and `byte_get`.
+- A program that compares two byte slices with `==` or `!=` is refused now; it
+  could not run before.
+
 ## A compared view holds its owner while the other operand runs (2026-12-24)
 
 - `names[0] == others[take(names)]` verified, although the comparison reads

@@ -193,15 +193,21 @@ fn a_missing_effect_beside_an_implied_one_names_the_set_to_write() {
 }
 
 /// An `i64` against a length or an index had no help; the conversions are
-/// named with the name that needs one.
+/// named with the name that needs one. The parser converts a type it knows; the
+/// field of a record is not one.
 #[test]
 fn an_i64_against_a_usize_names_the_conversions() {
     let program = |test: &str| {
         main_of(&format!(
-            "    let text = \"2\";\n    let field = match string_to_i64(text) {{ Some(n) => n, \
-             None => {{ return 2; }}, }};\n    let parts: Vec<string> = [\"a\"];\n    \
+            "    let cut = Cut {{ field: 2 }};\n    let field = cut.field;\n    \
+             let parts: Vec<string> = [\"a\"];\n    \
              if {test} <= parts.len() {{ 1 }} else {{ 0 }}"
         ))
+        .replace(
+            "@id(\"habit.mk\")",
+            "@id(\"habit.cut\")\nrecord Cut {\n    @id(\"habit.cut.field\")\n    field: i64,\n}\n\
+             @id(\"habit.mk\")",
+        )
     };
     let refusal = only(&program("field"), "SPX-T208");
     let shown = help(&refusal);

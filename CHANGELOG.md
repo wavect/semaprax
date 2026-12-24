@@ -5,6 +5,11 @@
   and `fmt` prints the lines. A `uses` written by hand is not widened, and
   nothing is permitted that the file does not name
   ([rule](docs/PRINTLN-V1.md#a-permit-once)).
+- The value that a `match` arm binds, and a `let` whose value is a `match` or an
+  `if`, have the type that the file declares for them. After `let field = match
+  arg_i64(0usize) { Some(n) => n, None => { return 2; }, };` the test
+  `field <= parts.len()` and the read `parts[field - 1]` were `SPX-T208`
+  ([rule](docs/CASTS-V1.md#without-as-and-without-usize)).
 - The language skill says what a single file may leave out: the `module` line,
   the `@id` of a function and the type of a `let`, and what `fmt` writes.
 

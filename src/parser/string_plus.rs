@@ -14,16 +14,12 @@ use crate::lexer::{Token, TokenKind};
 use super::{lazy_run, list_syntax::vec_element, Parser};
 
 pub(super) const CONCAT: &str = "string_concat";
-const STRING_CALLS: [&str; 8] = [
-    CONCAT,
-    "string_from_char",
-    "string_from_i64",
-    "string_from_str",
-    "string_from_usize",
-    "string_slice",
-    "string_take",
-    "string_trim",
-];
+
+/// Whether the compiler-owned function `name` returns a `string`.
+pub(super) fn returns_string(name: &str) -> bool {
+    name == crate::literal_format::NAME
+        || crate::string_ops::by_name(name).is_some_and(|op| op.ast_return_type() == Type::String)
+}
 
 const VIEW_CALLS: [&str; 2] = ["string_as_str", "vec_str_at"];
 
@@ -404,7 +400,7 @@ impl Parser {
 
     /// The result of a call without type arguments when one word spells it.
     pub(super) fn known_call(&self, name: &str) -> Option<String> {
-        if STRING_CALLS.contains(&name) {
+        if returns_string(name) {
             return Some("string".to_owned());
         }
         let Some(Some(at)) = self.strings.results.get(name) else {
@@ -472,7 +468,7 @@ impl Parser {
                 if VIEW_CALLS.contains(&name.as_str()) {
                     return Some(Text::View);
                 }
-                if STRING_CALLS.contains(&name.as_str()) {
+                if returns_string(name) {
                     return Some(Text::Owned);
                 }
                 self.declared_text(name)

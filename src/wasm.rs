@@ -2267,6 +2267,15 @@ pub fn build_web_through_host(program: &Program, output: &Path) -> Result<(), Di
     checked_i64::through_host(|| build_web(program, output))
 }
 
+/// [`build_web_with_scalar_exports`] in the form of [`build_web_through_host`].
+pub fn build_web_with_scalar_exports_through_host(
+    program: &Program,
+    output: &Path,
+    exports: &[String],
+) -> Result<(), Diagnostic> {
+    checked_i64::through_host(|| build_web_with_scalar_exports(program, output, exports))
+}
+
 /// Build a fresh, exact-inventory Public Scalar Export Profile v1 package.
 ///
 /// The destination must not exist. All profile admission and artifact

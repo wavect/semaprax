@@ -271,8 +271,10 @@ fn ordinary_string_evidence_preserves_move_and_stdout_authority_diagnostics() {
         "fn main() -> i64 uses { process.stdout.write }",
         "fn main() -> i64",
     );
+    // The parser writes the output effect that a file leaves out (#3029).
     let program = semaprax::parse(&missing, Path::new("missing-authority.spx")).unwrap();
-    assert!(semaprax::verify::verify(&program)
+    assert_eq!(program.functions[0].effects, ["process.stdout.write"]);
+    assert!(!semaprax::verify::verify(&program)
         .iter()
         .any(|diagnostic| diagnostic.code == "SPX-E102"));
 }

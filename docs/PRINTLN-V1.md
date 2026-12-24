@@ -55,9 +55,67 @@ type the file does not spell keeps `SPX-T203` with help that names the form.
 
 ## Authority
 
-The rewrite grants nothing. Without the permit or the effect, the ordinary
-`SPX-E101` and `SPX-E102` help shows the exact line to add, or the exact
-replacement when the file already has a `permit` or `uses` set.
+The rewrite of `println` grants nothing: the call it means needs the effect.
+
+### A file that prints needs no declaration
+
+A file may leave the two output effects out. The parser writes them, and `fmt`
+prints the explicit form, so canonical text always shows the authority:
+
+```text
+module app.hello;                 module app.hello;
+
+fn greet() -> i64                 permit { process.stdout.write }
+{
+    println("hello");             fn greet() -> i64
+    0                                 uses { process.stdout.write }
+}                                 {
+                                      println("hello");
+fn main() -> i64                      0
+{                                 }
+    greet()
+}                                 fn main() -> i64
+                                      uses { process.stdout.write }
+                                  {
+                                      greet()
+                                  }
+```
+
+The rule, in `src/parser/implied_output.rs`:
+
+- Only `process.stdout.write` and `process.stderr.write` are implied. A call
+  of `stdout_write`, `stdout_append`, `stderr_write` or `stderr_append` brings
+  its effect; `println` and `eprintln` are such calls. Arguments, the
+  environment, files, the network, standard input and the clock stay declared
+  by hand.
+- A function gains the effect in its `uses` when it makes such a call, or
+  calls by name a function of the file that needs the effect. This reaches
+  every caller up to `main`, as `SPX-E102` demands.
+- The module `permit` gains an effect only when a `uses` gained it. A file
+  that has a `permit` keeps it and gains the missing entry.
+- Each such file was refused with `SPX-E102` before, so no accepted program
+  changes, and a file in the explicit form parses as it did.
+- Methods of a class and calls through a function value are not followed;
+  they keep `SPX-E102`, whose help shows the exact line to add.
+
+The permits that result select how the file runs, as they do when written by
+hand: exactly `process.stdout.write` prints `main`'s value after the output,
+and any set with `process.stderr.write` makes it the exit status
+(`docs/TEXT-TOOLKIT-V1.md`).
+
+A Project admits canonical text only, so a module of a Project carries the
+explicit form. A module that writes output without the declaration is refused
+with `SPX-G170`, and the help names the route and what it writes: run
+`semaprax fmt <project-directory-or-manifest>`, which adds
+`permit { process.stdout.write }` at module level and
+`uses { process.stdout.write }` between the signature and `{` of each function
+it lists. Adding the two lines by hand is not enough where the module spells
+`println`, because the canonical text of a Project also writes that call out;
+`fmt` does both.
+
+For any other effect, the ordinary `SPX-E101` and `SPX-E102` help shows the
+exact line to add, or the exact replacement when the file already has a
+`permit` or `uses` set.
 
 ## The result
 

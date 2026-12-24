@@ -8,7 +8,7 @@ use std::path::Path;
 
 /// `source` prints `stdout` on the interpreter, native C11 and the default web
 /// package. The text toolkit package has no vectors.
-fn everywhere(source: &str, stdout: &str) {
+pub(super) fn everywhere(source: &str, stdout: &str) {
     for native in engines() {
         assert_eq!(
             run(source, native),

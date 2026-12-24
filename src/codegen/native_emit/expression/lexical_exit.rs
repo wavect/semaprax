@@ -397,7 +397,7 @@ impl<'a, O: COutput> CEmitter<'a, O> {
         }
         let condition_value = self.emit_expr(condition)?;
         self.require_type(&condition_value.ty, &ResolvedType::Bool, "while condition")?;
-        self.emit_scalar_match_guard_scope_exit(condition)?;
+        self.emit_loop_condition_scope_exit(condition)?;
         self.line(&format!("if (!({})) break;", condition_value.code));
         self.semantic_charge(
             crate::cleanup_plan::ExecutionBoundaryKind::LoopIteration,

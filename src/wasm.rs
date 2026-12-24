@@ -1234,6 +1234,9 @@ fn emit_resolved_module_internal(
         return aggregate::emit_with_static_text(program, static_utf8);
     }
     let owned_plans = owned::plan(program)?;
+    if !has_public_profile && owned_plans.is_empty() && reads_borrowed_text(program) {
+        return aggregate::emit_with_static_text(program, static_utf8);
+    }
     if has_public_profile && !owned_plans.is_empty() {
         return Err(Diagnostic::io(
             "SPX-W115",
@@ -2137,6 +2140,15 @@ fn has_authored_aggregate(program: &ResolvedProgram) -> bool {
             .declaration(&declaration.id)
             .is_some_and(|item| item.identity_origin == IdentityOrigin::CompilerOwned)
     })
+}
+
+/// Without public text exports the scalar lowering has no `str` operations.
+fn reads_borrowed_text(program: &ResolvedProgram) -> bool {
+    let instances = program.function_instances.iter().map(|item| &item.function);
+    !aggregate_uses_strings(program)
+        && (program.functions.iter().chain(instances))
+            .flat_map(|function| &function.params)
+            .any(|param| param.ty == ResolvedType::Str)
 }
 
 /// Operations that only the aggregate lowering has.

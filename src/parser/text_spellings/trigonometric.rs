@@ -228,10 +228,11 @@ const ATAN_SOURCE: &str = r#"
 @id("MODULE.f64_atan")
 fn f64_atan(value: f64) -> f64
 {
-    if value == 0.0 {
+    if value == 0.0 || value != value {
         return value;
     }
-    f64_atan2(value, 1.0)
+    let found = f64_angle_of_legs(f64_abs(value), 0.0, 1.0, 0.0);
+    if value < 0.0 { -found } else { found }
 }
 "#;
 

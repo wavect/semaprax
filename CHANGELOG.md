@@ -1,3 +1,13 @@
+## Provided functions never call a function of the file (2026-12-24)
+
+- A file with its own `f64_exp_sum` got another result from `f64_exp(2.0)`, and
+  one with its own `vec_mean_f64` could get another `vec_variance_f64`, without an
+  error. A provided function now calls provided ones only. A file that declares
+  such a helper with another text and calls the function that needs it is refused
+  with `SPX-S113`. An offered name, such as `vec_mean_f64`, stays free to declare
+  for the file's own calls.
+- A local name such as `f64_exp_sum` no longer hides the helper from `f64_exp`.
+
 ## Trigonometric functions and logarithms for `f64` (2026-12-24)
 
 - `f64_sin`, `f64_cos`, `f64_tan`, `f64_asin`, `f64_acos`, `f64_atan`, `f64_atan2`,

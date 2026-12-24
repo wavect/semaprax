@@ -35,6 +35,7 @@ use super::{string_plus::Text, Parser};
 mod arithmetic;
 pub(super) mod char_classes;
 pub(super) mod characters;
+mod clash;
 mod grown;
 pub(super) mod joined;
 pub(super) mod left_out;

@@ -6,6 +6,9 @@
 //! elements or of `vec_sort`, so every engine computes the same bits. An empty
 //! vector fails the contract, and a NaN among the elements gives NaN: the sort
 //! would put it at an end and answer from the others.
+//!
+//! The functions share their work through the `_part_` ones: a file may declare
+//! a `vec_mean_f64` of its own, and the variance must not call it (`clash`).
 
 use crate::ast::Type;
 
@@ -38,20 +41,28 @@ const STDDEV_SOURCE: &str = r#"
 fn vec_stddev_f64(values: borrow Vec<f64>) -> f64
     requires vec_len<f64>(values) >= 2usize
 {
-    f64_sqrt(vec_variance_f64(values))
+    f64_sqrt(vec_variance_part_f64(values))
+}
+"#;
+
+const VARIANCE_SOURCE: &str = r#"
+@id("MODULE.vec_variance_f64")
+fn vec_variance_f64(values: borrow Vec<f64>) -> f64
+    requires vec_len<f64>(values) >= 2usize
+{
+    vec_variance_part_f64(values)
 }
 "#;
 
 /// Of a sample: the squares divided by one less than the count. `drift` would
 /// be zero for the exact mean and corrects for the rounded one. A sum of
 /// squares beyond `f64` is infinity.
-const VARIANCE_SOURCE: &str = r#"
-@id("MODULE.vec_variance_f64")
-fn vec_variance_f64(values: borrow Vec<f64>) -> f64
-    requires vec_len<f64>(values) >= 2usize
+const VARIANCE_PART_SOURCE: &str = r#"
+@id("MODULE.vec_variance_part_f64")
+fn vec_variance_part_f64(values: borrow Vec<f64>) -> f64
 {
     let count = f64_from_i64(i64_from_usize(vec_len<f64>(values)));
-    let middle = vec_mean_f64(values);
+    let middle = vec_mean_part_f64(values);
     let mut total = 0.0;
     let mut lost = 0.0;
     let mut drift = 0.0;
@@ -71,13 +82,21 @@ fn vec_variance_f64(values: borrow Vec<f64>) -> f64
 }
 "#;
 
-/// The sum from the first element on, with what each `+` lost added up beside
-/// it, then a quotient that its own remainder corrects. Equal elements give
-/// exactly that element. A sum beyond `f64` stays infinite.
 const MEAN_SOURCE: &str = r#"
 @id("MODULE.vec_mean_f64")
 fn vec_mean_f64(values: borrow Vec<f64>) -> f64
     requires vec_len<f64>(values) > 0usize
+{
+    vec_mean_part_f64(values)
+}
+"#;
+
+/// The sum from the first element on, with what each `+` lost added up beside
+/// it, then a quotient that its own remainder corrects. Equal elements give
+/// exactly that element. A sum beyond `f64` stays infinite.
+const MEAN_PART_SOURCE: &str = r#"
+@id("MODULE.vec_mean_part_f64")
+fn vec_mean_part_f64(values: borrow Vec<f64>) -> f64
 {
     let count = f64_from_i64(i64_from_usize(vec_len<f64>(values)));
     let mut total = 0.0;
@@ -104,18 +123,26 @@ const MEDIAN_SOURCE: &str = r#"
 fn vec_median_f64(values: borrow Vec<f64>) -> f64
     requires vec_len<f64>(values) > 0usize
 {
-    vec_quantile_f64(values, 0.5)
+    vec_quantile_part_f64(values, 0.5)
+}
+"#;
+
+const QUANTILE_SOURCE: &str = r#"
+@id("MODULE.vec_quantile_f64")
+fn vec_quantile_f64(values: borrow Vec<f64>, share: f64) -> f64
+    requires vec_len<f64>(values) > 0usize
+    requires share >= 0.0 && share <= 1.0
+{
+    vec_quantile_part_f64(values, share)
 }
 "#;
 
 /// At the place `share * (len - 1)` of the sorted elements, on the line between
 /// the two neighbours. The two products cannot overflow, and equal neighbours
 /// skip them, which also keeps an infinity from becoming NaN.
-const QUANTILE_SOURCE: &str = r#"
-@id("MODULE.vec_quantile_f64")
-fn vec_quantile_f64(values: borrow Vec<f64>, share: f64) -> f64
-    requires vec_len<f64>(values) > 0usize
-    requires share >= 0.0 && share <= 1.0
+const QUANTILE_PART_SOURCE: &str = r#"
+@id("MODULE.vec_quantile_part_f64")
+fn vec_quantile_part_f64(values: borrow Vec<f64>, share: f64) -> f64
 {
     let size = vec_len<f64>(values);
     let mut sorted = vec_with_capacity<f64>(size);
@@ -207,12 +234,15 @@ fn vec_max_i64(values: borrow Vec<i64>) -> i64
 
 /// Name, the method that `method_calls` reads for it, and source. A function
 /// stands before those that it calls; the last ones are in `transcendental`.
-pub(super) const FUNCTIONS: [Function; 9] = [
+pub(super) const FUNCTIONS: [Function; 12] = [
     ("vec_stddev_f64", "stddev", STDDEV_SOURCE),
     ("vec_variance_f64", "variance", VARIANCE_SOURCE),
+    ("vec_variance_part_f64", "", VARIANCE_PART_SOURCE),
     ("vec_mean_f64", "mean", MEAN_SOURCE),
+    ("vec_mean_part_f64", "", MEAN_PART_SOURCE),
     ("vec_median_f64", "median", MEDIAN_SOURCE),
     ("vec_quantile_f64", "quantile", QUANTILE_SOURCE),
+    ("vec_quantile_part_f64", "", QUANTILE_PART_SOURCE),
     ("vec_min_f64", "min", MIN_F64_SOURCE),
     ("vec_max_f64", "max", MAX_F64_SOURCE),
     ("vec_min_i64", "min", MIN_I64_SOURCE),

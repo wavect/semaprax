@@ -26,6 +26,7 @@ pub(super) mod method_table;
 mod nested_vec;
 pub(super) mod record_elements;
 mod text_methods;
+pub(super) mod text_values;
 
 /// A single file of a multi-file project checked on its own. Both diagnostics
 /// are correct and both leave an agent editing one project module without a
@@ -33,10 +34,8 @@ mod text_methods;
 pub(super) const PROJECT_IMPORTS_HELP: &str = "this module imports other modules, so check it \
                                               through the project that owns it: `semaprax check \
                                               <project-dir>` or its `semaprax.toml`";
-/// `?` beside an owned text, and a value `string_format` does not take.
+/// `?` beside an owned text.
 pub(super) const LIVE_OWNER_TRY_HELP: &str = "apply `?` before the owned value is created, take the text as `borrow str` parameters, or `match` each Result";
-pub(super) const FORMAT_VALUE_HELP: &str =
-    "convert the value to text first, as in `string_from_char(c)`, and pass that `string`";
 pub(super) const LIBRARY_MODULE_HELP: &str = "a module without `fn main() -> i64` is a library \
                                              module: check it through the project that owns it with \
                                              `semaprax check <project-dir>`, or add `main` to run \
@@ -652,6 +651,24 @@ pub(super) fn variant_shorthand_help(name: &str) -> Option<&'static str> {
             "there is no null; an absent value is `Option<T>::None {}` and a present one \
              `Option<T>::Some { value: … }`",
         ),
+        "PI" | "pi" | "Pi" | "M_PI" | "MATH_PI" | "math_pi" => {
+            Some("write `f64_pi()`, the nearest `f64` to pi")
+        }
+        "E" | "M_E" | "MATH_E" | "math_e" => {
+            Some("write `f64_e()`, the nearest `f64` to Euler's number, or `f64_exp(x)` for `e^x`")
+        }
+        "Math" | "math" | "np" | "numpy" => Some(
+            "there is no such module value; functions of numbers have plain names: `f64_pi()`, \
+             `f64_e()`, `f64_sqrt(x)`, `f64_floor(x)`, `f64_sin(x)`, `i64_max(a, b)`",
+        ),
+        "I64_MAX" | "INT_MAX" | "INT64_MAX" | "MAX_INT" => {
+            Some("write `9223372036854775807`, the largest `i64`")
+        }
+        "I64_MIN" | "INT_MIN" | "INT64_MIN" | "MIN_INT" => {
+            Some("write `-9223372036854775808`, the smallest `i64`")
+        }
+        "INFINITY" | "Infinity" | "inf" => Some("write `1.0 / 0.0` for the infinity of `f64`"),
+        "NaN" | "NAN" | "nan" => Some("write `0.0 / 0.0` for the NaN of `f64`"),
         "return" => Some(method_table::BARE_RETURN),
         _ => None,
     }
@@ -688,6 +705,23 @@ pub(super) fn method_receiver_help(receiver: &Type, method: &str) -> Option<Stri
             }
             "exp" if *receiver == Type::F64 => "f64_exp(x)",
             "ln" | "log" if *receiver == Type::F64 => "f64_ln(x)",
+            "log10" | "log2" if *receiver == Type::F64 => "f64_log10(x)` or `f64_log2(x)",
+            "sin" | "cos" | "tan" if *receiver == Type::F64 => {
+                "f64_sin(x)`, `f64_cos(x)` or `f64_tan(x)"
+            }
+            "asin" | "acos" | "atan" if *receiver == Type::F64 => {
+                "f64_asin(x)`, `f64_acos(x)` or `f64_atan(x)"
+            }
+            "atan2" if *receiver == Type::F64 => "f64_atan2(y, x)",
+            "hypot" if *receiver == Type::F64 => "f64_hypot(x, y)",
+            "cbrt" if *receiver == Type::F64 => "f64_cbrt(x)",
+            "round" | "round_to" if *receiver == Type::F64 => {
+                "f64_round_to(x, decimals)"
+            }
+            "to_degrees" | "to_radians" if *receiver == Type::F64 => {
+                "f64_degrees(x)` or `f64_radians(x)"
+            }
+            "gcd" | "lcm" if *receiver == Type::I64 => "i64_gcd(a, b)` or `i64_lcm(a, b)",
             _ => return Some(format!(
                 "scalars have no methods; call a function with the value as its argument: `{method}(x)`, \
                  importing it if it comes from the standard library"

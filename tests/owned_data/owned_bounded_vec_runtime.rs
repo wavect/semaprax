@@ -493,15 +493,16 @@ fn owned_bounded_vec_failures_are_sticky_and_settle_before_reentry() {
                     let newline = if cfg!(windows) { "\r\n" } else { "\n" };
                     let stderr = String::from_utf8_lossy(&output.stderr);
                     let reason = [
-                        "vec_push beyond capacity",
+                        "vec_push beyond capacity: ",
                         "vector index out of bounds",
-                        "vector allocation failure",
+                        "vector allocation failure: ",
                     ][code as usize - 1];
-                    let start =
-                        format!("SEMAPRAX operation failure: semaprax.vec.v1/{code} ({reason}");
-                    assert!(stderr.starts_with(&start), "{stderr}");
-                    assert!(stderr.ends_with(&format!("){newline}")), "{stderr}");
-                    assert_eq!(stderr.lines().count(), 1, "{stderr}");
+                    assert!(stderr.starts_with(&format!("error: {reason}")), "{stderr}");
+                    let status = format!(
+                        "{newline}SEMAPRAX operation failure: semaprax.vec.v1/{code}{newline}"
+                    );
+                    assert!(stderr.ends_with(&status), "{stderr}");
+                    assert_eq!(stderr.lines().count(), 2, "{stderr}");
                 }
             }
         }

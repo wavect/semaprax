@@ -14,8 +14,8 @@
 //! ```
 //!
 //! The case functions change the letters `a` to `z` and `A` to `Z` only; every
-//! other scalar is copied. `string_from_f64` prints six decimals, rounded half
-//! up in `f64` arithmetic, by a function that the compiler provides as source
+//! other scalar is copied. `string_from_f64` prints the nearest number of six
+//! decimals, a tie away from zero, by a function that the compiler provides as source
 //! (`decimals`), so every backend prints the same bytes. A call is rewritten
 //! only where the source spells the type of its argument and the file
 //! introduces no such name.
@@ -28,6 +28,7 @@ use super::{string_plus::Text, Parser};
 mod arithmetic;
 pub(super) mod char_classes;
 pub(super) mod characters;
+mod clash;
 mod decimals;
 mod grown;
 pub(super) mod joined;
@@ -38,11 +39,16 @@ mod printed_fields;
 mod printed_lines;
 pub(super) mod replace;
 mod short_forms;
+mod roots;
 pub(super) mod split;
 pub(super) mod statistics;
 mod transcendental;
+mod trigonometric;
 
 const EPRINTLN: &str = "eprintln";
+/// A text without the newline of `println`, on either channel.
+const PRINT: &str = "print";
+const EPRINT: &str = "eprint";
 const UPPER: &str = "string_to_upper";
 const LOWER: &str = "string_to_lower";
 const FROM_F64: &str = "string_from_f64";
@@ -143,6 +149,8 @@ impl Parser {
         };
         match name {
             EPRINTLN => self.println(args, span, "stderr_write"),
+            PRINT => self.printed(args, span, super::println::STDOUT, false),
+            EPRINT => self.printed(args, span, "stderr_write", false),
             UPPER | LOWER => self.case_text(name == UPPER, argument, span),
             FROM_F64 => self.float_text(argument, span),
             _ => None,

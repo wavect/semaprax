@@ -151,7 +151,7 @@ fn native_run_locates_by_replay_only_without_effects() {
         (
             0,
             1,
-            "SEMAPRAX operation failure: semaprax.vec.v1/2 (vector index out of bounds)\n",
+            "error: vector index out of bounds\nSEMAPRAX operation failure: semaprax.vec.v1/2\n",
         ),
         (
             1,

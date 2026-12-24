@@ -150,6 +150,14 @@ verifier names `string_split(text, sep)` where the receiver turns out to be
 text. A file that declares its own `string_split` or `string_lines` keeps its
 meaning, and `text.split(x)` then calls that function.
 
+The file's meaning holds for the file's own calls only. A provided function that
+is offered to programs is never called by another one, so a file may declare its
+name freely: `vec_variance_f64` does not use a `vec_mean_f64` of the file. What
+provided functions share are helpers such as `f64_exp_sum`. A file that declares a
+helper with another text and also calls a provided function that needs it is
+refused with `SPX-S113` at its declaration, and the help proposes another name.
+Without such a call the name is free.
+
 Every part of a provided function has the place of
 the call that brought it in, the first one in the file. A failure inside it,
 such as the empty separator, is reported at that call.
@@ -368,9 +376,14 @@ signatures. The same closure-wide authority check precedes evaluation; this
 adds no host operation, selected-entry signature or ambient authority.
 Loop helper evidence is in `tests/language/loop_command_input_v1.rs`.
 
-The interpreter reports a failure as
-`single-file execution failed with language status {…} (meaning)`; native C
-prints `SEMAPRAX operation failure: <domain>/<code>`. Both exit with 1.
+Both engines print one plain sentence first, `error: <meaning>`, for every
+status that has a meaning: `error: file not found`. The interpreter knows the
+place and adds it, `error: file not found at count.spx:20:16`; generated code
+keeps only the kind. The lines that follow are unchanged: the interpreter
+reports `single-file execution failed with language status {…} (meaning)` and
+the failing expression, native C prints
+`SEMAPRAX operation failure: <domain>/<code>`. Both exit with 1. A file
+without effects keeps its short status line, which has no JSON.
 
 ### Exit status and the value of `main`
 

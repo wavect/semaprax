@@ -2662,8 +2662,10 @@ Graph v70 and projects the exact function, expression, and binding identities.
 The separate `bytes_zeroed_bounded` operation keeps its literal upper bound in
 source/HIR capacity authority and checks the computed requested length before
 allocation. Native and Core-Wasm lowering reuse the existing zeroed allocator
-only after the normalized bounds failure gate. Physical allocator exhaustion
-remains fail-stop on the production String/Bytes routes. The explicit-context
+only after the normalized bounds failure gate. A host without
+memory ends an ordinary native call with `semaprax.allocation.v1` code 1
+([string operations](STRING-OPS-V1.md)); providers and the older command
+profiles stay fail-stop. The explicit-context
 C kernel under `native_emit/checked_string_allocation` is a private precursor:
 its registered native probe and [allocation contract](CHECKED-STRING-ALLOCATION-V1.md)
 do not confer production cleanup, status-token or application-outcome authority.

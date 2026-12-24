@@ -15,9 +15,12 @@
 //!
 //! A function needs an effect that it declares, that one of the four calls
 //! in its contracts or body brings, or that a function of the file which it
-//! calls by name needs. The `permit` gains an effect only when a `uses` did,
-//! so a file that was accepted keeps its text. Methods of a class and calls
-//! through a function value are not followed: they keep `SPX-E102`.
+//! calls by name needs. The `permit` gains each of the two effects that a
+//! function of the file then declares, also where the `uses` was written by
+//! hand: such a file was refused with `SPX-E101`, and a file that was
+//! accepted permits what its functions declare, so it keeps its text.
+//! Methods of a class and calls through a function value are not followed:
+//! they keep `SPX-E102`, and the effects of a method keep `SPX-E101`.
 
 use std::collections::BTreeMap;
 
@@ -57,7 +60,7 @@ fn add(list: &mut Vec<String>, effect: &str) -> bool {
 }
 
 /// Write the output effects that the functions of `program` need and do not
-/// declare, and permit the ones written.
+/// declare, and permit the ones that a function then declares.
 pub(super) fn declare(program: &mut Program) {
     let functions = &program.functions;
     let mut index = BTreeMap::new();
@@ -102,7 +105,8 @@ pub(super) fn declare(program: &mut Program) {
     for (function, needs) in program.functions.iter_mut().zip(needs) {
         for (place, effect) in OUTPUT.iter().enumerate() {
             if needs[place] {
-                permitted[place] |= add(&mut function.effects, effect);
+                add(&mut function.effects, effect);
+                permitted[place] = true;
             }
         }
     }

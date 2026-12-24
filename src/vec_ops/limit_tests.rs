@@ -5,6 +5,7 @@ const NATIVE_VEC: &str = include_str!("../codegen/native_vec.rs");
 const NATIVE_OWNED: &str = include_str!("../codegen/native_vec/owned_payload.rs");
 const NATIVE_LEAF: &str = include_str!("../codegen/native_vec/owned_leaf.c");
 const WEB_MODULE: &str = include_str!("../wasm/aggregate/vec_memory.txt");
+const WEB_LEAVES: &str = include_str!("../wasm/aggregate/leaf_memory.txt");
 const WEB_TEXTS: &str = include_str!("../wasm/aggregate/text_memory.js");
 const WEB_HOST: &str = include_str!("../wasm/owned_vec_runtime.js");
 const NATIVE_REASONS: &str = include_str!("../codegen/native_scalar_runtime/public_failure.c");
@@ -27,7 +28,12 @@ fn every_engine_states_the_same_limits() {
             format!("texts ? {scalars} : {bytes}, carriers = texts ? {texts} : {bytes}"),
         ),
         (WEB_MODULE, format!("const MOST_ELEMENTS {scalars}\n")),
+        (
+            WEB_LEAVES,
+            format!("const MOST_TEXTS {texts}\nconst MOST_BYTES {bytes}\n"),
+        ),
         (WEB_TEXTS, format!("capacity <= {scalars} ")),
+        (WEB_TEXTS, format!("capacity <= {texts})")),
         (
             WEB_HOST,
             format!("MAX_CAPACITY = {bytes}n, SCALAR_LIMIT = {scalars}n, TEXT_LIMIT = {texts}n;"),

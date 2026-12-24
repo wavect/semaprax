@@ -99,3 +99,95 @@ fn a_data_parameter_without_a_mode_names_both_modes() {
     );
     assert!(written.is_empty(), "{written:?}");
 }
+
+fn main_of(body: &str) -> String {
+    format!(
+        "module habit.forms;\n@id(\"habit.mk\")\nfn mk() -> Vec<i64>\n{{\n    [1, 2]\n}}\n\
+         @id(\"app.main\")\nfn main() -> i64\n{{\n{body}\n}}\n"
+    )
+}
+
+/// The refusal of a `for` says what a `for` runs over today and the form to
+/// write, and is not repeated for a value that was itself refused.
+#[test]
+fn a_for_over_a_value_without_a_name_names_the_form() {
+    let call = only(
+        &main_of("    let mut t = 0;\n    for x in mk() { t += x; }\n    t"),
+        "SPX-T284",
+    );
+    assert_eq!(
+        call.message,
+        "`for` runs over a vector, a text or a map that a name holds, or over a range `a..b`"
+    );
+    assert!(
+        help(&call).starts_with("bind the value to a name first"),
+        "{call}"
+    );
+    // The forms of the help verify as printed.
+    let fixed = main_of(
+        "    let mut t = 0;\n    let n = 3;\n    for i in 0..n { t += i; }\n    \
+         let items: Vec<i64> = mk();\n    for x in items { t += x; }\n    t",
+    );
+    assert!(diagnostics(&fixed).is_empty(), "{:?}", diagnostics(&fixed));
+    let count = only(
+        &main_of("    let n = 5;\n    let mut t = 0;\n    for x in n { t += 1; }\n    t"),
+        "SPX-T284",
+    );
+    assert!(help(&count).contains("`for i in 0..n { … }`"), "{count}");
+    // An unknown function in the place of the vector is the one refusal.
+    let unknown = diagnostics(&main_of(
+        "    let mut t = 0;\n    for x in map_keys(t) { t += 1; }\n    t",
+    ));
+    assert!(
+        unknown.iter().any(|row| row.code == "SPX-T203"),
+        "{unknown:?}"
+    );
+    assert!(
+        unknown.iter().all(|row| row.code != "SPX-T284"),
+        "{unknown:?}"
+    );
+}
+
+/// A method that a scalar does not have is refused by its name, and an
+/// operator that the text spelling wrote around it is not refused beside it.
+#[test]
+fn an_unknown_method_of_a_scalar_is_refused_once_by_its_name() {
+    let source = main_of(
+        "    let two: f64 = 2.0;\n    let text = string_format(\"{:.1}\", two.cbrt());\n    \
+         string_len(text)",
+    );
+    let found = diagnostics(&source);
+    let method = only(&source, "SPX-T203");
+    assert_eq!(method.message, "`f64` has no method `cbrt`");
+    assert!(
+        !help(&method).contains("scalars have no methods"),
+        "{method}"
+    );
+    assert!(found.iter().all(|row| row.code != "SPX-T208"), "{found:?}");
+    // The methods that scalars have stay accepted.
+    let known = main_of(
+        "    let one: f64 = 1.0;\n    let c = 'a';\n    if c.is_digit() { 0 } else { \
+         string_len(string_from_f64(one.exp())) }",
+    );
+    assert!(diagnostics(&known).is_empty(), "{:?}", diagnostics(&known));
+}
+
+/// A missing effect beside an output effect that the parser wrote names the
+/// set to write, not a line to replace that the file may not have.
+#[test]
+fn a_missing_effect_beside_an_implied_one_names_the_set_to_write() {
+    let refusal = only(
+        &main_of("    println(\"x\");\n    i64_from_usize(args_len())"),
+        "SPX-E102",
+    );
+    let shown = help(&refusal);
+    assert!(
+        shown.contains("write `uses { process.args.read, process.stdout.write }` between"),
+        "{refusal}"
+    );
+    assert!(
+        shown.contains("write `permit { process.args.read, process.stdout.write }` below"),
+        "{refusal}"
+    );
+    assert!(!shown.contains("replace `"), "{refusal}");
+}

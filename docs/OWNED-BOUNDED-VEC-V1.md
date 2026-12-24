@@ -88,9 +88,9 @@ three `i64` has room for 5592405 rows, and one of two texts for 524288.
 | items of a list literal | 8192 |
 
 Memory may end before the limit does. A vector that the host has no memory for
-is code 3 on every engine, not an abort. On the web, module memory holds up to
-17 MB and the host the rest: its large vectors may have room for 33554432
-elements together, and all texts of one run for 64 MiB. The interpreter also
+is code 3 on every engine, not an abort. On the web, module memory holds vectors
+of up to 16 MiB and the host the larger ones, which may have room for 33554432
+elements together; all texts of one run have 64 MiB. The interpreter also
 counts steps: a loop of a million pushes needs `--max-steps`.
 
 The prelude contract and the layout identities still name 8192, the bound that

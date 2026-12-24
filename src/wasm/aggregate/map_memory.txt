@@ -17,7 +17,7 @@
 ;; It takes the map over then, under the same handle, so failures, statuses and
 ;; limits keep their one place.
 
-at MAP_TABLE 32960
+at MAP_TABLE 192
 const MAP_COUNT 256
 const MAP_MASK 255
 const MAP_BITS 8070450532247928832
@@ -35,8 +35,8 @@ at MAP_BYTES 164
 at MAP_ENTRIES 168
 at MAP_NEXT 172
 ;; The key and the value of an insertion until all of it has room.
-at MAP_KEY 37056
-at MAP_VALUE 37072
+at MAP_KEY 4288
+at MAP_VALUE 4304
 
 ;; A live module map, or 0.
 fn map_at token:i64 = i32 | at:i32

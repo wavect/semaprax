@@ -13,6 +13,8 @@ number of dynamic arguments. The permitted argument types are `i64`, `u8`,
 `usize`, `bool`, and owned `string`; the result is owned `string`. The name and
 stable identity `core.string.format.literal.v1` are reserved.
 
+A `str` value is a source spelling of its copy, `string_from_str(value)`
+([a view where a `string` is declared](STRING-PLUS-V1.md#a-view-where-a-string-is-declared)).
 A precision or a width, as in `{:.2}` and `{:>8}`, is a source spelling that the
 parser replaces with `{}`
 ([case and float text](STRING-PLUS-V1.md#case-and-float-text)).

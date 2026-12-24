@@ -1,3 +1,9 @@
+## Replace and character classes again (2026-12-24)
+
+- A file that calls `string_replace`, `text.replace(a, b)` or a character class such
+  as `c.is_digit()` was refused with `SPX-S101` "duplicate function" since the change
+  "Provided functions never call a function of the file" of the same day.
+
 ## Constants, roots, rounding and divisors (2026-12-24)
 
 - `f64_pi()`, `f64_e()`, `f64_degrees`, `f64_radians`, `f64_hypot`, `f64_cbrt`,

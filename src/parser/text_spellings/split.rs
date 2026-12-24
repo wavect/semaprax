@@ -263,6 +263,10 @@ impl Provided {
         self.clashes.clear();
         let mut callers = Callers::default();
         for (name, methods, source) in functions() {
+            // The rows of one function with several methods bring it in once.
+            if declares(&tokens[own.saturating_sub(1)..], name) {
+                continue;
+            }
             let file = &tokens[..own.saturating_sub(1)];
             let inner = callers.of(name);
             if declares(file, name) {

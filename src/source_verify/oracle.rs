@@ -296,6 +296,9 @@ pub(super) fn check_expr(
                 allow_moves,
                 diagnostics,
             );
+            if !matches!(op, BinaryOp::And | BinaryOp::Or) {
+                super::loans::hold_compared_view(program, left, left_ty.as_ref(), variables, types);
+            }
             let right_ty = if matches!(op, BinaryOp::And | BinaryOp::Or) {
                 let names = variables.keys().cloned().collect::<Vec<_>>();
                 let mut right_variables = variables.clone();
@@ -325,6 +328,7 @@ pub(super) fn check_expr(
                     diagnostics,
                 )
             };
+            super::loans::release_compared_view(left, left_ty.as_ref(), variables);
             if let Some(value) = &left_ty {
                 reject_native_unit_value(program, left, value, diagnostics);
             }

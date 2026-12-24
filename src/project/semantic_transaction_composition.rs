@@ -265,7 +265,7 @@ impl SemanticTransactionRebase {
                     "not_external_consumer_compatibility",
                     "no_runtime_or_project_test_execution",
                     "no_source_commit_or_publication_authority",
-                    "comment_free_canonical_transaction_domain_only",
+                    "canonical_transaction_domain_only",
                 ],
                 "original_transaction": {
                     "digest": transaction.digest(),

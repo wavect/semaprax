@@ -1,6 +1,8 @@
 namespace CoreBytes.StackProof
 open Kernel0 KernelStack Bridge Bridge.Build CoreBytes.Codec
 
+variable {inline : Bool}
+
 private theorem sequence {targets : List Sig} {fs : List Func} {last : Func}
     (ordinaryOK : ∀ f ∈ fs, Ready targets false f)
     (lastOK : Ready targets true last) (fuel i : Nat) :
@@ -19,18 +21,18 @@ private theorem sequence {targets : List Sig} {fs : List Func} {last : Func}
     rw [later]
 
 theorem targets (P : Program) (main : Nat) :
-    hostSigs ++ ((image P main).funcs.map sigOf).dropLast = calls P := by
+    hostSigs ++ ((image P main inline).funcs.map sigOf).dropLast = calls P := by
   simp [image, calls, List.map_map]
   exact fun _ _ => rfl
 
 -- The two writers can both refuse due to representation bounds. On
 -- admitted input the extra static checks never introduce a new refusal.
 theorem staticAcceptance {P main} (ok : admit P main = true) (fuel : Nat) :
-    let m := image P main
+    let m := image P main inline
     typedBodies fuel (hostSigs ++ (m.funcs.map sigOf).dropLast) m.entry m.funcs =
       writeBodies fuel m.funcs := by
   obtain ⟨typed, entry⟩ := admit_iff.mp ok
-  have all : ∀ f ∈ P.map (function P), Ready (calls P) false f := by
+  have all : ∀ f ∈ P.map (function P · inline), Ready (calls P) false f := by
     intro f mem
     obtain ⟨fd, member, rfl⟩ := List.mem_map.mp mem
     obtain ⟨i,index⟩ := List.mem_iff_getElem?.mp member

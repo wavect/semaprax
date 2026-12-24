@@ -123,3 +123,104 @@ fn map_reads_stand_beside_a_borrow_of_the_map_in_one_call() {
     let refused = semaprax::check(&moved, "maps.spx").unwrap_err();
     assert_eq!(refused[0].code, "SPX-T265");
 }
+
+const COMPARED: &str = r#"module test.compared_views;
+
+@id("c.row")
+record Row { @id("c.row.name") name: string, @id("c.row.n") n: i64, }
+
+@id("c.takev")
+fn takev(v: own Vec<string>) -> usize
+{
+    vec_len<string>(v) - 2usize
+}
+
+@id("c.taker")
+fn taker(r: own Row) -> usize
+{
+    (r.n - 4) as usize
+}
+
+@id("c.at")
+fn at(text: string) -> usize
+{
+    (string_len(text) - 3) as usize
+}
+
+@id("c.plain")
+fn plain() -> i64
+{
+    let s = "abc";
+    let names: Vec<string> = ["abc", "zz"];
+    let others: Vec<string> = ["abc", "yy"];
+    let same = if names[0] == others[vec_len<string>(names) - 2usize] { 1 } else { 2 };
+    let twin = if names[0] == names[1] { 10 } else { 20 };
+    let text = if s == names[0] { 100 } else { 200 };
+    same + twin + text + takev(names) as i64 + at(s) as i64
+}
+
+@id("c.bound")
+fn bound() -> i64
+{
+    let names: Vec<string> = ["abc", "zz"];
+    let others: Vec<string> = ["abc", "yy"];
+    let first = string_from_str(names[0]);
+    let slot = takev(names);
+    if first == others[slot] { 1 } else { 2 }
+}
+
+@id("c.field")
+fn field() -> i64
+{
+    let r = Row { name: "abc", n: 4 };
+    let others: Vec<string> = ["abc", "yy"];
+    let hit = if string_as_str(r.name) == others[0] { 1 } else { 2 };
+    hit + taker(r) as i64
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    plain() * 100 + bound() * 10 + field()
+}
+"#;
+
+/// A view that is the left operand of a comparison is read after the right
+/// operand has run. `names[0] == others[takev(names)]` verified, and natively
+/// it compared bytes that `takev` had freed: a wrong value under
+/// MallocScribble, a fault under Guard Malloc. The view now holds its owner
+/// until the comparison is done, as a view argument holds it for its call.
+#[test]
+fn a_compared_view_holds_its_owner_while_the_other_operand_runs() {
+    for native in [false, true] {
+        if native && !crate::backend_tools::command_available("clang") {
+            continue;
+        }
+        let output = crate::probes::run_cli(COMPARED, "compared-views", native);
+        let found = String::from_utf8_lossy(&output.stdout);
+        assert!(output.status.success(), "native={native}: {output:?}");
+        assert!(found.contains("12111"), "native={native}: {found}");
+    }
+    let (head, _) = COMPARED.split_once("@id(\"c.plain\")").unwrap();
+    for body in [
+        "if names[0] == others[takev(names)] { 1 } else { 2 }",
+        "if names[0] != others[takev(names)] { 1 } else { 2 }",
+        "if string_as_str(r.name) == others[taker(r)] { 1 } else { 2 }",
+        "if s == others[at(s)] { 1 } else { 2 }",
+        "if names[0] == others[{ names.push(\"more\"); 0usize }] { 1 } else { 2 }",
+    ] {
+        let source = format!(
+            "{head}@id(\"app.main\")\nfn main() -> i64\n{{\n    let s = \"abc\";\n    let mut names: Vec<string> = [\"abc\", \"zz\"];\n    let others: Vec<string> = [\"abc\", \"yy\"];\n    let r = Row {{ name: \"abc\", n: 4 }};\n    {body}\n}}\n"
+        );
+        let refused = semaprax::check(&source, "compared-views.spx")
+            .expect_err(&format!("{body} is refused"));
+        let loan = refused
+            .iter()
+            .find(|item| item.code == "SPX-T265")
+            .unwrap_or_else(|| panic!("{body}: {refused:?}"));
+        assert!(
+            loan.message.contains("a lexical byte view"),
+            "{body}: {loan:?}"
+        );
+    }
+}

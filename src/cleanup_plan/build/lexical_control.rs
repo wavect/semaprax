@@ -54,7 +54,7 @@ pub(crate) fn build_plan_for_execution(
     function: &ResolvedFunction,
     execution: &FunctionExecutionId,
 ) -> Result<CleanupPlan, Diagnostic> {
-    build_with_helpers(program, function, execution, None)
+    build_with_helpers(program, function, execution, None, None)
 }
 
 pub(super) fn build_with_index<'a>(
@@ -68,13 +68,14 @@ pub(super) fn build_with_index<'a>(
             "construction helper index belongs to another typed program",
         ));
     }
-    build_with_helpers(program, function, execution, Some(index))
+    build_with_helpers(program, function, execution, Some(index), None)
 }
 fn build_with_helpers<'a>(
     program: &'a ResolvedProgram,
     function: &'a ResolvedFunction,
     execution: &FunctionExecutionId,
     index: Option<&'a crate::loop_calls::byte_writer::ModuleIndex<'a>>,
+    refusals: Option<&'a refusal_states::RefusalStates>,
 ) -> Result<CleanupPlan, Diagnostic> {
     crate::hir::lexical_exit::validate_owner(function, execution)?;
     if crate::hir::lexical_exit::requires(function)? {
@@ -84,6 +85,7 @@ fn build_with_helpers<'a>(
         Some(index) => PlanBuilder::with_index(program, function, index)?,
         None => PlanBuilder::new(program, function)?,
     };
+    builder.refusals = refusals;
     if crate::hir::lexical_exit::requires(function)? {
         if builder.schema != super::super::CLEANUP_PLAN_SCHEMA_V19 {
             builder.schema = super::super::CLEANUP_PLAN_SCHEMA_V18;
@@ -635,6 +637,23 @@ pub(super) fn build_registered_plan(
         build_plan_for_execution(program, function, &owner)
     } else {
         PlanBuilder::new(program, function)?.build()
+    }
+}
+
+/// As `build_registered_plan`, and note in `refusals` the owners at each
+/// operation that a host or a budget can refuse.
+pub(in crate::cleanup_plan) fn build_noting_refusals<'a>(
+    program: &'a ResolvedProgram,
+    function: &'a ResolvedFunction,
+    refusals: &'a refusal_states::RefusalStates,
+) -> Result<CleanupPlan, Diagnostic> {
+    if crate::hir::lexical_exit::requires(function)? {
+        let owner = crate::hir::lexical_exit::owner(program, function)?;
+        build_with_helpers(program, function, &owner, None, Some(refusals))
+    } else {
+        let mut builder = PlanBuilder::new(program, function)?;
+        builder.refusals = Some(refusals);
+        builder.build()
     }
 }
 

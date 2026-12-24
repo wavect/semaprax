@@ -2411,8 +2411,8 @@ struct CEmitter<'a, O: COutput> {
     text_memory_used: bool,
     /// The body has a jump to the exit for a refusal that the plan does not name.
     unplanned_exit_used: bool,
-    /// Whether the plan admits one release order for that exit, once asked.
-    shared_unplanned_exit: Option<bool>,
+    /// The release orders for that exit, once asked.
+    refusal_orders: Option<std::rc::Rc<crate::cleanup_plan::RefusalOrders>>,
     next_local: usize,
     indent: usize,
 }

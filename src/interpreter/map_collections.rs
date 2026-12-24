@@ -173,6 +173,9 @@ impl Evaluator<'_> {
                 }
                 let key = self.collection_atom_copy(&key)?;
                 let value = self.collection_atom_copy(&value)?;
+                map.entries
+                    .try_reserve(1)
+                    .map_err(|_| super::string_operations::no_memory())?;
                 map.entries.insert(i, (key, value));
                 map.next_probe = Probe::after_insert(i, map.entries.len());
             }

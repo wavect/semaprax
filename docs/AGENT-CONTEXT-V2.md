@@ -22,7 +22,7 @@ present, and `context_revision` is the digest of that complete underlying
 context. The public byte limit applies to the compact bytes actually returned.
 The same direction, depth, byte, and node options apply; omitting direction
 preserves v1's forward traversal default. Project context covers its six
-structural edge families and therefore rejects the single-file `--filters`
+structural edge families and the calls inside one file, and therefore rejects the single-file `--filters`
 option rather than pretending that filter changed the result.
 
 To avoid repeating field names on every fact, the compact schema uses closed

@@ -117,7 +117,7 @@ def validate_code(code, params, locals_, result, targets):
         elif op == 0x41:
             need(r.byte() in (0, 1), "boolean constant")
             stack.append(BOOL)
-        elif op in (0x20, 0x21):
+        elif op in (0x20, 0x21, 0x22):
             index = r.integer()
             need(index < len(slots) and index != len(params), "local index")
             if op == 0x20:
@@ -125,6 +125,8 @@ def validate_code(code, params, locals_, result, targets):
             else:
                 need(index > len(params), "write to parameter")
                 pop(slots[index])
+                if op == 0x22:
+                    stack.append(slots[index])
         elif op == 0x10:
             index = r.integer()
             need(index < len(targets) and index != 6, "call target")
@@ -135,7 +137,18 @@ def validate_code(code, params, locals_, result, targets):
         elif op == 0x45:
             pop(BOOL)
             stack.append(BOOL)
-        elif op in (0x46, 0x47, 0x51, 0x52, 0x53, 0x55, 0x57, 0x59):
+        elif op == 0x50:
+            pop(I64)
+            stack.append(BOOL)
+        elif op in (0x71, 0x72):
+            pop(BOOL)
+            pop(BOOL)
+            stack.append(BOOL)
+        elif op in (0x7C, 0x7D, 0x7E, 0x7F, 0x81, 0x83, 0x84, 0x85, 0x88):
+            pop(I64)
+            pop(I64)
+            stack.append(I64)
+        elif op in (0x46, 0x47, 0x51, 0x52, 0x53, 0x55, 0x57, 0x58, 0x59):
             lane = BOOL if op < 0x50 else I64
             pop(lane)
             pop(lane)

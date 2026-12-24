@@ -1,3 +1,41 @@
+## `stdin_text()` and `arg_i64(i)` for command-line programs (#3036, 2026-12-24)
+
+- `stdin_text()` is all of standard input as a `string`, and `arg_i64(i)` an
+  argument as an `Option<i64>`, `None` for a missing argument or one that is
+  no number. Both are provided as source, like `string_lines`: nothing is
+  implied, the file writes `permit` and the caller `uses`.
+- A function that lacks two effects got two `SPX-E102` rows, each naming a
+  `uses` set without the other. Every row now names the whole set to write,
+  and every `permit` help of the file the whole permit line.
+- `read_line`, `input`, `io::stdin`, `stdin_read_text` and similar names are
+  answered with `stdin_text()`; `sys`, `os`, `process` and `console` as
+  objects get a help line that names the functions.
+- No file read reports failure as a value: `file_read_text` is the one file
+  operation of a single file and a missing file ends the run.
+  `docs/TEXT-TOOLKIT-V1.md` says what is missing.
+
+## Help for first command-line programs (#3036, 2026-12-24)
+
+- A single file that permits `fs.write` or `process.environment.read`
+  verifies and no engine runs it. `run` said to use `--native`, `--native`
+  named a Project, and with arguments both said to add `process.args.read`,
+  which was there. Both routes now name the permit and what works today:
+  redirect stdout, or pass the value as an argument.
+- `SPX-T208` between an `i64` and a `usize` (a length, an index, `1usize`)
+  has a help line: `usize_from_i64(n)`, `i64_from_usize(k)`, and `n as usize`
+  where the type of `n` is written.
+- `SPX-T312` and `SPX-P106` for `return` inside an assigned value name the
+  form that is admitted: `let parsed = match … { …, None => { return 2; }, };`
+  then the assignment.
+- `SPX-O101` for a replaced text names the line and column where the text was
+  last passed by value.
+- The rows for `write_file` and `getenv` habits say what a single file can do
+  today.
+- `semaprax help language cli` is rewritten: effects and what each gives, an
+  example that reads a file or standard input, exit statuses, the limits of
+  one run, tests, lints and the Project starters.
+- The skill names `process.stdin.read`.
+
 ## `str`, `string` and `i64` indexes in more places (2026-12-24)
 
 - A `str` is also copied inside a list literal (`[w, "x"]`, `[Sale { item: w }]`),
@@ -16,6 +54,36 @@
 - [What a loop yields](docs/RANGE-FOR-V1.md#what-a-loop-yields) lists the item of
   every `for` form. The refusals of a `string` for a `str`, a `str` for a
   `string` and an `i64` for a `usize` name the form to write (#3032).
+
+## A refusal releases in the order of the plan builder (2026-12-24)
+
+- Without memory, or over an output budget, native C and Wasm release the owners
+  in the order that the plan builder has at that operation. With pushes to two or
+  more vectors and a text between them it could be another order. Each owner was
+  still released once, and no result differed. See
+  [String Operations](docs/STRING-OPS-V1.md#a-host-without-memory).
+- The interpreter ends with `semaprax.allocation.v1` code 1 when it has no memory
+  for a `string` or a map entry. The process ended before.
+
+## Rename of a type in a large Project (2026-12-24)
+
+- The rename counted the bytes of the changed graph twice and built it without
+  the tighter layouts a large Project needs, so it was refused where the Project
+  itself checks (#3034).
+
+## `change preview` on a file with comments (2026-12-24)
+
+- A rename, a new contract, a new declaration or a new body was refused with
+  `SPX-G525` when the file had a comment. It keeps the comments now; only one
+  inside the replaced body goes. A change that would lose another comment is
+  refused and names its line (#3034).
+
+## Project `context` and `impact` follow calls inside one file (2026-12-24)
+
+- Both followed only uses that cross a file. The callers of a function in its
+  own file were missing, and so was each caller in another file that reaches it
+  through them. The impact in a candidate and in a rename follows them too
+  (#3034).
 
 ## Queries and renames in a Project of several files (2026-12-24)
 
@@ -222,6 +290,32 @@
   with `SPX-E102` before; a file in the explicit form parses as it did. No
   other effect is implied.
 - `SPX-T269` is no longer reported beside an `SPX-E102` of the same function.
+## Equality on byte slices is refused (2026-12-24)
+
+- `a == b` on two `Slice<u8>` values verified, but no engine compares them:
+  the interpreter stopped with `SPX-F105` ("ill-typed operands") and the
+  native build failed in C (`SPX-B102`). Both source verifiers now refuse it
+  with `SPX-T207` "equality on byte slices is outside the executable
+  comparison profile" and name `byte_len` and `byte_get`.
+- A program that compares two byte slices with `==` or `!=` is refused now; it
+  could not run before.
+
+## A compared view holds its owner while the other operand runs (2026-12-24)
+
+- `names[0] == others[take(names)]` verified, although the comparison reads
+  the view of `names` after `take` has freed the vector: natively it gave the
+  wrong answer under MallocScribble and faulted under Guard Malloc. The same
+  held for `string_as_str(row.name) == others[take(row)]`, and a right operand
+  that grew the vector (`names.push(…)` inside the index) stopped the
+  interpreter with `SPX-F105`. A view that is the left operand of a comparison
+  now holds its owner until the comparison is done, in both source verifiers:
+  a right operand that moves or replaces the owner is `SPX-T265`, as it
+  already was for a view argument of a call. The three HIR validator copies
+  refuse the move as well.
+- Such a comparison is refused now, also for a view of a text (`s ==
+  others[at(s)]`), which ran correctly because a text argument is a copy; bind
+  the right operand first.
+
 ## An operand that a later operand takes keeps its own copy: pinned (2026-12-24)
 
 - Issue 3033 read `text == show(text)`, `string_compare(text, show(text))`

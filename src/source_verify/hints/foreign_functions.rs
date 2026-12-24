@@ -14,20 +14,27 @@ const READ_FILE: &str = "write `file_read_text(path)` with a `str` path, as in \
                          `file_read_text(str\"notes.txt\")` or \
                          `file_read_text(string_as_str(name))`; it returns the whole file as a \
                          `string` and needs `fs.read` in `permit` and `uses`";
-const WRITE_FILE: &str = "write `file_write_atomic(path, byte_len(path), data, byte_len(data))` \
-                          over two byte views, such as `let path = str_as_bytes(name);` of a \
-                          `str` name; `file_write_new` refuses an existing file. Both need \
-                          `fs.write` and a Project whose profile admits it";
-const ENVIRONMENT: &str = "write `env_get_or(\"NAME\", \"fallback\")`, a `string`, with \
-                           `process.environment.read` in `permit` and `uses`; `semaprax test` \
-                           answers it from `@given_env(\"NAME\", \"value\")`. A Project of the \
-                           `environment-io.v1` profile finds the entry with `index_of` of \
-                           `std.env` and reads `env_value_utf8(index)`";
-const ARGUMENTS: &str = "write `arg_utf8(0usize)`, a `str`, for an index below `args_len()`; both \
-                         need `process.args.read` in `permit` and `uses`";
-const STDIN: &str = "write `let input = stdin_read();`, the whole standard input as `Bytes`, with \
-                     `process.stdin.read` in `permit` and `uses`; `string_from_utf8(\
-                     bytes_as_slice(input))` is its text";
+const WRITE_FILE: &str = "a single file cannot write a file with `semaprax run`: print the \
+                          text and let the shell keep it, `semaprax run <file> > out.txt`. A \
+                          Project whose profile admits `fs.write` writes two byte views with \
+                          `file_write_atomic(path, byte_len(path), data, byte_len(data))`, each \
+                          from a named text: `let view = string_as_str(name); let path = \
+                          str_as_bytes(view);`; `file_write_new` refuses an existing file";
+const ENVIRONMENT: &str = "`semaprax run` does not read the environment for a single file: pass \
+                           the value as an argument, `semaprax run <file> -- \"$NAME\"`, read \
+                           with `arg_utf8(0usize)` under `process.args.read`. \
+                           `env_get_or(\"NAME\", \"fallback\")`, a `string` under \
+                           `process.environment.read`, is answered by `semaprax test` from \
+                           `@given_env(\"NAME\", \"value\")`, and a Project of the \
+                           `environment-io.v1` profile reads `env_value_utf8(index)` after \
+                           `index_of` of `std.env`";
+const ARGUMENTS: &str = "write `arg_utf8(0usize)`, a `str`, for an index below `args_len()`, \
+                         or `arg_i64(0usize)`, an `Option<i64>` that is `None` for a missing \
+                         argument or one that is no number; all need `process.args.read` in \
+                         `permit` and `uses`";
+const STDIN: &str = "write `let text: string = stdin_text();`, the whole standard input as \
+                     text, with `process.stdin.read` in `permit` and `uses`; \
+                     `string_lines(text)` are its lines, and `stdin_read()` gives the bytes";
 const CLOCK: &str = "write `clock_read()`, the milliseconds since 1970 as an `i64`, with \
                      `clock.read` in `permit` and `uses`";
 const MEAN: &str = "write `v.mean()` on a named `Vec<f64>`, which is `vec_mean_f64(v)`; fill one \
@@ -103,7 +110,7 @@ const TABLE: &[(&[&str], &str)] = &[
     ),
     (
         &[
-            "args", "argv", "get_args", "env_args", "args_get", "arg_get",
+            "args", "argv", "get_args", "env_args", "args_get", "arg_get", "arg_int", "arg",
         ],
         ARGUMENTS,
     ),
@@ -115,6 +122,15 @@ const TABLE: &[(&[&str], &str)] = &[
             "input",
             "read_stdin",
             "stdin_read_line",
+            // `io::stdin()`, `sys.stdin.read()` and their relatives.
+            "stdin",
+            "io_stdin",
+            "stdin_read_text",
+            "stdin_read_to_string",
+            "stdin_read_all",
+            "stdin_lines",
+            "read_all",
+            "read_input",
         ],
         STDIN,
     ),
@@ -606,5 +622,6 @@ mod tests {
         assert!(path_help("env", "var").contains(function("env_var").unwrap()));
         assert!(path_help("fs", "read_to_string").contains("file_read_text"));
         assert!(!path_help("shape", "area").contains("Here"));
+        assert!(path_help("io", "stdin").contains("`stdin_text()`"));
     }
 }

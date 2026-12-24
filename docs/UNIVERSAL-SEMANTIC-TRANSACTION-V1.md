@@ -57,30 +57,18 @@ the immutable base. A mismatched base composite revision or old name is rejected
 Project Candidate's `rename_declaration` implementation performs the actual
 typed rewrite, caller migration, canonical-source rebuild, ownership and
 cleanup replay, and native/Wasm admission. V1 additionally requires every base
-and candidate source **that the operation rewrites** to be comment-free
-canonical source. This restriction prevents the reused formatter from silently removing comments
-or normalizing unrelated trivia. This first slice rejects any *rewritten*
-source that contains comments or is noncanonical.
+and candidate source **that the operation rewrites** to be canonical, as
+`semaprax fmt` writes it, with its comments. A rewritten source keeps every
+comment, and the kernel checks that: an operation that would lose one is refused
+with `SPX-G525`, which names the line. The one exception is a comment inside the
+block that `replace_block` replaces, because the caller stated that block with
+its comments.
 
 Sources the operation does not rewrite carry no such requirement (issue
-#274). `ProjectCandidate::apply`'s candidate-materialization step preserves
-an untouched program's **exact base bytes** rather than re-deriving them
-through the canonical formatter, so nothing in those sources can be lost and
-nothing about them needs proving. The requirement is enforced differentially,
-after the candidate exists: a candidate source byte-identical to its base is
-exempt; every source the candidate rewrote or dropped must have been
-comment-free canonical on both sides.
-
-Until issue #274 this requirement spanned the complete revision
-`ProjectCandidate::apply` rebuilds from -- every compiler-bundled dependency
-source the manifest reaches as well as the project's own modules -- because
-`materialize` re-derived every program unconditionally. That made the
-precondition unsatisfiable by construction for any project depending on a
-commented bundled package (`std.auth` carries 253 comment lines, `std.jobs`
-34), since bundled dependency source is compiler-immutable and no project can
-edit it. Preserving untouched bytes re-establishes the same guarantee
-structurally, and the refusal is now caller-actionable: it names a source the
-caller's own operation rewrites.
+#274). The requirement is enforced differentially, after the candidate exists:
+a candidate source byte-identical to its base is exempt. So a Project may depend
+on a bundled package whose source has comments (`std.auth`, `std.jobs`), which
+no Project can edit.
 
 ## ReplaceBlock
 
@@ -104,9 +92,8 @@ it does not accept caller-provided byte offsets or raw replacement source.
 An old-block mismatch is stale (`SPX-G527`). A malformed replacement,
 ambiguous/missing target, generic target, or `main` target is invalid
 (`SPX-G525`). Candidate expression, type, and ownership diagnostics retain
-their existing meanings when the typed replacement itself is invalid. Like
-the rename operation, this slice retains the comment-free canonical base
-requirement.
+their existing meanings when the typed replacement itself is invalid. The rule
+for canonical source and comments is the one of the rename operation.
 
 ## AddContract
 
@@ -230,7 +217,7 @@ or authority.
 This badge is one real four-variant operation algebra, not a general or
 multi-operation planner, general semantic completeness claim, behavioral
 proof, persistent service, managed-workspace commit route,
-source-with-comments rewrite, nested-expression replacement surface, contract
+nested-expression replacement surface, contract
 removal/replacement, or
 authority grant. Those remain future work. Universal Semantic Transaction
 Composition v1 continues to admit `RenameDisplayName` only and rejects

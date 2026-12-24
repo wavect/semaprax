@@ -119,6 +119,21 @@ fn diagnostic_edits_follow_effects_and_hold_back_permits() {
         "{found:?}"
     );
 
+    // A `uses` written by hand is not widened by the parser, so the edit is the
+    // way to declare the effect. The caller of the repaired function needs it
+    // too, and one edit reaches both, without a review.
+    let both = "permit { clock.read, demo.other }\n\n";
+    let narrow = "\n    uses { demo.other }\n";
+    let wide = "\n    uses { demo.other, clock.read }\n";
+    let before = clock(both, narrow, narrow);
+    let after = clock(both, wide, wide);
+    let found = rows(&root, &before);
+    assert_eq!(found[0]["code"], "SPX-E102");
+    assert_eq!(found[0]["fix"]["review"], Value::Null);
+    assert_eq!(rebuild(&before, &found[0]["fix"]), after);
+    assert!(fix(&root, &[&digest(&before)]).status.success());
+    assert_eq!(fs::read_to_string(root.join("app.spx")).unwrap(), after);
+
     // An existing set is extended in place.
     let other = "permit { clock.read, demo.other }\n\n";
     let before = clock(other, "\n    uses { demo.other }\n", USES);
@@ -153,7 +168,13 @@ fn diagnostic_edits_follow_effects_and_hold_back_permits() {
     // The first row is `clock`, which declares the effect itself.
     assert_eq!(found[1]["code"], "SPX-E102");
     assert_eq!(found[1]["fix"]["review"], "permit");
+    // Without a permit the parser writes no `uses`: the edit inserts the line
+    // in `tick` and in its caller.
     assert_eq!(rebuild(&before, &found[1]["fix"]), after);
+    assert!(fix(&root, &[&digest(&before), "--accept", "permit"])
+        .status
+        .success());
+    assert_eq!(fs::read_to_string(root.join("app.spx")).unwrap(), after);
 }
 
 #[test]

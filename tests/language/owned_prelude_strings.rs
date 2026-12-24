@@ -161,6 +161,31 @@ fn nested_guarded_arms() -> i64
     string_len(guarded(8)) * 100 + string_len(guarded(10)) * 10 + string_len(guarded(2))
 }
 
+@id("text.size")
+fn size(text: string) -> i64
+{
+    string_len(text)
+}
+
+@id("text.bound")
+fn bound(value: i64) -> string
+{
+    let text = match parse_positive(value) { Ok(number) => "fine", Err(message) => message, };
+    text
+}
+
+@id("text.passed")
+fn passed(value: i64) -> i64
+{
+    size(match parse_positive(value) { Ok(number) => string_from_i64(number * 100), Err(message) => message, })
+}
+
+@id("case.match-consumers")
+fn match_consumers() -> i64
+{
+    string_len(bound(3)) + string_len(bound(-3)) * 10 + passed(7) * 100 + passed(-12) * 1000
+}
+
 @id("case.nested-fail")
 fn fail_in_nested_arm() -> i64
 {
@@ -298,6 +323,8 @@ const CASES: &[(&str, &str)] = &[
     ("case.nested", "ok|41514340"),
     ("case.nested-guard", "ok|431"),
     ("case.nested-fail", "semaprax.arithmetic.v1|4"),
+    // An owning `match` hands its `string` to a binding and to a call argument.
+    ("case.match-consumers", "ok|7364"),
     ("app.main", "ok|226660"),
 ];
 
@@ -517,6 +544,7 @@ fn default_web_package_settles_every_prelude_string() {
         ("fail_in_postcondition()", "semaprax.contract.v1|2"),
         ("fail_in_nested_arm()", "semaprax.arithmetic.v1|4"),
         ("nested_arms() + nested_guarded_arms()", "ok|41514771"),
+        ("match_consumers()", "ok|7364"),
         ("bind() + borrow_then_move() + drop_unused() + move_out() + convert() + propagate() + propagate_changed()", "ok|226660"),
     ] {
         let (head, _) = SOURCE.split_once("@id(\"app.main\")").unwrap();

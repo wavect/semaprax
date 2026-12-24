@@ -144,8 +144,9 @@ three runs, load average above 40):
 | `word_counters` | 3,193 | 108 |
 | `map100000` | 300 | 21 |
 
-The memory of a module with text or maps starts at 320 KiB, or 576 KiB if it also
-reads single bytes, and grows on demand up to 17 MiB. For a program that joins and prints
+The memory of a module with text or maps starts at 384 KiB, or 640 KiB if it also
+reads single bytes, and grows on demand. Its tables count for 1 MiB more if vectors
+hold texts. A page that nothing reached takes no real memory. For a program that joins and prints
 "hello world" (medians of 300 starts, compile and run included, load above 40):
 
 | Hello-world package | Memory | Module | Start and run |
@@ -171,9 +172,46 @@ and 40; `sorts` sorts 4,000 numbers and reads them back, 60 times:
 | `sorts` | 329 | 233 | 241,080 | 60 |
 
 A vector takes 8 bytes for each element it has room for, plus 16, rounded up to a
-power of two: 128 KiB for the longest, 8,192 elements. The memory holds about 130 of
-those. The host keeps any more, and each access to them is a host call. The
-functions add about 0.8 to 1.1 KiB to a module.
+power of two: 128 KiB for the longest, 8,192 elements, of which only the pages that
+hold elements take real memory. The functions add about 0.8 to 1.1 KiB to a module.
+
+The memory may grow to 530 MiB, which is room for 4,096 of the longest vectors: 16 for
+each of the 256 calls that can be active. The host keeps any more. The first limit was
+17 MiB, or about 130 long vectors, and past it every access was a host call. A recursion
+250 calls deep, with 300 elements in each vector of room 8,192; CPU ms after the first
+of four runs, and resident memory of the process after the last:
+
+| Vectors in each call | Windows at `0ce4c4ad6` | Now, by hand | Windows, MB | Now, MB |
+| ---: | ---: | ---: | ---: | ---: |
+| 4 | 145 to 152 | 7 to 9 | 170 | 88 |
+| 5 | 165 to 232 | 9 | 229 | 98 |
+| 8 | 279 to 312 | 5 to 12 | 250 | 128 |
+
+With 16 in each call the shadow stack of the module ends first, before and after.
+
+#### Vectors of texts in module memory
+
+Vectors of `string`, and of records with one or two texts and scalars, live there too:
+making, pushing, reading a field, replacing, copying out, reserving, clearing and
+dropping are module functions. Sorting is one host call, and a consuming loop
+(`for own`) is one for each element. Vectors of vectors stay with the host. A module
+with such vectors has a table for all 65,536 texts that the host admits, in place of
+2,048. Printing packages have the same memory as others and never had a fixed one.
+
+Host-only package, package as compiled at `efbdfef35`, and the same with these functions
+added by hand; one Node process for each line, least CPU time of 9 to 15 runs, load
+average between 11 and 17:
+
+| Program | Host, CPU ms | Compiled, CPU ms | By hand, CPU ms | Host calls at the end |
+| --- | ---: | ---: | ---: | ---: |
+| Word count, 1,801 words, returns a number | 6.3 | 2.7 | 0.2 | 0 |
+| Word count that prints 12 lines | 6.2 | 2.5 | 0.3 | 12, one for each line |
+| Two lists of 8,000 numbers as text | 54.6 | 130.0 | 2.9 | 0 |
+| 120 records with two texts, each changed | 1.3 | 0.9 | 0.1 | 0 |
+| Sort and consume lists and records | 2.6 | 1.3 | 0.8 | 205 |
+
+The third line was slower as compiled than with the host alone: the texts filled the
+table of 2,048, and each new text looked through all of it.
 
 #### The whole set from a compiled package
 
@@ -204,7 +242,11 @@ there show the noise of so short a run.
 A word count with `text.split(" ")` over 1,801 words gained nothing from texts and maps
 alone: the text of a `str` came from the host, and every part, key and map followed it
 there. With that function in the module too it takes 3.0 ms in place of 8.0, and its
-7,208 host calls are for the vector of texts, which the host still owns.
+7,208 host calls are for the vector of texts, which the section above moved as well.
+
+The same set with vectors as compiled at `efbdfef35`, on a busier machine, gave the
+same values, no host call, and times that agree: `insertion_sort` 13 ms against 678 at
+the host, `vector_sum` 412 against 391, `text_append` 14 against 690.
 
 ## Recorded competitor times
 

@@ -213,23 +213,35 @@ promote the broader cross-backend or standard-library completion rows.
 ## A host without memory
 
 A native program ends with `semaprax.allocation.v1` code 1 when the host has no
-memory for a `string` (#2993). Before, the process aborted. The status is
-reported like any other, so an executable without `permit` exits with 73, and
-every live owner is released first.
+memory for a `string`, a `Bytes`, a map or a set (#2993). Before, the process
+aborted. The status is reported like any other, so an executable without
+`permit` exits with 73, and every live owner is released first.
 
-- It is a **host status**. It says nothing about the program, so engines need
-  not agree on it, and the interpreter and Wasm do not report it.
+- It is a **host status**. It says nothing about the program.
+- The **default Web package** gives the same status when the JavaScript engine
+  has no memory for the storage of a value. The call then ends where it stood
+  and releases nothing, so discard the instance. Memory that the module cannot
+  grow is no failure: the loader holds the value instead.
+- The **interpreter** does not report it. Its values live in Rust containers,
+  whose allocator ends the process.
 - It covers literals, copies of a `string`, `string_concat`, `+=`,
   `string_from_char`, `string_from_i64`, `string_from_usize`, `string_from_str`,
   `string_from_utf8`, `string_trim`, `string_slice` and `file_read_text`.
-- `string_format` keeps its own `semaprax.string-format.v1` code 1.
-- Copies that a map or set makes, and the storage of `Bytes`, maps and lists,
-  still abort. So do the library providers and the stdin-stream commands.
+- It covers `bytes_copy`, `bytes_zeroed` and `bytes_zeroed_bounded`, and the
+  storage of maps and sets with every copy that they make. An operation of a
+  map leaves the map as it was.
+- Operations with an own status for missing memory keep it: `string_format`
+  (`semaprax.string-format.v1` code 1), vectors (`semaprax.vec.v1` code 3),
+  `Box` (`semaprax.box.v1` code 1), lists, and host input such as files.
+- `str_contains` needs memory only to be fast, and compares without it.
+- The library providers, the stdin-stream commands and the older command
+  profiles of a project still abort. Their runtimes are fixed.
 
-The points of one function share one exit, `spx_text_memory`, which releases
-each owner whose live flag is set. No cleanup plan names it. A refused
-`bytes_copy` or single write leaves through the same releases.
-`tests/useful_data/text_memory.rs` fails each allocation of a run once.
+An operation that can also fail in the language, such as `map_add` or
+`bytes_zeroed_bounded`, takes its own planned exit. The other points of one
+function share one exit, `spx_text_memory`, which releases each owner whose live
+flag is set. No cleanup plan names it. A refused `bytes_copy` or single write
+leaves through the same releases. `tests/useful_data/text_memory.rs` fails each allocation of a run once.
 
 The plan has no exit for these points, so it states no order for them. Native C
 and Wasm share one that is derived from the plan, in

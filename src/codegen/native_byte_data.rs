@@ -11,15 +11,45 @@ pub(super) fn emit_runtime(output: &mut impl super::COutput) {
     output.push_str(BYTE_DATA_DROP_C);
 }
 
-/// Emit the runtime of a program that views the bytes of an owned text, which
+/// Emit the runtime of a program with owned `Bytes`.
+///
+/// `text_views`: the program views the bytes of an owned text, which
 /// may be longer than any owned `Bytes`. Reads check only the shape of a view,
 /// so an operation with its own limit, such as a write, decides about the
 /// length. Copies into `Bytes` and foreign roots keep their bounds.
-pub(super) fn emit_text_view_runtime(output: &mut impl super::COutput) {
-    output.push_str(&long_views(BYTE_DATA_PREFIX_C, SHAPE));
-    output.push_str(BYTE_DATA_ALLOCATORS_C);
-    output.push_str(&long_views(BYTE_DATA_OPERATIONS_C, SHAPE));
+///
+/// `reporting`: the profile reports missing memory. The allocators then give a
+/// value with a length and no storage, which no other operation accepts.
+pub(super) fn emit_owned(output: &mut impl super::COutput, text_views: bool, reporting: bool) {
+    let views = |runtime: &str| match text_views {
+        true => long_views(runtime, SHAPE),
+        false => runtime.to_owned(),
+    };
+    output.push_str(&views(BYTE_DATA_PREFIX_C));
+    if reporting {
+        output.push_str(&reporting_allocators());
+    } else {
+        output.push_str(BYTE_DATA_ALLOCATORS_C);
+    }
+    output.push_str(&views(BYTE_DATA_OPERATIONS_C));
     output.push_str(BYTE_DATA_DROP_C);
+}
+
+fn reporting_allocators() -> String {
+    [
+        ("owned byte allocation failed", "value.len"),
+        ("owned byte buffer allocation failed", "count"),
+    ]
+    .iter()
+    .fold(
+        BYTE_DATA_ALLOCATORS_C.to_owned(),
+        |text, (message, length)| {
+            text.replace(
+                &format!("spx_runtime_invariant_failure(\"{message}\");"),
+                &format!("return (spx_bytes_v1){{ .ptr = NULL, .len = {length} }};"),
+            )
+        },
+    )
 }
 
 pub(super) fn emit_text_view_additive_operations(output: &mut impl super::COutput) {
@@ -483,6 +513,18 @@ mod tests {
         assert_ne!(digest(&reordered), FROZEN);
         let omitted = [BYTE_DATA_PREFIX_C, BYTE_DATA_ALLOCATORS_C, BYTE_DATA_DROP_C].concat();
         assert_ne!(digest(&omitted), FROZEN);
+    }
+
+    #[test]
+    fn reporting_allocators_have_no_fatal_allocation() {
+        let reporting = reporting_allocators();
+        assert!(!reporting.contains("allocation failed"));
+        assert_eq!(reporting.matches("== NULL").count(), 2);
+        assert_eq!(
+            reporting.matches(".ptr = NULL, .len = value.len }").count(),
+            1
+        );
+        assert_eq!(reporting.matches(".ptr = NULL, .len = count }").count(), 1);
     }
 
     #[test]

@@ -176,6 +176,7 @@ differ from an exactly rounded power in the last digits. `f64_pow` is closer.
 
 They never fail. They use only operations that IEEE-754 rounds exactly, so every
 non-NaN result has the same bits on the interpreter, native C11 and Core Wasm.
+[Same bits](#same-bits) names the limit of that promise for native code.
 
 - **Error bound:** less than one unit in the last place, subnormal results
   included. The largest error found against 60-digit references on 100,000
@@ -188,6 +189,65 @@ non-NaN result has the same bits on the interpreter, native C11 and Core Wasm.
   and 1,000 for `f64_pow`.
 - The source also brings `f64_exp_sum`, `f64_product_error` and `f64_sum_error`,
   which are not meant to be called by name.
+
+### Statistics of a vector
+
+| Function | Method | Result |
+| --- | --- | --- |
+| `vec_mean_f64(v)` | `v.mean()` | The arithmetic mean |
+| `vec_median_f64(v)` | `v.median()` | The middle element in order, or halfway between the two middle ones; the same as `vec_quantile_f64(v, 0.5)` |
+| `vec_quantile_f64(v, share)` | `v.quantile(share)` | The value below which `share` of the elements lie; `0.0` is the smallest element and `1.0` the largest |
+| `vec_variance_f64(v)` | `v.variance()` | The variance of a sample: the squared distances from the mean, divided by `n - 1` |
+| `vec_stddev_f64(v)` | `v.stddev()` | Its square root |
+| `vec_min_f64(v)`, `vec_max_f64(v)`, `vec_min_i64(v)`, `vec_max_i64(v)` | `v.min()`, `v.max()` | The smallest and the largest element |
+
+All of them borrow the vector and leave its order alone. For the variance of a
+whole population, multiply by `(n - 1) / n`.
+
+- **Refused by contract** (`semaprax.contract.v1` code 1): an empty vector, fewer
+  than two elements for the variance and the standard deviation, and a `share`
+  below 0, above 1 or NaN.
+- **NaN:** one NaN among the elements makes every result NaN.
+- **Order of the sum:** from the first element to the last, with compensated
+  summation: what each `+` loses is added up beside the sum and joined at the end.
+  A plain sum loses more the longer the vector is. For 8,000 numbers from 0 to 100
+  its mean was up to 39 units in the last place off, and this one is the nearest
+  `f64`. The sum of ten times `0.1` is `1.0` here. `vec_sum_f64` stays a plain sum,
+  so `v.sum() / n` may differ from `v.mean()` in the last bits.
+- **Interpolation:** the place is `share * (n - 1)` in the sorted elements, counted
+  from 0 and rounded once. A whole place is that element. Otherwise, with `w` the
+  fraction of the place, the result is `low * (1.0 - w) + high * w` of the two
+  neighbours, never outside them. This is the default rule of NumPy and R (type 7);
+  the last bits may differ from theirs.
+- **Infinity:** a sum or a sum of squares beyond `f64` gives infinity, also when
+  the exact mean would fit. The median and the quantiles do not overflow. An
+  infinite element makes the variance NaN, and so do two infinities of different
+  sign the mean and a place between them.
+
+| Result | Error bound in units in the last place | Largest found |
+| --- | --- | --- |
+| mean | about 0.5; if the elements nearly cancel, up to `n² / 2^106` of their average size more | 0.5 |
+| median | 0.5 (normal range) | 0.5 |
+| quantile | 3 of the larger neighbour, for the place as rounded | 1.4 |
+| variance | 6 | 3.0 |
+| standard deviation | 4 | 1.8 |
+
+The bounds hold where no square is subnormal, so for distances above about
+`1e-145`. The largest errors are against exact rational arithmetic on 28,000
+random vectors of 2 to 300 elements in seven families, wide, narrow and
+cancelling ones among them. Equal elements give exactly that element as mean and
+a variance of zero.
+
+**Cost on the interpreter:** about 37 steps for each element for the mean, 29 for
+the median, a quantile, the minimum and the maximum, and 79 for the variance.
+
+### Same bits
+
+Native code gives the bits of the other engines when the compiler builds it: it
+calls `clang -std=c11` and writes one operation in each C statement, which keeps a
+product and a sum from being joined into one step. Compiling the emitted C
+yourself with other flags or another compiler, such as `-ffast-math` or
+`-ffp-contract=fast`, may change the last bits.
 
 ## Shared rules
 

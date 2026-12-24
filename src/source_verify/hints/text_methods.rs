@@ -111,9 +111,12 @@ pub(super) fn vector_help(element: &str, method: &str) -> String {
         ),
         _ => match super::method_table::method(Receiver::Vector, method, element) {
             Some(form) => format!("vectors have no method `{method}`; {form}"),
-            None => "vectors have no such method; call a compiler-owned `vec_*` function with \
-                     the vector as its argument"
-                .to_owned(),
+            None => match super::foreign_functions::statistic(method) {
+                Some(form) => format!("this vector has no method `{method}`; {form}"),
+                None => "vectors have no such method; call a compiler-owned `vec_*` function \
+                         with the vector as its argument"
+                    .to_owned(),
+            },
         },
     }
 }

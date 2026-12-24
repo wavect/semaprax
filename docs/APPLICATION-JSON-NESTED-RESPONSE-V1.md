@@ -138,14 +138,14 @@ contains one regression definition. It derives and authenticates the request and
 response sources, then sweeps each allocation attempt in the successful composed
 path, using an independent declaration-order Unicode/NUL output oracle. Each
 returned allocation refusal must retain its selected status, `semaprax.vec.v1`
-code 3 or `semaprax.allocation.v1` code 1 for a String, leave the caller's result unpublished, settle all tracked pointers exactly once,
+code 3 or `semaprax.allocation.v1` code 1 for a String or Bytes, leave the caller's result unpublished, settle all tracked pointers exactly once,
 and permit a later successful call with the same invocation context. Disarming
 one-shot fault injection does not reset that context's status arena or budgets.
 
-The native sweep also observes the abort of the output Bytes reservation. It checks the exact diagnostic and the shared unpublished
-result slot after each child process exits. Only the returned failures
-provide a live context in which the observer can check every allocation and
-release and execute another call. The sweep passed locally on macOS
+The output Bytes reservation once aborted; it now returns like the others
+(#2993), so the name of the selector is historical. The parent checks that every
+child process exits without a diagnostic and leaves the shared result slot
+unpublished. The sweep passed locally on macOS
 before String refusals returned a status. Zero live owners after an output
 Bytes allocation failure remains an open
 requirement of #724.

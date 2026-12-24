@@ -78,6 +78,35 @@ pub(crate) fn admitted(index: &DeclarationIndex, ty: &ResolvedType) -> bool {
     fields(index, ty).is_some()
 }
 
+/// A record without type arguments that has at least one field and whose
+/// every field is a Copy scalar. It reads the declared fields only, never a
+/// computed type fact, so the walks that compute those facts may ask it.
+#[allow(dead_code)] // Issue #3018: joined by the fact walks, layouts and checks in later steps.
+pub(crate) fn flat_copy_record(index: &DeclarationIndex, ty: &ResolvedType) -> bool {
+    matches!(ty, ResolvedType::Nominal { declaration, arguments }
+        if arguments.is_empty()
+            && index.declaration(declaration).map(|item| item.kind)
+                == Some(DeclarationKind::Record))
+        && reassignable(index, ty)
+}
+
+/// Whether `Option` or `Result` may carry `argument`: what
+/// `hir::variant_argument` admits, or a [`flat_copy_record`]. Such an instance
+/// stays a plain Copy tagged union with no cleanup-plan leaf. A declared
+/// generic variant keeps `i64` and `bool`.
+#[allow(dead_code)] // Issue #3018: see `flat_copy_record`.
+pub(crate) fn outcome_argument(
+    index: &DeclarationIndex,
+    declaration: &super::DeclarationId,
+    argument: &ResolvedType,
+) -> bool {
+    crate::hir::variant_argument(declaration, argument)
+        || (matches!(
+            declaration.as_str(),
+            crate::prelude::OPTION_ID | crate::prelude::RESULT_ID
+        ) && flat_copy_record(index, argument))
+}
+
 pub(crate) const REASSIGNMENT_REFUSAL: &str = "whole-value assignment supports only Copy scalars, and Copy records, classes or variants whose every field is a Copy scalar";
 
 /// Copy Aggregate Reassignment (`docs/EXPLICIT-MUTATION-V1.md`): a record with

@@ -29,8 +29,10 @@ parser to compiler-owned functions. Canonical text prints the function.
 | `c.is_digit()`, `c.is_alpha()`, `c.is_alnum()`, `c.is_whitespace()`, `c.is_upper()`, `c.is_lower()` on a `char` literal, a name declared `char` or the item of `for c in text` | `char_is_digit(c)` and its five siblings, likewise; `is_ascii_digit`, `isdigit`, `is_alphabetic`, `isalpha`, `isspace` and their kin mean the same |
 | `v.len()` | `vec_len<T>(v)`, a `usize` |
 | `v.is_empty()` | `vec_len<T>(v) == 0usize` |
-| `v.push(x);` | `v = vec_push<T>(v, x);` |
+| `v.push(x);` | `v = vec_push<T>(v, x);`, after a reserve when `v` is full (see "Push grows") |
 | `m.len()` | `map_len<K, V>(m)`, a `usize` |
+| `m.get(k)`, `m.get_or(k, d)`, `m.contains_key(k)`, `m.is_empty()`, `m.insert(k, x);`, `m.remove(k);` | see [Map Syntax](MAP-SYNTAX-V1.md) |
+| `v.iter()`, `v.enumerate()`, `v.rev()`, `m.keys()`, `m.values()`, `m.items()` in a `for` header | see [Range For](RANGE-FOR-V1.md) |
 | `n.abs()`, `n.min(k)`, `n.max(k)`, `n.clamp(a, b)`, `n.pow(k)` | `i64_abs(n)` and so on |
 | `x.abs()`, `x.min(y)`, `x.max(y)`, `x.clamp(a, b)`, `x.powi(k)`, `x.sqrt()`, `x.floor()`, `x.ceil()`, `x.trunc()` | `f64_abs(x)` and so on |
 
@@ -89,9 +91,70 @@ admits the vector methods.
 
 `v.push(x);` is a statement and needs `let mut v`. It has the rules of
 `vec_push`: it consumes `v` before it evaluates `x`, so bind a read of `v`
-first, and a full vector fails with `semaprax.vec.v1` code 1 instead of growing.
-It may run on one path only, as in `if hot { v.push(x); }`, inside or outside a
-[loop](VEC-LOOP-RENEWAL-V1.md#updates-on-one-path-outside-loops).
+first. It may run on one path only, as in `if hot { v.push(x); }`, inside or
+outside a [loop](VEC-LOOP-RENEWAL-V1.md#updates-on-one-path-outside-loops).
+
+## Push grows
+
+A list literal has room for its elements only, and `vec_with_capacity<T>(n)`
+for `n`. The function `vec_push` fails with `semaprax.vec.v1` code 1 when the
+room is used up. The statement `v.push(x);` reserves room first when the vector
+is full, so this prints the same on the interpreter, native C11 and the web
+package:
+
+```text
+let mut squares: Vec<i64> = [];
+for i in 0..100 {
+    squares.push(i * i);
+}
+```
+
+The statement means, with three names that the file does not use:
+
+```text
+let done = {
+    let full = if vec_len<T>(v) == vec_capacity<T>(v) {
+        let n = vec_len<T>(v);
+        v = vec_reserve_exact<T>(v, if n < 4096usize { n + 1usize } else { 8192usize - n });
+        0
+    } else {
+        0
+    };
+    v = vec_push<T>(v, x);
+    0
+};
+```
+
+A full vector of `n` elements gets room for `2n + 1`, so any number of pushes
+copies each element fewer than two times on average. A vector holds at most
+8192 elements: from 4096 on the reserve asks for the limit itself, and the push
+after the 8192nd element fails with `semaprax.vec.v1` code 1. `fmt` prints the
+statement in this explicit form.
+
+| Element of `v` | Reserve |
+| --- | --- |
+| a Copy scalar (`i64`, `i32`, `u8`, `usize`, `f64`, `f32`, `bool`, `char`) | `vec_reserve_exact<T>` |
+| a record of this file whose fields are Copy scalars | `vec_reserve_exact<T>` |
+| `string`, or a record of this file whose fields are Copy scalars and `string` | `vec_reserve_owned<T>` |
+| anything else (`Vec<…>`, `Bytes`, a record declared in another file) | none: the statement is `v = vec_push<T>(v, x);` |
+
+`v` grows only where the nearest `let` of the name is a `let mut`; any other
+push is the plain assignment and is refused once (`SPX-U101`). A push in a
+function that took the vector with `own` grows the same way:
+`let mut out = v; out.push(x); out`. A vector field of a record cannot be
+changed in place: build the vector in a `let mut` name and construct the record
+from it.
+
+### A push that is certain to fail
+
+`check` refuses with `SPX-T281` a function in which a name is bound once, by
+`let mut` to a list literal, and assigned only by `name = vec_push<T>(name, x);`.
+Nothing gives that vector room, so the first push that runs fails. This is the
+function form on any element, and `v.push(x);` on an element without a reserve.
+The help names `v.push(x);` for a Copy scalar or `string` element and
+otherwise the declaration `let mut v: Vec<T> = vec_with_capacity<T>(64usize);`,
+which is right for a record of this file and of another one. A name that is also
+reserved, cleared, replaced or bound a second time is not refused.
 
 ## Names that stay refused
 
@@ -106,6 +169,7 @@ function.
 | `s.trim()` | other languages also remove Unicode spaces | `string_trim(s)`, ASCII whitespace only |
 | `v.get(i)` | an `Option` in Rust, a failure in Java | `v[i]`, which fails outside the vector |
 | `v.reverse();` as a statement | only a compiler-owned function gives a vector back to its name | `let turned = v.reverse();` |
+| `m.insert(k, x)` or `m.remove(k)` as a value | the old value, or nothing, by language | the statement, after `m[k]` or `m.get(k)` |
 | `v.sort()` as a value | a new list or nothing, by language | the statement `v.sort();` |
 | `v.push(x)` as a value | its result differs between languages | the statement `v.push(x);` |
 

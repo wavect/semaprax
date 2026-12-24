@@ -283,7 +283,12 @@ pub(super) fn build_source(options: &cli::build::BuildOptions, input: &Path) -> 
                 };
                 build(&program, output).map_err(|error| report(&[error], options.json))?;
             } else {
-                wasm::build_web_with_scalar_exports(&program, output, &options.exports)
+                let build = if options.certify {
+                    wasm::build_web_with_scalar_exports_through_host
+                } else {
+                    wasm::build_web_with_scalar_exports
+                };
+                build(&program, output, &options.exports)
                     .map_err(|error| report(&[error], options.json))?;
             }
             if options.certify {

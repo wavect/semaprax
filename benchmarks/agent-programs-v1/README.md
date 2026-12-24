@@ -145,7 +145,7 @@ three runs, load average above 40):
 | `map100000` | 300 | 21 |
 
 The memory of a module with text or maps starts at 320 KiB, or 576 KiB if it also
-reads elements, and grows on demand up to 17 MiB. For a program that joins and prints
+reads single bytes, and grows on demand up to 17 MiB. For a program that joins and prints
 "hello world" (medians of 300 starts, compile and run included, load above 40):
 
 | Hello-world package | Memory | Module | Start and run |
@@ -156,6 +156,55 @@ reads elements, and grows on demand up to 17 MiB. For a program that joins and p
 
 `text_append` grows to 133 pages and `line_parse` to 69, which took up to 5 ms of
 the run in one comparison. `string_building` never grows.
+
+#### Vectors in module memory
+
+Vectors of scalars, and of records of scalars, live there too. The windows for
+their elements are gone: the module reads the vector itself. The host still sorts,
+and gives the vector back. Same method, least of seven runs, load average between 28
+and 40; `sorts` sorts 4,000 numbers and reads them back, 60 times:
+
+| Program | Before, CPU ms | Now, CPU ms | Host calls before | Now |
+| --- | ---: | ---: | ---: | ---: |
+| `insertion_sort` | 744 | 18 | 2,256,558 | 0 |
+| `vector_sum` | 493 | 460 | 4,114 | 0 |
+| `sorts` | 329 | 233 | 241,080 | 60 |
+
+A vector takes 8 bytes for each element it has room for, plus 16, rounded up to a
+power of two: 128 KiB for the longest, 8,192 elements. The memory holds about 130 of
+those. The host keeps any more, and each access to them is a host call. The
+functions add about 0.8 to 1.1 KiB to a module.
+
+#### The whole set from a compiled package
+
+Texts and maps as compiled at `62e44cbd0`, vectors added by hand as above; one Node
+process for each program, least CPU time of three runs, load average from 2 to 14.
+"Host" is the same package with every text, map and vector at the host. All three
+returned the same value for every program.
+
+| Program | Host, CPU ms | Texts and maps, CPU ms | And vectors, CPU ms | Host calls at the end |
+| --- | ---: | ---: | ---: | ---: |
+| `byte_scan` | 1,429 | 1,369 | 1,346 | 0 |
+| `map_counting` | 1,734 | 94 | 94 | 0 |
+| `nested_loops` | 227 | 226 | 226 | 0 |
+| `recursion` | 291 | 290 | 286 | 0 |
+| `string_building` | 4,013 | 86 | 84 | 0 |
+| `text_index` | 63 | 54 | 54 | 0 |
+| `vector_sum` | 400 | 419 | 384 | 0 |
+| `insertion_sort` | 625 | 576 | 16 | 0 |
+| `line_parse` | 758 | 16 | 23 | 0 |
+| `path_count` | 17 | 18 | 18 | 0 |
+| `text_append` | 676 | 19 | 14 | 0 |
+| `word_counters` | 2,653 | 111 | 116 | 0 |
+| `map100000` | 251 | 5 | 20 | 0 |
+
+`map100000` and `line_parse` have the same code in both later columns, so differences
+there show the noise of so short a run.
+
+A word count with `text.split(" ")` over 1,801 words gained nothing from texts and maps
+alone: the text of a `str` came from the host, and every part, key and map followed it
+there. With that function in the module too it takes 3.0 ms in place of 8.0, and its
+7,208 host calls are for the vector of texts, which the host still owns.
 
 ## Recorded competitor times
 

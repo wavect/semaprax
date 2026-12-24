@@ -131,9 +131,10 @@ are ordinary declarations, and with arguments they are the compiler functions.
 | `f64_abs` | `core.num.f64_abs` | `(value: f64) -> f64` | `value` with its sign bit cleared |
 
 These functions never fail. They are the operations IEEE-754 specifies
-exactly, so every non-NaN result has the same bits on every backend. There is
-no `pow`, `exp`, `sin` or similar function, because their library results
-differ between platforms.
+exactly, so every non-NaN result has the same bits on every backend. The
+library results of functions such as `pow` and `exp` differ between platforms,
+so those are [provided as source](#exponential-and-logarithm). There is no `sin`
+or other trigonometric function.
 
 - `f64_sqrt` of a value below zero, including negative infinity, is NaN.
   `f64_sqrt(-0.0)` is `-0.0`.
@@ -163,8 +164,30 @@ leaves the function out, and every backend computes the same result.
 Every comparison with NaN is false. So `f64_min(a, b)` and `f64_max(a, b)` give
 `a` when either is NaN, and `f64_clamp` returns a NaN `value`. The two zeros are
 equal, so `f64_min(0.0, -0.0)` is `0.0`. `f64_powi` rounds at each step and can
-differ from an exactly rounded power in the last digits. There is no power with
-a fractional exponent.
+differ from an exactly rounded power in the last digits. `f64_pow` is closer.
+
+### Exponential and logarithm
+
+| Function | Method | Result |
+| --- | --- | --- |
+| `f64_exp(x)` | `x.exp()` | `e^x`; infinity above about 709.78, zero below about -745.13 |
+| `f64_ln(x)` | `x.ln()` | The natural logarithm; negative infinity for zero and NaN for a negative `x` |
+| `f64_pow(x, y)` | `x.powf(y)` | `x^y`, with the special cases of C: `x^0` and `1^y` are `1` also for NaN, and a negative `x` needs an integral `y`, else the result is NaN |
+
+They never fail. They use only operations that IEEE-754 rounds exactly, so every
+non-NaN result has the same bits on the interpreter, native C11 and Core Wasm.
+
+- **Error bound:** less than one unit in the last place, subnormal results
+  included. The largest error found against 60-digit references on 100,000
+  random arguments for each of nine ranges is 0.76 units for `f64_exp` and
+  `f64_pow`, and 0.501 for `f64_ln`. About one result in eighty of `f64_exp` and
+  `f64_pow` is not the nearest `f64`.
+- A power whose exact value is an `f64` was exact in every tested case, such as
+  `f64_pow(2.0, 10.0) == 1024.0` and `f64_pow(9.0, 0.5) == 3.0`.
+- **Cost on the interpreter:** about 160 steps for `f64_exp`, 740 for `f64_ln`
+  and 1,000 for `f64_pow`.
+- The source also brings `f64_exp_sum`, `f64_product_error` and `f64_sum_error`,
+  which are not meant to be called by name.
 
 ## Shared rules
 

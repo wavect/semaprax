@@ -181,11 +181,17 @@ fn functions() -> impl Iterator<Item = Function> {
         .chain(super::characters::FUNCTIONS)
         .chain(super::lists::FUNCTIONS)
         .chain(super::arithmetic::FUNCTIONS)
+        .chain(super::transcendental::FUNCTIONS)
 }
 
 /// Whether the compiler provides a function `name`.
 pub(in crate::parser) fn provides(name: &str) -> bool {
-    functions().any(|(provided, _, _)| provided == name)
+    rank(name).is_some()
+}
+
+/// The place of the provided function `name` among those that a file gets.
+pub(in crate::parser) fn rank(name: &str) -> Option<usize> {
+    functions().position(|(provided, _, _)| provided == name)
 }
 
 /// The method calls that one parse read where the method means a provided

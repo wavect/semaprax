@@ -178,6 +178,23 @@ class OwnedOracleTests(unittest.TestCase):
         self.assertEqual(outcomes["signature"], "failed")
         self.assertEqual(outcomes["ownership"], "failed")
 
+    def test_owned_graph_reads_every_known_schema_and_names_another(self):
+        evidence = self._compiler_evidence()
+        graph = json.loads(evidence["candidate"]["graph"]["stdout"])
+        for schema in runner.PROJECT_GRAPH_SCHEMAS:
+            graph["schema"] = schema
+            evidence["candidate"]["graph"]["stdout"] = json.dumps(graph)
+            self.assertEqual(runner._owned_graph(evidence), (graph, None))
+        self.assertEqual(runner.PROJECT_GRAPH_SCHEMAS[-1], "semaprax.project-semantic-graph.v8")
+
+        graph["schema"] = "semaprax.project-semantic-graph.v9"
+        evidence["candidate"]["graph"]["stdout"] = json.dumps(graph)
+        binding, candidate, before, after = self._candidate()
+        with mock.patch.object(runner, "_owned_compiler_evidence", return_value=evidence):
+            rows, package = runner.check_owned_signature_migration(candidate, binding, before, after, "unused")
+        self.assertEqual({row["id"]: row["outcome"] for row in rows}["meaning"], "failed")
+        self.assertIn("semaprax.project-semantic-graph.v9", package["blind_spots"][-1])
+
     def test_projection_facts_reject_missing_staging_and_comment_decoys(self):
         record = {"stdout": json.dumps({"schema": "semaprax.graph.v17", "nodes": [
             {"id": "benchmark.owned.select", "params": [], "cleanup": {"kind": "cleanup_plan"}},

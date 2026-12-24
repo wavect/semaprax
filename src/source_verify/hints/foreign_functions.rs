@@ -229,11 +229,24 @@ const TABLE: &[(&[&str], &str)] = &[
         "write `i64_clamp(x, low, high)` or `f64_clamp(x, low, high)`",
     ),
     (
+        &["pow", "powi", "powf", "ipow", "math_pow", "f64_powf"],
+        "write `i64_pow(base, exponent)`, or for an `f64` `f64_powi(x, exponent)` with an `i64` \
+         exponent and `f64_pow(x, y)` with an `f64` one",
+    ),
+    (&["exp", "math_exp"], "write `f64_exp(x)` for an `f64`"),
+    (
         &[
-            "pow", "powi", "powf", "ipow", "math_pow", "f64_pow", "f64_powf",
+            "log",
+            "ln",
+            "math_log",
+            "f64_log",
+            "log10",
+            "log2",
+            "math_log10",
+            "math_log2",
         ],
-        "write `i64_pow(base, exponent)`, or `f64_powi(x, exponent)` for an `f64`; the exponent \
-         is an `i64`, and there is no power with a fractional one",
+        "write `f64_ln(x)`, the natural logarithm of an `f64`; `f64_ln(x) / f64_ln(10.0)` is the \
+         one to base 10, up to rounding",
     ),
     (
         &["round", "math_round", "f64_round"],
@@ -295,6 +308,95 @@ const TABLE: &[(&[&str], &str)] = &[
         ],
         "write `string_to_i64_radix(text, 16)`, an `Option<i64>`, for a radix from 2 to 36 and \
          no `0x` in front",
+    ),
+    (
+        &["map_get", "map_lookup", "map_at", "map_find", "dict_get"],
+        "write `map_get_or(m, key, 0)` with the value for a missing key, or `m[key]`, which fails \
+         when the key is missing; `map_has(m, key)` asks first",
+    ),
+    (
+        &[
+            "map_keys",
+            "map_values",
+            "map_items",
+            "map_entries",
+            "map_iter",
+            "map_to_vec",
+        ],
+        "write `for (k, x) in m { … }`, in the order of the keys, or `for k in m { … }`; \
+         `keys.push(k);` and `values.push(x);` in it fill a `let mut keys: Vec<string> = [];` and \
+         a `let mut values: Vec<i64> = [];`",
+    ),
+    (
+        &["map_delete", "map_del", "map_erase", "map_pop", "map_unset"],
+        "write `m = map_remove(m, key);` on a `let mut` name",
+    ),
+    (
+        &["map_size", "map_length", "map_count"],
+        "write `map_len(m)`, a `usize`",
+    ),
+    (
+        &[
+            "map",
+            "dict",
+            "hashmap",
+            "HashMap",
+            "map_create",
+            "map_empty",
+            "map_with_capacity",
+        ],
+        "write `let mut m: Map<string, i64> = map_new(8usize);` with the largest number of keys, \
+         then `m[key] = value;`",
+    ),
+    (
+        &["vec", "vec_new", "vec_empty", "vec_create", "list_new"],
+        "write `let mut v: Vec<i64> = [];`, then `v.push(x);`, which makes room by itself",
+    ),
+    (
+        &["vec_reserve", "vec_ensure_capacity"],
+        "`v.push(x);` makes room by itself; `v = vec_reserve_exact<i64>(v, 4usize);` makes room \
+         for four more Copy elements at once",
+    ),
+    (
+        &[
+            "append",
+            "vec_append",
+            "vec_add",
+            "vec_push_back",
+            "vec_extend",
+            "vec_concat",
+            "list_append",
+        ],
+        "write `v.push(x);` on a `let mut` name; `for x in w { v.push(x); }` adds a whole vector \
+         `w`",
+    ),
+    (
+        &["vec_size", "vec_length", "vec_count"],
+        "write `v.len()`, a `usize`, on a named vector",
+    ),
+    (
+        &["vec_last", "vec_first"],
+        "write `v[0]` or `v[v.len() - 1usize]` on a named vector; both fail when it is empty",
+    ),
+    (
+        &["len", "length"],
+        "write `v.len()` on a named vector or map, a `usize`, and for a text \
+         `string_len(text)` in UTF-8 bytes or `string_len_chars(text)`, an `i64`",
+    ),
+    (
+        &["int", "Int", "i64"],
+        "write `match string_to_i64(text) { Some(got) => got, None => 0, }` for a text, \
+         `i64_from_f64(x)` for an `f64` without its fraction and `i64_from_usize(count)` for a \
+         `usize`",
+    ),
+    (
+        &["float", "Float", "f64"],
+        "write `match string_to_f64(text) { Some(got) => got, None => 0.0, }` for a text and \
+         `f64_from_i64(n)` for an `i64`",
+    ),
+    (
+        &["string_from_bool", "bool_to_string"],
+        "write `string_format(\"{}\", flag)`",
     ),
     (
         &["http_get", "https_fetch"],

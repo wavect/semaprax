@@ -100,7 +100,7 @@ fn parse(args: &[String]) -> Result<Options, u8> {
     })
 }
 
-fn manifest_or_source(path: PathBuf) -> PathBuf {
+pub(super) fn manifest_or_source(path: PathBuf) -> PathBuf {
     if path.is_dir() {
         path.join("semaprax.toml")
     } else {
@@ -108,7 +108,7 @@ fn manifest_or_source(path: PathBuf) -> PathBuf {
     }
 }
 
-fn is_manifest(path: &Path) -> bool {
+pub(super) fn is_manifest(path: &Path) -> bool {
     path.extension()
         .is_some_and(|extension| extension == "toml")
 }

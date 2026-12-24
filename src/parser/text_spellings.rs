@@ -35,13 +35,17 @@ use super::{string_plus::Text, Parser};
 mod arithmetic;
 pub(super) mod char_classes;
 pub(super) mod characters;
+mod grown;
 pub(super) mod joined;
 pub(super) mod left_out;
 pub(super) mod lists;
 mod number;
-pub(super) mod replace;
+mod printed_fields;
 mod printed_lines;
+pub(super) mod replace;
+mod short_forms;
 pub(super) mod split;
+mod transcendental;
 
 const EPRINTLN: &str = "eprintln";
 const UPPER: &str = "string_to_upper";

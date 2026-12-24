@@ -12,7 +12,7 @@ use crate::cleanup::CleanupInventory;
 use crate::cleanup_plan::CleanupPlan;
 use crate::loan_plan::LoanPlan;
 
-use super::expr_nodes::ResolvedExpr;
+use super::expr_nodes::{ResolvedExpr, ResolvedMatchArm};
 use super::ids::{DeclarationId, ExpressionId, FunctionInstanceId, ValueId};
 use super::{DeclarationIndex, PlaceProjection};
 
@@ -941,6 +941,19 @@ pub struct ResolvedBinding {
 /// set cannot drift again.
 pub(crate) fn is_refutable_match_scalar(ty: &ResolvedType) -> bool {
     is_scalar_resolved_type(ty) && !matches!(ty, ResolvedType::F32 | ResolvedType::F64)
+}
+
+/// Whether the arm values of a match are evaluated in the cleanup region that
+/// surrounds the match. Every other arm value has a region of its own. This
+/// mirrors the regions that the cleanup plan builder opens.
+pub(crate) fn match_arms_share_region(
+    mode: ResolvedMatchMode,
+    scrutinee: &ResolvedExpr,
+    arms: &[ResolvedMatchArm],
+) -> bool {
+    mode == ResolvedMatchMode::Value
+        && (!is_refutable_match_scalar(&scrutinee.ty)
+            || matches!(arms, [arm] if arm.guard.is_none()))
 }
 
 /// Explicit Mutation v1 admits exactly the checked Copy scalar value types.

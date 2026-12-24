@@ -1352,7 +1352,7 @@ fn write_match_pattern(output: &mut impl std::fmt::Write, pattern: &MatchPattern
     match pattern {
         MatchPattern::Wildcard { .. } => output.write_char('_').unwrap(),
         MatchPattern::Literal { value, .. } => {
-            write_pattern_literal(output, *value);
+            literals::write_pattern_literal(output, *value);
         }
         MatchPattern::Binding { name, .. } => output.write_str(name).unwrap(),
         MatchPattern::Or { alternatives, .. } => {
@@ -1390,23 +1390,6 @@ fn write_match_pattern(output: &mut impl std::fmt::Write, pattern: &MatchPattern
         MatchPattern::Record {
             type_name, fields, ..
         } => write_record_match_pattern(output, type_name, fields),
-    }
-}
-
-fn write_pattern_literal(output: &mut impl std::fmt::Write, value: crate::ast::PatternLiteral) {
-    match value {
-        crate::ast::PatternLiteral::Int(value) => output.write_str(&canonical_int(value)).unwrap(),
-        // The explicit suffix keeps the declared width stable across
-        // canonical round trips, exactly like expression literals.
-        crate::ast::PatternLiteral::Int32(value) => write!(output, "{value}i32").unwrap(),
-        crate::ast::PatternLiteral::Uint8(value) => write!(output, "{value}u8").unwrap(),
-        crate::ast::PatternLiteral::Usize(value) => write!(output, "{value}usize").unwrap(),
-        crate::ast::PatternLiteral::Char(value) => {
-            output.write_str(&canonical_char(value)).unwrap()
-        }
-        crate::ast::PatternLiteral::Bool(value) => {
-            output.write_str(&canonical_bool(value)).unwrap()
-        }
     }
 }
 

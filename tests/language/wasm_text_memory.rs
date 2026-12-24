@@ -8,7 +8,7 @@ use semaprax::interpreter::{self, InterpreterOptions};
 use semaprax::{parse, verify, wasm};
 use std::path::Path;
 
-const SOURCE: &str = r#"module test.text_memory;
+pub(super) const SOURCE: &str = r#"module test.text_memory;
 
 @id("text.hash")
 fn hash(text: borrow str) -> i64
@@ -219,10 +219,35 @@ fn over() -> i64
     map_get_or(counts, "a", 0)
 }
 
+// The parts and the keys come from one shared text.
+@id("text.words")
+fn words() -> i64
+{
+    let mut text = "";
+    for i in 0..300 {
+        text = string_concat(text, "the cat and the dog ");
+        text = string_concat(text, string_from_i64(i % 7));
+        text = string_concat(text, " ");
+        0
+    }
+    let mut counts = map_new<string, i64>(100usize);
+    let parts = text.split(" ");
+    for word in parts {
+        counts = map_add(counts, word, 1);
+        0
+    }
+    let mut check = 0;
+    for (k, v) in counts {
+        check = (check * 31 + string_len(k) * 7 + v) % 1000003;
+        0
+    }
+    check
+}
+
 "#;
 
 /// Function, observation, and the most host calls for texts and maps one call may make.
-const CASES: &[(&str, &str, u32)] = &[
+const CASES: &[Case] = &[
     ("numbers", "ok|17844538", 0),
     ("forked", "ok|143581", 0),
     ("lines", "ok|4165750", 0),
@@ -237,10 +262,11 @@ const CASES: &[(&str, &str, u32)] = &[
     // The host takes the map over and gives the status.
     ("full", "semaprax.map.v1|1", 2),
     ("over", "semaprax.map.v1|4", 2),
+    ("words", "ok|626734", 0),
 ];
 
-fn program(name: &str) -> (String, semaprax::ast::Program) {
-    let source = format!("{SOURCE}@id(\"app.main\")\nfn main() -> i64\n{{\n    {name}()\n}}\n");
+fn program(source: &str, name: &str) -> (String, semaprax::ast::Program) {
+    let source = format!("{source}@id(\"app.main\")\nfn main() -> i64\n{{\n    {name}()\n}}\n");
     let program = parse(&source, Path::new("text-memory.spx")).unwrap();
     let diagnostics = verify::verify(&program);
     assert!(diagnostics.is_empty(), "{diagnostics:?}");
@@ -248,8 +274,8 @@ fn program(name: &str) -> (String, semaprax::ast::Program) {
 }
 
 /// Builds the case and returns what `script` prints beside the package.
-fn node(name: &str, script: &str) -> String {
-    let (source, program) = program(name);
+pub(super) fn node(source: &str, name: &str, script: &str) -> String {
+    let (source, program) = program(source, name);
     let fixture = Fixture::new(&source);
     let root = fixture.root.join("web");
     wasm::build_web(&program, &root).unwrap();
@@ -271,10 +297,12 @@ fn node(name: &str, script: &str) -> String {
     String::from_utf8(output.stdout).unwrap()
 }
 
-#[test]
-fn text_cases_in_the_interpreter() {
-    for (name, expected, _) in CASES {
-        let (source, _) = program(name);
+/// Function, observation, and the most host calls of the counted names.
+type Case = (&'static str, &'static str, u32);
+
+pub(super) fn agree_in_the_interpreter(source: &str, cases: &[Case]) {
+    for (name, expected, _) in cases {
+        let (source, _) = program(source, name);
         let fixture = Fixture::new(&source);
         let options = InterpreterOptions {
             max_steps: 5_000_000,
@@ -298,21 +326,28 @@ fn text_cases_in_the_interpreter() {
 }
 
 #[test]
+fn text_cases_in_the_interpreter() {
+    agree_in_the_interpreter(SOURCE, CASES);
+}
+
+#[test]
 fn web_modules_keep_texts_in_their_memory() {
+    agree_on_the_web(SOURCE, CASES, "bytes|string|collection");
+}
+
+/// `counted` names the kinds of imports whose calls count.
+pub(super) fn agree_on_the_web(source: &str, cases: &[Case], counted: &str) {
     if !command_available("node") {
         return;
     }
-    for (name, expected, calls) in CASES {
-        let text = node(
-            name,
-            r#"import { readFile } from 'node:fs/promises';
+    let script = r#"import { readFile } from 'node:fs/promises';
 import { instantiateBytes, semanticStatus } from './semaprax.js';
 let calls = 0;
 const instantiate = WebAssembly.instantiate;
 WebAssembly.instantiate = (source, imports) => {
   const env = {};
   for (const [name, call] of Object.entries(imports.env)) {
-    env[name] = /^spx_(bytes|string|collection)_/.test(name)
+    env[name] = /^spx_(COUNTED)_/.test(name)
       ? (...values) => { calls++; return call(...values); } : call;
   }
   return instantiate.call(WebAssembly, source, { env });
@@ -329,8 +364,10 @@ for (let round = 0; round < 3; round++) {
   }
   console.log(`${seen} ${calls}`);
 }
-"#,
-        );
+"#
+    .replace("COUNTED", counted);
+    for (name, expected, calls) in cases {
+        let text = node(source, name, &script);
         assert_eq!(text.lines().count(), 3, "{name}");
         for line in text.lines() {
             let (seen, count) = line.rsplit_once(' ').unwrap();
@@ -349,6 +386,7 @@ fn text_limits_count_the_texts_of_the_module() {
         return;
     }
     let text = node(
+        SOURCE,
         "kept",
         r#"import { readFile } from 'node:fs/promises';
 import { instantiateBytes } from './semaprax.js';
@@ -386,6 +424,6 @@ const once = pages();
 instance.exports.semaprax_main();
 console.log(before, once, pages() === once);
 "#;
-    assert_eq!(node("numbers", script), "9 9 true\n");
-    assert_eq!(node("grown", script), "9 73 true\n");
+    assert_eq!(node(SOURCE, "numbers", script), "9 9 true\n");
+    assert_eq!(node(SOURCE, "grown", script), "9 73 true\n");
 }

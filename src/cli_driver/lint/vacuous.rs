@@ -4,6 +4,7 @@
 //! shape and evaluating it cannot fail: literals, plain names, `!`, `&&`,
 //! `||` and comparisons. A call, arithmetic, an index or a float comparison
 //! of one value with itself keeps the rule silent.
+use super::values::{decided, places, Set};
 use super::{location, Location, Program, Span};
 use semaprax::ast::{BinaryOp as B, UnaryOp};
 use semaprax::hir::{ResolvedExpr, ResolvedExprKind as E, ResolvedType};
@@ -90,6 +91,24 @@ fn compare(op: B, left: &ResolvedExpr, right: &ResolvedExpr) -> Option<bool> {
     }
 }
 
+/// How a clause is known to hold whenever it is evaluated, and to evaluate
+/// without failing: by its literals alone, by its shape, or by the range of one
+/// value. `None` when that is not decided. No arithmetic takes part.
+pub(super) fn proof(clause: &ResolvedExpr) -> Option<&'static str> {
+    if !total(clause) || decided(clause) != Some(true) {
+        return None;
+    }
+    let mut reads = Vec::new();
+    places(clause, &mut reads);
+    Some(if reads.is_empty() {
+        "constant"
+    } else if always(clause) == Some(true) {
+        "identity"
+    } else {
+        "interval"
+    })
+}
+
 /// Evaluation reads names and literals only, so it cannot fail or act.
 fn total(expr: &ResolvedExpr) -> bool {
     match &expr.kind {
@@ -106,7 +125,10 @@ fn total(expr: &ResolvedExpr) -> bool {
                 && total(right)
         }
         E::Float32(_) | E::Float64(_) => true,
-        _ => number(expr).is_some(),
+        // `-(-9223372036854775808)` overflows although it is written out.
+        _ => number(expr).is_some_and(|value| {
+            Set::of(&expr.ty).is_some_and(|all| Set::point(value).within(&all))
+        }),
     }
 }
 

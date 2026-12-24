@@ -19,6 +19,8 @@ use crate::map_ops::{by_name, MapOp};
 
 use super::{for_loop::binary, Parser};
 
+mod methods;
+
 /// The key and value types of a `Map`.
 fn entry(ty: &Type) -> Option<[Type; 2]> {
     match ty {
@@ -303,19 +305,7 @@ impl Parser {
         let (mut key, _) = self.bracket_key(&entry[0])?;
         let key_reads = self.uses(first, &name, false);
         if self.compound_operator(self.cursor).is_some() {
-            let add = if entry[1] == Type::I64 {
-                format!("`{name} = map_add({name}, key, n);` adds to the value and inserts a missing key; ")
-            } else {
-                String::new()
-            };
-            return Err(self
-                .error_here(
-                    "SPX-P106",
-                    "compound assignment does not say what a missing map key means",
-                )
-                .with_help(format!(
-                    "{add}`{name}[key] = {name}[key] + n;` fails when the key is missing"
-                )));
+            return Err(self.compound_refused(&name, first, entry[1] == Type::I64));
         }
         self.expect(&TokenKind::Eq, "`=` in assignment")?;
         let second = self.cursor;
@@ -368,6 +358,9 @@ impl Parser {
         value: Expr,
         end: Span,
     ) -> Result<Result<Statement, Expr>, Diagnostic> {
+        if matches!(value.kind, ExprKind::MethodCall { .. }) {
+            return self.map_method_statement(value, end);
+        }
         let ExprKind::Call { name, args, .. } = &value.kind else {
             return Ok(Err(value));
         };
@@ -396,25 +389,44 @@ impl Parser {
         if !self.lists.traversed.iter().any(|one| one == name) {
             return Ok(());
         }
-        Err(Diagnostic::error(
+        Err(self.traversal_changed(name, "map", span))
+    }
+
+    /// A loop over a vector that the parser rewrites as a `while` keeps the
+    /// rule the verifier has for `for x in v`: the body does not assign `v`.
+    pub(super) fn refuse_changed(&self, body: &Expr, list: &Expr) -> Result<(), Diagnostic> {
+        match &list.kind {
+            ExprKind::Var(name) if crate::loop_calls::body_assigns(body, name) => {
+                Err(self.traversal_changed(name, "vector", list.span))
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// The refusal of `source_verify::diagnostics::mutable_traversal_refusal`
+    /// for a loop that the parser rewrites.
+    pub(super) fn traversal_changed(&self, name: &str, kind: &str, span: Span) -> Diagnostic {
+        Diagnostic::error(
             "SPX-T284",
             format!("for traversal source `{name}` is assigned in the loop body"),
             span,
         )
         .at_path(&self.path)
         .with_help(format!(
-            "the loop reads `{name}` until it ends; collect the changes in a second map and use \
-             that one after the loop"
-        )))
+            "the loop reads `{name}` until it ends; collect the changes in a second {kind} and \
+             use that one after the loop"
+        ))
     }
 
-    /// `(key, value)` after `for`.
+    /// `(key, value)`, or `key, value`, after `for`.
     pub(super) fn entry_pattern(&mut self) -> Result<[(String, Span); 2], Diagnostic> {
-        self.bump();
+        let closed = self.take(&TokenKind::LParen);
         let key = self.ident("map key binding")?;
         self.expect(&TokenKind::Comma, "`,` after map key binding")?;
         let value = self.ident("map value binding")?;
-        self.expect(&TokenKind::RParen, "`)` after map value binding")?;
+        if closed {
+            self.expect(&TokenKind::RParen, "`)` after map value binding")?;
+        }
         Ok([key, value])
     }
 

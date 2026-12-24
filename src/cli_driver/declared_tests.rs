@@ -97,20 +97,35 @@ fn run_compiled(
                 .seal()
                 .map_err(|error| host("seal native test executable", error))
         })
-        .map(|()| {
-            let command = if limits.wasm {
-                node(scratch.path())
-            } else {
-                std::process::Command::new(scratch.path())
+        .and_then(|()| {
+            let run = |command| {
+                native_test::run_report(
+                    command,
+                    directory,
+                    NativeTestLimits {
+                        max_output_bytes: REPORT_BYTES,
+                        ..limits
+                    },
+                )
             };
-            native_test::run_report(
-                command,
-                directory,
-                NativeTestLimits {
-                    max_output_bytes: REPORT_BYTES,
-                    ..limits
-                },
+            if !limits.wasm {
+                return Ok(run(std::process::Command::new(scratch.path())));
+            }
+            // The browser runtime exceeds the Windows command-line limit.
+            // Keep it in its own identity-checked scratch file like the module.
+            let mut runner = native_scratch::Scratch::create(
+                "runner.cjs",
+                Some(declared_inputs::wasm_runner().as_bytes()),
             )
+            .map_err(|error| host("create WebAssembly test runner", error))?;
+            let report = runner
+                .seal()
+                .map_err(|error| host("seal WebAssembly test runner", error))
+                .map(|()| run(node(runner.path(), scratch.path())));
+            runner
+                .discard()
+                .map_err(|error| host("remove WebAssembly test runner", error))?;
+            report
         });
     scratch
         .discard()
@@ -121,7 +136,7 @@ fn run_compiled(
 
 /// Node on the module, without the caller's environment: `NODE_OPTIONS` could
 /// load other code into the runner.
-fn node(module: &Path) -> std::process::Command {
+fn node(runner: &Path, module: &Path) -> std::process::Command {
     let mut command = std::process::Command::new("node");
     command
         .env_clear()
@@ -131,10 +146,7 @@ fn node(module: &Path) -> std::process::Command {
     if let Some(root) = std::env::var_os("SystemRoot") {
         command.env("SystemRoot", root);
     }
-    command
-        .args(["--input-type=commonjs", "--eval"])
-        .arg(declared_inputs::wasm_runner())
-        .arg(module);
+    command.arg(runner).arg(module);
     command
 }
 

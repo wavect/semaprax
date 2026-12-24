@@ -220,6 +220,34 @@ fn vector_cases_in_the_interpreter() {
 }
 
 #[test]
+fn vector_storage_follows_the_runtime_for_the_same_program() {
+    use super::owned_string_loops_v1::support::Fixture;
+    use semaprax::wasm;
+    use wasmparser::{Operator, Parser, Payload, Validator};
+
+    fn grows_memory(bytes: &[u8]) -> bool {
+        Validator::new().validate_all(bytes).unwrap();
+        Parser::new(0).parse_all(bytes).any(|payload| {
+            let Payload::CodeSectionEntry(body) = payload.unwrap() else {
+                return false;
+            };
+            body.get_operators_reader()
+                .unwrap()
+                .into_iter()
+                .any(|op| matches!(op.unwrap(), Operator::MemoryGrow { .. }))
+        })
+    }
+
+    let (source, program) = super::wasm_text_memory::program(SOURCE, "grown");
+    let core = wasm::emit_module(&program).unwrap();
+    assert!(!grows_memory(&core), "standalone vectors use host handles");
+    let fixture = Fixture::new(&source);
+    let web = fixture.root.join("web");
+    wasm::build_web(&program, &web).unwrap();
+    assert!(grows_memory(&std::fs::read(web.join("app.wasm")).unwrap()));
+}
+
+#[test]
 fn web_modules_keep_vectors_in_their_memory() {
     agree_on_the_web(SOURCE, CASES, "vec");
 }

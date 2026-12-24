@@ -56,7 +56,7 @@ function main(path) {
 }
 
 try {
-  main(process.argv[1]);
+  main(process.argv[process.argv.length - 1]);
 } catch (error) {
   process.stderr.write(`${error}\n`);
   process.exitCode = 1;

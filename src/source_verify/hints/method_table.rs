@@ -820,7 +820,7 @@ fn drop_cascades(
             ExprKind::Call { name, args, .. } => {
                 let spelling =
                     name == "println" || super::text_methods::spelling_help(name).is_some();
-                if spelling && args.iter().any(|argument| reads(argument)) {
+                if spelling && args.iter().any(&reads) {
                     calls.push((node.span.start, node.span.end));
                 }
             }
@@ -834,7 +834,7 @@ fn drop_cascades(
                         ..
                     } = statement
                     {
-                        if reads(&**values) {
+                        if reads(values) {
                             loops.push((
                                 span.start,
                                 span.end,

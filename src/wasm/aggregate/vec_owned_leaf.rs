@@ -410,7 +410,7 @@ impl Emitter<'_> {
                     i64::from(vec_element_tag(&crate::vec_ops::nested::resolved_cell(ty))?),
                 );
                 self.output.push(0x10);
-                write_u32(self.output, vec_import_base(self.program) + 2);
+                write_u32(self.output, self.vec_function(crate::vec_ops::VecOp::Len));
                 self.output.push(0x1a);
             } else if matches!(ty, ResolvedType::Bytes | ResolvedType::String) {
                 owned_positions.push(position);

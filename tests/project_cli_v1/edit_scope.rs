@@ -176,7 +176,13 @@ fn edit_scope_takes_two_projects() {
     let (code, found) = compare(&["--only", "decimal.command.show"]);
     assert_eq!(code, Some(0), "{found}");
     assert_eq!(found["changes"][0]["stable_id"], "decimal.command.show");
-    assert_eq!(found["changes"][0]["line"], 3);
+    // NativeFixture writes the canonical source, including blank lines.
+    let written = std::fs::read_to_string(after.root.join("app.spx")).unwrap();
+    let line = found["changes"][0]["line"].as_u64().unwrap() as usize;
+    assert_eq!(
+        written.lines().nth(line - 1),
+        Some(r#"@id("decimal.command.show")"#)
+    );
     let (code, found) = compare(&["--only", "decimal.tests.test_show"]);
     assert_eq!(code, Some(1), "{found}");
     assert_eq!(found["outside"], 1);

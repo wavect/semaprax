@@ -101,7 +101,11 @@ fn parse(args: &[String]) -> Result<Options, u8> {
 }
 
 pub(super) fn manifest_or_source(path: PathBuf) -> PathBuf {
-    if path.is_dir() {
+    if path.as_os_str() == "." {
+        // The CLI shorthand names the current Project. Preserve every other
+        // spelling for the manifest authority's alias checks.
+        PathBuf::from("semaprax.toml")
+    } else if path.is_dir() {
         path.join("semaprax.toml")
     } else {
         path

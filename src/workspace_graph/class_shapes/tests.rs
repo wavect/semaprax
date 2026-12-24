@@ -216,6 +216,15 @@ fn redirect(function: &mut ResolvedFunction, from: &str, to: &str) {
     assert_eq!(found, 1, "{from}");
 }
 
+type FieldEdit = (&'static str, fn(&mut Vec<ResolvedFieldDeclaration>));
+type ModuleEdit = (&'static str, fn(&mut WorkspaceResolvedModule));
+type MethodEdit = (&'static str, bool, fn(&mut ResolvedFunction));
+type CaseEdit = (
+    &'static str,
+    fn(&mut Vec<hir::ResolvedVariantCaseDeclaration>),
+);
+type TypeEdit = (&'static str, bool, fn(&mut ResolvedType));
+
 #[test]
 fn every_class_validator_accepts_the_declared_shape() {
     let programs = parsed(APP);
@@ -229,7 +238,7 @@ fn every_class_validator_accepts_the_declared_shape() {
 
 #[test]
 fn every_class_validator_refuses_altered_members() {
-    let edits: [(&str, fn(&mut Vec<ResolvedFieldDeclaration>)); 9] = [
+    let edits: [FieldEdit; 9] = [
         ("missing inherited member", |fields| {
             fields.remove(0);
         }),
@@ -302,7 +311,7 @@ fn every_class_validator_refuses_another_parent() {
             refused(run(&programs, graph.clone()), &format!("{validator}: {case}"));
         }
     }
-    let edits: [(&str, fn(&mut WorkspaceResolvedModule)); 4] = [
+    let edits: [ModuleEdit; 4] = [
         ("other parent", |module| {
             extend(module, "till.vip", Some("till.other"));
         }),
@@ -378,7 +387,7 @@ fn every_class_validator_refuses_another_method() {
 fn the_linker_refuses_a_class_that_disagrees_with_its_parent() {
     let result = linked(|_| {});
     assert!(result.is_ok(), "{result:?}");
-    let members: [(&str, fn(&mut Vec<ResolvedFieldDeclaration>)); 3] = [
+    let members: [FieldEdit; 3] = [
         ("missing inherited member", |fields| {
             fields.remove(0);
         }),
@@ -390,7 +399,7 @@ fn the_linker_refuses_a_class_that_disagrees_with_its_parent() {
     for (case, edit) in members {
         assert!(linked(|module| retype(module, edit)).is_err(), "{case}");
     }
-    let parents: [(&str, fn(&mut WorkspaceResolvedModule)); 3] = [
+    let parents: [ModuleEdit; 3] = [
         ("no parent", |module| extend(module, "till.vip", None)),
         ("other parent", |module| {
             extend(module, "till.vip", Some("till.other"));
@@ -409,7 +418,7 @@ fn the_linker_refuses_a_class_that_disagrees_with_its_parent() {
 fn both_signature_validators_refuse_another_method_signature() {
     let programs = parsed(APP);
     let authored = index_authored(&programs).unwrap();
-    let edits: [(&str, bool, fn(&mut ResolvedFunction)); 4] = [
+    let edits: [MethodEdit; 4] = [
         ("unchanged", true, |_| {}),
         ("parameter type", false, |method| {
             method.params[1].ty = ResolvedType::Bool;
@@ -505,7 +514,7 @@ fn refuse_data(id: &str, case: &str, edit: impl Fn(&mut ResolvedTypeDeclaration)
 
 #[test]
 fn every_shape_validator_refuses_an_altered_record_or_variant() {
-    let members: [(&str, fn(&mut Vec<ResolvedFieldDeclaration>)); 6] = [
+    let members: [FieldEdit; 6] = [
         ("missing member", |fields| {
             fields.pop();
         }),
@@ -532,7 +541,7 @@ fn every_shape_validator_refuses_an_altered_record_or_variant() {
             refuse_data(id, case, |declaration| data_members(declaration, edit));
         }
     }
-    let cases: [(&str, fn(&mut Vec<hir::ResolvedVariantCaseDeclaration>)); 4] = [
+    let cases: [CaseEdit; 4] = [
         ("missing case", |cases| {
             cases.pop();
         }),
@@ -564,7 +573,7 @@ fn every_shape_validator_refuses_an_altered_record_or_variant() {
 /// A member that is an `Option` or `Result` keeps its exact type.
 #[test]
 fn every_shape_validator_refuses_an_altered_outcome_member() {
-    let members: [(&str, fn(&mut Vec<ResolvedFieldDeclaration>)); 7] = [
+    let members: [FieldEdit; 7] = [
         ("other argument", |fields| {
             outcome(&mut fields[0].ty).1[0] = ResolvedType::Bool;
         }),
@@ -739,7 +748,7 @@ use function @id("till.half") from till.outcomes as half;
 /// the linker against the retained function itself.
 #[test]
 fn both_sides_of_an_imported_outcome_state_one_signature() {
-    let edits: [(&str, bool, fn(&mut ResolvedType)); 4] = [
+    let edits: [TypeEdit; 4] = [
         ("unchanged", true, |_| {}),
         ("other argument", false, |ty| {
             let ResolvedType::Nominal { arguments, .. } = ty else {

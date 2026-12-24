@@ -265,7 +265,7 @@ const CASES: &[Case] = &[
     ("words", "ok|626734", 0),
 ];
 
-fn program(source: &str, name: &str) -> (String, semaprax::ast::Program) {
+pub(super) fn program(source: &str, name: &str) -> (String, semaprax::ast::Program) {
     let source = format!("{source}@id(\"app.main\")\nfn main() -> i64\n{{\n    {name}()\n}}\n");
     let program = parse(&source, Path::new("text-memory.spx")).unwrap();
     let diagnostics = verify::verify(&program);

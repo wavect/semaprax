@@ -111,6 +111,8 @@ fn position(program: &ResolvedProgram, id: &str) -> usize {
         .unwrap()
 }
 
+type ProgramEdit = (&'static str, fn(&mut ResolvedProgram));
+
 #[test]
 fn every_validator_accepts_the_declared_invariant_functions() {
     let programs = parsed(APP);
@@ -160,7 +162,7 @@ fn every_validator_refuses_the_graph_of_another_declaration() {
 /// The declaration index of these graphs is intact; only a function differs.
 #[test]
 fn every_validator_refuses_an_edited_invariant_function() {
-    let edits: [(&str, fn(&mut ResolvedProgram)); 9] = [
+    let edits: [ProgramEdit; 9] = [
         ("missing invariant function", |program| {
             let at = position(program, "inv.line#invariant");
             program.functions.remove(at);

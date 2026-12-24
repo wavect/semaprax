@@ -476,7 +476,7 @@ impl Pass<'_> {
         let Some(last) = owners.iter().rposition(Option::is_some) else {
             return;
         };
-        let moved = args[..=last].iter().any(|argument| assigns(argument));
+        let moved = args[..=last].iter().any(assigns);
         if moved {
             return;
         }

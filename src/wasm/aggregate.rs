@@ -2190,7 +2190,7 @@ fn emit_profile_with_scalar_exports(
     program: &ResolvedProgram,
     test_exports: bool,
     host_output: bool,
-    web_output: bool,
+    web_package: bool,
     scalar_exports: &[super::scalar_exports::ScalarExportPlan],
     checked_static_utf8: Option<bool>,
 ) -> Result<Vec<u8>, Diagnostic> {
@@ -2319,8 +2319,16 @@ fn emit_profile_with_scalar_exports(
         owned_buffer::import_types(uses_owned_buffer, &mut types, &mut type_indexes);
     let owners = vec_imports::OwnerImports::select(program, &mut types, &mut type_indexes);
 
-    let text_memory =
-        text_memory::TextMemory::select(program, host_output, &mut types, &mut type_indexes);
+    let web_output = web_package && text_output::writes(program);
+    // Standalone vector modules exchange opaque handles with their host. Only
+    // the Web package installs the companion runtime for module-owned vectors.
+    let host_vectors = !web_package && super::program_uses_vec(program);
+    let text_memory = text_memory::TextMemory::select(
+        program,
+        host_output || host_vectors,
+        &mut types,
+        &mut type_indexes,
+    );
 
     let function_value_plan = function_value::table_plan(program)?;
     let mut executable_functions = executable_functions(program);

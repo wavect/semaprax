@@ -264,8 +264,7 @@ impl Parser {
         let retained = |value: &Expr| {
             matches!(value.kind, ExprKind::Int(_)) || crate::ast::has_no_normal_completion(value)
         };
-        if retained(&value)
-            || matches!(&value.kind, ExprKind::Block { tail, .. } if retained(&**tail))
+        if retained(&value) || matches!(&value.kind, ExprKind::Block { tail, .. } if retained(tail))
         {
             return Ok(value);
         }

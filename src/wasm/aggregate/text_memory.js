@@ -52,7 +52,9 @@ function createTextMemory() {
   };
   // A block for `size` bytes, or 0, by the rule of `block` in the module.
   const claim = size => {
-    const log = Math.max(5, 32 - Math.clz32(size + 15)), first = FREE + log * 4, known = load(first);
+    const log = Math.max(5, 32 - Math.clz32(size + 15));
+    if (log > 24) return 0;
+    const first = FREE + log * 4, known = load(first);
     const block = known === 0 ? load(BUMP) : known, next = block + 2 ** log;
     expect(block >= ARENA && block % 16 === 0);
     const pages = memory.buffer.byteLength / 65536, more = Math.ceil(next / 65536) - pages;
@@ -178,7 +180,7 @@ function createTextMemory() {
       const { at, block, tag } = found;
       whole(block + 16, 0);
       const capacity = load(block + 8), length = load(at + 12), bound = load(block + 12);
-      expect(length <= capacity && capacity <= 8192 && bound <= descriptors.length);
+      expect(length <= capacity && capacity <= 16777216 && bound <= descriptors.length);
       whole(block + 16, capacity * 8);
       const elements = words(), values = new Array(length);
       for (let index = 0; index < length; index++) values[index] = elements.getBigInt64(block + 16 + index * 8, true);

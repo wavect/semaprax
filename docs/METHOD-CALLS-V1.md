@@ -116,7 +116,7 @@ The statement means, with three names that the file does not use:
 let done = {
     let full = if vec_len<T>(v) == vec_capacity<T>(v) {
         let n = vec_len<T>(v);
-        v = vec_reserve_exact<T>(v, if n < 4096usize { n + 1usize } else { 8192usize - n });
+        v = vec_reserve_exact<T>(v, if n < 8388608usize { n + 1usize } else { 16777216usize - n });
         0
     } else {
         0
@@ -127,10 +127,12 @@ let done = {
 ```
 
 A full vector of `n` elements gets room for `2n + 1`, so any number of pushes
-copies each element fewer than two times on average. A vector holds at most
-8192 elements: from 4096 on the reserve asks for the limit itself, and the push
-after the 8192nd element fails with `semaprax.vec.v1` code 1. `fmt` prints the
-statement in this explicit form.
+copies each element fewer than two times on average. The two numbers are for a
+vector of scalars, which [holds](OWNED-BOUNDED-VEC-V1.md#how-much-a-vector-holds)
+16777216: from half of it on the reserve asks for the limit itself, and the push
+after the last element fails with `semaprax.vec.v1` code 1. A `string` has
+1048576, and a record what its fields leave. `fmt` prints the statement in this
+explicit form.
 
 | Element of `v` | Reserve |
 | --- | --- |

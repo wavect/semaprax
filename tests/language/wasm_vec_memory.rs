@@ -191,7 +191,7 @@ fn outside() -> i64
 fn beyond() -> i64
 {
     let mut values = numbers(3, 1);
-    values = vec_reserve_exact<i64>(values, 8190usize);
+    values = vec_reserve_exact<i64>(values, 16777214usize);
     mix(values)
 }
 

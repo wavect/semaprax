@@ -46,17 +46,28 @@ static __attribute__((unused)) int spx_public_failure(
         );
         return 73;
     }
-    const char *conversion_help = "";
+    const char *reason = "";
     if (strcmp(status->domain_id, "semaprax.convert.v1") == 0) {
-        if (status->code == UINT32_C(1)) conversion_help = " (conversion out of range)";
-        else if (status->code == UINT32_C(2)) conversion_help = " (conversion of NaN)";
+        if (status->code == UINT32_C(1)) reason = " (conversion out of range)";
+        else if (status->code == UINT32_C(2)) reason = " (conversion of NaN)";
+    } else if (strcmp(status->domain_id, "semaprax.vec.v1") == 0) {
+        if (status->code == UINT32_C(1)) reason = " (vec_push beyond capacity: the vector is full; `vec_reserve_exact` or a larger `vec_with_capacity` makes room, and `v.push(x)` on a `let mut v` makes it itself up to 16777216 scalars or 1048576 texts)";
+        else if (status->code == UINT32_C(2)) reason = " (vector index out of bounds)";
+        else if (status->code == UINT32_C(3)) reason = " (vector allocation failure: no memory, or a capacity over the limit of 16777216 scalars, 1048576 texts or 8192 byte strings or rows)";
+    } else if (strcmp(status->domain_id, "semaprax.map.v1") == 0 ||
+        strcmp(status->domain_id, "semaprax.map.v2") == 0) {
+        if (status->code == UINT32_C(1)) reason = " (a new key in a map or set that is full; create it with a larger capacity)";
+        else if (status->code == UINT32_C(3)) reason = " (a map or set holds at most 65536 entries)";
+    } else if (strcmp(status->domain_id, "semaprax.runtime.v1") == 0) {
+        if (status->code == UINT32_C(2)) reason = " (a List holds at most 8192 items)";
+        else if (status->code == UINT32_C(3)) reason = " (a joined text holds at most 16777216 bytes)";
     }
     fprintf(
         stderr,
         "SEMAPRAX operation failure: %s/%u%s\n",
         status->domain_id,
         status->code,
-        conversion_help
+        reason
     );
     return 73;
 }

@@ -1019,8 +1019,8 @@ fn main() -> i64
 A list of Copy scalars is a `Vec<T>`, and every `vec_*` call spells `T`.
 Borrowing needs a named carrier: `let values = make();` then
 `vec_len<T>(values)`, not `vec_len<T>(make())` (`SPX-O118`). `v.push(x);` on a
-`let mut v` makes room, up to 8192 elements; `vec_push<T>`, `vec_set<T>` and
-`vec_clear<T>` return the next vector, and `vec_push<T>` beyond capacity fails
+`let mut v` makes room, up to 16777216 scalars or 1048576 texts; `vec_push<T>`,
+`vec_set<T>` and `vec_clear<T>` return the next vector, and `vec_push<T>` beyond capacity fails
 (`vec_reserve_exact<T>(v, n)` grows). Move the finished vector into an
 immutable binding before traversing it.
 
@@ -1299,7 +1299,7 @@ edit is certain; `fix <file> --apply <source-sha256>` applies them.
 | rejected while helper|SPX-T252|Borrow compiler Copy-scalar Vec<T>; return scalar/flat Copy variant/string/Vec<string>|
 | outer owner changes in while|SPX-T252|Keep outer ownership|
 | Bytes+usize renewal/input views|`SPX-T252`/`SPX-T265`|Pure nongeneric call; whole same-type owner return; whole named independent Slice/str borrows [renewal hook](IO-LINES-V1.md#cursor-transitions), executable gate pending|
-| Vec capacity >8192|SPX-T282|Reduce vec_with_capacity<T>; Vec cap [Vec](OWNED-BOUNDED-VEC-V1.md)|
+| Vec capacity >16777216|SPX-T282|Reduce vec_with_capacity<T>; Vec cap [Vec](OWNED-BOUNDED-VEC-V1.md)|
 | lookalike Vec wrapper|SPX-T283|Exact std.collections.vec.* ID only [Vec](OWNED-BOUNDED-VEC-V1.md)|
 | function: >256 shared loans|SPX-H006|Fewer loans; fixed cap [Loans](SHARED-LOAN-PLAN-V1.md)|
 | function: >4096 loan points|SPX-H006|Simplify; admitted helpers|

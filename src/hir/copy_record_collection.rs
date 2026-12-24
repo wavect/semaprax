@@ -153,9 +153,11 @@ pub(crate) fn is_vec(index: &DeclarationIndex, ty: &ResolvedType) -> bool {
 }
 
 pub(crate) fn capacity(index: &DeclarationIndex, ty: &ResolvedType) -> u64 {
-    fields(index, ty).map_or(crate::vec_ops::MAX_CAPACITY, |fields| {
-        crate::vec_ops::MAX_CAPACITY / fields.len() as u64
-    })
+    if *ty == ResolvedType::Bytes {
+        return crate::vec_ops::MAX_CAPACITY;
+    }
+    let scalars = fields(index, ty).map_or(1, |fields| fields.len());
+    crate::vec_ops::element_limit(scalars as u64, 0)
 }
 
 pub(crate) fn program_uses(program: &super::ResolvedProgram) -> bool {

@@ -137,7 +137,7 @@ function.
   `f64_fixed_text(x, 1000000.0)`, a
   [provided function](TEXT-TOOLKIT-V1.md#split-and-lines): a file that prints an
   `f64` gets its source, `fmt` leaves it out again, and a Project keeps it in
-  each module that prints an `f64` (about 5.3 KB). Its second argument is the
+  each module that prints an `f64` (about 5.7 KB). Its second argument is the
   power of ten of the decimals. The argument is an `f64` whose type the source
   spells, as for a [cast](CASTS-V1.md).
 - Every `f64` has a text. A finite value prints all digits before the point,

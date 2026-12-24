@@ -54,14 +54,14 @@ five operations and none of the three newly reserved intrinsic names or
 identities retain their previous prelude binding bytes and digests.
 
 Every call spells its one type argument explicitly. `vec_with_capacity` accepts
-any `usize` expression. A literal greater than 8192 is rejected statically; a
-dynamic value greater than 8192 selects sticky `semaprax.vec.v1` code 3. The
-target-neutral capacity charge is eight bytes per element and therefore never
-exceeds 65536 bytes. `vec_push`
+any `usize` expression. A literal greater than the [limit](#how-much-a-vector-holds)
+is rejected statically (`SPX-T282`); a dynamic value greater than it selects
+sticky `semaprax.vec.v1` code 3. The target-neutral capacity charge is eight
+bytes per element. `vec_push`
 requires `vec_len(values) < vec_capacity(values)`. `vec_reserve_exact` sets
 capacity to `max(old_capacity, vec_len(values) + additional)` without changing
-length or initialized elements. The resulting capacity remains bounded by
-8192; overflow or a larger requested result selects code 3. `vec_get` and
+length or initialized elements. The resulting capacity has the same limit;
+overflow or a larger requested result selects code 3. `vec_get` and
 `vec_set` require `index < vec_len(values)` and reuse code 2 on failure.
 `vec_clear` sets length to zero and retains capacity. Target runtimes recheck
 these invariants.
@@ -70,6 +70,31 @@ Dynamic failures are sticky in domain `semaprax.vec.v1`: code 1 is push at
 full capacity, code 2 is get or set outside the initialized length, and code 3
 is an observable construction or reserve allocation failure. Cleanup cannot
 replace the selected status.
+
+### How much a vector holds
+
+This table owns the limits of every vector, the same on the interpreter, native
+C11 and the web (`src/vec_ops.rs`). A record counts its fields, so a record of
+three `i64` has room for 5592405 rows, and one of two texts for 524288.
+
+| Element | Most elements |
+| --- | --- |
+| Copy scalar | 16777216 |
+| record of Copy scalars | 16777216 scalars over all fields |
+| `string` | 1048576 |
+| record with a `string` | 1048576 texts and 16777216 scalars over all fields |
+| `Bytes`, `Vec<S>` | 8192 |
+| record with a `Bytes` | 8192 scalars, and 8192 texts and byte strings, over all fields |
+| items of a list literal | 8192 |
+
+Memory may end before the limit does. A vector that the host has no memory for
+is code 3 on every engine, not an abort. On the web, module memory holds up to
+17 MB and the host the rest: its large vectors may have room for 33554432
+elements together, and all texts of one run for 64 MiB. The interpreter also
+counts steps: a loop of a million pushes needs `--max-steps`.
+
+The prelude contract and the layout identities still name 8192, the bound that
+every conforming host has to provide.
 
 ## Length of the provisional result
 

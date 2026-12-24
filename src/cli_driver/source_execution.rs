@@ -1180,9 +1180,20 @@ pub(super) fn status_meaning(domain: &str, code: u64) -> &'static str {
         ("semaprax.arithmetic.v1", 8) => " (negation overflow)",
         ("semaprax.contract.v1", 1) => " (a `requires` precondition was false)",
         ("semaprax.contract.v1", 2) => " (an `ensures` postcondition was false)",
-        ("semaprax.vec.v1", 1) => " (vec_push beyond capacity; reserve more)",
+        // The generated C says the same (`public_failure.c`).
+        ("semaprax.vec.v1", 1) => {
+            " (vec_push beyond capacity: the vector is full; `vec_reserve_exact` or a larger `vec_with_capacity` makes room, and `v.push(x)` on a `let mut v` makes it itself up to 16777216 scalars or 1048576 texts)"
+        }
         ("semaprax.vec.v1", 2) => " (vector index out of bounds)",
-        ("semaprax.vec.v1", 3) => " (vector allocation failure)",
+        ("semaprax.vec.v1", 3) => {
+            " (vector allocation failure: no memory, or a capacity over the limit of 16777216 scalars, 1048576 texts or 8192 byte strings or rows)"
+        }
+        ("semaprax.map.v1" | "semaprax.map.v2", 1) => {
+            " (a new key in a map or set that is full; create it with a larger capacity)"
+        }
+        ("semaprax.map.v1" | "semaprax.map.v2", 3) => {
+            " (a map or set holds at most 65536 entries)"
+        }
         ("semaprax.box.v1", 1) => " (box allocation failure)",
         ("semaprax.allocation.v1", 1) => " (the host has no memory for a string)",
         ("semaprax.runtime.v1", 2) => " (a List holds at most 8192 items)",

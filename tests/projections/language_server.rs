@@ -336,7 +336,7 @@ fn language_server_formats_the_sent_text() {
     let params = json!({"textDocument": {"uri": URI}, "options": {}});
     let edits = session.ask("textDocument/formatting", params.clone())["result"].take();
     let formatted = apply(source, &edits[0]);
-    let (_, canonical) = semaprax::parse_canonical(source, "sample.spx").unwrap();
+    let canonical = semaprax::formatted(source, "sample.spx").unwrap();
     assert_eq!(formatted, canonical);
     session.change(URI, 2, &formatted);
     let edits = session.ask("textDocument/formatting", params.clone());

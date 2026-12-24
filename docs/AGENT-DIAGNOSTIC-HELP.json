@@ -360,8 +360,8 @@
           "wrote": "println(4)"
         },
         {
-          "fix": "string_find(text, \" \", start) with string_slice; i64_from_char(c); file_read_text(path)",
-          "wrote": "string_replace, string_split, string_lines, char_is_digit, fs_read_utf8 in one file"
+          "fix": "file_read_text(path); env_get_or(\"NAME\", \"fallback\") under semaprax test",
+          "wrote": "read_file, fs_read_utf8, getenv"
         }
       ]
     },
@@ -373,8 +373,8 @@
           "wrote": "excess conversion args"
         },
         {
-          "fix": "Only {}: scale first, i64_from_f64(x * 100.0 + 0.5), then print units and hundredths",
-          "wrote": "{:.2} in string_format"
+          "fix": "{}, {:.2}, {:>6}, {:<4}, {:05}: string_format(\"{:.2} {:>6} {:<4}{:05}\", 19.987, 42, 7, 7)",
+          "wrote": "{:x}, {0}, {name}, {:8.3} in string_format"
         }
       ]
     },

@@ -29,6 +29,15 @@ admits. Canonical text prints the explicit form.
   canonical form is then the statement `match v { … };`, which admits the same
   exits, also written by hand. An initializer or argument admits none
   (`SPX-T312`).
+- A `match` whose arms all end with a value is a statement too when another
+  item of the block follows its `}`:
+  `match o { Some(n) => show(n), None => show(0), }` and then `total`. It is
+  that `match` followed by `;`: the arms are unchanged and agree on a type as
+  before. A name, a keyword other than `as` and `with`, or a literal must
+  follow; before an operator or the end of the block it stays a value.
+- An arm that is a block may leave out its `,`, also the last one:
+  `Some(n) => { total += n; }` and the next arm on the next line. The
+  canonical text has the `,`, and every other arm needs it (`SPX-P106`).
 - A `match` that begins a statement may have arms without a value: a block
   that ends in a statement or is empty, one assignment (`x = v`, `x += v`,
   `p.f = v`, `v[i] = n`), or `()`. Such an arm yields `0`. In the same `match`
@@ -65,8 +74,10 @@ admits. Canonical text prints the explicit form.
   the help asks for one arm per alternative.
 - `_` separates two digits. Out-of-range values keep the codes of the decimal
   spelling. Floating-point literals do not group digits.
-- `while let` is not admitted. Write
-  `loop { if let Some(v) = next(x) { … } else { break; } }`.
+- `while let pattern = value { … }` is
+  `loop { if let pattern = value { … } else { break; } }`, which is also its
+  canonical text. The value is read again before each round. A value that starts
+  with `if` or `match` is refused; bind it first.
 
 The owning gates are `language::pattern_sugar`, `language::owned_match` and,
 for the statement `match`, `language::statement_match`.

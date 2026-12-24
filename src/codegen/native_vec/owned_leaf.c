@@ -181,11 +181,14 @@ static __attribute__((unused)) spx_status_token spx_leaf_sort(
     unsigned char *rows = (unsigned char *)(void *)s->ptr;
     for (uint64_t i = 1; i < s->len; ++i) {
         unsigned char row[80]; memcpy(row, rows + i * d->stride, d->stride);
-        uint64_t j = i;
-        while (j && spx_leaf_compare(rows + (j - 1) * d->stride, row, d) > 0) {
-            memcpy(rows + j * d->stride, rows + (j - 1) * d->stride, d->stride); --j;
+        uint64_t low = 0, high = i;
+        while (low < high) {
+            uint64_t middle = low + (high - low) / 2;
+            if (spx_leaf_compare(row, rows + middle * d->stride, d) < 0) high = middle;
+            else low = middle + 1;
         }
-        memcpy(rows + j * d->stride, row, d->stride);
+        memmove(rows + (low + 1) * d->stride, rows + low * d->stride, (size_t)((i - low) * d->stride));
+        memcpy(rows + low * d->stride, row, d->stride);
     }
     spx_vec_transfer_result(c, s, e, r); return SPX_STATUS_SUCCESS;
 }

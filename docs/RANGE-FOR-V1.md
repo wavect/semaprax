@@ -47,6 +47,43 @@ folded. The sum is checked when the loop starts, so a limit that already is the
 largest value of its type fails as an overflow. As a literal it is refused
 (`SPX-P105`).
 
+## Counting down and by a step
+
+| Written | Visits |
+| --- | --- |
+| `for i in (a..b).rev()`, `(a..=b).rev()`, `reversed(range(a, b))` | the values of the range, the last one first |
+| `for i in (a..b).step_by(k)` | `a`, `a + k`, … below `b`, for a positive literal `k` |
+| `for i in range(n)`, `range(a, b)` | `0..n`, `a..b` |
+| `for i in range(a, b, k)` | the same with a literal `k` other than zero; a negative one counts down while the value is above `b` |
+
+The generated `while` counts down from the limit, or advances by `k` before the
+body. A step that would leave the type ends the loop instead of failing. A step
+that is no literal, or two methods on one range, is `SPX-P106` with help. A file
+that declares `range` or `reversed` keeps its own function.
+
+## Positions and other orders of a vector
+
+| Written | Meaning |
+| --- | --- |
+| `for x in v.iter()` | `for x in v` |
+| `for (i, x) in v.enumerate()`, `v.iter().enumerate()`, `for i, x in enumerate(v)` | each element with its position, a `usize` |
+| `for x in v.rev()`, `v.iter().rev()`, `reversed(v)` | the elements, the last one first |
+
+`v` is a name whose type the source spells. Scalars are copied and texts are
+lent as `str`. The length is read once. The body does not assign `v`:
+`v.push(x);`, `v.sort();` and `v[i] = x;` are `SPX-T284`, as in `for x in v`.
+Collect the changes in a second vector. Rows of a record vector are lent
+(`for borrow row at i in rows`) and have no reverse form.
+
+The canonical text of these headers is the generated `while`. `fmt` prints the
+header again where a parse of it gives that text byte for byte.
+
+## Loops of other languages that stay refused
+
+A loop has no label. `break` and `continue` act on the nearest loop; the help of
+`'outer:` and `outer:` names a function that returns, or a flag. The C header
+`for (let i = 0; …)` and `for x of v` get help that shows the forms above.
+
 ## `for` over a string vector
 
 ```text
@@ -66,7 +103,8 @@ while _if1 < _if2 { let name = vec_str_at(names, _if1); _if1 = _if1 + 1usize; bo
 annotation, `vec_of<string>(…)`, or a function of the same file. A vector from an
 imported function needs `let names: Vec<string> = split(line, comma);`. Other
 sources, such as a direct call, keep `SPX-T284` with help that shows this form.
-Loops over the same vector may nest. Use `string_from_str(name)` for an owned copy. The length is read once. The owning
+Loops over the same vector may nest. A body that assigns `names`, as
+`names.push(x);` and `names.sort();` do, is `SPX-T284`. Use `string_from_str(name)` for an owned copy. The length is read once. The owning
 gate is `owned_leaf_vec::loop_calls` in the `owned_data` harness.
 
 ## Compound assignment

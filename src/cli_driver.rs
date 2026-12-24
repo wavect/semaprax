@@ -25,6 +25,8 @@ mod context_dispatch;
 mod declared_tests;
 #[path = "cli_driver/doc_examples.rs"]
 mod doc_examples;
+#[path = "cli_driver/edit_scope.rs"]
+mod edit_scope;
 #[path = "cli_driver/effect_comparison.rs"]
 mod effect_comparison;
 #[path = "cli_driver/graph_batch.rs"]
@@ -52,6 +54,8 @@ mod project_overlay;
 mod project_scaffold_options;
 #[path = "cli_driver/report_options.rs"]
 mod report_options;
+#[path = "cli_driver/sarif.rs"]
+mod sarif;
 #[path = "cli_driver/source_execution.rs"]
 mod source_execution;
 #[path = "cli_driver/supply_chain.rs"]
@@ -181,6 +185,7 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
             Ok(())
         }
         CommandId::Check if check_batch::selected(&args[1..]) => check_batch::run(&args[1..]),
+        CommandId::Check if sarif::selected(&args) => sarif::run(&args),
         CommandId::Check if matrix::selected(&args) => matrix::run(&args, host.is_some()),
         CommandId::Check if contract_verdict::selected(&args) => contract_verdict::run(&args),
         CommandId::Check if diagnostic_pages::selected(&args) => diagnostic_pages::run(&args),

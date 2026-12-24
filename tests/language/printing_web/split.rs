@@ -1,10 +1,10 @@
 //! `string_split` and `string_lines` (#3019): functions the compiler provides
 //! as source to a file that calls them. They print the same bytes on the
-//! interpreter, native C11 and the web package, and `fmt` writes them into
-//! the file.
+//! interpreter, native C11 and the web package, and `fmt` leaves them out of
+//! a file outside a Project.
 
-use super::{fails, printing, prints};
-use semaprax::{format, parse, verify};
+use super::{default_fails as fails, default_prints as prints, printing};
+use semaprax::{format, formatted, parse, verify};
 use std::path::Path;
 
 /// The canonical text of `source`, which verifies and prints itself again.
@@ -37,8 +37,52 @@ fn split_and_lines_print_the_same_bytes_on_every_engine() {
     prints(&source, 0, "[a][bb][][c]\n4<first><second><><last>\n2\n");
 }
 
+/// `fmt` keeps the calls and leaves out each function that the shorter text
+/// brings in again; a function that the author changed stays.
 #[test]
-fn fmt_writes_the_provided_functions_into_the_file() {
+fn fmt_leaves_out_what_the_parser_provides_again() {
+    let path = Path::new("split.spx");
+    let source = printing(BODY);
+    let full = canonical(&source);
+    let short = formatted(&source, path).unwrap();
+    assert!(!short.contains("fn string_"), "{short}");
+    assert!(
+        short.contains("string_split(") && short.contains("string_lines("),
+        "{short}"
+    );
+    assert!(full.starts_with(short.as_str()), "{short}\n{full}");
+    assert_eq!(formatted(&short, path).unwrap(), short);
+    assert_eq!(formatted(&full, path).unwrap(), short);
+    assert_eq!(format::canonical(&parse(&short, path).unwrap()), full);
+    prints(&short, 0, "[a][bb][][c]\n4<first><second><><last>\n2\n");
+
+    let edited = full.replace("let mut total = 1;", "let mut total = 1 + 0;");
+    assert_ne!(edited, full);
+    let kept = formatted(&edited, path).unwrap();
+    assert!(kept.contains("let mut total = 1 + 0;"), "{kept}");
+    assert_eq!(kept.matches("fn string_split(").count(), 1, "{kept}");
+    assert!(!kept.contains("fn string_lines("), "{kept}");
+    assert_eq!(formatted(&kept, path).unwrap(), kept);
+
+    // An earlier `fmt` could leave one function written and the others out,
+    // which puts it before them; unchanged, it is left out all the same.
+    let first = full.find("@id(\"test.p.string_split\")").unwrap();
+    let second = full.find("@id(\"test.p.string_lines\")").unwrap();
+    let one_written = format!("{}{}", &full[..first], &full[second..]);
+    assert_eq!(formatted(&one_written, path).unwrap(), short);
+
+    // A function that nothing in the file calls is the file's own.
+    let lines = canonical(&printing(
+        "    let rows = string_lines(\"a\\nb\");\n    i64_from_usize(rows.len())",
+    ));
+    let uncalled = lines.replacen("= string_lines(", "= string_from_str(", 1);
+    assert_ne!(uncalled, lines);
+    let own = formatted(&uncalled, path).unwrap();
+    assert_eq!(own.matches("fn string_lines(").count(), 1, "{own}");
+}
+
+#[test]
+fn the_program_text_holds_the_provided_functions() {
     let text = canonical(&printing(BODY));
     for name in ["string_split", "string_lines"] {
         assert!(

@@ -203,10 +203,11 @@ fn byte_conversion_is_compiler_owned_and_typo_names_intrinsic() {
     assert!(help(&diagnostic).contains("i64_from_u8"));
 }
 
+/// An assigned scalar parameter is a spelling of that copy; a record is not.
 #[test]
 fn immutable_parameter_names_the_mutable_copy_repair() {
     let diagnostic = only(
-        "module habit.param_mut;\n@id(\"habit.bump\")\nfn bump(value: i64) -> i64\n{\n    value = value + 1;\n    value\n}\n@id(\"app.main\")\nfn main() -> i64\n{\n    bump(1)\n}\n",
+        "module habit.param_mut;\n@id(\"habit.count\")\nrecord Count { @id(\"habit.count.at\") at: i64, }\n@id(\"habit.bump\")\nfn bump(value: Count) -> i64\n{\n    value = Count { at: value.at + 1 };\n    value.at\n}\n@id(\"app.main\")\nfn main() -> i64\n{\n    0\n}\n",
         "SPX-U101",
     );
     assert!(
@@ -275,20 +276,21 @@ fn misspelled_variant_case_suggests_nearest_without_cascades() {
     assert!(help(errors[0]).contains("Shape::Dot"));
 }
 
+/// A literal beside a `usize` takes that type; `inferred_spellings.rs` has it.
 #[test]
 fn unsuffixed_literal_against_a_narrower_operand_names_the_suffix() {
     let diagnostic = only(
-        "module habit.suffix;\n@id(\"app.main\")\nfn main() -> i64\n{\n    let n = 3usize;\n    if n < 5 { 1 } else { 0 }\n}\n",
+        "module habit.suffix;\n@id(\"app.main\")\nfn main() -> i64\n{\n    let n = 3u8;\n    if n < 5 { 1 } else { 0 }\n}\n",
         "SPX-T208",
     );
-    assert_eq!(diagnostic.message, "operator `<` expects usize operands");
-    assert!(help(&diagnostic).contains("5usize"), "{diagnostic}");
+    assert_eq!(diagnostic.message, "operator `<` expects u8 operands");
+    assert!(help(&diagnostic).contains("5u8"), "{diagnostic}");
 }
 
 #[test]
 fn unsuffixed_literal_in_narrow_integer_arithmetic_is_rejected_at_check() {
     for (declaration, expression, expected_help) in [
-        ("let n = 3usize;", "n + 1", "1usize"),
+        ("let n = 3u8;", "n + 1", "1u8"),
         ("let n = 3u8;", "n * 1", "1u8"),
         ("let n = 3i32;", "n - 1", "1i32"),
     ] {
@@ -304,7 +306,7 @@ fn unsuffixed_literal_in_narrow_integer_arithmetic_is_rejected_at_check() {
 #[test]
 fn mismatched_non_literal_operands_get_no_literal_hint() {
     let diagnostic = only(
-        "module habit.nolit;\n@id(\"app.main\")\nfn main() -> i64\n{\n    let n = 3usize;\n    let m = 4;\n    if n < m { 1 } else { 0 }\n}\n",
+        "module habit.nolit;\n@id(\"app.main\")\nfn main() -> i64\n{\n    let n = 3u8;\n    let m = 4;\n    if n < m { 1 } else { 0 }\n}\n",
         "SPX-T208",
     );
     assert!(diagnostic.help.is_none(), "{diagnostic}");
@@ -719,14 +721,14 @@ fn borrowed_returns_and_scalar_methods_name_the_admitted_form() {
     );
 
     let method = only(
-        "module habit.m;\n@id(\"app.main\")\nfn main() -> i64\n{\n    let x = 3;\n    x.abs()\n}\n",
+        "module habit.m;\n@id(\"app.main\")\nfn main() -> i64\n{\n    let x = 3;\n    x.signum()\n}\n",
         "SPX-T203",
     );
     assert!(
         help(&method).contains("scalars have no methods"),
         "{method}"
     );
-    assert!(help(&method).contains("`abs(x)`"), "{method}");
+    assert!(help(&method).contains("`signum(x)`"), "{method}");
 }
 
 #[test]
@@ -1328,8 +1330,8 @@ fn foreign_methods_on_text_vectors_and_maps_name_the_form_to_write() {
         ),
         (
             "",
-            "    let values: Vec<i64> = [1, 2];\n    if values.contains(2) { 1 } else { 0 }",
-            "there is no vector search",
+            "    let values: Vec<u8> = [1u8, 2u8];\n    if values.contains(2u8) { 1 } else { 0 }",
+            "compare any other in a loop",
         ),
         (
             "",
@@ -1338,12 +1340,12 @@ fn foreign_methods_on_text_vectors_and_maps_name_the_form_to_write() {
         ),
         (
             "",
-            "    let counts: Map<string, i64> = map_new(4usize);\n    if counts.contains(\"a\") { 1 } else { 0 }",
+            "    let counts: Map<string, i64> = map_new(4usize);\n    if counts.includes(\"a\") { 1 } else { 0 }",
             "map_has(m, key)",
         ),
         (
             "",
-            "    let mut counts: Map<string, i64> = map_new(4usize);\n    counts.insert(\"a\", 1);\n    0",
+            "    let mut counts: Map<string, i64> = map_new(4usize);\n    let old = counts.insert(\"a\", 1);\n    0",
             "m[key] = value;",
         ),
     ] {
@@ -1374,10 +1376,12 @@ fn a_text_function_of_the_table_is_not_answered_with_a_near_name() {
     assert!(!help(&refusal).contains("did you mean"), "{refusal}");
 }
 
+/// An owner that the parser knows as text is borrowed in place; the result of
+/// a call is not.
 #[test]
 fn comparing_a_string_with_a_view_names_the_conversion() {
     let refusal = only(
-        "module habit.equal;\n@id(\"habit.same\")\nfn same(view: borrow str) -> bool\n{\n    let owned = \"a\" + \"b\";\n    owned == view\n}\n@id(\"app.main\")\nfn main() -> i64\n{\n    0\n}\n",
+        "module habit.equal;\n@id(\"habit.made\")\nfn made() -> string\n{\n    \"ab\"\n}\n@id(\"habit.same\")\nfn same(view: borrow str) -> bool\n{\n    made() == view\n}\n@id(\"app.main\")\nfn main() -> i64\n{\n    0\n}\n",
         "SPX-T207",
     );
     assert!(
@@ -1415,78 +1419,5 @@ fn an_undeclared_list_of_text_shows_a_text_declaration() {
     );
 }
 
-/// Every form the method table prints, written as the help prints it, in three
-/// files that verify and run on the interpreter and natively (checked on the
-/// merged binary, 2026-12-23). A form that stops verifying fails here before
-/// a help line can recommend it.
-#[test]
-fn every_form_of_the_method_table_verifies_as_printed() {
-    const VECTORS: &str = "module audit.vec;\n@id(\"audit.item\")\nrecord Item {\n    @id(\"audit.item.price\")\n    price: i64,\n    @id(\"audit.item.qty\")\n    qty: i64,\n}\n@id(\"app.main\")\nfn main() -> i64\n{\n    let mut items: Vec<Item> = [Item { price: 2, qty: 1 }, Item { price: 9, qty: 2 }];\n    items = vec_sort_by<Item>(items, \"price:desc,qty:asc\");\n    let mut first = 0;\n    for item in items {\n        if first == 0 { first = item.price; }\n    }\n    let mut v: Vec<i64> = vec_with_capacity<i64>(8usize);\n    v = vec_push<i64>(v, 3);\n    v = vec_push<i64>(v, 1);\n    v = vec_sort<i64>(v);\n    let wanted = 3;\n    let mut found = false;\n    for x in v { if x == wanted { found = true; } }\n    let mut total = 0;\n    for i in 0usize..vec_len<i64>(v) { total += v[i]; }\n    if found { first + total } else { 0 }\n}\n";
-    const MAPS: &str = "module audit.map;\n@id(\"audit.total\")\nfn total(m: borrow Map<string, i64>) -> i64\n{\n    let mut sum = 0;\n    for (k, v) in m { sum += v; }\n    sum\n}\n@id(\"app.main\")\nfn main() -> i64\n{\n    let mut m: Map<string, i64> = map_new(8usize);\n    let mut sum = 0;\n    for (k, v) in m { sum += v; }\n    let key = \"a\";\n    let value = 4;\n    let fallback = 0;\n    let n = 2;\n    m[key] = value;\n    m = map_set(m, key, value);\n    m = map_add(m, key, n);\n    let has = map_has(m, key);\n    let got = m[key];\n    let other = map_get_or(m, \"zz\", fallback);\n    let mut i = 0usize;\n    let mut again = 0;\n    while i < map_len(m) {\n        let name = map_key_at(m, i);\n        again += map_value_at(m, i);\n        i += 1usize;\n    }\n    if has { got + other + again + sum + total(m) + i64_from_usize(map_len(m)) } else { 0 }\n}\n";
-    const TEXT: &str = "module audit.text;\n@id(\"audit.same\")\nfn same(name: string, view: borrow str) -> bool\n{\n    string_as_str(name) == view\n}\n@id(\"audit.same_owned\")\nfn same_owned(name: string, view: borrow str) -> bool\n{\n    name == string_from_str(view)\n}\n@id(\"audit.early\")\nfn early(n: i64) -> i64\n{\n    if n > 0 {\n        return 42;\n    }\n    1\n}\n@id(\"app.main\")\nfn main() -> i64\n{\n    let flags: Vec<bool> = [true, false];\n    let letters: Vec<char> = ['a', 'b'];\n    let items: Vec<string> = [\"a\", \"b\"];\n    let text = \"x,yy\\nzzz\";\n    let sep = \",\";\n    let mut parts = 0;\n    let split = string_split(text, sep);\n    for part in split { parts += string_len(part); }\n    let fields = string_split(text, \" \");\n    for field in fields { if string_len(field) > 0 { parts += string_len(field); } }\n    let rows = string_lines(text);\n    for row in rows { parts += string_len(row); }\n    let count = 2;\n    let width = 6;\n    let fill = \" \";\n    let fallback = 0;\n    parts += string_len(string_repeat(text, count));\n    parts += string_len(string_pad_left(text, width, fill)) + string_len(string_pad_right(text, width, fill));\n    parts += match string_to_i64(text) { Some(n) => n, None => fallback, };\n    parts += string_len(string_join(items, sep));\n    if same(\"k\", \"k\") && !same_owned(\"k\", \"q\") && flags[0] && letters[1] == 'b' {\n        parts + early(1) + i64_from_usize(vec_len<string>(items))\n    } else {\n        0\n    }\n}\n";
-    for source in [VECTORS, MAPS, TEXT] {
-        let found = diagnostics(source);
-        assert!(found.is_empty(), "{found:?}\n{source}");
-    }
-}
-
-/// `return;` where a value is due reads as a value named `return`.
-#[test]
-fn a_return_without_its_value_names_the_form() {
-    let refusal = only(
-        "module habit.bare;\n@id(\"habit.f\")\nfn f(n: i64) -> i64\n{\n    if n > 0 {\n        return;\n    }\n    1\n}\n@id(\"app.main\")\nfn main() -> i64\n{\n    f(1)\n}\n",
-        "SPX-T202",
-    );
-    assert!(help(&refusal).contains("`return 42;`"), "{refusal}");
-}
-
-/// A refused argument of `println` is the one row; the call is not also
-/// reported as an unknown function.
-#[test]
-fn a_refused_println_argument_is_reported_once() {
-    let found = diagnostics(
-        "module habit.once;\npermit { process.stdout.write }\n@id(\"app.main\")\nfn main() -> i64\n    uses { process.stdout.write }\n{\n    println(\"n=\" + 5);\n    0\n}\n",
-    );
-    let codes: Vec<&str> = found.iter().map(|row| row.code).collect();
-    assert_eq!(codes, ["SPX-T250"], "{found:?}");
-}
-
-/// An arity refusal shows the signature it was measured against.
-#[test]
-fn an_arity_refusal_shows_the_signature() {
-    let builtin = only(
-        "module habit.arity;\n@id(\"app.main\")\nfn main() -> i64\n{\n    let x = f64_from_i64(1, 2);\n    0\n}\n",
-        "SPX-T204",
-    );
-    assert!(
-        help(&builtin).contains("built-in f64_from_i64(value: i64) -> f64"),
-        "{builtin}"
-    );
-    let declared = only(
-        "module habit.arity;\n@id(\"habit.twice\")\nfn twice(n: i64) -> i64\n{\n    n * 2\n}\n@id(\"app.main\")\nfn main() -> i64\n{\n    twice(1, 2)\n}\n",
-        "SPX-T204",
-    );
-    assert!(
-        help(&declared).contains("function twice(n: i64) -> i64"),
-        "{declared}"
-    );
-}
-
-/// The record form the `struct` help prints carries its own `@id`, so the
-/// form verifies without a warning.
-#[test]
-fn the_struct_help_form_is_clean() {
-    let found = diagnostics(
-        "module habit.clean;\n@id(\"a.point\") record Point { @id(\"a.point.x\") x: i64, }\n@id(\"app.main\")\nfn main() -> i64\n{\n    let p = Point { x: 3 };\n    p.x\n}\n",
-    );
-    assert!(found.is_empty(), "{found:?}");
-}
-
-/// The example of the `SPX-T258` help, as printed.
-#[test]
-fn the_aggregate_arm_help_example_verifies_as_printed() {
-    let found = diagnostics(
-        "module habit.arms;\n@id(\"a.make\")\nfn make(o: Option<i64>) -> Result<i64, string>\n{\n    let ok = match o { Some(_) => true, None => false, };\n    let n = match o { Some(n) => n, None => 0, };\n    if ok { Ok(n) } else { Err(\"bad\") }\n}\n@id(\"app.main\")\nfn main() -> i64\n{\n    let o: Option<i64> = Some(4);\n    match make(o) { Ok(v) => v, Err(e) => 1, }\n}\n",
-    );
-    assert!(found.is_empty(), "{found:?}");
-}
+#[path = "verifier_hints/printed_forms.rs"]
+mod printed_forms;

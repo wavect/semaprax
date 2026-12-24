@@ -1,11 +1,241 @@
+## Help for the map and vector names newcomers guess (2026-12-23)
+
+- `SPX-T203` for `map_get`, `map_keys`, `map_values`, `vec_new`, `vec_reserve`,
+  `vec_append`, `len`, `int`, `float`, `dict` and their kin prints the form to
+  write. `str(x)` names the forms for every scalar (#3029).
+
+## Loop headers and map methods of other languages (2026-12-23)
+
+- `for (i, x) in v.enumerate()`, `for i, x in enumerate(v)`, `for x in v.iter()`,
+  `for x in v.rev()` and `reversed(v)` visit a named vector; `(a..b).rev()`,
+  `(a..b).step_by(2)` and `range(a, b, step)` are ranges with a literal step.
+- `while let pattern = value { … }` is a `loop` with an `if let`.
+- `m.get(key)` is an `Option`; `m.get_or`, `m.contains_key`, `m.is_empty`,
+  `m.insert(key, value);`, `m.remove(key);`, `m.keys()`, `m.values()` and
+  `m.items()` work on a named map. A map is visited in key order.
+- The refusal of `counts[word] += 1` prints `counts = map_add(counts, word, 1);`
+  with the names of the statement. Loop labels, C-style `for` headers and
+  `for x of v` stay refused, with help.
+- `for (i, x) in v.enumerate()` and `v.rev()` refuse a body that assigns `v`
+  with the `SPX-T284` of `for x in v`. A loop over a vector of texts now does so
+  too: `names.push(x);` in `for s in names` could fail when it ran, and
+  `names.sort();` changed the vector under the loop.
+- `fmt` keeps these loop headers, the loops over a map, `m[key]` and
+  `m.get(key)` instead of the statements they mean.
+- `vec_sort_by`, and `vec_sort` of a flat record, use a binary insertion on the
+  interpreter and in native code. The result is the same.
+
+## `fmt` of a Project prints the text a Project admits (2026-12-23)
+
+- `semaprax fmt <dir>` left the provided functions out of the sources of a
+  Project and kept `println`, and `check` refused that text with `SPX-G170`,
+  whose help says to run `fmt`. It writes both out again. A file outside a
+  Project keeps the short text. See
+  [split and lines](docs/TEXT-TOOLKIT-V1.md#split-and-lines).
+
+## SARIF output for check and lint (2026-12-23)
+
+- `check [<input>] [--lint] --sarif` writes SARIF 2.1.0 with one rule for each
+  diagnostic code, regions, and the checked fix of a single file. The same input
+  gives the same bytes. `examples/diagnostic_sarif.rs` uses the same renderer
+  (#3026).
+
+## Ownership nonclaims of graphs with imported generics (2026-12-23)
+
+- Workspace graph v7, Project graph v8, and Context, Impact and Review v2 said that
+  no owned or borrowed value passes between files. They now name what stays excluded.
+  What selects these schemas is unchanged, and so are the bytes of v1. See
+  [the schemas](docs/WORKSPACE-SEMANTIC-GRAPH-V1.md#imports-of-generic-declarations) (#3000).
+
+## The contract verdict counts clauses that hold for every value (2026-12-23)
+
+- `check --contract-verdict` reports a clause as `proved_statically`, with its
+  `reasoning`, when constants, its shape or the range of one value decide that it
+  holds and it cannot fail. Such a clause says nothing about the function. A
+  Project whose clauses are all of this kind gets the verdict `proved` (#3013).
+- `SPX-LINT012` no longer calls a clause with `-(-9223372036854775808)` true for
+  every value; evaluating it overflows.
+
+## Review tools read every Project graph version (2026-12-23)
+
+- The agent-task comparison runner, the linked data-flow review and the boundary
+  review read Project graphs v1 to v8; they knew only v1. They refuse another schema
+  and name it (#3000).
+
+
+## `v.push(x);` makes room (2026-12-23)
+
+- `let mut out: Vec<i64> = []; out.push(x);` verified and then failed when it
+  ran with "vec_push beyond capacity" (#3020). The statement `v.push(x);` now
+  reserves room when the vector is full: room for `2n + 1` after `n` elements,
+  up to the limit of 8192, with the same result on the interpreter, native C11
+  and the web package. It grows a vector of Copy scalars, of `string`, and of
+  a record of the file whose fields are scalars and texts; `fmt` prints the
+  explicit form. The push after the 8192nd element keeps `semaprax.vec.v1`
+  code 1, and the function `vec_push` still does not grow.
+- `check` refuses with `SPX-T281` a push that is certain to fail: `vec_push`
+  onto a name that is bound once, to a list literal, and never given room. The
+  help names `v.push(x);` or the `vec_with_capacity` declaration.
+  For a record element the help is the declaration alone, since a record of
+  another file of a project does not grow by `v.push(x);`.
+- The help for `push` on a receiver that is no spelled name, such as a vector
+  field of a record, names the `let mut` vector to build first.
+- A `v.push(x);` that finds room costs twelve interpreter steps more than
+  before, for the test of the capacity.
+## A cycle of calls must lower its measure (2026-12-23)
+
+- `SPX-LINT018` reports functions of one module that call each other, all with
+  a `decreases` measure, where the fixed changes around a cycle add up to zero
+  or more. The finding names the cycle and the call that does not lower the
+  measure (#3023).
+
+## A change that leaves its scope fails (2026-12-23)
+
+- `semaprax test <before> --against <after> --only <stable-id>[,<stable-id>...]`
+  compares the declarations of two source files or two Projects and exits 1
+  when one outside the listed stable IDs changed, was added or was removed,
+  naming each with its ID and `file:line`. Comments and layout do not count,
+  nor does a rename that keeps the `@id`. `--only-file` reads the IDs from a
+  file; `--json` prints `semaprax.edit-scope.v1`. See
+  [Keep a change inside its scope](docs/PROJECT-TEST-CASES-V1.md#keep-a-change-inside-its-scope)
+  (#3024).
+
+## Ownership refusals name the form to write (2026-12-23)
+
+- `SPX-H006` for `name = f(name);` with a function that borrows its argument,
+  as an imported one does in a Project, prints the two statements to write.
+  In a single file the parser writes them itself.
+- `SPX-T265` for a view into a changed vector or text, and `SPX-T252` for a
+  text given away in a loop, gained help lines with the copy to write.
+  `SPX-O118` no longer follows an `SPX-O001` for the same vector parameter.
+
+## The skill names the text functions that now exist (2026-12-23)
+
+- The first-hour list of the language skill names `text.replace(a, b)`,
+  `string_to_upper`, `c.is_digit()`, `parts.join(sep)`, the `{:.2}`, `{:>6}`
+  and `{:05}` fields of `string_format`, `string_to_f64` and `env_get_or`
+  in place of its list of functions a single file lacked. The quick reference
+  lists the format fields, `string_to_f64` and `env_get_or`; its `SPX-T203` and
+  `SPX-T204` rows name forms that are still refused (#3019).
+
+## Replace and character classes for single files (2026-12-23)
+
+- `string_replace(text, from, to)` and `char_is_digit`, `char_is_alpha`,
+  `char_is_alnum`, `char_is_whitespace`, `char_is_upper`, `char_is_lower` are
+  provided as source to a file that calls them, by the rule of `string_split`
+  (#3019). The classes are ASCII.
+- `text.replace(a, b)` on a spelled text and `c.is_digit()` on a spelled
+  `char` are the same calls, with the spellings of other languages
+  (`replaceAll`, `is_ascii_digit`, `isdigit`, `isalpha`, `isspace`).
+- `text = string_replace(text, a, b);` and `text = text.replace(a, b);` work:
+  a call of a function of the file that takes the assigned `string` as
+  `borrow str` is bound before the name is replaced. The item of
+  `for c in text` takes the class methods. Replace is linear in its result.
+
+## One row per mistake in help lines (2026-12-23)
+
+- `println` with a refused argument, as in `println("n=" + 5)`, reports the
+  refusal of the argument only, not also `SPX-T203 unknown function println`.
+- `SPX-T204` shows the signature the argument count was measured against.
+- The `struct` help prints a record form with its own `@id`, which verifies
+  without `SPX-S108`; the map loop help reads `for (k, v) in m { … }`, names
+  that do not collide with the `key` and `value` of the neighbouring lines.
+
+## References in Projects with language operations (2026-12-23)
+
+- `query <project> references`, `check <manifest> --editor-project` and the call
+  hierarchy of a Project work when a function calls an operation of the language,
+  such as `len`; they gave no result. See
+  [references](docs/PROJECT-REFERENCES-V1.md) (#3000).
+
+## Graph nonclaims for imported generics (2026-12-23)
+
+- A graph with an import of a generic function or type said
+  `no_generic_cross_file_composition`. It now selects Workspace graph v7 or Project
+  graph v8, lists the imports and names what stays excluded; Context, Impact and
+  Review over it are v2. A graph without such an import keeps its bytes. See
+  [the schemas](docs/WORKSPACE-SEMANTIC-GRAPH-V1.md#imports-of-generic-declarations) (#3000).
+
+## References in Projects with generic functions (2026-12-23)
+
+- `query <project> references`, `check <manifest> --editor-project` and the call
+  hierarchy of a Project work when a module declares generic functions; they gave
+  no result. A generic function is one target for all of its instances. See
+  [references](docs/PROJECT-REFERENCES-V1.md) (#3000).
+
+## Generic functions called from another module (2026-12-23)
+
+- `use function` may import a generic function over scalars and its type
+  parameters whose body calls only operations of the language; it was `SPX-G172`.
+  See [the rules](docs/WORKSPACE-SEMANTIC-GRAPH-V1.md#generic-functions-of-another-module) (#3000).
+- A web export of a scalar Project or file may reach generic functions whose
+  instances are scalar; it was `SPX-W115`. See
+  [scalar exports](docs/WASM-SCALAR-EXPORTS-V1.md) (#3000).
+
+## `fmt` leaves out every unchanged provided function (2026-12-23)
+
+- A file that an earlier `fmt` left with one provided function written, such
+  as `string_repeat` beside `text.split(",")`, is formatted without it: the
+  place of an unchanged provided function no longer keeps it in the file. See
+  [split and lines](docs/TEXT-TOOLKIT-V1.md#split-and-lines) (#3019).
+
+## Block arms without a comma; `fmt` keeps `println` (2026-12-23)
+
+- A block arm may leave out its `,`: `Some(n) => { total += n; }` and the next
+  arm on the next line. `fmt` prints the `,`. An arm that is no block keeps
+  `SPX-P106`.
+- `fmt` keeps `println(text)` and `eprintln(text)` instead of the block of
+  writes they mean (a program of 770 bytes was 2,213 bytes formatted and is now
+  922). The formatted text is kept only where it is read as the same program.
+  See [println](docs/PRINTLN-V1.md).
+
+## `fmt` leaves the provided functions out (2026-12-23)
+
+- `fmt` keeps a call such as `string_split(text, ",")` and no longer writes the
+  provided function into the file, so a formatted file stays short (a program
+  of 461 bytes was 3,166 bytes with four of them). A function that the author
+  changed, moved or commented stays. `fmt --compact` and the editor use the same
+  text. See [split and lines](docs/TEXT-TOOLKIT-V1.md#split-and-lines) (#3019).
+- `string_pad_left` and `string_pad_right` name their copies, so the
+  `text-toolkit-v1` web profile runs them; it failed at run time before. That
+  profile has no vectors and refuses `string_split`, `string_lines` and
+  `string_join` with `SPX-W111`, and it takes text arguments by name only. The
+  default web package runs all of them.
+
+## Decimals, one environment variable, foreign names (2026-12-23)
+
+- `string_format` takes `{:.2}` (0 to 9 decimals of an `f64`, rounded half up in
+  `f64` arithmetic), `{:>8}`, `{:<8}` and `{:08}`, with the same bytes on every
+  engine. Another field is `SPX-T204` with the list of fields. See
+  [case and float text](docs/STRING-PLUS-V1.md#case-and-float-text) (#3019).
+- `env_get_or(name, fallback)` reads one environment variable by its name in a
+  test with `@given_env`. See
+  [the operations](docs/BOUNDED-ENVIRONMENT-IO-V1.md#operations) (#3019).
+- `string_to_f64(text)` reads a decimal number as an `Option<f64>`, the nearest
+  `f64` on every engine. It is a provided function like `string_split`. See
+  [more provided functions](docs/TEXT-TOOLKIT-V1.md#more-provided-functions)
+  (#3019).
+- Everyday operations work without an import (#3019): `v.sort();` on scalars and
+  texts, `v.reverse()`, `v.contains(x)`, `v.index_of(x)`, `v.sum()`,
+  `text.chars()`, `text.trim_chars(set)`, `string_to_i64_radix(text, 16)`,
+  `f64_min`, `f64_max`, `i64_clamp`, `f64_clamp`, `i64_pow`, `f64_powi`, and the
+  methods of numbers such as `x.abs()` and `n.min(k)`. See
+  [methods](docs/METHOD-CALLS-V1.md) and
+  [provided numeric functions](docs/NUMERIC-FUNCTIONS-V1.md#provided-functions).
+- `vec_sort_owned` takes at most `n * ceil(log2(n))` comparisons on the
+  interpreter and native C11, where it took up to `n * n / 2`.
+- An unknown function with a name from another language, such as `fs_read_utf8`,
+  `getenv`, `to_fixed`, `parse_int` or `char_is_letter`, and a path such as
+  `std::env::var(…)` name the form to write (#3019).
+
 ## Join, ends-with, repeat and pads as provided functions (2026-12-23)
 
 - `string_join(parts, separator)`, `string_ends_with(text, suffix)`,
   `string_repeat(text, count)`, `string_pad_left(text, width, fill)` and
   `string_pad_right(text, width, fill)` run in a single file on the
   interpreter, native C11 and Core Wasm (#3019). Like `string_split` they are
-  source that a file gets when it calls them, 300 to 480 bytes each once `fmt`
-  has written them. `parts.join(separator)` on a named `Vec<string>` and
+  source that a file gets when it calls them, 300 to 525 bytes each in the
+  text of the program. `parts.join(separator)` on a named `Vec<string>` and
   `text.ends_with(suffix)` are the same calls. See
   [more provided functions](docs/TEXT-TOOLKIT-V1.md#more-provided-functions).
 - The help for `text.parse()`, `parse_int(text)`, `text.repeat(n)`,
@@ -16,8 +246,8 @@
 - `string_split(text, separator)` and `string_lines(text)`, also written
   `text.split(separator)` and `text.lines()`, return a `Vec<string>` on the
   interpreter, native C11 and Core Wasm without a Project dependency (#3019).
-  The compiler provides them as source over `string_find` and `string_slice`,
-  so `fmt` writes the function into the file. See
+  The compiler provides them as source over `string_find` and `string_slice`.
+  See
   [split and lines](docs/TEXT-TOOLKIT-V1.md#split-and-lines) for the limit of
   8,192 fields and the failure statuses.
 - A false `ensures` of a `Result` or `Option` function shows its value in a
@@ -58,6 +288,51 @@
   See [`decreases` clauses](docs/PROPERTY-TESTS-V1.md#decreases-clauses) (#3013).
 - `SPX-LINT018` uses the declared measure instead of the text of the arguments, so
   it finds `f(i + 0 * i + 1 - 1)` under `decreases i`.
+
+## A `for` body may not give a value of outside away (2026-12-23)
+
+- Issue #3027: `for x in xs` over a vector of Copy scalars, and the borrowed
+  row traversal, compared no ownership state after the body, so
+  `for x in xs { n += take(text); }` and `kept = vec_push<string>(kept, text)`
+  verified and ran with the same text in every pass. Both source verifiers now
+  compare the bindings of outside after every `for` body, as for `while` and
+  `for own`, and refuse the change with `SPX-T252`: "ownership of `text`
+  changes inside a for loop, which is not yet admitted", with the help of the
+  `while` form.
+- A program that relied on this is refused now. No committed `.spx` source has
+  the shape.
+
+## Newcomer forms from the fourth probe (2026-12-23)
+
+- A `match` item in which every arm has a value may stand before the next
+  block item without its `;`, as in `match r { Ok(v) => println(…), Err(e) =>
+  println(…), }` followed by `0`. It is the discarded `match` that `fmt` prints
+  with the `;`; before, it was `SPX-P106`. A name, keyword or literal must
+  follow; an operator still continues the expression.
+- `SPX-O001` for a `Vec`, `Map`, record or variant parameter without a mode
+  names both forms, `xs: borrow Vec<i64>` to read and `xs: own Vec<i64>` to
+  take. A declared `resource` keeps its help.
+- `string_from_f64(pick(2.5, 1.5, true))` verifies for `fn pick<T>(…) -> T`:
+  without type arguments the parser reads the result of the call from the
+  first argument whose parameter is declared `T`.
+
+## Help for operators and vectors of `T` in a generic function (2026-12-23)
+
+- `SPX-T208` for `<`, `<=`, `>`, `>=`, `+`, `-`, `*`, `/` or `%` on a value of
+  a type parameter gains a help line: the scalar types that lack the operator,
+  that `==` and `!=` work on `T`, and the function to write once per type.
+- `SPX-T224` for a parameter `Vec<T>` or `borrow Vec<T>` gains the admitted
+  form `own Vec<T>` and the form for one element type, `borrow Vec<i64>`. The
+  `SPX-O001` and `SPX-O118` rows that the same parameter caused in the checks
+  of the body for each scalar type are no longer listed.
+- No admission changes: a generic body is still checked for every scalar type.
+- `string_from_f64(pick<f64>(…))` and `let b = pick<f64>(…); string_from_f64(b)`
+  verify for `fn pick<T>(…) -> T`: the parser reads the result of a generic
+  call from the type argument the call spells. A call without type arguments
+  still needs `let b: f64 = …;`.
+- The resolver types arithmetic and negation on a value of a type parameter
+  as that parameter instead of `i64`. No accepted program has such an
+  expression today, because the body check for `bool` refuses it.
 
 ## Refusals that depend on an inferred type (2026-12-23)
 
@@ -117,6 +392,14 @@
 - Updating a record whose only owners are `Bytes` leaked the replaced field on
   native C11 and Core Wasm. Both now release it.
 
+## A nested `match` that yields a `string` runs natively (2026-12-23)
+
+- A `match` on an `Option`, `Result` or declared variant whose arm value is
+  itself a `match` yielding a `string` aborted the native executable with
+  `owned plan transfer liveness`; the interpreter and the web package ran it.
+  The native emitter now replays the handoff of the inner result to the
+  enclosing `match` that the cleanup plan already held (#3019).
+
 ## Laws over several calls in a source file (2026-12-23)
 
 - `@id("add.commutes") law commutes(a: i64, b: i64) { add(a, b) == add(b, a) }`
@@ -143,6 +426,7 @@
 - `counts[word] += 1` stays `SPX-P106`: its help line already gives the
   one-line form, and [the map syntax](docs/MAP-SYNTAX-V1.md) records why the
   missing key is not guessed.
+
 ## A nested `match` that yields a `string` runs natively (2026-12-23)
 
 - A `match` on an `Option`, `Result` or declared variant whose arm value is
@@ -177,16 +461,6 @@
   `file_read`, and a refused file operation counts as a call. A test that expects
   calls and makes more than the list keeps fails instead of being judged on a part
   (#3016).
-
-## Skill install; a line on each channel (2026-12-23)
-
-- `semaprax skills install [<dir>]` writes the language skill to
-  `.claude/skills/semaprax/SKILL.md` and a section to `AGENTS.md`, only between
-  its markers, and prints `created`, `updated` or `unchanged` for each file. An
-  unmanaged skill file is refused. See
-  [installed guidance](docs/INSTALLED-AGENT-GUIDANCE-V1.md) (#3018).
-- A `main` that calls both `eprintln` and `println` on one path is admitted;
-  it was `SPX-T269` while each alone worked (#3018).
 
 ## Unneeded effects in call chains and permits (2026-12-23)
 

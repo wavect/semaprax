@@ -255,6 +255,12 @@ fn program_uses_strings(program: &ResolvedProgram) -> bool {
     functions_use_strings(program.functions.iter())
         || hir::owned_text_record::program_uses_strings(program)
 }
+/// The aggregate lowering also has the bodies of generic instances, whose text
+/// needs the same imports, memory and literals.
+fn aggregate_uses_strings(program: &ResolvedProgram) -> bool {
+    program_uses_strings(program)
+        || functions_use_strings(program.function_instances.iter().map(|item| &item.function))
+}
 fn functions_use_strings<'a>(
     functions: impl IntoIterator<Item = &'a hir::ResolvedFunction>,
 ) -> bool {
@@ -365,8 +371,8 @@ fn functions_use_strings<'a>(
     }
     false
 }
-/// Whether a cleanup releases `Bytes`. A function can own them through a
-/// parameter that no expression names.
+/// Whether a cleanup releases `Bytes` or text. A function can own them through
+/// a parameter that no expression names.
 fn cleanup_releases_bytes(program: &ResolvedProgram) -> bool {
     program
         .functions
@@ -374,14 +380,19 @@ fn cleanup_releases_bytes(program: &ResolvedProgram) -> bool {
         .chain(program.function_instances.iter().map(|item| &item.function))
         .filter(|function| {
             // Few functions pass this, and an exit list can be very long.
-            function
-                .params
-                .iter()
-                .any(|param| crate::hir::resolved_type_contains_owned_bytes(program, &param.ty))
+            function.params.iter().any(|param| {
+                crate::hir::resolved_type_contains_owned_bytes(program, &param.ty)
+                    || crate::hir::variant_owns_string(program, &param.ty)
+            })
         })
         .flat_map(|function| &function.cleanup_plan.exits)
         .flat_map(|exit| &exit.finalize_in_order)
-        .any(|action| action.lifecycle_id.as_str() == crate::cleanup::BYTES_DROP_LIFECYCLE_ID)
+        .any(|action| {
+            matches!(
+                action.lifecycle_id.as_str(),
+                crate::cleanup::BYTES_DROP_LIFECYCLE_ID | crate::cleanup::STRING_DROP_LIFECYCLE_ID
+            )
+        })
 }
 
 fn program_uses_byte_data(program: &ResolvedProgram) -> bool {

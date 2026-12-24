@@ -38,7 +38,7 @@ underscore-prefixed local. Both are separate opt-in routes.
 | `SPX-LINT015` | A `match` arm never matches, because the arms above it cover its values. | Remove, move or correct the arm. See [unreachable arms](#a-match-arm-that-never-matches). |
 | `SPX-LINT016` | An `if` or `while` condition has only one possible value. | Compare with the intended value. See [constant conditions](#a-condition-with-one-possible-value). |
 | `SPX-LINT017` | An `ensures` clause does not mention `result`, or no argument meets the `requires` clauses. | State the promise, or correct the bounds. See [empty contracts](#a-contract-that-says-nothing). |
-| `SPX-LINT018` | Nothing in a loop changes its condition, or a function calls itself with unchanged arguments. | Change a value that is tested. See [endless repetition](#a-loop-or-recursion-without-progress). |
+| `SPX-LINT018` | Nothing in a loop changes its condition, a function calls itself with unchanged arguments, or a declared measure does not get smaller. | Change a value that is tested. See [endless repetition](#a-loop-or-recursion-without-progress). |
 | `SPX-LINT019` | A function or a `permit` declares an effect that nothing needs. | Remove the effect from `uses` or `permit`. See [unneeded effects](#an-effect-that-nothing-needs). |
 | `SPX-LINT020` | A `requires` clause of the called function refuses a literal argument. | Pass a value that meets the clause. See [refused arguments](#an-argument-that-a-contract-refuses). |
 | `SPX-LINT021` | A value is replaced before it is read, both branches of an `if` are equal, or an `else if` repeats an earlier condition. | Correct one of the two places. See [lost and repeated code](#code-that-is-lost-or-repeated). |
@@ -337,6 +337,22 @@ It understands `+`, `-`, a multiplication by a number and integer conversions of
 names. Any other difference, such as `f(i / 2)`, and an assignment under a
 condition stay silent; `semaprax properties` compares the values of those.
 
+Functions of one module that call each other are judged by the whole cycle. When
+every function of a cycle declares a measure and every call of it changes the
+measure by a fixed number, those numbers must add up to less than zero. The
+finding stands at a call of the cycle that does not make the measure smaller:
+
+```text
+fn even(n: i64) -> i64 decreases n { if n <= 0 { 1 } else { odd(n) } }
+fn odd(n: i64) -> i64 decreases n { if n <= 0 { 0 } else { even(n) } }
+```
+
+One call may keep the measure when another one of the cycle lowers it, as
+`properties` accepts too: it compares a measure with that of the nearest
+enclosing call of the same function. A cycle with a function without a measure,
+or with a call that has another difference, stays silent. So does a cycle across
+modules, and a module whose calls need more than 4096 search steps.
+
 ### An effect that nothing needs
 
 `SPX-LINT019` reports an effect in `uses` that no operation and no call in the
@@ -442,6 +458,26 @@ warning or lint finding exists, including omitted findings. Reports stay
 byte-identical. The `verified` status records source verification. Check the
 exit code separately for the warning policy. Compilation failures still exit
 1. Invalid arguments or input selection exit 2.
+
+## SARIF output
+
+```sh
+semaprax check example.spx --sarif
+semaprax check my-project --lint --sarif
+```
+
+`--sarif` writes one SARIF 2.1.0 document to standard output in place of the
+text or `--json` rows, with the exit status of the same command without it.
+`--lint` adds the lint findings, all of them, and `--fatal-warnings` works as
+above. Each code is a rule; the rule carries a help text when all its results
+share it, and each result has its own in `properties.help`. Regions count UTF-16
+code units. A result carries a `fix` where a single file has a checked edit;
+the fixes of a Project are not written.
+
+The same input gives the same bytes. Paths of a Project are relative to its
+root, an absolute path is cut to its file name, and no time or host is written.
+Related locations are not written. A report over 16 MiB or 8192 results fails
+with status 2.
 
 ## Preview a checked repair
 

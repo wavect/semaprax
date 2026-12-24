@@ -1,0 +1,62 @@
+Shape parity probe, 2026-12-23, on the binary built from 332c08a2c
+(which holds the nested-match handoff, 9c6d01c1f).
+
+Programs (probe.py; one program at a time)
+  generated                      3756 (3503 distinct)
+  refused at check               1674  T258 637, T312 508, T252 251, H006 131, T223 86, T283 61
+  interpreter and --native       2082  32 of them end in a language fault
+  web package in node            1207  810 of them with the owned-value ledger counted
+
+  sweep                                   generated  ran   web
+  depth 2, every pair and type, 1 position     1176  639   319
+  depth 3, sample                                700  316    39
+  depth 2, sample, all 5 positions               600  317    39
+  depth 2, string, all 5 positions               980  746   746
+  depth 3, string, Vec, Bytes, sample            300   64    64
+
+Before that binary, the first depth-2 sweep hit the nested-match abort of
+issue 3019 in 24 programs (`owned plan transfer liveness`, and as a call
+argument `owned field initializer transfer liveness`); every one is a variant
+`match` whose arm value is a `match`, and none remains.
+
+Disagreements on that binary
+
+1. Native build refuses an accepted program (2 programs; reproducers/native_scalar_return.spx)
+   A `match` on an i64 that yields a `string`, with an arm block that holds an
+   early `return`:
+       match n { 0 => "zero", _ => { if n > 7 { return "odd"; }; string_from_i64(n) }, }
+   check, interpreter and web package: 314. `run --native`:
+       error[SPX-B104]: String scalar-match anchor has no cleanup region
+   from scalar_match_scope_exit in src/codegen/native_bytes/scalar_match_scope.rs.
+   The same arm under a `match` on an Option runs natively.
+
+2. Web package: a `string` from a `match` on an owned Result as a call argument
+   (17 programs; reproducers/web_argument.spx)
+       digest(match read(n) { Ok(a) => "lit", Err(m) => m, })
+   with `fn digest(v: string) -> i64 { string_len(v) }`. Interpreter and native:
+   503. Web package: 0, and one owned value stays in the host ledger for each
+   call; the third run of `main` ends in `owned Bytes live entry limit
+   exceeded`. The text-toolkit profile poisons its runtime on the same source.
+   Binding the match with `let` first gives the right value.
+
+3. Web package: the same `match` as a `let` initialiser leaks
+   (12 programs; reproducers/web_let.spx)
+       let v = match read(n) { Ok(a) => "lit", Err(m) => m, };
+       v
+   The value agrees (503); one owned value stays in the host ledger for each
+   call, so a long-running page reaches the entry limit. The toolkit profile
+   poisons its runtime. As the tail value or a `return` operand the same match
+   settles. A match on `Option<i64>` in these two positions settles.
+
+   2 and 3 have the same trigger (own-mode match yielding a string, consumed by
+   a call argument or a `let`) and are probably one cause; it is not located.
+
+Not a disagreement, but an internal message at check (131 programs;
+reproducers/try_owned.spx): `?` on a `Result<i64, i64>` in a function that
+returns `Result<string, i64>` or `Result<Bytes, i64>`:
+       error[SPX-H006]: cleanup plan: postfix `?` has inconsistent source, value, residual, or function types
+   with no help line.
+
+No disagreement was found for i64, bool, Copy record, Vec or Bytes results, in
+loop bodies, under guards, or on a faulting path (fault, operands and source
+line agree; the first line of the message differs by engine).

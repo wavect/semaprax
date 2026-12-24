@@ -1,5 +1,6 @@
 //! `text.contains(x)`, `v.len()` and `v.push(x);`: parse-level spellings of the
-//! compiler-owned functions (`docs/METHOD-CALLS-V1.md`).
+//! compiler-owned functions (`docs/METHOD-CALLS-V1.md`). `values` has the methods
+//! of numbers and the ones that read or order a whole vector.
 //!
 //! A call is rewritten only where the source spells the receiver's type as
 //! `string`, `str` or `Vec<T>`. Those types have no methods of their own, so a
@@ -8,10 +9,14 @@
 //! verifier, which names the functions to choose from. `text.split(separator)`
 //! and `text.lines()` are the provided functions of `text_spellings::split`.
 
-use crate::ast::{BinaryOp, Expr, ExprKind, Span, Statement, Type};
-use crate::vec_ops::{LEN_NAME, PUSH_NAME};
+use crate::ast::{BinaryOp, Expr, ExprKind, Span, Type};
+use crate::vec_ops::LEN_NAME;
+
+mod growing_push;
 
 use super::{lazy_run, string_plus::Text, Parser};
+
+mod values;
 
 fn call(name: &str, type_arguments: Vec<Type>, args: Vec<Expr>, span: Span) -> Expr {
     Expr {
@@ -62,6 +67,15 @@ impl Parser {
                 }
             }
         }
+        if let Some(read) = self.map_method(receiver, method, args, span) {
+            return Some(read);
+        }
+        if args.is_empty() && self.is_char(receiver) {
+            if let Some(name) = super::text_spellings::char_classes::function(method) {
+                self.strings.text_methods.read(name, span);
+                return Some(call(name, Vec::new(), vec![receiver.clone()], span));
+            }
+        }
         // `names.join(sep)` on a `Vec<string>` the source spells.
         if let (true, "join", [separator]) = (named(receiver), method, args) {
             if self.list_element(receiver) == Some(Type::String) {
@@ -70,6 +84,12 @@ impl Parser {
                 let args = vec![receiver.clone(), separator.clone()];
                 return Some(call(name, Vec::new(), args, span));
             }
+        }
+        if let Some(known) = self
+            .number_method(receiver, method, args, span)
+            .or_else(|| self.list_method(receiver, method, args, span))
+        {
+            return Some(known);
         }
         let owned = match self.certain_text(receiver) {
             Some(text) => text == Text::Owned,
@@ -87,10 +107,22 @@ impl Parser {
             ("to_string", []) => one("string_from_str", receiver.clone()),
             // Only a text receiver reaches this match, so a class method of
             // the same name never brings the function in.
-            ("split", [separator]) => {
-                let name = super::text_spellings::split::SPLIT;
+            ("split" | "ends_with" | "trim_chars" | "trim_start" | "trim_end", [other]) => {
+                let name = match method {
+                    "split" => super::text_spellings::split::SPLIT,
+                    "ends_with" => super::text_spellings::joined::ENDS_WITH,
+                    "trim_chars" => "string_trim_chars",
+                    "trim_start" => "string_trim_start",
+                    _ => "string_trim_end",
+                };
                 self.strings.text_methods.read(name, span);
-                let args = vec![receiver.clone(), separator.clone()];
+                let args = vec![receiver.clone(), other.clone()];
+                Some(call(name, Vec::new(), args, span))
+            }
+            (method, [from, to]) if super::text_spellings::replace::is_method(method) => {
+                let name = super::text_spellings::replace::REPLACE;
+                self.strings.text_methods.read(name, span);
+                let args = vec![receiver.clone(), from.clone(), to.clone()];
                 Some(call(name, Vec::new(), args, span))
             }
             ("lines", []) => {
@@ -98,15 +130,26 @@ impl Parser {
                 self.strings.text_methods.read(name, span);
                 one(name, receiver.clone())
             }
-            ("ends_with", [suffix]) => {
-                let name = super::text_spellings::joined::ENDS_WITH;
+            // `for c in text.chars() {` visits the text itself.
+            ("chars", []) if self.is_visited(receiver) => Some(receiver.clone()),
+            ("chars", []) => {
+                let name = super::text_spellings::characters::CHARS;
                 self.strings.text_methods.read(name, span);
-                let args = vec![receiver.clone(), suffix.clone()];
-                Some(call(name, Vec::new(), args, span))
+                one(name, receiver.clone())
             }
             ("contains", [other]) => self.text_test("contains", receiver, owned, other, span),
             ("starts_with", [other]) => self.text_test("starts_with", receiver, owned, other, span),
             _ => None,
+        }
+    }
+
+    /// Whether the source spells `value` as a `char`: a literal, or a name
+    /// declared with that type.
+    fn is_char(&self, value: &Expr) -> bool {
+        match &value.kind {
+            ExprKind::Char(_) => true,
+            ExprKind::Var(name) => self.strings.declared(name, self.cursor) == Some(&Type::Char),
+            _ => false,
         }
     }
 
@@ -154,40 +197,6 @@ impl Parser {
                 tail: Box::new(tail),
             },
             span,
-        })
-    }
-
-    /// The statement `name.push(value);` as `name = vec_push<T>(name, value);`.
-    /// Any other value, and any other receiver, is returned unchanged.
-    pub(super) fn push_statement(&mut self, value: Expr, end: Span) -> Result<Statement, Expr> {
-        let ExprKind::MethodCall {
-            receiver,
-            method,
-            type_arguments,
-            args,
-            ..
-        } = &value.kind
-        else {
-            return Err(value);
-        };
-        let (ExprKind::Var(name), "push", [], [item]) = (
-            &receiver.kind,
-            method.as_str(),
-            type_arguments.as_slice(),
-            args.as_slice(),
-        ) else {
-            return Err(value);
-        };
-        let Some(element) = self.list_element(receiver) else {
-            return Err(value);
-        };
-        let args = vec![(**receiver).clone(), item.clone()];
-        Ok(Statement::Assign {
-            name: name.clone(),
-            name_span: receiver.span,
-            field: None,
-            value: call(PUSH_NAME, vec![element], args, value.span),
-            span: value.span.merge(end),
         })
     }
 }

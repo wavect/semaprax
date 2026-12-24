@@ -12,7 +12,8 @@
 //! `str` function gives the same result. `check --lint` reports a copy of one
 //! text that a loop repeats in every pass.
 
-use crate::ast::{BinaryOp, Expr, ExprKind, Span, Statement};
+use crate::ast::{BinaryOp, Expr, ExprKind, Span, Statement, Type};
+use crate::lexer::TokenKind;
 
 use super::{string_plus::CONCAT, Parser};
 
@@ -236,6 +237,7 @@ impl Parser {
         statement: &mut Statement,
         statements: &mut Vec<Statement>,
     ) {
+        self.bind_lent(statement, statements);
         let Statement::Assign {
             name,
             field: None,
@@ -280,6 +282,82 @@ impl Parser {
                 );
             }
         }
+    }
+
+    /// `text = string_replace(text, a, b);`: a function of this file that
+    /// takes `text` as `borrow str` holds the loan until its result exists,
+    /// and replacing `text` in the same statement would release the lent
+    /// text. The value is bound first: `let fresh = …; text = fresh;`. A call
+    /// that takes the `string` itself is left alone: there the one statement
+    /// is the form that verifies.
+    fn bind_lent(&mut self, statement: &mut Statement, statements: &mut Vec<Statement>) {
+        let Statement::Assign {
+            name,
+            field: None,
+            value,
+            ..
+        } = statement
+        else {
+            return;
+        };
+        if self.strings.declared(name, self.cursor) != Some(&Type::String) {
+            return;
+        }
+        let mut lent = false;
+        value.visit_all_nodes(&mut |node| {
+            if let ExprKind::Call {
+                name: callee, args, ..
+            } = &node.kind
+            {
+                for (position, arg) in args.iter().enumerate() {
+                    lent |= matches!(&arg.kind, ExprKind::Var(word) if word == name)
+                        && self.lends(callee, position);
+                }
+            }
+        });
+        if !lent {
+            return;
+        }
+        let kind = std::mem::replace(&mut value.kind, ExprKind::Bool(false));
+        *value = self.bind(
+            Expr {
+                kind,
+                span: value.span,
+            },
+            statements,
+        );
+    }
+
+    /// Whether the one function `callee` of this file declares its parameter
+    /// at `position` as `borrow str`.
+    fn lends(&self, callee: &str, position: usize) -> bool {
+        let Some(open) = self.strings.declaration(callee) else {
+            return false;
+        };
+        let word = |index: usize, text: &str| {
+            matches!(self.tokens.get(index).map(|token| &token.kind),
+                Some(TokenKind::Ident(found)) if found == text)
+        };
+        let (mut depth, mut angles, mut at) = (0usize, 0usize, 0usize);
+        for (index, token) in self.tokens.iter().enumerate().skip(open) {
+            match token.kind {
+                TokenKind::LParen => depth += 1,
+                TokenKind::RParen if depth <= 1 => return false,
+                TokenKind::RParen => depth -= 1,
+                TokenKind::Lt => angles += 1,
+                TokenKind::Gt => angles = angles.saturating_sub(1),
+                TokenKind::Comma if depth == 1 && angles == 0 => at += 1,
+                TokenKind::Colon if depth == 1 && angles == 0 && at == position => {
+                    return word(index + 1, "borrow") && word(index + 2, "str");
+                }
+                TokenKind::LBrace | TokenKind::Eof => return false,
+                _ => {}
+            }
+            if depth == 0 {
+                return false;
+            }
+        }
+        false
     }
 
     /// Replace a view by its copy; any other value stays.

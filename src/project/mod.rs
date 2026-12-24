@@ -9,16 +9,11 @@ mod admission;
 mod agent_contract_facts;
 pub(crate) mod agent_linked;
 mod agent_lowering;
+mod application_starter;
 mod authority;
 mod bounded_json;
 mod build;
 mod candidate;
-pub use candidate::apply_protected_law_publication;
-pub use candidate::{
-    apply_strict_law_publication, prepare_strict_law_publication, StrictCandidateLawInputs,
-    StrictLawPublication, STRICT_CANDIDATE_LAW_SCHEMA, STRICT_LAW_PUBLICATION_SCHEMA,
-};
-mod application_starter;
 mod canonical_sources;
 mod canonical_workspace_revision;
 mod checked_modules;
@@ -156,9 +151,12 @@ use authority::{authentication, DeclaredPathSelection, HeldDirectory, HeldFile};
 #[cfg(all(test, windows))]
 use authority::{declared_absolute_path, has_declared_alias_component};
 pub use candidate::{
-    apply_approved_owned_workflow_publication, prepare_approved_owned_workflow_publication,
-    require_owned_targets_unchanged, reselect_owned_workflow, OwnedWorkflowApproval,
-    OwnedWorkflowCandidate, MAX_OWNED_WORKFLOW_APPROVAL_BYTES, OWNED_WORKFLOW_APPROVAL_SCHEMA,
+    apply_approved_owned_workflow_publication, apply_protected_law_publication,
+    apply_strict_law_publication, prepare_approved_owned_workflow_publication,
+    prepare_strict_law_publication, require_owned_targets_unchanged, reselect_owned_workflow,
+    OwnedWorkflowApproval, OwnedWorkflowCandidate, StrictCandidateLawInputs, StrictLawPublication,
+    MAX_OWNED_WORKFLOW_APPROVAL_BYTES, OWNED_WORKFLOW_APPROVAL_SCHEMA, STRICT_CANDIDATE_LAW_SCHEMA,
+    STRICT_LAW_PUBLICATION_SCHEMA,
 };
 pub use candidate::{
     apply_candidate_git_publication, apply_candidate_publication, prepare_candidate_publication,
@@ -384,9 +382,10 @@ pub use exact_program_context::{
 pub use execution::{
     verify_execution_envelope, AffectedTests, ProjectContractArgument, ProjectContractFailure,
     ProjectContractVerdict, ProjectExecution, ProjectExecutionOptions, ProjectExecutionOutcome,
-    ProjectExecutionRole, ProjectLockStatus, ProjectRuntimeFault, ProjectTestCase,
-    ProjectTestComparison, ProjectTestDecision, SkippedTestCase, DEFAULT_COVERAGE_BYTES,
-    PROJECT_CONTRACT_VERDICT_SCHEMA, PROJECT_EXECUTION_SCHEMA, TEST_CASE_PREFIX,
+    ProjectExecutionRole, ProjectLockStatus, ProjectProvedClauses, ProjectRuntimeFault,
+    ProjectTestCase, ProjectTestComparison, ProjectTestDecision, SkippedTestCase,
+    DEFAULT_COVERAGE_BYTES, PROJECT_CONTRACT_VERDICT_SCHEMA, PROJECT_EXECUTION_SCHEMA,
+    TEST_CASE_PREFIX,
 };
 pub use flat_owned_record::{
     derive_flat_owned_record_api_descriptor, render_flat_owned_record_c_header,

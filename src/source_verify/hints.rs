@@ -19,10 +19,12 @@ use crate::ast::{
 };
 use crate::diagnostic::Diagnostic;
 
+mod foreign_functions;
 pub(super) mod members;
+pub(crate) use foreign_functions::path_help;
+pub(super) mod method_table;
 mod nested_vec;
 pub(super) mod record_elements;
-pub(super) mod method_table;
 mod text_methods;
 
 /// A single file of a multi-file project checked on its own. Both diagnostics
@@ -33,7 +35,8 @@ pub(super) const PROJECT_IMPORTS_HELP: &str = "this module imports other modules
                                               <project-dir>` or its `semaprax.toml`";
 /// `?` beside an owned text, and a value `string_format` does not take.
 pub(super) const LIVE_OWNER_TRY_HELP: &str = "apply `?` before the owned value is created, take the text as `borrow str` parameters, or `match` each Result";
-pub(super) const FORMAT_VALUE_HELP: &str = "convert the value to text first, as in `string_from_char(c)`, and pass that `string`";
+pub(super) const FORMAT_VALUE_HELP: &str =
+    "convert the value to text first, as in `string_from_char(c)`, and pass that `string`";
 pub(super) const LIBRARY_MODULE_HELP: &str = "a module without `fn main() -> i64` is a library \
                                              module: check it through the project that owns it with \
                                              `semaprax check <project-dir>`, or add `main` to run \
@@ -264,7 +267,8 @@ fn foreign_function_help(name: &str) -> Option<&'static str> {
     match name {
         "to_string" | "toString" | "str" | "itoa" | "string" | "String" => Some(
             "render an integer with the compiler-owned `string_from_i64(value)` or \
-             `string_from_usize(value)`",
+             `string_from_usize(value)`, an `f64` with `string_from_f64(value)`, and any number, \
+             `bool`, `char` or text with `string_format(\"{}\", value)`",
         ),
         "map_put" => Some(
             "use `map_set(map, key, value)`, which inserts or replaces and returns the map \
@@ -318,6 +322,10 @@ pub(super) fn unknown_function(
         .filter(|bare| standard_functions().contains_key(*bare))
         .unwrap_or(name);
     if let Some(owners) = standard_functions().get(library) {
+        // `min` and `pow` have a form that needs no Project and no import.
+        let local = foreign_functions::function(name)
+            .map(|form| format!("; without the import, {form}"))
+            .unwrap_or_default();
         let [function] = owners.as_slice() else {
             let choices = owners
                 .iter()
@@ -326,7 +334,7 @@ pub(super) fn unknown_function(
                 .collect::<Vec<_>>()
                 .join(", ");
             return diagnostic.with_help(format!(
-                "`{library}` has {} library matches including {choices}. Compare signatures with `semaprax help library {library}` before choosing an import",
+                "`{library}` has {} library matches including {choices}. Compare signatures with `semaprax help library {library}` before choosing an import{local}",
                 owners.len()
             ));
         };
@@ -340,10 +348,10 @@ pub(super) fn unknown_function(
         return diagnostic.with_help(format!(
             "`{signature}` is in `{provider}`: add `[dependencies] {dependency}` to \
              `semaprax.toml`, select the required `[package] profile = \"{profile}\"`, and import it directly after the `module` line: `use function \
-             @id(\"{id}\") from {provider} as {library};`"
+             @id(\"{id}\") from {provider} as {library};`{local}"
         ));
     }
-    if let Some(help) = method_table::function(name) {
+    if let Some(help) = method_table::function(name).or_else(|| foreign_functions::function(name)) {
         return diagnostic.with_help(help);
     }
     match nearest_function_name(name, functions) {
@@ -662,10 +670,20 @@ pub(super) fn method_receiver_help(receiver: &Type, method: &str) -> Option<Stri
             | Type::Bool
             | Type::Char
     ) {
+        if let Some(form) = method_table::method(method_table::Receiver::Char, method, "") {
+            return Some(format!("scalars have no methods; {form}"));
+        }
         let call = match method {
             "to_string" | "toString" if *receiver == Type::Usize => "string_from_usize(x)",
             "to_string" | "toString" if *receiver == Type::F64 => "string_from_f64(x)",
+            "to_string" | "toString" if *receiver == Type::Char => "string_from_char(x)",
             "to_string" | "toString" => "string_from_i64(x)",
+            "abs" if *receiver == Type::I64 => "i64_abs(x)",
+            "abs" if *receiver == Type::F64 => "f64_abs(x)",
+            "min" | "max" if *receiver == Type::I64 => "i64_min(x, y)` or `i64_max(x, y)",
+            "min" | "max" if *receiver == Type::F64 => "f64_min(x, y)` or `f64_max(x, y)",
+            "pow" if *receiver == Type::I64 => "i64_pow(x, exponent)",
+            "pow" | "powi" | "powf" if *receiver == Type::F64 => "f64_powi(x, exponent)",
             _ => return Some(format!(
                 "scalars have no methods; call a function with the value as its argument: `{method}(x)`, \
                  importing it if it comes from the standard library"
@@ -1068,7 +1086,10 @@ pub(super) fn equality_types_help(
                 .to_owned(),
         );
     }
-    if matches!((left_type, right_type), (Type::String, Type::Str) | (Type::Str, Type::String)) {
+    if matches!(
+        (left_type, right_type),
+        (Type::String, Type::Str) | (Type::Str, Type::String)
+    ) {
         return Some(method_table::TEXT_EQUALITY.to_owned());
     }
     Some(match literal_suffix_help(typed_side, left, right) {
@@ -1248,245 +1269,4 @@ impl super::IterativeVerifier<'_, '_, '_> {
 mod before_capacity_witness;
 
 #[cfg(test)]
-mod authoring_repair_tests {
-    use super::*;
-    fn primary() -> Diagnostic {
-        Diagnostic::io_static("SPX-M104", "invalid or duplicate pattern binding `value`")
-    }
-    #[test]
-    fn optional_help_pays_exact_backing_and_preserves_primary() {
-        let original = primary();
-        let length = authoring_repair_help(original.code, &original.message)
-            .unwrap()
-            .len();
-        let (found, overflow, used) = crate::bounded_output::with_limit_usage(length, || {
-            with_authoring_repair_help(original.clone())
-        });
-        assert!(!overflow);
-        assert_eq!(used, length);
-        assert_eq!(found.help.as_ref().unwrap().capacity(), length);
-        let mut stripped = found;
-        stripped.help = None;
-        assert_eq!(stripped, original);
-    }
-    #[test]
-    fn short_zero_and_reserved_floor_keep_the_primary_without_refusal() {
-        let length = authoring_repair_help(primary().code, &primary().message)
-            .unwrap()
-            .len();
-        for limit in [0, length - 1, length] {
-            let (found, overflow, used, refusal) =
-                crate::bounded_output::with_limit_usage_refusal(limit, || {
-                    if limit == length {
-                        assert!(crate::bounded_output::set_active_floor(1));
-                    }
-                    with_authoring_repair_help(primary())
-                });
-            assert_eq!(found, primary());
-            assert!(!overflow);
-            assert_eq!(used, 0);
-            assert_eq!(refusal, None);
-        }
-    }
-    #[test]
-    fn sticky_refusal_and_existing_help_remain_authoritative() {
-        let (found, overflow, used, refusal) =
-            crate::bounded_output::with_limit_usage_refusal(4096, || {
-                assert!(!crate::bounded_output::reserve_active_required(4097));
-                with_authoring_repair_help(primary())
-            });
-        assert_eq!(found, primary());
-        assert!(overflow);
-        assert_eq!(used, 0);
-        assert_eq!(refusal.unwrap().requested, 4097);
-        let original = primary().with_help("existing authoritative help");
-        assert_eq!(with_authoring_repair_help(original.clone()), original);
-    }
-    #[test]
-    fn reasons_do_not_decorate_unrelated_fields_or_transcript_errors() {
-        assert!(
-            authoring_repair_help("SPX-M104", "unknown or duplicate pattern field `x`").is_none()
-        );
-        assert!(authoring_repair_help("SPX-T269", "stdout_write expects Slice<u8>").is_none());
-        for message in [
-            "stdout_write path reaches 2 sites; limit is 1",
-            "stderr_write path reaches 2 sites; limit is 1",
-            "transcript output is reachable from a while condition",
-            "a while body may contain only runtime-bounded append output",
-            "transcript-write executable closure is cyclic",
-        ] {
-            assert!(authoring_repair_help("SPX-T269", message).is_some());
-        }
-    }
-
-    #[test]
-    fn publication_witness_keeps_exact_repair_and_primary_at_optional_limits() {
-        use crate::bounded_output::{set_active_floor, with_limit_usage_refusal};
-        let mut original = with_authoring_repair_help(Diagnostic::io_static(
-            "SPX-T269",
-            "stdout_write path reaches 2 sites; limit is 1",
-        ));
-        original.path = Some("publication.spx".to_owned());
-        original.span = Some(crate::ast::Span {
-            start: 7,
-            end: 13,
-            line: 2,
-            column: 3,
-        });
-        let witness = "call path: app.main -> app.write; first and second stdout sites";
-        let expected = format!("{witness}\n\n{}", original.help.as_deref().unwrap());
-        let controls = capacity_witness_receiving_bytes();
-        let exact = controls + expected.len();
-        assert!(controls > 0 && expected.len() > 1);
-        for (limit, floor) in [
-            (0, 0),
-            (controls - 1, 0),
-            (controls, 0),
-            (exact - 1, 0),
-            (exact, 0),
-            (controls, 1),
-            (exact, 1),
-        ] {
-            let input = original.clone();
-            let proof = witness.to_owned();
-            let (actual, refused, used, first) = with_limit_usage_refusal(limit, || {
-                assert!(set_active_floor(floor));
-                with_capacity_witness(input, proof)
-            });
-            assert!(!refused && first.is_none());
-            eprintln!("capacity_witness controls={controls} backing={} limit={limit} floor={floor} used={used}", expected.len());
-            if limit == exact && floor == 0 {
-                assert_eq!(used, exact);
-                assert_eq!(actual, original.clone().with_help(&expected));
-                assert_eq!(actual.help.as_ref().unwrap().capacity(), expected.len());
-                assert!(actual.help.as_deref().unwrap().starts_with(witness));
-            } else {
-                // Paid control work is not refunded when optional backing is short.
-                assert_eq!(
-                    used,
-                    if limit - floor >= controls {
-                        controls
-                    } else {
-                        0
-                    }
-                );
-                assert_eq!(actual, original.clone().with_help(witness));
-            }
-        }
-    }
-
-    #[test]
-    fn publication_witness_never_replaces_a_sticky_refusal_or_invents_a_repair() {
-        use crate::bounded_output::{reserve_active_required, with_limit_usage_refusal};
-        let original = with_authoring_repair_help(Diagnostic::io_static(
-            "SPX-T269",
-            "stderr_write path reaches 2 sites; limit is 1",
-        ));
-        let expected = original.clone().with_help("original witness");
-        let witness = "original witness".to_owned();
-        let (actual, refused, used, first) = with_limit_usage_refusal(0, || {
-            assert!(!reserve_active_required(1));
-            with_capacity_witness(original, witness)
-        });
-        assert!(refused);
-        assert_eq!(used, 0);
-        assert_eq!(first.unwrap().requested, 1);
-        assert_eq!(actual, expected);
-        let unrelated = Diagnostic::io_static("SPX-T269", "stdout_write expects Slice<u8>")
-            .with_help("existing unrelated help");
-        assert_eq!(
-            with_capacity_witness(unrelated.clone(), "witness".to_owned()),
-            unrelated.with_help("witness")
-        );
-        // An absent repair and an explicit empty repair remain distinct inputs;
-        // both preserve the old complete Some("") witness fallback.
-        for help in [None, Some(String::new())] {
-            let mut original =
-                Diagnostic::io_static("SPX-T269", "stdout_write path reaches 2 sites; limit is 1");
-            original.help = help;
-            let expected = original.clone().with_help(String::new());
-            let (actual, refused, used, first) =
-                with_limit_usage_refusal(capacity_witness_receiving_bytes(), || {
-                    with_capacity_witness(original, String::new())
-                });
-            assert_eq!(actual, expected);
-            assert_eq!(actual.help.as_deref(), Some(""));
-            assert_eq!(used, capacity_witness_receiving_bytes());
-            assert!(!refused && first.is_none());
-        }
-    }
-
-    #[test]
-    fn publication_composition_pays_all_backing_and_complete_drop() {
-        use crate::bounded_output::{reserve_active_required, with_limit_usage_refusal};
-        use crate::test_allocation_observer::measure;
-        let (((), allocation), refused, paid, first) = with_limit_usage_refusal(usize::MAX, || {
-            measure(|| {
-                let diagnostic = with_authoring_repair_help(Diagnostic::io_static(
-                    "SPX-T269",
-                    "stdout_write path reaches 2 sites; limit is 1",
-                ));
-                let witness = "original causal witness";
-                assert!(reserve_active_required(witness.len()));
-                let diagnostic = with_capacity_witness(diagnostic, witness.to_owned());
-                assert!(diagnostic.help.as_deref().unwrap().starts_with(witness));
-                assert!(diagnostic
-                    .help
-                    .as_deref()
-                    .unwrap()
-                    .contains("publish once per stream"));
-                drop(diagnostic);
-            })
-        });
-        assert!(!refused && first.is_none());
-        assert!(!allocation.invalid && allocation.live == 0);
-        assert_eq!(allocation.allocated, allocation.freed);
-        assert!(allocation.allocated <= paid);
-        // Input ownership and every partial Drop are inside this second probe.
-        let controls = capacity_witness_receiving_bytes();
-        let (((), allocation), refused, paid, first) = with_limit_usage_refusal(usize::MAX, || {
-            measure(|| {
-                let diagnostic = with_authoring_repair_help(Diagnostic::io_static(
-                    "SPX-T269",
-                    "stdout_write path reaches 2 sites; limit is 1",
-                ));
-                let witness = "original causal witness";
-                assert!(reserve_active_required(witness.len()));
-                let witness = witness.to_owned();
-                // A floor leaves room only for the real control bank. No String
-                // backing is acquired, and the complete old witness is retained.
-                let remaining = crate::bounded_output::active_remaining().unwrap();
-                assert!(crate::bounded_output::set_active_floor(
-                    remaining - controls
-                ));
-                let diagnostic = with_capacity_witness(diagnostic, witness);
-                assert_eq!(diagnostic.code, "SPX-T269");
-                assert_eq!(diagnostic.help.as_deref(), Some("original causal witness"));
-                drop(diagnostic);
-            })
-        });
-        assert!(!refused && first.is_none());
-        assert!(!allocation.invalid && allocation.live == 0);
-        assert_eq!(allocation.allocated, allocation.freed);
-        assert!(allocation.allocated <= paid);
-        complete_capacity_witness_source_custody();
-    }
-
-    fn complete_capacity_witness_source_custody() {
-        let helpers = include_str!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/docs/evidence/capacity-witness-controls-851-next-20261016/helpers.before.rs.txt"
-        ));
-        let tests = include_str!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/docs/evidence/capacity-witness-controls-851-next-20261016/three-tests.before.rs.txt"
-        ));
-        let expected = format!("//! Complete Main8fb capacity-witness receiver and all three original controls.\nuse super::*;\n\n{helpers}\n#[cfg(test)]\nmod tests {{\n    use super::*;\n\n{tests}\n}}\n");
-        assert_eq!(include_str!("hints/before_capacity_witness.rs"), expected);
-        let receiving = include_str!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/docs/evidence/capacity-witness-controls-851-next-20261016/helpers.after.rs.txt"
-        ));
-        assert_eq!(include_str!("hints.rs").matches(receiving).count(), 1);
-    }
-}
+mod authoring_repair_tests;

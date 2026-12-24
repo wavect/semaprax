@@ -86,7 +86,6 @@ fn verdict(fixture: &Fixture) -> (Value, i32) {
     let value: Value = serde_json::from_str(stdout(&output).trim())
         .unwrap_or_else(|error| panic!("{error}: {}", stderr(&output)));
     assert_eq!(value["schema"], "semaprax.project-contract-verdict.v1");
-    assert_eq!(value["counts"]["proved_statically"], 0);
     (value, output.status.code().unwrap())
 }
 
@@ -282,4 +281,35 @@ fn a_record_invariant_is_a_row_that_tests_can_hold_or_violate() {
     let (value, code) = verdict(&fixture);
     assert_eq!((value["verdict"].clone(), code), (json!("incomplete"), 1));
     assert_eq!(invariant(&value).2, "not_checked", "{value}");
+}
+
+#[test]
+fn a_clause_that_holds_for_every_value_is_counted_apart_with_its_reasoning() {
+    let core = CORE.replace(
+        "    requires left >= 0\n    ensures result == left + right\n",
+        "    requires 1 < 2\n    requires left == left\n    requires left > 0 || left < 5\n    \
+         requires left >= 0\n    requires left + 1 > left || true\n",
+    );
+    let fixture = project("verdict-proved", &core, TESTS);
+    lock(&fixture);
+    let (value, code) = verdict(&fixture);
+    assert_eq!((value["verdict"].clone(), code), (json!("not_proved"), 0));
+    assert_eq!(value["counts"]["proved_statically"], 3, "{value}");
+    assert_eq!(value["counts"]["run_time"], 2, "{value}");
+    let reasoning: Vec<_> = value["clauses"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["reasoning"].clone())
+        .collect();
+    assert_eq!(
+        reasoning,
+        [
+            json!("constant"),
+            json!("identity"),
+            json!("interval"),
+            Value::Null,
+            Value::Null
+        ]
+    );
 }

@@ -383,11 +383,11 @@ pub use exact_program_context::{
 };
 pub use execution::{
     verify_execution_envelope, AffectedTests, ProjectContractArgument, ProjectContractFailure,
-    ProjectContractVerdict, ProjectExecution, ProjectExecutionOptions, ProjectExecutionOutcome,
-    ProjectExecutionRole, ProjectLockStatus, ProjectProvedClauses, ProjectRuntimeFault,
-    ProjectTestCase, ProjectTestComparison, ProjectTestDecision, SkippedTestCase,
-    DEFAULT_COVERAGE_BYTES, PROJECT_CONTRACT_VERDICT_SCHEMA, PROJECT_EXECUTION_SCHEMA,
-    TEST_CASE_PREFIX,
+    ProjectContractVerdict, ProjectDecidedClause, ProjectDecidedClauses, ProjectExecution,
+    ProjectExecutionOptions, ProjectExecutionOutcome, ProjectExecutionRole, ProjectLockStatus,
+    ProjectRuntimeFault, ProjectTestCase, ProjectTestComparison, ProjectTestDecision,
+    SkippedTestCase, DEFAULT_COVERAGE_BYTES, PROJECT_CONTRACT_VERDICT_SCHEMA,
+    PROJECT_EXECUTION_SCHEMA, TEST_CASE_PREFIX,
 };
 pub use flat_owned_record::{
     derive_flat_owned_record_api_descriptor, render_flat_owned_record_c_header,

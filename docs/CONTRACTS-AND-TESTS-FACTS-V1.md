@@ -168,14 +168,14 @@ This command composes existing routes over one held Project revision and
 writes nothing: the Project check, every `requires`, `ensures` and record
 invariant clause of the project sources, property sampling, the tests and
 `lock --verify`. It adds no solver. Types, effects and ownership are checked
-statically, and a clause counts as proved only in the narrow case below.
+statically, and a clause counts as proved only in the narrow cases below.
 
 | Clause status | Meaning |
 | --- | --- |
-| `proved_statically` | The clause holds for every value and cannot fail while evaluated. |
+| `proved_statically` | The clause holds whenever it is evaluated and cannot fail then. |
 | `run_time` | Only the run-time guard stands. The clause held in passing tests or on sampled inputs, which is evidence and no proof. |
 | `not_checked` | This command never evaluated it. |
-| `counterexample` | A test or a property sample violated it. |
+| `counterexample` | A test or a property sample violated it, or its function was run on arguments that do. |
 
 | Verdict | Meaning | Exit |
 | --- | --- | --- |
@@ -186,12 +186,12 @@ statically, and a clause counts as proved only in the narrow case below.
 | `not_proved` | Every part ran; at least one clause rests on its run-time guard. | 0 |
 | `no_contracts` | Every part ran and there is no clause. | 0 |
 
-A proved clause holds whatever the function does, so it promises and requires
-nothing (`SPX-LINT012` reports most of them; the reasoning of the other lints
-adds `interval`). The count shows which
-clauses need no run-time guard, not how much of the program is verified. The
-member `reasoning` of such a row names what decided it, and is `null` otherwise.
-`counts.proved_statically` counts these rows apart from `run_time`.
+The member `reasoning` of a proved row names what decided it, and is `null`
+otherwise. `counts.proved_statically` counts these rows apart from `run_time`.
+The three reasonings below look at the clause alone. Such a clause holds
+whatever the function does, so it promises and requires nothing
+(`SPX-LINT012` reports most of them): it needs no run-time guard, and says
+nothing about the program.
 
 | `reasoning` | Decided by | Example |
 | --- | --- | --- |
@@ -200,10 +200,35 @@ member `reasoning` of such a row names what decided it, and is `null` otherwise.
 | `interval` | The values of one name, from its type and literals. | `x > 0 \|\| x < 5` |
 
 Only names, literals, `!`, `&&`, `||` and comparisons qualify. A clause with a
-call, arithmetic, a field or an index is never decided, so wrapping and overflow
-do not arise; nor is a written negation whose value leaves its type. Nothing is
-assumed from one clause when another is judged. Record invariants, generic
-functions and clauses of law sources are not judged.
+call, arithmetic, a field or an index is never decided this way, so wrapping and
+overflow do not arise; nor is a written negation whose value leaves its type.
+Record invariants, generic functions and clauses of law sources are not judged.
+
+### Decided from the body (`body_interval`)
+
+An `ensures` clause that compares `result`, a parameter or a written value with
+another one is also judged from the body. The function must take and return
+`i64` or `bool`, declare no effect, and use only `let`, assignment, `if` and the
+operators: no call, loop, early exit, record or text.
+
+Each value gets an interval. `requires` narrows the parameters where it compares
+them, a branch narrows by its condition, and the values of two branches are
+joined. `+`, `-`, `*`, `/`, `%` and negation follow the checked arithmetic: an
+operation that can overflow or divide by zero for some value of its operands
+gives every `i64`, never a wrapped value. Nothing else is remembered about how
+values relate, so `ensures result >= value` for `{ value }` stays at run time.
+
+A clause is proved when it holds for every value of the intervals, which means
+whenever the body returns; a body that fails returns nothing. It is refuted only
+when it holds for none of them and the function, run on the ends of the
+parameter intervals and on -1, 0 and 1, met `requires` and made it false. The
+row is then a `counterexample` whose evidence starts `refuted from the body:`
+and names the arguments. When `requires` admits no value here, nothing is
+claimed.
+
+A row proved this way has the member `derivation`: the interval of each named
+value at the clause, as decimal strings, `{"result":["0","9"]}`. Parameters have
+the values they were called with.
 
 Property sampling reads one source at a time and defers a function it cannot
 evaluate, for example one that calls another module; only the tests speak for

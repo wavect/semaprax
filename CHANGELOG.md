@@ -1,3 +1,11 @@
+## The contract verdict decides simple `ensures` clauses from the body (2026-12-23)
+
+- For a function of `i64` and `bool` without calls, loops or effects,
+  `check --contract-verdict` follows intervals through the body and checked
+  arithmetic. It reports a comparison as `proved_statically` with reasoning
+  `body_interval` and its `derivation`, or as a `counterexample` with arguments
+  on which the function was run (#3013).
+
 ## SARIF output for check and lint (2026-12-23)
 
 - `check [<input>] [--lint] --sarif` writes SARIF 2.1.0 with one rule for each

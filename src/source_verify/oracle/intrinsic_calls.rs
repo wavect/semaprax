@@ -116,7 +116,6 @@ pub(super) fn check_call(
             false,
             diagnostics,
         );
-        crate::source_verify::arguments::hold_operand(argument, variables, types);
     }
     release_borrowed_bytes_call_loans(variables, &loans);
     let owns = types.needs_drop(&result);

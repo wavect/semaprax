@@ -1,18 +1,3 @@
-## An operand read in place is held while later operands run (2026-12-24)
-
-- Issue 3033, second hole: `text == show(text)`, `text < show(text)`,
-  `string_compare(text, show(text))` and `string_starts_with(text,
-  show(text))` verified and ran, although the comparison reads `text` after
-  `show` has taken it. An operand that is an owned place now holds that place
-  while the operands after it run, in comparisons and in every call that does
-  not take the argument, as a borrowed argument of a user function already did.
-  A later operand that moves or assigns the place is `SPX-T265` "`text` is
-  moved here while an earlier operand of the same expression still reads it",
-  with the bound form as help. Both source verifiers and the three HIR
-  validator copies carry the rule.
-- A program with such an expression is refused now. An operand that is a
-  result, as in `string_len(text) + eat(text)`, is unchanged.
-
 ## A match guard may not give a binding away (2026-12-24)
 
 - A guard of a `match` on a Copy scalar could pass a text or another owner to

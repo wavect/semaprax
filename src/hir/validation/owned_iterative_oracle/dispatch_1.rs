@@ -13,17 +13,6 @@ macro_rules! owned_dispatch_1 {
                     path,
                 } => {
                     if index == args.len() {
-                        for (index, argument) in args.iter().enumerate() {
-                            if params.parameter(index).ownership != OwnershipMode::Own {
-                                if let Some(place) = Self::held_operand(argument) {
-                                    Self::require_operand_kept(
-                                        place,
-                                        scope.get(&place.root),
-                                        argument.span,
-                                    )?;
-                                }
-                            }
-                        }
                         $this.finish_expr(expression, &return_type, return_ownership)?;
                         $scopes.push(scope);
                     } else {
@@ -222,9 +211,6 @@ macro_rules! owned_dispatch_1 {
                     }
                     if direct || matches!(op, BinaryOp::And | BinaryOp::Or) {
                         $publication.publish(&scope);
-                    }
-                    if let Some(place) = Self::held_operand(left) {
-                        Self::require_operand_kept(place, scope.get(&place.root), left.span)?;
                     }
                     let ResolvedExprKind::Binary { right, .. } = &expression.kind else {
                         unreachable!()

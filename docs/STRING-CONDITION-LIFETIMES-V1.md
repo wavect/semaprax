@@ -48,17 +48,3 @@ frozen Wasm selectors retain their documented refusals.
 Authored source/graph/round-trip, interpreter, allocation-counting native O0/O2,
 failure and hostile replay cases live in `language::string_conditions`; the
 older named-read and ownership-drift corpora remain regression obligations.
-
-## Operands read in place
-
-An operand of a comparison, and an argument that a call does not take, is read
-after the operands that follow it have run. While they run, an operand that is
-an owned place (`text`, `row.name`) holds that place: a later operand that
-moves it or assigns to it is `SPX-T265` "`text` is moved here while an earlier
-operand of the same expression still reads it". `text == show(text)`,
-`string_compare(text, show(text))` and `string_starts_with(text, show(text))`
-are refused this way; the help names the bound form, `let shown = show(…);`
-before the expression. An operand that is a result is not held:
-`string_len(text) + eat(text)` and `row.n + take(row)` read first and move
-afterwards. HIR validation repeats the rule for resolved comparisons and calls.
-The cases live in `language::string_conditions`.

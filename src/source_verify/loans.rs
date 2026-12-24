@@ -406,22 +406,12 @@ pub(super) fn mark_value_sources_moved(
                             && binding.availability == Availability::Available
                         {
                             if has_active_overlapping_loan(binding, &[]) {
-                                diagnostics.push(
-                                    super::arguments::held_operand_refusal(
-                                        program,
-                                        expr,
-                                        &scopes[scope],
-                                        types,
-                                    )
-                                    .unwrap_or_else(|| {
-                                        error(
-                                            program,
-                                            "SPX-T265",
-                                            "move or transfer would invalidate an active shared loan",
-                                            expr.span,
-                                        )
-                                    }),
-                                );
+                                diagnostics.push(error(
+                                    program,
+                                    "SPX-T265",
+                                    "move or transfer would invalidate an active shared loan",
+                                    expr.span,
+                                ));
                             } else {
                                 binding.availability = Availability::Moved;
                             }
@@ -434,22 +424,12 @@ pub(super) fn mark_value_sources_moved(
                         if let Some(binding) = scopes[scope].get_mut(&place.root) {
                             if binding.mode == ParamMode::Own {
                                 if has_active_overlapping_loan(binding, &place.projections) {
-                                    diagnostics.push(
-                                        super::arguments::held_operand_refusal(
-                                            program,
-                                            expr,
-                                            &scopes[scope],
-                                            types,
-                                        )
-                                        .unwrap_or_else(|| {
-                                            error(
-                                                program,
-                                                "SPX-T265",
-                                                "move or transfer would invalidate an active shared loan",
-                                                expr.span,
-                                            )
-                                        }),
-                                    );
+                                    diagnostics.push(error(
+                                        program,
+                                        "SPX-T265",
+                                        "move or transfer would invalidate an active shared loan",
+                                        expr.span,
+                                    ));
                                 } else {
                                     binding
                                         .moved_places

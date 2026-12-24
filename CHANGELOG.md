@@ -392,6 +392,14 @@
 - Updating a record whose only owners are `Bytes` leaked the replaced field on
   native C11 and Core Wasm. Both now release it.
 
+## A nested `match` that yields a `string` runs natively (2026-12-23)
+
+- A `match` on an `Option`, `Result` or declared variant whose arm value is
+  itself a `match` yielding a `string` aborted the native executable with
+  `owned plan transfer liveness`; the interpreter and the web package ran it.
+  The native emitter now replays the handoff of the inner result to the
+  enclosing `match` that the cleanup plan already held (#3019).
+
 ## Laws over several calls in a source file (2026-12-23)
 
 - `@id("add.commutes") law commutes(a: i64, b: i64) { add(a, b) == add(b, a) }`

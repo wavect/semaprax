@@ -1,13 +1,12 @@
 ## A refusal releases in the order of the plan builder (2026-12-24)
 
 - Without memory, or over an output budget, native C and Wasm release the owners
-  in the order that the plan builder has at that operation. In a function whose
-  finalizer vectors contradict each other they took the nearest exit's order,
-  which could differ. See
+  in the order that the plan builder has at that operation. With pushes to two or
+  more vectors and a text between them it could be another order. Each owner was
+  still released once, and no result differed. See
   [String Operations](docs/STRING-OPS-V1.md#a-host-without-memory).
 - The interpreter ends with `semaprax.allocation.v1` code 1 when it has no memory
   for a `string` or a map entry. The process ended before.
-
 
 ## Queries and renames in a Project of several files (2026-12-24)
 

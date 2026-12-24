@@ -144,34 +144,34 @@ Run `semaprax run <file>`, fix the first diagnostic and follow its `help:` line.
 ## A complete file\n\
 \n\
 ```semaprax\n\
-module app.report;\n\
-\n\
-permit { process.stdout.write }\n\
-\n\
-@id(\"app.report.label\")\n\
-fn label(score: i64) -> string\n\
-{\n\
-    match score { 0 => \"none\", n if n < 50 => \"low\", _ => \"high\", }\n\
-}\n\
-\n\
-@id(\"app.report.main\")\n\
-fn main() -> i64\n\
-    uses { process.stdout.write }\n\
-{\n\
-    let mut scores: Vec<i64> = [];\n\
-    let mut next = 20;\n\
-    while next <= 80 {\n\
-        scores.push(next);\n\
-        next += 30;\n\
-    }\n\
-    let mut total = 0;\n\
-    for score in scores {\n\
-        total += score;\n\
-        println(string_format(\"{} is {}\", score, label(score)));\n\
-    }\n\
-    println(string_format(\"total {}\", total));\n\
-    0\n\
-}\n\
+module app.report;
+
+permit { process.stdout.write }
+
+@id(\"app.report.label\")
+fn label(score: i64) -> string
+{
+    match score { 0 => \"none\", n if n < 50 => \"low\", _ => \"high\", }
+}
+
+@id(\"app.report.main\")
+fn main() -> i64
+    uses { process.stdout.write }
+{
+    let mut scores: Vec<i64> = [];
+    let mut next = 20;
+    while next <= 80 {
+        scores.push(next);
+        next += 30;
+    }
+    let mut total = 0;
+    for score in scores {
+        total += score;
+        println(string_format(\"{} is {}\", score, label(score)));
+    }
+    println(string_format(\"total {}\", total));
+    0
+}
 ```\n\
 \n\
 Every declaration has an `@id`. `println` needs both effect lines: `permit { process.stdout.write }` once in the file, and `uses { process.stdout.write }` on every function that prints or calls one that prints (`SPX-E101`, `SPX-E102`). `run` prints the value of `main` as a last line and exits 0; in a file that declares `process.stderr.write` or `process.args.read` the value is the exit status and is not printed.\n\

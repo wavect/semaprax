@@ -61,6 +61,26 @@
 - The interpreter ends with `semaprax.allocation.v1` code 1 when it has no memory
   for a `string` or a map entry. The process ended before.
 
+## Rename of a type in a large Project (2026-12-24)
+
+- The rename counted the bytes of the changed graph twice and built it without
+  the tighter layouts a large Project needs, so it was refused where the Project
+  itself checks (#3034).
+
+## `change preview` on a file with comments (2026-12-24)
+
+- A rename, a new contract, a new declaration or a new body was refused with
+  `SPX-G525` when the file had a comment. It keeps the comments now; only one
+  inside the replaced body goes. A change that would lose another comment is
+  refused and names its line (#3034).
+
+## Project `context` and `impact` follow calls inside one file (2026-12-24)
+
+- Both followed only uses that cross a file. The callers of a function in its
+  own file were missing, and so was each caller in another file that reaches it
+  through them. The impact in a candidate and in a rename follows them too
+  (#3034).
+
 ## Queries and renames in a Project of several files (2026-12-24)
 
 - `query --calls` and `--called-by` on a Project left out every call inside one

@@ -918,6 +918,12 @@ fn row_help(
                 values,
                 body,
                 ..
+            }
+            | Statement::ForBorrow {
+                item: held,
+                values,
+                body,
+                ..
             } = statement
             {
                 if held == item && body.span.start <= span.start && span.end <= body.span.end {

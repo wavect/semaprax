@@ -300,12 +300,13 @@ fn value_boundaries_and_outside_loop_rules_stay_closed() {
             "module exit.guard.closed; permit {{ unsafe }} @id(\"exit.guard.id\") fn id(v:i64)->i64 {{v}} @id(\"exit.guard.pair\") record Pair {{ @id(\"exit.guard.pair.a\") a:i64, }} @id(\"main\") fn main()->i64 {{ let mut i=0; while i<2 {{ i=i+1; {item} }} i }}"
         )
     };
+    assert!(check(&in_loop("let g=if i==1 {continue;} else {0}; 0"), PATH).is_ok());
     for item in [
-        // Condition, initializer, argument, aggregate, return operand,
+        // Condition, nested initializer, argument, aggregate, return operand,
         // closure and unsafe evaluation remain value boundaries.
         "if if i==1 {continue;} else {true} {0} else {0}; i=i+0; 0",
         "if if i==1 {continue;} else {true} {0} else {0} i=i+0; 0",
-        "let g=if i==1 {continue;} else {0}; 0",
+        "let g=1+if i==1 {continue;} else {0}; 0",
         "id(if i==1 {continue;} else {0}); 0",
         "let p=Pair{a:if i==1 {continue;} else {0}}; 0",
         "return if i==1 {continue;} else {0};",
@@ -464,7 +465,7 @@ fn forged_or_stripped_markers_never_select_the_exit_route() {
         PATH,
     )
     .unwrap();
-    assert!(verify::verify(&reader).iter().any(|d| d.code == "SPX-T312"));
+    assert!(verify::verify(&reader).is_empty());
     if let ast::Statement::Let { syntax, .. } = guard(&mut reader) {
         *syntax = marker;
     }

@@ -198,7 +198,7 @@ fn lint_input_follows_strings_and_functions_and_can_be_accepted() {
 
     let write = format!("let value = arg_utf8(0usize);\n    {REMOVE}");
     let accepted = write.replace("let done", "@audit(\"the user names the file\") let done");
-    let source = module(&accepted, "");
+    let source = module(&accepted, "").replace(EFFECTS, "process.args.read, fs.write");
     assert_eq!(found(&root, &source), [""; 0]);
     fs::write(root.join("accepted.spx"), &source).unwrap();
     let fatal = cli(&root, &["accepted.spx", "--lint", "--fatal-warnings"]);

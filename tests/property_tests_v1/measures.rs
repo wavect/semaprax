@@ -240,7 +240,7 @@ fn a_measure_is_one_i64() {
 /// A law has no measure of its own and fails with one of its callees.
 #[test]
 fn a_law_checks_the_measures_below_it() {
-    let source = "module test.measure;\n@id(\"f\") fn f(n: i64) -> i64 decreases n { if n == 0 { 0 } else { f(n) } }\n@id(\"l\") law l(n: i64) requires 0 <= n && n <= 3 { f(n) == 0 }\n";
+    let source = "module test.measure;\n@id(\"f\") fn f(n: i64) -> i64 decreases n { if n == 0 { 0 } else { f(n) } }\n@id(\"l\") law l(n: i64) requires 0 <= n && n <= 3 { f(n) == 0 }\n@id(\"app.main\") fn main() -> i64 { 0 }\n";
     let program = semaprax::parse(source, Path::new("law.spx")).unwrap();
     let samples = properties::sample_laws(&program, &[]);
     let failure = samples[0].failure().unwrap();

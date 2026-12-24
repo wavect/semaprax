@@ -5,6 +5,7 @@
 //! function", and before a nearest-name guess such as `string_len` for
 //! `text_lines`.
 
+mod forms;
 mod literal_push;
 
 /// What the method is called on.
@@ -310,6 +311,7 @@ pub(in crate::source_verify) fn settle(
     literal_push::refuse(program, diagnostics);
     drop_cascades(program, diagnostics);
     drop_transcript_cascade(program, diagnostics);
+    forms::settle(program, diagnostics);
     // A vector parameter without a mode is refused once, as `SPX-O001` with
     // its form; the reads of that parameter are not refused again.
     if diagnostics.iter().any(|row| row.code == "SPX-O001") {

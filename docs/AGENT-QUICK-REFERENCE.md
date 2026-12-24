@@ -183,7 +183,7 @@ fn main() -> i64
 `string_from_f64(x)` prints six decimals (`7.500000`); `string_format` takes an
 `f64` the same way. `string_to_upper(text)` and `string_to_lower(text)` change
 ASCII letters only ([case and float text](STRING-PLUS-V1.md#case-and-float-text)).
-`eprintln(text)` is `println` to standard error under `process.stderr.write`.
+`eprintln(text)` is `println` to standard error; `print`, `eprint` add no newline.
 `grid[r][c]` reads a cell of a declared `Vec<Vec<T>>`.
 `?name` in place of an expression is a hole: `check`
 reports its expected type and the bindings and functions that fit as `SPX-T235`,

@@ -38,6 +38,30 @@
   A fresh agent given this text wrote 26 of 30 programs that passed as first
   written.
 
+## Trigonometric functions and logarithms for `f64` (2026-12-24)
+
+- `f64_sin`, `f64_cos`, `f64_tan`, `f64_asin`, `f64_acos`, `f64_atan`, `f64_atan2`,
+  `f64_sinh`, `f64_cosh`, `f64_tanh`, `f64_log10` and `f64_log2`, also as methods such
+  as `x.sin()`, with the same bits on every engine. Sine, cosine and tangent keep
+  their accuracy up to the largest `f64`. See
+  [Numeric Functions](docs/NUMERIC-FUNCTIONS-V1.md#angles) (#3025).
+- The help for `sin`, `atan2`, `log10`, `radians`, `hypot`, `PI` and their kin prints
+  the form to write.
+
+## A `str` where a `string` is declared (2026-12-24)
+
+- A `str` is copied where the file declares a `string`: a `let`, an assignment,
+  a field of a record or variant, a parameter of a function of the file, a
+  result, a push onto a `Vec<string>` and a value of `string_format`. The parser
+  writes `string_from_str(w)`, so every engine runs what it ran for the written
+  copy, and `fmt` prints it. See
+  [String Plus](docs/STRING-PLUS-V1.md#a-view-where-a-string-is-declared) (#3032).
+- The refusal of a `string_format` value names its type, lists `f64` and gives
+  the fix for that type. A `str` in a `string` field or binding that is not
+  copied names `string_from_str(w)` and is reported once, without `SPX-O108`.
+  `SPX-O108` for a borrowed text field names the copy.
+- `x.pow(y)` of two `f64` values is `x.powf(y)`.
+
 ## Hosted macOS CI capacity (2026-12-24)
 
 - Queue the 26 macOS release checks in seven groups per run. Release-tag CI
@@ -69,6 +93,64 @@
 - The default Web package reports the same status, but releases nothing; discard
   the instance. The interpreter does not report it.
 
+## `print`, plainer refusals and a sentence ahead of a failed run (2026-12-24)
+
+- `print(text)` and `eprint(text)` write a text without the newline of
+  `println` and `eprintln`: the same block, effect, budget and repeats, and
+  `fmt` keeps the call. A file that introduces either name keeps its meaning
+  (`docs/PRINTLN-V1.md`, "Without the newline").
+- A file that writes `uses { process.stdout.write }` (or the standard error
+  effect) and no `permit` gains the permit, as the file with neither line
+  does (#3029). It was refused with `SPX-E101`; every other effect keeps
+  `SPX-E101`. In a Project such a module is `SPX-G170`, whose help names the
+  `permit` line that `semaprax fmt` writes.
+- A failed run prints one plain sentence first, `error: <meaning>`, with the
+  place on the interpreter (`error: file not found at count.spx:20:16`); the
+  status line and the detail follow unchanged. Generated C prints the same
+  sentence without a place. A file without effects keeps its short line.
+- `SPX-T284` reads "`for` runs over a vector, a text or a map that a name
+  holds, or over a range `a..b`", has a help line with the form, and is not
+  reported for a value that was itself refused.
+- `SPX-T258` reads "a `match` or `if let` arm yields a scalar, a `string`, or
+  a Copy record or variant, not a value that owns other data".
+- `SPX-T203` for a method that a type does not have reads "`f64` has no
+  method `cbrt`"; the help no longer says that scalars have no methods. An
+  `SPX-T208` that only follows from such a call inside a text spelling is not
+  reported.
+- `SPX-E102` and `SPX-E101` beside an output effect that the parser wrote
+  name the set to write instead of a line to replace.
+- `semaprax help diagnostic <code>` for a code without curated advice shows
+  `…` in place of template placeholders and ends with the command to run,
+  not with a promise of a `help:` line.
+
+## A Project names the lines for a module that prints undeclared (2026-12-24)
+
+- A Project module that writes output and leaves `process.stdout.write` or
+  `process.stderr.write` out is still refused with `SPX-G170`, because a
+  Project admits the written form only (#3029). Its help no longer says only
+  "canonicalize": it names `semaprax fmt <project-directory-or-manifest>` and
+  what that writes, the `permit` line at module level and the `uses` line of
+  each function named. Code, message and every other `SPX-G170` are unchanged
+  (`src/project/source_hint.rs`).
+- Tests and scripts that pinned `SPX-E102` for a missing output effect in a
+  single file now use an effect that is not implied:
+  `tests/http_app_routing.rs` (handler without `uses`, now `args_len`) and
+  the row for it in `docs/HTTP-APPLICATION-ROUTING-V1.md`;
+  `scripts/surface_audit/audit.py` records the case as accepted
+  (`stdout_implied_use`). The captured run `scripts/surface_audit/local.json`
+  is a record of an earlier compiler and is left as it is.
+
+## A file that prints needs no `permit` and `uses` (2026-12-24)
+
+- A file may leave out `process.stdout.write` and `process.stderr.write`
+  (#3029). Where a function calls `println`, `eprintln` or one of the writes
+  they mean, the parser adds the effect to its `uses`, to the `uses` of every
+  function of the file that calls it by name, up to `main`, and to the module
+  `permit`, which it creates if the file has none. `fmt` prints all of it, so
+  canonical text keeps the authority explicit. Every such file was refused
+  with `SPX-E102` before; a file in the explicit form parses as it did. No
+  other effect is implied.
+- `SPX-T269` is no longer reported beside an `SPX-E102` of the same function.
 ## Exponential, logarithm and power for `f64` (2026-12-24)
 
 - `f64_exp`, `f64_ln` and `f64_pow`, also `x.exp()`, `x.ln()` and `x.powf(y)`, are

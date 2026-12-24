@@ -53,6 +53,24 @@ repeats as `stderr_append` where `println` repeats as `stdout_append`. A file
 that introduces the name `eprintln` keeps its meaning, and an argument whose
 type the file does not spell keeps `SPX-T203` with help that names the form.
 
+## Without the newline
+
+`print(text)` is `println(text)` without the newline, and `eprint(text)` is
+`eprintln(text)` without it. Everything else is the same: the arguments, the
+result (the byte count), the effect, which a single file may leave out, the
+budget of a run, and the way a write that repeats becomes an append. `fmt`
+keeps the call. A file that introduces the name `print` or `eprint` keeps its
+meaning.
+
+```text
+print("total: ");      total: 42
+println("42");
+```
+
+A file that may only print also prints the value of `main` on a line of its
+own after the output, so end the last line with `println`: after
+`print("done")` the output is `done0`.
+
 ## Authority
 
 The rewrite of `println` grants nothing: the call it means needs the effect.
@@ -91,10 +109,12 @@ The rule, in `src/parser/implied_output.rs`:
 - A function gains the effect in its `uses` when it makes such a call, or
   calls by name a function of the file that needs the effect. This reaches
   every caller up to `main`, as `SPX-E102` demands.
-- The module `permit` gains an effect only when a `uses` gained it. A file
-  that has a `permit` keeps it and gains the missing entry.
-- Each such file was refused with `SPX-E102` before, so no accepted program
-  changes, and a file in the explicit form parses as it did.
+- The module `permit` gains each of the two effects that a function of the
+  file then has in its `uses`, written by hand or by the parser. A file that
+  has a `permit` keeps it and gains the missing entry.
+- Each such file was refused before, with `SPX-E102` for the missing `uses`
+  or `SPX-E101` for the missing `permit`, so no accepted program changes, and
+  a file in the explicit form parses as it did.
 - Methods of a class and calls through a function value are not followed;
   they keep `SPX-E102`, whose help shows the exact line to add.
 
@@ -111,7 +131,9 @@ with `SPX-G170`, and the help names the route and what it writes: run
 `uses { process.stdout.write }` between the signature and `{` of each function
 it lists. Adding the two lines by hand is not enough where the module spells
 `println`, because the canonical text of a Project also writes that call out;
-`fmt` does both.
+`fmt` does both. The parser sees one file: a function of another module that
+calls the printing function keeps `SPX-E102` and `SPX-E101`, whose help shows
+the two lines for that module.
 
 For any other effect, the ordinary `SPX-E101` and `SPX-E102` help shows the
 exact line to add, or the exact replacement when the file already has a

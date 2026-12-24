@@ -11,6 +11,7 @@
 //! width(s)       (a string) width(string_as_str(s))
 //! v[i] = v[j];             let _v = v[j]; v = vec_set<i64>(v, i, _v);
 //! fn f(n: i64) { n += 1; } let mut _n = n; _n = _n + 1;
+//! let s: string = v[0];    let s: string = string_from_str(vec_str_at(v, 0usize));
 //! ```
 //!
 //! A conversion is added around a name, field or call only, so the arithmetic,
@@ -24,6 +25,10 @@ use crate::ast::{
 };
 
 use super::{casts::is_scalar, lazy_run, list_syntax::vec_element, Parser};
+
+// The parent names this file by a path, so its modules need one too.
+#[path = "inferred/text_copies.rs"]
+mod text_copies;
 
 /// Calls whose result borrows an argument, so an owner for that argument has to
 /// enclose the call around them.
@@ -58,6 +63,8 @@ struct Signature {
 struct Scope {
     names: Vec<(String, Option<Type>)>,
     result: Option<Type>,
+    /// The body, not a contract clause, is being read.
+    body: bool,
 }
 
 impl Scope {
@@ -74,6 +81,7 @@ struct Pass<'a> {
     /// The functions of this file that one declaration without type
     /// parameters describes; `None` for a name declared otherwise.
     functions: BTreeMap<String, Option<Signature>>,
+    texts: text_copies::TextFields,
     scope: Scope,
 }
 
@@ -97,6 +105,7 @@ impl Parser {
         let mut pass = Pass {
             parser: self,
             functions,
+            texts: text_copies::text_fields(program),
             scope: Scope::default(),
         };
         for function in &mut program.functions {
@@ -297,6 +306,7 @@ impl Pass<'_> {
         }
         self.scope.names.truncate(outer);
         let result = function.return_type.clone();
+        self.scope.body = true;
         self.value(&mut function.body, Some(&result));
     }
 
@@ -356,6 +366,9 @@ impl Pass<'_> {
         }
         if name == "vec_get" {
             return types.first().cloned();
+        }
+        if Self::returns_view(name) {
+            return Some(Type::Str);
         }
         if matches!(
             name,
@@ -671,6 +684,15 @@ impl Pass<'_> {
             },
             ExprKind::Block { tail, .. } => return self.certain(tail),
             ExprKind::VecConstructor { element, .. } => vector(element.clone()),
+            ExprKind::ConstructRecord {
+                type_name,
+                type_arguments,
+                ..
+            } => Type::Named {
+                name: type_name.clone(),
+                arguments: type_arguments.clone(),
+            },
+            ExprKind::Project { base, field, .. } => return self.lent_field(base, field),
             _ => return None,
         })
     }
@@ -682,6 +704,7 @@ impl Pass<'_> {
         match expected {
             Some(Type::Usize) => count(value),
             Some(Type::I64) if self.certain(value) == Some(Type::Usize) => widen(value),
+            Some(Type::String) => self.copy_text(value),
             _ => {}
         }
     }
@@ -727,8 +750,12 @@ impl Pass<'_> {
                 args,
             } => {
                 let params = self.expected(name, type_arguments);
+                let format = *name == crate::literal_format::NAME && self.builtin(name);
                 for (index, argument) in args.iter_mut().enumerate() {
                     self.value(argument, params.get(index).and_then(Option::as_ref));
+                    if format && index > 0 {
+                        self.copy_text(argument);
+                    }
                 }
                 self.owners(value);
             }
@@ -798,11 +825,15 @@ impl Pass<'_> {
             }
             // A list literal keeps the typing rules of `vec_of`.
             ExprKind::VecConstructor { .. } => {}
+            ExprKind::ConstructRecord { .. }
+            | ExprKind::ConstructVariant { .. }
+            | ExprKind::UpdateRecord { .. } => self.constructed(value),
             _ => each_child(value, &mut |child| self.value(child, None)),
         }
     }
 
     fn statement(&mut self, statement: &mut Statement) {
+        let lent = matches!(statement, Statement::ForBorrow { .. });
         match statement {
             Statement::Let {
                 name,
@@ -845,6 +876,9 @@ impl Pass<'_> {
                     .certain(values)
                     .and_then(|ty| vec_element(&ty).cloned());
                 self.scope.names.push((item.clone(), element));
+                if lent {
+                    self.lend_fields(item);
+                }
                 self.value(body, None);
                 self.scope.names.truncate(outer);
             }

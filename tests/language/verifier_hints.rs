@@ -466,10 +466,7 @@ fn method_on_a_string_names_the_compiler_owned_function() {
         "module habit.method;\n@id(\"app.main\")\nfn main() -> i64\n{\n    let s = \"abc\";\n    s.len()\n}\n",
         "SPX-T203",
     );
-    assert_eq!(
-        diagnostic.message,
-        "method `len` requires a class receiver, found `string`"
-    );
+    assert_eq!(diagnostic.message, "`string` has no method `len`");
     assert!(help(&diagnostic).contains("string_len(s)"), "{diagnostic}");
 }
 
@@ -725,7 +722,7 @@ fn borrowed_returns_and_scalar_methods_name_the_admitted_form() {
         "SPX-T203",
     );
     assert!(
-        help(&method).contains("scalars have no methods"),
+        help(&method).starts_with("call a function with the value"),
         "{method}"
     );
     assert!(help(&method).contains("`signum(x)`"), "{method}");

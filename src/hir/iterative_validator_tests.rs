@@ -634,3 +634,162 @@ fn checkpoint_validator_preserves_full_saved_iterative_success_corpus() {
         current.unwrap();
     }
 }
+
+// Issues #3027 and #3033. Written by reading; the source verifies on a
+// released binary, the tests themselves have not been run.
+const PINS: &str = r#"
+module test.validator_oracle_pins;
+permit { process.stdin.read }
+
+@id("token.type")
+resource Token { @id("token.drop") drop trivial; }
+
+@id("token.consume")
+fn consume(token: own Token) -> i64 { 1 }
+
+@id("token.consume_bool")
+fn consume_bool(token: own Token) -> bool { true }
+
+@id("pin.assigned_move")
+fn assigned_move(token: own Token) -> i64 {
+    let mut total = 0;
+    total = total + consume(token);
+    total
+}
+
+@id("pin.scalar_guard")
+fn scalar_guard(n: i64, token: own Token) -> i64 {
+    let spent = consume_bool(token);
+    match n { 0 if spent => 1, _ => 0, }
+}
+
+@id("pin.host_command")
+fn host_command() -> bool uses { process.stdin.read } {
+    let mut reader = stdin_stream_open();
+    reader = stdin_stream_next(reader);
+    stdin_stream_eof(reader)
+}
+
+@id("app.main")
+fn main() -> i64 { 0 }
+"#;
+
+fn pins() -> ResolvedProgram {
+    hir::resolve(&parse(PINS, Path::new("validator-oracle-pins.spx")).unwrap()).unwrap()
+}
+
+/// One function body through the three validator copies, which must agree and
+/// accept; the scope of the parameters afterwards.
+fn validate_body_agreeing(
+    program: &ResolvedProgram,
+    function_id: &str,
+) -> BTreeMap<String, Availability> {
+    let function = &program.functions[function_index(program, function_id)];
+    let execution = FunctionExecutionId::Monomorphic(function.id.clone());
+    let mut scope = validation_scope(function);
+    let mut recursive_scope = scope.clone();
+    let mut owned_scope = scope.clone();
+    let mut validator = HirValidator::new(program).unwrap();
+    let mut recursive_validator = validator.clone();
+    let mut owned_validator = validator.clone();
+    let allowed_effects = function.effects.iter().cloned().collect();
+    let recursive = recursive_validator.validate_expr_recursive_reference(
+        &execution,
+        &function.body,
+        &mut recursive_scope,
+        "body",
+        true,
+        Some(&allowed_effects),
+    );
+    let iterative = validator.validate_expr_iterative(
+        &execution,
+        &function.body,
+        &mut scope,
+        "body",
+        true,
+        Some(&allowed_effects),
+    );
+    HirValidator::assert_validation_oracle(
+        &iterative,
+        &recursive,
+        &validator,
+        &recursive_validator,
+        &scope,
+        &recursive_scope,
+        function_id,
+    );
+    let owned = owned_validator.validate_expr_iterative_owned_oracle(
+        &execution,
+        &function.body,
+        &mut owned_scope,
+        "body",
+        true,
+        Some(&allowed_effects),
+    );
+    HirValidator::assert_validation_oracle(
+        &iterative,
+        &owned,
+        &validator,
+        &owned_validator,
+        &scope,
+        &owned_scope,
+        function_id,
+    );
+    iterative.unwrap();
+    function
+        .params
+        .iter()
+        .map(|param| {
+            (
+                param.name.clone(),
+                scope.get(&param.id).unwrap().availability,
+            )
+        })
+        .collect()
+}
+
+/// A call inside an assigned value gives its argument away in every copy: the
+/// checkpoint validator used to go on from the scope before the value.
+#[test]
+fn validator_copies_keep_a_move_inside_an_assigned_value() {
+    let scope = validate_body_agreeing(&pins(), "pin.assigned_move");
+    assert_eq!(scope["token"], Availability::Moved);
+}
+
+/// `reader = stdin_stream_next(reader)`: the host command takes its reader and
+/// the assignment reopens it, in every copy.
+#[test]
+fn validator_copies_agree_on_a_host_command_that_takes_its_owner() {
+    validate_body_agreeing(&pins(), "pin.host_command");
+}
+
+/// A scalar guard that consumes an owner of outside is refused by every copy.
+/// The source verifier refuses the source form, so the guard is put in place
+/// here: the call that binds `spent` becomes the guard of the first arm.
+#[test]
+fn validator_copies_refuse_a_scalar_guard_that_consumes_an_owner() {
+    let mut hostile = pins();
+    let index = function_index(&hostile, "pin.scalar_guard");
+    let execution = FunctionExecutionId::Monomorphic(hostile.functions[index].id.clone());
+    let ResolvedExprKind::Block { statements, tail } = &mut hostile.functions[index].body.kind
+    else {
+        unreachable!()
+    };
+    let ResolvedStatement::Let { value, .. } = &mut statements[0] else {
+        unreachable!("fixture statement is a let")
+    };
+    let mut call = value.clone();
+    value.kind = ResolvedExprKind::Bool(true);
+    let ResolvedExprKind::Match { arms, .. } = &mut tail.kind else {
+        unreachable!()
+    };
+    call.id = ExpressionId::new(&execution, "body.tail.arm.0.guard");
+    let ResolvedExprKind::Call { args, .. } = &mut call.kind else {
+        unreachable!("fixture let value is a call")
+    };
+    args[0].id = ExpressionId::new(&execution, "body.tail.arm.0.guard.arg.0");
+    arms[0].guard = Some(Box::new(call));
+    let expression = hostile.functions[index].body.clone();
+    let scope = validate_expression_hostile(&hostile, "pin.scalar_guard", &expression, "body");
+    assert_eq!(scope["token"], Availability::Available);
+}

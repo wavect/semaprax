@@ -942,3 +942,5 @@ mod clash;
 mod split;
 #[path = "printing_web/statistics.rs"]
 mod statistics;
+#[path = "printing_web/text_copies.rs"]
+mod text_copies;

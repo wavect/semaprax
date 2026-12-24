@@ -51,10 +51,7 @@ fn end_at(text: &str, stops: &[u8]) -> Option<usize> {
 /// The field of the block that formats one value, as `.2`, `>6`, `<8` or
 /// `05`, and that value.
 fn field(block: &str) -> Option<(String, &str)> {
-    let mut cursor = Cursor {
-        text: block,
-        at: 0,
-    };
+    let mut cursor = Cursor { text: block, at: 0 };
     cursor.eat(OPEN)?;
     let first = cursor.name()?;
     cursor.eat(" = ")?;

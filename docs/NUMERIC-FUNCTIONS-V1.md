@@ -173,7 +173,7 @@ differ from an exactly rounded power in the last digits. `f64_pow` is closer.
 | `f64_exp(x)` | `x.exp()` | `e^x`; infinity above about 709.78, zero below about -745.13 |
 | `f64_ln(x)` | `x.ln()` | The natural logarithm; negative infinity for zero and NaN for a negative `x` |
 | `f64_log10(x)`, `f64_log2(x)` | `x.log10()`, `x.log2()` | The logarithms to base 10 and 2, exact for a power of the base |
-| `f64_pow(x, y)` | `x.powf(y)` | `x^y`, with the special cases of C: `x^0` and `1^y` are `1` also for NaN, and a negative `x` needs an integral `y`, else the result is NaN |
+| `f64_pow(x, y)` | `x.powf(y)`, `x.pow(y)` | `x^y`, with the special cases of C: `x^0` and `1^y` are `1` also for NaN, and a negative `x` needs an integral `y`, else the result is NaN |
 
 They never fail. They use only operations that IEEE-754 rounds exactly, so every
 non-NaN result has the same bits on the interpreter, native C11 and Core Wasm.

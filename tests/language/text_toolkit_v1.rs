@@ -500,10 +500,12 @@ fn command_line_programs_receive_arguments_files_and_exit_status() {
             ("binary.txt", "text", 3, "file text is not valid UTF-8"),
         ] {
             let failure = if native {
-                format!("SEMAPRAX operation failure: semaprax.{domain}.v1/{code}\n")
+                format!(
+                    "error: {reason}\nSEMAPRAX operation failure: semaprax.{domain}.v1/{code}\n"
+                )
             } else {
                 format!(
-                    "single-file execution failed with language status {{\"schema\":\"semaprax.status.v1\",\"domain_id\":\"semaprax.{domain}.v1\",\"code\":{code},\"class\":\"adapter\",\"retryable\":false}} ({reason})\n  fault: file_read_text(path) in app.report\n  operands: <str {} bytes>\n  source: source.spx:20:16\n",
+                    "error: {reason} at source.spx:20:16\nsingle-file execution failed with language status {{\"schema\":\"semaprax.status.v1\",\"domain_id\":\"semaprax.{domain}.v1\",\"code\":{code},\"class\":\"adapter\",\"retryable\":false}} ({reason})\n  fault: file_read_text(path) in app.report\n  operands: <str {} bytes>\n  source: source.spx:20:16\n",
                     file.len()
                 )
             };

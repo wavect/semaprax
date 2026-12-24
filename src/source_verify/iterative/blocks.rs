@@ -190,10 +190,17 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                             };
                             let help = (diagnostic == "SPX-T232")
                                 .then(|| {
-                                    crate::source_verify::hints::declared_binding_help(
+                                    crate::source_verify::hints::text_values::copy_help(
                                         declared_ty,
+                                        &actual.ty,
                                         value,
                                     )
+                                    .or_else(|| {
+                                        crate::source_verify::hints::declared_binding_help(
+                                            declared_ty,
+                                            value,
+                                        )
+                                    })
                                 })
                                 .flatten();
                             if !self.recovery.explains(value, declared_ty) {

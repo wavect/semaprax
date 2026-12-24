@@ -181,7 +181,7 @@ fn unknown_match_keeps_independent_aggregate_body_refusal_without_scalar_unreach
         current.1[1],
         crate::diagnostic::Diagnostic::error(
             "SPX-T258",
-            "aggregate-valued match arms are outside the executable match profile",
+            "a `match` or `if let` arm yields a scalar, a `string`, or a Copy record or variant, not a value that owns other data",
             arms[0].value.span
         )
         .at_path("scoped-recovery.spx")

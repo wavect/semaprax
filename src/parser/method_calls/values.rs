@@ -25,11 +25,23 @@ impl Parser {
             ("min", 1) => ["i64_min", "f64_min"],
             ("max", 1) => ["i64_max", "f64_max"],
             ("clamp", 2) => ["i64_clamp", "f64_clamp"],
-            ("pow", 1) => ["i64_pow", ""],
+            ("pow", 1) => ["i64_pow", "f64_pow"],
             ("powi", 1) => ["", "f64_powi"],
             ("powf", 1) => ["", "f64_pow"],
             ("exp", 0) => ["", "f64_exp"],
             ("ln", 0) => ["", "f64_ln"],
+            ("sin", 0) => ["", "f64_sin"],
+            ("cos", 0) => ["", "f64_cos"],
+            ("tan", 0) => ["", "f64_tan"],
+            ("asin", 0) => ["", "f64_asin"],
+            ("acos", 0) => ["", "f64_acos"],
+            ("atan", 0) => ["", "f64_atan"],
+            ("sinh", 0) => ["", "f64_sinh"],
+            ("cosh", 0) => ["", "f64_cosh"],
+            ("tanh", 0) => ["", "f64_tanh"],
+            ("log10", 0) => ["", "f64_log10"],
+            ("log2", 0) => ["", "f64_log2"],
+            ("atan2", 1) => ["", "f64_atan2"],
             ("sqrt", 0) => ["", "f64_sqrt"],
             ("floor", 0) => ["", "f64_floor"],
             ("ceil", 0) => ["", "f64_ceil"],
@@ -41,7 +53,9 @@ impl Parser {
             Type::F64 => name[1],
             _ => return None,
         };
-        if name.is_empty() {
+        // An `f64` to an `i64` power is `powi`, which the refusal names.
+        let whole = method == "pow" && name == "f64_pow";
+        if name.is_empty() || whole && self.scalar_type(&args[0]) == Some(Type::I64) {
             return None;
         }
         // A compiler-owned name is no provided function, and brings none in.

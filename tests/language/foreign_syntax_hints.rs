@@ -565,7 +565,7 @@ fn operators_and_statements_from_other_languages_name_the_admitted_form() {
             "every match arm ends with `,`",
         ),
         (
-            "    print(\"hi\");\n    0",
+            "    puts(\"hi\");\n    0",
             "SPX-T203",
             "stdout_write(str_as_bytes(view))",
         ),

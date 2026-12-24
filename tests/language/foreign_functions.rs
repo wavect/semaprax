@@ -44,7 +44,12 @@ fn everyday(x: f64, y: f64, a: i64, b: i64) -> i64
     let low = 0;
     let high = 9;
     let floats = f64_min(x, y) + f64_max(x, y) + f64_abs(x) + f64_powi(x, b) + f64_floor(x + 0.5);
-    let powers = f64_pow(x, y) + f64_exp(x) + f64_ln(x) + f64_ln(x) / f64_ln(10.0);
+    let powers = f64_pow(x, y) + f64_exp(x) + f64_ln(x) + f64_log10(x) + f64_log2(x);
+    let degrees = x;
+    let radians = degrees * 3.141592653589793 / 180.0;
+    let again = radians * 180.0 / 3.141592653589793 + f64_sqrt(x * x + y * y);
+    let angles = again + f64_sin(x) + f64_cos(x) + f64_tan(x) + f64_asin(x) + f64_acos(x) + f64_atan(x) + f64_atan2(y, x);
+    let circle = angles + f64_sinh(x) + f64_cosh(x) + f64_tanh(x);
     let numbers = i64_min(a, b) + i64_max(a, b) + i64_abs(a) + i64_pow(a, b) + i64_clamp(a, low, high);
     let mut v: Vec<i64> = [3, 1];
     v.sort();
@@ -61,7 +66,7 @@ fn everyday(x: f64, y: f64, a: i64, b: i64) -> i64
     let read: i64 = match string_to_i64_radix(text, 16) { Some(n) => n, None => string_find(text, needle, 0), };
     let cut = string_trim(text) + string_trim_chars(text, set) + string_trim_start(text, set) + string_trim_end(text, set);
     let all = string_chars(text);
-    numbers + found + read + i64_from_f64(floats + powers) + string_len(cut) + i64_from_usize(vec_len<char>(all) + vec_len<i64>(turned) + vec_len<string>(back))
+    numbers + found + read + i64_from_f64(floats + powers + circle) + string_len(cut) + i64_from_usize(vec_len<char>(all) + vec_len<i64>(turned) + vec_len<string>(back))
 }
 
 @id("habit.inputs")
@@ -168,7 +173,11 @@ fn a_foreign_function_name_gets_the_form_to_write() {
         ("sqrt(4.0)", "f64_sqrt(x)"),
         ("powf(2.0, 3.0)", "f64_pow(x, y)"),
         ("math_exp(1.0)", "f64_exp(x)"),
-        ("log10(2.0)", "f64_ln(x) / f64_ln(10.0)"),
+        ("log10(2.0)", "f64_log10(x)"),
+        ("math_log(2.0)", "f64_ln(x)"),
+        ("sin(2.0)", "f64_sin(x)"),
+        ("math_atan2(2.0, 1.0)", "f64_atan2(y, x)"),
+        ("radians(90.0)", "degrees * 3.141592653589793 / 180.0"),
         ("math_round(1.5)", "f64_floor(x + 0.5)"),
         ("clamp(1, 2, 3)", "i64_clamp(x, low, high)"),
         ("avg(1)", "`v.mean()`"),
@@ -224,4 +233,13 @@ fn a_path_call_names_the_plain_function() {
         let help = refused.help.as_deref().unwrap_or_default();
         assert!(help.contains(form), "{call}: {help}");
     }
+}
+
+#[test]
+fn pi_is_a_literal() {
+    let program = parse(&body("2.0 * PI"), Path::new("name.spx")).unwrap();
+    let found = verify::verify(&program);
+    let unknown = found.iter().find(|item| item.code == "SPX-T202").unwrap();
+    let help = unknown.help.as_deref().unwrap_or_default();
+    assert!(help.contains("let pi = 3.141592653589793;"), "{help}");
 }

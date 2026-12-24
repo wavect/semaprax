@@ -556,7 +556,9 @@ return is the failing check's code or count` and, when the module has no
 cases, continues `` , so give each check its own `fn test_<name>() -> i64` in
 the test module to have it reported by name ``.
 
-`semaprax run` keeps its lines `project execution failed with language status
+`semaprax run` puts one plain sentence first for a failed run, `error: <what
+failed>` with ` at <file>:<line>:<column>` where the place is retained, and
+keeps its lines `project execution failed with language status
 <status-json>`, `project execution exhausted its step budget of <n>; <what it
 needs>`, and `project execution exceeded the 256-frame call-depth limit`; the
 contract-failure lines follow the first of them when detail is retained.

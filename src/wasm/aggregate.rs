@@ -6573,17 +6573,8 @@ impl Emitter<'_> {
                 write_i64(self.output, i64::from(tag));
                 self.output.push(0x10);
                 let operation = if op == crate::vec_ops::VecOp::Sort {
-                    base + VEC_IMPORT_COUNT
-                        + if super::vec_ops::program_uses_extended_vec(self.program) {
-                            EXTENDED_VEC_IMPORT_COUNT
-                        } else {
-                            0
-                        }
-                        + if super::vec_ops::program_uses_record_vec(self.program) {
-                            RECORD_VEC_IMPORT_COUNT
-                        } else {
-                            0
-                        }
+                    let import = base + vec_imports::program_count(self.program) - 1;
+                    self.module_function("vec_sort", import)
                 } else {
                     self.vec_function(op)
                 };

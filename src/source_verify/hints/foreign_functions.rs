@@ -250,18 +250,62 @@ const TABLE: &[(&[&str], &str)] = &[
     ),
     (&["exp", "math_exp"], "write `f64_exp(x)` for an `f64`"),
     (
+        &["log", "ln", "math_log", "f64_log"],
+        "write `f64_ln(x)`, the natural logarithm of an `f64`; `f64_log10(x)` and `f64_log2(x)` \
+         have the bases 10 and 2",
+    ),
+    (
+        &["log10", "math_log10"],
+        "write `f64_log10(x)` for an `f64`",
+    ),
+    (&["log2", "math_log2"], "write `f64_log2(x)` for an `f64`"),
+    (
+        &["sin", "cos", "tan", "math_sin", "math_cos", "math_tan"],
+        "write `f64_sin(x)`, `f64_cos(x)` or `f64_tan(x)` for an `f64` in radians; an angle in \
+         degrees is `degrees * 3.141592653589793 / 180.0`",
+    ),
+    (
+        &["asin", "acos", "arcsin", "arccos", "math_asin", "math_acos"],
+        "write `f64_asin(x)` or `f64_acos(x)` for an `f64` from `-1.0` to `1.0`; the angle is in \
+         radians",
+    ),
+    (
         &[
-            "log",
-            "ln",
-            "math_log",
-            "f64_log",
-            "log10",
-            "log2",
-            "math_log10",
-            "math_log2",
+            "atan",
+            "atan2",
+            "arctan",
+            "arctan2",
+            "math_atan",
+            "math_atan2",
         ],
-        "write `f64_ln(x)`, the natural logarithm of an `f64`; `f64_ln(x) / f64_ln(10.0)` is the \
-         one to base 10, up to rounding",
+        "write `f64_atan2(y, x)`, the angle of the point `(x, y)` in radians, or `f64_atan(x)`",
+    ),
+    (
+        &[
+            "sinh",
+            "cosh",
+            "tanh",
+            "math_sinh",
+            "math_cosh",
+            "math_tanh",
+        ],
+        "write `f64_sinh(x)`, `f64_cosh(x)` or `f64_tanh(x)` for an `f64`",
+    ),
+    (
+        &[
+            "radians",
+            "to_radians",
+            "deg2rad",
+            "degrees",
+            "to_degrees",
+            "rad2deg",
+        ],
+        "write `degrees * 3.141592653589793 / 180.0` for radians and `radians * 180.0 / \
+         3.141592653589793` for degrees",
+    ),
+    (
+        &["hypot", "math_hypot", "f64_hypot"],
+        "write `f64_sqrt(x * x + y * y)` for `f64` values",
     ),
     (
         &["round", "math_round", "f64_round"],

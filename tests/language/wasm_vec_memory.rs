@@ -124,13 +124,74 @@ fn records() -> i64
     check
 }
 
-// The host sorts and gives the vector back.
 @id("vec.sorted")
 fn sorted() -> i64
 {
     let mut values = vec_sort<i64>(numbers(500, 11));
     values = vec_set<i64>(values, 0usize, 1);
     mix(values)
+}
+
+@id("vec.Shot")
+record Shot {
+    @id("vec.Shot.team")
+    team: i64,
+    @id("vec.Shot.speed")
+    speed: f64,
+    @id("vec.Shot.at")
+    at: i64,
+}
+
+@id("vec.shots")
+fn shots(count: i64) -> Vec<Shot>
+{
+    let mut out = vec_with_capacity<Shot>(usize_from_i64(count));
+    for i in 0..count {
+        let speed = if i % 9 == 0 { -0.0 } else { if i % 9 == 1 { 0.0 } else { f64_from_i64(i * 7 % 5 - 2) / 2.0 } };
+        out = vec_push<Shot>(out, Shot { team: i * 13 % 4 - 2, speed: speed, at: i });
+        0
+    }
+    out
+}
+
+@id("vec.order")
+fn order(all: borrow Vec<Shot>) -> i64
+{
+    let mut check = 0;
+    for i in 0usize..vec_len<Shot>(all) {
+        let shot = vec_get<Shot>(all, i);
+        check = (check * 31 + shot.at) % 1000003;
+        0
+    }
+    check
+}
+
+// Equal keys keep the order of `at`, up and down.
+@id("vec.by_keys")
+fn by_keys(count: i64) -> i64
+{
+    let down = vec_sort_by<Shot>(shots(count), "team:desc");
+    let both = vec_sort_by<Shot>(shots(count), "speed:asc,team:asc");
+    let mixed = vec_sort_by<Shot>(shots(count), "team:asc,speed:desc");
+    (order(down) * 49 + order(both) * 7 + order(mixed)) % 1000003
+}
+
+@id("vec.stable")
+fn stable() -> i64
+{
+    let mut check = 0;
+    for count in 0..70 {
+        check = (check * 7 + by_keys(count)) % 1000003;
+        0
+    }
+    check
+}
+
+// The memory at the start has room for this vector, not for a second one to sort it.
+@id("vec.capped")
+fn capped() -> i64
+{
+    mix(vec_sort<i64>(numbers(1500, 5)))
 }
 
 // A row moves from the module to its table.
@@ -202,9 +263,11 @@ const CASES: &[(&str, &str, u32)] = &[
     ("inserted", "ok|485953", 0),
     ("grown", "ok|73544040956", 0),
     ("flags", "ok|932646", 0),
-    ("records", "ok|921093", 0),
-    // The host sorts and gives the vector back.
-    ("sorted", "ok|464747", 1),
+    // The host notes the fields of the records, once for each vector.
+    ("records", "ok|921093", 1),
+    ("sorted", "ok|464747", 0),
+    ("stable", "ok|965624", 210),
+    ("capped", "ok|573375", 0),
     // The host owns the table and its rows. A copy of a row belongs to the module.
     ("rows", "ok|-133781", 110),
     ("many", "ok|208430", 0),
@@ -257,26 +320,57 @@ const wrap = (name, call) => (...values) => {
 const instantiate = WebAssembly.instantiate;
 WebAssembly.instantiate = (source, imports) => {
   const env = { ...imports.env };
-  for (const name of ['spx_collection_checked_v2', 'spx_vec_sort_v3', 'spx_vec_leaf_sort_v1']) {
+  for (const name of ['spx_collection_checked_v2', 'spx_vec_sort_v3', 'spx_vec_unique_by_v1']) {
     if (env[name] !== undefined) env[name] = wrap(name, env[name]);
   }
   return instantiate.call(WebAssembly, source, { env });
 };
 for (damage = 1; damage < 4; damage++) {
-  const { instance } = await instantiateBytes(await readFile('./app.wasm'));
+  const { instance } = await instantiateBytes(await readFile('./app.wasm'), { maxMemoryBytes: 1 });
   memory = instance.exports.__spx_byte_memory ?? instance.exports.__spx_read_window;
   try { instance.exports.semaprax_main(); } catch {}
 }
 console.log(seen.join('\n'));
 "#;
     let refused = "SEMAPRAX module memory invariant true\n".repeat(3);
-    assert_eq!(node(SOURCE, "sorted", script), refused);
+    assert_eq!(node(SOURCE, "capped", script), refused);
     assert_eq!(
-        node(super::wasm_leaf_memory::SOURCE, "ordered", script),
+        node(super::wasm_leaf_memory::SOURCE, "sorted", script),
         refused
     );
     assert_eq!(
         node(super::wasm_text_memory::SOURCE, "full", script),
         refused
+    );
+}
+
+/// The memory stops growing at the cap of the embedder. The host then holds what
+/// has no room, and the program gives the same value.
+#[test]
+fn an_embedder_caps_the_memory() {
+    if !command_available("node") {
+        return;
+    }
+    let script = r#"import { readFile } from 'node:fs/promises';
+import { instantiateBytes } from './semaprax.js';
+const bytes = await readFile('./app.wasm');
+for (const maxMemoryBytes of [undefined, 555417600, 8388608, 2097152, 1]) {
+  const { instance } = await instantiateBytes(bytes, { maxMemoryBytes });
+  const memory = instance.exports.__spx_byte_memory ?? instance.exports.__spx_read_window;
+  const start = memory.buffer.byteLength;
+  const value = instance.exports.semaprax_main();
+  const most = Math.max(start, maxMemoryBytes ?? 555417600);
+  console.log(`${value}`, memory.buffer.byteLength <= most, memory.buffer.byteLength > start);
+}
+for (const maxMemoryBytes of [0, 1.5, 555417601]) {
+  try { await instantiateBytes(bytes, { maxMemoryBytes }); }
+  catch (error) { console.log(error.name, error.message); }
+}
+"#;
+    let grown = "208430 true true\n".repeat(4);
+    let refused = "RangeError invalid SEMAPRAX memory-byte limit\n".repeat(3);
+    assert_eq!(
+        node(SOURCE, "many", script),
+        format!("{grown}208430 true false\n{refused}")
     );
 }

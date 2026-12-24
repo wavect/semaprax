@@ -62,7 +62,8 @@ impl Emitter<'_> {
         self.emit_pointer(scratch);
         self.load_scalar(&ResolvedType::I64);
         self.output.push(0x10);
-        write_u32(self.output, BYTE_AS_SLICE_IMPORT);
+        let view = self.byte_view_function();
+        write_u32(self.output, view);
         self.output.push(0x1a);
         self.output.push(0x0b);
         let result = Value::Scalar {

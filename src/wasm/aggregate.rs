@@ -2320,12 +2320,12 @@ fn emit_profile_with_scalar_exports(
     let owners = vec_imports::OwnerImports::select(program, &mut types, &mut type_indexes);
 
     let web_output = web_package && text_output::writes(program);
-    // Standalone vector modules exchange opaque handles with their host. Only
-    // the Web package installs the companion runtime for module-owned vectors.
-    let host_vectors = !web_package && super::program_uses_vec(program);
+    // Only the Web and scalar package runtimes install the matching arena
+    // and read windows. Standalone modules use fixed memory and host handles.
+    let package_memory = web_package || !scalar_exports.is_empty();
     let text_memory = text_memory::TextMemory::select(
         program,
-        host_output || host_vectors,
+        host_output || !package_memory,
         &mut types,
         &mut type_indexes,
     );
@@ -2579,7 +2579,7 @@ fn emit_profile_with_scalar_exports(
     let windows = read_windows::Windows::select(
         program,
         byte_get.zip(byte_unary).map(|(get, view)| [get, view]),
-        host_output || uses_list,
+        host_output || uses_list || !package_memory,
     );
     let memory_types = windows
         .iter()

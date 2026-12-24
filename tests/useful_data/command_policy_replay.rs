@@ -1,5 +1,7 @@
 //! `run --caps --policy` with `--record` and `--replay`. The program copies its
 //! stdin and then the file that its first argument names to stdout.
+#![cfg(unix)]
+
 use crate::{piped_command, temp_dir::TempDir};
 use serde_json::{json, Value};
 use std::path::Path;
@@ -61,7 +63,6 @@ fn refused(output: &Output, message: &str) {
     assert!(stderr.contains(message), "{stderr}");
 }
 
-#[cfg(unix)]
 #[test]
 fn command_policy_replay_needs_no_host_and_repeats_the_run() {
     use std::os::unix::fs::PermissionsExt;
@@ -117,7 +118,6 @@ fn command_policy_replay_needs_no_host_and_repeats_the_run() {
     );
 }
 
-#[cfg(unix)]
 #[test]
 fn command_policy_replay_stops_at_the_first_different_call() {
     let dir = workspace();
@@ -180,7 +180,6 @@ fn command_policy_replay_stops_at_the_first_different_call() {
     );
 }
 
-#[cfg(unix)]
 #[test]
 fn command_policy_replay_repeats_failures_and_budgets() {
     let dir = workspace();
@@ -215,7 +214,6 @@ fn command_policy_replay_repeats_failures_and_budgets() {
     );
 }
 
-#[cfg(unix)]
 #[test]
 fn command_policy_replay_options_and_files_are_checked() {
     let dir = workspace();
@@ -288,7 +286,6 @@ fn print_case(dir: &Path, extra: &[&str]) -> Output {
         .unwrap()
 }
 
-#[cfg(unix)]
 #[test]
 fn a_recording_becomes_a_test_on_declared_inputs() {
     let dir = workspace();
@@ -344,7 +341,6 @@ fn test_recorded() -> i64
     refusal(print_case(&dir, &[]), "does not repeat the recorded run");
 }
 
-#[cfg(unix)]
 #[test]
 fn a_recording_beyond_the_attributes_gives_no_test() {
     for (contents, argument, message) in [

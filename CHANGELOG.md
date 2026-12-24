@@ -1,3 +1,11 @@
+## A single file that streams standard input is told of `stdin_read` (2026-12-24)
+
+- `SPX-T273` for `stdin_stream_open` or `stdin_stream_next` in a single file
+  names `stdin_read` and the Project profiles instead of `file_read_text`.
+- `examples/catalog-scoped-record-successor/README.md` writes only the
+  Project's own sources from the codec bundle; its step stopped at the first
+  dependency source.
+
 ## Help for the map and vector names newcomers guess (2026-12-23)
 
 - `SPX-T203` for `map_get`, `map_keys`, `map_values`, `vec_new`, `vec_reserve`,

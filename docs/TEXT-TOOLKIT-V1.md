@@ -417,6 +417,9 @@ printf 'hello\n' | semaprax run count.spx --native
   [printing program](PRINTLN-V1.md#repeated-writes).
 - A Project reads standard input through its manifest's command profile; this
   section is about a single file.
+- `stdin_stream_open` and `stdin_stream_next` need such a Project. A single file
+  that permits `process.stdin.read` is refused with `SPX-T273` if any function
+  calls them, even one that `main` does not reach.
 
 ### Read the clock
 

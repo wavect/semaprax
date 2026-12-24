@@ -11,7 +11,7 @@ mod coverage;
 pub use affected::AffectedTests;
 mod verdict;
 pub use verdict::{
-    ProjectContractVerdict, ProjectLockStatus, ProjectProvedClauses,
+    ProjectContractVerdict, ProjectDecidedClause, ProjectDecidedClauses, ProjectLockStatus,
     PROJECT_CONTRACT_VERDICT_SCHEMA,
 };
 mod report;

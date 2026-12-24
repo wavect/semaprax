@@ -161,8 +161,8 @@ the run in one comparison. `string_building` never grows.
 #### Vectors in module memory
 
 Vectors of scalars, and of records of scalars, live there too. The windows for
-their elements are gone: the module reads the vector itself. The host still sorts,
-and gives the vector back. Same method, least of seven runs, load average between 28
+their elements are gone: the module reads the vector itself. In this table the host
+still sorts; a later section moves that too. Same method, least of seven runs, load average between 28
 and 40; `sorts` sorts 4,000 numbers and reads them back, 60 times:
 
 | Program | Before, CPU ms | Now, CPU ms | Host calls before | Now |
@@ -176,7 +176,9 @@ power of two: 128 KiB for the longest, 8,192 elements, of which only the pages t
 hold elements take real memory. The functions add about 0.8 to 1.1 KiB to a module.
 
 The memory may grow to 530 MiB, which is room for 4,096 of the longest vectors: 16 for
-each of the 256 calls that can be active. The host keeps any more. The first limit was
+each of the 256 calls that can be active. The host keeps any more, and an embedder can
+lower the limit with [`maxMemoryBytes`](../../docs/WASM-SCALAR-EXPORTS-V1.md#memory-of-the-module).
+The first limit was
 17 MiB, or about 130 long vectors, and past it every access was a host call. A recursion
 250 calls deep, with 300 elements in each vector of room 8,192; CPU ms after the first
 of four runs, and resident memory of the process after the last:
@@ -193,8 +195,8 @@ With 16 in each call the shadow stack of the module ends first, before and after
 
 Vectors of `string`, and of records with one or two texts and scalars, live there too:
 making, pushing, reading a field, replacing, copying out, reserving, clearing and
-dropping are module functions. Sorting is one host call, and a consuming loop
-(`for own`) is one for each element. Vectors of vectors stay with the host. A module
+dropping are module functions. Sorting and consuming loops (`for own`) followed, as the
+next section says; in this table they are host calls. Vectors of vectors stay with the host. A module
 with such vectors has a table for all 65,536 texts that the host admits, in place of
 2,048. Printing packages have the same memory as others and never had a fixed one.
 
@@ -212,6 +214,54 @@ average between 11 and 17:
 
 The third line was slower as compiled than with the host alone: the texts filled the
 table of 2,048, and each new text looked through all of it.
+
+#### Sorting and consuming loops in the module
+
+The module sorts its vectors itself, by one or more fields, and hands out the elements
+of a consuming loop. The sort is a stable merge sort, so equal elements keep their order
+as on the host and in the interpreter. It needs room for a second copy of the elements;
+without it, or with `Bytes` among them, the host sorts.
+
+Host-only package, package as compiled at `efbdfef35`, and the same with these functions
+added by hand; one Node process for each line, least CPU time of 5 to 9 runs, load
+average up to 32:
+
+| Program | Host, CPU ms | Compiled, CPU ms | By hand, CPU ms | Host calls at the end |
+| --- | ---: | ---: | ---: | ---: |
+| Sort 4,000 numbers and read them back, 60 times | 317 | 227 | 24 | 0 |
+| Sort and consume lists and records of texts | 7.6 | 3.1 | 0.7 | 1 |
+| Sort 210 short vectors of records by one or two fields | 22.0 | not measured | 1.3 | 210 |
+
+#### What the host still does
+
+No program of the set makes a host call any more. "Host only" is the same package with
+every text, map and vector at the host:
+
+| Program | Host only | Now |
+| --- | ---: | ---: |
+| `string_building` | 16,016,000 | 0 |
+| `map_counting` | 6,000,053 | 0 |
+| `word_counters` | 4,505,003 | 0 |
+| `text_append` | 2,400,002 | 0 |
+| `insertion_sort` | 2,256,555 | 0 |
+| `line_parse` | 2,211,370 | 0 |
+| `scale` | 500,015 | 0 |
+| `vector_sum` | 4,114 | 0 |
+| `byte_scan` | 2,021 | 0 |
+| `text_index` | 52 | 0 |
+| `nested_loops`, `path_count`, `recursion`, `sum` | 0 | 0 |
+
+What remains shows in other programs, here with their counts:
+
+| Still at the host | Host calls | In |
+| --- | --- | --- |
+| Vector of vectors | `vec_leaf_new` 1, `vec_leaf_push` 20, `vec_leaf_clone_at` 20, `vec_len` 40, `vec_capacity` 20, `vec_drop` 1 | A table of 20 rows, each copied out once |
+| Record with exactly two `Bytes` and a scalar in a vector | One for each operation | Not measured |
+| `Bytes` that the program makes or changes | `bytes_zeroed` 1, `bytes_set` 1, `bytes_get` 7, `bytes_as_slice` 2, `bytes_drop` 1 | One buffer |
+| Noting the fields of records of scalars that are sorted by a field | `vec_sort_by` 1 for each new vector | 210 for 210 vectors |
+| Looking whether a field is unique | `vec_unique_by` 1 for each look | 1 |
+| Printing | `output_write` 1 for each call | 12 for 12 lines |
+| A failed contract or operation | `contract_fail` 1, and the program ends | Every program that fails |
 
 #### The whole set from a compiled package
 

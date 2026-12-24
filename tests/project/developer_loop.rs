@@ -294,7 +294,8 @@ fn contract_failure_names_the_function_clause_and_arguments() {
     assert!(stdout(&run).is_empty());
     assert_eq!(
         stderr(&run),
-        "project execution failed with language status {\"schema\":\"semaprax.status.v1\",\"domain_id\":\"semaprax.contract.v1\",\"code\":1,\"class\":\"contract\",\"retryable\":false}\n\
+        "error: a `requires` precondition was false\n\
+         project execution failed with language status {\"schema\":\"semaprax.status.v1\",\"domain_id\":\"semaprax.contract.v1\",\"code\":1,\"class\":\"contract\",\"retryable\":false}\n\
          \x20 contract: requires right != 0 in calculator.divide\n\
          \x20 arguments: left = 1, right = 0\n"
     );

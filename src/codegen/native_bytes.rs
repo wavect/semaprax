@@ -181,7 +181,8 @@ impl NativeBytesPlan {
         // canonical relative order. Contradictory exit orders are accepted
         // only when every exit is selected at its source site, lexically or
         // by authenticated nonlexical plan links.
-        let terminal = terminal_exits::function_terminal_order(function, &by_flag)?;
+        let terminal =
+            terminal_exits::terminal_order(&function.id, &function.cleanup_plan, &by_flag)?;
         let finalizers = terminal.shared;
         let scope_exits =
             scalar_match_scope::build_scope_exits(function, &storage_leaves, &by_flag)?;

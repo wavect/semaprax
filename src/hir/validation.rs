@@ -2980,6 +2980,16 @@ impl<'a> HirValidator<'a> {
                     path,
                 } => {
                     if index == args.len() {
+                        for (index, argument) in args.iter().enumerate() {
+                            let lent = params.parameter(index).ownership;
+                            if let Some(place) = HirValidator::lent_argument(argument, lent) {
+                                HirValidator::require_lent_argument(
+                                    place,
+                                    scope.get(&place.root),
+                                    argument.span,
+                                )?;
+                            }
+                        }
                         validator.finish_expr(expression, &return_type, return_ownership)?;
                         scopes.push(scope)?;
                     } else {
@@ -6372,6 +6382,15 @@ impl<'a> HirValidator<'a> {
                             )));
                         }
                         self.mark_value_sources_moved(argument, scope)?;
+                    }
+                }
+                for (argument, param) in args.iter().zip(&params) {
+                    if let Some(place) = Self::lent_argument(argument, param.ownership) {
+                        Self::require_lent_argument(
+                            place,
+                            scope.get(&place.root),
+                            argument.span,
+                        )?;
                     }
                 }
                 let ownership = if matches!(

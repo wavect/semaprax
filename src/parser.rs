@@ -17,6 +17,7 @@ mod agent_tests;
 mod agents;
 mod assertions;
 mod bit_operators;
+mod branch_texts;
 mod byte_array_literal;
 mod casts;
 mod closures;
@@ -1333,6 +1334,7 @@ impl Parser {
         if let Some(declared) = &declared {
             self.expect_constructors(&mut value, declared)?;
         }
+        let declared = declared.or_else(|| self.branched_text(&value));
         let end = self
             .expect(&TokenKind::Semicolon, "`;` after local binding")?
             .span;

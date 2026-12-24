@@ -46,7 +46,7 @@ pub(crate) fn run(
     directory: &Path,
     detail: impl Fn(&interpreter::FailureDetail) -> String,
 ) -> Result<Vec<Finished>, Vec<Diagnostic>> {
-    let steps = max_steps.unwrap_or(interpreter::DEFAULT_MAX_STEPS);
+    let steps = declared_inputs::CommandSteps::named(max_steps);
     let mut finished = Vec::with_capacity(tests.len());
     for test in tests {
         let run = match native {

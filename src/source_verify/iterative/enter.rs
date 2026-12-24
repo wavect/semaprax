@@ -950,9 +950,12 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                         VerifierFunctionSignature::Specialized { params, .. }
                         | VerifierFunctionSignature::SourceSpecialized { params, .. },
                     )) if params.iter().any(|p| {
+                        // A vector, map or set that is read in place, and a
+                        // view, hold their owner for all the arguments.
                         crate::source_verify::declared_type::collection_record::vector(
                             self.types, &p.ty,
-                        )
+                        ) || crate::map_ops::ast_collection(&p.ty)
+                            || matches!(p.ty, Type::Str | Type::SliceU8)
                     }) =>
                     {
                         activate_borrowed_bytes_call_loans(

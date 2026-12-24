@@ -3,10 +3,11 @@
 //!
 //! The explicit forms need the element type, so a spelling is accepted only
 //! where the source declares it: the vector's own declaration, a declared
-//! `let` type, a declared function result, or an unsuffixed integer literal,
-//! which is always `i64`. Nothing is inferred from later uses. A literal that
-//! starts with a `u8` literal stays the byte array it always was, and an empty
-//! `[]` stays one unless its place declares a `Vec<T>`.
+//! `let` type, a declared function result, an unsuffixed integer literal,
+//! which is always `i64`, or elements that are all texts, which a `Vec<string>`
+//! holds. Nothing is inferred from later uses. A literal that starts with a
+//! `u8` literal stays the byte array it always was, and an empty `[]` stays one
+//! unless its place declares a `Vec<T>`.
 
 use crate::ast::{Expr, ExprKind, Span, Statement, Type, UnaryOp};
 use crate::diagnostic::Diagnostic;
@@ -84,14 +85,16 @@ impl Parser {
             .expect(&TokenKind::RBracket, "`]` after list literal")?
             .span;
         let span = start.merge(end);
-        let typed = is_integer_literal(&items[0]);
+        let text = self.are_texts(&items);
+        let typed = text || is_integer_literal(&items[0]);
         let declare = match &items[0].kind {
             ExprKind::String(_) => Some("let items: Vec<string> = [\"a\", \"b\"];"),
             ExprKind::Bool(_) => Some("let items: Vec<bool> = [true, false];"),
             ExprKind::Char(_) => Some("let items: Vec<char> = ['a', 'b'];"),
             _ => None,
         };
-        let literal = self.vec_constructor(vec![Type::I64], items, span)?;
+        let element = if text { Type::String } else { Type::I64 };
+        let literal = self.vec_constructor(vec![element], items, span)?;
         self.lists.literals.push(Literal {
             span,
             typed,

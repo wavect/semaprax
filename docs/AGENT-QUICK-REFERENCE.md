@@ -89,9 +89,10 @@ it the compiler warns `SPX-S103`; a function rename then changes its identity.
 reports, Projects and exports need the explicit `@id`.
 
 The entry point is exactly `fn main() -> i64`. There is no other signature. `run` prints
-its value as a last line and exits 0; in a file that declares
-`process.stderr.write` or `process.args.read` the value is the exit status and
-is not printed.
+its value as a last line and exits 0 only in a file whose one effect is
+`println`; with `eprintln` or any declared effect the value is the exit status
+and is not printed. In a single file `println` and `eprintln` need no `permit`
+or `uses` line; `fmt` writes them out.
 
 - Return types have no ownership qualifier: write `-> string` or `-> Vec<T>`,
   never `-> own string` or `-> own Vec<T>` (`SPX-P106`). In function signatures,

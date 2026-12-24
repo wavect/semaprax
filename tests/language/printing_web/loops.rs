@@ -409,3 +409,32 @@ fn fmt_keeps_loop_headers_and_map_reads() {
     assert_eq!(formatted(&full, path).unwrap(), short);
     assert_eq!(format::canonical(&parse(&short, path).unwrap()), full);
 }
+
+#[test]
+fn fmt_keeps_growing_pushes_and_loop_bodies_without_a_value() {
+    let path = Path::new("grown.spx");
+    let source = "module app.main;\n\npermit { process.stdout.write }\n\n\
+        @id(\"app.main\")\nfn main() -> i64\n    uses { process.stdout.write }\n{\n    \
+        let mut v: Vec<i64> = [];\n    let mut names: Vec<string> = [];\n    \
+        names.push(\"a\");\n    let mut n = 0;\n    \
+        while n < 3 {\n        v.push(n * 2);\n        n += 1;\n    }\n    \
+        for x in v {\n        if x > 0 { names.push(string_from_i64(x)); }\n    }\n    \
+        println(string_from_i64(i64_from_usize(names.len())));\n    0\n}\n";
+    let full = format::canonical(&parse(source, path).unwrap());
+    let short = formatted(source, path).unwrap();
+    for form in [
+        "    names.push(\"a\");\n",
+        "        v.push(n * 2);\n",
+        "{ names.push(string_from_i64(x)); }",
+    ] {
+        assert!(short.contains(form), "{form}\n{short}");
+    }
+    // The text with everything has the reserve and a value in each loop body.
+    assert!(full.contains("vec_reserve_exact<i64>(v, "), "{full}");
+    assert!(full.contains("\n        0\n    }\n"), "{full}");
+    assert!(!short.contains("vec_reserve"), "{short}");
+    assert!(!short.contains("\n        0\n    }\n"), "{short}");
+    assert_eq!(formatted(&short, path).unwrap(), short);
+    assert_eq!(formatted(&full, path).unwrap(), short);
+    assert_eq!(format::canonical(&parse(&short, path).unwrap()), full);
+}

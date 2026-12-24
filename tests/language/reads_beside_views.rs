@@ -410,6 +410,17 @@ fn an_annotated_binding_of_a_borrowed_value_stays_borrowed() {
         let kept = source.replace("BODY", "i64_from_usize(vec_len<i64>(mine))");
         let program = parse(&kept, Path::new("annotated-borrow.spx")).unwrap();
         assert_eq!(verify::verify(&program), Vec::new(), "{declaration}");
+        // The native program had no storage for the name and stopped as
+        // `SPX-B103`; the interpreter and Wasm ran it.
+        for native in [false, true] {
+            if native && !crate::backend_tools::command_available("clang") {
+                continue;
+            }
+            let output = crate::probes::run_cli(&kept, "annotated-borrow", native);
+            let found = String::from_utf8_lossy(&output.stdout);
+            assert!(output.status.success(), "native={native}: {output:?}");
+            assert!(found.contains('9'), "native={native}: {found}");
+        }
         let taken = source.replace("BODY", "taker(mine)");
         let program = parse(&taken, Path::new("annotated-borrow.spx")).unwrap();
         let refused = verify::verify(&program);

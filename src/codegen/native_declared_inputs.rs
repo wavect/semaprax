@@ -125,11 +125,11 @@ static __attribute__((unused)) uint32_t spx_declared_read_v1(
     return (*out)->length > max ? UINT32_C(4) : UINT32_C(0);
 }
 
+/* NULL for no bytes, and for some without memory. */
 static __attribute__((unused)) uint8_t *spx_declared_copy_v1(const uint8_t *bytes, uint64_t length) {
     if (length == UINT64_C(0)) return NULL;
     uint8_t *copy = (uint8_t *)malloc((size_t)length);
-    if (copy == NULL) spx_runtime_invariant_failure("declared test inputs ran out of memory");
-    memcpy(copy, bytes, (size_t)length);
+    if (copy != NULL) memcpy(copy, bytes, (size_t)length);
     return copy;
 }
 
@@ -144,6 +144,7 @@ static __attribute__((unused)) spx_status_token spx_host_file_read_v1(
     if (code == UINT32_C(0)) code = spx_declared_read_v1(state, path.ptr, path_length, max, &file);
     if (code != UINT32_C(0)) return spx_declared_status_v1(ctx, code);
     out->ptr = spx_declared_copy_v1(file->bytes, file->length);
+    if (out->ptr == NULL && file->length != UINT64_C(0)) return spx_string_memory_failure_v1(ctx);
     out->len = file->length;
     return SPX_STATUS_SUCCESS;
 }
@@ -164,15 +165,22 @@ static __attribute__((unused)) spx_status_token spx_declared_write_v1(
     for (uint32_t index = UINT32_C(0); index < state->file_count; ++index)
         if (&state->files[index] != file) total += state->files[index].length;
     if (total > UINT64_C(1048576)) return spx_declared_status_v1(ctx, UINT32_C(4));
+    uint8_t *bytes = spx_declared_copy_v1(data.ptr, length);
+    if (bytes == NULL && length != UINT64_C(0)) return spx_string_memory_failure_v1(ctx);
     if (file == NULL) {
         if (state->file_count >= SPX_DECLARED_SLOTS_V1)
             spx_runtime_invariant_failure("declared file slots are exhausted");
+        uint8_t *name = spx_declared_copy_v1(path.ptr, path_length);
+        if (name == NULL) {
+            free(bytes);
+            return spx_string_memory_failure_v1(ctx);
+        }
         file = &state->files[state->file_count++];
-        file->path = spx_declared_copy_v1(path.ptr, path_length);
+        file->path = name;
         file->path_length = path_length;
     }
     /* A replaced buffer lives until the process ends. */
-    file->bytes = spx_declared_copy_v1(data.ptr, length);
+    file->bytes = bytes;
     file->length = length;
     file->written = true;
     *out = length;

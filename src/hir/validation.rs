@@ -3211,6 +3211,13 @@ impl<'a> HirValidator<'a> {
                     if direct || matches!(op, BinaryOp::And | BinaryOp::Or) {
                         publication.publish(&scope)?;
                     }
+                    if let Some(place) = HirValidator::view_operand_origin(left) {
+                        HirValidator::require_compared_view_owner(
+                            place,
+                            scope.get(&place.root),
+                            left.span,
+                        )?;
+                    }
                     let ResolvedExprKind::Binary { right, .. } = &expression.kind else {
                         unreachable!()
                     };
@@ -6524,6 +6531,9 @@ impl<'a> HirValidator<'a> {
                         allow_moves,
                         allowed_effects,
                     )?;
+                }
+                if let Some(place) = Self::view_operand_origin(left) {
+                    Self::require_compared_view_owner(place, scope.get(&place.root), left.span)?;
                 }
                 let output = match op {
                     BinaryOp::Add

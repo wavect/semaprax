@@ -54,6 +54,8 @@ impl Evaluator<'_> {
         match (environment.get_mut(&binding.id), more) {
             (Some(Value::String(text)), Value::String(more)) => {
                 self.charge_utf8_join(text, &more)?;
+                text.try_reserve(more.len())
+                    .map_err(|_| super::string_operations::no_memory())?;
                 text.push_str(&more);
                 Ok(())
             }

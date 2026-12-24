@@ -272,22 +272,18 @@ impl SemanticTransactionV2 {
             ));
         }
         // Every source other than the edited one is unaffected by this
-        // transaction, so it retains the pre-existing exact canonical,
-        // comment-free requirement -- but only of the sources the candidate
-        // actually rewrites or drops (issue #277, porting #274's v1 fix):
-        // `canonical_sources::require_comment_free_canonical_rewrites` below
+        // transaction, so it retains the canonical requirement, with every
+        // comment kept -- but only of the sources the candidate actually
+        // rewrites or drops (issue #277, porting #274's v1 fix):
+        // `canonical_sources::require_canonical_rewrites` below
         // checks that differentially, after the candidate exists, rather
         // than across the whole base workspace up front. That is what lets
         // a project whose bundled dependency closure (`std.auth`,
         // `std.jobs`) carries comments still use this route: those sources
         // are untouched by this operation, so `materialize` preserves their
         // exact base bytes and the differential check has nothing to
-        // require of them. See CANONICAL-COMMENTS-V1's nonclaim for
-        // workspace-level routes: only the one authenticated edited source
-        // may now carry comments, and only in their canonical position (a
-        // file `fmt --check` already accepts). Non-canonical whitespace, and
-        // comments elsewhere in a source this operation actually rewrites,
-        // remain out of scope for this bounded route; see
+        // require of them. The edited source may carry comments in their
+        // canonical position only (a file `fmt --check` already accepts); see
         // docs/UNIVERSAL-SEMANTIC-TRANSACTION-V2.md.
         let target_source = base
             .sources()
@@ -318,10 +314,11 @@ impl SemanticTransactionV2 {
             }),
         )?;
         let candidate = initial.apply(initial.candidate_digest(), &change)?;
-        canonical_sources::require_comment_free_canonical_rewrites(
+        canonical_sources::require_canonical_rewrites(
             &base,
             candidate.revision(),
             Some(&old.path),
+            None,
         )?;
         let replacement = if target_comment_free_canonical {
             require_source_preserving_expression_replacement(

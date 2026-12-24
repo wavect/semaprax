@@ -5,19 +5,25 @@
 //! Sale { item: fields[0] }           Sale { item: string_from_str(vec_str_at(fields, 0usize)) }
 //! take(name)                         take(string_from_str(name))
 //! string_format("{}", row.item)      string_format("{}", string_from_str(row.item))
+//! [w, "x"]          (a Vec<string>)  vec_of<string>(string_from_str(w), "x")
+//! string_from_str(s)     (a string)  string_from_str(string_as_str(s))
 //! ```
 //!
 //! A `str` owns nothing, so the copy takes nothing from anybody: the owner of
 //! the view stays available, a view of a moved owner stays refused, and a
 //! value that is a `string` already is never copied, so its move keeps its
-//! diagnostic. Contracts copy nothing and are left as written.
+//! diagnostic. `string_from_str` of a `string` is the copy it asks for, and the
+//! name stays available. Contracts copy nothing and are left as written.
 
 use std::collections::BTreeMap;
 
-use crate::ast::{Expr, ExprKind, FieldDeclaration, Program, Type, TypeDeclarationKind};
+use crate::ast::{Expr, ExprKind, FieldDeclaration, Program, Statement, Type, TypeDeclarationKind};
 
 use super::super::println::STR_CALLS;
-use super::{call, take, Pass};
+use super::{call, fresh, take, Pass};
+
+/// The function that copies a text.
+const COPY: &str = "string_from_str";
 
 /// The fields declared as `string`, with their variant case, by type name.
 pub(super) type TextFields = BTreeMap<String, Vec<(Option<String>, String)>>;
@@ -63,23 +69,93 @@ impl Pass<'_> {
             value.kind = ExprKind::String(std::mem::take(text));
             return;
         }
-        let span = value.span;
-        let mut view = take(value);
-        // Any other computed view is read through a name.
-        let mut statements = Vec::new();
-        if !direct {
-            view = self.parser.bind(view, &mut statements);
+        if direct {
+            *value = call(COPY, take(value));
+            self.owners(value);
+        } else {
+            self.copy_through_a_name(value);
         }
-        *value = call("string_from_str", view);
-        self.owners(value);
-        if !statements.is_empty() {
-            *value = Expr {
-                kind: ExprKind::Block {
-                    statements,
-                    tail: Box::new(take(value)),
-                },
-                span,
+    }
+
+    /// `{ let _v = view; string_from_str(_v) }` for the view `value`.
+    fn copy_through_a_name(&mut self, value: &mut Expr) {
+        let span = value.span;
+        let mut statements = Vec::new();
+        let view = self.parser.bind(take(value), &mut statements);
+        *value = Expr {
+            kind: ExprKind::Block {
+                statements,
+                tail: Box::new(call(COPY, view)),
+            },
+            span,
+        };
+    }
+
+    /// `string_from_str(text)` where `text` certainly is a `string`: a name or
+    /// a field is copied and stays, and a new text is the copy already.
+    pub(super) fn own_copy(&mut self, value: &mut Expr) {
+        let ExprKind::Call { name, args, .. } = &mut value.kind else {
+            return;
+        };
+        let [text] = args.as_mut_slice() else {
+            return;
+        };
+        if *name != COPY || !self.scope.body || !self.builtin(COPY) {
+            return;
+        }
+        if self.owned_field(text) {
+            let field = take(text);
+            *value = call("string_as_str", field);
+            // A loop copies the field of a record through a name only.
+            return self.copy_through_a_name(value);
+        }
+        if self.certain(text) != Some(Type::String) {
+            return;
+        }
+        if let ExprKind::String(literal) = &mut text.kind {
+            text.kind = ExprKind::BorrowedUtf8Literal(std::mem::take(literal));
+        } else if matches!(text.kind, ExprKind::Var(_)) {
+            *text = call("string_as_str", take(text));
+        } else if fresh(text) {
+            let made = take(text);
+            *value = made;
+        }
+    }
+
+    /// Whether `value` is the `string` field of a record that a name holds.
+    fn owned_field(&self, value: &Expr) -> bool {
+        let ExprKind::Project { base, field, .. } = &value.kind else {
+            return false;
+        };
+        let ExprKind::Var(_) = &base.kind else {
+            return false;
+        };
+        let Some(Type::Named { name, .. }) = self.certain(base) else {
+            return false;
+        };
+        self.lent_field(base, field).is_none() && self.stores_text(&name, &[], None, field)
+    }
+
+    /// The elements of a list literal. A number keeps the typing rules of
+    /// `vec_of`; a text is copied where the list holds `string`.
+    pub(super) fn listed(&mut self, value: &mut Expr) {
+        let ExprKind::VecConstructor { element, value, .. } = &mut value.kind else {
+            return;
+        };
+        let expected = (*element == Type::String).then_some(Type::String);
+        let ExprKind::Block { statements, .. } = &mut value.kind else {
+            return;
+        };
+        // The first statement reserves the vector; each other one pushes.
+        for statement in statements.iter_mut().skip(1) {
+            let Statement::Let { value: push, .. } = statement else {
+                continue;
             };
+            if let ExprKind::Call { args, .. } = &mut push.kind {
+                if let [_, item] = args.as_mut_slice() {
+                    self.value(item, expected.as_ref());
+                }
+            }
         }
     }
 

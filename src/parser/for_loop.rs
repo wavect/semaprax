@@ -143,7 +143,13 @@ pub(super) fn parse(
                 .as_ref()
                 .map(|index| (index.name.as_str(), &Type::Usize)),
         );
-    parser.declare_parameters(binders);
+    let texts = if consuming {
+        Vec::new()
+    } else {
+        parser.lent_texts(&item, &values)
+    };
+    let views = texts.iter().map(|view| (view.as_str(), &Type::Str));
+    parser.declare_parameters(binders.chain(views));
     let body = parser.loop_body("`for` body")?;
     // Records are lent, never copied out of their vector: `for item in items`
     // over a declared record vector is the scoped row traversal.

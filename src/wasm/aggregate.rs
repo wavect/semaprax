@@ -3138,7 +3138,7 @@ fn emit_function_profile(
         string_condition_reads: crate::string_ops::conditions::function_reads(function),
         string_owner_moves: None,
         unplanned_failure: false,
-        shared_release_order: None,
+        refusal_orders: None,
     };
     frame.enter(emitter.output);
     saved_ranges.enter(emitter.output);
@@ -3371,8 +3371,8 @@ struct Emitter<'a> {
     string_owner_moves: Option<std::collections::BTreeSet<ExpressionId>>,
     /// The frame has a failure without an exit in its cleanup plan.
     unplanned_failure: bool,
-    /// Whether the plan admits one release order for those, once asked.
-    shared_release_order: Option<bool>,
+    /// The release orders for those, once asked.
+    refusal_orders: Option<std::rc::Rc<crate::cleanup_plan::RefusalOrders>>,
 }
 
 impl Emitter<'_> {

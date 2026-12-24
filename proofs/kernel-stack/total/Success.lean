@@ -1,6 +1,8 @@
 namespace CoreBytes.StackProof
 open Kernel0 KernelStack Bridge Bridge.Build CoreBytes.Codec
 
+variable {inline : Bool}
+
 private theorem bodies {fuel : Nat} {fs : List Func}
     (valid : ∀ f ∈ fs, writeBody fuel f = some (plainBody f)) :
     writeBodies fuel fs = some (fs.map plainBody) := by
@@ -12,9 +14,9 @@ private theorem bodies {fuel : Nat} {fs : List Func}
     simp [writeBodies, head, tail]
 
 theorem completeImage {P main fuel} (ok : admit P main = true)
-    (fits : Capacity fuel (image P main)) :
-    encode fuel (image P main) = some (projected (image P main)) := by
-  let m := image P main
+    (fits : Capacity fuel (image P main inline)) :
+    encode fuel (image P main inline) = some (projected (image P main inline)) := by
+  let m := image P main inline
   let decl := m.funcs.map sigOf
   have count := fits.table
   have number : m.funcs.length = P.length + 1 := by simp [m, image]

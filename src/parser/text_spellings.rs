@@ -29,6 +29,7 @@ mod arithmetic;
 pub(super) mod char_classes;
 pub(super) mod characters;
 mod clash;
+mod command_line;
 mod decimals;
 mod grown;
 pub(super) mod joined;

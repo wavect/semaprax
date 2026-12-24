@@ -22,7 +22,7 @@ use super::{for_loop::binary, Parser};
 mod methods;
 
 /// The key and value types of a `Map`.
-fn entry(ty: &Type) -> Option<[Type; 2]> {
+pub(super) fn entry(ty: &Type) -> Option<[Type; 2]> {
     match ty {
         Type::StringMap => Some([Type::String, Type::I64]),
         Type::Named { name, arguments } if name == "Map" => match arguments.as_slice() {

@@ -1,6 +1,8 @@
 namespace CoreBytes.StackProof
 open Kernel0 KernelStack Bridge Bridge.Build CoreBytes.Codec
 
+variable {inline : Bool}
+
 private theorem joinAllowed {l r : List Op} :
     Allowed (l ++ r) ↔ Allowed l ∧ Allowed r := by
   induction l with
@@ -14,6 +16,32 @@ private theorem indexBound {α} {xs : List α} {i : Nat} {x}
     (h : xs[i]? = some x) : i < xs.length := by
   obtain ⟨bound, _⟩ := List.getElem?_eq_some_iff.mp h
   exact bound
+
+private theorem scratchBound {slots Γ} {way : Way}
+    (room : ∀ k, way = some k → Scratch slots Γ k) (bound : slots.length < 4294967296)
+    (k : Nat) (eq : way = some k) : k + 2 < 4294967296 :=
+  Nat.lt_trans (indexBound (room k eq (k+2) (by omega) (by omega)).1) bound
+
+private theorem arithAllowed (way : Way) (op : ArithOp)
+    (room : ∀ k, way = some k → k + 2 < 4294967296) : Allowed (arithCode way op) := by
+  cases way with
+  | none => cases op <;> simp only [arithCode, Allowed, and_true] <;> rfl
+  | some k =>
+    have c := room k rfl
+    have a : k < 4294967296 := by omega
+    have b : k + 1 < 4294967296 := by omega
+    cases op <;> simp [arithCode, binaryCode, blockCode, blockCode.divideTest, storeCode, signCode,
+      smallCode, nearZeroCode, hostIf, binarySlot, Allowed, atom, lane, CoreBytes.Codec.small,
+      a, b, c]
+
+private theorem negAllowed (way : Way)
+    (room : ∀ k, way = some k → k + 2 < 4294967296) : Allowed (negCode way) := by
+  cases way with
+  | none => simp only [negCode, Allowed, and_true]; rfl
+  | some k =>
+    have c := room k rfl
+    have a : k < 4294967296 := by omega
+    simp [negCode, negateCode, negateTest, Allowed, atom, lane, CoreBytes.Codec.small, a]
 
 -- Layout supplies signed literal bounds and call targets. Access propagates
 -- the slot types through each let, including both arms of skipped branches.
@@ -35,18 +63,22 @@ theorem payloadAllowed {P slots Γ e t ops} (h : Layout P slots Γ e t ops)
     intro access _
     have ok : i < 4294967296 := Nat.lt_trans (indexBound (access _ _ _ atIndex).2) bound
     simp [Allowed, atom, ok]
-  | bin op _ _ l r =>
+  | bin op way room _ _ l r =>
     intro access above
     simp only [joinAllowed]
     simp only [Above.append] at above
-    exact ⟨l access above.1, r access above.2.1, by cases op <;> simp only [Allowed, and_true] <;> rfl⟩
+    exact ⟨l access above.1, r access above.2.1, arithAllowed way op (scratchBound room bound)⟩
   | @cmp _ _ _ ty _ _ op _ _ _ l r =>
     intro access above
     simp only [joinAllowed]
     simp only [Above.append] at above
     exact ⟨l access above.1, r access above.2.1,
       by cases ty <;> cases op <;> simp only [Allowed, and_true] <;> rfl⟩
-  | neg _ ih | flip _ ih =>
+  | neg way room _ ih =>
+    intro access above
+    exact joinAllowed.mpr ⟨ih access (Above.append.mp above).1,
+      negAllowed way (scratchBound room bound)⟩
+  | flip _ ih =>
     intro access above
     simp only [joinAllowed, Allowed, and_true]
     exact ⟨ih access (Above.append.mp above).1, rfl⟩
@@ -90,26 +122,24 @@ private theorem framedAllowed {arity : Nat} {ops : List Op}
 
 theorem allAllowed {P main} (ok : Bridge.admit P main = true)
     (small : 7 + P.length < 4294967296)
-    (slots : ∀ f ∈ (Bridge.Build.image P main).funcs,
+    (slots : ∀ f ∈ (Bridge.Build.image P main inline).funcs,
       f.params.length + f.locals.length < 4294967296) :
-    ∀ f ∈ (Bridge.Build.image P main).funcs, Allowed f.code := by
+    ∀ f ∈ (Bridge.Build.image P main inline).funcs, Allowed f.code := by
   obtain ⟨typed, entry⟩ := admit_iff.mp ok
   intro f member
   have bound := slots f member
-  change f ∈ P.map (function P) ++ [lastFunc main] at member
+  change f ∈ P.map (function P · inline) ++ [lastFunc main] at member
   rcases List.mem_append.mp member with ordinary | wrapper
   · obtain ⟨fd, mem, rfl⟩ := List.mem_map.mp ordinary
     obtain ⟨i, index⟩ := List.mem_iff_getElem?.mp mem
-    let extra := (body P fd).extra
+    let extra := (body P fd inline).extra
     let a := fd.params.length
-    have layout : Layout P ((fd.params ++ fd.ret :: extra).map tag)
-        (paramCtx fd.params) fd.body fd.ret (body P fd).ops := by
-      apply (selection (typed.1 i fd index) (typed.2 i fd index) (initial fd.params)).2
-      simpa [extra, body] using Span.here (fd.params ++ [fd.ret]) extra
+    have layout := bodyLayout (inline := inline) typed index
     have room : ((fd.params ++ fd.ret :: extra).map tag).length < 4294967296 := by
       rw [List.map_append, List.length_append]
       exact bound
-    have above := aboveLower P (paramCtx fd.params) a (a+1) fd.body (by omega)
+    have above := aboveLower (way P inline fd) P (paramCtx fd.params) a (a+1) fd.body (by omega)
+      fun _ => wayAbove
     simp only [List.length_map, List.length_append] at room
     exact framedAllowed (by omega)
       (payloadAllowed layout small (by simpa only [List.length_map, List.length_append]) a

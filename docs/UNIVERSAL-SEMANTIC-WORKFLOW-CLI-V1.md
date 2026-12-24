@@ -168,8 +168,8 @@ The integration evidence is authored in
 Workspace harness. Its seven cases cover exact direct-core parity and zero
 writes across all five query operations; declaration paging and exact legacy
 Project-query preservation; explicit stale-revision and malformed query
-grammar rejection; exact default/evidence change projections plus missing and
-comment-bearing target rejection; and malformed change grammar with unchanged
+grammar rejection; exact default/evidence change projections plus missing-target rejection and
+preserved comments of a commented target; and malformed change grammar with unchanged
 Project bytes. The frozen Project Agent Transport v5 boundary is an
 implementation/compatibility constraint, not a claim that this focused file
 re-executes the separate v5 conformance corpus.

@@ -3457,8 +3457,9 @@ a typed whole-function `ReplaceBlock`. Both delegate to immutable
 `ProjectCandidate` machinery and derive canonical impact, review, result, and
 exact-replay evidence. `ReplaceBlock` authenticates the old body span, then
 requires exact prefix, suffix, and unrelated-source equality after the complete
-candidate rebuild. The shared comment-free canonical source guard prevents the
-reused candidate formatter from introducing other trivia changes. It has no
+candidate rebuild. The shared canonical source guard
+(`src/project/canonical_sources.rs`) prevents other trivia changes and a lost
+comment. It has no
 filesystem or publication authority. See [Universal Semantic Transaction
 v1](UNIVERSAL-SEMANTIC-TRANSACTION-V1.md).
 
@@ -4850,7 +4851,8 @@ Compatibility v1](AGENT-PROPOSAL-RUNTIME-V1-COMPATIBILITY-V1.md).
 The public `context` dispatcher resolves a Project directory or manifest before
 standalone source verification. Project inputs authenticate and retain one
 `ProjectRevision`, then render `semaprax.project-semantic-context.v1` through
-that revision's typed cross-file analysis index. The CLI projects those
+that revision's typed cross-file analysis index and the calls inside one file
+(`src/workspace_analysis/local_calls.rs`). The CLI projects those
 authenticated facts into positional `semaprax.project-agent-context.v1` rows,
 binding the complete underlying artifact digest while applying the caller's
 byte bound only to transferred compact bytes. File inputs retain the existing

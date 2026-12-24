@@ -62,7 +62,7 @@
 "SPX-D103":{"areas":["src/c_header"],"more_areas":0,"test_only":false,"messages":["c-header output exceeds the max-bytes budget; refusing to truncate","Project C header exceeds its output bound"],"more":0},
 "SPX-D104":{"areas":["src/c_header"],"more_areas":0,"test_only":false,"messages":["derived text {text:?} contains characters that are unsafe inside a C block comment"],"more":0},
 "SPX-D105":{"areas":["src/c_header"],"more_areas":0,"test_only":false,"messages":["envelope is not valid JSON: {error}","envelope must be a JSON object","envelope keys must be exactly [bytes, digest, payload, schema], found {keys:?}"],"more":14},
-"SPX-E101":{"areas":["src/source_verify","src/assurance_manifest","src/cli"],"more_areas":2,"test_only":false,"messages":["function `{}` uses `{effect}` but module `{}` does not permit it"],"more":0},
+"SPX-E101":{"areas":["src/source_verify","src/assurance_manifest","src/cli"],"more_areas":3,"test_only":false,"messages":["function `{}` uses `{effect}` but module `{}` does not permit it"],"more":0},
 "SPX-E102":{"areas":["src/source_verify","src/assurance_manifest","src/cli"],"more_areas":2,"test_only":false,"messages":["call to `{callee}` requires effect `{effect}`; add it to `{}`"],"more":0},
 "SPX-E103":{"areas":["src/source_verify","src/assurance_manifest"],"more_areas":0,"test_only":false,"messages":["function `{}` can own a resource; automatic finalization requires effect `{effect}`"],"more":0},
 "SPX-EMB001":{"areas":["src/embedding_api"],"more_areas":0,"test_only":false,"messages":[],"more":0},

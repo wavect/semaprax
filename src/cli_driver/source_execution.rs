@@ -453,6 +453,9 @@ pub(super) fn run_selected_input(options: &cli::execution::ExecutionOptions) -> 
 pub(super) fn run_native_source(path: &Path, arguments: &[String]) -> Result<(), u8> {
     // Source rejection cannot acquire scratch or cleanup authority.
     let (program, text) = checked_with_text(path, false)?;
+    if let Some(refusal) = unsupported_permit(&program.permits, "SPX-B103") {
+        return Err(report(&[refusal], false));
+    }
     let command = semaprax::source_command::selects_single_file(&program.permits);
     if !command && !arguments.is_empty() {
         return Err(refuse_program_arguments());
@@ -513,6 +516,9 @@ pub(super) fn run_interpreted_source(
     // Preliminary loading and verification publish through the requested
     // diagnostic mode so that `run --json` never falls back to human text.
     let (program, text) = checked_with_text(path, options.json)?;
+    if let Some(refusal) = unsupported_permit(&program.permits, "SPX-F102") {
+        return Err(report(&[refusal], options.json));
+    }
     // Persistent identities survive renames; default execution follows the
     // verified declaration named main and then forwards its exact identity.
     let entry = program
@@ -617,6 +623,38 @@ fn snapshot_stdin(
         return Err(2);
     }
     Ok(bytes)
+}
+
+/// A single file that permits writing files or reading the environment
+/// verifies, and neither engine runs it. The interpreter said to run it
+/// natively and the native route named a Project; with arguments both said to
+/// add a permit that was there. Say which permit it is and what works today.
+fn unsupported_permit(permits: &[String], code: &'static str) -> Option<Diagnostic> {
+    let (effect, way) = permits.iter().find_map(|effect| match effect.as_str() {
+        "fs.write" => Some((
+            effect,
+            "write the text with `println` and let the shell keep it, as in `semaprax run \
+             <file> > out.txt`; writing a file from the program needs a Project whose profile \
+             admits `fs.write`",
+        )),
+        "process.environment.read" => Some((
+            effect,
+            "pass the value as an argument, as in `semaprax run <file> -- \"$NAME\"`, read with \
+             `arg_utf8(0usize)` under `process.args.read`; `env_get_or` is answered only by \
+             `semaprax test`, from `@given_env(\"NAME\", \"value\")`",
+        )),
+        _ => None,
+    })?;
+    Some(
+        Diagnostic::io(
+            code,
+            format!(
+                "`semaprax run` does not run a single file that permits `{effect}`, on the \
+                 interpreter or with `--native`"
+            ),
+        )
+        .with_help(way),
+    )
 }
 
 fn refuse_program_arguments() -> u8 {

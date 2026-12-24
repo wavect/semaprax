@@ -47,26 +47,59 @@ pub(crate) fn derive_nominal_rename(
     .map_err(rename_limit)?;
     let (files, _, _, build) = base.into_snapshot_parts();
     let view = build.into_operation_view()?;
+    let mut spent = view.builder_bytes;
+    let (operations, sources) = charged(&mut spent, || {
+        plan(files, &view, entry_module, target, name)
+    })?;
+    // The candidate graph is built outside the budget of the plan. Inside it
+    // the builder may not repeat an attempt with a tighter layout, which a
+    // large Project needs, and each of its bytes would count twice.
     let remaining = MAX_RENAME_BYTES
-        .checked_sub(view.builder_bytes)
+        .checked_sub(spent)
         .ok_or_else(|| limit(BYTES, MAX_RENAME_BYTES))?;
-    let (result, overflowed, _) = crate::bounded_output::with_limit_usage(remaining, || {
-        derive(files, view, &path_set, entry_module, target, name)
-    });
+    let candidate = semantic_workspace::preflight_owned_for_operations(
+        &path_set,
+        sources,
+        MAX_GRAPH_BYTES,
+        remaining,
+    )
+    .map_err(rename_limit)?;
+    let (candidate_files, _, _, candidate_build) = candidate.into_snapshot_parts();
+    let candidate_view = candidate_build.into_operation_view()?;
+    spent = spent.saturating_add(candidate_view.builder_bytes);
+    charged(&mut spent, || {
+        finish(candidate_files, &view, &candidate_view, &operations)
+    })
+}
+
+/// Run one step of a rename on what is left of its budget.
+fn charged<T>(
+    spent: &mut usize,
+    step: impl FnOnce() -> Result<T, Vec<Diagnostic>>,
+) -> Result<T, Vec<Diagnostic>> {
+    let remaining = MAX_RENAME_BYTES
+        .checked_sub(*spent)
+        .ok_or_else(|| limit(BYTES, MAX_RENAME_BYTES))?;
+    let (result, overflowed, used) = crate::bounded_output::with_limit_usage(remaining, step);
     if overflowed {
         return Err(limit(BYTES, MAX_RENAME_BYTES));
     }
+    *spent += used;
     result
 }
 
-fn derive(
+type Plan = (
+    [Operation; 1],
+    Vec<semantic_workspace::SemanticWorkspaceSource>,
+);
+
+fn plan(
     files: Vec<semantic_workspace::SemanticWorkspaceFileFact>,
-    view: workspace_graph::WorkspaceGraphOperationView,
-    path_set: &str,
+    view: &workspace_graph::WorkspaceGraphOperationView,
     entry_module: &str,
     target: &str,
     name: &str,
-) -> Result<Vec<semantic_workspace::SemanticWorkspaceSource>, Vec<Diagnostic>> {
+) -> Result<Plan, Vec<Diagnostic>> {
     if !view
         .graph
         .modules()
@@ -223,20 +256,16 @@ fn derive(
             source,
         });
     }
-    let remaining =
-        crate::bounded_output::active_remaining().ok_or_else(|| limit(BYTES, MAX_RENAME_BYTES))?;
-    let graph_limit = MAX_GRAPH_BYTES.min(remaining);
-    let candidate = semantic_workspace::preflight_owned_for_operations(
-        path_set,
-        sources,
-        graph_limit,
-        remaining,
-    )
-    .map_err(rename_limit)?;
-    let (candidate_files, _, _, candidate_build) = candidate.into_snapshot_parts();
-    let candidate_view = candidate_build.into_operation_view()?;
-    reserve_operations(candidate_view.builder_bytes)?;
-    replay_candidate(&view, &candidate_view, &operations)?;
+    Ok((operations, sources))
+}
+
+fn finish(
+    candidate_files: Vec<semantic_workspace::SemanticWorkspaceFileFact>,
+    view: &workspace_graph::WorkspaceGraphOperationView,
+    candidate_view: &workspace_graph::WorkspaceGraphOperationView,
+    operations: &[Operation],
+) -> Result<Vec<semantic_workspace::SemanticWorkspaceSource>, Vec<Diagnostic>> {
+    replay_candidate(view, candidate_view, operations)?;
     reserve_operations(
         candidate_files.len() * std::mem::size_of::<semantic_workspace::SemanticWorkspaceSource>(),
     )?;

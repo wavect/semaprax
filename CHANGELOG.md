@@ -1,3 +1,15 @@
+## `rows[i].field` on rows that own a text (2026-12-24)
+
+- `rows[i].n` on a `Vec` of a record with a `string` or `Bytes` field was
+  refused (`SPX-T281`). It is now the existing `vec_field<Sale>(rows, i, "n")`,
+  which `fmt` prints, with the loan of that read. A text field is a `str` that
+  compares, prints and joins, and is copied where a `string` is declared.
+- The same types are known for an authored `vec_field` call, so
+  `println(vec_field<Sale>(rows, 0usize, "name"))` and an `i64` index work too.
+- `rows[i].n = x` was a parse error about a block. It now names
+  `vec_update_field` or `vec_replace`. The help for a whole row that cannot be
+  copied out lists the fields of the record.
+
 ## A `Map<string, i64>` holds 1,048,576 entries (2026-12-24)
 
 - `map_new` of a `Map<string, i64>` accepts a capacity up to 1,048,576 on the

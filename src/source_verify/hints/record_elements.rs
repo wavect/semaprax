@@ -17,12 +17,12 @@ pub(in crate::source_verify) fn help(
         .types()
         .iter()
         .find(|declaration| declaration.name == *name)?;
-    if !arguments.is_empty()
-        || !declaration.type_parameters.is_empty()
-        || !matches!(declaration.kind, TypeDeclarationKind::Record { .. })
-    {
+    if !arguments.is_empty() || !declaration.type_parameters.is_empty() {
         return None;
     }
+    let TypeDeclarationKind::Record { fields } = &declaration.kind else {
+        return None;
+    };
     Some(if !declaration.explicit_id {
         format!(
             "a vector stores only records with their own identity: add \
@@ -30,10 +30,13 @@ pub(in crate::source_verify) fn help(
             name.to_ascii_lowercase()
         )
     } else if declaration_admitted(declaration) {
+        let first = fields.first().map_or("field", |field| field.name.as_str());
+        let names: Vec<&str> = fields.iter().map(|field| field.name.as_str()).collect();
         format!(
-            "read the fields in place with `for borrow item in items {{ ... item.field ... }}` or \
-             `vec_field<{name}>(items, index, \"field\")`; `vec_clone_at<{name}>(items, index)` \
-             copies the whole record"
+            "a row that owns a text or bytes is read in place: `items[index].{first}`, or \
+             `for borrow item in items {{ ... item.{first} ... }}`; `{name}` has the fields {}; \
+             `vec_clone_at<{name}>(items, index)` copies the whole record",
+            names.join(", ")
         )
     } else {
         format!(

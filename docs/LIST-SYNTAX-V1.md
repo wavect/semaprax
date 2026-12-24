@@ -15,6 +15,7 @@ the explicit form.
 | `v[i]` | `vec_get<T>(v, i)` |
 | `v[i]` with `v: Vec<string>` | `vec_str_at(v, i)`, a borrowed `str` |
 | `v[i] = x;` | `v = vec_set<T>(v, i, x);` |
+| `rows[i].n` where the record `Sale` owns a text or bytes | `vec_field<Sale>(rows, i, "n")` ([Fields of a row](#fields-of-a-row)) |
 | `grid[r][c]` with `grid: Vec<Vec<T>>` | `vec_cell<Vec<T>>(grid, r, c)` ([Nested Vec](NESTED-VEC-V1.md)) |
 
 ```semaprax
@@ -51,6 +52,23 @@ An indexed name must be a parameter or local whose vector type is spelled: a
 declared `Vec<T>`, a list literal, a `vec_*<T>` call that returns the vector, a
 call to a function of the same file that declares a `Vec<T>` result, or another
 such name. Parameters are also indexable in contracts.
+
+## Fields of a row
+
+Where `rows` is a `Vec` of a record that this file declares with a `string` or
+`Bytes` field, `rows[i].field` reads that field in place, as
+[`vec_field`](SCOPED-VEC-FIELD-READS-V1.md) does:
+
+| Field | `rows[i].field` is |
+| --- | --- |
+| a Copy scalar | the value |
+| `string` | a `str`, copied where a `string` is declared: `let name: string = rows[i].name;` |
+| `Bytes` | a `borrow Slice<u8>` |
+
+The read lends `rows` while the index runs, and a view lends it for as long as
+it is used, so taking or changing the rows there is refused (`SPX-T265`, `SPX-H006`). A
+record of Copy scalars keeps `vec_get<Sale>(rows, i).n`. For a record that another module
+declares, write `vec_field` or `for borrow row in rows`.
 
 ## Byte arrays
 
@@ -101,5 +119,8 @@ results already did.
 | `v[i]` read on `Vec<Bytes>` | `SPX-P106` | `vec_clone_at<Bytes>(v, i)` |
 | `v[i] += x` | `SPX-P106` | `let next = v[i] + x; v[i] = next;` |
 | `v[i] = x` on `Vec<string>` or `Vec<Bytes>` | `SPX-P106` | `v = vec_replace<string>(v, i, x);` |
+
+| `rows[i]` whole, or an unknown field of it, where the row owns a text or bytes | `SPX-T281` | `rows[i].field`, or `vec_clone_at<Sale>(rows, i)` |
+| `rows[i].n = x`, `rows[i].n += x` | `SPX-P106` | `rows = vec_update_field<Sale>(rows, i, x, "n");`, or `vec_replace` for the row |
 
 The owning gate is `language::list_syntax`.

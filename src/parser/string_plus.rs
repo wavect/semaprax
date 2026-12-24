@@ -503,6 +503,10 @@ impl Parser {
             ExprKind::Block { tail, .. } if matches!(tail.kind, ExprKind::Call { .. }) => {
                 self.certain_text(tail)
             }
+            // `rows[i].name` where the rows own their texts.
+            ExprKind::Call { .. } if self.row_field_type(value) == Some(Type::Str) => {
+                Some(Text::View)
+            }
             _ => super::map_syntax::read_type(value)
                 .is_some_and(|ty| *ty == Type::String)
                 .then_some(Text::Owned),

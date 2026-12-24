@@ -1280,14 +1280,7 @@ impl Parser {
                 "generic arguments require a call; use `.method::<T>(...)`",
             ));
         }
-        Ok(Expr {
-            kind: ExprKind::Project {
-                base: Box::new(expression),
-                field,
-                field_span,
-            },
-            span: start.merge(field_span),
-        })
+        Ok(self.field_read(expression, field, field_span))
     }
 
     fn block(&mut self, description: &str) -> Result<Expr, Diagnostic> {

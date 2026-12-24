@@ -1139,14 +1139,9 @@ impl ProjectSnapshot {
             .map_err(|drift| self.publication_uncertainty(drift))
     }
 
-    /// Build one authenticated native executable. Ordinary profiles use the
-    /// entry-only closure; command profiles use the admitted entry-plus-command
-    /// public closure selected by the manifest stable ID.
-    ///
-    /// The executable is compiled from exactly the linked entry HIR that Web
-    /// publication and internal lowering-equivalence evidence consume. The
-    /// destination must not exist, so publication never clobbers a file the
-    /// caller did not create for this exact operation.
+    /// Build one authenticated executable at a fresh destination.
+    /// Project v4 re-links pure main from the retained entry program.
+    /// Native command adapters use the manifest-selected public closure.
     pub fn build_native(&mut self, output: &Path) -> Result<(), Vec<Diagnostic>> {
         if self.manifest.project_profile().is_source_local_future() {
             return Err(vec![Diagnostic::io(
@@ -1274,6 +1269,10 @@ impl ProjectSnapshot {
                 &self.public_api_program,
                 self.manifest.command().unwrap_or(""),
             ),
+            ProjectProfile::UsefulDataCommandV1 => {
+                crate::hir::LinkedCommandGenerics::native_main(&self.entry_program)
+                    .and_then(|main| crate::codegen::emit_hir_c(&main))
+            }
             _ => crate::codegen::emit_hir_c(&self.entry_program),
         }
         .map_err(|error| vec![error])?;

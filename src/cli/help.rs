@@ -1426,7 +1426,7 @@ mod tests {
                 "SPX-T282",
                 concat!(
                 "SPX-T282\n",
-                "wrote: Vec capacity >8192\n",
+                "wrote: Vec capacity >16777216\n",
                 "fix: Reduce vec_with_capacity<T>; Vec cap [Vec](OWNED-BOUNDED-VEC-V1.md)\n",
             ),
             ),

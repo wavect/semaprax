@@ -46,7 +46,7 @@ pub(super) const MAX_PAGES: u32 = 8475;
 const TABLES: u32 = 192 + 256 * 16 + 32 + 4096 * 16;
 /// Texts that a module without vectors of texts keeps, as in [`SOURCE`].
 const ENTRY_COUNT: u32 = 2048;
-/// As many as the host admits in a program with vectors.
+/// The same with such vectors. The host keeps the texts beyond them.
 const LEAF_ENTRY_COUNT: u32 = 65_536;
 
 /// `(marker, replacement)` pairs; each marker occurs once in the runtime after

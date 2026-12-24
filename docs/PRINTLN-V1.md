@@ -37,13 +37,19 @@ here for a `string` named `text`:
 
 A `string` field of a record that a name holds or borrows, as in
 `println(sale.item)`, is read through `string_as_str(sale.item)` and stays in
-the record.
+the record. The record and that field need an `@id`; without one the read is
+`SPX-T266`.
 
 The argument is one `string` or `str` whose type the file spells: a literal, a
 call to a compiler-owned function or a function of the same file that returns
 `string`, `arg_utf8`, `env_name_utf8`, `env_value_utf8`, `vec_str_at`, `string_as_str`, or a name declared as one
 of these. A name is copied, not consumed, so it stays usable. A computed
 `string` is consumed.
+
+An `if` or `match` whose every value is one of these is such an argument too:
+`println(if n > 1 { w } else { "one" })` prints a copy of the chosen text, and
+the names in its branches keep theirs. A name that a branch itself binds is not
+known here.
 
 Any other argument keeps `SPX-T203`, and the help names `let text: string = …;`
 and `string_from_i64(n)`. A file that declares its own `println` keeps its

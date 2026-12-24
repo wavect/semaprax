@@ -105,7 +105,7 @@ operations they use:
 | Case | Outcome |
 | --- | --- |
 | empty separator | `semaprax.contract.v1` code 1, the `requires` of `string_split` |
-| more than 8,192 fields or lines | `semaprax.vec.v1` code 3, as `vec_with_capacity<string>` |
+| more than 1,048,576 fields or lines | `semaprax.vec.v1` code 3, as `vec_with_capacity<string>` |
 | text over the [longest text](#longest-text) | the status of the copy the function makes |
 
 Each call copies the text once and reads it twice, so the work grows with the
@@ -219,12 +219,19 @@ module name adds its length once.
   whitespace. `text.trim_chars(set)`, `text.trim_start(set)` and
   `text.trim_end(set)` are the same calls.
 - `text.chars()` is `string_chars(text)`, and `for c in text.chars()` is
-  `for c in text`, which makes no vector. A vector holds at most 8,192
-  characters; visit a longer text.
+  `for c in text`, which makes no vector. A vector holds at most
+  16,777,216 characters.
 - The vector functions have [method spellings](METHOD-CALLS-V1.md) too, and
   `v.sort();` is there. They take a borrowed vector, except the two that
   reverse. The numeric ones are in
   [Numeric Functions](NUMERIC-FUNCTIONS-V1.md#provided-functions).
+- `f64_fixed_text(value, scale)` is what `string_from_f64(x)` and a field such as
+  `{:.2}` mean ([case and float text](STRING-PLUS-V1.md#case-and-float-text)); a
+  file that prints an `f64` gets it with `f64_large_text`, `f64_point_text`,
+  `f64_whole_text`, `f64_limb_text`, `f64_scaled_round` and `f64_product_error`.
+  A file that declares `f64_fixed_text` keeps its own meaning, and its float texts
+  then call that function; one that declares another of these names with another
+  text is refused with `SPX-S113`.
 
 ### Replace and character classes
 
@@ -453,6 +460,40 @@ printf 'hello\n' | semaprax run count.spx --native
   [printing program](PRINTLN-V1.md#repeated-writes).
 - A Project reads standard input through its manifest's command profile; this
   section is about a single file.
+- `stdin_stream_open` and `stdin_stream_next` need such a Project. A single file
+  that permits `process.stdin.read` is refused with `SPX-T273` if any function
+  calls them, even one that `main` does not reach.
+
+### Steps and input
+
+The interpreter stops a run at its step budget; native C11 and the Web have none.
+Without `--max-steps`, the budget of a single-file command-line program is
+1,000,000 steps, and 200 more for each byte of the arguments, of standard input,
+and of each file that `file_read_text` has read. It never passes 50,000,000,
+which takes about ten seconds. `--max-steps N` is exactly `N`, up to 160,000,000.
+The `max_steps` of `--json` is the budget the run had at its end.
+
+One pass that looks at every character costs this much:
+
+| Work | Steps |
+| --- | --- |
+| `for c in text` | 21 for each byte of ASCII |
+| `string_to_upper`, `string_to_lower` | 39 for each byte of ASCII |
+| `string_chars` | 22 for each character |
+| `string_split`, `string_lines` | 47 for each field, 66 for each line |
+| `string_join`, `string_replace` | 29 for each part, 30 for each occurrence |
+| `string_repeat`, `string_pad_left`, `string_pad_right` | 15 for each copy |
+| `string_trim_chars`, `string_trim_start`, `string_trim_end` | 35 for each byte removed, none for the others |
+| `string_trim`, `string_find`, `string_contains`, `string_len_chars`, `string_ends_with` | the same for every length |
+
+So the default suffices for five passes over any input of up to 245,000 bytes in
+all, and for one `string_to_upper` of a file of the largest size, 1 MiB.
+
+A test with [declared inputs](PROJECT-TEST-CASES-V1.md#declared-inputs) has the
+same budget for the answers it declares, so input that `run` handles does not
+exhaust the steps of `semaprax test`. A run under `--policy` has a
+[fixed budget](HOSTED-COMMAND-BUDGETS-V1.md): 1,000,000 unless `--max-steps`
+names another.
 
 ### Read the clock
 

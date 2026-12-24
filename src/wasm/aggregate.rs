@@ -309,7 +309,7 @@ struct FunctionPlan {
     literal_format_args: HashMap<ExpressionId, Vec<Option<u32>>>,
     range_scratch: Option<RangeScratch>,
     range_reentry: Option<range_activation::Parameters>,
-    copy_record_scratch: Option<[u32; 14]>,
+    copy_record_scratch: Option<[u32; 15]>,
     owned_leaf_scratch: HashMap<ExpressionId, u32>,
     row_loans: row_loan::Plan,
     cleanup_flags: std::collections::BTreeMap<crate::cleanup::LivenessFlagId, u32>,
@@ -467,7 +467,7 @@ impl FunctionPlan {
             .transpose()?;
         let copy_record_scratch = crate::hir::copy_record_collection::program_uses(program)
             .then(|| {
-                let mut locals = [0; 14];
+                let mut locals = [0; 15];
                 for local in &mut locals {
                     *local = add_local(I64)?;
                 }

@@ -682,10 +682,10 @@ impl Pass<'_> {
             ExprKind::Call {
                 name,
                 type_arguments,
-                args,
+                ..
             } => {
                 return match crate::map_ops::by_name(name).filter(|_| self.builtin(name)) {
-                    Some(op) => self.map_result(op, type_arguments, args),
+                    Some(op) => Self::map_result(op, type_arguments),
                     None => self.result_of(name, type_arguments),
                 }
             }

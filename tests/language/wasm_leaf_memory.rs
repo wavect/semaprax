@@ -172,7 +172,7 @@ fn outside() -> i64
 fn beyond() -> i64
 {
     let mut all = words(3);
-    all = vec_reserve_owned<string>(all, 8190usize);
+    all = vec_reserve_owned<string>(all, 1048574usize);
     joined(all)
 }
 

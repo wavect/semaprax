@@ -11,7 +11,6 @@ use std::collections::BTreeMap;
 use crate::ast::{Expr, ExprKind, Program, Type, TypeDeclarationKind};
 use crate::map_ops::MapOp;
 
-use super::super::map_syntax::entry;
 use super::{call, Pass};
 
 /// The parameter types of the methods a class declares, without `self`.
@@ -109,25 +108,21 @@ impl Pass<'_> {
         )
     }
 
-    /// The result of a `map_*` or `set_*` call, by the key and value types that the call
-    /// spells or that its map or its fallback certainly has.
-    pub(super) fn map_result(&self, op: MapOp, types: &[Type], args: &[Expr]) -> Option<Type> {
+    /// The result of a `map_*` or `set_*` call, by the key and value types that
+    /// the call spells.
+    pub(super) fn map_result(op: MapOp, types: &[Type]) -> Option<Type> {
         match op {
             MapOp::Len | MapOp::SetLen => return Some(Type::Usize),
             MapOp::Has | MapOp::SetHas => return Some(Type::Bool),
             MapOp::SetNew | MapOp::SetInsert | MapOp::SetRemove | MapOp::SetKeyAt => return None,
             _ => {}
         }
-        let spelled = match types {
-            [key, value] => Some([key.clone(), value.clone()]),
-            _ => args
-                .first()
-                .and_then(|map| self.certain(map))
-                .and_then(|ty| entry(&ty)),
-        };
-        let Some([key, value]) = spelled else {
-            let fallback = args.get(2).filter(|_| op == MapOp::GetOr)?;
-            return self.certain(fallback);
+        // Parsing spells the types of every other map that it knows, and a call
+        // without them takes no other map (`docs/MAP-SYNTAX-V1.md`).
+        let [key, value] = match types {
+            [] => [Type::String, Type::I64],
+            [key, value] => [key.clone(), value.clone()],
+            _ => return None,
         };
         Some(match op {
             MapOp::GetOr | MapOp::ValueAt => value,

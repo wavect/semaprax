@@ -138,26 +138,11 @@ impl Evaluator<'_> {
         for value in &vector.values {
             self.fused.preflight_value(value)?;
         }
-        // Stable binary insertion has no payload clone or temporary allocation:
-        // n rows take at most n * ceil(log2(n)) comparisons, 106,496 for 8,192.
-        for index in 1..vector.values.len() {
-            let (mut low, mut high) = (0, index);
-            while low < high {
-                let middle = low + (high - low) / 2;
-                let order = compare(
-                    &vector.values[index],
-                    &vector.values[middle],
-                    layout.fields,
-                    &mut self.fused,
-                )?;
-                if order.is_lt() {
-                    high = middle;
-                } else {
-                    low = middle + 1;
-                }
-            }
-            vector.values[low..=index].rotate_right(1);
-        }
+        let order = stable_order(vector.values.len(), |a, b| {
+            let (a, b) = (&vector.values[a], &vector.values[b]);
+            compare(a, b, layout.fields, &mut self.fused)
+        })?;
+        rearrange(&mut vector.values, order);
         vector.generation = vector
             .generation
             .checked_add(1)
@@ -165,6 +150,61 @@ impl Evaluator<'_> {
         Ok(Value::Vec(Arc::new(vector)))
     }
 }
+/// The positions `0..count` in the order of `compare`, equal ones as they
+/// stand: a merge sort of positions, so n rows take about n * log2(n)
+/// comparisons and no payload is cloned. The first failure ends it.
+fn stable_order(
+    count: usize,
+    mut compare: impl FnMut(usize, usize) -> Result<std::cmp::Ordering, Flow>,
+) -> Result<Vec<usize>, Flow> {
+    let mut order: Vec<usize> = Vec::new();
+    let mut merged: Vec<usize> = Vec::new();
+    for positions in [&mut order, &mut merged] {
+        positions
+            .try_reserve_exact(count)
+            .map_err(|_| Flow::Failure(normalize_vec(crate::vec_ops::ALLOCATION_FAILURE_CODE)))?;
+    }
+    order.extend(0..count);
+    let mut width = 1;
+    while width < count {
+        merged.clear();
+        for pair in order.chunks(2 * width) {
+            let (mut left, mut right) = pair.split_at(width.min(pair.len()));
+            while let (Some((a, after_a)), Some((b, after_b))) =
+                (left.split_first(), right.split_first())
+            {
+                if compare(*b, *a)?.is_lt() {
+                    merged.push(*b);
+                    right = after_b;
+                } else {
+                    merged.push(*a);
+                    left = after_a;
+                }
+            }
+            merged.extend_from_slice(left);
+            merged.extend_from_slice(right);
+        }
+        std::mem::swap(&mut order, &mut merged);
+        width *= 2;
+    }
+    Ok(order)
+}
+
+/// Put `values[order[i]]` at `i`, one exchange for each value that moves.
+fn rearrange(values: &mut [Value], mut order: Vec<usize>) {
+    for start in 0..order.len() {
+        let mut at = start;
+        loop {
+            let from = std::mem::replace(&mut order[at], at);
+            if from == start || from == at {
+                break;
+            }
+            values.swap(at, from);
+            at = from;
+        }
+    }
+}
+
 fn leaf_compare(
     a: &Value,
     b: &Value,

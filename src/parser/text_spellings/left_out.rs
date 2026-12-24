@@ -35,10 +35,16 @@ pub(crate) fn left_out(
     // The loops and map reads first, as a line may print one. Then the lines,
     // with `println(name)` for a copied name before the copy spelled.
     // Before both, the fields of `string_format`: a text with them written
-    // back, then the text as it is. Each with growing pushes and loop bodies
-    // without a value first (`grown`).
-    let fields = super::printed_fields::spelled(&short);
-    let starts: Vec<&str> = fields.as_deref().into_iter().chain([short.as_str()]).collect();
+    // back, six decimals without a precision and then with one, then the text
+    // as it is. Each with growing pushes and loop bodies without a value first
+    // (`grown`).
+    let fields = [true, false].map(|implied| super::printed_fields::spelled(&short, implied));
+    let starts: Vec<&str> = fields
+        .iter()
+        .flatten()
+        .map(String::as_str)
+        .chain([short.as_str()])
+        .collect();
     let mut forms: Vec<String> = Vec::new();
     for start in starts {
         for named in [true, false] {

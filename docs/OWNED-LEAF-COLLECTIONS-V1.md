@@ -63,6 +63,9 @@ word against the existing 8192-word scalar envelope. Logical capacity is the
 minimum of 8192, `floor(8192 / scalar_count)` when nonzero, and
 `floor(131072 / (16 * owned_count))`. This gives 8192 for `Vec<string>`, 2048 for
 a String-plus-four-scalar record, and 4096 for two owned leaves plus one scalar.
+This is the bound of the contract, and the limit of a vector whose element owns a
+`Bytes`. Where every owned leaf is a `string`, the engines
+[hold more](OWNED-BOUNDED-VEC-V1.md#how-much-a-vector-holds).
 These are carrier-storage charges, not a new bound on the sum of leaf contents.
 Ordinary String/Bytes payload, live-owner, runtime allocation and builder limits
 remain authoritative. Capacity counts logical elements. No existing envelope
@@ -119,10 +122,10 @@ carriers and never clones, drops, calls user comparison code, or obtains effects
 while comparing. The private representation must keep the leaf's exact owner
 identity and current generation. No untyped scalar handle is an owning value.
 
-The interpreter and native C11 insert each row at the place a binary search
-finds, so `n` rows take at most `n * ceil(log2(n))` comparisons, 106,496 for the
-largest vector of 8,192, and move rows only inside the vector. The web host uses
-the stable sort of JavaScript. All three compare by the same total order, and an
+The interpreter and native C11 merge sorted runs, so `n` rows take about
+`n * log2(n)` comparisons. The merge has a second copy of the row words, never of
+a payload. Without memory for it, native C11 inserts each row inside the vector;
+up to 32 rows it always does. The web host uses the stable sort of JavaScript. All three compare by the same total order, and an
 order has only one stable arrangement of a vector, so the result is the same.
 
 Sort is infallible after ordinary argument evaluation and authentication. It

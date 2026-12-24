@@ -30,7 +30,8 @@ as `string_split` stays out of the file. The rows below show the write that a
 [semantic patch](SEMANTIC-PATCH-V2.md) hold, and `fmt` prints
 `println(…)` in its place. The same holds for a field of `string_format`
 such as `{:.2}` or `{:>6}` and for `string_from_f64(x)`: `fmt` keeps the
-field, and the text of the program has the block that computes it. In the sources of a Project `fmt <dir>` prints the
+field, and the text of the program has the block that pads and the call of the
+provided function `f64_fixed_text` that prints an `f64`. In the sources of a Project `fmt <dir>` prints the
 text of the program, the only one a Project admits.
 
 ## In a function body
@@ -72,6 +73,7 @@ Names that start with `_` are generated.
 | `let r = u as i64;` | `let r = i64_from_usize(u);` | 0.13.0 | [casts](CASTS-V1.md) |
 | `let r = 'a' as i64;` | `let r = i64_from_char('a');` | 0.13.0 | [casts](CASTS-V1.md) |
 | `let r = match name { "a" \| "b" => 1, _ => 0, };` | `let r = if name == "a" \|\| name == "b" { 1 } else { 0 };` | 0.13.0 | [call](CALL-SUGAR-V1.md) |
+| `let r = match t { "a" => 1, _ => 0, };` | `let r = if t == str"a" { 1 } else { 0 };` | 0.13.0 | [call](CALL-SUGAR-V1.md) |
 | `let r = apply(\|y\| y * 3, n);` | `let r = apply(fn(y: i64) -> i64 { y * 3 }, n);` | 0.13.0 | [call](CALL-SUGAR-V1.md) |
 | `for i in 0..n { x = x + i; }` | `for i in 0..n { x = x + i; 0 }` | 0.13.0 | [range for](RANGE-FOR-V1.md) |
 | `for i in 0..=n { x = x + i; }` | `for i in 0..n + 1 { x = x + i; 0 }` | 0.13.0 | [range for](RANGE-FOR-V1.md) |
@@ -120,6 +122,8 @@ Names that start with `_` are generated.
 | `let r: Vec<string> = [t, "a"];` | `let r: Vec<string> = vec_of<string>(string_from_str(t), "a");` | 0.13.0 | [string plus](STRING-PLUS-V1.md) |
 | `let r = string_format("{}", if n > 0 { t } else { "a" });` | `let r = string_format("{}", if n > 0 { string_from_str(t) } else { "a" });` | 0.13.0 | [string plus](STRING-PLUS-V1.md) |
 | `let r = string_from_str(name);` | `let r = string_from_str(string_as_str(name));` | 0.13.0 | [string plus](STRING-PLUS-V1.md) |
+| `let r = if n > 0 { t } else { "a" };` | `let r: string = if n > 0 { string_from_str(t) } else { "a" };` | 0.13.0 | [string plus](STRING-PLUS-V1.md) |
+| `let r = [t, "a"];` | `let r = vec_of<string>(string_from_str(t), "a");` | 0.13.0 | [list](LIST-SYNTAX-V1.md) |
 | `let r = v[n];` | `let r = vec_get<i64>(v, usize_from_i64(n));` | 0.13.0 | [list](LIST-SYNTAX-V1.md) |
 | `let r = v[n - 1];` | `let r = vec_get<i64>(v, usize_from_i64(n - 1));` | 0.13.0 | [list](LIST-SYNTAX-V1.md) |
 | `v[n] = 1;` | `v = vec_set<i64>(v, usize_from_i64(n), 1);` | 0.13.0 | [list](LIST-SYNTAX-V1.md) |

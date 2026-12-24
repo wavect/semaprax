@@ -150,7 +150,7 @@ impl Emitter<'_> {
                 ty: expr.ty.clone(),
             };
             self.get_scalar(&values[0]);
-            self.cr_const(8192 / width as u64);
+            self.cr_const(crate::vec_ops::SCALAR_LIMIT / width as u64);
             self.output.push(0x56);
             self.emit_vec_failure_if(expr, STATUS_VEC_ALLOCATION_FAILURE)?;
             self.cr_tag();
@@ -264,7 +264,7 @@ impl Emitter<'_> {
             }
             VecOp::ReserveExact => {
                 self.get_scalar(&values[1]);
-                self.cr_const(8192 / width as u64);
+                self.cr_const(crate::vec_ops::SCALAR_LIMIT / width as u64);
                 self.output.push(0x56);
                 self.emit_vec_failure_if(expr, STATUS_VEC_ALLOCATION_FAILURE)?;
                 self.cr_get(owner);
@@ -306,19 +306,40 @@ impl Emitter<'_> {
         })
     }
 
+    /// Rows in the order of all their fields, by insertion over falling gaps, so
+    /// a long vector takes far fewer moves than one insertion sort. Rows that
+    /// compare equal have equal words, so their order is no question. Of `s`,
+    /// 0 is the row to place, 1 its place, 2 the rows, 3 to 5 temporaries, 6 to
+    /// 13 its words and 14 the gap.
     fn emit_copy_record_sort(
         &mut self,
         expr: &ResolvedExpr,
         owner: u32,
         width: usize,
         fields: &[crate::hir::ResolvedFieldDeclaration],
-        s: [u32; 14],
+        s: [u32; 15],
     ) -> Result<(), Diagnostic> {
         self.cr_count(owner, false);
         self.cr_const(width as u64);
         self.output.push(0x80);
         self.cr_set(s[2]);
+        self.cr_get(s[2]);
+        self.cr_set(s[14]);
+        self.output.extend([0x02, 0x40, 0x03, 0x40]);
+        self.control_depth += 2;
+        // The next gap is (5 * gap + 1) / 11: 1 follows 2 and 3, and 0 ends.
+        self.cr_get(s[14]);
+        self.cr_const(5);
+        self.output.push(0x7e);
         self.cr_const(1);
+        self.output.push(0x7c);
+        self.cr_const(11);
+        self.output.push(0x80);
+        self.cr_set(s[14]);
+        self.cr_get(s[14]);
+        self.output.push(0x50);
+        self.output.extend([0x0d, 0x01]);
+        self.cr_get(s[14]);
         self.cr_set(s[0]);
         self.output.extend([0x02, 0x40, 0x03, 0x40]);
         self.control_depth += 2;
@@ -335,7 +356,8 @@ impl Emitter<'_> {
         self.output.extend([0x02, 0x40, 0x03, 0x40]);
         self.control_depth += 2;
         self.cr_get(s[1]);
-        self.output.push(0x50);
+        self.cr_get(s[14]);
+        self.output.push(0x54);
         self.output.extend([0x0d, 0x01]);
         // Form one lexicographic greater-than value. Only the first unequal
         // key decides; floating keys use the scalar total-order bit transform.
@@ -343,7 +365,7 @@ impl Emitter<'_> {
             self.cr_get(owner);
             self.cr_tag();
             self.cr_get(s[1]);
-            self.cr_const(1);
+            self.cr_get(s[14]);
             self.output.push(0x7d);
             self.cr_const(width as u64);
             self.output.push(0x7e);
@@ -377,7 +399,7 @@ impl Emitter<'_> {
             self.cr_get(owner);
             self.cr_tag();
             self.cr_get(s[1]);
-            self.cr_const(1);
+            self.cr_get(s[14]);
             self.output.push(0x7d);
             self.cr_const(width as u64);
             self.output.push(0x7e);
@@ -388,7 +410,7 @@ impl Emitter<'_> {
             self.cr_host_result(expr, owner, s[5], None)?;
         }
         self.cr_get(s[1]);
-        self.cr_const(1);
+        self.cr_get(s[14]);
         self.output.push(0x7d);
         self.cr_set(s[1]);
         self.output.extend([0x0c, 0x00, 0x0b, 0x0b]);
@@ -405,6 +427,8 @@ impl Emitter<'_> {
         self.cr_const(1);
         self.output.push(0x7c);
         self.cr_set(s[0]);
+        self.output.extend([0x0c, 0x00, 0x0b, 0x0b]);
+        self.control_depth -= 2;
         self.output.extend([0x0c, 0x00, 0x0b, 0x0b]);
         self.control_depth -= 2;
         // Renew even an empty/already ordered owner without changing payload.

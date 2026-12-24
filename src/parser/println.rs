@@ -8,7 +8,8 @@
 //! ```
 //!
 //! `print(text)` and `eprint(text)` are the same write without the newline:
-//! the block binds the text itself, a copy where it is a name.
+//! the block binds the text itself, a copy where it is a name. An `if` or
+//! `match` of texts is one text (`branch_texts`).
 //!
 //! The rewrite adds no authority: `stdout_write` keeps requiring the
 //! `process.stdout.write` effect and permit. A name is copied, not consumed.
@@ -79,8 +80,9 @@ impl Parser {
         }
         // The text field of a record is read, not moved out.
         let field = self.text_field_view(argument);
-        let argument = field.as_ref().unwrap_or(argument);
-        let string = self.is_string_text(argument);
+        let branches = self.printed_branches(argument);
+        let argument = field.as_ref().or(branches.as_ref()).unwrap_or(argument);
+        let string = branches.is_some() || self.is_string_text(argument);
         if !string && !self.is_str_text(argument) {
             return None;
         }

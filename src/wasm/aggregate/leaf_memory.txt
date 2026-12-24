@@ -17,6 +17,8 @@
 const LEAF_TAG 11
 const ITER_TAG 12
 const OWNED_CODES 144
+const MOST_TEXTS 1048576
+const MOST_BYTES 8192
 
 ;; The policy that sorts by eight fields in turn.
 const SORT_ALL 1156875391504614402
@@ -36,9 +38,18 @@ fn leaf_entry handle:i64 tag:i32 identity:i64 shape:i64 = i32 | slot:i32 place:i
   local.get place i64.load 24 local.get shape i64.eq i32.and
   select
 
-;; Whether the host admits this many elements: 8,192 scalars and 8,192 texts.
-fn leaf_fits shape:i64 capacity:i64 = i32 | scalars:i64 texts:i64
+;; Whether the host admits this many elements, by the scalars and the texts of
+;; them all: MOST_ELEMENTS and MOST_TEXTS, or MOST_BYTES of both where a field is
+;; a `Bytes`.
+fn leaf_fits shape:i64 capacity:i64 = i32 | scalars:i64 texts:i64 most:i64 words:i64
+  i64.const MOST_TEXTS local.set most
+  i64.const MOST_ELEMENTS local.set words
   loop -
+    local.get shape i64.const 240 i64.and i64.const OWNED_CODES i64.eq
+    if -
+      i64.const MOST_BYTES local.set most
+      i64.const MOST_BYTES local.set words
+    end
     local.get shape i64.const 255 i64.and i64.const OWNED_CODES i64.ge_u
     if - local.get texts i64.const 1 i64.add local.set texts
     else local.get scalars i64.const 1 i64.add local.set scalars end
@@ -46,8 +57,8 @@ fn leaf_fits shape:i64 capacity:i64 = i32 | scalars:i64 texts:i64
   end
   local.get capacity i64.const MOST_ELEMENTS i64.gt_u
   if - i32.const 0 return end
-  local.get capacity local.get scalars i64.mul i64.const MOST_ELEMENTS i64.gt_u
-  local.get capacity local.get texts i64.mul i64.const MOST_ELEMENTS i64.gt_u i32.or i32.eqz
+  local.get capacity local.get scalars i64.mul local.get words i64.gt_u
+  local.get capacity local.get texts i64.mul local.get most i64.gt_u i32.or i32.eqz
 
 ;; Whether the module may keep such elements: neither rows nor tag 10.
 fn leaf_kept shape:i64 = i32 | bytes:i32 fields:i32 code:i64

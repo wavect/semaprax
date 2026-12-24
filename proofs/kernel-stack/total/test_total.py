@@ -31,6 +31,12 @@ class Resources(unittest.TestCase):
             )
             if cases[name]["ranked"]:
                 expected.append(f"ResourceCase{i}.executes")
+            expected.extend(
+                f"ResourceCase{i}.{key}"
+                for key in ("plainRoom", "plainWritten", "plainMatches")
+            )
+            if cases[name]["ranked"]:
+                expected.append(f"ResourceCase{i}.plainExecutes")
         output = "".join(
             f"'{key}' depends on axioms: [{', '.join(self.axioms[key])}]\n"
             if self.axioms[key]

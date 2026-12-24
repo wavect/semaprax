@@ -1,3 +1,12 @@
+## A candidate takes the explicit form of a short form in its intention (2026-12-24)
+
+- An intention whose printed body the parser reads as a short form (`+` on
+  a text, a lent `str` joined to a `string`) failed with `SPX-G224`
+  "candidate source is not an exact canonical round trip", also where the
+  body had a type error. The candidate source is now the explicit form the
+  parser prints, when that text is canonical itself, and the checks that
+  follow report on it.
+
 ## HIR validation keeps what an assigned value gives away (2026-12-24)
 
 - Issue 3027, second layer: after `name = value;` the HIR validator went on

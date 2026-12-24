@@ -12,6 +12,8 @@ pub(super) struct FileState<'a> {
     provider: &'a mut dyn FileProvider,
     operations: u64,
     reserved: u64,
+    /// Whether the text of a file adds to the step budget (`CommandSteps`).
+    pub(super) grows_steps: bool,
 }
 impl<'a> FileState<'a> {
     pub(super) fn new(provider: &'a mut dyn FileProvider) -> Self {
@@ -19,6 +21,7 @@ impl<'a> FileState<'a> {
             provider,
             operations: 0,
             reserved: 0,
+            grows_steps: false,
         }
     }
     pub(super) fn settle(self) {
@@ -244,6 +247,9 @@ impl Evaluator<'_> {
         let bytes = state.provider.read(path, max as usize).map_err(failure)?;
         if bytes.len() as u64 > max {
             return Err(failure(FileFailure::CapacityExceeded));
+        }
+        if state.grows_steps {
+            self.budget = super::source_command::steps_after_input(self.budget, bytes.len());
         }
         Ok(bytes)
     }

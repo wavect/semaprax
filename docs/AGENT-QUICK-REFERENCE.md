@@ -1671,6 +1671,7 @@ fields are admitted, at most two of them `string` or `Bytes`.
 
 ### Earlier-row field queries
 
+`rows[i].field` is that `vec_field` read where `Row` owns a text or bytes.
 An explicit `vec_field<Row>(rows,index-1usize,"field")` may read an earlier row
 inside the loop when guarded by `index > 0usize`; its usual bounds and loan
 rules apply. `row.field` always reads the current row snapshot.

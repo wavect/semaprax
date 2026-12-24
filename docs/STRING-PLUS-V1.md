@@ -216,7 +216,7 @@ function.
 
   | Field | Meaning |
   | --- | --- |
-  | `{:.2}` | an `f64` with 0 to 9 decimals; `{:.0}` has no point |
+  | `{:.2}` | an `f64` with 0 to 17 decimals; `{:.0}` has no point |
   | `{:>8}`, `{:<8}` | spaces in front of the text or behind it, up to 1 to 64 characters |
   | `{:08}` | zeros between the sign and the digits of a number whose type the source spells |
   | `{:>8.2}`, `{:<8.2}`, `{:08.2}` | both |

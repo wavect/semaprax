@@ -1,3 +1,9 @@
+## `{:.N}` prints up to 17 decimals (2026-12-24)
+
+- A field of `string_format` takes 0 to 17 decimals; it was 0 to 9. The digits
+  are those of the exact value, so `{:.17}` of `0.1` is `0.10000000000000001`.
+  `{:.18}` keeps the refusal (`SPX-T204`), whose help names the range.
+
 ## `rows[i].field` on rows that own a text (2026-12-24)
 
 - `rows[i].n` on a `Vec` of a record with a `string` or `Bytes` field was

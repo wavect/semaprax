@@ -126,13 +126,32 @@ fn a_format_width_pads_on_every_engine() {
     );
 }
 
+/// Seventeen decimals show the value an `f64` holds, by its exact value.
+#[test]
+fn a_field_has_up_to_seventeen_decimals() {
+    let source = printing(
+        "    let x = 0.1;\n    let y = 2.675;\n    let z = -1234567.0625;\n    \
+         println(string_format(\"{:.10} {:.17}\", x, x));\n    \
+         println(string_format(\"{:.15} {:.17}\", y, y));\n    \
+         println(string_format(\"[{:>28.17}] {:.12}\", z, z));\n    0",
+    );
+    canonical(&source);
+    prints(
+        &source,
+        0,
+        "0.1000000000 0.10000000000000001\n\
+         2.675000000000000 2.67499999999999982\n\
+         [  -1234567.06250000000000000] -1234567.062500000000\n",
+    );
+}
+
 /// A precision asserts an `f64`, so a value whose type the source does not
 /// spell is admitted, and another known type is refused.
 #[test]
 fn a_refused_format_field_lists_the_fields() {
     for (template, value) in [
         ("{:.2f}", "1.5"),
-        ("{:.10}", "1.5"),
+        ("{:.18}", "1.5"),
         ("{:?}", "1"),
         ("{name}", "1"),
         ("{:8}", "1"),
@@ -150,6 +169,7 @@ fn a_refused_format_field_lists_the_fields() {
             .unwrap_or_else(|| panic!("{template}: {found:?}"));
         let help = refused.help.as_deref().unwrap_or_default();
         assert!(help.contains("`{:.2}`"), "{template}: {help}");
+        assert!(help.contains("(0 to 17)"), "{template}: {help}");
     }
     let field = printing(
         "    let item = Item { price: 2.0 };\n    println(string_format(\"{:.2}\", item.price));\n    0",

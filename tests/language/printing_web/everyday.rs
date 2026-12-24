@@ -196,19 +196,27 @@ fn a_float_of_any_size_has_a_text_on_every_engine() {
     );
 }
 
-/// The last decimal is rounded half up on the magnitude in `f64` arithmetic, so
-/// a tie goes away from zero, whatever its last digit is.
+/// The text is the decimal number nearest to the exact value, and a tie goes
+/// away from zero, whatever its last digit is. `0.615`, `1.005` and `2.675` name
+/// an `f64` a little smaller, though `0.615 * 100.0` is `61.5`; `f64_round_to`
+/// agrees.
 #[test]
 fn a_tie_rounds_away_from_zero_on_every_engine() {
     let source = printing(
         "    println(string_format(\"{:.0} {:.0} {:.0} {:.0}\", 0.5, 1.5, 2.5, -2.5));\n    \
          println(string_format(\"{:.1} {:.1} {:.2} {:.2}\", 0.25, -0.75, 0.125, 0.375));\n    \
-         println(string_format(\"{:.2} {:.2} {:.0}\", 0.615, 2.675, 4503599627370497.5));\n    0",
+         println(string_format(\"{:.2} {:.2} {:.0}\", 0.615, 2.675, 4503599627370497.5));\n    \
+         println(string_format(\"{:.2} {:.1} {:.3} {:.9}\", 1.005, -0.15, 1.0005, 0.0000000005));\n    \
+         println(string_format(\"{:.0} {:.0}\", 0.49999999999999994, 0.5000000000000001));\n    \
+         let sum = 0.615;\n    \
+         println(string_format(\"{:.3} {:.3}\", f64_round_to(sum, 2), f64_round_to(2.675, 2)));\n    \
+         println(f64_fixed_text(0.1, 100000000000000000.0));\n    0",
     );
     prints(
         &source,
         0,
-        "1 2 3 -3\n0.3 -0.8 0.13 0.38\n0.62 2.67 4503599627370498\n",
+        "1 2 3 -3\n0.3 -0.8 0.13 0.38\n0.61 2.67 4503599627370498\n\
+         1.00 -0.1 1.000 0.000000001\n0 1\n0.610 2.670\n0.10000000000000001\n",
     );
 }
 

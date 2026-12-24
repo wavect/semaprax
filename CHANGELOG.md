@@ -131,7 +131,11 @@
 - `string_from_f64`, `println` of an `f64` and every `string_format` field with
   decimals print any value. From about 9.2e12 on (for six decimals) they failed
   with `semaprax.convert.v1`. NaN is `NaN`, and the infinities are `inf` and
-  `-inf`. A tie rounds away from zero. See
+  `-inf`.
+- The text is the decimal number nearest to the exact value, as `f64_round_to`
+  rounds: `0.615` with `{:.2}` is `0.61`, where `0.62` was printed because the
+  product `0.615 * 100.0` rounds to a tie. A tie such as `0.125` still goes away
+  from zero. See
   [String Plus](docs/STRING-PLUS-V1.md) (#3032).
 - `fmt` keeps a width with a precision, such as `{:>8.2}`, as written.
 

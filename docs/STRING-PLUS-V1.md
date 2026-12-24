@@ -170,15 +170,17 @@ function.
   `f64_fixed_text(x, 1000000.0)`, a
   [provided function](TEXT-TOOLKIT-V1.md#split-and-lines): a file that prints an
   `f64` gets its source, `fmt` leaves it out again, and a Project keeps it in
-  each module that prints an `f64` (about 5.7 KB). Its second argument is the
+  each module that prints an `f64` (about 7.2 KB). Its second argument is the
   power of ten of the decimals. The argument is an `f64` whose type the source
   spells, as for a [cast](CASTS-V1.md).
 - Every `f64` has a text. A finite value prints all digits before the point,
   so `1.0e20` is `100000000000000000000.000000` and the largest `f64` has 309
   of them. NaN is `NaN` and the infinities are `inf` and `-inf`, without
   decimals. No value fails.
-- The last decimal is rounded half up on the magnitude, in `f64` arithmetic:
-  `f64_floor((size - f64_floor(size)) * 1000000.0 + 0.5)`. A negative value that
+- The text is the decimal number nearest to the exact value of the `f64`, and of
+  two that are as near the one away from zero.
+  [`f64_round_to`](NUMERIC-FUNCTIONS-V1.md) has the same rule, in the same
+  function `f64_scaled_round`. A negative value that
   rounds to zero prints `0.000000`, without a sign. From 2^53 on an `f64` has no
   fraction, and every decimal is `0`.
 - An `f64` value of `string_format` is printed the same way:
@@ -199,9 +201,9 @@ function.
   A longer text stays whole, and a width applies to `NaN` and `inf` as to digits.
   The rounding is that of `string_from_f64` with 10^N in place of 1000000.0: a
   tie goes away from zero, so `2.5` with `{:.0}` is `3`. `0.125` with `{:.2}` is `0.13`, where C and
-  Rust round the exact tie to the even `0.12`; `2.675`, whose nearest `f64` is
-  smaller, is `2.67`; and `0.615` is `0.62`, because the product `0.615 * 100.0`
-  is the tie `61.5`, while C prints `0.61`. A value that rounds to zero has no
+  Rust round the exact tie to the even `0.12`. Only a tie differs from them:
+  `2.675` is `2.67`, `0.615` is `0.61` and `1.005` is `1.00`, because the `f64`
+  that each of them names is a little smaller. A value that rounds to zero has no
   sign. A precision on a value of another type is refused. Every other field,
   such as `{:?}`, `{name}` or `{:8}`, is `SPX-T204`, whose help lists these.
 - A file that introduces one of the names keeps its meaning. A call whose

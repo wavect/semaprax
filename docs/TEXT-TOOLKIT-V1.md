@@ -228,8 +228,10 @@ module name adds its length once.
 - `f64_fixed_text(value, scale)` is what `string_from_f64(x)` and a field such as
   `{:.2}` mean ([case and float text](STRING-PLUS-V1.md#case-and-float-text)); a
   file that prints an `f64` gets it with `f64_large_text`, `f64_point_text`,
-  `f64_whole_text` and `f64_limb_text`. A file that declares one of these names
-  keeps its own meaning, and its float texts then call that function.
+  `f64_whole_text`, `f64_limb_text`, `f64_scaled_round` and `f64_product_error`.
+  A file that declares `f64_fixed_text` keeps its own meaning, and its float texts
+  then call that function; one that declares another of these names with another
+  text is refused with `SPX-S113`.
 
 ### Replace and character classes
 

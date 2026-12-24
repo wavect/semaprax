@@ -14,9 +14,12 @@ use super::split::Function;
 /// `f64_fixed_text(value, scale)`; `scale` is a power of ten.
 pub(super) const FIXED: &str = "f64_fixed_text";
 
-/// `value` with the decimals of `scale`, a power of ten up to 10^9: the last one
-/// rounded half up on the magnitude, in `f64` arithmetic. A value that rounds to
-/// zero has no sign. From 2^53 on an `f64` has no fraction.
+/// `value` with the decimals of `scale`, a power of ten up to 10^17: the decimal
+/// number nearest to the exact value, and of two as near the one away from zero.
+/// `f64_scaled_round` (`roots`) decides, as for `f64_round_to`. Its product is
+/// below 2^53; a larger one is whole, and what it lost is a multiple of 2^-39
+/// and below 9, so the sum with the half is exact. A value that rounds to zero
+/// has no sign. From 2^53 on an `f64` has no fraction.
 const FIXED_SOURCE: &str = r#"
 @id("MODULE.f64_fixed_text")
 fn f64_fixed_text(value: f64, scale: f64) -> string
@@ -24,10 +27,12 @@ fn f64_fixed_text(value: f64, scale: f64) -> string
     let size = f64_abs(value);
     if size < 9007199254740992.0 {
         let floor = f64_floor(size);
-        let scaled = f64_floor((size - floor) * scale + 0.5);
-        let carry = scaled >= scale;
+        let rest = size - floor;
+        let tail = rest * scale;
+        let scaled = if tail < 9007199254740992.0 { i64_from_f64(f64_scaled_round(rest, scale)) } else { i64_from_f64(tail) + i64_from_f64(f64_floor(f64_product_error(rest, scale) + 0.5)) };
+        let carry = scaled >= i64_from_f64(scale);
         let whole = i64_from_f64(if carry { floor + 1.0 } else { floor });
-        let part = i64_from_f64(if carry { 0.0 } else { scaled });
+        let part = if carry { 0 } else { scaled };
         let sign = if value < 0.0 && whole + part > 0 { "-" } else { "" };
         let text = string_concat(sign, string_from_i64(whole));
         if scale > 1.0 {
@@ -66,7 +71,7 @@ const POINT_SOURCE: &str = r#"
 fn f64_point_text(part: i64, scale: i64) -> string
 {
     let least = if part > 0 { part } else { 1 };
-    if least * 10 >= scale { "." } else if least * 100 >= scale { ".0" } else if least * 1000 >= scale { ".00" } else if least * 10000 >= scale { ".000" } else if least * 100000 >= scale { ".0000" } else if least * 1000000 >= scale { ".00000" } else if least * 10000000 >= scale { ".000000" } else if least * 100000000 >= scale { ".0000000" } else { ".00000000" }
+    if least * 10 >= scale { "." } else if least * 100 >= scale { ".0" } else if least * 1000 >= scale { ".00" } else if least * 10000 >= scale { ".000" } else if least * 100000 >= scale { ".0000" } else if least * 1000000 >= scale { ".00000" } else if least * 10000000 >= scale { ".000000" } else if least * 100000000 >= scale { ".0000000" } else if least * 1000000000 >= scale { ".00000000" } else if least * 10000000000 >= scale { ".000000000" } else if least * 100000000000 >= scale { ".0000000000" } else if least * 1000000000000 >= scale { ".00000000000" } else if least * 10000000000000 >= scale { ".000000000000" } else if least * 100000000000000 >= scale { ".0000000000000" } else if least * 1000000000000000 >= scale { ".00000000000000" } else if least * 10000000000000000 >= scale { ".000000000000000" } else { ".0000000000000000" }
 }
 "#;
 

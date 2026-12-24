@@ -24,7 +24,7 @@ PARTS = [
     ),
     *(
         HERE / "core" / (name + ".lean")
-        for name in "Wire Numeric Machine Depth Decode Raw Fuel Joint Relation Layout Table Compose Primitives Scope Call Export Simulation Certified Budget DepthSpec Stable StableCall Ranked Domain Admission Finite Allocate Selection Build Total".split()
+        for name in "Wire Numeric Inline Machine Depth Decode Raw Fuel Joint Relation Layout Table Compose Primitives Scope Blocks Call Export Simulation Certified Budget DepthSpec Stable StableCall Ranked Domain Admission Finite Allocate Selection Build Total".split()
     ),
 ]
 CASES = "add allcmp calls choice countdown divide entry first lazy locals mixed mul neg ordered rem second signed sub".split()

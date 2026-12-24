@@ -149,7 +149,8 @@ The last three lines must name no axiom except `propext`, `Quot.sound` and
 
 ## Inline arithmetic
 
-[Inline](Inline.lean) is a first step towards plain builds. It states the tests
+[Inline](core/Inline.lean) and [Blocks](core/Blocks.lean) are steps towards plain
+builds. `Inline` states the tests
 that the compiler emits around `i64` add, subtract, multiply, divide, remainder
 and negate as functions of 64-bit words. `binary` and `unary` prove for all
 operands that the test holds exactly when the host import fails, with the listed
@@ -163,16 +164,12 @@ zero or an overflowing quotient is a trap. The constructive lowering still emits
 host calls, and [artifact validation](artifacts.py) still refuses the new
 instructions, so replay admits the same modules as before.
 
-`Inline.lean` does not read a Wasm file or run instructions: that the emitted
-instructions compute these functions is not proved. It is not part of the replay
-receipts. Check it alone:
-
-```sh
-cat proofs/kernel-stack/core/Wire.lean proofs/kernel0-lean/Kernel0.lean \
-  proofs/wasm-arithmetic/Host.lean proofs/kernel-stack/core/Numeric.lean \
-  proofs/kernel-stack/Inline.lean > "$SCRATCH/Inline.lean"
-"$LEAN" -j1 "$SCRATCH/Inline.lean"
-```
+`Blocks` lists the instructions that the compiler emits for each operation.
+`binaryBlock` and `negateBlock` prove for all `i64` operands that these
+instructions leave the source result or stop with the arithmetic code of the
+source, never with a trap, and change no live binding. They assume three `i64`
+locals outside the live bindings and add no axiom. That a decoded module contains
+these instructions is not proved yet. Both files are part of the replay.
 
 ## Limits
 

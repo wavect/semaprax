@@ -4,7 +4,7 @@
 use super::binding::{Availability, Binding, CheckedValue, SourceLoan, SourceLoanId};
 use super::diagnostics::error;
 use super::loans::{has_active_overlapping_loan, mark_value_sources_moved};
-use super::place::source_place;
+use super::place::{overlapping_place_state, source_place};
 use super::type_table::TypeTable;
 use crate::ast::program_source::ProgramSource;
 use crate::ast::{Expr, ExprKind, Function, Param, ParamMode, Type};
@@ -51,12 +51,16 @@ pub(super) fn check_argument_ownership(
                     .get(&place.root)
                     .is_some_and(|binding| has_active_overlapping_loan(binding, &place.projections))
                 {
-                    diagnostics.push(error(
-                        program,
-                        "SPX-T265",
-                        "move or call transfer would invalidate a lexical byte view",
-                        arg.span,
-                    ));
+                    diagnostics.push(
+                        held_operand_refusal(program, arg, variables, types).unwrap_or_else(|| {
+                            error(
+                                program,
+                                "SPX-T265",
+                                "move or call transfer would invalidate a lexical byte view",
+                                arg.span,
+                            )
+                        }),
+                    );
                     return;
                 }
             }
@@ -299,6 +303,100 @@ pub(super) fn activate_borrowed_bytes_call_loans(
         }
     }
     active
+}
+
+/// The borrower named by the loan of [`hold_operand`].
+const OPERAND_HOLD: &str = "earlier operand";
+
+/// What to write instead of an operand that moves what an earlier one reads.
+pub(super) const OPERAND_HELP: &str = "the operands of one comparison or call are all read after \
+     the last of them has run: bind this result before the expression, as in `let shown = \
+     show(text);`, and use `shown` here";
+
+/// An operand that is read in place holds its owner while the operands after
+/// it run: `text == show(text)` and `string_compare(text, show(text))` would
+/// otherwise compare a text that `show` has already taken. The loan is on the
+/// place the operand names, when that place is owned, needs releasing and the
+/// operand itself did not move it.
+pub(super) fn hold_operand(
+    operand: &Expr,
+    variables: &mut HashMap<String, Binding>,
+    types: &TypeTable<'_>,
+) -> Option<(String, SourceLoanId)> {
+    let place = source_place(operand, variables, types)?;
+    if place.mode != ParamMode::Own || !types.needs_drop(&place.ty) {
+        return None;
+    }
+    let owner = variables.get_mut(&place.root)?;
+    if owner.mode != ParamMode::Own
+        || overlapping_place_state(owner, &place.projections) != Availability::Available
+    {
+        return None;
+    }
+    let id = SourceLoanId {
+        borrower: OPERAND_HOLD.to_owned(),
+        start: operand.span.start,
+        end: operand.span.end,
+    };
+    owner.active_loans.insert(SourceLoan {
+        id: id.clone(),
+        projections: place.projections,
+    });
+    Some((place.root, id))
+}
+
+/// The end of the loan that [`hold_operand`] took for `operand`.
+pub(super) fn release_operand(operand: &Expr, variables: &mut HashMap<String, Binding>) {
+    let mut root = operand;
+    while let ExprKind::Project { base, .. } = &root.kind {
+        root = base;
+    }
+    let ExprKind::Var(name) = &root.kind else {
+        return;
+    };
+    if let Some(owner) = variables.get_mut(name) {
+        owner.active_loans.retain(|loan| {
+            loan.id.borrower != OPERAND_HOLD
+                || loan.id.start != operand.span.start
+                || loan.id.end != operand.span.end
+        });
+    }
+}
+
+/// The refusal of a move of `moved` that an earlier operand of the same
+/// comparison or call still reads, if that alone is what holds it.
+pub(super) fn held_operand_refusal(
+    program: &dyn ProgramSource,
+    moved: &Expr,
+    variables: &HashMap<String, Binding>,
+    types: &TypeTable<'_>,
+) -> Option<Diagnostic> {
+    let place = source_place(moved, variables, types)?;
+    let mut overlapping = variables
+        .get(&place.root)?
+        .active_loans
+        .iter()
+        .filter(|loan| {
+            loan.projections.starts_with(&place.projections)
+                || place.projections.starts_with(&loan.projections)
+        })
+        .peekable();
+    // A view or a borrowed argument that holds the place too keeps its own
+    // refusal.
+    let held =
+        overlapping.peek().is_some() && overlapping.all(|loan| loan.id.borrower == OPERAND_HOLD);
+    held.then(|| {
+        error(
+            program,
+            "SPX-T265",
+            format!(
+                "`{}` is moved here while an earlier operand of the same expression still reads it",
+                place.root
+            ),
+            moved.span,
+        )
+        .with_help(OPERAND_HELP)
+    })
 }
 
 pub(super) fn release_borrowed_bytes_call_loans(

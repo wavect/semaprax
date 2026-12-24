@@ -212,20 +212,27 @@ pub(super) fn check_expr(
                 ));
                 None
             }),
-        ExprKind::Call { name, type_arguments, args } => oracle_call(
-            name,
-            type_arguments,
-            args,
-            program,
-            current,
-            expr,
-            variables,
-            functions,
-            types,
-            result_type,
-            allow_moves,
-            diagnostics,
-        ),
+        ExprKind::Call { name, type_arguments, args } => {
+            let value = oracle_call(
+                name,
+                type_arguments,
+                args,
+                program,
+                current,
+                expr,
+                variables,
+                functions,
+                types,
+                result_type,
+                allow_moves,
+                diagnostics,
+            );
+            // The loans of the arguments that were read in place end here.
+            for argument in args {
+                super::arguments::release_operand(argument, variables);
+            }
+            value
+        }
         ExprKind::MethodCall { receiver, method, type_arguments, args, .. } => oracle_method_call(
             receiver,
             method,
@@ -296,6 +303,9 @@ pub(super) fn check_expr(
                 allow_moves,
                 diagnostics,
             );
+            if !matches!(op, BinaryOp::And | BinaryOp::Or) {
+                super::arguments::hold_operand(left, variables, types);
+            }
             let right_ty = if matches!(op, BinaryOp::And | BinaryOp::Or) {
                 let names = variables.keys().cloned().collect::<Vec<_>>();
                 let mut right_variables = variables.clone();
@@ -325,6 +335,7 @@ pub(super) fn check_expr(
                     diagnostics,
                 )
             };
+            super::arguments::release_operand(left, variables);
             if let Some(value) = &left_ty {
                 reject_native_unit_value(program, left, value, diagnostics);
             }

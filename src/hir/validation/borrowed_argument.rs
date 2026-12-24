@@ -11,6 +11,40 @@ pub(super) fn hir_error_at_span(span: crate::ast::Span, message: impl Into<Strin
 }
 
 impl<'a> HirValidator<'a> {
+    /// The place an operand reads without taking it: an owned place that is
+    /// compared, or passed to a parameter that does not take ownership.
+    pub(super) fn held_operand(operand: &ResolvedExpr) -> Option<&Place> {
+        match &operand.kind {
+            ResolvedExprKind::Place(place) if operand.ownership == OwnershipMode::Own => {
+                Some(place)
+            }
+            _ => None,
+        }
+    }
+
+    /// An operand that is read in place is read after the operands that
+    /// follow it have run, so none of them may have moved it:
+    /// `text == show(text)` would compare a text that `show` has taken.
+    /// `binding` is the root of `place` in the scope after the last operand.
+    pub(super) fn require_operand_kept(
+        place: &Place,
+        binding: Option<&ValidationBinding>,
+        span: crate::ast::Span,
+    ) -> Result<(), Diagnostic> {
+        match binding {
+            Some(binding)
+                if Self::place_availability(binding, &place.projections)
+                    != Availability::Available =>
+            {
+                Err(hir_error_at_span(
+                    span,
+                    "operand is moved by a later operand of the same expression",
+                ))
+            }
+            _ => Ok(()),
+        }
+    }
+
     pub(super) fn validate_byte_view_place(
         &self,
         operation: crate::byte_ops::ByteOp,

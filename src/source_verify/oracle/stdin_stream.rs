@@ -77,6 +77,7 @@ pub(super) fn check_call(
             false,
             diagnostics,
         );
+        crate::source_verify::arguments::hold_operand(arg, variables, types);
     }
     crate::source_verify::arguments::release_borrowed_bytes_call_loans(variables, &loans);
     Some(CheckedValue::returned(result, own))

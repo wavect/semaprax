@@ -299,6 +299,15 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
             }
         }
         let next = index + 1;
+        let mut borrowed_bytes_loans = borrowed_bytes_loans;
+        if next < args.len() {
+            // An argument that is read in place is held while the later ones run.
+            borrowed_bytes_loans.extend(crate::source_verify::arguments::hold_operand(
+                argument,
+                &mut self.scopes[scope].bindings,
+                self.types,
+            ));
+        }
         if let Some(argument) = args.get(next) {
             self.frames.push(VerifierFrame::ResumeCallArgument {
                 expression,

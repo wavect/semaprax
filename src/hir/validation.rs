@@ -2980,6 +2980,17 @@ impl<'a> HirValidator<'a> {
                     path,
                 } => {
                     if index == args.len() {
+                        for (index, argument) in args.iter().enumerate() {
+                            if params.parameter(index).ownership != OwnershipMode::Own {
+                                if let Some(place) = HirValidator::held_operand(argument) {
+                                    HirValidator::require_operand_kept(
+                                        place,
+                                        scope.get(&place.root),
+                                        argument.span,
+                                    )?;
+                                }
+                            }
+                        }
                         validator.finish_expr(expression, &return_type, return_ownership)?;
                         scopes.push(scope)?;
                     } else {
@@ -3210,6 +3221,13 @@ impl<'a> HirValidator<'a> {
                     }
                     if direct || matches!(op, BinaryOp::And | BinaryOp::Or) {
                         publication.publish(&scope)?;
+                    }
+                    if let Some(place) = HirValidator::held_operand(left) {
+                        HirValidator::require_operand_kept(
+                            place,
+                            scope.get(&place.root),
+                            left.span,
+                        )?;
                     }
                     let ResolvedExprKind::Binary { right, .. } = &expression.kind else {
                         unreachable!()
@@ -6367,6 +6385,17 @@ impl<'a> HirValidator<'a> {
                         self.mark_value_sources_moved(argument, scope)?;
                     }
                 }
+                for (argument, param) in args.iter().zip(&params) {
+                    if param.ownership != OwnershipMode::Own {
+                        if let Some(place) = Self::held_operand(argument) {
+                            Self::require_operand_kept(
+                                place,
+                                scope.get(&place.root),
+                                argument.span,
+                            )?;
+                        }
+                    }
+                }
                 let ownership = if matches!(
                     callee.as_str(),
                     crate::vec_ops::string_slot::ID | crate::vec_ops::string_slot::BYTES_ID
@@ -6524,6 +6553,9 @@ impl<'a> HirValidator<'a> {
                         allow_moves,
                         allowed_effects,
                     )?;
+                }
+                if let Some(place) = Self::held_operand(left) {
+                    Self::require_operand_kept(place, scope.get(&place.root), left.span)?;
                 }
                 let output = match op {
                     BinaryOp::Add

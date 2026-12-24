@@ -670,6 +670,15 @@ fn host_command() -> bool uses { process.stdin.read } {
     stdin_stream_eof(reader)
 }
 
+@id("pin.show")
+fn show(text: string) -> string { string_concat(text, "!") }
+
+@id("pin.held_comparison")
+fn held_comparison(left: string, other: string) -> bool { left == show(other) }
+
+@id("pin.held_argument")
+fn held_argument(left: string, other: string) -> i64 { string_compare(left, show(other)) }
+
 @id("app.main")
 fn main() -> i64 { 0 }
 "#;
@@ -792,4 +801,41 @@ fn validator_copies_refuse_a_scalar_guard_that_consumes_an_owner() {
     let expression = hostile.functions[index].body.clone();
     let scope = validate_expression_hostile(&hostile, "pin.scalar_guard", &expression, "body");
     assert_eq!(scope["token"], Availability::Available);
+}
+
+/// An operand that is read in place is read after the operands that follow it
+/// have run, so every copy refuses a later operand that takes it. The source
+/// verifier refuses the source form, so the taking call is pointed at `left`
+/// here: the argument of `show` becomes the place the first operand reads.
+#[test]
+fn validator_copies_refuse_an_operand_that_takes_what_an_earlier_one_reads() {
+    for function_id in ["pin.held_comparison", "pin.held_argument"] {
+        let mut hostile = pins();
+        let index = function_index(&hostile, function_id);
+        let ResolvedExprKind::Block { tail, .. } = &mut hostile.functions[index].body.kind else {
+            unreachable!()
+        };
+        let (first, second) = match &mut tail.kind {
+            ResolvedExprKind::Binary { left, right, .. } => (&**left, &mut **right),
+            ResolvedExprKind::Call { args, .. } => {
+                let (first, rest) = args.split_at_mut(1);
+                (&first[0], &mut rest[0])
+            }
+            _ => unreachable!("fixture tail is a comparison or a call"),
+        };
+        let ResolvedExprKind::Place(read) = &first.kind else {
+            unreachable!("fixture first operand is a place")
+        };
+        let ResolvedExprKind::Call { args, .. } = &mut second.kind else {
+            unreachable!("fixture second operand is a call")
+        };
+        let ResolvedExprKind::Place(taken) = &mut args[0].kind else {
+            unreachable!("fixture argument is a place")
+        };
+        taken.root = read.root.clone();
+        let expression = hostile.functions[index].body.clone();
+        let scope = validate_expression_hostile(&hostile, function_id, &expression, "body");
+        assert_eq!(scope["left"], Availability::Moved, "{function_id}");
+        validate_body_agreeing(&pins(), function_id);
+    }
 }

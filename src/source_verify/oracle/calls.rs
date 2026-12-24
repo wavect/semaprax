@@ -234,6 +234,7 @@ pub(super) fn oracle_call(
                 false,
                 diagnostics,
             );
+            crate::source_verify::arguments::hold_operand(arg, variables, types);
         }
         return Some(CheckedValue::returned(*result, false));
     }
@@ -380,6 +381,7 @@ pub(super) fn oracle_call(
                 false,
                 diagnostics,
             );
+            crate::source_verify::arguments::hold_operand(arg, variables, types);
         }
         return element.map(|element| {
             if op == crate::vec_ops::VecOp::StrAt {
@@ -446,6 +448,7 @@ pub(super) fn oracle_call(
                 false,
                 diagnostics,
             );
+            crate::source_verify::arguments::hold_operand(arg, variables, types);
         }
         return Some(CheckedValue::returned(op.ast_return_type(), false));
     }
@@ -520,6 +523,7 @@ pub(super) fn oracle_call(
                 false,
                 diagnostics,
             );
+            crate::source_verify::arguments::hold_operand(arg, variables, types);
         }
         return element.map(|element| CheckedValue::returned(op.ast_return_type(element), true));
     }
@@ -592,6 +596,7 @@ pub(super) fn oracle_call(
                 false,
                 diagnostics,
             );
+            crate::source_verify::arguments::hold_operand(arg, variables, types);
         }
         return element.map(|element| {
             CheckedValue::returned(
@@ -653,6 +658,7 @@ pub(super) fn oracle_call(
                 false,
                 diagnostics,
             );
+            crate::source_verify::arguments::hold_operand(arg, variables, types);
         }
         release_borrowed_bytes_call_loans(variables, &loans);
         let mode = if matches!(ty, Type::Str | Type::SliceU8) {
@@ -758,6 +764,7 @@ pub(super) fn oracle_call(
                     false,
                     diagnostics,
                 );
+                crate::source_verify::arguments::hold_operand(arg, variables, types);
             }
         }
         return Some(CheckedValue::returned(Type::String, true));
@@ -833,6 +840,7 @@ pub(super) fn oracle_call(
                     false,
                     diagnostics,
                 );
+                crate::source_verify::arguments::hold_operand(argument, variables, types);
                 if !actual.native_unit
                     && (actual.ty != parameter.ty
                         || (actual.mode != parameter.mode
@@ -931,6 +939,7 @@ pub(super) fn oracle_call(
                 false,
                 diagnostics,
             );
+            crate::source_verify::arguments::hold_operand(arg, variables, types);
         }
         return Some(CheckedValue::returned(Type::I64, false));
     }
@@ -1098,6 +1107,7 @@ pub(super) fn oracle_call(
             target.is_some_and(|target| target.payload().type_parameters.is_empty()),
             diagnostics,
         );
+        crate::source_verify::arguments::hold_operand(arg, variables, types);
     }
     release_borrowed_bytes_call_loans(variables, &borrowed_bytes_loans);
     specialized_target.map(|target| {

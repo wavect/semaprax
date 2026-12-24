@@ -5,6 +5,16 @@
 - `query references` works on a Project with a dependency, an agent, a closure or
   a function value, and for records, variants, cases and fields. The language
   server shows the call hierarchy of a Project with a dependency.
+- A candidate dropped every comment of a source it rewrote. It keeps them now. A
+  comment in any other source refused a new field, a new case, a new type, a move
+  and an extraction with `SPX-G225`, and one inside a type or function refused the
+  rename of a type with `SPX-G200`.
+- The rename of a type or member has the file and graph limits of a Project (32
+  files, 128 MiB) instead of 16 files and 16 MiB, and admits lists, iterators,
+  boxes, `format` text and command operations.
+- A candidate that changes a source of a dependency is refused with `SPX-G222`,
+  and `available-operations` offers nothing for one. `rename-display-name` on a
+  type names the command that renames it.
 
 ## Exponential, logarithm and power for `f64` (2026-12-24)
 

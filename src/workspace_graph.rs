@@ -3994,7 +3994,7 @@ pub(crate) fn build_owned_retaining_sources_for_operations(
     operations_builder_limit: usize,
 ) -> Result<(WorkspaceGraphBuild, current_source::SourceFacts), Vec<Diagnostic>> {
     assert!(
-        operations_builder_limit <= 67_108_864,
+        operations_builder_limit <= crate::semantic_workspace_operations::MAX_RENAME_BYTES,
         "private Semantic Workspace Operations builder limit cannot exceed the production maximum"
     );
     build_owned_retaining_sources_with_builder_limit(
@@ -4074,7 +4074,7 @@ pub(crate) fn build_owned_retaining_sources_with_report_controls<E: initial_repo
     );
     if let Some(limit) = change_builder_limit {
         if retain_operation_programs {
-            assert!(limit <= 67_108_864, "private Semantic Workspace Operations builder limit cannot exceed the production maximum");
+            assert!(limit <= crate::semantic_workspace_operations::MAX_RENAME_BYTES, "private Semantic Workspace Operations builder limit cannot exceed the production maximum");
         } else {
             assert!(limit <= MAX_CHANGE_BUILDER_BYTES);
         }

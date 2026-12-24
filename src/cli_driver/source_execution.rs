@@ -735,9 +735,7 @@ fn run_source_command(
         )
     };
     // Without `--max-steps` the budget grows with what the program reads.
-    let steps = options
-        .max_steps
-        .map_or(CommandSteps::ForInput, CommandSteps::Exactly);
+    let steps = CommandSteps::named(options.max_steps);
     let hosted = execute(steps).map_err(|errors| report(&errors, options.json))?;
     let needed = command_needs(&hosted.evaluation, options.json, |steps| {
         execute(CommandSteps::Exactly(steps))

@@ -4,6 +4,8 @@
   1,000,000 steps, while `--native` printed it (#3036). Without `--max-steps`, a
   single file that reads arguments, standard input or files now has 200 steps more
   for each byte it is given, and at most 50,000,000. `--max-steps N` is still exactly `N`.
+- `semaprax test` gives a test the same budget for its declared inputs, also with
+  `--boundary-answers` and `--against`. A run under `--policy` keeps its fixed one.
 - A program that prints or reads input is told how many steps it needs when they
   run out, as one without effects was.
 - `string_trim_chars`, `string_trim_start` and `string_trim_end` look only at the

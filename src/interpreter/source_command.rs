@@ -23,9 +23,28 @@ pub enum CommandSteps {
     /// This many, whatever the program reads.
     Exactly(usize),
     /// [`DEFAULT_MAX_STEPS`], and [`STEPS_FOR_AN_INPUT_BYTE`] more for each byte
-    /// of the arguments, of standard input and of each file text when the
-    /// program reads it, up to [`MAX_STEPS_FOR_INPUT`].
+    /// of the arguments, of standard input, of a declared environment and of
+    /// each file when the program reads it, up to [`MAX_STEPS_FOR_INPUT`].
     ForInput,
+}
+
+impl CommandSteps {
+    /// The number a caller named, or the default that grows.
+    pub fn named(steps: Option<usize>) -> Self {
+        steps.map_or(Self::ForInput, Self::Exactly)
+    }
+
+    /// The budget at the start of a program given `bytes` of input.
+    fn at_start(self, bytes: usize) -> usize {
+        match self {
+            Self::Exactly(steps) => steps,
+            Self::ForInput => steps_after_input(DEFAULT_MAX_STEPS, bytes),
+        }
+    }
+
+    fn is_admitted(self) -> bool {
+        !matches!(self, Self::Exactly(steps) if !(1..=MAX_STEPS_LIMIT).contains(&steps))
+    }
 }
 
 /// A pass over a text that looks at every character takes 20 to 50 steps a byte.
@@ -51,7 +70,7 @@ pub(crate) fn evaluate_resolved_source_command(
     steps: CommandSteps,
 ) -> Result<SourceCommandEvaluation, Vec<Diagnostic>> {
     hir::validate(program).map_err(|diagnostic| vec![diagnostic])?;
-    if matches!(steps, CommandSteps::Exactly(steps) if !(1..=MAX_STEPS_LIMIT).contains(&steps)) {
+    if !steps.is_admitted() {
         return Err(vec![option_error(format!(
             "hosted evaluation max_steps must be between 1 and {MAX_STEPS_LIMIT}"
         ))]);
@@ -108,12 +127,7 @@ pub(crate) fn evaluate_resolved_source_command(
         None,
         files,
         clock_ms,
-        match steps {
-            CommandSteps::Exactly(steps) => steps,
-            CommandSteps::ForInput => {
-                steps_after_input(DEFAULT_MAX_STEPS, input_bytes + stdin.len())
-            }
-        },
+        steps.at_start(input_bytes + stdin.len()),
         steps == CommandSteps::ForInput,
     )
 }
@@ -128,14 +142,17 @@ pub(crate) fn evaluate_declared_inputs(
     environment: Option<crate::environment_snapshot::EnvironmentSnapshot>,
     files: &mut dyn FileProvider,
     clock_ms: Option<i64>,
-    max_steps: usize,
+    steps: CommandSteps,
 ) -> Result<SourceCommandEvaluation, Vec<Diagnostic>> {
     hir::validate(program).map_err(|diagnostic| vec![diagnostic])?;
-    if !(1..=MAX_STEPS_LIMIT).contains(&max_steps) {
+    if !steps.is_admitted() {
         return Err(vec![option_error(format!(
             "test max_steps must be between 1 and {MAX_STEPS_LIMIT}"
         ))]);
     }
+    let input_bytes = arguments.iter().map(Vec::len).sum::<usize>()
+        + stdin.len()
+        + environment.as_ref().map_or(0, |entries| entries.byte_len());
     evaluate_admitted(
         program,
         entry_id,
@@ -144,13 +161,13 @@ pub(crate) fn evaluate_declared_inputs(
         Some(environment::EnvironmentState::new(environment)),
         Some(files),
         clock_ms,
-        max_steps,
-        false,
+        steps.at_start(input_bytes),
+        steps == CommandSteps::ForInput,
     )
 }
 
 /// Evaluate an entry whose authority and inputs the caller has checked.
-/// `grows_steps`: each file text the program reads adds to `max_steps`.
+/// `grows_steps`: each file the program reads adds to `max_steps`.
 #[allow(clippy::too_many_arguments)]
 fn evaluate_admitted<'a>(
     program: &hir::ResolvedProgram,

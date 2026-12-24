@@ -156,7 +156,11 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                         }
                         if exact || upcast {
                             binding_ty = declared_ty.clone();
-                            binding_mode = if matches!(declared_ty, Type::SliceU8 | Type::Str) {
+                            binding_mode = if matches!(declared_ty, Type::SliceU8 | Type::Str)
+                                // The annotation names the type; a borrowed
+                                // value stays borrowed under it.
+                                || actual.mode == ParamMode::Borrow
+                            {
                                 ParamMode::Borrow
                             } else if self.types.needs_drop(declared_ty)
                                 || declared_ty.is_uniquely_owned()

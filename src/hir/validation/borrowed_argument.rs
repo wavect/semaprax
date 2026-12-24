@@ -52,6 +52,13 @@ impl<'a> HirValidator<'a> {
             {
                 Some(place)
             }
+            // A byte view written in the argument is read by the call itself:
+            // `file_stat(bytes_as_slice(path), take(path))`.
+            ResolvedExprKind::BorrowPlace { place, .. }
+                if parameter == OwnershipMode::Borrow && argument.ty == ResolvedType::SliceU8 =>
+            {
+                Some(place)
+            }
             _ => None,
         }
     }

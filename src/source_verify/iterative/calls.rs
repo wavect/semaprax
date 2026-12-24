@@ -300,8 +300,16 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
         }
         let next = index + 1;
         let mut borrowed_bytes_loans = borrowed_bytes_loans;
-        if next < args.len() && matches!(target, VerifierCallTarget::Byte(_)) {
-            // A byte operation has no parameter list that lends its views.
+        if next < args.len()
+            && matches!(
+                target,
+                VerifierCallTarget::Byte(_)
+                    | VerifierCallTarget::HostIo(_)
+                    | VerifierCallTarget::CommandIo(_)
+            )
+        {
+            // A byte or host operation has no parameter list that lends its
+            // views.
             borrowed_bytes_loans.extend(crate::source_verify::loans::hold_argument_view(
                 self.program,
                 argument,

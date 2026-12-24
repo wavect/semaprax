@@ -307,6 +307,49 @@ fn a_file_that_cannot_be_read_is_a_value_on_every_engine() {
     );
 }
 
+/// A result of `string_lines` or `string_split` past the list limit names
+/// that limit on both engines, at the call (#3036). The words are those of
+/// `semaprax.vec.v1/3` after the list limit was raised to 1,048,576 texts;
+/// the input needs the single-file input limit of 16 MiB.
+/// NOT RUN where it was written: neither is in the frozen binary.
+#[test]
+fn lines_past_the_list_limit_name_the_limit_on_every_engine() {
+    let program = |call: &str| {
+        Program::new(&format!(
+            "module repro.many;\n\npermit {{ process.stdin.read }}\n\n@id(\"repro.many.main\")\nfn main() -> i64\n    uses {{ process.stdin.read }}\n{{\n    let parts: Vec<string> = {call};\n    println(string_from_usize(parts.len()));\n    0\n}}\n"
+        ))
+    };
+    // One line, and one field, more than a `Vec<string>` holds.
+    let over = vec![b'\n'; 1_048_577];
+    for (call, input) in [
+        ("string_lines(stdin_text())", &over[..]),
+        ("string_split(stdin_text(), \"\\n\")", &over[..1_048_576]),
+    ] {
+        let program = program(call);
+        for &native in engines() {
+            // The count of the lines is input-sized work for the interpreter.
+            let arguments: &[&str] = if native {
+                &[]
+            } else {
+                &["--max-steps", "100000000"]
+            };
+            let (code, stdout, stderr) = program.run(native, arguments, input);
+            assert_eq!(
+                (code, stdout.as_str()),
+                (1, ""),
+                "native={native}: {stderr}"
+            );
+            assert!(
+                stderr.contains("1048576 texts"),
+                "native={native} {call}: {stderr}"
+            );
+            if !native {
+                assert!(stderr.contains("source.spx:9:"), "{call}: {stderr}");
+            }
+        }
+    }
+}
+
 const STDIN: &str = "module repro.stdin;\n\npermit { process.args.read, process.stdin.read, process.stdout.write }\n\n@id(\"repro.main\")\nfn main() -> i64\n    uses { process.args.read, process.stdin.read, process.stdout.write }\n{\n    let input = stdin_read();\n    println(string_from_usize(byte_len(bytes_as_slice(input))));\n    i64_from_usize(args_len())\n}\n";
 
 #[test]

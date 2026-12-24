@@ -1,3 +1,13 @@
+## Lines and fields past the list limit name the limit (#3036, 2026-12-24)
+
+- A `string_lines` or `string_split` result with more than 1,048,576 texts
+  ends with `semaprax.vec.v1` code 3 at the call. The sentence of that status
+  names the limits since the list limit was raised (`vector allocation
+  failure: no memory, or a capacity over the limit of 16777216 scalars,
+  1048576 texts or 8192 byte strings or rows`), on the interpreter and in
+  native C11, so nothing was added to the message. One test now runs both
+  functions past the limit on both engines and pins the words and the place.
+
 ## A single file reads and writes 16 MiB (#3036, 2026-12-24)
 
 - `semaprax run <file>` and a natively built single file have their own

@@ -72,7 +72,7 @@ use expected_projection::{
 #[cfg(test)]
 use expected_projection::{dependency_depths, synthetic_builder_bytes};
 use operation_sidecar::build_operation_sidecar;
-pub(crate) use operation_sidecar::project_operation_sidecar;
+pub(crate) use operation_sidecar::{is_language_operation, project_operation_sidecar};
 use project_render::render_project_graph_json;
 #[cfg(test)]
 use retained_validation::validate_effect_and_capability_edges;

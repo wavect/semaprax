@@ -487,9 +487,13 @@ One pass that looks at every character costs this much:
 | `string_trim`, `string_find`, `string_contains`, `string_len_chars`, `string_ends_with` | the same for every length |
 
 So the default suffices for five passes over any input of up to 245,000 bytes in
-all, and for one `string_to_upper` of a file of the largest size, 1 MiB. A test with
-[declared inputs](PROJECT-TEST-CASES-V1.md) and a run under `--policy` have the
-fixed budget: 1,000,000 unless `--max-steps` names another.
+all, and for one `string_to_upper` of a file of the largest size, 1 MiB.
+
+A test with [declared inputs](PROJECT-TEST-CASES-V1.md#declared-inputs) has the
+same budget for the answers it declares, so input that `run` handles does not
+exhaust the steps of `semaprax test`. A run under `--policy` has a
+[fixed budget](HOSTED-COMMAND-BUDGETS-V1.md): 1,000,000 unless `--max-steps`
+names another.
 
 ### Read the clock
 

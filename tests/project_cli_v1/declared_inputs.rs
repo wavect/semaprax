@@ -188,7 +188,9 @@ fn run_declared(c: &str) -> semaprax::declared_inputs::TestRun {
 /// A runner fixes the time; without one, a test that reads it is refused.
 #[test]
 fn declared_inputs_take_a_fixed_time_from_the_runner_on_both_engines() {
-    use semaprax::declared_inputs::{emit_native, interpret, tests, tests_at, TestOutcome};
+    use semaprax::declared_inputs::{
+        emit_native, interpret, tests, tests_at, CommandSteps, TestOutcome,
+    };
     const TIME: i64 = 1_700_000_000_123;
     let source = r#"module app.main;
 
@@ -235,10 +237,11 @@ fn test_timeless() -> i64
     for (time, result) in [(TIME, 0), (TIME + 1, 1)] {
         let selected = tests_at(&program, false, time).unwrap();
         assert_eq!(selected.len(), 2);
-        let interpreted = interpret(&resolved, &selected[0], 10_000).unwrap();
+        let interpreted =
+            interpret(&resolved, &selected[0], CommandSteps::Exactly(10_000)).unwrap();
         assert_eq!(interpreted.outcome, TestOutcome::Returned(result));
         assert_eq!(interpreted.stdout, format!("{time}\n").as_bytes());
-        let timeless = interpret(&resolved, &selected[1], 10_000).unwrap();
+        let timeless = interpret(&resolved, &selected[1], CommandSteps::Exactly(10_000)).unwrap();
         assert_eq!(selected[1].failure(&timeless), None);
 
         for (test, expected) in selected.iter().zip([&interpreted, &timeless]) {

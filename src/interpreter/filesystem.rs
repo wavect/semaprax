@@ -12,7 +12,7 @@ pub(super) struct FileState<'a> {
     provider: &'a mut dyn FileProvider,
     operations: u64,
     reserved: u64,
-    /// Whether the text of a file adds to the step budget (`CommandSteps`).
+    /// Whether a file that is read adds to the step budget (`CommandSteps`).
     pub(super) grows_steps: bool,
 }
 impl<'a> FileState<'a> {
@@ -142,6 +142,10 @@ impl Evaluator<'_> {
                 }
                 self.next_byte_allocation = next;
                 self.allocated_byte_payload += bytes.len() as u64;
+                if state.grows_steps {
+                    self.budget =
+                        super::source_command::steps_after_input(self.budget, bytes.len());
+                }
                 Ok(Value::Bytes(OwnedBytesValue {
                     allocation: next,
                     bytes: Arc::<[u8]>::from(bytes).into(),

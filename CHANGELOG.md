@@ -6,6 +6,26 @@
   Project's own sources from the codec bundle; its step stopped at the first
   dependency source.
 
+
+## Steps for programs that read input (2026-12-24)
+
+- `string_to_upper(text)` on 40 KB of standard input exhausted the interpreter's
+  1,000,000 steps, while `--native` printed it (#3036). Without `--max-steps`, a
+  single file that reads arguments, standard input or files now has 200 steps more
+  for each byte it is given, and at most 50,000,000. `--max-steps N` is still exactly `N`.
+- `semaprax test` gives a test the same budget for its declared inputs, also with
+  `--boundary-answers` and `--against`. A run under `--policy` keeps its fixed one.
+- A program that prints or reads input is told how many steps it needs when they
+  run out, as one without effects was.
+- `string_trim_chars`, `string_trim_start` and `string_trim_end` look only at the
+  characters they remove, on every engine.
+
+## Replace and character classes again (2026-12-24)
+
+- A file that calls `string_replace`, `text.replace(a, b)` or a character class such
+  as `c.is_digit()` was refused with `SPX-S101` "duplicate function" since the change
+  "Provided functions never call a function of the file" of the same day.
+
 ## `stdin_text()` and `arg_i64(i)` for command-line programs (#3036, 2026-12-24)
 
 - `stdin_text()` is all of standard input as a `string`, and `arg_i64(i)` an
@@ -110,6 +130,7 @@
   as `c.is_digit()` was refused with `SPX-S101` "duplicate function" since the change
   "Provided functions never call a function of the file" of the same day.
 
+
 ## Queries and renames in a Project of several files (2026-12-24)
 
 - `query --calls` and `--called-by` on a Project left out every call inside one
@@ -135,6 +156,7 @@
 - A file that calls `string_replace`, `text.replace(a, b)` or a character class such
   as `c.is_digit()` was refused with `SPX-S101` "duplicate function" since the change
   "Provided functions never call a function of the file" of the same day.
+
 
 
 ## Constants, roots, rounding and divisors (2026-12-24)
@@ -224,6 +246,7 @@
 
 
 
+
 ## Hosted macOS CI capacity (2026-12-24)
 
 - Queue the 26 macOS release checks in seven groups per run. Release-tag CI
@@ -283,6 +306,7 @@
   and the older command profiles still abort.
 - The default Web package reports the same status, but releases nothing; discard
   the instance. The interpreter does not report it.
+
 
 
 
@@ -519,6 +543,7 @@
   lines, says which effects still need both, and states the rule for the
   value of `main`: printed as a last line with exit 0 only in a file whose
   one effect is `println`, the exit status otherwise (#3029).
+
 
 
 

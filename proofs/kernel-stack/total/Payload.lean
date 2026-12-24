@@ -17,6 +17,63 @@ private theorem arithmetic (P arity slots s) (op : ArithOp) :
     Typed (calls P) arity slots [.call (binarySlot op)] (126 :: 126 :: s) (126 :: s) :=
   .invoke (params := [126,126]) (by cases op <;> rfl)
 
+theorem Typed.cons {targets a slots op ops s t u} (first : Typed targets a slots [op] s t)
+    (rest : Typed targets a slots ops t u) : Typed targets a slots (op :: ops) s u :=
+  .join (l := [op]) first rest
+
+-- Each instruction has one rule. The three hypotheses type the scratch locals.
+local macro "typed_code" x:ident y:ident z:ident : tactic => `(tactic|
+  repeat' first
+    | exact .empty
+    | refine .cons (.get (by omega) $x) ?_
+    | refine .cons (.get (by omega) $y) ?_
+    | refine .cons (.get (by omega) $z) ?_
+    | refine .cons (.put (by omega) $x) ?_
+    | refine .cons (.put (by omega) $y) ?_
+    | refine .cons (.put (by omega) $z) ?_
+    | refine .cons (.tee (by omega) $x) ?_
+    | refine .cons (.num _) ?_
+    | refine .cons (.flag false) ?_
+    | refine .cons (.code (args := [126, 126]) (t := 126) rfl) ?_
+    | refine .cons (.code (args := [126]) (t := 127) rfl) ?_
+    | refine .cons (.code (args := [126, 126]) (t := 127) rfl) ?_
+    | refine .cons (.code (args := [127, 127]) (t := 127) rfl) ?_
+    | refine .cons (.cmp .int .eq (by intro h; cases h)) ?_
+    | refine .cons (.cmp .int .ne (by intro h; cases h)) ?_
+    | refine .cons (.cmp .int .lt (by intro h; cases h)) ?_
+    | refine .cons (.invoke (params := [126, 126]) (t := 126) rfl) ?_
+    | refine .cons (.invoke (params := [126]) (t := 126) rfl) ?_
+    | refine .cons (.cond ?_ ?_) ?_)
+
+private theorem arithTyped {P a slots Γ s} (way : Way) (op : ArithOp)
+    (room : ∀ k, way = some k → Scratch slots Γ k) (above : Above a (arithCode way op)) :
+    Typed (calls P) a slots (arithCode way op) (126 :: 126 :: s) (126 :: s) := by
+  cases way with
+  | none => exact arithmetic P a slots s op
+  | some k =>
+    have x := (room k rfl k (by omega) (by omega)).1
+    have y := (room k rfl (k+1) (by omega) (by omega)).1
+    have z := (room k rfl (k+2) (by omega) (by omega)).1
+    have low : a < k := by
+      simp only [arithCode, binaryCode, List.cons_append, Above] at above
+      exact above.2.1
+    cases op <;> simp only [arithCode, binaryCode, blockCode, blockCode.divideTest, storeCode,
+      signCode, smallCode, nearZeroCode, hostIf, binarySlot, List.cons_append, List.nil_append] <;>
+      typed_code x y z
+
+private theorem negTyped {P a slots Γ s} (way : Way)
+    (room : ∀ k, way = some k → Scratch slots Γ k) (above : Above a (negCode way)) :
+    Typed (calls P) a slots (negCode way) (126 :: s) (126 :: s) := by
+  cases way with
+  | none => exact .invoke (params := [126]) (by rfl)
+  | some k =>
+    have x := (room k rfl k (by omega) (by omega)).1
+    have low : a < k := by
+      simp only [negCode, negateCode, negateTest, List.cons_append, Above] at above
+      exact above.1
+    simp only [negCode, negateCode, negateTest, List.cons_append, List.nil_append]
+    typed_code x x x
+
 private theorem push {a slots Γ i t} (ok : Access a slots Γ)
     (hi : a < i) (site : slots[i]? = some (tag t)) : Access a slots ((i,t)::Γ) := by
   rintro (_|j) k u h
@@ -40,20 +97,20 @@ theorem payloadTyped {P slots Γ e t ops} (h : Layout P slots Γ e t ops) (a : N
     intro access _ s
     obtain ⟨ne, site⟩ := access _ _ _ atIndex
     exact .get ne site
-  | bin op _ _ l r =>
+  | bin op way room _ _ l r =>
     intro access above s
     simp only [Above.append] at above
-    obtain ⟨one, two, _⟩ := above
-    exact .join (l access one s) (.join (r access two _) (arithmetic P a slots s op))
+    obtain ⟨one, two, code⟩ := above
+    exact .join (l access one s) (.join (r access two _) (arithTyped way op room code))
   | cmp op valid _ _ l r =>
     intro access above s
     simp only [Above.append] at above
     exact .join (l access above.1 s)
       (.join (r access above.2.1 _) (.cmp _ op valid))
-  | neg _ ih =>
+  | neg way room _ ih =>
     intro access above s
     exact .join (ih access (Above.append.mp above).1 s)
-      (.invoke (params := [126]) (by rfl))
+      (negTyped way room (Above.append.mp above).2)
   | flip _ ih =>
     intro access above s
     exact .join (ih access (Above.append.mp above).1 s) .flip

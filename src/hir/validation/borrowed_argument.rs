@@ -11,6 +11,55 @@ pub(super) fn hir_error_at_span(span: crate::ast::Span, message: impl Into<Strin
 }
 
 impl<'a> HirValidator<'a> {
+    /// The owner that a view operand reads directly: `string_as_str(owner)`
+    /// and the other views of one place, a slot of a text vector, or a field
+    /// of a row vector.
+    pub(super) fn view_operand_origin(operand: &ResolvedExpr) -> Option<&Place> {
+        if !matches!(operand.ty, ResolvedType::Str | ResolvedType::SliceU8) {
+            return None;
+        }
+        let source = match &operand.kind {
+            ResolvedExprKind::BorrowPlace { place, .. } => return Some(place),
+            ResolvedExprKind::Call { callee, args, .. }
+                if matches!(
+                    callee.as_str(),
+                    crate::vec_ops::string_slot::ID | crate::vec_ops::string_slot::BYTES_ID
+                ) =>
+            {
+                args.first()?
+            }
+            ResolvedExprKind::VecFieldRead { args, .. } => args.first()?,
+            _ => return None,
+        };
+        match &source.kind {
+            ResolvedExprKind::Place(place) => Some(place),
+            _ => None,
+        }
+    }
+
+    /// A view that is the left operand of a comparison is read after the
+    /// right operand has run, so the right operand may not have moved its
+    /// owner: `names[0] == others[take(names)]` compared freed bytes.
+    /// `binding` is the root of `place` in the scope after the right operand.
+    pub(super) fn require_compared_view_owner(
+        place: &Place,
+        binding: Option<&ValidationBinding>,
+        span: crate::ast::Span,
+    ) -> Result<(), Diagnostic> {
+        match binding {
+            Some(binding)
+                if Self::place_availability(binding, &place.projections)
+                    != Availability::Available =>
+            {
+                Err(hir_error_at_span(
+                    span,
+                    "SPX-T265: the right operand moves the owner of a view that is compared",
+                ))
+            }
+            _ => Ok(()),
+        }
+    }
+
     pub(super) fn validate_byte_view_place(
         &self,
         operation: crate::byte_ops::ByteOp,

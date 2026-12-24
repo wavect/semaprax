@@ -14,15 +14,15 @@ private theorem stableExpr {P slots Γ e ty ops m room}
   induction layout using Layout.rec
       (motive_2 := fun _ es _ code _ => Ready P m room (argsCallTargets es) → Stable m code room) with
   | num | flag | read => exact fun _ => stableBasic m room _ trivial
-  | bin op _ _ l r =>
+  | bin op way _ _ _ l r =>
     intro h
     obtain ⟨x, y⟩ := both h
-    exact (l x).append ((r y).append (stableBasic _ _ _ (by cases op <;> unfold Basic <;> decide)))
+    exact (l x).append ((r y).append (stableArith _ _ way op))
   | cmp _ _ _ _ l r =>
     intro h
     obtain ⟨x, y⟩ := both h
     exact (l x).append ((r y).append (stableBasic _ _ _ trivial))
-  | neg _ ih => exact fun h => (ih h).append (stableBasic _ _ _ (by unfold Basic; decide))
+  | neg way _ _ ih => exact fun h => (ih h).append (stableNeg _ _ way)
   | flip _ ih => exact fun h => (ih h).append (stableBasic _ _ _ trivial)
   | conj _ _ l r =>
     intro h

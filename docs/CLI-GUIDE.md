@@ -143,7 +143,9 @@ semaprax context examples/calculator-project calculator.add --direction both --d
 
 Choose `graph` for the whole checked graph or `context` for a bounded answer
 about one identity. Both return deterministic JSON without changing source.
-Project inputs authenticate cross-file context. Project `context` does not
+Project inputs authenticate cross-file context. Project `context` and `impact`
+also follow calls inside one file, with one edge for each caller and callee;
+such an edge has the same `caller_path` and `target_path`. Project `context` does not
 accept single-file `--filters`; its compact schema still records revision,
 traversal, and truncation.
 

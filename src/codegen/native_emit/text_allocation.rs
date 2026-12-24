@@ -110,7 +110,7 @@ impl<O: COutput> CEmitter<'_, O> {
             return Ok(None);
         }
         let leave = self.unplanned_leave(EXIT)?;
-        let shared = self.shares_unplanned_exit();
+        let shared = self.refusal_orders()?.shared().is_some();
         self.text_memory_used |= shared;
         Ok(Some(if shared {
             leave

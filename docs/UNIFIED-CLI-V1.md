@@ -45,7 +45,7 @@ commit, publish, pivot `ACTIVE`, approve a change, or grant reusable authority.
 The evidence is proof data, not permission. It is not a daemon, shared service,
 transport, editor session, behavioral-equivalence proof, runtime execution, or
 general transaction algebra; Universal Semantic Transaction v1's operation and
-comment-free canonical-source limits remain unchanged.
+canonical-source limits remain unchanged.
 
 ## `semaprax verify`
 

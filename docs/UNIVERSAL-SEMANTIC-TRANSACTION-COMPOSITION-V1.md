@@ -96,7 +96,7 @@ revision, and the exact expected destination workspace revision. It:
 The result embeds and binds the original and rebased transactions, Project
 Candidate reconciliation report, exact source review, structural diff, result
 Project/Candidate/workspace identities, and validation facts. The destination
-must remain inside the comment-free canonical RenameDisplayName v1 domain. A
+must remain inside the canonical RenameDisplayName v1 domain. A
 missing, ineligible, conflicting, already-satisfied, or stale destination fails
 closed rather than guessing a source merge.
 

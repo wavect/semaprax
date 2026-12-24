@@ -296,6 +296,9 @@ pub(super) fn check_expr(
                 allow_moves,
                 diagnostics,
             );
+            if !matches!(op, BinaryOp::And | BinaryOp::Or) {
+                super::loans::hold_compared_view(program, left, left_ty.as_ref(), variables, types);
+            }
             let right_ty = if matches!(op, BinaryOp::And | BinaryOp::Or) {
                 let names = variables.keys().cloned().collect::<Vec<_>>();
                 let mut right_variables = variables.clone();
@@ -325,6 +328,7 @@ pub(super) fn check_expr(
                     diagnostics,
                 )
             };
+            super::loans::release_compared_view(left, left_ty.as_ref(), variables);
             if let Some(value) = &left_ty {
                 reject_native_unit_value(program, left, value, diagnostics);
             }
@@ -1440,14 +1444,17 @@ pub(super) fn check_expr(
                             diagnostics,
                         );
                     } else if then_value.ty != else_value.ty {
-                        diagnostics.push(error(
-                            program,
-                            "SPX-T211",
-                            format!(
-                                "`if` branches return different types: {} and {}",
-                                then_value.ty, else_value.ty
+                        diagnostics.push(hints::with_optional_help(
+                            error(
+                                program,
+                                "SPX-T211",
+                                format!(
+                                    "`if` branches return different types: {} and {}",
+                                    then_value.ty, else_value.ty
+                                ),
+                                expr.span,
                             ),
-                            expr.span,
+                            hints::text_values::branch_help(&then_value.ty, &else_value.ty),
                         ));
                     }
                     if types.needs_drop(&then_value.ty) && then_value.mode != else_value.mode

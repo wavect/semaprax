@@ -58,7 +58,7 @@ theorem compareI (m : Image) (s : State) (op : CmpOp) (x y : Int) (hx : fits x) 
       rw [← signed hx, ← signed hy, h]
     · intro h
       rw [h]
-  cases op <;> simp [step, word, cmpByte, numeric, signed hx, signed hy, eq, evalCmp, ne_eq]
+  cases op <;> simp [step, scalar, word, cmpByte, numeric, signed hx, signed hy, eq, evalCmp, ne_eq]
 
 -- Factor both arities through the same event, range and exception proof.
 private def effect (s : State) (slot : Nat) (args : List Int) (r : Except Nat Int) :

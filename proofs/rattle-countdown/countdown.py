@@ -158,7 +158,8 @@ class Compiler:
     def __init__(self, path: str) -> None:
         self.path = executable(path, "compiler")
         self._scratch = tempfile.TemporaryDirectory(prefix="rattle-countdown-spx-")
-        self.workdir = self._scratch.name
+        # The compiler refuses a path through a symlink, such as /var on macOS.
+        self.workdir = str(pathlib.Path(self._scratch.name).resolve())
 
     def snapshot(self, data: bytes) -> pathlib.Path:
         path = pathlib.Path(self.workdir) / "checked.spx"

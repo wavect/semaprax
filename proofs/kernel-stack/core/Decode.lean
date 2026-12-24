@@ -95,14 +95,16 @@ private def plain (opcode : Nat) : Reader Op := fun raw => do
   | 65 | 66 =>
     let (n, rest) ← signedConst (opcode == 66) raw
     return (if opcode == 65 then .c32 n else .c64 n, rest)
-  | 32 | 33 | 16 =>
+  | 32 | 33 | 34 | 16 =>
     let (index, rest) ← u32 raw
     return (if opcode == 32 then .get index else if opcode == 33 then .setLocal index
+            else if opcode == 34 then .tee index
             else .call index, rest)
   | 35 | 36 =>
     let (0, rest) ← u32 raw | none
     return (if opcode == 35 then .globalGet else .globalSet, rest)
-  | 0 | 69 | 70 | 71 | 75 | 81 | 82 | 83 | 85 | 87 | 89 | 106 | 107 =>
+  | 0 | 69 | 70 | 71 | 75 | 81 | 82 | 83 | 85 | 87 | 89 | 106 | 107
+  | 80 | 88 | 113 | 114 | 124 | 125 | 126 | 127 | 129 | 131 | 132 | 133 | 136 =>
     return (.simple opcode, raw)
   | _ => none
 
@@ -131,6 +133,16 @@ private def popTypes : List Nat → List Nat → Option (List Nat)
   | t :: ts, x :: xs => if x == t then popTypes ts xs else none
   | _, [] => none
 
+-- Operand lanes, top first, and result lane of the instructions around inline
+-- arithmetic. The remaining instructions are typed in `stackTypes`.
+private def inlineSig (op : Nat) : Option (List Nat × Nat) :=
+  if op == 80 then some ([126], 127)
+  else if op == 88 then some ([126, 126], 127)
+  else if op == 113 || op == 114 then some ([127, 127], 127)
+  else if [124, 125, 126, 127, 129, 131, 132, 133, 136].contains op then
+    some ([126, 126], 126)
+  else none
+
 -- Stack top is first. Both arms are checked above a fresh empty frame,
 -- so neither may consume values from the surrounding operand stack.
 private def stackTypes (targets : List Sig) (arity : Nat) (slots : List Nat) :
@@ -151,6 +163,11 @@ private def stackTypes (targets : List Sig) (arity : Nat) (slots : List Nat) :
         guard (arity < i)
         let t ← slots[i]?
         popTypes [t] s
+      | .tee i => do
+        guard (arity < i)
+        let t ← slots[i]?
+        let tail ← popTypes [t] s
+        pure (t :: tail)
       | .call f => do
         let (params, some ret) ← targets[f]? | none
         let tail ← popTypes params.reverse s
@@ -158,7 +175,11 @@ private def stackTypes (targets : List Sig) (arity : Nat) (slots : List Nat) :
       | .simple 69 => do
         let tail ← popTypes [127] s
         pure (127 :: tail)
-      | .simple op => do
+      | .simple op => match inlineSig op with
+       | some (args, ret) => do
+        let tail ← popTypes args s
+        pure (ret :: tail)
+       | none => do
         guard ([70, 71, 81, 82, 83, 85, 87, 89].contains op)
         let t := if op < 80 then 127 else 126
         let tail ← popTypes [t, t] s
@@ -244,6 +265,13 @@ example : (instructions 8 11 [4, 126, 66, 0, 11, 11]).isNone = true := by decide
 example : (instructions 8 11 [4, 64, 0, 5, 11, 11]).isNone = true := by decide
 example : stackTypes [] 0 [] 4 [.c32 1, .branch (some 126) [.c64 0] [.c32 0]] [] =
     none := by decide
+example : instructions 8 11 [34, 3, 124, 129, 11] =
+    some ([.tee 3, .simple 124, .simple 129], []) := rfl
+example : plain 128 [] = none ∧ plain 130 [] = none := by decide
+example : stackTypes [] 0 [126, 126] 4 [.c64 1, .tee 1, .get 1, .simple 88] [] =
+    some [127] := by decide
+example : stackTypes [] 0 [126, 126] 4 [.c64 1, .tee 0] [] = none := by decide
+example : stackTypes [] 0 [] 4 [.c64 1, .c32 1, .simple 124] [] = none := by decide
 example : (decode [0, 97, 115, 109, 1, 0, 0, 0]).isNone = true := by decide
 
 end CoreBytes

@@ -20,7 +20,6 @@ private def ExtendsRun (x y : Runner) : Prop := ∀ ops s, Keeps (x ops s) (y op
 private theorem moreStep {x y : Runner} (h : ExtendsRun x y) (m : Image) (s : State)
     (op : Op) : Keeps (step m x s op) (step m y s op) := by
   cases op <;> try exact fixed _
-  case simple n => cases n <;> exact fixed _
   case call i =>
     simp only [step, invoke]
     split

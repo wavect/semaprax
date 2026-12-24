@@ -698,15 +698,16 @@ fn next_custody_front(
     let compiled = actual;
     let predecessor;
     let actual = if (owner, source) == PAIRS[0] && actual.len() as u64 != row["length"] {
-        // The live inventory gained the ProjectRows child. Retain it in the
-        // audit while recovering the complete prior inventory for this epoch.
-        assert_eq!(
-            digest(compiled),
-            "7d7254747ae4d95c055e23ac1b2a3ce8e0cc902335e7ef54904830ecf91cdcb0"
-        );
+        // Replay later inventory additions before undoing the ProjectRows edit.
+        let inventory = crate::source_reflows::declared_history_inputs::expected_value(
+            source,
+            "7d7254747ae4d95c055e23ac1b2a3ce8e0cc902335e7ef54904830ecf91cdcb0",
+            compiled,
+        )
+        .expect("complete ProjectRows inventory");
         let child = "                include_str!(\"../../src/workspace_graph/checked_retention/project_rows.rs\"),\n";
-        assert_eq!(compiled.matches(child).count(), 1);
-        predecessor = compiled.replacen(child, "", 1);
+        assert_eq!(inventory.matches(child).count(), 1);
+        predecessor = inventory.replacen(child, "", 1);
         predecessor.as_str()
     } else if (owner, source) == PAIRS[1] && digest(compiled) != row["sha256"] {
         let expected = row["sha256"].as_str().unwrap();

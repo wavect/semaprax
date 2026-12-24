@@ -17,15 +17,19 @@ mod agent_tests;
 mod agents;
 mod assertions;
 mod bit_operators;
+mod byte_array_literal;
 mod casts;
 mod closures;
 mod declaration_sugar;
 mod depth;
 mod entry;
+mod env_text;
 mod expression_statement;
 pub(crate) mod file_defaults;
 #[path = "parser/for_loop.rs"]
 mod for_loop;
+mod format_fields;
+mod function_paths;
 mod hints;
 #[path = "parser/inferred.rs"]
 mod inferred;
@@ -106,7 +110,7 @@ impl Parser {
         self.parse_with_tokens().map(|(program, _)| program)
     }
 
-    pub(crate) fn parse_with_tokens(mut self) -> Result<(Program, Vec<Token>), Diagnostic> {
+    pub(super) fn parse_once(mut self) -> Result<(Program, Vec<Token>), Diagnostic> {
         let (module, module_span) = self.module_header()?;
         let mut module_uses = Vec::new();
         while self.at_keyword("use") {
@@ -1028,11 +1032,9 @@ impl Parser {
                 Vec::new()
             };
             if self.take(&TokenKind::ColonColon) {
-                let ExprKind::Var(type_name) = expression.kind else {
-                    return Err(self.error_previous(
-                        "SPX-P204",
-                        "variant construction requires a named variant qualifier",
-                    ));
+                let type_name = match expression.kind {
+                    ExprKind::Var(name) => name,
+                    callee => return Err(self.path_refusal(&callee)),
                 };
                 let type_span = expression.span;
                 let (case_name, case_span) = self.ident("variant case name after `::`")?;
@@ -1156,10 +1158,9 @@ impl Parser {
             }
 
             if self.take(&TokenKind::LParen) {
-                let ExprKind::Var(mut name) = expression.kind else {
-                    return Err(
-                        self.error_previous("SPX-P202", "only named functions can be called")
-                    );
+                let mut name = match expression.kind {
+                    ExprKind::Var(name) => name,
+                    callee => return Err(self.callee_refusal(&callee)),
                 };
                 let mut args = Vec::new();
                 if !self.at(&TokenKind::RParen) {
@@ -1634,7 +1635,7 @@ impl Parser {
                 value,
                 span: arm_span,
             });
-            self.expect(&TokenKind::Comma, "`,` after match arm")?;
+            self.arm_comma(arms.last().map(|arm| &arm.value))?;
         }
         self.settle_none_arms(&mut arms);
         let mode = self.settle_match_mode(mode, &scrutinee, &mut arms);
@@ -1687,73 +1688,6 @@ impl Parser {
         }
         self.expect(&TokenKind::RBrace, "`}` after effect set")?;
         Ok(effects)
-    }
-
-    fn byte_array_literal(&mut self, start: Span) -> Result<Expr, Diagnostic> {
-        if self.at(&TokenKind::RBracket) {
-            let end = self.bump().span;
-            return Ok(Expr {
-                kind: ExprKind::ArrayU8(Vec::new()),
-                span: start.merge(end),
-            });
-        }
-        let first = self.bump().clone();
-        let TokenKind::Uint8(first_value) = first.kind else {
-            return Err(Diagnostic::error(
-                "SPX-T262",
-                "fixed byte-array literal elements must be exact `u8` literals",
-                first.span,
-            )
-            .at_path(&self.path)
-            .with_help(hints::ARRAY_LITERAL_HELP));
-        };
-        if self.take(&TokenKind::Semicolon) {
-            let count = self.fixed_array_count()?;
-            let end = self
-                .expect(
-                    &TokenKind::RBracket,
-                    "`]` after repeated byte-array literal",
-                )?
-                .span;
-            return Ok(Expr {
-                kind: ExprKind::RepeatArrayU8 {
-                    value: first_value,
-                    count,
-                },
-                span: start.merge(end),
-            });
-        }
-        let mut values = vec![first_value];
-        while self.take(&TokenKind::Comma) {
-            if self.at(&TokenKind::RBracket) {
-                break;
-            }
-            let token = self.bump().clone();
-            let TokenKind::Uint8(value) = token.kind else {
-                return Err(Diagnostic::error(
-                    "SPX-T262",
-                    "fixed byte-array literal elements must be exact `u8` literals",
-                    token.span,
-                )
-                .at_path(&self.path));
-            };
-            values.push(value);
-            if values.len() > 65_536 {
-                return Err(Diagnostic::error(
-                    "SPX-T261",
-                    "fixed byte-array literal length exceeds 65536 bytes",
-                    start.merge(token.span),
-                )
-                .at_path(&self.path));
-            }
-        }
-        let end = self
-            .expect(&TokenKind::RBracket, "`]` after byte-array literal")?
-            .span;
-        Ok(Expr {
-            kind: ExprKind::ArrayU8(values),
-            span: start.merge(end),
-        })
     }
 
     fn binary_op(&self) -> Option<BinaryOp> {

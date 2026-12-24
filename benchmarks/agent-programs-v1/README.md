@@ -112,6 +112,51 @@ programs take more than three times as long as native code:
 `recursion` and `path_count` stay below three times. `sum64` and the Kōdo
 programs finish within the noise of Node start, so they show no ratio.
 
+#### Texts in module memory
+
+A module with text now holds its texts itself and calls the host only when a
+limit or its 16 MiB of room is reached. These figures come from built packages
+with the new module functions and host text put in by hand; no compiler had been
+built from the change yet. Both packages ran in turn in one Node process, without
+its start, at a load average between 32 and 34. Each figure is the least CPU time
+of four runs, so do not compare it with the table above. Every pair returned the
+same value.
+
+| Program | Before, CPU ms | Now, CPU ms | Host calls before | Now |
+| --- | ---: | ---: | ---: | ---: |
+| `string_building` | 6,192 | 122 | 16,016,000 | 0 |
+| `text_append` | 939 | 18 | 2,400,002 | 0 |
+| `line_parse` | 898 | 20 | 2,211,370 | 0 |
+| `word_counters` | 3,396 | 692 | 4,505,003 | 505,003 |
+| `map_counting` | 2,888 | 1,163 | 6,000,053 | 2,000,053 |
+| `map100000` | 315 | 172 | not counted | not counted |
+| `text_index` | 73 | 62 | 52 | 0 |
+| `byte_scan` | 1,717 | 1,754 | 14,020 | 0 |
+
+The other programs use no text, so their packages did not change. What remained in
+`word_counters`, `map_counting` and `map100000` was one host call for each map
+operation. With maps in module memory too, they make none (same method, least of
+three runs, load average above 40):
+
+| Program | Before both changes, CPU ms | Now, CPU ms |
+| --- | ---: | ---: |
+| `map_counting` | 2,867 | 133 |
+| `word_counters` | 3,193 | 108 |
+| `map100000` | 300 | 21 |
+
+The memory of a module with text or maps starts at 320 KiB, or 576 KiB if it also
+reads elements, and grows on demand up to 17 MiB. For a program that joins and prints
+"hello world" (medians of 300 starts, compile and run included, load above 40):
+
+| Hello-world package | Memory | Module | Start and run |
+| --- | ---: | ---: | ---: |
+| Texts with the host | 256 KiB | 1,982 bytes | 0.36 ms |
+| Texts in 17 MiB of fixed memory | 16,960 KiB | 3,322 bytes | 0.41 ms |
+| Texts in growing memory | 320 KiB | 3,402 bytes | 0.41 ms |
+
+`text_append` grows to 133 pages and `line_parse` to 69, which took up to 5 ms of
+the run in one comparison. `string_building` never grows.
+
 ## Recorded competitor times
 
 No competitor toolchain is installed on this machine. These are the times

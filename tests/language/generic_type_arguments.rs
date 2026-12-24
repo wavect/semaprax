@@ -323,3 +323,108 @@ fn a_let_type_may_touch_its_equals_sign() {
         assert!(error.code.starts_with("SPX-P"), "{wrong}: {error:?}");
     }
 }
+
+/// An operator on `T` is refused in the body with the scalar types that lack
+/// it and the form to write; `==` on `T` stays admitted.
+#[test]
+fn generic_type_arguments_operator_help() {
+    let source = |body: &str| {
+        format!(
+            "module test.operators;\n@id(\"of\") fn of<T>(a: T, b: T) -> T {{ {body} }}\n\
+             @id(\"main\") fn main() -> i64 {{ of<i64>(3, 9) }}\n"
+        )
+    };
+    semaprax::check(&source("if a == b { a } else { b }"), "ok.spx").unwrap();
+    for (body, operator, lacking, example) in [
+        (
+            "if a > b { a } else { b }",
+            ">",
+            "`bool` has",
+            "fn larger(a: i64, b: i64) -> i64 { if a > b { a } else { b } }",
+        ),
+        (
+            "a + b",
+            "+",
+            "`bool` and `char` have",
+            "fn combine(a: i64, b: i64) -> i64 { a + b }",
+        ),
+        (
+            "a % b",
+            "%",
+            "`bool`, `char`, `f32` and `f64` have",
+            "fn combine(a: i64, b: i64) -> i64 { a % b }",
+        ),
+    ] {
+        let refused = semaprax::check(&source(body), "refused.spx").unwrap_err();
+        assert_eq!(refused.len(), 1, "{refused:?}");
+        assert_eq!(refused[0].code, "SPX-T208", "{refused:?}");
+        assert_eq!(
+            refused[0].help.as_deref(),
+            Some(
+                format!(
+                    "`a` has the generic type `T`, and this body is checked for every scalar \
+                     type, of which {lacking} no `{operator}`: `==` and `!=` work on `T`; for \
+                     `{operator}` write the function once per type, as in `{example}`"
+                )
+                .as_str()
+            )
+        );
+    }
+    // The same refusal outside a generic body keeps its row without this help.
+    let plain =
+        "module test.plain;\n@id(\"main\") fn main() -> i64 { if true < false { 1 } else { 0 } }\n";
+    let refused = semaprax::check(plain, "plain.spx").unwrap_err();
+    assert_eq!(refused[0].code, "SPX-T208", "{refused:?}");
+    assert_eq!(refused[0].help, None);
+}
+
+/// A vector of `T` that is not passed by ownership is one row with the form to
+/// write; the owned form verifies.
+#[test]
+fn generic_type_arguments_vector_help() {
+    let source = |items: &str| {
+        format!(
+            "module test.vectors;\n@id(\"first\") fn first_or<T>(items: {items}, fallback: T) -> T\n\
+             {{ if vec_len<T>(items) == 0usize {{ fallback }} else {{ items[0] }} }}\n\
+             @id(\"main\") fn main() -> i64 {{ let full: Vec<i64> = [4, 5]; first_or<i64>(full, 7) }}\n"
+        )
+    };
+    semaprax::check(&source("own Vec<T>"), "ok.spx").unwrap();
+    for items in ["Vec<T>", "borrow Vec<T>"] {
+        let refused = semaprax::check(&source(items), "refused.spx").unwrap_err();
+        assert_eq!(refused.len(), 1, "{refused:?}");
+        assert_eq!(refused[0].code, "SPX-T224", "{refused:?}");
+        assert_eq!(
+            refused[0].help.as_deref(),
+            Some(
+                "a vector of `T` is passed by ownership and holds Copy scalars: write `items: \
+                 own Vec<T>`; to read the vector of the caller in place, write the function for \
+                 one element type, as in `items: borrow Vec<i64>`"
+            )
+        );
+    }
+}
+
+/// The result of `pick<f64>(…)` is the `f64` the call spells, so
+/// `string_from_f64` takes it directly and through an inferred `let`.
+#[test]
+fn generic_type_arguments_spelled_result() {
+    let source = |main: &str| {
+        format!(
+            "module test.spelled;\n\
+             @id(\"pick\") fn pick<T>(a: T, b: T, first: bool) -> T {{ if first {{ a }} else {{ b }} }}\n\
+             @id(\"two\") fn two<T, U>(a: T, b: U) -> U {{ b }}\n\
+             @id(\"main\") fn main() -> i64 {{ {main} }}\n"
+        )
+    };
+    for main in [
+        "let text: string = string_from_f64(pick<f64>(2.5, 1.5, true)); string_len(text)",
+        "let b = pick<f64>(2.5, 1.5, true); let text: string = string_from_f64(b); string_len(text)",
+        "let b = two<i64, f64>(1, 1.5); let text: string = string_from_f64(b); string_len(text)",
+        // Without type arguments the first argument of type `T` spells it.
+        "let b = pick(2.5, 1.5, true); let text: string = string_from_f64(b); string_len(text)",
+        "let text: string = string_from_f64(two(1, 1.5)); string_len(text)",
+    ] {
+        semaprax::check(&source(main), "ok.spx").unwrap();
+    }
+}

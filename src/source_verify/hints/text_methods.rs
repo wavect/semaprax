@@ -32,8 +32,8 @@ fn ambiguous(owned: bool, method: &str) -> Option<&'static str> {
              other Unicode spaces"
         }
         ("ends_with" | "endsWith" | "endswith" | "has_suffix", _) => {
-            "import `ends_with(value, suffix)`, which tests two `str` views, from \
-             `std.text.ops`; see `semaprax help library std.text.ops.ends_with`"
+            "write `string_ends_with(s, suffix)`; `s.ends_with(suffix)` is the same call on a \
+             text the source spells"
         }
         _ => return None,
     })
@@ -51,7 +51,7 @@ pub(super) fn help(owned: bool, method: &str) -> String {
     let replacement = if owned {
         match method {
             "byte_len" => "string_len(s)",
-            "chars" | "char_count" | "len_chars" | "count" => "string_len_chars(s)",
+            "char_count" | "len_chars" | "count" => "string_len_chars(s)",
             "is_empty" | "empty" => "string_is_empty(s)",
             "contains" | "includes" => "string_contains(s, needle)",
             "starts_with" | "startsWith" | "startswith" | "has_prefix" => {
@@ -99,8 +99,10 @@ pub(super) fn vector_help(element: &str, method: &str) -> String {
         }
         "is_empty" | "empty" => format!("write `vec_len<{element}>(v) == 0usize`"),
         "push" | "append" | "add" | "push_back" => format!(
-            "write the statement `v = vec_push<{element}>(v, x);` on a `let mut` name; it returns \
-             the vector and fails when the capacity is used up"
+            "`push` needs a vector that a `let mut` name holds with its type spelled: `let mut \
+             items: Vec<{element}> = [];` then `items.push(x);`, which makes room as it goes; a \
+             vector field of a record is built in such a name first and the record is \
+             constructed from it, as in `Name {{ items: items }}`"
         ),
         "get" | "at" | "nth" => format!(
             "write `v[i]` or `vec_get<{element}>(v, i)` for a Copy element; an index outside the \
@@ -131,7 +133,8 @@ pub(super) fn spelling_help(name: &str) -> Option<&'static str> {
         }
         "string_from_f64" => {
             "`string_from_f64(x)` prints six decimals of an `f64` whose type this file spells: \
-             `let x: f64 = …;` then `string_from_f64(x)`; an integer is `string_from_i64(n)`"
+             `let x: f64 = …;` then `string_from_f64(x)`; two decimals are \
+             `string_format(\"{:.2}\", x)`; an integer is `string_from_i64(n)`"
         }
         _ => return None,
     })

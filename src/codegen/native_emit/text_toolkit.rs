@@ -89,6 +89,7 @@ impl<O: COutput> CEmitter<'_, O> {
             StringOp::Trim => {
                 let text = span(self, 0);
                 self.line(&format!("{temporary} = spx_string_trim_v1({text});"));
+                self.emit_text_allocation_check(temporary)?;
                 return Ok(());
             }
             StringOp::ToI64 => return self.emit_text_to_i64(&span(self, 0), temporary),
@@ -125,6 +126,20 @@ impl<O: COutput> CEmitter<'_, O> {
             some.tag, none.tag
         ));
         Ok(())
+    }
+}
+
+const SLICED: &str = "(uint64_t)(end - start));\n    return SPX_STATUS_SUCCESS;";
+
+/// The helpers, with a slice that reports missing memory where its profile does.
+pub(super) fn emit_runtime(
+    output: &mut impl COutput,
+    strings: super::output_profile::StringRuntimeSelection,
+) {
+    if strings.allocation_status {
+        output.push_str(&RUNTIME_C.replacen(SLICED, "(uint64_t)(end - start));\n    return *result_out == NULL ? spx_string_memory_failure_v1(spx_ctx) : SPX_STATUS_SUCCESS;", 1));
+    } else {
+        output.push_str(RUNTIME_C);
     }
 }
 

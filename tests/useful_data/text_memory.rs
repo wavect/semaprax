@@ -1,0 +1,143 @@
+//! A `string` for which the host has no memory ends the call with a status.
+//! Every allocation of a run fails once, and each such run frees all it holds.
+
+use crate::backend::Binary;
+use crate::backend_tools::command_available;
+use crate::long_writes::COUNTER;
+use crate::runtime_limits::resolve;
+use semaprax::codegen;
+
+const STATUS: &str = "semaprax.allocation.v1/1";
+
+/// Every constructor, with owners in a loop, a branch, a record, a callee and
+/// an argument that waits for the next one.
+const SOURCE: &str = r#"module app.main;
+
+@id("app.pair")
+record Pair {
+    @id("app.pair.left") left: string,
+    @id("app.pair.right") right: string,
+}
+
+@id("app.join")
+fn join(left: string, right: string) -> string
+{
+    let mark = "-";
+    left + mark + right
+}
+
+@id("app.pick")
+fn pick(n: i64) -> string
+{
+    let kept = "kept";
+    if n > 1 {
+        let inner = string_from_i64(n);
+        string_concat(inner, kept)
+    } else {
+        kept
+    }
+}
+
+@id("main")
+fn main() -> i64
+{
+    let mut text = "  start";
+    for i in 0..3 {
+EXIT        let part = string_from_i64(i);
+        text += part;
+        0
+    }
+    let copy = text;
+    let trimmed = string_trim(copy);
+    let head = string_slice(trimmed, 0, 3);
+    let view = string_as_str(trimmed);
+    let same = string_from_str(view);
+    let pair = Pair { left: join(pick(1), pick(2)), right: string_from_char('x') };
+    let size = string_from_usize(7usize);
+    let all = join(head + same, size);
+    string_len(all) + string_len(pair.left) + string_len(pair.right)
+}
+"#;
+
+/// `COUNTER` with a `malloc` that fails the allocation number `SPX_TEST_FAIL`.
+fn failing_counter() -> String {
+    let start = "atexit(spx_test_report);";
+    let allocate = "void *found = malloc(size);";
+    assert!(COUNTER.contains(start) && COUNTER.contains(allocate));
+    let counter = COUNTER
+        .replace(
+            start,
+            "atexit(spx_test_report); const char *at = getenv(\"SPX_TEST_FAIL\"); if (at) spx_test_left = atol(at);",
+        )
+        .replace(
+            allocate,
+            "if (spx_test_left && --spx_test_left == 0) return NULL; void *found = malloc(size);",
+        );
+    counter.replace(
+        "static long spx_test_live;",
+        "static long spx_test_live, spx_test_left;",
+    )
+}
+
+#[test]
+fn a_string_without_memory_ends_with_a_status_and_frees_every_owner() {
+    if !command_available("clang") {
+        return;
+    }
+    // An early `continue` selects the exact cleanup routes.
+    let skip = "        if i == 1 { continue; } else { }\n";
+    every_failed_allocation_is_reported("text_memory", &SOURCE.replace("EXIT", ""));
+    every_failed_allocation_is_reported("text_memory_exact", &SOURCE.replace("EXIT", skip));
+}
+
+/// The vectors of this plan contradict each other, so its points share no exit.
+#[test]
+fn a_function_without_a_common_release_order_frees_every_owner_too() {
+    if !command_available("clang") {
+        return;
+    }
+    let c = every_failed_allocation_is_reported("text_memory_opposing", OPPOSING);
+    assert!(c.contains("== NULL) { spx_status = spx_string_memory_failure_v1(spx_ctx); {"));
+}
+
+const OPPOSING: &str =
+    include_str!("../../src/cleanup_plan/unplanned_release/opposing_variants.spx");
+
+fn every_failed_allocation_is_reported(label: &str, source: &str) -> String {
+    let c = codegen::emit_hir_c(&resolve(source)).unwrap();
+    assert!(!c.contains("NULL) spx_runtime_invariant_failure(\"string allocation failed\")"));
+    let binary = Binary::program(label, &format!("{}{c}", failing_counter()), Some("-O0"));
+    let mut failed = 0;
+    for at in 1..200 {
+        let out = binary
+            .command()
+            .env("SPX_TEST_FAIL", at.to_string())
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(stderr.ends_with("live 0\n"), "{label} {at}: {out:?}");
+        if out.status.code() == Some(0) {
+            break;
+        }
+        assert_eq!(out.status.code(), Some(73), "{label} {at}: {stderr}");
+        assert!(stderr.contains(STATUS), "{label} {at}: {stderr}");
+        assert!(out.stdout.is_empty(), "{label} {at}: {out:?}");
+        failed = at;
+    }
+    assert!((8..199).contains(&failed), "{label}: {failed}");
+    c
+}
+
+/// All points of a function share one exit, so a long function stays small.
+#[test]
+fn string_constructors_share_the_exit_for_missing_memory() {
+    let lets = (0..300)
+        .map(|at| format!("    let t{at} = \"{at}\";\n"))
+        .collect::<String>();
+    let source = format!(
+        "module app.main;\n\n@id(\"main\")\nfn main() -> i64\n{{\n{lets}    string_len(t0)\n}}\n"
+    );
+    let c = codegen::emit_hir_c(&resolve(&source)).unwrap();
+    assert_eq!(c.matches("spx_text_memory: ;").count(), 1);
+    assert_eq!(c.matches("goto spx_text_memory;").count(), 300);
+}

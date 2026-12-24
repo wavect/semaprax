@@ -71,6 +71,7 @@ mod string_ordering;
 mod string_reads;
 mod string_views;
 mod symbols;
+mod text_allocation;
 mod text_toolkit;
 #[cfg(test)]
 use compiler::write_and_compile_c_with_runner;
@@ -324,25 +325,30 @@ fn emit_native_prelude_inner(
             output.push_str(super::selected_final_utf8::STRING_RUNTIME);
         } else {
             if strings.resource_strings {
-                output.push_str(resource_strings::LENGTH_DELIMITED_RUNTIME_C);
+                output.push_str(&text_allocation::constructors(
+                    strings,
+                    resource_strings::LENGTH_DELIMITED_RUNTIME_C,
+                ));
             } else if strings.length_delimited {
                 string_append::emit_owner_runtime(output, program, strings);
             } else {
                 output.push_str(NATIVE_STRING_RUNTIME_C);
             }
+            text_allocation::emit_runtime(output, strings);
         }
     }
     string_ordering::emit_runtime(output, program, strings);
     if program_uses_string_ops(program, strings.include_instances) {
         // String operation helpers stay out of programs that cannot reach
         // them, so existing projections keep their exact committed bytes.
-        output.push_str(if strings.resource_strings {
+        let operations = if strings.resource_strings {
             resource_strings::LENGTH_DELIMITED_OPS_RUNTIME_C
         } else if strings.length_delimited {
             NATIVE_LENGTH_DELIMITED_STRING_OPS_RUNTIME_C
         } else {
             NATIVE_STRING_OPS_RUNTIME_C
-        });
+        };
+        output.push_str(&text_allocation::constructors(strings, operations));
     }
     if program_uses_string_ops_v2(program, strings.include_instances) {
         // Breadth-v2 string operation helpers gate as their own group so
@@ -361,7 +367,7 @@ fn emit_native_prelude_inner(
     if strings.length_delimited
         && text_toolkit::program_uses_text_toolkit(program, strings.include_instances)
     {
-        output.push_str(text_toolkit::RUNTIME_C);
+        text_toolkit::emit_runtime(output, strings);
     }
     if string_reads::program_reads_views(program, strings.include_instances) {
         output.push_str(string_reads::RUNTIME_C);
@@ -529,7 +535,14 @@ fn program_uses_strings(program: &ResolvedProgram, include_instances: bool) -> b
             ResolvedTypeDeclarationKind::Record { fields }
                 if fields.iter().any(|field| string_collections::owns_text(&field.ty))
         )
-    }) || string_runtime_functions(program, include_instances).any(function_uses_strings)
+    }) || string_runtime_functions(program, include_instances).any(|function| {
+        // An outcome names its text in no declaration of the program.
+        function
+            .params
+            .iter()
+            .any(|param| crate::hir::variant_owns_string(program, &param.ty))
+            || function_uses_strings(function)
+    })
 }
 
 fn string_runtime_functions(
@@ -2044,6 +2057,7 @@ fn emit_function_with_limits(
     if body.ty != ResolvedType::Never || has_try {
         emitter.emit_postconditions()?;
     }
+    emitter.emit_unplanned_exits()?;
     let string_cells = emitter.owned_strings.take();
     drop(emitter);
     if let owned_strings::FunctionOutput::Staged(body) = function_body {
@@ -2395,6 +2409,12 @@ struct CEmitter<'a, O: COutput> {
     string_owner_moves: BTreeSet<hir::ExpressionId>,
     string_appends: BTreeSet<hir::ExpressionId>,
     string_condition_reads: BTreeSet<hir::ExpressionId>,
+    /// The body has a jump to the exit for a string without memory.
+    text_memory_used: bool,
+    /// The body has a jump to the exit for a refusal that the plan does not name.
+    unplanned_exit_used: bool,
+    /// Whether the plan admits one release order for that exit, once asked.
+    shared_unplanned_exit: Option<bool>,
     next_local: usize,
     indent: usize,
 }

@@ -9,7 +9,12 @@
 //! that does end with a value keeps an integer literal or a lexical exit and
 //! otherwise discards the value as the expression statement `{ value; 0 }`, so
 //! arms never disagree on the discarded type. The `;` after the closing `}` is
-//! optional. Canonical text is the explicit value `match` followed by `;`,
+//! optional. A `match` whose arms all end with a value is discarded as with
+//! that `;` when another item of the block follows its `}`, as in
+//! `match parsed { Some(n) => show(n), None => show(0), }` and then `total`:
+//! its arms are untouched. A block arm may leave out its `,`, the
+//! way `Some(n) => { total += n; }` is written elsewhere; the canonical text
+//! has it. Canonical text is the explicit value `match` followed by `;`,
 //! which parses back to the same normalized program: resolution, exhaustiveness,
 //! both verifiers, cleanup plans, the semantic graph, the interpreter, and
 //! native and Wasm code see exactly the `match` they already admit.
@@ -48,6 +53,8 @@ pub(super) struct StatementMatch {
     unit_end: Option<usize>,
     /// The assignment being parsed is a match arm and ends at its `,`.
     arm_assignment: bool,
+    /// The token after a `match` in which every arm has a value.
+    value_end: Option<usize>,
 }
 
 /// The arms of one `match` that begins a block item.
@@ -65,6 +72,7 @@ impl Parser {
     pub(super) fn mark_statement_match(&mut self) {
         self.statement_match.at = self.at_keyword("match").then_some(self.cursor);
         self.statement_match.unit_end = None;
+        self.statement_match.value_end = None;
     }
 
     /// `match` as an expression atom; its keyword was just consumed.
@@ -83,11 +91,13 @@ impl Parser {
     pub(super) fn open_statement_match(&mut self) {
         self.statement_match.at = None;
         self.statement_match.unit_end = None;
+        self.statement_match.value_end = None;
     }
 
     /// After the closing `}` of a `match` item.
     pub(super) fn close_statement_match(&mut self, arms: &Arms) {
         self.statement_match.unit_end = arms.statement.then_some(self.cursor);
+        self.statement_match.value_end = (!arms.statement).then_some(self.cursor);
     }
 
     /// The `match` item just parsed as the statement it is, when it has an arm
@@ -98,7 +108,20 @@ impl Parser {
         optional_tail: bool,
     ) -> Result<Result<Statement, Expr>, Diagnostic> {
         self.statement_match.at = None;
+        let value_end = self.statement_match.value_end.take();
         let Some(end) = self.statement_match.unit_end.take() else {
+            // Every arm has a value and the next block item begins directly
+            // after the `}`: the value is discarded, as with the `;` that
+            // canonical text prints. Before, this was `SPX-P106`.
+            if value_end == Some(self.cursor) && self.at_next_item() {
+                let start = value.span;
+                return Ok(Ok(self.discard(
+                    start,
+                    value,
+                    None,
+                    LetSyntax::ExpressionStatement,
+                )));
+            }
             return Ok(Err(value));
         };
         if end != self.cursor {
@@ -125,6 +148,35 @@ impl Parser {
             None,
             LetSyntax::ExpressionStatement,
         )))
+    }
+
+    fn at_next_item(&self) -> bool {
+        self.begins_item(self.cursor)
+    }
+
+    /// Whether the token at `index` cannot continue the expression before it
+    /// and so begins a block item or a pattern: a name or keyword other than
+    /// `as` and `with`, or a literal.
+    fn begins_item(&self, index: usize) -> bool {
+        match self.kind_at(index) {
+            Some(TokenKind::Ident(word)) => word != "as" && word != "with",
+            Some(
+                TokenKind::Int(_)
+                | TokenKind::Int32(_)
+                | TokenKind::Float(_)
+                | TokenKind::Char(_)
+                | TokenKind::Uint8(_)
+                | TokenKind::Usize(_)
+                | TokenKind::String(_),
+            ) => true,
+            _ => false,
+        }
+    }
+
+    /// Whether a block arm may end before the token at `index` without its
+    /// `,`: the next arm begins there or the `match` closes.
+    fn ends_block_arm(&self, index: usize) -> bool {
+        self.kind_at(index) == Some(&TokenKind::RBrace) || self.begins_item(index)
     }
 
     /// The `;` that ends an assignment, or nothing before the `,` of an arm.
@@ -232,6 +284,17 @@ impl Parser {
         Ok(block(vec![statement], zero(span), span))
     }
 
+    /// The `,` that ends a match arm. An arm that is a block may leave it out.
+    pub(super) fn arm_comma(&mut self, value: Option<&Expr>) -> Result<(), Diagnostic> {
+        let block = value.is_some_and(|value| matches!(value.kind, ExprKind::Block { .. }))
+            && self.kind_at(self.cursor.saturating_sub(1)) == Some(&TokenKind::RBrace);
+        if block && !self.at(&TokenKind::Comma) && self.ends_block_arm(self.cursor) {
+            return Ok(());
+        }
+        self.expect(&TokenKind::Comma, "`,` after match arm")?;
+        Ok(())
+    }
+
     fn at_unit_literal(&self, index: usize) -> bool {
         let kind = |offset: usize| self.tokens.get(index + offset).map(|token| &token.kind);
         kind(0) == Some(&TokenKind::LParen)
@@ -330,12 +393,13 @@ impl Parser {
         None
     }
 
-    /// Whether the `{` at `open` begins a block arm, one its `,` follows, that
-    /// ends without a value.
+    /// Whether the `{` at `open` begins a block arm, one that its `,` or the
+    /// next arm follows, that ends without a value.
     fn valueless_block_arm(&mut self, open: usize) -> bool {
         self.kind_at(open) == Some(&TokenKind::LBrace)
             && self.closing_bracket(open).is_some_and(|close| {
-                self.kind_at(close + 1) == Some(&TokenKind::Comma) && self.valueless_block(open)
+                (self.kind_at(close + 1) == Some(&TokenKind::Comma) || self.ends_block_arm(close + 1))
+                    && self.valueless_block(open)
             })
     }
 

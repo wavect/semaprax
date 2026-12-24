@@ -358,6 +358,10 @@
         {
           "fix": "println(string_from_i64(4)); give other values a type: let text: string = …",
           "wrote": "println(4)"
+        },
+        {
+          "fix": "file_read_text(path); env_get_or(\"NAME\", \"fallback\") under semaprax test",
+          "wrote": "read_file, fs_read_utf8, getenv"
         }
       ]
     },
@@ -367,6 +371,10 @@
         {
           "fix": "One: f64_from_i64(1)",
           "wrote": "excess conversion args"
+        },
+        {
+          "fix": "{}, {:.2}, {:>6}, {:<4}, {:05}: string_format(\"{:.2} {:>6} {:<4}{:05}\", 19.987, 42, 7, 7)",
+          "wrote": "{:x}, {0}, {name}, {:8.3} in string_format"
         }
       ]
     },
@@ -398,6 +406,10 @@
         {
           "fix": "Default i64; index + 1usize",
           "wrote": "index + 1 when index: usize"
+        },
+        {
+          "fix": "No operator on T: write the function per type, max_i64(a, b)",
+          "wrote": "a > b on T in a generic body"
         }
       ]
     },
@@ -425,6 +437,15 @@
         {
           "fix": "let x: Option<i64> = Some(1); or Option<i64>::Some { value: 1 }",
           "wrote": "Option::Some { value: 1 } with undeclared type"
+        }
+      ]
+    },
+    {
+      "code": "SPX-T224",
+      "rows": [
+        {
+          "fix": "Generic parameters are scalars by value: per type, items: borrow Vec<i64>",
+          "wrote": "fn first<T>(items: Vec<T>)"
         }
       ]
     },
@@ -540,12 +561,20 @@
         {
           "fix": "Keys string/i64/bool; values String/Copy",
           "wrote": "float Map key/Set element"
+        },
+        {
+          "fix": "Values are scalars or string: one Map per field, or a Vec<Item>",
+          "wrote": "Map<string, Item> of records"
         }
       ]
     },
     {
       "code": "SPX-T281",
       "rows": [
+        {
+          "fix": "vec_cell<Vec<i64>>(grid, r, c); vec_row_len<Vec<i64>>(grid, r)",
+          "wrote": "grid[r][c] on Vec<Vec<i64>>"
+        },
         {
           "fix": "String/scalars; explicit Copy Vec<T>; authenticated imports",
           "wrote": "String/int/invalid Vec"

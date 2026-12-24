@@ -160,7 +160,7 @@ impl Parser {
     ) -> Result<Expr, Diagnostic> {
         self.expect(&TokenKind::FatArrow, "`=>` after match pattern")?;
         let value = arm_value(self)?;
-        self.expect(&TokenKind::Comma, "`,` after match arm")?;
+        self.arm_comma(Some(&value))?;
         Ok(match value.kind {
             ExprKind::Block { .. } => value,
             _ => block(Vec::new(), value),

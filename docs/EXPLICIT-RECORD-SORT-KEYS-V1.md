@@ -50,8 +50,10 @@ unselected fields. Empty, singleton and full-capacity sorts have the same rule.
 
 Sort authenticates the same row storage and authority entry before mutation. It
 allocates no replacement row array, clones no owned payload and drops no row.
-A bounded stack carrier temporarily holds one row during stable native insertion;
-interpreter and private Core-Wasm perform adjacent in-place row swaps. Each
+A bounded stack carrier temporarily holds one row during stable native insertion.
+The interpreter and native C11 find the place of a row by binary search, behind
+the rows equal to it, and move the rows after it; private Core-Wasm performs
+adjacent in-place row swaps. Each
 sort advances generation once at the ordinary infallible Call commit, preserving
 left-to-right argument staging, canonical cleanup and sticky selected failures.
 Views/loans of this Vec prevent sort until their last use, including aliases.

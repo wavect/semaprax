@@ -19,35 +19,25 @@ impl NativeBytesPlan {
     ) -> Result<String, Diagnostic> {
         self.finalizers_in_order(&exit.finalize_in_order, terminal)
     }
-    /// Release whatever is live at a point for which the plan names no exit,
-    /// newest owner first. Each live owner selects the first of `exits` that
-    /// releases it, and that vector runs verbatim under its live flags. With
-    /// `epilogue`, the shared epilogue follows and releases its own slots; only
-    /// the owners of inner scopes, which it does not know, are left to do.
-    pub(in crate::codegen) fn unplanned_finalizers<'plan>(
+    /// Release the live owners after a refusal without a planned exit. `order`
+    /// comes from `CleanupPlan::unplanned_release_order` or its variant for one
+    /// site. With `epilogue`, the shared epilogue follows; it performs the end
+    /// that both orders have in common.
+    pub(in crate::codegen) fn unplanned_finalizers(
         &self,
-        exits: impl Iterator<Item = &'plan crate::cleanup_plan::ExitTarget>,
+        mut order: Vec<crate::cleanup_plan::FinalizeAction>,
         epilogue: bool,
     ) -> Result<String, Diagnostic> {
-        let shared = |flag: u32| {
-            let flag = format!("spx_bytes_live_{flag}");
-            epilogue && self.finalizers.iter().any(|slot| slot.flag == flag)
-        };
-        let mut selected = BTreeMap::new();
-        for exit in exits {
-            for action in &exit.finalize_in_order {
-                if !shared(action.guard_flag.0) {
-                    selected.entry(action.guard_flag.0).or_insert(exit);
-                }
-            }
+        // Resources of the user stay under native resource cleanup.
+        order.retain(|action| self.slots.contains_key(&action.source));
+        if epilogue {
+            let common = (order.iter().rev())
+                .zip(self.finalizers.iter().rev())
+                .take_while(|(action, slot)| action.source == slot.place)
+                .count();
+            order.truncate(order.len() - common);
         }
-        let mut output = String::new();
-        for (flag, exit) in selected.into_iter().rev() {
-            output.push_str(&format!("if (spx_bytes_live_{flag}) {{\n"));
-            output.push_str(&self.exit_finalizers(exit, true)?);
-            output.push_str("}\n");
-        }
-        Ok(output)
+        self.finalizers_in_order(&order, true)
     }
     pub(in crate::codegen) fn finalizers_in_order(
         &self,

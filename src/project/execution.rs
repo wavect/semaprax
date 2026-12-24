@@ -10,7 +10,10 @@ pub(super) mod cases;
 mod coverage;
 pub use affected::AffectedTests;
 mod verdict;
-pub use verdict::{ProjectContractVerdict, ProjectLockStatus, PROJECT_CONTRACT_VERDICT_SCHEMA};
+pub use verdict::{
+    ProjectContractVerdict, ProjectLockStatus, ProjectProvedClauses,
+    PROJECT_CONTRACT_VERDICT_SCHEMA,
+};
 mod report;
 mod selection;
 

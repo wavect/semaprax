@@ -410,7 +410,7 @@ pub(in crate::wasm) fn vec_import_base(program: &ResolvedProgram) -> u32 {
         // A test module has the byte imports whether or not it needs them.
         + if super::super::declared_io::active()
             || super::super::program_uses_byte_data(program)
-            || super::super::program_uses_strings(program)
+            || super::super::aggregate_uses_strings(program)
             || super::super::vec_ops::program_uses_owned_leaf_vec(program)
             || crate::iterator_ops::resolved_program_uses_record_iterator(program)
             || super::map_collections::uses(program)

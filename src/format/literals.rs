@@ -71,3 +71,25 @@ pub(crate) fn canonical_borrowed_utf8_literal(value: &str) -> String {
     write_text_literal(&mut output, value, true);
     output.into_string()
 }
+
+pub(super) fn write_pattern_literal(
+    output: &mut impl std::fmt::Write,
+    value: crate::ast::PatternLiteral,
+) {
+    match value {
+        crate::ast::PatternLiteral::Int(value) => {
+            output.write_str(&super::canonical_int(value)).unwrap()
+        }
+        // The explicit suffix keeps the declared width stable across
+        // canonical round trips, exactly like expression literals.
+        crate::ast::PatternLiteral::Int32(value) => write!(output, "{value}i32").unwrap(),
+        crate::ast::PatternLiteral::Uint8(value) => write!(output, "{value}u8").unwrap(),
+        crate::ast::PatternLiteral::Usize(value) => write!(output, "{value}usize").unwrap(),
+        crate::ast::PatternLiteral::Char(value) => {
+            output.write_str(&super::canonical_char(value)).unwrap()
+        }
+        crate::ast::PatternLiteral::Bool(value) => {
+            output.write_str(&super::canonical_bool(value)).unwrap()
+        }
+    }
+}

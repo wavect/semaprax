@@ -1235,6 +1235,8 @@ mod diagnostic_edits;
 mod editor_project;
 #[path = "cli_check_routing_v1/editor_session.rs"]
 mod editor_session;
+#[path = "cli_check_routing_v1/inferred_refusals.rs"]
+mod inferred_refusals;
 #[path = "cli_check_routing_v1/lint_arguments.rs"]
 mod lint_arguments;
 #[path = "cli_check_routing_v1/lint_arms.rs"]
@@ -1273,7 +1275,9 @@ mod lint_usage;
 mod lint_vacuous;
 #[path = "cli_check_routing_v1/project_overlay_session.rs"]
 mod project_overlay_session;
-#[path = "cli_check_routing_v1/typed_holes.rs"]
-mod typed_holes;
+#[path = "cli_check_routing_v1/sarif.rs"]
+mod sarif;
 #[path = "cli_check_routing_v1/type_detail.rs"]
 mod type_detail;
+#[path = "cli_check_routing_v1/typed_holes.rs"]
+mod typed_holes;

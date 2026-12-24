@@ -76,8 +76,8 @@ const USE_HELP: &str = "`use` imports one declaration of a project module: `use 
 pub(super) const ARRAY_LITERAL_HELP: &str = "a byte array is `[1u8, 2u8]`; any other list is a `Vec` of a declared \
                                              element type: `let items: Vec<f64> = [1.5, 2.5];` or `vec_of<f64>(1.5, 2.5)`";
 const IF_LET_HELP: &str =
-    "there is no `while let`; use `loop { if let Some(v) = o { … } else { break; } }` \
-                           or `match` the value";
+    "a `while let` takes no `if` or `match` as its value; bind the value first, or use `loop { if \
+                           let Some(v) = o { … } else { break; } }`";
 const RANGE_PATTERN_HELP: &str = "a range pattern is `0..=9` or `0..9` with integer literals; for \
                                   other bounds guard the arm: `n if n >= low && n <= high => …,`";
 const RANGE_ALTERNATIVE_HELP: &str =

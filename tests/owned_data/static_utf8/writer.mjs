@@ -16,7 +16,7 @@ Object.assign(env,{spx_add:(a,b)=>a+b,spx_sub:(a,b)=>a-b,spx_mul:(a,b)=>a*b,spx_
  spx_bytes_drop:c=>{const d=decode(c);if((d.p&0x80000000)===0||!owners.delete(d.p&0x7fffffff))throw Error('drop authority');drops++;}});
 instance=await WebAssembly.instantiate(module,{env});
 const memory=new Uint8Array(instance.exports.__spx_byte_memory.buffer),pool=memory.slice(196608);
-if(memory.length!==262144)throw Error('fixed memory');
+if(memory.length!==589824)throw Error('fixed memory');
 for(let i=0;i<4;i++){const a=allocations,d=drops,w=writes;
  if(instance.exports.semaprax_main()!==42n)throw Error('six byte oracle');
  if(allocations-a!==1||drops-d!==1||writes-w!==8||owners.size!==0)throw Error('perkey allocation or owner leak');

@@ -185,9 +185,7 @@ impl Evaluator<'_> {
                 Value::Bool(false) => {
                     let failure =
                         self.contract_failure(function, &frame, ContractPhase::Ensures, index);
-                    if entry {
-                        self.entry_failure(Some(&value));
-                    }
+                    self.ensures_result(&value, entry);
                     if frame.control.is_some() {
                         // Remove the contract-only alias before settling the canonical
                         // provisional result; it is never a second owning epoch.

@@ -22,7 +22,8 @@ const APPEND_RUNTIME_C: &str = r#"static __attribute__((unused)) uint64_t spx_st
     size |= size >> 8; size |= size >> 16; size |= size >> 32;
     return size + UINT64_C(1);
 }
-/* Consumes left and returns its successor; the caller still releases right. */
+/* Consumes left and returns its successor; the caller still releases right.
+   A NULL result leaves left to the caller. */
 static __attribute__((unused)) char *spx_string_append(char *left, const char *right) {
     const uint64_t left_len = spx_string_length_v10(left), right_len = spx_string_length_v10(right);
     if (right_len > UINT64_MAX - left_len) spx_runtime_invariant_failure("string length overflow");
@@ -105,13 +106,13 @@ pub(super) fn emit_owner_runtime<O: COutput>(
     program: &ResolvedProgram,
     strings: StringRuntimeSelection,
 ) {
-    let runtime = NATIVE_LENGTH_DELIMITED_STRING_RUNTIME_C;
+    let runtime = text_allocation::constructors(strings, NATIVE_LENGTH_DELIMITED_STRING_RUNTIME_C);
     if used(program, strings) {
         output.push_str("#define SPX_STRING_GROWN_V1 (UINT64_C(1) << 63)\n");
         output.push_str(&runtime.replacen(LENGTH_READ, MASKED_LENGTH_READ, 1));
-        output.push_str(APPEND_RUNTIME_C);
+        output.push_str(&text_allocation::constructors(strings, APPEND_RUNTIME_C));
     } else {
-        output.push_str(runtime);
+        output.push_str(&runtime);
     }
 }
 
@@ -141,14 +142,28 @@ impl<O: COutput> CEmitter<'_, O> {
         ));
         self.indent -= 1;
         self.line("}");
-        self.emit_unplanned_failure_check()
+        self.emit_refusal_check()
     }
 
     /// Emit the append and end the ownership of `left`, which the call took.
-    pub(super) fn emit_string_append(&mut self, temporary: &str, left: &str, right: &str) {
+    pub(super) fn emit_string_append(
+        &mut self,
+        temporary: &str,
+        left: &str,
+        right: &str,
+    ) -> Result<(), Diagnostic> {
         self.line(&format!(
             "{temporary} = spx_string_append({left}, {right});"
         ));
+        if let Some(leave) = self.text_memory_leave()? {
+            self.line(&format!("if ({temporary} == NULL) {{"));
+            self.indent += 1;
+            self.string_drop(left);
+            self.string_drop(right);
+            self.line(&leave);
+            self.indent -= 1;
+            self.line("}");
+        }
         if let Some(line) = self.bytes_plan.and_then(|plan| plan.string_consumed(left)) {
             self.line(&line);
         } else if self.owned_strings.is_some() {
@@ -156,5 +171,6 @@ impl<O: COutput> CEmitter<'_, O> {
             self.line(&format!("{left} = NULL;"));
         }
         self.string_drop(right);
+        Ok(())
     }
 }

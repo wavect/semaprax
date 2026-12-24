@@ -185,7 +185,7 @@ const STDIN: &str = "module repro.stdin;\n\npermit { process.args.read, process.
 #[test]
 fn a_single_file_reads_standard_input_on_every_engine() {
     let refusal =
-        "SEMAPRAX single-file command: stdin and arguments must be at most 65536 bytes together\nhint: run `semaprax run --help` for usage\n";
+        "SEMAPRAX single-file command: stdin and arguments must be at most 65536 bytes together\n";
     let program = Program::new(STDIN);
     let full = vec![b'x'; 65_536];
     for &native in engines() {
@@ -204,12 +204,17 @@ fn a_single_file_reads_standard_input_on_every_engine() {
             (0, "65536\n".to_owned(), String::new()),
             "native={native}"
         );
+        let refusal = if native {
+            refusal.to_owned()
+        } else {
+            format!("{refusal}hint: run `semaprax run --help` for usage\n")
+        };
         // Arguments and standard input share the 65,536 bytes.
         let over = [&full[..], &b"y"[..]].concat();
         for (arguments, bytes) in [(&["--", "a"][..], &full[..]), (&[][..], &over[..])] {
             assert_eq!(
                 program.run(native, arguments, bytes),
-                (2, String::new(), refusal.to_owned()),
+                (2, String::new(), refusal.clone()),
                 "native={native}"
             );
         }

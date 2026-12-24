@@ -204,15 +204,19 @@ fn eprintln_writes_lines_to_standard_error_on_every_engine() {
             assert_eq!(outcome["stderr"], stderr, "{outcome}");
         }
     }
-    // The effect stays required, and a file's own function keeps its name.
-    let unpermitted = printing("    eprintln(\"x\");\n    0");
+    // Output effects are implied in source, and explicit in the graph.
+    let implied = printing("    eprintln(\"x\");\n    0");
+    let explicit = canonical(&implied);
     assert!(
-        codes(&unpermitted)
-            .iter()
-            .any(|code| code.starts_with("SPX-E10")),
-        "{:?}",
-        codes(&unpermitted)
+        explicit.contains("permit { process.stderr.write, process.stdout.write }"),
+        "{explicit}"
     );
+    assert!(
+        explicit.contains("uses { process.stderr.write, process.stdout.write }"),
+        "{explicit}"
+    );
+    let missing = printing("    let input = stdin_read();\n    0");
+    assert!(codes(&missing).iter().any(|code| code == "SPX-E102"));
     let own = main_with(
         "process.stdout.write",
         "@id(\"p.own\")\nfn eprintln(text: string) -> i64\n{\n    string_len(text)\n}\n",

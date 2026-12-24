@@ -457,15 +457,27 @@ fn forged_or_stripped_markers_never_select_the_exit_route() {
     }
     // A structurally shaped forged marker on an authored initializer whose
     // binding is read gains no authority: HIR authenticates the guard itself.
-    let ast::Statement::Let { syntax: marker, .. } = guard(&mut original.clone()).clone() else {
+    let ast::Statement::Let {
+        syntax: marker,
+        value: choice,
+        ..
+    } = guard(&mut original.clone()).clone()
+    else {
         panic!("statement marker")
     };
     let mut reader = parse(
-        "module exit.guard.forged; @id(\"main\") fn main()->i64 { let mut i=0; while i<3 { i=i+1; let g=if i==2 {continue;} else {0}; i=i+g; 0 } i }",
+        "module exit.guard.forged; @id(\"main\") fn main()->i64 { let mut i=0; while i<3 { i=i+1; let g=0; i=i+g; 0 } i }",
         PATH,
     )
     .unwrap();
     assert!(verify::verify(&reader).is_empty());
+    // Source let-exits lower to a choice around the continuation. Construct
+    // the unlowered hostile initializer directly so it still reads g.
+    let ast::Statement::Let { value, .. } = guard(&mut reader) else {
+        panic!("authored initializer")
+    };
+    *value = choice;
+    assert!(verify::verify(&reader).iter().any(|d| d.code == "SPX-T312"));
     if let ast::Statement::Let { syntax, .. } = guard(&mut reader) {
         *syntax = marker;
     }

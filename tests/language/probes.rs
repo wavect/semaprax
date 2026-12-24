@@ -138,6 +138,15 @@ pub(super) fn native_cli(source: &str, stem: &str) -> (bool, String, String) {
 }
 
 pub(super) fn checked_scalar_wasm(source: &str, stem: &str, path: &str) -> Option<String> {
+    checked_wasm_with_owners(source, stem, path, "")
+}
+
+pub(super) fn checked_wasm_with_owners(
+    source: &str,
+    stem: &str,
+    path: &str,
+    owners: &str,
+) -> Option<String> {
     if !crate::backend_tools::command_available("node") {
         return None;
     }
@@ -177,6 +186,7 @@ const { instance } = await WebAssembly.instantiate(bytes, { env: {
   // operations never use a byte buffer. Reject any unexpected access.
   ...Object.fromEntries(["copy","get","drop","as_slice"].map(op =>
     ["spx_bytes_"+op, () => { throw new Error("unexpected byte operation: "+op); }])),
+  ...ownerImports,
   spx_vec_with_capacity: (tag, capacity) => alloc(tag, Number(capacity), []),
   spx_vec_push: (token, tag, bits) => {
     const { capacity, values } = read(token, tag);
@@ -203,9 +213,16 @@ const { instance } = await WebAssembly.instantiate(bytes, { env: {
 }});
 const result = instance.exports.semaprax_main();
 if (vectors.size !== 0) throw new Error("vector leak");
+checkOwners();
 console.log(String(result));
 "#;
-    let output = crate::node_probe::run_node_probe(&bytes, NODE_RUNNER, &[]);
+    let owners = if owners.is_empty() {
+        "const ownerImports = {}; const checkOwners = () => {};"
+    } else {
+        owners
+    };
+    let script = format!("{owners}\n{NODE_RUNNER}");
+    let output = crate::node_probe::run_node_probe(&bytes, &script, &[]);
     assert!(
         output.status.success(),
         "Node leg {stem} failed: {}",

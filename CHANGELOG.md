@@ -7,6 +7,16 @@
 - `string_format("{}", a) + string_format("{}", b)` joins the texts. `+` now knows
   every compiler-owned function that returns a `string`.
 
+## Guards that consume an owner (2026-12-24)
+
+- `match n { 1 if size(match own row { Row { name, n } => name, }) > 2 => 4, _ => 5, }`
+  builds: a guard of a scalar match may consume a record, bytes or a collection.
+  `check` refused it with `SPX-H006`; the owner is released on the paths that did
+  not consume it.
+- An arm after such a guard cannot move the same owner again (`SPX-O107`), as on
+  the right side of `&&`. This also applies to a `string`, where the second move
+  was accepted.
+
 ## Owned match results and scope exits in generated code (2026-12-23)
 
 - `string_len(match own row { Row { name, n } => name, })` read a released text in

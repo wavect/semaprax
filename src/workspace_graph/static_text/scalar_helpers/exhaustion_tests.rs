@@ -23,7 +23,7 @@ fn helpers(count: usize, width: usize) -> String {
 fn captured(
     text: &str,
     edit: impl FnOnce(&mut hir::ResolvedProgram),
-) -> Result<Option<Box<Inventory>>, Vec<Diagnostic>> {
+) -> Result<(Option<Box<Inventory>>, bool), Vec<Diagnostic>> {
     let programs = vec![
         crate::check(text, "helpers.spx").unwrap(),
         crate::parse(CALLER, std::path::Path::new("caller.spx")).unwrap(),
@@ -35,7 +35,7 @@ fn captured(
         path: "helpers.spx".into(),
         source: text.to_owned(),
     }];
-    capture(
+    capture_or_decline(
         &programs[0],
         &resolved,
         &programs,
@@ -46,14 +46,15 @@ fn captured(
 
 #[test]
 fn work_that_runs_out_declines_the_inventory_and_a_disagreement_refuses() {
-    let whole = captured(&helpers(8, 60), |_| {}).unwrap().unwrap();
-    assert_eq!(whole.functions.len(), 9);
+    let (whole, exhausted) = captured(&helpers(8, 60), |_| {}).unwrap();
+    assert_eq!(whole.unwrap().functions.len(), 9);
+    assert!(!exhausted);
 
     // Sorting and finding this many long identities takes more than the work.
     // That was reported as a disagreement of source and HIR.
     for count in [600, 900] {
         let declined = captured(&helpers(count, 60), |_| {});
-        assert!(matches!(declined, Ok(None)), "{count}");
+        assert!(matches!(declined, Ok((None, true))), "{count}");
     }
 
     let renamed = captured(&helpers(8, 60), |resolved| {

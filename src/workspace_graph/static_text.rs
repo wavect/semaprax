@@ -77,7 +77,8 @@ fn fail() -> Vec<Diagnostic> {
         "static literal retained source/HIR authority disagrees",
     )]
 }
-const EXHAUSTED: &str = "static source authority of one module exceeds its work limit of 1048576";
+pub(super) const EXHAUSTED: &str =
+    "static source authority of one module exceeds its work limit of 1048576";
 /// The bounded capture work ran out. Nothing was found to disagree.
 fn exhausted() -> Vec<Diagnostic> {
     const { assert!(WORK == 1_048_576) };

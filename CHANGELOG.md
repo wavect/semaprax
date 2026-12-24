@@ -1,3 +1,12 @@
+## A skipped helper capture is named as a limit (#3034, 2026-12-24)
+
+- A module with a text literal and an early `return` needs the captured facts
+  of the helpers it imports. Where that capture ran out of work, the module was
+  refused with "retained static UTF-8 source-site authority disagrees". The
+  refusal stays, and its text is now "static source authority of one module
+  exceeds its work limit of 1048576". Facts that are absent for any other
+  reason are still a disagreement.
+
 ## Many functions in one imported module no longer "disagree" (#3034, 2026-12-24)
 
 - A Project whose imported module has many functions or long identities was

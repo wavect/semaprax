@@ -261,7 +261,13 @@ pub(super) fn schema_receiving_paid<'a>(
                 proofs.answered = Some(module);
                 lexical_static = true;
             } else {
-                replayed.map_err(ViewRefusal::Replay)?;
+                replayed.map_err(|refusal| {
+                    if refusal.stopped_at(static_text::HELPER_WORK) {
+                        ViewRefusal::Legacy(static_text::HELPER_WORK_REPORT.legacy())
+                    } else {
+                        ViewRefusal::Replay(refusal)
+                    }
+                })?;
             }
         }
     }

@@ -706,3 +706,31 @@ fn refused_text_payloads_name_an_alternative() {
     assert!(help.contains("`Option<string>`"), "{help}");
     assert!(help.contains("declare a variant"), "{help}");
 }
+
+/// `?` on a `Result` of Copy scalars inside a function whose result carries a
+/// `string` has no lowering; the refusal names the arms to write.
+#[test]
+fn a_try_into_an_owned_result_names_the_arms() {
+    let source = |body: &str| {
+        format!(
+            "module test.try_shape;\n\n@id(\"t.parse\")\nfn parse(n: i64) -> Result<i64, i64>\n{{\n    if n > 3 {{ Ok(n - 3) }} else {{ Err(n) }}\n}}\n\n@id(\"t.subject\")\nfn subject(n: i64) -> Result<string, i64>\n{{\n{body}\n}}\n\n@id(\"app.main\")\nfn main() -> i64\n{{\n    match subject(8) {{ Ok(v) => string_len(v), Err(e) => 0 - e, }}\n}}\n"
+        )
+    };
+    let refused = program(&source("    let q = parse(n)?;\n    Ok(string_from_i64(q))"));
+    let errors = hir::resolve(&refused).unwrap_err();
+    let refusal = errors
+        .iter()
+        .find(|error| error.code == "SPX-H006")
+        .unwrap_or_else(|| panic!("{errors:?}"));
+    let help = refusal.help.as_deref().unwrap();
+    assert!(
+        help.contains("`match f(n) { Ok(v) => Ok(string_from_i64(v)), Err(e) => Err(e), }`"),
+        "{help}"
+    );
+    let written = program(&source(
+        "    match parse(n) { Ok(v) => Ok(string_from_i64(v)), Err(e) => Err(e), }",
+    ));
+    let errors = verify::verify(&written);
+    assert!(errors.is_empty(), "{errors:?}");
+    hir::validate(&hir::resolve(&written).unwrap()).unwrap();
+}

@@ -7,6 +7,26 @@
 - `string_format("{}", a) + string_format("{}", b)` joins the texts. `+` now knows
   every compiler-owned function that returns a `string`.
 
+## Owned match results and scope exits in generated code (2026-12-23)
+
+- `string_len(match own row { Row { name, n } => name, })` read a released text in
+  native programs and returned a wrong number without an error; the result is
+  now read from its own place.
+- `f(match own option { Option::Some { value } => value, Option::None {} => "", })`
+  passed an empty text to `f` in WebAssembly, and an assignment trapped; the
+  result now reaches a call argument, a binding, an assignment and a payload.
+- A branch or a match as the value of an `own` record arm ended a native program
+  with a runtime invariant failure; so did a match on a plain `Option` inside a
+  loop whose arm makes a temporary text or map, natively and in WebAssembly.
+- Temporary texts and maps of match arms and guards are released at the end of
+  the arm or guard; in WebAssembly they stayed until the budget was used up.
+- `row with { field: value }` builds as a call argument, and in WebAssembly for a
+  record whose only owner is a map.
+- An arm of a scalar match that returns early beside a `string` value builds
+  natively; it was refused with `SPX-B104`.
+- The interpreter runs a function with an early exit beside a temporary map; it
+  stopped with `SPX-F105`.
+
 ## Help for the map and vector names newcomers guess (2026-12-23)
 
 - `SPX-T203` for `map_get`, `map_keys`, `map_values`, `vec_new`, `vec_reserve`,

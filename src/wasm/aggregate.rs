@@ -2722,8 +2722,7 @@ fn emit_profile_with_scalar_exports(
     } else {
         0
     };
-    let legacy_export_count =
-        1
+    let legacy_export_count = 1
         + extra_exports
         + u32::from(uses_byte_data)
         + u32::from(exports_region)
@@ -4235,6 +4234,7 @@ impl Emitter<'_> {
         &mut self,
         expression: &ExpressionId,
         case: &DeclarationId,
+        match_result: Option<&crate::cleanup_plan::StorageId>,
     ) -> Result<(), Diagnostic> {
         let transitions = self
             .cleanup_plan
@@ -4260,6 +4260,7 @@ impl Emitter<'_> {
                     destination,
                 } => {
                     at == expression
+                        && match_result != Some(&source.storage)
                         && (source.projections.first() == Some(case)
                             || destination.projections.first() == Some(case))
                 }
@@ -4310,7 +4311,7 @@ impl Emitter<'_> {
         carrier: &Value,
         transfer_residual: bool,
     ) -> Result<(), Diagnostic> {
-        self.apply_variant_case_transitions(expression, case)?;
+        self.apply_variant_case_transitions(expression, case, None)?;
         if !transfer_residual {
             return Ok(());
         }
@@ -4916,6 +4917,10 @@ impl Emitter<'_> {
                             &destination,
                             Some((&match_bindings, false)),
                         )?;
+                    } else if *mode == crate::hir::ResolvedMatchMode::Borrow
+                        && !matches!(value, Value::Bottom)
+                    {
+                        self.emit_unbound_match_arm_cleanup(&arm.value)?;
                     }
                     self.bindings = saved;
                     return Ok(destination);
@@ -4971,6 +4976,10 @@ impl Emitter<'_> {
                 }
                 if aggregate_result {
                     self.apply_variant_match_continuation(expr, &destination)?;
+                } else if *mode == crate::hir::ResolvedMatchMode::Own
+                    && !matches!(destination, Value::Bottom)
+                {
+                    self.apply_owned_match_result_handoff(expr, &destination)?;
                 }
                 Ok(destination)
             }
@@ -5539,7 +5548,11 @@ impl Emitter<'_> {
                 self.output.extend([0x46, 0x04, 0x40]);
                 self.control_depth += 1;
                 if mode == crate::hir::ResolvedMatchMode::Own {
-                    self.apply_variant_case_transitions(expression, case)?;
+                    // The transfer of the match result into a payload field is
+                    // applied after the arm, also when that field belongs to
+                    // the same case.
+                    let result = crate::cleanup_plan::StorageId::Temporary((*expression).clone());
+                    self.apply_variant_case_transitions(expression, case, Some(&result))?;
                 }
                 self.bind_variant_match_fields(
                     fields,
@@ -5557,8 +5570,16 @@ impl Emitter<'_> {
                 let value = self.emit_expr(&arm.value)?;
                 normal |= !matches!(value, Value::Bottom);
                 self.copy_value(destination, &value, "match arm result")?;
-                if mode == crate::hir::ResolvedMatchMode::Own && !matches!(value, Value::Bottom) {
-                    self.emit_owned_variant_match_cleanup(fields)?;
+                if !matches!(value, Value::Bottom) {
+                    match mode {
+                        crate::hir::ResolvedMatchMode::Own => {
+                            self.emit_owned_variant_match_cleanup(fields, &arm.value)?;
+                        }
+                        crate::hir::ResolvedMatchMode::Borrow => {
+                            self.emit_unbound_match_arm_cleanup(&arm.value)?;
+                        }
+                        crate::hir::ResolvedMatchMode::Value => {}
+                    }
                 }
                 self.bindings = saved.clone();
                 self.output.push(0x05);

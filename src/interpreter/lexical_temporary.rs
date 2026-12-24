@@ -10,14 +10,17 @@ pub(super) struct CompletedString {
     pub(super) epoch: usize,
     pub(super) value: Value,
 }
+/// A map temporary ends with its consumer and is never retained. Its flag stays
+/// in the inventory, so that an exit which finalizes it finds it inactive.
+fn finalizable(ty: &ResolvedType) -> bool {
+    *ty == ResolvedType::String || crate::map_ops::is_collection(ty)
+}
 pub(super) fn inventory(function: &ResolvedFunction) -> Result<Vec<CompletedString>, Flow> {
     let count = function
         .cleanup_plan
         .slots
         .iter()
-        .filter(|slot| {
-            slot.ty == ResolvedType::String && matches!(slot.storage, StorageId::Temporary(_))
-        })
+        .filter(|slot| finalizable(&slot.ty) && matches!(slot.storage, StorageId::Temporary(_)))
         .count();
     let bytes = std::alloc::Layout::array::<CompletedString>(count)
         .map_err(|_| Flow::Guard("completed String inventory size overflow"))?
@@ -36,7 +39,7 @@ pub(super) fn inventory(function: &ResolvedFunction) -> Result<Vec<CompletedStri
         return Err(Flow::Guard("completed String inventory capacity differs"));
     }
     for slot in &function.cleanup_plan.slots {
-        if slot.ty != ResolvedType::String {
+        if !finalizable(&slot.ty) {
             continue;
         }
         let StorageId::Temporary(expression) = &slot.storage else {

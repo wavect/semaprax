@@ -131,46 +131,44 @@ impl Emitter<'_> {
                 } else {
                     self.get_scalar(&value);
                 }
+                let function = if map_leaf {
+                    *self
+                        .function_indexes
+                        .get(&map_collections::DROP_ID)
+                        .ok_or_else(|| error("collection drop import absent"))?
+                } else if iter_leaf
+                    && crate::iterator_ops::element(value_type(&value)).is_some_and(|element| {
+                        crate::hir::owned_record_collection::
+                            is_admitted_owned_record_collection_element(
+                                &self.program.declarations,
+                                element,
+                            )
+                    })
+                {
+                    iterator_ops::record_import_base(self.program) + 2
+                } else if iter_leaf
+                    && crate::iterator_ops::element(value_type(&value)).is_some_and(|element| {
+                        crate::hir::owned_leaf_collection::layout(&self.program.declarations, element)
+                            .is_some()
+                            && !crate::hir::owned_record_collection::
+                                is_admitted_owned_record_collection_element(&self.program.declarations, element)
+                    })
+                {
+                    vec_owned_leaf::import_base(self.program) + vec_owned_leaf::ITER_DROP
+                } else if iter_leaf
+                    && *value_type(&value)
+                        == crate::iterator_ops::resolved_iter(ResolvedType::Bytes)
+                {
+                    iterator_ops::owned_import_base(self.program) + 2
+                } else if vec_leaf || iter_leaf {
+                    self.vec_drop_function()
+                } else if box_leaf {
+                    box_import_base(self.program) + 3
+                } else {
+                    BYTE_DROP_IMPORT
+                };
                 self.output.push(0x10);
-                write_u32(
-                    self.output,
-                    if map_leaf {
-                        *self
-                            .function_indexes
-                            .get(&map_collections::DROP_ID)
-                            .ok_or_else(|| error("collection drop import absent"))?
-                    } else if iter_leaf
-                        && crate::iterator_ops::element(value_type(&value)).is_some_and(|element| {
-                            crate::hir::owned_record_collection::
-                                is_admitted_owned_record_collection_element(
-                                    &self.program.declarations,
-                                    element,
-                                )
-                        })
-                    {
-                        iterator_ops::record_import_base(self.program) + 2
-                    } else if iter_leaf
-                        && crate::iterator_ops::element(value_type(&value)).is_some_and(|element| {
-                            crate::hir::owned_leaf_collection::layout(&self.program.declarations, element)
-                                .is_some()
-                                && !crate::hir::owned_record_collection::
-                                    is_admitted_owned_record_collection_element(&self.program.declarations, element)
-                        })
-                    {
-                        vec_owned_leaf::import_base(self.program) + vec_owned_leaf::ITER_DROP
-                    } else if iter_leaf
-                        && *value_type(&value)
-                            == crate::iterator_ops::resolved_iter(ResolvedType::Bytes)
-                    {
-                        iterator_ops::owned_import_base(self.program) + 2
-                    } else if vec_leaf || iter_leaf {
-                        vec_import_base(self.program) + 5
-                    } else if box_leaf {
-                        box_import_base(self.program) + 3
-                    } else {
-                        BYTE_DROP_IMPORT
-                    },
-                );
+                write_u32(self.output, function);
                 if iter_leaf {
                     self.clear_iterator(&value)?;
                 } else {

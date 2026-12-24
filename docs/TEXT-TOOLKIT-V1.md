@@ -130,8 +130,10 @@ those of the program with its functions, whichever text the file holds. A
 spelling and stay there; a patch that renames a provided function is refused
 while the file leaves it out. A Project admits only the text with the functions
 (`SPX-G170`), so `semaprax fmt <dir>` writes them into its sources, and a
-project transaction writes the same text. `fmt` of a single file of a Project
-prints the short text: format the directory.
+project transaction writes the same text. `fmt` of one file and the language
+server's format decide the same way: a file that the nearest `semaprax.toml`
+above it lists as a source gets the text with the functions, any other file
+the short text.
 
 With its functions the text of `string_split` is about 860 bytes and that of
 `string_lines` about 830, plus the module name in each identity (measured for

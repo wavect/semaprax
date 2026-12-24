@@ -1,0 +1,158 @@
+;; Vectors of scalars that live in module memory. `text_memory.txt` explains the
+;; format and the blocks.
+;;
+;; A module vector has a handle with bit 62 set, the place of its table entry in
+;; the low bits and a generation between them. As with the host, an operation
+;; that takes the vector ends its handle and gives the next one. The entry is
+;;   the handle with the element tag in bits 56 to 59, the block, the length
+;; and an unused one keeps the next handle, 0 and the next unused entry. The
+;; block holds its capacity where a text block counts its used bytes, a word that
+;; the host uses for vectors of records, then the elements, a word each.
+;;
+;; The host answers for vectors of its own, for every element that is not a
+;; scalar, and when there is no room. An operation without a function here is a
+;; host call that reads the vector, ends it and makes the next one.
+
+at VEC_TABLE 37088
+const VEC_BYTES 16384
+const VEC_MASK 1023
+const VEC_BIT 4611686018427387904
+const VEC_NEXT 1024
+;; Every bit but those of the tag.
+const NO_TAG -1080863910568919041
+const MOST_ELEMENTS 8192
+;; Written by the host: 1 if it knows module vectors.
+at VEC_KNOWN 176
+;; First unused entry of those used before, and the size of all of them.
+at VEC_FREE 180
+at VEC_USED 184
+
+;; The place of a table entry. It holds the vector if its key is right.
+fn vec_slot handle:i64 = i32
+  local.get handle i32.wrap_i64 i32.const VEC_MASK i32.and i32.const 4 i32.shl
+  i32.const VEC_TABLE i32.add
+
+fn vec_key handle:i64 tag:i32 = i64
+  local.get handle local.get tag i64.extend_i32_u i64.const 56 i64.shl i64.xor
+
+fn vec_with_capacity tag:i32 capacity:i64 = i64 | slot:i32 place:i32 handle:i64
+  block -
+    i32.const VEC_KNOWN i32.load 0 i32.eqz
+    local.get tag i32.const 1 i32.sub i32.const 8 i32.ge_u i32.or
+    local.get capacity i64.const MOST_ELEMENTS i64.gt_u i32.or br_if 0
+    i32.const VEC_FREE i32.load 0 local.tee slot i32.eqz
+    i32.const VEC_USED i32.load 0 i32.const VEC_BYTES i32.eq i32.and br_if 0
+    local.get capacity i32.wrap_i64 i32.const 3 i32.shl call block local.tee place i32.eqz br_if 0
+    local.get slot
+    if -
+      i32.const VEC_FREE local.get slot i32.load 12 i32.store 0
+      local.get slot i64.load 0 local.set handle
+    else
+      i32.const VEC_USED i32.load 0 local.tee slot
+      i32.const 4 i32.shr_u i64.extend_i32_u i64.const VEC_BIT i64.or local.set handle
+      i32.const VEC_USED local.get slot i32.const 16 i32.add i32.store 0
+      i32.const VEC_TABLE local.get slot i32.add local.set slot
+    end
+    local.get place i32.const 1 i32.store 4
+    local.get place local.get capacity i32.wrap_i64 i32.store 8
+    local.get place i32.const 0 i32.store 12
+    local.get slot local.get handle local.get tag call vec_key i64.store 0
+    local.get slot local.get place i32.store 8
+    local.get slot i32.const 0 i32.store 12
+    local.get handle return
+  end
+  local.get tag local.get capacity call host.vec_with_capacity
+
+;; Every operation below gives 0 where the host does: nothing was taken.
+fn vec_push handle:i64 tag:i32 word:i64 = i64 | slot:i32 place:i32 length:i32
+  local.get handle call vec_slot local.tee slot i64.load 0
+  local.get handle local.get tag call vec_key i64.eq
+  if i64
+    local.get slot i32.load 12 local.tee length
+    local.get slot i32.load 8 local.tee place i32.load 8 i32.ge_u
+    if - i64.const 0 return end
+    local.get place local.get length i32.const 3 i32.shl i32.add local.get word i64.store 16
+    local.get slot local.get length i32.const 1 i32.add i32.store 12
+    local.get slot local.get slot i64.load 0 i64.const VEC_NEXT i64.add i64.store 0
+    local.get handle i64.const VEC_NEXT i64.add
+  else local.get handle local.get tag local.get word call host.vec_push end
+
+fn vec_len handle:i64 tag:i32 = i64 | slot:i32
+  local.get handle call vec_slot local.tee slot i64.load 0
+  local.get handle local.get tag call vec_key i64.eq
+  if i64 local.get slot i32.load 12 i64.extend_i32_u
+  else local.get handle local.get tag call host.vec_len end
+
+fn vec_capacity handle:i64 tag:i32 = i64 | slot:i32
+  local.get handle call vec_slot local.tee slot i64.load 0
+  local.get handle local.get tag call vec_key i64.eq
+  if i64 local.get slot i32.load 8 i32.load 8 i64.extend_i32_u
+  else local.get handle local.get tag call host.vec_capacity end
+
+;; The caller checked the index, so the host answers a wrong one.
+fn vec_get handle:i64 tag:i32 index:i64 = i64 | slot:i32
+  local.get handle call vec_slot local.tee slot i64.load 0
+  local.get handle local.get tag call vec_key i64.eq
+  local.get index local.get slot i32.load 12 i64.extend_i32_u i64.lt_u i32.and
+  if i64
+    local.get slot i32.load 8 local.get index i32.wrap_i64 i32.const 3 i32.shl i32.add i64.load 16
+  else local.get handle local.get tag local.get index call host.vec_get end
+
+fn vec_set handle:i64 tag:i32 index:i64 word:i64 = i64 | slot:i32
+  local.get handle call vec_slot local.tee slot i64.load 0
+  local.get handle local.get tag call vec_key i64.eq
+  if i64
+    local.get index local.get slot i32.load 12 i64.extend_i32_u i64.lt_u i32.eqz
+    if - i64.const 0 return end
+    local.get slot i32.load 8 local.get index i32.wrap_i64 i32.const 3 i32.shl i32.add
+    local.get word i64.store 16
+    local.get slot local.get slot i64.load 0 i64.const VEC_NEXT i64.add i64.store 0
+    local.get handle i64.const VEC_NEXT i64.add
+  else local.get handle local.get tag local.get index local.get word call host.vec_set end
+
+fn vec_reserve handle:i64 tag:i32 more:i64 = i64 | slot:i32 place:i32 made:i32 length:i32 most:i32
+  block -
+    local.get handle call vec_slot local.tee slot i64.load 0
+    local.get handle local.get tag call vec_key i64.eq i32.eqz br_if 0
+    local.get slot i32.load 12 local.set length
+    local.get slot i32.load 8 local.set place
+    ;; A length is at most MOST_ELEMENTS, so this difference is not negative.
+    local.get more i32.const MOST_ELEMENTS local.get length i32.sub i64.extend_i32_u i64.gt_u
+    if - i64.const 0 return end
+    local.get length local.get more i32.wrap_i64 i32.add local.tee most
+    local.get place i32.load 8 i32.gt_u
+    if -
+      local.get most i32.const 3 i32.shl call block local.tee made i32.eqz br_if 1
+      local.get made i32.const 1 i32.store 4
+      local.get made local.get most i32.store 8
+      local.get made local.get place i32.load 12 i32.store 12
+      local.get made i32.const 16 i32.add local.get place i32.const 16 i32.add
+      local.get length i32.const 3 i32.shl memory.copy
+      local.get place call release
+      local.get slot local.get made i32.store 8
+    end
+    local.get slot local.get slot i64.load 0 i64.const VEC_NEXT i64.add i64.store 0
+    local.get handle i64.const VEC_NEXT i64.add return
+  end
+  local.get handle local.get tag local.get more call host.vec_reserve
+
+fn vec_clear handle:i64 tag:i32 = i64 | slot:i32
+  local.get handle call vec_slot local.tee slot i64.load 0
+  local.get handle local.get tag call vec_key i64.eq
+  if i64
+    local.get slot i32.const 0 i32.store 12
+    local.get slot local.get slot i64.load 0 i64.const VEC_NEXT i64.add i64.store 0
+    local.get handle i64.const VEC_NEXT i64.add
+  else local.get handle local.get tag call host.vec_clear end
+
+;; The caller knows no tag, so this compares the handle without one.
+fn vec_drop handle:i64 = - | slot:i32
+  local.get handle call vec_slot local.tee slot i64.load 0 local.get handle i64.xor
+  i64.const NO_TAG i64.and i64.eqz
+  local.get slot i32.load 8 i32.const 0 i32.ne i32.and i32.eqz
+  if - local.get handle call host.vec_drop return end
+  local.get slot i32.load 8 call release
+  local.get slot local.get handle i64.const VEC_NEXT i64.add i64.store 0
+  local.get slot i32.const 0 i32.store 8
+  local.get slot i32.const VEC_FREE i32.load 0 i32.store 12
+  i32.const VEC_FREE local.get slot i32.store 0

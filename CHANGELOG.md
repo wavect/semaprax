@@ -1,3 +1,12 @@
+## Exponential, logarithm and power for `f64` (2026-12-24)
+
+- `f64_exp`, `f64_ln` and `f64_pow`, also `x.exp()`, `x.ln()` and `x.powf(y)`, are
+  provided functions with the same bits on every engine and an error below one
+  unit in the last place. See
+  [Numeric Functions](docs/NUMERIC-FUNCTIONS-V1.md#exponential-and-logarithm) (#3025).
+- `string_format("{}", a) + string_format("{}", b)` joins the texts. `+` now knows
+  every compiler-owned function that returns a `string`.
+
 ## Owned match results and scope exits in generated code (2026-12-23)
 
 - `string_len(match own row { Row { name, n } => name, })` read a released text in
@@ -17,6 +26,48 @@
   natively; it was refused with `SPX-B104`.
 - The interpreter runs a function with an early exit beside a temporary map; it
   stopped with `SPX-F105`.
+
+
+## A Project names the lines for a module that prints undeclared (2026-12-24)
+
+- A Project module that writes output and leaves `process.stdout.write` or
+  `process.stderr.write` out is still refused with `SPX-G170`, because a
+  Project admits the written form only (#3029). Its help no longer says only
+  "canonicalize": it names `semaprax fmt <project-directory-or-manifest>` and
+  what that writes, the `permit` line at module level and the `uses` line of
+  each function named. Code, message and every other `SPX-G170` are unchanged
+  (`src/project/source_hint.rs`).
+- Tests and scripts that pinned `SPX-E102` for a missing output effect in a
+  single file now use an effect that is not implied:
+  `tests/http_app_routing.rs` (handler without `uses`, now `args_len`) and
+  the row for it in `docs/HTTP-APPLICATION-ROUTING-V1.md`;
+  `scripts/surface_audit/audit.py` records the case as accepted
+  (`stdout_implied_use`). The captured run `scripts/surface_audit/local.json`
+  is a record of an earlier compiler and is left as it is.
+
+## A file that prints needs no `permit` and `uses` (2026-12-24)
+
+- A file may leave out `process.stdout.write` and `process.stderr.write`
+  (#3029). Where a function calls `println`, `eprintln` or one of the writes
+  they mean, the parser adds the effect to its `uses`, to the `uses` of every
+  function of the file that calls it by name, up to `main`, and to the module
+  `permit`, which it creates if the file has none. `fmt` prints all of it, so
+  canonical text keeps the authority explicit. Every such file was refused
+  with `SPX-E102` before; a file in the explicit form parses as it did. No
+  other effect is implied.
+- `SPX-T269` is no longer reported beside an `SPX-E102` of the same function.
+
+## fmt keeps `v.push(x);` and loop bodies without a value (2026-12-24)
+
+- `semaprax fmt` of a single file prints `scores.push(next);` again where the
+  list grows, in place of a 280-byte line of `vec_reserve_exact` and
+  `vec_push`, and no longer ends the body of a `while` or `for` with a `0`
+  line. As for `println`, the short text is kept only when a parse of it
+  prints the explicit text.
+- The language skill's complete file prints without `permit` and `uses`
+  lines, says which effects still need both, and states the rule for the
+  value of `main`: printed as a last line with exit 0 only in a file whose
+  one effect is `println`, the exit status otherwise (#3029).
 
 ## Help for the map and vector names newcomers guess (2026-12-23)
 
@@ -72,6 +123,23 @@
   agents to run `semaprax fmt` first.
 - The quick reference's loop example no longer ends its `while` body with a
   value, and states what `run` does with the value of `main`.
+## A candidate takes the explicit form of a short form in its intention (2026-12-24)
+
+- An intention whose printed body the parser reads as a short form (`+` on
+  a text, a lent `str` joined to a `string`) failed with `SPX-G224`
+  "candidate source is not an exact canonical round trip", also where the
+  body had a type error. The candidate source is now the explicit form the
+  parser prints, when that text is canonical itself, and the checks that
+  follow report on it.
+
+## HIR validation keeps what an assigned value gives away (2026-12-24)
+
+- Issue 3027, second layer: after `name = value;` the HIR validator went on
+  from the ownership state before the value, except for the four replacement
+  forms, so a text given to a call inside the value stayed available to it,
+  in a loop body as well. Every binding but the target now keeps what the
+  value did to it, as after a `let`.
+- The source verifier already refuses such programs; no source changes meaning.
 
 ## `fmt` of a Project prints the text a Project admits (2026-12-23)
 
@@ -136,6 +204,30 @@
   a `decreases` measure, where the fixed changes around a cycle add up to zero
   or more. The finding names the cycle and the call that does not lower the
   measure (#3023).
+
+## `fmt` keeps format fields (2026-12-24)
+
+- `fmt` keeps `string_format("{:.2}|{:>6}|{:05}", x, n, k)` and
+  `string_from_f64(x)` instead of the block that computes each field: one
+  probe file went from 2,112 bytes back to 352. As with `println`, the short
+  text is kept only where it is read as the same program. See
+  [source spellings](docs/SOURCE-SPELLINGS-V1.md) (#3019).
+
+## Every format route prints what the file's Project admits (2026-12-23)
+
+- `semaprax fmt <file>`, `fmt --compact <file>` and the language server's
+  format print the text with every write and provided function for a file that
+  the nearest `semaprax.toml` above it lists as a source, as `fmt <dir>` does.
+  They printed the short text, which the Project then refused with `SPX-G170`.
+  A file that no Project lists keeps the short text (#3019).
+
+## The text web profile reads an unnamed copy of a view (2026-12-23)
+
+- In a `text-toolkit-v1` web package, `string_len`, `string_len_chars`,
+  `string_starts_with`, `string_contains` and `string_compare` over
+  `string_from_str(view)` built and then failed every call with "internal
+  String runtime is poisoned": the copy was made and never released. They now
+  read the view in place, as `string_find` and `string_slice` did (#3019).
 
 ## A change that leaves its scope fails (2026-12-23)
 

@@ -103,8 +103,15 @@ hand: exactly `process.stdout.write` prints `main`'s value after the output,
 and any set with `process.stderr.write` makes it the exit status
 (`docs/TEXT-TOOLKIT-V1.md`).
 
-A Project admits canonical text only (`SPX-G170`), so a module of a Project
-carries the explicit form; `semaprax fmt` writes it.
+A Project admits canonical text only, so a module of a Project carries the
+explicit form. A module that writes output without the declaration is refused
+with `SPX-G170`, and the help names the route and what it writes: run
+`semaprax fmt <project-directory-or-manifest>`, which adds
+`permit { process.stdout.write }` at module level and
+`uses { process.stdout.write }` between the signature and `{` of each function
+it lists. Adding the two lines by hand is not enough where the module spells
+`println`, because the canonical text of a Project also writes that call out;
+`fmt` does both.
 
 For any other effect, the ordinary `SPX-E101` and `SPX-E102` help shows the
 exact line to add, or the exact replacement when the file already has a

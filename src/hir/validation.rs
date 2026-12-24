@@ -3886,6 +3886,14 @@ impl<'a> HirValidator<'a> {
                         validator.mark_value_sources_moved(assigned, &mut scope)?;
                         string_replacement::reopen(&mut scope, &binding.id)
                             .map_err(|refusal| refusal.refused_at(assigned.span))?;
+                    } else {
+                        // Issue #3027: the value may give another owner away
+                        // (`n = n + take(text)`, `kept = vec_push(kept, text)`).
+                        // Every binding but the target keeps what the value
+                        // did to it, as after a `let`; the target is renewed.
+                        let mut renewed = assigned_scope;
+                        renewed.copy_binding_from(&scope, &binding.id)?;
+                        scope = renewed;
                     }
                     let target = scope.get(&binding.id).cloned();
                     let Some(target) = target else {

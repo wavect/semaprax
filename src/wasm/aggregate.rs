@@ -2319,12 +2319,8 @@ fn emit_profile_with_scalar_exports(
         owned_buffer::import_types(uses_owned_buffer, &mut types, &mut type_indexes);
     let owners = vec_imports::OwnerImports::select(program, &mut types, &mut type_indexes);
 
-    let text_memory = text_memory::TextMemory::select(
-        program,
-        host_output || !uses_byte_data,
-        &mut types,
-        &mut type_indexes,
-    );
+    let text_memory =
+        text_memory::TextMemory::select(program, host_output, &mut types, &mut type_indexes);
 
     let function_value_plan = function_value::table_plan(program)?;
     let mut executable_functions = executable_functions(program);
@@ -2575,7 +2571,6 @@ fn emit_profile_with_scalar_exports(
     let windows = read_windows::Windows::select(
         program,
         byte_get.zip(byte_unary).map(|(get, view)| [get, view]),
-        owners.vectors(),
         host_output || uses_list,
     );
     let memory_types = windows
@@ -2665,7 +2660,13 @@ fn emit_profile_with_scalar_exports(
             write_u32(&mut memory, most);
         }
     } else {
-        memory.extend([0x00, windows.as_ref().map_or(1, |_| read_windows::PAGES)]);
+        if let Some(texts) = &text_memory {
+            memory.push(0x01);
+            write_u32(&mut memory, texts.pages);
+            write_u32(&mut memory, text_memory::MAX_PAGES);
+        } else {
+            memory.extend([0x00, 0x01]);
+        }
     }
     section(&mut module, 5, memory);
 
@@ -2710,6 +2711,8 @@ fn emit_profile_with_scalar_exports(
     );
     section(&mut module, 6, globals);
 
+    // Without byte data no other export names the memory for the host.
+    let exports_region = windows.is_some() || (text_memory.is_some() && !uses_byte_data);
     let mut exports = Vec::new();
     let extra_exports = if test_exports {
         u32::try_from(executable_functions.len())
@@ -2722,7 +2725,7 @@ fn emit_profile_with_scalar_exports(
     let legacy_export_count = 1
         + extra_exports
         + u32::from(uses_byte_data)
-        + u32::from(windows.is_some())
+        + u32::from(exports_region)
         + if host_output { 4 } else { 0 };
     write_u32(
         &mut exports,
@@ -2731,7 +2734,7 @@ fn emit_profile_with_scalar_exports(
         } else {
             u32::try_from(scalar_exports.len())
                 .map_err(|_| error("too many aggregate scalar exports"))?
-                .checked_add(u32::from(uses_byte_data) + u32::from(windows.is_some()))
+                .checked_add(u32::from(uses_byte_data) + u32::from(exports_region))
                 .ok_or_else(|| error("aggregate scalar export count overflows u32"))?
         },
     );
@@ -2766,7 +2769,7 @@ fn emit_profile_with_scalar_exports(
         exports.push(0x02);
         write_u32(&mut exports, 0);
     }
-    if windows.is_some() {
+    if exports_region {
         write_name(&mut exports, read_windows::EXPORT);
         exports.push(0x02);
         write_u32(&mut exports, 0);
@@ -2897,7 +2900,7 @@ fn emit_profile_with_scalar_exports(
     }
     closure::append_adapters(program, &mut code, &function_value_plan, &function_indexes)?;
     if let Some(windows) = &windows {
-        windows.append_bodies(vec_import_base(program), &mut code);
+        windows.append_bodies(&mut code);
     }
     for body in text_bodies {
         write_u32(&mut code, body.len() as u32);
@@ -6391,7 +6394,8 @@ impl Emitter<'_> {
                 write_i64(self.output, i64::from(tag));
                 self.get_scalar(&capacity);
                 self.output.push(0x10);
-                write_u32(self.output, base);
+                let function = self.vec_function(op);
+                write_u32(self.output, function);
                 self.output.push(0x21);
                 write_u32(self.output, scalar_local(&result)?);
                 self.get_scalar(&result);
@@ -6433,7 +6437,8 @@ impl Emitter<'_> {
                 write_i64(self.output, i64::from(tag));
                 self.emit_vec_element_bits(&element_value, element)?;
                 self.output.push(0x10);
-                write_u32(self.output, base + 1);
+                let function = self.vec_function(op);
+                write_u32(self.output, function);
                 self.output.push(0x21);
                 write_u32(self.output, scalar_local(&result)?);
                 self.get_scalar(&result);
@@ -6477,7 +6482,8 @@ impl Emitter<'_> {
                 write_i64(self.output, i64::from(tag));
                 self.get_scalar(&additional);
                 self.output.push(0x10);
-                write_u32(self.output, base + VEC_IMPORT_COUNT);
+                let function = self.vec_function(op);
+                write_u32(self.output, function);
                 self.output.push(0x21);
                 write_u32(self.output, scalar_local(&result)?);
                 self.get_scalar(&result);
@@ -6524,7 +6530,8 @@ impl Emitter<'_> {
                 self.get_scalar(&index);
                 self.emit_vec_element_bits(&element_value, element)?;
                 self.output.push(0x10);
-                write_u32(self.output, base + VEC_IMPORT_COUNT + 1);
+                let function = self.vec_function(op);
+                write_u32(self.output, function);
                 self.output.push(0x21);
                 write_u32(self.output, scalar_local(&result)?);
                 self.get_scalar(&result);
@@ -6578,7 +6585,7 @@ impl Emitter<'_> {
                             0
                         }
                 } else {
-                    base + VEC_IMPORT_COUNT + 2
+                    self.vec_function(op)
                 };
                 write_u32(self.output, operation);
                 self.output.push(0x21);
@@ -6599,11 +6606,7 @@ impl Emitter<'_> {
                 self.get_scalar(&source);
                 self.output.push(0x41);
                 write_i64(self.output, i64::from(tag));
-                let function = if op == crate::vec_ops::VecOp::Len {
-                    self.vec_len_function()
-                } else {
-                    base + 3
-                };
+                let function = self.vec_function(op);
                 self.output.push(0x10);
                 write_u32(self.output, function);
                 self.output.push(0x21);
@@ -6619,7 +6622,7 @@ impl Emitter<'_> {
                 self.output.push(0x41);
                 write_i64(self.output, i64::from(tag));
                 self.output.push(0x10);
-                let function = self.vec_len_function();
+                let function = self.vec_function(crate::vec_ops::VecOp::Len);
                 write_u32(self.output, function);
                 self.output.push(0x5a); // i64.ge_u
                 self.emit_vec_failure_if(expr, STATUS_VEC_GET_OUT_OF_BOUNDS)?;
@@ -6632,7 +6635,7 @@ impl Emitter<'_> {
                 write_i64(self.output, i64::from(tag));
                 self.get_scalar(&index);
                 self.output.push(0x10);
-                let function = self.vec_get_function();
+                let function = self.vec_function(op);
                 write_u32(self.output, function);
                 self.store_vec_element_bits(&result, element)?;
                 Ok(result)

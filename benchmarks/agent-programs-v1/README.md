@@ -175,6 +175,37 @@ power of two: 128 KiB for the longest, 8,192 elements. The memory holds about 13
 those. The host keeps any more, and each access to them is a host call. The
 functions add about 0.8 to 1.1 KiB to a module.
 
+#### The whole set from a compiled package
+
+Texts and maps as compiled at `62e44cbd0`, vectors added by hand as above; one Node
+process for each program, least CPU time of three runs, load average from 2 to 14.
+"Host" is the same package with every text, map and vector at the host. All three
+returned the same value for every program.
+
+| Program | Host, CPU ms | Texts and maps, CPU ms | And vectors, CPU ms | Host calls at the end |
+| --- | ---: | ---: | ---: | ---: |
+| `byte_scan` | 1,429 | 1,369 | 1,346 | 0 |
+| `map_counting` | 1,734 | 94 | 94 | 0 |
+| `nested_loops` | 227 | 226 | 226 | 0 |
+| `recursion` | 291 | 290 | 286 | 0 |
+| `string_building` | 4,013 | 86 | 84 | 0 |
+| `text_index` | 63 | 54 | 54 | 0 |
+| `vector_sum` | 400 | 419 | 384 | 0 |
+| `insertion_sort` | 625 | 576 | 16 | 0 |
+| `line_parse` | 758 | 16 | 23 | 0 |
+| `path_count` | 17 | 18 | 18 | 0 |
+| `text_append` | 676 | 19 | 14 | 0 |
+| `word_counters` | 2,653 | 111 | 116 | 0 |
+| `map100000` | 251 | 5 | 20 | 0 |
+
+`map100000` and `line_parse` have the same code in both later columns, so differences
+there show the noise of so short a run.
+
+A word count with `text.split(" ")` over 1,801 words gained nothing from texts and maps
+alone: the text of a `str` came from the host, and every part, key and map followed it
+there. With that function in the module too it takes 3.0 ms in place of 8.0, and its
+7,208 host calls are for the vector of texts, which the host still owns.
+
 ## Recorded competitor times
 
 No competitor toolchain is installed on this machine. These are the times

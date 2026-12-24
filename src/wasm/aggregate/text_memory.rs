@@ -259,6 +259,7 @@ fn text_operation(name: &str) -> Option<StringOp> {
         "slice" => StringOp::Slice,
         "find" => StringOp::Find,
         "to_i64" => StringOp::ToI64,
+        "from_str" => StringOp::FromStr,
         _ => return None,
     })
 }
@@ -375,6 +376,7 @@ impl TextMemory {
             ("host.slice", "slice"),
             ("host.find", "find"),
             ("host.to_i64", "to_i64"),
+            ("host.from_str", "from_str"),
             ("host.map_checked", "map_checked"),
             ("host.map_drop", "map_drop"),
             ("next.view", "view"),

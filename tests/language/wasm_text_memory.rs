@@ -219,6 +219,31 @@ fn over() -> i64
     map_get_or(counts, "a", 0)
 }
 
+// The parts and the keys come from one shared text.
+@id("text.words")
+fn words() -> i64
+{
+    let mut text = "";
+    for i in 0..300 {
+        text = string_concat(text, "the cat and the dog ");
+        text = string_concat(text, string_from_i64(i % 7));
+        text = string_concat(text, " ");
+        0
+    }
+    let mut counts = map_new<string, i64>(100usize);
+    let parts = text.split(" ");
+    for word in parts {
+        counts = map_add(counts, word, 1);
+        0
+    }
+    let mut check = 0;
+    for (k, v) in counts {
+        check = (check * 31 + string_len(k) * 7 + v) % 1000003;
+        0
+    }
+    check
+}
+
 "#;
 
 /// Function, observation, and the most host calls for texts and maps one call may make.
@@ -237,6 +262,7 @@ const CASES: &[Case] = &[
     // The host takes the map over and gives the status.
     ("full", "semaprax.map.v1|1", 2),
     ("over", "semaprax.map.v1|4", 2),
+    ("words", "ok|626734", 0),
 ];
 
 fn program(source: &str, name: &str) -> (String, semaprax::ast::Program) {

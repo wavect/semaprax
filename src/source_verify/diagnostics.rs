@@ -200,6 +200,23 @@ pub(super) fn reject_aggregate_equality(
         );
         return;
     }
+    if value.ty == Type::SliceU8 {
+        // No engine compares two byte slices: the interpreter stopped with
+        // SPX-F105 and the native program did not compile.
+        diagnostics.push(
+            error(
+                program,
+                "SPX-T207",
+                "equality on byte slices is outside the executable comparison profile",
+                expression.span,
+            )
+            .with_help(
+                "compare `byte_len` of both slices and then each byte from `byte_get`; two \
+                 texts compare as `str`",
+            ),
+        );
+        return;
+    }
     if matches!(
         value.ty,
         Type::OnceFunction

@@ -77,6 +77,15 @@ fn fail() -> Vec<Diagnostic> {
         "static literal retained source/HIR authority disagrees",
     )]
 }
+const EXHAUSTED: &str = "static source authority of one module exceeds its work limit of 1048576";
+/// The bounded capture work ran out. Nothing was found to disagree.
+fn exhausted() -> Vec<Diagnostic> {
+    const { assert!(WORK == 1_048_576) };
+    vec![graph_error("SPX-G410", EXHAUSTED)]
+}
+fn is_exhausted(errors: &[Diagnostic]) -> bool {
+    matches!(errors, [only] if only.message == EXHAUSTED)
+}
 fn capacity() -> Vec<Diagnostic> {
     vec![limit_error("builder_bytes", active_builder_limit())]
 }
@@ -117,7 +126,7 @@ impl<'a> AstCursor<'a> {
         self.frames[0] = Some((root, usize::MAX));
         let mut depth = 1;
         while depth != 0 {
-            self.work = self.work.checked_sub(1).ok_or_else(fail)?;
+            self.work = self.work.checked_sub(1).ok_or_else(exhausted)?;
             let (expression, next) = self.frames[depth - 1].ok_or_else(fail)?;
             if next == usize::MAX {
                 visit(expression)?;
@@ -129,7 +138,7 @@ impl<'a> AstCursor<'a> {
                 ExprKind::Match { arms, .. } => arms.len(),
                 _ => 0,
             };
-            self.work = self.work.checked_sub(width).ok_or_else(fail)?;
+            self.work = self.work.checked_sub(width).ok_or_else(exhausted)?;
             if let Some((child, resume)) = expression.next_visit_child(next) {
                 if depth == DEPTH {
                     return Err(fail());

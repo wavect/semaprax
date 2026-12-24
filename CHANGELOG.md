@@ -1,3 +1,15 @@
+## Many functions in one imported module no longer "disagree" (#3034, 2026-12-24)
+
+- A Project whose imported module has many functions or long identities was
+  refused with `SPX-G410` "static literal retained source/HIR authority
+  disagrees", although nothing disagreed: sorting and finding the identities
+  used up the bounded work of an optional capture. At 600 added functions the
+  catalog example failed, at 605 it built, because there the work ran out one
+  step later, in the body digests, which decline the capture. Every step
+  declines it now.
+- Where the capture is not optional, work that runs out says so: "static source
+  authority of one module exceeds its work limit of 1048576".
+
 ## The explorer shows the relations of a context (#3034, 2026-12-24)
 
 - `explore` in context mode listed the declarations of a target but never a

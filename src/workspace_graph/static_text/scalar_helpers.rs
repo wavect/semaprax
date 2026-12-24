@@ -10,6 +10,8 @@ mod capture_directory;
 #[cfg(test)]
 mod checked_tests;
 #[cfg(test)]
+mod exhaustion_tests;
+#[cfg(test)]
 mod legacy;
 const DEPTH: usize = 514;
 const WORK: usize = 1_048_576;
@@ -33,7 +35,7 @@ pub(in crate::workspace_graph) struct Parameter {
     pub(in crate::workspace_graph) ownership: OwnershipMode,
 }
 fn debit(work: &mut usize, units: usize) -> Result<(), Vec<Diagnostic>> {
-    *work = work.checked_sub(units).ok_or_else(fail)?;
+    *work = work.checked_sub(units).ok_or_else(exhausted)?;
     Ok(())
 }
 fn pay_source_revision_work(
@@ -335,7 +337,21 @@ fn capture_digest(
     }
 }
 
+/// The inventory is optional: capture work that runs out declines it at every
+/// step, as the source hash and the body digests do.
 pub(in crate::workspace_graph) fn capture(
+    program: &Program,
+    resolved: &hir::ResolvedProgram,
+    programs: &[Program],
+    authored: &BTreeMap<&str, AuthoredDeclaration<'_>>,
+    sources: Option<&[WorkspaceSource]>,
+) -> Result<Option<Box<Inventory>>, Vec<Diagnostic>> {
+    match capture_within(program, resolved, programs, authored, sources) {
+        Err(errors) if is_exhausted(&errors) => Ok(None),
+        captured => captured,
+    }
+}
+fn capture_within(
     program: &Program,
     resolved: &hir::ResolvedProgram,
     programs: &[Program],

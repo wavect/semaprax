@@ -622,21 +622,21 @@ fn nested_views_and_missing_effects_name_the_complete_fix() {
     );
 
     let unpermitted = only(
-        "module habit.fx;\n@id(\"app.main\")\nfn main() -> i64\n{\n    let text = \"hi\";\n    let view = string_as_str(text);\n    let n = stdout_write(str_as_bytes(view));\n    0\n}\n",
+        "module habit.fx;\n@id(\"app.main\")\nfn main() -> i64\n{\n    let n = args_len();\n    0\n}\n",
         "SPX-E102",
     );
     assert!(
-        help(&unpermitted).contains("`uses { process.stdout.write }`")
-            && help(&unpermitted).contains("`permit { process.stdout.write }`"),
+        help(&unpermitted).contains("`uses { process.args.read }`")
+            && help(&unpermitted).contains("`permit { process.args.read }`"),
         "{unpermitted}"
     );
 
     let permitted = only(
-        "module habit.fx;\npermit { process.stdout.write }\n@id(\"app.main\")\nfn main() -> i64\n{\n    let text = \"hi\";\n    let view = string_as_str(text);\n    let n = stdout_write(str_as_bytes(view));\n    0\n}\n",
+        "module habit.fx;\npermit { process.args.read }\n@id(\"app.main\")\nfn main() -> i64\n{\n    let n = args_len();\n    0\n}\n",
         "SPX-E102",
     );
     assert!(
-        help(&permitted).contains("`uses { process.stdout.write }`")
+        help(&permitted).contains("`uses { process.args.read }`")
             && !help(&permitted).contains("permit"),
         "{permitted}"
     );

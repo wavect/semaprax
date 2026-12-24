@@ -3,7 +3,7 @@
 //! `grid[r][c]` print the same bytes on the interpreter, native C11 and the web
 //! package, and `fmt` prints the operations they spell.
 
-use super::{calls, engines, fails, main_calls, main_with, printing, prints, run};
+use super::{calls, engines, main_calls, main_with, printing, prints, run};
 use crate::backend_tools::command_available;
 use semaprax::{format, graph, parse, verify};
 use std::path::Path;
@@ -84,7 +84,8 @@ fn float_text_has_six_decimals_on_every_engine() {
     );
     let text = canonical(&source);
     assert!(!text.contains("string_from_f64"), "{text}");
-    assert!(text.contains("* 1000000.0 + 0.5"), "{text}");
+    assert!(text.contains("f64_fixed_text(third, 1000000.0)"), "{text}");
+    assert_eq!(text.matches("fn f64_fixed_text(").count(), 1, "{text}");
     prints(
         &source,
         0,
@@ -161,20 +162,54 @@ fn a_refused_format_field_lists_the_fields() {
     prints(&field, 0, "2.00\n");
 }
 
+/// Every finite `f64` prints its digits, and NaN and the infinities have a text
+/// (#3032; from 2^63 on each failed with `semaprax.convert.v1`).
 #[test]
-fn float_text_fails_like_the_conversion_it_uses() {
-    let convert = ["semaprax.convert.v1", "semaprax.convert.v1"];
-    for (value, code) in [
-        ("f64_sqrt(-1.0)", 2),
-        ("9223372036854775808.0", 1),
-        ("-9223372036854775808.0", 1),
-    ] {
-        let source = printing(&format!(
-            "    println(\"first\");\n    let value = {value};\n    \
-             println(string_from_f64(value));\n    0"
-        ));
-        fails(&source, convert, &format!("semaprax.convert.v1 {code}"));
-    }
+fn a_float_of_any_size_has_a_text_on_every_engine() {
+    let source = printing(
+        "    let big = 1.0e20;\n    println(string_format(\"[{:.2}] [{:.0}] [{}]\", big, -big, big));\n    \
+         println(string_format(\"[{:>24.1}] [{:<23.0}] [{:024.0}]\", big, big, -big));\n    \
+         let edge = 9223372036854775808.0;\n    \
+         println(string_from_f64(edge) + \" \" + string_from_f64(-edge));\n    \
+         println(string_format(\"{:.1} {:.9}\", 9007199254740992.0, 9007199254740991.0));\n    \
+         println(string_format(\"{:.0}\", 1.7976931348623157e308));\n    \
+         let nan = f64_sqrt(-1.0);\n    let up = 1.0 / 0.0;\n    \
+         println(string_format(\"{:.2} {:.0} {}\", nan, up, -up));\n    \
+         println(string_format(\"[{:>5.1}] [{:<4}] [{:06.2}]\", nan, up, -up));\n    0",
+    );
+    canonical(&source);
+    let largest = "17976931348623157081452742373170435679807056752584499659891747\
+                   68031572607800285387605895586327668781715404589535143824642343\
+                   21326889464182768467546703537516986049910576551282076245490090\
+                   38932894407586850845513394230458323690322294816580855933212334\
+                   8274797826204144723168738177180919299881250404026184124858368";
+    prints(
+        &source,
+        0,
+        &format!(
+            "[100000000000000000000.00] [-100000000000000000000] [100000000000000000000.000000]\n\
+             [ 100000000000000000000.0] [100000000000000000000  ] [-00100000000000000000000]\n\
+             9223372036854775808.000000 -9223372036854775808.000000\n\
+             9007199254740992.0 9007199254740991.000000000\n{largest}\n\
+             NaN inf -inf\n[  NaN] [inf ] [-00inf]\n"
+        ),
+    );
+}
+
+/// The last decimal is rounded half up on the magnitude in `f64` arithmetic, so
+/// a tie goes away from zero, whatever its last digit is.
+#[test]
+fn a_tie_rounds_away_from_zero_on_every_engine() {
+    let source = printing(
+        "    println(string_format(\"{:.0} {:.0} {:.0} {:.0}\", 0.5, 1.5, 2.5, -2.5));\n    \
+         println(string_format(\"{:.1} {:.1} {:.2} {:.2}\", 0.25, -0.75, 0.125, 0.375));\n    \
+         println(string_format(\"{:.2} {:.2} {:.0}\", 0.615, 2.675, 4503599627370497.5));\n    0",
+    );
+    prints(
+        &source,
+        0,
+        "1 2 3 -3\n0.3 -0.8 0.13 0.38\n0.62 2.67 4503599627370498\n",
+    );
 }
 
 #[test]

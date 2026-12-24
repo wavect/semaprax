@@ -181,7 +181,8 @@ fn main() -> i64
 `x as i64` (truncates) are checked, never wrap and need a declared operand type
 ([Casts](CASTS-V1.md)). `c as i64` is `i64_from_char(c)`, the scalar value.
 `string_from_f64(x)` prints six decimals (`7.500000`); `string_format` takes an
-`f64` the same way. `string_to_upper(text)` and `string_to_lower(text)` change
+`f64` the same way, of any size, NaN as `NaN` and infinities as `inf`, `-inf`.
+`string_to_upper(text)` and `string_to_lower(text)` change
 ASCII letters only ([case and float text](STRING-PLUS-V1.md#case-and-float-text)).
 `eprintln(text)` is `println` to standard error under `process.stderr.write`.
 `grid[r][c]` reads a cell of a declared `Vec<Vec<T>>`.

@@ -76,9 +76,10 @@ impl CleanupPlan {
         self.release_order(nearest.map(|exit| &exit.finalize_in_order).into_iter())
     }
 
-    /// The exit whose vector lists all owners and is fewest joins, then fewest
-    /// blocks away from `start`, in either direction. Only a join reorders
-    /// owners, so without one in between the vector's order holds at `start`.
+    /// The exit that is fewest joins, then fewest blocks away from `start`, in
+    /// either direction. An assignment that gives an owner away and takes it
+    /// back reorders it too. Behind one, the vector can differ from the order at
+    /// `start`, so no certificate may be derived from it.
     fn nearest_complete_exit(&self, start: usize) -> Option<&ExitTarget> {
         let mut into = vec![Vec::new(); self.blocks.len()];
         for block in 0..self.blocks.len() {

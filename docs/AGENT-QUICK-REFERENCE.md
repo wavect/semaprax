@@ -661,7 +661,7 @@ fn main() -> i64
   Operand two is a literal <=131072 (`SPX-T271`), charged in full. A larger
   request fails before allocation: `semaprax.byte-buffer.v1` code 2
   (`capacity_exceeded`). Bind before filling; allocate outside bounded loops.
-  Physical exhaustion is fail-stop.
+  A host without memory: `semaprax.allocation.v1` code 1.
 - Buffer chains: `bytes_zeroed` requires a literal `usize` capacity;
   `bytes_set` takes the prior link, `usize` index, and byte. A bound chain
   freezes for borrowed reads. Re-opening a named binding is `SPX-T271`; a

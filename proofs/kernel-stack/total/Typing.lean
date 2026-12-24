@@ -31,6 +31,7 @@ def Above (arity : Nat) : List Op → Prop
   | [] => True
   | .branch _ yes no :: ops => Above arity yes ∧ Above arity no ∧ Above arity ops
   | .setLocal i :: ops => arity < i ∧ Above arity ops
+  | .tee i :: ops => arity < i ∧ Above arity ops
   | _ :: ops => Above arity ops
 
 end CoreBytes.StackProof

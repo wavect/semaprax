@@ -224,3 +224,101 @@ fn a_compared_view_holds_its_owner_while_the_other_operand_runs() {
         );
     }
 }
+
+const LENT: &str = r#"module test.lent_arguments;
+
+@id("l.takem")
+fn takem(m: own Map<string, i64>) -> i64
+{
+    i64_from_usize(map_len(m)) - 1
+}
+
+@id("l.takeim")
+fn takeim(m: own Map<i64, i64>) -> i64
+{
+    i64_from_usize(map_len<i64, i64>(m))
+}
+
+@id("l.takeset")
+fn takeset(s: own Set<i64>) -> i64
+{
+    i64_from_usize(set_len<i64>(s)) - 1
+}
+
+@id("l.takev")
+fn takev(v: own Vec<string>) -> usize
+{
+    vec_len<string>(v) - 2usize
+}
+
+@id("l.takeb")
+fn takeb(b: own Bytes) -> usize
+{
+    byte_len(bytes_as_slice(b)) - 3usize
+}
+
+@id("l.kept")
+fn kept() -> i64
+{
+    let names: Vec<string> = ["abc", "zz"];
+    let others: Vec<string> = ["abc", "yy"];
+    let mut m: Map<string, i64> = map_new(8);
+    m["abc"] = 5;
+    let mut im: Map<i64, i64> = map_new<i64, i64>(4usize);
+    im = map_set<i64, i64>(im, 1, 2);
+    let s: Set<i64> = set_new<i64>(4usize);
+    let seed = "abc";
+    let b = bytes_copy(str_as_bytes(string_as_str(seed)));
+    let found = map_get_or(m, names[0], 0) + map_get_or<i64, i64>(im, 1, 7);
+    let has = if map_has(m, others[takev(names)]) && !set_has<i64>(s, 3) { 10 } else { 20 };
+    let byte = match byte_get(bytes_as_slice(b), 0usize) { Option::Some { value } => if value == 97u8 { 100 } else { 200 }, Option::None {} => 300, };
+    found + has + byte + takem(m) + takeim(im) + takeset(s) + takeb(b) as i64
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    kept()
+}
+"#;
+
+/// A built-in that reads a map, a set or a view reads it after all its
+/// arguments have run. `map_get_or(m, "zz", takem(m) + 9)` verified and the
+/// native program faulted; `set_has<i64>(s, takeset(s))` likewise, and a
+/// typed map gave a wrong value under MallocScribble. The owner is now lent
+/// for all the arguments, as a vector already was. The view forms were
+/// refused only by HIR validation, as a bare `SPX-H006`.
+#[test]
+fn a_built_in_holds_what_it_reads_in_place_for_all_its_arguments() {
+    for native in [false, true] {
+        if native && !crate::backend_tools::command_available("clang") {
+            continue;
+        }
+        let output = crate::probes::run_cli(LENT, "lent-arguments", native);
+        let found = String::from_utf8_lossy(&output.stdout);
+        assert!(output.status.success(), "native={native}: {output:?}");
+        assert!(found.contains("117"), "native={native}: {found}");
+    }
+    let (head, _) = LENT.split_once("    let found").unwrap();
+    for body in [
+        "map_get_or(m, \"zz\", takem(m) + 9)",
+        "if map_has(m, { let k = takem(m); \"zz\" }) { 1 } else { 2 }",
+        "map_get_or<i64, i64>(im, takeim(im), 7)",
+        "if set_has<i64>(s, takeset(s)) { 1 } else { 2 }",
+        "if str_contains(names[0], others[takev(names)]) { 1 } else { 2 }",
+        "match byte_get(bytes_as_slice(b), takeb(b)) { Option::Some { value } => if value == 97u8 { 1 } else { 3 }, Option::None {} => 2, }",
+    ] {
+        let source =
+            format!("{head}    {body}\n}}\n\n@id(\"app.main\")\nfn main() -> i64\n{{\n    kept()\n}}\n");
+        let refused = semaprax::check(&source, "lent-arguments.spx")
+            .expect_err(&format!("{body} is refused"));
+        let loan = refused
+            .iter()
+            .find(|item| item.code == "SPX-T265")
+            .unwrap_or_else(|| panic!("{body}: {refused:?}"));
+        assert!(
+            loan.message.contains("a lexical byte view"),
+            "{body}: {loan:?}"
+        );
+    }
+}

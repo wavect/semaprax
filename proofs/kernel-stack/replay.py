@@ -24,7 +24,7 @@ PARTS = [
     ),
     *(
         HERE / "core" / (name + ".lean")
-        for name in "Wire Numeric Inline Machine Depth Decode Raw Fuel Joint Relation Layout Table Compose Primitives Scope Blocks Call Export Simulation Certified Budget DepthSpec Stable StableCall Ranked Domain Admission Finite Allocate Selection Build Total".split()
+        for name in "Wire Numeric Inline Machine Depth Decode Raw Fuel Joint Relation Blocks Layout Table Compose Primitives Scope BlockRuns Call Export Simulation Certified Budget DepthSpec Stable StableCall Ranked Domain Admission Finite Allocate Selection Build Total".split()
     ),
 ]
 CASES = "add allcmp calls choice countdown divide entry first lazy locals mixed mul neg ordered rem second signed sub".split()
@@ -199,7 +199,30 @@ theorem automatic :
     )
 
 
-def proof(i, program, main, raw, row, edit, source, graph):
+def plain_proof(program, main, raw, row, ranked):
+    """The same statements for the module of a build without `--certify`."""
+    automatic = f"""
+theorem plainAutomatic :
+    ∃ r o, Eval program [] (.call {main} []) r ∧ Reaches program (.call {main} []) r ∧
+      Bridge.MatchesResult r o ∧ ∃ k, ∀ n ≥ k, ∀ d, CoreBytes.runFile plain n d = some o :=
+  Bridge.Build.totalFile admitted ranked plainGenerated
+#print axioms plainAutomatic
+"""
+    return f"""
+def plain : Bytes := {array(raw)}
+theorem plainGenerated :
+    CoreBytes.decode plain = some (Bridge.Build.image program {main} true) := by rfl
+def plainReport : CoreBytes.Observation := {observation(row)}
+theorem plainCertified : CoreBytes.runFile plain {FUEL} 0 = some plainReport ∧
+    ∀ r, Eval program [] (.call {main} []) r → Bridge.MatchesResult r plainReport :=
+  have seen : CoreBytes.runFile plain {FUEL} 0 = some plainReport := by decide
+  ⟨seen, Bridge.measured (Bridge.Build.boundFile admitted plainGenerated) hasEntry seen
+    (out := result) (by decide)⟩
+#print axioms plainCertified
+{automatic if ranked else ""}"""
+
+
+def proof(i, program, main, raw, row, edit, source, graph, plain=None):
     outcome = row["outcome"]
     artifacts.outcome(json.dumps(outcome, separators=(",", ":")).encode())
     if "value" in outcome:
@@ -260,6 +283,7 @@ theorem wrongLimit : (CoreBytes.decode (file.set {comparison - 2} 129)).isNone =
 #print axioms drift
 #print axioms badGuard
 #print axioms wrongLimit
+{plain_proof(program, main, *plain, bool(ranks.witness(program, main))) if plain else ""}
 end StackCase{i}
 """.encode()
 
@@ -273,14 +297,18 @@ def build(args, root, i, source):
     graph = run(work, args.compiler, "graph", path.name)
     parsed = json.loads(graph, object_pairs_hook=unique)
     program = reify(parsed)
-    # The Lean model covers arithmetic as calls of the host imports only.
+    # The source model prints the module that calls the host for all arithmetic.
+    # The plain module computes inline and is checked against the same source.
     run(work, args.compiler, "build", path.name, *TARGET, "-o", "web")
     module = work / "web/app.wasm"
     runtime = module.with_name("semaprax.js")
     raw = read(module)
     js = read(runtime)
+    run(work, args.compiler, "build", path.name, *TARGET[:2], "-o", "plain")
+    plain_module = work / "plain/app.wasm"
+    plain = read(plain_module)
     if args.artifact:
-        need(raw == read(args.artifact), "artifact differs from build")
+        need(read(args.artifact) in (raw, plain), "artifact differs from both builds")
     functions, main = artifacts.parse(raw)
     need(
         len(functions) == len(program) and program[main]["id"] == "app.main",
@@ -290,17 +318,27 @@ def build(args, root, i, source):
         need(
             f["params"] == fn["params"] and f["ret"] == fn["ret"], "function signature"
         )
+    need(len(artifacts.decode(plain)) == len(program), "plain function inventory")
     row = trace.observe(args.node, work, module)
-    edit = alteration(raw, functions)
-    chunk = proof(i, program, main, raw, row, edit, source, parsed)
+    plain_row = trace.observe(args.node, work, plain_module)
     need(
-        read(path) == source and read(module) == raw and read(runtime) == js,
+        all(plain_row[key] == row[key] for key in ("outcome", "depth")),
+        "plain and certified builds disagree",
+    )
+    edit = alteration(raw, functions)
+    chunk = proof(i, program, main, raw, row, edit, source, parsed, (plain, plain_row))
+    need(
+        read(path) == source
+        and read(module) == raw
+        and read(plain_module) == plain
+        and read(runtime) == js,
         "build drift",
     )
     return chunk, dict(
         source=sha(source),
         graph=sha(graph),
         module=sha(raw),
+        plain=dict(module=sha(plain), events=plain_row["events"]),
         runtime=sha(js),
         entry=main,
         functions=[f["id"] for f in program],
@@ -332,6 +370,8 @@ def audit(output, n, ranked=(), start=0):
         for name in (
             "imported_binary",
             "imported_unary",
+            "Inline.binary",
+            "Inline.unary",
             "guard_result",
             "restore",
             "independent",
@@ -343,6 +383,8 @@ def audit(output, n, ranked=(), start=0):
     names += [
         "Bridge." + name
         for name in [
+            "negateBlock",
+            "binaryBlock",
             "Runs.chain",
             "Runs.sticky",
             "pushI",
@@ -360,6 +402,7 @@ def audit(output, n, ranked=(), start=0):
             "simulation",
             "exported",
             "program_sound",
+            "measured",
             "certify",
             "graphBudget",
             "stableCall",
@@ -379,6 +422,7 @@ def audit(output, n, ranked=(), start=0):
             "exportedImage",
             "rankedImage",
             "Build.total",
+            "Build.boundFile",
             "Build.totalFile",
         ]
     ]
@@ -396,6 +440,8 @@ def audit(output, n, ranked=(), start=0):
             "drift",
             "badGuard",
             "wrongLimit",
+            "plainCertified",
+            *(["plainAutomatic"] if i in ranked else []),
         )
     ]
     inventory = {}
@@ -510,7 +556,7 @@ def replay(args):
         checked, groups = check_groups(args.lean, work, common, chunks, ranked)
         need(pins() == ids, "input drift")
     evidence = dict(
-        schema="semaprax.kernel-stack.v4",
+        schema="semaprax.kernel-stack.v5",
         pins=ids,
         cases=rows,
         lean=dict(version=version, groups=groups, axioms=checked),

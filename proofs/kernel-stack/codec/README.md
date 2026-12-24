@@ -52,10 +52,11 @@ the profile, or one `--export`, therefore leaves every export uncertified. The
 profile has `i64` and `bool`, no contracts, effects, recursion or declarations
 other than functions.
 
-A plain build computes `i64` arithmetic inside the module (#2996), which this
-proof does not cover. `--certify` therefore emits every operation as a call of
-its host import, as builds did before. Such a module is slower. The checks below
-also build with `--certify`.
+A plain build computes `i64` arithmetic inside the module (#2996). `--certify`
+emits every operation as a call of its host import instead. The checked source
+model has that form only, so the receipt and the checks below need `--certify`.
+Such a module is slower. The [corpus replay](../README.md#inline-arithmetic)
+proves plain modules against the same source.
 
 `SPX`, `LEAN` and `SCRATCH` select the tools of the regression:
 

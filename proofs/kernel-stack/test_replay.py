@@ -96,6 +96,8 @@ class Evidence(unittest.TestCase):
             for n in [
                 "imported_binary",
                 "imported_unary",
+                "Inline.binary",
+                "Inline.unary",
                 "guard_result",
                 "restore",
                 "independent",
@@ -107,6 +109,8 @@ class Evidence(unittest.TestCase):
         names += [
             "Bridge." + n
             for n in [
+                "negateBlock",
+                "binaryBlock",
                 "Runs.chain",
                 "Runs.sticky",
                 "pushI",
@@ -124,6 +128,7 @@ class Evidence(unittest.TestCase):
                 "simulation",
                 "exported",
                 "program_sound",
+                "measured",
                 "certify",
                 "graphBudget",
                 "stableCall",
@@ -143,6 +148,7 @@ class Evidence(unittest.TestCase):
                 "exportedImage",
                 "rankedImage",
                 "Build.total",
+                "Build.boundFile",
                 "Build.totalFile",
             ]
         ]
@@ -158,6 +164,7 @@ class Evidence(unittest.TestCase):
                 "drift",
                 "badGuard",
                 "wrongLimit",
+                "plainCertified",
             ]
         ]
         text = b"".join(

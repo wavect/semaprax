@@ -53,7 +53,8 @@ and a [structural proof](core/SIMULATION.md) for all functions and branch arms.
    a finite source evaluation, source steps and an eventual matching
    export for every accepted program with a checked rank budget.
    The file theorem adds one premise, equality of the independent
-   decode with the generated image.
+   decode with the generated image. Both hold for a plain and for a
+   certified build.
 9. [Complete file serialization](codec/README.md) discharges that
    decoder equality for every successful invocation of the Lean
    writer. A [single-input verifier](codec/README.md#verify-another-file)
@@ -92,11 +93,16 @@ example](cases/countdown.spx) and [lazy example](cases/lazy.spx).
 
 ## Admission and evidence
 
-[Replay](replay.py) invokes `fmt --check`, `graph` and `build --target
-wasm --certify` on one private copy. With `--certify` every `i64` operation is a
-call of its host import. The model does not cover the inline arithmetic of a
-plain build, so the proofs say nothing about that module. A file given with
-`--artifact` must come from a `--certify` build too. [Reification](reify.py) resolves graph-v10
+[Replay](replay.py) invokes `fmt --check` and `graph` on one private copy and
+builds it twice, with `build --target wasm --certify` and with `build --target
+wasm`. With `--certify` every `i64` operation is a call of its host import. The
+checks of the serialized source model, the changed inputs and the guard edits use
+that module. The plain module computes inline. Lean checks that it decodes to the
+image that the lowering generates for the same source, that its measured outcome
+is that of every finite source evaluation, and, with a rank, that it terminates.
+Both modules must give the same outcome and depth in Node. A file given with
+`--artifact` must equal one of the two.
+[Reification](reify.py) resolves graph-v10
 identities to typed parameters, de Bruijn slots and table ordinals.
 [Artifact validation](artifacts.py) checks the complete envelope and
 type-checks the instruction stream before running the unmodified module
@@ -149,27 +155,26 @@ The last three lines must name no axiom except `propext`, `Quot.sound` and
 
 ## Inline arithmetic
 
-[Inline](core/Inline.lean) and [Blocks](core/Blocks.lean) are steps towards plain
-builds. `Inline` states the tests
-that the compiler emits around `i64` add, subtract, multiply, divide, remainder
-and negate as functions of 64-bit words. `binary` and `unary` prove for all
-operands that the test holds exactly when the host import fails, with the listed
-code, and that otherwise the inline result is the result of the import.
+A plain build computes `i64` add, subtract, multiply, divide, remainder and
+negate inside the module and calls the import only for a fault.
 
-The Lean instruction model has the instructions that the inline code needs:
-`local.tee` and the `i32` and `i64` operations `eqz`, `le_u`, `and`, `or`,
-`xor`, `add`, `sub`, `mul`, `div_s`, `rem_s` and `shr_u`. The decoder reads and
-types them, the writer and the round-trip theorem cover them, and a division by
-zero or an overflowing quotient is a trap. The constructive lowering still emits
-host calls, and [artifact validation](artifacts.py) still refuses the new
-instructions, so replay admits the same modules as before.
+1. [Inline](core/Inline.lean) states the emitted tests as functions of 64-bit
+   words. `binary` and `unary` prove for all operands that a test holds exactly
+   when the import fails, with the listed code, and that otherwise the inline
+   result is the result of the import.
+2. [Blocks](core/Blocks.lean) lists the instructions of both forms. A `Way` is
+   either the import or the first of three scratch locals.
+3. [BlockRuns](core/BlockRuns.lean) proves for all operands that the
+   instructions leave the source result or stop with the arithmetic code of the
+   source, never with a trap, and change no live binding.
+4. [Allocate](core/Allocate.lean) and [Build](core/Build.lean) take the way and
+   place the scratch locals after all bindings, in functions with `i64`
+   arithmetic only. `Build.image P main true` is the image of a plain build.
 
-`Blocks` lists the instructions that the compiler emits for each operation.
-`binaryBlock` and `negateBlock` prove for all `i64` operands that these
-instructions leave the source result or stop with the arithmetic code of the
-source, never with a trap, and change no live binding. They assume three `i64`
-locals outside the live bindings and add no axiom. That a decoded module contains
-these instructions is not proved yet. Both files are part of the replay.
+The simulation, totality, writer and resource theorems hold for both images.
+Their statements have one more implicit argument, `inline`, and no new
+assumption. The symbolic stack model, its byte encoder and the receipts of
+`--certify` cover the certified form only.
 
 ## Limits
 

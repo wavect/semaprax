@@ -19,6 +19,8 @@ pub(crate) use by_id_metered::by_id_with_work;
 pub(crate) use sort::{program_uses_sort, resolved_program_uses_sort};
 pub(crate) use wrappers::*;
 #[cfg(test)]
+mod limit_tests;
+#[cfg(test)]
 mod owned_payload_tests;
 
 pub(crate) const WITH_CAPACITY_NAME: &str = "vec_with_capacity";
@@ -47,13 +49,56 @@ pub(crate) const CLONE_AT_ID: &str = "core.vec.clone-at";
 pub(crate) const REPLACE_ID: &str = "core.vec.replace";
 pub(crate) const RESERVE_OWNED_ID: &str = "core.vec.reserve-owned";
 pub(crate) const SORT_OWNED_ID: &str = "core.vec.sort-owned";
+/// The elements of a `Vec<Bytes>` or `Vec<Vec<S>>`, the items of a list literal
+/// and the rows of the bounded profiles (construction fusion, byte partition).
+/// The prelude contract and the layout identities name this bound, so it is
+/// also what every host has to hold. [`SCALAR_LIMIT`] and [`TEXT_LIMIT`] are
+/// the limits of the other vectors on every engine.
 pub(crate) const MAX_CAPACITY: u64 = 8_192;
+/// The scalars one vector holds: elements of a `Vec<S>`, fields of all rows of
+/// a vector of records.
+pub(crate) const SCALAR_LIMIT: u64 = 16_777_216;
+/// The texts one vector holds: elements of a `Vec<string>`, `string` fields of
+/// all rows of a vector of records.
+pub(crate) const TEXT_LIMIT: u64 = 1_048_576;
 pub(crate) const OWNED_PAYLOAD_BYTES_PER_ELEMENT: u64 = 16;
 pub(crate) const MAX_OWNED_PAYLOAD_BYTES: u64 = 131_072;
 pub(crate) const STATUS_DOMAIN: &str = "semaprax.vec.v1";
 pub(crate) const PUSH_FULL_CODE: u32 = 1;
 pub(crate) const GET_OUT_OF_BOUNDS_CODE: u32 = 2;
 pub(crate) const ALLOCATION_FAILURE_CODE: u32 = 3;
+
+/// The elements of a vector whose element has `scalars` scalars and `texts`
+/// texts and owns nothing else.
+pub(crate) const fn element_limit(scalars: u64, texts: u64) -> u64 {
+    let by_scalars = if scalars == 0 {
+        SCALAR_LIMIT
+    } else {
+        SCALAR_LIMIT / scalars
+    };
+    let by_texts = if texts == 0 {
+        SCALAR_LIMIT
+    } else {
+        TEXT_LIMIT / texts
+    };
+    if by_scalars < by_texts {
+        by_scalars
+    } else {
+        by_texts
+    }
+}
+
+/// The largest literal capacity of a vector of `element`. A record has a
+/// smaller limit for its fields, which the operation applies when it runs.
+pub(crate) fn literal_limit(element: Option<&crate::ast::Type>) -> u64 {
+    use crate::ast::Type;
+    match element {
+        Some(Type::Bytes) => MAX_CAPACITY,
+        Some(Type::Named { name, .. }) if name == "Vec" => MAX_CAPACITY,
+        Some(Type::String) => TEXT_LIMIT,
+        _ => SCALAR_LIMIT,
+    }
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum VecOp {

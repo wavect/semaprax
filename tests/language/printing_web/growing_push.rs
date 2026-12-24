@@ -1,7 +1,7 @@
 //! `v.push(x);` makes room as it goes (#3020): a vector that a list literal
 //! built is pushed in a loop with the same result on the interpreter, native
-//! C11 and the web package, and the limit of 8192 elements keeps the status
-//! of `vec_push`.
+//! C11 and the web package, far past the 8192 elements that every vector was
+//! once held to, and a vector that is full keeps the status of `vec_push`.
 
 use super::{fails, prints};
 use semaprax::{format, parse, verify};
@@ -122,16 +122,96 @@ fn a_push_makes_room_on_every_engine() {
     prints(&printed, 0, "20950 4 47 63\n");
 }
 
-/// A vector holds at most 8192 elements; the push after the last one fails
-/// with the status of `vec_push` and publishes nothing.
+/// The room goes on doubling after 8192 elements (#3032).
 #[test]
-fn the_push_after_the_limit_keeps_the_status() {
-    prints(&limit(8192), 0, "16384 8192\n");
+fn an_everyday_list_grows_past_8192_elements() {
+    prints(&limit(10000), 0, "20000 16383\n");
+}
+
+/// A vector of records has room for its fields: 16777216 scalars or 1048576
+/// texts over all of them. The room that a push makes follows that limit, so
+/// three scalars do not stop at 2048 rows (#3032).
+#[test]
+fn the_room_of_a_push_follows_the_fields_of_its_record() {
+    let source = r#"module lists.p;
+
+permit { process.stdout.write }
+
+@id("lists.point")
+record Point {
+    @id("lists.point.x")
+    x: i64,
+    @id("lists.point.y")
+    y: i64,
+    @id("lists.point.z")
+    z: i64,
+}
+
+@id("lists.note")
+record Note {
+    @id("lists.note.a")
+    a: string,
+    @id("lists.note.b")
+    b: string,
+}
+
+@id("lists.main")
+fn main() -> i64
+    uses { process.stdout.write }
+{
+    let mut points: Vec<Point> = [];
+    let mut notes: Vec<Note> = [];
+    for i in 0..9000 {
+        points.push(Point { x: i, y: i, z: i });
+    }
+    for i in 0..5 {
+        notes.push(Note { a: "a", b: "b" });
+    }
+    println(string_from_i64(i64_from_usize(points.len())) + " " + string_from_i64(i64_from_usize(notes.len())));
+    0
+}
+"#;
+    let printed = format::canonical(&parse(source, Path::new("growing.spx")).unwrap());
+    for limit in [
+        "< 2796202usize",
+        "else { 5592405usize - ",
+        "< 262144usize",
+        "else { 524288usize - ",
+    ] {
+        assert!(printed.contains(limit), "{limit}\n{printed}");
+    }
+    prints(source, 0, "9000 5\n");
+}
+
+/// A vector with no room left keeps the status of `vec_push`, and room over
+/// the limit that of an allocation, both with their reason on every engine.
+#[test]
+fn a_full_vector_and_too_much_room_keep_their_statuses() {
+    let failing = |statements: &str| {
+        format!(
+            "module lists.full;\n\npermit {{ process.stdout.write }}\n\n@id(\"lists.main\")\nfn \
+             main() -> i64\n    uses {{ process.stdout.write }}\n{{\n{statements}\n    \
+             println(string_from_i64(i64_from_usize(v.len())));\n    0\n}}\n"
+        )
+    };
     fails(
-        &limit(8193),
-        ["vec_push beyond capacity", "semaprax.vec.v1/1"],
+        &failing(
+            "    let mut v = vec_with_capacity<i64>(2usize);\n    for i in 0..3 {\n        \
+             v = vec_push<i64>(v, i);\n    }",
+        ),
+        ["vec_push beyond capacity"; 2],
         "semaprax.vec.v1 1",
     );
+    for (element, limit) in [("i64", 16777216), ("string", 1048576)] {
+        fails(
+            &failing(&format!(
+                "    let room = {limit}usize + 1usize;\n    let v = \
+                 vec_with_capacity<{element}>(room);"
+            )),
+            ["vector allocation failure"; 2],
+            "semaprax.vec.v1 3",
+        );
+    }
 }
 
 /// The function `vec_push` does not make room, and a list literal has none:

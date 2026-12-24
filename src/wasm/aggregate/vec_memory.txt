@@ -22,7 +22,7 @@ const VEC_BIT 4611686018427387904
 const VEC_NEXT 4096
 ;; Every bit but those of the tag.
 const NO_TAG -1080863910568919041
-const MOST_ELEMENTS 8192
+const MOST_ELEMENTS 16777216
 ;; Written by the host: 1 if it knows module vectors.
 at VEC_KNOWN 176
 ;; First unused entry of those used before, and the size of all of them.

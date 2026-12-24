@@ -221,5 +221,5 @@ fn web_live_collections_keep_the_loader_of_a_small_program() {
 fn web_text_vectors_have_a_payload_bound() {
     let loader = engines(&texts(20), 21);
     assert!(derived(&loader));
-    assert!(loader.contains("options.maxOwnedByteEntries, 65536, "));
+    assert!(loader.contains("options.maxOwnedByteEntries, 1114112, "));
 }

@@ -22,8 +22,7 @@ use super::text_spellings::At;
 use super::Parser;
 
 const MAX_WIDTH: usize = 64;
-/// 10^9 times a fraction is far below 2^53, so the scaled digits are exact
-/// integers of `f64`.
+/// `f64_fixed_text` is right for 17 decimals; the fields offer these.
 const MAX_DIGITS: u32 = 9;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

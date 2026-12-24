@@ -165,6 +165,7 @@ pub(in crate::codegen) fn layout(
 
 pub(super) fn emit_runtime(output: &mut impl super::super::COutput, program: &ResolvedProgram) {
     let field_reads = program_uses_field_reads(program);
+    output.push_str(super::ROW_SORT);
     let runtime = if crate::vec_ops::nested::resolved_uses(program) {
         with_rows(include_str!("owned_leaf.c"))
     } else {

@@ -298,6 +298,55 @@ The same set with vectors as compiled at `efbdfef35`, on a busier machine, gave 
 same values, no host call, and times that agree: `insertion_sort` 13 ms against 678 at
 the host, `vector_sum` 412 against 391, `text_append` 14 against 690.
 
+#### Wasm against native code and the interpreter
+
+Compiled at `e03a1a988`, on 2026-12-24. Every figure is wall / CPU milliseconds of a
+whole process, least of five, one program at a time; other work kept the load average as
+shown. The ratio takes off an empty `main`: 90 / 87 ms on Wasm, nearly all of it Node
+start, and 4 / 3 ms natively. "Before" is the wall ratio of the table under issue 2996.
+All routes that finished printed the same answer, and no Wasm program called the host.
+
+| Program | Native | Wasm in Node | Interpreter | Wasm / native | Before | Load |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `text_index` | 7 / 5 | 135 / 134 | over the step limit | 15.0 / 21.1 | 37 | 22 to 30 |
+| `byte_scan` | 121 / 117 | 3,072 / 2,061 | over the step limit | 25.4 / 17.3 | 12 | 33 to 39 |
+| `vector_sum` | 92 / 87 | 1,041 / 566 | over the step limit | 10.8 / 5.7 | 5 | 28 to 33 |
+| `nested_loops` | 125 / 120 | 688 / 656 | over the step limit | 4.9 / 4.9 | 5 | 34 to 26 |
+| `map100000` | 10 / 8 | 104 / 111 | 1,639 / 1,144 | 2.6 / 4.4 | 41 | 34 to 34 |
+| `line_parse` | 16 / 13 | 116 / 118 | 3,816 / 2,028 | 2.2 / 3.1 | 56 | 41 to 40 |
+| `text_append` | 17 / 14 | 112 / 117 | 2,061 / 1,534 | 1.7 / 2.8 | 51 | 32 to 31 |
+| `insertion_sort` | 23 / 21 | 146 / 136 | 46,032 / 24,500 | 3.0 / 2.7 | 26 | 32 to 41 |
+| `recursion` | 352 / 327 | 644 / 588 | over the step limit | 1.6 / 1.5 | below 3 | 26 to 33 |
+| `map_counting` | 109 / 105 | 212 / 210 | 26,639 / 15,192 | 1.2 / 1.2 | 18 | 39 to 34 |
+| `string_building` | 88 / 86 | 199 / 186 | 20,539 / 16,490 | 1.3 / 1.2 | 58 | 33 to 22 |
+| `path_count` | 22 / 15 | 107 / 102 | 42,944 / 29,088 | 1.0 / 1.2 | below 3 | 41 to 32 |
+| `word_counters` | 87 / 85 | 169 / 159 | 10,709 / 7,567 | 1.0 / 0.9 | 27 | 30 to 34 |
+| `sum64` | 4 / 3 | 86 / 88 | 625 / 442 | none | none | 41 to 40 |
+
+The interpreter column is for this compiler build only: its empty program takes 650 / 434
+ms, against 73 ms of wall time for the release build of the first table. "Over the step
+limit" means more than 160,000,000 steps.
+
+Programs over the limit ran once. In wall time, the programs that write texts, maps and
+vectors went from 18 to 58 times native code to 1 to 3 times. In CPU time `map100000` (4.4)
+and `line_parse` (3.1) are above three, but take 10 to 16 ms natively, and part of the rest
+is V8 compiling. A second five runs gave `map100000` 1.9 / 2.3.
+
+Four loop programs stay above three times, and none of them calls the host. `vector_sum`,
+`byte_scan` and `nested_loops` did not improve; their second runs gave 7.5 / 6.0, 22 / 17
+and 5.8 / 5.2. `byte_scan` and `vector_sum` have higher ratios than before, on a machine
+three to four times as loaded. `text_index` takes about 3 ms natively, so its ratio is
+rough: 101 / 34 the second time. Nearly all the time is in the loops, and code that V8
+optimizes from the start is no faster:
+
+- `byte_scan` and `text_index` clear 8 bytes with `memory.fill` before each byte they
+  read. With one store in its place, put in by hand, the call of `main` goes from about
+  1,780 to 780 CPU ms and from about 61 to 23. The rest was not examined.
+- `vector_sum` calls two module functions for each element, one for the length and one
+  for the element, and each looks the vector up again.
+- `nested_loops` checks each addition, multiplication and remainder inline. Which check
+  costs most was not measured.
+
 ## Recorded competitor times
 
 No competitor toolchain is installed on this machine. These are the times

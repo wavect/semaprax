@@ -10,8 +10,8 @@
 //!
 //! The function spelling brings its function in from the tokens. The method
 //! spelling does so only where `method_calls` knows the type of the receiver,
-//! which the parse decides: such a file is parsed again with the function, and
-//! once more for each function that a typed result then brings in. Every token
+//! which the parse decides, and so does the text of an `f64` (`decimals`): such
+//! a file is parsed again with the function, and once more for each function that a typed result then brings in. Every token
 //! of a provided function has the span of the call that brought it in, so a
 //! failure inside it points at that call.
 //!
@@ -198,6 +198,7 @@ pub(super) fn functions() -> impl Iterator<Item = Function> {
         .chain(super::lists::FUNCTIONS)
         .chain(super::arithmetic::FUNCTIONS)
         .chain(super::statistics::FUNCTIONS)
+        .chain(super::decimals::FUNCTIONS)
         .chain(super::roots::FUNCTIONS)
         .chain(super::trigonometric::FUNCTIONS)
         .chain(super::transcendental::FUNCTIONS)
@@ -239,8 +240,8 @@ pub(in crate::parser) struct Provided {
     /// The provided functions that methods asked for, with the first call.
     read: Vec<(&'static str, Span)>,
     /// The call of each provided function, and whether a token of the file
-    /// has that very span: the name of a function call has, a method call
-    /// spans several tokens.
+    /// has that very span: the name of a function call has, and so may an
+    /// `f64` value of `string_format`; a method call spans several tokens.
     calls: Vec<(Span, bool)>,
     /// The functions of the file that a provided one would call.
     clashes: Vec<Clash>,
@@ -259,7 +260,10 @@ impl Provided {
     /// or that a method in `read` means, in the order of [`functions`].
     fn fill(&mut self, mut tokens: Vec<Token>, path: &str) -> Vec<Token> {
         let own = tokens.len();
-        let mut open = false;
+        // An `f64` in one of these calls means a provided function too.
+        let mut open = (0..own).any(|index| {
+            word(&tokens, index).is_some_and(|name| super::decimals::WRITTEN.contains(&name))
+        });
         self.calls.clear();
         self.clashes.clear();
         let mut callers = Callers::default();
@@ -291,10 +295,11 @@ impl Provided {
             let read = self.read.iter().find(|(read, _)| *read == name);
             match by_name.or(read.map(|(_, call)| *call)) {
                 Some(call) => {
+                    let in_file = tokens[..own].iter().any(|token| token.span == call);
                     let root = inner.map_or(name, |(root, _)| root);
                     callers.add(source, root, call);
                     if append(&mut tokens, source, path, call) {
-                        self.calls.push((call, by_name.is_some()));
+                        self.calls.push((call, in_file));
                     }
                 }
                 None => open |= !methods.is_empty() && method_call(&tokens, methods),

@@ -70,9 +70,9 @@ that declares `range` or `reversed` keeps its own function.
 | `for x in v.rev()`, `v.iter().rev()`, `reversed(v)` | the elements, the last one first |
 
 `v` is a name whose type the source spells. Scalars are copied and texts are
-lent as `str`. The length is read once. The body may set an element,
-`v[i] = x;`, but not assign `v` in any other way: `v.push(x);` and `v.sort();`
-are `SPX-T284`, as in `for x in v`. That form refuses `v[i] = x;` too. Rows of a record vector are lent
+lent as `str`. The length is read once. The body does not assign `v`:
+`v.push(x);`, `v.sort();` and `v[i] = x;` are `SPX-T284`, as in `for x in v`.
+Collect the changes in a second vector. Rows of a record vector are lent
 (`for borrow row at i in rows`) and have no reverse form.
 
 The canonical text of these headers is the generated `while`. `fmt` prints the
@@ -103,7 +103,8 @@ while _if1 < _if2 { let name = vec_str_at(names, _if1); _if1 = _if1 + 1usize; bo
 annotation, `vec_of<string>(…)`, or a function of the same file. A vector from an
 imported function needs `let names: Vec<string> = split(line, comma);`. Other
 sources, such as a direct call, keep `SPX-T284` with help that shows this form.
-Loops over the same vector may nest. Use `string_from_str(name)` for an owned copy. The length is read once. The owning
+Loops over the same vector may nest. A body that assigns `names`, as
+`names.push(x);` and `names.sort();` do, is `SPX-T284`. Use `string_from_str(name)` for an owned copy. The length is read once. The owning
 gate is `owned_leaf_vec::loop_calls` in the `owned_data` harness.
 
 ## Compound assignment

@@ -32,8 +32,8 @@ pub(crate) fn run(args: &[String]) -> Result<(), u8> {
             let lock = cli::project_lock::status(snapshot);
             snapshot.check()?;
             let revision = snapshot.retain_revision();
-            let proved = lint::proved_clauses(&revision)?;
-            revision.contract_verdict(lock, &proved)
+            let decided = lint::proved_clauses(&revision)?;
+            revision.contract_verdict(lock, &decided)
         },
         |errors| cli::manifest_hint::hint_missing_manifest(errors, &path),
     )

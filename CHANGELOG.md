@@ -1,3 +1,10 @@
+## The explorer shows the relations of a context (#3034, 2026-12-24)
+
+- `explore` in context mode listed the declarations of a target but never a
+  relation: it looked for `path_edges`, and the context report names them
+  `edges`. It reads the inventories by the name each report gives them, and a
+  report without one is refused instead of shown as empty.
+
 ## `stdin_text()` and `arg_i64(i)` for command-line programs (#3036, 2026-12-24)
 
 - `stdin_text()` is all of standard input as a `string`, and `arg_i64(i)` an

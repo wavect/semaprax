@@ -31,6 +31,7 @@ mod for_loop;
 mod format_fields;
 mod function_paths;
 mod hints;
+mod implied_output;
 #[path = "parser/inferred.rs"]
 mod inferred;
 mod int_alias;
@@ -197,6 +198,7 @@ impl Parser {
             agents,
             functions,
         })?;
+        implied_output::declare(&mut program);
         self.repeated_writes(&mut program);
         self.inferred_spellings(&mut program);
         // The rewrites nest, so the depth limit is applied to their result.

@@ -683,10 +683,10 @@ fn main() -> i64
 
 - `stdout_write(slice)` needs both `permit { process.stdout.write }` and
   `uses { process.stdout.write }` and returns the `usize` byte count.
-- `println(text)` ([Println](PRINTLN-V1.md)) writes text and a newline with
-  the permit and effect of `stdout_write`. It may repeat, also in loops, up to
-  65,536 bytes a run; a failed run writes nothing. Works
-  with `--target web` too.
+- `println(text)` ([Println](PRINTLN-V1.md)) writes a line with the permit
+  and effect of `stdout_write`; a file may omit both, `fmt` adds them.
+  Repeats, also in loops, to 65,536 bytes a run; a failed run writes
+  nothing. Web too.
 - `run` interprets `main`; `--native` selects C11. `--json`,
   `--max-steps` and `--max-bytes` bound reports/execution. Exact
   `process.stdout.write` also prints `main` (above: `banana!0`). Args/file/stderr

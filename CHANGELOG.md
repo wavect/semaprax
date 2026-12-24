@@ -1,3 +1,15 @@
+## A file that prints needs no `permit` and `uses` (2026-12-24)
+
+- A file may leave out `process.stdout.write` and `process.stderr.write`
+  (#3029). Where a function calls `println`, `eprintln` or one of the writes
+  they mean, the parser adds the effect to its `uses`, to the `uses` of every
+  function of the file that calls it by name, up to `main`, and to the module
+  `permit`, which it creates if the file has none. `fmt` prints all of it, so
+  canonical text keeps the authority explicit. Every such file was refused
+  with `SPX-E102` before; a file in the explicit form parses as it did. No
+  other effect is implied.
+- `SPX-T269` is no longer reported beside an `SPX-E102` of the same function.
+
 ## `fmt` of a Project prints the text a Project admits (2026-12-23)
 
 - `semaprax fmt <dir>` left the provided functions out of the sources of a

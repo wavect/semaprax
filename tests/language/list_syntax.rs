@@ -237,7 +237,7 @@ fn undeclared_element_types_are_refused_with_the_fix() {
             "vec_of<f64>",
         ),
         (
-            "    let v = [\"a\"];\n    0",
+            "    let v = [\"a\", 1];\n    0",
             "SPX-T262",
             "a declared element type",
         ),
@@ -280,6 +280,34 @@ fn undeclared_element_types_are_refused_with_the_fix() {
         "module test.l;\n@id(\"f\")\nfn f(a: i64) -> i64\n    requires vec_len<i64>([1, 2]) == 2usize\n{\n    a\n}\n@id(\"main\")\nfn main() -> i64\n{\n    0\n}\n",
     );
     assert_eq!(contract.code, "SPX-T262");
+}
+
+/// Elements that are all texts make a `Vec<string>`; a view is copied.
+#[test]
+fn a_list_of_texts_needs_no_declared_type() {
+    let source = body(
+        "    let words = [\"tea\", \"of\"];\n    let w = words[1];\n    let more = [w, \"xyz\", words[0], string_from_i64(12)];\n    let mut size = 0;\n    for one in more { size += string_len(one); }\n    size",
+    );
+    assert_explicit(
+        &source,
+        &[
+            "vec_of<string>(\"tea\", \"of\")",
+            "vec_of<string>(string_from_str(w), \"xyz\", string_from_str(vec_str_at(words, 0usize)), string_from_i64(12))",
+        ],
+    );
+    assert_eq!(run(&source, "lists-text", false), (true, "10".to_owned()));
+}
+
+/// A map call without type arguments reads a `Map<string, i64>`, also where the
+/// map has no name that declares it, so a `usize` beside the value is widened.
+#[test]
+fn a_value_of_an_unnamed_map_compares_with_a_usize() {
+    let source = "module test.held;\n@id(\"t.held\")\nrecord Held { @id(\"t.held.counts\") counts: Map<string, i64>, }\n@id(\"main\")\nfn main() -> i64\n{\n    let m: Map<string, i64> = map_new<string, i64>(4usize);\n    let h = Held { counts: map_set<string, i64>(m, \"a\", 3) };\n    let n: usize = 3usize;\n    if map_value_at(h.counts, 0usize) == n { 7 } else { 0 }\n}\n";
+    assert_explicit(
+        source,
+        &["map_value_at(h.counts, 0usize) == i64_from_usize(n)"],
+    );
+    assert_eq!(run(source, "lists-held", false), (true, "7".to_owned()));
 }
 
 /// The annotation a literal relies on admits every Copy scalar.

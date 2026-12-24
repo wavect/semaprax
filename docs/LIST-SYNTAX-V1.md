@@ -45,7 +45,10 @@ A list literal takes its type from the first rule that applies:
 1. its place declares `Vec<T>`: `let v: Vec<T> = […]`, a function result or its
    `return`, including the branch values of an `if` in that place;
 2. its first element is an integer literal without a suffix, which is always
-   `i64`.
+   `i64`;
+3. every element is certainly a `string` or a `str`, as in `["a", "b"]` and
+   `[w, "x"]`: the list is a `Vec<string>`, and a `str` is
+   [copied](STRING-PLUS-V1.md#a-view-where-a-string-is-declared).
 
 An indexed name must be a parameter or local whose vector type is spelled: a
 declared `Vec<T>`, a list literal, a `vec_*<T>` call that returns the vector, a
@@ -95,7 +98,7 @@ results already did.
 
 | Written | Code | Write |
 | --- | --- | --- |
-| `[x, y]`, `[1.5]`, `["a"]` without a declared type | `SPX-T262` | `let v: Vec<T> = […];` or `vec_of<T>(…)` |
+| `[x, y]`, `[1.5]`, `["a", x]` without a declared type | `SPX-T262` | `let v: Vec<T> = […];` or `vec_of<T>(…)` |
 | a list literal in a contract | `SPX-T262` | contracts do not allocate |
 | `n[i]` on any other name, `f(x)[i]`, `r.items[i]` | `SPX-P106` | bind it: `let v: Vec<T> = …;` |
 | `v[i]` read on `Vec<Bytes>` | `SPX-P106` | `vec_clone_at<Bytes>(v, i)` |

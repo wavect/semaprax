@@ -125,10 +125,17 @@ In a loop that lends the rows of a record vector, `row.name` is a `str` like any
 name: `println(row.name)`, `"- " + row.name`, `row.name == "tea"` and
 `row.name.contains("e")` work.
 
+A `let` without a type is a `string` where its value is an `if` or `match` whose
+every value is certainly a text and at least one is a `str`:
+`let c = if b { w } else { "x" };` is
+`let c: string = if b { string_from_str(w) } else { "x" };`. A name cannot hold a
+`str` that depends on a branch (`SPX-H006`, `SPX-T258`), so no accepted program
+has that form.
+
 Left as written, with a help that names the copy: an argument of an imported
-function, of `super.method` and of a function value, an `if` or `match` with a
-`str` in one branch and a `string` in another where no type is declared
-(`SPX-T211`, `SPX-T259`), and every contract. The text field of a record that a
+function, of `super.method` and of a function value, such an `if` or `match`
+where a value is a name that its own branch binds (`SPX-T211`, `SPX-T259`), and
+every contract. The text field of a record that a
 parameter borrows is a `string`, not a view, and moving it out stays `SPX-O108`;
 write `string_from_str(row.name)`.
 

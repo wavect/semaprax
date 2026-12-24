@@ -9,6 +9,10 @@
 - `string_from_str(s)` of a `string` is a copy of it, also for a map key.
 - `v[i]`, `v[i - 1]` and `v[i] = x;` take an `i64`. The parser writes
   `usize_from_i64(i)`: a value below zero fails with `semaprax.convert.v1`.
+- `match w { "a" => …, _ => … }` reads a `str` without a copy.
+- `println`, `print` and their error forms take an `if` or `match` of texts.
+- `let c = if b { w } else { "x" };` is a `string`, and `let v = ["a", w];` a
+  `Vec<string>`, without a declared type.
 - [What a loop yields](docs/RANGE-FOR-V1.md#what-a-loop-yields) lists the item of
   every `for` form. The refusals of a `string` for a `str`, a `str` for a
   `string` and an `i64` for a `usize` name the form to write (#3032).

@@ -291,10 +291,7 @@ fn push_grows_and_the_function_keeps_the_capacity_failure() {
         if native && !command_available("clang") {
             continue;
         }
-        assert_eq!(
-            run(&source("v.push(3);"), native),
-            (true, "3".to_owned())
-        );
+        assert_eq!(run(&source("v.push(3);"), native), (true, "3".to_owned()));
         let explicit = run(&source("v = vec_push<i64>(v, 3);"), native);
         assert!(
             !explicit.0 && explicit.1.contains("semaprax.vec.v1"),

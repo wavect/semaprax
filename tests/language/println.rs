@@ -147,8 +147,14 @@ fn println_without_authority_gains_the_declared_lines() {
         "module test.p;\n@id(\"main\")\nfn main() -> i64\n{\n    println(\"hi\");\n    0\n}\n";
     assert_eq!(errors(bare).len(), 0, "{:?}", errors(bare));
     let written = format::canonical(&program(bare));
-    assert!(written.contains("permit { process.stdout.write }"), "{written}");
-    assert!(written.contains("    uses { process.stdout.write }\n"), "{written}");
+    assert!(
+        written.contains("permit { process.stdout.write }"),
+        "{written}"
+    );
+    assert!(
+        written.contains("    uses { process.stdout.write }\n"),
+        "{written}"
+    );
     assert_eq!(format::canonical(&program(&written)), written);
     let other = main_with(
         "process.args.read",

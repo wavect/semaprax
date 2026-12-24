@@ -14,7 +14,11 @@ fn scope(before: &str, after: &str, more: &[&str]) -> (Option<i32>, String) {
     let fixture = temp_dir::TempDir::new_canonical("edit-scope");
     std::fs::write(fixture.join("before.spx"), before).unwrap();
     std::fs::write(fixture.join("after.spx"), after).unwrap();
-    std::fs::write(fixture.join("scope.txt"), "app.double\napp.gone, app.triple\n").unwrap();
+    std::fs::write(
+        fixture.join("scope.txt"),
+        "app.double\napp.gone, app.triple\n",
+    )
+    .unwrap();
     let arguments = [&["test", "before.spx", "--against", "after.spx"], more].concat();
     let output = cli(&fixture, &arguments);
     let text = format!("{}{}", stdout(&output), stderr(&output));
@@ -59,7 +63,10 @@ fn edit_scope_fails_for_a_changed_body_outside_the_listed_ids() {
 fn edit_scope_ignores_comments_and_layout() {
     let after = BEFORE
         .replace("    n + n\n", "    // twice\n    n\n        + n\n")
-        .replace("@id(\"app.triple\")\n", "\n\n// three times\n@id(\"app.triple\")\n");
+        .replace(
+            "@id(\"app.triple\")\n",
+            "\n\n// three times\n@id(\"app.triple\")\n",
+        );
     let (code, found) = report(BEFORE, &after, &["--only", "app.main"]);
     assert_eq!(code, Some(0), "{found}");
     assert_eq!(found["changes"], json!([]));
@@ -70,11 +77,12 @@ fn edit_scope_names_added_and_removed_declarations() {
     let helper = "\n@id(\"app.helper\")\nfn helper() -> i64\n{\n    1\n}\n";
     let after = format!(
         "{}{helper}",
-        BEFORE.replace(
-            "@id(\"app.triple\")\nfn triple(n: i64) -> i64\n{\n    double(n) + n\n}\n\n",
-            ""
-        )
-        .replace("triple(2) - 6", "double(3) - 6")
+        BEFORE
+            .replace(
+                "@id(\"app.triple\")\nfn triple(n: i64) -> i64\n{\n    double(n) + n\n}\n\n",
+                ""
+            )
+            .replace("triple(2) - 6", "double(3) - 6")
     );
     let (code, found) = report(BEFORE, &after, &["--only", "app.main"]);
     assert_eq!(code, Some(1), "{found}");
@@ -178,7 +186,12 @@ fn edit_scope_takes_two_projects() {
 #[test]
 fn edit_scope_refuses_options_it_cannot_follow() {
     let refused: [&[&str]; 4] = [
-        &["--only", "app.main", "--allow", "app.test_ann:1:stdout_write:added"],
+        &[
+            "--only",
+            "app.main",
+            "--allow",
+            "app.test_ann:1:stdout_write:added",
+        ],
         &["--only", "app.main", "--max-steps", "5"],
         &["--only"],
         &["--only-file", "absent.txt"],

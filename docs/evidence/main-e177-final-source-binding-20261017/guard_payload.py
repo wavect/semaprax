@@ -16,7 +16,7 @@ def bounded(path,length,digest):
  finally:os.close(fd)
 _CONFIG_PATH=R/'docs/evidence/merge-2e92-browser-20261018/guard-config.json'
 _CONFIG_LENGTH=250636
-_CONFIG_SHA256='070819026bc640b95f526ab08b999a9062a2e7fd2b8e49ab14205e00781444a2'
+_CONFIG_SHA256='192b2aa034d7bc90486a082dbbdff72f8ceaee4ca5a76d87696421ee7bf7a1ef'
 _CONFIG_RAW=bounded(_CONFIG_PATH,_CONFIG_LENGTH,_CONFIG_SHA256)
 # Closed field-only transport. Legacy list semantics and every other CONFIG value remain unchanged.
 _CLOSED_SOURCE_SCHEMA='semaprax.closed-prior-sources.prefixes.v1'
@@ -272,7 +272,7 @@ _OVERLAY_RAW = None
 def _overlay():
  global _OVERLAY_NS, _OVERLAY_RAW
  _configuration_current()
- program=bounded(R/'docs/evidence/finite-source-overlay-v2-20261018/overlay_page.py',64035,'8ca809fec26f06910df5ecfaf8e4438dfc133b04ce2ee4831c74d2c6dfa50645')
+ program=bounded(R/'docs/evidence/finite-source-overlay-v2-20261018/overlay_page.py',64035,'79a7ed2de5da3cee8a9fd32892478817919a1aabf83c47a57e9ac6d79f30c602')
  assert len(program)<=65536
  if _OVERLAY_NS is None:
   _OVERLAY_NS={'__file__':str(R/'docs/evidence/finite-source-overlay-v2-20261018/overlay_page.py')}

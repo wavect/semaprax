@@ -183,9 +183,15 @@ fn identity(run: &[(&Token, &str)]) -> (Option<String>, Option<String>) {
         });
     // Past the attributes, each `@name` with its arguments in parentheses.
     let mut at = 0;
-    while run.get(at).is_some_and(|(token, _)| token.kind == TokenKind::At) {
+    while run
+        .get(at)
+        .is_some_and(|(token, _)| token.kind == TokenKind::At)
+    {
         at += 2;
-        if run.get(at).is_some_and(|(token, _)| token.kind == TokenKind::LParen) {
+        if run
+            .get(at)
+            .is_some_and(|(token, _)| token.kind == TokenKind::LParen)
+        {
             let mut depth = 0usize;
             while let Some((token, _)) = run.get(at) {
                 at += 1;
@@ -220,7 +226,13 @@ fn identity(run: &[(&Token, &str)]) -> (Option<String>, Option<String>) {
 #[allow(clippy::type_complexity)]
 fn declarations(
     sources: &[(String, String)],
-) -> Result<(BTreeMap<String, Declaration>, BTreeMap<String, Option<String>>), Vec<Diagnostic>> {
+) -> Result<
+    (
+        BTreeMap<String, Declaration>,
+        BTreeMap<String, Option<String>>,
+    ),
+    Vec<Diagnostic>,
+> {
     let mut found: BTreeMap<String, Declaration> = BTreeMap::new();
     let mut names: BTreeMap<String, Option<String>> = BTreeMap::new();
     for (path, source) in sources {
@@ -296,7 +308,9 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
     let mut lines = String::new();
     let mut outside = 0usize;
     for id in ids {
-        let old = before.get(id).map(|found| fingerprint(found, &before_names));
+        let old = before
+            .get(id)
+            .map(|found| fingerprint(found, &before_names));
         let new = after.get(id).map(|found| fingerprint(found, &after_names));
         let change = match (&old, &new) {
             (Some(old), Some(new)) if old == new => continue,
@@ -314,7 +328,11 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
         }
         lines.push_str(&format!(
             "{} {change} {} at {}:{}\n",
-            if in_scope { "in scope:" } else { "outside scope:" },
+            if in_scope {
+                "in scope:"
+            } else {
+                "outside scope:"
+            },
             terminal_field(id),
             terminal_field(&place.path),
             place.line

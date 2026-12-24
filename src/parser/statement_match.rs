@@ -398,7 +398,8 @@ impl Parser {
     fn valueless_block_arm(&mut self, open: usize) -> bool {
         self.kind_at(open) == Some(&TokenKind::LBrace)
             && self.closing_bracket(open).is_some_and(|close| {
-                (self.kind_at(close + 1) == Some(&TokenKind::Comma) || self.ends_block_arm(close + 1))
+                (self.kind_at(close + 1) == Some(&TokenKind::Comma)
+                    || self.ends_block_arm(close + 1))
                     && self.valueless_block(open)
             })
     }

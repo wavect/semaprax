@@ -833,14 +833,14 @@ fn compressed_overlay_keeps_both_whole_histories_and_refuses_damaged_streams() {
     let payload = wire["payload"].as_str().unwrap();
     let schema = wire["schema"].as_str().unwrap();
     let mut compressed = match schema {
-        SCHEMA_V23 | SCHEMA_V24 | SCHEMA_V25 => decode_base92(payload).unwrap(),
+        SCHEMA_V23 | SCHEMA_V24 | SCHEMA_V25 | SCHEMA_V26 => decode_base92(payload).unwrap(),
         SCHEMA_V22 => decode_base85(payload).unwrap(),
         SCHEMA_V21 => engine.decode(payload).unwrap(),
         _ => panic!("expected compressed page"),
     };
     compressed.push(0);
     let damaged = match schema {
-        SCHEMA_V23 | SCHEMA_V24 | SCHEMA_V25 => encode_base92(&compressed),
+        SCHEMA_V23 | SCHEMA_V24 | SCHEMA_V25 | SCHEMA_V26 => encode_base92(&compressed),
         SCHEMA_V22 => {
             let mut encoded = Vec::new();
             for chunk in compressed.chunks(4) {
@@ -1053,4 +1053,31 @@ fn v25_expands_digest_references_and_rejects_malformed_frames() {
     let mut bad = wire;
     bad["length"] = (logical.len() - 1).into();
     assert!(decoded20(&bad).is_err());
+}
+
+#[test]
+fn v26_checks_archive_filename_references_before_expanding() {
+    use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+
+    let (logical, framed) = v24_fixture();
+    let name = URL_SAFE_NO_PAD.encode([255; 32]);
+    let logical = String::from_utf8(logical)
+        .unwrap()
+        .replacen('{', &format!("{{\"file\":\"{name}.txt\","), 1)
+        .into_bytes();
+    let mut frame = b"{\"file\":\"\x030002.txt\",".to_vec();
+    frame.extend_from_slice(&framed[1..]);
+    let mut wire = v24_envelope(&logical, &frame);
+    wire["schema"] = SCHEMA_V25.into();
+    assert!(decoded20(&wire).is_err());
+    wire["schema"] = SCHEMA_V26.into();
+    assert!(is_successor20(&wire));
+    assert_eq!(canonical(&decoded20(&wire).unwrap().0), logical);
+    let marker = frame.iter().position(|&b| b == 3).unwrap();
+    for index in [b"0003", b"00FF", b"0001"] {
+        frame[marker + 1..marker + 5].copy_from_slice(index);
+        let mut bad = v24_envelope(&logical, &frame);
+        bad["schema"] = SCHEMA_V26.into();
+        assert!(decoded20(&bad).is_err());
+    }
 }

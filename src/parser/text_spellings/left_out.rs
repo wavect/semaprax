@@ -36,7 +36,11 @@ pub(crate) fn left_out(
     // Before both, the fields of `string_format`: a text with them written
     // back, then the text as it is.
     let fields = super::printed_fields::spelled(&short);
-    let starts: Vec<&str> = fields.as_deref().into_iter().chain([short.as_str()]).collect();
+    let starts: Vec<&str> = fields
+        .as_deref()
+        .into_iter()
+        .chain([short.as_str()])
+        .collect();
     let forms = starts.iter().flat_map(|start| {
         [true, false]
             .into_iter()

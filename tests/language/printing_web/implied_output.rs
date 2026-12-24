@@ -42,10 +42,25 @@ fn a_file_that_prints_needs_no_declaration() {
     prints(SHORT, 4, "0\n1\n2\ndone\n");
     // `fmt` prints the authority, and that text is the same program.
     let written = semaprax::formatted(SHORT, Path::new("implied.spx")).unwrap();
-    assert!(written.contains("permit { process.stdout.write }"), "{written}");
-    assert_eq!(written.matches("    uses { process.stdout.write }\n").count(), 3, "{written}");
-    assert_eq!(semaprax::formatted(&written, Path::new("implied.spx")).unwrap(), written);
-    assert_eq!(format::canonical(&program(SHORT)), format::canonical(&program(&written)));
+    assert!(
+        written.contains("permit { process.stdout.write }"),
+        "{written}"
+    );
+    assert_eq!(
+        written
+            .matches("    uses { process.stdout.write }\n")
+            .count(),
+        3,
+        "{written}"
+    );
+    assert_eq!(
+        semaprax::formatted(&written, Path::new("implied.spx")).unwrap(),
+        written
+    );
+    assert_eq!(
+        format::canonical(&program(SHORT)),
+        format::canonical(&program(&written))
+    );
     prints(&written, 4, "0\n1\n2\ndone\n");
 }
 
@@ -60,12 +75,20 @@ fn both_channels_and_declared_sets_gain_the_missing_entry() {
     assert_eq!(errors(source).len(), 0, "{:?}", errors(source));
     assert_eq!(
         program(source).permits,
-        ["process.args.read", "process.stderr.write", "process.stdout.write"]
+        [
+            "process.args.read",
+            "process.stderr.write",
+            "process.stdout.write"
+        ]
     );
     assert_eq!(uses(source, "warn"), ["process.stderr.write"]);
     assert_eq!(
         uses(source, "main"),
-        ["process.args.read", "process.stderr.write", "process.stdout.write"]
+        [
+            "process.args.read",
+            "process.stderr.write",
+            "process.stdout.write"
+        ]
     );
 }
 
@@ -100,13 +123,22 @@ fn a_missing_effect_is_reported_without_the_transcript_refusal() {
                   count = args_len();\n    println(\"a\");\n    println(\"b\");\n    0\n}\n\n\
                   @id(\"main\")\nfn main() -> i64\n{\n    0\n}\n";
     let found = errors(source);
-    assert!(found.iter().any(|item| item.code == "SPX-E102"), "{found:?}");
-    assert!(!found.iter().any(|item| item.code == "SPX-T269"), "{found:?}");
+    assert!(
+        found.iter().any(|item| item.code == "SPX-E102"),
+        "{found:?}"
+    );
+    assert!(
+        !found.iter().any(|item| item.code == "SPX-T269"),
+        "{found:?}"
+    );
     // With the effect declared, the transcript refusal is the one left.
     let declared = source.replace(
         "uses { process.stdout.write }",
         "uses { process.args.read, process.stdout.write }",
     );
     let found = errors(&declared);
-    assert!(found.iter().any(|item| item.code == "SPX-T269"), "{found:?}");
+    assert!(
+        found.iter().any(|item| item.code == "SPX-T269"),
+        "{found:?}"
+    );
 }

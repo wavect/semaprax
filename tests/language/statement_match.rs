@@ -335,7 +335,10 @@ fn a_value_match_before_another_item_and_block_arms_without_commas() {
     let text = body("let v = match o { Some(n) => n None => 0, };\n    v");
     let refusal = parse(&text, Path::new("refused.spx")).expect_err(&text);
     assert_eq!(refusal.code, "SPX-P106", "{refusal:?}");
-    assert!(refusal.message.contains("`,` after match arm"), "{refusal:?}");
+    assert!(
+        refusal.message.contains("`,` after match arm"),
+        "{refusal:?}"
+    );
     let continued = body("let v = match o { Some(n) => { n } + 1, None => 0, };\n    v");
     parse(&continued, Path::new("continued.spx")).unwrap();
 }

@@ -74,8 +74,10 @@ admits. Canonical text prints the explicit form.
   the help asks for one arm per alternative.
 - `_` separates two digits. Out-of-range values keep the codes of the decimal
   spelling. Floating-point literals do not group digits.
-- `while let` is not admitted. Write
-  `loop { if let Some(v) = next(x) { … } else { break; } }`.
+- `while let pattern = value { … }` is
+  `loop { if let pattern = value { … } else { break; } }`, which is also its
+  canonical text. The value is read again before each round. A value that starts
+  with `if` or `match` is refused; bind it first.
 
 The owning gates are `language::pattern_sugar`, `language::owned_match` and,
 for the statement `match`, `language::statement_match`.

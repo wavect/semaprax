@@ -1,3 +1,30 @@
+## Help for the map and vector names newcomers guess (2026-12-23)
+
+- `SPX-T203` for `map_get`, `map_keys`, `map_values`, `vec_new`, `vec_reserve`,
+  `vec_append`, `len`, `int`, `float`, `dict` and their kin prints the form to
+  write. `str(x)` names the forms for every scalar (#3029).
+
+## Loop headers and map methods of other languages (2026-12-23)
+
+- `for (i, x) in v.enumerate()`, `for i, x in enumerate(v)`, `for x in v.iter()`,
+  `for x in v.rev()` and `reversed(v)` visit a named vector; `(a..b).rev()`,
+  `(a..b).step_by(2)` and `range(a, b, step)` are ranges with a literal step.
+- `while let pattern = value { … }` is a `loop` with an `if let`.
+- `m.get(key)` is an `Option`; `m.get_or`, `m.contains_key`, `m.is_empty`,
+  `m.insert(key, value);`, `m.remove(key);`, `m.keys()`, `m.values()` and
+  `m.items()` work on a named map. A map is visited in key order.
+- The refusal of `counts[word] += 1` prints `counts = map_add(counts, word, 1);`
+  with the names of the statement. Loop labels, C-style `for` headers and
+  `for x of v` stay refused, with help.
+- `for (i, x) in v.enumerate()` and `v.rev()` refuse a body that assigns `v`
+  with the `SPX-T284` of `for x in v`. A loop over a vector of texts now does so
+  too: `names.push(x);` in `for s in names` could fail when it ran, and
+  `names.sort();` changed the vector under the loop.
+- `fmt` keeps these loop headers, the loops over a map, `m[key]` and
+  `m.get(key)` instead of the statements they mean.
+- `vec_sort_by`, and `vec_sort` of a flat record, use a binary insertion on the
+  interpreter and in native code. The result is the same.
+
 ## `fmt` of a Project prints the text a Project admits (2026-12-23)
 
 - `semaprax fmt <dir>` left the provided functions out of the sources of a
@@ -49,6 +76,8 @@
 - `check` refuses with `SPX-T281` a push that is certain to fail: `vec_push`
   onto a name that is bound once, to a list literal, and never given room. The
   help names `v.push(x);` or the `vec_with_capacity` declaration.
+  For a record element the help is the declaration alone, since a record of
+  another file of a project does not grow by `v.push(x);`.
 - The help for `push` on a receiver that is no spelled name, such as a vector
   field of a record, names the `let mut` vector to build first.
 - A `v.push(x);` that finds room costs twelve interpreter steps more than
@@ -276,6 +305,19 @@
 - `SPX-LINT018` uses the declared measure instead of the text of the arguments, so
   it finds `f(i + 0 * i + 1 - 1)` under `decreases i`.
 
+## A `for` body may not give a value of outside away (2026-12-23)
+
+- Issue #3027: `for x in xs` over a vector of Copy scalars, and the borrowed
+  row traversal, compared no ownership state after the body, so
+  `for x in xs { n += take(text); }` and `kept = vec_push<string>(kept, text)`
+  verified and ran with the same text in every pass. Both source verifiers now
+  compare the bindings of outside after every `for` body, as for `while` and
+  `for own`, and refuse the change with `SPX-T252`: "ownership of `text`
+  changes inside a for loop, which is not yet admitted", with the help of the
+  `while` form.
+- A program that relied on this is refused now. No committed `.spx` source has
+  the shape.
+
 ## Newcomer forms from the fourth probe (2026-12-23)
 
 - A `match` item in which every arm has a value may stand before the next
@@ -365,6 +407,14 @@
   moves the owner into the field, as the interpreter and Core Wasm did (#2990).
 - Updating a record whose only owners are `Bytes` leaked the replaced field on
   native C11 and Core Wasm. Both now release it.
+
+## A nested `match` that yields a `string` runs natively (2026-12-23)
+
+- A `match` on an `Option`, `Result` or declared variant whose arm value is
+  itself a `match` yielding a `string` aborted the native executable with
+  `owned plan transfer liveness`; the interpreter and the web package ran it.
+  The native emitter now replays the handoff of the inner result to the
+  enclosing `match` that the cleanup plan already held (#3019).
 
 ## Laws over several calls in a source file (2026-12-23)
 

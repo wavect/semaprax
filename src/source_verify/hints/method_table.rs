@@ -37,7 +37,8 @@ const PARSE: &str = "write `string_to_i64(text)`, an `Option<i64>` that is `None
 const PARSE_F64: &str = "write `string_to_f64(text)`, an `Option<f64>` that is `None` unless the \
                          text is an optional `-`, digits and optionally `.` with 1 to 54 digits: \
                          `match string_to_f64(text) { Some(x) => x, None => fallback, }`";
-const MAP_KEYS: &str = "write `for (k, v) in m { … }`, or `map_key_at(m, i)` and \
+const MAP_KEYS: &str = "write `for (k, v) in m { … }`, `for k in m.keys() { … }` or `for v in \
+                        m.values() { … }` over a named map, or `map_key_at(m, i)` and \
                         `map_value_at(m, i)` for `i < map_len(m)`";
 
 /// Receiver, the spellings, and the form to write. `{T}` is the element type
@@ -207,8 +208,9 @@ const TABLE: &[(Receiver, &[&str], &str)] = &[
     ),
     (
         Receiver::Vector,
-        &["keys", "values", "iter", "enumerate"],
-        "write `for x in v { … }`, or `for i in 0usize..vec_len<{T}>(v) { … }` with `v[i]`",
+        &["keys", "values", "iter", "enumerate", "rev", "into_iter"],
+        "write `for x in v { … }`, `for (i, x) in v.enumerate() { … }` or `for x in v.rev() { … \
+         }` over a named vector, or `for i in 0usize..vec_len<{T}>(v) { … }` with `v[i]`",
     ),
     (
         Receiver::Map,
@@ -218,12 +220,24 @@ const TABLE: &[(Receiver, &[&str], &str)] = &[
     (
         Receiver::Map,
         &["contains", "contains_key", "has", "includes", "has_key"],
-        "write `map_has(m, key)`",
+        "write `map_has(m, key)`; `m.contains_key(key)` is the same call on a named map",
     ),
     (
         Receiver::Map,
         &["get", "at", "lookup"],
-        "write `m[key]`, which fails when the key is missing, or `map_get_or(m, key, fallback)`",
+        "write `m[key]`, which fails when the key is missing, `map_get_or(m, key, fallback)`, or \
+         `m.get(key)`, an `Option`, on a named map",
+    ),
+    (
+        Receiver::Map,
+        &["remove", "delete", "pop", "erase"],
+        "write the statement `m.remove(key);` on a `let mut` name, which is `m = map_remove(m, \
+         key);`; read `m[key]` before it to keep the value",
+    ),
+    (
+        Receiver::Map,
+        &["clear"],
+        "there is no clear: declare a second map, `let mut fresh: Map<K, V> = map_new(8usize);`",
     ),
     (
         Receiver::Map,
@@ -249,8 +263,8 @@ pub(super) fn method(receiver: Receiver, method: &str, element: &str) -> Option<
 /// The help of a method call on a map.
 pub(super) fn map_help(name: &str) -> String {
     match method(Receiver::Map, name, "") {
-        Some(form) => format!("maps have no methods; {form}"),
-        None => "maps have no methods; call a compiler-owned `map_*` function with the map as \
+        Some(form) => format!("a map has no such method here; {form}"),
+        None => "a map has no such method; call a compiler-owned `map_*` function with the map as \
                  its argument, such as `map_len(m)`, `map_has(m, key)` or `map_get_or(m, key, \
                  fallback)`"
             .to_owned(),
@@ -522,9 +536,12 @@ fn ownership_help(message: &str) -> Option<String> {
                 .to_owned(),
         );
     }
-    let name = message
-        .strip_prefix("ownership of `")?
-        .strip_suffix("` changes inside a while loop, which is not yet admitted")?;
+    let changed = message.strip_prefix("ownership of `")?;
+    let name = changed
+        .strip_suffix("` changes inside a while loop, which is not yet admitted")
+        .or_else(|| {
+            changed.strip_suffix("` changes inside a for loop, which is not yet admitted")
+        })?;
     Some(format!(
         "the loop would give `{name}` away in its first pass: for a text declare the parameter \
          `{name}: borrow str` and join a copy, `out = out + string_from_str({name});`, or copy an \

@@ -2,7 +2,7 @@
 // this source into `browser_runtime.js` only for a module that imports it.
 // Every handle is a one-generation authority: a successful consuming operation
 // retires it, and a zero result means nothing was consumed. `texts` gives access
-// to the vectors of scalars that the module keeps in its own memory.
+// to the vectors that the module keeps in its own memory.
 function createOwnedVecImports({ decode, resolve, allocate, release, output, texts = null }) {
   const MAX_CAPACITY = 8192n;
   const vectors = new Map();
@@ -222,7 +222,7 @@ function createOwnedVecImports({ decode, resolve, allocate, release, output, tex
     spx_vec_leaf_new_v1: (identity, shape, capacity) => {
       const { tag, limit } = fields(shape);
       if (capacity < 0n || capacity > limit) return 0n;
-      return mint(vectors, { tag, identity, shape, capacity, values: [] });
+      return keep({ tag, identity, shape, capacity, values: [] });
     },
     spx_vec_leaf_push_v1: (handle, identity, shape, ...words) => {
       const value = leaves(handle, identity, shape), row = rowOf(shape, words);
@@ -279,7 +279,7 @@ function createOwnedVecImports({ decode, resolve, allocate, release, output, tex
     },
     spx_vec_leaf_into_iter_v1: (handle, identity, shape, offset) => {
       const value = leaves(handle, identity, shape), target = output(offset, 16);
-      vectors.delete(handle);
+      forget(handle);
       target.setBigInt64(0, mint(iterators, { identity, shape, rows: value.values, cursor: 0n }), true);
       target.setBigInt64(8, 0n, true);
       return 0;

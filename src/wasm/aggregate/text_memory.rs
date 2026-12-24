@@ -6,8 +6,8 @@
 //! the host side. Each function takes the place of one import and calls that
 //! import whenever it cannot do the work itself.
 //!
-//! [`MAPS`] does the same for maps and sets and [`VECTORS`] for vectors of
-//! scalars, in the same memory.
+//! [`MAPS`] does the same for maps and sets, [`VECTORS`] for vectors of scalars
+//! and [`LEAVES`] for vectors whose elements hold texts, in the same memory.
 //!
 //! No program with texts, maps or vectors is in the Kernel-0 profile, so none of
 //! this changes what a `--certify` receipt claims.
@@ -20,16 +20,23 @@ use crate::vec_ops::VecOp;
 const SOURCE: &str = include_str!("text_memory.txt");
 const MAPS: &str = include_str!("map_memory.txt");
 const VECTORS: &str = include_str!("vec_memory.txt");
+const LEAVES: &str = include_str!("leaf_memory.txt");
 const RUNTIME: &str = include_str!("text_memory.js");
 /// What the runtime of a package with module texts contains.
 pub(super) const RUNTIME_START: &str = "function createTextMemory(";
 /// The base in [`RUNTIME`], for a module without read windows.
 const RUNTIME_BASE: &str = "  const BASE = 262144;\n";
+/// The same for the size of the table of texts.
+const RUNTIME_ENTRIES: &str = "  const ENTRY_COUNT = 2048;\n";
 /// Most memory pages of a module with texts, as in [`SOURCE`].
-pub(super) const MAX_PAGES: u32 = 265;
-/// Bytes from the base to the texts: the counts, the free lists, the tables of
-/// texts and of maps, one map entry, and the table of vectors.
-const TABLES: u32 = 192 + 2048 * 16 + 256 * 16 + 32 + 1024 * 16;
+pub(super) const MAX_PAGES: u32 = 8475;
+/// Bytes from the base to the table of texts: the counts, the free lists, the
+/// table of maps, one map entry, and the table of vectors.
+const TABLES: u32 = 192 + 256 * 16 + 32 + 4096 * 16;
+/// Texts that a module without vectors of texts keeps, as in [`SOURCE`].
+const ENTRY_COUNT: u32 = 2048;
+/// As many as the host admits in a program with vectors.
+const LEAF_ENTRY_COUNT: u32 = 65_536;
 
 /// `(marker, replacement)` pairs; each marker occurs once in the runtime after
 /// `live_entries` bounded the payload.
@@ -149,6 +156,19 @@ fn selected(program: &ResolvedProgram) -> bool {
         && !crate::list_ops::resolved_program_uses_list(program)
 }
 
+/// Whether the module keeps vectors whose elements hold texts.
+fn holds_leaves(program: &ResolvedProgram) -> bool {
+    uses_texts(program) && super::super::vec_ops::program_uses_owned_leaf_vec(program)
+}
+
+fn entry_count(program: &ResolvedProgram) -> u32 {
+    if holds_leaves(program) {
+        LEAF_ENTRY_COUNT
+    } else {
+        ENTRY_COUNT
+    }
+}
+
 /// Where the memory of the texts starts: after the windows, if there are any.
 fn base(program: &ResolvedProgram) -> u32 {
     if read_windows::reads_bytes(program) {
@@ -187,6 +207,8 @@ pub(super) fn splice(runtime: String, program: &ResolvedProgram) -> String {
     text.push_str(RUNTIME);
     let base = format!("  const BASE = {};\n", base(program));
     replace(&mut text, RUNTIME_BASE, &base);
+    let entries = format!("  const ENTRY_COUNT = {};\n", entry_count(program));
+    replace(&mut text, RUNTIME_ENTRIES, &entries);
     text
 }
 
@@ -200,6 +222,9 @@ pub(super) fn replace(text: &mut String, marker: &str, replacement: &str) {
 fn replaces(name: &str) -> Option<FunctionExecutionId> {
     if let Some(operation) = vec_operation(name) {
         return Some(vec_function_id(operation));
+    }
+    if name.starts_with("leaf_") {
+        return leaf_function_id(name);
     }
     let operation = match name {
         "drop" => return Some(compiler_function(CompilerDeclaration::StringDrop)),
@@ -220,6 +245,24 @@ fn replaces(name: &str) -> Option<FunctionExecutionId> {
 
 fn vec_function_id(operation: VecOp) -> FunctionExecutionId {
     compiler_function(CompilerDeclaration::VecOperation(operation))
+}
+
+/// The functions of [`LEAVES`] that take the place of an import. The last two
+/// take that of the operations for every vector, which they call.
+fn leaf_function_id(name: &str) -> Option<FunctionExecutionId> {
+    let id = match name {
+        "leaf_new" => "core.vec.wasm.leaf-new.v1",
+        "leaf_push" => "core.vec.wasm.leaf-push.v1",
+        "leaf_clone" => "core.vec.wasm.leaf-clone.v1",
+        "leaf_replace" => "core.vec.wasm.leaf-replace.v1",
+        "leaf_reserve" => "core.vec.wasm.leaf-reserve.v1",
+        "leaf_read" => "core.vec.wasm.leaf-read.v1",
+        "leaf_update" => "core.vec.wasm.leaf-update.v1",
+        "leaf_clear" => return Some(vec_function_id(VecOp::Clear)),
+        "leaf_drop" => return Some(compiler_function(CompilerDeclaration::VecDrop)),
+        _ => return None,
+    };
+    Some(FunctionExecutionId::Monomorphic(DeclarationId::new(id)))
 }
 
 fn vec_operation(name: &str) -> Option<VecOp> {
@@ -278,6 +321,8 @@ pub(super) struct TextMemory {
     constants: HashMap<&'static str, i64>,
     types: Vec<u32>,
     vec_base: u32,
+    /// The imports that the functions of [`LEAVES`] call, if there are any.
+    leaf_imports: Vec<(&'static str, u32)>,
     /// Memory pages at the start: they hold the tables and some short texts.
     pub(super) pages: u32,
 }
@@ -318,6 +363,7 @@ impl TextMemory {
         if !uses_texts(program) {
             functions.retain(|function| matches!(function.name, "block" | "release"));
         }
+        let mut leaf_imports = Vec::new();
         if super::super::program_uses_vec(program) {
             let (vectors, more) = parse(VECTORS, base);
             let extended = super::super::vec_ops::program_uses_extended_vec(program);
@@ -325,7 +371,22 @@ impl TextMemory {
                 extended || !matches!(function.name, "vec_reserve" | "vec_set" | "vec_clear")
             }));
             constants.extend(more);
+            if holds_leaves(program) {
+                let (leaves, more) = parse(LEAVES, base);
+                // The host has these only for a program that uses them.
+                functions.extend(leaves.into_iter().filter(|function| match function.name {
+                    "leaf_read" => vec_field::uses(program),
+                    "leaf_update" => crate::vec_ops::field_update::uses(program),
+                    "leaf_clear" => extended,
+                    _ => true,
+                }));
+                constants.extend(more);
+                leaf_imports = vec_owned_leaf::module_imports(program);
+            }
         }
+        let entries = entry_count(program);
+        constants.insert("ENTRY_COUNT", i64::from(entries));
+        constants.insert("ENTRY_MASK", i64::from(entries) - 1);
         let types = functions
             .iter()
             .map(|function| intern_type(function.signature.clone(), types, indexes))
@@ -335,7 +396,8 @@ impl TextMemory {
             constants,
             types,
             vec_base: vec_import_base(program),
-            pages: (base + TABLES).div_ceil(65_536),
+            leaf_imports,
+            pages: (base + TABLES + entries * 16).div_ceil(65_536),
         })
     }
 
@@ -369,6 +431,7 @@ impl TextMemory {
         ] {
             calls.insert(name, self.vec_base + vec_import_offset(operation));
         }
+        calls.extend(self.leaf_imports.iter().copied());
         for (name, function) in [
             ("host.concat", "concat"),
             ("host.from_i64", "from_i64"),
@@ -569,11 +632,14 @@ fn instruction(name: &str) -> (&'static [u8], Immediate) {
         "i32.ge_u" => (&[0x4f], NONE),
         "i64.eqz" => (&[0x50], NONE),
         "i64.eq" => (&[0x51], NONE),
+        "i64.ne" => (&[0x52], NONE),
         "i64.lt_s" => (&[0x53], NONE),
         "i64.lt_u" => (&[0x54], NONE),
         "i64.gt_s" => (&[0x55], NONE),
         "i64.gt_u" => (&[0x56], NONE),
+        "i64.ge_u" => (&[0x5a], NONE),
         "i32.clz" => (&[0x67], NONE),
+        "i64.clz" => (&[0x79], NONE),
         "i32.add" => (&[0x6a], NONE),
         "i32.sub" => (&[0x6b], NONE),
         "i32.mul" => (&[0x6c], NONE),
@@ -620,6 +686,12 @@ impl Emitter<'_> {
     pub(super) fn vec_drop_function(&self) -> u32 {
         self.replaced("vec_drop")
             .unwrap_or_else(|| vec_import_base(self.program) + 5)
+    }
+
+    /// The function of [`LEAVES`] with this name, or `import` in a module that
+    /// has none.
+    pub(super) fn leaf_function(&self, name: &str, import: u32) -> u32 {
+        self.replaced(name).unwrap_or(import)
     }
 
     fn replaced(&self, name: &str) -> Option<u32> {

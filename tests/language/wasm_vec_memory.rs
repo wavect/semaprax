@@ -151,7 +151,7 @@ fn rows() -> i64
     check
 }
 
-// 150 vectors of 128 KiB are more than the memory holds. The host has the rest.
+// 150 vectors of 128 KiB at once.
 @id("vec.held")
 fn held(depth: i64) -> i64
 {
@@ -207,8 +207,7 @@ const CASES: &[(&str, &str, u32)] = &[
     ("sorted", "ok|464747", 1),
     // The host owns the table and its rows. A copy of a row belongs to the module.
     ("rows", "ok|-133781", 110),
-    // The memory has room for all but 23 vectors.
-    ("many", "ok|208430", 200),
+    ("many", "ok|208430", 0),
     ("full", "semaprax.vec.v1|1", 0),
     ("outside", "semaprax.vec.v1|2", 0),
     ("beyond", "semaprax.vec.v1|3", 0),
@@ -243,7 +242,8 @@ const entry = key => {
 };
 const wrap = (name, call) => (...values) => {
   if (damage === 0) return call(...values);
-  const at = name === 'spx_collection_checked_v2' ? entry(values[2]) : entry(values[0] ^ (BigInt(values[1]) << 56n));
+  const at = name === 'spx_collection_checked_v2' ? entry(values[2])
+    : entry(values[0] ^ ((name === 'spx_vec_sort_v3' ? BigInt(values[1]) : 11n) << 56n));
   // The first word past the header of a block, the reference count, the size.
   const [offset, value] = [null, [8, 0x7fffffff], [4, 0], [0, 25]][damage];
   new DataView(memory.buffer).setUint32(at + offset - (name === 'spx_collection_checked_v2' && damage > 1 ? 16 : 0), value, true);
@@ -257,7 +257,9 @@ const wrap = (name, call) => (...values) => {
 const instantiate = WebAssembly.instantiate;
 WebAssembly.instantiate = (source, imports) => {
   const env = { ...imports.env };
-  for (const name of ['spx_collection_checked_v2', 'spx_vec_sort_v3']) env[name] = wrap(name, env[name]);
+  for (const name of ['spx_collection_checked_v2', 'spx_vec_sort_v3', 'spx_vec_leaf_sort_v1']) {
+    if (env[name] !== undefined) env[name] = wrap(name, env[name]);
+  }
   return instantiate.call(WebAssembly, source, { env });
 };
 for (damage = 1; damage < 4; damage++) {
@@ -269,6 +271,10 @@ console.log(seen.join('\n'));
 "#;
     let refused = "SEMAPRAX module memory invariant true\n".repeat(3);
     assert_eq!(node(SOURCE, "sorted", script), refused);
+    assert_eq!(
+        node(super::wasm_leaf_memory::SOURCE, "ordered", script),
+        refused
+    );
     assert_eq!(
         node(super::wasm_text_memory::SOURCE, "full", script),
         refused

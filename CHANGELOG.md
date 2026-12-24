@@ -50,6 +50,65 @@
 - The default Web package reports the same status, but releases nothing; discard
   the instance. The interpreter does not report it.
 
+
+## `print`, plainer refusals and a sentence ahead of a failed run (2026-12-24)
+
+- `print(text)` and `eprint(text)` write a text without the newline of
+  `println` and `eprintln`: the same block, effect, budget and repeats, and
+  `fmt` keeps the call. A file that introduces either name keeps its meaning
+  (`docs/PRINTLN-V1.md`, "Without the newline").
+- A file that writes `uses { process.stdout.write }` (or the standard error
+  effect) and no `permit` gains the permit, as the file with neither line
+  does (#3029). It was refused with `SPX-E101`; every other effect keeps
+  `SPX-E101`. In a Project such a module is `SPX-G170`, whose help names the
+  `permit` line that `semaprax fmt` writes.
+- A failed run prints one plain sentence first, `error: <meaning>`, with the
+  place on the interpreter (`error: file not found at count.spx:20:16`); the
+  status line and the detail follow unchanged. Generated C prints the same
+  sentence without a place. A file without effects keeps its short line.
+- `SPX-T284` reads "`for` runs over a vector, a text or a map that a name
+  holds, or over a range `a..b`", has a help line with the form, and is not
+  reported for a value that was itself refused.
+- `SPX-T258` reads "a `match` or `if let` arm yields a scalar, a `string`, or
+  a Copy record or variant, not a value that owns other data".
+- `SPX-T203` for a method that a type does not have reads "`f64` has no
+  method `cbrt`"; the help no longer says that scalars have no methods. An
+  `SPX-T208` that only follows from such a call inside a text spelling is not
+  reported.
+- `SPX-E102` and `SPX-E101` beside an output effect that the parser wrote
+  name the set to write instead of a line to replace.
+- `semaprax help diagnostic <code>` for a code without curated advice shows
+  `…` in place of template placeholders and ends with the command to run,
+  not with a promise of a `help:` line.
+
+## A Project names the lines for a module that prints undeclared (2026-12-24)
+
+- A Project module that writes output and leaves `process.stdout.write` or
+  `process.stderr.write` out is still refused with `SPX-G170`, because a
+  Project admits the written form only (#3029). Its help no longer says only
+  "canonicalize": it names `semaprax fmt <project-directory-or-manifest>` and
+  what that writes, the `permit` line at module level and the `uses` line of
+  each function named. Code, message and every other `SPX-G170` are unchanged
+  (`src/project/source_hint.rs`).
+- Tests and scripts that pinned `SPX-E102` for a missing output effect in a
+  single file now use an effect that is not implied:
+  `tests/http_app_routing.rs` (handler without `uses`, now `args_len`) and
+  the row for it in `docs/HTTP-APPLICATION-ROUTING-V1.md`;
+  `scripts/surface_audit/audit.py` records the case as accepted
+  (`stdout_implied_use`). The captured run `scripts/surface_audit/local.json`
+  is a record of an earlier compiler and is left as it is.
+
+## A file that prints needs no `permit` and `uses` (2026-12-24)
+
+- A file may leave out `process.stdout.write` and `process.stderr.write`
+  (#3029). Where a function calls `println`, `eprintln` or one of the writes
+  they mean, the parser adds the effect to its `uses`, to the `uses` of every
+  function of the file that calls it by name, up to `main`, and to the module
+  `permit`, which it creates if the file has none. `fmt` prints all of it, so
+  canonical text keeps the authority explicit. Every such file was refused
+  with `SPX-E102` before; a file in the explicit form parses as it did. No
+  other effect is implied.
+- `SPX-T269` is no longer reported beside an `SPX-E102` of the same function.
 ## Exponential, logarithm and power for `f64` (2026-12-24)
 
 - `f64_exp`, `f64_ln` and `f64_pow`, also `x.exp()`, `x.ln()` and `x.powf(y)`, are
@@ -120,6 +179,7 @@
   lines, says which effects still need both, and states the rule for the
   value of `main`: printed as a last line with exit 0 only in a file whose
   one effect is `println`, the exit status otherwise (#3029).
+
 
 ## Help for the map and vector names newcomers guess (2026-12-23)
 

@@ -6,12 +6,15 @@ import itertools
 import json
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent / "kernel-stack"))
+import artifacts  # noqa: E402
+
 SCRIPT = HERE / "observe.mjs"
-RUNTIME = HERE.parents[1] / "src/wasm/browser_runtime.js"
-RUNTIME_SHA256 = "60189d043cc976a759564ffa9433a29a53e018735cac23ef435f382e3bc57d8a"
+RUNTIME = artifacts.RUNTIME
 MIN = -(1 << 63)
 MAX = (1 << 63) - 1
 BOUNDARIES = (MIN, MIN + 1, -7, -3, -1, 0, 1, 3, 7, MAX - 1, MAX)
@@ -118,12 +121,11 @@ def validate(rows, raw):
 
 def scalar_runtime(template, wasm):
     # Mirror src/wasm.rs scalar_profile_runtime for this conversion-free grammar.
-    if hashlib.sha256(template).hexdigest() != RUNTIME_SHA256:
+    if hashlib.sha256(template).hexdigest() != artifacts.RUNTIME_SHA256:
         raise ValueError("browser runtime template drift")
     digest = hashlib.sha256(wasm).hexdigest().encode()
     return (
-        template.replace(b"__SEMAPRAX_OWNED_EXPORTS__", b"Object.freeze({})")
-        .replace(b"__SEMAPRAX_WASM_SHA256__", digest)
+        artifacts.expected_runtime(template, wasm)
         .replace(
             b'const SPX_WASM_SHA256 = "' + digest + b'";',
             b'export const wasmSha256 = "' + digest + b'";\n'

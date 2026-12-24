@@ -13,17 +13,19 @@
 //! was made from.
 
 /// A reader of one line of program text.
-struct Cursor<'a> {
-    text: &'a str,
-    at: usize,
+pub(super) struct Cursor<'a> {
+    pub(super) text: &'a str,
+    pub(super) at: usize,
 }
 
 impl<'a> Cursor<'a> {
-    fn eat(&mut self, expected: &str) -> Option<()> {
-        self.text[self.at..].starts_with(expected).then(|| self.at += expected.len())
+    pub(super) fn eat(&mut self, expected: &str) -> Option<()> {
+        self.text[self.at..]
+            .starts_with(expected)
+            .then(|| self.at += expected.len())
     }
 
-    fn name(&mut self) -> Option<&'a str> {
+    pub(super) fn name(&mut self) -> Option<&'a str> {
         let text: &'a str = self.text;
         let rest = &text[self.at..];
         let end = rest
@@ -34,7 +36,7 @@ impl<'a> Cursor<'a> {
     }
 
     /// The value of a `let`, up to its `;`.
-    fn value(&mut self) -> Option<&'a str> {
+    pub(super) fn value(&mut self) -> Option<&'a str> {
         let text: &'a str = self.text;
         let rest = &text[self.at..];
         let end = balanced_end(rest)?;
@@ -48,7 +50,7 @@ impl<'a> Cursor<'a> {
 /// Where the brackets and literals that `text` opens are all closed and a `;`
 /// or a closing bracket of an outer level stands, or the end of the text.
 /// `None` in a text of several lines or with an open literal.
-fn balanced_end(text: &str) -> Option<usize> {
+pub(super) fn balanced_end(text: &str) -> Option<usize> {
     let bytes = text.as_bytes();
     let mut depth = 0usize;
     let mut at = 0;
@@ -72,7 +74,7 @@ fn balanced_end(text: &str) -> Option<usize> {
     (depth == 0).then_some(at)
 }
 
-fn whole(text: &str) -> bool {
+pub(super) fn whole(text: &str) -> bool {
     balanced_end(text) == Some(text.len())
 }
 

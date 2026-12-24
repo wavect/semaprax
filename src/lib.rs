@@ -642,6 +642,13 @@ pub fn formatted(source: &str, path: impl AsRef<Path>) -> Result<String, Diagnos
     Ok(parser::file_defaults::left_out(&program, &comments, full, again))
 }
 
+/// The text `semaprax fmt` prints for a source of a Project: [`formatted`]
+/// with every write and every provided function in it, the text that a Project
+/// admits as canonical (`SPX-G170`).
+pub fn formatted_in_project(source: &str, path: impl AsRef<Path>) -> Result<String, Diagnostic> {
+    written(source, path.as_ref()).map(|(_, _, full)| full)
+}
+
 /// [`formatted`] with every function of the program in the text.
 fn written(source: &str, path: &Path) -> Result<(Program, lexer::Comments, String), Diagnostic> {
     let (mut program, comments) = parse_with_comments(source, path)?;

@@ -59,10 +59,10 @@ const fn prepend_nonclaims(
 }
 
 // The same lists for a graph that imports a generic declaration, whose schema
-// is the next version. They replace `no_generic_cross_file_composition`.
-pub(super) const GENERIC_CONTEXT_NONCLAIMS: [&str; 18] =
-    generic_imports::replace(&CONTEXT_NONCLAIMS, 4, &generic_imports::EXCLUDED);
-pub(super) const GENERIC_IMPACT_NONCLAIMS: [&str; 18] =
-    generic_imports::replace(&IMPACT_NONCLAIMS, 4, &generic_imports::EXCLUDED);
-pub(super) const GENERIC_REVIEW_NONCLAIMS: [&str; 18] =
-    generic_imports::replace(&REVIEW_NONCLAIMS, 4, &generic_imports::EXCLUDED);
+// is the next version. They replace the entries on generic and ownership composition.
+pub(super) const GENERIC_CONTEXT_NONCLAIMS: [&str; 20] =
+    generic_imports::replace(&CONTEXT_NONCLAIMS, 4, 6);
+pub(super) const GENERIC_IMPACT_NONCLAIMS: [&str; 20] =
+    generic_imports::replace(&IMPACT_NONCLAIMS, 4, 6);
+pub(super) const GENERIC_REVIEW_NONCLAIMS: [&str; 20] =
+    generic_imports::replace(&REVIEW_NONCLAIMS, 4, 6);

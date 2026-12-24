@@ -161,6 +161,20 @@ fn a_certain_capacity_failure_is_refused_with_the_form() {
         help.contains("`let mut grid: Vec<Vec<i64>> = vec_with_capacity<Vec<i64>>(64usize);`"),
         "{help}"
     );
+    // A record may be declared in another file of a project, where the
+    // statement does not grow: the help is the declaration, right for both.
+    let source = "module lists.r;\n\n@id(\"lists.p\")\nrecord P {\n    @id(\"lists.p.x\")\n    \
+                  x: i64,\n}\n\n@id(\"lists.main\")\nfn main() -> i64\n{\n    let mut ps: Vec<P> \
+                  = [];\n    ps = vec_push<P>(ps, P { x: 1 });\n    \
+                  i64_from_usize(vec_len<P>(ps))\n}\n";
+    let found = errors(source);
+    assert_eq!(found.len(), 1, "{found:?}");
+    let help = found[0].help.as_deref().unwrap();
+    assert!(
+        help.contains("`let mut ps: Vec<P> = vec_with_capacity<P>(64usize);`")
+            && !help.contains("makes room"),
+        "{help}"
+    );
     // The declaration of the help, and a vector that was given room.
     for accepted in [
         "    let mut grid: Vec<Vec<i64>> = vec_with_capacity<Vec<i64>>(64usize);\n    \

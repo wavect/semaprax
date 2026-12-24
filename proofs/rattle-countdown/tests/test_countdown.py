@@ -104,7 +104,7 @@ class CompilerBoundGates(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls) -> None:
-        cls.tmp = pathlib.Path(tempfile.mkdtemp(prefix="rattle-countdown-test-"))
+        cls.tmp = pathlib.Path(tempfile.mkdtemp(prefix="rattle-countdown-test-")).resolve()
         for name, (source, profile) in CASES.items():
             shutil.copyfile(ROOT / "fixtures" / source, cls.tmp / f"{name}.spx")
             code, out = cli("pin", "--profile", str(ROOT / "profiles" / profile),

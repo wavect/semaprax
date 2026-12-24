@@ -1,7 +1,7 @@
 //! `string_split` and `string_lines` (#3019): functions the compiler provides
 //! as source to a file that calls them. They print the same bytes on the
-//! interpreter, native C11 and the web package, and `fmt` writes them into
-//! the file.
+//! interpreter, native C11 and the web package, and `fmt` leaves them out of
+//! a file outside a Project.
 
 use super::{default_fails as fails, default_prints as prints, printing};
 use semaprax::{format, formatted, parse, verify};

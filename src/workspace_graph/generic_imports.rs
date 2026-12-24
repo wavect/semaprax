@@ -3,7 +3,7 @@
 //! Workspace Semantic Graph v1 states `no_generic_cross_file_composition`. That
 //! is true of a graph without such an import, which keeps its schema and bytes.
 //! A graph with one selects a later schema: it names the imported declarations
-//! and says what stays excluded.
+//! and says what stays excluded, also for owned and borrowed values.
 
 use super::{agent_execution, indexed_rust, session_protocol_decl};
 use super::{push_json_string, WorkspaceEdge, WorkspaceGraphProjection, WorkspaceResolvedModule};
@@ -13,42 +13,46 @@ pub(super) const SCHEMA: &str = "semaprax.workspace-semantic-graph.v7";
 pub(super) const PROJECT_SCHEMA: &str = "semaprax.project-semantic-graph.v8";
 
 /// What the admitted imports of generic declarations do not include.
-pub(crate) const EXCLUDED: [&str; 4] = [
+pub(crate) const GENERIC: [&str; 4] = [
     "no_imported_generic_function_that_calls_a_function_declared_or_imported_by_its_module",
     "no_imported_generic_function_outside_the_self_contained_scalar_form_except_checked_library_wrappers",
     "no_imported_generic_type_except_admitted_flat_records",
     "no_owned_generic_instance_in_web_exports",
 ];
-const PROJECT_EXCLUDED: [&str; 5] = [
-    EXCLUDED[0],
-    EXCLUDED[1],
-    EXCLUDED[2],
-    EXCLUDED[3],
-    "no_resource_interface_ownership_or_lifetime_composition",
+/// What the admitted imports of owned and borrowed values do not include.
+pub(crate) const OWNERSHIP: [&str; 3] = [
+    "no_imported_interface_or_resource_except_the_compiler_owned_stdin_reader",
+    "no_imported_owned_or_borrowed_signature_outside_the_admitted_text_bytes_collection_and_closed_value_forms",
+    "no_imported_function_that_returns_a_borrowed_view",
 ];
 
-static NONCLAIMS: [&str; 21] = replace(&super::NONCLAIMS, 6, &EXCLUDED);
-static PROJECT_NONCLAIMS: [&str; 13] =
-    replace(&super::PROJECT_GRAPH_NONCLAIMS, 4, &PROJECT_EXCLUDED);
+static NONCLAIMS: [&str; 23] = replace(&super::NONCLAIMS, 6, 7);
+static PROJECT_NONCLAIMS: [&str; 15] = replace(&super::PROJECT_GRAPH_NONCLAIMS, 4, 4);
 
-/// `list` with the entry at `at` replaced by `replacement`.
+/// `list` with the entry at `generic` replaced by [`GENERIC`] and the entry at
+/// `ownership` replaced by [`OWNERSHIP`]. One entry can be both.
 pub(crate) const fn replace<const N: usize, const M: usize>(
     list: &[&'static str; N],
-    at: usize,
-    replacement: &[&'static str],
+    generic: usize,
+    ownership: usize,
 ) -> [&'static str; M] {
     let mut output = [""; M];
     let mut used = 0;
     let mut index = 0;
     while index < N {
-        if index == at {
-            let mut added = 0;
-            while added < replacement.len() {
-                output[used] = replacement[added];
-                used += 1;
-                added += 1;
-            }
-        } else {
+        let mut added = 0;
+        while index == generic && added < GENERIC.len() {
+            output[used] = GENERIC[added];
+            used += 1;
+            added += 1;
+        }
+        added = 0;
+        while index == ownership && added < OWNERSHIP.len() {
+            output[used] = OWNERSHIP[added];
+            used += 1;
+            added += 1;
+        }
+        if index != generic && index != ownership {
             output[used] = list[index];
             used += 1;
         }

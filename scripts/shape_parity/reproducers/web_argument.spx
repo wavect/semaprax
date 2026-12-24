@@ -1,0 +1,37 @@
+module app.web_argument;
+
+@id("p.half")
+fn half(n: i64) -> Option<i64>
+{
+    if n % 2 == 0 { Some(n / 2) } else { None }
+}
+
+@id("p.read")
+fn read(n: i64) -> Result<i64, string>
+{
+    if n > 3 { Ok(n - 3) } else { Err(string_concat("low ", string_from_i64(n))) }
+}
+
+@id("p.pass")
+fn pass(v: string) -> string
+{
+    v
+}
+
+@id("p.digest")
+fn digest(v: string) -> i64
+{
+    string_len(v)
+}
+
+@id("p.subject")
+fn subject(n: i64) -> i64
+{
+    digest(match read(n) { Ok(a) => "lit", Err(m) => m, })
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    subject(1) * 100 + subject(8)
+}

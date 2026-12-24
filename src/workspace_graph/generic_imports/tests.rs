@@ -9,7 +9,8 @@ use serde_json::{json, Value};
 const PROVIDER: &str = "module generic.provider;\n\n\
 @id(\"generic.pick\") fn pick<T>(left: T, right: T) -> T { left }\n\
 @id(\"generic.pair\") record Pair<T> { @id(\"generic.pair.value\") value: T, }\n\
-@id(\"generic.plain\") fn plain() -> i64 { 1 }\n";
+@id(\"generic.plain\") fn plain() -> i64 { 1 }\n\
+@id(\"generic.size\") fn size(text: borrow str) -> i64 { str_len_bytes(text) }\n";
 const PLAIN: &str = "module generic.entry;\n\
 use function @id(\"generic.plain\") from generic.provider as plain;\n\n\
 @id(\"generic.main\") fn main() -> i64 { plain() }\n";
@@ -105,6 +106,21 @@ fn a_graph_without_a_generic_import_keeps_v1_and_its_nonclaims() {
     let review = context(PLAIN);
     assert_eq!(review["schema"], "semaprax.workspace-semantic-review.v1");
     assert_eq!(review["nonclaims"][4], "no_generic_cross_file_composition");
+    assert_eq!(
+        review["nonclaims"][6],
+        "no_cross_file_resource_interface_ownership_borrowing_or_lifetime_composition"
+    );
+    // An owned or borrowed import alone keeps v1.
+    let borrowed = PLAIN
+        .replace("generic.plain", "generic.size")
+        .replace("as plain", "as size")
+        .replace(
+            "{ plain() }",
+            "{ let text = \"a\"; size(string_as_str(text)) }",
+        );
+    let graph = workspace(&borrowed);
+    assert_eq!(graph["schema"], super::super::WORKSPACE_GRAPH_SCHEMA);
+    assert_eq!(graph["nonclaims"], json!(super::super::NONCLAIMS));
 }
 
 #[test]
@@ -119,9 +135,10 @@ fn a_generic_import_selects_a_schema_that_states_what_stays_excluded() {
             section(super::super::WORKSPACE_GRAPH_SCHEMA)
         );
         let nonclaims = graph["nonclaims"].as_array().unwrap();
-        assert_eq!(nonclaims[6..10], EXCLUDED.map(Value::from));
+        assert_eq!(nonclaims[6..10], GENERIC[..]);
+        assert_eq!(nonclaims[10..13], OWNERSHIP[..]);
         assert_eq!(nonclaims[..6], super::super::NONCLAIMS[..6]);
-        assert_eq!(nonclaims[10..], super::super::NONCLAIMS[7..]);
+        assert_eq!(nonclaims[13..], super::super::NONCLAIMS[8..]);
 
         let review = context(entry);
         assert_eq!(review["schema"], "semaprax.workspace-semantic-review.v2");
@@ -131,7 +148,12 @@ fn a_generic_import_selects_a_schema_that_states_what_stays_excluded() {
         ] {
             assert_eq!(artifact["schema"], schema);
             let nonclaims = artifact["nonclaims"].as_array().unwrap();
-            assert_eq!(nonclaims[4..8], EXCLUDED.map(Value::from));
+            assert_eq!(nonclaims[4..8], GENERIC[..]);
+            assert_eq!(
+                nonclaims[8],
+                "automatic_target_identity_is_revision_scoped_not_persistent_patch_address"
+            );
+            assert_eq!(nonclaims[9..12], OWNERSHIP[..]);
         }
     }
 }
@@ -148,7 +170,8 @@ fn a_project_graph_does_the_same_for_every_module() {
         super::super::PROJECT_GRAPH_SCHEMA
     );
     let nonclaims = graph["nonclaims"].as_array().unwrap();
-    assert_eq!(nonclaims[4..9], PROJECT_EXCLUDED.map(Value::from));
+    assert_eq!(nonclaims[4..8], GENERIC[..]);
+    assert_eq!(nonclaims[8..11], OWNERSHIP[..]);
     assert!(!nonclaims.contains(&json!(super::super::PROJECT_GRAPH_NONCLAIMS[4])));
 }
 

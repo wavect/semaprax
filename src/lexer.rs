@@ -708,11 +708,18 @@ impl Lexer<'_> {
                 self.bump();
             }
             Some(_) => {
-                return Err(self.error(
+                let error = self.error(
                     "SPX-P008",
                     "char literal requires exactly one Unicode scalar value",
                     self.span_from(start, line, column),
-                ));
+                );
+                // `'outer: for …`, or `break 'outer;` where one is left.
+                let rest = self.source[start + 1..].trim_start_matches(is_ident_continue);
+                return Err(if rest.starts_with([':', ';']) {
+                    error.with_help(LABEL_HELP)
+                } else {
+                    error
+                });
             }
             None => {
                 return Err(self.error(
@@ -831,6 +838,13 @@ impl Lexer<'_> {
         Diagnostic::error(code, message, span).at_path(self.path)
     }
 }
+
+/// What replaces a loop label of another language.
+pub(crate) const LABEL_HELP: &str =
+    "`break` and `continue` act on the nearest loop, and a loop has no label. Put both loops into \
+     a function and leave them with `return value;`, or leave the outer one by a flag: `let mut \
+     done = false;` before it, `done = true; break;` in the inner one, and `if done { break; }` \
+     after the inner one";
 
 /// The decimal magnitude of `i64::MIN`, which is one past `i64::MAX`.
 const I64_MIN_MAGNITUDE: &str = "9223372036854775808";

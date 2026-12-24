@@ -67,6 +67,9 @@ impl Parser {
                 }
             }
         }
+        if let Some(read) = self.map_method(receiver, method, args, span) {
+            return Some(read);
+        }
         if args.is_empty() && self.is_char(receiver) {
             if let Some(name) = super::text_spellings::char_classes::function(method) {
                 self.strings.text_methods.read(name, span);

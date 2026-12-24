@@ -1405,7 +1405,7 @@ fn len_on_a_spelled_map_is_map_len() {
 #[test]
 fn an_undeclared_list_of_text_shows_a_text_declaration() {
     let refusal = parse(
-        "module habit.list;\n@id(\"app.main\")\nfn main() -> i64\n{\n    let words = [\"level\", \"noon\"];\n    0\n}\n",
+        "module habit.list;\n@id(\"app.main\")\nfn main() -> i64\n{\n    let words = [\"level\", 7];\n    0\n}\n",
         Path::new("habit.spx"),
     )
     .unwrap_err();

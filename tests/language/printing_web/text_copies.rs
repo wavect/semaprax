@@ -173,11 +173,14 @@ fn a_refused_view_or_value_names_the_fix() {
         ))
     };
     let sale = "@id(\"t.sale\")\nrecord Sale {\n    @id(\"t.sale.item\")\n    item: string,\n}\n";
-    // No declared type says that the branches are a `string`.
+    // The file does not spell the type of a name inside its branch.
     for (value, code) in [
-        ("if true { words[0usize] } else { \"b\" }", "SPX-T211"),
         (
-            "match words.len() { 1usize => \"b\", _ => words[0usize], }",
+            "if true { words[0usize] } else { let z = \"b\"; z }",
+            "SPX-T211",
+        ),
+        (
+            "match words.len() { 1usize => { let z = \"b\"; z }, _ => words[0usize], }",
             "SPX-T259",
         ),
     ] {
@@ -228,6 +231,20 @@ fn a_refused_view_or_value_names_the_fix() {
         assert!(refusal.message.contains(message), "{refusal}");
         assert!(refusal.help.as_deref().unwrap().contains(fix), "{refusal}");
     }
+
+    // A field without an identity of its own cannot be read in place.
+    let bare = main_with(
+        "process.stdout.write",
+        "@id(\"t.bare\")\nrecord Bare {\n    item: string,\n}\n",
+        "    let row = Bare { item: \"a\" };\n    println(row.item);\n    0",
+    );
+    let found = errors(&bare);
+    let refusal = found.iter().find(|item| item.code == "SPX-T266");
+    let help = refusal.and_then(|item| item.help.as_deref()).unwrap();
+    assert!(
+        help.contains("`@id(\"your.record.item\") item: string`"),
+        "{help}"
+    );
 
     let borrowed = main_with(
         "process.stdout.write",
@@ -355,6 +372,65 @@ own
     );
     let short = formatted(&source, path).unwrap();
     assert_eq!(formatted(&short, path).unwrap(), short);
+}
+
+/// A `match` reads a `str`, `println` takes branches, and a `let` without a type
+/// is a `string` where one of its branches is a view.
+#[test]
+fn branches_of_texts_need_no_declared_type() {
+    let source = main_with(
+        "process.stdout.write",
+        "@id(\"t.sale\")\nrecord Sale {\n    @id(\"t.sale.item\")\n    item: string,\n    @id(\"t.sale.amount\")\n    amount: i64,\n}\n@id(\"t.kind\")\nfn kind(name: borrow str) -> i64\n{\n    match name { \"tea\" => 1, \"of\" => 2, _ => 0, }\n}\n",
+        r#"    let words: Vec<string> = ["tea", "of"];
+    let kept: string = "own";
+    let sale = Sale { item: "salt", amount: 2 };
+    let n = words.len();
+    for w in words {
+        let label = match w { "tea" | "coffee" => "drink", _ => w, };
+        let short = if n > 5 { "long" } else { w };
+        println(string_format("{} {} {}", kind(w), label, short));
+        println(if w == "of" { w } else { kept });
+        println(match n { 2usize => sale.item, _ => "none", });
+    }
+    let first = match words[0] { "tea" => 1, _ => 2, };
+    let w = words[1];
+    let list = [w, "x", if n > 1 { w } else { "n" }];
+    let plain = ["a", "b"];
+    let both = if n > 1 { w } else { words[0] };
+    print(if n > 5 { "many" } else { "few" });
+    println(string_format(" {} {} {}", first, list.join(","), plain[1]));
+    println(both + kept + sale.item);
+    0"#,
+    );
+    everywhere(
+        &source,
+        "1 drink tea\nown\nsalt\n2 of of\nof\nsalt\nfew 1 of,x,of b\nofownsalt\n",
+    );
+    let path = Path::new("branches.spx");
+    let written = parse(&source, path).unwrap();
+    let canonical = format::canonical(&written);
+    for form in [
+        "name == str\"tea\"",
+        "let label: string = if",
+        "let both: string = if",
+        "string_from_str(string_as_str(kept))",
+    ] {
+        assert!(canonical.contains(form), "{form}\n{canonical}");
+    }
+    let explicit = parse(&canonical, path).unwrap();
+    assert_eq!(format::canonical(&explicit), canonical);
+    assert_eq!(
+        graph::to_json(&written).unwrap(),
+        graph::to_json(&explicit).unwrap()
+    );
+    // Branches of one owned text each were accepted and stay as written.
+    let owned = main_with(
+        "process.stdout.write",
+        "",
+        "    let c = if 1 == 1 { \"a\" } else { \"b\" };\n    println(c);\n    0",
+    );
+    let canonical = format::canonical(&parse(&owned, path).unwrap());
+    assert!(canonical.contains("let c = if"), "{canonical}");
 }
 
 /// `string_from_str` of a `string` is a copy: the name keeps its text.

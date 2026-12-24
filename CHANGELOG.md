@@ -1,3 +1,8 @@
+## Shorter first programs (#3036, 2026-12-24)
+
+- The language skill says what a single file may leave out: the `module` line,
+  the `@id` of a function and the type of a `let`, and what `fmt` writes.
+
 ## `stdin_text()` and `arg_i64(i)` for command-line programs (#3036, 2026-12-24)
 
 - `stdin_text()` is all of standard input as a `string`, and `arg_i64(i)` an

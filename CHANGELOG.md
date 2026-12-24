@@ -10,6 +10,10 @@
   (`SPX-F116` on the interpreter, the same text natively) with a help line:
   end `main` with `0`, and print the result with
   `println(string_from_i64(value));`.
+- `run --json` of a file whose one permit is `process.stdout.write` reports
+  `semaprax.single-file-command.v1`, as every command does, in place of
+  `semaprax.single-file-run.v1`, and exits with the value of `main`.
+- Such a file takes arguments after `--` like every command.
 - Projects and the web package are unchanged.
 
 ## `print`, plainer refusals and a sentence ahead of a failed run (2026-12-24)

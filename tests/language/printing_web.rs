@@ -645,7 +645,8 @@ fn the_default_package_prints_values_outside_the_toolkit() {
     for native in engines() {
         assert_eq!(
             run(&source, native),
-            (Some(0), format!("{expected}5\n"), String::new()),
+            // The value of `main`, 5, is the exit status of a file that prints.
+            (Some(5), expected.to_owned(), String::new()),
             "native={native}"
         );
     }
@@ -682,7 +683,7 @@ fn a_printing_program_checks_record_invariants_on_every_engine() {
     for native in engines() {
         assert_eq!(
             run(&canonical, native),
-            (Some(0), "first\n6\n3\n".to_owned(), String::new()),
+            (Some(3), "first\n6\n".to_owned(), String::new()),
             "native={native}"
         );
         let (code, stdout, stderr) = run(&broken, native);

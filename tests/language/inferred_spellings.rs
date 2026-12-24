@@ -125,7 +125,8 @@ fn main() -> i64
     v[slot(0)] = v[slot(1)];
     let total = mix(noisy(1), make(2), noisy(3), make(4));
     stdout_write(str_as_bytes(string_as_str(name())));
-    total
+    println(string_from_i64(total));
+    0
 }
 "#;
 

@@ -1043,15 +1043,16 @@ fn main() -> i64 uses { process.stdout.write } {
         .args(["run", path_text])
         .output()
         .unwrap();
-    assert!(output.status.success());
-    assert_eq!(output.stdout, [b'A', 0, b'B', b'7', b'\n']);
+    // A file with a permit is a command: 7 is its exit status, not a line.
+    assert_eq!(output.status.code(), Some(7));
+    assert_eq!(output.stdout, [b'A', 0, b'B']);
     assert!(output.stderr.is_empty());
 
     let (code, stdout, stderr) = cli(&["run", path_text, "--json"]);
-    assert_eq!(code, 0);
+    assert_eq!(code, 7);
     assert_eq!(stderr, "");
     let envelope: serde_json::Value = serde_json::from_str(stdout.trim()).unwrap();
-    assert_eq!(envelope["schema"], "semaprax.single-file-run.v1");
+    assert_eq!(envelope["schema"], "semaprax.single-file-command.v1");
     assert_eq!(envelope["outcome"]["value"], "7");
     assert_eq!(envelope["stdout"], serde_json::json!([65, 0, 66]));
 }

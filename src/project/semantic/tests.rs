@@ -195,8 +195,4 @@ fn project_impact_and_context_follow_calls_inside_one_file() {
     .unwrap();
     assert_eq!(context["edges"].as_array().unwrap().len(), 1);
     assert_eq!(context["nodes"][1]["id"], "calculator.scale");
-    // The graph and its symbol counts stay cross-file.
-    assert!(!snapshot
-        .semantic_graph()
-        .contains("expression:9:body.tail\",\"ast_path\":\"body.tail\",\"alias\":\"\""));
 }

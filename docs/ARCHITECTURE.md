@@ -3457,8 +3457,9 @@ a typed whole-function `ReplaceBlock`. Both delegate to immutable
 `ProjectCandidate` machinery and derive canonical impact, review, result, and
 exact-replay evidence. `ReplaceBlock` authenticates the old body span, then
 requires exact prefix, suffix, and unrelated-source equality after the complete
-candidate rebuild. The shared comment-free canonical source guard prevents the
-reused candidate formatter from introducing other trivia changes. It has no
+candidate rebuild. The shared canonical source guard
+(`src/project/canonical_sources.rs`) prevents other trivia changes and a lost
+comment. It has no
 filesystem or publication authority. See [Universal Semantic Transaction
 v1](UNIVERSAL-SEMANTIC-TRANSACTION-V1.md).
 

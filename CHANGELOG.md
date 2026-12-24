@@ -1,4 +1,11 @@
 
+## `change preview` on a file with comments (2026-12-24)
+
+- A rename, a new contract, a new declaration or a new body was refused with
+  `SPX-G525` when the file had a comment. It keeps the comments now; only one
+  inside the replaced body goes. A change that would lose another comment is
+  refused and names its line (#3034).
+
 ## Project `context` and `impact` follow calls inside one file (2026-12-24)
 
 - Both followed only uses that cross a file. The callers of a function in its

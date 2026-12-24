@@ -15,6 +15,8 @@
 - A candidate that changes a source of a dependency is refused with `SPX-G222`,
   and `available-operations` offers nothing for one. `rename-display-name` on a
   type names the command that renames it.
+- `test --against --only` read a renamed function as a change of every module that
+  imports it.
 
 ## Exponential, logarithm and power for `f64` (2026-12-24)
 

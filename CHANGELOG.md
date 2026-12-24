@@ -1,4 +1,10 @@
 
+## Rename of a type in a large Project (2026-12-24)
+
+- The rename counted the bytes of the changed graph twice and built it without
+  the tighter layouts a large Project needs, so it was refused where the Project
+  itself checks (#3034).
+
 ## `change preview` on a file with comments (2026-12-24)
 
 - A rename, a new contract, a new declaration or a new body was refused with

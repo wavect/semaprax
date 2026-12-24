@@ -47,9 +47,8 @@ const TOKEN_BIT 1073741824
 ;; Bits 31 and 30, which mark the root of a module text.
 const ROOT_BITS -1073741824
 const PAGE 65536
-;; Most pages of the memory: 16 MiB for texts and maps, 512 MiB for vectors, and
-;; the tables. A page that no text or vector reached takes no memory.
-const MAX_PAGES 8475
+;; Most pages that the memory may grow to, which the host sets.
+at MOST_PAGES 188
 
 ;; The table entry of a live module text, or 0.
 ;; The carrier 0, an empty view, may find an unused entry. That has no address,
@@ -93,8 +92,8 @@ fn block size:i32 = i32 | log:i32 free:i32 at:i32 next:i32 pages:i32 more:i32
       ;; By what is missing or a quarter of the memory, whichever is more.
       local.get pages i32.const 2 i32.shr_u local.get more i32.gt_u
       if - local.get pages i32.const 2 i32.shr_u local.set more end
-      local.get more i32.const MAX_PAGES local.get pages i32.sub i32.gt_u
-      if - i32.const MAX_PAGES local.get pages i32.sub local.set more end
+      local.get more i32.const MOST_PAGES i32.load 0 local.get pages i32.sub i32.gt_u
+      if - i32.const MOST_PAGES i32.load 0 local.get pages i32.sub local.set more end
       local.get more memory.grow i32.const -1 i32.eq
       if - i32.const 0 return end
       local.get next memory.size i32.const 16 i32.shl i32.gt_u

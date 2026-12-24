@@ -9,26 +9,32 @@
 ;; its carrier or 0, and the text may live here or with the host.
 ;;
 ;; The host has every vector of vectors, and the older vectors of records with
-;; two `Bytes` and a scalar, whose tag is 10. Sorting and iterators take a vector
-;; apart there too, in one call for all elements.
+;; two `Bytes` and a scalar, whose tag is 10.
+;;
+;; An iterator that takes such a vector is the same entry with the tag 12. Its
+;; block has the place of the next element where a vector has its descriptor.
 
 const LEAF_TAG 11
+const ITER_TAG 12
 const OWNED_CODES 144
 
+;; The policy that sorts by eight fields in turn.
+const SORT_ALL 1156875391504614402
+
 ;; The table entry of a module vector with this element type, or 0.
-fn leaf_at handle:i64 identity:i64 shape:i64 = i32 | slot:i32 place:i32
+fn leaf_at handle:i64 identity:i64 shape:i64 = i32
+  local.get handle i32.const LEAF_TAG local.get identity local.get shape call leaf_entry
+
+;; The same for a vector or an iterator, by its tag.
+fn leaf_entry handle:i64 tag:i32 identity:i64 shape:i64 = i32 | slot:i32 place:i32
   local.get handle call vec_slot local.tee slot i64.load 0
-  local.get handle i32.const LEAF_TAG call vec_key i64.ne
+  local.get handle local.get tag call vec_key i64.ne
   if - i32.const 0 return end
   local.get slot i32.load 8 local.set place
   local.get slot i32.const 0
   local.get place i64.load 16 local.get identity i64.eq
   local.get place i64.load 24 local.get shape i64.eq i32.and
   select
-
-;; The bytes of one element: a word for each field.
-fn leaf_stride shape:i64 = i32
-  i32.const 71 local.get shape i64.clz i32.wrap_i64 i32.sub i32.const -8 i32.and
 
 ;; Whether the host admits this many elements: 8,192 scalars and 8,192 texts.
 fn leaf_fits shape:i64 capacity:i64 = i32 | scalars:i64 texts:i64
@@ -237,3 +243,110 @@ fn leaf_clear handle:i64 tag:i32 = i64
 fn leaf_drop handle:i64 = -
   local.get handle call leaf_empty
   local.get handle call vec_drop
+
+;; Texts compare in the module only. With `Bytes` or a text at the host among the
+;; elements, `sort_near` gives 0 and the host sorts.
+fn sort_near at:i32 count:i32 shape:i64 = i32 | rest:i64 word:i64
+  loop -
+    local.get count i32.eqz
+    if - i32.const 1 return end
+    local.get count i32.const 1 i32.sub local.set count
+    local.get shape local.set rest
+    loop -
+      local.get rest i64.const 255 i64.and i64.const OWNED_CODES i64.ge_u
+      if -
+        local.get at i64.load 0 local.tee word i64.eqz local.get word call entry i32.or i32.eqz
+        if - i32.const 0 return end
+      end
+      local.get at i32.const 8 i32.add local.set at
+      local.get rest i64.const 8 i64.shr_u local.tee rest i64.eqz i32.eqz br_if 0
+    end
+    br 0
+  end
+  i32.const 0
+
+;; By the first byte that differs, or else by length. The word 0 is empty.
+fn sort_texts p:i64 q:i64 = i32 | a:i32 b:i32 n:i32 m:i32 stop:i32
+  local.get p i32.wrap_i64 local.set n
+  local.get q i32.wrap_i64 local.set m
+  local.get n local.get m local.get n local.get m i32.lt_u select local.tee stop
+  if -
+    local.get p call address local.set a
+    local.get q call address local.set b
+    local.get a local.get stop i32.add local.set stop
+    loop -
+      local.get a i32.load8_u 0 local.get b i32.load8_u 0 i32.ne
+      if -
+        i32.const -1 i32.const 1 local.get a i32.load8_u 0 local.get b i32.load8_u 0 i32.lt_u select return
+      end
+      local.get b i32.const 1 i32.add local.set b
+      local.get a i32.const 1 i32.add local.tee a local.get stop i32.lt_u br_if 0
+    end
+  end
+  local.get n local.get m i32.gt_u local.get n local.get m i32.lt_u i32.sub
+
+;; By every field in turn, so equal elements are the same.
+fn leaf_sort handle:i64 identity:i64 shape:i64 = i64 | slot:i32 at:i32
+  block -
+    local.get handle local.get identity local.get shape call leaf_at local.tee slot i32.eqz br_if 0
+    local.get slot i32.load 8 i32.const 32 i32.add local.tee at
+    local.get slot i32.load 12 local.get shape call sort_near i32.eqz br_if 0
+    local.get at local.get slot i32.load 12 local.get shape
+    i64.const SORT_ALL i64.const -1
+    i32.const 64 local.get shape call leaf_stride i32.sub i64.extend_i32_u i64.shr_u i64.and
+    call sort_rows i32.eqz br_if 0
+    local.get slot local.get handle call vec_renew return
+  end
+  local.get handle local.get identity local.get shape call host.leaf_sort
+
+;; An iterator writes its handle and the place of the next element.
+fn leaf_into_iter handle:i64 identity:i64 shape:i64 out:i32 = i32 | slot:i32
+  local.get handle local.get identity local.get shape call leaf_at local.tee slot i32.eqz
+  if - local.get handle local.get identity local.get shape local.get out call host.leaf_into_iter return end
+  local.get slot local.get handle i64.const VEC_NEXT i64.add i32.const ITER_TAG call vec_key i64.store 0
+  local.get out local.get handle i64.const VEC_NEXT i64.add i64.store 0
+  local.get out i64.const 0 i64.store 8
+  i32.const 0
+
+;; Ends the entry and the block, not the elements.
+fn iter_end slot:i32 handle:i64 = -
+  local.get slot i32.load 8 call release
+  local.get slot local.get handle i64.const VEC_NEXT i64.add i64.store 0
+  local.get slot i32.const 0 i32.store 8
+  local.get slot i32.const VEC_FREE i32.load 0 i32.store 12
+  i32.const VEC_FREE local.get slot i32.store 0
+
+;; Whether `cursor` is where the iterator at `slot` is.
+fn iter_here slot:i32 cursor:i64 = i32
+  local.get slot i32.eqz
+  if - i32.const 0 return end
+  local.get slot i32.load 8 i32.load 12 i64.extend_i32_u local.get cursor i64.eq
+
+;; Eleven words: 1, the element, the next handle and the next place; or all 0 at
+;; the end, which ends the iterator.
+fn leaf_iter_next handle:i64 cursor:i64 identity:i64 shape:i64 out:i32 = i32 | slot:i32 place:i32
+  local.get handle i32.const ITER_TAG local.get identity local.get shape call leaf_entry local.tee slot
+  local.get cursor call iter_here i32.eqz
+  if -
+    local.get handle local.get cursor local.get identity local.get shape local.get out
+    call host.leaf_iter_next return
+  end
+  local.get out i32.const 0 i32.const 88 memory.fill
+  local.get slot local.get shape local.get cursor call leaf_element local.tee place i32.eqz
+  if - local.get slot local.get handle call iter_end i32.const 0 return end
+  local.get out i64.const 1 i64.store 0
+  local.get out i32.const 8 i32.add local.get place local.get shape call leaf_stride call sort_move
+  local.get slot i32.load 8 local.get cursor i32.wrap_i64 i32.const 1 i32.add i32.store 12
+  local.get out local.get slot local.get handle call vec_renew i64.store 72
+  local.get out local.get cursor i64.const 1 i64.add i64.store 80
+  i32.const 0
+
+fn leaf_iter_drop handle:i64 cursor:i64 identity:i64 shape:i64 = - | slot:i32 at:i32
+  local.get handle i32.const ITER_TAG local.get identity local.get shape call leaf_entry local.tee slot
+  local.get cursor call iter_here i32.eqz
+  if - local.get handle local.get cursor local.get identity local.get shape call host.leaf_iter_drop return end
+  local.get slot local.get shape local.get cursor call leaf_element local.tee at
+  if -
+    local.get at local.get slot i32.load 12 local.get cursor i32.wrap_i64 i32.sub local.get shape call leaf_free
+  end
+  local.get slot local.get handle call iter_end

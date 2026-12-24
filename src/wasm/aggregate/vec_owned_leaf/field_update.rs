@@ -56,7 +56,7 @@ impl Emitter<'_> {
         self.get_scalar(&index);
         self.leaf_const(i64::try_from(position).map_err(|_| error("field ordinal overflow"))?);
         self.emit_vec_element_bits(&value, &scalar)?;
-        let function = self.leaf_function("leaf_update", import_index(self.program));
+        let function = self.module_function("leaf_update", import_index(self.program));
         self.output.push(0x10);
         write_u32(self.output, function);
         self.leaf_null_result(expression, &result, STATUS_VEC_GET_OUT_OF_BOUNDS)?;

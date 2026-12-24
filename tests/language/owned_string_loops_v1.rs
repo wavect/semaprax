@@ -758,7 +758,9 @@ fn string_conditions_allocate_only_inside_their_iteration_region() {
         "string_len(string_concat(text, \"b\")) < 2",
         "string_len({ let moved = text; moved }) < 2",
     ] {
-        let found = diagnostics(&format!("let text=string_from_i64(1); while {condition} {{0}} 0"));
+        let found = diagnostics(&format!(
+            "let text=string_from_i64(1); while {condition} {{0}} 0"
+        ));
         assert!(
             found.iter().any(|d| d.code == "SPX-T252"
                 && d.message == "ownership of `text` changes inside a while condition"),

@@ -9,6 +9,7 @@ function createTextMemory() {
   const BASE = 262144;
   const ENTRY_COUNT = 2048;
   const TOKEN_BIT = 0x40000000, ENTRY_MASK = ENTRY_COUNT - 1, MAX_PAGES = 8475;
+  const MOST_PAGES = BASE + 188;
   const FREE = BASE + 32, MAP_TABLE = BASE + 192, VEC_TABLE = MAP_TABLE + 256 * 16 + 32,
     TABLE = VEC_TABLE + 4096 * 16, ARENA = TABLE + ENTRY_COUNT * 16;
   const [MAX_ENTRIES, MAX_BYTES, HOST_ENTRIES, HOST_BYTES, ENTRIES, BYTES, , BUMP] =
@@ -20,7 +21,7 @@ function createTextMemory() {
   // What `spx_vec_sort_by_v1` bound to vectors of records; a block names one by its
   // number here, from 1 on.
   const descriptors = [];
-  let memory = null, view = null;
+  let memory = null, view = null, mostPages = 0;
   // The module grows its memory, and that detaches every earlier view.
   const words = () => {
     if (view.buffer !== memory.buffer) view = new DataView(memory.buffer);
@@ -64,8 +65,8 @@ function createTextMemory() {
       store(first, load(block + 8));
     } else {
       if (more > 0) {
-        if (pages + more > MAX_PAGES) return 0;
-        try { memory.grow(Math.min(Math.max(more, pages >>> 2), MAX_PAGES - pages)); } catch { return 0; }
+        if (pages + more > mostPages) return 0;
+        try { memory.grow(Math.min(Math.max(more, pages >>> 2), mostPages - pages)); } catch { return 0; }
       }
       store(BUMP, next);
     }
@@ -88,12 +89,16 @@ function createTextMemory() {
     return block === 0 || BigInt.asUintN(56, other) !== 0n || tag < 1 || tag > 8 && tag !== LEAF_TAG ? null : { at, block, tag };
   };
   return Object.freeze({
-    open(instance, maxEntries, maxBytes) {
+    // `maxMemoryBytes` is where the memory stops growing. The module and `claim`
+    // ask for no page above it, and the host holds what then has no room.
+    open(instance, maxEntries, maxBytes, maxMemoryBytes) {
       const found = instance.exports.__spx_byte_memory ?? instance.exports.__spx_read_window;
       if (!(found instanceof WebAssembly.Memory) || found.buffer.byteLength < ARENA) return;
       memory = found;
       view = new DataView(memory.buffer);
       if (load(BUMP) === 0) store(BUMP, ARENA);
+      mostPages = Math.max(memory.buffer.byteLength / 65536, Math.floor(maxMemoryBytes / 65536));
+      store(MOST_PAGES, mostPages);
       store(MAX_BYTES, maxBytes);
       store(MAX_ENTRIES, maxEntries);
       store(VEC_KNOWN, 1);

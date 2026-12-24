@@ -50,7 +50,11 @@ fn fmt_leaves_out_what_the_parser_provides_again() {
         short.contains("string_split(") && short.contains("string_lines("),
         "{short}"
     );
-    assert!(full.starts_with(short.as_str()), "{short}\n{full}");
+    // File formatting also recovers println; expand it before comparing
+    // the authored prefix with the full project representation.
+    assert!(short.contains("println(out);"), "{short}");
+    let expanded = semaprax::formatted_in_project(&short, path).unwrap();
+    assert_eq!(expanded, full);
     assert_eq!(formatted(&short, path).unwrap(), short);
     assert_eq!(formatted(&full, path).unwrap(), short);
     assert_eq!(format::canonical(&parse(&short, path).unwrap()), full);

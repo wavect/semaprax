@@ -699,7 +699,8 @@ fn next_custody_front(
     let predecessor;
     let actual = if (owner, source) == PAIRS[0] && actual.len() as u64 != row["length"] {
         // Replay later inventory additions before undoing the ProjectRows edit.
-        let inventory = crate::source_reflows::declared_history_inputs::expected_value(
+        use crate::source_reflows_merge::main_e177_final_inputs::declared_history_inputs as history;
+        let inventory = history::expected_value(
             source,
             "7d7254747ae4d95c055e23ac1b2a3ce8e0cc902335e7ef54904830ecf91cdcb0",
             compiled,

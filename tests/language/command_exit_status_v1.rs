@@ -180,6 +180,38 @@ fn the_value_of_main_follows_one_rule_on_every_engine() {
     }
 }
 
+/// A file that verifies and that no engine runs is told which permit it is
+/// and what works today, with or without arguments (#3036).
+#[test]
+fn a_permit_that_run_does_not_serve_is_named_on_every_engine() {
+    let program = Program::new(
+        "module e.env;\n\npermit { process.args.read, process.environment.read }\n\n@id(\"e.main\")\nfn main() -> i64\n    uses { process.args.read, process.environment.read }\n{\n    string_len(env_get_or(\"N\", \"x\")) + i64_from_usize(args_len())\n}\n",
+    );
+    for &native in engines() {
+        for arguments in [&[][..], &["--", "a"][..]] {
+            let (status, stdout, stderr) = program.run(native, arguments, b"");
+            assert_eq!(
+                (status, stdout.as_str()),
+                (1, ""),
+                "native={native}: {stderr}"
+            );
+            assert!(
+                stderr
+                    .contains("does not run a single file that permits `process.environment.read`"),
+                "native={native}: {stderr}"
+            );
+            assert!(
+                stderr.contains("`arg_utf8(0usize)`"),
+                "native={native}: {stderr}"
+            );
+            assert!(
+                !stderr.contains("add `process.args.read`"),
+                "native={native}: {stderr}"
+            );
+        }
+    }
+}
+
 const STDIN: &str = "module repro.stdin;\n\npermit { process.args.read, process.stdin.read, process.stdout.write }\n\n@id(\"repro.main\")\nfn main() -> i64\n    uses { process.args.read, process.stdin.read, process.stdout.write }\n{\n    let input = stdin_read();\n    println(string_from_usize(byte_len(bytes_as_slice(input))));\n    i64_from_usize(args_len())\n}\n";
 
 #[test]

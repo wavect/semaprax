@@ -1,3 +1,25 @@
+## Help for first command-line programs (#3036, 2026-12-24)
+
+- A single file that permits `fs.write` or `process.environment.read`
+  verifies and no engine runs it. `run` said to use `--native`, `--native`
+  named a Project, and with arguments both said to add `process.args.read`,
+  which was there. Both routes now name the permit and what works today:
+  redirect stdout, or pass the value as an argument.
+- `SPX-T208` between an `i64` and a `usize` (a length, an index, `1usize`)
+  has a help line: `usize_from_i64(n)`, `i64_from_usize(k)`, and `n as usize`
+  where the type of `n` is written.
+- `SPX-T312` and `SPX-P106` for `return` inside an assigned value name the
+  form that is admitted: `let parsed = match … { …, None => { return 2; }, };`
+  then the assignment.
+- `SPX-O101` for a replaced text names the line and column where the text was
+  last passed by value.
+- The rows for `write_file` and `getenv` habits say what a single file can do
+  today.
+- `semaprax help language cli` is rewritten: effects and what each gives, an
+  example that reads a file or standard input, exit statuses, the limits of
+  one run, tests, lints and the Project starters.
+- The skill names `process.stdin.read`.
+
 
 ## Provided functions never call a function of the file (2026-12-24)
 

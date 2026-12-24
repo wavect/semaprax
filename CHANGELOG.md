@@ -1,3 +1,12 @@
+## HIR validation keeps what an assigned value gives away (2026-12-24)
+
+- Issue 3027, second layer: after `name = value;` the HIR validator went on
+  from the ownership state before the value, except for the four replacement
+  forms, so a text given to a call inside the value stayed available to it,
+  in a loop body as well. Every binding but the target now keeps what the
+  value did to it, as after a `let`.
+- The source verifier already refuses such programs; no source changes meaning.
+
 ## `fmt` of a Project prints the text a Project admits (2026-12-23)
 
 - `semaprax fmt <dir>` left the provided functions out of the sources of a

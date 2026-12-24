@@ -28,7 +28,6 @@ src/outbound_host_adapter/mod.rs	1519
 src/parser.rs	1811
 src/patch.rs	3064
 src/patch_evidence.rs	1914
-src/project/npm.rs	1519
 src/semantic_workspace_change.rs	3043
 src/semantic_workspace_change/tests.rs	2299
 src/semantic_workspace_operations.rs	2601

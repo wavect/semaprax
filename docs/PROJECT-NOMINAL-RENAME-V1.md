@@ -106,8 +106,11 @@ rebase or static test planning.
 Existing Project, source, history and target bounds remain active. The reused
 Operations engine caps occurrences and rendered source using its existing
 limits. The files and graph bytes of a rename have the limits of a Project
-(32 files with those of its dependencies, 128 MiB for one graph), with 512 MiB for all of its builder work. Capacity failures return diagnostics rather than truncating
-the reference inventory. Candidate request errors retain `SPX-G225`, stale
+(32 files with those of its dependencies, 128 MiB for one graph). A rename
+builds two of them, before and after, and its total is four times the limit of
+one. These bounds count what the builders charge, not memory in use at one time.
+A manifest cannot change them. Capacity failures return diagnostics rather than
+truncating the reference inventory. Candidate request errors retain `SPX-G225`, stale
 candidate/Project bindings `SPX-G224`, and rebase conflicts `SPX-G235`; lower
 Operations, Graph, parser and verifier diagnostics propagate unchanged.
 

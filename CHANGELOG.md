@@ -1,3 +1,11 @@
+## Loops read record texts and row bytes directly (2026-12-25)
+
+- `let c: string = string_as_str(sale.item);`, `byte_len(rows[i].data)` and
+  `byte_get(rows[i].data, at)` work in a loop body. They were refused with the
+  internal code `SPX-H006`, although the same read through a name was accepted.
+- What a loop body still leaves out, such as a new list of records that hold
+  texts, is refused with `SPX-T252` and names a form that compiles.
+
 ## `file_status` in a program without texts builds natively (2026-12-25)
 
 - `match file_status(path) { 0 => 1, code => code, }` with a lent literal path ran

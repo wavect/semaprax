@@ -17,7 +17,7 @@
 //! `vec_clone_at<Day>(rows, i)`, or `vec_get<Point>(rows, i)` for a row of
 //! scalars. Any other use of the whole row keeps its refusal.
 
-use crate::ast::{Expr, ExprKind, LetSyntax, Statement, TraversalIndex, Type};
+use crate::ast::{Expr, ExprKind, LetSyntax, Span, Statement, TraversalIndex, Type};
 use crate::vec_ops::{CLONE_AT_NAME, GET_NAME, PUSH_NAME, REPLACE_NAME};
 
 use super::inferred::each_child;

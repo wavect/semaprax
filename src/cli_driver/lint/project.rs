@@ -77,7 +77,11 @@ pub(in super::super) fn proved_clauses(
     revision: &ProjectRevision,
     dependencies: bool,
 ) -> Result<ProjectDecidedClauses, Vec<Diagnostic>> {
-    let checked = revision.checked_modules()?;
+    let checked = if dependencies {
+        revision.whole_checked_modules()?
+    } else {
+        revision.checked_modules()?
+    };
     let chosen = |path: &str| dependencies || listed(revision.manifest(), path);
     Ok(decided_clauses(checked.modules(), chosen))
 }

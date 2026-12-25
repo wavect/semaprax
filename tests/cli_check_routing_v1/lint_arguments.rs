@@ -204,3 +204,43 @@ fn main() -> i64
     assert!(text.contains("1 proved statically"), "{text}");
     fs::remove_dir_all(root).unwrap();
 }
+
+/// A dependency function that the Project never calls is judged as well.
+#[test]
+fn include_dependencies_proves_a_clause_of_a_function_that_nothing_calls() {
+    let root = fixture();
+    let command = |arguments: &[&str]| {
+        std::process::Command::new(env!("CARGO_BIN_EXE_semaprax"))
+            .args(arguments)
+            .current_dir(&root)
+            .output()
+            .unwrap()
+    };
+    assert!(command(&["new", "app"]).status.success());
+    let manifest = root.join("app/semaprax.toml");
+    let text = fs::read_to_string(&manifest)
+        .unwrap()
+        .replacen(
+            "version = \"0.1.0\"\n",
+            "version = \"0.1.0\"\nprofile = \"owned-data-api.v1\"\n",
+            1,
+        )
+        .replace("web = [\"app.add\"]", "web = []");
+    fs::write(&manifest, text).unwrap();
+    assert!(command(&["add", "app", "std.bytes", "^0.1.0"])
+        .status
+        .success());
+    let result = command(&[
+        "check",
+        "app",
+        "--contract-verdict",
+        "--include-dependencies",
+    ]);
+    let text = String::from_utf8(result.stdout).unwrap();
+    assert!(
+        text.lines()
+            .any(|line| { line.starts_with("proved statically: std.bytes.trim_start ensures[0]") }),
+        "{text}"
+    );
+    fs::remove_dir_all(root).unwrap();
+}

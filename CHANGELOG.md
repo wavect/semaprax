@@ -3,6 +3,8 @@
 - `--contract-verdict` walks a function whose paths it had given up on once
   more, taking together those that bind the same values, so that a long
   `match` into a `bool` no longer leaves a later `ensures` open.
+- `--include-dependencies` judges the dependency functions that the Project
+  never calls too. Before, their clauses were listed as not checked.
 - A Project without a contract is warned (`SPX-S114`) when its calls break a
   `requires` of a dependency.
 

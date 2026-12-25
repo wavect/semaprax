@@ -53,6 +53,14 @@ impl CheckedModules {
 }
 
 impl ProjectRevision {
+    /// [`Self::checked_modules`] with the dependency functions that no call
+    /// reaches too. A Project whose dependencies are too large to check in
+    /// full gets only the reached ones.
+    pub fn whole_checked_modules(&self) -> Result<CheckedModules, Vec<Diagnostic>> {
+        crate::workspace_graph::keeping_all(|| self.checked_modules())
+            .or_else(|_| self.checked_modules())
+    }
+
     pub fn checked_modules(&self) -> Result<CheckedModules, Vec<Diagnostic>> {
         let sources: Vec<_> = self
             .sources()

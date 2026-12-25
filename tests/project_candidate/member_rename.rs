@@ -270,7 +270,7 @@ fn record_field_rename_migrates_invariant_clauses() {
         .replace(") low:i64, @id", ") first:i64, @id")
         .replace("requires low <= high", "requires first <= high")
         .replace("Range {low:", "Range {first:")
-        .replace("range.low", "range.first")
+        .replace("range.low = low", "range.first = low")
         .replace("with {low:", "with {first:")
         .replace("next.low", "next.first")
         .replace("requires positive(low)", "requires positive(first)");

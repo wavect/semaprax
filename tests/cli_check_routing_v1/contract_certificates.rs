@@ -111,12 +111,32 @@ fn replay_only_names_each_clause_without_a_certificate() {
 #[test]
 fn a_bound_implementation_may_not_state_a_weaker_contract() {
     const BOUND: &str = r#"
-@id("calculator.iface") fn iface_double(x: i64) -> i64
-  requires x >= 0 requires x <= 100 ensures result >= x { x + x }
-@id("calculator.strong") fn strong_double(x: i64) -> i64
-  requires x >= 0 - 5 requires x <= 1000 ensures result == x + x { x + x }
-@id("calculator.weak") fn weak_double(x: i64) -> i64
-  requires x >= 1 requires x <= 1000 ensures result >= 0 { x + x }
+@id("calculator.iface")
+fn iface_double(x: i64) -> i64
+    requires x >= 0
+    requires x <= 100
+    ensures result >= x
+{
+    x + x
+}
+
+@id("calculator.strong")
+fn strong_double(x: i64) -> i64
+    requires x >= 0 - 5
+    requires x <= 1000
+    ensures result == x + x
+{
+    x + x
+}
+
+@id("calculator.weak")
+fn weak_double(x: i64) -> i64
+    requires x >= 1
+    requires x <= 1000
+    ensures result >= 0
+{
+    x + x
+}
 "#;
     let root = fixture();
     let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");

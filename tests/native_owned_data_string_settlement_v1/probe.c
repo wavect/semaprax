@@ -87,7 +87,7 @@ static void exercise(spx_context_v1 *context) {
         SUCCESS(CALL(mixed_hyphen_reverse, 1), 2, input, sizeof(input));
         FAILURE(CALL(loop, 2), 3);
         SUCCESS(CALL(loop, 10), 5, input, sizeof(input));
-        SUCCESS(VALUE(clone), 6, input, sizeof(input));
+        SUCCESS(VALUE(clone), 5, input, sizeof(input));
         SUCCESS(VALUE(concat), 5, input, sizeof(input)); /* no concat scratch allocation */
         SUCCESS(VALUE(nul), 7, input, sizeof(input));
         /* Empty String still allocates its header; empty Bytes has a real

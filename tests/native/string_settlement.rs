@@ -151,10 +151,10 @@ int main(void) {{
         const struct spx_normalized_status *normalized = spx_status_resolve(&context, status);
         REQUIRE(status != 0 && normalized != NULL && normalized->code == 4);
         REQUIRE(strcmp(normalized->domain_id, "semaprax.arithmetic.v1") == 0);
-        REQUIRE(value == INT64_MIN && fixture_allocations - before == 2);
-        REQUIRE(fixture_frees - freed == 2 && fixture_live == 0);
+        REQUIRE(value == INT64_MIN && fixture_allocations - before == 1);
+        REQUIRE(fixture_frees - freed == 1 && fixture_live == 0);
         REQUIRE({root}(&context, 1, &value) == 0 && value == 1);
-        REQUIRE(fixture_allocations - before == 4 && fixture_frees - freed == 4);
+        REQUIRE(fixture_allocations - before == 2 && fixture_frees - freed == 2);
         REQUIRE(fixture_live == 0);
         REQUIRE(context.status_arena.length == repetition + 1);
     }}
@@ -188,9 +188,7 @@ fn stdout(empty_success: bool) -> String {
     );
     let success = u8::from(empty_success);
     let expected = if empty_success { 7 } else { 0 };
-    // Success additionally clones the retained text for its byte-length read.
-    // Failure settles the local before reaching that read.
-    let allocations = if empty_success { 2 } else { 1 };
+    // The successful length read borrows the same local that failure settles.
     format!(
         r#"{STDIO}
 {OBSERVER}
@@ -206,7 +204,7 @@ int main(void) {{
         REQUIRE(spx_stdout_transcript_run_v1(&result) == {success});
         REQUIRE(result.value == {expected} && result.transcript_length == 0);
         for (size_t i = 0; i < sizeof(result.transcript); ++i) REQUIRE(result.transcript[i] == 0);
-        REQUIRE(fixture_allocations - before == {allocations} && fixture_frees - freed == {allocations});
+        REQUIRE(fixture_allocations - before == 1 && fixture_frees - freed == 1);
         REQUIRE(fixture_live == 0 && fixture_allocations == fixture_frees);
     }}
     (void)puts("native-ordinary-strings-settled");

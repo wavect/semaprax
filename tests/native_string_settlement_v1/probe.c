@@ -80,12 +80,12 @@ int main(void) {
         STRING_SUCCESS(FIXTURE_MATCH(&context, 1, false, &value), 1, "fallback\0");
         STRING_SUCCESS(FIXTURE_PRESSURE(&context, &value), 18, "payload");
         STRING_SUCCESS(FIXTURE_EMPTY(&context, &value), 1, "");
-        /* Two operand owners, one final concat owner and one length operand;
+        /* Two operand owners and one concat owner. Length borrows its operand;
          * concat has no separately allocated temporary join buffer. */
-        ARITHMETIC(FIXTURE_OPS(&context, 0, &number), 4, number == INT64_MIN);
-        NUMBER_SUCCESS(FIXTURE_OPS(&context, 1, &number), 4, 10);
-        ARITHMETIC(FIXTURE_FROM_CHAR(&context, 0, &number), 2, number == INT64_MIN);
-        NUMBER_SUCCESS(FIXTURE_FROM_CHAR(&context, 1, &number), 2, 1);
+        ARITHMETIC(FIXTURE_OPS(&context, 0, &number), 3, number == INT64_MIN);
+        NUMBER_SUCCESS(FIXTURE_OPS(&context, 1, &number), 3, 10);
+        ARITHMETIC(FIXTURE_FROM_CHAR(&context, 0, &number), 1, number == INT64_MIN);
+        NUMBER_SUCCESS(FIXTURE_FROM_CHAR(&context, 1, &number), 1, 1);
         ARITHMETIC(FIXTURE_EQUALITY(&context, 0, &boolean), 3, !boolean);
         size_t allocated = fixture_allocations, freed = fixture_frees;
         REQUIRE(FIXTURE_EQUALITY(&context, 1, &boolean) == 0 && boolean);

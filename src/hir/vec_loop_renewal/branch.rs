@@ -516,7 +516,9 @@ fn moves(
             captures.iter().any(|capture| place(&capture.value))
         }
         _ if !place(expression) => false,
-        _ if expression.ty != ResolvedType::String => true,
+        _ if expression.ty != ResolvedType::String => {
+            !above(frames).is_some_and(|parent| borrows(parent, expression))
+        }
         _ => match frames.last() {
             Some(Some(parent)) => match &parent.expression().kind {
                 ResolvedExprKind::Call { callee, .. } => {
@@ -530,6 +532,23 @@ fn moves(
         },
     };
     moved && !(1..=frames.len()).any(|len| assignment(&frames[..len], owner).is_some())
+}
+
+/// Whether `parent` is a vector, map or set operation that only reads
+/// `operand`. Every owned operand is marked `own`, also where its parameter
+/// borrows. The parameters of a declared function are not known here, so such a
+/// call counts as a move and its plan stays as it was.
+fn borrows(parent: &ResolvedExpr, operand: &ResolvedExpr) -> bool {
+    let ResolvedExprKind::Call { callee, args, .. } = &parent.kind else {
+        return false;
+    };
+    let Some(index) = args.iter().position(|item| std::ptr::eq(item, operand)) else {
+        return false;
+    };
+    if let Some(op) = crate::vec_ops::by_id(callee.as_str()) {
+        return op.param_ownership(index) == OwnershipMode::Borrow;
+    }
+    crate::map_ops::by_id(callee.as_str()).is_some_and(|op| index == 0 && !op.reopens())
 }
 
 /// Whether the path that evaluates `expression` never joins with `owner` live.

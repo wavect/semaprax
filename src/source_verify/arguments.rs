@@ -196,6 +196,22 @@ pub(super) fn check_argument_ownership(
                 );
             }
         }
+        // The parser names a lent call result; no engine lends another value.
+        ParamMode::Borrow
+            if matches!(&param.ty, Type::Named { name, .. } if matches!(name.as_str(), "Box" | "Iter"))
+                && !matches!(&arg.kind, ExprKind::Var(_))
+                && source_place(arg, variables, types).is_none() =>
+        {
+            diagnostics.push(
+                error(
+                    program,
+                    "SPX-O118",
+                    format!("borrowed `{}` argument must be a name", param.ty),
+                    arg.span,
+                )
+                .with_help("bind the value first, `let item = …;`, and pass `item`"),
+            );
+        }
         ParamMode::Borrow if types.contains_owned_bytes(&param.ty) => diagnostics.push(
             error(
                 program,

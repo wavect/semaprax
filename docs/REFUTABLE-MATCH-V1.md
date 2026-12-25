@@ -50,8 +50,6 @@ New pattern forms, all parsed only in match-arm position:
   expression resolved under the arm's pattern bindings plus outer locals. It
   evaluates once, after its pattern matched and before any part of the arm
   value; a false guard falls through to the following arms.
-  A guard may consume an outer owner. The arm value then sees it as moved, and
-  every later arm as possibly moved (`SPX-O107`), like the right side of `&&`.
 
 The canonical formatter renders match arms inline exactly as pre-feature
 output did for aggregate matches; guarded arms render `pattern if guard =>
@@ -136,9 +134,6 @@ decision pass mirroring the while model:
 - a guard lowers as an ordinary bool expression whose
   `EdgeCondition::BooleanResult` joins route to the arm value or to the next
   decision block;
-- the next decision block joins the state of a pattern that did not match with
-  the state after a false guard, so a consumed owner is released exactly on the
-  paths that did not consume it;
 - every path joins at one block, and the builder fails closed unless joined
   owned liveness equals decision-entry liveness (`Refutable Match v1`
   admission makes this equality exact);

@@ -82,8 +82,8 @@ impl<'a, O: COutput> CEmitter<'a, O> {
         Ok(value)
     }
 
-    /// Direct Vec, Map and Set carriers use the same canonical branch
-    /// handoff as Bytes. A pointer assignment alone leaves the selected
+    /// Direct Vec, Map, Set, Box and iterator carriers use the same canonical
+    /// branch handoff as Bytes. A pointer assignment alone leaves the selected
     /// arm live and the join slot uninitialized.
     /// Owned strings use it whenever the function has a cleanup plan; the
     /// legacy standalone String runtime retains its existing fallback.
@@ -91,6 +91,8 @@ impl<'a, O: COutput> CEmitter<'a, O> {
         matches!(ty, ResolvedType::Bytes)
             || is_native_owned_vec_type(self.program, ty)
             || crate::map_ops::is_collection(ty)
+            || crate::cleanup::is_owned_bounded_box_type(ty)
+            || crate::iterator_ops::is_iter(ty)
             || (matches!(ty, ResolvedType::String) && self.bytes_plan.is_some())
     }
 

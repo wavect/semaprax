@@ -1947,7 +1947,6 @@ impl<'a> PlanBuilder<'a> {
                 arms: &'e [ResolvedMatchArm],
                 index: usize,
                 decision: BlockId,
-                branch_state: FlowState,
                 arm_results: Vec<EvalResult>,
                 destination: Option<CleanupPlace>,
                 guard_region: CleanupRegionId,
@@ -2086,15 +2085,10 @@ impl<'a> PlanBuilder<'a> {
                         + destination(place)
                 }
                 Frame::ScalarMatchAfterGuard {
-                    branch_state,
                     arm_results,
                     destination: place,
                     ..
-                } => {
-                    flow_state_owned_capacity(branch_state)
-                        + results(arm_results)
-                        + destination(place)
-                }
+                } => results(arm_results) + destination(place),
                 Frame::UpdateNext {
                     flow,
                     destination: place,
@@ -4134,7 +4128,6 @@ impl<'a> PlanBuilder<'a> {
                                 arms,
                                 index,
                                 decision,
-                                branch_state: branch_state.clone(),
                                 arm_results,
                                 destination,
                                 guard_region,
@@ -4183,7 +4176,6 @@ impl<'a> PlanBuilder<'a> {
                     arms,
                     index,
                     decision,
-                    branch_state,
                     arm_results,
                     destination,
                     guard_region,
@@ -4205,7 +4197,6 @@ impl<'a> PlanBuilder<'a> {
                     };
                     let (guard_after, guard_state) =
                         self.exit_scope(guard.block, guard.state, guard_region)?;
-                    let missed_state = self.after_scalar_guard(branch_state, &guard_state)?;
                     let value_region = value_region.ok_or_else(|| {
                         plan_error("guarded scalar match has no arm cleanup region")
                     })?;
@@ -4229,7 +4220,7 @@ impl<'a> PlanBuilder<'a> {
                         arms,
                         index,
                         decision,
-                        branch_state: missed_state,
+                        branch_state: guard_state.clone(),
                         arm_results,
                         destination,
                         value_region: Some(value_region),

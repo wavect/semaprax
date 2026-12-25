@@ -115,7 +115,7 @@ pub(super) fn oracle_match(
     if scalar_scrutinee {
         let scrutinee_value = scrutinee_value.expect("scalar checked above");
         let mut result = None::<CheckedValue>;
-        let mut baseline = variables.clone();
+        let baseline = variables.clone();
         let outer_names = variables.keys().cloned().collect::<Vec<_>>();
         let mut joined = baseline.clone();
         for arm in arms {
@@ -256,14 +256,6 @@ pub(super) fn oracle_match(
                         ),
                         guard.span,
                     ));
-                }
-                if !crate::source_verify::variant_guards::ownership_unchanged(&baseline, variables)
-                {
-                    crate::source_verify::loans::join_conditional(
-                        &mut baseline,
-                        variables,
-                        &outer_names,
-                    );
                 }
             }
             let arm_value = check_expr(

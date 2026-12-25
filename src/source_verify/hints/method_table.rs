@@ -847,8 +847,8 @@ fn generic_operator_help(
     ))
 }
 
-/// A vector of the type parameter that is not passed by ownership: the form
-/// that is admitted, without the rows that the same parameter caused in the
+/// A vector of the type parameter without `borrow` or `own`: the forms that are
+/// admitted, without the rows that the same parameter caused in the
 /// checks of the body for each scalar type.
 fn generic_vector_help(
     program: &dyn crate::ast::program_source::ProgramSource,
@@ -869,7 +869,7 @@ fn generic_vector_help(
             let Some(param) = function.params.iter().find(|param| {
                 param.span.start == span.start
                     && param.span.end == span.end
-                    && param.mode != ParamMode::Own
+                    && !matches!(param.mode, ParamMode::Own | ParamMode::Borrow)
             }) else {
                 continue;
             };
@@ -893,9 +893,9 @@ fn generic_vector_help(
                 continue;
             }
             row.help = Some(format!(
-                "a vector of `{element}` is passed by ownership and holds Copy scalars: write \
-                 `{}: own Vec<{element}>`; to read the vector of the caller in place, write the \
-                 function for one element type, as in `{}: borrow Vec<i64>`",
+                "a vector of `{element}` holds Copy scalars and is lent or handed over: write \
+                 `{}: borrow Vec<{element}>` to read the vector of the caller in place, or \
+                 `{}: own Vec<{element}>` to take it",
                 param.name, param.name
             ));
             helped.push((

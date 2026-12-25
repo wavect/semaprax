@@ -1,0 +1,288 @@
+//! `borrow Vec<T>` in a generic function: the caller keeps its vector, and each
+//! instance has the rules of the function written for one element type (#3000).
+use super::owned_text_loop_exits::{
+    assert_interpreter, assert_native_settlement, assert_roundtrip, program,
+};
+use super::payload_free_variants::run_wasm;
+use semaprax::hir::{self, OwnershipMode, ResolvedExprKind, ResolvedStatement, ResolvedType};
+
+const SOURCE: &str = r#"module test.generic_borrow;
+
+@id("bv.at_or") fn at_or<T>(items: borrow Vec<T>, index: usize, other: T) -> T
+{ if index < vec_len<T>(items) { items[index] } else { other } }
+@id("bv.count") fn count<T>(items: borrow Vec<T>, wanted: T) -> i64
+{
+    let mut found = 0;
+    let mut at = 0usize;
+    while at < vec_len<T>(items) {
+        if items[at] == wanted { found = found + 1; }
+        at = at + 1usize;
+        at < vec_len<T>(items)
+    }
+    found
+}
+@id("bv.sum") fn sum_of<T>(items: borrow Vec<T>, zero: T) -> T
+{
+    let mut sum = zero;
+    let mut at = 0usize;
+    while at < vec_len<T>(items) {
+        sum = sum + items[at];
+        at = at + 1usize;
+        at < vec_len<T>(items)
+    }
+    sum
+}
+@id("bv.copy") fn copy_of<T>(items: borrow Vec<T>) -> Vec<T>
+{
+    let mut copied = vec_with_capacity<T>(vec_len<T>(items));
+    let mut at = 0usize;
+    while at < vec_len<T>(items) {
+        copied = vec_push<T>(copied, items[at]);
+        at = at + 1usize;
+        at < vec_len<T>(items)
+    }
+    copied
+}
+@id("bv.twice") fn twice<T>(items: borrow Vec<T>, wanted: T) -> i64
+{ count<T>(items, wanted) + count<T>(items, wanted) }
+@id("bv.both") fn both<T, U>(left: borrow Vec<T>, right: borrow Vec<U>) -> usize
+{ vec_len<T>(left) + vec_len<U>(right) }
+@id("bv.filled") fn filled<T>(items: own Vec<T>, more: borrow Vec<T>, value: T) -> Vec<T>
+{ if vec_len<T>(more) > 1usize { vec_push<T>(vec_reserve_exact<T>(items, 1usize), value) } else { items } }
+
+@id("bv.named") fn named<T>(items: borrow Vec<T>, other: T) -> T
+{ let mine = items; let again = mine; at_or<T>(again, 1usize, at_or<T>(mine, 0usize, other)) }
+
+@id("run.keeps") fn run_keeps() -> i64
+{
+    let items: Vec<i64> = [4, 5, 4];
+    let first = at_or<i64>(items, 0usize, 9);
+    let past = at_or<i64>(items, 7usize, 9);
+    let total = sum_of<i64>(items, 0);
+    first * 1000 + past * 100 + total + vec_get<i64>(items, 1usize)
+}
+@id("run.relays") fn run_relays() -> i64
+{
+    let items: Vec<char> = ['a', 'b', 'a'];
+    let flags: Vec<bool> = [true, false];
+    let lengths = both<char, bool>(items, flags);
+    let same = both<char, char>(items, items);
+    let mut good = 0;
+    if lengths == 5usize { good = good + 1; }
+    if same == 6usize { good = good + 1; }
+    if at_or<bool>(flags, 0usize, false) { good = good + 1; }
+    twice<char>(items, 'a') * 10 + good
+}
+@id("run.copies") fn run_copies() -> i64
+{
+    let items: Vec<f64> = [0.5, 1.5];
+    let copied = copy_of<f64>(items);
+    let longer = filled<f64>(copied, items, 4.0);
+    let mut good = 0;
+    if sum_of<f64>(longer, 0.0) == 6.0 { good = good + 1; }
+    if sum_of<f64>(items, 0.0) == 2.0 { good = good + 1; }
+    if vec_len<f64>(longer) == 3usize { good = good + 1; }
+    good
+}
+@id("run.lent") fn lent(items: borrow Vec<i32>) -> i64 { count<i32>(items, 7i32) }
+@id("run.through") fn run_through() -> i64
+{
+    let items: Vec<i32> = [7i32, 1i32, 7i32];
+    let found = lent(items) + count<i32>(items, 1i32);
+    found
+}
+@id("run.names") fn run_names() -> i64
+{ let items: Vec<i64> = [3, 4]; named<i64>(items, 9) * 10 + vec_get<i64>(items, 0usize) }
+@id("run.traps") fn run_traps() -> i64
+{
+    let items: Vec<i64> = [9223372036854775807, 1];
+    let kept = copy_of<i64>(items);
+    sum_of<i64>(items, 0) + at_or<i64>(kept, 0usize, 0)
+}
+"#;
+
+const MAIN: &str = r#"
+@id("app.main") fn main() -> i64
+{ (run_keeps() * 100 + run_relays()) * 10 + run_copies() + run_through() + run_names() }
+"#;
+
+const CASES: &[(&str, &str, bool)] = &[
+    ("run.keeps", "ok|4918", false),
+    ("run.relays", "ok|43", false),
+    ("run.copies", "ok|3", false),
+    ("run.through", "ok|3", false),
+    ("run.names", "ok|43", false),
+    ("run.traps", "semaprax.arithmetic.v1|1", false),
+];
+
+#[test]
+fn generic_borrowed_vectors_interpreter() {
+    assert_roundtrip(SOURCE);
+    assert_interpreter(SOURCE, CASES);
+}
+
+#[test]
+fn generic_borrowed_vectors_native_settlement() {
+    assert_native_settlement(SOURCE, CASES);
+}
+
+#[test]
+fn generic_borrowed_vectors_core_wasm() {
+    if let Some(result) = run_wasm(&[SOURCE, MAIN].concat(), "generic-borrowed-vectors") {
+        assert_eq!(result.trim().trim_end_matches('n'), "4918479");
+    }
+}
+
+/// Every refusal of the function written for `i64` is one of the generic
+/// function too, and no other carrier may be borrowed.
+#[test]
+fn a_borrowed_generic_vector_is_never_moved_or_changed() {
+    let helpers = "module test.refused;\n\
+        @id(\"take\") fn take(items: own Vec<i64>) -> i64 { 1 }\n\
+        @id(\"take_all\") fn take_all<T>(items: own Vec<T>) -> i64 { 1 }\n\
+        @id(\"read\") fn read<T>(items: borrow Vec<T>, n: i64) -> i64 { n }\n";
+    let idle = "@id(\"main\") fn main() -> i64 { 1 }";
+    let main = |body: &str| format!("@id(\"main\") fn main() -> i64 {{ {body} }}");
+    let body = |text: &str| format!("@id(\"f\") fn {text}\n{idle}");
+    semaprax::check(&format!("{helpers}{idle}"), "ok.spx").unwrap();
+    for (rest, code) in [
+        (
+            body("f<T>(items: borrow Vec<T>) -> Vec<T> { items }"),
+            "SPX-O104",
+        ),
+        (
+            body("f<T>(items: borrow Vec<T>, x: T) -> i64 { let more = vec_push<T>(items, x); 1 }"),
+            "SPX-O102",
+        ),
+        (
+            body("f<T>(items: borrow Vec<T>, x: T) -> i64 { items[0usize] = x; 1 }"),
+            "SPX-O102",
+        ),
+        (
+            body("f<T>(items: borrow Vec<T>) -> i64 { take_all<T>(items) }"),
+            "SPX-O102",
+        ),
+        (body("f<T>(item: borrow Box<T>) -> i64 { 1 }"), "SPX-T224"),
+        (body("f<T>(items: borrow Iter<T>) -> i64 { 1 }"), "SPX-T224"),
+        (
+            main("let items: Vec<i64> = [1]; read<i64>(items, take(items))"),
+            "SPX-T265",
+        ),
+        (
+            main("let items: Vec<i64> = [1]; let n = take(items); read<i64>(items, n)"),
+            "SPX-O101",
+        ),
+        (
+            main("let items: Vec<string> = [\"a\"]; read<string>(items, 1)"),
+            "SPX-T225",
+        ),
+    ] {
+        let rows = semaprax::check(&format!("{helpers}{rest}\n"), "refused.spx").unwrap_err();
+        assert!(
+            rows.iter().any(|row| row.code == code),
+            "{rest}: {code} is missing in {rows:?}"
+        );
+    }
+}
+
+/// The mode is part of the validated template and of each instance: neither may
+/// differ from the other, from a read of the parameter, or from the loan of the call.
+#[test]
+fn forged_modes_of_a_borrowed_generic_vector_are_refused() {
+    let source = "module test.forged;\n\
+        @id(\"f\") fn f<T>(items: borrow Vec<T>, other: T) -> T {\n\
+            let mine = items;\n\
+            if vec_len<T>(items) > 0usize { mine[0usize] } else { other }\n\
+        }\n\
+        @id(\"main\") fn main() -> i64 { let items: Vec<i64> = [1]; f<i64>(items, 2) }\n";
+    let resolved = hir::resolve(&program(source)).unwrap();
+    hir::validate(&resolved).unwrap();
+    let refuse = |forge: &dyn Fn(&mut hir::ResolvedProgram), what: &str| {
+        let mut hostile = resolved.clone();
+        forge(&mut hostile);
+        assert!(hir::validate(&hostile).is_err(), "{what}");
+    };
+    let binding = |statement: &mut ResolvedStatement, mode| {
+        let ResolvedStatement::Let { binding, .. } = statement else {
+            panic!("the body starts with a let")
+        };
+        binding.ownership = mode;
+    };
+    assert_eq!(
+        resolved.function_templates[0].params[0].ownership,
+        OwnershipMode::Borrow
+    );
+    assert_eq!(
+        resolved.function_instances[0].function.params[0].ownership,
+        OwnershipMode::Borrow
+    );
+    for mode in [
+        OwnershipMode::Own,
+        OwnershipMode::Value,
+        OwnershipMode::Shared,
+    ] {
+        refuse(
+            &|hostile| hostile.function_templates[0].params[0].ownership = mode,
+            "the template parameter",
+        );
+        refuse(
+            &|hostile| hostile.function_instances[0].function.params[0].ownership = mode,
+            "the instance parameter",
+        );
+        refuse(
+            &|hostile| {
+                hostile.function_templates[0].params[0].ownership = mode;
+                hostile.function_instances[0].function.params[0].ownership = mode;
+            },
+            "both parameters",
+        );
+        refuse(
+            &|hostile| {
+                let ResolvedExprKind::Block { statements, .. } =
+                    &mut hostile.function_templates[0].body.kind
+                else {
+                    panic!("the body is a block")
+                };
+                binding(&mut statements[0], mode);
+            },
+            "a second name of the borrowed vector",
+        );
+        refuse(
+            &|hostile| {
+                let ResolvedExprKind::Block { statements, .. } =
+                    &mut hostile.function_templates[0].body.kind
+                else {
+                    panic!("the body is a block")
+                };
+                let ResolvedStatement::Let { value, .. } = &mut statements[0] else {
+                    panic!("the body starts with a let")
+                };
+                value.ownership = mode;
+                binding(&mut statements[0], mode);
+            },
+            "a read of the borrowed vector",
+        );
+    }
+    refuse(
+        &|hostile| hostile.function_templates[0].params[1].ownership = OwnershipMode::Borrow,
+        "a borrowed scalar",
+    );
+    refuse(
+        &|hostile| {
+            let main = hostile
+                .functions
+                .iter_mut()
+                .find(|function| function.id.as_str() == "main")
+                .unwrap();
+            assert!(!main.loan_plan.loans.is_empty());
+            main.loan_plan.loans.clear();
+        },
+        "the loan of the call",
+    );
+    refuse(
+        &|hostile| {
+            hostile.function_instances[0].type_arguments = vec![ResolvedType::String];
+        },
+        "an instance for text",
+    );
+}

@@ -127,7 +127,21 @@ it moved is refused for that call, at the place in the body, and the help names
 the call. A type that needs `own`, such as `Vec<i64>` or a record with a text,
 is refused with `SPX-T225`.
 
-A function over values of `T`, or over a `Vec<T>` that it owns, may use `+`, `-`,
+A vector of `T` is a parameter `own Vec<T>`, or `borrow Vec<T>` when the function
+only reads it; its elements are Copy scalars. The caller keeps a borrowed vector,
+and may lend it to two parameters of one call:
+
+```text
+fn at_or<T>(items: borrow Vec<T>, index: usize, other: T) -> T {
+    if index < vec_len<T>(items) { items[index] } else { other }
+}
+```
+
+The function has the rules of one written for `borrow Vec<i64>`: it may pass the
+vector on as a borrow, and it cannot return, store or change it. Boxes and
+iterators of `T` stay `own`.
+
+A function over values of `T`, or over a `Vec<T>`, may use `+`, `-`,
 `*`, `/`, `%`, the orderings and negation on `T`. The body is then checked for the
 types that calls use: `largest<bool>` with `a > b` is refused with `SPX-T208` at
 the operator. Both operands are a `T`; `a > 0` is refused for every call.

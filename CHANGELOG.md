@@ -1,3 +1,10 @@
+## Generic functions borrow a vector (#3000, 2026-12-25)
+
+- A generic function may take `borrow Vec<T>`, as in
+  `fn at_or<T>(items: borrow Vec<T>, index: usize, other: T) -> T`, and the
+  caller keeps its vector. The rules are those of `borrow Vec<i64>` for each
+  type that a call uses. Before, only `own Vec<T>` was admitted (`SPX-T224`).
+
 ## A command Project names the function that its profile refuses (#2934, 2026-12-25)
 
 - A Project with one of the owned-data command profiles that has a function

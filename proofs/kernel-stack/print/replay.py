@@ -1,9 +1,10 @@
 """Check single programs with statements: loops, early exits and prints.
 
 Lean compares the source text, the results and streams of both sides and the bytes
-of the module. Node runs the package. This theorem is about one file at a time. For
-a file without assignments, loops, early exits and recursion Lean also computes the
-module from the program, and the theorem about every such program applies.
+of the module. Node runs the package. This theorem is about one file at a time. Lean
+also computes the module from the program, unless a function ends in a call of itself.
+When it is the one of the certified build, a theorem about every such program applies.
+A plain build omits the overflow checks that cannot fail, so that its module can differ.
 """
 
 import argparse
@@ -41,7 +42,7 @@ STATEMENTS = set(
 TAILS = ("ite", "letIn", "and", "or")
 COMMON = "PrintCommon"
 SCRIPT = HERE / "run.mjs"
-CASES = "pieces streams nested fault broken twice loops exits tail".split()
+CASES = "pieces streams nested fault broken twice loops exits returns tail".split()
 # `semaprax.js` of a package with these two imports, with `@` for the module digest.
 RUNTIME_SHA256 = "253392b942ba8f9e37353d91e36d265ca05f5d74c5caa6ad30244d6c041ddcf2"
 # Each turn of a loop takes one, and so does each nested construct.
@@ -56,11 +57,15 @@ THEOREMS = [
     "Bridge.Speak.image_settles",
     "Bridge.Speak.every_program",
     "Bridge.Speak.every_finite",
+    "Bridge.Speak.every_ending",
 ]
-# The theorem, the statement, and whether calls have ranks.
+# The theorem, the statement, whether calls have ranks, and whether there can be
+# assignments, loops and early exits.
 GENERAL = {
-    "every": ("every_program", "Same", "true"),
-    "finite": ("every_finite", "SameOrDeep", "false"),
+    "every": ("every_program", "Same program {} {}", "true", "false"),
+    "finite": ("every_finite", "SameOrDeep program {} {}", "false", "false"),
+    "ending": ("every_ending", "SameWhenDone program {} true {}", "true", "true"),
+    "deep": ("every_ending", "SameWhenDone program {} false {}", "false", "true"),
 }
 DAMAGED = "altered countless drift".split()
 
@@ -109,30 +114,32 @@ def callees(tree):
 
 
 def ends_in(tree, index):
-    """Whether the last action of a body can be a call of this function."""
+    """Whether the end of a body or a `return` in it can be a call of this function."""
     if tree[0] == "call":
         return tree[1] == index
-    last = {"fork": 2, "ite": 2}.get(tree[0], 1)
-    if tree[0] in ("done", "fork", "bind", "act", "print", "when") + TAILS:
-        return any(ends_in(x, index) for x in tree[-last:])
-    return False
+    if tree[0] in ("done", "give") + TAILS:
+        return any(ends_in(x, index) for x in tree[-2 if tree[0] == "ite" else -1 :])
+    return any(
+        ends_in(x, index)
+        for x in tree[1:]
+        if tree[0] in STATEMENTS and type(x) is tuple and x and x[0] in STATEMENTS
+    )
 
 
 def general(program):
     """Which theorem about every program is for this one. The module of a function
     that ends in a call of itself has a loop, and so has none of them."""
-    if not all(straight(f["body"]) for f in program):
-        return None
+    narrow = all(straight(f["body"]) for f in program)
     calls = {
         i: callees([f["body"], *f["requires"], *f["ensures"]])
         for i, f in enumerate(program)
     }
     try:
         list(TopologicalSorter(calls).static_order())
-        return "every"
+        return "every" if narrow else "ending"
     except CycleError:
         looped = any(ends_in(f["body"], i) for i, f in enumerate(program))
-        return None if looped else "finite"
+        return None if looped else "finite" if narrow else "deep"
 
 
 def function(fn):
@@ -226,7 +233,7 @@ theorem drift : {spelled} (source ++ [59]) = false := by decide +kernel
 """
 
 
-def proof(i, program, main, source, graph, builds, damage, unrun=False):
+def proof(i, program, main, source, graph, builds, damage, unrun, judge):
     """The files for Lean, and the theorems of each. A process for each module
     keeps the memory of a long run bounded."""
     labels = array(label(f) for f in graph["nodes"] if f["kind"] == "function")
@@ -274,7 +281,7 @@ theorem kernel : (quiet program).isSome = {str(kernel).lower()} := by decide +ke
             (checks, ["kernel", *DAMAGED * damage]),
         ]
     if general(program):
-        files.append(image(program, main, builds, damage, spelled))
+        files.append(image(program, main, builds, damage, spelled, start, judge))
     need(files, "no theorem about every such program")
     return [
         ((start + text + end).encode(), [f"PrintCase{i}.{n}" for n in names])
@@ -282,27 +289,36 @@ theorem kernel : (quiet program).isSome = {str(kernel).lower()} := by decide +ke
     ]
 
 
-def image(program, main, builds, damage, spelled):
-    """That both modules are the ones that Lean computes from the program."""
+def image(program, main, builds, damage, spelled, start, judge):
+    """That the modules are the ones that Lean computes from the program. For the
+    plain one Lean says whether it is, and proves what it says."""
     (raw, row), (plain, _) = builds
     kind = general(program)
-    theorem, statement, ranked = GENERAL[kind]
-    names = [kind, "plain" + kind.title(), "text"]
+    theorem, statement, ranked, wide = GENERAL[kind]
     text = f"""
 open Bridge.Speak
 def file : CoreBytes.Bytes := {array(raw)}
 def plain : CoreBytes.Bytes := {array(plain)}
-theorem {names[0]} : {statement} program {main} file :=
-  {theorem} (by decide +kernel : isImage program {main} false {ranked} file = true)
-theorem {names[1]} : {statement} program {main} plain :=
-  {theorem} (by decide +kernel : isImage program {main} true {ranked} plain = true)
-theorem text : {spelled} source = true := by decide +kernel
 """
+    is_plain = f"isImage program {main} true {ranked} plain {wide}"
+    names = [kind, "plain" + kind.title(), "text"]
+    text += f"""theorem {kind} : {statement.format(main, "file")} :=
+  {theorem} (by decide +kernel : isImage program {main} false {ranked} file {wide} = true)
+"""
+    if judge(f"{start}{text}#eval {is_plain}\n"):
+        text += f"""theorem {names[1]} : {statement.format(main, "plain")} :=
+  {theorem} (by decide +kernel : {is_plain} = true)
+"""
+    else:
+        names[1] = "plainDiffers"
+        text += f"""theorem plainDiffers : {is_plain} = false := by decide +kernel
+"""
+    text += f"theorem text : {spelled} source = true := by decide +kernel\n"
     if damage and any(event[0] == 7 for event in row["events"]):
         word, _ = literal(raw, row["events"])
         names.append("another")
         text += f"""
-theorem another : isImage program {main} false {ranked} (file.set {word} {raw[word] ^ 1}) = false := by
+theorem another : isImage program {main} false {ranked} (file.set {word} {raw[word] ^ 1}) {wide} = false := by
   decide +kernel
 """
     return text + "".join(f"#print axioms {name}\n" for name in names), names
@@ -330,13 +346,21 @@ def build(args, root, i, source):
         all(row[k] == plain_row[k] for k in ("outcome", "stdout", "stderr")),
         "plain and certified builds disagree",
     )
-    files = proof(i, program, main, source, graph, builds, not args.source, args.unrun)
+
+    def judge(content):
+        output = lean_output(args.lean, root, f"Judge{i}", content.encode())
+        need(output in ("true\n", "false\n"), "unexpected Lean output: " + output[:120])
+        return output == "true\n"
+
+    files = proof(
+        i, program, main, source, graph, builds, not args.source, args.unrun, judge
+    )
     need(read(path) == source, "build drift")
     return files, dict(source=sha(source), module=sha(raw), plain=sha(plain), **row)
 
 
-def check(lean, work, name, content, wanted, *options):
-    """Run Lean on one file and return the axioms of its theorems."""
+def lean_output(lean, work, name, content, *options):
+    """Run Lean on one file."""
     (work / f"{name}.lean").write_bytes(content)
     p = subprocess.run(
         [lean, "-j1", *options, f"{name}.lean"],
@@ -350,6 +374,12 @@ def check(lean, work, name, content, wanted, *options):
     if p.returncode or p.stderr:
         i = max(output.find("error") - 60, 0)
         raise ValueError(f"Lean refused {name}: {output[i : i + 600]!r}")
+    return output
+
+
+def check(lean, work, name, content, wanted, *options):
+    """Run Lean on one file and return the axioms of its theorems."""
+    output = lean_output(lean, work, name, content, *options)
     inventory = {}
     for line in output.splitlines():
         m = re.fullmatch(

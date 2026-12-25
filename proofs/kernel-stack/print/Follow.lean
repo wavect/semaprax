@@ -779,16 +779,617 @@ private theorem toldAll {a r : Except Fault α} {w u : Written} (h : tell a w = 
     r = a ∧ u = w := by
   cases h; exact ⟨rfl, rfl⟩
 
-/-- The value that the code of a block leaves. -/
-private def Ends (ρ : Env) : End → Val → Prop
-  | .value v, u => u = v
-  | .past ρ', u => u = .i 0 ∧ ∃ more, ρ' = more ++ ρ
+-- After an instruction that only pushes or replaces operands.
+private theorem basic {ops : List Op} {top : List Word} {r : Result}
+    (here : Here k slots Δ δ Γ ρ t) (at' : t.stack = top) (depth : t.depth = d)
+    (old : Gives bare ops { { t with stack := st } with stack := top }
+      (Pushed { t with stack := st } ty) r) (quiet : calm ops = true) :
+    Tells M free (ups ops) t [] (Left k slots Δ δ Γ ρ st d ty) r := by
+  subst depth
+  exact settle here at' (fromPush here.frame old) quiet
+
+/-- No statement changes the bindings whose locals are held. -/
+private def Kept (held : List Nat) (Γ : Context) (ρ ρ' : Env) : Prop :=
+  ∀ (j : Nat) (p : Nat × Ty), Γ[j]? = some p → p.1 ∈ held → ρ'[j]? = ρ[j]?
+
+/-- The state after some statements of a block: the bindings can have new values. -/
+private structure Stays (S : Site) (slots : Slots) (Γ : Context) (ρ : Env) (d : BitVec 32)
+    (σ : Env) (t : State) : Prop where
+  kept : Kept S.held Γ ρ σ
+  here : Here S.room slots [] [] Γ σ t
+  depth : t.depth = d
+
+/-- Where the code of a block goes, and the state there. An early exit is a branch
+    and `return` leaves its value in the local of the result. -/
+private def Fits (S : Site) (L : Labels) (slots : Slots) (Γ : Context) (ρ : Env)
+    (st : List Word) (d : BitVec 32) (ty : Option Ty) : End → Go → Prop
+  | .value v, .next t => ∃ ty' σ, ty = some ty' ∧ Good ty' v ∧ t.stack = word v :: st ∧
+      Stays S slots Γ ρ d σ t
+  | .past ρ', .next t => ty = some .int ∧ t.stack = word (.i 0) :: st ∧
+      ∃ more σ, ρ' = more ++ σ ∧ Stays S slots Γ ρ d σ t
+  | .leave more' ρ', .jump j t => L.back.map (fun k => if more' then k else k + 1) = some j ∧
+      ∃ more σ, ρ' = more ++ σ ∧ Stays S slots Γ ρ d σ t
+  | .give v, .jump j t => L.out = some j ∧ Good S.home.2 v ∧
+      t.locals[S.home.1]? = some (word v) ∧ ∃ σ, Stays S slots Γ ρ d σ t
   | _, _ => False
 
-private theorem Ends.under {ρ v e u} (h : Ends (v :: ρ) e u) : Ends ρ e u := by
-  match e, h with
-  | .value _, h => exact h
-  | .past _, ⟨a, more, b⟩ => exact ⟨a, more ++ [v], by simp [b]⟩
+private def since : Go → List Event
+  | .next s | .jump _ s => s.history.reverse
+  | .stop o => o.events
+
+/-- `Tells` for the code of a block, which can also branch. -/
+private inductive Comes (M : CoreBytes.Program) (free : Prop) (ops : List Ins) (s : State)
+    (w : Written) (ok : End → Go → Prop) : Except Fault End → Prop where
+  | done {e g} (run : Walks M ops s g) (post : ok e g)
+      (wrote : Adds s.history.reverse (since g) w) : Comes M free ops s w ok (.ok e)
+  | fail {c o} (run : Walks M ops s (.stop o)) (status : o.status = stopped c)
+      (wrote : Adds s.history.reverse o.events w) : Comes M free ops s w ok (.error c)
+  | limit {r o} (may : free) (run : Walks M ops s (.stop o)) (hit : Limit o) :
+      Comes M free ops s w ok r
+
+section
+variable {S : Site} {L : Labels} {held : List Nat} {ρ' σ : Env} {e : End}
+  {ok ok' : End → Go → Prop} {r : Except Fault End}
+
+private theorem Kept.refl : Kept held Γ ρ ρ := fun _ _ _ _ => rfl
+
+private theorem Kept.trans (h : Kept held Γ ρ ρ') (h' : Kept held Γ ρ' σ) : Kept held Γ ρ σ :=
+  fun j p a b => (h' j p a b).trans (h j p a b)
+
+private theorem Kept.set {p : Nat × Ty} {j : Nat} (at' : Γ[j]? = some p) (no : p.1 ∉ held) :
+    Kept held Γ ρ (ρ.set j x) := by
+  intro j' p' a b
+  by_cases eq : j = j'
+  · subst eq
+    cases at'.symm.trans a
+    exact absurd b no
+  · exact List.getElem?_set_ne eq
+
+private theorem Kept.all (h : Kept held Γ ρ σ) (all : ∀ p ∈ Γ, p.1 ∈ held)
+    (one : Γ.length = ρ.length) (two : Γ.length = σ.length) : σ = ρ := by
+  apply List.ext_getElem?
+  intro j
+  by_cases lt : j < Γ.length
+  · exact h j _ (List.getElem?_eq_getElem lt) (all _ (List.getElem_mem lt))
+  · rw [List.getElem?_eq_none (by omega), List.getElem?_eq_none (by omega)]
+
+private theorem Stays.start (h : Here S.room slots [] [] Γ ρ t) :
+    Stays S slots Γ ρ t.depth ρ t := ⟨.refl, h, rfl⟩
+
+private theorem Stays.with (h : Stays S slots Γ ρ d σ t) (st : List Word) :
+    Stays S slots Γ ρ d σ { t with stack := st } := ⟨h.kept, h.here.with st, h.depth⟩
+
+private theorem Stays.under (h : Stays S slots ((i, ty) :: Γ) (x :: ρ) d σ t) :
+    ∃ more σ', σ = more ++ σ' ∧ Stays S slots Γ ρ d σ' t := by
+  obtain ⟨kept, here, depth⟩ := h
+  cases σ with
+  | nil => have := here.long; contradiction
+  | cons y σ => exact ⟨[y], σ, rfl, fun j p a b => kept (j + 1) p a b, here.drop, depth⟩
+
+private theorem Fits.maps {Γ' : Context} {ty : Option Ty}
+    (move : ∀ σ t, Stays S slots Γ ρ d σ t →
+      ∃ more σ', σ = more ++ σ' ∧ Stays S slots Γ' ρ' d σ' t) : ∀ {e g},
+    Fits S L slots Γ ρ st d ty e g → Fits S L slots Γ' ρ' st d ty e g
+  | .value _, .next _, ⟨ty', _, a, b, c, s⟩ =>
+    have ⟨_, σ', _, s'⟩ := move _ _ s
+    ⟨ty', σ', a, b, c, s'⟩
+  | .past _, .next _, ⟨a, b, more, _, c, s⟩ =>
+    have ⟨more', σ', eq, s'⟩ := move _ _ s
+    ⟨a, b, more ++ more', σ', by rw [c, eq, List.append_assoc], s'⟩
+  | .leave _ _, .jump _ _, ⟨a, more, _, c, s⟩ =>
+    have ⟨more', σ', eq, s'⟩ := move _ _ s
+    ⟨a, more ++ more', σ', by rw [c, eq, List.append_assoc], s'⟩
+  | .give _, .jump _ _, ⟨a, b, c, _, s⟩ =>
+    have ⟨_, σ', _, s'⟩ := move _ _ s
+    ⟨a, b, c, σ', s'⟩
+
+private theorem Fits.under {ty' : Option Ty} {e g}
+    (h : Fits S L slots ((i, ty) :: Γ) (x :: ρ) st d ty' e g) :
+    Fits S L slots Γ ρ st d ty' e g := h.maps fun _ _ s => s.under
+
+private theorem Fits.from {ty' : Option Ty} {e g} (h : Fits S L slots Γ ρ' st d ty' e g)
+    (kept : Kept S.held Γ ρ ρ') : Fits S L slots Γ ρ st d ty' e g :=
+  h.maps fun σ _ s => ⟨[], σ, rfl, kept.trans s.kept, s.here, s.depth⟩
+
+private theorem Comes.maps (h : Comes M free a s w ok r) (convert : ∀ e g, ok e g → ok' e g) :
+    Comes M free a s w ok' r := by
+  cases h with
+  | done run post wrote => exact .done run (convert _ _ post) wrote
+  | fail run status wrote => exact .fail run status wrote
+  | limit may run hit => exact .limit may run hit
+
+private theorem Walks.leads (run : Walks M a s (.next t))
+    (silent : Adds s.history.reverse t.history.reverse w) (rest : Comes M free b t v ok r) :
+    Comes M free (a ++ b) s (w ++ v) ok r := by
+  cases rest with
+  | done run' post wrote => exact .done (run.chain run') post (silent.trans wrote)
+  | fail run' status wrote => exact .fail (run.chain run') status (silent.trans wrote)
+  | limit may run' hit => exact .limit may (run.chain run') hit
+
+private theorem Tells.leads {fine : α → State → Prop} {y : α}
+    (h : Tells M free a s w fine (.ok y))
+    (next : ∀ t, fine y t → Comes M free b t v ok r) : Comes M free (a ++ b) s (w ++ v) ok r := by
+  cases h with
+  | done run post wrote => exact run.leads wrote (next _ post)
+  | limit may run hit => exact .limit may (run.sticky b) hit
+
+private theorem Tells.halts {fine : α → State → Prop} {c : Fault}
+    (h : Tells M free a s w fine (.error c)) (b : List Ins) :
+    Comes M free (a ++ b) s w ok (.error c) := by
+  cases h with
+  | fail run status wrote => exact .fail (run.sticky b) status wrote
+  | limit may run hit => exact .limit may (run.sticky b) hit
+
+private theorem Walks.away {j : Nat} (run : Walks M a s (.jump j t)) (b : List Ins) :
+    Walks M (a ++ b) s (.jump j t) := by
+  obtain ⟨i, hi⟩ := run
+  refine ⟨i+1, ?_⟩
+  rintro (_|n) h
+  · omega
+  have one := hi (n+1) (by omega)
+  simp only [perform, List.foldl_append] at one ⊢
+  rw [one]
+  induction b with
+  | nil => rfl
+  | cons op rest ih => exact ih
+
+private theorem Walks.block {g g' : Go} (run : Walks M a { s with stack := [] } g)
+    (next : joined [] s.stack g = some g') : Walks M [.block a] s g' := by
+  obtain ⟨i, hi⟩ := run
+  refine ⟨i+1, ?_⟩
+  rintro (_|n) h
+  · omega
+  simp [perform, onward, act, hi n (by omega), next]
+
+private theorem Walks.turn {g g' : Go} (run : Walks M a { s with stack := [] } g)
+    (last : ∀ t, g ≠ .jump 0 t) (next : joined [] s.stack g = some g') :
+    Walks M [.loop a] s g' := by
+  obtain ⟨i, hi⟩ := run
+  refine ⟨i+1, ?_⟩
+  rintro (_|n) h
+  · omega
+  simp only [perform, List.foldl_cons, List.foldl_nil, onward, act, hi n (by omega),
+    Option.bind_eq_bind, Option.bind_some]
+  unfold rejoined
+  split
+  · exact absurd rfl (last _)
+  · exact next
+
+private theorem noneOn (run : List Ins → State → Option Go) (ops : List Ins) :
+    ops.foldl (onward M run) none = none := by
+  induction ops with
+  | nil => rfl
+  | cons _ _ ih => exact ih
+
+/-- After one turn the loop goes on as if it started there. -/
+private theorem Walks.again {g : Go} (run : Walks M a { s with stack := [] } (.jump 0 t))
+    (rest : Walks M (.block [.loop a] :: b) { t with stack := s.stack } g) :
+    Walks M (.block [.loop a] :: b) s g := by
+  obtain ⟨i, hi⟩ := run
+  obtain ⟨j, hj⟩ := rest
+  have step : ∀ n (u : State), perform M (n + 1) (.block [.loop a] :: b) u =
+      b.foldl (onward M (perform M n))
+        (perform M n [.loop a] { u with stack := [] } >>= joined [] u.stack) := fun _ _ => rfl
+  have once : ∀ n ≥ i, perform M (n + 1) [.loop a] { s with stack := [] } =
+      perform M n [.loop a] { t with stack := [] } := by
+    intro n h
+    simp only [perform, List.foldl_cons, List.foldl_nil, onward, act, hi n h,
+      Option.bind_eq_bind, Option.bind_some, rejoined, nowWords_eq, nowNat_eq,
+      BitVec.ofNat_toNat, BitVec.setWidth_eq]
+  have first := hj (j + 1) (by omega)
+  rw [step] at first
+  cases found : perform M j [.loop a] { t with stack := [] } with
+  | none =>
+    rw [show perform M j [.loop a] { ({ t with stack := s.stack } : State) with stack := [] } =
+      none from found] at first
+    simp only [Option.bind_eq_bind, Option.bind_none, noneOn, reduceCtorEq] at first
+  | some mid =>
+    refine ⟨max i j + 2, ?_⟩
+    rintro (_|_|n) h
+    · omega
+    · omega
+    have more := hj (n + 2) (by omega)
+    rw [step] at more ⊢
+    rw [once n (by omega), morePerform M (show j ≤ n by omega) _ _ _ found]
+    rw [show perform M (n + 1) [.loop a] { ({ t with stack := s.stack } : State) with stack := [] } =
+      some mid from morePerform M (show j ≤ n + 1 by omega) _ _ _ found] at more
+    exact more
+
+private theorem meets {x y z : Option Ty} (h : meet x y = some z) {ty' : Ty} :
+    (x = some ty' → z = some ty') ∧ (y = some ty' → z = some ty') := by
+  cases x <;> cases y <;> simp_all [meet]
+
+private theorem Labels.back_deeper {k j : Nat} {f : Bool} (h : (L.deeper k).back.map
+    (fun k => if f then k else k + 1) = some j) :
+    ∃ j', j = j' + k ∧ L.back.map (fun k => if f then k else k + 1) = some j' := by
+  cases eq : L.back with
+  | none => simp [Labels.deeper, eq] at h
+  | some b =>
+    simp only [Labels.deeper, eq, Option.map_some, Option.some.injEq] at h ⊢
+    refine ⟨_, ?_, rfl⟩
+    rw [← h]
+    split <;> omega
+
+private theorem Labels.out_deeper {k j : Nat} (h : (L.deeper k).out = some j) :
+    ∃ j', j = j' + k ∧ L.out = some j' := by
+  cases eq : L.out with
+  | none => simp [Labels.deeper, eq] at h
+  | some b =>
+    simp only [Labels.deeper, eq, Option.map_some, Option.some.injEq] at h ⊢
+    exact ⟨b, h.symm, rfl⟩
+
+/-- Both arms of an `if` that is a statement. -/
+private theorem Comes.arms {test : Bool} {yes no : List Ins} {arm res : Option Ty}
+    (top : t.stack = word (.b test) :: st) (fits : ∀ ty', arm = some ty' → res = some ty')
+    (inside : Comes M free (if test then yes else no) { t with stack := [] } w
+      (Fits S (L.deeper 1) slots Γ ρ [] d arm) r) :
+    Comes M free [.arms (res.map tag) yes no] t w (Fits S L slots Γ ρ st d res) r := by
+  have go {g g'} (run : Walks M (if test then yes else no) { t with stack := [] } g)
+      (next : joined (res.map tag).toList st g = some g') :
+      Walks M [.arms (res.map tag) yes no] t g' := by
+    obtain ⟨k, steps⟩ := run
+    refine ⟨k+1, ?_⟩
+    rintro (_|n) hn
+    · omega
+    have chosen := steps n (by omega)
+    cases test <;> simp [perform, onward, act, top, word] at chosen ⊢ <;>
+      simp [chosen, next]
+  cases inside with
+  | fail run status wrote => exact .fail (go run rfl) status wrote
+  | limit may run hit => exact .limit may (go run rfl) hit
+  | @done e g run fine wrote =>
+    match e, g, fine with
+    | .value v, .next u, ⟨ty', σ, one, good, stack, s⟩ =>
+      cases fits _ one
+      exact .done (g := .next { u with stack := word v :: st })
+        (go run (by simp [joined, stack, goodLane good, guard]))
+        ⟨ty', σ, rfl, good, rfl, s.with _⟩ wrote
+    | .past ρ', .next u, ⟨one, stack, more, σ, eq, s⟩ =>
+      cases fits _ one
+      exact .done (g := .next { u with stack := word (.i 0) :: st })
+        (go run (by simp [joined, stack, word, laneOf, tag, guard]))
+        ⟨rfl, rfl, more, σ, eq, s.with _⟩ wrote
+    | .leave f ρ', .jump j u, ⟨at', more, σ, eq, s⟩ =>
+      obtain ⟨j', rfl, found⟩ := Labels.back_deeper at'
+      exact .done (g := .jump j' u) (go run rfl) ⟨found, more, σ, eq, s⟩ wrote
+    | .give v, .jump j u, ⟨at', good, read, σ, s⟩ =>
+      obtain ⟨j', rfl, found⟩ := Labels.out_deeper at'
+      exact .done (g := .jump j' u) (go run rfl) ⟨found, good, read, σ, s⟩ wrote
+
+/-- The end of the body of a loop is as good as `continue`. -/
+private def looped : End → End
+  | .past ρ => .leave true ρ
+  | e => e
+
+private theorem looped_turned (n : Nat) (x y : Env → Said End) (e : End) :
+    turned n x y (looped e) = turned n x y e := by cases e <;> rfl
+
+/-- After the body of a loop its value is dropped and a branch goes to the top. -/
+private theorem Comes.turn {out : Option Nat} {ty : Option Ty}
+    (h : Comes M free a s w (Fits S ⟨some 0, out⟩ slots Γ ρ [] d ty) (.ok e))
+    (no : ∀ v, e ≠ .value v) :
+    Comes M free (a ++ again ty) s w (Fits S ⟨some 0, out⟩ slots Γ ρ [] d none)
+      (.ok (looped e)) := by
+  cases h with
+  | limit may run hit => exact .limit may (run.sticky _) hit
+  | @done _ g run fine wrote =>
+    match e, g, fine with
+    | .value v, _, _ => exact absurd rfl (no v)
+    | .leave f ρ', .jump j u, ⟨at', rest⟩ => exact .done (run.away _) ⟨at', rest⟩ wrote
+    | .give v, .jump j u, ⟨at', rest⟩ => exact .done (run.away _) ⟨at', rest⟩ wrote
+    | .past ρ', .next u, ⟨one, stack, more, σ, eq, s⟩ =>
+      subst one
+      refine .done (g := .jump 0 { u with stack := [] }) (run.chain ⟨1, ?_⟩)
+        ⟨rfl, more, σ, eq, s.with _⟩ wrote
+      rintro (_|n) h
+      · omega
+      simp [again, perform, onward, act, stack]
+
+/-- One turn of a loop, and what comes after it. -/
+private theorem Comes.around {ty : Option Ty} {next back : Env → Said End} {u : Written}
+    (h : Comes M free a { s with stack := [] } w
+      (Fits S ⟨some 0, (L.deeper 2).out⟩ slots Γ ρ [] d none) (.ok e))
+    (long : Γ.length = ρ.length) (said : turned ρ.length back next e = some (r, u))
+    (top : ∀ σ t, Stays S slots Γ ρ d σ t → t.stack = s.stack → back σ = some (r, u) →
+      Comes M free (.block [.loop a] :: b) t u (Fits S L slots Γ ρ s.stack d ty) r)
+    (rest : ∀ σ t, Stays S slots Γ ρ d σ t → t.stack = s.stack → next σ = some (r, u) →
+      Comes M free b t u (Fits S L slots Γ ρ s.stack d ty) r) :
+    Comes M free (.block [.loop a] :: b) s (w ++ u) (Fits S L slots Γ ρ s.stack d ty) r := by
+  have out {g g'} (run : Walks M a { s with stack := [] } g) (no : ∀ t, g ≠ .jump 0 t)
+      {mid} (one : joined [] [] g = some mid) (two : joined [] s.stack mid = some g') :
+      Walks M [.block [.loop a]] s g' :=
+    .block (.turn (s := { s with stack := [] }) run no one) two
+  have cut {more σ : Env} {t} (s' : Stays S slots Γ ρ d σ t) : outer ρ.length (more ++ σ) = σ := by
+    rw [← long, s'.here.long, same_outer]
+  cases h with
+  | limit may run hit => exact .limit may ((out run (by simp) rfl rfl).sticky b) hit
+  | @done _ g run fine wrote =>
+    match e, g, fine with
+    | .leave true ρ', .jump j t, ⟨at', more, σ, eq, s'⟩ =>
+      cases at'
+      subst eq
+      simp only [turned, nowEnv_eq, cut s'] at said
+      cases top σ { t with stack := s.stack } (s'.with _) rfl said with
+      | done run' post wrote' => exact .done (run.again run') post (wrote.trans wrote')
+      | fail run' status wrote' => exact .fail (run.again run') status (wrote.trans wrote')
+      | limit may run' hit => exact .limit may (run.again run') hit
+    | .leave false ρ', .jump j t, ⟨at', more, σ, eq, s'⟩ =>
+      cases at'
+      subst eq
+      simp only [turned, cut s'] at said
+      exact (out run (by simp) rfl rfl).leads (t := { t with stack := s.stack }) wrote
+        (rest σ _ (s'.with _) rfl said)
+    | .give v, .jump j t, ⟨at', good, read, σ, s'⟩ =>
+      obtain ⟨j', rfl, found⟩ := Labels.out_deeper at'
+      obtain ⟨rfl, rfl⟩ := toldAll said
+      rw [List.append_nil]
+      exact .done (g := .jump j' t) ((out run (by simp) rfl rfl).away b)
+        ⟨found, good, read, σ, s'⟩ wrote
+
+private theorem Comes.breaks {c : Fault} (h : Comes M free a { s with stack := [] } w ok (.error c)) :
+    Comes M free (.block [.loop a] :: b) s w ok' (.error c) := by
+  have out {o} (run : Walks M a { s with stack := [] } (.stop o)) :
+      Walks M (.block [.loop a] :: b) s (.stop o) :=
+    (Walks.block (.turn (s := { s with stack := [] }) run (by simp) rfl) rfl).sticky b
+  cases h with
+  | fail run status wrote => exact .fail (out run) status wrote
+  | limit may run hit => exact .limit may (out run) hit
+
+private theorem Comes.halts {c : Fault} (h : Comes M free a s w ok (.error c)) (b : List Ins) :
+    Comes M free (a ++ b) s w ok' (.error c) := by
+  cases h with
+  | fail run status wrote => exact .fail (run.sticky b) status wrote
+  | limit may run hit => exact .limit may (run.sticky b) hit
+
+/-- Code that always leaves early has nothing after it. -/
+private theorem Comes.departs (h : Comes M free a s w (Fits S L slots Γ ρ st d none) r)
+    (b : List Ins) : Comes M free (a ++ b) s w (Fits S L slots Γ ρ st d none) r := by
+  cases h with
+  | fail run status wrote => exact .fail (run.sticky b) status wrote
+  | limit may run hit => exact .limit may (run.sticky b) hit
+  | @done e g run fine wrote =>
+    match e, g, fine with
+    | .value _, .next _, ⟨_, _, no, _⟩ => cases no
+    | .past _, .next _, ⟨no, _⟩ => cases no
+    | .leave _ _, .jump _ _, fine => exact .done (run.away b) fine wrote
+    | .give _, .jump _ _, fine => exact .done (run.away b) fine wrote
+
+private theorem Comes.resumed {ty : Option Ty} (s' : Stays S slots Γ ρ d σ t) (at' : t.stack = st)
+    (h : Comes M free a t w (Fits S L slots Γ σ t.stack t.depth ty) r) :
+    Comes M free a t w (Fits S L slots Γ ρ st d ty) r := by
+  rw [at', s'.depth] at h
+  exact h.maps fun _ _ f => f.from s'.kept
+
+private theorem Comes.at {d' : BitVec 32} {ty : Option Ty} (eq : d' = d)
+    (h : Comes M free a s w (Fits S L slots Γ ρ st d' ty) r) :
+    Comes M free a s w (Fits S L slots Γ ρ st d ty) r := eq ▸ h
+
+/-- `if` not `test`, out of the loop. -/
+private theorem tested {test : Bool} (top : t.stack = word (.b test) :: st) :
+    Walks M [.op (.simple 69), .jumpIf 1] t
+      (if test then .next { t with stack := st } else .jump 1 { t with stack := st }) := by
+  refine ⟨1, ?_⟩
+  rintro (_|n) h
+  · omega
+  obtain ⟨ls, _, d, h⟩ := t
+  cases top
+  cases test <;> rfl
+
+private theorem erased {R : α → β → Prop} {as : List α} {bs : List β} (h : Aligned R as bs) :
+    ∀ j, Aligned R (as.eraseIdx j) (bs.eraseIdx j) := by
+  induction h with
+  | nil => exact fun _ => .nil
+  | cons one rest ih =>
+    intro j
+    cases j with
+    | zero => exact rest
+    | succ j => exact .cons one (ih j)
+
+private theorem inserted {R : α → β → Prop} {p : α} {q : β} : ∀ {as : List α} {bs : List β} {j : Nat},
+    as.length = bs.length → as[j]? = some p → Aligned R (p :: as.eraseIdx j) (q :: bs.eraseIdx j) →
+    Aligned R as (bs.set j q)
+  | [], _, _, _, at', _ => by simp at at'
+  | _ :: _, [], _, long, _, _ => by simp at long
+  | c :: as, b :: bs, 0, _, at', h => by
+    cases at'
+    exact h
+  | c :: as, b :: bs, j + 1, long, at', h => by
+    cases h with
+    | cons one h => cases h with
+      | cons two h => exact .cons two (inserted (Nat.succ.inj long) at' (.cons one h))
+
+/-- An assignment changes one local, and no other binding has it. -/
+private theorem replaces {j : Nat} (here : Here k slots [] [] Γ ρ t) (good : Good ty x)
+    (top : t.stack = word x :: st) (slot : slots[i]? = some (tag ty)) (at' : Γ[j]? = some (i, ty))
+    (alone : i ∉ (Γ.eraseIdx j).map Prod.fst) :
+    ∃ u, Walks M [.op (.setLocal i)] t (.next u) ∧
+      Adds t.history.reverse u.history.reverse [] ∧
+      Here k slots [] [] Γ (ρ.set j x) u ∧ u.stack = st ∧ u.depth = t.depth := by
+  obtain ⟨⟨lanes, live, low⟩, long, room⟩ := here
+  rw [List.append_nil, List.append_nil] at live
+  have less : Here k slots [] [] (Γ.eraseIdx j) (ρ.eraseIdx j) t := by
+    refine ⟨⟨lanes, ?_, low⟩, by simp [List.length_eraseIdx, long], room⟩
+    rw [List.append_nil, List.append_nil]
+    exact erased live j
+  obtain ⟨u, run, silent, ⟨⟨lanes', live', low'⟩, _, room'⟩, stack, depth⟩ :=
+    keep (M := M) less good top slot (by rwa [List.append_nil])
+  refine ⟨u, run, silent, ⟨⟨lanes', ?_, low'⟩, by simp [long], room'⟩, stack, depth⟩
+  rw [List.append_nil, List.append_nil] at live' ⊢
+  exact inserted long at' live'
+
+private theorem Left.saves {δ' : Env} {Δ' : Context} (known : S.slots = some slots)
+    (free' : S.free (Γ ++ Δ') i ty = true) (l : Left k slots Δ' δ' Γ ρ st d ty x t)
+    (rest : ∀ u, Here k slots Δ' δ' ((i, ty) :: Γ) (x :: ρ) u → u.stack = st → u.depth = d →
+      Comes M free b u w ok r) :
+    Comes M free (.op (.setLocal i) :: b) t w ok r := by
+  obtain ⟨slot, fresh⟩ := Site.free_iff known free'
+  obtain ⟨u, run, silent, here, stack, depth⟩ := keep (M := M) l.here l.good l.top slot fresh
+  exact Walks.leads (a := [.op (.setLocal i)]) (w := []) run silent
+    (rest u here stack (depth.trans l.depth))
+
+/-- The body of a function leaves its value in the local of the result, by the
+    end or by `return`. -/
+private theorem Comes.homed {exits : Bool} {ret : Ty} {z : Val} {y : Piece (Option Ty)}
+    (home : S.home = (i, ret)) (held : ∀ p ∈ Γ, p.1 ∈ S.held)
+    (value : e = .value z ∨ e = .give z) (fits : y.ty = none ∨ y.ty = some ret)
+    (slot : slots[i]? = some (tag ret)) (fresh : i ∉ (Γ ++ []).map Prod.fst)
+    (here : Here S.room slots [] [] Γ ρ s)
+    (inside : ∀ s', Here S.room slots [] [] Γ ρ s' → s'.history = s.history → Comes M free y.ops s' w
+      (Fits S ⟨none, if exits then some 0 else none⟩ slots Γ ρ s'.stack s'.depth y.ty) (.ok e)) :
+    Tells M free (homed exits i y) s w (fun z' u => z' = z ∧ Good ret z ∧
+      Here S.room slots [] [] ((i, ret) :: Γ) (z :: ρ) u ∧ u.stack = s.stack ∧
+        u.depth = s.depth) (.ok z) := by
+  have all : ∀ {σ d t}, Stays S slots Γ ρ d σ t → σ = ρ := fun s' =>
+    s'.kept.all held here.long s'.here.long
+  -- Falls through with the value on the stack.
+  have falls : ∀ {s' u}, Walks M y.ops s' (.next u) →
+      Fits S ⟨none, if exits then some 0 else none⟩ slots Γ ρ s'.stack s'.depth y.ty e (.next u) →
+      ∃ u', Walks M (y.ops ++ if y.ty.isSome then [.op (.setLocal i)] else []) s' (.next u') ∧
+        Adds u.history.reverse u'.history.reverse [] ∧ Good ret z ∧
+        Here S.room slots [] [] ((i, ret) :: Γ) (z :: ρ) u' ∧ u'.stack = s'.stack ∧
+        u'.depth = s'.depth := by
+    intro s' u run fine
+    rcases value with rfl | rfl
+    · obtain ⟨ty', σ, one, good, stack, s2⟩ := fine
+      cases all s2
+      rw [one] at fits
+      simp only [reduceCtorEq, Option.some.injEq, false_or] at fits
+      subst fits
+      obtain ⟨u', run', silent, here', stack', depth'⟩ :=
+        keep (M := M) s2.here good stack slot fresh
+      refine ⟨u', ?_, silent, good, here', stack', depth'.trans s2.depth⟩
+      rw [one]
+      exact run.chain run'
+    · exact fine.elim
+  cases exits with
+  | false =>
+    cases inside s here rfl with
+    | limit may run hit => exact .limit may (run.sticky _) hit
+    | @done _ g run fine wrote =>
+      cases g with
+      | next u =>
+        obtain ⟨u', run', silent, good, here', stack, depth⟩ := falls run fine
+        exact .done run' ⟨rfl, good, here', stack, depth⟩ (by
+          have := wrote.trans silent; rwa [List.append_nil] at this)
+      | jump j u => rcases value with rfl | rfl <;> obtain ⟨no, _⟩ := fine <;> cases no
+      | stop o => rcases value with rfl | rfl <;> exact fine.elim
+  | true =>
+    cases inside { s with stack := [] } (here.with []) rfl with
+    | limit may run hit => exact .limit may (.block (run.sticky _) rfl) hit
+    | @done _ g run fine wrote =>
+      cases g with
+      | next u =>
+        obtain ⟨u', run', silent, good, here', stack, depth⟩ := falls run fine
+        exact .done (t := { u' with stack := s.stack })
+          (.block run' (by simp [joined, show u'.stack = [] from stack, guard]))
+          ⟨rfl, good, here'.with _, rfl, depth⟩ (by
+          have := wrote.trans silent; rwa [List.append_nil] at this)
+      | jump j u =>
+        rcases value with rfl | rfl
+        · exact fine.elim
+        obtain ⟨at', good, read, σ, s2⟩ := fine
+        cases at'
+        cases all s2
+        rw [home] at good read
+        refine .done (t := { u with stack := s.stack }) (.block (run.away _) rfl)
+          ⟨rfl, good, ?_, rfl, s2.depth⟩ wrote
+        obtain ⟨⟨lanes, live, low⟩, long, room⟩ := s2.here
+        exact ⟨⟨lanes, .cons ⟨good, read⟩ live, low⟩, congrArg Nat.succ long, room⟩
+      | stop o => rcases value with rfl | rfl <;> exact fine.elim
+
+private theorem Comes.homeless {exits : Bool} {y : Piece (Option Ty)} {c : Fault}
+    {fine : α → State → Prop} {okay : State → End → Go → Prop} (here : Here S.room slots [] [] Γ ρ s)
+    (inside : ∀ s', Here S.room slots [] [] Γ ρ s' → s'.history = s.history →
+      Comes M free y.ops s' w (okay s') (.error c)) :
+    Tells M free (Speak.homed exits i y) s w fine (.error c) := by
+  cases exits with
+  | false =>
+    cases inside s here rfl with
+    | fail run status wrote => exact .fail (run.sticky _) status wrote
+    | limit may run hit => exact .limit may (run.sticky _) hit
+  | true =>
+    cases inside { s with stack := [] } (here.with []) rfl with
+    | fail run status wrote => exact .fail (.block (run.sticky _) rfl) status wrote
+    | limit may run hit => exact .limit may (.block (run.sticky _) rfl) hit
+
+/-- The start of a turn of a `for`: the number is below the limit and the next one
+    is counted, or the loop is left. -/
+private theorem spins {way : Way} {c n : Nat} {p q : Int} {tail : Env}
+    (here : Here k slots [] [] ((n, .int) :: (c, .int) :: Γ) (.i q :: .i p :: tail) t)
+    (empty : t.stack = []) (slot : slots[n + 1]? = some 126) (slot' : slots[c]? = some 126)
+    (fresh : n + 1 ∉ (((n, .int) :: (c, .int) :: Γ : Context) ++ []).map Prod.fst)
+    (alone : c ∉ ((n, .int) :: Γ : Context).map Prod.fst)
+    (room : ∀ k, way = some k → Scratch slots
+      (((n + 1, .int) :: (n, .int) :: (c, .int) :: Γ) ++ []) k) :
+    if p < q then
+      Tells M free (spin way c n (n + 1)) t [] (fun (_ : Unit) u =>
+        Here k slots [] [] ((n + 1, .int) :: (n, .int) :: (c, .int) :: Γ)
+          (.i p :: .i q :: .i (p + 1) :: tail) u ∧ u.stack = [] ∧ u.depth = t.depth) (.ok ())
+    else (∀ u, u.depth = t.depth →
+        Here k slots [] [] ((n, .int) :: (c, .int) :: Γ) (.i q :: .i p :: tail) u →
+        ok e (.jump 1 u)) → Comes M free (spin way c n (n + 1)) t [] ok (.ok e) := by
+  have ints : fits q ∧ fits p := by
+    obtain ⟨_, live, _⟩ := here.frame
+    cases live with
+    | cons a live => cases live with
+      | cons b _ => exact ⟨a.1, b.1⟩
+  have read (j : Nat) {l v t Γ ρ} (h : Here k slots [] [] Γ ρ t) (a : Γ[j]? = some (l, .int))
+      (b : ρ[j]? = some v) : Tells M free [.op (.get l)] t []
+        (Left k slots [] [] Γ ρ t.stack t.depth .int) (.ok v) :=
+    settle (ops := [.get l]) h rfl (localRead h.frame (by rwa [List.append_nil])
+      (by rwa [List.append_nil])) rfl
+  have test : Tells M free ([.op (.get c)] ++ ([.op (.get n)] ++ [.op (.simple (cmpByte .int .lt))]))
+      t ([] ++ ([] ++ [])) (Left k slots [] [] ((n, .int) :: (c, .int) :: Γ) (.i q :: .i p :: tail)
+        [] t.depth .bool) (.ok (.b (evalCmp .lt p q))) := by
+    refine (read 1 here rfl rfl).then fun t1 l1 => ?_
+    refine (read 0 l1.here rfl rfl).then fun t2 l2 => ?_
+    exact basic (ops := [.simple (cmpByte .int .lt)]) l2.here
+      (l2.top.trans (congrArg _ (l1.top.trans (congrArg _ empty)))) (l2.depth.trans l1.depth)
+      (compareI bare _ .lt _ _ ints.2 ints.1) rfl
+  have shape : spin way c n (n + 1) = ([.op (.get c)] ++ ([.op (.get n)] ++
+      [.op (.simple (cmpByte .int .lt))])) ++ ([.op (.simple 69), .jumpIf 1] ++
+      ([.op (.get c)] ++ (.op (.setLocal (n + 1)) :: ([.op (.get c)] ++ ([.op (.c64 1)] ++
+      (ups (arithCode way .add) ++ [.op (.setLocal c)])))))) := rfl
+  rw [shape]
+  split
+  · rename_i lt
+    rw [show evalCmp .lt p q = true from decide_eq_true lt] at test
+    have next : arith .add p 1 = .ok (.i (p + 1)) := by
+      have ⟨_, high⟩ := ints.1
+      have ⟨low, _⟩ := ints.2
+      have one : i64Min ≤ p + 1 := by omega
+      have two : p + 1 ≤ i64Max := by omega
+      simp [arith, CheckedArith.binary, CheckedArith.checked, ofHost, Int.not_lt.mpr one, Int.not_lt.mpr two]
+    refine Tells.then (w := []) (v := []) test fun t2 l2 => ?_
+    refine Tells.after (w := []) (v := []) (tested l2.top) (.same rfl) ?_
+    have at0 := l2.here.with []
+    refine Tells.then (w := []) (v := []) (read 1 at0 rfl rfl) fun t3 l3 => ?_
+    obtain ⟨t4, run4, silent4, h4, stack4, depth4⟩ := keep (M := M) l3.here l3.good l3.top slot fresh
+    refine Tells.after (a := [.op (.setLocal (n + 1))]) (w := []) (v := []) run4 silent4 ?_
+    refine Tells.then (w := []) (v := []) (read 2 h4 rfl rfl) fun t5 l5 => ?_
+    refine Tells.then (w := []) (v := []) (basic (ops := [.c64 1]) l5.here l5.top l5.depth
+      (pushI bare _ 1 (by unfold fits; decide)) rfl) fun t6 l6 => ?_
+    have sum := settle (M := M) (free := free) (st := []) l6.here
+      (l6.top.trans (by rw [stack4]))
+      (arithRun .add p 1 ints.2 (by unfold fits; decide) (l6.here.with []).frame room)
+      (calmArith _ _)
+    rw [next] at sum
+    refine Tells.then (w := []) (v := []) sum fun t7 l7 => ?_
+    obtain ⟨t8, run8, silent8, h8, stack8, depth8⟩ := replaces (M := M) (j := 2) l7.here l7.good
+      l7.top slot' rfl (by
+        simp only [List.map_cons, List.append_nil, List.mem_cons,
+          not_or] at fresh alone
+        simp only [List.eraseIdx_cons_succ, List.eraseIdx_cons_zero, List.map_cons, List.mem_cons,
+          not_or]
+        exact ⟨fun eq => fresh.2.1 eq.symm, alone⟩)
+    exact .done run8 ⟨h8, stack8, by
+      rw [depth8, l7.depth, l6.depth, depth4, l3.depth]; exact l2.depth⟩ silent8
+  · rename_i ge
+    rw [show evalCmp .lt p q = false from decide_eq_false ge] at test
+    intro fine
+    refine Tells.leads (w := []) (v := []) test fun t2 l2 => ?_
+    exact .done ((tested l2.top).away _) (fine _ l2.depth (l2.here.with [])) (.same rfl)
+end
 
 /-- Every function of the program is in the module, with the code that `framed`
     gives for some choice of locals. -/
@@ -818,22 +1419,22 @@ private structure Follows (W : World) (M : CoreBytes.Program) (free : Prop) (n :
     S.slots = some slots → numbers W S Δ Γ i ps = some x → ∀ s, Here S.room slots Δ δ Γ ρ s →
     Tells M free x.ops s w (fun bytes t => spoken t.locals x.ty = some bytes ∧
       t.stack = s.stack ∧ t.depth = s.depth ∧ Here S.room slots Δ δ Γ ρ t) r
-  body : ∀ {ρ t r w}, sayBody W.P n ρ t = some (r, w) → ∀ {S slots Γ i x},
-    S.slots = some slots → talk W S Γ i t = some x → ∀ s, Here S.room slots [] [] Γ ρ s →
-    Tells M free x.ops s w (fun e t => ∃ v, Ends ρ e v ∧
-      Left S.room slots [] [] Γ ρ s.stack s.depth x.ty v t) r
+  body : ∀ {ρ t r w}, sayBody W.P n ρ t = some (r, w) → ∀ {S slots L Γ i x},
+    S.slots = some slots → talk W S L Γ i t = some x → ∀ s, Here S.room slots [] [] Γ ρ s →
+    Comes M free x.ops s w (Fits S L slots Γ ρ s.stack s.depth x.ty) r
+  turn : ∀ {ρ body rest r w}, sayBody W.P n ρ (.turn body rest) = some (r, w) →
+    ∀ {S : Site} {slots L Γ c e j z u}, S.slots = some slots →
+    let Γ' : Context := (e, .int) :: (c, .int) :: Γ
+    talk W S ⟨some 0, (L.deeper 2).out⟩ ((e + 1, .int) :: Γ') (e + 2) body = some z →
+    talk W S L Γ' j rest = some u →
+    S.free (Γ' ++ []) (e + 1) .int = true → S.scratch (((e + 1, .int) :: Γ') ++ []) = true →
+    slots[c]? = some 126 → c ∉ ((e, .int) :: Γ : Context).map Prod.fst → c ∉ S.held →
+    ∀ s, Here S.room slots [] [] Γ' ρ s →
+    Comes M free (.block [.loop (spin S.way c e (e + 1) ++ (z.ops ++ again z.ty))] :: u.ops) s w
+      (Fits S L slots Γ' ρ s.stack s.depth u.ty) r
 
 private theorem pushed {t : State} {v : Val} (h : Left k slots Δ δ Γ ρ st d ty v t) :
     t.stack = word v :: st := h.top
-
--- After an instruction that only pushes or replaces operands.
-private theorem basic {ops : List Op} {top : List Word} {r : Result}
-    (here : Here k slots Δ δ Γ ρ t) (at' : t.stack = top) (depth : t.depth = d)
-    (old : Gives bare ops { { t with stack := st } with stack := top }
-      (Pushed { t with stack := st } ty) r) (quiet : calm ops = true) :
-    Tells M free (ups ops) t [] (Left k slots Δ δ Γ ρ st d ty) r := by
-  subst depth
-  exact settle here at' (fromPush here.frame old) quiet
 
 private theorem demandCarried (s : State) {c : Nat} (known : c = 1 ∨ c = 2) (b : Bool)
     (top : s.stack = word (.b b) :: st) :
@@ -1159,18 +1760,22 @@ private theorem follow {W : World} (linked : Linked W M free) : ∀ n, Follows W
         cases compiled
         have slotsKnown : ({ S' with slots := some ((fd.params ++ fd.ret :: extra).map tag) } :
           Site).slots = some ((fd.params ++ fd.ret :: extra).map tag) := rfl
+        have insideKnown : ({ S' with
+            slots := some ((fd.params ++ fd.ret :: extra).map tag)
+            home := (fd.params.length, fd.ret)
+            held := (paramCtx fd.params).map Prod.fst } : Site).slots =
+          some ((fd.params ++ fd.ret :: extra).map tag) := rfl
         replace h := parted h
         rcases h with ⟨c, a1, rfl⟩ | ⟨_, v1, v2, a1, h, rfl⟩
-        · exact Tells.ends (ok := fun (_ : Val) _ => True)
-            ((ih.all a1 (.inl rfl) slotsKnown mpre t ht).ends _) _
-        rw [List.append_assoc]
+        · exact (ih.all a1 (.inl rfl) slotsKnown mpre t ht).ends _
         refine (ih.all a1 (.inl rfl) slotsKnown mpre t ht).then fun t2 ⟨st2, d2, h2⟩ => ?_
         replace h := parted h
         rcases h with ⟨c, a2, rfl⟩ | ⟨v, v3, v4, a2, h, rfl⟩
         · replace a2 := parted a2
           rcases a2 with ⟨c', a2, eq⟩ | ⟨last, v5, v6, a2, eq, rfl⟩
           · cases eq
-            exact (ih.body a2 slotsKnown mx t2 h2).ends _
+            exact (Comes.homeless (fine := fun (_ : Val) _ => True) h2
+              fun s' hs _ => ih.body a2 insideKnown mx s' hs).ends _
           · cases last <;> simp only [result] at eq <;> first | contradiction | cases (toldAll eq).1
         replace a2 := parted a2
         rcases a2 with ⟨c', a2, eq⟩ | ⟨last, v5, v6, a2, eq, rfl⟩
@@ -1182,14 +1787,13 @@ private theorem follow {W : World} (linked : Linked W M free) : ∀ n, Follows W
           rcases ended with rfl | rfl <;> exact (toldAll eq).2
         subst silent
         rw [List.append_nil]
-        refine (ih.body a2 slotsKnown mx t2 h2).then fun t3 ⟨v', means, l3⟩ => ?_
-        have same : v' = v := by
-          rcases ended with rfl | rfl
-          · exact means
-          · exact means.elim
-        subst same
-        rw [fits.1] at l3
-        refine binds slotsKnown fits.2.1 l3 fun u hu stack down => ?_
+        have ⟨slot, fresh⟩ := Site.free_iff slotsKnown fits.2.1
+        refine (Comes.homed (S := { S' with
+            slots := some ((fd.params ++ fd.ret :: extra).map tag)
+            home := (fd.params.length, fd.ret)
+            held := (paramCtx fd.params).map Prod.fst }) rfl (fun p at' => List.mem_map_of_mem at') ended fits.1 slot fresh h2
+          fun s' hs _ => ih.body a2 insideKnown mx s' hs).then
+          fun u ⟨_, good, hu, stack, down⟩ => ?_
         replace h := parted h
         rcases h with ⟨c, a3, rfl⟩ | ⟨_, v7, v8, a3, h, rfl⟩
         · have := (ih.all a3 (.inr rfl) slotsKnown mpost u hu).ends
@@ -1199,10 +1803,10 @@ private theorem follow {W : World} (linked : Linked W M free) : ∀ n, Follows W
         obtain ⟨rfl, rfl⟩ := toldAll h
         rw [List.append_nil]
         have := ih.all a3 (.inr rfl) slotsKnown mpost u hu
-        have := this.then (b := []) (v := []) (r := .ok v')
+        have := this.then (b := []) (v := []) (r := .ok v)
           (ok' := fun v u => Good fd.ret v ∧ u.stack = t.stack ∧ u.depth = t.depth ∧
             u.locals[fd.params.length]? = some (word v)) fun t4 ⟨st4, d4, h4⟩ =>
-          .done (still t4) ⟨l3.good, by rw [st4, stack, st2], by rw [d4, down, d2], by
+          .done (still t4) ⟨good, by rw [st4, stack, st2], by rw [d4, down, d2], by
             obtain ⟨_, live, _⟩ := h4.frame
             cases live with
             | cons head _ => exact head.2⟩ (.same rfl)
@@ -1336,11 +1940,11 @@ private theorem follow {W : World} (linked : Linked W M free) : ∀ n, Follows W
             rwa [List.append_nil] at this
           · contradiction
     case body =>
-      intro ρ t r w h S slots Γ i x known made s here
+      intro ρ t r w h S slots L Γ i x known made s here
+      -- The value of `e` is bound and the rest follows.
       have bound : ∀ {e rest r w x}, andThen (say W.P n ρ e) (fun v => sayBody W.P n (v :: ρ) rest)
-          = some (r, w) → talk W S Γ i (.bind e rest) = some x →
-          Tells M free x.ops s w (fun e t => ∃ v, Ends ρ e v ∧
-            Left S.room slots [] [] Γ ρ s.stack s.depth x.ty v t) r := by
+          = some (r, w) → talk W S L Γ i (.bind e rest) = some x →
+          Comes M free x.ops s w (Fits S L slots Γ ρ s.stack s.depth x.ty) r := by
         intro e rest r w x h made
         simp only [talk, Option.bind_eq_some_iff] at made
         obtain ⟨x, mx, y, my, made⟩ := made
@@ -1350,45 +1954,96 @@ private theorem follow {W : World} (linked : Linked W M free) : ∀ n, Follows W
         cases made
         replace h := parted h
         rcases h with ⟨c, l, rfl⟩ | ⟨v, u1, u2, l, h, rfl⟩
-        · exact (ih.expr l known mx s here).ends _
-        refine (ih.expr l known mx s here).then fun t1 l1 => ?_
-        refine binds known side l1 fun u hu stack depth => ?_
+        · exact (ih.expr l known mx s here).halts _
+        refine (ih.expr l known mx s here).leads fun t1 l1 => ?_
+        refine l1.saves known side fun u hu stack depth => ?_
         have := ih.body h known my u hu
         rw [stack, depth] at this
-        exact this.maps fun _ _ ⟨v, ends, l⟩ => ⟨v, ends.under, l.drop⟩
+        exact this.maps fun _ _ f => f.under
       have zero' : ∀ (t : State) {st d}, Here S.room slots [] [] Γ ρ t → t.stack = st →
           t.depth = d → Tells M free [.op (.c64 0)] t [] (Left S.room slots [] [] Γ ρ st d .int)
             (.ok (.i 0)) := by
         intro t st d here at' depth
         exact basic (ops := [.c64 0]) here at' depth (pushI bare { t with stack := st } 0 zero) rfl
       cases t with
-      | set | loop | count | turn | leave | give => simp only [talk, reduceCtorEq] at made
+      | turn => simp only [talk, reduceCtorEq] at made
       | done e =>
         simp only [sayBody] at h
-        simp only [talk] at made
+        simp only [talk, Option.map_eq_some_iff] at made
+        obtain ⟨x, mx, rfl⟩ := made
         replace h := parted h
         rcases h with ⟨c, l, rfl⟩ | ⟨v, u1, u2, l, h, rfl⟩
-        · have := (ih.expr l known made s here).ends (ok' := fun e t => ∃ v, Ends ρ e v ∧
-            Left S.room slots [] [] Γ ρ s.stack s.depth x.ty v t) []
+        · have := (ih.expr l known mx s here).halts (ok := Fits S L slots Γ ρ s.stack s.depth
+            (some x.ty)) []
           rwa [List.append_nil] at this
         obtain ⟨rfl, rfl⟩ := toldAll h
-        have := (ih.expr l known made s here).then (b := []) (v := []) (r := .ok (End.value v))
-          (ok' := fun e t => ∃ v, Ends ρ e v ∧
-            Left S.room slots [] [] Γ ρ s.stack s.depth x.ty v t)
-          fun t2 l2 => .done (still t2) ⟨v, rfl, l2⟩ (.same rfl)
+        have := (ih.expr l known mx s here).leads (b := []) (v := []) (r := .ok (End.value v))
+          (ok := Fits S L slots Γ ρ s.stack s.depth (some x.ty))
+          fun t2 l2 => .done (still t2) ⟨_, ρ, rfl, l2.good, l2.top, .refl, l2.here, l2.depth⟩
+            (.same rfl)
         rwa [List.append_nil] at this
       | close =>
         simp only [sayBody] at h
         simp only [talk, Option.some.injEq] at made
         subst made
         obtain ⟨rfl, rfl⟩ := toldAll h
-        exact (zero' s here rfl rfl).then (b := []) (v := []) (r := .ok (End.past ρ))
-          (ok' := fun e t => ∃ v, Ends ρ e v ∧
-            Left S.room slots [] [] Γ ρ s.stack s.depth .int v t)
-          fun t2 l2 => .done (still t2) ⟨.i 0, ⟨rfl, [], rfl⟩, l2⟩ (.same rfl)
-      | bind e rest => simp only [sayBody] at h; exact bound h made
-      | act e rest => simp only [sayBody] at h; exact bound h made
-      | fork c a b =>
+        exact (zero' s here rfl rfl).leads (b := []) (v := []) (r := .ok (End.past ρ))
+          fun t2 l2 => .done (still t2) ⟨rfl, l2.top, [], ρ, rfl, .refl, l2.here, l2.depth⟩
+            (.same rfl)
+      | leave f =>
+        simp only [sayBody] at h
+        simp only [talk, Option.bind_eq_some_iff] at made
+        obtain ⟨k, at', made⟩ := made
+        split at made
+        case isFalse => contradiction
+        cases made
+        obtain ⟨rfl, rfl⟩ := toldAll h
+        exact .done (g := .jump _ s) ⟨1, by rintro (_|n) h; · omega
+                                            · rfl⟩
+          ⟨by rw [at']; rfl, [], ρ, rfl, .start here⟩ (.same rfl)
+      | give e =>
+        simp only [sayBody] at h
+        simp only [talk, Option.bind_eq_some_iff] at made
+        obtain ⟨x, mx, k, at', made⟩ := made
+        split at made
+        case isFalse => contradiction
+        rename_i side
+        cases made
+        replace h := parted h
+        rcases h with ⟨c, l, rfl⟩ | ⟨v, u1, u2, l, h, rfl⟩
+        · exact (ih.expr l known mx s here).halts _
+        refine (ih.expr l known mx s here).leads fun t1 l1 => ?_
+        obtain ⟨rfl, rfl⟩ := toldAll h
+        refine l1.saves known side.2.2 fun u hu stack depth => ?_
+        refine .done (g := .jump k u) ⟨1, by rintro (_|n) h; · omega
+                                             · rfl⟩
+          ⟨at', side.2.1 ▸ l1.good, ?_, ρ, .refl, hu.drop, depth⟩ (.same rfl)
+        obtain ⟨_, live, _⟩ := hu.frame
+        cases live with
+        | cons head _ => exact head.2
+      | set j e rest =>
+        simp only [sayBody] at h
+        simp only [talk, Option.bind_eq_some_iff] at made
+        obtain ⟨x, mx, p, at', y, my, made⟩ := made
+        split at made
+        case isFalse => contradiction
+        rename_i side
+        cases made
+        obtain ⟨_, same, holds, held, alone⟩ := side
+        replace h := parted h
+        rcases h with ⟨c, l, rfl⟩ | ⟨v, u1, u2, l, h, rfl⟩
+        · exact (ih.expr l known mx s here).halts _
+        refine (ih.expr l known mx s here).leads fun t1 l1 => ?_
+        split at h
+        case isFalse => contradiction
+        obtain ⟨u, run, silent, hu, stack, depth⟩ := replaces (M := M) (i := p.1) l1.here l1.good
+          l1.top (by simpa [Site.holds, known] using holds) (at'.trans (by rw [← same]))
+          (by simpa using alone)
+        refine Walks.leads (a := [.op (.setLocal p.1)]) (w := []) run silent ?_
+        exact (ih.body h known my u hu).resumed
+          ⟨.set at' (by simpa using held), hu, depth.trans l1.depth⟩ stack
+      | loop c body rest =>
+        have whole := made
         simp only [sayBody] at h
         simp only [talk, Option.bind_eq_some_iff] at made
         obtain ⟨g, mg, x, mx, y, my, made⟩ := made
@@ -1396,17 +2051,97 @@ private theorem follow {W : World} (linked : Linked W M free) : ∀ n, Follows W
         case isFalse => contradiction
         rename_i side
         cases made
+        have at0 := here.with []
         replace h := parted h
         rcases h with ⟨c, l, rfl⟩ | ⟨v, u1, u2, l, h, rfl⟩
-        · exact (ih.expr l known mg s here).ends _
-        refine (ih.expr l known mg s here).then fun t1 l1 => ?_
-        rw [side.1] at l1
+        · exact ((ih.expr l known mg _ at0).halts (ok := fun _ _ => True) _).breaks
+        have test := ih.expr l known mg _ at0
+        rw [side.2.1] at test
+        have go : ∀ {e u u'}, Comes M free (g.ops ++ ([.op (.simple 69), .jumpIf 1] ++
+              (x.ops ++ again x.ty))) { s with stack := [] } u (Fits S ⟨some 0, (L.deeper 2).out⟩
+              slots Γ ρ [] s.depth none) (.ok e) →
+            turned ρ.length (fun ρ => sayBody W.P n ρ (.loop c body rest))
+              (fun ρ => sayBody W.P n ρ rest) e = some (r, u') →
+            Comes M free (.block [.loop (g.ops ++ ([.op (.simple 69), .jumpIf 1] ++
+              (x.ops ++ again x.ty)))] :: y.ops) s (u ++ u')
+              (Fits S L slots Γ ρ s.stack s.depth y.ty) r := fun one said =>
+          one.around here.long said
+            (fun σ t s' at' h => (ih.body h known whole t s'.here).resumed s' at')
+            (fun σ t s' at' h => (ih.body h known my t s'.here).resumed s' at')
         replace h := chose h
         rcases h with ⟨rfl, h⟩ | ⟨rfl, h⟩
-        · exact chooses l1 fun u hu => ih.body h known mx u hu
-        · refine chooses l1 fun u hu => ?_
-          have := ih.body h known my u hu
-          rwa [← side.2] at this
+        · replace h := parted h
+          have enter : ∀ (t : State), Left S.room slots [] [] Γ ρ [] s.depth .bool (.b true) t →
+              Walks M [.op (.simple 69), .jumpIf 1] t (.next { t with stack := [] }) :=
+            fun t l => tested l.top
+          rcases h with ⟨c, l', rfl⟩ | ⟨e, u3, u4, l', h, rfl⟩
+          · refine Comes.breaks (ok := fun _ _ => True) (test.leads fun t1 l1 => ?_)
+            refine (enter t1 l1).leads (w := []) (.same rfl) (Comes.halts (ih.body l' known mx _ (l1.here.with [])) _)
+          · rw [← List.append_assoc u1]
+            refine go (e := looped e) (u := u1 ++ u3) (u' := u4) (test.leads fun t1 l1 => ?_)
+              ((looped_turned ..).trans h)
+            refine (enter t1 l1).leads (w := []) (.same rfl) ?_
+            exact ((ih.body l' known mx _ (l1.here.with [])).at l1.depth).turn
+              (by rintro v rfl; contradiction)
+        · have out := go (e := .leave false ρ) (u := u1) (u' := u2) ?_ ?_
+          · exact out
+          · rw [← List.append_nil u1]
+            refine test.leads fun t1 l1 => ?_
+            exact .done ((tested l1.top).away _)
+              ⟨rfl, [], ρ, rfl, .refl, l1.here.with [], l1.depth⟩ (.same rfl)
+          · have := same_outer [] ρ
+            rw [List.nil_append] at this
+            simp only [turned, this]
+            exact h
+      | count low high body rest =>
+        simp only [sayBody] at h
+        simp only [talk, Option.bind_eq_some_iff] at made
+        obtain ⟨x, mx, y, my, z, mz, u, mu, made⟩ := made
+        split at made
+        case isFalse => contradiction
+        rename_i side
+        cases made
+        obtain ⟨_, one, two, freeC, freeE, freeI, scratch, held, _⟩ := side
+        replace h := parted h
+        rcases h with ⟨c, l, rfl⟩ | ⟨p, u1, u2, l, h, rfl⟩
+        · exact (ih.expr l known mx s here).halts _
+        refine (ih.expr l known mx s here).leads fun t1 l1 => ?_
+        rw [one] at l1
+        refine l1.saves known freeC fun t2 h2 stack2 depth2 => ?_
+        replace h := parted h
+        rcases h with ⟨c, l, rfl⟩ | ⟨q, u3, u4, l, h, rfl⟩
+        · exact (ih.expr l known my t2 h2).halts _
+        refine (ih.expr l known my t2 h2).leads fun t3 l3 => ?_
+        rw [two] at l3
+        refine l3.saves known freeE fun t4 h4 stack4 depth4 => ?_
+        have ⟨slot, fresh⟩ := Site.free_iff known freeC
+        have ⟨_, apart⟩ := Site.free_iff known freeE
+        have := ih.turn h known mz mu freeI scratch slot (by
+          simp only [List.map_cons, List.mem_cons, not_or, List.append_nil] at fresh apart ⊢
+          exact ⟨fun eq => apart.1 eq.symm, fresh⟩) (by simpa using held) t4 h4
+        rw [stack4, depth4, stack2, depth2] at this
+        exact this.maps fun _ _ f => f.under.under
+      | bind e rest => simp only [sayBody] at h; exact bound h made
+      | act e rest => simp only [sayBody] at h; exact bound h made
+      | fork c a b =>
+        simp only [sayBody] at h
+        simp only [talk, Option.bind_eq_some_iff] at made
+        obtain ⟨g, mg, x, mx, y, my, ty, joint, made⟩ := made
+        split at made
+        case isFalse => contradiction
+        rename_i side
+        cases made
+        replace h := parted h
+        rcases h with ⟨c, l, rfl⟩ | ⟨v, u1, u2, l, h, rfl⟩
+        · exact (ih.expr l known mg s here).halts _
+        refine (ih.expr l known mg s here).leads fun t1 l1 => ?_
+        rw [side] at l1
+        replace h := chose h
+        rcases h with ⟨rfl, h⟩ | ⟨rfl, h⟩
+        · exact .arms l1.top (fun _ => (meets joint).1)
+            ((ih.body h known mx { t1 with stack := [] } (l1.here.with [])).at l1.depth)
+        · exact .arms l1.top (fun _ => (meets joint).2)
+            ((ih.body h known my { t1 with stack := [] } (l1.here.with [])).at l1.depth)
       | print err line message rest =>
         simp only [sayBody] at h
         simp only [talk, Option.bind_eq_some_iff] at made
@@ -1417,8 +2152,8 @@ private theorem follow {W : World} (linked : Linked W M free) : ∀ n, Follows W
         cases made
         replace h := parted h
         rcases h with ⟨c, l, rfl⟩ | ⟨bytes, u1, u2, l, h, rfl⟩
-        · exact (ih.parts l known mx s here).ends _
-        refine (ih.parts l known mx s here).then fun t1 ⟨sp, st1, d1, h1⟩ => ?_
+        · exact (ih.parts l known mx s here).halts _
+        refine (ih.parts l known mx s here).leads fun t1 ⟨sp, st1, d1, h1⟩ => ?_
         replace h := parted h
         rcases h with ⟨c, l', rfl⟩ | ⟨_, u3, u4, l', h, rfl⟩
         · cases l'
@@ -1428,13 +2163,13 @@ private theorem follow {W : World} (linked : Linked W M free) : ∀ n, Follows W
           rw [spokenGlue, spokenAppend, sp]
           cases line <;> simp [ending, spoken]
         obtain ⟨t2, run, wrote, q⟩ := writeRun (linked.base.trans side.1) err _ _ t1 side.2.1 whole
-        refine Tells.after run wrote ?_
-        refine (zero' t2 (h1.moved q) (q.1.trans st1) (q.2.2.trans d1)).then (w := [])
+        refine Walks.leads run wrote ?_
+        refine (zero' t2 (h1.moved q) (q.1.trans st1) (q.2.2.trans d1)).leads (w := [])
           fun t3 l3 => ?_
-        refine binds known side.2.2 l3 fun u hu stack depth => ?_
+        refine l3.saves known side.2.2 fun u hu stack depth => ?_
         have := ih.body h known my u hu
         rw [stack, depth] at this
-        exact this.maps fun _ _ ⟨v, ends, l⟩ => ⟨v, ends.under, l.drop⟩
+        exact this.maps fun _ _ f => f.under
       | «when» c a b rest =>
         simp only [sayBody] at h
         simp only [talk, Option.bind_eq_some_iff] at made
@@ -1443,39 +2178,95 @@ private theorem follow {W : World} (linked : Linked W M free) : ∀ n, Follows W
         case isFalse => contradiction
         rename_i side
         cases made
+        obtain ⟨bool, joint, free', _, _⟩ := side
         have arms' : ∀ {r w}, andThen (say W.P n ρ c)
             (onBool (sayBody W.P n ρ a) (sayBody W.P n ρ b)) = some (r, w) →
-            Tells M free (g.ops ++ [.arms (some 126) x.ops y.ops]) s w
-              (fun e t => ∃ v, Ends ρ e v ∧
-                Left S.room slots [] [] Γ ρ s.stack s.depth .int v t) r := by
+            Comes M free (g.ops ++ [.arms (some 126) x.ops y.ops]) s w
+              (Fits S L slots Γ ρ s.stack s.depth (some .int)) r := by
           intro r w h
           replace h := parted h
           rcases h with ⟨c, l, rfl⟩ | ⟨v, u1, u2, l, h, rfl⟩
-          · exact (ih.expr l known mg s here).ends _
-          refine (ih.expr l known mg s here).then fun t1 l1 => ?_
-          rw [side.1] at l1
+          · exact (ih.expr l known mg s here).halts _
+          refine (ih.expr l known mg s here).leads fun t1 l1 => ?_
+          rw [bool] at l1
           replace h := chose h
           rcases h with ⟨rfl, h⟩ | ⟨rfl, h⟩
-          · refine chooses (ty := .int) l1 fun u hu => ?_
-            have := ih.body h known mx u hu
-            rwa [side.2.1] at this
-          · refine chooses (ty := .int) l1 fun u hu => ?_
-            have := ih.body h known my u hu
-            rwa [side.2.2.1] at this
+          · exact .arms (res := some .int) l1.top (fun _ => (meets joint).1)
+              ((ih.body h known mx { t1 with stack := [] } (l1.here.with [])).at l1.depth)
+          · exact .arms (res := some .int) l1.top (fun _ => (meets joint).2)
+              ((ih.body h known my { t1 with stack := [] } (l1.here.with [])).at l1.depth)
         replace h := parted h
         rcases h with ⟨c, l, rfl⟩ | ⟨last, u1, u2, l, h, rfl⟩
-        · exact (arms' l).ends _
-        refine (arms' l).then fun t1 ⟨v, ends, l1⟩ => ?_
-        cases last with
-        | value v => contradiction
-        | leave | give => exact ends.elim
-        | past ρ' =>
-          obtain ⟨rfl, more, rfl⟩ := ends
-          simp only [KernelStack.resume, same_outer] at h
-          refine binds known side.2.2.2.1 l1 fun u hu stack depth => ?_
-          have := ih.body h known mz u hu
-          rw [stack, depth] at this
-          exact this.maps fun _ _ ⟨v, ends, l⟩ => ⟨v, ends.under, l.drop⟩
+        · exact (arms' l).halts _
+        cases arms' l with
+        | limit may run hit => exact .limit may (run.sticky _) hit
+        | @done _ go run fine wrote =>
+          match last, go, fine with
+          | .value _, _, _ => contradiction
+          | .leave f ρ', .jump j t, fine =>
+            obtain ⟨rfl, rfl⟩ := toldAll h
+            rw [List.append_nil]
+            exact .done (run.away _) fine wrote
+          | .give v, .jump j t, fine =>
+            obtain ⟨rfl, rfl⟩ := toldAll h
+            rw [List.append_nil]
+            exact .done (run.away _) fine wrote
+          | .past ρ', .next t, ⟨_, top, more, σ, eq, s'⟩ =>
+            subst eq
+            have long := here.long.symm.trans s'.here.long
+            simp only [KernelStack.resume, long, same_outer] at h
+            refine run.leads wrote ?_
+            have l1 : Left S.room slots [] [] Γ σ s.stack s.depth .int (.i 0) t :=
+              ⟨KernelStack.zero, top, s'.depth, s'.here⟩
+            refine l1.saves known free' fun u hu stack depth => ?_
+            have := ih.body h known mz u hu
+            rw [stack, depth] at this
+            exact this.maps fun _ _ f => f.under.from s'.kept
+    case turn =>
+      intro ρ body rest r w h S slots L Γ c e j z u known Γ' mz mu freeI scratch slot alone held s here
+      have again' := h
+      simp only [sayBody] at h
+      split at h
+      case h_2 => contradiction
+      rename_i q p tail
+      have ⟨slotI, freshI⟩ := Site.free_iff known freeI
+      have start := spins (M := M) (free := free) (way := S.way)
+        (e := .leave false (.i q :: .i p :: tail))
+        (ok := Fits S ⟨some 0, (L.deeper 2).out⟩ slots Γ' (.i q :: .i p :: tail) [] s.depth none)
+        (here.with []) rfl slotI slot freshI alone (Site.scratch_iff known scratch)
+      have go : ∀ {e' u1 u2}, Comes M free (spin S.way c e (e + 1) ++ (z.ops ++ again z.ty))
+            { s with stack := [] } u1 (Fits S ⟨some 0, (L.deeper 2).out⟩
+            slots Γ' (.i q :: .i p :: tail) [] s.depth none) (.ok e') →
+          turned (List.length (.i q :: .i p :: tail : Env)) (fun ρ => sayBody W.P n ρ (.turn body rest))
+            (fun ρ => sayBody W.P n ρ rest) e' = some (r, u2) →
+          Comes M free (.block [.loop (spin S.way c e (e + 1) ++ (z.ops ++ again z.ty))] :: u.ops)
+            s (u1 ++ u2) (Fits S L slots Γ' (.i q :: .i p :: tail) s.stack s.depth u.ty) r :=
+        fun one said => one.around here.long said
+          (fun σ t s' at' h => (ih.turn h known mz mu freeI scratch slot alone held t s'.here).resumed
+            s' at')
+          (fun σ t s' at' h => (ih.body h known mu t s'.here).resumed s' at')
+      split at h
+      · rename_i lt
+        rw [ite_eq_left lt] at start
+        have kept : Kept S.held Γ' (.i q :: .i p :: tail) (.i q :: .i (p + 1) :: tail) :=
+          .set (ρ := .i q :: .i p :: tail) (j := 1) (p := (c, .int)) rfl held
+        replace h := parted h
+        rcases h with ⟨c, l, rfl⟩ | ⟨last, u1, u2, l, h, rfl⟩
+        · refine Comes.breaks (ok := fun _ _ => True) (start.leads (w := []) fun t1 ⟨h1, _⟩ => ?_)
+          exact (ih.body l known mz t1 h1).halts _
+        refine go (e' := looped last) (start.leads (w := []) fun t1 ⟨h1, stack, depth⟩ => ?_)
+          ((looped_turned ..).trans h)
+        have := ih.body l known mz t1 h1
+        rw [stack, depth] at this
+        exact (this.turn (by rintro v rfl; contradiction)).maps fun _ _ f => f.under.from kept
+      · rename_i ge
+        rw [ite_eq_right ge] at start
+        refine go (e' := .leave false (.i q :: .i p :: tail)) (u1 := []) ?_ ?_
+        · exact (start fun u depth hu => ⟨rfl, [], _, rfl, .refl, hu, depth⟩).departs _
+        · have := same_outer [] (.i q :: .i p :: tail)
+          rw [List.nil_append] at this
+          simp only [turned, this]
+          exact h
 
 private theorem functions_get {W : World} {inline : Bool} : ∀ {f l fs},
     functions W inline f l = some fs → fs.length = l.length ∧
@@ -1492,24 +2283,24 @@ private theorem functions_get {W : World} {inline : Bool} : ∀ {f l fs},
       obtain ⟨rt, made, placed⟩ := get i fd found
       exact ⟨rt, by rw [← made]; congr 1; omega, placed⟩
 
-private theorem world_P (P : List TalkFun) (ranked : Bool) : (world P ranked).P = P := by
+private theorem world_P (P : List TalkFun) (ranked wide : Bool) : (world P ranked wide).P = P := by
   cases ranked <;> rfl
 
-private theorem world_low (P : List TalkFun) (ranked : Bool) : 7 ≤ (world P ranked).base := by
+private theorem world_low (P : List TalkFun) (ranked wide : Bool) : 7 ≤ (world P ranked wide).base := by
   have : ∀ b : Bool, 7 ≤ (if b then 9 else 7) := by decide
   cases ranked <;> exact this _
 
-private theorem world_loose (P : List TalkFun) (ranked : Bool)
-    (h : (world P ranked).ranks = none) : ranked = false := by
+private theorem world_loose (P : List TalkFun) (ranked wide : Bool)
+    (h : (world P ranked wide).ranks = none) : ranked = false := by
   cases ranked
   · rfl
   · cases h
 
-private theorem image_parts {P main inline ranked m} (h : image P main inline ranked = some m) :
-    ∃ fd fs, P[main]? = some fd ∧ functions (world P ranked) inline 0 P = some fs ∧
-      fd.params = [] ∧ fd.ret = .int ∧ (world P ranked).rank main < 256 ∧
-      m = ⟨(world P ranked).base, fs ++ [⟨[], 126, [], [.op (.c32 0), .op .globalSet,
-        .op (.call ((world P ranked).base + main))]⟩]⟩ := by
+private theorem image_parts {P main inline ranked m wide} (h : image P main inline ranked wide = some m) :
+    ∃ fd fs, P[main]? = some fd ∧ functions (world P ranked wide) inline 0 P = some fs ∧
+      fd.params = [] ∧ fd.ret = .int ∧ (world P ranked wide).rank main < 256 ∧
+      m = ⟨(world P ranked wide).base, fs ++ [⟨[], 126, [], [.op (.c32 0), .op .globalSet,
+        .op (.call ((world P ranked wide).base + main))]⟩]⟩ := by
   simp only [image, Option.bind_eq_some_iff] at h
   obtain ⟨fd, found, fs, made, h⟩ := h
   split at h
@@ -1518,10 +2309,10 @@ private theorem image_parts {P main inline ranked m} (h : image P main inline ra
     exact ⟨fd, fs, found, made, side.1, side.2.1, side.2.2, rfl⟩
   · contradiction
 
-theorem image_linked {P main inline ranked m} (h : image P main inline ranked = some m) :
-    Linked (world P ranked) m (ranked = false) := by
+theorem image_linked {P main inline ranked m wide} (h : image P main inline ranked wide = some m) :
+    Linked (world P ranked wide) m (ranked = false) := by
   obtain ⟨_, fs, _, made, _, _, _, rfl⟩ := image_parts h
-  refine ⟨rfl, world_low P ranked, world_loose P ranked, fun f fd found => ?_⟩
+  refine ⟨rfl, world_low P ranked wide, world_loose P ranked wide, fun f fd found => ?_⟩
   rw [world_P] at found
   obtain ⟨long, get⟩ := functions_get made
   obtain ⟨rt, compiled, placed⟩ := get f fd found
@@ -1537,21 +2328,21 @@ def presses (m : CoreBytes.Program) (o : Observation) : Prop :=
     ∃ k, ∀ n ≥ k, ∀ d, (perform m n ops ⟨[], [], d, []⟩).bind closing = some o
 
 /-- For every program that has an image, whatever `say` gives. -/
-theorem image_says {P main inline ranked m n r w} (built : image P main inline ranked = some m)
+theorem image_says {P main inline ranked m n r w wide} (built : image P main inline ranked wide = some m)
     (said : say P n [] (.call main []) = some (r, w)) :
     ∃ o, presses m o ∧
       ((answer r = some o.status ∧ ∀ e, stream e (heard o.events) = stream e w) ∨
         (ranked = false ∧ Limit o)) := by
   have linked := image_linked built
   obtain ⟨fd, fs, found, _, params, ret, rank, shape⟩ := image_parts built
-  let W := world P ranked
-  have made : expr W ⟨some [], none, 256⟩ [] [] 0 (.call main []) =
+  let W := world P ranked wide
+  have made : expr W { slots := some [], way := none, room := 256 } [] [] 0 (.call main []) =
       some ⟨fd.ret, [], [.op (.call (W.base + main))]⟩ := by
     simp only [expr, args, Option.bind_some, show W.P[main]? = some fd from
-      (world_P P ranked).symm ▸ found, params, rank, W, or_true, and_self, ↓reduceIte,
+      (world_P P ranked wide).symm ▸ found, params, rank, W, or_true, and_self, ↓reduceIte,
       List.nil_append]
   have told := (follow linked n).expr (W := W) (show say W.P n [] (.call main []) = _ from
-    (world_P P ranked).symm ▸ said) rfl made ⟨[], [], 0, []⟩ ⟨⟨rfl, .nil, by decide⟩, rfl, by decide⟩
+    (world_P P ranked wide).symm ▸ said) rfl made ⟨[], [], 0, []⟩ ⟨⟨rfl, .nil, by decide⟩, rfl, by decide⟩
   have opens : opening m = some [.op (.c32 0), .op .globalSet, .op (.call (W.base + main))] := by
     rw [shape]
     simp [opening, W]

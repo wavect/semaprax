@@ -13,6 +13,7 @@
   [Method Calls](docs/METHOD-CALLS-V1.md#functions-of-other-languages).
 - `text[1]` stays refused, because it is a character in some languages and a byte in
   others, and the help now writes both.
+- `0 <= r < 4` stays refused, and the help writes `0 <= r && r < 4`.
 
 ## Popped values and numbers from texts (#3036, 2026-12-25)
 

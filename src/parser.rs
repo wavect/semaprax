@@ -976,6 +976,7 @@ impl Parser {
             let height = std::mem::take(&mut self.levels.height);
             let right =
                 self.expression_with_record_literals(precedence + 1, allow_record_literals)?;
+            self.chained_comparison(&left, op, &right)?;
             left = if matches!(op, BinaryOp::And | BinaryOp::Or) && self.binary_op() == Some(op) {
                 self.lazy_run((left, height), op, right, allow_record_literals)?
             } else {

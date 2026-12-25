@@ -260,3 +260,25 @@ fn an_index_of_a_text_is_refused_with_both_meanings() {
         "é 195 a\n",
     );
 }
+
+#[test]
+fn a_chained_comparison_names_the_two_comparisons() {
+    refusals(&[
+        (
+            "    let r = 2;\n    if 0 <= r < 4 { println(\"in\"); }",
+            "SPX-P106",
+            "`0 <= r && r < 4`",
+        ),
+        (
+            "    let r = 2;\n    let on = 9 > r + 1 >= 3;",
+            "SPX-P106",
+            "bind the value in the middle",
+        ),
+    ]);
+    // An equality of a comparison has one meaning.
+    canonical(&program(
+        "    let r = 2;\n    let on = r < 4 == true;\n    if on { println(\"on\"); }",
+    ));
+    let (code, _) = refused("    let r = 2;\n    let on = (0 <= r) < 4;");
+    assert_eq!(code, "SPX-T208");
+}

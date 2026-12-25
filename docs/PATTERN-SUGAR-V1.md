@@ -25,6 +25,8 @@ admits. Canonical text prints the explicit form.
   name of the whole value. As a value, `Red` is the case where nothing in scope
   and no function has the name and one variant of the file has the case
   (`SPX-T202` otherwise). Cases with a payload keep `Shape::Circle { r: 1 }`.
+- `0 <= r < 4` is `SPX-P106`, and the help writes `0 <= r && r < 4`. It was
+  `SPX-T208`. `a < b == on` and `(a < b) == on` keep their one meaning.
 - `loop` is a loop only before `{`. It has no value; `break` leaves it.
   A variable named `loop` keeps its other uses, such as `loop[2]`.
 - A statement `if let` may omit `else` and its branch values; a branch value of

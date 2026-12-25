@@ -18,6 +18,8 @@
 //! violated only after its caller was run into the violation.
 #[path = "body/invariants.rs"]
 mod invariants;
+#[path = "body/order.rs"]
+mod order;
 #[path = "body/paths.rs"]
 mod paths;
 #[path = "body/sites.rs"]
@@ -985,26 +987,11 @@ fn table<'a>(functions: &[(&'a str, &'a ResolvedFunction)]) -> Callees<'a> {
 /// Callees before callers, each with whether it calls. A function that is
 /// recursive, or calls one that is, never gets a turn.
 fn callees_first<'a>(callees: &Callees<'a>) -> Vec<(&'a str, bool)> {
-    let mut waiting: Vec<_> = callees
-        .iter()
-        .map(|(id, callee)| (*id, calls_of(callee.function, callees)))
-        .collect();
-    let mut order = Vec::new();
-    let mut done = BTreeSet::new();
-    loop {
-        let before = order.len();
-        waiting.retain(|(id, calls)| {
-            let ready = calls.iter().all(|call| done.contains(call));
-            if ready {
-                order.push((*id, !calls.is_empty()));
-                done.insert(*id);
-            }
-            !ready
-        });
-        if order.len() == before {
-            return order;
-        }
-    }
+    order::schedule(
+        callees
+            .iter()
+            .map(|(id, callee)| (*id, calls_of(callee.function, callees))),
+    )
 }
 
 /// The refutations of [`decide`] alone, for plain `check` and `lint`: each was

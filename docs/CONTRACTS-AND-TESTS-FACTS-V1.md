@@ -231,6 +231,14 @@ effect: no recursion, generic call, loop, early exit, record or text. A function
 that calls itself, directly or through others, is left alone, and so are its
 callers.
 
+The order matters when checks share a work limit. Each pass considers
+functions in ascending identity order. A caller whose last callee finishes
+earlier in that pass runs in the same pass. A caller whose identity has
+already been passed waits for the next one. The scheduler records reverse
+call edges so it can reproduce that order without repeatedly checking
+blocked functions. The focused tests in `src/cli_driver/lint/body/order.rs`
+compare the order and call flags against the original scans.
+
 Each value gets an interval. `requires` narrows the parameters where it compares
 them, a branch narrows by its condition, and the values of two branches are
 joined. `+`, `-`, `*`, `/`, `%` and negation follow the checked arithmetic: an

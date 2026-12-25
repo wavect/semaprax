@@ -375,11 +375,37 @@ in range. An obligation is replayed when the sum of `multiplier * fact` minus
 `d * g` is a constant `k` with `k + d >= 1`. That is one addition: a replayer
 does not search.
 
-The rule reads pure functions over integers and `bool` with `let`, `if`,
-comparisons, `&&`, `||`, `!` and the arithmetic above. A called function, and
-a product or quotient of two variables, is any value of its type. A clause of
-anything else, including a loop, `match` or a record, gets no certificate,
-whatever `--contract-verdict` says of it. The run-time guard stays.
+The rule reads pure functions over integers, `char` and `bool` with `let`,
+assignment of a whole name, `if`, `match` on a scalar with literal,
+alternative, binding and wildcard patterns and guards, comparisons, `&&`,
+`||`, `!`, the checked integer conversions and the arithmetic above. A product
+or quotient of two variables is any value of its type.
+
+A call with scalar arguments by value and a scalar result is any value of its
+type that meets the callee's `requires` and `ensures`, which the callee checks
+before it returns. A certificate lists each clause used so under `assumes`,
+with its function, phase, index and digest. A replayer takes exactly those as
+premises and never as shown: the callee's own `ensures` needs its own
+certificate. A changed premise makes the certificate stale.
+
+When the rule does not read a body, it tries the clause over every result, so
+a clause that holds by itself still gets a certificate.
+
+A clause that `--contract-verdict` calls proved and that gets no certificate is
+printed on standard error by `--emit-certificate`, with the rule that proved it
+and why this rule has none, and listed under `left_out` in the file. The
+run-time guard stays. Without certificates today are:
+
+- `requires` rows;
+- clauses that need a loop head (`while`, range `for`), or `break`,
+  `continue` or `return`;
+- records, variants, fields and `match` over them;
+- vector, byte and string operations and their lengths;
+- equal values of equal calls or equal products, which are two values here;
+- remainder bounds, interval products and quotients, and the order facts of
+  subtraction and remainder;
+- a callee walked in place of its call: here it says only what its contract
+  says.
 
 `semaprax check <file|project> --replay-only [--json]` accepts stored
 certificates only: `semaprax.proof.json` for a Project, `<file>.proof.json`

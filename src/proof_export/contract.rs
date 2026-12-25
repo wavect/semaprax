@@ -5,17 +5,18 @@
 //! was made from, and for each obligation of the clause the facts to add up.
 //! Replaying walks the function again and does that addition; it never
 //! searches and does not use the prover behind `check --contract-verdict`.
+//! Callee clauses that it takes as true are listed under `assumes`.
 //! See `docs/CONTRACT-CERTIFICATE-V1.md`.
 
 mod produce;
 mod replay;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
-use crate::hir::ResolvedFunction;
+use crate::hir::{ResolvedExpr, ResolvedFunction};
 use crate::project::{CheckedModule, ProjectSource};
 
 pub const CONTRACT_CERTIFICATE_SCHEMA: &str = "semaprax.contract-certificate.v1";
@@ -63,6 +64,25 @@ pub struct CertificateClause {
     pub function: String,
     pub clause: usize,
     pub text: String,
+    /// The callee clauses that the certificate takes as true, as
+    /// `<function> <requires or ensures>[<index>]`.
+    pub assumes: Vec<String>,
+}
+
+/// A clause that a caller has seen proved, by the rule that proved it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ProvedClause {
+    pub function: String,
+    pub phase: &'static str,
+    pub clause: usize,
+    pub rule: &'static str,
+}
+
+/// A proved clause that has no certificate, and why the rule has none.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct LeftOutClause {
+    pub proved: ProvedClause,
+    pub reason: &'static str,
 }
 
 /// Which clauses a certificate file settles and which it says nothing about.
@@ -89,18 +109,51 @@ fn digest(parts: &[&str]) -> String {
 }
 
 /// The clause as written, so the digest does not depend on a compiler.
-fn clause(source: CertifiedSource<'_>, index: usize) -> (CertificateClause, String) {
-    let span = source.function.ensures[index].span;
+fn clause(source: CertifiedSource<'_>, clause: &ResolvedExpr) -> (String, String) {
+    let span = clause.span;
     let text = source.text.get(span.start..span.end).unwrap_or_default();
-    let function = source.function.id.as_str().to_owned();
-    let digest = digest(&["semaprax.contract-clause.v1", &function, text]);
-    let text = text.to_owned();
-    let clause = CertificateClause {
-        function,
-        clause: index,
-        text,
-    };
-    (clause, digest)
+    let function = source.function.id.as_str();
+    let digest = digest(&["semaprax.contract-clause.v1", function, text]);
+    (text.to_owned(), digest)
+}
+
+/// The functions that a certificate may name or assume from.
+struct Program<'a> {
+    sources: BTreeMap<&'a str, CertifiedSource<'a>>,
+    callees: replay::Callees<'a>,
+}
+
+impl<'a> Program<'a> {
+    fn new(functions: &[CertifiedSource<'a>]) -> Self {
+        let sources: BTreeMap<_, _> = functions
+            .iter()
+            .map(|&source| (source.function.id.as_str(), source))
+            .collect();
+        let callees = sources
+            .iter()
+            .map(|(&id, source)| (id, source.function))
+            .collect();
+        Self { sources, callees }
+    }
+
+    /// The `assumes` rows of `premises`, each with its clause digest.
+    fn assumes(&self, premises: &[replay::Premise]) -> Value {
+        premises
+            .iter()
+            .filter_map(|(function, phase, index)| {
+                let source = *self.sources.get(function.as_str())?;
+                let clauses = match *phase {
+                    "requires" => &source.function.requires,
+                    _ => &source.function.ensures,
+                };
+                let (_, digest) = clause(source, clauses.get(*index)?);
+                Some(json!({
+                    "function": function, "phase": phase,
+                    "clause": index, "clause_digest": digest,
+                }))
+            })
+            .collect()
+    }
 }
 
 /// Why `implementation` states a weaker contract than `interface`, under the
@@ -143,13 +196,30 @@ pub fn weaker_contract(
     requires.chain(ensures).collect()
 }
 
-/// The certificate file for every clause the rule can show.
-pub fn certify_contracts(functions: &[CertifiedSource<'_>]) -> String {
+/// The certificate file for every clause the rule can show, and those of
+/// `proved` that it leaves out. The file names the latter under `left_out`.
+pub fn certify_contracts(
+    functions: &[CertifiedSource<'_>],
+    proved: &[ProvedClause],
+) -> (String, Vec<LeftOutClause>) {
+    let program = Program::new(functions);
     let mut certificates = Vec::new();
+    let mut certified = BTreeSet::new();
+    let mut reasons = BTreeMap::new();
     for &source in functions {
-        for (index, obligations) in replay::obligations(source.function).into_iter().enumerate() {
-            let Some(obligations) = obligations else {
-                continue;
+        if source.function.ensures.is_empty() {
+            continue;
+        }
+        let function = source.function.id.as_str();
+        let rows = replay::obligations(source.function, &program.callees);
+        let assumes = program.assumes(&rows.assumed);
+        for (index, obligations) in rows.clauses.into_iter().enumerate() {
+            let obligations = match obligations {
+                Ok(obligations) => obligations,
+                Err(reason) => {
+                    reasons.insert((function, index), reason);
+                    continue;
+                }
             };
             let combinations: Option<Vec<Value>> = obligations
                 .iter()
@@ -159,26 +229,61 @@ pub fn certify_contracts(functions: &[CertifiedSource<'_>]) -> String {
                 })
                 .collect();
             let Some(combinations) = combinations else {
+                reasons.insert(
+                    (function, index),
+                    "no linear combination of the facts shows it",
+                );
                 continue;
             };
-            let (clause, clause_digest) = clause(source, index);
+            let (_, clause_digest) = clause(source, &source.function.ensures[index]);
+            certified.insert((function, index));
             certificates.push(json!({
-                "function": clause.function,
+                "function": function,
                 "clause": index,
                 "clause_digest": clause_digest,
                 "source_digest": digest(&[source.text]),
+                "assumes": assumes,
                 "obligations": combinations,
             }));
         }
     }
+    let left_out: Vec<LeftOutClause> = proved
+        .iter()
+        .filter_map(|proved| {
+            let key = (proved.function.as_str(), proved.clause);
+            let reason = match proved.phase {
+                "ensures" if certified.contains(&key) => return None,
+                "ensures" => reasons
+                    .get(&key)
+                    .copied()
+                    .unwrap_or("a generic function or one without a source"),
+                _ => "certificates are for ensures clauses only",
+            };
+            Some(LeftOutClause {
+                proved: proved.clone(),
+                reason,
+            })
+        })
+        .collect();
+    let rows: Vec<Value> = left_out
+        .iter()
+        .map(|left| {
+            json!({
+                "function": left.proved.function, "phase": left.proved.phase,
+                "clause": left.proved.clause, "rule": left.proved.rule,
+                "reason": left.reason,
+            })
+        })
+        .collect();
     let file = json!({
         "schema": CONTRACT_CERTIFICATE_SCHEMA,
         "rule": CONTRACT_CERTIFICATE_RULE,
         "scope": CONTRACT_CERTIFICATE_SCOPE,
         "premises": CONTRACT_CERTIFICATE_PREMISES,
         "certificates": certificates,
+        "left_out": rows,
     });
-    format!("{file}\n")
+    (format!("{file}\n"), left_out)
 }
 
 /// Whether `combinations` shows every obligation, in order.
@@ -242,15 +347,23 @@ pub fn replay_contract_certificates(
             ));
         }
     }
+    let program = Program::new(functions);
     let mut result = ReplayedCertificates::default();
     for &source in functions {
         let function = source.function.id.as_str();
         if source.function.ensures.is_empty() {
             continue;
         }
-        let mut obligations = replay::obligations(source.function);
-        for (index, obligations) in obligations.drain(..).enumerate() {
-            let (clause, clause_digest) = clause(source, index);
+        let rows = replay::obligations(source.function, &program.callees);
+        let assumes = program.assumes(&rows.assumed);
+        for (index, obligations) in rows.clauses.into_iter().enumerate() {
+            let (text, clause_digest) = clause(source, &source.function.ensures[index]);
+            let mut clause = CertificateClause {
+                function: function.to_owned(),
+                clause: index,
+                text,
+                assumes: Vec::new(),
+            };
             let Some(entry) = named.remove(&(function, index)) else {
                 result.without.push(clause);
                 continue;
@@ -258,12 +371,15 @@ pub fn replay_contract_certificates(
             let field = |name: &str| entry.get(name).and_then(Value::as_str);
             if field("clause_digest") != Some(&clause_digest)
                 || field("source_digest") != Some(&digest(&[source.text]))
+                || entry.get("assumes") != Some(&assumes)
             {
                 return Err(format!(
-                    "stale certificate: ensures {index} of {function} or its source changed"
+                    "stale certificate: ensures {index} of {function}, its source or a \
+                     clause it assumes changed"
                 ));
             }
             let holds = obligations
+                .ok()
                 .zip(entry.get("obligations"))
                 .and_then(|(obligations, combinations)| replays(&obligations, combinations));
             if holds != Some(true) {
@@ -271,6 +387,11 @@ pub fn replay_contract_certificates(
                     "certificate fails to replay: ensures {index} of {function}"
                 ));
             }
+            clause.assumes = rows
+                .assumed
+                .iter()
+                .map(|(function, phase, index)| format!("{function} {phase}[{index}]"))
+                .collect();
             result.replayed.push(clause);
         }
     }

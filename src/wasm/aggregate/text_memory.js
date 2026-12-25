@@ -4,7 +4,8 @@
 // limits, and a module makes no text before `open` publishes them. The same holds
 // for the maps of `map_memory.txt`, of which `takeMap` moves one to the host, and
 // for the vectors of `vec_memory.txt` and `leaf_memory.txt`, which the host reads,
-// ends and makes too.
+// ends and makes too. Of the writes that `output_memory.txt` gathers, `takeOutput`
+// gives those of one channel.
 function createTextMemory() {
   const BASE = 262144;
   const ENTRY_COUNT = 2048, VEC_COUNT = 4096, KEEPS_LEAVES = true;
@@ -17,6 +18,8 @@ function createTextMemory() {
   // The most and the host's number of maps, their text bytes and their entries,
   // then the module's.
   const MAP_LIMITS = BASE + 136, MAP_COUNTS = BASE + 160;
+  // The block and the used bytes of stdout and of stderr, then the bytes of the call.
+  const OUTPUT = BASE + 32;
   const VEC_KNOWN = BASE + 176, VEC_FREE = BASE + 180, VEC_USED = BASE + 184;
   // What `spx_vec_sort_by_v1` bound to vectors of records; a block names one by its
   // number here, from 1 on.
@@ -137,6 +140,20 @@ function createTextMemory() {
       store(BYTES, load(BYTES) - carrier.length);
       free(load(at + 8));
       return true;
+    },
+    // A view of what the module gathered for channel 0 or 1 and nobody took yet.
+    // It holds until the module runs again.
+    takeOutput(channel) {
+      const at = OUTPUT + channel * 8, length = memory === null ? 0 : load(at + 4);
+      if (length === 0) return new Uint8Array(0);
+      const from = load(at) + 16;
+      whole(from, length);
+      store(at + 4, 0);
+      return new Uint8Array(memory.buffer, from, length);
+    },
+    // Forgets what a call gathered. The blocks stay for the next one.
+    clearOutput() {
+      if (memory !== null) [4, 12, 16].forEach(word => store(OUTPUT + word, 0));
     },
     limitMaps(...most) {
       if (memory !== null) most.forEach((value, index) => store(MAP_LIMITS + index * 4, value));

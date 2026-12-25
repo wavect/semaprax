@@ -35,7 +35,8 @@ at BYTES 20
 ;; The next token without bit 30, and the first unused byte of the arena.
 at NEXT 24
 at BUMP 28
-;; First free block of each size; sizes 5 to 24 are used.
+;; First free block of each size; sizes 5 to 24 are used, and `output_memory.txt`
+;; has the words of the smaller ones.
 at FREE 32
 ;; The table of texts comes last. A module whose vectors hold texts has room for
 ;; every text the host admits, and any other for ENTRY_COUNT of them. It moves up

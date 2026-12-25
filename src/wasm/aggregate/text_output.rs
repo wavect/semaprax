@@ -113,7 +113,9 @@ pub(in crate::wasm) fn writes(program: &ResolvedProgram) -> bool {
     false
 }
 
-fn import_id() -> FunctionExecutionId {
+/// Where the emitter finds the function that stages a write: the import, or the
+/// function of `output_memory.txt` before it.
+pub(super) fn import_id() -> FunctionExecutionId {
     FunctionExecutionId::Monomorphic(DeclarationId::new(crate::host_io_ops::STDOUT_WRITE_ID))
 }
 

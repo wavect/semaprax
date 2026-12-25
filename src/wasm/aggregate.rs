@@ -2334,6 +2334,7 @@ fn emit_profile_with_scalar_exports(
     let text_memory = text_memory::TextMemory::select(
         program,
         host_output || !package_memory,
+        web_output,
         &mut types,
         &mut type_indexes,
     );

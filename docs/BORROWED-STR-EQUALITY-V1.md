@@ -6,9 +6,17 @@ Status: source implementation checkpoint for OPT #767; current-head executable
 qualification is pending. This is an exact-byte comparison of two already
 admitted `borrow str` operands. `==` returns true precisely when their byte
 lengths and every UTF-8 byte agree; `!=` is its Boolean complement. Empty
-views, embedded NUL and Unicode retain their bytes. Unicode normalization,
-character folding and borrowed Str ordering are not added. Mixed Str/String
-operands retain SPX-T207; Str ordering retains SPX-T208.
+views, embedded NUL and Unicode retain their bytes. Unicode normalization
+and character folding are not added. A mixed Str/String pair whose String nothing
+lends (see [String Plus v1](STRING-PLUS-V1.md#views-in-the-text-functions)) retains
+SPX-T207, or SPX-T208 for an ordering.
+
+`<`, `<=`, `>` and `>=` order two views by unsigned bytes, a proper prefix first, as
+for two `string` values (#3053). The interpreter and native code compare the two
+backings in place. A Wasm module uses the comparison of owned texts, which reads the
+carrier of a view as well, so it has the String imports of `string_compare`. An export
+that takes borrowed text has no such import: a module with one refuses the ordering
+with `SPX-W119`, and one of scalar exports without a record or variant with `SPX-W115`.
 
 Operands execute once, left to right. Existing lazy Boolean evaluation,
 owner-root/projection/generation validation and last-use loans remain required.

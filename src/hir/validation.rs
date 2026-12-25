@@ -3276,7 +3276,8 @@ impl<'a> HirValidator<'a> {
                         }
                         BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge => {
                             // Ordered comparison compares scalar values: i64,
-                            // IEEE-754 numerics, and Unicode scalar chars.
+                            // IEEE-754 numerics, and Unicode scalar chars; two
+                            // texts or two views compare by their bytes.
                             if !matches!(
                                 &left.ty,
                                 ResolvedType::I64
@@ -3287,6 +3288,7 @@ impl<'a> HirValidator<'a> {
                                     | ResolvedType::F32
                                     | ResolvedType::F64
                                     | ResolvedType::String
+                                    | ResolvedType::Str
                             ) {
                                 return Err(hir_error(
                                     "comparison operand has inconsistent resolved types",
@@ -6589,7 +6591,10 @@ impl<'a> HirValidator<'a> {
                         ResolvedType::I64
                     }
                     BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge => {
-                        if !matches!(left.ty, ResolvedType::I64 | ResolvedType::String) {
+                        if !matches!(
+                            left.ty,
+                            ResolvedType::I64 | ResolvedType::String | ResolvedType::Str
+                        ) {
                             return Err(hir_error(
                                 "comparison operand has inconsistent resolved types",
                             ));
@@ -8259,7 +8264,14 @@ impl<'a> HirValidator<'a> {
                     "field `{field}` does not belong to record `{declaration}`"
                 ))
             })?;
-        substitute_type(&template.ty, declaration, arguments)
+        let projected = substitute_type(&template.ty, declaration, arguments)?;
+        // The record owns such a field as one leaf that no engine reads in place.
+        if crate::cleanup::sealed_outcome_lifecycle(&projected).is_some() {
+            return Err(hir_error(format!(
+                "field `{field}` projects an owning outcome out of its record"
+            )));
+        }
+        Ok(projected)
     }
 
     #[cfg(test)]

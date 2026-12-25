@@ -335,7 +335,15 @@ pub(super) fn type_refusal(
         &mut BTreeSet::new(),
     ) {
         Some(help) => diagnostic.with_help(help),
-        None => diagnostic,
+        None => match &declaration.kind {
+            TypeDeclarationKind::Record { fields } => {
+                match crate::source_verify::sealed_import_help(fields) {
+                    Some(help) => diagnostic.with_help(help),
+                    None => diagnostic,
+                }
+            }
+            _ => diagnostic,
+        },
     };
     Err(vec![diagnostic])
 }

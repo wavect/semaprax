@@ -33,6 +33,7 @@ pub(in crate::source_verify) fn admitted(root: &Type, types: &TypeTable<'_>) -> 
                 leaves += 1;
             }
             Frame::Enter(Type::String | Type::Bytes, _) => leaves += 1,
+            Frame::Enter(ty, _) if super::sealed_outcome::sealed(&ty) => leaves += 1,
             Frame::Enter(ty, _) if crate::vec_ops::ast_element_is_admitted(&ty) => {}
             Frame::Enter(ty, _) if crate::source_verify::variant_guards::copy_field(types, &ty) => {
             }

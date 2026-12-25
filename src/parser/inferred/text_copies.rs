@@ -3,6 +3,7 @@
 //! ```text
 //! let w: string = words[0];          let w: string = string_from_str(vec_str_at(words, 0usize));
 //! let w: string = rows[i].item;      let w: string = string_from_str(vec_field<Sale>(rows, i, "item"));
+//! key == user.name                   key == string_as_str(user.name)
 //! Sale { item: fields[0] }           Sale { item: string_from_str(vec_str_at(fields, 0usize)) }
 //! take(name)                         take(string_from_str(name))
 //! string_format("{}", row.item)      string_format("{}", string_from_str(row.item))
@@ -27,6 +28,9 @@ use super::{call, fresh, take, Pass};
 
 /// The function that copies a text.
 const COPY: &str = "string_from_str";
+
+/// The function that lends a text.
+const LEND: &str = "string_as_str";
 
 /// The fields declared as `string`, with their variant case, by type name.
 pub(super) type TextFields = BTreeMap<String, Vec<(Option<String>, String)>>;
@@ -129,6 +133,21 @@ impl Pass<'_> {
             self.owners(value);
         } else {
             self.copy_through_a_name(value);
+        }
+    }
+
+    /// `value`, a text beside a `str` in a comparison, as a view of itself.
+    pub(super) fn lend_compared(&mut self, value: &mut Expr) {
+        if !self.scope.body || !self.builtin(LEND) {
+            return;
+        }
+        if let ExprKind::String(text) = &mut value.kind {
+            value.kind = ExprKind::BorrowedUtf8Literal(std::mem::take(text));
+            return;
+        }
+        let named = matches!(value.kind, ExprKind::Var(_));
+        if named && self.certain(value) == Some(Type::String) || self.owned_field(value) {
+            *value = call(LEND, take(value));
         }
     }
 

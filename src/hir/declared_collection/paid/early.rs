@@ -56,6 +56,11 @@ fn shape<'a>(
                 marked |= strings_mark;
                 leaves += 1;
             }
+            Frame::Enter(ty, _)
+                if !strings_mark && crate::cleanup::sealed_outcome_lifecycle(ty).is_some() =>
+            {
+                leaves += 1;
+            }
             Frame::Enter(ty, _) if crate::vec_ops::resolved_element_is_admitted(ty) => {}
             // Only the record profile holds such fields; `strings_mark` is the nested one.
             Frame::Enter(ty, _)

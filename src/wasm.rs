@@ -1205,6 +1205,12 @@ fn emit_for_runtime(
     {
         return aggregate::list_ops::emit_closed_list(program, has_public_profile);
     }
+    if !text_exports.is_empty() && aggregate::string_runtime::program_orders_views(program) {
+        return Err(Diagnostic::io(
+            "SPX-W119",
+            "borrowed-text exports compare two `str` views with `==` and `!=` only",
+        ));
+    }
     if !scalar_exports.is_empty() && !text_exports.is_empty() {
         return Err(Diagnostic::io(
             "SPX-W119",
@@ -2149,6 +2155,7 @@ fn uses_aggregate_operations(program: &ResolvedProgram) -> bool {
         || program_uses_box(program)
         || aggregate::conversions::program_uses_float_conversion(program)
         || aggregate::text_toolkit::program_uses_toolkit(program)
+        || aggregate::string_runtime::program_orders_views(program)
 }
 
 /// Whether Strings of `program` take the scalar lowering, whose unversioned

@@ -2,16 +2,19 @@
 //! the ownership transfers at each call boundary.
 
 use crate::ast::program_source::FunctionRef;
-use crate::ast::{Expr, Function, ImportResult, ParamMode, Span, Type};
+use crate::ast::{Expr, ExprKind, Function, ImportResult, ParamMode, Span, Type};
 use crate::diagnostic::{Diagnostic, RelatedLocation};
 use crate::source_verify::arguments::{
     check_argument_ownership, release_borrowed_bytes_call_loans,
 };
 use crate::source_verify::binding::{Availability, CheckedValue, SourceLoanId};
-use crate::source_verify::declared_type::{ordinary_option_argument, ordinary_result_arguments};
+use crate::source_verify::declared_type::{
+    ordinary_option_argument, ordinary_result_arguments, sealed_outcome,
+};
 use crate::source_verify::diagnostics::{error, reject_native_unit_value};
 use crate::source_verify::hints;
 use crate::source_verify::loans::mark_value_sources_moved;
+use crate::source_verify::place::source_place;
 use crate::source_verify::private_names::type_name;
 use crate::source_verify::scope::{VerifierCallTarget, VerifierFrame, VerifierFunctionSignature};
 use crate::source_verify::type_table::{effective_record_fields, resolve_class_method};
@@ -938,6 +941,18 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
             .types
             .record_field_type(&base_value.ty, declared)
             .unwrap_or_else(|| declared.ty.clone());
+        if let Some(refusal) = sealed_outcome::read_refusal(
+            self.program,
+            self.types,
+            None,
+            (base, &base_value.ty),
+            (field, &projected),
+            expression.span,
+        ) {
+            self.diagnostics.push(refusal);
+            self.values.push(None);
+            return Ok(());
+        }
         let mode = if self.types.needs_drop(&projected) {
             base_value.mode
         } else {
@@ -1012,6 +1027,39 @@ impl IterativeVerifier<'_, '_, '_> {
             ));
         }
         Some(inferred)
+    }
+
+    /// [`Self::publish_source_place`] for `row.field`: an owning `Option` or
+    /// `Result` in a field leaves the record by `match own` only.
+    pub(super) fn publish_projected_place(
+        &mut self,
+        expression: &Expr,
+        place: crate::source_verify::place::SourcePlace,
+        scope: usize,
+    ) {
+        let owned = sealed_outcome::sealed(&place.ty).then(|| place.ty.clone());
+        self.publish_source_place(place, scope);
+        let (Some(owned), Some(Some(_)), ExprKind::Project { base, field, .. }) =
+            (owned, self.values.last(), &expression.kind)
+        else {
+            return;
+        };
+        let bindings = &self.scopes[scope].bindings;
+        let Some(record) = source_place(base, bindings, self.types) else {
+            return;
+        };
+        if let Some(refusal) = sealed_outcome::read_refusal(
+            self.program,
+            self.types,
+            Some(bindings),
+            (&**base, &record.ty),
+            (field.as_str(), &owned),
+            expression.span,
+        ) {
+            self.diagnostics.push(refusal);
+            self.values.pop();
+            self.values.push(None);
+        }
     }
 
     // Availability and partial-move diagnostics have already run on the exact

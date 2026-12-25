@@ -1064,6 +1064,7 @@ mod tests {
                 variant_storage: BTreeSet::new(),
                 semantic_function: None,
                 replaced_vectors: BTreeSet::new(),
+                outcomes: BTreeMap::new(),
             },
             source_storage,
             destination_storage,

@@ -3,7 +3,8 @@
 use std::path::Path;
 
 use super::{
-    validate, OwnershipMode, ResolvedExpr, ResolvedExprKind, ResolvedMatchPattern, ResolvedProgram,
+    validate, DeclarationId, OwnershipMode, ResolvedExpr, ResolvedExprKind, ResolvedMatchPattern,
+    ResolvedProgram, ResolvedType, ResolvedTypeDeclarationKind,
 };
 use crate::{hir, parse};
 
@@ -20,17 +21,46 @@ variant Names {
         text: string,
         @id("names.name.next")
         next: Names,
+        @id("names.name.count")
+        count: i64,
     },
+}
+@id("row")
+record Row {
+    @id("row.count")
+    count: i64,
+}
+@id("point")
+class Point {
+    @id("point.x")
+    x: i64,
+}
+@id("mark")
+variant Mark {
+    @id("mark.held")
+    Held {
+        @id("mark.held.count")
+        count: i64,
+    },
+    @id("mark.bare")
+    Bare,
+}
+@id("counted")
+fn counted(count: i64) -> Row { Row { count: count } }
+@id("kept")
+fn kept(text: string) -> Names {
+    let view = string_as_str(text);
+    Names::Name { text: string_from_str(view), next: Names::End, count: 1 }
 }
 @id("made")
 fn made(text: string, view: borrow str) -> Names {
-    Names::Name { text: string_from_str(view), next: Names::End }
+    Names::Name { text: string_from_str(view), next: Names::End, count: 1 }
 }
 @id("shared")
 fn shared(names: Names) -> Names {
     match names {
         Names::End => Names::End,
-        Names::Name { text, next } => Names::Name { text: text, next: next },
+        Names::Name { text, next, count } => Names::Name { text: text, next: next, count: count },
     }
 }
 @id("app.main")
@@ -93,6 +123,19 @@ fn a_text_field_holds_one_text_call_or_a_shared_text() {
         let view = operand(operand(text)).clone();
         *text = view;
     });
+    // A local, whose bytes the function owns.
+    refused(|program| {
+        let text = field(body(program, "kept"), 0);
+        let view = operand(operand(text)).clone();
+        *text = view;
+    });
+    // A literal.
+    refused(|program| {
+        let text = field(body(program, "made"), 0);
+        let mut literal = operand(operand(text)).clone();
+        literal.kind = ResolvedExprKind::BorrowedUtf8Literal(super::StaticUtf8::from_text("ann"));
+        *text = literal;
+    });
     // A view as the operand of the call.
     refused(|program| {
         let text = field(body(program, "made"), 0);
@@ -106,6 +149,50 @@ fn a_text_field_holds_one_text_call_or_a_shared_text() {
         let text = std::mem::replace(field(made, 0), node);
         *field(made, 1) = text;
     });
+}
+
+#[test]
+fn no_other_field_holds_a_text_call() {
+    refused(|program| {
+        let made = body(program, "made");
+        let text = field(made, 0).clone();
+        *field(made, 2) = text;
+    });
+    refused(|program| {
+        let text = field(body(program, "made"), 0).clone();
+        let ResolvedExprKind::ConstructRecord { fields, .. } = &mut body(program, "counted").kind
+        else {
+            panic!("a record");
+        };
+        fields[0].value = text;
+    });
+}
+
+/// The type of the first field of `id`, in the declaration and in its index.
+#[test]
+fn a_view_is_a_field_of_a_node_only() {
+    for id in ["row", "point", "mark"] {
+        refused(|program| {
+            let owner = DeclarationId::new(id);
+            let declaration = program.types.iter_mut().find(|item| item.id == owner);
+            let index = &mut program.declarations;
+            match &mut declaration.unwrap().kind {
+                ResolvedTypeDeclarationKind::Record { fields }
+                | ResolvedTypeDeclarationKind::Class { fields, .. } => {
+                    fields[0].ty = ResolvedType::Str;
+                    index.record_fields.get_mut(&owner).unwrap()[0].ty = ResolvedType::Str;
+                }
+                ResolvedTypeDeclarationKind::Variant { cases } => {
+                    cases[0].fields[0].ty = ResolvedType::Str;
+                    let indexed = index.variant_cases.get_mut(&owner).unwrap();
+                    indexed[0].fields[0].ty = ResolvedType::Str;
+                    let case = DeclarationId::new("mark.held");
+                    index.case_fields.get_mut(&case).unwrap()[0].ty = ResolvedType::Str;
+                }
+                ResolvedTypeDeclarationKind::Resource { .. } => unreachable!(),
+            }
+        });
+    }
 }
 
 #[test]

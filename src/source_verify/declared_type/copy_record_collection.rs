@@ -69,6 +69,12 @@ pub(in crate::source_verify) fn outcome_payload_help(
     if crate::source_verify::hints::recursive::record_spells_itself(types, payload.0) {
         return Some(crate::source_verify::hints::recursive::RECORD.to_owned());
     }
+    if let Some(help) = arguments
+        .iter()
+        .find_map(|argument| super::sealed_outcome::payload_help(types, name, argument))
+    {
+        return Some(help);
+    }
     Some(match payload {
         (payload, "record") => format!(
             "`{name}` carries Copy scalars, not the record `{payload}`; declare a variant with a case per outcome, `variant Made {{ Built {{ value: {payload} }}, Refused {{ code: i64 }} }}`, and return `Made::Built {{ value: … }}`"

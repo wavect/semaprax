@@ -193,7 +193,7 @@ impl Parser {
             let name = self
                 .list_element(argument)
                 .and_then(|element| lists::text(&element));
-            if let Some(name) = name.filter(|name| !self.introduces(name)) {
+            if let Some(name) = name {
                 let list = std::mem::replace(argument, At(span).int(0));
                 *argument = At(span).at(ExprKind::Call {
                     name: name.to_owned(),

@@ -26,4 +26,32 @@ impl<'a, O: COutput> CEmitter<'a, O> {
             ty: ResolvedType::Bool,
         })
     }
+
+    /// `left < right` by unsigned bytes, a text before every longer one that
+    /// begins with it.
+    pub(super) fn emit_str_ordering(
+        &mut self,
+        op: BinaryOp,
+        left: CValue,
+        right: &ResolvedExpr,
+        result_type: &ResolvedType,
+    ) -> Result<CValue, Diagnostic> {
+        let right = self.emit_expr(right)?;
+        self.require_type(&left.ty, &ResolvedType::Str, "Str ordering left")?;
+        self.require_type(&right.ty, &ResolvedType::Str, "Str ordering right")?;
+        self.require_type(result_type, &ResolvedType::Bool, "Str ordering result")?;
+        let result = self.temporary(&ResolvedType::Bool)?;
+        let (a, b, op) = (left.code, right.code, op.text());
+        self.line(&format!("spx_str_require_valid({a});"));
+        self.line(&format!("spx_str_require_valid({b});"));
+        self.line(&format!(
+            "{{ const uint64_t spx_shared_v1 = {a}.len < {b}.len ? {a}.len : {b}.len; \
+             const int spx_order_v1 = spx_shared_v1 == UINT64_C(0) ? 0 : memcmp({a}.data, {b}.data, (size_t)spx_shared_v1); \
+             {result} = spx_order_v1 != 0 ? spx_order_v1 {op} 0 : {a}.len {op} {b}.len; }}"
+        ));
+        Ok(CValue {
+            code: result,
+            ty: ResolvedType::Bool,
+        })
+    }
 }

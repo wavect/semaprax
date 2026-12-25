@@ -18,11 +18,45 @@
   identities in one line for each file. One error in a ten-line file came with
   44 such lines. `--json` keeps every warning.
 
+## Order of texts and `?` in a template (#3053, 2026-12-25)
+
+- `<`, `<=`, `>` and `>=` compare a `string` and a `str` in any mix, in place and by
+  bytes: a name of a pattern, an item of a loop, a parameter, a literal. Two `str`
+  were refused with `SPX-T208`.
+- `==`, `!=` and the four take the `string` field of a record beside a `str`:
+  `person.name < name`. Before, `SPX-T207`.
+- `f"{half(n)?}"` and `println("{parse(t)? + 1}")` leave the function like `?` behind
+  the template. Before, the braces were text.
+- `left: Self` and `record Node { kids: Vec<Node> }` say which variant to write, and
+  a vector of a variant is no longer told to reserve room.
+
+## `Option<string>` in a record (#2990, 2026-12-25)
+
+- `record Row { id: i64, note: Option<string> }` runs on every engine. A field
+  may be an `Option` or `Result` that owns a `string` or `Bytes`, beside texts,
+  bytes, lists, maps and other records. Before, it was refused with `SPX-T223`
+  or `SPX-T268`.
+- `match own row { Row { id, note } => … }` takes the value out and
+  `row with { note: … }` replaces it. `row.note` in place, a borrow of the field
+  and an arm that gives `note` itself are refused with the form to write.
+- A `Vec`, an `Option` or a case of a variant does not store such a record; the
+  help names the fields `note: string, has_note: bool`.
+
 ## `f"…"` (#3002, 2026-12-25)
 
 - `f"p{n}"` is another spelling of `string_format("p{n}")` wherever a text is
   made: a binding, a list, an argument, `names.push(f"…")`. Before, it was
   refused as a missing `;`. A text without the `f` stays what it is.
+
+## A parameter mode that is not written (#3052, 2026-12-25)
+
+- A parameter of an owning type, such as `Vec<i64>`, `Map<string, i64>`, a
+  record with a text or `Result<string, i64>`, may omit `own` and `borrow`: it
+  is `own` where the body gives the value or a part of it away, otherwise
+  `borrow`. `str` and `Slice<u8>` without a mode are `borrow`. Before,
+  `SPX-O001`, `SPX-T263` or `SPX-O115`.
+- `fmt`, `doc` and `graph` show the chosen mode. A written mode keeps its
+  meaning. `SPX-O101` after a call says where the callee takes the value.
 
 ## `?` on a scalar in a function that returns a text (#3030, 2026-12-25)
 

@@ -39,6 +39,9 @@ pub(crate) fn admitted(root: &ResolvedType, index: &DeclarationIndex) -> bool {
                 leaves += 1;
             }
             Frame::Enter(ResolvedType::String | ResolvedType::Bytes, _) => leaves += 1,
+            Frame::Enter(ty, _) if crate::cleanup::sealed_outcome_lifecycle(&ty).is_some() => {
+                leaves += 1;
+            }
             Frame::Enter(ty, _) if crate::vec_ops::resolved_element_is_admitted(&ty) => {}
             Frame::Enter(ty, _) if super::generic_result::copy_field(index, &ty) => {}
             Frame::Enter(

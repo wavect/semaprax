@@ -28,7 +28,10 @@ pub(in crate::source_verify) fn runtime_admitted(root: &Type, types: &TypeTable<
 }
 
 /// The first `string`-bearing field of a monomorphic authored record.
-fn string_field<'a>(ty: &Type, types: &TypeTable<'a>) -> Option<(&'a str, &'a str)> {
+fn string_field<'a>(
+    ty: &Type,
+    types: &TypeTable<'a>,
+) -> Option<(&'a str, &'a crate::ast::FieldDeclaration)> {
     let Type::Named { name, arguments } = ty else {
         return None;
     };
@@ -44,8 +47,12 @@ fn string_field<'a>(ty: &Type, types: &TypeTable<'a>) -> Option<(&'a str, &'a st
     };
     fields
         .iter()
-        .find(|field| types.contains_string(&field.ty) || crate::map_ops::ast_collection(&field.ty))
-        .map(|field| (declaration.name.as_str(), field.name.as_str()))
+        .find(|field| {
+            types.contains_string(&field.ty)
+                || crate::map_ops::ast_collection(&field.ty)
+                || super::sealed_outcome::sealed(&field.ty)
+        })
+        .map(|field| (declaration.name.as_str(), field))
 }
 
 /// Push `SPX-T309` when `ty` is a string-bearing record used as `role`.
@@ -102,18 +109,24 @@ pub(in crate::source_verify) fn reject(
         );
         return true;
     }
+    let owned = if super::sealed_outcome::sealed(&field.ty) {
+        field.ty.to_string()
+    } else {
+        "string".to_owned()
+    };
+    let field = &field.name;
     diagnostics.push(
         error(
             program,
             "SPX-T309",
             format!(
-                "record `{record}` carries `string` field `{field}`; a string-bearing record \
+                "record `{record}` carries `{owned}` field `{field}`; a string-bearing record \
                  cannot be {role} in executable code"
             ),
             span,
         )
         .with_help(format!(
-            "pass the `string` as its own parameter instead (`{field}: string`) and keep \
+            "pass the `{owned}` as its own parameter instead (`{field}: {owned}`) and keep \
              Copy fields in the record, or carry it in a variant case taken as `own`"
         )),
     );
@@ -123,6 +136,19 @@ pub(in crate::source_verify) fn reject(
 /// Additive runtime record admission, independent of the frozen Bytes ABI.
 pub(in crate::source_verify) fn admitted(root: &Type, types: &TypeTable<'_>) -> bool {
     matches!(layout(root, types), Some(None))
+}
+
+/// Whether values of the declared record exist at run time, or would without the
+/// `requires` that [`reject`] names where such a value is used.
+pub(in crate::source_verify) fn has_layout(
+    declaration: &TypeDeclaration,
+    types: &TypeTable<'_>,
+) -> bool {
+    let root = Type::Named {
+        name: declaration.name.clone(),
+        arguments: Vec::new(),
+    };
+    layout(&root, types).is_some() || super::collection_record::admitted(&root, types)
 }
 
 /// `None` when `root` has no executable string-record layout, whatever it
@@ -152,6 +178,10 @@ fn layout<'t>(root: &Type, types: &TypeTable<'t>) -> Option<Option<&'t TypeDecla
                 leaves += 1;
             }
             Frame::Enter(Type::Bytes, _) => {
+                leaves += 1;
+            }
+            Frame::Enter(ty, _) if super::sealed_outcome::sealed(&ty) => {
+                text = true;
                 leaves += 1;
             }
             Frame::Enter(ty, _) if crate::source_verify::variant_guards::copy_field(types, &ty) => {

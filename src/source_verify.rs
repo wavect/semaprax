@@ -49,6 +49,7 @@ pub(crate) use declared_type::owned_leaf_collection::{
     resolved_source_admitted as owned_leaf_resolved_source_admitted,
     source_admitted as owned_leaf_source_admitted,
 };
+pub(crate) use declared_type::sealed_outcome::import_help as sealed_import_help;
 mod diagnostics;
 mod expression_statement;
 mod field_unique;

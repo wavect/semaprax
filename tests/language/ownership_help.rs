@@ -63,9 +63,8 @@ fn a_view_into_a_changed_vector_names_the_copy() {
 }
 
 #[test]
-fn a_vector_parameter_without_a_mode_is_refused_once() {
+fn a_vector_parameter_without_a_mode_is_borrowed_when_only_read() {
     let source = "module own.t;\n@id(\"own.max\")\nfn max(xs: Vec<i64>) -> i64\n{\n    let mut m = xs[0];\n    for x in xs { if x > m { m = x; } }\n    m\n}\n@id(\"app.main\")\nfn main() -> i64\n{\n    let items: Vec<i64> = [3, 9, 4];\n    max(items)\n}\n";
     let found = errors(source);
-    assert!(found.iter().any(|row| row.code == "SPX-O001"), "{found:?}");
-    assert!(found.iter().all(|row| row.code != "SPX-O118"), "{found:?}");
+    assert!(found.is_empty(), "{found:?}");
 }

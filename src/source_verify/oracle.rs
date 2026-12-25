@@ -343,7 +343,7 @@ pub(super) fn check_expr(
                 .filter(|ty| {
                     matches!(
                         ty,
-                        Type::I64 | Type::I32 | Type::Char | Type::U8 | Type::Usize | Type::F32 | Type::F64 | Type::String
+                        Type::I64 | Type::I32 | Type::Char | Type::U8 | Type::Usize | Type::F32 | Type::F64 | Type::String | Type::Str
                     )
                 });
             let left_narrow = left_ty

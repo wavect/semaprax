@@ -88,7 +88,7 @@ builder's classifier.
 | --- | --- |
 | Records outside [Prelude Shorthand](PRELUDE-SHORTHAND-V1.md#a-record-in-an-option-or-a-result), nested `Option`/`Result` or `Bytes` beside `string` as an argument | `SPX-T223`, `SPX-T268` |
 | Generic functions over `Result<T, string>` | `SPX-T224` |
-| Fields of records, classes and variants | `SPX-T223`, `SPX-T234`, `SPX-T215` |
+| Fields of classes, variants and generic records; other records store them ([Owned String Records v1](OWNED-STRING-RECORDS-V1.md#owning-outcomes-in-a-field)) | `SPX-T234`, `SPX-T215`, `SPX-T223` |
 | `Vec`, `Box` and map elements | the collection's own code |
 | `?` inside loop bodies, and an own match in a loop body of a value made before the loop | `SPX-T252` |
 | Replacing a `let mut` value | `SPX-U105` |

@@ -38,6 +38,8 @@ mod native_probe;
 mod node_probe;
 #[path = "language/outcome_field_assignment.rs"]
 mod outcome_field_assignment;
+#[path = "language/parameter_modes.rs"]
+mod parameter_modes;
 #[path = "language/pattern_sugar.rs"]
 mod pattern_sugar;
 #[path = "support/plain_graph.rs"]
@@ -187,6 +189,8 @@ mod owned_prelude_loops;
 mod owned_prelude_strings;
 #[path = "language/owned_record_outcomes.rs"]
 mod owned_record_outcomes;
+#[path = "language/owning_record_outcomes.rs"]
+mod owning_record_outcomes;
 #[path = "language/owned_record_updates.rs"]
 mod owned_record_updates;
 #[path = "language/owned_result_variants.rs"]

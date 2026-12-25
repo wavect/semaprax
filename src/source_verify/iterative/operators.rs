@@ -225,6 +225,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                         | Type::F32
                         | Type::F64
                         | Type::String
+                        | Type::Str
                 )
             });
         let left_narrow = left_value
@@ -397,6 +398,9 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                             .flatten()
                             .map(|value| &value.ty),
                     )
+                    .or_else(|| {
+                        hints::mixed_text_help(&left_value.as_ref()?.ty, &right_value.as_ref()?.ty)
+                    })
                 }),
             ));
         }

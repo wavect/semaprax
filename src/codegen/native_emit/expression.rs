@@ -2254,6 +2254,13 @@ impl<'a, O: COutput> CEmitter<'a, O> {
         if matches!(op, BinaryOp::Eq | BinaryOp::Ne) && left.ty == ResolvedType::Str {
             return self.emit_str_equality(op, left, right, result_type);
         }
+        if matches!(
+            op,
+            BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge
+        ) && left.ty == ResolvedType::Str
+        {
+            return self.emit_str_ordering(op, left, right, result_type);
+        }
         if matches!(op, BinaryOp::Eq | BinaryOp::Ne)
             && self.program.is_payload_free_variant(&left.ty)
         {

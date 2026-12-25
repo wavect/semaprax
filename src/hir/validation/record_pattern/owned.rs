@@ -193,6 +193,14 @@ impl HirValidator<'_> {
                             let ownership = if field_facts.needs_drop {
                                 match mode {
                                     ResolvedMatchMode::Own => OwnershipMode::Own,
+                                    ResolvedMatchMode::Borrow
+                                        if crate::cleanup::sealed_outcome_lifecycle(&field_ty)
+                                            .is_some() =>
+                                    {
+                                        return Err(hir_error(
+                                            "resolved record pattern borrows an owning outcome field",
+                                        ));
+                                    }
                                     ResolvedMatchMode::Borrow => OwnershipMode::Borrow,
                                     ResolvedMatchMode::Value => OwnershipMode::Value,
                                 }

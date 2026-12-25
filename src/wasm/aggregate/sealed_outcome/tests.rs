@@ -1,4 +1,4 @@
-//! Lowering of seals, opens and releases for programs that `check` refuses.
+//! Lowering of seals, opens and releases for changed programs.
 //! A field with a text needs the record profile that opens with the gate.
 use super::*;
 use crate::cleanup_plan::sealed_outcome_fixture::{function, function_mut, moves, option, result};

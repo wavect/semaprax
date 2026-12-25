@@ -1,3 +1,11 @@
+## A failed run says how much it did not print (#3036, 2026-12-25)
+
+- After a failure report, stderr has one line such as `not published: 2 lines
+  (13 bytes) of output; a failed run publishes no output`, when the run had
+  printed something. It holds for `semaprax run`, `run --native`, built
+  executables and `semaprax test`.
+- What is published, the exit statuses and `--json` reports are unchanged.
+
 ## Validation without short-lived lists (#3036, 2026-12-25)
 
 - Validation asks a plain type such as `i64` about its parts without a list, and

@@ -522,7 +522,8 @@ This is the rule for `semaprax run <file>` on the interpreter and with
   index, key or slice out of range, a push over capacity, a refused
   conversion, a failed host operation, or recursion past the frame limit. It
   writes nothing to stdout, names the failure on stderr and ends with status 1
-  on both engines.
+  on both engines. Stderr also says
+  [how much output was not published](PRINTLN-V1.md).
 - A printed value has no range: `main` returning 300 prints `300` and the
   status is 0, because the value is not the status there.
 - The value of a command-line program must be in `0..=255`. Any other value

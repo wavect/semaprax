@@ -471,6 +471,8 @@ pub struct TestRun {
     pub more_calls: bool,
     /// The failing expression or contract, from the interpreter.
     pub detail: Option<FailureDetail>,
+    /// What a test that failed before its end had printed, as one line.
+    pub unpublished: Option<String>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -811,6 +813,7 @@ fn evaluate(
         calls: Vec::new(),
         more_calls: false,
         detail: settled.evaluation.failure,
+        unpublished: settled.unpublished,
     };
     Ok((run, trace))
 }
@@ -894,6 +897,7 @@ pub fn compiled_run(report: &[u8], ending: &str) -> TestRun {
         calls: Vec::new(),
         more_calls: false,
         detail: None,
+        unpublished: None,
     })
 }
 
@@ -952,14 +956,22 @@ fn parse_report(report: &[u8]) -> Option<TestRun> {
     if !ended {
         return None;
     }
+    let outcome = outcome?;
+    let mut unpublished = None;
+    if !matches!(outcome, TestOutcome::Returned(_)) {
+        unpublished = crate::source_command::unpublished_output(&stdout, &stderr);
+        stdout.clear();
+        stderr.clear();
+    }
     Some(TestRun {
-        outcome: outcome?,
+        outcome,
         stdout,
         stderr,
         files,
         calls: Vec::new(),
         more_calls: false,
         detail: None,
+        unpublished,
     })
 }
 

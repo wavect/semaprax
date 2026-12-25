@@ -382,9 +382,16 @@ fn every_other_use_of_an_owning_outcome_in_a_record_says_what_to_write() {
             "`note: string, has_note: bool`",
         ),
         (
-            "fn f(row: own Row) -> Option<Row> { Option<Row>::Some { value: row } }",
+            "fn f(row: own Row) -> i64 { let kept = Option<Row>::Some { value: row }; 0 }",
             "SPX-T223",
             "Option<Row>",
+            "`note: string, has_note: bool`",
+        ),
+        // A result type is refused at its function.
+        (
+            "fn f(row: own Row) -> Option<Row> { Option<Row>::Some { value: row } }",
+            "SPX-T223",
+            "fn f(row: own Row) -> Option<Row>",
             "`note: string, has_note: bool`",
         ),
         (

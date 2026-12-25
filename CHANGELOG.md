@@ -9,6 +9,19 @@
 - A vector of vectors, of `Bytes` or of records with a vector in such a row is
   still refused, with the form to write. Not built and not tested.
 
+## Writes behind a guard, and payloads that print (2026-12-25)
+
+- Behind `if … { return …; }` a function writes `m["b"] = x`, `grid[0][1] = x`,
+  `rows[0].qty = x` and `let last = list.pop();` as it does elsewhere. Before,
+  `SPX-P106`, `SPX-T203` or `SPX-T281`.
+- `Some(c) => println("{}", c)` prints the `char` or `f64` of an `Option` or a
+  `Result` whose type the source shows, also of `letters[i]` in a
+  `Vec<Option<char>>`. Before, `SPX-T205`.
+- `let cells = cells();` knows the list although `fn cells()` has a local `cells`.
+  Before, `SPX-T284` in a loop over it.
+- `fixed.push(2)` on a list without `let mut` is refused once, as `SPX-U101`,
+  and no longer as `SPX-T281` too. Not built and not tested.
+
 ## An empty map where its type stands (2026-12-25)
 
 - `Store { items: [], index: {} }`, `size({})`, `return {};` and `{ {} }` as the
@@ -17,6 +30,7 @@
 - `size({"a": 1})` and `size({})` lend the map to a `borrow` parameter.
 - `org.teams[i].members[j].rank -= 1;` and `= x;` run. Before, `SPX-P106`. Not
   built and not tested.
+
 ## Lists of cases at their ends, in tuples and in arms (#3055, 2026-12-25)
 
 - `stack.pop()` where a value stands, `let t = stack.pop();`,

@@ -254,7 +254,8 @@ fn main() -> i64 { 0 }
         native_hir.message,
         "resource `Buffer` cannot be in a native build"
     );
-    assert_eq!(native_hir.span.map(|span| span.line), Some(3));
+    // A declaration starts at its keyword, behind its `@id`.
+    assert_eq!(native_hir.span.map(|span| span.line), Some(4));
     let wasm_hir = wasm::emit_resolved_module(&program).unwrap_err();
     assert_eq!(wasm_hir.code, "SPX-W111");
     assert_eq!(

@@ -123,6 +123,23 @@ pub(super) fn noted(name: &str) -> String {
     format!("as {name}")
 }
 
+/// The payload of `list[i]` in a `Vec<Option<T>>`.
+fn row_payload(value: &Expr) -> Option<Type> {
+    match &value.kind {
+        // A block that named the index before the call.
+        ExprKind::Block { tail, .. } => row_payload(tail),
+        ExprKind::Call {
+            name,
+            type_arguments,
+            ..
+        } if name == crate::vec_ops::GET_NAME => match type_arguments.as_slice() {
+            [Type::Named { name, arguments }] if name == "Option" => arguments.first().cloned(),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 impl Parser {
     /// Any `as Type` after `value`. It binds tighter than every binary operator
     /// and looser than a unary one.
@@ -251,12 +268,12 @@ impl Parser {
     }
 
     /// The scalar type of a value that a pattern or the arms of a `match` or an
-    /// `if` show. Only `as` asks: it was refused for such a value, and every
-    /// other reading keeps the text it had.
+    /// `if` show. Only `as`, `println` and `string_format` ask: they were
+    /// refused for such a value, and every other reading keeps the text it had.
     pub(super) fn noted_scalar(&self, value: &Expr) -> Option<Type> {
         let known = |value: &Expr| self.scalar_type(value).or_else(|| self.noted_scalar(value));
         match &value.kind {
-            ExprKind::Var(name) => (self.strings.declared(&noted(name), self.cursor))
+            ExprKind::Var(name) => (self.strings.noted(name, self.cursor))
                 .filter(|ty| is_scalar(ty))
                 .cloned(),
             ExprKind::Unary {
@@ -283,12 +300,38 @@ impl Parser {
     /// `Option` or a `Result` that this body owns. Only `println` asks.
     pub(super) fn noted_text(&self, value: &Expr) -> bool {
         matches!(&value.kind, ExprKind::Var(name)
-            if self.strings.declared(&noted(name), self.cursor) == Some(&Type::String))
+            if self.strings.noted(name, self.cursor) == Some(&Type::String))
+    }
+
+    /// What hides the type noted for an outer `name` from a new one whose type
+    /// the source does not show: no reader of notes takes a `str`.
+    pub(super) fn hidden_note(&self, name: &str) -> Option<Type> {
+        let noted = self.strings.noted(name, self.cursor);
+        noted.map(|_| Type::Str)
     }
 
     /// The scalar or the `string` that a case of `Option` or `Result` in
     /// `pattern` binds, and the name it is noted under.
     pub(super) fn noted_payload(
+        &mut self,
+        pattern: &MatchPattern,
+        scrutinee: &Expr,
+    ) -> Option<(String, Type)> {
+        let known = self.known_payload(pattern, scrutinee);
+        if known.is_some() {
+            return known;
+        }
+        let MatchPattern::Variant { fields, .. } = pattern else {
+            return None;
+        };
+        let [field] = fields.as_slice() else {
+            return None;
+        };
+        let hidden = self.hidden_note(&field.binding)?;
+        Some((noted(&field.binding), hidden))
+    }
+
+    fn known_payload(
         &mut self,
         pattern: &MatchPattern,
         scrutinee: &Expr,
@@ -309,7 +352,10 @@ impl Parser {
             return Some((field.binding.clone(), record));
         }
         let ty = match (type_name.as_str(), case_name.as_str()) {
-            ("Option", "Some") => match self.optional_scalar(scrutinee) {
+            ("Option", "Some") => match self
+                .optional_scalar(scrutinee)
+                .or_else(|| row_payload(scrutinee))
+            {
                 Some(ty) => ty,
                 None => match self.prelude_result(scrutinee)? {
                     Type::Named { mut arguments, .. } if arguments.len() == 1 => {

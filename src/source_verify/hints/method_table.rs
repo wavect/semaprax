@@ -48,6 +48,8 @@ mod literal_push {
     struct Uses {
         /// The element type of the literal of its `let`.
         literal: Option<Type>,
+        /// That `let` is not `let mut`.
+        fixed: bool,
         /// Bound or assigned in a way that may give it room.
         other: bool,
         /// The first push onto it, and the function that pushes.
@@ -251,11 +253,17 @@ mod literal_push {
 
     fn record(uses: &mut BTreeMap<String, Uses>, statement: &Statement, pushes: &Pushes) {
         match statement {
-            Statement::Let { name, value, .. } => {
+            Statement::Let {
+                name,
+                mutable,
+                value,
+                ..
+            } => {
                 let entry = uses.entry(name.clone()).or_default();
                 match &value.kind {
                     ExprKind::VecConstructor { element, .. } if entry.literal.is_none() => {
                         entry.literal = Some(element.clone());
+                        entry.fixed = !mutable;
                     }
                     _ => entry.other = true,
                 }
@@ -271,6 +279,8 @@ mod literal_push {
                 let itself =
                     |value: &Expr| matches!(&value.kind, ExprKind::Var(own) if own == name);
                 match &value.kind {
+                    // Refused as an assignment (`SPX-U101`): the push never runs.
+                    _ if entry.fixed => entry.other = true,
                     ExprKind::Call { name: callee, .. }
                         if field.is_none() && pushed(value, pushes).any(itself) =>
                     {

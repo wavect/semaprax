@@ -356,3 +356,36 @@ fn a_push_onto_a_literal_is_refused_through_names_and_calls() {
         assert!(errors(&source).is_empty(), "{:?}\n{source}", errors(&source));
     }
 }
+
+/// A value read from the list or the map that takes it is read first.
+#[test]
+fn a_push_reads_the_list_that_it_changes() {
+    prints(
+        "record Row { n: i64, s: string }
+record Shop { items: Vec<i64>, n: i64 }
+fn grown(v: Vec<i64>) -> i64 { v.push(v[0] + v.len() as i64); v[v.len() - 1] }
+fn show(shop: own Shop) -> i64 { shop.items.push(shop.items[1] - shop.n); shop.items[2] }
+fn main() {
+    let mut fib = [1, 1];
+    for i in 2..8 { fib.push(fib[i - 1] + fib[i - 2]); }
+    fib.push(fib[0]);
+    fib.push(fib[7] * 2);
+    println(fib);
+    let mut names = [\"a\", \"b\"];
+    names.push(names[0]);
+    names.push(names[1] + names[2]);
+    println(names.join(\" \"));
+    let mut rows = [Row { n: 1, s: \"x\" }];
+    rows.push(rows[0]);
+    rows.push(Row { n: rows[1].n + 1, s: rows[0].s + \"y\" });
+    println(\"{} {}\", rows[2].n, rows[2].s);
+    let mut m = {\"a\": 1};
+    m.insert(\"b\", m[\"a\"] + 1);
+    println(m[\"b\"]);
+    println(\"{} {}\", grown([4, 5]), show(Shop { items: [7, 8], n: 2 }));
+}
+",
+        0,
+        "[1, 1, 2, 3, 5, 8, 13, 21, 1, 42]\na b a ba\n2 xy\n2\n6 6\n",
+    );
+}

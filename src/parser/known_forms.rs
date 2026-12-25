@@ -50,7 +50,7 @@ pub(super) fn declarations(mut tokens: Vec<Token>) -> Vec<Token> {
 }
 
 /// Whether the file declares a function or a method `name`.
-fn declares(tokens: &[Token], name: &str) -> bool {
+pub(super) fn declares(tokens: &[Token], name: &str) -> bool {
     (1..tokens.len()).any(|at| word(tokens, at) == Some(name) && word(tokens, at - 1) == Some("fn"))
 }
 

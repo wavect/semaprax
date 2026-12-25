@@ -125,6 +125,7 @@ A field also stands where a name of a vector could:
 | `rows[i] = row;` where the row owns data | `rows = vec_replace<R>(rows, i, row);` |
 | `grid[i].len()`, `grid[i].is_empty()` | `vec_row_len<Vec<i64>>(grid, i)`, and that compared with `0usize`; no copy |
 | `grid[i].push(x);`, `.pop();`, `.clear();`, `.sort();` | a copy of the row, its change, and `vec_replace<Vec<i64>>(grid, i, row)` |
+| `fib.push(fib[i - 1] + fib[i - 2]);`, `m.insert(k, m[j] + 1);` | `let fib_value = fib[i - 1] + fib[i - 2];`, then `fib.push(fib_value);`: the value is read before the push takes the list |
 | `[[], [2, 3]]` where `Vec<Vec<i64>>` is declared, `total([])`, `rows.push([])` | `vec_of<i64>()` for each `[]`, with the element type of the row, of the parameter of a function of this file, or of the rows |
 | `day.hours.len()`, `day.hours.is_empty()` | `vec_len<i64>(day.hours)`, the same `== 0usize` |
 | `day.names.join(", ")` | `string_join(day.names, ", ")` |

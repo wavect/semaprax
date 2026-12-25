@@ -54,6 +54,7 @@ impl Parser {
         let (tokens, moved) = super::let_exit::normalize(tokens);
         let (tokens, parted) = super::map_rows::normalize(tokens, &path)?;
         let (tokens, renewed) = super::field_changes::normalize(tokens, &path)?;
+        let (tokens, read) = super::own_reads::normalize(tokens);
         let mut generic_closes = super::lookahead::generic_closes(&tokens);
         reject_token_nesting(&tokens, &mut generic_closes, &path)?;
         let own_short_names = super::prelude_constructor::own_names(&tokens);
@@ -83,7 +84,7 @@ impl Parser {
             type_names: Vec::new(),
             lists: super::list_syntax::Lists::with_open(open),
             tuples,
-            reordered: lowered || shortened || moved || parted || renewed,
+            reordered: lowered || shortened || moved || parted || renewed || read,
         })
     }
 

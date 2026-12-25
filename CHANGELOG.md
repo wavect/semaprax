@@ -1,3 +1,13 @@
+## `fib.push(fib[i - 1] + fib[i - 2]);`, and what a random search found (2026-12-25)
+
+- `v.push(…);` and `m.insert(k, …);` take a value that reads the same list or map.
+  `fmt` shows the name that the value gets in front of the statement.
+- `f(1, v[1..].sum())` and `f(1, v.filter(|x| x > 4).max())` read the list where it
+  stands; `fmt` no longer stops with a panic on a method of a block.
+- `let v = match o { Some(v) => { println("{} {}", v, 1); v }, None => { return 0; }, };`
+  is accepted: only a text with the name of the binding stops it.
+- Not built and not tested.
+
 ## A field changed in a branch of a value (2026-12-25)
 
 - `f(if c { shop.n += 1; 1 } else { 2 }, shop.n)` as the last use of `shop` read

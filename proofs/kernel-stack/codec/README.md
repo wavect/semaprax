@@ -39,7 +39,21 @@ receipt. Lean checks that the functions read from the graph render to the source
 derives the result of the entry for a checked call rank (`compiled`). So the
 report says that this file computes what this source means, with the assumptions
 of the [other checks](#how-the-proof-reaches-bytes) about the host arithmetic and
-the engine. Compare the source in the receipt with your own.
+the engine. Compare the source in the receipt with your own: `--source mine.spx`
+refuses unless both are the same canonical text.
+
+The report answers two questions apart from each other. **What do these exact bytes
+compute?** That is `claim`: the text whose meaning is proved, the scope (the entry
+takes no arguments), that the run ends, the failure codes that the theorem covers,
+and what is assumed. **Is that the program I wrote?** That is `source.compared`:
+`matches` with `--source`, else `not compared`. Inside the profile no link between
+the source text and the bytes is left to the compiler.
+
+`--replay LEANCHECKER` (experimental: #3066) compiles the proof and lets the `leanchecker` of the same Lean
+release check every declaration again, without the elaborator. `lean.replayed` says
+so, and `lean.axioms` lists the axioms used; any other than `propext`,
+`Classical.choice` and `Quot.sound` is refused. A receipt holds data only. It cannot
+bring Lean code: names must match a fixed pattern before they reach the proof file.
 
 | Exit | Meaning |
 | ---: | --- |

@@ -95,8 +95,11 @@ pub(crate) fn admitted(index: &DeclarationIndex, ty: &ResolvedType) -> bool {
 /// so its width is [`variant_width`] and at most [`MAX_FIELDS`]. A word of a
 /// case that the value is not holds zero. `Option<S>` of a Copy scalar `S`
 /// has the row of its two cases, the case and the value, two words
-/// ([`option_row`]). `Result`, another variant with type parameters and a
-/// variant with a node, a text or another aggregate have no such row.
+/// ([`option_row`]). A payload that names the variant itself is a node of
+/// `recursive_variants`: its word is the address of the node, which lives until
+/// the call of the host returns and so longer than any vector. `Result`,
+/// another variant with type parameters, and a variant with a text, a node of
+/// another variant or another aggregate have no such row.
 ///
 /// [`admitted`] answers for a record, which is also a value that other rules
 /// ask about; [`element`] answers for what a vector stores.
@@ -127,7 +130,7 @@ pub(crate) fn variant_cases<'a>(
     let mut payloads = cases.iter().flat_map(|case| &case.fields);
     if cases.is_empty()
         || variant_width(cases) > MAX_FIELDS
-        || payloads.any(|field| !crate::vec_ops::resolved_element_is_admitted(&field.ty))
+        || payloads.any(|field| !payload_word(ty, &field.ty))
     {
         return None;
     }
@@ -235,11 +238,25 @@ pub(crate) fn variant_with_work(
     }
     for field in cases.iter().flat_map(|case| &case.fields) {
         super::renewal_probes::units(work, 1)?;
-        if !crate::vec_ops::resolved_element_is_admitted(&field.ty) {
+        if !payload_word(ty, &field.ty) {
             return Ok(false);
         }
     }
     Ok(true)
+}
+
+/// Whether a payload of the variant `element` is one word of its row: a Copy
+/// scalar, or a node of `element` itself ([`node_word`]).
+fn payload_word(element: &ResolvedType, payload: &ResolvedType) -> bool {
+    crate::vec_ops::resolved_element_is_admitted(payload) || node_word(element, payload)
+}
+
+/// Whether a payload of the variant `element` refers to a node of that
+/// variant, so that its word in a row is the address of the node. A variant
+/// that names itself in a case is a recursive variant by that case alone.
+pub(crate) fn node_word(element: &ResolvedType, payload: &ResolvedType) -> bool {
+    payload == element
+        && matches!(payload, ResolvedType::Nominal { arguments, .. } if arguments.is_empty())
 }
 
 /// The words of one row of a variant: the case, then every payload.

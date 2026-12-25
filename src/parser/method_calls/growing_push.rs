@@ -227,7 +227,10 @@ impl Parser {
                         Some(TokenKind::Comma | TokenKind::RBrace)
                     );
                     match word(index + 1) {
-                        Some(ty) if ends && casts::scalar_word(ty).is_some() => scalars += 1,
+                        // A scalar, or a node of the variant itself.
+                        Some(ty) if ends && (casts::scalar_word(ty).is_some() || ty == name) => {
+                            scalars += 1
+                        }
                         _ => return None,
                     }
                 }

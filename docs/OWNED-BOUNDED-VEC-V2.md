@@ -81,7 +81,15 @@ a `Bytes`, a record, a node of a recursive variant or a type argument, and
 `Result`, are not stored; the help of `SPX-T281` names the record to store
 instead. `Option<S>` of a Copy scalar `S` is the one instance of a variant with
 a type parameter that is stored: its row is the case and the value, two words,
-and `[None; n]` fills a declared `Vec<Option<S>>`. The interpreter keeps the value; native C11 writes and reads
+and `[None; n]` fills a declared `Vec<Option<S>>`.
+
+A payload that names the variant itself is a node of
+[Recursive Variants v1](RECURSIVE-VARIANTS-V1.md) and one word of the row, the
+address of the node: `variant Tree { Leaf { value: i64 }, Node { left: Tree,
+right: Tree } }` has a row of four words. A node lives until the call of the
+host returns, so a row never outlives what it refers to, and storing or reading
+a row makes no node. A recursive variant with a text, or with a node of another
+variant, is not stored. The interpreter keeps the value; native C11 writes and reads
 the row by case; the web package moves the tag and the bytes of every payload.
 
 ## Evidence and remaining scope

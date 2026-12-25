@@ -1049,7 +1049,9 @@ over all cases: `let shapes = [Shape::Circle { r: 1.0 }, Shape::Rect { w: 2.0,
 h: 3.5 }];`, `shapes.push(x);`, `shapes[i] = x;`, `match shapes[i] { … }`,
 `for s in shapes { … }`. It is not sorted or made unique. `Option` of a Copy
 scalar is stored too: `let mut memo: Vec<Option<i64>> = [None; 50];`,
-`memo[i] = Some(v);`, `match memo[i] { Some(v) => …, None => … }`.
+`memo[i] = Some(v);`, `match memo[i] { Some(v) => …, None => … }`. So is a
+recursive variant of scalars and nodes of itself: `let mut trees: Vec<Tree> =
+[];` for `variant Tree { Leaf { value: i64 }, Node { left: Tree, right: Tree } }`.
 
 `for borrow row at index in rows { body }` is that scoped row view, `at index`
 optional (qualification pending): `help language detail:record-traversal` and

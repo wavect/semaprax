@@ -107,3 +107,31 @@ fn a_list_of_options_grows_and_keeps_every_scalar_on_every_engine() {
         "3001 1750.5\nno flag\nflag true\nno flag\nletter x\nno letter\n",
     );
 }
+
+/// A vector of a recursive variant: a row holds the address of each node of
+/// the variant itself. The trees are pushed past the first room, read, put in
+/// a new node and written back.
+#[test]
+fn a_list_of_trees_is_grown_read_and_written_on_every_engine() {
+    default_prints(
+        "variant Tree { Leaf { value: i64 }, Node { left: Tree, right: Tree } }\n\n\
+         fn sum(t: Tree) -> i64 {\n    match t {\n        Tree::Leaf { value } => value,\n        Tree::Node { left, right } => sum(left) + sum(right),\n    }\n}\n\n\
+         fn main() -> i64 {\n    let pair = Tree::Node { left: Tree::Leaf { value: 1 }, right: Tree::Leaf { value: 2 } };\n    let mut trees: Vec<Tree> = [];\n    trees.push(pair);\n    trees.push(Tree::Leaf { value: 5 });\n    trees.push(Tree::Node { left: pair, right: Tree::Leaf { value: 4 } });\n    for i in 0..3000 {\n        trees.push(Tree::Leaf { value: i });\n    }\n    let first = trees[0];\n    let third = trees[2];\n    trees[1] = Tree::Node { left: first, right: third };\n    let mut total = 0;\n    for i in 0usize..trees.len() {\n        let tree = trees[i];\n        total += sum(tree);\n    }\n    println(\"{} {}\", trees.len(), total);\n    0\n}\n",
+        0,
+        "3003 4498520\n",
+    );
+}
+
+/// A vector of chains, each a list of its own: a function takes the vector
+/// and a chain grows by a node that refers to the one in the row.
+#[test]
+fn a_list_of_chains_is_a_parameter_on_every_engine() {
+    default_prints(
+        "variant Chain { End, Link { head: i64, rest: Chain } }\n\n\
+         fn length(chain: Chain) -> i64 {\n    match chain {\n        Chain::End => 0,\n        Chain::Link { head, rest } => head - head + 1 + length(rest),\n    }\n}\n\n\
+         fn longest(buckets: Vec<Chain>) -> i64 {\n    let mut best = 0;\n    for i in 0usize..buckets.len() {\n        let chain = buckets[i];\n        let found = length(chain);\n        if found > best {\n            best = found;\n        }\n    }\n    best\n}\n\n\
+         fn main() -> i64 {\n    let mut buckets: Vec<Chain> = [];\n    for _ in 0..4 {\n        buckets.push(Chain::End);\n    }\n    for key in 0..10 {\n        let at = if key % 3 == 0 { 0usize } else { 2usize };\n        let rest = buckets[at];\n        buckets[at] = Chain::Link { head: key, rest: rest };\n    }\n    println(\"{} {}\", buckets.len(), longest(buckets));\n    0\n}\n",
+        0,
+        "4 6\n",
+    );
+}

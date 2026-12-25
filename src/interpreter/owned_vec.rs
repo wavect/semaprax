@@ -75,6 +75,12 @@ pub(super) fn scalar_value_matches_type(value: &Value, ty: &ResolvedType) -> boo
     )
 }
 
+/// A payload of the variant `element` that is a node of that variant itself.
+fn node_matches_type(value: &Value, element: &ResolvedType, payload: &ResolvedType) -> bool {
+    crate::hir::copy_record_collection::node_word(element, payload)
+        && matches!(value, Value::Variant(node) if node.ty == *payload)
+}
+
 /// A nested vector's row is a complete Copy-scalar `Vec` value of exactly the
 /// declared row type.
 fn row_matches_type(value: &Value, ty: &ResolvedType) -> bool {
@@ -122,6 +128,7 @@ pub(super) fn element_value_matches_type(
                                 && case.fields.iter().all(|field| {
                                     variant.fields.get(&field.id).is_some_and(|value| {
                                         scalar_value_matches_type(value, &field.ty)
+                                            || node_matches_type(value, ty, &field.ty)
                                     })
                                 })
                         })

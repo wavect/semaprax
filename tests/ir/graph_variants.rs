@@ -128,11 +128,15 @@ fn graph_v9_version_confusion_is_rejected_by_the_exact_v10_contract() {
 /// program checks again and prints itself, and both have one graph.
 #[test]
 fn a_list_of_cases_round_trips_through_the_canonical_text_and_the_graph() {
-    for source in [
-        "variant Step { Add { n: i64 }, Scale { by: i64, then: i64 }, Stop }\n\n\
-         fn main() -> i64 {\n    let mut steps = [Step::Add { n: 4 }, Step::Scale { by: 3, then: 1 }];\n    steps.push(Step::Stop);\n    steps[0] = Step::Add { n: 5 };\n    let mut value = 1;\n    for i in 0usize..steps.len() {\n        value = match steps[i] {\n            Step::Add { n } => value + n,\n            Step::Scale { by, then } => value * by + then,\n            Step::Stop => value,\n        };\n    }\n    value\n}\n",
-        "module t;\n@id(\"t.step\")\nvariant Step {\n    @id(\"t.step.add\") Add { @id(\"t.step.add.n\") n: i64 },\n    @id(\"t.step.stop\") Stop,\n}\n\
-         @id(\"t.main\")\nfn main() -> i64 {\n    let mut steps = vec_with_capacity<Step>(2usize);\n    steps = vec_push<Step>(steps, Step::Add { n: 41 });\n    steps = vec_push<Step>(steps, Step::Stop {});\n    match vec_get<Step>(steps, 0usize) {\n        Step::Add { n } => n + 1,\n        Step::Stop {} => 0,\n    }\n}\n",
+    for (name, source) in [
+        ("Step", "variant Step { Add { n: i64 }, Scale { by: i64, then: i64 }, Stop }\n\n\
+         fn main() -> i64 {\n    let mut steps = [Step::Add { n: 4 }, Step::Scale { by: 3, then: 1 }];\n    steps.push(Step::Stop);\n    steps[0] = Step::Add { n: 5 };\n    let mut value = 1;\n    for i in 0usize..steps.len() {\n        value = match steps[i] {\n            Step::Add { n } => value + n,\n            Step::Scale { by, then } => value * by + then,\n            Step::Stop => value,\n        };\n    }\n    value\n}\n"),
+        // A recursive variant: a row holds the address of a node.
+        ("Tree", "variant Tree { Leaf { value: i64 }, Node { left: Tree, right: Tree } }\n\n\
+         fn sum(t: Tree) -> i64 {\n    match t {\n        Tree::Leaf { value } => value,\n        Tree::Node { left, right } => sum(left) + sum(right),\n    }\n}\n\n\
+         fn main() -> i64 {\n    let mut trees: Vec<Tree> = [];\n    trees.push(Tree::Leaf { value: 5 });\n    let first = trees[0];\n    trees[0] = Tree::Node { left: first, right: Tree::Leaf { value: 4 } };\n    let tree = trees[0];\n    sum(tree)\n}\n"),
+        ("Step", "module t;\n@id(\"t.step\")\nvariant Step {\n    @id(\"t.step.add\") Add { @id(\"t.step.add.n\") n: i64 },\n    @id(\"t.step.stop\") Stop,\n}\n\
+         @id(\"t.main\")\nfn main() -> i64 {\n    let mut steps = vec_with_capacity<Step>(2usize);\n    steps = vec_push<Step>(steps, Step::Add { n: 41 });\n    steps = vec_push<Step>(steps, Step::Stop {});\n    match vec_get<Step>(steps, 0usize) {\n        Step::Add { n } => n + 1,\n        Step::Stop {} => 0,\n    }\n}\n"),
     ] {
         let path = "variant-list.spx";
         let checked = semaprax::check(source, path).unwrap();
@@ -150,7 +154,9 @@ fn a_list_of_cases_round_trips_through_the_canonical_text_and_the_graph() {
         assert_eq!(semaprax::formatted(&printed, path).unwrap(), printed);
         let read = semaprax::check(&printed, path).unwrap();
         assert_eq!(json, graph::to_json(&read).unwrap());
-        assert!(json.contains("\"kind\":\"variant\",\"name\":\"Step\""));
+        assert!(json.contains(&format!(
+            "\"kind\":\"variant\",\"name\":\"{name}\""
+        )));
     }
 }
 

@@ -54,6 +54,11 @@ fn main() -> i64 {
 - A record may hold a recursive variant. A cycle that goes through a record is
   refused (`SPX-T215`, `SPX-T217`).
 
+A `Vec` stores a recursive variant whose payloads are Copy scalars and nodes
+of the variant itself, at most 7 values over all cases (#3055,
+[Owned Bounded Vec v2](OWNED-BOUNDED-VEC-V2.md#a-vector-of-a-variant)): a row
+holds the address of each node, and a node lives longer than any vector.
+
 A value of a recursive variant is Copy. It is a parameter, a result, a local, a
 `let mut` that a loop assigns, a scrutinee of `match` and a field of a Copy
 record, as any other Copy variant. A loop body builds nodes and reads them from
@@ -170,7 +175,7 @@ Web module.
 | Use | Code | Instead |
 | --- | --- | --- |
 | A field with `Bytes`, a vector, a map or a record that owns data in a recursive variant | `SPX-T215`, `SPX-T268` | the fields of the record in the case; the index of a row in a vector |
-| `Vec<Tree>`, also as the field for many children | `SPX-T223` | `variant TreeList { End, Item { first: Tree, rest: TreeList } }` |
+| `Vec<Tree>` as the field for many children, and a `Vec` of a recursive variant with a text or with a node of another variant | `SPX-T223`, `SPX-T281` | `variant TreeList { End, Item { first: Tree, rest: TreeList } }` |
 | `==` and `!=` | `SPX-T207` | a function that matches both |
 | A key or value of a map or set | `SPX-T274` | a scalar |
 | `Option<Tree>`, `Result<Tree, …>` | `SPX-T223` | the case without fields, or a variant of your own |

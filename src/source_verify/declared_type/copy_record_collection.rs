@@ -153,8 +153,9 @@ pub(crate) fn declaration_admitted(declaration: &crate::ast::TypeDeclaration) ->
 }
 
 /// The source twin of `hir::copy_record_collection::variant_cases`: a variant
-/// without type parameters whose every payload is a Copy scalar and whose row,
-/// the case and every payload, has at most `MAX_FIELDS` words (#3055).
+/// without type parameters whose every payload is a Copy scalar or a node of
+/// the variant itself and whose row, the case and every payload, has at most
+/// `MAX_FIELDS` words (#3055).
 pub(crate) fn variant_declaration_admitted(declaration: &crate::ast::TypeDeclaration) -> bool {
     crate::hir::copy_record_collection::VARIANT_ROWS
         && declaration.type_parameters.is_empty()
@@ -163,7 +164,9 @@ pub(crate) fn variant_declaration_admitted(declaration: &crate::ast::TypeDeclara
             && 1 + cases.iter().map(|case| case.fields.len()).sum::<usize>()
                 <= crate::hir::copy_record_collection::MAX_FIELDS
             && cases.iter().flat_map(|case| &case.fields)
-                .all(|field| crate::vec_ops::ast_element_is_admitted(&field.ty)))
+                .all(|field| crate::vec_ops::ast_element_is_admitted(&field.ty)
+                    || matches!(&field.ty, Type::Named { name, arguments }
+                        if arguments.is_empty() && *name == declaration.name)))
 }
 
 /// The source twin of `hir::copy_record_collection::element`: what a vector

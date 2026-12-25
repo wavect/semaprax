@@ -35,6 +35,12 @@
   The help now shows the form for each: a `Vec` of the cases with a
   `Map<K, i64>` of places, `Map<K, S>` read with `m.get(key)`, and a function
   that numbers the cases of a key. Not built and not tested.
+- A `Vec` stores a recursive variant whose payloads are Copy scalars and
+  nodes of the variant itself: `let mut trees: Vec<Tree> = [];`,
+  `trees.push(t)`, `trees[i]`, `trees[i] = Tree::Node { left: a, right: b }`.
+  A row holds the address of each node. A recursive variant with a text or
+  with a node of another variant is still refused with `SPX-T281`. Not built
+  and not tested.
 
 ## First attempts that ran into a refusal (#3054, 2026-12-25)
 

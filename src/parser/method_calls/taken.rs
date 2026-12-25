@@ -164,6 +164,39 @@ impl Parser {
         })
     }
 
+    /// `Some(x)` on `v.pop()` names the element `x` and has no use for the name
+    /// that [`Self::pop_value`] took. It goes back before anything else takes one:
+    /// a name without a statement is free in the canonical text, and every later
+    /// name would move there.
+    pub(in crate::parser) fn release_taken(&mut self, value: &Expr) -> bool {
+        let ExprKind::Block { statements, .. } = &value.kind else {
+            return false;
+        };
+        let Some(Statement::Let { name, .. }) = statements.first() else {
+            return false;
+        };
+        let released = taken(value).is_some() && self.discards.release(name);
+        if released {
+            self.strings.forget(name);
+        }
+        released
+    }
+
+    /// A new name for a value that [`Self::release_taken`] left without one,
+    /// where the arms did not take it after all.
+    pub(in crate::parser) fn name_taken(&mut self, value: &mut Expr) {
+        let element = taken(value).map(|(_, element)| element.clone());
+        let ExprKind::Block { statements, tail } = &mut value.kind else {
+            return;
+        };
+        let Some(Statement::Let { name, .. }) = statements.first_mut() else {
+            return;
+        };
+        *name = self.discard_name();
+        tail.kind = ExprKind::Var(name.clone());
+        self.declare_type(name, element);
+    }
+
     /// Before the arm of a `match` on `v.pop()`, or on a number read for a list
     /// without a type: the type of `x` in `Some(x)`.
     pub(in crate::parser) fn declare_popped(&mut self, pattern: &MatchPattern, scrutinee: &Expr) {

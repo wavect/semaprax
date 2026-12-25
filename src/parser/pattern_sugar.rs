@@ -207,6 +207,9 @@ impl Parser {
         let pattern = self.match_pattern()?;
         self.expect(&TokenKind::Eq, "`=` after `if let` pattern")?;
         let scrutinee = self.expression_with_record_literals(0, false)?;
+        if self.popped_test(&pattern, &scrutinee).is_some() {
+            self.release_taken(&scrutinee);
+        }
         self.declare_payload(&pattern, &scrutinee);
         if let Some((name, ty)) = self.noted_payload(&pattern, &scrutinee) {
             self.declare_parameters(std::iter::once((name.as_str(), &ty)));

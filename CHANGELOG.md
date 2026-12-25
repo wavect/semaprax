@@ -1,3 +1,8 @@
+## `Some(x)` on `v.pop()` takes no generated name (2026-12-25)
+
+- After `while let`, `if let` and `match` on `v.pop()`, the canonical text gave later
+  generated names other numbers, so its graph differed from that of the source.
+
 ## A refused text method names its function (#3047, 2026-12-25)
 
 - `line.to_upper()`, `line.lower()` and `line.trim()` on a `str` name

@@ -288,8 +288,9 @@ states a fact over calls; `semaprax test` and `properties` sample it
 ([File Laws](FILE-LAWS-V1.md)).
 
 Effects: the module lists `permit { … }`, and every function that performs
-or calls into an effect declares `uses { … }`. Missing `permit` is
-`SPX-E101`; a missing `uses` is `SPX-E102`.
+or calls into an effect declares `uses { … }`. In a single file a function
+without a `uses` gains the permitted effects it needs. Missing `permit` is
+`SPX-E101`; a `uses` without a needed effect is `SPX-E102`.
 
 - A statement `match` may have arms without a value:
   `match o { Some(n) => { total += n; }, None => bad += 1, }`; `()` and `{}`
@@ -787,7 +788,7 @@ appends with `out += piece;`, and consuming the enclosing owner is `SPX-T252`.
 
 A single file is a command when it has an effect: `semaprax run lines.spx -- data.txt
 < input.txt`, `--native` for C11. `println` and `eprintln` need no lines; every
-other effect is written, once as `permit { … }` below `module` and as
+other effect is written once, as `permit { … }` below `module`; `fmt` prints the
 `uses { … }` under the signature of each function that reaches it:
 
 | Effect | Gives |
@@ -804,7 +805,6 @@ permit { fs.read, process.args.read, process.stdin.read }
 
 @id("app.lines.text")
 fn text() -> string
-    uses { fs.read, process.args.read, process.stdin.read }
 {
     if args_len() == 1usize {
         return file_read_text(arg_utf8(0usize));
@@ -814,7 +814,6 @@ fn text() -> string
 
 @id("app.lines.main")
 fn main() -> i64
-    uses { fs.read, process.args.read, process.stdin.read }
 {
     if args_len() > 1usize {
         eprintln("usage: lines [file]");

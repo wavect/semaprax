@@ -233,8 +233,19 @@ fn provided_command_line_functions_run_on_every_engine() {
             );
         }
     }
-    // Nothing is implied: without the lines, each refusal names the whole
-    // set to write, so one edit of `uses` and one of `permit` settle both.
+    // The `permit` alone is enough: the parser writes the `uses` line.
+    let short = HEAD.replace("    uses { process.args.read, process.stdin.read }\n", "");
+    assert_ne!(short, HEAD);
+    let program = Program::new(&short);
+    for &native in engines() {
+        assert_eq!(
+            program.run(native, &["--", "1"], b"a\nb\n"),
+            (0, "a\n".to_owned(), String::new()),
+            "native={native}"
+        );
+    }
+    // Without both lines, each refusal names the whole set to write, so one
+    // edit of `uses` and one of `permit` settle both.
     let bare = HEAD
         .replace("permit { process.args.read, process.stdin.read }\n\n", "")
         .replace("    uses { process.args.read, process.stdin.read }\n", "");

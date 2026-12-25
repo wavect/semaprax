@@ -1503,28 +1503,6 @@ impl Parser {
         })
     }
 
-    /// Resumable Effects v1 (issue #204): `yield <expr>`. The operand parses
-    /// at the lowest precedence (record literals admitted) so `yield Prompt
-    /// { seed }` parses the whole construction, matching how a `let` value
-    /// or tail expression is parsed. Whether this appears in a `yields`-
-    /// declaring function, at most once, and only at statement/tail
-    /// position, is a resolver/verifier concern (`SPX-T297`/`SPX-T298`), not
-    /// a parse-time one -- see `docs/RESUMABLE-EFFECTS-V1.md`.
-    fn yield_expression(
-        &mut self,
-        start: Span,
-        allow_record_literals: bool,
-    ) -> Result<Expr, Diagnostic> {
-        let request = self.expression_with_record_literals(0, allow_record_literals)?;
-        let span = start.merge(request.span);
-        Ok(Expr {
-            kind: ExprKind::Yield {
-                request: Box::new(request),
-            },
-            span,
-        })
-    }
-
     fn if_expression(&mut self, start: Span) -> Result<Expr, Diagnostic> {
         if self.at_keyword("let") {
             return self.if_let_expression(start);

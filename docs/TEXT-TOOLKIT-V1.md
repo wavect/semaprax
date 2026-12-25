@@ -399,8 +399,9 @@ the one it calls and `fmt` leaves it out again.
 | `arg_i64(index: usize)` | the argument as an `Option<i64>`: `None` where there is no such argument or it is not an optional `-` and digits | `process.args.read` |
 
 They grant nothing. Each declares the effect of the operation it calls, so
-the file writes `permit { … }` and every caller `uses { … }`; where a line is
-missing, `SPX-E102` and `SPX-E101` name the whole set to write.
+the file writes `permit { … }`, and `fmt` prints the
+[`uses` line](PRINTLN-V1.md#a-permit-once) of every caller; without the `permit`,
+`SPX-E102` names the whole set to write.
 
 There is no file read that reports its failure as a value. `file_read_text`
 is the one file operation of a single file, and a missing, too large or

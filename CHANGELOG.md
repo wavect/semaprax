@@ -26,6 +26,21 @@
   `edges`. It reads the inventories by the name each report gives them, and a
   report without one is refused instead of shown as empty.
 
+## Shorter first programs (#3036, 2026-12-24)
+
+- A single file states an effect once, in `permit { process.args.read }`. A
+  function without a `uses` line gains the permitted effects that its calls need,
+  and `fmt` prints the lines. A `uses` written by hand is not widened, and
+  nothing is permitted that the file does not name
+  ([rule](docs/PRINTLN-V1.md#a-permit-once)).
+- The value that a `match` arm binds, and a `let` whose value is a `match` or an
+  `if`, have the type that the file declares for them. After `let field = match
+  arg_i64(0usize) { Some(n) => n, None => { return 2; }, };` the test
+  `field <= parts.len()` and the read `parts[field - 1]` were `SPX-T208`
+  ([rule](docs/CASTS-V1.md#without-as-and-without-usize)).
+- The language skill says what a single file may leave out: the `module` line,
+  the `@id` of a function and the type of a `let`, and what `fmt` writes.
+
 ## A single file that streams standard input is told of `stdin_read` (2026-12-24)
 
 - `SPX-T273` for `stdin_stream_open` or `stdin_stream_next` in a single file

@@ -629,11 +629,12 @@ fn nested_views_and_missing_effects_name_the_complete_fix() {
     );
 
     let permitted = only(
-        "module habit.fx;\npermit { process.args.read }\n@id(\"app.main\")\nfn main() -> i64\n{\n    let n = args_len();\n    0\n}\n",
+        "module habit.fx;\npermit { process.args.read, process.stdin.read }\n@id(\"app.main\")\nfn main() -> i64\n    uses { process.stdin.read }\n{\n    let n = args_len();\n    0\n}\n",
         "SPX-E102",
     );
     assert!(
-        help(&permitted).contains("`uses { process.args.read }`")
+        help(&permitted).contains("process.args.read")
+            && help(&permitted).contains("`uses { ")
             && !help(&permitted).contains("permit"),
         "{permitted}"
     );

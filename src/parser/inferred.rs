@@ -31,6 +31,8 @@ use super::{casts::is_scalar, lazy_run, list_syntax::vec_element, Parser};
 // The parent names this file by a path, so its modules need one too.
 #[path = "inferred/callees.rs"]
 mod callees;
+#[path = "inferred/choices.rs"]
+mod choices;
 #[path = "inferred/indexes.rs"]
 mod indexes;
 #[path = "inferred/text_copies.rs"]
@@ -89,6 +91,7 @@ struct Pass<'a> {
     /// a name declared more than once.
     functions: BTreeMap<String, Option<Signature>>,
     classes: callees::Classes,
+    payloads: choices::Payloads,
     texts: text_copies::TextFields,
     scope: Scope,
 }
@@ -119,6 +122,7 @@ impl Parser {
             parser: self,
             functions,
             classes: callees::classes(program),
+            payloads: choices::payloads(program),
             texts: text_copies::text_fields(program),
             scope: Scope::default(),
         };
@@ -810,14 +814,21 @@ impl Pass<'_> {
                 self.value(else_branch, expected);
             }
             ExprKind::Match {
-                scrutinee, arms, ..
+                mode,
+                scrutinee,
+                arms,
             } => {
                 self.value(scrutinee, None);
+                let matched = self.certain(scrutinee);
                 for arm in arms {
+                    let outer = self.scope.names.len();
+                    let bound = self.bound(*mode, matched.as_ref(), &arm.pattern);
+                    self.scope.names.extend(bound);
                     if let Some(guard) = &mut arm.guard {
                         self.value(guard, Some(&Type::Bool));
                     }
                     self.value(&mut arm.value, expected);
+                    self.scope.names.truncate(outer);
                 }
             }
             ExprKind::LexicalExit { kind, value } => {
@@ -869,7 +880,7 @@ impl Pass<'_> {
                 ..
             } => {
                 self.value(value, declared.as_ref());
-                let ty = declared.clone().or_else(|| self.certain(value));
+                let ty = declared.clone().or_else(|| self.chosen(value));
                 self.scope.names.push((name.clone(), ty));
             }
             Statement::Assign {

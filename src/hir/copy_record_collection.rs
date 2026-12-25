@@ -1,7 +1,11 @@
 //! Independently authenticated flat Copy-record Vec element profile.
+use super::projected_string_view::authored;
 use super::{
     DeclarationIndex, DeclarationKind, IdentityOrigin, ResolvedFieldDeclaration, ResolvedType,
 };
+
+#[cfg(test)]
+mod origin_tests;
 
 pub(crate) const MAX_FIELDS: usize = 8;
 
@@ -29,6 +33,9 @@ pub(crate) fn fields<'a>(
         || fields
             .iter()
             .any(|field| !crate::vec_ops::resolved_element_is_admitted(&field.ty))
+        || !fields
+            .iter()
+            .all(|field| index.declaration(&field.id).is_some_and(authored))
     {
         return None;
     }
@@ -67,7 +74,9 @@ pub(crate) fn fields_with_work<'a>(
     }
     for field in fields {
         super::renewal_probes::units(work, 1)?;
-        if !crate::vec_ops::resolved_element_is_admitted(&field.ty) {
+        if !crate::vec_ops::resolved_element_is_admitted(&field.ty)
+            || !index.declaration(&field.id, work)?.is_some_and(authored)
+        {
             return Ok(None);
         }
     }

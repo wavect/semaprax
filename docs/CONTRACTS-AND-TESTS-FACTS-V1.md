@@ -380,4 +380,16 @@ a product or quotient of two variables, is any value of its type. A clause of
 anything else, including a loop, `match` or a record, gets no certificate,
 whatever `--contract-verdict` says of it. The run-time guard stays.
 
+### In a package
+
+A `semaprax.proof.json` beside `semaprax.toml` is optional. When it exists,
+`semaprax lock` replays every certificate in it and records
+`evidence: {path, digest}` in `semaprax.lock`; a certificate that is stale or
+fails stops the command. A lock without the file is unchanged. When the lock
+names the file, `semaprax check <project>` requires the whole lock to verify:
+a missing, changed, stale or failing certificate is `SPX-J123`, and so is any
+other drift of that lock. The file is made from the checked sources, the
+dependencies' included, and travels with the consumer's project; dependency
+subject envelopes do not carry it.
+
 The source of the format is `src/proof_export/contract.rs`.

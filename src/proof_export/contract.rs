@@ -16,6 +16,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 use crate::hir::ResolvedFunction;
+use crate::project::{CheckedModule, ProjectSource};
 
 pub const CONTRACT_CERTIFICATE_SCHEMA: &str = "semaprax.contract-certificate.v1";
 pub const CONTRACT_CERTIFICATE_RULE: &str = "linear-paths.v1";
@@ -33,6 +34,27 @@ pub const CONTRACT_CERTIFICATE_PREMISES: &str =
 pub struct CertifiedSource<'a> {
     pub text: &'a str,
     pub function: &'a ResolvedFunction,
+}
+
+/// The functions of a Project's checked modules, each with its source text.
+pub fn certified_sources<'a>(
+    sources: &'a [ProjectSource],
+    modules: &[CheckedModule<'a>],
+) -> Vec<CertifiedSource<'a>> {
+    let mut functions = Vec::new();
+    for module in modules {
+        let Some(source) = sources.iter().find(|source| source.path() == module.path) else {
+            continue;
+        };
+        let text = source.source();
+        functions.extend(
+            module
+                .functions
+                .iter()
+                .map(|&function| CertifiedSource { text, function }),
+        );
+    }
+    functions
 }
 
 /// One `ensures` clause; `clause` counts from zero within its function.

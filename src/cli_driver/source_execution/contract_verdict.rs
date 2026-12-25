@@ -3,7 +3,7 @@
 use super::{checked_with_text, cli, lint, project, report, report_workspace};
 use semaprax::hir;
 use semaprax::project::{source_contract_verdict, ProjectContractVerdict};
-use semaprax::proof_export::contract::{certify_contracts, CertifiedSource};
+use semaprax::proof_export::contract::{certified_sources, certify_contracts, CertifiedSource};
 use std::collections::BTreeSet;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -120,23 +120,13 @@ fn with_checked<T>(
             let dependencies = lint::dependencies(&revision);
             let checked = revision.whole_checked_modules()?;
             let modules = checked.modules();
-            let mut functions = Vec::new();
-            let mut unlisted = BTreeSet::new();
-            for module in &modules {
-                let mut sources = revision.sources().iter();
-                let Some(source) = sources.find(|source| source.path() == module.path) else {
-                    continue;
-                };
-                for &function in &module.functions {
-                    if dependencies.contains(module.path) {
-                        unlisted.insert(function.id.as_str());
-                    }
-                    functions.push(CertifiedSource {
-                        text: source.source(),
-                        function,
-                    });
-                }
-            }
+            let unlisted: BTreeSet<&str> = modules
+                .iter()
+                .filter(|module| dependencies.contains(module.path))
+                .flat_map(|module| &module.functions)
+                .map(|function| function.id.as_str())
+                .collect();
+            let functions = certified_sources(revision.sources(), &modules);
             Ok(work(&functions, &unlisted))
         },
         |errors| cli::manifest_hint::hint_missing_manifest(errors, path),

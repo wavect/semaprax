@@ -1112,12 +1112,18 @@ mod first_four;
 mod first_tries;
 #[path = "printing_web/float_texts.rs"]
 mod float_texts;
+#[path = "printing_web/given_back.rs"]
+mod given_back;
 #[path = "printing_web/growing_push.rs"]
 mod growing_push;
 #[path = "printing_web/implied_output.rs"]
 mod implied_output;
 #[path = "printing_web/joined.rs"]
 mod joined;
+#[path = "printing_web/lent_rows.rs"]
+mod lent_rows;
+#[path = "printing_web/list_parts.rs"]
+mod list_parts;
 #[path = "printing_web/list_values.rs"]
 mod list_values;
 #[path = "printing_web/loops.rs"]

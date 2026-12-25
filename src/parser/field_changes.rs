@@ -35,6 +35,7 @@ use crate::diagnostic::Diagnostic;
 use crate::lexer::{Token, TokenKind};
 
 pub(super) mod methods;
+pub(super) mod parts;
 mod uses;
 mod walk;
 
@@ -68,6 +69,9 @@ struct Binding<'a> {
     record: &'a str,
     /// The name in its `let`; `None` for a parameter.
     at: Option<usize>,
+    /// The type of a parameter without a mode, which is `own` where the body
+    /// changes a field (#3052).
+    plain: Option<usize>,
     /// The `mut` of its `let`.
     mutable: Option<usize>,
     /// Whether the name may change: `let mut`, or an `own` parameter.
@@ -129,6 +133,14 @@ fn round(tokens: &[Token], path: &str) -> Result<Option<Vec<Token>>, Diagnostic>
             Err(error) if changes => return Err(error),
             Err(_) => continue,
         };
+        if let Some(at) = binding.plain {
+            output.extend_from_slice(&tokens[copied..at]);
+            output.push(Token {
+                kind: TokenKind::Ident("own".to_owned()),
+                span: before(tokens[at].span),
+            });
+            copied = at;
+        }
         output.extend_from_slice(&tokens[copied..start]);
         if let Some(at) = binding.at {
             output.push(Token {
@@ -459,6 +471,7 @@ impl<'a> File<'a> {
             name: word,
             record: self.owning(ty)?,
             at: Some(name),
+            plain: None,
             mutable,
             changes: mutable.is_some(),
             from: self.semicolon(name)? + 1,
@@ -483,7 +496,7 @@ impl<'a> File<'a> {
         Some(body)
     }
 
-    /// Each `name: own T` of the function whose name is at `at`.
+    /// Each `name: own T` and `name: T` of the function whose name is at `at`.
     fn owned_parameters(&self, at: usize, found: &mut Vec<Binding<'a>>) {
         let Some(open) = self.parameters(at) else {
             return;
@@ -498,18 +511,17 @@ impl<'a> File<'a> {
             return;
         };
         for at in open + 1..close {
-            let (Some(name), Some("own")) = (self.word(at), self.word(at + 2)) else {
+            let Some(name) = self.word(at).filter(|_| self.is(at + 1, &TokenKind::Colon)) else {
                 continue;
             };
-            if !self.is(at + 1, &TokenKind::Colon) {
-                continue;
-            }
-            let ty = self.type_end(at + 3).map(|end| &self.tokens[at + 3..end]);
+            let start = at + 2 + usize::from(self.word(at + 2) == Some("own"));
+            let ty = self.type_end(start).map(|end| &self.tokens[start..end]);
             if let Some(record) = ty.and_then(|ty| self.owning(ty)) {
                 found.push(Binding {
                     name,
                     record,
                     at: None,
+                    plain: (start == at + 2).then_some(start),
                     mutable: None,
                     changes: true,
                     from: body + 1,

@@ -1,3 +1,25 @@
+## `out.push(row);` in a loop over records (#3068, 2026-12-25)
+
+- `for sale in sales { if sale.count > 2 { out.push(sale); } }` pushes a copy of the
+  row, printed by `fmt`; so does `sales.filter(|sale| sale.count > 2)`.
+- `let mut out = [];` takes its type from `out.push(rows[i]);` of a record.
+
+## A part of a list, `v.remove(i)` and quotes in a template (#3068, 2026-12-25)
+
+- `v[a..b]`, `v[a..=b]`, `v[..n]` and `v[n..]` are a new list. A place outside the
+  list fails as `v[i]` does.
+- `let x = v.remove(i);` takes the element at `i` out of a list of scalars, texts or
+  rows and keeps the order of the others.
+- `f"{ages["ann"]} {names.join(", ")}"`: a text in a field needs no `\`.
+- `let mut bags = [Bag::new()];` shows the class of its rows, so `bags[0].put(1);` runs.
+
+## A changed parameter, and how the caller gets it back (#3068, 2026-12-25)
+
+- `fn f(s: Shop) { s.items.push(x); … }`: a change of a list or a map in a field makes
+  the parameter `own`, as a change of a plain field, list or map does already.
+- A later use of an argument that the function changed (`SPX-O101`), and `&mut`
+  (`SPX-P002`), show the form that gives the value back.
+
 ## Lists, maps and texts in an `Option` or a `Result` (#3068, 2026-12-25)
 
 - The help of `one with { scores: … }` on a record that holds a vector names

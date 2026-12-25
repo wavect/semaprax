@@ -232,8 +232,59 @@ impl Parser {
         (token.kind == TokenKind::Amp).then(|| {
             Diagnostic::error("SPX-P002", "unexpected `&`; did you mean `&&`?", token.span)
                 .at_path(&self.path)
-                .with_help(REFERENCE_HELP)
+                .with_help(
+                    self.changing_reference(token)
+                        .unwrap_or(REFERENCE_HELP.to_owned()),
+                )
         })
+    }
+
+    /// The form that runs for `v: &mut Vec<i64>` and `f(&mut v)` (#3068).
+    fn changing_reference(&self, token: &Token) -> Option<String> {
+        let tokens = &self.tokens;
+        let word = |at: usize| super::assertions::word(tokens, at);
+        let at = tokens
+            .iter()
+            .position(|known| known.kind == TokenKind::Amp && known.span == token.span)?;
+        if word(at + 1) != Some("mut") {
+            return None;
+        }
+        let reads = "a parameter declared `name: borrow T` only reads its argument";
+        let parameter = (at.checked_sub(2))
+            .filter(|_| tokens[at - 1].kind == TokenKind::Colon)
+            .and_then(word);
+        let Some(name) = parameter else {
+            return Some(format!(
+                "there are no references: pass the name alone, and take the changed value from \
+                 the function, `x = f(x);`; {reads}"
+            ));
+        };
+        let mut ty = String::new();
+        let mut depth = 0usize;
+        for token in &tokens[at + 2..] {
+            match &token.kind {
+                TokenKind::Ident(word) => ty.push_str(word),
+                TokenKind::Lt => {
+                    depth += 1;
+                    ty.push('<');
+                }
+                TokenKind::Gt if depth > 0 => {
+                    depth -= 1;
+                    ty.push('>');
+                }
+                TokenKind::Comma if depth > 0 => ty.push_str(", "),
+                _ => break,
+            }
+        }
+        let next = match ty.starts_with("Map<") {
+            true => format!("let mut next = f({name});"),
+            false => format!("{name} = f({name});"),
+        };
+        Some(format!(
+            "there are no references: a function that changes `{name}` takes it and gives it \
+             back, `fn f({name}: {ty}) -> {ty} {{ …; {name} }}`, and the caller writes `{next}`; \
+             {reads}"
+        ))
     }
 }
 

@@ -143,9 +143,73 @@ fn why_taken(
     let (place, how) = crate::parser::param_modes::given_away(program, &callee, index)?;
     let target = program.functions.iter().find(|item| item.name == callee)?;
     let param = &target.params.get(index)?.name;
+    let back = given_back(target, index).unwrap_or_default();
     Some(format!(
         "`{callee}` takes `{param}` as `own` because line {}, column {} {how}; a mode that is \
-         not written is chosen from the body",
+         not written is chosen from the body{back}",
         place.line, place.column
     ))
+}
+
+/// How the function `target` gives back a parameter that its body changes, and
+/// what the caller writes (#3068).
+fn given_back(target: &crate::ast::Function, index: usize) -> Option<String> {
+    use crate::ast::{ExprKind, Statement, Type};
+    let param = target.params.get(index)?;
+    let ExprKind::Block { statements, tail } = &target.body.kind else {
+        return None;
+    };
+    // A changed parameter is moved to a name that changes (`parser/inferred`), a
+    // changed record to one for its fields (`parser/field_changes`).
+    let taken = |statement: &Statement| match statement {
+        Statement::Let { name, value, .. } if matches!(&value.kind, ExprKind::Var(from) if *from == param.name) => {
+            Some(name.clone())
+        }
+        _ => None,
+    };
+    let owner = statements.iter().find_map(taken)?;
+    let changes = statements.iter().any(|statement| match statement {
+        Statement::Let {
+            name,
+            mutable: true,
+            value,
+            ..
+        } => {
+            *name == owner
+                || matches!(&value.kind, ExprKind::Project { base, .. }
+                    if matches!(&base.kind, ExprKind::Var(from) if *from == owner))
+        }
+        _ => false,
+    });
+    if !changes {
+        return None;
+    }
+    let (callee, name, ty) = (&target.name, &param.name, &param.ty);
+    let silent = matches!(tail.kind, ExprKind::Int(0)) && tail.span.start == tail.span.end;
+    let changed = if silent || target.return_type == *ty {
+        // A map has no assignment as a whole.
+        match ty {
+            Type::Named { name: map, .. } if map == "Map" => {
+                format!("let mut next = {callee}(…, {name}, …);")
+            }
+            _ => format!("{name} = {callee}(…, {name}, …);"),
+        }
+    } else {
+        format!("let (value, next) = {callee}(…, {name}, …);")
+    };
+    Some(if target.return_type == *ty {
+        format!("; `{callee}` changes `{name}` and returns it: `{changed}`")
+    } else if silent {
+        format!(
+            "; `{callee}` changes `{name}`: to use it afterwards, return it, `fn {callee}(…, \
+             {name}: {ty}, …) -> {ty} {{ …; {name} }}`, and write `{changed}`"
+        )
+    } else {
+        format!(
+            "; `{callee}` changes `{name}`: to use it afterwards, return it too, `fn \
+             {callee}(…, {name}: {ty}, …) -> ({}, {ty}) {{ …; (value, {name}) }}`, and write \
+             `{changed}`",
+            target.return_type
+        )
+    })
 }

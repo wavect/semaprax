@@ -101,7 +101,9 @@ pub(super) fn find(file: &File<'_>, binding: &Binding<'_>) -> Option<BTreeMap<us
         };
         uses.insert(at, kind);
     }
-    let needed = if binding.changes {
+    let needed = if binding.plain.is_some() {
+        changes
+    } else if binding.changes {
         changes || visits
     } else {
         visits && !changes

@@ -29,13 +29,14 @@ use std::collections::BTreeSet;
 
 use super::uses::{change, CHANGING};
 use super::{argument, before, collection, File};
+use crate::ast::Span;
 use crate::diagnostic::Diagnostic;
 use crate::lexer::{Token, TokenKind};
 
 mod declare;
 mod inline;
 
-use declare::Declared;
+use declare::{Declared, Lowered};
 
 struct Param<'a> {
     name: &'a str,
@@ -91,9 +92,10 @@ pub(in crate::parser) fn normalize(
     tokens: Vec<Token>,
     path: &str,
 ) -> Result<(Vec<Token>, bool), Diagnostic> {
-    let Some(lowered) = declare::lower(&tokens) else {
+    let Some(mut lowered) = declare::lower(&tokens) else {
         return Ok((tokens, false));
     };
+    spell_lists(&mut lowered);
     let Some(mut file) = File::of(&lowered.tokens) else {
         return Ok((tokens, false));
     };
@@ -124,6 +126,69 @@ pub(in crate::parser) fn normalize(
     }
     let output = inline::write(&file, &methods, &calls, &lowered.owning, path)?;
     Ok((output, true))
+}
+
+/// `let mut bags = [Bag::new()];` gets its type, `: Vec<Bag>`, so that a method
+/// called on a row is known.
+fn spell_lists(lowered: &mut Lowered) {
+    let mut found = Vec::new();
+    if let Some(file) = File::of(&lowered.tokens) {
+        for at in 0..file.tokens.len() {
+            if file.word(at) != Some("let") {
+                continue;
+            }
+            let name = at + 1 + usize::from(file.word(at + 1) == Some("mut"));
+            let open = name + 2;
+            let list = file.word(name).is_some()
+                && file.is(name + 1, &TokenKind::Eq)
+                && file.is(open, &TokenKind::LBracket)
+                && file.is(file.next(open), &TokenKind::Semicolon);
+            if !list {
+                continue;
+            }
+            let mut end = open + 1;
+            while end + 1 < file.next(open)
+                && !file.is(end, &TokenKind::Comma)
+                && !file.is(end, &TokenKind::Semicolon)
+            {
+                end = file.next(end);
+            }
+            let row = file.value_type(open + 1, end, 8);
+            let class = row
+                .filter(|ty| ty.len() == 1)
+                .and_then(|ty| super::word(ty, 0));
+            if let Some(class) = class {
+                if lowered.methods.iter().any(|known| known.class == class) {
+                    found.push((name, class.to_owned()));
+                }
+            }
+        }
+    }
+    // From the end, so that the places before stay.
+    for (name, class) in found.into_iter().rev() {
+        let span = lowered.tokens[name].span;
+        let kinds = [
+            TokenKind::Colon,
+            TokenKind::Ident("Vec".to_owned()),
+            TokenKind::Lt,
+            TokenKind::Ident(class),
+            TokenKind::Gt,
+        ];
+        let count = kinds.len();
+        let span = Span {
+            start: span.end,
+            ..span
+        };
+        let spelled = kinds.into_iter().map(|kind| Token { kind, span });
+        lowered.tokens.splice(name + 1..name + 1, spelled);
+        for method in &mut lowered.methods {
+            for place in [&mut method.start, &mut method.keyword, &mut method.end] {
+                if *place > name {
+                    *place += count;
+                }
+            }
+        }
+    }
 }
 
 impl<'a> Method<'a> {
@@ -397,7 +462,7 @@ impl<'a> File<'a> {
 
     /// Whether `start..end` is a name with fields and rows behind it, whose
     /// indexes run nothing.
-    fn place(&self, start: usize, end: usize) -> bool {
+    pub(super) fn place(&self, start: usize, end: usize) -> bool {
         let mut at = start + 1;
         while at < end {
             if self.is(at, &TokenKind::LBracket) && at + 2 < end {

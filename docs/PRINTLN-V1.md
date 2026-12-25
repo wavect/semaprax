@@ -69,6 +69,9 @@ and `string_format`. A value in a field is
 - either of them with a `?` behind it or a part of it, `{half(n)?}`, which leaves the
   function as it does behind the template.
 
+A text in such a value needs no `\`: `println("{ages["ann"]} {names.join(", ")}")` on
+one line. A text that ends outside the brackets of a value ends the template.
+
 `{{` and `}}` print one brace beside a value, and `println("{{n}}")` prints
 `{n}`. A line without values prints every other text as it is: `{}`, `{n: 1}`,
 `{"a": 1}`, `{1}`. A field of it with a name that stands nowhere else in the file

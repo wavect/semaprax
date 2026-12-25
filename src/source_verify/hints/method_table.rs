@@ -603,9 +603,9 @@ const TABLE: &[(Receiver, &[&str], &str)] = &[
     (
         Receiver::Vector,
         &["pop", "pop_back", "remove", "delete", "shift", "pop_front"],
-        "no operation takes one element out: for a stack keep the length in `let mut top = \
-         0usize;`, take `top -= 1usize;` then `v[top]`, and put `if top < v.len() { v[top] = x; } \
-         else { v.push(x); }` then `top += 1usize;`; for a queue move a `usize` index forward",
+        "`let x = v.remove(i);` takes the element at a position out of a `let mut` name, and \
+         `v.pop()` the last one, where the source shows the type of the list, `let mut v: \
+         Vec<{T}> = …;`; for a long queue move a `usize` index forward",
     ),
     (
         Receiver::Vector,

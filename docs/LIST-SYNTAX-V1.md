@@ -177,12 +177,19 @@ keeps the name `shop`, so no use of it can read a value of before the change.
 | `shop = grown(shop);` | the record |
 | `for (key, n) in shop.counts { … }` | nothing; a loop over a map names what it visits |
 
-The name is a `let mut` or a parameter `shop: own Shop`, and the source shows its
+The name is a `let mut` or a parameter `shop: Shop`, which such a change makes `own`,
+or `shop: own Shop`, and the source shows its
 record: by the declared type, a record literal, a call of a function that the file
 declares once (also with `?`), a name, a field, a row or `with`. The record is
 declared in the same file. The value of a change runs first, so
 `shop.n = total(shop);` and `shop.items.push(row(shop));` read the record as it was,
 and so does the condition of an `if` whose branches change it.
+
+A changed parameter, a record as much as `v: Vec<i64>` or `m: Map<K, V>`, owns its
+argument: the change is one of the function and not of the caller. A caller that uses
+the argument afterwards is refused (`SPX-O101`) with the form that gives it back:
+`v = put(v, x);` of a function that returns `v`, `let mut next = put(m, k);` for a map,
+and `let (value, next) = f(n, m);` beside another result. `&mut` has the same help.
 
 What stays refused:
 
@@ -249,6 +256,15 @@ teams = vec_replace<Team>(teams, i, Team { name: row.name, scores: scores });
 
 One statement costs time in the size of the row. For many changes of one row write this
 form once and change `scores` in the middle.
+
+## A row put into another list
+
+A loop lends its rows. `out.push(sale);` and `out[i] = sale;` in
+`for sale in sales { … }` put a copy into the other list, which `fmt` prints as
+`out.push(vec_clone_at<Sale>(sales, i));`, or `out.push(points[i]);` for a row of
+scalars. So does `sales.filter(|sale| …)`. A change of the copy leaves `sales` as it
+was. `let kept = sale;`, a call that takes the row for itself, and a loop written
+`for borrow sale in sales` stay `SPX-T284`.
 
 ## Changing a row or an element
 
@@ -372,6 +388,19 @@ and settles it at its end and at `continue`, `break` and `return`.
 
 A `let` annotation accepts `Vec<T>` for every Copy scalar `T`, as parameters and
 results already did.
+
+## A part of a list
+
+| Written | Means |
+| --- | --- |
+| `v[a..b]`, `v[a..=b]`, `v[..n]`, `v[n..]`, `v[..]` | `(a..b).map(\|i\| v[i])`, a new list with copies |
+| `let x = v.remove(i);`, `v.remove(i);` | takes the element at `i` out of `v`; the others keep their order |
+
+Both read each element as `v[i]` does, so a place outside the list fails there. A
+range whose end is before its start is empty. `v` is a name with its fields and rows;
+of a text write `string_slice(s, a, b)`. `v.remove(i)` needs a `let mut` name whose
+list the source shows, by its type, a literal, a call or `split`, and moves the later
+elements down one by one. A map has a [`remove`](MAP-SYNTAX-V1.md) by key.
 
 ## `map`, `filter`, `fold`, `any` and `all`
 

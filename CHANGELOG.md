@@ -1,3 +1,9 @@
+## A text is read as an `f64` in one operation (#3036, 2026-12-25)
+
+- `string_to_f64(text)` and `f64(text)` ran about 400 steps of provided source for a
+  price like `12.25` in the interpreter. It is now one operation, as `split` and `join`
+  are. Values, steps and failures are unchanged.
+
 ## Rows of records take less memory in the interpreter (#3036, 2026-12-25)
 
 - The fields of a record were held in a tree node with room for eleven of them. They

@@ -104,20 +104,25 @@ pub(super) fn named_carrier(ty: &ResolvedType, value: Value) -> Result<Value, Fl
     if copy_carrier(ty, OPTION_ID).is_none() {
         return Err(Flow::Guard("compact Option result has another type"));
     }
+    Ok(option(ty.clone(), payload))
+}
+
+/// The ordinary carrier of `payload`, whose type is the `Option` `ty`.
+pub(super) fn option(ty: ResolvedType, payload: Option<Value>) -> Value {
     let case = if payload.is_some() {
         OPTION_SOME_ID
     } else {
         OPTION_NONE_ID
     };
-    Ok(Value::Variant(Arc::new(OwnedVariantValue {
-        ty: ty.clone(),
+    Value::Variant(Arc::new(OwnedVariantValue {
+        ty,
         variant: hir::DeclarationId::new(OPTION_ID),
         case: hir::DeclarationId::new(case),
         fields: payload
             .map(|value| (hir::DeclarationId::new(OPTION_SOME_VALUE_ID), value))
             .into_iter()
             .collect(),
-    })))
+    }))
 }
 
 impl Evaluator<'_> {

@@ -164,10 +164,8 @@ fn a_stop_that_is_certain_is_a_warning_and_the_verdict_counts_the_sites() {
     let report: serde_json::Value = serde_json::from_str(&verdict(INDEXED, true)).unwrap();
     let rows = report["sites"]["rows"].as_array().unwrap();
     assert_eq!(rows.len(), 1, "{rows:?}");
-    assert_eq!(
-        (&rows[0]["kind"], &rows[0]["status"]),
-        (&"index".into(), &"guarded".into())
-    );
+    assert_eq!(rows[0]["kind"], "index");
+    assert_eq!(rows[0]["status"], "guarded");
     fs::remove_dir_all(root).unwrap();
 }
 

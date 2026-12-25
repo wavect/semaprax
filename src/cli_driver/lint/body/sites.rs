@@ -242,6 +242,32 @@ pub(super) fn guarded(
     found
 }
 
+/// The sites of a body, and of its `ensures` when those are shown too, that
+/// the loop invariants show never to stop a run.
+pub(super) fn shown(
+    path: &str,
+    function: &ResolvedFunction,
+    ensures: bool,
+    settled: &BTreeSet<Place>,
+) -> Vec<(Place, ProjectDecidedClause)> {
+    let mut left_out: Vec<Span> = function.requires.iter().map(|clause| clause.span).collect();
+    if !ensures {
+        left_out.extend(function.ensures.iter().map(|clause| clause.span));
+    }
+    let mut found = Vec::new();
+    semaprax::hir::function_value::walk(function, |expr| {
+        let (start, end) = (expr.span.start, expr.span.end);
+        let inside = |span: &Span| span.start <= start && end <= span.end;
+        let place = (path.to_owned(), start, end);
+        if let Some(kind) = kind(expr) {
+            if !left_out.iter().any(inside) && !settled.contains(&place) {
+                found.push((place, row("site_proved", kind, None)));
+            }
+        }
+    });
+    found
+}
+
 /// The kind of the site at `span` in `function`.
 fn kind_at(function: &ResolvedFunction, span: Span) -> Option<&'static str> {
     let mut found = None;

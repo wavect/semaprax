@@ -102,6 +102,11 @@ fn main() -> i64
 - In the graph each clause has two functions with the identities
   `loop:<function>#<number>.entry` and `.pass`, whose `requires` is the clause.
   `doc`, `properties` and a verdict list only the functions of the author.
+- `check --contract-verdict` proves the `ensures` of `demo.sum` from its invariants:
+  they hold at entry, one pass keeps them, and with `i >= n` they give the result,
+  without an overflow on the way. It names the step that it cannot show, and says
+  that the loop ends only when the `decreases` is shown too. See
+  [the contract verdict](CONTRACTS-AND-TESTS-FACTS-V1.md#loop-invariants-body_invariants).
 
 ## Admitted profile (v1 only)
 

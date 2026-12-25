@@ -17,6 +17,7 @@ use crate::diagnostic::{terminal_field, Diagnostic};
 use crate::interpreter::observation;
 use crate::properties::LawSample;
 
+mod invariants;
 mod sites;
 mod source;
 pub use source::{sampled_counterexamples, source_contract_verdict};
@@ -134,6 +135,10 @@ impl Clause {
             return ran;
         };
         let reasoning = proof.reasoning;
+        let of_loops = invariants::evidence(reasoning, self.phase, &proof.rests_on, &ran);
+        if let Some(text) = of_loops {
+            return text;
+        }
         if !reasoning.starts_with("body_") {
             return format!("holds for every value ({reasoning}), so it says nothing");
         }
@@ -247,6 +252,14 @@ fn clauses_of(
             add(&function.stable_id, call, "ensures", &function.ensures);
         }
     }
+    let mut written: BTreeMap<String, Vec<Expr>> = BTreeMap::new();
+    for (owner, clause) in invariants::of(program) {
+        written.entry(owner).or_default().push(clause);
+    }
+    for (owner, list) in &mut written {
+        list.sort_by_key(|clause| clause.span.start);
+        add(owner, None, invariants::PHASE, list);
+    }
     for law in program
         .functions
         .iter()
@@ -315,6 +328,10 @@ fn sampled_value(ty: &str, value: &str) -> String {
 }
 
 fn violated(clauses: &mut [Clause], failure: &ProjectContractFailure) {
+    let is_clause = |clause: &Clause| clause.source == failure.clause;
+    if invariants::violated(clauses, &failure.function_id, "in the tests", is_clause) {
+        return;
+    }
     let arguments = failure
         .arguments
         .iter()
@@ -409,6 +426,12 @@ fn judge_samples(report: Option<String>, path: &str, clauses: &mut [Clause]) -> 
         let Some(row) = rows.get(clause.owner.as_str()) else {
             continue;
         };
+        if clause.phase == invariants::PHASE {
+            let count = |name: &str| row[name].as_u64().unwrap_or_default();
+            let held = held_on(count("discharged_cases"), count("boundary_held"));
+            invariants::sampled(clause, row, held);
+            continue;
+        }
         // Sampling only keeps inputs that meet `requires`.
         if clause.phase != "ensures" {
             let count = |name: &str| row[name].as_u64().unwrap_or_default();

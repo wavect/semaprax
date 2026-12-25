@@ -167,7 +167,7 @@ semaprax check <file|project> --contract-verdict [--include-dependencies] [--jso
 This command composes existing routes over one held Project revision and
 writes nothing: the Project check, every `requires`, `ensures` and record
 invariant clause of the project sources, property sampling, the tests and
-`lock --verify`. It adds no solver. Types, effects and ownership are checked
+`lock --verify`. It calls no external solver. Types, effects and ownership are checked
 statically, and a clause counts as proved only in the narrow cases below.
 
 A single file needs no manifest: the command accepts what `check <file>`
@@ -348,6 +348,54 @@ carried: at most 40,000,000 for a function and 200,000,000 for all functions of
 a file, taken callees first. A clause past either stays undecided, the same way
 on every machine.
 
+### Loop invariants (`body_invariants`)
+
+A function with a loop [`invariant`](WHILE-LOOPS-V1.md#invariants) is read once
+more, and each invariant is a row of its own with the phase `loop_invariant`. A
+row is `proved_statically` only when all of this is shown, for every call that
+meets `requires`:
+
+1. the invariants hold where the loop is entered;
+2. one pass from any state in which they and the condition hold keeps them, also
+   a pass that `continue` ends;
+3. behind the loop, where the condition is false, after a `break` and at every
+   `return`, the `ensures` holds (the row of an invariant does not need this);
+4. no operation on the way stops the run: each `+`, `-`, `*` and negation fits
+   its type, no divisor is zero and each index is inside its list, in the
+   clauses too. A callee is read in place of its call, with its contract.
+
+Otherwise the row stays `run_time` or `not_checked`, its `reasoning` is
+`body_invariants_open`, and the evidence and `rests_on` name the first step that
+is not shown: `the loop invariant is not shown to hold at entry (line 9)`, `one
+pass is not shown to keep the loop invariant (line 9)`, `this is not shown where
+the function returns (line 5)` or ``the result in line 10 is not shown to fit
+`i64` ``. That is no refutation; a run that makes an invariant false is a
+`counterexample` with its step, `false after a pass when main ran`.
+
+Whether the loops end is said apart:
+
+| `reasoning` | Shown |
+| --- | --- |
+| `body_invariants_total` | all of the above, and each loop has a `decreases` that is zero or more when a pass begins and smaller after it |
+| `body_invariants` | all of the above; partial correctness, for a call that returns: `it is not shown that every loop ends` |
+
+With `requires n >= 0 && n <= 1000`, the `sum` of
+[that section](WHILE-LOOPS-V1.md#invariants) is proved with
+`body_invariants_total`. Without the upper bound it is not: the sum of enough
+numbers leaves `i64`.
+
+Values are polynomials over whole numbers, so `s + i` equals
+`(i + 1) * i / 2` where `s == i * (i - 1) / 2`: a division by a written number is
+exact where every remainder of its unknowns gives zero. The bounds that the
+assigned numbers have where the loop is entered are tried as invariants too, so
+`i >= 0` for a counter from 0 need not be written. Facts are combined linearly,
+and small ones are multiplied with each other once. `if`, `break`, `continue`,
+`return`, nested loops, fields of records that are read, the length and the
+elements of lists and byte views, and calls without recursion, four deep, are
+followed. A changed list, text or field, `match`, `?`, a constructed record, a
+closure, a `for`, a generic call and an effect are not: then the evidence names
+the line. The work of a function is bounded, the same on every machine.
+
 ### Divisions, indexes and arithmetic
 
 The verdict also counts the operations that can stop a run: a division or a
@@ -360,10 +408,12 @@ integer `+`, `-`, `*` or negation. Each is one of three:
 | `refuted` | a run of the function on arguments that meet `requires` stopped there; `evidence` has the arguments and the call |
 | `guarded` | the check at run time stands, and nothing more is known |
 
-`requires count > 0` proves `total / count`. An index is always guarded, and so
+`requires count > 0` proves `total / count`. An index is guarded, and so
 is every site of a function outside the class of the body reading, of a
-recursive function and of a contract clause. Nothing is `proved` without the
-intervals, and nothing is `refuted` without a run.
+recursive function and of a contract clause. In a function whose
+[loop invariants](#loop-invariants-body_invariants) are proved every site of the
+body is `proved`, an index too. Nothing is `proved` without the
+intervals or that proof, and nothing is `refuted` without a run.
 
 The text has one line, `run-time checks: N division, index and arithmetic
 sites: P proved never to stop, R refuted by a run, G guarded at run time`, and

@@ -5,6 +5,13 @@
   and the step, `invariant s >= 0 after a pass in app.sum`. Several are allowed, and
   `loop` takes `invariant` and `decreases` too.
   See [invariants](docs/WHILE-LOOPS-V1.md#invariants).
+- `check --contract-verdict` proves an `ensures` from the invariants of its loops, as
+  `result == n * (n - 1) / 2` of a summing loop: at entry, over one pass, behind the
+  loop and at each `break` and `return`, and that no operation overflows, divides by
+  zero or leaves a list. Otherwise the row names the step that is not shown. It says
+  that a loop ends only by a `decreases` that is shown too.
+- `properties` reports `loop_invariant_violated`, and the verdict lists an index as an
+  index site.
 
 ## A field changed in a branch of a value (2026-12-25)
 

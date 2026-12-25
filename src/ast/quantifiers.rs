@@ -153,7 +153,7 @@ fn site(function: &Function, name: &str) -> Option<&'static str> {
 pub(crate) fn identify(program: &mut Program) {
     let mut identities: Vec<(usize, String)> = Vec::new();
     for (index, function) in program.functions.iter().enumerate() {
-        let Some((_, number)) = named(&function.name) else {
+        let Some(_) = named(&function.name) else {
             continue;
         };
         // The function with the loop is called where the quantifier stands,
@@ -165,7 +165,7 @@ pub(crate) fn identify(program: &mut Program) {
             .to_owned();
         let mut owner = None;
         // A quantifier inside another: at most as deep as the file has them.
-        for _ in 0..=number.max(DEPTH) {
+        for _ in 0..program.functions.len() {
             let caller = (program.functions.iter())
                 .filter(|caller| caller.name != name && caller.name != format!("{name}{AT}"))
                 .find_map(|caller| Some((caller, site(caller, &name)?)));
@@ -451,7 +451,29 @@ fn spell(
     let mut rest = text;
     while !rest.is_empty() {
         let boundary = !output.ends_with(is_word);
-        let called = name_at(rest).filter(|name| boundary && rest[name.len()..].starts_with('('));
+        // Preserve comments and string contents, including text that looks like a call.
+        if rest.starts_with("//") {
+            output.push_str(rest);
+            break;
+        }
+        if let Some(quoted) = rest.strip_prefix('"') {
+            let mut escaped = false;
+            let end = quoted.char_indices().find_map(|(at, c)| {
+                if escaped {
+                    escaped = false;
+                } else if c == '\\' {
+                    escaped = true;
+                } else if c == '"' {
+                    return Some(at + 2);
+                }
+                None
+            })?;
+            output.push_str(&rest[..end]);
+            rest = &rest[end..];
+            continue;
+        }
+        let called = boundary.then(|| name_at(rest)).flatten()
+            .filter(|name| rest[name.len()..].starts_with('('));
         let clause = called.and_then(|name| clauses.iter().find(|known| known.name == name));
         let Some(known) = clause else {
             let c = rest.chars().next()?;
@@ -542,6 +564,7 @@ mod tests {
         ];
         let lists = Spelling::default();
         for (lowered, clause) in [
+            (r#"println("forall_1(0, 3)"); // exists_3(0, 3)"#, r#"println("forall_1(0, 3)"); // exists_3(0, 3)"#),
             (
                 "requires forall_1(0, v.len(), v)",
                 "requires forall i in 0..v.len(): (forall j in 0..vec_len<i64>(v): i == j || v[i] != v[j])",

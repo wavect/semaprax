@@ -564,6 +564,7 @@ enum RuntimeReason {
     NegationOverflow,
     CallDepthExceeded,
     CalleeRequiresViolated,
+    QuantifiedRequires(String),
     CalleeEnsuresViolated,
     CaseLimit,
     MeasureNotDecreasing,
@@ -579,7 +580,9 @@ impl RuntimeReason {
             RuntimeReason::RemainderByZero => RUNTIME_REMAINDER_BY_ZERO,
             RuntimeReason::NegationOverflow => RUNTIME_NEGATION_OVERFLOW,
             RuntimeReason::CallDepthExceeded => RUNTIME_CALL_DEPTH_EXCEEDED,
-            RuntimeReason::CalleeRequiresViolated => RUNTIME_CALLEE_REQUIRES_VIOLATED,
+            RuntimeReason::CalleeRequiresViolated | RuntimeReason::QuantifiedRequires(_) => {
+                RUNTIME_CALLEE_REQUIRES_VIOLATED
+            }
             RuntimeReason::CalleeEnsuresViolated => "callee_ensures_violated",
             RuntimeReason::CaseLimit => "case_limit",
             RuntimeReason::MeasureNotDecreasing => "measure_not_decreasing",
@@ -1052,6 +1055,8 @@ impl<'a> Analyzer<'a> {
             .enumerate()
             .map(|(position, _)| parameter_stream_seed(options.seed, index, position))
             .collect();
+        let program = self.program;
+        let expanded = |text| crate::ast::quantifiers::expanded(program, text, |e| format::expr(e, 0));
         let requires_json: Vec<String> = function
             .requires
             .iter()
@@ -1060,7 +1065,7 @@ impl<'a> Analyzer<'a> {
                 bformat!(
                     "{{\"index\":{},\"text\":{}}}",
                     index,
-                    quote_json(&format::expr(clause, 0))
+                    quote_json(&expanded(format::expr(clause, 0)))
                 )
             })
             .collect();
@@ -1072,7 +1077,7 @@ impl<'a> Analyzer<'a> {
                 bformat!(
                     "{{\"index\":{},\"text\":{}}}",
                     index,
-                    quote_json(&function.ensures_text(index))
+                    quote_json(&expanded(function.ensures_text(index)))
                 )
             })
             .collect();
@@ -1122,7 +1127,7 @@ impl<'a> Analyzer<'a> {
                     counterexample = Some(bformat!(
                         "{{\"index\":{},\"text\":{},\"arguments\":[{}],\"result\":{}}}",
                         clause_index,
-                        quote_json(&function.ensures_text(clause_index)),
+                        quote_json(&expanded(function.ensures_text(clause_index))),
                         arguments_json,
                         quote_json(&result_value.render())
                     ));

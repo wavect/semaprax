@@ -282,6 +282,9 @@ pub(super) fn refused_by(callee: &str) -> RuntimeReason {
         (None, Some(stated)) if stated.phase == "ensures" => {
             RuntimeReason::Status(QUANTIFIER_VIOLATED.into())
         }
+        (None, Some(stated)) if stated.phase == "requires" => {
+            RuntimeReason::QuantifiedRequires(stated.function.to_owned())
+        }
         _ => RuntimeReason::CalleeRequiresViolated,
     }
 }

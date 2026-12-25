@@ -366,6 +366,12 @@ fn the_functions_of_a_quantifier_are_not_reported() {
     let path = directory.join("small.spx");
     std::fs::write(&path, source).unwrap();
     let report = properties::generate(&path, &properties::PropertyTestOptions::default());
+    let broken = source.replace("ensures result == n", "ensures forall j in 0..2: j == 0");
+    std::fs::write(&path, broken).unwrap();
+    let failed = properties::generate(&path, &properties::PropertyTestOptions::default()).unwrap();
+    assert!(failed.contains("quantified_ensures_violated"), "{failed}");
+    assert!(failed.contains("forall j in 0..2: j == 0"), "{failed}");
+    assert!(!failed.contains("forall_"), "{failed}");
     std::fs::remove_dir_all(&directory).unwrap();
     let report = report.unwrap();
     assert!(!report.contains("forall_1"), "{report}");

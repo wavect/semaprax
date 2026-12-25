@@ -1,7 +1,7 @@
 # Type Detail v1
 
-Status: authored implementation; focused qualification and the repair
-measurement are pending.
+Status: authored implementation; focused qualification is pending. A first repair
+measurement with a very small model shows no gain.
 Audience: SEMAPRAX authors, coding agents and compiler contributors.
 
 Two changes help the next edit after a failed `check`. Every name suggestion
@@ -166,7 +166,7 @@ A preliminary study (arXiv 2606.01522) reports that a small model repaired
 more type errors when the message held the full chain of steps than with a
 conventional or a minimal message. That result has not been reproduced on
 SEMAPRAX programs. The mode stays opt-in, and no default output changes, until
-a measurement on SEMAPRAX repair tasks compares the two outputs.
+a measurement on SEMAPRAX repair tasks shows a clear gain.
 
 What the text covers was counted without a model, on 2026-12-25 with the build
 `53bc147c1`: in 34 example files one literal at a time was replaced by one of
@@ -179,7 +179,21 @@ another type, which gave 185 rejected programs.
 - For the 44 other rows the ordinary message already holds the expected type.
 - A chain adds 575 bytes in the median, to a message of 50.
 
-So the added information is mostly in `SPX-T211`. This does not show that a
-repair succeeds more often.
+So the added information is mostly in `SPX-T211`.
+
+The 90 programs with a chain were then given to one local model,
+`qwen2.5:0.5b`, at temperature 0 with one attempt, once with the ordinary output
+of `check` and once with the detailed one. It had to answer with one corrected
+line.
+
+| | Ordinary | Detailed |
+| --- | --- | --- |
+| The model finds the line: passes `check` | 0 of 90 | 0 of 90 |
+| The prompt names the line: passes `check` | 3 of 90 | 2 of 90 |
+| Equal to the original, in either form | 0 | 0 |
+
+The 95% interval for 0 of 90 is 0 to 4%, for 3 of 90 it is 1 to 9%. A model of
+this size is a weak judge: it repairs almost nothing with either text, so the
+result shows no gain and does not exclude one for a larger model.
 
 Gate: `cargo test -p semaprax --test cli_check_routing_v1 -- type_detail name_suggestion`.

@@ -4,8 +4,8 @@
   through imported functions too.
 - The MCP tools `check_source` and `check_project` take `type_detail`, and the
   language server takes the initialization option `semaprax.typeDetail`.
-- The mode stays opt-in. A count without a model is in
-  `docs/TYPE-DETAIL-V1.md`; whether it helps a repair is not measured.
+- The mode stays opt-in: a local 0.5B model repaired 3 of 90 programs with the
+  ordinary text and 2 with the detailed one (`docs/TYPE-DETAIL-V1.md`).
 
 ## Definition of a row field and of a library name in the editor (#3034, 2026-12-25)
 

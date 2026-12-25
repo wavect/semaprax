@@ -29,6 +29,8 @@ use crate::lexer::{Token, TokenKind};
 const STAGES: [&str; 5] = ["map", "filter", "fold", "any", "all"];
 /// What reads a list as the list.
 const VIEWS: [&str; 5] = ["iter", "into_iter", "copied", "cloned", "collect"];
+/// What reads a list and gives a scalar or a text.
+const READS: [&str; 6] = ["sum", "max", "min", "contains", "index_of", "join"];
 const KEYWORDS: [&str; 13] = [
     "let", "mut", "if", "else", "match", "while", "for", "in", "loop", "return", "own", "borrow",
     "const",
@@ -625,6 +627,23 @@ fn statement(tokens: &[Token], start: usize) -> Option<usize> {
     (at == start).then_some(first)
 }
 
+/// The token behind the `.sum()` or another plain read of a list at `end`;
+/// `end` where none stands or where more follows it.
+fn read(tokens: &[Token], end: usize) -> usize {
+    let reads = is(tokens, end, &TokenKind::Dot)
+        && word(tokens, end + 1).is_some_and(|name| READS.contains(&name))
+        && is(tokens, end + 2, &TokenKind::LParen);
+    let close = reads.then(|| closing(tokens, end + 2)).flatten();
+    close
+        .map(|close| close + 1)
+        .filter(|next| {
+            ![TokenKind::Dot, TokenKind::Question]
+                .iter()
+                .any(|kind| is(tokens, *next, kind))
+        })
+        .unwrap_or(end)
+}
+
 /// `tokens` without the stages of `chain`.
 fn lowered(tokens: &[Token], chain: Chain) -> Vec<Token> {
     let Chain {
@@ -832,8 +851,14 @@ fn lowered(tokens: &[Token], chain: Chain) -> Vec<Token> {
             output.extend([TokenKind::LParen, TokenKind::LBrace].map(|kind| Token { kind, span }));
             output.append(&mut made.output);
             output.append(&mut value);
+            // `f(1, xs.filter(p).sum())` reads the list in the block that has it.
+            let read = match last {
+                End::List => read(tokens, end),
+                _ => end,
+            };
+            output.extend_from_slice(&tokens[end..read]);
             output.extend(close);
-            output.extend_from_slice(&tokens[end..]);
+            output.extend_from_slice(&tokens[read..]);
         }
     }
     output

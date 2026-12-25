@@ -200,13 +200,13 @@ impl<'a> File<'a> {
         };
         for at in 2..tokens.len() {
             if file.word(at - 2) == Some("record") && file.is(at, &TokenKind::LBrace) {
-                if let (Some(name), Some(fields)) = (file.word(at - 1), file.fields(at)) {
+                if let (Some(name), Some(fields)) = (file.word_before(at), file.fields(at)) {
                     file.records.insert(name, fields);
                 }
             }
         }
         for at in 1..tokens.len() {
-            if file.word(at - 1) != Some("fn") {
+            if file.word_before(at) != Some("fn") {
                 continue;
             }
             if let Some(name) = file.word(at) {
@@ -226,6 +226,15 @@ impl<'a> File<'a> {
 
     fn word(&self, at: usize) -> Option<&'a str> {
         word(self.tokens, at)
+    }
+
+    /// Whether `kind` stands in front of `at`; nothing does at the first token.
+    fn is_before(&self, at: usize, kind: &TokenKind) -> bool {
+        at.checked_sub(1).is_some_and(|at| self.is(at, kind))
+    }
+
+    fn word_before(&self, at: usize) -> Option<&'a str> {
+        self.word(at.checked_sub(1)?)
     }
 
     /// The token behind `at`, past the whole group that `at` opens.
@@ -395,7 +404,7 @@ impl<'a> File<'a> {
             if word != Some(name) {
                 continue;
             }
-            let row = !self.methods.is_empty() && self.word(found - 1) == Some("for");
+            let row = !self.methods.is_empty() && self.word_before(found) == Some("for");
             if row && self.word(found + 1) == Some("in") {
                 match self.row_type(found, at, depth) {
                     Some(ty) => return Some(ty),
@@ -403,7 +412,7 @@ impl<'a> File<'a> {
                 }
             }
             let typed = self.is(found + 1, &TokenKind::Colon);
-            if matches!(self.word(found - 1), Some("let" | "mut")) {
+            if matches!(self.word_before(found), Some("let" | "mut")) {
                 let open = self.layout.enclosing[found]?;
                 if self.layout.partner[open]? < at {
                     continue;
@@ -419,7 +428,7 @@ impl<'a> File<'a> {
                 };
             }
             let listed = [TokenKind::LParen, TokenKind::Comma];
-            if typed && listed.iter().any(|kind| self.is(found - 1, kind)) {
+            if typed && listed.iter().any(|kind| self.is_before(found, kind)) {
                 let mode = matches!(self.word(found + 2), Some("own" | "borrow" | "shared"));
                 let start = found + 2 + usize::from(mode);
                 let end = self.type_end(start)?;
@@ -482,7 +491,7 @@ impl<'a> File<'a> {
     /// The `{` of the function whose parameters end at `close`.
     fn body(&self, close: usize) -> Option<usize> {
         let mut body = close + 1;
-        while !self.is(body, &TokenKind::LBrace) || self.word(body - 1) == Some("uses") {
+        while !self.is(body, &TokenKind::LBrace) || self.word_before(body) == Some("uses") {
             if body + 1 >= self.tokens.len()
                 || self.word(body) == Some("fn")
                 || [TokenKind::Semicolon, TokenKind::RBrace]

@@ -272,7 +272,7 @@ fn params<'a>(file: &File<'a>, behind: usize, close: usize) -> Option<Vec<Param<
 /// of something.
 fn free_word(file: &File<'_>, at: usize) -> bool {
     !crate::parser::list_chains::field(file.tokens, at)
-        && !file.is(at - 1, &TokenKind::ColonColon)
+        && !file.is_before(at, &TokenKind::ColonColon)
         && !file.is(at + 1, &TokenKind::ColonColon)
 }
 
@@ -327,7 +327,7 @@ fn locals<'a>(file: &File<'a>, body: usize, until: usize) -> BTreeSet<&'a str> {
                     };
                 }
                 // `Shape::Dot { x } =>` ends in a `}` of its own.
-                if file.is(at - 1, &TokenKind::RBrace) {
+                if file.is_before(at, &TokenKind::RBrace) {
                     start = file.layout.partner[at - 1].unwrap_or(at - 1);
                 }
                 let guard = (start..at).find(|index| file.word(*index) == Some("if"));
@@ -337,7 +337,7 @@ fn locals<'a>(file: &File<'a>, body: usize, until: usize) -> BTreeSet<&'a str> {
                 // `|` between operands and between patterns opens nothing.
                 let opens = [TokenKind::LParen, TokenKind::Comma, TokenKind::Eq]
                     .iter()
-                    .any(|kind| file.is(at - 1, kind));
+                    .any(|kind| file.is_before(at, kind));
                 if opens {
                     let mut end = at + 1;
                     while end < until && !file.is(end, &TokenKind::Pipe) {
@@ -379,13 +379,13 @@ fn label(file: &File<'_>, at: usize) -> bool {
 fn listed(file: &File<'_>, at: usize) -> bool {
     [TokenKind::LBrace, TokenKind::Comma]
         .iter()
-        .any(|kind| file.is(at - 1, kind))
+        .any(|kind| file.is_before(at, kind))
         && file.layout.enclosing[at].is_some_and(|open| {
             file.is(open, &TokenKind::LBrace)
                 && open > 0
-                && (file.is(open - 1, &TokenKind::Gt)
+                && (file.is_before(open, &TokenKind::Gt)
                     || file
-                        .word(open - 1)
+                        .word_before(open)
                         .is_some_and(|word| word.starts_with(|first: char| first.is_uppercase())))
         })
 }
@@ -600,8 +600,8 @@ fn passes(file: &File<'_>, method: &Method<'_>) -> bool {
     let last = method.until - 1;
     let tail = file.word(last) == Some("self") && file.starts(last)
         || file.is(last, &TokenKind::Semicolon)
-            && file.word(last - 1) == Some("self")
-            && file.word(last - 2) == Some("return");
+            && file.word_before(last) == Some("self")
+            && file.word_before(last - 1) == Some("return");
     own && returns && tail
 }
 
@@ -647,7 +647,7 @@ fn reads(
         );
         let argument =
             file.layout.enclosing[at].is_some_and(|open| file.is(open, &TokenKind::LParen));
-        if owned && alone && file.word(at - 1) != Some("in") && !argument {
+        if owned && alone && file.word_before(at) != Some("in") && !argument {
             return None;
         }
         found.insert(field);

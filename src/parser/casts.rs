@@ -163,6 +163,19 @@ impl Parser {
                 .scalar_type(&value)
                 .or_else(|| self.noted_scalar(&value));
             let Some(from) = known else {
+                // A text has two lengths, and `len` is the name of neither.
+                if let ExprKind::MethodCall {
+                    receiver, method, ..
+                } = &value.kind
+                {
+                    if method == "len" && self.certain_text(receiver).is_some() {
+                        return refuse(
+                            "strings have no method `len`".to_owned(),
+                            "`string_len(s)` counts UTF-8 bytes and `string_len_chars(s)` counts \
+                             characters, each as an `i64`: write the one you mean",
+                        );
+                    }
+                }
                 return refuse(
                     format!("the type converted by `as {word}` is not declared here"),
                     "bind the value first with its type: `let n: i64 = …;` then `n as f64`",

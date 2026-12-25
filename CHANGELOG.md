@@ -1,3 +1,14 @@
+## Changed records and classes in native code (#3068, 2026-12-25)
+
+- `fn show(shop: own Shop) { shop.n += 3; shop.items.push(4); … }` builds natively:
+  the fields that change stand behind the others.
+- `while let Some(x) = stack.pop() { … }`, `if let` and `match` take the value of a
+  method that changes its object, and `total *= parser.next().size();` runs.
+- `Cache { cap: 2, n: v.len() }` reads a number for a `usize` or `i64` field as `let`
+  does. An object may change through a method with an empty list any number of times.
+- A method that is called is written at its calls only. `s.len() as i64` of a text
+  names the two lengths.
+
 ## `out.push(row);` in a loop over records (#3068, 2026-12-25)
 
 - `for sale in sales { if sale.count > 2 { out.push(sale); } }` pushes a copy of the

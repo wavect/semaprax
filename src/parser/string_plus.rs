@@ -59,6 +59,8 @@ pub(super) struct Strings {
     records: BTreeMap<String, usize>,
     /// The scopes of each name in the current function, ordered by `from`.
     names: BTreeMap<String, Vec<Scope>>,
+    /// The texts in the recursive variants of this file.
+    pub(super) node_texts: super::node_texts::NodeTexts,
     /// The records of other files of the Project that this file imports.
     pub(super) imported: super::project_records::Imported,
     /// The file declares its own `println`, which keeps its meaning.
@@ -98,10 +100,7 @@ fn word(tokens: &[Token], index: usize) -> Option<&str> {
 }
 
 impl Strings {
-    pub(super) fn inventory(
-        tokens: &[Token],
-        brought: impl Fn(crate::ast::Span) -> bool,
-    ) -> Self {
+    pub(super) fn inventory(tokens: &[Token], brought: impl Fn(crate::ast::Span) -> bool) -> Self {
         let mut results: BTreeMap<String, Option<usize>> = BTreeMap::new();
         let mut functions = BTreeMap::new();
         let mut bound = BTreeSet::new();
@@ -174,6 +173,7 @@ impl Strings {
             closes,
             records,
             names: BTreeMap::new(),
+            node_texts: super::node_texts::inventory(tokens),
             imported: Default::default(),
             declares_println,
             printed: Default::default(),
@@ -235,6 +235,20 @@ impl Strings {
     /// Whether the file has a function `name`, declared once or more.
     pub(super) fn declares_function(&self, name: &str) -> bool {
         self.functions.contains_key(name)
+    }
+
+    /// The views `names` hold from the token `from` on, until `end_scope`.
+    pub(super) fn lend(&mut self, names: &[String], from: usize) {
+        let until = self.closing(from);
+        for name in names {
+            let scope = Scope {
+                from,
+                until,
+                ty: Type::Str,
+                owned: false,
+            };
+            self.declare(name, scope);
+        }
     }
 
     /// The innermost declaration of `name` that covers `cursor`.

@@ -49,6 +49,7 @@ fn main() -> i64 {
   both recursive.
 - A *node field* is a case field whose type is a recursive variant, also in a
   variant that is not recursive itself.
+- A *text field* is a `string` field of a recursive variant ([below](#texts)).
 - Every other field of a recursive variant is a Copy scalar or a Copy record.
 - A record may hold a recursive variant. A cycle that goes through a record is
   refused (`SPX-T215`, `SPX-T217`).
@@ -76,11 +77,29 @@ is a node as well.
 
 ## Texts
 
-Status: in preparation. Until every engine has it, `string` in a recursive
-variant is refused as the last table says.
-
 A case field of a recursive variant may be a `string`: a name in an expression
 tree, a key in a table, a text in a JSON value.
+
+```semaprax
+module app.table;
+
+variant Table {
+    End,
+    Entry { key: string, value: i64, rest: Table },
+}
+
+fn find(table: Table, wanted: borrow str) -> i64 {
+    match table {
+        Table::End => 0,
+        Table::Entry { key, value, rest } => if key == wanted { value } else { find(rest, wanted) },
+    }
+}
+
+fn main() -> i64 {
+    let table = Table::Entry { key: "fig", value: 3, rest: Table::End };
+    find(Table::Entry { key: "plum", value: 4, rest: table }, "fig")
+}
+```
 
 - **Owner.** The node store owns the bytes. `Expr::Name { text: name }` reads
   `name` and copies its bytes into the store. `name` stays with its owner and is
@@ -101,7 +120,13 @@ tree, a key in a table, a text in a JSON value.
   over either limit ends the run with
   `semaprax.runtime.v1` code 4, on every engine.
 
-The parser reads the field type as `str`. The resolver wraps the initializer in
+Where the variant is imported from another module, an arm's name is a `str` as
+well, but the copies and the `==` with a `string` are written out:
+`string_from_str(key)`, `key == string_as_str(name)`. A variant that is not
+recursive itself owns its `string` fields, as before, and has no node field
+beside them.
+
+The parser reads the field type as `str`, and `fmt` prints it as `string`. The resolver wraps the initializer in
 one call of `core.list.text(text: borrow string) -> str`, which no source can
 name, or leaves the name of an arm as it is. HIR validation refuses, and forged
 tests show, a text field with any other initializer (a parameter, a local, a
@@ -134,11 +159,17 @@ Web module.
 | Native C11 | a `struct` in blocks of the context, from 64 KiB |
 | Web package | the same in 64 KiB blocks of the module memory |
 
+| Engine | Text |
+| --- | --- |
+| Interpreter | a shared byte slice, which the nodes keep |
+| Native C11 | its bytes in the same blocks |
+| Web package | a module text, listed beside the nodes; it takes nothing from the entries and bytes that the program may own |
+
 ## Refused
 
 | Use | Code | Instead |
 | --- | --- | --- |
-| A field with `string`, `Bytes`, a vector or a map in a recursive variant | `SPX-T215` | the index of a text in a `Vec<string>` |
+| A field with `Bytes`, a vector, a map or a record that owns data in a recursive variant | `SPX-T215`, `SPX-T268` | the fields of the record in the case; the index of a row in a vector |
 | `Vec<Tree>`, also as the field for many children | `SPX-T223` | `variant TreeList { End, Item { first: Tree, rest: TreeList } }` |
 | `==` and `!=` | `SPX-T207` | a function that matches both |
 | A key or value of a map or set | `SPX-T274` | a scalar |
@@ -147,5 +178,5 @@ Web module.
 | A record that holds itself | `SPX-T217` | a variant |
 | A Core Wasm module without a Web package, or with `--export` | `SPX-W130` | `--target web`, native C11 or `semaprax run` |
 
-A module exports a recursive variant only when its first case names no type
-(`SPX-G173`), as `Leaf` above.
+A module exports a recursive variant only when its first case names no type and
+holds no text (`SPX-G173`), as `Leaf` above.

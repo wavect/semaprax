@@ -46,12 +46,28 @@ pub(super) fn text_fields(program: &Program) -> TextFields {
         };
         let texts = known.entry(declaration.name.clone()).or_default();
         for (case, fields) in groups {
-            for field in fields.iter().filter(|field| field.ty == Type::String) {
+            // The `str` of a recursive variant is written as a `string`.
+            let holds = |ty: &Type| *ty == Type::String || case.is_some() && *ty == Type::Str;
+            for field in fields.iter().filter(|field| holds(&field.ty)) {
                 texts.push((case.map(str::to_owned), field.name.clone()));
             }
         }
     }
     known
+}
+
+/// The name under which the scope keeps that `name` is a text of a node, which no
+/// name of a file can be.
+fn shared_name(name: &str) -> String {
+    format!("{name}.")
+}
+
+/// The same for each text among the names of an arm.
+pub(super) fn shared(bound: &[(String, Option<Type>)]) -> Vec<(String, Option<Type>)> {
+    let texts = bound.iter().filter(|(_, ty)| *ty == Some(Type::Str));
+    texts
+        .map(|(name, ty)| (shared_name(name), ty.clone()))
+        .collect()
 }
 
 /// The scalar and the plain nominal fields of each record and class, by name.
@@ -76,6 +92,18 @@ pub(super) fn stored_fields(program: &Program) -> StoredFields {
 }
 
 impl Pass<'_> {
+    /// Whether `value` is the name that an arm gave to a text of a node.
+    pub(super) fn holds_node_text(&self, value: &Expr) -> bool {
+        let ExprKind::Var(read) = &value.kind else {
+            return false;
+        };
+        let shared = shared_name(read);
+        let mut names = self.scope.names.iter().rev();
+        names
+            .find(|(name, _)| name == read || *name == shared)
+            .is_some_and(|(name, _)| *name == shared)
+    }
+
     /// Copy `value` when it certainly is a `str`. A block is not: its last
     /// value was copied where it stands.
     pub(super) fn copy_text(&mut self, value: &mut Expr) {
@@ -215,6 +243,14 @@ impl Pass<'_> {
         arguments.get(argument) == Some(&Type::String)
     }
 
+    /// Whether `field` of a constructor of `ty` refers to a text of a node.
+    fn stores_node_text(&self, ty: &str, case: Option<&str>, field: &str) -> bool {
+        let (Some(case), Some(fields)) = (case, self.payloads.get(ty)) else {
+            return false;
+        };
+        fields.get(&(case.to_owned(), field.to_owned())) == Some(&Type::Str)
+    }
+
     /// The field values of a constructor or a record update.
     pub(super) fn constructed(&mut self, value: &mut Expr) {
         let mut updated = None;
@@ -251,6 +287,10 @@ impl Pass<'_> {
             _ => return,
         };
         for field in fields {
+            // Two nodes share a text: nothing is copied.
+            if self.holds_node_text(&field.value) && self.stores_node_text(ty, case, &field.name) {
+                continue;
+            }
             let text = self.stores_text(ty, arguments, case, &field.name);
             let expected = if text {
                 Some(Type::String)

@@ -971,7 +971,9 @@ impl Pass<'_> {
                     let every = every.map(|name| (name.to_owned(), None));
                     self.scope.names.extend(every);
                     let bound = self.bound(*mode, matched.as_ref(), &arm.pattern);
+                    let texts = text_copies::shared(&bound);
                     self.scope.names.extend(bound);
+                    self.scope.names.extend(texts);
                     if let Some(guard) = &mut arm.guard {
                         self.value(guard, Some(&Type::Bool));
                     }
@@ -1027,7 +1029,11 @@ impl Pass<'_> {
                 value,
                 ..
             } => {
-                self.value(value, declared.as_ref());
+                // A text of a node that a branch gives is copied, as another
+                // branch gives a text of its own.
+                let copied = declared.is_none() && self.gives_node_text(value);
+                let owned = copied.then_some(Type::String);
+                self.value(value, declared.as_ref().or(owned.as_ref()));
                 let ty = declared.clone().or_else(|| self.chosen(value));
                 self.scope.names.push((name.clone(), ty));
             }

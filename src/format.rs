@@ -29,6 +29,8 @@ mod iterative_tests;
 mod kernel_zero_tokens;
 #[path = "format/literals.rs"]
 mod literals;
+#[path = "format/node_text.rs"]
+mod node_text;
 pub(crate) use literals::{canonical_borrowed_utf8_literal, write_test_input};
 #[path = "format/range_for.rs"]
 mod range_for;
@@ -388,7 +390,7 @@ pub(crate) fn write_canonical_commented(
                             writeln!(output, "\")").unwrap();
                         }
                         write!(output, "        {}: ", field.name).unwrap();
-                        write_type(output, &field.ty);
+                        write_type(output, node_text::spelled(program, declaration, &field.ty));
                         writeln!(output, ",").unwrap();
                         placement.trailing(output, field.span.start, 2);
                     }

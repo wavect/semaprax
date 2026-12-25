@@ -333,13 +333,13 @@ pub(crate) fn ast_program_refers(program: &dyn ProgramSource, ty: &Type) -> bool
     *ty == Type::Str || ast_program_is_recursive(program, ty)
 }
 
-/// Whether the first case of this variant names no type. An importing module
+/// Whether the first case of this variant names no type and holds no text. An importing module
 /// builds the values of a private stub from first cases, so a recursive variant
 /// crosses a module boundary only when that construction ends.
 pub(crate) fn ast_ends_first(declaration: &TypeDeclaration) -> bool {
     matches!(&declaration.kind, TypeDeclarationKind::Variant { cases }
     if cases.first().is_some_and(|case| {
-        case.fields.iter().all(|field| !matches!(field.ty, Type::Named { .. }))
+        case.fields.iter().all(|field| !matches!(field.ty, Type::Named { .. } | Type::Str))
     }))
 }
 

@@ -34,6 +34,17 @@ fn reserved_type_help(program: &dyn ProgramSource, declaration: &TypeDeclaration
     help
 }
 
+/// Whether a `str` field of this variant is a text of the node store.
+fn holds_node_text(program: &dyn ProgramSource, declaration: &TypeDeclaration) -> bool {
+    crate::recursive_variants::ast_program_is_recursive(
+        program,
+        &Type::Named {
+            name: declaration.name.clone(),
+            arguments: Vec::new(),
+        },
+    )
+}
+
 pub(super) fn check_type_identities<'p>(
     program: &'p dyn ProgramSource,
     ids: &mut HashSet<&'p str>,
@@ -419,7 +430,7 @@ pub(super) fn check_type_identities<'p>(
                 let mut field_names = HashSet::new();
                 let mut field_ids = HashSet::new();
                 for field in &case.fields {
-                    if field.ty == Type::Str {
+                    if field.ty == Type::Str && !holds_node_text(program, declaration) {
                         diagnostics.push(error(
                             program,
                             "SPX-O116",

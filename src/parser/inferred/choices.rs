@@ -13,10 +13,11 @@
 use std::collections::BTreeMap;
 
 use crate::ast::{
-    has_no_normal_completion, Expr, ExprKind, MatchMode, MatchPattern, Program, Type,
+    has_no_normal_completion, Expr, ExprKind, MatchMode, MatchPattern, Program, Statement, Type,
     TypeDeclarationKind,
 };
 
+use super::cases::binders;
 use super::{is_scalar, Pass};
 
 /// The type of each case field, by the name of a variant without type
@@ -52,7 +53,19 @@ impl Pass<'_> {
         matched: Option<&Type>,
         pattern: &MatchPattern,
     ) -> Vec<(String, Option<Type>)> {
-        let Some(matched) = matched else {
+        // An arm names its variant. Where nothing else shows the type of the
+        // value, only the texts of a node count.
+        let named = match pattern {
+            MatchPattern::Variant { type_name, .. } if self.payloads.contains_key(type_name) => {
+                Some(Type::Named {
+                    name: type_name.clone(),
+                    arguments: Vec::new(),
+                })
+            }
+            _ => None,
+        };
+        let known = matched.is_some();
+        let Some(matched) = matched.or(named.as_ref()) else {
             return Vec::new();
         };
         let bound = match pattern {
@@ -71,7 +84,9 @@ impl Pass<'_> {
         // The parser reads a `match` on a value that owns data as `match own`,
         // and its arm owns the payload as that of a by-value `match` does.
         let owned = matches!(mode, MatchMode::Value | MatchMode::Own);
-        let counts = |ty: &Type| is_scalar(ty) || *ty == Type::String && owned;
+        let counts = |ty: &Type| {
+            *ty == Type::Str || known && (is_scalar(ty) || *ty == Type::String && owned)
+        };
         bound
             .into_iter()
             .filter(|(name, _)| *name != "_")
@@ -99,6 +114,57 @@ impl Pass<'_> {
     /// one is walked once for the `let` around it.
     pub(super) fn chosen(&self, value: &Expr) -> Option<Type> {
         self.branch(value, &[])
+    }
+
+    /// Whether a branch or an arm of the choice `value` gives a text that a node
+    /// holds.
+    pub(super) fn gives_node_text(&self, value: &Expr) -> bool {
+        matches!(value.kind, ExprKind::If { .. } | ExprKind::Match { .. })
+            && self.passes_node_text(value, &mut Vec::new())
+    }
+
+    /// `names` are what the arms around `value` bind, with whether each is such a
+    /// text.
+    fn passes_node_text(&self, value: &Expr, names: &mut Vec<(String, bool)>) -> bool {
+        match &value.kind {
+            ExprKind::Var(read) => {
+                let mut bound = names.iter().rev();
+                match bound.find(|(name, _)| name == read) {
+                    Some((_, text)) => *text,
+                    None => self.holds_node_text(value),
+                }
+            }
+            ExprKind::Block { statements, tail } => {
+                let outer = names.len();
+                for statement in statements {
+                    if let Statement::Let { name, .. } = statement {
+                        names.push((name.clone(), false));
+                    }
+                }
+                let found = self.passes_node_text(tail, names);
+                names.truncate(outer);
+                found
+            }
+            ExprKind::If {
+                then_branch,
+                else_branch,
+                ..
+            } => {
+                self.passes_node_text(then_branch, names)
+                    || self.passes_node_text(else_branch, names)
+            }
+            ExprKind::Match { mode, arms, .. } => arms.iter().any(|arm| {
+                let outer = names.len();
+                let every = binders(&arm.pattern).into_iter();
+                names.extend(every.map(|name| (name.to_owned(), false)));
+                let texts = self.bound(*mode, None, &arm.pattern).into_iter();
+                names.extend(texts.map(|(name, _)| (name, true)));
+                let found = self.passes_node_text(&arm.value, names);
+                names.truncate(outer);
+                found
+            }),
+            _ => false,
+        }
     }
 
     /// The type that `value` certainly has, where an arm binds `names`.

@@ -46,13 +46,8 @@ fn a_file_that_prints_needs_no_declaration() {
         written.contains("permit { process.stdout.write }"),
         "{written}"
     );
-    assert_eq!(
-        written
-            .matches("    uses { process.stdout.write }\n")
-            .count(),
-        3,
-        "{written}"
-    );
+    // The `permit` names it once; a `uses` that the parser derives is left out.
+    assert!(!written.contains("uses {"), "{written}");
     assert_eq!(
         semaprax::formatted(&written, Path::new("implied.spx")).unwrap(),
         written

@@ -599,6 +599,49 @@ fn fmt_keeps_a_loop_over_a_value() {
     assert_eq!(format::canonical(&parse(&short, path).unwrap()), explicit);
 }
 
+/// `fmt` of a single file leaves out a `uses` that the parser derives, and
+/// keeps the `permit` and a `uses` written in another order.
+#[test]
+fn fmt_leaves_out_a_derived_uses() {
+    let path = Path::new("printing.spx");
+    let file = |main: &str| {
+        format!(
+            "module test.p;\npermit {{ process.args.read }}\n@id(\"p.count\")\n\
+             fn count() -> i64\n    uses {{ process.args.read }}\n{{\n    \
+             i64_from_usize(args_len())\n}}\n@id(\"main\")\nfn main() -> i64\n    \
+             uses {{ {main} }}\n{{\n    println(string_format(\"{{}}\", count()));\n    0\n}}\n"
+        )
+    };
+    let source = file("process.args.read, process.stdout.write");
+    let explicit = round_trips(&source);
+    assert!(
+        explicit.contains("    uses { process.args.read }\n{"),
+        "{explicit}"
+    );
+    assert!(
+        explicit.contains("    uses { process.args.read, process.stdout.write }\n{"),
+        "{explicit}"
+    );
+    let short = semaprax::formatted(&source, path).unwrap();
+    assert!(
+        short.contains("\npermit { process.args.read, process.stdout.write }\n"),
+        "{short}"
+    );
+    assert!(!short.contains("uses {"), "{short}");
+    assert!(short.contains("fn count() -> i64\n{\n"), "{short}");
+    assert_eq!(semaprax::formatted(&short, path).unwrap(), short);
+    assert_eq!(semaprax::formatted(&explicit, path).unwrap(), short);
+    assert_eq!(format::canonical(&parse(&short, path).unwrap()), explicit);
+    // A `uses` in another order than the derived one is another text, and stays.
+    let other = file("process.stdout.write, process.args.read");
+    let kept = semaprax::formatted(&other, path).unwrap();
+    assert!(
+        kept.contains("fn main() -> i64\n    uses { process.stdout.write, process.args.read }\n{"),
+        "{kept}"
+    );
+    assert!(kept.contains("fn count() -> i64\n{\n"), "{kept}");
+}
+
 /// `fmt` keeps the fields of `string_format` and `string_from_f64`.
 #[test]
 fn fmt_keeps_format_fields() {

@@ -20,7 +20,8 @@
 //! `method_forms` holds `text.split(",")` and its kin, `a..=b`, the arm of a
 //! `match` without a value and the early `return`; `match_forms` holds the
 //! `match` that gives a variant or assigns; `text_forms` holds what a
-//! text that is read, an index and a number between two types take.
+//! text that is read, an index and a number between two types take;
+//! `uses_lines` holds the `uses` that a single file derives.
 //!
 //! Each kind reads the text of a program and names the places where a shorter
 //! spelling may stand. It decides nothing and knows no type: the caller keeps
@@ -615,7 +616,7 @@ fn literals(text: &str) -> Vec<Edit> {
 /// A kind: the places of `text` where a shorter spelling may stand.
 type Kind = fn(&str) -> Vec<Edit>;
 
-const KINDS: [Kind; 62] = [
+const KINDS: [Kind; 63] = [
     super::first_forms::popped,
     super::first_forms::pushes,
     super::first_forms::list_names,
@@ -678,6 +679,7 @@ const KINDS: [Kind; 62] = [
     super::first_forms::plain_values,
     super::first_forms::tuple_values,
     super::first_forms::tuple_types,
+    super::uses_lines::derived_uses,
 ];
 
 /// The byte check: the text with everything of a candidate, and the text it

@@ -1442,6 +1442,14 @@
 - `file_exists`, `path_exists`, `is_file` and similar names are answered with
   the form to write.
 
+## `fmt` leaves out a derived `uses` (2026-12-25)
+
+- `semaprax fmt` of a single file no longer prints the `uses { … }` line of a
+  function where the parser derives it from the `permit` of the file and the
+  calls of the function. The `permit { … }` line stays and names every
+  authority once; the text with everything and the sources of a Project keep
+  every `uses`. A `uses` that is narrower or in another order stays written.
+
 ## `fmt` keeps methods, `a..=b` and the early `return` (2026-12-25)
 
 - `semaprax fmt` of a single file prints `text.split(",")`, `c.is_digit()`,

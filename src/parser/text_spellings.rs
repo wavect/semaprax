@@ -52,6 +52,7 @@ mod short_forms;
 mod shortest;
 mod small_forms;
 pub(super) mod split;
+mod uses_lines;
 pub(super) mod statistics;
 mod text_forms;
 mod transcendental;

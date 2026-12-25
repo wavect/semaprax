@@ -263,6 +263,8 @@ mod string_plus;
 mod string_replacement;
 #[path = "language/string_scalars.rs"]
 mod string_scalars;
+#[path = "language/streamed_output.rs"]
+mod streamed_output;
 #[path = "language/structural_list_match.rs"]
 mod structural_list_match;
 #[path = "language/text_contracts.rs"]

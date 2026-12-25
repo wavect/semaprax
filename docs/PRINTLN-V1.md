@@ -198,10 +198,10 @@ replacement when the file already has a `permit` or `uses` set.
 
 `println(text)` has the value of the write: the `usize` byte count, newline
 included. As a statement it discards that count. This hides no failed write. A
-write that exceeds the budget fails the run, and nothing is published. In a
-single file this also holds for one text that is longer than the whole budget.
-Physical output happens after `main` settles, and a failure there fails
-the process with an error.
+write that exceeds the budget fails the run, and nothing of that write is
+published. In a single file this also holds for one text that is longer than the
+whole budget. A write that the operating system refuses ends the process with an
+error. Earlier output [stays](#when-output-appears).
 
 ## Repeated writes
 
@@ -247,28 +247,10 @@ write per path keeps `stdout_write` and its graph. The rule covers `println`,
 
 | Question | Answer |
 | --- | --- |
-| Order | Program order within each channel. Stderr is written before stdout |
+| Order | Program order, also between stdout and stderr |
 | Budget | 16,777,216 bytes per run for stdout and stderr together with `semaprax run`, on the interpreter and in native C11, and in the default Web package; 65,536 in `text-toolkit-v1` |
 | Over budget | The run fails with `semaprax.command-output.v1` code 1 |
-| A later statement fails | Nothing is published, not even earlier lines |
-
-Nothing is published early because the
-[success-only rule](BOUNDED-STDOUT-TRANSCRIPT-V1.md#semantic-transcript) is
-unchanged: output is staged until `main`, its contracts and its cleanup
-succeed. All output of a run therefore appears together at its end, also after a
-long run, and an interrupted run shows none. A failed run exits with 1 and prints one line about the failure to
-stderr. The interpreter adds
-[where it failed](INTERPRETER-V1.md#locate-a-run-time-fault).
-
-If a failed run had printed something, one more line on stderr says how much:
-
-```text
-  not published: 2 lines (13 bytes) of output; a failed run publishes no output
-```
-
-`semaprax run`, `run --native`, a built executable and `semaprax test` print
-it, and no line when nothing was printed. Both channels are counted, and text
-after the last line break is a line. `--json` reports do not have it.
+| A later statement fails | The earlier lines [stay](#when-output-appears) |
 
 The specifications fix one write per path as a capacity rule, so that
 `stdout_write` needs no failure; it is not a publication or security rule. The appends are the
@@ -291,6 +273,63 @@ they become appends too. The budget of the run bounds them, and the limit of
 told apart by the class of the receiver: a parameter, a `let`, a constructor, a
 field or a call result. Where it comes from something else, such as a loop item or
 a `match` binding, a recursion through that call stays `SPX-T269`.
+
+## When output appears
+
+`semaprax run`, `run --native` and an executable that `build --target native`
+makes from a single file publish each completed write at once, not at the end
+of the run (#3039). A write that fails its budget check publishes nothing of
+itself.
+
+| Stdout is | A write leaves the program |
+| --- | --- |
+| a terminal | at once |
+| a pipe | at once when it has a line break; text without one waits for the next line break, 65,536 bytes or the end |
+| a regular file | in blocks of 65,536 bytes, and at the end |
+
+- Stderr never waits, and what stdout holds goes first. Both channels
+  therefore keep the order of the program, also in one file or terminal.
+- What the program printed stays when it fails later. Before it exits or
+  reports a failure, it writes what it still holds.
+- An interrupted run (Ctrl-C, `SIGTERM`) keeps what it printed. A native
+  program writes the rest of a block to the file first. The interpreter writes a
+  block at the latest 50 ms after the line, so a signal sooner than that loses
+  it. `SIGKILL` always loses a held block.
+- When stdout takes no more bytes, the program ends at that write with status 1;
+  a native program that only prints ends with `SIGPIPE` on a closed pipe.
+- On Windows a native program treats a file like a pipe, and so does the
+  interpreter.
+
+After the report of a failed run, one more line on stderr says how much it had
+printed:
+
+```text
+  published before the failure: 2 lines (13 bytes) of output
+```
+
+There is no line when nothing was printed. Both channels are counted, and text
+after the last line break is a line. The report itself is not counted. A run
+that is repeated to measure its steps prints nothing the second time, and
+neither does the replay that locates a native failure.
+
+These keep the
+[success-only rule](BOUNDED-STDOUT-TRANSCRIPT-V1.md#semantic-transcript) and
+publish all output at the end or none:
+
+- `semaprax run --json`: the envelope holds both channels, empty after a failure.
+- `semaprax test`: its report of a failed case has the line
+  `not published: 2 lines (13 bytes) of output; a failed run publishes no output`.
+- Both [Web packages](#engines): the call returns the bytes.
+- Every command profile of a Project, because each specification promises output
+  only after success: `useful-data-command.v1` and `.v2`, all
+  `language-command-io` profiles, `line-command-io.v1`,
+  `network-command-io.v1`, `https-command-io.v1` and the filesystem,
+  environment and process profiles built on them, `source-command.v1`,
+  `source-command.resource-output.v1`, `source-command.selected-file.v1` and
+  `source-command.selected-file.resource-output.v1`. This includes their
+  `network-run` and command-policy runs.
+- `semaprax run <project>` evaluates an entry without effects, so it has no
+  output but the value of `main`.
 
 ## Engines
 
@@ -348,8 +387,8 @@ if (outcome.kind === 'success') {
 ```
 
 `outcome.value` is the value of the function; the caller decides whether to
-print it. Order, budget and the rule for failed runs are the same, also for
-writes in functions that a loop calls. One text over the budget, however long,
+print it. Order within a channel and budget are the same, also for
+writes in functions that a loop calls. A failed call returns no output. One text over the budget, however long,
 ends with `semaprax.command-output.v1` code 1 on every engine. By default a
 module holds at most 16 MiB of text at a time and builds at most 64 MiB; beyond
 that it ends with the capacity outcome `live_bytes` or `cumulative_bytes`. An

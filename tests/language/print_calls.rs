@@ -117,7 +117,9 @@ fn fails(source: &str, status: &str) {
     let calls = qualifies(source);
     let run = crate::probes::run_cli(source, "print-calls", false);
     assert_eq!(run.status.code(), Some(1), "{source}");
-    assert_eq!(run.stdout, b"", "{source}");
+    // The interpreter publishes each line at once; a failed call returns none.
+    let [stdout, stderr] = [run.stdout, run.stderr].map(|text| String::from_utf8(text).unwrap());
+    crate::probes::keeps_output(&stdout, &stderr);
     for call in calls.into_iter().flatten() {
         assert_eq!(call, [status, "", ""], "{source}");
     }

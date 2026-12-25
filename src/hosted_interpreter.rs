@@ -440,8 +440,9 @@ pub struct HostedSourceCommand {
     pub evaluation: crate::interpreter::ResolvedEvaluation,
     pub stdout: Vec<u8>,
     pub stderr: Vec<u8>,
-    /// The number of lines and bytes a failed run had staged, as one line.
-    pub unpublished: Option<String>,
+    /// The number of lines and bytes a failed run had written, as one line that
+    /// says whether they were published.
+    pub output_note: Option<String>,
 }
 
 /// The host's own clock for `clock_read`: milliseconds since 1970, or `None`
@@ -455,7 +456,7 @@ pub use crate::interpreter::source_command::CommandSteps;
 /// Execute a single-file command-line program's `fn main() -> i64` against
 /// caller-owned arguments and an optional explicitly supplied read-only file
 /// provider. Without a provider, `file_read_text` reports
-/// `AUTHORITY_DENIED`. The provider settles before anything is published.
+/// `AUTHORITY_DENIED`. Both transcripts are the caller's to publish.
 pub fn execute_source_command(
     program: &ResolvedProgram,
     entry_id: &str,
@@ -499,13 +500,31 @@ pub fn execute_source_command_with_stdin(
     clock_ms: Option<i64>,
     steps: CommandSteps,
 ) -> Result<HostedSourceCommand, Vec<Diagnostic>> {
+    execute_source_command_into(
+        program, entry_id, arguments, stdin, files, clock_ms, steps, None,
+    )
+}
+
+/// [`execute_source_command_with_stdin`] with a sink that receives each
+/// completed write while the program runs, also when the run then fails.
+#[allow(clippy::too_many_arguments)]
+pub fn execute_source_command_into(
+    program: &ResolvedProgram,
+    entry_id: &str,
+    arguments: &[String],
+    stdin: &[u8],
+    files: Option<&mut dyn crate::filesystem_provider::FileProvider>,
+    clock_ms: Option<i64>,
+    steps: CommandSteps,
+    output: Option<&mut dyn crate::source_command::ProgramOutput>,
+) -> Result<HostedSourceCommand, Vec<Diagnostic>> {
     let settled = crate::interpreter::source_command::evaluate_resolved_source_command(
-        program, entry_id, arguments, stdin, files, clock_ms, steps,
+        program, entry_id, arguments, stdin, files, clock_ms, steps, output,
     )?;
     Ok(HostedSourceCommand {
         evaluation: settled.evaluation,
         stdout: settled.stdout,
         stderr: settled.stderr,
-        unpublished: settled.unpublished,
+        output_note: settled.output_note,
     })
 }

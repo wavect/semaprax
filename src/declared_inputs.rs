@@ -816,7 +816,7 @@ fn evaluate(
         calls: Vec::new(),
         more_calls: false,
         detail: settled.evaluation.failure,
-        unpublished: settled.unpublished,
+        unpublished: settled.output_note,
     };
     Ok((run, trace))
 }

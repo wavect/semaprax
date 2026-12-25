@@ -542,12 +542,23 @@ pub(super) fn run_interpreted_source(
     }
     if semaprax::source_command::prints_only(&program.permits) {
         let resolved = hir::resolve(&program).map_err(|errors| report(&errors, options.json))?;
-        let execute =
-            |steps| hosted_interpreter::execute_source_command(&resolved, &entry, &[], None, steps);
-        let hosted = execute(interpreter_options.max_steps)
-            .map_err(|errors| report(&errors, options.json))?;
-        let needed = command_needs(&hosted.evaluation, options.json, execute);
-        let unpublished = hosted.unpublished;
+        let steps = hosted_interpreter::CommandSteps::Exactly(interpreter_options.max_steps);
+        let hosted = run_streaming(options.json, |output| {
+            hosted_interpreter::execute_source_command_into(
+                &resolved,
+                &entry,
+                &[],
+                &[],
+                None,
+                None,
+                steps,
+                output,
+            )
+        })?;
+        let needed = command_needs(&hosted.evaluation, options.json, |steps| {
+            hosted_interpreter::execute_source_command(&resolved, &entry, &[], None, steps)
+        });
+        let output_note = hosted.output_note;
         let hosted = hosted_interpreter::HostedStdoutTranscript {
             evaluation: hosted.evaluation,
             transcript: hosted.stdout,
@@ -555,7 +566,7 @@ pub(super) fn run_interpreted_source(
         let detail = contract_detail::single_file(path, &text, hosted.evaluation.failure.as_ref());
         let result =
             publish_interpreted_stdout(hosted, &interpreter_options, options.json, &detail, needed);
-        report_unpublished(unpublished.as_deref(), options.json);
+        report_output(output_note.as_deref(), options.json);
         return result;
     }
 
@@ -604,15 +615,41 @@ pub(super) fn run_interpreted_source(
     })
 }
 
-/// After the failure report, say how much output the failed run had staged.
-fn report_unpublished(line: Option<&str>, json: bool) {
+/// Run a single-file program, publishing each write when it is made. With
+/// `--json` the envelope holds the output, so nothing is published here. Output
+/// that cannot be written ends the run and is its failure.
+fn run_streaming(
+    json: bool,
+    execute: impl FnOnce(
+        Option<&mut dyn semaprax::source_command::ProgramOutput>,
+    ) -> Result<hosted_interpreter::HostedSourceCommand, Vec<Diagnostic>>,
+) -> Result<hosted_interpreter::HostedSourceCommand, u8> {
+    if json {
+        return execute(None).map_err(|errors| report(&errors, true));
+    }
+    let mut output = cli::program_output::ProgramOutput::new();
+    let hosted = execute(Some(&mut output)).map_err(|errors| report(&errors, false))?;
+    output.finish().map_err(|error| {
+        report(
+            &[Diagnostic::io(
+                "SPX-I101",
+                format!("cannot write program output: {error}"),
+            )],
+            false,
+        )
+    })?;
+    Ok(hosted)
+}
+
+/// After the failure report, say how much output the failed run had written.
+fn report_output(line: Option<&str>, json: bool) {
     if let (Some(line), false) = (line, json) {
         eprintln!("{line}");
     }
 }
 
 /// The steps of a run that exhausted its budget, measured by running it again.
-/// Its output waits for its end, so the measurement publishes nothing.
+/// That run gets no sink, so it publishes nothing.
 fn command_needs(
     spent: &interpreter::ResolvedEvaluation,
     json: bool,
@@ -699,7 +736,7 @@ fn refuse_program_arguments() -> u8 {
 /// Single-file command-line programs (`docs/TEXT-TOOLKIT-V1.md`): argv after
 /// `--`, read-only file text below the current directory when the module
 /// permits `fs.read`, the time of the start when it permits `clock.read`, both
-/// staged channels, and `main`'s result as the exit status.
+/// output channels, and `main`'s result as the exit status.
 fn run_source_command(
     path: &Path,
     program: &semaprax::hir::ResolvedProgram,
@@ -713,7 +750,7 @@ fn run_source_command(
 
     let stdin = snapshot_stdin(program, &options.arguments)?;
     let clock_ms = hosted_interpreter::system_time_ms();
-    let execute = |steps| {
+    let execute = |steps, output: Option<&mut dyn semaprax::source_command::ProgramOutput>| {
         #[cfg(unix)]
         let mut files = program
             .permits
@@ -735,7 +772,7 @@ fn run_source_command(
             .map(|files| files as &mut dyn semaprax::filesystem_provider::FileProvider);
         #[cfg(not(unix))]
         let provider = None;
-        hosted_interpreter::execute_source_command_with_stdin(
+        hosted_interpreter::execute_source_command_into(
             program,
             entry,
             &options.arguments,
@@ -743,13 +780,14 @@ fn run_source_command(
             provider,
             clock_ms,
             steps,
+            output,
         )
     };
     // Without `--max-steps` the budget grows with what the program reads.
     let steps = CommandSteps::named(options.max_steps);
-    let hosted = execute(steps).map_err(|errors| report(&errors, options.json))?;
+    let hosted = run_streaming(options.json, |output| execute(steps, output))?;
     let needed = command_needs(&hosted.evaluation, options.json, |steps| {
-        execute(CommandSteps::Exactly(steps))
+        execute(CommandSteps::Exactly(steps), None)
     });
     let exit = match &hosted.evaluation.outcome {
         ResolvedEvaluationOutcome::ReturnedI64(value) => {
@@ -768,9 +806,9 @@ fn run_source_command(
                     None => Diagnostic::io("SPX-F116", message),
                 };
                 let status = report(&[refusal], options.json);
-                let staged =
-                    semaprax::source_command::unpublished_output(&hosted.stdout, &hosted.stderr);
-                report_unpublished(staged.as_deref(), options.json);
+                let note =
+                    semaprax::source_command::published_output(&hosted.stdout, &hosted.stderr);
+                report_output(note.as_deref(), options.json);
                 return Err(status);
             }
             Some(*value as u8)
@@ -813,21 +851,6 @@ fn run_source_command(
     }
     let result = match (exit, hosted.evaluation.outcome) {
         (Some(code), _) => {
-            if !options.json {
-                let written = std::io::stderr()
-                    .write_all(&hosted.stderr)
-                    .and_then(|()| std::io::stdout().write_all(&hosted.stdout))
-                    .and_then(|()| std::io::stdout().flush());
-                written.map_err(|error| {
-                    report(
-                        &[Diagnostic::io(
-                            "SPX-I101",
-                            format!("cannot write program output: {error}"),
-                        )],
-                        false,
-                    )
-                })?;
-            }
             cli::help::mark_program_exit_status();
             match code {
                 0 => Ok(()),
@@ -871,7 +894,7 @@ fn run_source_command(
             unreachable!("returned values map to an exit status")
         }
     };
-    report_unpublished(hosted.unpublished.as_deref(), options.json);
+    report_output(hosted.output_note.as_deref(), options.json);
     result
 }
 
@@ -1110,17 +1133,7 @@ pub(super) fn publish_interpreted_stdout(
     match hosted.evaluation.outcome {
         ResolvedEvaluationOutcome::ReturnedI64(value) => {
             if !json {
-                std::io::stdout()
-                    .write_all(&hosted.transcript)
-                    .map_err(|error| {
-                        report(
-                            &[Diagnostic::io(
-                                "SPX-I101",
-                                format!("cannot write stdout: {error}"),
-                            )],
-                            false,
-                        )
-                    })?;
+                // The program's own output is published already.
                 println!("{value}");
             }
             Ok(())

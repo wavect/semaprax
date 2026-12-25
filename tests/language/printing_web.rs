@@ -219,7 +219,8 @@ fn prints_in(source: &str, value: i64, stdout: &str, text_profile: bool) {
     }
 }
 
-/// `main` fails the same way on every engine and publishes nothing.
+/// `main` fails the same way on every engine. The interpreter and native C11 keep
+/// the same output (#3039); a Web package publishes none.
 fn fails(source: &str, texts: [&str; 2], failure: &str) {
     fails_in(source, texts, failure, true);
 }
@@ -231,12 +232,15 @@ fn default_fails(source: &str, texts: [&str; 2], failure: &str) {
 
 fn fails_in(source: &str, texts: [&str; 2], failure: &str, text_profile: bool) {
     let over_budget = texts == [OVER_BUDGET; 2];
+    let mut printed = None;
     for native in engines() {
         let (code, stdout, stderr) = run(source, native);
         if over_budget {
             assert!(stderr.contains(OUTPUT_MEANING), "native={native}: {stderr}");
         }
-        assert_eq!((code, stdout.as_str()), (Some(1), ""), "native={native}");
+        assert_eq!(code, Some(1), "native={native}: {stderr}");
+        crate::probes::keeps_output(&stdout, &stderr);
+        assert!(*printed.get_or_insert(stdout.clone()) == stdout, "{source}");
         let text = texts[usize::from(native)];
         assert!(stderr.contains(text), "native={native}: {stderr}");
     }
@@ -381,20 +385,22 @@ fn nested_appends_share_the_budget_on_every_engine() {
 }
 
 #[test]
-fn a_failure_after_output_publishes_nothing_on_every_engine() {
+fn a_failure_after_output_keeps_it_except_in_a_web_package() {
     let division = "    println(\"first\");\n    let zero = 0;\n    let bad = 1 / zero;\n    println(\"second\");\n    0";
     fails(&printing(division), ARITHMETIC, "semaprax.arithmetic.v1 4");
-    // The report says how much was printed, and shows none of it.
-    let staged = printing(
+    // What was printed stays, and the report says how much it is.
+    let printed = printing(
         "    println(\"first\");\n    print(\"rest\");\n    let zero = 0;\n    println(\"no\");\n    1 / zero",
     );
     for native in engines() {
-        let (code, stdout, stderr) = run(&staged, native);
-        assert_eq!((code, stdout.as_str()), (Some(1), ""), "native={native}");
-        let line =
-            "  not published: 2 lines (13 bytes) of output; a failed run publishes no output";
+        let (code, stdout, stderr) = run(&printed, native);
+        assert_eq!(
+            (code, stdout.as_str()),
+            (Some(1), "first\nrestno\n"),
+            "native={native}"
+        );
+        let line = "  published before the failure: 2 lines (13 bytes) of output\n";
         assert_eq!(stderr.matches(line).count(), 1, "native={native}: {stderr}");
-        assert!(!stderr.contains("first"), "native={native}: {stderr}");
     }
     let contract = printing("    println(\"first\");\n    1").replace(
         "    uses { process.stdout.write }\n",
@@ -803,7 +809,11 @@ fn a_printing_program_checks_record_invariants_on_every_engine() {
             "native={native}"
         );
         let (code, stdout, stderr) = run(&broken, native);
-        assert_eq!((code, stdout.as_str()), (Some(1), ""), "native={native}");
+        assert_eq!(
+            (code, stdout.as_str()),
+            (Some(1), "first\n"),
+            "native={native}"
+        );
         assert!(stderr.contains("requires low <= high"), "{stderr}");
     }
     if command_available("node") {

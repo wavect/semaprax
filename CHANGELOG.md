@@ -1,3 +1,18 @@
+## Output appears while the program runs (#3039, 2026-12-25)
+
+- `semaprax run`, `run --native` and the executable built from a single file
+  publish each completed write at once. Before, all output appeared at the end
+  of the run, and a failed run showed none.
+- What a program printed before a failure, Ctrl-C or `SIGTERM` stays. The report
+  of a failed run ends with `published before the failure: 2 lines (13 bytes) of
+  output` in place of `not published: ...`.
+- Stdout and stderr keep the order of the program. Before, stderr came first.
+- A pipe gets each line, a terminal each write, and a regular file blocks of
+  65,536 bytes.
+- `run --json`, `semaprax test`, the Web packages and every Project command
+  profile keep the old rule. [Println](docs/PRINTLN-V1.md#when-output-appears)
+  lists them.
+
 ## More ensures proved, and a warning through dependencies (2026-12-25)
 
 - `--contract-verdict` walks a function whose paths it had given up on once

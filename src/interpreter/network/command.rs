@@ -148,6 +148,7 @@ pub(crate) fn evaluate_resolved_network_command(
         clock_ms: None,
         hosted_budget: None,
         single_file: false,
+        output: None,
     };
     let mut evaluator = Evaluator {
         admitted: FunctionLookup::Borrowed(&admitted),

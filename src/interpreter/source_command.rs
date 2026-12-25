@@ -1,13 +1,16 @@
 //! Single-file command-line programs on the reference interpreter
 //! (`docs/TEXT-TOOLKIT-V1.md`): an ordinary `fn main() -> i64` with argv, two
-//! staged output channels, and an optional injected read-only file provider.
-//! The provider settles once, on every outcome, before anything is published.
+//! output channels, and an optional injected read-only file provider that
+//! settles once, on every outcome. With a [`ProgramOutput`] each completed write
+//! is published at once; without one the caller gets both channels, empty after
+//! a failure.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use super::*;
 use crate::filesystem_provider::FileProvider;
+use crate::source_command::ProgramOutput;
 
 /// The settled result of one command-line invocation. Both transcripts are
 /// empty unless `main` returned.
@@ -15,8 +18,8 @@ pub(crate) struct SourceCommandEvaluation {
     pub(crate) evaluation: ResolvedEvaluation,
     pub(crate) stdout: Vec<u8>,
     pub(crate) stderr: Vec<u8>,
-    /// What a failed run had staged, as one line for a person.
-    pub(crate) unpublished: Option<String>,
+    /// How much a failed run had written, as one line for a person.
+    pub(crate) output_note: Option<String>,
 }
 
 /// The step budget of one command-line program.
@@ -62,6 +65,7 @@ pub(super) fn steps_after_input(budget: usize, bytes: usize) -> usize {
         .min(MAX_STEPS_FOR_INPUT)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn evaluate_resolved_source_command(
     program: &hir::ResolvedProgram,
     entry_id: &str,
@@ -70,6 +74,7 @@ pub(crate) fn evaluate_resolved_source_command(
     files: Option<&mut dyn FileProvider>,
     clock_ms: Option<i64>,
     steps: CommandSteps,
+    output: Option<&mut dyn ProgramOutput>,
 ) -> Result<SourceCommandEvaluation, Vec<Diagnostic>> {
     hir::validate(program).map_err(|diagnostic| vec![diagnostic])?;
     if !steps.is_admitted() {
@@ -132,6 +137,7 @@ pub(crate) fn evaluate_resolved_source_command(
         steps.at_start(input_bytes + stdin.len()),
         steps == CommandSteps::ForInput,
         true,
+        output,
     )
 }
 
@@ -167,6 +173,7 @@ pub(crate) fn evaluate_declared_inputs(
         steps.at_start(input_bytes),
         steps == CommandSteps::ForInput,
         false,
+        None,
     )
 }
 
@@ -184,6 +191,7 @@ fn evaluate_admitted<'a>(
     max_steps: usize,
     grows_steps: bool,
     single_file: bool,
+    output: Option<&mut dyn ProgramOutput>,
 ) -> Result<SourceCommandEvaluation, Vec<Diagnostic>> {
     let admitted = program
         .functions
@@ -208,6 +216,7 @@ fn evaluate_admitted<'a>(
     hir::analyze_byte_data_capacity(program).map_err(|diagnostic| vec![diagnostic])?;
     scan_closure(entry_id, &admitted, program)?;
 
+    let streams = output.is_some();
     let command_input = CommandInputState {
         network: None,
         // A closure, not the bare constructor path: the provider's trait-object
@@ -225,6 +234,7 @@ fn evaluate_admitted<'a>(
         clock_ms,
         hosted_budget: None,
         single_file,
+        output: output.map(|sink| sink as &mut dyn ProgramOutput),
     };
     let mut evaluator = Evaluator {
         admitted: FunctionLookup::Borrowed(&admitted),
@@ -290,9 +300,13 @@ fn evaluate_admitted<'a>(
     };
     let mut stdout = evaluator.stdout_transcript.take().unwrap_or_default();
     let mut stderr = evaluator.stderr_transcript.take().unwrap_or_default();
-    let mut unpublished = None;
+    let mut output_note = None;
     if !matches!(outcome, ResolvedEvaluationOutcome::ReturnedI64(_)) {
-        unpublished = crate::source_command::unpublished_output(&stdout, &stderr);
+        output_note = if streams {
+            crate::source_command::published_output(&stdout, &stderr)
+        } else {
+            crate::source_command::unpublished_output(&stdout, &stderr)
+        };
         stdout.clear();
         stderr.clear();
     }
@@ -306,7 +320,7 @@ fn evaluate_admitted<'a>(
         },
         stdout,
         stderr,
-        unpublished,
+        output_note,
     })
 }
 

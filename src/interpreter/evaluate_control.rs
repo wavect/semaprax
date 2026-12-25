@@ -327,6 +327,7 @@ impl Evaluator<'_> {
                         )));
                     }
                     transcript.extend_from_slice(value.bytes());
+                    self.publish_write(false, value.bytes())?;
                     return Ok(Value::Usize(value.bytes().len() as u64));
                 }
                 let execution = instance

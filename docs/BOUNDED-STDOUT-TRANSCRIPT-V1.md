@@ -45,6 +45,13 @@ or a target invariant discards it. This success-only seal keeps interpreter,
 native and Wasm behavior equivalent: a later checked failure cannot leave
 externally visible partial language output.
 
+A run of a single file on the interpreter or in native C11 is not such a
+transcript any more: `semaprax run`, `run --native` and its built executable
+publish each completed write at once, and earlier output stays after a failure
+([When output appears](PRINTLN-V1.md#when-output-appears), which lists what keeps
+the success-only seal). The policy that Graph v18 serializes is the one of this
+profile and is unchanged.
+
 After a successful invocation, a separate fixed-purpose application adapter
 may physically flush one sealed transcript. A failed flush remains an adapter
 failure; it cannot become checked-language success or a semantic status.

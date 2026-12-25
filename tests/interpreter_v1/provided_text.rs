@@ -36,7 +36,10 @@ fn main() -> i64
     let text = "TEXT";
     let first = shape(string_as_str(text));
     let again = shape(string_as_str(text));
-    first * 2 - again
+    let price = 12.25;
+    let shown = string_from_f64(price);
+    let read = match string_to_f64(string_as_str(shown)) { Some(x) => if x == price { 1 } else { 0 }, None => 0, };
+    first * 2 - again + read * string_len(shown)
 }
 "#;
 

@@ -116,11 +116,72 @@ const SOURCE: &str = r#"module test.generic_borrow;
     for step in 0..2 { total = total + sum_of<i64>(items, step); }
     total * 100 + seen[0]
 }
+
+@id("bv.team") record Team
+{ @id("bv.team.scores") scores: Vec<i64>, @id("bv.team.id") id: i64, }
+@id("bv.size") fn size<T>(items: borrow Vec<T>) -> i64 { i64_from_usize(vec_len<T>(items)) }
+@id("run.omits") fn run_omits() -> i64
+{
+    let items = [1, 2, 3];
+    let team = Team { scores: [7, 8], id: 5 };
+    let mut n = size(team.scores);
+    for i in 0..3 { n += size(items); }
+    let mut at = 0;
+    while at < size(items) {
+        n += size(items) * size(team.scores) + at_or(team.scores, 0usize, team.id);
+        for j in 0..2 { n += size(items) + at_or(items, 9usize, j); }
+        at += 1;
+        at < size(items)
+    }
+    n
+}
+
+@id("bv.without") fn without<T>(items: borrow Vec<T>, dropped: T) -> Vec<T>
+{
+    let mut kept = vec_with_capacity<T>(vec_len<T>(items));
+    for item in items { if item != dropped { kept = vec_push<T>(kept, item); } }
+    kept
+}
+@id("bv.pairs") fn pairs<T>(items: borrow Vec<T>) -> i64
+{
+    let mut n = 0;
+    for left in items { for right in items { if left == right { n += 1; } } }
+    n
+}
+@id("bv.last") fn last_at<T>(items: borrow Vec<T>, wanted: T) -> usize
+{
+    let mut last = 9usize;
+    for (at, item) in items.enumerate() { if item == wanted { last = at; } }
+    last
+}
+@id("bv.first") fn first_at<T>(items: borrow Vec<T>, wanted: T) -> T
+{
+    let mut first = wanted;
+    for item in items.rev() { if item != wanted { first = item; } }
+    first
+}
+@id("bv.spent") fn spent<T>(items: own Vec<T>, zero: T) -> T
+{ let mut sum = zero; for item in items { let next = sum + item; sum = next; } sum }
+@id("bv.passing") fn passing<T>(items: borrow Vec<T>, keep: fn(T) -> bool) -> i64
+{ let mut n = 0; for item in items { if keep(item) { n += i64_from_usize(vec_len<T>(items)); } } n }
+@id("bv.large") fn large(value: i64) -> bool { value > 3 }
+@id("run.visits") fn run_visits() -> i64
+{
+    let items: Vec<i64> = [4, 1, 4, 7];
+    let flags: Vec<bool> = [true, false, true];
+    let rest = without<i64>(items, 4);
+    let none: Vec<char> = without<char>(['x'], 'x');
+    let mut n = pairs<i64>(items) * 10 + pairs<bool>(flags) + pairs<char>(none);
+    if last_at<bool>(flags, true) == 2usize { n += 100; }
+    if last_at<i64>(items, 5) == 9usize { n += 1000; }
+    if first_at<i64>(items, 4) == 1 { n += 10000; }
+    n * 100 + passing<i64>(items, large) + spent<i64>(rest, 0)
+}
 "#;
 
 const MAIN: &str = r#"
 @id("app.main") fn main() -> i64
-{ (run_keeps() * 100 + run_relays()) * 10 + run_copies() + run_through() + run_names() + run_loops() }
+{ (run_keeps() * 100 + run_relays()) * 10 + run_copies() + run_through() + run_names() + run_loops() + run_omits() + run_visits() }
 "#;
 
 const CASES: &[(&str, &str, bool)] = &[
@@ -130,6 +191,8 @@ const CASES: &[(&str, &str, bool)] = &[
     ("run.through", "ok|3", false),
     ("run.names", "ok|43", false),
     ("run.loops", "ok|45714", false),
+    ("run.omits", "ok|71", false),
+    ("run.visits", "ok|1116520", false),
     ("run.traps", "semaprax.arithmetic.v1|1", false),
 ];
 
@@ -147,7 +210,7 @@ fn generic_borrowed_vectors_native_settlement() {
 #[test]
 fn generic_borrowed_vectors_core_wasm() {
     if let Some(result) = run_wasm(&[SOURCE, MAIN].concat(), "generic-borrowed-vectors") {
-        assert_eq!(result.trim().trim_end_matches('n'), "4964193");
+        assert_eq!(result.trim().trim_end_matches('n'), "6080784");
     }
 }
 
@@ -180,6 +243,10 @@ fn a_borrowed_generic_vector_is_never_moved_or_changed() {
             body("f<T>(items: borrow Vec<T>) -> i64 { take_all<T>(items) }"),
             "SPX-O102",
         ),
+        (
+            body("f<T>(items: own Vec<T>) -> i64 { for item in items { let more = vec_push<T>(items, item); } 1 }"),
+            "SPX-T284",
+        ),
         (body("f<T>(item: borrow Box<T>) -> i64 { 1 }"), "SPX-T224"),
         (body("f<T>(items: borrow Iter<T>) -> i64 { 1 }"), "SPX-T224"),
         (
@@ -192,6 +259,15 @@ fn a_borrowed_generic_vector_is_never_moved_or_changed() {
         ),
         (
             main("let items: Vec<i64> = [1]; let mut n = 0; while n < 1 { n = n + take_all<i64>(items); n < 1 } n"),
+            "SPX-T252",
+        ),
+        (
+            main("let items = [1]; let mut n = 0; while n < 1 { n = n + take_all(items); n < 1 } n"),
+            "SPX-T252",
+        ),
+        (
+            "@id(\"same\") fn same<T>(value: T) -> T { value }\n".to_owned()
+                + &main("for n in 0..2 { let text = same(\"a\"); } 1"),
             "SPX-T252",
         ),
         (

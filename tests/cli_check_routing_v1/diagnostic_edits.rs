@@ -168,13 +168,25 @@ fn diagnostic_edits_follow_effects_and_hold_back_permits() {
     // The first row is `clock`, which declares the effect itself.
     assert_eq!(found[1]["code"], "SPX-E102");
     assert_eq!(found[1]["fix"]["review"], "permit");
-    // Without a permit the parser writes no `uses`: the edit inserts the line
-    // in `tick` and in its caller.
-    assert_eq!(rebuild(&before, &found[1]["fix"]), after);
-    assert!(fix(&root, &[&digest(&before), "--accept", "permit"])
-        .status
-        .success());
-    assert_eq!(fs::read_to_string(root.join("app.spx")).unwrap(), after);
+    // The edit adds the permit and the line in `tick`. Its caller needs no
+    // line: under the permit the parser writes it (#3036). The edit that
+    // reaches a caller is the one of the `uses` written by hand, above.
+    let tick_only = clock(PERMIT, USES, " ");
+    assert_eq!(rebuild(&before, &found[1]["fix"]), tick_only);
+    assert!(rows(&root, &tick_only)
+        .iter()
+        .all(|row| row["severity"] != "error"));
+    // `fix` applies the first edit, the permit, and nothing remains to add.
+    fs::write(root.join("app.spx"), &before).unwrap();
+    let output = fix(&root, &[&digest(&before), "--accept", "permit"]);
+    assert!(output.status.success());
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["applied"], json!(["SPX-E101"]));
+    assert_eq!(report["remaining"]["errors"], 0);
+    assert_eq!(
+        fs::read_to_string(root.join("app.spx")).unwrap(),
+        clock(PERMIT, " ", " ")
+    );
 }
 
 #[test]

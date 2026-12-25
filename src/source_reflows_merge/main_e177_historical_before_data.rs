@@ -1285,4 +1285,78 @@ mod invocation_acquisition_tests {
             "unchanged"
         );
     }
+
+    #[test]
+    fn checked_packet_of_one_lookup_repeats_every_read_and_a_changed_file_is_refused() {
+        use overlay_v2::packet_reacquire::{holds_nothing, owned_packet, CallScope};
+        let fixture = Fixture::new();
+        let scope = fixture.route();
+        let raw = super::super::compiled(SOURCE).unwrap();
+        let archive = format!("e/{}", digest(raw.as_bytes()));
+        let historical = fixture.original_reads[0].path.as_str();
+        let paths = [historical, POLICY, PAGE, SOURCE, archive.as_str()];
+        // Within one call the second need repeats the complete read sequence.
+        {
+            let _call = CallScope::default();
+            for need in ["first", "repeated"] {
+                scope.reset();
+                assert_eq!(owned_packet(), fixture.packet);
+                assert_eq!(scope.stats().reads, fixture.original_reads, "{need} need");
+            }
+            for path in paths {
+                fixture.flip(path);
+                let error = refused(|| {
+                    owned_packet();
+                });
+                assert!(error.contains("length-or-digest"), "{path}: {error}");
+                assert_eq!(scope.stats().reads.last().unwrap().path, path);
+                fixture.flip(path);
+                assert_eq!(owned_packet(), fixture.packet);
+            }
+        }
+        assert!(holds_nothing());
+        // Between two lookups, of one invocation or of two, nothing survives.
+        let row = fixture.packet["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["source"] == SOURCE)
+            .unwrap();
+        let expected = row["views"][0]["sha256"].as_str().unwrap();
+        let mut kept = ProjectionInvocation::new();
+        let previous = kept.value(SOURCE, expected, raw);
+        assert_eq!(digest(previous.as_bytes()), expected);
+        for supplied in [raw, "foreign"] {
+            let want: &str = if supplied == raw { &previous } else { supplied };
+            for path in paths {
+                fixture.flip(path);
+                for invocation in [&mut kept, &mut ProjectionInvocation::new()] {
+                    let error = refused(|| {
+                        invocation.value(SOURCE, expected, supplied);
+                    });
+                    assert!(error.contains("length-or-digest"), "{path}: {error}");
+                    assert!(holds_nothing(), "a refused lookup keeps nothing");
+                }
+                fixture.flip(path);
+                for invocation in [&mut kept, &mut ProjectionInvocation::new()] {
+                    assert_eq!(invocation.value(SOURCE, expected, supplied), want);
+                    assert!(holds_nothing(), "a finished lookup keeps nothing");
+                }
+            }
+        }
+        // A change after the packet was checked is refused by the same lookup.
+        scope.reset();
+        scope.late(PAGE);
+        let error = refused(|| {
+            ProjectionInvocation::new().value(SOURCE, expected, raw);
+        });
+        assert!(error.contains("length-or-digest"));
+        assert_eq!(scope.stats().reads.last().unwrap().path, PAGE);
+        assert!(holds_nothing());
+        fixture.flip(PAGE);
+        assert_eq!(
+            ProjectionInvocation::new().value(SOURCE, expected, raw),
+            previous
+        );
+    }
 }

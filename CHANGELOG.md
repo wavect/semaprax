@@ -7,6 +7,61 @@
   positions and step counts do not change. See
   [scalar loops](docs/INTERPRETER-V1.md#scalar-loops).
 
+
+
+## A printed `f64` reads back, and both cost few steps (#3032, 2026-12-25)
+
+- `string_to_f64(text)`, `f64(text)` and `float(text)` read an exponent: `1e+16`,
+  `1E-5`, `2.5e3`. Every text that `string_from_f64` writes for a finite value gives the
+  same bits back. A number may have any number of digits. The value is the nearest `f64`,
+  the even one of two, over the whole range; `1e400` is `inf` and `1e-400` is `0.0`, as
+  Python's `float` has it. `None` stays for `inf`, `nan`, `0x10`, `1_000`, `+1`, `.5`,
+  `5.` and a text with a space.
+- In the interpreter `string_from_f64(x)` of a long number took about 3,400 steps. It
+  takes 100, and reading a number takes 100 and one for each byte, whatever the value is
+  ([Interpreter](docs/INTERPRETER-V1.md#provided-text-functions)). **Changed steps:** a
+  run that reads or prints an `f64` reports fewer `steps_used`.
+- `scripts/check_f64_text.py` compares reading and printing with Python, for the sources
+  that every engine runs and, with `--interpreter`, for the operations in their place.
+
+## A failed command says how to find the place natively (2026-12-25)
+
+- A file with a permit that fails under `run --native` ends its report with a help line:
+  `semaprax run <file>` with the same arguments and input reports the place, and performs
+  the effects again. Nothing is run twice unasked. Executables of `build` do not have it.
+
+## A helper that takes and returns a text no longer copies it (#2997, 2026-12-25)
+
+- `out = emit(out, i)` with `fn emit(out: string, n: i64) -> string { out + ... }`
+  copied the whole text twice in every round, on the interpreter and natively, so
+  100,000 rounds took about six seconds. A read of a `string` name that no path
+  reads again now hands over the text itself. Values, steps and failures are
+  unchanged. [Owned String Loops](docs/OWNED-STRING-LOOPS-V1.md#the-last-read-of-a-text)
+  states the rule.
+
+## The end of the step budget names what can help (#2997, 2026-12-25)
+
+- When 20,000,000 steps were not enough either, the message only named the
+  largest `--max-steps`. It now says that a larger budget helps a program that
+  ends, and names `semaprax run --native` beside it.
+- The `run_source` tool no longer names the largest `max_steps` to a run that
+  already had it.
+
+## A generic function visits a vector with `for` (#3000, 2026-12-25)
+
+- `for item in items` over a `Vec<T>` in the body of a function with the type
+  parameter `T` was `SPX-T284`, and `items.enumerate()` and `items.rev()` were
+  refused too. Each `item` is now a `T`, for a borrowed and an owned vector, as in
+  the function written for `Vec<i64>`.
+
+## A loop calls a generic function without written type arguments (#3000, 2026-12-25)
+
+- `for i in 0..3 { n += count(a); }` was `SPX-T252` while `count<i64>(a)` ran. A loop
+  body or condition now infers the type arguments as any other code does. The rule
+  for what a loop may call is the same for both forms.
+- An argument that is a field of a named value gives its type: `count(team.scores)` was
+  `SPX-T225` and needed `count<i64>(team.scores)`.
+
 ## Output appears while the program runs (#3039, 2026-12-25)
 
 - `semaprax run`, `run --native` and the executable built from a single file
@@ -21,6 +76,27 @@
 - `run --json`, `semaprax test`, the Web packages and every Project command
   profile keep the old rule. [Println](docs/PRINTLN-V1.md#when-output-appears)
   lists them.
+
+## A streaming Project command without memory ends with a status (#2993, 2026-12-25)
+
+- A native command whose manifest reads standard input as a stream of text or
+  data ended the process when the host had no memory for a `string` or a
+  `Bytes`. It now ends with `semaprax.allocation.v1` code 1, releases what it
+  holds, and names that status below `SEMAPRAX language command failed`, as a
+  single-file command does. The two older stream profiles with terminated
+  strings are unchanged.
+
+## A compiled command names the status that ended it (#2993, 2026-12-25)
+
+- A native command of a language-command, line, network, HTTPS or stdin-stream
+  Project wrote `SEMAPRAX language command failed` and nothing else when a
+  language status ended it. Below that sentence it now writes the status, for
+  example `  language status semaprax.status.v1/semaprax.command-budget.v1/3`.
+  The streaming command of a Web package writes the same line. Standard output
+  stays empty and the exit status stays 2. A failure with no status, such as
+  input above the capacity, keeps the sentence alone.
+- `semaprax run <file> --caps .. --policy .. --native` prints that status below
+  the sentence where the interpreter names no denied effect.
 
 ## A form brings its provided function in every file (#3036, #3043, 2026-12-25)
 
@@ -176,6 +252,19 @@
 - The reserved Zero comparison lane is stated as historical: its releases since
   v0.10.0 have no source language.
 
+## Trees, linked lists and expressions (#3040, 2026-12-25)
+
+- A case field may name its own variant, or one that leads back to it:
+  `variant Tree { Leaf, Node { left: Tree, key: i64, right: Tree } }`. The field
+  refers to an immutable node, so the value stays Copy: `root = insert(root, key)`
+  works in a loop, and two trees may share a branch
+  ([Recursive Variants v1](docs/RECURSIVE-VARIANTS-V1.md)). The other fields are
+  Copy scalars or records of them.
+- One run makes at most 1,048,576 nodes; more end it with `semaprax.runtime.v1`
+  code 4. The interpreter, native C11 and `--target web` run such programs.
+- `==`, vector elements, map keys and values, type arguments and records that
+  hold themselves stay refused, each with what to write instead.
+
 ## More ensures proved, and a warning through dependencies (2026-12-25)
 
 - `--contract-verdict` walks a function whose paths it had given up on once
@@ -243,6 +332,25 @@
   hold the program in the address (`docs/PLAYGROUND-V1.md`). No page is hosted.
 - The compiler library leaves out its TLS, password, job store and release
   signature modules on `wasm32`, and starts no thread for a run there.
+
+## A text field that is given away and read again is copied (#3022, 2026-12-25)
+
+- The rule for a text that is given away and read again now takes the text
+  field of a record that a name owns: `take(p.name) + take(p.name)` and, in a
+  loop, `println(c.name + ":" + t);` pass `string_from_str(string_as_str(p.name))`
+  at the earlier use. They were `SPX-O109` and `SPX-T252`. A later use of the
+  whole record counts as a later read; a sibling field does not.
+- `check --lint` no longer reports `SPX-LINT022` for `println("{name}!")`,
+  which copies its value itself, and names a copied field as `p.name`.
+
+## A warning for a name in braces outside a template (2026-12-25)
+
+- `Ok("odd {n}")` and `let s = "v={n}";` print the braces: only
+  `string_format("…")` and the lines that print are templates. Where the name
+  in the braces is a parameter or a local of the function, `check` and `run`
+  now warn with `SPX-S115` and name the template. Nothing else changes.
+- Silent for templates, for texts such as `{"a": 1}`, for `{{n}}` and for a
+  name that the function does not have. No committed `.spx` file is reported.
 
 ## `vec_sort` on texts, and a help for a list of variants (#3022, 2026-12-25)
 
@@ -1465,6 +1573,14 @@
   function of that name renames it.
 - `file_exists`, `path_exists`, `is_file` and similar names are answered with
   the form to write.
+
+## `fmt` leaves out a derived `uses` (2026-12-25)
+
+- `semaprax fmt` of a single file no longer prints the `uses { … }` line of a
+  function where the parser derives it from the `permit` of the file and the
+  calls of the function. The `permit { … }` line stays and names every
+  authority once; the text with everything and the sources of a Project keep
+  every `uses`. A `uses` that is narrower or in another order stays written.
 
 ## `fmt` keeps methods, `a..=b` and the early `return` (2026-12-25)
 

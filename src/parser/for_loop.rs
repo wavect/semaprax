@@ -337,11 +337,13 @@ fn counted(
 
 /// Whether `values` is a name the source declares as a `Vec` of one plain
 /// nominal type. A nominal that is not an admitted record gets the same
-/// refusal under either traversal.
+/// refusal under either traversal. A type parameter names a Copy scalar in each
+/// instance, so its items are read, not lent.
 fn lends_rows(parser: &Parser, values: &Expr) -> bool {
     matches!(&values.kind, ExprKind::Var(name)
         if matches!(parser.strings.element(name, parser.cursor),
-            Some(Type::Named { arguments, .. }) if arguments.is_empty()))
+            Some(element @ Type::Named { arguments, .. })
+                if arguments.is_empty() && !parser.is_type_parameter(element)))
 }
 
 /// `limit + 1`, folded for a literal. The sum of any other limit is checked

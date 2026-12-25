@@ -431,7 +431,9 @@ the complete existing facts computation and refusals. This projection is not an
 independent validation of cached facts and changes neither type admission nor the
 owned `layout_key` contract.
 
-Reject by-value recursive cycles. Safe source layout remains abstract until an explicit versioned ABI annotation such as future `@layout(c)` is present.
+Reject by-value recursive cycles. A case field that names a variant on a cycle of
+case fields refers to an immutable node instead
+([Recursive Variants v1](RECURSIVE-VARIANTS-V1.md)). Safe source layout remains abstract until an explicit versioned ABI annotation such as future `@layout(c)` is present.
 
 ## Ownership
 

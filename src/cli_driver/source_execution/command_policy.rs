@@ -477,17 +477,22 @@ pub(crate) fn run_with_policy(
             }
             Artifact::Wasm(bytes) => policy_wasm::execute(&bytes, &plan.entry, &input, clock_ms),
         };
-        let Ok(actual) = actual else {
-            // A compiled program reports no reason. Unless the interpreter
-            // already completed this run, ask it for one on the same inputs.
-            let reason = match expected {
-                Some(_) => None,
-                None => interpret(plan.budget.clone()).ok().and_then(|checked| {
-                    let (receipt, _) = receipt(&checked, None);
-                    denial(&checked, &receipt, &plan.publication)
-                }),
-            };
-            return denied(reason.as_deref());
+        let actual = match actual {
+            Ok(actual) => actual,
+            Err(failure) => {
+                // A compiled program names a status and no limit. Unless the
+                // interpreter already completed this run, ask it for the denial
+                // on the same inputs; the status stands where it has none.
+                let reason = match expected {
+                    Some(_) => None,
+                    None => interpret(plan.budget.clone()).ok().and_then(|checked| {
+                        let (receipt, _) = receipt(&checked, None);
+                        denial(&checked, &receipt, &plan.publication)
+                    }),
+                };
+                let reason = reason.or_else(|| failure.get_ref().map(ToString::to_string));
+                return denied(reason.as_deref());
+            }
         };
         if let Some(expected) = expected {
             let command = expected.result.command;
@@ -849,6 +854,24 @@ fn denied(reason: Option<&str>) -> Result<(), u8> {
     Err(2)
 }
 
+/// The status line that a compiled command wrote below its failure sentence:
+/// `language status semaprax.status.v1/<domain>/<code>`, and nothing else.
+fn child_status(stderr: &[u8]) -> Option<String> {
+    let text = std::str::from_utf8(stderr).ok()?;
+    let line = text
+        .strip_prefix("SEMAPRAX language command failed\n  ")?
+        .strip_suffix('\n')?;
+    let (domain, code) = line
+        .strip_prefix("language status semaprax.status.v1/")?
+        .rsplit_once('/')?;
+    let named = !domain.is_empty()
+        && domain
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || b".-_".contains(&byte));
+    let counted = !code.is_empty() && code.len() <= 10 && code.bytes().all(|byte| byte.is_ascii_digit());
+    (named && counted).then(|| line.to_owned())
+}
+
 fn run_native(path: &std::path::Path, input: &HostedCommandInput) -> std::io::Result<Transcript> {
     use std::process::{Command, Stdio};
     // The line adapter reads the entire bounded snapshot before writing.
@@ -865,6 +888,11 @@ fn run_native(path: &std::path::Path, input: &HostedCommandInput) -> std::io::Re
         .write_all(&input.stdin);
     let output = child.wait_with_output()?;
     sent?;
+    if output.status.code() == Some(2) {
+        if let Some(status) = child_status(&output.stderr) {
+            return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, status));
+        }
+    }
     if !matches!(output.status.code(), Some(0 | 1))
         || output.stdout.len().saturating_add(output.stderr.len()) > MAX_INPUT
     {

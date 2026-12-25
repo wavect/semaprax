@@ -46,12 +46,10 @@ impl PlanBuilder<'_> {
             } else if let Some(op) = crate::command_io_ops::by_id(callee.as_str()) {
                 crate::command_io_ops::resolved_params(op)
             } else if let Some(op) = crate::list_ops::by_id(callee.as_str()) {
-                if !type_arguments.is_empty() || args.len() != op.argument_count() {
-                    return Err(plan_error(
-                        "cleanup immutable list call has incorrect shape",
-                    ));
-                }
-                op.resolved_params()
+                op.resolved_signature(type_arguments)
+                    .filter(|_| args.len() == op.argument_count())
+                    .ok_or_else(|| plan_error("cleanup immutable list call has incorrect shape"))?
+                    .0
             } else if let Some(op) = crate::iterator_ops::by_id(callee.as_str()) {
                 iterator::resolved_params(
                     &self.program.declarations,

@@ -364,6 +364,70 @@ fn a_copy_stands_before_a_template_a_sum_and_a_payload() {
     }
 }
 
+/// The text field of a record that a name owns is copied like a name: where
+/// the field, or the whole record, is read again later, and in a loop. Each
+/// source was `SPX-O109` or, in a loop, `SPX-T252` before.
+#[test]
+fn a_text_field_given_away_and_read_again_is_copied() {
+    let file = |main: &str| {
+        format!(
+            "module test.fields;\n\n@id(\"c.p\")\nrecord P {{ @id(\"c.p.name\") name: string, @id(\"c.p.n\") n: i64, }}\n\n@id(\"c.cfg\")\nrecord Config {{ @id(\"c.cfg.name\") name: string, @id(\"c.cfg.tags\") tags: Vec<string>, }}\n\n@id(\"c.take\")\nfn take(text: string) -> i64\n{{\n    string_len(text)\n}}\n\n@id(\"app.main\")\nfn main() -> i64\n    uses {{ process.stdout.write }}\n{{\n{main}\n}}\n"
+        )
+    };
+    // (body of main, the copy that canonical text holds)
+    for (main, copied) in [
+        (
+            "    let p = P { name: \"ab\", n: 1 };\n    take(p.name) + take(p.name) + p.n",
+            "take(string_from_str(string_as_str(p.name))) + take(p.name)",
+        ),
+        // A loop over a field of the same record, and over a range.
+        (
+            "    let c = Config { name: \"x\", tags: [\"a\", \"b\"] };\n    for t in c.tags { println(c.name + \":\" + t); }\n    0",
+            "string_from_str(string_as_str(c.name))",
+        ),
+        (
+            "    let c = P { name: \"x\", n: 1 };\n    let mut t = 0;\n    for i in 0..2 { t += take(c.name); }\n    t + c.n",
+            "take(string_from_str(string_as_str(c.name)))",
+        ),
+        // A `let` and a record field take the text as a call does.
+        (
+            "    let p = P { name: \"ab\", n: 1 };\n    let m = p.name;\n    string_len(m) + string_len(p.name)",
+            "let m = string_from_str(string_as_str(p.name));",
+        ),
+        (
+            "    let p = P { name: \"ab\", n: 1 };\n    let q = P { name: p.name, n: 2 };\n    string_len(q.name) + string_len(p.name)",
+            "name: string_from_str(string_as_str(p.name))",
+        ),
+        // The whole record is read later.
+        (
+            "    let p = P { name: \"ab\", n: 1 };\n    let size = take(p.name);\n    let q = p with { n: 2 };\n    size + q.n",
+            "take(string_from_str(string_as_str(p.name)))",
+        ),
+    ] {
+        let source = file(main);
+        let parsed = program(&source);
+        assert!(verify::verify(&parsed).is_empty(), "{source}: {:?}", verify::verify(&parsed));
+        let canonical = format::canonical(&parsed);
+        assert!(canonical.contains(copied), "{canonical}");
+        let again = parse(&canonical, Path::new("fields.spx")).unwrap();
+        assert_eq!(format::canonical(&again), canonical);
+    }
+    // Accepted before, and unchanged: the last use, a sibling field read
+    // later, and one use before the list of the same record is read.
+    for main in [
+        "    let p = P { name: \"ab\", n: 1 };\n    take(p.name) + p.n",
+        "    let p = P { name: \"ab\", n: 1 };\n    let a = take(p.name);\n    a + p.n",
+        "    let c = Config { name: \"x\", tags: [\"a\", \"b\"] };\n    let s = c.name + \":\";\n    println(s);\n    vec_len<string>(c.tags) as i64",
+    ] {
+        let source = file(main);
+        let parsed = program(&source);
+        assert!(verify::verify(&parsed).is_empty(), "{source}");
+        let canonical = format::canonical(&parsed);
+        assert!(!canonical.contains("string_as_str(p.name)"), "{canonical}");
+        assert!(!canonical.contains("string_as_str(c.name)"), "{canonical}");
+    }
+}
+
 /// `fmt` writes the copy in its short spelling, and that text is a fixpoint.
 #[test]
 fn fmt_writes_the_copy_and_keeps_it() {

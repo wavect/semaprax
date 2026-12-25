@@ -41,7 +41,9 @@ pub(crate) fn refusal(
     let advice = match needed {
         Some(Ok(steps)) => format!("it needs {steps}, so run it with `--max-steps {steps}`"),
         Some(Err(tried)) if tried < MAX_STEPS_LIMIT => format!(
-            "{tried} are not enough either; `--max-steps` accepts at most {MAX_STEPS_LIMIT}"
+            "{tried} are not enough either; if the program ends at all, run it with a larger \
+             `--max-steps`, up to {MAX_STEPS_LIMIT}, or without a budget: {}",
+            without_budget(subject)
         ),
         Some(Err(_)) => format!(
             "the largest `--max-steps`, {MAX_STEPS_LIMIT}, is not enough; {}",
@@ -79,5 +81,15 @@ mod tests {
             assert!(project.ends_with("a native build has no step budget"));
         }
         assert!(refusal("single-file", 30_000_000, None).contains("raise it"));
+    }
+
+    #[test]
+    fn a_measurement_that_ran_out_leaves_both_ways_open() {
+        let text = refusal("single-file", 10_000_000, Some(Err(20_000_000)));
+        assert!(text.contains("20000000 are not enough either"), "{text}");
+        assert!(text.contains("up to 160000000"), "{text}");
+        assert!(text.contains("`semaprax run --native`"), "{text}");
+        let text = refusal("single-file", 10, Some(Ok(31)));
+        assert!(text.ends_with("it needs 31, so run it with `--max-steps 31`"));
     }
 }

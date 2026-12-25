@@ -636,6 +636,16 @@ static int spx_language_command_fail_v1(void) {
     return 2;
 }
 
+/* The sentence, and below it the status that ended the command. None of the
+   command's own output is written, so the line names a status and no data. */
+static void spx_language_command_status_v1(const char *domain, uint32_t code) {
+    static const char message[] = "SEMAPRAX language command failed\n";
+    (void)fwrite(message, sizeof(char), sizeof(message) - 1u, stderr);
+    (void)fprintf(stderr, "  language status semaprax.status.v1/%.*s/%lu\n",
+        (int)SPX_STATUS_DOMAIN_MAX_BYTES, domain, (unsigned long)code);
+    (void)fflush(stderr);
+}
+
 static bool spx_language_command_read_stdin_v1(
     uint8_t *bytes,
     uint64_t capacity,
@@ -687,10 +697,15 @@ static int spx_language_command_finish_v1(
     const struct spx_language_command_input_v1 *input
 ) {
     int exit_code = 2;
+    bool reported = false;
     if (arena != NULL && result != NULL && input != NULL &&
-        SPX_LANGUAGE_COMMAND_RUN_V1(input, result) &&
-        result->semantic_success &&
-        spx_language_command_flush_v1(
+        SPX_LANGUAGE_COMMAND_RUN_V1(input, result)) {
+        if (!result->semantic_success) {
+            if (result->status_domain[0] != '\0') {
+                spx_language_command_status_v1(result->status_domain, result->status_code);
+                reported = true;
+            }
+        } else if (spx_language_command_flush_v1(
             stderr,
             result->stderr_bytes,
             result->stderr_length
@@ -700,7 +715,8 @@ static int spx_language_command_finish_v1(
             result->stdout_bytes,
             result->stdout_length
         )) {
-        exit_code = result->matched ? 0 : 1;
+            exit_code = result->matched ? 0 : 1;
+        }
     }
     if (result != NULL) {
         memset(result, 0, sizeof(*result));
@@ -710,7 +726,7 @@ static int spx_language_command_finish_v1(
         memset(arena, 0, (size_t)SPX_COMMAND_INPUT_CAPACITY_V1);
         free(arena);
     }
-    return exit_code == 2 ? spx_language_command_fail_v1() : exit_code;
+    return exit_code == 2 && !reported ? spx_language_command_fail_v1() : exit_code;
 }
 
 #if !defined(SPX_NO_LANGUAGE_COMMAND_PROCESS_ADAPTER)

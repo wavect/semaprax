@@ -187,6 +187,20 @@ fn evidence(
         ExprKind::Bool(_) => Type::Bool,
         ExprKind::String(_) => Type::String,
         ExprKind::Var(name) => bindings.get(name)?.ty.clone(),
+        // A field of a named value. A row of a traversal lends its fields under
+        // other types and gives no evidence.
+        ExprKind::Project { base, field, .. }
+            if matches!(base.kind, ExprKind::Var(_) | ExprKind::Project { .. })
+                && super::record_traversal::project(expression, bindings, types).is_none() =>
+        {
+            let owner = evidence(
+                program, current, base, bindings, functions, types, budget, next,
+            )?;
+            let Type::Named { name, .. } = &owner else {
+                return None;
+            };
+            types.record_field_type(&owner, types.declared_field(name, field)?)?
+        }
         ExprKind::ConstructRecord {
             type_name,
             type_arguments,

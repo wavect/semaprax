@@ -61,6 +61,7 @@ fn plain_data(ty: &Type, types: &TypeTable<'_>) -> bool {
         })
         && !types.contains_resource(ty)
         && !types.needs_drop(ty)
+        && !types.is_recursive_variant(ty)
 }
 
 /// Instances that calls have asked for, in the order of the calls.

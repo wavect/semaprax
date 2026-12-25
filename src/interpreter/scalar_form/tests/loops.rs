@@ -187,5 +187,6 @@ fn generated_loops_over_vectors_run_alike_as_forms_and_from_their_source() {
             returned > 60 && failed > 20 && forms > 30,
             "{returned} returned, {failed} failed, {forms} with a form"
         );
+        ITERATIONS.with(|iterations| iterations.set(super::super::loops::ITERATIONS_BEFORE_FORM));
     });
 }

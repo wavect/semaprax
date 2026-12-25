@@ -1,7 +1,8 @@
 //! Call, method call, `?`, and projection frames: argument resumption and
 //! the ownership transfers at each call boundary.
 
-use crate::ast::{Expr, Function, ImportResult, ParamMode, Type};
+use crate::ast::program_source::FunctionRef;
+use crate::ast::{Expr, Function, ImportResult, ParamMode, Span, Type};
 use crate::diagnostic::{Diagnostic, RelatedLocation};
 use crate::source_verify::arguments::{
     check_argument_ownership, release_borrowed_bytes_call_loans,
@@ -981,6 +982,38 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
 }
 
 impl IterativeVerifier<'_, '_, '_> {
+    /// The type arguments that a call omits, from the types of its arguments. The
+    /// scan of a loop body reads the signature only, so the inferred vector is
+    /// held to the loop rule here.
+    pub(super) fn omitted_type_arguments(
+        &mut self,
+        target: &FunctionRef<'_>,
+        args: &[Expr],
+        scope: usize,
+        span: Span,
+    ) -> Option<Vec<Type>> {
+        let inferred = crate::source_verify::generic_inference::arguments_ref(
+            self.program,
+            self.current,
+            target,
+            args,
+            &self.scopes[scope].bindings,
+            self.functions,
+            self.types,
+        )?;
+        if self.loop_depth != 0
+            && !crate::loop_calls::ast_generic_call_admitted(target.payload(), &inferred)
+        {
+            self.diagnostics.push(error(
+                self.program,
+                "SPX-T252",
+                "generic calls are not yet admitted in while bodies",
+                span,
+            ));
+        }
+        Some(inferred)
+    }
+
     // Availability and partial-move diagnostics have already run on the exact
     // complete place. Never bypass them when withdrawing a raw field type.
     pub(super) fn publish_source_place(

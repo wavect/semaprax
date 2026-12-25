@@ -417,7 +417,7 @@ impl Source<'_> {
                 &args[0]
             }
             (_, R::Upcast { source }) => source,
-            _ => resolved,
+            _ => crate::recursive_variants::authored(resolved),
         };
         let all = |source: &[Expr], resolved: &[ResolvedExpr]| {
             source.len() == resolved.len()
@@ -579,6 +579,7 @@ fn is_place(expression: &ResolvedExpr, root: &hir::ValueId, field: Option<&str>)
 /// `Name { .. }` resolves as `Name#check(Name { .. })`, and `t.f = v;` as
 /// `t.f = { let #value = v; let #record = Name#check(..); #value };`. The
 /// authored children therefore sit one step deeper than in the source.
+/// The value of a node field of a recursive variant sits below its node call.
 /// Collecting proves that every production of a checked record has exactly this
 /// shape, and `authored` then maps an identity back to its source path.
 #[derive(Default)]
@@ -648,7 +649,18 @@ impl Sites {
             .filter(Derived::checked)
             .map(|derived| (derived.record.stable_id.as_str(), derived.fields))
             .collect::<BTreeMap<_, _>>();
-        if checked.is_empty() && program.types.iter().all(|item| item.extends.is_none()) {
+        let types_nodes = program
+            .types
+            .iter()
+            .any(|item| matches!(item.kind, TypeDeclarationKind::Variant { .. }))
+            || program
+                .module_uses
+                .iter()
+                .any(|item| item.kind == ModuleUseKind::Type);
+        if checked.is_empty()
+            && !types_nodes
+            && program.types.iter().all(|item| item.extends.is_none())
+        {
             return Ok(());
         }
         let mut pending = roots.map(|root| (root, false)).collect::<Vec<_>>();
@@ -677,6 +689,9 @@ impl Sites {
                         self.shift(expression, ".arg.0")?;
                         pending.push((production, true));
                         continue;
+                    }
+                    if crate::recursive_variants::node_value(expression).is_some() {
+                        self.shift(expression, ".arg.0")?;
                     }
                 }
                 // The source has the consumed descendant where HIR has the upcast.

@@ -141,6 +141,9 @@ The function has the rules of one written for `borrow Vec<i64>`: it may pass the
 vector on as a borrow, and it cannot return, store or change it. Boxes and
 iterators of `T` stay `own`.
 
+`for item in items` visits a `Vec<T>` that a name holds, and `items.enumerate()` and
+`items.rev()` add the position or run backwards. Each `item` is a `T`.
+
 A function over values of `T`, or over a `Vec<T>`, may use `+`, `-`,
 `*`, `/`, `%`, the orderings and negation on `T`. The body is then checked for the
 types that calls use: `largest<bool>` with `a > b` is refused with `SPX-T208` at
@@ -235,3 +238,76 @@ This tranche does not claim nested or owned aggregate mutation, collection mutat
 reference or mutable-borrow semantics, concurrency or memory-model rules,
 cross-task mutation, closures, or any hosted-CI promotion beyond the gates
 listed above.
+
+## Design: `xs = f(xs)` for a vector or a record (not implemented)
+
+`xs = grow(xs);` is `SPX-U105` for a `Vec<T>` and for a record that owns a
+vector or a text, also outside a loop; inside a loop the call itself is
+`SPX-T252` for such a record. A text works today (`t = more(t);`, through
+[whole String replacement](STRING-REPLACEMENT-V1.md)), and so does the fresh
+name outside a loop (`let ys = grow(xs);`). No accepted form exists in a loop.
+
+The form to admit is the one the language already has in two narrow places,
+the same-owner reopen (`values = vec_push<T>(values, v)`) and the owner
+renewal of a `{ Bytes, usize }` record in a loop (`cursor = step(cursor)`):
+the right side consumes the only generation of the name and returns the next
+one, so one generation is live at every point and the assignment drops
+nothing.
+
+**Renewal form.** `name = f(a1, …, an);` where
+- `name` is a mutable local that owns a `Vec<T>` of an admitted element, or a
+  record of this file whose fields are Copy scalars, `string`, `Bytes` or such
+  vectors;
+- `f` is a function of the file, not generic, whose result type is the type of
+  `name`;
+- exactly one argument is the bare `name`, for an `own` parameter of that
+  type; no other argument mentions `name`;
+- inside a loop `f` has only the effects that loop calls admit today.
+
+A value that does not consume `name` (`xs = make();`) is a replacement, not a
+renewal: the old generation must be dropped first. That is the second step
+and follows whole String replacement; it is not needed for the reported
+programs.
+
+**Where it is decided.**
+1. Verifier: `owned_reopen` in `source_verify/iterative/blocks.rs`, beside
+   `admits_record_owner_renewal`, which already has this shape for one record
+   and only for `loop_depth != 0`. One predicate for the form, used at any
+   depth. The oracle (`source_verify/oracle.rs`) gets the same predicate.
+2. Loop admission: the call `f(name)` in a loop body is refused as a call
+   that takes an outer owner (`SPX-T252`). The renewal statement is the
+   exception that the reopen forms already are (`loop_calls.rs`,
+   `while_rules.rs`, `oracle/while_oracle.rs`, `hir/validation/iterator_loops.rs`).
+3. HIR: `reject_reassignment` in `hir/resolve_vec_call.rs` (`record_owner_renewal`
+   widened to the form), the two sites in `hir/validation.rs` through
+   `owner_renewal::assignment_is_admitted`, and the witness copy in
+   `validation/owned_iterative_oracle`.
+4. Cleanup plan: the assignment is a move out followed by an initialization
+   of the same slot. Outside a loop the builder has both steps already
+   (a moved owner is not dropped; a `let` initializes). What is new is the
+   pair on one slot: `build/renewal.rs` and `renewal_profile/ordinary`
+   (`vector.rs` for vectors, `record_presence` for records) must record the
+   slot as live again after the statement, on every path, and the replay
+   (`replay/path_join.rs`) must accept the same history. In a loop the slot
+   is an outer owner that is live at the head and at the end of every pass,
+   which is the invariant the vector reopen keeps today.
+5. Engines: the interpreter assigns a moved slot (as for the reopen). Native
+   sets the slot and its `_live` flag after the call returns, with no release
+   of the old value. Wasm does the same with its owner table; for records
+   that own vectors the aggregate gates (`wasm/aggregate/target_gates.rs`)
+   decide per shape and may keep a named refusal at web build.
+
+**Refused, with the reason.** `name` used in another argument (two uses of
+one generation), a borrow of `name` alive across the statement (`SPX-T265`,
+as today), a generic or imported `f`, a field target (`p.items = f(p.items)`).
+
+**Size.** One predicate in three verifier files and four HIR files, about 150
+lines with the oracle copies; the plan change is the uncertain part, an
+estimated 150 to 300 lines in the builder, the ordinary profile and the
+replay, and it needs build rounds: a wrong history shows as `SPX-H006` at
+resolution or as a double release under Guard Malloc, not in the verifier.
+Tests: the reported programs for `Vec<i64>`, `Vec<string>` and a record with
+a vector and a text, each outside and inside `while` and `for`, with an early
+exit between two renewals, on three engines; refusals for the four shapes
+above.
+

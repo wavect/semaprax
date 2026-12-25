@@ -1,7 +1,7 @@
 //! Which resolved types the native lane lowers as plan-owned carriers.
 
 use super::*;
-use crate::hir::{ResolvedProgram, ResolvedType};
+use crate::hir::{ResolvedFunction, ResolvedProgram, ResolvedType};
 
 /// The helpers of the length-delimited text operations call the owner runtime,
 /// also in a program such as `file_status(path)` that makes no text itself.
@@ -13,6 +13,25 @@ pub(super) fn needs_string_runtime(
         || crate::codegen::native_vec::program_uses_owned_leaf(program)
         || (strings.length_delimited
             && super::program_uses_string_ops(program, strings.include_instances))
+}
+
+/// Whether `function` has an outcome that may hold a text, such as
+/// `Result<i64, string>`. No declaration of the program names that text, and
+/// the program may make none: the value is released all the same.
+pub(super) fn outcome_owns_text(program: &ResolvedProgram, function: &ResolvedFunction) -> bool {
+    let owns = |ty| crate::hir::variant_owns_string(program, ty);
+    if owns(&function.return_type) || function.params.iter().any(|param| owns(&param.ty)) {
+        return true;
+    }
+    let mut pending = vec![&function.body];
+    pending.extend(function.requires.iter().chain(&function.ensures));
+    while let Some(expression) = pending.pop() {
+        if owns(&expression.ty) {
+            return true;
+        }
+        pending.extend(resolved_expr_children(expression));
+    }
+    false
 }
 
 pub(super) fn uses_bytes(program: &ResolvedProgram) -> bool {

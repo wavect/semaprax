@@ -97,24 +97,34 @@ pub(super) fn execute_replay_transition<E: semantic_refusal::Error>(
             variant,
             ..
         } => {
-            if !state
-                .conditional_variants
-                .iter()
-                .any(|conditional| conditional.root == *source)
-            {
-                materialize_constructed_variant(
-                    program, function, state, source, variant, storage, leaves,
-                )?;
-            }
-            replay_transfer(
+            if !sealed_transfer::replay(
+                program,
                 function,
                 state,
-                source,
-                destination,
+                (source, destination),
+                variant,
                 storage,
                 leaves,
-                budget,
-            )?;
+            )? {
+                if !state
+                    .conditional_variants
+                    .iter()
+                    .any(|conditional| conditional.root == *source)
+                {
+                    materialize_constructed_variant(
+                        program, function, state, source, variant, storage, leaves,
+                    )?;
+                }
+                replay_transfer(
+                    function,
+                    state,
+                    source,
+                    destination,
+                    storage,
+                    leaves,
+                    budget,
+                )?;
+            }
         }
         CleanupTransition::InitializeVariant {
             destination,

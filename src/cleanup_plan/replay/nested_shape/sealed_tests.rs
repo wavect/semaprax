@@ -6,6 +6,7 @@
 use super::super::paid_type_facts::inventory_summary;
 use super::*;
 use crate::cleanup::{STRING_DROP_LIFECYCLE_ID, VARIANT_DROP_LIFECYCLE_ID};
+use crate::cleanup_plan::sealed_outcome_fixture::{attach, declare_note, function, option};
 use crate::hir::ResolvedProgram;
 
 const SOURCE: &str = r#"module sealed.leaf;
@@ -25,53 +26,16 @@ const SOURCE: &str = r#"module sealed.leaf;
 @id("main") fn main() -> i64 { 0 }
 "#;
 
-fn nominal(id: &str, arguments: Vec<ResolvedType>) -> ResolvedType {
-    ResolvedType::Nominal {
-        declaration: DeclarationId::new(id),
-        arguments,
-    }
-}
-
 fn with_note(note: ResolvedType) -> ResolvedProgram {
     let checked = crate::check(SOURCE, "sealed-leaf.spx").unwrap();
     let mut program = crate::hir::resolve(&checked).unwrap();
-    let row = program
-        .types
-        .iter_mut()
-        .find(|item| item.id.as_str() == "row")
-        .unwrap();
-    let ResolvedTypeDeclarationKind::Record { fields } = &mut row.kind else {
-        panic!("`Row` is a record");
-    };
-    // The declaration index may share the payload, so the record gets its own.
-    let mut changed = fields.to_vec();
-    changed[1].ty = note;
-    *fields = changed.into();
-    let inventories = program
-        .functions
-        .iter()
-        .map(|function| crate::cleanup::build_inventory(&program, function).unwrap())
-        .collect::<Vec<_>>();
-    for (function, inventory) in program.functions.iter_mut().zip(inventories) {
-        function.cleanup = inventory;
-    }
-    crate::cleanup_plan::attach_program_plans(&mut program).unwrap();
+    declare_note(&mut program, &note);
+    attach(&mut program);
     program
 }
 
 fn sealed() -> ResolvedProgram {
-    with_note(nominal(
-        crate::prelude::OPTION_ID,
-        vec![ResolvedType::String],
-    ))
-}
-
-fn function<'a>(program: &'a ResolvedProgram, id: &str) -> &'a ResolvedFunction {
-    program
-        .functions
-        .iter()
-        .find(|function| function.id.as_str() == id)
-        .unwrap()
+    with_note(option(ResolvedType::String))
 }
 
 fn row(name: u32, note: Option<u32>) -> FieldLivenessShape {
@@ -208,7 +172,7 @@ fn a_standalone_outcome_keeps_its_cases_and_a_copy_outcome_owns_nothing() {
         1
     );
 
-    let copy = with_note(nominal(crate::prelude::OPTION_ID, vec![ResolvedType::I64]));
+    let copy = with_note(option(ResolvedType::I64));
     let take = function(&copy, "take");
     assert_eq!(take.cleanup.slots[0].shape, row(0, None));
     assert_eq!(replayed(&copy, take, &take.params[0].ty), row(0, None));

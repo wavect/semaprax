@@ -505,7 +505,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                     // loop cleanup-edge-free; unknown names keep flowing so the
                     // established unresolved-value diagnostic fires instead.
                     if let Some(declared) = self.functions.get(name.as_str()) {
-                        let scalar_signature = self.byte_helper_target(declared) || crate::stdin_stream_ops::ast_forward_signature(declared.payload()) || ( crate::loop_calls::effects_admitted(&declared.payload().effects)
+                        let scalar_signature = self.byte_helper_target(declared) || crate::loop_calls::ast_omitted_generic_call_admitted(declared.payload()) || crate::stdin_stream_ops::ast_forward_signature(declared.payload()) || ( crate::loop_calls::effects_admitted(&declared.payload().effects)
                             && crate::loop_calls::ast_result_admitted(self.program, &declared.payload().return_type)
                             && declared.payload().params.iter().zip(args).all(|(param, argument)| {
                                 crate::loop_calls::ast_param_admitted(self.program, param.mode, &param.ty)

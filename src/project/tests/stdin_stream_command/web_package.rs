@@ -255,7 +255,7 @@ fn a_streaming_command_is_the_same_program_natively_and_in_its_package() {
     #[cfg(unix)]
     for arguments in [0, 1] {
         let expected = outcome(Command::new(&native), arguments, &root);
-        let failure = b"SEMAPRAX language command failed\n".to_vec();
+        let failure = b"SEMAPRAX language command failed\n  language status semaprax.status.v1/semaprax.command-input.v1/3\n".to_vec();
         assert_eq!(expected, (2, Vec::new(), failure));
         let mut package = Command::new("node");
         package.arg(root.join("web/semaprax.command.js"));

@@ -846,16 +846,31 @@ fn collect_record_type(
         }
     } else if let ResolvedTypeDeclarationKind::Variant { cases } = &item.kind {
         // Signature-only carriers still require every possible payload record
-        // layout, even when no executable body constructs that payload. No
-        // variant holds a variant, so this ends.
+        // layout, even when no executable body constructs that payload. The
+        // walk leaves a node field to the complete list of its variants.
         let authored = program
             .declarations
             .declaration(declaration)
             .is_some_and(|item| item.identity_origin != crate::hir::IdentityOrigin::CompilerOwned);
         if authored || crate::hir::collection_outcome::runtime_admitted(&program.declarations, ty) {
+            let index = &program.declarations;
             for field in cases.iter().flat_map(|case| &case.fields) {
-                let field_ty = crate::hir::substitute_type(&field.ty, declaration, arguments)?;
-                collect_record_type(program, &field_ty, instances)?;
+                if !crate::recursive_variants::is_recursive(index, &field.ty) {
+                    let field_ty = crate::hir::substitute_type(&field.ty, declaration, arguments)?;
+                    collect_record_type(program, &field_ty, instances)?;
+                    continue;
+                }
+                for node in crate::recursive_variants::reachable(index, &field.ty) {
+                    let ResolvedType::Nominal { declaration, .. } = &node else {
+                        continue;
+                    };
+                    let cases = index.variant_cases(declaration).unwrap_or_default();
+                    for field in cases.iter().flat_map(|case| &case.fields) {
+                        if !crate::recursive_variants::is_recursive(index, &field.ty) {
+                            collect_record_type(program, &field.ty, instances)?;
+                        }
+                    }
+                }
             }
         }
     }

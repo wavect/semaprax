@@ -29,6 +29,7 @@ mod capacity;
 mod finish;
 pub(super) mod lexical_exit;
 mod literal_format;
+mod node_field;
 pub(super) mod path_arena;
 mod sort_keys;
 mod super_method;
@@ -2065,6 +2066,12 @@ impl Resolver<'_, '_> {
                                     initializer.name_span,
                                 )
                             })?;
+                        // The value of a node field is the argument of its node call.
+                        let value = if self.node_field(&case, &field).is_some() {
+                            Seg::ValueArgZero
+                        } else {
+                            Seg::Value
+                        };
                         frames.push(Frame::VariantAfterField {
                             span,
                             path,
@@ -2082,7 +2089,7 @@ impl Resolver<'_, '_> {
                         frames.push(Frame::Enter {
                             expr: &initializer.value,
                             bindings,
-                            path: paths.child(&frames, path, Seg::Field.at(index).then(Seg::Value)),
+                            path: paths.child(&frames, path, Seg::Field.at(index).then(value)),
                         });
                     }
                 }
@@ -2100,7 +2107,13 @@ impl Resolver<'_, '_> {
                     mut resolved,
                     field,
                 } => {
-                    let value = results.pop().expect("variant field result retained");
+                    let mut value = results.pop().expect("variant field result retained");
+                    if let Some(node) = self.node_field(&case, &field) {
+                        let id = paths
+                            .at(path)
+                            .expression_id_with(function, &[Seg::Field.at(index).then(Seg::Value)]);
+                        value = crate::recursive_variants::node_call(id, node, value);
+                    }
                     resolved.push(ResolvedFieldInitializer { field, value });
                     frames.push(Frame::VariantNext {
                         span,

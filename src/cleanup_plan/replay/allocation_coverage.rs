@@ -350,6 +350,11 @@ fn call(
             use crate::list_ops::ListOp as L;
             return match operation {
                 L::Nil | L::Cons => Err(refuse(function, expression, "an opaque List carrier")),
+                L::Node => Err(refuse(
+                    function,
+                    expression,
+                    "a node of a recursive variant",
+                )),
                 L::Uncons => Ok(()),
             };
         }

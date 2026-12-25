@@ -73,8 +73,10 @@ fn long_views(runtime: &str, validator: &str) -> String {
 
 /// Emit the additive Slice carrier used only by the explicit stdin-stream
 /// profile. The default carrier and its frozen projection remain untouched.
-pub(super) fn emit_stream_epoch_runtime(output: &mut impl super::COutput) {
-    stream_epoch::emit_runtime(output);
+///
+/// `reporting`: as for [`emit_owned`].
+pub(super) fn emit_stream_epoch_runtime(output: &mut impl super::COutput, reporting: bool) {
+    stream_epoch::emit_runtime(output, reporting);
 }
 
 pub(super) fn emit_stream_epoch_additive_operations(output: &mut impl super::COutput) {

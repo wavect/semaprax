@@ -5337,7 +5337,7 @@ fn exposed_types_are_directly_imported(
     if !visiting.insert(crate::bounded_output::budgeted_clone(
         &declaration.stable_id,
     )) {
-        return false;
+        return crate::recursive_variants::ast_ends_first(declaration);
     }
     let admitted = match &declaration.kind {
         TypeDeclarationKind::Resource { .. } => return false,
@@ -5423,12 +5423,13 @@ fn type_is_admitted(
     programs: &[Program],
     visiting: &mut BTreeSet<String>,
 ) -> bool {
-    if !declaration.explicit_id
-        || !visiting.insert(crate::bounded_output::budgeted_clone(
-            &declaration.stable_id,
-        ))
-    {
+    if !declaration.explicit_id {
         return false;
+    }
+    if !visiting.insert(crate::bounded_output::budgeted_clone(
+        &declaration.stable_id,
+    )) {
+        return crate::recursive_variants::ast_ends_first(declaration);
     }
     let valid = match &declaration.kind {
         TypeDeclarationKind::Resource { .. } => return false,

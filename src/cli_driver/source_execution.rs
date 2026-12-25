@@ -466,7 +466,12 @@ pub(super) fn run_native_source(path: &Path, arguments: &[String]) -> Result<(),
         return Err(refuse_program_arguments());
     }
     let c_source = if semaprax::source_command::runs_as_command(&program.permits) {
-        codegen::emit_c_with_source_command(&program)
+        // The status of a command cannot tell a failure from a value of `main`,
+        // so the program itself prints the help when it fails.
+        codegen::emit_c_with_source_command(&program).map(|c_source| {
+            let help = native_fault::RUN_AGAIN;
+            format!("#define SPX_FAILURE_HELP \"{help}\\n\"\n{c_source}")
+        })
     } else {
         codegen::emit_c(&program)
     }

@@ -25,7 +25,7 @@
 //! A class with a parent, one that is a parent and one with type parameters stay
 //! classes, and so does every class that was one before.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use super::uses::{change, CHANGING};
 use super::{argument, before, collection, File};
@@ -349,7 +349,7 @@ fn altered(file: &File<'_>, at: usize) -> bool {
 
 impl<'a> File<'a> {
     /// The type of a chain of fields, rows and methods.
-    fn typed(&self, start: usize, end: usize, depth: usize) -> Option<&'a [Token]> {
+    pub(super) fn typed(&self, start: usize, end: usize, depth: usize) -> Option<&'a [Token]> {
         let depth = depth.checked_sub(1)?;
         let name = self.word(start)?;
         let (mut ty, mut at) = match self.tokens[start + 1].kind {
@@ -381,7 +381,7 @@ impl<'a> File<'a> {
     }
 
     /// The type of `row` in `for row in list { … }`, where its block holds `at`.
-    fn row_type(&self, row: usize, at: usize, depth: usize) -> Option<&'a [Token]> {
+    pub(super) fn row_type(&self, row: usize, at: usize, depth: usize) -> Option<&'a [Token]> {
         let mut open = row + 2;
         while !self.is(open, &TokenKind::LBrace) {
             open = self.next(open);

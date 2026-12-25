@@ -326,6 +326,12 @@ fn full_archived_paid_and_inventory_sources_bind_every_current_hook() {
                 "7214d1a49f1884e374770c73e8ca484522529e3f161f94e0ef23fbcd8d6eea74",
                 current,
             )
+        } else if path == "src/cleanup_plan/replay/nested_shape/paid.rs" {
+            crate::source_reflows::original_fixture_source(
+                path,
+                "c79c9817c8994df0e2e020d2bbba660df9d5fda0149b38b04adc39757f8c715e",
+                current,
+            )
         } else {
             current.to_owned()
         };

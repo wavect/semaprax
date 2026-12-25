@@ -151,7 +151,11 @@ fn full_outer_unknown_copy_forged_cache_diagnostics_and_generic_zero_one_sevente
 #[test]
 fn original_outer_paid_receiver_remains_complete_independent_and_byte_exact() {
     assert_eq!(
-        include_str!("../droppability/paid.rs"),
+        crate::source_reflows::original_fixture_source(
+            "src/cleanup_plan/replay/paid_type_facts/droppability/paid.rs",
+            "401589d0ca2cfb8b31b133e763bbc5211bbde12666a3c1b75580d0e326c1cbfb",
+            include_str!("../droppability/paid.rs"),
+        ),
         include_str!("../../../../../docs/evidence/schema-summary/droppability-paid.rs.before")
     );
 }

@@ -69,9 +69,9 @@ fn original_owned_option_remains_an_exact_unadmitted_residual_control() {
         .filter(|diagnostic| diagnostic.severity.is_error())
         .collect::<Vec<_>>();
     assert_eq!(errors.len(), 2, "{diagnostics:?}");
-    for (diagnostic, message) in errors.iter().zip([
-        "`?` with a live resource binding is not supported yet",
-        "Option `?` accepts only direct Copy scalar source and enclosing payloads",
+    for (diagnostic, (message, help)) in errors.iter().zip([
+        ("`?` with a live resource binding is not supported yet", Some("apply `?` before the owned value is created, take the text as `borrow str` parameters, or `match` each Result")),
+        ("Option `?` accepts only direct Copy scalar source and enclosing payloads", None),
     ]) {
         assert_eq!(diagnostic.code, "SPX-T218");
         assert_eq!(diagnostic.severity, crate::diagnostic::Severity::Error);
@@ -86,7 +86,7 @@ fn original_owned_option_remains_an_exact_unadmitted_residual_control() {
                 column: 17,
             })
         );
-        assert_eq!(diagnostic.help, None);
+        assert_eq!(diagnostic.help.as_deref(), help);
     }
 }
 

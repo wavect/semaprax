@@ -270,6 +270,27 @@ stack for calls. Where the source would end with `call_depth_exceeded` because
 the machine stack ran out before 256 frames, the form can succeed. It never
 refuses a call that the source admits. The 256-frame limit is the same.
 
+### Scalar loops
+
+A loop of any other function runs in the same form when everything that it
+evaluates is one of these scalars. It may also read
+
+- the length and the elements of a vector, `xs[i]`, and `for x in xs`;
+- the cells and row lengths of a `Vec<Vec<T>>`;
+- the scalar fields of the rows of a vector and of a record.
+
+A loop that makes or changes a text, a map, a vector or a record, calls a
+function that is not scalar, matches a variant or uses `?` keeps its source.
+Loops inside it are tried by themselves.
+
+The first eight iterations run from the source. Before the next test the form
+takes the scalar variables of the loop, and it stores back those that it
+assigns when the loop has ended. Until then it has changed nothing. An overflow,
+an index out of range or a limit therefore makes the form give up, and the
+source runs from that test with the status, position, operands and steps that it
+always had. A `return` in the loop ends the form, which stores its variables;
+then the source of the `return` runs, whatever it returns.
+
 ## Admission model
 
 The separate opt-in [Internal String Interpreter v1](INTERPRETER-INTERNAL-STRINGS-V1.md)

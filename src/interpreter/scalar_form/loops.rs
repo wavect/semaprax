@@ -16,7 +16,7 @@ use super::*;
 use crate::vec_ops::{self, VecOp};
 
 /// Iterations of a loop before it is worth lowering.
-const ITERATIONS_BEFORE_FORM: u8 = 8;
+pub(super) const ITERATIONS_BEFORE_FORM: u8 = 8;
 
 /// What an evaluation knows about its loops, by the address of the condition.
 /// The evaluator holds every function that it runs, closures included. The
@@ -138,9 +138,12 @@ impl<'a> Evaluator<'a> {
         if known.function != function || known.condition != condition.id {
             return LoopRun::Source;
         }
+        let enough = ITERATIONS_BEFORE_FORM;
+        #[cfg(test)]
+        let enough = tests::ITERATIONS.with(std::cell::Cell::get);
         let form = match &mut known.state {
             LoopState::Source => return LoopRun::Source,
-            LoopState::Counted(iterations) if *iterations < ITERATIONS_BEFORE_FORM => {
+            LoopState::Counted(iterations) if *iterations < enough => {
                 *iterations += 1;
                 return LoopRun::Later;
             }
@@ -150,9 +153,7 @@ impl<'a> Evaluator<'a> {
         let form = form.or_else(|| {
             let form = self.lowered_loop(condition, body, latch).map(Arc::new);
             if let Some(known) = self.frame_facts.scalar.loops.get_mut(&address) {
-                known.state = form
-                    .clone()
-                    .map_or(LoopState::Source, LoopState::Ready);
+                known.state = form.clone().map_or(LoopState::Source, LoopState::Ready);
             }
             form
         });
@@ -239,7 +240,8 @@ impl<'a> Evaluator<'a> {
         let registers = self.frame_facts.scalar.machine.registers();
         for (outer, register) in form.outer.iter().zip(registers) {
             if outer.assigned {
-                let stored = value(*register, &outer.ty).zip(environment.get_mut(&outer.place.root));
+                let stored =
+                    value(*register, &outer.ty).zip(environment.get_mut(&outer.place.root));
                 let Some((value, variable)) = stored else {
                     return Some(Err(Flow::Guard("scalar loop variable is unavailable")));
                 };

@@ -11,6 +11,8 @@ thread_local! {
     pub(super) static SOURCE_ONLY: Cell<bool> = const { Cell::new(false) };
     /// Calls that a form answered.
     pub(super) static ANSWERED: Cell<usize> = const { Cell::new(0) };
+    /// Iterations of a loop before it gets its form.
+    pub(super) static ITERATIONS: Cell<u8> = const { Cell::new(super::loops::ITERATIONS_BEFORE_FORM) };
     /// Loops that ended as a form, in functions without one.
     pub(super) static LOOPS: Cell<usize> = const { Cell::new(0) };
 }

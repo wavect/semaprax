@@ -163,11 +163,11 @@ impl Evaluator<'_> {
             .collect::<Option<Vec<_>>>()?;
         let limits = self.form_limits(depth)?;
         let carriers = loops::Carriers::default();
-        let ran =
-            self.frame_facts
-                .scalar
-                .machine
-                .run(&forms, 0, &arguments, carriers, limits);
+        let ran = self
+            .frame_facts
+            .scalar
+            .machine
+            .run(&forms, 0, &arguments, carriers, limits);
         let Some(ran) = ran.filter(|ran| self.semantic.take(ran.units)) else {
             self.frame_facts.scalar.given_up = true;
             return None;

@@ -255,7 +255,11 @@ impl<'a> Contents<'a> {
         let names = contents.around.as_mut().ok_or(Outside)?;
         let bound = &names.bound;
         names.used.retain(|id, _| !bound.contains(id));
-        if names.fields.iter().any(|(place, _)| bound.contains(&place.root)) {
+        if names
+            .fields
+            .iter()
+            .any(|(place, _)| bound.contains(&place.root))
+        {
             return Err(Outside);
         }
         // Code after the loop can read what it assigns, and a `return` in it

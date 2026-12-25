@@ -1,3 +1,12 @@
+## Loops over scalars and vectors run faster on the interpreter (2026-12-25)
+
+- `run` and `test` lower a loop to register instructions when it computes only
+  with integers, `f64`, `bool` and `char`, also in a function that uses texts,
+  records or maps elsewhere. Such a loop may read `xs[i]`, `grid[i][j]`,
+  `rows[i].price` and run `for x in xs` or `for row in rows`. Results, statuses,
+  positions and step counts do not change. See
+  [scalar loops](docs/INTERPRETER-V1.md#scalar-loops).
+
 ## Output appears while the program runs (#3039, 2026-12-25)
 
 - `semaprax run`, `run --native` and the executable built from a single file

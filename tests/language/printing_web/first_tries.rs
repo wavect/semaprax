@@ -555,3 +555,55 @@ fn a_list_is_copied_and_a_macro_is_a_list() {
     assert!(text.contains("vec_copied_i64(v)"), "{text}");
     assert!(text.contains("vec_copied_string(names)"), "{text}");
 }
+
+#[test]
+fn two_lists_are_equal_by_their_elements() {
+    let text = prints(
+        r#"    let a = [1, 2, 3];
+    let mut b = vec![1, 2, 3];
+    println("{} {}", a == b, a != b);
+    b.push(4);
+    println("{} {} {}", a == b, a == [1, 2, 3], [1, 2, 4] == a);
+    let sizes: Vec<usize> = [1usize, 2usize];
+    let halves: Vec<f64> = [0.5, 1.5];
+    println("{} {}", sizes == [1usize, 2usize], halves != [0.5, 1.5]);
+    let line = "x,y";
+    let names = ["x", "y"];
+    let mut hits = 0;
+    for i in 0..3 {
+        if names == line.split(",") && a == [i, 2, 3] { hits += 1; }
+    }
+    let empty: Vec<i64> = [];
+    println("{} {} {} {}", hits, empty == [], a != [], names.len());"#,
+        "true false\nfalse true false\ntrue false\n1 true true 2\n",
+    );
+    assert!(text.contains("vec_equal_i64(a, b)"), "{text}");
+    assert!(text.contains("!vec_equal_i64(a, b)"), "{text}");
+}
+
+#[test]
+fn a_test_compares_two_lists() {
+    let source = "module m;\n\n@id(\"m.twice\")\nfn twice(n: i64) -> Vec<i64> { [n, n] }\n\n\
+                  @id(\"m.test_twice\")\nfn test_twice() -> i64 { assert_eq(twice(2), [2, 2]); \
+                  assert(twice(1) != twice(2)); 0 }\n\n@id(\"m.main\")\nfn main() -> i64 { test_twice() }\n";
+    let text = canonical(source);
+    assert!(text.contains("vec_equal_i64("), "{text}");
+    default_prints(source, 0, "");
+}
+
+#[test]
+fn lists_of_other_elements_stay_refused() {
+    let lists = "in a function body `a == b` compares two lists of";
+    refusals(&[
+        (
+            "    let a: Vec<Vec<i64>> = [[1]];\n    let b: Vec<Vec<i64>> = [[1]];\n    if a == b { println(\"x\"); }",
+            "SPX-T207",
+            lists,
+        ),
+        (
+            "    let a = [(1, 2)];\n    let b = [(1, 2)];\n    if a == b { println(\"x\"); }",
+            "SPX-T207",
+            lists,
+        ),
+    ]);
+}

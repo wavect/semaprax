@@ -96,6 +96,13 @@
 - An arm may be a statement `if` or a `match` without a value, without a block around it:
   `'F' => match facing { North => y += 1, … },`.
 
+## Two lists compare with `==` (#3036, 2026-12-25)
+
+- `a == b`, `a != [1, 2]`, `text.split(",") == ["a", "b"]` and `assert_eq(a, b)` compare
+  two lists of scalars or `string` by length and elements. Neither list is taken. They
+  were `SPX-T207`. Lists of records or of lists stay refused, and the help says so. See
+  [List Syntax](docs/LIST-SYNTAX-V1.md#equal-lists).
+
 ## A variant case may list its types (#3036, 2026-12-25)
 
 - `variant Token { Number(i64), Symbol(char) }`, `Token::Number(3)`,

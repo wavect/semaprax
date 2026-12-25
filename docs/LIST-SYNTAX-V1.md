@@ -15,6 +15,7 @@ the explicit form.
 | `vec![a, b]`, `vec![0; n]` | `[a, b]`, `[0; n]` |
 | `v[i]` | `vec_get<T>(v, i)` |
 | `v[i]` with `v: Vec<string>` | `vec_str_at(v, i)`, a borrowed `str` |
+| `a == b`, `a != b` of two lists | `vec_equal_i64(a, b)`, `!vec_equal_i64(a, b)` ([Equal lists](#equal-lists)) |
 | `v[i] = x;` | `v = vec_set<T>(v, i, x);` |
 | `rows[i].n` where the record `Sale` owns a text or bytes | `vec_field<Sale>(rows, i, "n")` ([Fields of a row](#fields-of-a-row)) |
 | `grid[r][c]` with `grid: Vec<Vec<T>>` | `vec_cell<Vec<T>>(grid, r, c)` ([Nested Vec](NESTED-VEC-V1.md)) |
@@ -154,6 +155,20 @@ evaluated once, before the count. The count is a `usize`, or an `i64` that
 A count beyond the capacity of a `Vec` fails as `vec_with_capacity` does.
 `let v: Vec<usize> = [0; 3];` makes the literal a `usize`. An element of another
 type, such as a record or a tuple, is `SPX-T262`: push it in a loop.
+
+## Equal lists
+
+In a function body `a == b` compares two vectors of `i64`, `usize`, `u8`, `f64`,
+`bool`, `char` or `string` whose element type the source spells: a name, a
+literal, a field such as `day.hours`, or a call of the file. Equal lists have the
+same length and equal elements in the same order. It is a call of a
+[provided function](TEXT-TOOLKIT-V1.md#more-provided-functions) that borrows both, so
+`a` and `b` keep their values, and stops at the first difference. A `NaN` equals
+nothing. A literal needs the element type of the other side, so a `Vec<usize>` is
+compared with `[1usize, 2usize]`. `v == []` is `vec_len<T>(v) == 0usize`. `assert_eq(a, b)` in a test compares the same way.
+
+Lists of records, of bytes or of lists stay `SPX-T207`, and so does a comparison in a
+contract. Every such program was refused before.
 
 ## An empty list
 

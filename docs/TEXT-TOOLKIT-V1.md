@@ -184,6 +184,7 @@ failure inside one is reported at the call. Every text parameter is a
 | `vec_index_of_i64(values, wanted)`, also `_f64`, `_char` and `_string` | the first index of `wanted` as an `i64`, or `-1` | 316 to 333 |
 | `vec_string_at(values, index)` | a copy of one text of a borrowed `Vec<string>`; `day.names[i]` means it | 151 |
 | `vec_copied_i64(values)`, also `_f64`, `_bool`, `_char` and `_string` | a second vector with the same elements; `values.clone()` means it | 247 to 370 |
+| `vec_equal_i64(values, others)`, also `_usize`, `_u8`, `_f64`, `_bool`, `_char` and `_string` | whether both have the same length and equal elements; `values == others` means it | 387 to 411 |
 | `vec_sum_i64(values)`, `vec_sum_f64(values)` | the sum from the first element on; `0` for none | 183, 185 |
 | `string_pad_left(text, width, fill)` | `fill` in front as often as it fits into `width` characters | 525 |
 | `string_pad_right(text, width, fill)` | `fill` behind, counted the same way | 470 |

@@ -460,7 +460,8 @@ fn main() -> i64
 ```
 
 - `==` and `!=` compare one non-generic variant whose cases all lack payloads:
-  `status == Status::Done {}`; otherwise `SPX-T207`, so `match`. Parenthesize a
+  `status == Status::Done {}`; otherwise `SPX-T207`, so `match`. In a body `a == b`
+  also compares two lists of scalars or `string`. Parenthesize a
   condition or contract ending in `Type::Case {}`.
 - `requires` after a record declares effect-free `bool` field invariants,
   re-checked by literals, `with` and assignments (`SPX-C101`/`C102`). Generic

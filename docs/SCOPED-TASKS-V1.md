@@ -40,6 +40,10 @@ The key rule is:
 
 ## Relationship to existing contracts
 
+[Scoped pair v1](SCOPED-PAIR-V1.md) applies ordered failure selection and
+joining to two scalar calls. Its worker authority comes from independent
+checks in the native emitter.
+
 This model extends, but does not replace, existing contracts:
 
 - [RFC 0003](RFC-0003-CLEANUP-AND-RESOURCE-ABI.md) defines target-neutral

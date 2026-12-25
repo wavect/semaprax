@@ -43,7 +43,8 @@ mod vec_for;
 use crate::ast::loop_invariants;
 use block_statement::{statement_span, write_block_items};
 use capacity::{
-    legacy_canonical_temporary_bytes, legacy_expr_temporary_bytes, write_expr_measured,
+    legacy_canonical_temporary_bytes, legacy_expr_temporary_bytes, rendered_expr_lengths,
+    write_expr_measured,
 };
 use closure::contains_record_construction;
 use kernel_zero_tokens::{canonical_binary_op, canonical_unary_op};
@@ -303,6 +304,9 @@ pub(crate) fn write_canonical_commented(
         writeln!(output, " }}").unwrap();
     }
     for declaration in &program.types {
+        if declaration.name == crate::ast::SCOPED_PAIR {
+            continue;
+        }
         writeln!(output).unwrap();
         placement.leading(output, declaration.span.start, 0);
         if declaration.explicit_id {
@@ -633,18 +637,6 @@ fn write_expr(output: &mut impl std::fmt::Write, value: &Expr, parent_precedence
     write_expr_measured(output, value, parent_precedence, None);
 }
 
-fn rendered_expr_lengths(value: &Expr, parent_precedence: u8) -> HashMap<(usize, u8), usize> {
-    struct Sink;
-    impl std::fmt::Write for Sink {
-        fn write_str(&mut self, _: &str) -> std::fmt::Result {
-            Ok(())
-        }
-    }
-    let mut lengths = HashMap::new();
-    write_expr_measured(&mut Sink, value, parent_precedence, Some(&mut lengths));
-    lengths
-}
-
 fn write_format_frames(
     output: &mut impl std::fmt::Write,
     initial: ExprFormatFrame<'_>,
@@ -827,6 +819,16 @@ fn write_format_frames(
                             frames.push(Frame::Close(')'));
                         }
                         frames.push(Frame::Expr(condition, 0));
+                    }
+                    ExprKind::ConstructRecord {
+                        type_name, fields, ..
+                    } if type_name == crate::ast::SCOPED_PAIR && fields.len() == 2 => {
+                        output.write_str("parallel(").unwrap();
+                        frames.push(Frame::Close(')'));
+                        frames.push(Frame::Expr(&fields[1].value, 0));
+                        frames.push(Frame::Close(' '));
+                        frames.push(Frame::Close(','));
+                        frames.push(Frame::Expr(&fields[0].value, 0));
                     }
                     ExprKind::ConstructRecord {
                         type_name,

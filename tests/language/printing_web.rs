@@ -1150,6 +1150,8 @@ mod owning_outcomes;
 mod remainders;
 #[path = "printing_web/row_vectors.rs"]
 mod row_vectors;
+#[path = "printing_web/scoped_pair.rs"]
+mod scoped_pair;
 #[path = "printing_web/split.rs"]
 mod split;
 #[path = "printing_web/statistics.rs"]

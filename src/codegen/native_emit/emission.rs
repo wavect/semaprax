@@ -1,4 +1,5 @@
 //! Ordinary native emission, plus a sealed selected closure view.
+use super::expression::scoped_pair;
 use super::*;
 /// Ordinary prelude only, for the private selected fused-row unit. Full HIR
 /// validation runs first; no function, entry wrapper or public carrier is emitted.
@@ -466,6 +467,17 @@ fn emit_hir_c_with_validated_kind(
     }
     if let Some(metering) = semantic {
         semantic_work::emit_runtime(&mut output, metering);
+    }
+    if scoped_pair::available(output_profile)
+        && program
+            .types
+            .iter()
+            .any(|ty| ty.name == crate::ast::SCOPED_PAIR)
+    {
+        if semantic.is_none() {
+            output.push_str("#define SPX_SCOPED_WORKER 1\n");
+        }
+        output.push_str(scoped_pair::RUNTIME);
     }
     emit_fixed_byte_array_declarations(&mut output, program)?;
     emit_aggregate_declarations_for_profile(

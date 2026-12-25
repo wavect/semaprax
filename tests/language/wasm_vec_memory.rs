@@ -480,7 +480,7 @@ const wrap = (name, call) => (...values) => {
 const instantiate = WebAssembly.instantiate;
 WebAssembly.instantiate = (source, imports) => {
   const env = { ...imports.env };
-  for (const name of ['spx_collection_checked_v2', 'spx_vec_sort_v3', 'spx_vec_unique_by_v1']) {
+  for (const name of ['spx_collection_checked_v2', 'spx_vec_sort_v3', 'spx_vec_leaf_reserve_v1']) {
     if (env[name] !== undefined) env[name] = wrap(name, env[name]);
   }
   return instantiate.call(WebAssembly, source, { env });
@@ -495,7 +495,7 @@ console.log(seen.join('\n'));
     let refused = "SEMAPRAX module memory invariant true\n".repeat(3);
     assert_eq!(node(SOURCE, "capped", script), refused);
     assert_eq!(
-        node(super::wasm_leaf_memory::SOURCE, "sorted", script),
+        node(super::wasm_leaf_memory::SOURCE, "reserved", script),
         refused
     );
     assert_eq!(

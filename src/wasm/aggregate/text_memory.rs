@@ -252,7 +252,7 @@ fn replaces(name: &str) -> Option<FunctionExecutionId> {
     if let Some(operation) = vec_operation(name) {
         return Some(vec_function_id(operation));
     }
-    if name.starts_with("leaf_") || name == "sort_by" {
+    if name.starts_with("leaf_") || matches!(name, "sort_by" | "unique_by") {
         return leaf_function_id(name);
     }
     if let Some(operation) = bytes_operation(name) {
@@ -286,8 +286,8 @@ fn vec_function_id(operation: VecOp) -> FunctionExecutionId {
     compiler_function(CompilerDeclaration::VecOperation(operation))
 }
 
-/// The functions of [`LEAVES`] and [`SORT`] that take the place of an import. The
-/// last two take that of the operations for every vector, which they call.
+/// The functions of [`LEAVES`] and [`SORT`] that take the place of an import. Two
+/// of them take that of the operations for every vector, which they call.
 fn leaf_function_id(name: &str) -> Option<FunctionExecutionId> {
     let id = match name {
         "leaf_new" => "core.vec.wasm.leaf-new.v1",
@@ -304,6 +304,7 @@ fn leaf_function_id(name: &str) -> Option<FunctionExecutionId> {
         "leaf_row_len" => "core.vec.wasm.leaf-row-len.v1",
         "leaf_cell" => "core.vec.wasm.leaf-cell.v1",
         "sort_by" => "core.vec.wasm.sort-by.v1",
+        "unique_by" => "core.vec.wasm.unique-by.v1",
         "leaf_clear" => return Some(vec_function_id(VecOp::Clear)),
         "leaf_drop" => return Some(compiler_function(CompilerDeclaration::VecDrop)),
         _ => return None,
@@ -450,11 +451,13 @@ impl TextMemory {
             }
             let sorts = crate::vec_ops::resolved_program_uses_sort(program);
             let keys = vec_owned_leaf::binds_record_keys(program);
+            let unique = crate::vec_ops::field_unique::uses(program);
             if sorts || keys || holds_leaves(program) {
                 functions.extend(parse(SORT, base).0.into_iter().filter(|function| {
                     match function.name {
                         "vec_sort" => sorts,
                         "sort_by" => keys,
+                        "unique_by" => unique,
                         _ => true,
                     }
                 }));
@@ -469,6 +472,7 @@ impl TextMemory {
                 if keys {
                     let sort = vec_owned_leaf::sort_keys::import_index(program);
                     leaf_imports.push(("host.sort_by", sort));
+                    leaf_imports.push(("host.unique_by", sort + 1));
                 }
             }
         }

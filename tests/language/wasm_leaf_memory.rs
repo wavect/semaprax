@@ -118,7 +118,6 @@ fn ordered() -> i64
     joined(all)
 }
 
-// The host only looks whether a field is unique.
 @id("leaf.sorted")
 fn sorted() -> i64
 {
@@ -153,6 +152,15 @@ fn emptied() -> i64
     joined(all) + i64_from_usize(vec_capacity<string>(all))
 }
 
+@id("leaf.reserved")
+fn reserved() -> i64
+{
+    let mut all = words(20);
+    all = vec_reserve_owned<string>(all, 20000usize);
+    all = vec_push<string>(all, "one more");
+    joined(all) + i64_from_usize(vec_capacity<string>(all))
+}
+
 @id("leaf.full")
 fn full() -> i64
 {
@@ -183,10 +191,10 @@ const CASES: &[(&str, &str, u32)] = &[
     ("edited", "ok|881438", 0),
     ("records", "ok|995846", 0),
     ("ordered", "ok|462797", 0),
-    // The host looks whether the names are unique.
-    ("sorted", "ok|1028431", 1),
+    ("sorted", "ok|1028431", 0),
     ("large", "ok|2913315", 0),
     ("emptied", "ok|746416", 0),
+    ("reserved", "ok|995175", 0),
     ("full", "semaprax.vec.v1|1", 0),
     ("outside", "semaprax.vec.v1|2", 0),
     ("beyond", "semaprax.vec.v1|3", 0),

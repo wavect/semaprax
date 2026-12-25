@@ -259,7 +259,6 @@ What remains shows in other programs, here with their counts:
 | Record with exactly two `Bytes` and a scalar in a vector | One for each operation | Not measured |
 | `Bytes` copied from a range of others, and writes to them | One for each operation | Not measured |
 | Noting the fields of records of scalars that are sorted by a field | `vec_sort_by` 1 for each new vector | 210 for 210 vectors |
-| Looking whether a field is unique | `vec_unique_by` 1 for each look | 1 |
 | Printing | `output_write` 1 for each call | 12 for 12 lines |
 | A failed contract or operation | `contract_fail` 1, and the program ends | Every program that fails |
 

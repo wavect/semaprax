@@ -23,6 +23,14 @@
 - An arm may be a statement `if` or a `match` without a value, without a block around it:
   `'F' => match facing { North => y += 1, … },`.
 
+## A variant case may list its types (#3036, 2026-12-25)
+
+- `variant Token { Number(i64), Symbol(char) }`, `Token::Number(3)`,
+  `Token::Number(n) => …` and `Token::Symbol('(') => …` are accepted. They were
+  `SPX-P106`. The canonical text names the fields: `Number { value: i64 }`, and
+  `first` to `fourth` for more than one. See
+  [Pattern Sugar](docs/PATTERN-SUGAR-V1.md#rules).
+
 ## A `let mut` vector is replaced whole (#3036, 2026-12-25)
 
 - `grid = step(grid);`, `row = [];`, `row = [1, 2];` and `row = next;` are accepted, in

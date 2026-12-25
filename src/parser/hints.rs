@@ -399,7 +399,8 @@ impl Parser {
             if noun == "variant case" && self.at(&TokenKind::LParen) {
                 return diagnostic.with_help(
                     "variant cases name their fields: `Circle { @id(\"shape.circle.radius\") \
-                     radius: i64, },`; a case without data is `Empty {},`",
+                     radius: i64, },`; `Circle(i64),` has 1 to 4 types and no names, and a case \
+                     without data is `Empty {},`",
                 );
             }
             if noun == "match arm" {

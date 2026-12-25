@@ -14,6 +14,9 @@ admits. Canonical text prints the explicit form.
 | statement `match v { P => { a; }, Q => x += 1, R => (), }` | `match v { P => { a; 0 }, Q => { x = x + 1; 0 }, R => 0, };` |
 | `match v { P => Ok(a), _ => Err("no"), }` where `Result<i64, string>` is declared | a selecting `match` and a plain `if` that builds the value |
 | `Red` for a case without payload of a variant of the file | `Light::Red {}` |
+| `variant Token { Number(i64), Span(i64, i64) }` | `Number { value: i64 }`, `Span { first: i64, second: i64 }` |
+| `Token::Number(3)`, `Token::Span(a, _) => …` | `Token::Number { value: 3 }`, `Token::Span { first: a, second: _part1 } => …` |
+| `Token::Symbol('+' \| '-') => …` | `Token::Symbol { value: _part1 } if (_part1 == '+' \|\| _part1 == '-') => …` |
 | pattern `a..=b`, `a..b` | a fresh binding guarded by both bounds |
 | `0xff`, `0o17`, `0b1010`, `1_000` | the decimal integer, with the same suffixes |
 
@@ -25,6 +28,16 @@ admits. Canonical text prints the explicit form.
   name of the whole value. As a value, `Red` is the case where nothing in scope
   and no function has the name and one variant of the file has the case
   (`SPX-T202` otherwise). Cases with a payload keep `Shape::Circle { r: 1 }`.
+- A case of a variant of the file may list one to four types without names. One
+  value is the field `value`, more are `first`, `second`, `third` and `fourth`,
+  as in a [tuple](TUPLES-V1.md). A case with an `@id` gives each field its own,
+  such as `lexer.token.number.value`. `Token::Number(x)` builds the case and is
+  its pattern; a part of a pattern is a name, `_`, or integer, `char` or `bool`
+  literals between `|`. A literal is a condition of the arm in front of the
+  arm's own, so the rules of guards hold: every payload is a `Copy` scalar, and
+  an arm without a condition covers the case (`SPX-T254`, `SPX-M101`). A case
+  with named fields is not built by position, and a list with another number of
+  values stays refused. Both were `SPX-P106` before.
 - `0 <= r < 4` is `SPX-P106`, and the help writes `0 <= r && r < 4`. It was
   `SPX-T208`. `a < b == on` and `(a < b) == on` keep their one meaning.
 - `loop` is a loop only before `{`. It has no value; `break` leaves it.

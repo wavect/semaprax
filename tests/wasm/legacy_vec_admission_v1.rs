@@ -10,12 +10,11 @@ use std::process::Command;
 use semaprax::wasm;
 
 const ITERATOR_OPERATIONS: &str = include_str!("../../examples/iterator-operations.spx");
-/// Shapes the loader has no imports for, the import each one stops at, and the
+/// Shapes the loader has no imports for, the import it stops at, and the
 /// rewrite the help names.
-const REFUSED: [(&str, &str, &str, &str); 2] = [
-    (
-        "box.spx",
-        "module web.box;
+const REFUSED: [(&str, &str, &str, &str); 1] = [(
+    "box.spx",
+    "module web.box;
 
 @id(\"web.box.main\")
 fn main() -> i64
@@ -25,29 +24,9 @@ fn main() -> i64
     i64_from_usize(byte_len(bytes_as_slice(inner)))
 }
 ",
-        "env.spx_box_new_v2 (function); a `Box<T>` that owns `Bytes` needs it",
-        "instead of a `Box<T>`",
-    ),
-    (
-        "rows.spx",
-        "module web.rows;
-
-@id(\"web.rows.row\")
-record Row { a: Bytes, b: Bytes, n: i64, }
-
-@id(\"web.rows.main\")
-fn main() -> i64
-{
-    let data = [1u8];
-    let rows = vec_with_capacity<Row>(1usize);
-    let full = vec_push<Row>(rows, Row { a: bytes_copy(array_as_slice(data)), b: bytes_copy(array_as_slice(data)), n: 1 });
-    i64_from_usize(vec_len<Row>(full))
-}
-",
-        "env.spx_vec_record_push_v2 (function); a vector of records with two `Bytes` fields",
-        "store the text in `string` fields",
-    ),
-];
+    "env.spx_box_new_v2 (function); a `Box<T>` that owns `Bytes` needs it",
+    "instead of a `Box<T>`",
+)];
 
 fn imports(bytes: &[u8]) -> Vec<(String, String, bool)> {
     let mut found = Vec::new();

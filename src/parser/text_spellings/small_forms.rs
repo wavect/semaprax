@@ -18,16 +18,18 @@
 //! `generated_names` holds the kinds that read a form with a generated name:
 //! a tuple, a write into a map, an `if let` with a value, `env_get_or`.
 //! `method_forms` holds `text.split(",")` and its kin, `a..=b`, the arm of a
-//! `match` without a value and the early `return`.
+//! `match` without a value and the early `return`; `text_forms` holds what a
+//! text that is read, an index and a number between two types take.
 //!
 //! Each kind reads the text of a program and names the places where a shorter
 //! spelling may stand. It decides nothing and knows no type: the caller keeps
 //! a place only when a parse of the result prints the text it was made from,
 //! byte for byte. What is kept is a function of that text alone, so two files
 //! of one program are printed alike. All places are tried at once; when that
-//! does not fit, each kind is tried by itself and then by halves, so one `+`
-//! that the parser reads as arithmetic does not lose the others. One file
-//! takes at most [`PARSES`] parses here.
+//! does not fit, the kinds are tried by halves, and a kind that does not fit
+//! by the halves of its places, so one `+` that the parser reads as
+//! arithmetic does not lose the others. One file takes at most [`PARSES`]
+//! parses here.
 
 use super::printed_lines::Cursor;
 
@@ -78,11 +80,11 @@ pub(super) fn rewritten(text: &str, edits: &[Edit]) -> String {
 }
 
 /// `text` with every place of `kind`.
-fn inner(text: &str, kind: fn(&str) -> Vec<Edit>) -> String {
+fn inner(text: &str, kind: Kind) -> String {
     rewritten(text, &kind(text))
 }
 
-fn is_word(byte: u8) -> bool {
+pub(super) fn is_word(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || byte == b'_'
 }
 
@@ -151,8 +153,10 @@ pub(super) fn scan(
     while let Some(offset) = text[from..].find(key) {
         let start = from + offset;
         let before = start.checked_sub(1).map(|at| text.as_bytes()[at]);
-        let inside =
-            whole && before.is_some_and(|byte| is_word(byte) || byte == b':' || byte == b'.');
+        // The `.` of a method stands before a name; the `..` of a range does not.
+        let range = text[..start].ends_with("..");
+        let inside = whole
+            && before.is_some_and(|byte| is_word(byte) || byte == b':' || (byte == b'.' && !range));
         match (!inside).then(|| read(text, start)).flatten() {
             Some((end, written)) if end > start => {
                 found.push(edit(start, end, written));
@@ -494,7 +498,7 @@ fn indexed(text: &str) -> Vec<Edit> {
 
 /// The name, with its fields, that the statement at `start` assigns to, and
 /// where the value begins.
-fn assigned(text: &str, start: usize) -> Option<(&str, usize)> {
+pub(super) fn assigned(text: &str, start: usize) -> Option<(&str, usize)> {
     let rest = &text[start..];
     let length = rest
         .bytes()
@@ -594,10 +598,14 @@ fn literals(text: &str) -> Vec<Edit> {
     found
 }
 
-const KINDS: [fn(&str) -> Vec<Edit>; 24] = [
+/// A kind: the places of `text` where a shorter spelling may stand.
+type Kind = fn(&str) -> Vec<Edit>;
+
+const KINDS: [Kind; 34] = [
     super::generated_names::environment,
     super::generated_names::tuples,
     super::generated_names::map_writes,
+    super::generated_names::row_writes,
     super::generated_names::valued_if_lets,
     cases,
     arguments_owned,
@@ -618,8 +626,84 @@ const KINDS: [fn(&str) -> Vec<Edit>; 24] = [
     super::method_forms::methods,
     super::method_forms::inclusive_ranges,
     super::method_forms::arm_values,
+    super::text_forms::named_literals,
+    super::text_forms::owned_texts,
+    super::text_forms::text_elements,
+    super::text_forms::plain_indexes,
+    super::text_forms::text_lengths,
+    super::text_forms::text_holds,
+    super::text_forms::floats,
+    super::text_forms::signed_sizes,
+    super::text_forms::sorts,
     super::method_forms::returns,
 ];
+
+/// `text` with the places of `kind` that fit: its two halves, and where a
+/// half does not fit, the halves of that. All of them together do not fit.
+fn places(text: &mut String, kind: Kind, left: &mut usize, fits: &dyn Fn(&str) -> bool) {
+    let edits = kind(text);
+    let mut kept = vec![false; edits.len()];
+    let middle = edits.len() / 2;
+    let mut open = vec![middle..edits.len(), 0..middle];
+    while let Some(range) = open.pop() {
+        if range.is_empty() || edits.len() < 2 {
+            continue;
+        }
+        if *left == 0 {
+            break;
+        }
+        *left -= 1;
+        kept[range.clone()].fill(true);
+        if fits(&applied(text, &edits, &kept)) {
+            continue;
+        }
+        kept[range.clone()].fill(false);
+        if range.len() > 1 {
+            let middle = range.start + range.len() / 2;
+            open.push(middle..range.end);
+            open.push(range.start..middle);
+        }
+    }
+    if kept.contains(&true) {
+        *text = applied(text, &edits, &kept);
+    }
+}
+
+/// `text` with the kinds of `kinds` that fit, each on the text that the kinds
+/// before it left: all of them, or else each half of them. `failed` says that
+/// all of them are known not to fit.
+fn grouped(
+    text: &mut String,
+    kinds: &[Kind],
+    failed: bool,
+    left: &mut usize,
+    fits: &dyn Fn(&str) -> bool,
+) {
+    let mut all = text.clone();
+    for kind in kinds {
+        all = inner(&all, *kind);
+    }
+    if all == *text {
+        return;
+    }
+    if !failed {
+        if *left == 0 {
+            return;
+        }
+        *left -= 1;
+        if fits(&all) {
+            *text = all;
+            return;
+        }
+    }
+    if let [kind] = kinds {
+        places(text, *kind, left, fits);
+        return;
+    }
+    let (first, second) = kinds.split_at(kinds.len() / 2);
+    grouped(text, first, false, left, fits);
+    grouped(text, second, false, left, fits);
+}
 
 /// `short` with every small form that `fits` admits, or `None` where none is.
 pub(super) fn spelled(short: &str, fits: &dyn Fn(&str) -> bool) -> Option<String> {
@@ -630,38 +714,11 @@ pub(super) fn spelled(short: &str, fits: &dyn Fn(&str) -> bool) -> Option<String
     if all == short {
         return None;
     }
-    let mut left = PARSES - 1;
     if fits(&all) {
         return Some(all);
     }
-    // One kind after the other, each on the text that the kinds before left.
+    let mut left = PARSES - 1;
     let mut text = short.to_owned();
-    for kind in KINDS {
-        let edits = kind(&text);
-        let mut kept = vec![false; edits.len()];
-        let mut open = vec![0..edits.len()];
-        while let Some(range) = open.pop() {
-            if range.is_empty() {
-                continue;
-            }
-            if left == 0 {
-                break;
-            }
-            left -= 1;
-            kept[range.clone()].fill(true);
-            if fits(&applied(&text, &edits, &kept)) {
-                continue;
-            }
-            kept[range.clone()].fill(false);
-            if range.len() > 1 {
-                let middle = range.start + range.len() / 2;
-                open.push(middle..range.end);
-                open.push(range.start..middle);
-            }
-        }
-        if kept.contains(&true) {
-            text = applied(&text, &edits, &kept);
-        }
-    }
+    grouped(&mut text, &KINDS, true, &mut left, fits);
     (text != short).then_some(text)
 }

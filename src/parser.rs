@@ -42,11 +42,13 @@ mod lazy_run;
 mod let_exit;
 mod lexical_exit;
 mod list_syntax;
+mod list_values;
 mod lookahead;
 mod map_syntax;
 mod member_sugar;
 mod method_calls;
 mod no_result;
+mod open_lists;
 mod owned_arms;
 mod owned_match;
 mod pattern_sugar;
@@ -55,9 +57,11 @@ mod prefix_atoms;
 mod prelude_constructor;
 mod println;
 pub(crate) mod project_records;
+mod record_identities;
 mod repeated_writes;
 mod return_flow;
 mod row_fields;
+mod row_writes;
 pub(crate) mod session_protocol;
 mod short_closures;
 mod signed_minimum;
@@ -203,7 +207,8 @@ impl Parser {
         })?;
         implied_output::declare(&mut program);
         self.repeated_writes(&mut program);
-        self.inferred_spellings(&mut program);
+        self.inferred_spellings(&mut program)?;
+        record_identities::write(&mut program);
         // The rewrites nest, so the depth limit is applied to their result.
         let program = depth::validate_program(program)?;
         if self.reordered {
@@ -893,6 +898,7 @@ impl Parser {
         self.return_type = Some(return_type.clone());
         self.expect_list_type(Some(&return_type));
         let mut body = self.function_return_body()?;
+        self.settle_open_lists(&body, &return_type)?;
         self.return_type = None;
         self.expect_constructors(&mut body, &return_type)?;
         self.settle_lists()?;
@@ -1177,7 +1183,15 @@ impl Parser {
                 let end = self
                     .expect(&TokenKind::RParen, "`)` after call arguments")?
                     .span;
-                let span = expression.span.merge(end);
+                let (at, span) = (expression.span, expression.span.merge(end));
+                if let Some(record) =
+                    self.positional_record(&name, &type_arguments, &mut args, at, span)?
+                {
+                    expression = record;
+                    continue;
+                }
+                self.open_call(&name, &type_arguments, &args, span);
+                self.vec_call(&name, &mut type_arguments, &args);
                 self.map_call(&mut name, &mut type_arguments, &mut args, span)?;
                 self.float_values(&name, &mut args);
                 let text = self.text_operands(&mut name, &mut args, span);
@@ -1338,6 +1352,9 @@ impl Parser {
             .expect(&TokenKind::Semicolon, "`;` after local binding")?
             .span;
         self.declare_local(&name, declared.as_ref(), &value);
+        if declared.is_none() {
+            self.open_list(&name, name_span, &value);
+        }
         Ok(Statement::Let {
             syntax: crate::ast::LetSyntax::Authored,
             name,
@@ -1376,6 +1393,9 @@ impl Parser {
         // place chains stay outside the slice.
         let field = if self.take(&TokenKind::Dot) {
             let (field_name, field_span) = self.ident("assignment field name")?;
+            if self.at(&TokenKind::LBracket) {
+                return Err(self.path_index_assignment(&name, &field_name));
+            }
             if self.at(&TokenKind::Dot) {
                 return Err(self.error_here(
                     "SPX-U111",

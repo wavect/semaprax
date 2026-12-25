@@ -30,6 +30,8 @@ mod binding_slots;
 mod copy_records;
 #[path = "interpreter_v1/failure_site.rs"]
 mod failure_site;
+#[path = "interpreter_v1/provided_text.rs"]
+mod provided_text;
 #[path = "support/report.rs"]
 mod report_support;
 #[path = "interpreter_v1/retained_call.rs"]

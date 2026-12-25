@@ -56,7 +56,13 @@ With a template and values, `println("{} of {}", n, name)` is
 `println(string_format("{} of {}", n, name))`, with the fields, precision and
 width of [`string_format`](STRING-PLUS-V1.md). A `string` name and the text field
 of a record are copied here too. The template is a literal that holds a field:
-one argument alone is printed as it is, braces included.
+one argument alone is printed as it is, braces included. A line such as
+`println("{name}")`, one literal with a field that names a value in scope, is
+`SPX-T204`, because other languages print the value there: write
+`println("{}", name)`, or `println("{}", "{name}")` for the text with its braces.
+The rule covers `{name}`, `{name.field}`, `{name[…]}` and `{name:.2}`, also in
+`print`, `eprintln` and `eprint`; `{name: 1}`, `{{name}}` and a name that is not
+in scope stay text.
 
 Any other argument keeps `SPX-T203`, and the help names `let text: string = …;`
 `string_from_i64(n)` and a template. A file that declares its own `println` keeps its
@@ -324,8 +330,9 @@ embedder can [lower these limits](WASM-TEXT-TOOLKIT-V1.md#program-output).
 
 Still refused on Core Wasm:
 
-- every other package, a file with further permits such as `fs.write`,
-  and a file with owned resource exports, with `SPX-W116` and help that names both packages;
+- every other package and a file with further permits such as `fs.write`, with `SPX-W116` and
+  help that names both packages;
+- a file with a function that takes a resource, with `SPX-W116` that names the function;
 - in the profile, functions with effects other than `fs.read`, `process.stderr.write` and
   `process.stdout.write`, such as `args_len` (`SPX-W111`);
 - in the profile, values outside it, such as `Vec` and a name bound to a static

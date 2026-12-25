@@ -302,6 +302,7 @@ fn call(
                 | V::Capacity
                 | V::Set
                 | V::Clear
+                | V::Pop
                 | V::Replace
                 | V::StrAt
                 | V::UpdateField => Ok(()),

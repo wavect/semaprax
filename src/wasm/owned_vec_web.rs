@@ -4,13 +4,14 @@
 //! [`IMPORT_NAMES`]. A module that does gets [`splice`]d runtime text: the same
 //! byte and String runtime, whose table also stores the vector's leaves, plus
 //! the imports of `owned_vec_runtime.js`. A module that imports
-//! [`BOX_IMPORT_NAMES`] gets [`splice_box`]: a `Box` of one scalar. Rows of two
-//! `Bytes` and one scalar, the consuming iterators of `Vec<Bytes>` and those
-//! rows, and a `Box` that owns `Bytes` have no Web implementation; the
-//! inventory refuses them by shape.
+//! [`BOX_IMPORT_NAMES`] gets [`splice_box`]: a `Box` of one scalar. A module that
+//! imports [`OWNER_IMPORT_NAMES`] also gets [`splice_owners`]: rows of two `Bytes`
+//! and one scalar, and the consuming iterators of `Vec<Bytes>` and of those rows.
+//! A `Box` that owns `Bytes` has no Web implementation; the inventory refuses it
+//! by shape.
 
 /// Imports `createOwnedVecImports` supplies, in its declaration order.
-pub(super) const IMPORT_NAMES: [&str; 34] = [
+pub(super) const IMPORT_NAMES: [&str; 35] = [
     "spx_vec_with_capacity_v2",
     "spx_vec_push_v2",
     "spx_vec_len_v2",
@@ -32,6 +33,7 @@ pub(super) const IMPORT_NAMES: [&str; 34] = [
     "spx_vec_leaf_iter_drop_v1",
     "spx_vec_leaf_row_len_v1",
     "spx_vec_leaf_cell_v1",
+    "spx_vec_pop_v1",
     "spx_vec_sort_v3",
     "spx_vec_sort_by_v1",
     "spx_vec_unique_by_v1",
@@ -79,6 +81,40 @@ pub(super) fn splice(runtime: &str) -> String {
     text.push('\n');
     text.push_str(RUNTIME);
     text
+}
+
+/// Imports of `declared_owners.cjs` that the Web package supplies.
+pub(super) const OWNER_IMPORT_NAMES: [&str; 7] = [
+    "spx_vec_record_push_v2",
+    "spx_iter_bytes_into_v2",
+    "spx_iter_bytes_next_v2",
+    "spx_iter_bytes_drop_v2",
+    "spx_iter_record_into_v3",
+    "spx_iter_record_next_v3",
+    "spx_iter_record_drop_v3",
+];
+
+/// Adds the import table of `declared_owners.cjs`, which the caller supplies with
+/// its `LAYOUT`, to the one in `text`.
+pub(super) fn link_owners(text: &str) -> String {
+    const IMPORTS: &str = "  return {\n    ...payload,\n";
+    assert_eq!(text.matches(IMPORTS).count(), 1, "Vec runtime marker moved");
+    text.replacen(
+        IMPORTS,
+        &format!("{IMPORTS}    ...createOwnerImports({{ payload, vectors, iterators, mint, renew, vector, bytesOf, release, output, invariant }}),\n"),
+        1,
+    )
+}
+
+/// Adds the imports of `declared_owners.cjs` to runtime text of [`splice`].
+pub(super) fn splice_owners(runtime: &str) -> String {
+    format!(
+        "{}\nconst LAYOUT = Object.freeze({{ boxes: {}, records: {}n }});\n{}",
+        link_owners(runtime),
+        crate::box_ops::MAX_LIVE_ALLOCATIONS,
+        super::vec_ops::RECORD_ELEMENT_MAX_CAPACITY,
+        include_str!("declared_owners.cjs")
+    )
 }
 
 /// Imports of a `Box` of one scalar, which [`splice_box`] supplies.

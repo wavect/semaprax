@@ -288,7 +288,7 @@ pub fn reduce_targeted(
         "attempted":attempted,"total":if mode == TargetedMode::Product {Some(total.to_string())} else {None},
         "truncated":if mode == TargetedMode::Product {Some((attempted as u64) < total)} else {None},
         "steps":a.steps,"observation":observation}).to_string();
-    patch::validate_source_unchanged(&canonical, path, &snapshot, &revision)?;
+    patch::validate_source_unchanged(&canonical, &snapshot)?;
     if report.len() + 1 > DEFAULT_MAX_BYTES {
         return Err(error("property witness exceeds output limit"));
     }

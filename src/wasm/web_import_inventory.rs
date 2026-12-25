@@ -65,7 +65,7 @@ const LOADER_MODULE: &str = "env";
 ///
 /// `owned_branch` is true exactly when the package carries owned exports,
 /// which is when the loader also links the owned-ABI imports. The result is
-/// true when the package needs the runtime text of [`super::owned_vec_web`].
+/// true when the package needs the runtime text of [`super::owned_vec_web::splice`].
 pub(super) fn admit(bytes: &[u8], owned_branch: bool) -> Result<bool, Diagnostic> {
     let mut uses_owned_vec = false;
     for payload in Parser::new(0).parse_all(bytes) {
@@ -75,7 +75,8 @@ pub(super) fn admit(bytes: &[u8], owned_branch: bool) -> Result<bool, Diagnostic
         };
         for import in section.into_imports() {
             let import = import.map_err(malformed)?;
-            let owned_vec = super::owned_vec_web::IMPORT_NAMES.contains(&import.name);
+            let owned_vec = super::owned_vec_web::IMPORT_NAMES.contains(&import.name)
+                || super::owned_vec_web::OWNER_IMPORT_NAMES.contains(&import.name);
             uses_owned_vec |= owned_vec;
             let supplied = import.module == LOADER_MODULE
                 && matches!(import.ty, TypeRef::Func(_))
@@ -96,6 +97,15 @@ pub(super) fn admit(bytes: &[u8], owned_branch: bool) -> Result<bool, Diagnostic
 /// Whether `bytes`, which [`admit`] accepted, imports a `Box` of one scalar
 /// and so needs the runtime text of [`super::owned_vec_web::splice_box`].
 pub(super) fn uses_box(bytes: &[u8]) -> bool {
+    imports_any(bytes, &super::owned_vec_web::BOX_IMPORT_NAMES)
+}
+
+/// The same for the text of [`super::owned_vec_web::splice_owners`].
+pub(super) fn uses_owners(bytes: &[u8]) -> bool {
+    imports_any(bytes, &super::owned_vec_web::OWNER_IMPORT_NAMES)
+}
+
+fn imports_any(bytes: &[u8], names: &[&str]) -> bool {
     Parser::new(0)
         .parse_all(bytes)
         .filter_map(Result::ok)
@@ -105,7 +115,7 @@ pub(super) fn uses_box(bytes: &[u8]) -> bool {
         })
         .flat_map(|section| section.into_imports())
         .filter_map(Result::ok)
-        .any(|import| super::owned_vec_web::BOX_IMPORT_NAMES.contains(&import.name))
+        .any(|import| names.contains(&import.name))
 }
 
 fn kind(ty: TypeRef) -> &'static str {
@@ -125,16 +135,6 @@ fn shape(name: &str) -> Option<(&'static str, &'static str)> {
         Some((
             "a `Box<T>` that owns `Bytes` needs it",
             "keep the `Bytes` in a local, a parameter or a record field instead of a `Box<T>`; a `Box` of one scalar builds for the Web",
-        ))
-    } else if name == "spx_vec_record_push_v2" || name.starts_with("spx_iter_record_") {
-        Some((
-            "a vector of records with two `Bytes` fields and one scalar field needs it",
-            "store the text in `string` fields; a `Vec` of such records builds for the Web",
-        ))
-    } else if name.starts_with("spx_iter_bytes_") {
-        Some((
-            "a consuming iterator over `Vec<Bytes>` needs it",
-            "store the text in a `Vec<string>`; its iterator builds for the Web",
         ))
     } else {
         None
@@ -312,13 +312,26 @@ mod tests {
         assert!(!admit(&module_with(&[("env", "spx_add", true)]), false).unwrap());
         let foreign = module_with(&[("host", "spx_vec_leaf_push_v1", true)]);
         assert_eq!(refusal(&foreign, false).code, "SPX-W131");
-        for refused in [
-            "spx_vec_record_push_v2",
-            "spx_iter_bytes_into_v2",
-            "spx_iter_record_into_v3",
-        ] {
-            let bytes = module_with(&[("env", refused, true)]);
-            assert_eq!(refusal(&bytes, false).code, "SPX-W131");
+    }
+
+    #[test]
+    fn owner_imports_select_both_runtime_texts() {
+        let names = super::super::owned_vec_web::OWNER_IMPORT_NAMES;
+        for name in names {
+            let bytes = module_with(&[("env", name, true)]);
+            assert!(admit(&bytes, false).unwrap());
+            assert!(super::uses_owners(&bytes));
+        }
+        assert!(!super::uses_owners(&module_with(&[(
+            "env",
+            "spx_vec_push_v2",
+            true
+        )])));
+        let runtime = super::super::owned_vec_web::splice(include_str!("browser_runtime.js"));
+        let linked = super::super::owned_vec_web::splice_owners(&runtime);
+        for name in names {
+            let supplied = format!("    {name}: ");
+            assert_eq!(linked.matches(&supplied).count(), 1, "{name}");
         }
     }
 

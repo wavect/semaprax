@@ -2272,7 +2272,7 @@ pub fn build_web(program: &Program, output: &Path) -> Result<(), Diagnostic> {
         return publish_web(program, output, &calls.module, runtime, &page, "", "");
     }
     let owned_plans = owned::plan(&resolved)?;
-    let hosted = aggregate::text_output::web_admits(&resolved, !owned_plans.is_empty());
+    let hosted = aggregate::text_output::web_admits(&resolved);
     if writes_output && !hosted {
         return Err(aggregate::text_output::refusal(&resolved).expect("the program writes output"));
     }
@@ -2282,14 +2282,8 @@ pub fn build_web(program: &Program, output: &Path) -> Result<(), Diagnostic> {
         return Err(needs.refusal());
     }
     let only_text = !writes_output && !reads_input && uses_scalar_strings(&resolved)?;
-    if only_text && !owned_plans.is_empty() {
-        return Err(Diagnostic::io(
-            "SPX-W116",
-            "string values are outside aggregate and resource WebAssembly lowering",
-        )
-        .with_help(
-            "move the functions with resource parameters to their own file; for one `i64` or `bool` text function, build with `--target web --profile text-toolkit-v1 --export <id>`",
-        ));
+    if !owned_plans.is_empty() && (writes_output || reads_input || needs.files || only_text) {
+        return Err(owned::beside_refusal(&resolved, &owned_plans));
     }
     let wasm_bytes = if writes_output || reads_input || only_text {
         aggregate::text_output::emit_web(&resolved)?
@@ -2305,6 +2299,9 @@ pub fn build_web(program: &Program, output: &Path) -> Result<(), Diagnostic> {
     let mut runtime = numeric_conversions::runtime(&resolved);
     if uses_owned_vec {
         runtime = owned_vec_web::splice(&runtime);
+    }
+    if web_import_inventory::uses_owners(&wasm_bytes) {
+        runtime = owned_vec_web::splice_owners(&runtime);
     }
     if web_import_inventory::uses_box(&wasm_bytes) {
         runtime = owned_vec_web::splice_box(&runtime);

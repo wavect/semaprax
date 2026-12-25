@@ -319,6 +319,12 @@ impl Provided {
                 .iter()
                 .any(|token| matches!(&token.kind, TokenKind::String(text) if text.contains('{')))
                 && calls(&super::decimals::PRINTED);
+        // `day.names[i]` means one where the field is a `Vec<string>`.
+        open |= (2..own).any(|index| {
+            tokens[index].kind == TokenKind::LBracket
+                && word(&tokens, index - 1).is_some()
+                && tokens[index - 2].kind == TokenKind::Dot
+        });
         self.calls.clear();
         self.clashes.clear();
         let mut callers = Callers::default();

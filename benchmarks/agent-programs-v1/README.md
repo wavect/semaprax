@@ -264,11 +264,11 @@ What remains shows in other programs, here with their counts:
 A vector of records with exactly two `Bytes` and one scalar has no calls to count:
 Web packages refuse it with `SPX-W131`.
 
-A write of a short text costs about 0.2 µs, of which the host needs 0.04 µs to keep the
-bytes. A run may write 65,536 bytes in all, so 4,000 lines of ten bytes cost less than
-1 ms, and gathering lines in the module would save at most that. `println` of a text
-literal makes four more calls in a program without other texts, about 0.5 µs a line. The
-host hands out both channels after the call, and nothing after a failure.
+A write of a short text costs about 0.15 µs, of which the host needs 0.04 µs to keep the
+bytes. A program that prints a million numbers, 6.9 MB, takes 220 ms of CPU time, and
+50 ms if it only makes the texts. `println` of a text literal makes four more calls in a
+program without other texts, about 0.5 µs a line. The host hands out both channels after
+the call, and nothing after a failure.
 
 #### The whole set from a compiled package
 

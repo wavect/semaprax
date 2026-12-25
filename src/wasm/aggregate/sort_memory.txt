@@ -129,11 +129,60 @@ fn vec_sort handle:i64 tag:i32 = i64 | slot:i32
   end
   local.get handle local.get tag call host.vec_sort
 
-;; Vectors of records without texts, which have a descriptor since the host bound
-;; it with policy 0, and vectors of texts.
+;; The descriptors that the host bound, each with the number it gave: identity,
+;; shape, number, 0. A number of 0 ends them.
+at BOUND 4320
+at BOUND_END 4704
+
+;; Binds the descriptor of a new vector of records without texts, which the host
+;; does once for each and then this.
+fn sort_bind handle:i64 identity:i64 shape:i64 = i64 | slot:i32 at:i32 made:i64
+  i32.const BOUND local.set at
+  local.get handle call vec_slot local.tee slot i64.load 0
+  local.get handle i32.const 1 call vec_key i64.eq
+  if -
+    ;; Unbound, and as many words as whole records have.
+    local.get slot i32.load 8 i32.load 12
+    local.get slot i32.load 12 i32.const 3 i32.shl local.get shape call leaf_stride i32.rem_u
+    i32.or i32.eqz
+    if -
+      loop -
+        local.get at i32.const BOUND_END i32.lt_u
+        if -
+          local.get at i32.load 16
+          if -
+            local.get at i64.load 0 local.get identity i64.eq
+            local.get at i64.load 8 local.get shape i64.eq i32.and
+            if -
+              local.get slot i32.load 8 local.get at i32.load 16 i32.store 12
+              local.get slot local.get handle call vec_renew return
+            end
+            local.get at i32.const 24 i32.add local.set at
+            br 2
+          end
+        end
+      end
+    end
+  end
+  local.get handle local.get identity local.get shape i64.const 0 call host.sort_by local.set made
+  local.get at i32.const BOUND_END i32.lt_u
+  if -
+    local.get at i32.load 16 i32.eqz
+    local.get made call vec_slot local.tee slot i64.load 0 local.get made i32.const 1 call vec_key i64.eq i32.and
+    if -
+      local.get at local.get slot i32.load 8 i32.load 12 i32.store 16
+      local.get at local.get identity i64.store 0
+      local.get at local.get shape i64.store 8
+    end
+  end
+  local.get made
+
+;; Vectors of records without texts, which have a descriptor since policy 0 bound
+;; it, and vectors of texts.
 fn sort_by handle:i64 identity:i64 shape:i64 policy:i64 = i64 | slot:i32 place:i32 at:i32 length:i32
+  local.get policy i64.eqz
+  if - local.get handle local.get identity local.get shape call sort_bind return end
   block -
-    local.get policy i64.eqz br_if 0
     local.get handle call vec_slot local.set slot
     local.get slot i32.load 8 local.set place
     local.get slot i32.load 12 local.set length

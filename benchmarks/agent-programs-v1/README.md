@@ -255,10 +255,9 @@ What remains shows in other programs, here with their counts:
 
 | Still at the host | Host calls | In |
 | --- | --- | --- |
-| Vectors beyond the first 4,096 alive, rows of a vector of vectors among them | One for each operation | 967 for 4,200 rows |
-| `Bytes` copied from a range of others, and writes to them | One for each operation | Not measured |
-| `Vec<Bytes>`, but not the `Bytes` in it | One for each operation | 7 for two elements, a reserve and a change |
-| Noting the fields of records of scalars that are sorted by a field | `vec_sort_by` 1 for each new vector | 210 for 210 vectors |
+| Vectors beyond the first 4,096 alive, or 16,384 in a program with vectors of vectors | One for each operation | 1,977 for 16,600 rows |
+| `Vec<Bytes>`, but not the `Bytes` in it. A Web package can fill, count and drop one, but not read it | One for each operation | 7 for two elements, a reserve and a change |
+| Noting the fields of records of scalars that are sorted by a field | `vec_sort_by` 1 for each of the first 16 types, then 1 for each new vector | 1 for 210 vectors |
 | Printing | `output_write` 1 for each call | 12 for 12 lines |
 | A failed contract or operation | `contract_fail` 1, and the program ends | Every program that fails |
 

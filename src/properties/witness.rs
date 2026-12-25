@@ -341,7 +341,7 @@ fn run_witness(
         report[field.as_str()] = value.clone();
     }
     let report = report.to_string();
-    patch::validate_source_unchanged(&canonical, path, &snapshot, &revision)?;
+    patch::validate_source_unchanged(&canonical, &snapshot)?;
     if report.len() + 1 > DEFAULT_MAX_BYTES {
         return Err(vec![option_error(
             "property witness exceeds output limit".to_owned(),

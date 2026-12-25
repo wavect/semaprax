@@ -275,6 +275,13 @@ impl Emitter<'_> {
                 self.cr_call(self.vec_function(op));
                 self.cr_host_result(expr, owner, scratch[5], Some(STATUS_VEC_ALLOCATION_FAILURE))?;
             }
+            VecOp::Pop => {
+                self.cr_get(owner);
+                self.cr_tag();
+                self.cr_const(width as u64);
+                self.cr_call(self.vec_function(op));
+                self.cr_host_result(expr, owner, scratch[5], Some(STATUS_VEC_GET_OUT_OF_BOUNDS))?;
+            }
             VecOp::Clear => {
                 self.cr_get(owner);
                 self.cr_tag();

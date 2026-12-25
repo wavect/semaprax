@@ -7,10 +7,10 @@ use semaprax::project::{
     ProjectCandidate, ProjectRevision, ProjectSemanticImage, SemanticChange, SemanticQuery,
     SemanticTransaction, SemanticTransactionAddContract, SemanticTransactionAddDeclaration,
     SemanticTransactionArtifacts, SemanticTransactionRenameDisplayName,
-    SemanticTransactionReplaceBlock, SemanticWorkspaceService, MAX_SEMANTIC_TRANSACTION_BYTES,
-    SEMANTIC_TRANSACTION_EVIDENCE_SCHEMA, SEMANTIC_TRANSACTION_IMPACT_SCHEMA,
-    SEMANTIC_TRANSACTION_RESULT_SCHEMA, SEMANTIC_TRANSACTION_REVIEW_SCHEMA,
-    SEMANTIC_TRANSACTION_SCHEMA,
+    SemanticTransactionReplaceBlock, SemanticWorkspaceService, SemanticWorkspaceSnapshot,
+    MAX_SEMANTIC_TRANSACTION_BYTES, SEMANTIC_TRANSACTION_EVIDENCE_SCHEMA,
+    SEMANTIC_TRANSACTION_IMPACT_SCHEMA, SEMANTIC_TRANSACTION_RESULT_SCHEMA,
+    SEMANTIC_TRANSACTION_REVIEW_SCHEMA, SEMANTIC_TRANSACTION_SCHEMA,
 };
 use serde_json::{json, Value};
 
@@ -777,4 +777,32 @@ fn add_contract_rejects_stale_inventory_bad_phase_and_non_boolean_predicate() {
     )
     .unwrap();
     assert!(non_boolean.validate(revision).is_err());
+}
+
+/// One command asks a snapshot, which has no module cache to fill.
+#[test]
+fn a_one_shot_snapshot_gives_the_artifacts_of_a_service() {
+    let revision = calculator_fixture().revision();
+    let bytes = transaction(&revision).to_json().to_owned();
+    let view = SemanticWorkspaceSnapshot::derive(Arc::clone(&revision)).unwrap();
+    let service = SemanticWorkspaceService::open(revision).unwrap();
+    assert_eq!(
+        view.workspace_revision(),
+        service.active_generation().workspace_revision()
+    );
+    let expected = service.validate_transaction(bytes.as_bytes()).unwrap();
+    let artifacts = view.validate_transaction(bytes.as_bytes()).unwrap();
+    assert_eq!(artifacts.evidence(), expected.evidence());
+
+    let digest = artifacts.candidate().candidate_digest();
+    let receipt = view.patch_receipt(bytes.as_bytes(), digest).unwrap();
+    let held = service.patch_receipt(bytes.as_bytes(), digest).unwrap();
+    assert_eq!(receipt, held);
+    assert_eq!(
+        view.verify_patch_receipt(bytes.as_bytes(), digest, receipt.as_bytes())
+            .unwrap(),
+        service
+            .verify_patch_receipt(bytes.as_bytes(), digest, receipt.as_bytes())
+            .unwrap()
+    );
 }

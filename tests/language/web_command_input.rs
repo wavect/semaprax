@@ -563,6 +563,130 @@ fn the_time_agrees_with_the_interpreter() {
     }
 }
 
+const BYTE_ITEMS: &str = r#"module cli.probe;
+
+permit { process.args.read, process.stdout.write }
+
+@id("app.filled")
+fn filled() -> Vec<Bytes>
+{
+    let none = vec_with_capacity<Bytes>(3usize);
+    let one = vec_push<Bytes>(none, bytes_set(bytes_zeroed(3usize), 2usize, 9u8));
+    let two = vec_push<Bytes>(one, bytes_zeroed(0usize));
+    vec_push<Bytes>(two, bytes_zeroed(40usize))
+}
+
+@id("app.size")
+fn size(item: own Bytes) -> i64
+{
+    let view = bytes_as_slice(item);
+    let last = match byte_get(view, 2usize) { Some(byte) => i64_from_u8(byte), None => 100, };
+    byte_len(view) as i64 + last
+}
+
+@id("main")
+fn main() -> i64
+{
+    let mut total = 0;
+    let items = vec_into_iter<Bytes>(filled());
+    for own item in items { total = total + size(item); 0 }
+    println(string_from_i64(total));
+    match own iter_next<Bytes>(vec_into_iter<Bytes>(filled())) {
+        IterStep::Done {} => 0,
+        IterStep::Yield { item, rest } => size(item) + 5,
+    }
+}
+"#;
+
+/// The rest of an iterator that is not finished ends with its scope.
+#[test]
+fn a_consuming_iterator_over_bytes_agrees_on_every_engine() {
+    Program::new(BYTE_ITEMS).gives(&[], b"", (17, "", "152\n"));
+}
+
+const BYTE_ROWS: &str = r#"module cli.probe;
+
+permit { process.args.read, process.stdout.write }
+
+@id("app.line")
+record Line {
+    @id("app.line.id") id: Bytes,
+    @id("app.line.label") label: Bytes,
+    @id("app.line.quantity") quantity: i64,
+}
+
+@id("app.filled")
+fn filled() -> Vec<Line>
+{
+    let none = vec_with_capacity<Line>(2usize);
+    let one = vec_push<Line>(none, Line { id: bytes_zeroed(3usize), label: bytes_zeroed(0usize), quantity: 0 - 7 });
+    vec_push<Line>(one, Line { id: bytes_zeroed(1usize), label: bytes_zeroed(5usize), quantity: 4 })
+}
+
+@id("app.weight")
+fn weight(line: own Line) -> i64
+{
+    match own line {
+        Line { id, label, quantity } => {
+            byte_len(bytes_as_slice(id)) as i64 * 100 + byte_len(bytes_as_slice(label)) as i64 * 10 + quantity
+        },
+    }
+}
+
+@id("main")
+fn main() -> i64
+{
+    let held = filled();
+    let mut total = vec_len<Line>(held) as i64;
+    let lines = vec_into_iter<Line>(filled());
+    for own line in lines { total = total + weight(line); 0 }
+    println(string_from_i64(total));
+    match own iter_next<Line>(vec_into_iter<Line>(held)) {
+        IterStep::Done {} => 0,
+        IterStep::Yield { item, rest } => weight(item) - 200,
+    }
+}
+"#;
+
+/// Rows of two `Bytes` and one number stay with the host, which ends the last ones.
+#[test]
+fn rows_of_two_byte_values_agree_on_every_engine() {
+    Program::new(BYTE_ROWS).gives(&[], b"", (93, "", "449\n"));
+}
+
+const BYTE_BOXES: &str = r#"module cli.probe;
+
+permit { process.args.read, process.stdout.write }
+
+@id("app.size")
+fn size(value: own Box<Bytes>) -> i64
+{
+    let inner = box_into_inner<Bytes>(value);
+    byte_len(bytes_as_slice(inner)) as i64
+}
+
+@id("app.dropped")
+fn dropped(value: own Box<Bytes>) -> i64
+{
+    1
+}
+
+@id("main")
+fn main() -> i64
+{
+    let first = box_new<Bytes>(bytes_zeroed(30usize));
+    let second = box_new<Bytes>(bytes_zeroed(0usize));
+    let third = box_new<Bytes>(bytes_zeroed(5usize));
+    println("boxed");
+    size(first) + size(second) + dropped(third)
+}
+"#;
+
+#[test]
+fn a_box_that_owns_bytes_agrees_on_every_engine() {
+    Program::new(BYTE_BOXES).gives(&[], b"", (31, "", "boxed\n"));
+}
+
 const LISTS: &str = r#"module cli.probe;
 
 permit { process.args.read, process.stdout.write }
@@ -629,7 +753,7 @@ fn lists_beside_other_values_agree_on_every_engine() {
         let chain = (0..calls)
             .map(|at| format!("    let l{} = grow(204, l{at});\n", at + 1))
             .collect::<String>();
-        format!("module cli.probe;\n\npermit {{ process.stdout.write }}\n\n@id(\"app.grow\")\nfn grow(n: i64, l: List<i64>) -> List<i64>\n{{\n    if n == 0 {{ l }} else {{ grow(n - 1, list_cons(n, l)) }}\n}}\n\n@id(\"main\")\nfn main() -> i64\n{{\n    let l0 = list_nil();\n{chain}    println(\"built\");\n    match list_uncons(l{calls}) {{\n        ListStep::Nil {{}} => 9,\n        ListStep::Cons {{ head, tail }} => head,\n    }}\n}}\n")
+        format!("module cli.probe;\n\npermit {{ process.args.read, process.stdout.write }}\n\n@id(\"app.grow\")\nfn grow(n: i64, l: List<i64>) -> List<i64>\n{{\n    if n == 0 {{ l }} else {{ grow(n - 1, list_cons(n, l)) }}\n}}\n\n@id(\"main\")\nfn main() -> i64\n{{\n    let l0 = list_nil();\n{chain}    println(\"built\");\n    match list_uncons(l{calls}) {{\n        ListStep::Nil {{}} => 9,\n        ListStep::Cons {{ head, tail }} => head,\n    }}\n}}\n")
     };
     Program::new(&source(40)).gives(&[], b"", (1, "", "built\n"));
     let limit = "\"domain_id\":\"semaprax.runtime.v1\",\"code\":2,";
@@ -664,6 +788,46 @@ fn other_effects_stay_refused() {
         let error = wasm::build_web(&program, &output).unwrap_err();
         assert_eq!(error.code, code, "{error:?}");
         assert!(error.help.unwrap().contains("`process.stdin.read`"));
+        assert!(!output.exists());
+    }
+}
+
+/// The resource keeps such a file from the Web, not its output or input.
+#[test]
+fn a_function_with_a_resource_is_named_beside_output_and_input() {
+    const TOKEN: &str =
+        "@id(\"cli.token\")\nresource Token {\n    @id(\"cli.token.drop\")\n    drop trivial;\n}\n";
+    const HOLD: &str = "\n@id(\"cli.hold\")\nfn hold(token: own Token) -> i64\n{\n    1\n}\n";
+    for (permits, body, functions, code, named) in [
+        (
+            "process.stdout.write",
+            "    println(\"a\");\n    0",
+            HOLD,
+            "SPX-W116",
+            "`hold` takes a resource",
+        ),
+        (
+            "process.args.read",
+            "    i64_from_usize(args_len())",
+            HOLD,
+            "SPX-W116",
+            "`hold` takes a resource",
+        ),
+        (
+            "process.stdout.write",
+            "    println(\"a\");\n    0",
+            "",
+            "SPX-W111",
+            "resource",
+        ),
+    ] {
+        let source = format!("{}\n{TOKEN}{functions}", command(permits, body));
+        let program = parse(&source, Path::new("source.spx")).unwrap();
+        let output = std::env::temp_dir().join(format!("spx-web-resource-{}", std::process::id()));
+        let error = wasm::build_web(&program, &output).unwrap_err();
+        assert_eq!(error.code, code, "{error:?}");
+        assert!(error.message.contains(named), "{error:?}");
+        assert!(error.help.unwrap().contains("to their own file"));
         assert!(!output.exists());
     }
 }

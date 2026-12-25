@@ -144,9 +144,6 @@ impl FunctionPlan {
         program: &ResolvedProgram,
         function: &ResolvedFunction,
     ) -> Result<(), Diagnostic> {
-        if !text_memory::holds_vectors(program) {
-            return Ok(());
-        }
         let parameter_count = u32::try_from(function.params.len())
             .map_err(|_| error("aggregate function has too many parameters"))?;
         // Other bindings of a vector, as of a pattern, are left alone.
@@ -168,6 +165,9 @@ impl FunctionPlan {
             }
         });
         let mut covered = std::collections::HashSet::new();
+        // The answer reads the whole program, so only a function that has a
+        // vector to look up asks for it.
+        let mut held = None;
         // The walk gives an outer loop before those inside it.
         for (condition, body) in loops {
             let (vectors, inner) = unchanged(condition, body);
@@ -175,6 +175,9 @@ impl FunctionPlan {
             for (vector, element) in vectors {
                 if !admitted.contains(vector) {
                     continue;
+                }
+                if !*held.get_or_insert_with(|| text_memory::holds_vectors(program)) {
+                    return Ok(());
                 }
                 for id in &inner {
                     covered.insert((*id, vector));

@@ -13,7 +13,8 @@
 //!
 //! `println("{} of {}", a, b)`, and so the other three, is the line
 //! `string_format("{} of {}", a, b)`. A template is a literal with a field and
-//! at least one value after it, so one argument alone keeps its text.
+//! at least one value after it, so one argument alone keeps its text. A field
+//! that holds its value, `{a}`, has it after the template already (`captured`).
 //!
 //! The rewrite adds no authority: `stdout_write` keeps requiring the
 //! `process.stdout.write` effect and permit. A name is copied, not consumed.

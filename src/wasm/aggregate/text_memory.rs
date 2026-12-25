@@ -55,10 +55,12 @@ const TABLES: u32 = 192 + 256 * 16 + 32 + 384;
 const VEC_COUNT: u32 = 4096;
 /// The same with vectors of vectors, each of up to 8,192.
 const ROW_VEC_COUNT: u32 = 16_384;
-/// Texts that a module without vectors of texts keeps, as in [`SOURCE`].
+/// Table entries of a module without vectors of texts, as in [`SOURCE`]. Three in
+/// four are used at once.
 const ENTRY_COUNT: u32 = 2048;
-/// The same with such vectors. The host keeps the texts beyond them.
-const LEAF_ENTRY_COUNT: u32 = 65_536;
+/// The same with such vectors: 16 MiB, of which a page that nothing reached takes no
+/// memory. The host keeps the texts beyond them.
+const LEAF_ENTRY_COUNT: u32 = 1_048_576;
 
 /// `(marker, replacement)` pairs; each marker occurs once in the runtime after
 /// `live_entries` bounded the payload.
@@ -337,6 +339,7 @@ fn leaf_function_id(name: &str) -> Option<FunctionExecutionId> {
         "sort_by" => "core.vec.wasm.sort-by.v1",
         "unique_by" => "core.vec.wasm.unique-by.v1",
         "leaf_clear" => return Some(vec_function_id(VecOp::Clear)),
+        "leaf_pop" => return Some(vec_function_id(VecOp::Pop)),
         "leaf_drop" => return Some(compiler_function(CompilerDeclaration::VecDrop)),
         _ => return None,
     };
@@ -354,6 +357,7 @@ fn vec_operation(name: &str) -> Option<VecOp> {
         "vec_set" => VecOp::Set,
         "vec_clear" => VecOp::Clear,
         "vec_sort" => VecOp::Sort,
+        "vec_pop" => VecOp::Pop,
         _ => return None,
     })
 }
@@ -485,8 +489,11 @@ impl TextMemory {
         if super::super::program_uses_vec(program) {
             let (vectors, more) = parse(VECTORS, base);
             let extended = super::super::vec_ops::program_uses_extended_vec(program);
-            functions.extend(vectors.into_iter().filter(|function| {
-                extended || !matches!(function.name, "vec_reserve" | "vec_set" | "vec_clear")
+            let pops = crate::vec_ops::pop::resolved_uses(program);
+            functions.extend(vectors.into_iter().filter(|function| match function.name {
+                "vec_reserve" | "vec_set" | "vec_clear" => extended,
+                "vec_pop" => pops,
+                _ => true,
             }));
             constants.extend(more);
             if holds_leaves(program) {
@@ -496,11 +503,16 @@ impl TextMemory {
                     "leaf_read" => vec_field::uses(program),
                     "leaf_update" => crate::vec_ops::field_update::uses(program),
                     "leaf_clear" => extended,
+                    "leaf_pop" => pops,
                     "leaf_row_len" | "leaf_cell" => crate::vec_ops::nested::resolved_uses(program),
                     _ => true,
                 }));
                 constants.extend(more);
                 leaf_imports = vec_owned_leaf::module_imports(program);
+            }
+            if pops {
+                let pop = vec_import_base(program) + vec_imports::pop_offset(program);
+                leaf_imports.push(("host.vec_pop", pop));
             }
             let sorts = crate::vec_ops::resolved_program_uses_sort(program);
             let keys = vec_owned_leaf::binds_record_keys(program);
@@ -508,13 +520,11 @@ impl TextMemory {
             if sorts || keys || holds_leaves(program) {
                 let (sorting, more) = parse(SORT, base);
                 constants.extend(more);
-                functions.extend(sorting.into_iter().filter(|function| {
-                    match function.name {
-                        "vec_sort" => sorts,
-                        "sort_by" | "sort_bind" => keys,
-                        "unique_by" => unique,
-                        _ => true,
-                    }
+                functions.extend(sorting.into_iter().filter(|function| match function.name {
+                    "vec_sort" => sorts,
+                    "sort_by" | "sort_bind" => keys,
+                    "unique_by" => unique,
+                    _ => true,
                 }));
                 if !holds_leaves(program) {
                     functions.extend(parse(SORT_WITHOUT_TEXTS, base).0);
@@ -534,6 +544,7 @@ impl TextMemory {
         let entries = entry_count(program);
         constants.insert("ENTRY_COUNT", i64::from(entries));
         constants.insert("ENTRY_MASK", i64::from(entries) - 1);
+        constants.insert("ENTRY_LIMIT", i64::from(entries / 4 * 3));
         let vectors = vec_count(program);
         for (name, value) in [
             ("VEC_BYTES", vectors * 16),
@@ -855,7 +866,14 @@ impl Emitter<'_> {
         self.function_indexes
             .get(&vec_function_id(operation))
             .copied()
-            .unwrap_or_else(|| vec_import_base(self.program) + vec_import_offset(operation))
+            .unwrap_or_else(|| {
+                let offset = if operation == VecOp::Pop {
+                    vec_imports::pop_offset(self.program)
+                } else {
+                    vec_import_offset(operation)
+                };
+                vec_import_base(self.program) + offset
+            })
     }
 
     /// Where a loop finds the elements of a vector, if the module keeps any.

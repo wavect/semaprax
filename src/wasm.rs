@@ -927,6 +927,16 @@ pub fn emit_resolved_module(program: &ResolvedProgram) -> Result<Vec<u8>, Diagno
     emit_resolved_module_internal(program, &[], &[])
 }
 
+/// The bytes of [`emit_resolved_module`] for a program that another target
+/// already validated completely. The receipt borrows the program, so it cannot
+/// have changed since.
+pub(crate) fn emit_validated_module(
+    validated: &crate::call_index::OrdinaryValidatedProgram<'_>,
+) -> Result<Vec<u8>, Diagnostic> {
+    let static_text = validated.static_text();
+    emit_for_runtime(validated.program(), &[], &[], false, static_text)
+}
+
 /// Emit the closed Core Wasm artifact for one already replayed
 /// public-generic provider endpoint. This is intentionally separate from
 /// legacy Web/public-export profiles: it neither relaxes their admission nor
@@ -1133,20 +1143,27 @@ fn emit_resolved_module_internal(
     scalar_exports: &[scalar_exports::ScalarExportPlan],
     text_exports: &[text_exports::TextExportPlan],
 ) -> Result<Vec<u8>, Diagnostic> {
-    emit_for_runtime(program, scalar_exports, text_exports, false)
+    emit_for_runtime(program, scalar_exports, text_exports, false, None)
 }
 
+/// `checked` is the answer of a complete validation of this very borrow, or
+/// `None` where this function must validate the program itself.
 fn emit_for_runtime(
     program: &ResolvedProgram,
     scalar_exports: &[scalar_exports::ScalarExportPlan],
     text_exports: &[text_exports::TextExportPlan],
     web_package: bool,
+    checked: Option<bool>,
 ) -> Result<Vec<u8>, Diagnostic> {
+    let validate = || match checked {
+        Some(static_utf8) => Ok(static_utf8),
+        None => hir::validate_with_static_text(program),
+    };
     let _scope = crate::program_scope::enter(program);
     aggregate::string_runtime::refuse_unimplemented_collections(program)?;
     let has_public_profile = !scalar_exports.is_empty() || !text_exports.is_empty();
     if aggregate::map_collections::uses(program) {
-        let static_utf8 = hir::validate_with_static_text(program)?;
+        let static_utf8 = validate()?;
         if static_utf8 && has_public_profile {
             return Err(Diagnostic::io(
                 "SPX-W119",
@@ -1200,7 +1217,7 @@ fn emit_for_runtime(
             "Native Rust imports are unavailable for WebAssembly targets",
         ));
     }
-    let static_utf8 = hir::validate_with_static_text(program)?;
+    let static_utf8 = validate()?;
     if static_utf8 && has_public_profile {
         return Err(Diagnostic::io(
             "SPX-W119",
@@ -2255,7 +2272,7 @@ pub fn build_web(program: &Program, output: &Path) -> Result<(), Diagnostic> {
         return publish_web(program, output, &calls.module, runtime, &page, "", "");
     }
     let owned_plans = owned::plan(&resolved)?;
-    let hosted = aggregate::text_output::web_admits(&resolved, !owned_plans.is_empty());
+    let hosted = aggregate::text_output::web_admits(&resolved);
     if writes_output && !hosted {
         return Err(aggregate::text_output::refusal(&resolved).expect("the program writes output"));
     }
@@ -2265,19 +2282,13 @@ pub fn build_web(program: &Program, output: &Path) -> Result<(), Diagnostic> {
         return Err(needs.refusal());
     }
     let only_text = !writes_output && !reads_input && uses_scalar_strings(&resolved)?;
-    if only_text && !owned_plans.is_empty() {
-        return Err(Diagnostic::io(
-            "SPX-W116",
-            "string values are outside aggregate and resource WebAssembly lowering",
-        )
-        .with_help(
-            "move the functions with resource parameters to their own file; for one `i64` or `bool` text function, build with `--target web --profile text-toolkit-v1 --export <id>`",
-        ));
+    if !owned_plans.is_empty() && (writes_output || reads_input || needs.files || only_text) {
+        return Err(owned::beside_refusal(&resolved, &owned_plans));
     }
     let wasm_bytes = if writes_output || reads_input || only_text {
         aggregate::text_output::emit_web(&resolved)?
     } else {
-        emit_for_runtime(&resolved, &[], &[], true)?
+        emit_for_runtime(&resolved, &[], &[], true, None)?
     };
     let uses_owned_vec = web_import_inventory::admit(&wasm_bytes, !owned_plans.is_empty())?;
     let runtime_exports = owned_plans
@@ -2288,6 +2299,9 @@ pub fn build_web(program: &Program, output: &Path) -> Result<(), Diagnostic> {
     let mut runtime = numeric_conversions::runtime(&resolved);
     if uses_owned_vec {
         runtime = owned_vec_web::splice(&runtime);
+    }
+    if web_import_inventory::uses_owners(&wasm_bytes) {
+        runtime = owned_vec_web::splice_owners(&runtime);
     }
     if web_import_inventory::uses_box(&wasm_bytes) {
         runtime = owned_vec_web::splice_box(&runtime);

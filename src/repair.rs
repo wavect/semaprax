@@ -127,13 +127,7 @@ fn query_with_hook(
             format!("diagnostic repair final-check hook failed: {error}"),
         )]
     })?;
-    patch::validate_source_unchanged_bounded(
-        &canonical_path,
-        source_path,
-        &snapshot,
-        &base_revision,
-        MAX_SOURCE_BYTES,
-    )?;
+    patch::validate_source_unchanged_bounded(&canonical_path, &snapshot, MAX_SOURCE_BYTES)?;
     Ok(report)
 }
 
@@ -211,13 +205,7 @@ fn instantiate_with_hook(
             format!("diagnostic repair final-check hook failed: {error}"),
         )]
     })?;
-    patch::validate_source_unchanged_bounded(
-        &canonical_path,
-        source_path,
-        &snapshot,
-        &base_revision,
-        MAX_SOURCE_BYTES,
-    )?;
+    patch::validate_source_unchanged_bounded(&canonical_path, &snapshot, MAX_SOURCE_BYTES)?;
     Ok(preview)
 }
 

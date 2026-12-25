@@ -58,12 +58,11 @@ fn f0(w: string, y: usize) -> i64
     let mut d = 1;
     for z in -2..2 {
         let mut q = 1i32;
-        0
     }
     let mut b: string = "aéb";
     let mut second = Point { left_x: i64_bit_or(d, d) % 1000 };
-    let _if5 = string_from_str(string_as_str(b));
-    b = string_concat(b, _if5);
+    let _if5 = string_from_str(b);
+    b += _if5;
     d * second.left_x
 }
 
@@ -71,18 +70,30 @@ fn f0(w: string, y: usize) -> i64
 fn f1(i: i64, m: i64) -> i64
 {
     let mut view = 1;
-    view = view + i64_from_i32(3i32 - 0i32) % 1000;
+    view += i64_from_i32(3i32 - 0i32) % 1000;
     view = i64_shr(view, 8);
-    let mut b: Vec<f64> = vec_of<f64>(2.0);
+    let mut b: Vec<f64> = [2.0];
     let e: TupleStringI64 = TupleStringI64 { first: "", second: i64_bit_or(m, 100) };
     let _if3 = e.first;
     let y = e.second;
     for _if7 in _if3 {
-        view = i64_bit_xor(view, f0("", vec_len<f64>(b)));
-        if 200u8 != 100u8 { let mut k = (m - view % 7) % 1000; let item: string = string_concat(string_from_char(_if7), string_from_char(_if7)); } else if i64_from_u8(3u8) < m { view = view - if 0u8 > 100u8 { view } else { m } % 1000; }
-        0
+        view = i64_bit_xor(view, f0("", b.len()));
+        if 200u8 != 100u8 {
+            let mut k = (m - view % 7) % 1000;
+            let item: string = string_from_char(_if7) + string_from_char(_if7);
+        } else if i64_from_u8(3u8) < m {
+            view = view - if 0u8 > 100u8 { view } else { m } % 1000;
+        }
     }
-    if m % 7 <= 10 { m } else { if i64_shl(i, i64_bit_and(10, 63)) <= i { return 0 + (i - m); } else { return 0 + i64_from_usize(200usize); } }
+    if m % 7 <= 10 {
+        m
+    } else {
+        if i64_shl(i, i64_bit_and(10, 63)) <= i {
+            return 0 + (i - m);
+        } else {
+            return 0 + i64_from_usize(200usize);
+        }
+    }
 }
 
 @id("f2")
@@ -97,29 +108,71 @@ fn f2(j: i64, value: string) -> i64
             let mut some: f64 = 100.25 * K0();
             k = i64_bit_and(k, x - 2);
             let loop = u8_from_i64(k);
-            0
         }
-        0
     }
-    if string_is_empty(value) { k = k - 3 % 1000; k = (if !string_contains(value, "za") { k } else { j } + (j + k)) % 1000; } else if 1usize % 7usize != 10usize { for p in value { k = i64_bit_xor(k, j + 0); k = k + k % 1000; k = i64_bit_or(k, k * k); 0 } } else if string_starts_with(value, "a0") { let mut second: f64 = K0() * K0(); let mut first: i64 = j; let mut item: i64 = i64_shl(k, 0); }
+    if string_is_empty(value) {
+        k -= 3 % 1000;
+        k = (if !string_contains(value, "za") { k } else { j } + (j + k)) % 1000;
+    } else if 1usize % 7usize != 10usize {
+        for p in value { k = i64_bit_xor(k, j + 0); k += k % 1000; k = i64_bit_or(k, k * k); 0 }
+    } else if string_starts_with(value, "a0") {
+        let mut second: f64 = K0() * K0();
+        let mut first: i64 = j;
+        let mut item: i64 = i64_shl(k, 0);
+    }
     let mut x: Map<string, i64> = map_new(8usize);
-    if if value != "aé" { 0.0 } else { K0() } != LIMIT() { let _if1: TupleStringI64 = TupleStringI64 { first: string_from_i64(j), second: i64_shl(k, 2) }; let t = _if1.first; let some = _if1.second; for i in t { x = map_set(x, value, j % 1000); let e = usize_from_i64(i64_from_f64(0.0)) - map_len(x); let line: string = ""; 0 } let n: string = "0zb"; let q: i64 = j; for a in n { let d = i64_bit_xor(if map_has(x, t) { q } else { map_get_or(x, "é", q) }, string_len(t)) % 1000; k = i64_shr(d % 2, 1) % 1000; 0 } } else if if map_has(x, "ab") { if map_has<string, i64>(x, "ab") { map_get_or<string, i64>(x, "ab", 0) } else { map_value_at<string, i64>(x, map_len<string, i64>(x)) } } else { map_get_or(x, "a", map_get_or(x, "a", k)) } < map_get_or(x, value, j) && map_has(x, value) { let b: TupleStringI64 = TupleStringI64 { first: string_from_str(string_as_str(value)), second: if map_has(x, "é") { if map_has<string, i64>(x, "é") { map_get_or<string, i64>(x, "é", 0) } else { map_value_at<string, i64>(x, map_len<string, i64>(x)) } } else { 3 } }; let d = b.first; let left = b.second; for names in d { x = map_remove(x, value); 0 } } else if map_len(x) <= 5usize { x = map_remove(x, value); } else { let names: Vec<i64> = vec_of<i64>(i64_bit_xor(k, map_get_or(x, "ab", map_get_or(x, "é", k))), string_len(value)); }
-    if if map_has(x, "") { if map_has<string, i64>(x, "a") { map_get_or<string, i64>(x, "a", 0) } else { map_value_at<string, i64>(x, map_len<string, i64>(x)) } } else { 1 } != map_get_or(x, "", k) { map_get_or(x, "a", if map_has(x, "é") { if map_has<string, i64>(x, "é") { map_get_or<string, i64>(x, "é", 0) } else { map_value_at<string, i64>(x, map_len<string, i64>(x)) } } else { map_get_or(x, value, 7) }) } else { if map_has(x, "a") { j } else { return 0 + i64_bit_or(j, k); } }
+    if if value != "aé" {
+        0.0
+    } else {
+        K0()
+    } != LIMIT() {
+        let _if1: TupleStringI64 = TupleStringI64 { first: string_from_i64(j), second: i64_shl(k, 2) };
+        let t = _if1.first;
+        let some = _if1.second;
+        for i in t {
+            x = map_set(x, value, j % 1000);
+            let e = usize_from_i64(i64_from_f64(0.0)) - map_len(x);
+            let line: string = "";
+        }
+        let n: string = "0zb";
+        let q: i64 = j;
+        for a in n {
+            let d = i64_bit_xor(if map_has(x, t) { q } else { map_get_or(x, "é", q) }, string_len(t)) % 1000;
+            k = i64_shr(d % 2, 1) % 1000;
+        }
+    } else if if map_has(x, "ab") {
+        x["ab"]
+    } else {
+        map_get_or(x, "a", map_get_or(x, "a", k))
+    } < map_get_or(x, value, j) && map_has(x, value) {
+        let b: TupleStringI64 = TupleStringI64 { first: string_from_str(value), second: if map_has(x, "é") { x["é"] } else { 3 } };
+        let d = b.first;
+        let left = b.second;
+        for names in d { x = map_remove(x, value); 0 }
+    } else if map_len(x) <= 5usize {
+        x = map_remove(x, value);
+    } else {
+        let names: Vec<i64> = [i64_bit_xor(k, map_get_or(x, "ab", map_get_or(x, "é", k))), string_len(value)];
+    }
+    if if map_has(x, "") {
+        x["a"]
+    } else {
+        1
+    } != map_get_or(x, "", k) {
+        map_get_or(x, "a", if map_has(x, "é") { x["é"] } else { map_get_or(x, value, 7) })
+    } else {
+        if map_has(x, "a") { j } else { return 0 + i64_bit_or(j, k); }
+    }
 }
 
 @id("f3")
 fn f3(q: borrow Map<i64, i64>, value: i64) -> i64
 {
     let mut some = 1;
-    let mut _if39 = 0usize;
-    let _if40 = map_len<i64, i64>(q);
-    while _if39 < _if40 {
-        let k = map_key_at<i64, i64>(q, _if39);
-        _if39 = _if39 + 1usize;
+    for k in q {
         some = i64_shr(some, 31);
         some = i64_bit_and(some, some);
         some = i64_shr(some, 8);
-        0
     }
     i64_from_usize(7usize)
 }
@@ -144,9 +197,9 @@ fn main() -> i64
     let r8 = f3(l8, -4);
     acc = (acc % 1000003 * 31 + r8 % 1000003) % 1000003;
     let mut l10: Map<i64, i64> = map_new<i64, i64>(4usize);
-    l10 = map_set<i64, i64>(l10, 0, -2);
-    l10 = map_set<i64, i64>(l10, 0, -2);
-    l10 = map_set<i64, i64>(l10, 2, 14);
+    l10.insert(0, -2);
+    l10.insert(0, -2);
+    l10.insert(2, 14);
     let r10 = f3(l10, -3);
     acc = (acc % 1000003 * 31 + r10 % 1000003) % 1000003;
     acc

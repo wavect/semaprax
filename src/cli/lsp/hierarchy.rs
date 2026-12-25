@@ -5,9 +5,9 @@
 //! `editor-buffer symbols` rows for one file. Type relations are the `editor-buffer hierarchy` projection.
 use super::super::editor_buffer::hierarchy as neighborhood;
 use super::features::extent;
-use super::project::Project;
+use super::project::{Checked, Project};
 use super::text;
-use semaprax::project::{references, ProjectFrontendCache};
+use semaprax::project::references;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -43,10 +43,9 @@ fn bytes(row: &Value, start: &str, end: &str) -> Option<(usize, usize)> {
 impl Calls {
     /// Every direct call of a project, or `None` while it has errors or uses a
     /// construct outside the editor profile.
-    pub(super) fn of_project(project: &Project, cache: &mut ProjectFrontendCache) -> Option<Self> {
-        let build = project.build(cache).ok()?;
-        let revision = build.revision();
-        if let Some(rows) = references::call_index(revision) {
+    pub(super) fn of_project(project: &Project, checked: &mut Checked) -> Option<Self> {
+        let revision = project.build(checked).ok()?;
+        if let Some(rows) = references::editor_snapshot_index(&revision, true, false) {
             let mut paths: Vec<_> = revision.manifest().sources().iter().collect();
             paths.sort_unstable();
             let files = paths.iter().map(|path| {
@@ -140,17 +139,42 @@ impl Calls {
         ))
     }
 
-    pub(super) fn prepare(&self, uri: &str, offset: usize) -> Option<Value> {
+    /// The function that a name at a position stands for, and that name.
+    pub(super) fn at(&self, uri: &str, offset: usize) -> Option<(&str, (usize, usize))> {
         let here = text::path(uri);
         let file = self
             .files
             .iter()
             .position(|(other, _)| other == uri || (here.is_some() && text::path(other) == here))?;
-        let (_, _, id) = self
+        let (_, place, id) = self
             .names
             .iter()
             .find(|(at, (start, end), _)| *at == file && (*start..=*end).contains(&offset))?;
-        Some(json!([self.item(id)?]))
+        Some((id, *place))
+    }
+
+    pub(super) fn prepare(&self, uri: &str, offset: usize) -> Option<Value> {
+        Some(json!([self.item(self.at(uri, offset)?.0)?]))
+    }
+
+    /// Every name of the function at a position, without its quoted IDs.
+    pub(super) fn references(&self, uri: &str, offset: usize, declaration: bool) -> Option<Value> {
+        let (id, _) = self.at(uri, offset)?;
+        let function = self.functions.get(id)?;
+        let mut places = Vec::new();
+        for (file, place, target) in &self.names {
+            let (uri, source) = self.files.get(*file)?;
+            let declares = (*file, *place) == (function.file, function.name);
+            let quoted = source.get(place.0..place.1)?.starts_with('"');
+            if target == id && !quoted && (declaration || !declares) {
+                places.push((file, place, uri, source));
+            }
+        }
+        places.sort_unstable();
+        let rows = places.iter().map(|(_, place, uri, source)| {
+            json!({"uri": uri, "range": text::range(source, place.0, place.1)})
+        });
+        Some(rows.collect())
     }
 
     /// The callers of a function, or the functions it calls, each with the

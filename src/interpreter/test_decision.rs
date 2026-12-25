@@ -57,6 +57,10 @@ fn with<T>(run: impl FnOnce(&mut Observer) -> T) -> Option<T> {
     ACTIVE.with(|active| active.borrow_mut().as_mut().map(run))
 }
 
+pub(super) fn is_active() -> bool {
+    ACTIVE.with(|active| active.borrow().is_some())
+}
+
 /// Observe the next evaluation of `function` on this thread.
 pub(super) fn begin(function: &ResolvedFunction) {
     let mut observer = Observer::default();

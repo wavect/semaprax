@@ -11,6 +11,8 @@ use std::time::Duration;
 mod hierarchy;
 #[path = "language_server/lint.rs"]
 mod lint;
+#[path = "language_server/names.rs"]
+mod names;
 #[path = "language_server/outline.rs"]
 mod outline;
 
@@ -25,6 +27,10 @@ struct Session {
 
 impl Session {
     fn start(root: Option<&Path>) -> Self {
+        Self::start_with(root, json!({}))
+    }
+
+    fn start_with(root: Option<&Path>, client: Value) -> Self {
         let mut child = Command::new(env!("CARGO_BIN_EXE_semaprax"))
             .arg("lsp")
             .stdin(Stdio::piped())
@@ -62,7 +68,7 @@ impl Session {
         assert_eq!(early["error"]["code"], -32002);
         let answer = session.ask(
             "initialize",
-            json!({"rootUri": root.map(uri), "capabilities": {}}),
+            json!({"rootUri": root.map(uri), "capabilities": client}),
         );
         let capabilities = &answer["result"]["capabilities"];
         assert_eq!(capabilities["positionEncoding"], "utf-16");

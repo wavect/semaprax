@@ -31,6 +31,8 @@ parser to compiler-owned functions. Canonical text prints the function.
 | `c.is_digit()`, `c.is_alpha()`, `c.is_alnum()`, `c.is_whitespace()`, `c.is_upper()`, `c.is_lower()` on a `char` literal, a name declared `char` or the item of `for c in text` | `char_is_digit(c)` and its five siblings, likewise; `is_ascii_digit`, `isdigit`, `is_alphabetic`, `isalpha`, `isspace` and their kin mean the same |
 | `v.len()` | `vec_len<T>(v)`, a `usize` |
 | `v.is_empty()` | `vec_len<T>(v) == 0usize` |
+| `v.last()` for Copy elements and texts | `vec_get<T>(v, vec_len<T>(v) - 1usize)`, for a text the view `vec_str_at(v, …)` |
+| `v.pop();`, `let x = v.pop();`, `x = v.pop();` | `v = vec_pop<T>(v);`, after the read of the last element ([rule](VEC-POP-V1.md)) |
 | `v.push(x);` | `v = vec_push<T>(v, x);`, after a reserve when `v` is full (see "Push grows") |
 | `m.len()` | `map_len<K, V>(m)`, a `usize` |
 | `m.get(k)`, `m.get_or(k, d)`, `m.contains_key(k)`, `m.is_empty()`, `m.insert(k, x);`, `m.remove(k);` | see [Map Syntax](MAP-SYNTAX-V1.md) |
@@ -178,6 +180,7 @@ function.
 | `v.reverse();` as a statement | only a compiler-owned function gives a vector back to its name | `let turned = v.reverse();` |
 | `m.insert(k, x)` or `m.remove(k)` as a value | the old value, or nothing, by language | the statement, after `m[k]` or `m.get(k)` |
 | `v.sort()` as a value | a new list or nothing, by language | the statement `v.sort();` |
+| `v.pop()` inside a larger expression | the rest of the expression may read `v` | `let x = v.pop();` first |
 | `v.push(x)` as a value | its result differs between languages | the statement `v.push(x);` |
 
 The owning gate is `language::method_calls`.

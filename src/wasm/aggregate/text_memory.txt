@@ -39,13 +39,16 @@ at BUMP 28
 ;; has the words of the smaller ones.
 at FREE 32
 ;; The table of texts comes last. A module whose vectors hold texts has room for
-;; every text the host admits, and any other for ENTRY_COUNT of them. It moves up
+;; every text the host admits, and any other for ENTRY_LIMIT of them. It moves up
 ;; where the table of vectors before it is longer.
 at TABLE 70240
 at TABLE_BLOCK 70248
 at TABLE_ADDRESS 70252
 const ENTRY_COUNT 2048
 const ENTRY_MASK 2047
+;; Texts that the table takes: three quarters of its entries, so that the search for
+;; an unused one passes over few on average.
+const ENTRY_LIMIT 1536
 const TOKEN_BIT 1073741824
 ;; Bits 31 and 30, which mark the root of a module text.
 const ROOT_BITS -1073741824
@@ -118,7 +121,7 @@ fn block size:i32 = i32 | log:i32 free:i32 at:i32 next:i32 pages:i32 more:i32
 fn claim length:i32 place:i32 at:i32 = i64 | serial:i32 slot:i32 tries:i32 made:i64
   i32.const ENTRIES i32.load 0 i32.const HOST_ENTRIES i32.load 0 i32.add
   i32.const MAX_ENTRIES i32.load 0 i32.ge_u
-  i32.const ENTRIES i32.load 0 i32.const ENTRY_COUNT i32.ge_u i32.or
+  i32.const ENTRIES i32.load 0 i32.const ENTRY_LIMIT i32.ge_u i32.or
   if - i64.const 0 return end
   i32.const BYTES i32.load 0 i32.const HOST_BYTES i32.load 0 i32.add
   local.get length i32.add i32.const MAX_BYTES i32.load 0 i32.gt_u

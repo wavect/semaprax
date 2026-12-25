@@ -244,6 +244,15 @@ function createOwnedVecImports({ decode, resolve, allocate, release, output, tex
       value.values = [];
       return renew(handle, value);
     },
+    // `count` words of a Copy row, or one element, which is dropped.
+    spx_vec_pop_v1: (handle, tag, count) => {
+      const value = vector(handle, tag), length = BigInt(value.values.length);
+      if (count < 1n || (tag >= 9 && count !== 1n)) invariant("pop count");
+      if (count > length) return 0n;
+      const values = value.values.splice(Number(length - count));
+      dropValues({ ...value, values });
+      return renew(handle, value);
+    },
     spx_vec_leaf_new_v1: (identity, shape, capacity) => {
       const { tag, limit } = fields(shape);
       if (capacity < 0n || capacity > limit || !fits(capacity)) return 0n;

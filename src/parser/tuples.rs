@@ -84,18 +84,32 @@ pub(super) fn is_name(name: &str) -> bool {
     elements(name).is_some()
 }
 
+/// The fields of the tuple record `name` and their types.
+pub(super) fn parts(name: &str) -> Option<Vec<(&'static str, Type)>> {
+    let shape = elements(name)?;
+    let types = shape.into_iter().map(|(_, _, ty)| ty.clone());
+    Some(FIELDS.into_iter().zip(types).collect())
+}
+
+/// The fields of the tuple record `name` and the word of each type.
+pub(super) fn words(name: &str) -> Vec<(&'static str, &'static str)> {
+    let shape = elements(name).unwrap_or_default();
+    let words = shape.into_iter().map(|(word, _, _)| *word);
+    FIELDS.into_iter().zip(words).collect()
+}
+
 /// Spell tuple types and positions as the names they mean, so every later
 /// token scan and type parser sees ordinary identifiers.
-pub(super) fn normalize(tokens: Vec<Token>) -> (Vec<Token>, Tuples) {
+pub(super) fn normalize(mut tokens: Vec<Token>) -> (Vec<Token>, Tuples) {
     let mut tuples = Tuples::default();
     let mut output: Vec<Token> = Vec::with_capacity(tokens.len());
     let mut index = 0;
     while index < tokens.len() {
-        let token = &tokens[index];
+        let span = tokens[index].span;
         let previous = output.last().map(|token| &token.kind);
         if let Some((name, end)) = tuple_type(&tokens, index, previous) {
             output.push(Token {
-                span: token.span.merge(tokens[end].span),
+                span: span.merge(tokens[end].span),
                 kind: TokenKind::Ident(name.clone()),
             });
             tuples.named.insert(name);
@@ -103,7 +117,7 @@ pub(super) fn normalize(tokens: Vec<Token>) -> (Vec<Token>, Tuples) {
             continue;
         }
         // `a.0`, but not the end of a range such as `a..0`.
-        let position = match token.kind {
+        let position = match tokens[index].kind {
             TokenKind::Int(value)
                 if previous == Some(&TokenKind::Dot)
                     && output.len() > 1
@@ -115,12 +129,14 @@ pub(super) fn normalize(tokens: Vec<Token>) -> (Vec<Token>, Tuples) {
             }
             _ => None,
         };
-        output.push(match position {
-            Some(field) => Token {
-                span: token.span,
-                kind: TokenKind::Ident((*field).to_owned()),
+        output.push(Token {
+            span,
+            kind: match position {
+                Some(field) => TokenKind::Ident((*field).to_owned()),
+                // Nothing reads a token behind `index` again, so its text
+                // moves; a copy would double every name and literal.
+                None => std::mem::replace(&mut tokens[index].kind, TokenKind::Eof),
             },
-            None => token.clone(),
         });
         index += 1;
     }
@@ -298,7 +314,7 @@ impl Parser {
         let span = start.merge(end);
         let declared_name = match &declared {
             Some(ty) => Some(ty.to_string()),
-            None => self.certain_type(&value),
+            None => self.certain_type(&value).or_else(|| arm_tuple(&value)),
         };
         let shape = declared_name.as_deref().and_then(elements);
         let written = match &value.kind {
@@ -542,6 +558,15 @@ impl Parser {
                     Some(word) => return Some(word),
                     None => continue,
                 },
+                // `pairs[i]` of a `Vec<(i64, i64)>`.
+                ExprKind::Call {
+                    name,
+                    type_arguments,
+                    ..
+                } if name == crate::vec_ops::GET_NAME => match type_arguments.as_slice() {
+                    [Type::Named { name, .. }] if is_name(name) => name.as_str(),
+                    _ => continue,
+                },
                 ExprKind::Block { tail, .. } => {
                     pending.push(tail);
                     continue;
@@ -608,6 +633,25 @@ impl Parser {
         }
         Ok(())
     }
+}
+
+/// The tuple record that every arm of a `match` builds.
+fn arm_tuple(value: &Expr) -> Option<String> {
+    let ExprKind::Match { arms, .. } = &value.kind else {
+        return None;
+    };
+    let mut names = arms.iter().map(|arm| {
+        let mut value = &arm.value;
+        while let ExprKind::Block { tail, .. } = &value.kind {
+            value = tail;
+        }
+        match &value.kind {
+            ExprKind::ConstructRecord { type_name, .. } if is_name(type_name) => Some(type_name),
+            _ => None,
+        }
+    });
+    let first = names.next()??;
+    names.all(|name| name == Some(first)).then(|| first.clone())
 }
 
 fn variable(name: String, span: Span) -> Expr {

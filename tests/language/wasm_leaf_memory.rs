@@ -143,6 +143,20 @@ fn large() -> i64
     joined(first) * 3 + joined(second)
 }
 
+// Beside more than 65,536 texts, one is made and dropped again and again.
+@id("leaf.wide")
+fn wide() -> i64
+{
+    let all = words(70000);
+    let mut check = 0;
+    for i in 0..70000 {
+        let copy = string_concat(vec_clone_at<string>(all, usize_from_i64(i)), "!");
+        check = check + string_len(copy);
+        0
+    }
+    check
+}
+
 @id("leaf.emptied")
 fn emptied() -> i64
 {
@@ -193,6 +207,7 @@ const CASES: &[(&str, &str, u32)] = &[
     ("ordered", "ok|462797", 0),
     ("sorted", "ok|1028431", 0),
     ("large", "ok|2913315", 0),
+    ("wide", "ok|303389", 0),
     ("emptied", "ok|746416", 0),
     ("reserved", "ok|995175", 0),
     ("full", "semaprax.vec.v1|1", 0),

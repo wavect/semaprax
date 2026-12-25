@@ -22,6 +22,7 @@
 //! them in. The text that `fmt` prints calls each by its name, so parsing it
 //! gives the same order and `left_out` can leave every one of them out.
 
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use crate::ast::{Program, Span};
@@ -241,6 +242,44 @@ impl Methods {
     }
 }
 
+/// Which provided names and methods the tokens hold as words, from one walk.
+/// A function whose name and methods are no words of the file, and that no
+/// method asked for, is neither called nor declared there: `fill` passes it by
+/// without reading the tokens again. There are far more provided functions than
+/// a file uses, so without this every parse walks its file once per function.
+struct Words(HashMap<&'static str, bool>);
+
+impl Words {
+    fn of(tokens: &[Token]) -> Self {
+        let mut words = Self(
+            functions()
+                .flat_map(|(name, methods, _)| std::iter::once(name).chain(methods.split('|')))
+                .map(|word| (word, false))
+                .collect(),
+        );
+        words.read(tokens);
+        words
+    }
+
+    /// Note the words of `tokens`, also those of a function put in later: a
+    /// provided function may call another one.
+    fn read(&mut self, tokens: &[Token]) {
+        for token in tokens {
+            if let TokenKind::Ident(word) = &token.kind {
+                if let Some(held) = self.0.get_mut(word.as_str()) {
+                    *held = true;
+                }
+            }
+        }
+    }
+
+    fn hold(&self, name: &str, methods: &str) -> bool {
+        std::iter::once(name)
+            .chain(methods.split('|'))
+            .any(|word| self.0.get(word) == Some(&true))
+    }
+}
+
 /// What one parse was given beyond the file.
 #[derive(Default)]
 pub(in crate::parser) struct Provided {
@@ -280,10 +319,20 @@ impl Provided {
                 .iter()
                 .any(|token| matches!(&token.kind, TokenKind::String(text) if text.contains('{')))
                 && calls(&super::decimals::PRINTED);
+        // `day.names[i]` means one where the field is a `Vec<string>`.
+        open |= (2..own).any(|index| {
+            tokens[index].kind == TokenKind::LBracket
+                && word(&tokens, index - 1).is_some()
+                && tokens[index - 2].kind == TokenKind::Dot
+        });
         self.calls.clear();
         self.clashes.clear();
         let mut callers = Callers::default();
+        let mut words = Words::of(&tokens);
         for (name, methods, source) in functions() {
+            if !words.hold(name, methods) && self.read.iter().all(|(read, _)| *read != name) {
+                continue;
+            }
             // The rows of one function with several methods bring it in once.
             if declares(&tokens[own.saturating_sub(1)..], name) {
                 continue;
@@ -314,7 +363,9 @@ impl Provided {
                     let in_file = tokens[..own].iter().any(|token| token.span == call);
                     let root = inner.map_or(name, |(root, _)| root);
                     callers.add(source, root, call);
+                    let end = tokens.len().saturating_sub(1);
                     if append(&mut tokens, source, path, call) {
+                        words.read(&tokens[end..]);
                         self.calls.push((call, in_file));
                     }
                 }
@@ -365,5 +416,35 @@ impl Provided {
             let mut own = *in_file;
             tokens.retain(|token| token.span != *call || std::mem::take(&mut own));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn provided(source: &str) -> Vec<Token> {
+        provide(lexer::lex(source, "words.spx").unwrap(), "words.spx").0
+    }
+
+    #[test]
+    fn every_called_function_comes_with_the_ones_that_it_calls() {
+        for (called, _, _) in functions() {
+            let tokens = provided(&format!("module words;\nfn f() -> i64 {{ {called}(1) }}\n"));
+            for (name, _, _) in functions() {
+                assert_eq!(
+                    function_call(&tokens, name).is_some(),
+                    definition(&tokens, name).is_some(),
+                    "{called} and {name}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_file_without_the_words_keeps_its_tokens() {
+        let source = "module words;\nfn f(x: i64) -> i64 { g(x) }\n";
+        let own = lexer::lex(source, "words.spx").unwrap();
+        assert_eq!(provided(source).len(), own.len());
     }
 }

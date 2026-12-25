@@ -322,6 +322,23 @@ fn leaf_clear handle:i64 tag:i32 = i64
   if - local.get handle call leaf_empty end
   local.get handle local.get tag call vec_clear
 
+;; Ends the last element of a module vector that holds texts, and shortens any.
+fn leaf_pop handle:i64 tag:i32 count:i64 = i64 | slot:i32 place:i32 left:i32
+  local.get tag i32.const LEAF_TAG i32.eq
+  if -
+    local.get handle call vec_slot local.tee slot i64.load 0
+    local.get handle i32.const LEAF_TAG call vec_key i64.eq
+    if -
+      local.get slot i32.load 12 local.tee left
+      if -
+        local.get slot i32.load 8 local.tee place i32.const 32 i32.add
+        local.get left i32.const 1 i32.sub local.get place i64.load 24 call leaf_stride i32.mul i32.add
+        i32.const 1 local.get place i64.load 24 call leaf_free
+      end
+    end
+  end
+  local.get handle local.get tag local.get count call vec_pop
+
 fn leaf_drop handle:i64 = -
   local.get handle call leaf_empty
   local.get handle call vec_drop

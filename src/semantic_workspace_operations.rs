@@ -37,7 +37,8 @@ use instrumentation::{
     reset_candidate_preflight_entry_count,
 };
 
-pub(crate) use nominal_rename::{derive_nominal_rename, MAX_RENAME_BYTES};
+use nominal_rename::ReplayFacts;
+pub(crate) use nominal_rename::{derive_nominal_rename, NominalRenameSide, MAX_RENAME_BYTES};
 
 pub use evidence_artifact::SemanticWorkspaceOperationsEvidenceArtifacts;
 
@@ -1890,6 +1891,14 @@ fn replay_candidate(
     if base.graph.modules() != candidate.graph.modules() {
         return Err(replay());
     }
+    replay_facts(base.into(), candidate.into(), operations)
+}
+
+fn replay_facts(
+    base: ReplayFacts<'_>,
+    candidate: ReplayFacts<'_>,
+    operations: &[Operation],
+) -> Result<(), Vec<Diagnostic>> {
     for operation in operations {
         match operation {
             Operation::Declaration {
@@ -1965,34 +1974,32 @@ fn replay_candidate(
             }
         }
     }
-    if !same_normalized_sidecar(&base.sidecar, &candidate.sidecar, operations) {
+    if !same_normalized_sidecar(base.sidecar, candidate.sidecar, operations) {
         return Err(replay());
     }
     reserve_operations(
-        base.graph
-            .declarations()
+        base.declarations
             .len()
             .checked_mul(std::mem::size_of::<String>() + std::mem::size_of::<usize>())
             .ok_or_else(|| limit("operations_builder_bytes", MAX_OPERATIONS_BUILDER_BYTES))?,
     )?;
     let mut allowed_fingerprint_owners = BTreeSet::new();
     for operation in operations {
-        let occurrences = selected_occurrences(&base.sidecar, operation).ok_or_else(replay)?;
+        let occurrences = selected_occurrences(base.sidecar, operation).ok_or_else(replay)?;
         for occurrence in occurrences {
             if let Some(owner) = &occurrence.owner {
                 allowed_fingerprint_owners.insert(owner.as_str());
                 let mut ancestor = owner.as_str();
                 // Cases add one more ownership level below a variant. Walk
                 // only the authenticated finite declaration ancestry.
-                for _ in 0..base.graph.declarations().len() {
+                for _ in 0..base.declarations.len() {
                     let Ok(index) = base
-                        .graph
-                        .declarations()
+                        .declarations
                         .binary_search_by(|declaration| declaration.id().cmp(ancestor))
                     else {
                         break;
                     };
-                    let Some(parent) = base.graph.declarations()[index].owner() else {
+                    let Some(parent) = base.declarations[index].owner() else {
                         break;
                     };
                     if !allowed_fingerprint_owners.insert(parent) {
@@ -2003,8 +2010,8 @@ fn replay_candidate(
             }
         }
     }
-    let before_declarations = base.graph.declarations();
-    let after_declarations = candidate.graph.declarations();
+    let before_declarations = base.declarations;
+    let after_declarations = candidate.declarations;
     if before_declarations.len() != after_declarations.len() {
         return Err(replay());
     }
@@ -2025,7 +2032,7 @@ fn replay_candidate(
             return Err(replay());
         }
     }
-    if !same_normalized_edges(base.graph.edges(), candidate.graph.edges(), operations)? {
+    if !same_normalized_edges(base.edges, candidate.edges, operations)? {
         return Err(replay());
     }
     Ok(())

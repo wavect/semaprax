@@ -15,6 +15,7 @@ canonical text prints that record.
 | `t.0`, `t.1`, `t.2`, `t.3` | `t.first`, `t.second`, `t.third`, `t.fourth` |
 | `let (a, b) = pair();` | one hidden `let`, then `let a = ….first;` and `let b = ….second;` |
 | `(a, b) = (b, a);` | one hidden `let` per element, then the assignments |
+| `for (a, b) in pairs { … }` with `pairs: Vec<(string, i64)>` | `for borrow _if1 in pairs { let a = _if1.first; let b = _if1.second; … }` |
 
 Elements are `i64`, `i32`, `u8`, `usize`, `char`, `f32`, `f64`, `bool` and
 `string`. `(x)` stays a parenthesized expression and `()` keeps its meaning.
@@ -56,6 +57,27 @@ refused with `SPX-P106`; write `let t: (i64, i64) = (…);`.
 Destructuring names every element, and `_` skips one. It also needs a visible
 type, because a wrong count must not drop a value silently:
 `let (a, b): (i64, i64) = value;` supplies it.
+
+A loop over a vector of tuples names two to four elements. Each row is lent, so a
+`string` element is a `str`. `let (a, b) = pairs[i];` reads one row of Copy scalars.
+`pairs[i].0` reads one element of any row, a `string` as a `str`, as
+[fields of a row](LIST-SYNTAX-V1.md#fields-of-a-row) do.
+
+A `match` or `if let` whose every arm builds the same tuple or record, one that
+holds a `string`, becomes that record with a `match` for each field, because an
+arm yields no value that owns a text (`SPX-T258`):
+
+```text
+match l { Red => ("red", 3), Green => ("green", 2), }
+TupleStringI64 { first: match l { Red => "red", Green => "green", },
+                 second: match l { Red => 3, Green => 2, } }
+```
+
+Only the values of the chosen arm are evaluated, in the order of the fields. The
+matched value is a scalar, or an `Option`, `Result` or variant of scalars; a
+computed one gets a name first. A field is a scalar, a `string` or such a variant.
+An arm with a guard or a statement keeps `SPX-T258`. `let (name, n) = match …;`
+needs no type.
 
 `return (a, b);` returns a tuple, and `return (x);` returns `x`. Only a file that
 introduces the name `return` itself keeps reading this as a call.

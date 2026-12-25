@@ -276,7 +276,8 @@ impl Parser {
         let Some(element) = element else {
             return Ok(Source::Other);
         };
-        let read = element == Type::String || is_scalar(&element);
+        let read =
+            element == Type::String || is_scalar(&element) || self.is_type_parameter(&element);
         match (items, methods) {
             ([_], []) => Ok(Source::Name(list)),
             ([index, item], ["enumerate"]) if read => self
@@ -310,6 +311,12 @@ impl Parser {
                 .map(|()| Source::Loop),
             _ => Ok(Source::Other),
         }
+    }
+
+    /// Whether `ty` is a type parameter of the function being parsed.
+    pub(super) fn is_type_parameter(&self, ty: &Type) -> bool {
+        matches!(ty, Type::Named { name, arguments }
+            if arguments.is_empty() && self.type_names.contains(name))
     }
 
     /// `for (a, b) in pairs { … }` over the vector of tuples `list`, with the

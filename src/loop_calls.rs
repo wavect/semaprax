@@ -357,6 +357,14 @@ pub(crate) fn ast_generic_call_admitted(
         && value(&function.return_type)
 }
 
+/// Whether some type arguments make a call of `function` repeatable. A call that
+/// omits them is scanned before its arguments have types; the type check infers
+/// them and then applies [`ast_generic_call_admitted`]. All Copy scalars fit alike.
+pub(crate) fn ast_omitted_generic_call_admitted(function: &crate::ast::Function) -> bool {
+    let scalars = vec![Type::I64; function.type_parameters.len()];
+    ast_generic_call_admitted(function, &scalars)
+}
+
 /// The resolved twin of [`ast_generic_call_admitted`], over the instance.
 pub(crate) fn resolved_generic_call_admitted(
     instance: &crate::hir::ResolvedFunction,

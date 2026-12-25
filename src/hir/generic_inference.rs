@@ -107,6 +107,22 @@ impl Resolver<'_, '_> {
             ExprKind::Bool(_) => Some(ResolvedType::Bool),
             ExprKind::String(_) => Some(ResolvedType::String),
             ExprKind::Var(name) => Some(bindings.get(name)?.ty.clone()),
+            ExprKind::Project { base, field, .. }
+                if matches!(base.kind, ExprKind::Var(_) | ExprKind::Project { .. }) =>
+            {
+                let owner = self.evidence_type(caller, base, bindings, remaining, depth + 1)?;
+                let ResolvedType::Nominal {
+                    declaration,
+                    arguments,
+                } = &owner
+                else {
+                    return None;
+                };
+                let id = self.declarations.field_id(declaration, field)?;
+                let fields = self.declarations.record_fields(declaration)?;
+                let declared = fields.iter().find(|item| item.id == *id)?;
+                substitute_type(&declared.ty, declaration, arguments).ok()
+            }
             ExprKind::ConstructRecord {
                 type_name,
                 type_arguments,

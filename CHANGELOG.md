@@ -38,6 +38,21 @@
 - The `run_source` tool no longer names the largest `max_steps` to a run that
   already had it.
 
+## A generic function visits a vector with `for` (#3000, 2026-12-25)
+
+- `for item in items` over a `Vec<T>` in the body of a function with the type
+  parameter `T` was `SPX-T284`, and `items.enumerate()` and `items.rev()` were
+  refused too. Each `item` is now a `T`, for a borrowed and an owned vector, as in
+  the function written for `Vec<i64>`.
+
+## A loop calls a generic function without written type arguments (#3000, 2026-12-25)
+
+- `for i in 0..3 { n += count(a); }` was `SPX-T252` while `count<i64>(a)` ran. A loop
+  body or condition now infers the type arguments as any other code does. The rule
+  for what a loop may call is the same for both forms.
+- An argument that is a field of a named value gives its type: `count(team.scores)` was
+  `SPX-T225` and needed `count<i64>(team.scores)`.
+
 ## Output appears while the program runs (#3039, 2026-12-25)
 
 - `semaprax run`, `run --native` and the executable built from a single file

@@ -33,6 +33,10 @@ next depth. An explicitly typed or monomorphic call continues to supply its
 declared result without inspecting its arguments for inference. Ordinary
 checking still visits all arguments, including nested omitted calls there.
 
+A field of a named value supplies its declared type, so `count(team.scores)` is
+`count<i64>(team.scores)` when the field is a `Vec<i64>`. A field of a traversal row
+supplies none, because the row lends some fields under another type.
+
 ## Symbolic forwarding
 
 A generic caller may omit the callee's complete vector when argument facts

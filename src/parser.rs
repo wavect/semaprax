@@ -113,6 +113,8 @@ pub struct Parser {
     strings: string_plus::Strings,
     /// The class whose method is being parsed, for a bare `self`.
     class_self: Option<crate::ast::Type>,
+    /// The type parameters of the function being parsed.
+    type_names: Vec<String>,
     lists: list_syntax::Lists,
     /// Tuple shapes this file uses.
     tuples: tuples::Tuples,
@@ -803,6 +805,10 @@ impl Parser {
         self.keyword("fn")?;
         let (name, name_span) = self.ident("function name")?;
         let type_parameters = self.type_parameters()?;
+        self.type_names = type_parameters
+            .iter()
+            .map(|parameter| parameter.name.clone())
+            .collect();
         let explicit_id = stable_id.is_some();
         let stable_id = stable_id.unwrap_or_else(|| format!("auto:{module}.{name}"));
         self.expect(&TokenKind::LParen, "`(` after function name")?;

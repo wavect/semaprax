@@ -101,7 +101,8 @@ A loop body or condition therefore also admits:
 - a call of a declared generic function whose type arguments, instantiated
   by-value parameters and result are Copy scalars, and whose other parameters
   borrow a vector of them, with at most the effects other loop calls may use:
-  `best = larger<i64>(i, best, i > best);`;
+  `best = larger<i64>(i, best, i > best);`. The call may omit the type arguments
+  where a call outside a loop may;
 - construction, field reads, by-value passing and return of a flat Copy record,
   meaning a record with at least one field whose every field is a Copy scalar
   after type substitution, also when it is generic, has more than eight fields

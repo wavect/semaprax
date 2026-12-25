@@ -151,10 +151,14 @@ pub(super) fn execute(
         }
         Ok(Some(cases))
     })
-    .map_err(|errors| {
-        let errors = cli::manifest_hint::hint_missing_manifest(errors, manifest);
-        report(&errors, json)
-    })?;
+    .map_err(|errors| cli::manifest_hint::hint_missing_manifest(errors, manifest));
+    let cases = match cases {
+        Ok(cases) => cases,
+        Err(errors) if project::ProjectProgram::may_follow(&errors) => {
+            return project_program::test_after_refusal(manifest, errors, options)
+        }
+        Err(errors) => return Err(report(&errors, json)),
+    };
     let Some(cases) = cases else {
         return declared_tests::publish(&declared, &[], options);
     };

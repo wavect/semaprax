@@ -29,7 +29,7 @@ pub(crate) fn execute_held(
         if !selection.affected_by.is_empty() {
             return execute_affected(manifest_path, selection, options, &execution_options);
         }
-        let (output, passed) = project::with_authenticated_project(manifest_path, |snapshot| {
+        let selected = project::with_authenticated_project(manifest_path, |snapshot| {
             let (mut output, passed) = snapshot.select_test_cases(
                 &selection.cases,
                 selection.revision.as_deref(),
@@ -47,9 +47,12 @@ pub(crate) fn execute_held(
         })
         .map_err(|errors| {
             let errors = super::manifest_hint::hint_missing_manifest(errors, manifest_path);
-            let errors = project_program::explain_refusal(manifest_path, errors);
-            report(&errors, options.json)
-        })?;
+            test_program_or_report(manifest_path, errors, options)
+        });
+        let (output, passed) = match selected {
+            Ok(selected) => selected,
+            Err(ended) => return ended,
+        };
         if !output.is_empty() {
             println!("{output}");
         }
@@ -149,8 +152,7 @@ pub(crate) fn execute_held(
             if command == "run" && project::ProjectProgram::may_follow(&errors) {
                 return project_program::run_after_refusal(manifest_path, errors, options);
             }
-            let errors = project_program::explain_refusal(manifest_path, errors);
-            return Err(report(&errors, options.json));
+            return test_program_or_report(manifest_path, errors, options);
         }
     };
     let Some((execution, command_note, coverage)) = completed else {
@@ -216,6 +218,20 @@ pub(crate) fn execute_held(
     }
 }
 
+/// End a command that the ordinary link refused with `errors`: `test` goes on
+/// where the Project runs as one program.
+fn test_program_or_report(
+    manifest_path: &Path,
+    errors: Vec<Diagnostic>,
+    options: &super::execution::ExecutionOptions,
+) -> Result<(), u8> {
+    if project::ProjectProgram::may_follow(&errors) {
+        project_program::test_after_refusal(manifest_path, errors, options)
+    } else {
+        Err(report(&errors, options.json))
+    }
+}
+
 /// `test --affected-by`: run the named cases that can reach a target, or the
 /// whole suite when cases cannot stand for it. Stderr counts what was left out.
 fn execute_affected(
@@ -257,9 +273,12 @@ fn execute_affected(
     })
     .map_err(|errors| {
         let errors = super::manifest_hint::hint_missing_manifest(errors, manifest_path);
-        let errors = project_program::explain_refusal(manifest_path, errors);
-        report(&errors, options.json)
-    })?;
+        test_program_or_report(manifest_path, errors, options)
+    });
+    let outcome = match outcome {
+        Ok(outcome) => outcome,
+        Err(ended) => return ended,
+    };
     match outcome {
         Ok((output, passed)) => {
             if !output.is_empty() {
@@ -283,7 +302,7 @@ fn execute_affected(
 
 /// Project an already bounded, freshly evaluated selection while its inputs
 /// remain held. Never use a caller-supplied result as an execution decision.
-fn project_selection(
+pub(crate) fn project_selection(
     full: &str,
     max_bytes: usize,
     lines: bool,
@@ -315,7 +334,7 @@ fn project_selection(
                 }
                 Some("fuel_exhausted" | "call_depth_exceeded") => {}
                 Some("law_held") => continue,
-                Some("law_failed") => item["reason"] = outcome["reason"].clone(),
+                Some("law_failed" | "test_failed") => item["reason"] = outcome["reason"].clone(),
                 _ => return Err(invalid()),
             }
             failures.push(item);
@@ -352,8 +371,8 @@ fn project_selection(
                         Some(phase) => phase.to_owned(),
                         None => format!("language_failure {}", item["code"]),
                     },
-                    // One line per case, also for a proposition of several.
-                    "law_failed" => item["reason"]
+                    // One line per case, also for a reason of several.
+                    "law_failed" | "test_failed" => item["reason"]
                         .as_str()
                         .ok_or_else(invalid)?
                         .split_whitespace()

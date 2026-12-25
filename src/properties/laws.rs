@@ -67,6 +67,17 @@ pub(crate) fn sample_selected_laws(
 }
 
 impl LawSample {
+    /// The same samples, with `spelled` applied to every name they report.
+    pub(crate) fn respelled(mut self, spelled: &dyn Fn(&str) -> String) -> Self {
+        self.name = spelled(&self.name);
+        self.proposition = spelled(&self.proposition);
+        self.entry = self.entry.map(|entry| {
+            let text = spelled(&entry.to_string());
+            serde_json::from_str(&text).unwrap_or(entry)
+        });
+        self
+    }
+
     pub fn stable_id(&self) -> &str {
         &self.stable_id
     }

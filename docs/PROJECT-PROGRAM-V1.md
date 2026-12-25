@@ -1,6 +1,6 @@
 # Project Program v1
 
-Status: implemented for `check`, `run`, `run --native` and
+Status: implemented for `check`, `run`, `run --native`, `test` and
 `build --target native`. The gates are `project::program_link::tests` and
 `tests/project.rs::program_main`.
 
@@ -54,13 +54,35 @@ file, with the same step budget and limits
 With one of them a scalar Project without dependencies is linked as a program
 too.
 
+## Tests
+
+`semaprax test` runs the `main` of the test module and each `test_` case and
+[law](FILE-LAWS-V1.md) of every module, also of the entry module. It is the
+test of a single file: a case has only the inputs that it
+[declares](PROJECT-TEST-CASES-V1.md), the report is
+`semaprax.declared-input-tests.v1`, and `--target native` or `wasm` runs the
+compiled cases. A `main` that runs as a test needs an `@id`.
+
+`--list`, `--case`, `--if-revision`, `--json`, `--brief`, `--lines` and
+`--summary` select as in [another Project](PROJECT-TEST-SELECTION-V1.md), with
+its report and these differences:
+
+- `module` and `main` name the test module; the cases may stand in any module.
+- A case that returns 0 and misses an `@expect_…`, or reads a file that it does
+  not declare, has the outcome `{"kind":"test_failed","reason":…}`.
+- A case with several answers for one input has one row. It states the first
+  failed run, with its answers in `given`.
+
+`--affected-by` checks its identities and runs the whole suite, since nothing
+tracks what a change can reach here. `--coverage` is refused with `SPX-F118`.
+
 ## Refused
 
 | Form | Diagnostic | What works |
 | --- | --- | --- |
 | a dependency, also `std.*` | `SPX-G172` at the `use` | a module of the Project |
 | an effect that no single file has, such as `network.connect` | `SPX-G172` | a `profile` |
-| `test`, and `build` for another target than `native` | the scalar refusal | the commands that its help names |
+| `build` for another target than `native` | the scalar refusal | the commands that its help names |
 | an `interface`, an `agent`, native law sources, modules that import each other | the ordinary refusal | separate files or a `profile` |
 
 The editor, the semantic workspace and the Project graph commands still show

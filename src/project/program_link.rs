@@ -25,7 +25,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use super::{load_snapshot_building, ProjectHostAccess, ProjectManifest, ProjectProfile};
+use super::{
+    load_snapshot_building, ProjectHostAccess, ProjectManifest, ProjectProfile, TEST_CASE_PREFIX,
+};
 use crate::ast::{Function, ModuleUse, ModuleUseKind, ParamMode, Program, Span, Type};
 use crate::ast::{TypeDeclaration, TypeDeclarationKind};
 use crate::diagnostic::Diagnostic;
@@ -34,6 +36,7 @@ use crate::lexer::{lex, TokenKind};
 use crate::semantic_workspace::SemanticWorkspaceSource;
 
 mod names;
+mod testing;
 use names::Names;
 
 /// The refusals of the scalar profile. Another code is an error in the Project
@@ -52,7 +55,12 @@ pub struct ProjectProgram {
     root: PathBuf,
     revision: String,
     program: Program,
+    /// All modules, before and after their check.
+    joined: Program,
     whole: ResolvedProgram,
+    test_module: String,
+    /// The identity of the test module's `main`.
+    test_main: Option<String>,
     warnings: Vec<Diagnostic>,
     layout: Layout,
 }
@@ -332,7 +340,8 @@ fn link_sources(
     let reached = reachable(&providers).ok_or_else(Refusal::new)?;
     check_authority(&modules, &reached).map_err(|errors| layout.locate(errors))?;
 
-    let (names, respelled) = spellings(&modules, &targets);
+    let test_main = check_test_main(manifest, &modules).map_err(|errors| layout.locate(errors))?;
+    let (names, respelled) = spellings(&modules, &targets, &layout.text);
     layout.respelled = respelled;
     // Every module of the Project is checked, as the ordinary link does it.
     let all: Vec<usize> = (0..modules.len()).collect();
@@ -368,7 +377,10 @@ fn link_sources(
         root,
         revision: crate::graph::revision(&whole),
         program,
+        joined: whole,
         whole: checked,
+        test_module: manifest.test_module().to_owned(),
+        test_main,
         warnings: layout.locate(analysis.diagnostics),
         layout,
     })
@@ -474,6 +486,31 @@ fn check_modules(manifest: &ProjectManifest, modules: &[Module]) -> Result<(), R
         Ok(())
     } else {
         Err(Refusal::new())
+    }
+}
+
+/// The test module's `main` runs as a test, which its identity selects.
+fn check_test_main(
+    manifest: &ProjectManifest,
+    modules: &[Module],
+) -> Result<Option<String>, Refusal> {
+    let main = modules
+        .iter()
+        .map(|module| &module.program)
+        .filter(|program| program.module == manifest.test_module())
+        .find_map(|program| {
+            let main = program.functions.iter().find(|item| item.name == "main")?;
+            Some((program, main))
+        });
+    match main {
+        Some((program, main)) if !main.explicit_id => Err(vec![Diagnostic::error(
+            "SPX-G172",
+            "the `main` of the test module has no `@id`",
+            main.name_span,
+        )
+        .at_path(&program.path)
+        .with_help(format!("write `@id(\"{}.main\")` above it", program.module))]),
+        main => Ok(main.map(|(_, main)| main.stable_id.clone())),
     }
 }
 
@@ -771,6 +808,7 @@ fn check_authority(modules: &[Module], reached: &[usize]) -> Result<(), Refusal>
 fn spellings(
     modules: &[Module],
     targets: &BTreeMap<&str, Target<'_>>,
+    text: &str,
 ) -> (Vec<Names>, Vec<(String, String)>) {
     let mut taken: BTreeSet<String> = modules
         .iter()
@@ -781,10 +819,20 @@ fn spellings(
     for (index, module) in modules.iter().enumerate() {
         let program = &module.program;
         let mut fresh = |name: &str| {
-            let base = format!("{}_{name}", program.module.replace('.', "_"));
+            // `test_` says what a case is, so only a case starts with it.
+            let module = program.module.replace('.', "_");
+            let base = match name.strip_prefix(TEST_CASE_PREFIX) {
+                Some(rest) => format!("{TEST_CASE_PREFIX}{module}_{rest}"),
+                None if module.starts_with(TEST_CASE_PREFIX) || module == "test" => {
+                    format!("in_{module}_{name}")
+                }
+                None => format!("{module}_{name}"),
+            };
             let mut spelling = base.clone();
             let mut number = 2;
-            while !taken.insert(spelling.clone()) {
+            // A report is turned back by its text, so not even a comment or an
+            // `@id` may contain the spelling.
+            while text.contains(&spelling) || !taken.insert(spelling.clone()) {
                 spelling = format!("{base}_{number}");
                 number += 1;
             }

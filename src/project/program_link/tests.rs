@@ -161,3 +161,27 @@ fn a_function_uses_only_what_its_own_module_permits() {
     );
     assert_eq!(errors[0].path.as_deref(), Some("src/core.spx"));
 }
+
+/// Renaming a clash neither hides a case nor makes one.
+#[test]
+fn a_new_spelling_keeps_what_is_a_case() {
+    let case = |module: &str| {
+        format!("\n@id(\"{module}.test\")\nfn test_one() -> i64\n{{\n    one()\n}}\n\n@id(\"{module}.one\")\nfn one() -> i64\n{{\n    0\n}}\n")
+    };
+    let app = format!("{APP}{}", case("app"));
+    let core = format!("{CORE}{}", case("core"));
+    let linked = linked(&app, &core, &[]).unwrap_or_else(|errors| panic!("{errors:?}"));
+    let tests = linked.tests().unwrap();
+    let rows: Vec<_> = tests
+        .iter()
+        .map(|test| (test.stable_id(), test.name()))
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ("shop.tests.main", "main"),
+            ("app.test", "test_one"),
+            ("core.test", "test_one"),
+        ]
+    );
+}

@@ -130,15 +130,72 @@ fn say(n: i64) -> i64
 "#;
 
 fn project(label: &str, app: &str, core: &str) -> Fixture {
+    project_with_tests(label, app, core, TESTS)
+}
+
+fn project_with_tests(label: &str, app: &str, core: &str, tests: &str) -> Fixture {
     let fixture = Fixture::new(label);
     let source = fixture.root.join("src");
     fs::create_dir(&source).unwrap();
     fs::write(fixture.root.join("semaprax.toml"), MANIFEST).unwrap();
-    for (name, text) in [("app", app), ("core", core), ("tests", TESTS)] {
+    for (name, text) in [("app", app), ("core", core), ("tests", tests)] {
         fs::write(source.join(format!("{name}.spx")), text).unwrap();
     }
     fixture
 }
+
+/// A case of its own, and a law. The test module below names its case equally.
+const TESTED_CORE: &str = r#"module shop.core;
+
+@id("shop.twice")
+fn twice(n: i64) -> i64
+    requires n != 7
+{
+    n * 2
+}
+
+@id("shop.core.test")
+fn test_twice() -> i64
+{
+    twice(2) - 4
+}
+
+@id("shop.core.law")
+law grows(n: i64)
+    requires 0 <= n && n < 5
+{
+    twice(n) >= n
+}
+"#;
+
+/// The case prints and reads an argument, which no scalar Project may do.
+const PRINTING_TESTS: &str = r#"module shop.tests;
+use function @id("shop.twice") from shop.core as twice;
+
+permit { process.args.read, process.stdout.write }
+
+@id("shop.tests.test")
+@given_args("tea")
+@expect_stdout("tea 6\n")
+fn test_twice() -> i64
+    uses { process.args.read, process.stdout.write }
+{
+    print({ let _if1 = arg_utf8(0); string_format("{} {}\n", _if1, twice(3)) });
+    0
+}
+
+@id("shop.tests.helper")
+fn test_helper(n: i64) -> i64
+{
+    n
+}
+
+@id("shop.tests.main")
+fn main() -> i64
+{
+    0
+}
+"#;
 
 /// `LOUD_CORE` without its effect.
 fn quiet_core() -> String {
@@ -290,15 +347,13 @@ fn a_type_that_a_signature_shows_is_imported_by_name() {
 fn a_command_that_takes_no_program_names_those_that_do() {
     let fixture = project("program-main-commands", APP, CORE);
     let root = fixture.root.path();
-    for command in [&["test"][..], &["build", "--target", "web"]] {
-        let refused = cli(root, command);
-        assert_eq!(refused.status.code(), Some(1), "{command:?}");
-        let report = stderr(&refused);
-        assert!(
-            report.contains("this Project runs as one program: `semaprax check`"),
-            "{command:?}: {report}"
-        );
-    }
+    let refused = cli(root, &["build", "--target", "web"]);
+    assert_eq!(refused.status.code(), Some(1));
+    let report = stderr(&refused);
+    assert!(
+        report.contains("this Project runs as one program: `semaprax check`"),
+        "{report}"
+    );
     assert!(!root.join("shop-web").exists());
 }
 
@@ -318,5 +373,163 @@ fn a_scalar_project_also_runs_natively_and_takes_no_arguments() {
         stderr(&refused).contains("add `process.args.read` to the module permits"),
         "{}",
         stderr(&refused)
+    );
+}
+
+#[test]
+fn test_runs_the_cases_and_laws_of_every_module() {
+    let fixture = project_with_tests("program-main-test", QUIET_APP, TESTED_CORE, PRINTING_TESTS);
+    let root = fixture.root.path();
+    let passed = cli(root, &["test"]);
+    assert!(passed.status.success(), "{}", stderr(&passed));
+    assert_eq!(
+        stdout(&passed),
+        "tests passed (3 on declared inputs)\nlaw shop.core.law held on 64 samples, not proved\n"
+    );
+    let native = cli(root, &["test", "--target", "native"]);
+    assert!(native.status.success(), "{}", stderr(&native));
+    assert_eq!(stdout(&native), "tests passed (3 on declared inputs)\n");
+
+    let json = cli(root, &["test", "--json"]);
+    let report: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
+    assert_eq!(report["schema"], "semaprax.declared-input-tests.v1");
+    assert_eq!(report["laws"][0]["text"], "twice(n) >= n");
+    let rows: Vec<_> = report["tests"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| {
+            [&row["stable_id"], &row["name"], &row["stdout"]].map(|text| text.as_str().unwrap())
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ["shop.tests.main", "main", ""],
+            ["shop.core.test", "test_twice", ""],
+            ["shop.tests.test", "test_twice", "tea 6\n"],
+        ]
+    );
+}
+
+#[test]
+fn a_failed_test_names_the_file_of_its_failure() {
+    let tests = replace_exactly_once(PRINTING_TESTS, "twice(3)", "twice(7)");
+    let core = replace_exactly_once(TESTED_CORE, "twice(2) - 4", "twice(2)");
+    let fixture = project_with_tests("program-main-test-failure", QUIET_APP, &core, &tests);
+    let root = fixture.root.path();
+    let failed = cli(root, &["test"]);
+    assert_eq!(failed.status.code(), Some(1));
+    let report = stderr(&failed);
+    for line in [
+        "failed shop.core.test: returned 4\n",
+        "failed shop.tests.test: failed with `semaprax.contract.v1` status 1\n",
+        "  contract: requires n != 7 in shop.twice\n",
+        "  source: src/core.spx:5:14\n",
+        "tests failed: 2 of 3\n",
+    ] {
+        assert!(report.contains(line), "{line}: {report}");
+    }
+    let lines = cli(
+        root,
+        &[
+            "test",
+            "--case",
+            "shop.tests.test",
+            "--case",
+            "shop.core.test",
+            "--lines",
+        ],
+    );
+    assert_eq!(lines.status.code(), Some(1), "{}", stderr(&lines));
+    assert_eq!(
+        stdout(&lines),
+        "FAIL shop.core.test returned 4\nFAIL shop.tests.test requires\n"
+    );
+}
+
+#[test]
+fn a_selection_has_the_report_of_a_project() {
+    let fixture = project_with_tests(
+        "program-main-selection",
+        QUIET_APP,
+        TESTED_CORE,
+        PRINTING_TESTS,
+    );
+    let root = fixture.root.path();
+    let list = cli(root, &["test", "--list", "--lines"]);
+    assert!(list.status.success(), "{}", stderr(&list));
+    assert_eq!(
+        stdout(&list),
+        "shop.core.law\nshop.core.test\nshop.tests.test\n"
+    );
+    let list = cli(root, &["test", "--list", "--json"]);
+    let listed: serde_json::Value = serde_json::from_slice(&list.stdout).unwrap();
+    assert_eq!(listed["schema"], "semaprax.project-test-selection.v1");
+    assert_eq!(listed["main"], "shop.tests.main");
+    assert_eq!(
+        listed["skipped"],
+        serde_json::json!([{"name": "test_helper", "reason": "it takes parameters"}])
+    );
+    let revision = listed["project_revision"].as_str().unwrap();
+    let selected = [
+        "test",
+        "--case",
+        "shop.tests.test",
+        "--case",
+        "shop.core.law",
+        "--if-revision",
+    ];
+    let run = cli(root, &[&selected[..], &[revision, "--json"]].concat());
+    assert!(run.status.success(), "{}", stderr(&run));
+    let run: serde_json::Value = serde_json::from_slice(&run.stdout).unwrap();
+    assert_eq!(run["passed"], true);
+    assert_eq!(run["available"], 3);
+    assert_eq!(run["cases"][0]["outcome"]["kind"], "law_held");
+    assert_eq!(run["cases"][1]["name"], "test_twice");
+    assert_eq!(run["cases"][1]["outcome"]["value"], "0");
+    assert!(run["cases"][1]["fuel"]["steps_used"].as_u64().unwrap() > 0);
+
+    let stale = format!("sha256:{}", "0".repeat(64));
+    let refused = cli(root, &[&selected[..], &[&stale, "--json"]].concat());
+    assert_eq!(refused.status.code(), Some(1));
+    assert!(stdout(&refused).is_empty() && stderr(&refused).contains("SPX-F117"));
+
+    let other = replace_exactly_once(PRINTING_TESTS, "tea 6", "tea 7");
+    fs::write(root.join("src/tests.spx"), other).unwrap();
+    let failed = cli(root, &["test", "--case", "shop.tests.test", "--lines"]);
+    assert_eq!(failed.status.code(), Some(1));
+    assert_eq!(
+        stdout(&failed),
+        "FAIL shop.tests.test stdout is \"tea 6\\n\", expected \"tea 7\\n\"\n"
+    );
+}
+
+#[test]
+fn a_selection_by_change_runs_the_whole_suite() {
+    let fixture = project_with_tests(
+        "program-main-affected",
+        QUIET_APP,
+        TESTED_CORE,
+        PRINTING_TESTS,
+    );
+    let root = fixture.root.path();
+    let run = cli(root, &["test", "--affected-by", "shop.twice"]);
+    assert!(run.status.success(), "{}", stderr(&run));
+    assert!(stdout(&run).starts_with("tests passed (3 on declared inputs)\n"));
+    assert!(stderr(&run).contains("the whole suite runs"));
+    let unknown = cli(root, &["test", "--affected-by", "shop.twise"]);
+    assert_eq!(unknown.status.code(), Some(1));
+    assert!(
+        stderr(&unknown).contains("the nearest stable ID is `shop.twice`"),
+        "{}",
+        stderr(&unknown)
+    );
+    let coverage = cli(root, &["test", "--coverage"]);
+    assert_eq!(coverage.status.code(), Some(1));
+    assert!(
+        stderr(&coverage).contains("SPX-F118"),
+        "{}",
+        stderr(&coverage)
     );
 }

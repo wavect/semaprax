@@ -57,6 +57,14 @@ fn larger(a: i64, b: i64) -> i64
     if a > b { a } else { b }
 }
 
+// A value can be an `if` whose blocks have a `let`.
+@id("app.within")
+fn within(n: i64, low: i64, high: i64) -> i64
+{
+    let inside = if n < low { let gap = low - n; n + gap } else if n > high { high } else { n };
+    inside
+}
+
 @id("app.main")
 fn main() -> i64
 {

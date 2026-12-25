@@ -157,6 +157,12 @@
 - A function that ends in a call of itself is certified as the loop that the compiler
   makes of it, also with assignments, loops and `return`. `depth_limit` is then
   `not reached` unless other calls can nest too deeply.
+- `let x = if c { let y = a; y + 1 } else { b };` is in the profile, also after `=` and
+  `return`.
+- A function whose large frame counts as several nested calls is `uncertified` with
+  that reason. Before, the check refused the whole module.
+- A module or source of more than about 8,000 bytes no longer ends the check with a
+  message about the recursion depth of Lean.
 - `semaprax certificate export-checker DIR` writes the scripts and Lean files of the
   checker to a new directory, with their SHA-256 digests.
 

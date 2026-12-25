@@ -131,6 +131,10 @@ keeps the theorem above if the module has no prints.
 | `proved` | Functions without `while`, `loop` and recursion, with at most 255 nested calls. A `for` evaluates its range once, and its body cannot assign the counter |
 | `not claimed` | The others. The checker does not search for a proof that they end. A source run without an end has no statement |
 
+A function with a [large frame](SELF-TAIL-CALLS-V1.md#functions-with-a-large-frame)
+counts as several nested calls. The model counts one for each call, so such a function
+and its callers are `uncertified`, and Lean refuses their code.
+
 Recursion can reach the limit of 256 nested calls. The source model has no limit, so
 the theorem says that the run agrees or is refused with that failure, and the row has
 `depth_limit: can be reached`.
@@ -141,9 +145,9 @@ loop, and the theorem is about the call that the source has. Such a call goes no
 so a function without other recursion has `depth_limit: not reached`. That the calls come
 to an end is `not claimed`.
 
-Outside is a `let` inside an expression. Such an export is `uncertified` with this
-reason, and so is one whose source text the model does not read as the function of the
-graph.
+A value that is an `if` can have blocks with `let`. In an operand, an argument or a
+condition such an `if` is outside. Such an export is `uncertified` with this reason, and
+so is one whose source text the model does not read as the function of the graph.
 
 If a certified function prints, the module has two more imports, and this is assumed:
 

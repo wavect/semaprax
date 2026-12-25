@@ -1000,7 +1000,7 @@ impl ProjectSnapshot {
         if self.manifest.project_profile() == ProjectProfile::PublicGenericWasmProviderV1 {
             return Err(vec![Diagnostic::io(
                 "SPX-W120",
-                "public-generic-wasm-provider.v1 has no Core Wasm provider emitter yet",
+                "public-generic-wasm-provider.v1 has a compiler API for its Core Wasm provider, but no Web package yet",
             )]);
         }
         // Project v2-v7 each have one public JavaScript product: their exact

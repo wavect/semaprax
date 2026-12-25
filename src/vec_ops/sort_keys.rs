@@ -283,6 +283,18 @@ impl<'a> SortWire<'a> {
     }
 }
 
+/// The field identities that an operation with literal keys binds, in the
+/// order of its keys.
+pub(crate) fn bound_fields(identity: &str) -> Option<Vec<&str>> {
+    for prefix in [super::field_unique::PREFIX, super::field_update::PREFIX] {
+        if identity.starts_with(prefix) {
+            return Some(vec![FieldWire::decode(prefix, identity)?.field]);
+        }
+    }
+    let wire = SortWire::decode(identity)?;
+    Some(wire.selection.keys().iter().map(|key| key.0).collect())
+}
+
 #[cfg(test)]
 pub(crate) fn decode(identity: &str) -> Option<Descriptor> {
     let wire = SortWire::decode(identity)?;

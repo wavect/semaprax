@@ -6,6 +6,89 @@
   It had allocated a new carrier, and a typed collection also its signature, for
   each operation.
 
+## Guide for a repository that candidate publication admits (#3034, 2026-12-25)
+
+- The guide of `project-candidate-git-publish` names the source of the approved
+  digest and the Git commands that make an admitted bare repository. A plain
+  `git clone --bare` is refused for its remote and its shared object files, and
+  on macOS a new bare repository is refused for two settings of its config.
+
+## Invariant clauses in references and renames (#3034, 2026-12-25)
+
+- `query <project> references` left out the uses of a record field in the
+  invariant clauses of the record when the Project never built the record. They are now listed, and a rename of the field
+  changes them. A Project that builds a record with invariants no longer refuses
+  the references and renames of its types. A clause that binds a name or selects
+  a member of a field refuses.
+
+## Class renames (#3034, 2026-12-25)
+
+- `rename_declaration` takes a class. The rename follows the class into the
+  heads of its subclasses, the types of its methods, constructions and
+  annotations. Its fields and methods keep their names. A Project with a class
+  no longer refuses the renames and the references of its other types, and
+  references list a class and its fields.
+
+## Field names in literal keys and row loops (#3034, 2026-12-25)
+
+- One `vec_sort_by`, `vec_unique_by`, `vec_update_field` or `vec_field` in a
+  Project refused the references and the renames of every type in it, and so
+  did a `for` or `for borrow` loop. The name inside a literal key is now a use
+  of its field: a query lists it and a rename changes it. A `for own` loop and a
+  class still refuse.
+
+## Project references with classes, invariants and laws (#3034, 2026-12-25)
+
+- `query <project> references` refused every Project with a class method, a
+  record invariant or a law source. A method is now a target with its
+  declaration and its calls, `super` calls included; each call names the method
+  that the receiver type selects. Calls in an invariant clause have the record
+  as `caller`, and a law contract is a `law_subject` site of its function.
+- An invariant clause that binds names of its own next to a function name still
+  refuses the query, and the editor indexes keep to calls between free
+  functions.
+
+## Character loops and text reads without copies (2026-12-25)
+
+- Native `out = string_concat(out, string_from_char(c))` writes the bytes of the
+  character into `out` and makes no text for it. `string_to_upper` takes about 5 ns
+  per byte instead of 20.
+- In a Web package `string_starts_with`, `string_contains`, `string_len_chars`,
+  `string_compare`, `==`, `<`, `string_byte_at` and `string_trim` read texts of the
+  module without a host call. One `string_byte_at` took about 420 ns and takes 3 ns.
+- `string_to_i64_radix` makes no copy of its text and divides only for a number
+  near the lowest `i64`.
+
+## Character loops in Web packages (2026-12-25)
+
+- `string_from_char(c)` makes its text in module memory, so a loop that builds a
+  text character by character, `string_to_upper` and `string_to_lower` make no
+  host calls. `string_to_upper` of 64 KB took about 120 ms and takes about 2 ms.
+
+## A large map takes keys in any order (2026-12-25)
+
+- Adding 1,048,576 keys in random order to a `Map<string, i64>` took 95 s in
+  native code and 22 s on the web host, because one insertion moved up to half
+  of the map. It takes 1 to 2 s and 7 to 9 s. Maps and sets divide their sorted
+  entries into chunks and a change moves entries of one chunk, in the
+  interpreter, native code and the web hosts
+  ([storage](docs/STRING-COLLECTIONS-V2.md#ordered-construction)).
+- Order, results and statuses are the same. A map that fits one chunk is stored
+  as before. Typed maps and sets keep 65536 entries: more needs a new version of
+  the pinned prelude contract.
+
+## Text vectors in Web modules without text operations (2026-12-25)
+
+- `vec_push<string>(names, "a")` in a program that has no other text operation
+  left the text behind in WebAssembly at every release of the vector, until
+  "owned Bytes live entry limit exceeded". The host keeps such vectors again.
+
+## A lent Box or iterator needs a name (2026-12-25)
+
+- `read(if p { a } else { b })` with a borrowed `Box<T>` or `Iter<T>` parameter, and
+  `box_get<i64>(make())`, passed `check` and were refused by `run` and `build`.
+  `check` now asks for a name (`SPX-O118`), as for a `Vec`.
+
 ## The contract verdict follows calls through contracts (2026-12-24)
 
 - The body decision now reads a call of a non-recursive `i64`/`bool` function
@@ -37,7 +120,6 @@
 - `text.ends_with(suffix)` failed the same way when the suffix was as long as a part
   of the last characters: `"é".ends_with("a")`. It is `false` now.
 - `text.lines()` takes about 40 percent less time natively.
-
 
 ## Lines and fields past the list limit name the limit (#3036, 2026-12-24)
 
@@ -92,8 +174,8 @@
 - `semaprax fmt` of a single file prints `x += 1`, `a + b`, `Some(x)`, `Ok(x)`,
   `v.len()`, `m.get_or(k, 0)`, `m.insert(k, x)`, `[1, 2]`, `v[i]`, `if let`,
   `string_to_upper(s)` and plain names and literals where it printed the long
-  spelling, and gives a block of statements its own lines. The result depends
-  on the program alone. See [Source Spellings](docs/SOURCE-SPELLINGS-V1.md).
+  spelling, and breaks a line of more than 100 characters at its blocks. The
+  result depends on the program alone. See [Source Spellings](docs/SOURCE-SPELLINGS-V1.md).
 - The parses that `fmt` spends on one file are bounded: 54 for the earlier
   forms, 40 for the small forms, one for the lines, and two and one for each
   provided function.
@@ -103,6 +185,50 @@
   liveness`, or failed to build with `SPX-B104` as a call argument; the
   interpreter ran it. The native `if` now hands the selected branch to its
   own slot for these two owners as it does for a `Vec` (#3019).
+## A native `if` or block may select a borrowed owner (2026-12-25)
+
+- `let mine = if first { a } else { b };` and `let mine = { a };` for
+  borrowed vectors, maps, bytes or texts build natively: the result names
+  the selected carrier and has no plan slot. The `SPX-O118` refusal of these
+  two forms is withdrawn; a borrowed owner that a `match` selects and a
+  `let mut` one stay refused.
+
+## A borrowed owner bound by `let` builds natively or is refused at check (2026-12-25)
+
+- `let name = r.name;` and `let items = r.items;` for a borrowed record
+  verified, ran on the interpreter and as Wasm, and the native build stopped
+  as `SPX-B103` "owned Bytes binding has no canonical cleanup plan". The
+  name has no storage of its own; the native emitter reads the field of the
+  owner through it.
+- `let mine = if first { a } else { b };`, the same with a `match` or a
+  block, and `let mut mine = a;` for borrowed owners stopped natively in the
+  same way. They are refused at check as `SPX-O118`, with the form to write.
+
+## A built variant lends its text payload natively (2026-12-25)
+
+- `let o: Result<i64, string> = Err("abc"); match borrow o { Ok(k) => k,
+  Err(e) => string_len(e), }` verified, gave 3 on the interpreter and as
+  Wasm, and the native program stopped with SIGSEGV. The same held for
+  `Option<string>`, a declared variant, a variant built by an `if`, and a
+  built variant passed to a `borrow` parameter. The native borrowing match
+  read a text payload from the inline field of the variant, which only a
+  call result fills; it now reads the plan slot of the payload, or the
+  alias of a borrowed parameter, as it already did for a bytes payload.
+
+## Map equality and a second name of a borrowed aggregate are refused (2026-12-25)
+
+- `a == b` on two `Map<string, i64>` verified. The interpreter stopped with
+  `SPX-F105`, the native program compared the two addresses, so two equal
+  maps were unequal, and the Wasm module did not compile. It is `SPX-T207`
+  "equality on maps is outside the executable comparison profile", with the
+  entry-by-entry form as help.
+- `let mine = r;` for a borrowed record or variant that owns a text, bytes
+  or a collection verified and ran only on the interpreter. As Wasm the copy
+  cleared the caller's owned fields (`string_len(mine.name) +
+  string_len(r.name)` gave 0 for both), and the native build stopped as
+  `SPX-B103`. It is `SPX-O118` "`mine` would be a second name of a borrowed
+  `Rec` that owns data". A second name of a borrowed vector, map, set, bytes
+  or box is unchanged.
 
 ## A skipped helper capture is named as a limit (#3034, 2026-12-24)
 
@@ -139,6 +265,31 @@
   and `fmt` prints the lines. A `uses` written by hand is not widened, and
   nothing is permitted that the file does not name
   ([rule](docs/PRINTLN-V1.md#a-permit-once)).
+- `string_words(text)`, also `text.words()` and `text.split_whitespace()`, gives
+  the parts between runs of whitespace, and `string_count(text, part)`, also
+  `text.count(part)`, how often a part stands in a text
+  ([rule](docs/TEXT-TOOLKIT-V1.md#words-and-occurrences)).
+- `let sale = Sale { … };` declares its record type for the parser, so
+  `println(sale.item)` needs no `let sale: Sale`.
+- A `char` is a value of `string_format` and of a `println` template.
+- `limit = match … { Some(n) => n, None => { return 2; }, };` is read as the `let`
+  of the same form is, also with `+=` and for a field
+  ([rule](docs/ACYCLIC-GUARD-RETURNS-V1.md)).
+- `arg_utf8(0)`, `byte_range(view, 0, 4)` and every other call of a compiler
+  function read a literal as a `usize` where the function takes one
+  ([rule](docs/CASTS-V1.md#without-as-and-without-usize)).
+- `for line in string_lines(text) { … }` and `for word in line.split(" ") { … }`
+  run over the result of a call whose type the file declares, and over a list
+  literal; `fmt` prints the name in front of the loop
+  ([rule](docs/RANGE-FOR-V1.md)).
+- `println("{} of {}", n, name)` prints `string_format` of the same arguments,
+  and so do `print`, `eprintln` and `eprint`. A `string` name stays usable. One
+  argument alone is printed as it is, as before
+  ([rule](docs/PRINTLN-V1.md#arguments)).
+- `let Some(n) = value else { return 2; };`, also with `Ok`, `break` and
+  `continue`, goes on with the payload. It is the `let` with a `match` whose
+  other arm leaves; a block that does not leave is refused with the form to write
+  ([rule](docs/PATTERN-SUGAR-V1.md)).
 - The value that a `match` arm binds, and a `let` whose value is a `match` or an
   `if`, have the type that the file declares for them. After `let field = match
   arg_i64(0usize) { Some(n) => n, None => { return 2; }, };` the test
@@ -823,7 +974,6 @@
   whose help says to run `fmt`. It writes both out again. A file outside a
   Project keeps the short text. See
   [split and lines](docs/TEXT-TOOLKIT-V1.md#split-and-lines).
-
 
 
 ## The contract verdict decides simple `ensures` clauses from the body (2026-12-23)

@@ -223,7 +223,7 @@ fn copy_record_rows_keep_their_by_value_contract_and_stay_refused() {
 #[test]
 fn older_scalar_for_and_primitive_owned_vector_profiles_stay_closed() {
     for body in [
-        "for row in vec_clear<Row>(rows) { row.number } 0",
+        "for row in { vec_clear<Row>(rows) } { row.number } 0",
         "let strings=vec_with_capacity<string>(0usize); for borrow row in strings {0} 0",
     ] {
         let program = parse(&source(body), "record-traversal-old-profile.spx").unwrap();

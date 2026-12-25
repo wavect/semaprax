@@ -207,10 +207,7 @@ impl Emitter<'_> {
             return Err(error("immutable ListStep payload is not canonical"));
         }
         let pointer = self.plan.expr_pointer(expr)?;
-        self.emit_pointer(pointer);
-        self.output.extend([0x41, 0x00, 0x41]);
-        write_i64(self.output, i64::from(layout.size));
-        self.output.extend([0xfc, 0x0b, 0x00]); // memory.fill
+        self.fill(pointer, 0, layout.size);
         self.get_scalar(&list);
         self.output.extend([0x04, 0x40]);
         self.emit_pointer(pointer);

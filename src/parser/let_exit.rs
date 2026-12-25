@@ -8,6 +8,9 @@
 //! match f(c) { Some(v) => { v + 1 }, None => { return 5; }, }
 //! ```
 //!
+//! An assignment `v = match c { … };`, `v += …;` or `p.v = …;` is the same with
+//! the assignment in the arm that goes on.
+//!
 //! Exactly one arm goes on with a value; every other arm is a block that ends in
 //! `return`, `break` or `continue`. The code after the `let` moves into the arm
 //! that goes on, once, so the exits stand where the grammar takes them. Any other
@@ -197,9 +200,8 @@ impl Rewrite<'_> {
     fn copy(&mut self, start: usize, end: usize, depth: usize) {
         let mut index = start;
         while index < end && !self.deep {
-            let plan = (self.word(index) == Some("let"))
-                .then(|| self.plan(index))
-                .flatten();
+            let plan = self.word(index).is_some().then(|| self.plan(index));
+            let plan = plan.flatten();
             let Some(plan) = plan else {
                 self.copy_token(index);
                 index += 1;
@@ -281,22 +283,26 @@ impl Rewrite<'_> {
         }
         let open = self.layout.enclosing[index]?;
         let close = self.layout.partner[open].filter(|_| self.is(open, &TokenKind::LBrace))?;
-        let mutable = self.word(index + 1) == Some("mut");
-        let name = index + 1 + usize::from(mutable);
-        self.word(name)?;
-        let mut equals = name + 1;
-        if self.is(equals, &TokenKind::Colon) {
-            while !self.is(equals, &TokenKind::Eq) {
-                if equals >= close || self.is(equals, &TokenKind::Semicolon) {
-                    return None;
+        let (name, choice, plain) = if self.word(index) == Some("let") {
+            let mutable = self.word(index + 1) == Some("mut");
+            let name = index + 1 + usize::from(mutable);
+            self.word(name)?;
+            let mut equals = name + 1;
+            if self.is(equals, &TokenKind::Colon) {
+                while !self.is(equals, &TokenKind::Eq) {
+                    if equals >= close || self.is(equals, &TokenKind::Semicolon) {
+                        return None;
+                    }
+                    equals = self.next(equals);
                 }
-                equals = self.next(equals);
             }
-        }
-        if !self.is(equals, &TokenKind::Eq) {
-            return None;
-        }
-        let choice = equals + 1;
+            if !self.is(equals, &TokenKind::Eq) {
+                return None;
+            }
+            (name, equals + 1, !mutable && equals == name + 1)
+        } else {
+            (index, self.assigned(index)?, false)
+        };
         let (arms, end) = match self.word(choice) {
             Some("match") => self.match_arms(choice)?,
             Some("if") => self.if_arms(choice)?,
@@ -317,7 +323,6 @@ impl Rewrite<'_> {
         } else {
             (arm.start, arm.end)
         };
-        let plain = !mutable && equals == name + 1;
         let (binds, renamed) = match arm.pattern {
             Some(pattern) => self.names(pattern, value, name, plain, (end, close))?,
             None => (false, Vec::new()),
@@ -331,6 +336,27 @@ impl Rewrite<'_> {
             binds,
             renamed,
         })
+    }
+
+    /// The value of the assignment that starts at `index`: `v =`, `v +=` or
+    /// `p.v =`.
+    fn assigned(&self, index: usize) -> Option<usize> {
+        const OPERATORS: [TokenKind; 5] = [
+            TokenKind::Plus,
+            TokenKind::Minus,
+            TokenKind::Star,
+            TokenKind::Slash,
+            TokenKind::Percent,
+        ];
+        let mut at = index + 1;
+        if self.is(at, &TokenKind::Dot) {
+            self.word(at + 1)?;
+            at += 2;
+        }
+        if OPERATORS.iter().any(|kind| self.is(at, kind)) {
+            at += 1;
+        }
+        self.is(at, &TokenKind::Eq).then_some(at + 1)
     }
 
     /// The `{` of the block after a condition or a matched value.

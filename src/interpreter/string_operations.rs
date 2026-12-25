@@ -1,4 +1,5 @@
 //! Compiler-owned owned-string operations, including Text Toolkit v1.
+use super::sorted_rows::{Probe, SortedRows};
 use super::string_reads::text_failure;
 use super::*;
 
@@ -254,14 +255,20 @@ impl Evaluator<'_> {
 #[derive(Debug, PartialEq)]
 pub(super) struct StringMapValue {
     capacity: usize,
-    entries: std::collections::VecDeque<(String, i64)>,
-    next_probe: super::map_collections::Probe,
+    entries: SortedRows<(String, i64)>,
+    next_probe: Probe,
 }
 
 impl StringMapValue {
-    fn find(&self, key: &str) -> Result<usize, usize> {
-        self.entries
-            .binary_search_by(|(entry, _)| entry.as_bytes().cmp(key.as_bytes()))
+    fn find(&self, key: &str) -> Option<usize> {
+        self.search(Probe::Middle, key).ok()
+    }
+
+    fn search(&self, probe: Probe, key: &str) -> Result<usize, usize> {
+        let Ok(found) = self.entries.search(probe, |(entry, _)| {
+            Ok::<_, std::convert::Infallible>(entry.as_bytes().cmp(key.as_bytes()))
+        });
+        found
     }
 }
 
@@ -281,8 +288,8 @@ impl Evaluator<'_> {
                 }
                 Ok(Value::Map(Arc::new(StringMapValue {
                     capacity: *capacity as usize,
-                    entries: std::collections::VecDeque::new(),
-                    next_probe: super::map_collections::Probe::Middle,
+                    entries: SortedRows::new(),
+                    next_probe: Probe::Middle,
                 })))
             }
             (
@@ -300,11 +307,11 @@ impl Evaluator<'_> {
                 };
                 let map =
                     Arc::get_mut(&mut owner).ok_or(Flow::Guard("aliased owned map carrier"))?;
-                match map.next_probe.search(map.entries.len(), |i| {
-                    Ok(map.entries[i].0.as_bytes().cmp(key.as_bytes()))
-                })? {
+                match map.search(map.next_probe, key) {
                     Ok(index) => {
-                        let entry = &mut map.entries[index].1;
+                        let Some((_, entry)) = map.entries.get_mut(index) else {
+                            return Err(Flow::Guard("missing map entry"));
+                        };
                         *entry = if op == StringOp::MapSet {
                             value
                         } else {
@@ -318,10 +325,10 @@ impl Evaluator<'_> {
                             return Err(map_failure(crate::string_ops::MAP_FULL_CODE));
                         }
                         let key = self.materialize_utf8_copy(key)?;
-                        map.entries.try_reserve(1).map_err(|_| no_memory())?;
-                        map.entries.insert(index, (key, value));
-                        map.next_probe =
-                            super::map_collections::Probe::after_insert(index, map.entries.len());
+                        map.entries
+                            .insert(index, (key, value))
+                            .ok_or_else(no_memory)?;
+                        map.next_probe = Probe::after_insert(index, map.entries.len());
                     }
                 }
                 Ok(Value::Map(owner))
@@ -335,7 +342,7 @@ impl Evaluator<'_> {
                 };
                 let map =
                     Arc::get_mut(&mut owner).ok_or(Flow::Guard("aliased owned map carrier"))?;
-                if let Ok(index) = map.find(key) {
+                if let Some(index) = map.find(key) {
                     map.entries.remove(index);
                 }
                 Ok(Value::Map(owner))
@@ -343,11 +350,12 @@ impl Evaluator<'_> {
             (StringOp::MapGetOr, [Value::Map(map), Value::String(key), Value::Int(fallback)]) => {
                 Ok(Value::Int(
                     map.find(key)
-                        .map_or(*fallback, |index| map.entries[index].1),
+                        .and_then(|index| map.entries.get(index))
+                        .map_or(*fallback, |(_, value)| *value),
                 ))
             }
             (StringOp::MapHas, [Value::Map(map), Value::String(key)]) => {
-                Ok(Value::Bool(map.find(key).is_ok()))
+                Ok(Value::Bool(map.find(key).is_some()))
             }
             (StringOp::MapLen, [Value::Map(map)]) => Ok(Value::Usize(map.entries.len() as u64)),
             (StringOp::MapKeyAt, [Value::Map(map), Value::Usize(index)]) => {

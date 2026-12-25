@@ -58,6 +58,7 @@ pub(super) fn parse(
             return Ok(());
         }
         let values = parser.expression_with_record_literals(0, false)?;
+        let values = parser.named_source(statements, values);
         let Some(map) = parser.traversed_map(&values) else {
             return Err(Diagnostic::error(
                 "SPX-T284",
@@ -116,6 +117,11 @@ pub(super) fn parse(
             );
         }
     }
+    let values = if consuming || borrowing {
+        values
+    } else {
+        parser.named_source(statements, values)
+    };
     if !consuming && !borrowing {
         if let Some(map) = parser.traversed_map(&values) {
             return parser.map_for(statements, start, &[(item, item_span)], map, &values);

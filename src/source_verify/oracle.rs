@@ -1150,6 +1150,8 @@ pub(super) fn check_expr(
                         }
                         if let Some(actual) = actual {
                             if let Some(diagnostic) = super::expression_statement::check(program, statement, &actual) { diagnostics.push(diagnostic); }
+                            super::diagnostics::reject_borrowed_aggregate_alias(program, types, name, *name_span, &actual, diagnostics);
+                            super::diagnostics::reject_unnamed_borrowed_owner(program, types, name, *name_span, *mutable, value, &actual, diagnostics);
                             if actual.ty == Type::Str && *mutable { diagnostics.push(error(program, "SPX-T264", format!("byte-slice alias `{name}` must be immutable and cannot be reassigned"), *name_span)); }
                             let contract_local = !allow_moves && actual.mode == ParamMode::Own
                                 && super::contract_owners::fresh(value, &actual.ty, &scope);

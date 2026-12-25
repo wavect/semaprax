@@ -654,11 +654,8 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
         eprintln!("test <file.spx> combines only with --json, --summary, --max-steps, and --target native or wasm with its limits");
         return Err(2);
     }
-    let chosen = test_selection
-        .as_ref()
-        .is_some_and(|selection| selection.affected_by.is_empty());
-    if fail_undecided && (native_test.is_some() || chosen || coverage) {
-        eprintln!("test --fail-undecided judges the laws of a whole suite on the interpreter; it does not combine with --target, --list, --case or --coverage");
+    if fail_undecided && (native_test.is_some() || test_selection.is_some() || coverage) {
+        eprintln!("test --fail-undecided judges the laws of a whole suite on the interpreter; it does not combine with --target, --list, --case, --affected-by or --coverage");
         return Err(2);
     }
     if !grants.is_empty() && command != "run" {

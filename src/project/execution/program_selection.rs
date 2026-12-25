@@ -60,6 +60,19 @@ impl ProjectProgram {
         max_bytes: usize,
         max_steps: Option<usize>,
     ) -> Result<(String, Option<bool>), Vec<Diagnostic>> {
+        self.select_test_cases_with_laws(ids, expected_revision, max_bytes, max_steps, |_, _| {})
+    }
+
+    /// Run the same selection, letting the caller annotate only its sampled
+    /// laws with proofs from this checked revision before reporting them.
+    pub fn select_test_cases_with_laws(
+        &self,
+        ids: &[String],
+        expected_revision: Option<&str>,
+        max_bytes: usize,
+        max_steps: Option<usize>,
+        decide: impl FnOnce(&Self, &mut [crate::properties::LawSample]),
+    ) -> Result<(String, Option<bool>), Vec<Diagnostic>> {
         ProjectExecutionOptions::new(
             max_bytes,
             max_steps.unwrap_or(crate::interpreter::RUN_MAX_STEPS),
@@ -87,7 +100,9 @@ impl ProjectProgram {
         let sampled = if laws == 0 {
             Vec::new()
         } else {
-            self.sample_laws_of(&|id| requested.contains(id))
+            let mut selected = self.sample_laws_of(&|id| requested.contains(id));
+            decide(self, &mut selected);
+            selected
         };
         let passed = (!list).then(|| {
             finished

@@ -114,7 +114,7 @@ pub(in super::super) fn proved_clauses(
 /// function with one `ensures` clause, as a law is: the clause holds on every
 /// path through the function and those that it calls. Nothing is refuted
 /// here: only an input that the interpreter evaluated refutes a law.
-pub(in super::super) fn law_proofs(
+fn law_proofs(
     modules: Vec<CheckedModule<'_>>,
 ) -> std::collections::BTreeMap<String, &'static str> {
     let mut places = Vec::new();
@@ -149,18 +149,6 @@ pub(in super::super) fn prove_laws(modules: Vec<CheckedModule<'_>>, laws: &mut [
             law.prove(*reasoning);
         }
     }
-}
-
-/// [`law_proofs`] for a Project. Where its modules cannot be read again,
-/// every law stays undecided.
-pub(in super::super) fn project_law_proofs(
-    revision: &ProjectRevision,
-) -> std::collections::BTreeMap<String, &'static str> {
-    let checked = revision.checked_modules();
-    checked.map_or_else(
-        |_| Default::default(),
-        |checked| law_proofs(checked.modules()),
-    )
 }
 
 /// [`prove_laws`] for the laws of a Project.

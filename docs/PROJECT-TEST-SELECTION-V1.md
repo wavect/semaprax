@@ -175,5 +175,5 @@ cannot stand for it: the suite `main` reaches a target without going through a
 named case (including a module without cases), or the declaration kind is not
 tracked, such as a protocol or implementation. An identity that no
 declaration has is `SPX-F117` and names the nearest stable ID. The option does
-not combine with `--case`, `--list`, `--lines`, `--brief`, `--coverage` or a
-native target. The owning gate is `project::developer_loop::affected`.
+not combine with `--case`, `--list`, `--lines`, `--brief`, `--coverage`,
+`--fail-undecided` or a native target. The owning gate is `project::developer_loop::affected`.

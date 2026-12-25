@@ -1,3 +1,8 @@
+## Changed records and classes in native code (#3068, 2026-12-25)
+
+- `fn show(shop: own Shop) { shop.n += 3; shop.items.push(4); … }` builds natively:
+  the fields that change stand behind the others.
+
 ## `out.push(row);` in a loop over records (#3068, 2026-12-25)
 
 - `for sale in sales { if sale.count > 2 { out.push(sale); } }` pushes a copy of the

@@ -4,10 +4,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::uses::Use;
-use super::{before, Binding, Field, File};
+use super::{before, word, Binding, Field, File};
 use crate::ast::Span;
 use crate::diagnostic::Diagnostic;
 use crate::lexer::{Token, TokenKind};
+use crate::parser::casts::scalar_word;
 
 /// How the statements that follow hold the record.
 #[derive(Clone)]
@@ -133,6 +134,33 @@ impl Walk<'_, '_> {
         self.push(TokenKind::Eq, span);
     }
 
+    /// The fields in the order of their names. Native code releases what a
+    /// function owns in one order at every exit, the last made first, and a
+    /// change makes its field again: of the fields that own data, those that
+    /// change stand behind the others, the last one changed at the end.
+    fn order(&self) -> Vec<usize> {
+        let owns = |index: &usize| {
+            let ty = self.fields[*index].ty;
+            ty.len() != 1 || word(ty, 0).and_then(scalar_word).is_none()
+        };
+        let last = |index: &usize| {
+            self.uses
+                .iter()
+                .filter(|(_, found)| matches!(found, Use::Change(field, _) if field == index))
+                .map(|(at, _)| *at)
+                .next_back()
+        };
+        let mut owners: Vec<usize> = (0..self.fields.len()).filter(owns).collect();
+        owners.sort_by_key(last);
+        let mut owners = owners.into_iter();
+        (0..self.fields.len())
+            .map(|index| match owns(&index) {
+                true => owners.next().unwrap_or(index),
+                false => index,
+            })
+            .collect()
+    }
+
     /// Move the fields to names of their own.
     fn part(&mut self, state: &mut State, span: Span) {
         let State::Whole(owner) = state else {
@@ -140,15 +168,17 @@ impl Walk<'_, '_> {
         };
         let owner = std::mem::take(owner);
         let fields = self.fields;
-        let mut names = Vec::with_capacity(fields.len());
-        for (index, field) in fields.iter().enumerate() {
-            let name = self.fresh(&format!("{}_{}", self.name, field.name));
-            self.bind(&name, self.changed.contains(&index), field.ty, span);
+        let names: Vec<String> = fields
+            .iter()
+            .map(|field| self.fresh(&format!("{}_{}", self.name, field.name)))
+            .collect();
+        for index in self.order() {
+            let (field, name) = (&fields[index], &names[index]);
+            self.bind(name, self.changed.contains(&index), field.ty, span);
             self.ident(&owner, span);
             self.push(TokenKind::Dot, span);
             self.ident(field.name, span);
             self.push(TokenKind::Semicolon, span);
-            names.push(name);
         }
         *state = State::Parts(names);
     }

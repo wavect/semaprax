@@ -574,6 +574,16 @@ impl Pass<'_> {
         if HOST_PATHS.contains(&name.as_str()) && !self.functions.contains_key(name.as_str()) {
             params = vec![(ParamMode::Borrow, Type::Str)];
         }
+        // Another file of the Project declares it (`project_records::views`).
+        if params.is_empty() && self.builtin(name) {
+            let views = self.parser.strings.imported.views(name);
+            // The parameters that are no text have a type that asks for nothing.
+            let known = |text: &bool| if *text { Type::Str } else { Type::SliceU8 };
+            params = views
+                .iter()
+                .map(|text| (ParamMode::Borrow, known(text)))
+                .collect();
+        }
         let owners: Vec<Option<Owner>> = args
             .iter_mut()
             .enumerate()

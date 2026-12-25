@@ -40,6 +40,7 @@ use crate::hir::ResolvedProgram;
 use crate::lexer::{lex, TokenKind};
 use crate::semantic_workspace::SemanticWorkspaceSource;
 
+mod exports;
 mod names;
 mod testing;
 use names::Names;
@@ -68,6 +69,7 @@ pub struct ProjectProgram {
     test_module: String,
     /// The identity of the test module's `main`.
     test_main: Option<String>,
+    web_exports: Vec<String>,
     warnings: Vec<Diagnostic>,
     layout: Layout,
 }
@@ -196,6 +198,20 @@ impl ProjectProgram {
     /// All modules of the Project, checked as one program.
     pub fn whole(&self) -> &ResolvedProgram {
         &self.whole
+    }
+
+    /// The functions that a Web package offers, with the part of the program that
+    /// they reach. `None` where the manifest names no function but `main`: that
+    /// package is the page of the whole program.
+    pub fn web_exports(&self) -> Option<(Program, &[String])> {
+        let functions = &self.program.functions;
+        let main = functions.iter().find(|item| item.name == "main");
+        let main = main.map(|item| item.stable_id.as_str());
+        let exports = self.web_exports.as_slice();
+        if exports.iter().all(|id| Some(id.as_str()) == main) {
+            return None;
+        }
+        Some((exports::reached(&self.program, exports), exports))
     }
 
     /// The warnings of the check, in the terms of the sources.
@@ -425,6 +441,7 @@ fn link_sources(
         whole: checked,
         test_module: manifest.test_module().to_owned(),
         test_main,
+        web_exports: manifest.web_exports().to_vec(),
         warnings: layout.locate(analysis.diagnostics),
         layout,
     })

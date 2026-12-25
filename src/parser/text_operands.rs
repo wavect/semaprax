@@ -343,11 +343,13 @@ impl Parser {
         );
     }
 
-    /// Whether the one function `callee` of this file declares its parameter
-    /// at `position` as `borrow` of a type that starts with `lent`.
+    /// Whether the one function `callee` of this file, or an imported one,
+    /// declares its parameter at `position` as `borrow` of a type that starts
+    /// with `lent`.
     fn lends(&self, callee: &str, position: usize, lent: &str) -> bool {
         let Some(open) = self.strings.declaration(callee) else {
-            return false;
+            let views = self.strings.imported.views(callee);
+            return lent == "str" && views.get(position) == Some(&true);
         };
         let word = |index: usize, text: &str| {
             matches!(self.tokens.get(index).map(|token| &token.kind),

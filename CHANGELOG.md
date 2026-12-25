@@ -107,16 +107,21 @@
 
 - A Project without a `profile` may print, read arguments, files and the environment,
   and share every type and generic function between its modules. `check`, `run`,
-  `run --native`, `test` and `build --target native` join the modules into the program that one
-  file would be; those were `SPX-G172` and `SPX-G174`. The entry module's `permit` names
+  `run --native`, `test`, `build --target native` and `build --target web` join the modules
+  into the program that one file would be; those were `SPX-G172` and `SPX-G174`. The entry module's `permit` names
   the authority of all modules ([Project Program v1](docs/PROJECT-PROGRAM-V1.md)).
 - `run <project>` takes `--native`, `--allow-*` and arguments after `--`.
 - `test` of such a Project runs the cases and laws of every module on the inputs that they
   declare, with the report of a single file and the selection options of a Project.
 - Its modules may import `std.*` and the other locked dependencies. Only the functions that
   the Project reaches are joined, and the entry module permits each effect of those.
-- The other build targets keep the scalar contract, and their refusals name the commands
-  that work.
+- Its web package is the page of the program where `web` names only `main`, and else the
+  bindings of the functions under `web` with what they reach.
+- `npm`, `oci` and `rust` packages keep the scalar contract, and their refusals name the
+  commands that work.
+- `semaprax fmt` of a Project lends a text to an imported function that takes a
+  `borrow str`: `replace_all("a-b", "-", "+")` prints `str"a-b"` and so on, also for
+  `std.*`. This was `SPX-T205`, whose help now shows the literal form.
 - A contract failure of the native program and the refusals of `build --target native` name
   the functions and the Project as the sources do.
 

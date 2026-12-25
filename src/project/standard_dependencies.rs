@@ -500,6 +500,15 @@ fn add_help(name: &str) -> String {
     }
 }
 
+/// The text of every bundled module.
+pub(crate) fn bundled_sources() -> impl Iterator<Item = &'static str> {
+    let additional = CSV_ADDITIONAL_SOURCES.iter().map(|source| source.source);
+    PACKAGES
+        .iter()
+        .map(|package| package.source)
+        .chain(additional)
+}
+
 fn package(name: &str) -> Option<&'static BundledPackage> {
     PACKAGES.iter().find(|package| package.name == name)
 }

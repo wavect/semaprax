@@ -73,6 +73,7 @@ mod prelude_constructor;
 mod println;
 pub(crate) mod project_records;
 mod quantifiers;
+mod refinements;
 mod record_identities;
 mod repeated_lists;
 mod repeated_writes;
@@ -105,6 +106,7 @@ use bit_operators::Compound;
 use types::expression_path;
 mod yields;
 pub struct Parser {
+    refinements: refinements::Declarations,
     tokens: Vec<Token>,
     /// The tokens before any rewrite, to parse again with chosen modes.
     file: Vec<Token>,

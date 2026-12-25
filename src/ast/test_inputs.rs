@@ -12,6 +12,13 @@ pub enum FunctionAnnex {
     TestInputs(TestInputs),
     /// A `law` declaration: `ensures` is `result`, the value of the body.
     Law,
+    /// The function is the predicate of a named scalar refinement.
+    Refinement,
+    /// Names on the signature and the matching leading contract calls.
+    Refined {
+        inputs: Vec<(usize, String)>,
+        result: Option<String>,
+    },
 }
 
 /// The `@given_…` and `@expect_…` attributes in source order.

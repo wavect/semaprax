@@ -43,8 +43,10 @@ impl<'a> State<'a> {
             function,
             &expression.ty,
             work.budget,
-        )? && !matches!(expression.ty, crate::hir::ResolvedType::String)
-        {
+        )? && !crate::hir::collection_outcome::arm_owner_leaf(
+            program.declarations(),
+            &expression.ty,
+        ) {
             return Err(replay_error(
                 function,
                 "droppable refutable-match result reached the copy-only cleanup skeleton",

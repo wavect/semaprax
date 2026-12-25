@@ -1,5 +1,13 @@
 
 
+## A match on a scalar yields a Box, a list, a map or another owner (2026-12-25)
+
+- `match n { 0 => box_new<i64>(3), _ => box_new<i64>(n), }` over an `i64`, `bool`,
+  `char` or another scalar was refused with the internal text `droppable
+  refutable-match result reached the copy-only cleanup skeleton` (`SPX-H006`). An arm
+  may yield `Bytes`, a map, a set, a `Vec`, a `Box` or an `Iter`, as it already may over
+  an `Option`.
+
 ## Branches in a loop beside owned results of two scopes (2026-12-25)
 
 - A function that held one owned `Option`, `Result` or other variant with a text, and

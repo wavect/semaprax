@@ -479,11 +479,11 @@ pub(super) fn copy_reused_texts(program: &mut crate::ast::Program) {
             records.insert(declaration.name.clone(), texts);
         }
     }
+    let own: BTreeSet<String> = declared.keys().map(|name| (*name).to_owned()).collect();
     for function in &mut program.functions {
         // A text of any other built-in, such as `string_from_i64(n)`.
-        let built = |callee: &str| {
-            !declared.contains_key(callee) && super::string_plus::returns_string(callee)
-        };
+        let built =
+            |callee: &str| !own.contains(callee) && super::string_plus::returns_string(callee);
         let (texts, fields, renewed) = reused_text_names(function, &returns, &records, &built);
         if texts.is_empty() && fields.is_empty() && renewed.is_empty() {
             continue;
@@ -583,7 +583,7 @@ fn reused_text_names(
                         if spelled {
                             texts.insert(name.clone());
                         } else if matches!(&value.kind, ExprKind::Call { name: callee, type_arguments, .. }
-                            if declared.is_none() && type_arguments.is_empty() && built(callee))
+                            if declared.is_none() && type_arguments.is_empty() && built(callee.as_str()))
                         {
                             renewed.insert(name.clone());
                         }

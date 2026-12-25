@@ -106,7 +106,7 @@ impl Evaluator<'_> {
                 self.finish_owned_iterator_next(iterator, element)
             }
             (IteratorOp::Next, Value::Iter(iterator)) => {
-                let mut fields = BTreeMap::new();
+                let mut fields = FieldMap::new();
                 let case = if let Some(item) = item {
                     fields.insert(
                         hir::DeclarationId::compiler(hir::CompilerDeclaration::IterItem),
@@ -146,7 +146,7 @@ impl Evaluator<'_> {
             Arc::try_unwrap(iterator).map_err(|_| Flow::Guard("aliased owned iterator"))?;
         let mut vector = Arc::try_unwrap(iterator.vector)
             .map_err(|_| Flow::Guard("aliased owned iterator backing"))?;
-        let mut fields = BTreeMap::new();
+        let mut fields = FieldMap::new();
         let case = if iterator.cursor < vector.values.len() {
             let item = std::mem::replace(&mut vector.values[iterator.cursor], Value::Bool(false));
             fields.insert(

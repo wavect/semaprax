@@ -2,7 +2,6 @@
 mod sort_keys;
 use super::super::OwnedRecordValue;
 use super::*;
-use std::collections::BTreeMap;
 
 impl Evaluator<'_> {
     pub(super) fn clone_owned_vec_element(
@@ -29,7 +28,7 @@ impl Evaluator<'_> {
             let Value::Record(record) = value else {
                 return Err(Flow::Guard("missing owned record"));
             };
-            let mut copied = BTreeMap::new();
+            let mut copied = crate::interpreter::FieldMap::with_capacity(fields.len());
             // Declaration order is evaluation order. On a later failure the local
             // map drops every completed clone, leaving the borrowed vector intact.
             for field in fields {

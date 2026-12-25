@@ -390,7 +390,7 @@ impl Evaluator<'_> {
                 _ => Err(Flow::Guard("unknown host operation")),
             },
             ResolvedExprKind::ConstructRecord { record, fields } => {
-                let mut values = BTreeMap::new();
+                let mut values = FieldMap::with_capacity(fields.len());
                 for field in fields {
                     let value = self.evaluate(&field.value, environment, depth)?;
                     if values.insert(field.field.clone(), value).is_some() {
@@ -435,7 +435,7 @@ impl Evaluator<'_> {
                         "variant constructor field inventory is incomplete",
                     ));
                 }
-                let mut values = BTreeMap::new();
+                let mut values = FieldMap::with_capacity(fields.len());
                 for field in fields {
                     let declared_ty = declared_fields.type_of(&field.field).ok_or(Flow::Guard(
                         "variant constructor references an unauthenticated field",

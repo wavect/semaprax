@@ -81,11 +81,7 @@ pub(super) fn is_admitted(expression: &ResolvedExpr) -> bool {
 }
 
 /// One staged early return, retyped to the enclosing function's carrier.
-fn copy_residual(
-    ty: &ResolvedType,
-    case: &hir::DeclarationId,
-    fields: BTreeMap<hir::DeclarationId, Value>,
-) -> Flow {
+fn copy_residual(ty: &ResolvedType, case: &hir::DeclarationId, fields: FieldMap) -> Flow {
     let ResolvedType::Nominal { declaration, .. } = ty else {
         return Flow::Guard("Copy postfix `?` residual is not nominal");
     };

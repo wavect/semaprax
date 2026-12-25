@@ -153,7 +153,7 @@ fn site(function: &Function, name: &str) -> Option<&'static str> {
 pub(crate) fn identify(program: &mut Program) {
     let mut identities: Vec<(usize, String)> = Vec::new();
     for (index, function) in program.functions.iter().enumerate() {
-        let Some((_, number)) = named(&function.name) else {
+        let Some(_) = named(&function.name) else {
             continue;
         };
         // The function with the loop is called where the quantifier stands,
@@ -165,7 +165,7 @@ pub(crate) fn identify(program: &mut Program) {
             .to_owned();
         let mut owner = None;
         // A quantifier inside another: at most as deep as the file has them.
-        for _ in 0..=number.max(DEPTH) {
+        for _ in 0..program.functions.len() {
             let caller = (program.functions.iter())
                 .filter(|caller| caller.name != name && caller.name != format!("{name}{AT}"))
                 .find_map(|caller| Some((caller, site(caller, &name)?)));
@@ -194,6 +194,32 @@ pub(crate) fn identify(program: &mut Program) {
     }
 }
 
+/// The condition of the function for one index.
+fn condition(each: &Function) -> &Expr {
+    let clause = each.requires.first().or(each.ensures.first());
+    clause.unwrap_or(match &each.body.kind {
+        ExprKind::Block { statements, tail } if statements.is_empty() => tail,
+        _ => &each.body,
+    })
+}
+
+/// The quantifiers of `program`, as `text` prints their conditions.
+pub fn written(program: &Program, text: &impl Fn(&Expr) -> String) -> Vec<Written> {
+    let each = |function: &Function| {
+        Some(Written {
+            name: function.name.strip_suffix(AT)?.to_owned(),
+            variable: function.params.first()?.name.clone(),
+            ty: String::new(),
+            hard: !function.requires.is_empty() || !function.ensures.is_empty(),
+            condition: text(condition(function)),
+        })
+    };
+    let made = |function: &&Function| named(&function.name).is_some();
+    (program.functions.iter().filter(made))
+        .filter_map(each)
+        .collect()
+}
+
 /// The quantifier as its author wrote it, for the function for one index:
 /// `forall i in 0..n: i * k < 10`. `text` prints an expression.
 pub fn clause(
@@ -201,7 +227,7 @@ pub fn clause(
     each: &Function,
     text: impl Fn(&Expr) -> String,
 ) -> Option<String> {
-    let check = check(&each.stable_id).filter(|check| check.each)?;
+    check(&each.stable_id).filter(|check| check.each)?;
     let name = each.name.strip_suffix(AT)?;
     let (low, high) = (program.functions.iter())
         .filter(|caller| caller.name != name && caller.name != each.name)
@@ -210,13 +236,295 @@ pub fn clause(
             let mut within = clauses.chain(std::iter::once(&caller.body));
             within.find_map(|within| bounds(within, name, &text))
         })?;
-    let condition = each.requires.first().unwrap_or(&each.body);
-    let condition = text(condition).replace(RESULT, "result");
-    let variable = &each.params.first()?.name;
-    Some(format!(
-        "{} {variable} in {low}..{high}: {condition}",
-        check.word
-    ))
+    let call = format!("{name}({low}, {high})");
+    respelled(&call, &written(program, &text), Spelling::default(), 0).map(|clause| plain(&clause))
+}
+
+/// `label`, the text of a clause, with each call of a quantifier of
+/// `program` as the quantifier: `!(exists d in 2..n: n % d == 0)`.
+pub fn expanded(program: &Program, label: String, text: impl Fn(&Expr) -> String) -> String {
+    if !label.contains("forall_") && !label.contains("exists_") {
+        return label;
+    }
+    match respelled(&label, &written(program, &text), Spelling::default(), 0) {
+        Some(clause) if clause != label => plain(&clause),
+        _ => label,
+    }
+}
+
+/// `text`, which a report quotes, with the reads of a list as an author
+/// writes them: `v[i]` for `vec_get<i64>(v, i)`, `v.len()` for
+/// `vec_len<i64>(v)` and `1` for `1usize`.
+fn plain(text: &str) -> String {
+    let mut output = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(c) = rest.chars().next() {
+        let boundary = !output.ends_with(is_word);
+        let read = ["vec_get<", "vec_len<"].into_iter().find_map(|call| {
+            let typed = rest.strip_prefix(call).filter(|_| boundary)?;
+            let open = rest.len() - typed.len() + typed.find(">(")? + 1;
+            let (given, length) = arguments(&rest[open..])?;
+            let written = match (call, given.as_slice()) {
+                ("vec_get<", [list, index]) if list.chars().all(is_word) => {
+                    format!("{list}[{}]", plain(index))
+                }
+                ("vec_len<", [list]) if list.chars().all(is_word) => format!("{list}.len()"),
+                _ => return None,
+            };
+            Some((written, open + length))
+        });
+        if let Some((written, length)) = read {
+            output.push_str(&written);
+            rest = &rest[length..];
+            continue;
+        }
+        // The type of a number that its place says.
+        let digits = rest.len() - rest.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+        let typed = rest[digits..].strip_prefix("usize");
+        match typed.filter(|after| boundary && digits > 0 && !after.starts_with(is_word)) {
+            Some(after) => {
+                output.push_str(&rest[..digits]);
+                rest = after;
+            }
+            None => {
+                output.push(c);
+                rest = &rest[c.len_utf8()..];
+            }
+        }
+    }
+    output
+}
+
+/// One quantifier, by the texts of its function for one index.
+#[derive(Clone, Debug)]
+pub struct Written {
+    /// `forall_1`.
+    pub name: String,
+    /// The index.
+    pub variable: String,
+    /// The type of the index, where a text says it.
+    pub ty: String,
+    /// Whether a false one fails at the index: the condition is a clause of
+    /// the function for one index.
+    pub hard: bool,
+    pub condition: String,
+}
+
+/// How a quantifier is written back.
+#[derive(Clone, Copy, Debug)]
+pub struct Spelling {
+    /// `forall x in items: p` where the functions are those of a list.
+    pub lists: bool,
+    /// `forall i: usize in a..b: p`, with the type of the index.
+    pub typed: bool,
+}
+
+impl Default for Spelling {
+    fn default() -> Self {
+        Self {
+            lists: true,
+            typed: false,
+        }
+    }
+}
+
+fn is_word(c: char) -> bool {
+    c.is_ascii_alphanumeric() || c == '_'
+}
+
+/// The name that `text` begins with, when a quantifier has it.
+fn name_at(text: &str) -> Option<&str> {
+    let end = text.find(|c: char| !is_word(c)).unwrap_or(text.len());
+    named(&text[..end]).map(|_| &text[..end])
+}
+
+/// The arguments of the call whose `(` is the first byte of `text`, and the
+/// length of the call's brackets.
+fn arguments(text: &str) -> Option<(Vec<&str>, usize)> {
+    let mut found = Vec::new();
+    let (mut depth, mut start, mut quoted, mut escaped) = (0usize, 1usize, false, false);
+    for (at, c) in text.char_indices() {
+        if quoted {
+            match c {
+                _ if escaped => escaped = false,
+                '\\' => escaped = true,
+                '"' => quoted = false,
+                _ => {}
+            }
+            continue;
+        }
+        match c {
+            '"' => quoted = true,
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => {
+                depth = depth.checked_sub(1)?;
+                if depth == 0 {
+                    found.push(text[start..at].trim());
+                    return Some((found, at + 1));
+                }
+            }
+            ',' if depth == 1 => {
+                found.push(text[start..at].trim());
+                start = at + 1;
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// Whether `text` has `word` as a whole word.
+fn has_word(text: &str, word: &str) -> bool {
+    text.match_indices(word).any(|(at, _)| {
+        !text[..at].ends_with(is_word) && !text[at + word.len()..].starts_with(is_word)
+    })
+}
+
+/// The list that the bounds `low` and `high` are those of: `0` and
+/// `items.len()`.
+fn list_of<'a>(low: &str, high: &'a str) -> Option<&'a str> {
+    if low != "0" && low != "0usize" {
+        return None;
+    }
+    let method = high.strip_suffix(".len()");
+    let call =
+        (high.strip_prefix("vec_len<")).and_then(|rest| rest.split_once(">(")?.1.strip_suffix(')'));
+    let list = method.or(call)?;
+    (!list.is_empty() && list.chars().all(is_word)).then_some(list)
+}
+
+/// `condition` with each read of the element `index` of `list` as `element`,
+/// where it reads the index in no other way.
+fn of_elements(condition: &str, list: &str, index: &str, element: &str) -> Option<String> {
+    if has_word(condition, element) {
+        return None;
+    }
+    let direct = format!("{list}[{index}]");
+    let tail = format!("{list}, {index})");
+    let mut output = String::with_capacity(condition.len());
+    let mut rest = condition;
+    while !rest.is_empty() {
+        let boundary = !output.ends_with(is_word);
+        if boundary && rest.starts_with(&direct) {
+            output.push_str(element);
+            rest = &rest[direct.len()..];
+            continue;
+        }
+        let call = (rest.strip_prefix("vec_get<").filter(|_| boundary))
+            .and_then(|typed| typed.split_once(">("))
+            .and_then(|(_, read)| read.strip_prefix(&tail));
+        if let Some(after) = call {
+            output.push_str(element);
+            rest = after;
+            continue;
+        }
+        let c = rest.chars().next()?;
+        output.push(c);
+        rest = &rest[c.len_utf8()..];
+    }
+    (!has_word(&output, index)).then_some(output)
+}
+
+/// `text` with each call of a quantifier as its clause.
+pub fn respelled(
+    text: &str,
+    clauses: &[Written],
+    spelling: Spelling,
+    depth: usize,
+) -> Option<String> {
+    spell(text, clauses, spelling, depth, false)
+}
+
+/// [`respelled`]; `inside` says that `text` is the condition of a quantifier
+/// that fails at its index, which is a clause of a function.
+fn spell(
+    text: &str,
+    clauses: &[Written],
+    spelling: Spelling,
+    depth: usize,
+    inside: bool,
+) -> Option<String> {
+    if depth > DEPTH {
+        return None;
+    }
+    let mut output = String::with_capacity(text.len());
+    let mut rest = text;
+    while !rest.is_empty() {
+        let boundary = !output.ends_with(is_word);
+        // Preserve comments and string contents, including text that looks like a call.
+        if rest.starts_with("//") {
+            output.push_str(rest);
+            break;
+        }
+        if let Some(quoted) = rest.strip_prefix('"') {
+            let mut escaped = false;
+            let end = quoted.char_indices().find_map(|(at, c)| {
+                if escaped {
+                    escaped = false;
+                } else if c == '\\' {
+                    escaped = true;
+                } else if c == '"' {
+                    return Some(at + 2);
+                }
+                None
+            })?;
+            output.push_str(&rest[..end]);
+            rest = &rest[end..];
+            continue;
+        }
+        let called = boundary.then(|| name_at(rest)).flatten()
+            .filter(|name| rest[name.len()..].starts_with('('));
+        let clause = called.and_then(|name| clauses.iter().find(|known| known.name == name));
+        let Some(known) = clause else {
+            let c = rest.chars().next()?;
+            output.push(c);
+            rest = &rest[c.len_utf8()..];
+            continue;
+        };
+        let (given, length) = arguments(&rest[known.name.len()..])?;
+        let [low, high, ..] = given.as_slice() else {
+            return None;
+        };
+        let word = named(&known.name)?.0;
+        let low = respelled(low, clauses, spelling, depth + 1)?;
+        let high = respelled(high, clauses, spelling, depth + 1)?;
+        let condition = known.condition.replace(RESULT, "result");
+        let condition = spell(&condition, clauses, spelling, depth + 1, known.hard)?;
+        let variable = &known.variable;
+        let element = (variable.strip_suffix("_index")).filter(|_| spelling.lists);
+        let listed = element.and_then(|element| {
+            let list = list_of(&low, &high)?;
+            let condition = of_elements(&condition, list, variable, element)?;
+            Some(format!("{word} {element} in {list}: {condition}"))
+        });
+        let clause = listed.unwrap_or_else(|| {
+            let ty = match (spelling.typed, known.ty.as_str()) {
+                (false, _) | (true, "") => String::new(),
+                (true, ty) => format!(": {ty}"),
+            };
+            format!("{word} {variable}{ty} in {low}..{high}: {condition}")
+        });
+        rest = &rest[known.name.len() + length..];
+        // The condition runs to the end of its clause, which these end.
+        let after = rest.trim_start();
+        let last = after.is_empty() || after.starts_with(['{', ';', ')', ',']);
+        // A `forall` that only gives its value stands in parentheses where
+        // it would be the clause itself, which fails at the index.
+        let stated = inside
+            || ["requires", "ensures", "invariant"]
+                .iter()
+                .any(|clause| has_word(&output, clause));
+        let value = word == "forall" && !known.hard && stated;
+        let own = output.ends_with('(') && after.starts_with(')');
+        if own || last && !output.ends_with('!') && !value {
+            output.push_str(&clause);
+        } else {
+            output.push('(');
+            output.push_str(&clause);
+            output.push(')');
+        }
+    }
+    Some(output)
 }
 
 #[cfg(test)]
@@ -237,5 +545,57 @@ mod tests {
             ("forall", "ensures", "auto:main.f", true)
         );
         assert_eq!(super::check("auto:main.forall_2_at"), None);
+    }
+
+    #[test]
+    fn a_call_is_written_as_its_quantifier() {
+        use super::{respelled, Spelling, Written};
+        let one = |name: &str, variable: &str, condition: &str| Written {
+            name: name.to_owned(),
+            variable: variable.to_owned(),
+            ty: "usize".to_owned(),
+            hard: name != "forall_2",
+            condition: condition.to_owned(),
+        };
+        let clauses = [
+            one("forall_1", "i", "forall_2(0, vec_len<i64>(v), i, v)"),
+            one("forall_2", "j", "i == j || v[i] != v[j]"),
+            one("exists_3", "x_index", "vec_get<i64>(v, x_index) == 0"),
+        ];
+        let lists = Spelling::default();
+        for (lowered, clause) in [
+            (r#"println("forall_1(0, 3)"); // exists_3(0, 3)"#, r#"println("forall_1(0, 3)"); // exists_3(0, 3)"#),
+            (
+                "requires forall_1(0, v.len(), v)",
+                "requires forall i in 0..v.len(): (forall j in 0..vec_len<i64>(v): i == j || v[i] != v[j])",
+            ),
+            (
+                "requires !exists_3(0, v.len(), v) && n > 0",
+                "requires !(exists x in v: x == 0) && n > 0",
+            ),
+            ("requires (exists_3(0, v.len(), v))", "requires (exists x in v: x == 0)"),
+            (
+                "requires n > 0 && forall_2(0, n, i, v)",
+                "requires n > 0 && (forall j in 0..n: i == j || v[i] != v[j])",
+            ),
+            (
+                "let all = forall_2(0, n, i, v);",
+                "let all = forall j in 0..n: i == j || v[i] != v[j];",
+            ),
+        ] {
+            assert_eq!(respelled(lowered, &clauses, lists, 0).as_deref(), Some(clause));
+        }
+        assert_eq!(
+            super::plain("forall i in 1usize..vec_len<i64>(result): vec_get<i64>(result, i - 1usize) <= vec_get<i64>(result, i)"),
+            "forall i in 1..result.len(): result[i - 1] <= result[i]"
+        );
+        let typed = Spelling {
+            lists: false,
+            typed: true,
+        };
+        assert_eq!(
+            respelled("requires exists_3(0, n, v)", &clauses, typed, 0).as_deref(),
+            Some("requires exists x_index: usize in 0..n: vec_get<i64>(v, x_index) == 0")
+        );
     }
 }

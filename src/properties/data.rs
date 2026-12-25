@@ -282,6 +282,9 @@ pub(super) fn refused_by(callee: &str) -> RuntimeReason {
         (None, Some(stated)) if stated.phase == "ensures" => {
             RuntimeReason::Status(QUANTIFIER_VIOLATED.into())
         }
+        (None, Some(stated)) if stated.phase == "requires" => {
+            RuntimeReason::QuantifiedRequires(stated.function.to_owned())
+        }
         _ => RuntimeReason::CalleeRequiresViolated,
     }
 }
@@ -421,6 +424,13 @@ impl<'a> Analyzer<'a> {
                 Case::Filtered
             }
             CaseOutcome::CalleeRequires(callee) => Case::Runtime(refused_by(&callee)),
+            // A false `forall` in an `ensures` is a false `ensures` of its
+            // function for one index.
+            CaseOutcome::CalleeEnsures {
+                function: callee, ..
+            } if crate::ast::quantifiers::check(&callee).is_some() => {
+                Case::Runtime(refused_by(&callee))
+            }
             // The generated function calls only the selected one.
             CaseOutcome::CalleeEnsures {
                 function: callee,

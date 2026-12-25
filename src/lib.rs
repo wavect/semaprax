@@ -748,7 +748,34 @@ fn written(
     let (mut program, comments) = parser::Parser::parse_among(source, path, records)?;
     write_main_identity(&mut program);
     records.share_tuples(&mut program);
-    let full = format::comments::canonical_with_comments(&program, &comments);
+    let lowered = format::comments::canonical_with_comments(&program, &comments);
+    // A quantifier is its clause in every text, never the functions that
+    // check it (#3076): the text with the clause is read back as `lowered`.
+    let again = |text: &str| {
+        let (mut program, comments) = parser::Parser::parse_among(text, path, records).ok()?;
+        write_main_identity(&mut program);
+        records.share_tuples(&mut program);
+        Some(format::comments::canonical_with_comments(
+            &program, &comments,
+        ))
+    };
+    let full = parser::file_defaults::clauses_written(lowered, again).map_err(|()| {
+        let start = ast::Span {
+            start: 0,
+            end: 0,
+            line: 1,
+            column: 1,
+        };
+        let message = "`fmt` has no text for a `forall` or `exists` of this file that is read \
+                       back as it";
+        Diagnostic::error("SPX-P106", message, start)
+            .at_path(path.display().to_string())
+            .with_help(
+                "the file is unchanged. Write the quantifier over a range with the type of its \
+                 index, `forall i: usize in 0..n: …`, and in parentheses where it is one side \
+                 of `||`",
+            )
+    })?;
     Ok((program, comments, full))
 }
 

@@ -46,9 +46,7 @@ pub(crate) fn left_out(
 ) -> String {
     let (short, explicit) = without_provided(program, comments, full, &written);
     let fits = |candidate: &str| written(candidate).as_deref() == Some(explicit.as_str());
-    // A quantifier first: its two functions are no text of the file.
-    let clauses = super::quantified::spelled(&short).filter(|text| fits(text));
-    let short = shortest(clauses.unwrap_or(short), &fits);
+    let short = shortest(short, &fits);
     // Then the small forms, and last the lines of the blocks, with the `0`
     // that a loop body on lines of its own may leave out (`grown`).
     let lines = |short: &str| {

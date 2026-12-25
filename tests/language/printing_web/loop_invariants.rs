@@ -275,8 +275,8 @@ fn a_false_forall_names_the_index() {
 fn canonical_text_keeps_a_quantifier() {
     let printed = semaprax::formatted(QUANTIFIED, "main.spx").unwrap();
     for clause in [
-        "(exists x_index in 0..items.len(): items[x_index] == k)",
-        "forall x_index in 0..items.len(): items[x_index] >= 0",
+        "(exists x in items: x == k)",
+        "forall x in items: x >= 0",
         "invariant forall j in 0..i: j <= total + 1",
         "let all = forall i in 0..n: i > 5;",
     ] {
@@ -339,7 +339,7 @@ fn a_quantifier_reads_a_list_that_is_the_result() {
     let printed = semaprax::formatted(&program("b"), "main.spx").unwrap();
     for clause in [
         "ensures forall i in 1..result.len(): result[i - 1] <= result[i]",
-        "ensures forall x_index in 0..result.len(): result[x_index] >= 0",
+        "ensures forall x in result: x >= 0",
     ] {
         assert!(printed.contains(clause), "{clause}\n{printed}");
     }
@@ -348,7 +348,7 @@ fn a_quantifier_reads_a_list_that_is_the_result() {
                     in auto:main.two\n  arguments: i = 1, ";
     // The native text has the calls that `len` and an index are.
     let native = " in auto:main.two\n  arguments: i = 1, ";
-    default_fails(&program("5"), [unsorted, native], "semaprax.contract.v1 1");
+    default_fails(&program("5"), [unsorted, native], "semaprax.contract.v1 2");
 }
 
 /// #3076: the functions of a quantifier are no functions of the author: they
@@ -366,6 +366,12 @@ fn the_functions_of_a_quantifier_are_not_reported() {
     let path = directory.join("small.spx");
     std::fs::write(&path, source).unwrap();
     let report = properties::generate(&path, &properties::PropertyTestOptions::default());
+    let broken = source.replace("ensures result == n", "ensures forall j in 0..2: j == 0");
+    std::fs::write(&path, broken).unwrap();
+    let failed = properties::generate(&path, &properties::PropertyTestOptions::default()).unwrap();
+    assert!(failed.contains("quantified_ensures_violated"), "{failed}");
+    assert!(failed.contains("forall j in 0..2: j == 0"), "{failed}");
+    assert!(!failed.contains("forall_"), "{failed}");
     std::fs::remove_dir_all(&directory).unwrap();
     let report = report.unwrap();
     assert!(!report.contains("forall_1"), "{report}");
@@ -390,4 +396,112 @@ fn the_functions_of_a_quantifier_are_not_reported() {
     assert!(entries
         .iter()
         .all(|entry| !entry.id.starts_with("quantifier:")));
+}
+
+/// `fmt` keeps the quantifiers of `source` as its author wrote them, has none
+/// of the functions that check them, and is done in one pass.
+fn formats(source: &str, clauses: &[&str]) {
+    let printed = semaprax::formatted(source, "main.spx").unwrap();
+    for clause in clauses {
+        assert!(printed.contains(clause), "{clause}\n{printed}");
+    }
+    assert!(!printed.contains("quantifi"), "{printed}");
+    assert!(!printed.contains("forall_"), "{printed}");
+    assert!(!printed.contains("exists_"), "{printed}");
+    assert_eq!(semaprax::formatted(&printed, "main.spx").unwrap(), printed);
+    // The text of a Project has the clause as well.
+    let project = semaprax::formatted_in_project(source, "main.spx").unwrap();
+    assert!(!project.contains("quantifi"), "{project}");
+}
+
+/// #3076: a sorted result, with an empty list, whose range is empty.
+#[test]
+fn a_sorted_result_is_stated_and_kept_by_fmt() {
+    let sorted = |body: &str, lists: &str| {
+        format!(
+            "fn sorted(v: Vec<i64>) -> Vec<i64>\n    \
+             ensures forall i in 1..result.len(): result[i - 1] <= result[i]\n\
+             {{ {body} }}\n\
+             fn main() {{ {lists} }}\n"
+        )
+    };
+    let clause = "ensures forall i in 1..result.len(): result[i - 1] <= result[i]";
+    let holds = sorted(
+        "let mut w = v.clone(); w.sort(); w",
+        "println(sorted([3, 1, 2])); println(sorted([]));",
+    );
+    default_prints(&holds, 0, "[1, 2, 3]\n[]\n");
+    formats(&holds, &[clause]);
+    let fails = sorted(
+        "v.clone()",
+        "println(sorted([1, 2])); println(sorted([3, 5, 2]));",
+    );
+    let named = "  contract: ensures forall i in 1..result.len(): result[i - 1] <= result[i] \
+                 in auto:main.sorted\n  arguments: i = 2";
+    default_fails(&fails, [named; 2], "semaprax.contract.v1 2");
+    formats(&fails, &[clause]);
+}
+
+/// #3076: a list by its elements in `requires`, one clause for each
+/// quantifier, and `exists` under `!`.
+#[test]
+fn a_list_and_a_negated_exists_are_kept_by_fmt() {
+    let listed = "fn f(v: Vec<i64>, k: i64) -> i64\n    \
+                  requires forall x in v: x < k\n    \
+                  requires exists x in v: x == 0\n\
+                  { v.len() as i64 }\n\
+                  fn main() { println(f([0, 2], 3)); println(f([0, 7], 3)); }\n";
+    let interpreted = "  contract: requires forall x in v: x < k in auto:main.f\n  \
+                       arguments: x_index = 1";
+    let native = " in auto:main.f\n  arguments: x_index = 1";
+    default_fails(listed, [interpreted, native], "semaprax.contract.v1 1");
+    formats(
+        listed,
+        &[
+            "    requires forall x in v: x < k\n",
+            "    requires exists x in v: x == 0\n",
+        ],
+    );
+
+    let prime = "fn f(n: i64) -> i64\n    \
+                 requires !(exists d in 2..n: n % d == 0)\n\
+                 { n }\n\
+                 fn main() { println(f(7)); println(f(2)); println(f(9)); }\n";
+    let named = "  contract: requires !(exists d in 2..n: n % d == 0) in auto:main.f\n  \
+                 arguments: n = 9\n";
+    default_fails(prime, [named; 2], "semaprax.contract.v1 1");
+    formats(prime, &["    requires !(exists d in 2..n: n % d == 0)\n"]);
+    // The words are ordinary names elsewhere.
+    let names =
+        "fn main() { let forall = 3; let exists = forall + 1; println(\"{forall} {exists}\"); }\n";
+    default_prints(names, 0, "3 4\n");
+}
+
+/// #3076: a quantifier in a quantifier reads the index of the outer one, and
+/// the bounds decide the type of an index: an `i64` reads a list as well.
+#[test]
+fn a_nested_quantifier_and_an_index_of_the_type_of_its_bounds() {
+    let nested = "fn f(v: Vec<i64>) -> i64\n    \
+                  requires forall i in 0..v.len(): forall j in 0..v.len(): i == j || v[i] != v[j]\n\
+                  { v.len() as i64 }\n\
+                  fn main() { println(f([1, 2, 3])); println(f([4, 5, 4])); }\n";
+    let named = " in auto:main.f\n  arguments: j = 2";
+    default_fails(nested, [named; 2], "semaprax.contract.v1 1");
+    formats(
+        nested,
+        &["requires forall i in 0..v.len(): forall j in 0..v.len(): i == j || v[i] != v[j]\n"],
+    );
+
+    let counted = "fn f(v: Vec<i64>, n: i64) -> i64\n    \
+                   requires n > 0 && n <= v.len() as i64 && forall i in 0..n: v[i] > 0\n\
+                   { n }\n\
+                   fn main() { println(f([1, 2], 2)); println(f([1], 5)); }\n";
+    let named = " in auto:main.f\n  arguments: ";
+    default_fails(counted, [named; 2], "semaprax.contract.v1 1");
+    formats(counted, &["&& forall i in 0..n: v[i] > 0\n"]);
+    let program = parse(counted, Path::new("main.spx")).unwrap();
+    let each = (program.functions.iter())
+        .find(|function| function.name == "forall_1_at")
+        .unwrap();
+    assert_eq!(each.params[0].ty, semaprax::ast::Type::I64);
 }

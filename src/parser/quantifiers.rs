@@ -9,7 +9,8 @@
 //! since nothing here infers a type.
 //!
 //! A `forall` that is a whole clause, or one side of its `&&`, fails at the
-//! index: the function for one index has `p` as its `requires`. Behind `||`
+//! index: the function for one index has `p` as its `requires`, in an
+//! `ensures` as its `ensures`. Behind `||`
 //! or `!`, in parentheses and for `exists` the functions only give the value.
 //! `&&` and `||` are untouched, so a quantifier behind a false `n > 0 &&` does
 //! not run.
@@ -205,10 +206,11 @@ fn refusal(message: String, help: &str, span: Span, path: &str) -> Diagnostic {
         .with_help(help)
 }
 
-/// Whether the quantifier at `at` is a whole clause or one side of its `&&`.
-fn conjunct(tokens: &[Token], at: usize) -> bool {
+/// The word of the clause that the quantifier at `at` is, or is one side of
+/// the `&&` of; nothing for a quantifier anywhere else.
+fn conjunct(tokens: &[Token], at: usize) -> Option<&'static str> {
     if at == 0 || tokens[at - 1].kind == K::Bang {
-        return false;
+        return None;
     }
     let mut depth = 0usize;
     for index in (0..at).rev() {
@@ -217,18 +219,24 @@ fn conjunct(tokens: &[Token], at: usize) -> bool {
             depth += 1;
         } else if opens(kind) {
             if depth == 0 {
-                return false;
+                return None;
             }
             depth -= 1;
         } else if depth == 0 {
             match kind {
-                K::OrOr | K::FatArrow | K::Eq | K::Semicolon => return false,
-                K::Ident(word) if CLAUSES.contains(&word.as_str()) => return true,
+                K::OrOr | K::FatArrow | K::Eq | K::Semicolon => return None,
+                K::Ident(word) => {
+                    if let Some(clause) =
+                        CLAUSES.into_iter().find(|clause| *clause == word.as_str())
+                    {
+                        return Some(clause);
+                    }
+                }
                 _ => {}
             }
         }
     }
-    false
+    None
 }
 
 /// Whether the tokens at `at` begin a quantifier: the word, a name, and `in`
@@ -241,24 +249,21 @@ fn begins(tokens: &[Token], at: usize) -> bool {
 }
 
 pub(super) fn normalize(mut tokens: Vec<Token>, path: &str) -> Result<Vec<Token>, Diagnostic> {
-    let mut added: Vec<Token> = Vec::new();
     for number in 1..=MOST {
-        // The last one first: a quantifier inside another is a call by then.
-        let Some(at) = (0..tokens.len()).rev().find(|at| begins(&tokens, *at)) else {
+        // The first one first: one inside it is then a quantifier in the
+        // function of the outer one, whose index is a parameter there.
+        let Some(at) = (0..tokens.len()).find(|at| begins(&tokens, *at)) else {
             break;
         };
         let (call, end, functions) = one(&tokens, at, number, path)?;
         tokens.splice(at..end, call);
-        added.extend(functions);
-    }
-    if !added.is_empty() {
         let end = tokens.len().saturating_sub(1);
-        let at = if is(&tokens, end, &K::Eof) {
+        let last = if is(&tokens, end, &K::Eof) {
             end
         } else {
             tokens.len()
         };
-        tokens.splice(at..at, added);
+        tokens.splice(last..last, functions);
     }
     Ok(tokens)
 }
@@ -380,13 +385,23 @@ fn one(
     let signature = at < function.body;
     // Every name that is read, in the order of the text.
     let mut captured: Vec<(String, Vec<Token>)> = Vec::new();
-    let read: Vec<&[Token]> = vec![&low, &high, &condition];
+    // The bounds are read where the quantifier stands, the condition in its
+    // function. A quantifier in the condition has a name of its own.
+    let read: Vec<&[Token]> = vec![&condition];
+    let nested = |place: &usize| begins(&condition, *place);
+    let inner: Vec<&str> = (0..condition.len())
+        .filter(nested)
+        .filter_map(|place| word(&condition, place + 1))
+        .collect();
     let mut renamed = false;
     for part in &read {
         for (place, token) in part.iter().enumerate() {
             let K::Ident(name) = &token.kind else {
                 continue;
             };
+            if nested(&place) || inner.contains(&name.as_str()) {
+                continue;
+            }
             let before = place.checked_sub(1).map(|before| &part[before].kind);
             let after = part.get(place + 1).map(|after| &after.kind);
             let no_value = matches!(before, Some(K::Dot | K::ColonColon))
@@ -453,32 +468,40 @@ fn one(
             captured.push((name.clone(), ty));
         }
     }
-    // The index is a `usize` where it reads a list.
-    let mut brackets = 0usize;
-    let indexes = condition.iter().any(|token| {
-        match &token.kind {
-            K::LBracket => brackets += 1,
-            K::RBracket => brackets = brackets.saturating_sub(1),
-            K::Ident(word) => return brackets > 0 && *word == index_name,
-            _ => {}
-        }
-        false
-    });
+    // The bounds decide the type of the index: a `usize` where one of them
+    // is one, as a length is, and an `i64` otherwise.
+    let usize_name = |name: &str| {
+        let param = function.params.iter().find(|(param, _)| *param == name);
+        let ty = match param {
+            Some((_, ty)) => Some(ty.to_vec()),
+            None if signature => None,
+            None => local(tokens, function.body, at, name, span),
+        };
+        ty.is_some_and(|ty| matches!(ty.as_slice(), [one] if one.kind == kind("usize")))
+    };
     let counted = |part: &[Token]| {
-        part.iter().any(|token| match &token.kind {
-            K::Usize(_) => true,
-            K::Ident(word) => {
-                word == "len"
-                    || captured.iter().any(|(name, ty)| {
-                        name == word && matches!(ty.as_slice(), [one] if one.kind == kind("usize"))
-                    })
-            }
-            _ => false,
-        })
+        // `… as i64` says it.
+        if let Some(cast) = part.iter().rposition(|token| token.kind == kind("as")) {
+            return part
+                .get(cast + 1)
+                .is_some_and(|ty| ty.kind == kind("usize"));
+        }
+        part.iter()
+            .enumerate()
+            .any(|(place, token)| match &token.kind {
+                K::Usize(_) => true,
+                K::Ident(word) => {
+                    let field = place
+                        .checked_sub(1)
+                        .is_some_and(|before| part[before].kind == K::Dot);
+                    word == "len" || word == "vec_len" || !field && usize_name(word)
+                }
+                _ => false,
+            })
     };
     let index_type = match stated {
         Some(stated) => stated,
-        None if list || indexes || counted(&low) || counted(&high) => "usize",
+        None if list || counted(&low) || counted(&high) => "usize",
         None => "i64",
     };
     // `result` under the name of its parameter.
@@ -514,13 +537,19 @@ fn one(
     if let Some(close) = condition.last_mut() {
         close.span.end = close.span.end.max(last.end);
     }
-    let hard = quantifier == "forall" && conjunct(tokens, at);
+    // In an `ensures` a false one is a false `ensures`, anywhere else a
+    // false `requires`, as a loop check is.
+    let clause = conjunct(tokens, at).filter(|_| quantifier == "forall");
+    let hard = clause.is_some();
+    let phase = clause
+        .filter(|clause| *clause == "ensures")
+        .unwrap_or("requires");
     let name = format!("{quantifier}_{number}");
     let each = format!("{name}{AT}");
     let head = format!("fn {each} ( {index_name} : {index_type} $0 ) -> bool");
     let mut functions = if hard {
         code(
-            &format!("{head} requires $1 {{ true }}"),
+            &format!("{head} {phase} $1 {{ true }}"),
             &[&declared, &condition],
             span,
         )

@@ -347,11 +347,12 @@ while i < n invariant forall j in 0..i: j <= total + 1 { … }
 ```
 
 - The range is `a..b` or `a..=b`. `forall x in items: p` runs over a list by
-  its name; `fmt` writes it by its indexes, `forall x_index in
-  0..items.len(): items[x_index] >= 0`, which is how it is checked. `=>` may
+  its name. `fmt` keeps the element spelling when it reproduces the same
+  checks. The index of `x` in a diagnostic is `x_index`. `=>` may
   stand for the `:`, and `forall i: usize in …` says the type of the index.
-  Without it the index is a `usize` where a bound is one, where a bound reads
-  `.len()` or where the condition indexes with it, and an `i64` otherwise.
+  Without it the bounds determine the index type. A length or a `usize`
+  bound selects `usize`, otherwise the index is `i64` even when used to read
+  a list. A nested quantifier may read an outer index.
 - The condition runs to the end of its clause. In front of `&&`, `||` or
   another operator the quantifier stands in parentheses.
 - An empty range is true for `forall` and false for `exists`. `&&` and `||`
@@ -364,7 +365,7 @@ while i < n invariant forall j in 0..i: j <= total + 1 { … }
   the function and the index where it is false: `contract: requires forall i
   in 0..n: i * k < 10 in app.small`, `arguments: i = 5, k = 2`. The first
   argument is the index, the others are what the condition reads. The status
-  is that of a false `requires` in an `ensures` and an `invariant` too. Behind
+  is that of an `ensures` in a postcondition and a `requires` elsewhere. Behind
   `||` or `!`, in parentheses, and for `exists`, the clause that holds it is
   false and no index is named.
 - The condition reads parameters, `result`, and locals whose `let` says the

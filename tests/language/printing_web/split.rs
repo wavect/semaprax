@@ -62,8 +62,14 @@ fn fmt_leaves_out_what_the_parser_provides_again() {
         "{short}"
     );
     // The file's own lines keep their small forms (`small_forms`).
-    assert!(short.contains("    let line = \"a,bb,,c\" + \"\";\n"), "{short}");
-    assert!(full.contains("let line = string_concat(\"a,bb,,c\", \"\");"), "{full}");
+    assert!(
+        short.contains("    let line = \"a,bb,,c\" + \"\";\n"),
+        "{short}"
+    );
+    assert!(
+        full.contains("let line = string_concat(\"a,bb,,c\", \"\");"),
+        "{full}"
+    );
     // File formatting also recovers println; expand it before comparing
     // the authored prefix with the full project representation.
     assert!(short.contains("println(out);"), "{short}");

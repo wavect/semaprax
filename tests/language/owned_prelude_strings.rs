@@ -662,23 +662,13 @@ fn shapes_outside_the_profile_stay_refused() {
     }
 }
 
-/// Issues #3003 and #3018: an arm that ends in anything but a constructor of
-/// the declared type keeps `SPX-T258`, and its help names the plain `if`.
+/// Issues #3003 and #3018: an arm may end in a plain `if` whose branches make
+/// the declared type. A by-value match without a `string` is left as written.
 #[test]
 fn an_owned_value_from_another_arm_shape_names_the_plain_if() {
-    let refused = "module t; @id(\"t.parse\") fn parse(text: string) -> Result<i64, string> { if let Some(n) = string_to_i64(text) { if n > 0 { Ok(n) } else { Err(\"low\") } } else { Err(\"bad\") } } @id(\"app.main\") fn main() -> i64 { 0 }";
-    let errors = verify::verify(&program(refused));
-    let refusal = errors
-        .iter()
-        .find(|error| error.code == "SPX-T258")
-        .unwrap_or_else(|| panic!("{errors:?}"));
-    let help = refusal.help.as_deref().unwrap();
-    assert!(help.contains("`match` or `if let`"), "{help}");
-    assert!(
-        help.contains("plain `if ok { Ok(n) } else { Err(\"bad\") }`"),
-        "{help}"
-    );
-    // A by-value match whose type carries no `string` is left as written.
+    let nested = "module t; @id(\"t.parse\") fn parse(text: string) -> Result<i64, string> { if let Some(n) = string_to_i64(text) { if n > 0 { Ok(n) } else { Err(\"low\") } } else { Err(\"bad\") } } @id(\"app.main\") fn main() -> i64 { 0 }";
+    let errors = verify::verify(&program(nested));
+    assert!(errors.is_empty(), "{errors:?}");
     let copy = program("module t; @id(\"t.half\") fn half(n: i64) -> Result<i64, i64> { match n % 2 { 0 => Ok(n / 2), _ => Err(n), } } @id(\"app.main\") fn main() -> i64 { 0 }");
     assert!(verify::verify(&copy).is_empty());
     let canonical = format::canonical(&copy);

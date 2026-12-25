@@ -213,7 +213,7 @@ fn other_whole_vector_assignments_stay_refused() {
             "SPX-U105",
         ),
         ("let v = [1]; v = [2]; 0", "SPX-U101"),
-        ("let mut v = [1]; v = [true]; 0", "SPX-U102"),
+        ("let mut v = [1]; v = [true]; 0", "SPX-T205"),
         ("let mut v = [1]; let w = v; v = [2]; shown(w)", "SPX-O101"),
         ("let mut v = [1]; let w = [2]; v = w; shown(w)", "SPX-O101"),
     ] {

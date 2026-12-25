@@ -268,7 +268,7 @@ fn fmt_keeps_the_small_forms() {
          m[\"a\"] = m[\"a\"] - 3;\n    m[\"a\"]",
     );
     let written = semaprax::formatted(&map, path).unwrap();
-    assert!(round_trips(&map).contains("let _if1 = m[\"a\"] - 3;"));
+    assert!(round_trips(&map).contains(" - 3;\n    m = map_set<string, i64>(m, \"a\", _if1);\n"));
     assert!(
         written.contains("    m.insert(\"a\", 5);\n    m[\"a\"] = m[\"a\"] - 3;\n"),
         "{written}"
@@ -321,11 +321,12 @@ fn fmt_keeps_methods_ranges_and_returns() {
     }
     let short = semaprax::formatted(&source, path).unwrap();
     // A method stands behind a name alone, and `0..3` has no other spelling.
-    let body = "{\n    let text = \"a,b,c\";\n    let parts: Vec<string> = text.split(\",\");\n    \
+    let body =
+        "{\n    let text = \"a,b,c\";\n    let parts: Vec<string> = text.split(\",\");\n    \
         let root = f64_sqrt(16.0);\n    let wide = 2.0;\n    let mut total = 0;\n    \
-        let last = i64_from_usize(parts.len());\n    for n in 1..=last {\n        total += n;\n    }\n    \
+        let last = parts.len() as i64;\n    for n in 1..=last {\n        total += n;\n    }\n    \
         for n in 0..3 {\n        total += n;\n    }\n    let found: Option<i64> = Some(4);\n    \
-        match found { Some(n) => { total += n; }, None => { total -= 1; }, };\n    \
+        match found { Some(n) => total += n, None => total -= 1, }\n    \
         if text.starts_with(\"a\") && wide.sqrt() < root { println(parts.join(\"-\")); }\n    \
         total\n}\n";
     assert!(short.ends_with(body), "{short}");

@@ -586,11 +586,7 @@ fn every_text_size_ends_with_a_status_on_every_engine() {
     }
     // Reading a long text as bytes is not a write.
     let read = "    let view = string_as_str(text);\n    let bytes = str_as_bytes(view);\n    println(\"ok\");\n    if byte_len(bytes) == 2097152usize { 0 } else { 1 }";
-    prints(
-        &printing(&format!("{}{read}", sized(1 << 21))),
-        0,
-        "ok\n",
-    );
+    prints(&printing(&format!("{}{read}", sized(1 << 21))), 0, "ok\n");
     if !command_available("node") {
         return;
     }

@@ -426,7 +426,7 @@ fn fmt_keeps_loop_headers_and_map_reads() {
         "for s in names.rev() {",
         "for i in (0..n).rev() {",
         "for i in (0..n).step_by(2) {",
-        "for i in (0usize..vec_len<i64>(v)).step_by(2) {",
+        "for i in (0..v.len()).step_by(2) {",
         "for i in range(n, 0, -2) {",
         "for (k, x) in m {",
         "for k in m {",

@@ -177,19 +177,9 @@ fn main_of(body: &str) -> String {
 /// write, and is not repeated for a value that was itself refused.
 #[test]
 fn a_for_over_a_value_without_a_name_names_the_form() {
-    let call = only(
-        &main_of("    let mut t = 0;\n    for x in { mk() } { t += x; }\n    t"),
-        "SPX-T284",
-    );
-    assert_eq!(
-        call.message,
-        "`for` runs over a vector, a text or a map that a name holds, or over a range `a..b`"
-    );
-    assert!(
-        help(&call).starts_with("bind the value to a name first"),
-        "{call}"
-    );
-    // The forms of the help verify as printed.
+    // A call in braces is a vector like any other; so are these forms.
+    let call = main_of("    let mut t = 0;\n    for x in { mk() } { t += x; }\n    t");
+    assert!(diagnostics(&call).is_empty(), "{:?}", diagnostics(&call));
     let fixed = main_of(
         "    let mut t = 0;\n    let n = 3;\n    for i in 0..n { t += i; }\n    \
          let items: Vec<i64> = mk();\n    for x in items { t += x; }\n    t",
@@ -275,13 +265,11 @@ fn an_i64_against_a_usize_names_the_conversions() {
              @id(\"habit.mk\")",
         )
     };
-    let refusal = only(&program("field"), "SPX-T208");
-    let shown = help(&refusal);
-    assert!(shown.contains("`usize_from_i64(field)`"), "{refusal}");
-    assert!(shown.contains("`i64_from_usize("), "{refusal}");
-    // The form that the help names verifies.
-    let fixed = diagnostics(&program("usize_from_i64(field)"));
-    assert!(fixed.is_empty(), "{fixed:?}");
+    // The count is compared as an `i64`, and the written conversion stays.
+    for test in ["field", "usize_from_i64(field)"] {
+        let found = diagnostics(&program(test));
+        assert!(found.is_empty(), "{test}: {found:?}");
+    }
 }
 
 /// An exit inside an operand names the `let` that admits it, and the form

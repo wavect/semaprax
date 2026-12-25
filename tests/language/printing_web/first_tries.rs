@@ -484,7 +484,7 @@ fn main() {
         "@id(\"m.token.number.value\")",
         "@id(\"m.token.span.second\")",
         "Token::Number { value: 4 }",
-        "(_part1 == '+' || _part1 == '-')",
+        "if _part1 == '+' || _part1 == '-' =>",
     ] {
         assert!(text.contains(part), "{part}\n{text}");
     }

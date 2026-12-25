@@ -1301,7 +1301,7 @@
 "SPX-S111":{"areas":["src/source_verify"],"more_areas":0,"test_only":false,"messages":["duplicate field `{}` in record `{}`","duplicate case `{}` in variant `{}`","duplicate field `{}` in case `{}::{}`"],"more":0},
 "SPX-S112":{"areas":["src/source_verify"],"more_areas":0,"test_only":false,"messages":["field `{}.{}` has an automatic identity that changes when renamed","case `{}::{}` has an automatic identity that changes when renamed","case field `{}::{}.{}` has an automatic identity that changes when renamed"],"more":0},
 "SPX-S113":{"areas":["src/parser","src/source_verify"],"more_areas":0,"test_only":false,"messages":["function name `{name}` is reserved here: the provided `{root}` calls `{name}`","function name `{}` is reserved by the compiler-owned string operations","function name `{}` is reserved by the compiler-owned borrowed string operations"],"more":12},
-"SPX-S114":{"areas":["src/cli_driver"],"more_areas":0,"test_only":false,"messages":["this operation stops the program: {failure}","a run refutes this contract clause: {witness}"],"more":0},
+"SPX-S114":{"areas":["src/cli_driver"],"more_areas":0,"test_only":false,"messages":["a run refutes this contract clause: {witness}","this operation stops the program: {failure}"],"more":0},
 "SPX-S115":{"areas":["src/verify"],"more_areas":0,"test_only":false,"messages":["this text prints `{{{name}}}` as written, not the value of `{name}`"],"more":0},
 "SPX-T001":{"areas":["src/cli","src/diagnostic","src/source_verify"],"more_areas":0,"test_only":false,"messages":[],"more":0},
 "SPX-T002":{"areas":["src/cli"],"more_areas":0,"test_only":false,"messages":[],"more":0},

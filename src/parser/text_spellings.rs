@@ -46,6 +46,7 @@ mod roots;
 mod short_forms;
 mod small_forms;
 pub(super) mod split;
+mod text_forms;
 pub(super) mod statistics;
 mod transcendental;
 mod trigonometric;

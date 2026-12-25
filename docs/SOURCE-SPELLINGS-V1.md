@@ -57,8 +57,20 @@ that the parser reads as another program stay a function call. A `for` over
 is a statement ends without the `0` that the text of the program gives it.
 The `if` that ends a function and holds the rest of it in its `else` is
 printed as the early `return` it was: `if c { …; return 2; }` and then the
-statements, where the `else` holds more than a value. A `return` inside the
-arm of a `match` whose value a `let` binds stays the nested `match`.
+statements, where the `else` holds more than a value. The `match` that ends
+a function and holds the rest of it in the arm that binds a name, while its
+other arm returns, is printed as `let n = match … { Some(n) => n, None => {
+…; return 2; }, };` and then the statements.
+
+A text that is read is printed without `string_from_str(…)`, and
+`parts[1]` stands for `vec_str_at(parts, 1usize)`, `v[1]` for `v[1usize]`,
+`v[n - 1]` for `v[usize_from_i64(n - 1)]`, `string_len(word)` for
+`str_len_bytes(word)`, `line.contains(p)` for `str_contains(line, p)`,
+`n as f64` for `f64_from_i64(n)`, `v.len()` for `i64_from_usize(v.len())`,
+`v.sort();` for `v = vec_sort_owned<T>(v);`, and a literal for the generated
+name that held it. Each is kept only where the parser puts the long spelling
+back, so an owned text, a size that is meant as an `i64` and an index that is
+a `usize` by itself stay as they are written.
 
 In the sources of a Project `fmt <dir>` prints the text of the program, the
 only one a Project admits.

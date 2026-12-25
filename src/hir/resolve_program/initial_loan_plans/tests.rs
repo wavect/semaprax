@@ -195,7 +195,9 @@ fn authored_late_semantic_error_keeps_original_diagnostic_and_group_unpublished(
     hostile_return(program.functions.last_mut().unwrap());
     let before = program.clone();
     let mut old = before.clone();
-    let expected = legacy_attach(&mut old).unwrap_err();
+    let expected = legacy_attach(&mut old)
+        .unwrap_err()
+        .refused_at(program.functions.last().unwrap().body.span);
     assert_eq!(old, before);
     let (actual, refused, _) = with_limit_usage(usize::MAX, || attach(&mut program));
     assert!(!refused);
@@ -207,7 +209,9 @@ fn instance_late_semantic_error_preserves_completed_authored_attachment_only() {
     let mut program = fixture();
     hostile_return(&mut program.function_instances[0].function);
     let mut old = program.clone();
-    let expected = legacy_attach(&mut old).unwrap_err();
+    let expected = legacy_attach(&mut old)
+        .unwrap_err()
+        .refused_at(program.function_instances[0].function.body.span);
     assert!(old.functions.iter().any(|f| !f.loan_plan.loans.is_empty()));
     let (actual, refused, _) = with_limit_usage(usize::MAX, || attach(&mut program));
     assert!(!refused);

@@ -648,7 +648,7 @@ fn real_expression_routes_keep_complete_hir_wire_graph_plans_and_diagnostics_aga
         severity: crate::diagnostic::Severity::Error,
         message: "expression `declaration:15:owned.leaf.main:expression:34:body.s11.value.s0.value.arg.0.arg0` has a non-canonical identity".into(),
         path: None,
-        span: None,
+        span: Some(owned_ast.functions.iter().find(|f| f.stable_id == "owned.leaf.main").unwrap().body.span),
         help: None,
         related: None,
     }]);

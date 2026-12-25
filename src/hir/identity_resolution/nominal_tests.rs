@@ -112,8 +112,13 @@ fn nominal_full_constructor_refuses_at_every_actual_acquisition_and_releases_all
         ("SPX-T223", "generic copy type `Option` accepts only direct Copy scalar arguments", 411, 433, 12, 52),
         ("SPX-T215", "case field `Choice::Left.x` must have a direct admitted Copy scalar or an in-scope variant type parameter in Copy Variants v1", 411, 433, 12, 52),
     ].map(|(code, message, start, end, line, column)| {
-        Diagnostic::error(code, message, crate::ast::Span { start, end, line, column })
-            .at_path("nominal-shared.spx")
+        let error = Diagnostic::error(code, message, crate::ast::Span { start, end, line, column })
+            .at_path("nominal-shared.spx");
+        if code == "SPX-T223" {
+            error.with_help("`Option` and `Result` carry Copy scalars or `string`; for a record or another payload, declare a variant with a case per outcome, such as `Ok { point: Point }` and `Err { code: i64 }`")
+        } else {
+            error
+        }
     });
     assert_eq!(rejected, expected);
     // Direct scalar instantiation is admitted for a record field, and the

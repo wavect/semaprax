@@ -208,9 +208,14 @@ fn generic_type_arguments_are_limited_to_copy_scalars_and_the_owned_byte_prelude
     ))
     .is_ok());
 
-    // Anything else leaves the admitted profile.
+    assert!(resolve(named("Option", vec![crate::ast::Type::Usize])).is_ok());
+
+    // Nested options, borrowed text and wrong arities remain outside the profile.
     for rejected in [
-        named("Option", vec![crate::ast::Type::Usize]),
+        named(
+            "Option",
+            vec![named("Option", vec![crate::ast::Type::Usize])],
+        ),
         named("Option", vec![crate::ast::Type::Str]),
         // Arity is checked in the same place: `Option` takes exactly one.
         named("Option", Vec::new()),

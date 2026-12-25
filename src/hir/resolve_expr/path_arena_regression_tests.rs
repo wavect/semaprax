@@ -166,10 +166,17 @@ fn compare() {
             for root in ["body", "contract.requires.0", "λ-root", ""] {
                 let body = &source_function.body;
                 let iterative = resolver.resolve_expr_iterative(owner, body, &bindings, root);
+                let mut frozen = crate::hir::borrowed_root_oracle::Resolver(&resolver)
+                    .expression(owner, body, &bindings, root);
+                // Mutable vectors are now eligible when the loop leaves them
+                // unchanged. Only the historical diagnostic wording differs.
+                if let Err(error) = &mut frozen {
+                    if error.code == "SPX-H006" && error.message == "borrowed record traversal requires an immutable named Vec of an admitted explicit record" {
+                        error.message = "borrowed record traversal requires a named Vec of an admitted explicit record that the body leaves unchanged".into();
+                    }
+                }
                 assert_eq!(
-                    iterative,
-                    crate::hir::borrowed_root_oracle::Resolver(&resolver)
-                        .expression(owner, body, &bindings, root),
+                    iterative, frozen,
                     "complete frozen nonrecursive receiver under every path root"
                 );
                 let recursive =

@@ -281,7 +281,18 @@ fn private_execution_checks_the_identity_used_for_captured_parameters() {
             ResolvedType::MutFunctionI64 => "mutable closure identity collides with a declaration",
             _ => "closure identity collides with a declared identity",
         };
-        assert_eq!(errors, vec![hir_error(resolution_message)]);
+        let owner = match site.ty {
+            ResolvedType::OnceFunction => "make",
+            ResolvedType::MutFunctionI64 => "factory",
+            _ => "run",
+        };
+        let function = checked.functions.iter().find(|f| f.name == owner).unwrap();
+        assert_eq!(
+            errors,
+            vec![hir_error(resolution_message)
+                .refused_at(function.span)
+                .at_path("private-execution.spx")]
+        );
 
         let collision = resolve(&format!(
             "module test.collision; @id(\"{}\") fn main() -> i64 {{ 0 }}",

@@ -72,6 +72,14 @@ name that held it. Each is kept only where the parser puts the long spelling
 back, so an owned text, a size that is meant as an `i64` and an index that is
 a `usize` by itself stay as they are written.
 
+A `match` whose arms give a variant each is printed as that `match`, for the
+generated names that hold its subject and the number of its variant. A
+statement `match` whose arms write one name or leave is printed as
+`limit = match … { Some(n) => n, None => { …; return 2; }, };`, an arm that
+is one write as `None => bad += 1,`, and a statement `match` has no `;`
+behind it. A line of more than 100 characters without a block is broken at
+the elements of its list, one line each with a `,` behind it.
+
 In the sources of a Project `fmt <dir>` prints the text of the program, the
 only one a Project admits.
 

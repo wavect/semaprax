@@ -99,6 +99,12 @@
   the `match` with the rest of the function in its arm.
 - The small forms that do not fit together are now tried by halves of the
   kinds before the halves of one kind's places, within the same 40 parses.
+- It prints `match parse(text) { Some(n) => Ok(n), None => Err(e), }` where
+  it printed two generated names and an `if` on the number of the variant,
+  `limit = match … { Some(n) => n, None => { …; return 2; }, };` where it
+  printed the `match` that writes `limit` in an arm, `None => bad += 1,` for
+  `None => { bad += 1; },`, and no `;` behind a statement `match`. A long
+  line without a block is broken at the elements of its list.
 
 ## `fmt` keeps the small forms and lays out blocks (2026-12-24)
 

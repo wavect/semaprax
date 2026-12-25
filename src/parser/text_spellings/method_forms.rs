@@ -27,6 +27,7 @@
 //! binds, where the other arm returns.
 
 use super::laid_out::{blocks, pieces};
+use super::match_forms::names;
 use super::small_forms::{apart, arguments, edit, is_name, scan, starts, top_words, Edit};
 
 /// A function and the method that the parser reads as it.
@@ -136,12 +137,12 @@ fn early(line: &str) -> Option<Vec<String>> {
 }
 
 /// The pattern of a `match` arm and what the arm gives.
-fn arm(text: &str) -> Option<(&str, &str)> {
+pub(super) fn arm(text: &str) -> Option<(&str, &str)> {
     text.trim_end_matches(',').trim_end().split_once(" => ")
 }
 
 /// The statements of `text` where all of it is one block of them.
-fn block(text: &str) -> Option<Vec<&str>> {
+pub(super) fn block(text: &str) -> Option<Vec<&str>> {
     let whole = blocks(text)[..] == [(0, text.len().checked_sub(1)?)];
     let (found, arms) = pieces(text.get(1..text.len() - 1)?);
     (whole && !arms).then_some(found)
@@ -201,7 +202,17 @@ fn bound(line: &str) -> Option<Vec<String>> {
         } else {
             format!("{first} {value}")
         };
-        lines.insert(0, format!("let {name} = {} {arms} }};", &line[..=open]));
+        // `limit = n;` as the first statement, with no other use of `n`,
+        // is the assignment of the `match`.
+        let target = lines[0]
+            .strip_suffix(&format!(" = {name};"))
+            .filter(|target| is_name(target) && !lines[1..].iter().any(|rest| names(rest, name)))
+            .map(str::to_owned);
+        let head = &line[..=open];
+        match target {
+            Some(target) => lines[0] = format!("{target} = {head} {arms} }};"),
+            None => lines.insert(0, format!("let {name} = {head} {arms} }};")),
+        }
         return Some(lines);
     }
     None

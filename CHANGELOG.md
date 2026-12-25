@@ -117,14 +117,13 @@
 ## Many texts in a Web package (#3036, 2026-12-25)
 
 - A Web package keeps up to 786,432 texts of vectors in its own memory, up from
-  65,536. Splitting a text into 196,608 fields and joining them takes 25 ms of CPU
-  time in Node.js instead of 8.6 s, and counting 294,912 words 38 ms instead of 5.3 s.
+  65,536. Splitting a text into 196,608 fields and joining them takes 17 ms of CPU
+  time in Node.js instead of 8.6 s, and counting 294,912 words 30 ms instead of 5.3 s.
 - With nearly 65,536 texts alive, each new one searched the whole table for an
   unused entry. A module now fills three quarters of its table and then makes a larger
   one, and uses the loader only past the largest.
 - Every module with texts can hold that many, and starts with 6 to 13 pages of memory
-  instead of up to 26. Splitting many short texts takes about a quarter longer than
-  with a table of fixed size.
+  instead of up to 26.
 
 ## Native appends without a text for the piece (#3036, 2026-12-25)
 

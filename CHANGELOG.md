@@ -1,3 +1,9 @@
+## A pushed row asks the declarations once (#3036, 2026-12-25)
+
+- `rows.push(Row { … })` looked the record up in the declarations for every row in the
+  interpreter. It does so once for each place in the program, and then checks only the
+  row. Values, steps and failures are unchanged.
+
 ## Values take half the room in the interpreter (#3036, 2026-12-25)
 
 - Every value took the 184 bytes of a borrowed byte slice, also each `i64` of a vector

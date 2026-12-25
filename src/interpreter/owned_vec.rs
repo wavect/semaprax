@@ -196,6 +196,29 @@ impl Evaluator<'_> {
         admitted
     }
 
+    /// Whether `value` is an element of the type at `address`. The declarations
+    /// are asked for the first one, and each row is checked against them.
+    fn element_is_authentic(
+        &mut self,
+        address: usize,
+        value: &Value,
+        element: &ResolvedType,
+    ) -> bool {
+        if let Value::Record(row) = value {
+            let known = self.frame_facts.row_shapes.get(&address);
+            if let Some(shape) = known.filter(|shape| shape.is_of(element)) {
+                return shape.holds(row);
+            }
+        }
+        let authentic = element_value_matches_type(self.declarations, value, element);
+        if authentic && matches!(value, Value::Record(_)) {
+            if let Some(shape) = super::vec_field::RowShape::of(self.declarations, element) {
+                self.frame_facts.row_shapes.insert(address, shape);
+            }
+        }
+        authentic
+    }
+
     pub(super) fn evaluate_vec_op(
         &mut self,
         expression: &ResolvedExpr,
@@ -309,8 +332,9 @@ impl Evaluator<'_> {
                         "ill-typed compiler-owned bounded Vec operation",
                     ));
                 };
+                let address = &type_arguments[0] as *const ResolvedType as usize;
                 if vector.element != element
-                    || !element_value_matches_type(declarations, &value, &element)
+                    || !self.element_is_authentic(address, &value, &element)
                 {
                     return Err(Flow::Guard("forged bounded Vec element type"));
                 }

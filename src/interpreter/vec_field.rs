@@ -1,16 +1,67 @@
 //! Scoped Vec reads stage a carrier reference before evaluating the index.
 use super::*;
 
+/// The fields that a row of one record has to have.
+#[derive(Debug, PartialEq)]
+pub(super) struct RowShape {
+    record: hir::DeclarationId,
+    /// In the order of their identities, which is the order in which a row
+    /// holds them.
+    fields: Vec<(hir::DeclarationId, ResolvedType)>,
+}
+
+impl RowShape {
+    /// The shape of `element`, once the declarations admit it as an element.
+    pub(super) fn of(declarations: &hir::DeclarationIndex, element: &ResolvedType) -> Option<Self> {
+        let ResolvedType::Nominal {
+            declaration,
+            arguments,
+        } = element
+        else {
+            return None;
+        };
+        if !arguments.is_empty() {
+            return None;
+        }
+        let mut fields: Vec<_> = declarations
+            .record_fields(declaration)?
+            .iter()
+            .map(|field| (field.id.clone(), field.ty.clone()))
+            .collect();
+        fields.sort_by(|left, right| left.0.cmp(&right.0));
+        Some(Self {
+            record: declaration.clone(),
+            fields,
+        })
+    }
+
+    pub(super) fn is_of(&self, element: &ResolvedType) -> bool {
+        matches!(element, ResolvedType::Nominal { declaration, arguments }
+            if arguments.is_empty() && *declaration == self.record)
+    }
+
+    /// Whether `row` is exactly one of the record: the rule of
+    /// `owned_vec::record_matches_fields`, in one walk.
+    pub(super) fn holds(&self, row: &OwnedRecordValue) -> bool {
+        row.record == self.record
+            && row.fields.len() == self.fields.len()
+            && row
+                .fields
+                .iter()
+                .zip(&self.fields)
+                .all(|((held, value), (declared, ty))| {
+                    held == declared && owned_vec::scalar_value_matches_type(value, ty)
+                })
+    }
+}
+
 /// What the declarations say about one read, found and checked at its first
 /// evaluation. They do not change during an evaluation, so later ones need only
 /// the checks of the row itself.
 #[derive(Debug, PartialEq)]
 pub(super) struct FieldRead {
-    record: hir::DeclarationId,
-    /// All fields of the record in the order of their identities, which is the
-    /// order in which a row holds them.
-    fields: Vec<(hir::DeclarationId, ResolvedType)>,
-    /// The field that is read, among `fields`.
+    shape: RowShape,
+    /// The field that is read, among those of the shape.
     position: usize,
     bytes: bool,
 }
@@ -23,22 +74,12 @@ impl FieldRead {
         field: &hir::DeclarationId,
         bytes: bool,
     ) -> Option<Self> {
-        let selected = hir::vec_field::field(declarations, element, field)
+        hir::vec_field::field(declarations, element, field)
             .filter(|selected| selected.result_type(bytes).is_some())?;
-        let ResolvedType::Nominal { declaration, .. } = element else {
-            return None;
-        };
-        let mut fields: Vec<_> = selected
-            .layout
-            .fields?
-            .iter()
-            .map(|field| (field.id.clone(), field.ty.clone()))
-            .collect();
-        fields.sort_by(|left, right| left.0.cmp(&right.0));
+        let shape = RowShape::of(declarations, element)?;
         Some(Self {
-            record: declaration.clone(),
-            position: fields.iter().position(|(id, _)| id == field)?,
-            fields,
+            position: shape.fields.iter().position(|(id, _)| id == field)?,
+            shape,
             bytes,
         })
     }
@@ -49,32 +90,21 @@ impl FieldRead {
         field: &hir::DeclarationId,
         bytes: bool,
     ) -> bool {
-        self.reads_record(element) && self.fields[self.position].0 == *field && self.bytes == bytes
+        self.reads_record(element)
+            && self.shape.fields[self.position].0 == *field
+            && self.bytes == bytes
     }
 
     pub(super) fn reads_record(&self, element: &ResolvedType) -> bool {
-        matches!(element, ResolvedType::Nominal { declaration, arguments }
-            if arguments.is_empty() && *declaration == self.record)
+        self.shape.is_of(element)
     }
 
-    /// The value that is read. `None` for a row that is not exactly one of the
-    /// record: the rule of `owned_vec::record_matches_fields`, in one walk.
+    /// The value that is read. `None` for a row that is not one of the record.
     pub(super) fn value<'v>(&self, row: &'v OwnedRecordValue) -> Option<&'v Value> {
-        if row.record != self.record || row.fields.len() != self.fields.len() {
+        if !self.shape.holds(row) {
             return None;
         }
-        let mut selected = None;
-        for (position, ((held, value), (declared, ty))) in
-            row.fields.iter().zip(&self.fields).enumerate()
-        {
-            if held != declared || !owned_vec::scalar_value_matches_type(value, ty) {
-                return None;
-            }
-            if position == self.position {
-                selected = Some(value);
-            }
-        }
-        selected
+        row.fields.values().nth(self.position)
     }
 }
 

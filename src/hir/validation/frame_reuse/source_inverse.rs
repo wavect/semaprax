@@ -14,6 +14,12 @@ fn restore(current: &str, receiver: &str) -> String {
         binding["root_current_sha256"].as_str().unwrap()
     );
     // Enter the unchanged receiver epoch through its exact visibility inverse.
+    let recovered = crate::source_reflows::original_fixture_source(
+        "src/hir/validation/frame_reuse/function.rs",
+        "906509cf3a5a03b5c5c526a3fba38184e7e608a2dd6c2f359b6c4cbd0c2ab151",
+        receiver,
+    );
+    let receiver = recovered.as_str();
     let ingress = &binding["receiver_visibility"];
     assert_eq!(
         receiver.len() as u64,

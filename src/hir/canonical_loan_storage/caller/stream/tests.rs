@@ -688,11 +688,8 @@ fn entire_immediate_sources_and_independent_old_receivers_are_authenticated() {
     );
     let shared_plan_path =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/SHARED-LOAN-PLAN-V1.md");
-    check_physical(
-        &shared_plan_path,
-        shared_plan_current,
-        &digest(shared_plan_current.as_bytes()),
-    );
+    let shared_digest = digest(shared_plan_current.as_bytes());
+    check_physical(&shared_plan_path, shared_plan_current, &shared_digest);
     #[rustfmt::skip]
     let cases: &[(&str, &str)] = &[
         ("docs/ARCHITECTURE.md", architecture_before),
@@ -700,12 +697,12 @@ fn entire_immediate_sources_and_independent_old_receivers_are_authenticated() {
         ("src/hir/canonical_loan_storage/caller.rs", caller_before_empty.as_ref()),
         ("src/hir/canonical_loan_storage/caller/stage_tests.rs", include_str!("../stage_tests.rs")),
         ("src/hir/canonical_loan_storage/deferred.rs", include_str!("../../deferred.rs")),
-        ("src/loan_plan.rs", include_str!("../../../../loan_plan.rs")),
+        ("src/loan_plan.rs", &crate::source_reflows::original_fixture_source("src/loan_plan.rs", "2f78945fa77adb0c3842796654c9736c82773a6f26a7984781c5dd41bd0e8c7e", include_str!("../../../../loan_plan.rs"))),
         ("src/loan_plan/adjacency.rs", include_str!("../../../../loan_plan/adjacency.rs")),
         ("src/loan_plan/funded_flat.rs", include_str!("../../../../loan_plan/funded_flat.rs")),
         ("src/loan_plan/paid_materialize.rs", include_str!("../../../../loan_plan/paid_materialize.rs")),
         ("src/loan_plan/paid_materialize/ordered_union.rs", include_str!("../../../../loan_plan/paid_materialize/ordered_union.rs")),
-        ("src/loan_plan/paid_plan.rs", include_str!("../../../../loan_plan/paid_plan.rs")),
+        ("src/loan_plan/paid_plan.rs", &crate::source_reflows::original_fixture_source("src/loan_plan/paid_plan.rs", "5bae007e7a72e73632a52d429c30a6f8c5dccfd2c66d385f3a2e0484ea64ffa2", include_str!("../../../../loan_plan/paid_plan.rs"))),
         ("src/loan_plan/paid_plan/retained.rs", include_str!("../../../../loan_plan/paid_plan/retained.rs")),
         ("src/loan_plan/canonical_sink.rs", include_str!("../../../../loan_plan/canonical_sink.rs")),
         ("src/hir/canonical_loan_storage/caller/stream.rs", stream_before_empty.as_ref()),
@@ -891,6 +888,12 @@ fn entire_immediate_sources_and_independent_old_receivers_are_authenticated() {
             "src/workspace_graph/identity_resolution/base/cache_billing/main7f8_reader.rs" => {
                 "e/fe37bda91ad45bd9b8d295733865ab90cd006fd9f2f55c4b61ee46d7291511cd"
             }
+            "src/loan_plan.rs" => {
+                "e/2f78945fa77adb0c3842796654c9736c82773a6f26a7984781c5dd41bd0e8c7e"
+            }
+            "src/loan_plan/paid_plan.rs" => {
+                "e/5bae007e7a72e73632a52d429c30a6f8c5dccfd2c66d385f3a2e0484ea64ffa2"
+            }
             _ => path,
         });
         check_physical(&physical, compiled, pin);
@@ -994,11 +997,7 @@ fn entire_immediate_sources_and_independent_old_receivers_are_authenticated() {
         .unwrap()
         .1;
     assert!(current.contains(&format!("fn prepare_sealed_before<'a, T>({original}")));
-    check_physical(
-        &shared_plan_path,
-        shared_plan_current,
-        &digest(shared_plan_current.as_bytes()),
-    );
+    check_physical(&shared_plan_path, shared_plan_current, &shared_digest);
 }
 
 fn empty_scalar_program(functions: usize) -> ResolvedProgram {

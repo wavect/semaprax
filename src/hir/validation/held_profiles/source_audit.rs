@@ -55,7 +55,7 @@ fn complete_saved_lookup_and_argument_receivers_and_shared_type_prefix_remain_by
         ),
         saved
     );
-    assert_eq!(ci_str!("../type_profiles.rs"), ci_str!("../../../../docs/evidence/held-generic-call-profiles-812/src__hir__validation__type_profiles.rs.before.txt"));
+    assert_eq!(crate::source_reflows::original_fixture_source("src/hir/validation/type_profiles.rs", "59c0774997918335e4fa46cdf286130b5ceeecf443d9d4e21877fd22ed949195", include_str!("../type_profiles.rs")), ci_str!("../../../../docs/evidence/held-generic-call-profiles-812/src__hir__validation__type_profiles.rs.before.txt"));
     assert_eq!(crate::source_reflows::original_fixture_source("src/hir/byte_capacity.rs", "f978a9a5147ec13657454fee35c0bd7b09f0945393cc97cf704ce12fb5cb0763", ci_str!("../../byte_capacity.rs")), ci_str!("../../../../docs/evidence/held-generic-call-profiles-812/src__hir__byte_capacity.rs.before.txt"));
     assert_eq!(ci_str!("../type_requirement.rs"), ci_str!("../../../../docs/evidence/held-generic-call-profiles-812/src__hir__validation__type_requirement.rs.before.txt"));
 }

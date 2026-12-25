@@ -104,7 +104,8 @@ no-export `std.collections` package selects none):
 - it has 0–8 parameters, each with one exact admitted parameter type;
 - it has exactly one result with one exact admitted result type;
 - the function and every function in its transitive closure are effect-free,
-  import-free, and contract-free;
+  import-free, and contract-free (functions that only the entry `main` reaches
+  may have contracts, and the semantic recipe keeps them);
 - the complete selected closure is acyclic; direct and mutual recursion both
   reject;
 - the linked executable function inventory is nonempty and contains at most

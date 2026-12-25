@@ -89,16 +89,26 @@ do so.
 ## The detailed mode
 
 ```text
-semaprax check <file> --type-detail [--json]
+semaprax check <file|project> --type-detail [--json]
 ```
 
-The mode runs the ordinary single-file check and changes one thing: the help
+The mode runs the ordinary check of the file or Project and changes one thing: the help
 of each type mismatch. Codes, messages, positions, the order of the rows, the
 exit status and the result line of an accepted file are those of
-`check <file>`. A JSON row carries the text in `help` and no checked `fix`
-member. The mode takes one source file; with a directory, a manifest or any
-other argument it prints `check requires <file> --type-detail [--json]` and
-exits 2.
+`check`. A JSON row carries the text in `help` and no checked `fix` member.
+With any other argument it prints
+`check requires <file|project> --type-detail [--json]` and exits 2.
+
+In a Project the steps and the fitting functions include the functions that the
+module imports, under their alias. A parameter of one is named with the `@id` of
+its function in place of a position:
+``parameter `right: i64` of `@id("demo.add")`: expects `i64` ``.
+
+The same lines are available on request in two other places:
+
+- The MCP tools `check_source` and `check_project` take `"type_detail": true`.
+- The language server takes the initialization option
+  `{"semaprax": {"typeDetail": true}}` and shows the lines in its diagnostics.
 
 ```text
 error[SPX-T211]: `if` branches return different types: i64 and bool at detail.spx:19:5
@@ -145,7 +155,10 @@ already has stays first.
 - The bindings listed are the parameters and the `let` bindings with a
   declared type that precede the expression in an enclosing block. A `let`
   without a declared type is not listed, and moved bindings are not removed.
-- Project checks, the MCP tools and the language server do not offer the mode.
+- In a Project the sources are read again after the failed check, so a file that
+  changed in between is explained as it is then. A callee from a package that is
+  not part of the compiler has no signature here, and its argument ends in
+  `: decides no type`.
 
 ### Why it is opt-in
 
@@ -154,5 +167,19 @@ more type errors when the message held the full chain of steps than with a
 conventional or a minimal message. That result has not been reproduced on
 SEMAPRAX programs. The mode stays opt-in, and no default output changes, until
 a measurement on SEMAPRAX repair tasks compares the two outputs.
+
+What the text covers was counted without a model, on 2026-12-25 with the build
+`53bc147c1`: in 34 example files one literal at a time was replaced by one of
+another type, which gave 185 rejected programs.
+
+- 90 programs got a chain. The other 95 failed with a code the mode does not
+  explain, most often `SPX-T208`, `SPX-T207` and `SPX-T215`.
+- Of 92 chains 80 end in a type. For all 48 `SPX-T211` rows the ordinary
+  message does not say which type the position expects; the chain does for 42.
+- For the 44 other rows the ordinary message already holds the expected type.
+- A chain adds 575 bytes in the median, to a message of 50.
+
+So the added information is mostly in `SPX-T211`. This does not show that a
+repair succeeds more often.
 
 Gate: `cargo test -p semaprax --test cli_check_routing_v1 -- type_detail name_suggestion`.

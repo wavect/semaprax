@@ -108,9 +108,16 @@ impl Parser {
             .expect(&TokenKind::RBracket, "`]` after repeated list literal")?
             .span;
         let span = start.merge(end);
+        let inner = item.span;
         let row = match &mut item.kind {
             ExprKind::Call { name, args, .. } if args.len() == 2 => {
-                filled::rows(name).map(|rows| (rows, std::mem::take(args)))
+                filled::rows(name).map(|rows| {
+                    // The rows make their lists: the function of one list is
+                    // not called, and a written `vec_filled_rows_i64(…)` is
+                    // the same program.
+                    self.strings.text_methods.unread(name, inner);
+                    (rows, std::mem::take(args))
+                })
             }
             _ => None,
         };

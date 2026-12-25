@@ -4,7 +4,7 @@ use crate::construction_fusion::domain::owner_core::Core;
 use crate::construction_fusion::domain::{Issuer, ModuleIdentity};
 use crate::hir::{DeclarationId, ResolvedExpr, ResolvedType};
 use crate::interpreter::{OwnedRecordValue, Value};
-use std::{alloc::Layout, collections::BTreeMap, sync::Arc};
+use std::{alloc::Layout, sync::Arc};
 
 fn sites() -> crate::hir::ResolvedProgram {
     let source = crate::check(
@@ -29,7 +29,10 @@ fn plan(site: &ResolvedExpr, rows: usize) -> Registry<'_> {
 fn row(bytes: super::OwnedBytesValue) -> Value {
     Value::Record(Arc::new(OwnedRecordValue {
         record: DeclarationId::new("row"),
-        fields: BTreeMap::from([(DeclarationId::new("row.bytes"), Value::Bytes(bytes))]),
+        fields: crate::interpreter::FieldMap::from([(
+            DeclarationId::new("row.bytes"),
+            Value::Bytes(bytes),
+        )]),
     }))
 }
 fn required(rows: usize) -> usize {

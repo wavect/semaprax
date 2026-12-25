@@ -436,10 +436,11 @@ impl Resolver<'_, '_> {
                     if !crate::loop_calls::resolved_match_scrutinee_admitted(
                         &self.declarations,
                         &resolved,
-                    ) {
+                    ) && !crate::loop_calls::resolved_text_variant(&self.declarations, &resolved)
+                    {
                         return Err(self.error(
                             "SPX-T252",
-                            "variant construction in a loop requires only Copy scalar payloads",
+                            "variant construction in a loop requires only Copy scalar and `string` payloads",
                             expression.span,
                         ));
                     }

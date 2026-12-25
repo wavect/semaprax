@@ -167,6 +167,21 @@ fn a_form_answers_calls_from_a_function_without_one() {
     });
 }
 
+/// Two closures of one loop take turns. Each keeps its own form, although a
+/// closure value lives no longer than its turn.
+#[test]
+fn closures_that_take_turns_keep_their_own_form() {
+    on_evaluation_stack(|| {
+        let text = format!(
+            "{}\n@id(\"apply\")\nfn apply(f: fn(i64) -> i64, n: i64) -> i64 {{ f(n) }}\n",
+            main_of("    let mut t = 0;\n    for s in 0..100 { t = t + s * if s % 2 == 0 { apply(|x| x * 3 + s, 1) } else { apply(|x| x + 1, s) }; }\n    t")
+        );
+        let (outcome, answered) = Program::new(text).agree(1_000_000);
+        assert!(outcome.result.starts_with("Int(338200)"), "{outcome:?}");
+        assert!(answered > 0);
+    });
+}
+
 /// SplitMix64, so that every run has the same programs.
 struct Random(u64);
 

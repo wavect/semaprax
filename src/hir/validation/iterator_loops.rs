@@ -108,6 +108,10 @@ impl HirValidator<'_> {
                             &expression.ty,
                         )
                         || crate::loop_calls::resolved_string_vec(&expression.ty)
+                        || crate::loop_calls::resolved_text_variant(
+                            &self.program.declarations,
+                            &expression.ty,
+                        )
                         || crate::loop_calls::resolved_copy_class(
                             &self.program.declarations,
                             &expression.ty,
@@ -687,6 +691,10 @@ impl HirValidator<'_> {
                         } else if parameter.ownership != OwnershipMode::Own
                             || parameter.ty == ResolvedType::String
                             || crate::loop_calls::resolved_string_vec(&parameter.ty)
+                            || crate::loop_calls::resolved_text_variant(
+                                &self.program.declarations,
+                                &parameter.ty,
+                            )
                             || crate::hir::owned_leaf_collection::layout(
                                 &self.program.declarations,
                                 &parameter.ty,
@@ -744,14 +752,19 @@ impl HirValidator<'_> {
                     pending.extend(fields.iter().rev().map(|field| &field.value));
                 }
                 ResolvedExprKind::ConstructVariant { fields, .. } => {
-                    if expression.ownership != OwnershipMode::Value
-                        || !crate::variant_guards::copy_variant(
+                    let copied = expression.ownership == OwnershipMode::Value
+                        && crate::variant_guards::copy_variant(
                             &self.program.declarations,
                             &expression.ty,
-                        )
-                    {
+                        );
+                    let owned = expression.ownership == OwnershipMode::Own
+                        && crate::loop_calls::resolved_text_variant(
+                            &self.program.declarations,
+                            &expression.ty,
+                        );
+                    if !copied && !owned {
                         return Err(hir_error(
-                            "while loop variant construction requires Copy scalar payloads",
+                            "while loop variant construction requires Copy scalar or string payloads",
                         ));
                     }
                     pending.extend(fields.iter().rev().map(|field| &field.value));
@@ -784,7 +797,17 @@ impl HirValidator<'_> {
                 } => {
                     let owned_record = *mode == ResolvedMatchMode::Own
                         && self.is_owned_iterator_record_item(scrutinee, owned_item);
+                    // An owned variant with a text belongs to the iteration:
+                    // `match own` moves the payload of the active case into
+                    // the arm region, which releases it; a borrowing match
+                    // leaves the value to the end of the body.
+                    let owned_text = *mode != ResolvedMatchMode::Value
+                        && crate::loop_calls::resolved_text_variant(
+                            &self.program.declarations,
+                            &scrutinee.ty,
+                        );
                     if !(owned_record
+                        || owned_text
                         || crate::loop_calls::resolved_match_scrutinee_admitted(
                             &self.program.declarations,
                             &scrutinee.ty,
@@ -800,7 +823,7 @@ impl HirValidator<'_> {
                             "while loop match is outside the Copy-scrutinee profile",
                         )
                         .with_help(
-                            "match a Copy scalar or a variant with only Copy scalar payloads, and give at least one arm a value: `match option { Some(v) => { total += v; 0 }, None => { break; }, }`",
+                            "match a Copy scalar or a variant with only Copy scalar payloads, or write `match own` for a variant that holds a `string`, and give at least one arm a value: `match option { Some(v) => { total += v; 0 }, None => { break; }, }`",
                         ));
                     }
                     for arm in arms.iter().rev() {

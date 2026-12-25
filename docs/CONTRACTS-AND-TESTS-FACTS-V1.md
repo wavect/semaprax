@@ -176,7 +176,8 @@ without effects, samples its functions
 and laws, and has no lock (`"lock": "not_applicable"`, `source_path` in place of
 `project_revision`). For a Project it accepts what `check <project>` accepts.
 The clauses of a dependency's sources are listed and judged only with
-`--include-dependencies`. Sampling for this verdict checks the postconditions of callees, unlike
+`--include-dependencies`, those of functions that nothing calls too, unless the
+dependencies are too large to check in full. Sampling for this verdict checks the postconditions of callees, unlike
 `properties`. A part that cannot run, such as tests or the sampling
 of one source, is reported with its reason on the clauses that needed it.
 
@@ -254,14 +255,17 @@ view or an infinite float) and for a method, a
 law, a record invariant or a function with a type parameter or a borrowed
 parameter.
 
-Plain `check` and `check --lint` report the refutations from the body, and only
-those, as `SPX-S114` warnings on the clause beside `verified`; the exit status
-is unchanged without `--fatal-warnings`. No test or sample runs for this and no
-path is walked. Nothing runs for a file, or a Project's listed sources,
-without the word `requires` or `ensures`. The concrete runs of one file or Project stop after 2,000,000
+Plain `check`, `check --lint`, their `--sarif` form and the language server
+report the refutations from the body and the
+`ensures` that a property sample breaks, each a call that was run, as
+`SPX-S114` warnings on the clause beside `verified`; the exit status
+is unchanged without `--fatal-warnings`. No test or `main` runs for this and no
+path is walked. Nothing runs for a file without the word
+`requires` or `ensures`, or for a Project unless a listed function states a
+clause or calls lead from one to a `requires`, in a dependency too. The concrete runs of one file or Project stop after 2,000,000
 evaluated expressions, so a file without the warning may still have a clause
-that `--contract-verdict` refutes. A Project that states a contract is checked a
-second time to find them.
+that `--contract-verdict` refutes. `check`, `--lint`, the SARIF form and the
+language server read them from what loading the Project checked.
 
 A call is read through the contract of the callee, not its body. A callee
 checks its `ensures` when it returns, so the value of a call meets them. The
@@ -303,13 +307,25 @@ What the intervals leave open is tried path by path. An `ensures` clause is
 returns can make it false or fail while evaluating it. A path knows what its
 own conditions, completed operations, types and proved callee clauses say, as
 differences between values, so `clamp` bounds and `result == left + right`
-are decided. Fields of record parameters, constructed records and record
+are decided, and `high - low` is positive where the path has `low < high`.
+Sums, differences and products with a constant are compared as sums of
+terms, so `value + value` is `value * 2` where neither can overflow.
+A remainder is smaller than its divisor, and a product with a constant is
+divisible by it.
+Fields of record parameters, constructed records and record
 results are values of their own; record invariants are not assumed. `match`
 follows its arms, patterns and guards, over numbers, bools, variants and
 records. A callee may take records, vectors and views that it cannot share.
 Lengths of byte views and vectors are followed through `bytes_zeroed`,
 `bytes_copy`, the `as_slice` views, `vec_with_capacity` and `vec_push`;
-`byte_get` and `vec_get` give an unknown element. More than 64 paths, field
+`byte_get` and `vec_get` give an unknown element. A function left open is
+walked once more: after each statement, the paths that bind the same values
+are taken together, and the one path keeps only what all of them say (several
+arms of a `match` that give the same `bool`). That walk also reads the body of
+a callee that states no `ensures`, such as a predicate or a named constant, or
+that has no loop and calls only conversions and vector and byte operations, in
+place of its call, two deep; a clause may call such a one if it states no
+`requires` either. More than 64 paths, field
 assignment, other vector and byte operations, `for` over values, `?`,
 recursion and effects decide nothing.
 

@@ -450,3 +450,66 @@ fn numeric_keys_are_not_text() {
     let result = crate::probes::interpret_main(&source, "numeric-keys");
     assert_eq!(result["payload"]["outcome"]["value"], "9");
 }
+
+/// Counting the characters of a text: a `char` that stands where a map takes a
+/// `string` is the text of that one character, in every form of a map call.
+#[test]
+fn a_char_is_a_text_key() {
+    let short = r#"module app.letters;
+
+@id("app.main")
+fn main() -> i64
+{
+    let text = "banana \u{e9}";
+    let mut counts = map_new(16usize);
+    for c in text {
+        counts[c] = counts.get_or(c, 0) + 1;
+    }
+    let mut firsts: Map<string, string> = map_new(16usize);
+    for c in text {
+        if !firsts.contains_key(c) {
+            firsts.insert(c, c);
+        }
+    }
+    firsts.remove('n');
+    let mut order = "";
+    for (letter, count) in counts {
+        order = order + letter + string_from_i64(count);
+    }
+    if order == " 1a3b1n2\u{e9}1" && firsts['a'] == "a" && !map_has(firsts, 'n') { counts['a'] * 10 + (map_len(firsts) as i64) } else { 0 }
+}
+"#;
+    let explicit = short
+        .replace("counts[c]", "counts[string_from_char(c)]")
+        .replace("get_or(c,", "get_or(string_from_char(c),")
+        .replace("contains_key(c)", "contains_key(string_from_char(c))")
+        .replace(
+            "insert(c, c)",
+            "insert(string_from_char(c), string_from_char(c))",
+        )
+        .replace("remove('n')", "remove(string_from_char('n'))")
+        .replace("firsts['a']", "firsts[string_from_char('a')]")
+        .replace("(firsts, 'n')", "(firsts, string_from_char('n'))")
+        .replace("counts['a']", "counts[string_from_char('a')]");
+    let printed = format::canonical(&program(short));
+    assert_eq!(printed, format::canonical(&program(&explicit)));
+    assert_eq!(printed, format::canonical(&program(&printed)));
+    let result = crate::probes::interpret_main(short, "letters");
+    assert_eq!(result["payload"]["outcome"]["value"], "34", "{result}");
+    native_balances_owners(short, &[("app.main", "ok|34")]);
+    // The key of a map from numbers stays what it is.
+    let number = refusal(&body(
+        "let mut m = map_new<i64, i64>(4usize); m['a'] = 1; 0",
+    ));
+    assert_eq!(number.code, "SPX-T205", "{number}");
+    for (key, fix) in [
+        ("char", "`m[c] = m.get_or(c, 0) + 1;`"),
+        ("usize", "`m[n as i64]`"),
+        ("f64", "K string/i64/bool"),
+    ] {
+        let source = body(&format!("let m: Map<{key}, i64> = map_new(4usize); 0"));
+        let error = parse(&source, Path::new("maps.spx")).unwrap_err();
+        assert_eq!(error.code, "SPX-T274", "{key}: {error}");
+        assert!(error.help.clone().unwrap().contains(fix), "{key}: {error}");
+    }
+}

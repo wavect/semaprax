@@ -367,6 +367,7 @@ impl Emitter<'_> {
             ));
         }
         let views = self.open_vec_views(condition)?;
+        let bytes = self.open_byte_views(condition);
         self.output.extend([0x02, 0x40]); // block (empty) $exit
         self.output.extend([0x03, 0x40]); // loop (empty) $top
         self.control_depth += 2;
@@ -403,6 +404,7 @@ impl Emitter<'_> {
         self.output.push(0x0b); // end loop
         self.output.push(0x0b); // end block
         self.close_vec_views(views);
+        self.close_byte_views(bytes);
         Ok(())
     }
 }

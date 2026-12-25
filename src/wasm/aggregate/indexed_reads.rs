@@ -24,12 +24,18 @@ impl Emitter<'_> {
                 crate::hir::CompilerDeclaration::OptionSomeValue,
             ))
             .ok_or_else(|| error("Option<u8> layout has no Some payload"))?;
+        if self.matched_byte.take_if(|id| *id == expr.id).is_some() {
+            self.emit_byte_read(expr, values, 0);
+            self.output.push(0x21);
+            write_u32(self.output, self.plan.status);
+            // The match around it takes the byte from there.
+            return Ok(Value::Aggregate {
+                pointer,
+                ty: expr.ty.clone(),
+            });
+        }
         self.fill(pointer, 0, layout.size);
-        self.get_scalar(&values[0]);
-        self.get_scalar(&values[1]);
-        self.output.push(0x10);
-        let function = self.byte_get_function();
-        write_u32(self.output, function);
+        self.emit_byte_read(expr, values, 0);
         self.output.extend([0x22]);
         write_u32(self.output, self.plan.status);
         self.output.extend([0x41, 0x00, 0x4e, 0x04, 0x40]);
@@ -62,13 +68,9 @@ impl Emitter<'_> {
         expr: &ResolvedExpr,
         values: &[Value],
     ) -> Result<Value, Diagnostic> {
-        // A standalone String view is an arena token that its import checks.
-        if !self.standalone_strings {
-            self.validate_byte_slice(&values[0]);
-        }
         let local = self.plan.expr_scalar(expr)?;
         let lead = self.plan.status;
-        self.emit_view_byte(values, 0);
+        self.emit_byte_read(expr, values, 0);
         self.output.push(0x22); // local.tee
         write_u32(self.output, lead);
         self.output.extend([0x41, 0x00, 0x48]); // past the end: i32.lt_s 0
@@ -96,7 +98,7 @@ impl Emitter<'_> {
                 write_u32(self.output, local);
             }
             self.output.extend([0x41, 0x06, 0x74]); // i32.shl 6
-            self.emit_view_byte(values, offset);
+            self.emit_byte_read(expr, values, offset);
             self.output.extend([0x41, 0x3f, 0x71, 0x72, 0x21]); // i32.and 63; i32.or
             write_u32(self.output, local);
         }
@@ -121,20 +123,6 @@ impl Emitter<'_> {
         self.output.push(0x41);
         write_i64(self.output, mask);
         self.output.push(0x71);
-    }
-
-    /// The byte `offset` places after the index operand, or -1 past the end.
-    fn emit_view_byte(&mut self, values: &[Value], offset: i64) {
-        self.get_scalar(&values[0]);
-        self.get_scalar(&values[1]);
-        if offset > 0 {
-            self.output.push(0x42);
-            write_i64(self.output, offset);
-            self.output.push(0x7c);
-        }
-        self.output.push(0x10);
-        let function = self.byte_get_function();
-        write_u32(self.output, function);
     }
 
     pub(super) fn emit_prefix_class(

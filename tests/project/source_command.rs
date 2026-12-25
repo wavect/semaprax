@@ -402,6 +402,13 @@ fn resource_output_stages_large_appends_and_discards_every_failed_attempt() {
             .unwrap();
         assert!(!output.status.success());
         assert!(output.stdout.is_empty());
+        if name == "over" {
+            let stderr = String::from_utf8(output.stderr).unwrap();
+            assert!(
+                stderr.contains("error: one run may write at most 1048576 bytes to stdout and stderr together, and one text holds at most 1048576 bytes\n"),
+                "{stderr}"
+            );
+        }
     }
 
     let stale = Fixture::new(&resource_app(3, 0), RESOURCE_MANIFEST);

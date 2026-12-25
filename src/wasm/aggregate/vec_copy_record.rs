@@ -46,6 +46,29 @@ impl Emitter<'_> {
         self.cr_index(index, width, field);
         self.cr_call(self.vec_function(crate::vec_ops::VecOp::Get));
     }
+    /// Stores the fields of a row, whose words `word` puts on the stack.
+    fn cr_row(
+        &mut self,
+        row: &Value,
+        fields: &[crate::hir::ResolvedFieldDeclaration],
+        word: impl Fn(&mut Self, usize),
+    ) -> Result<(), Diagnostic> {
+        for (index, field) in fields.iter().enumerate() {
+            let Value::ScalarMemory { pointer, ty } = self.project_value(row, &field.id)? else {
+                return Err(error("Copy record field is not scalar memory"));
+            };
+            self.emit_pointer(pointer);
+            word(self, index);
+            match ty {
+                ResolvedType::F64 => self.output.push(0xbf),
+                ResolvedType::F32 => self.output.extend([0xa7, 0xbe]),
+                ResolvedType::I64 | ResolvedType::Usize => {}
+                _ => self.output.push(0xa7),
+            }
+            self.store_scalar(&ty);
+        }
+        Ok(())
+    }
     fn cr_host_result(
         &mut self,
         expr: &ResolvedExpr,
@@ -186,30 +209,43 @@ impl Emitter<'_> {
             }
             self.get_scalar(&values[1]);
             self.cr_set(scratch[0]);
+            let result = Value::Aggregate {
+                pointer: self.plan.expr_pointer(expr)?,
+                ty: element.clone(),
+            };
+            // One lookup finds a row that is in module memory. For every other the
+            // operations for its words answer, and refuse a wrong index.
+            let row = self.vec_row_function();
+            if let Some(row) = row {
+                self.cr_get(owner);
+                self.cr_tag();
+                self.cr_get(scratch[0]);
+                self.cr_const(width as u64);
+                self.cr_call(row);
+                self.cr_set(scratch[5]);
+                self.cr_get(scratch[5]);
+                self.output.extend([0x50, 0x04, 0x40]);
+                self.control_depth += 1;
+            }
             self.cr_get(scratch[0]);
             self.cr_count(owner, false);
             self.cr_const(width as u64);
             self.output.push(0x80);
             self.output.push(0x5a);
             self.emit_vec_failure_if(expr, STATUS_VEC_GET_OUT_OF_BOUNDS)?;
-            let result = Value::Aggregate {
-                pointer: self.plan.expr_pointer(expr)?,
-                ty: element.clone(),
-            };
-            for (index, field) in fields.iter().enumerate() {
-                let Value::ScalarMemory { pointer, ty } = self.project_value(&result, &field.id)?
-                else {
-                    return Err(error("Copy record field is not scalar memory"));
-                };
-                self.emit_pointer(pointer);
-                self.cr_word(owner, scratch[0], width, index);
-                match ty {
-                    ResolvedType::F64 => self.output.push(0xbf),
-                    ResolvedType::F32 => self.output.extend([0xa7, 0xbe]),
-                    ResolvedType::I64 | ResolvedType::Usize => {}
-                    _ => self.output.push(0xa7),
-                }
-                self.store_scalar(&ty);
+            self.cr_row(&result, &fields, |emitter, field| {
+                emitter.cr_word(owner, scratch[0], width, field);
+            })?;
+            if row.is_some() {
+                self.output.push(0x05);
+                self.cr_row(&result, &fields, |emitter, field| {
+                    emitter.cr_get(scratch[5]);
+                    // After the header of the block, a word for each field.
+                    emitter.output.extend([0xa7, 0x29, 0x03]);
+                    write_u32(emitter.output, 16 + 8 * field as u32);
+                })?;
+                self.control_depth -= 1;
+                self.output.push(0x0b);
             }
             return Ok(result);
         }

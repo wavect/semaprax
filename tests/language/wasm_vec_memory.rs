@@ -394,6 +394,59 @@ fn past() -> i64
     total + string_len(text)
 }
 
+@id("vec.Sample")
+record Sample {
+    @id("vec.Sample.level")
+    level: f64,
+    @id("vec.Sample.on")
+    on: bool,
+    @id("vec.Sample.kind")
+    kind: u8,
+    @id("vec.Sample.count")
+    count: usize,
+}
+
+@id("vec.samples")
+fn samples() -> Vec<Sample>
+{
+    let mut all = vec_with_capacity<Sample>(40usize);
+    for i in 0..40 {
+        all = vec_push<Sample>(all, Sample { level: f64_from_i64(i) * 0.5, on: i % 3 == 0, kind: if i % 2 == 0 { 7u8 } else { 250u8 }, count: usize_from_i64(i * i) });
+        0
+    }
+    all
+}
+
+@id("vec.fields")
+fn fields() -> i64
+{
+    let mut all = samples();
+    let mut check = 0;
+    for i in 0usize..40usize {
+        let last = vec_get<Sample>(all, 39usize - i);
+        let here = vec_get<Sample>(all, i);
+        if here.on { check = check + i64_from_u8(last.kind); }
+        if last.level > here.level { check = check + 11; }
+        check = (check * 31 + i64_from_usize(here.count) + i64_from_u8(here.kind)) % 1000003;
+        all = vec_set<Sample>(all, i, Sample { level: last.level, on: !here.on, kind: here.kind, count: last.count + 1usize });
+        0
+    }
+    check
+}
+
+@id("vec.absent")
+fn absent() -> i64
+{
+    let all = samples();
+    let mut check = 0;
+    for i in 38usize..41usize {
+        let here = vec_get<Sample>(all, i);
+        check = check + i64_from_usize(here.count);
+        0
+    }
+    check
+}
+
 "#;
 
 /// Function, observation, and the most host calls for vectors one call may make.
@@ -417,6 +470,8 @@ const CASES: &[(&str, &str, u32)] = &[
     ("changing", "ok|833626", 0),
     ("both", "ok|973407", 0),
     ("past", "semaprax.vec.v1|2", 0),
+    ("fields", "ok|380428", 1),
+    ("absent", "semaprax.vec.v1|2", 1),
 ];
 
 #[test]

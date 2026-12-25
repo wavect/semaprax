@@ -91,7 +91,9 @@ impl Parser {
         let field = self.text_field_view(argument);
         let branches = self.printed_branches(argument);
         let argument = field.as_ref().or(branches.as_ref()).unwrap_or(argument);
-        let string = branches.is_some() || self.is_string_text(argument);
+        let string = branches.is_some()
+            || self.is_string_text(argument)
+            || self.certain_text(argument).is_none() && self.noted_text(argument);
         if !string && !self.is_str_text(argument) {
             return None;
         }

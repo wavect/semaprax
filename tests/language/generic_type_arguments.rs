@@ -381,20 +381,24 @@ const OPERATOR_CASES: &[(&str, &str, bool)] = &[
     ("run.overflow", "semaprax.arithmetic.v1|1", false),
 ];
 
+fn operators() -> String {
+    [OPERATORS, OPERATORS_MAIN].concat()
+}
+
 #[test]
 fn generic_operators_interpreter() {
-    assert_roundtrip(OPERATORS);
-    assert_interpreter(OPERATORS, OPERATOR_CASES);
+    assert_roundtrip(&operators());
+    assert_interpreter(&operators(), OPERATOR_CASES);
 }
 
 #[test]
 fn generic_operators_native() {
-    assert_native_settlement(OPERATORS, OPERATOR_CASES);
+    assert_native_settlement(&operators(), OPERATOR_CASES);
 }
 
 #[test]
 fn generic_operators_core_wasm() {
-    if let Some(result) = run_wasm(&[OPERATORS, OPERATORS_MAIN].concat(), "generic-operators") {
+    if let Some(result) = run_wasm(&operators(), "generic-operators") {
         assert_eq!(result.trim().trim_end_matches('n'), "964254");
     }
 }

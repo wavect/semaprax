@@ -1,3 +1,11 @@
+## Field names in literal keys and row loops (#3034, 2026-12-25)
+
+- One `vec_sort_by`, `vec_unique_by`, `vec_update_field` or `vec_field` in a
+  Project refused the references and the renames of every type in it, and so
+  did a `for` or `for borrow` loop. The name inside a literal key is now a use
+  of its field: a query lists it and a rename changes it. A `for own` loop and a
+  class still refuse.
+
 ## Project references with classes, invariants and laws (#3034, 2026-12-25)
 
 - `query <project> references` refused every Project with a class method, a

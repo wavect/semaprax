@@ -492,6 +492,123 @@ fn methods_and_invariants_have_their_calls() {
     refused(&root, &["--id", "shapes.low"], 1);
 }
 
+const ROWS: &str = r#"module calculator.rows;
+
+@id("rows.item")
+record Item {
+    @id("rows.item.name")
+    name: string,
+    @id("rows.item.count")
+    count: i64,
+}
+
+@id("rows.cell")
+record Cell {
+    @id("rows.cell.name")
+    name: i64,
+}
+
+@id("rows.positive")
+fn positive(item: borrow Item) -> bool
+{
+    let count = item.count;
+    count > 0
+}
+
+@id("rows.total")
+fn total(items: borrow Vec<Item>) -> i64
+{
+    let mut sum = 0;
+    for borrow item at index in items {
+        let bytes = str_as_bytes(item.name);
+        if positive(item) && byte_len(bytes) > 0usize { sum = sum + item.count; }
+        0
+    }
+    sum
+}
+
+@id("rows.cells")
+fn cells(values: borrow Vec<Cell>) -> i64
+{
+    let mut sum = 0;
+    for borrow cell in values {
+        sum = sum + cell.name;
+        0
+    }
+    sum
+}
+
+@id("rows.sorted")
+fn sorted(items: own Vec<Item>) -> Vec<Item>
+{
+    vec_sort_by<Item>(items, "name:asc,count:desc")
+}
+
+@id("rows.run")
+fn run() -> i64
+{
+    let mut items = vec_with_capacity<Item>(2usize);
+    items = vec_push<Item>(items, Item { name: "b", count: 1 });
+    items = vec_push<Item>(items, Item { name: "a", count: 2 });
+    let mut ordered = sorted(items);
+    ordered = vec_update_field<Item>(ordered, 0usize, 5, "count");
+    let unique = vec_unique_by<Item>(ordered, "name");
+    let first = vec_field<Item>(ordered, 0usize, "count");
+    let size = byte_len(str_as_bytes(vec_field<Item>(ordered, 1usize, "name")));
+    if unique && size == 1usize { first + total(ordered) } else { 0 }
+}
+"#;
+
+/// A literal key, a read by name and a row of a loop are uses of the field.
+#[test]
+fn a_field_has_its_literal_keys_and_row_reads() {
+    let root = crate::calculator_project::calculator("symbol-rows");
+    std::fs::write(
+        root.join("semaprax.toml"),
+        r#"schema = "semaprax.manifest.v1"
+
+[package]
+name = "rows"
+version = "0.1.0"
+profile = "owned-data-api.v1"
+
+[modules]
+entry = "calculator.app"
+sources = ["src/app.spx", "src/core.spx", "src/rows.spx", "src/tests.spx"]
+tests = ["calculator.tests"]
+
+[exports]
+web = ["calculator.add"]
+"#,
+    )
+    .unwrap();
+    std::fs::write(root.join("src/rows.spx"), ROWS).unwrap();
+    // The text before each use on its line.
+    let uses = |id: &str| {
+        let result = page(&root, &["--id", id, "--max-bytes", "65536"]);
+        let rows = result["sites"].as_array().unwrap().iter();
+        rows.filter(|row| row["kind"] == "use")
+            .map(|row| {
+                let at = |key: &str| row[key].as_u64().unwrap() as usize;
+                assert_eq!(row["text"], ROWS[at("start")..at("end")]);
+                let line = ROWS[..at("start")].rsplit('\n').next().unwrap();
+                assert_eq!(line.chars().count() + 1, at("column"));
+                line.rsplit([' ', '(']).next().unwrap().to_owned()
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(uses("rows.item.name"), ["item.", "\"", "", "", "\"", "\""]);
+    assert_eq!(
+        uses("rows.item.count"),
+        ["item.", "item.", "\"name:asc,", "", "", "\"", "\""]
+    );
+    // A row of Copy records is read from its vector.
+    assert_eq!(uses("rows.cell.name"), ["cell."]);
+    let key = ROWS.find("count:desc").unwrap().to_string();
+    let found = page(&root, &["--at", "src/rows.spx", &key]);
+    assert_eq!(found["target"], "rows.item.count");
+}
+
 #[test]
 fn a_law_contract_names_its_function() {
     let laws = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/native-law-project");

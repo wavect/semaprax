@@ -177,6 +177,33 @@ fn record_field_rename_migrates_cross_file_places_updates_contracts_and_nested_p
     assert_eq!(fixture.bytes(), disk);
 }
 
+/// Literal keys, reads by name and rows of a loop follow the field.
+#[test]
+fn record_field_rename_migrates_literal_keys_and_row_reads() {
+    let rows = r#"
+@id("members.row") record Row { @id("members.row.label") label:string, @id("members.row.rank") rank:i64, }
+@id("members.row-rank") fn row_rank(row:borrow Row)->i64 {row.rank}
+@id("members.row-sum") fn row_sum(rows:borrow Vec<Row>)->i64 {let mut sum = 0; for borrow row in rows {sum = sum + row.rank + row_rank(row); 0} sum}
+@id("members.row-sort") fn row_sort(rows:own Vec<Row>)->Vec<Row> {vec_sort_by<Row>(rows, "label:asc,rank:desc")}
+@id("members.row-set") fn row_set(rows:own Vec<Row>)->Vec<Row> {vec_update_field<Row>(rows, 0usize, 1, "rank")}
+@id("members.row-first") fn row_first(rows:borrow Vec<Row>)->i64 {vec_field<Row>(rows, 0usize, "rank")}
+@id("members.row-text") fn row_text()->i64 {if str"rank" == str"label" {1} else {0}}
+"#;
+    let fixture = Fixture::new();
+    let core = format!("{CORE}{rows}");
+    fixture.write("core", &core);
+    let base = fixture.candidate();
+    let candidate = apply(&base, rename("members.row.rank", "level")).unwrap();
+    let expected = core
+        .replace(") rank:i64", ") level:i64")
+        .replace("row.rank}", "row.level}")
+        .replace("row.rank +", "row.level +")
+        .replace(",rank:desc", ",level:desc")
+        .replace("\"rank\")", "\"level\")");
+    assert_eq!(source(&candidate, "core"), canonical(&expected, "core"));
+    preserved(&base, &candidate);
+}
+
 #[test]
 fn variant_case_rename_changes_only_the_selected_owner_in_provider_and_alias_consumers() {
     let fixture = Fixture::new();

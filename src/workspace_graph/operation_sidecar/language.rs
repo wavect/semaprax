@@ -69,6 +69,23 @@ pub(super) fn collect(
     declarations: &mut [WorkspaceOperationDeclaration],
     imports: &mut [WorkspaceOperationImport],
 ) -> Result<(), Vec<Diagnostic>> {
+    if matches!(resolved.kind, hir::ResolvedExprKind::VecFieldRead { .. }) {
+        return rows::field_read(
+            program,
+            source,
+            resolved,
+            tokens,
+            owner,
+            declaration_index,
+            import_index,
+            declarations,
+            imports,
+        );
+    }
+    // No name of a declaration is in the name of a row.
+    if rows::is_row_name(source, resolved) {
+        return Ok(());
+    }
     let ExprKind::Call {
         name,
         type_arguments,

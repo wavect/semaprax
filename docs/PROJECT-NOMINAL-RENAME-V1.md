@@ -58,7 +58,10 @@ It does not call managed-workspace publication or open paths and locks.
 The collector joins checked type and expression facts instead of guessing by
 spelling. Additional pairings cover built-in scalar/byte/borrow types and
 literals, typed local annotations, guards and refutable patterns, and byte
-view/range lowering, retaining failure on missing or ambiguous joins. Full replay checks stable IDs,
+view/range lowering, `for` and `for borrow` loops with their rows, and the field
+names inside the literal keys of `vec_sort_by`, `vec_unique_by`,
+`vec_update_field` and `vec_field`. A rename changes such a name inside its
+literal. A missing or ambiguous join still fails. Full replay checks stable IDs,
 normalized declaration meaning, source occurrence ownership and cross-file
 edges. No downstream code sorts, repairs or reinterprets cleanup vectors.
 

@@ -10,15 +10,16 @@
 //! is a value whose fields are values; nothing here assigns a field, and no
 //! callee may take a shared argument. A variant value is its case and its
 //! fields; `match` follows the arms. `ops` follows vector and byte lengths,
-//! and `loops` finds what holds at the head of a `while`.
+//! and `loops` finds what holds at the head of a `while` or a range `for`, with
+//! `break` and `continue`.
 //! More than
 //! `PATHS` paths, or anything outside the class, decides nothing.
 use super::{apply, conversion, literal, Callees, Range};
-use semaprax::ast::{BinaryOp as B, UnaryOp};
+use semaprax::ast::{BinaryOp as B, LexicalExitKind, UnaryOp};
 use semaprax::hir::{
-    DeclarationId, OwnershipMode, PlaceProjection, ResolvedExpr, ResolvedExprKind as E,
-    ResolvedFieldInitializer, ResolvedFunction, ResolvedParam, ResolvedStatement as S,
-    ResolvedType, ValueId,
+    ControlTarget, DeclarationId, ExpressionId, LoopLatchKind, OwnershipMode, PlaceProjection,
+    ResolvedExpr, ResolvedExprKind as E, ResolvedFieldInitializer, ResolvedFunction, ResolvedParam,
+    ResolvedStatement as S, ResolvedType, ValueId,
 };
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -96,6 +97,8 @@ struct Walk<'c, 'a> {
     work: &'c Cell<u64>,
     /// The types of the assigned names.
     types: BTreeMap<ValueId, ResolvedType>,
+    /// The paths that reached `break` or `continue`, waiting for their loop.
+    exits: Vec<(ExpressionId, LexicalExitKind, Path)>,
 }
 
 type Paths = Vec<(Path, Value)>;
@@ -380,11 +383,30 @@ fn eval(walk: &mut Walk, expr: &ResolvedExpr, path: Path, clause: bool) -> Optio
             }
             found
         }
+        // The path does not go on; `loops` takes it up.
+        E::LexicalExit {
+            kind: kind @ (LexicalExitKind::Break | LexicalExitKind::Continue),
+            target: ControlTarget::Loop { site, .. },
+            value: None,
+        } => {
+            walk.exits.push((site.clone(), *kind, path));
+            if walk.exits.len() > PATHS {
+                return None;
+            }
+            Vec::new()
+        }
         E::Block { statements, tail } => {
             let mut open = vec![path];
             for statement in statements {
+                // A latch that runs a step of its own is not followed.
                 if let S::While {
                     condition, body, ..
+                }
+                | S::LexicalWhile {
+                    condition,
+                    body,
+                    latch: LoopLatchKind::Condition,
+                    ..
                 } = statement
                 {
                     if clause {
@@ -709,6 +731,7 @@ fn proved(
         steps: STEPS,
         work,
         types: BTreeMap::new(),
+        exits: Vec::new(),
     };
     let mut entry = Path {
         env: BTreeMap::new(),

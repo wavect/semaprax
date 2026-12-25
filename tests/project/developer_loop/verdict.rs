@@ -850,6 +850,44 @@ fn past(limit: usize) -> usize
     index
 }
 
+@id("loop.range")
+fn range(count: usize) -> usize
+    ensures result <= count
+{
+    let mut hits = 0usize;
+    for index in 0usize..count {
+        hits = if index % 2usize == 0usize { hits + 1usize } else { hits };
+    }
+    hits
+}
+
+@id("loop.stop")
+fn stop(limit: usize, at: usize) -> usize
+    ensures result <= limit
+{
+    let mut index = 0usize;
+    while index < limit {
+        if index == at { break; }
+        index = index + 1usize;
+        if index == 3usize { continue; }
+        index < limit
+    }
+    index
+}
+
+@id("loop.short")
+fn short(limit: usize, at: usize) -> usize
+    ensures result == limit
+{
+    let mut index = 0usize;
+    while index < limit {
+        if index == at { break; }
+        index = index + 1usize;
+        index < limit
+    }
+    index
+}
+
 @id("loop.main")
 fn main() -> i64 {
     0
@@ -874,8 +912,10 @@ fn paths_find_what_holds_at_a_while_head() {
             .unwrap()["status"]
             .clone()
     };
-    for function in ["loop.scan", "loop.fill"] {
+    for function in ["loop.scan", "loop.fill", "loop.range", "loop.stop"] {
         assert_eq!(status(function), "proved_statically", "{function}: {value}");
     }
-    assert_ne!(status("loop.past"), "proved_statically", "{value}");
+    for function in ["loop.past", "loop.short"] {
+        assert_ne!(status(function), "proved_statically", "{function}: {value}");
+    }
 }

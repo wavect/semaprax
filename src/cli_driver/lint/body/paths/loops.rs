@@ -1,4 +1,4 @@
-//! `while`: what holds at the head of every iteration, found without any
+//! `while`, which a range `for` is too: what holds at the head of every iteration, found without any
 //! written invariant.
 //!
 //! The head is described for each value of the assigned bools by upper bounds
@@ -6,9 +6,12 @@
 //! vector, and zero, an unchanged value or another assigned one. The bounds
 //! start as the entry path has them. The body runs from the head; what its ends
 //! do not keep is weakened, at most `WIDENINGS` times, then dropped, until
-//! nothing changes. What remains holds on entry and after every iteration, so
-//! it holds wherever the condition turns false.
+//! nothing changes. `continue` returns to the head as the end of the body does.
+//! What remains holds on entry and at every return to the head, so it holds
+//! wherever the condition turns false, and `break` leaves from a state that the
+//! body reached from it.
 use super::{constant, eval, fact, within, Path, Range, Term, Value, Walk, PATHS};
+use semaprax::ast::LexicalExitKind;
 use semaprax::hir::{ResolvedExpr, ResolvedType, ValueId};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -213,7 +216,24 @@ pub(super) fn run(
                         ends.push(path);
                         continue;
                     }
-                    for (path, _) in eval(walk, body, path, false)? {
+                    let mark = walk.exits.len();
+                    let mut back: Vec<Path> = eval(walk, body, path, false)?
+                        .into_iter()
+                        .map(|(path, _)| path)
+                        .collect();
+                    for (target, kind, path) in walk.exits.split_off(mark) {
+                        if target != condition.id {
+                            walk.exits.push((target, kind, path));
+                        } else if kind == LexicalExitKind::Continue {
+                            back.push(path);
+                        } else {
+                            if assigned(&entry, &path, &mut changed) {
+                                continue 'assigned;
+                            }
+                            ends.push(path);
+                        }
+                    }
+                    for path in back {
                         if assigned(&entry, &path, &mut changed) {
                             continue 'assigned;
                         }

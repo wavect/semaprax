@@ -138,9 +138,9 @@
 - `check --contract-verdict` can prove an `ensures` of a function with a `while`.
   It finds bounds on the differences between the assigned numbers and vector
   lengths and the unchanged values that hold at every head of the loop, apart for
-  each value of the assigned `bool`s. No invariant is written. A loop with
-  `break`, `continue`, `return` or an assigned field, a `for`, and a clause about
-  a product are still left open. See
+  each value of the assigned `bool`s. No invariant is written. Range `for`,
+  `break` and `continue` are followed. A loop with `return` or an assigned field,
+  a `for` over values, and a clause about a product are still left open. See
   [contracts and tests](docs/CONTRACTS-AND-TESTS-FACTS-V1.md).
 
 ## No verdict counterexample through a failing callee (2026-12-25)

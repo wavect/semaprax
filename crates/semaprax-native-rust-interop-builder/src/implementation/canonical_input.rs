@@ -567,6 +567,8 @@ fn project_subject_owned_capacity(subject: &ProjectSubject) -> Result<usize, Dia
         &subject.manifest_canonical,
         &subject.project_revision,
         &subject.workspace_revision,
+        &subject.project_schema,
+        &subject.project_graph_schema,
         &subject.project_graph_digest,
         &subject.entry_module,
     ];
@@ -650,12 +652,10 @@ pub(super) fn parse_project_subject(
     let mut parser_budget = reserve_temporary_exact(parser_capacity)?;
     let value: Value = serde_json::from_slice(bytes).map_err(|_| b106())?;
     let object = value.as_object().ok_or_else(b106)?;
-    if object.len() != 12
-        || object.get("schema").and_then(Value::as_str) != Some(PROJECT_SUBJECT_SCHEMA)
-        || object.get("project_schema").and_then(Value::as_str) != Some(PROJECT_SCHEMA)
-    {
+    if object.len() != 12 {
         return Err(b106());
     }
+    let project_schema = project_subject_string(object, "project_schema")?;
     let imports = project_subject_identifiers(object, "imports", MAX_IMPORTS, "max_imports")?;
     let capabilities =
         project_subject_identifiers(object, "capabilities", MAX_EFFECTS, "max_effects")?;
@@ -682,7 +682,13 @@ pub(super) fn parse_project_subject(
         .and_then(Value::as_object)
         .filter(|graph| graph.len() == 2)
         .ok_or_else(b106)?;
-    if graph.get("schema").and_then(Value::as_str) != Some(PROJECT_GRAPH_SCHEMA) {
+    let project_graph_schema = project_subject_string(graph, "schema")?;
+    if object.get("schema").and_then(Value::as_str)
+        != Some(project_subject_schema(
+            &project_schema,
+            &project_graph_schema,
+        )?)
+    {
         return Err(b106());
     }
     let project_graph_digest = project_subject_string(graph, "digest")?;
@@ -771,6 +777,8 @@ pub(super) fn parse_project_subject(
         manifest_canonical,
         project_revision,
         workspace_revision,
+        project_schema,
+        project_graph_schema,
         project_graph_digest,
         entry_module,
         sources,
@@ -804,14 +812,40 @@ pub(super) fn render_project_subject(subject: &ProjectSubject) -> String {
     output
 }
 
+/// The subject schema that records this pair of Project and graph schema.
+fn project_subject_schema(
+    project_schema: &str,
+    graph_schema: &str,
+) -> Result<&'static str, Diagnostic> {
+    use semaprax::project::{native_sdk_subject_version, ProjectNativeSdkSubjectVersion};
+    match native_sdk_subject_version(project_schema, graph_schema) {
+        Ok(ProjectNativeSdkSubjectVersion::V1) => Ok(PROJECT_SUBJECT_SCHEMA),
+        Ok(ProjectNativeSdkSubjectVersion::V2) => Ok(PROJECT_SUBJECT_SCHEMA_V2),
+        Err(message) => Err(Diagnostic::io("SPX-B106", message)),
+    }
+}
+
+/// The digest domain of a canonical subject; its first member decides.
+pub(super) fn project_subject_domain(canonical: &[u8]) -> &'static [u8] {
+    if canonical.starts_with(b"{\"schema\":\"semaprax.project-native-rust-subject.v2\",") {
+        PROJECT_SUBJECT_DOMAIN_V2
+    } else {
+        PROJECT_SUBJECT_DOMAIN
+    }
+}
+
 fn write_project_subject(
     subject: &ProjectSubject,
     output: &mut impl std::fmt::Write,
 ) -> std::fmt::Result {
     output.write_str("{\"schema\":")?;
-    write_json_string(output, PROJECT_SUBJECT_SCHEMA)?;
+    write_json_string(
+        output,
+        project_subject_schema(&subject.project_schema, &subject.project_graph_schema)
+            .map_err(|_| std::fmt::Error)?,
+    )?;
     output.write_str(",\"project_schema\":")?;
-    write_json_string(output, PROJECT_SCHEMA)?;
+    write_json_string(output, &subject.project_schema)?;
     output.write_str(",\"name\":")?;
     write_json_string(output, &subject.name)?;
     output.write_str(",\"manifest\":{\"bytes\":")?;
@@ -825,7 +859,7 @@ fn write_project_subject(
     output.write_str(",\"workspace_revision\":")?;
     write_json_string(output, &subject.workspace_revision)?;
     output.write_str(",\"project_graph\":{\"schema\":")?;
-    write_json_string(output, PROJECT_GRAPH_SCHEMA)?;
+    write_json_string(output, &subject.project_graph_schema)?;
     output.write_str(",\"digest\":")?;
     write_json_string(output, &subject.project_graph_digest)?;
     output.write_str("},\"entry_module\":")?;

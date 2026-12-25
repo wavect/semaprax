@@ -723,15 +723,9 @@ fn check_omitted_generic_mappings(
                             next,
                         );
                     }
-                    Statement::For {
-                        item, values, body, ..
-                    }
-                    | Statement::ForBorrow {
-                        item, values, body, ..
-                    }
-                    | Statement::ForOwn {
-                        item, values, body, ..
-                    } => {
+                    Statement::For { values, body, .. }
+                    | Statement::ForBorrow { values, body, .. }
+                    | Statement::ForOwn { values, body, .. } => {
                         check_omitted_generic_mappings(
                             program,
                             current,
@@ -743,13 +737,15 @@ fn check_omitted_generic_mappings(
                             next,
                         );
                         let mut body_scope = scope.clone();
-                        body_scope.remove(item);
-                        if let Statement::ForBorrow {
-                            index: Some(index), ..
-                        } = statement
-                        {
-                            body_scope.remove(&index.name);
-                        }
+                        crate::source_verify::generic_inference::bind_row(
+                            program,
+                            current,
+                            statement,
+                            &mut body_scope,
+                            functions,
+                            types,
+                            static_binding,
+                        );
                         check_omitted_generic_mappings(
                             program,
                             current,

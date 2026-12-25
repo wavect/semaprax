@@ -185,11 +185,25 @@ const SOURCE: &str = r#"module test.generic_borrow;
     for i in 0..2 { n += size<i64>([i]) + at_or([7, 8], 1usize, i); }
     n * 10 + count<char>("abca".chars(), 'a') + pairs<i64>(without<i64>([1, 2, 1], 2))
 }
+
+@id("bv.larger") fn larger<T>(left: T, right: T) -> T { if left > right { left } else { right } }
+@id("bv.peak") fn peak<T>(items: borrow Vec<T>, start: T) -> T
+{ let mut best = start; for item in items { best = larger(best, item); } best }
+@id("bv.hits") fn hits<T>(items: borrow Vec<T>, wanted: T) -> i64
+{ let mut n = 0; for i in 0..2 { n += count<T>(items, wanted) + count(items, wanted); } n }
+@id("run.nested") fn run_nested() -> i64
+{
+    let items: Vec<i64> = [4, 9, 2];
+    let marks: Vec<char> = ['a', 'b'];
+    let mut n = peak(items, 0) * 100 + hits(items, items[1]) * 10 + larger(items[0], items[2]);
+    if peak(marks, 'a') == 'b' { n += 1000; }
+    n
+}
 "#;
 
 const MAIN: &str = r#"
 @id("app.main") fn main() -> i64
-{ (run_keeps() * 100 + run_relays()) * 10 + run_copies() + run_through() + run_names() + run_loops() + run_omits() + run_visits() + run_passes() }
+{ (run_keeps() * 100 + run_relays()) * 10 + run_copies() + run_through() + run_names() + run_loops() + run_omits() + run_visits() + run_passes() + run_nested() }
 "#;
 
 const CASES: &[(&str, &str, bool)] = &[
@@ -202,6 +216,7 @@ const CASES: &[(&str, &str, bool)] = &[
     ("run.omits", "ok|71", false),
     ("run.visits", "ok|1116520", false),
     ("run.passes", "ok|236", false),
+    ("run.nested", "ok|1944", false),
     ("run.traps", "semaprax.arithmetic.v1|1", false),
 ];
 
@@ -220,7 +235,7 @@ fn generic_borrowed_vectors_native_settlement() {
 #[test]
 fn generic_borrowed_vectors_core_wasm() {
     if let Some(result) = run_wasm(&[SOURCE, MAIN].concat(), "generic-borrowed-vectors") {
-        assert_eq!(result.trim().trim_end_matches('n'), "6081020");
+        assert_eq!(result.trim().trim_end_matches('n'), "6082964");
     }
 }
 

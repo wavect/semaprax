@@ -512,7 +512,7 @@ pub(crate) fn edit_distance(left: &[u8], right: &[u8]) -> usize {
 /// A generic function called without its explicit type arguments.
 pub(super) fn generic_call_help(name: &str) -> String {
     format!(
-        "call it as `{name}<i64>(…)`: generic calls spell a direct `i64` or `bool` type argument"
+        "call it as `{name}<i64>(…)`, with the type that `T` has here: the arguments do not decide it"
     )
 }
 

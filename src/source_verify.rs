@@ -103,6 +103,7 @@ pub(crate) use declared_type::copy_record_collection::{
 };
 pub(crate) use declared_type::substitute_function_type;
 pub(crate) use diagnostics::is_scalar_source_type;
+pub(crate) use generic_inference::operation_result as inferred_operation_result;
 pub(crate) use record_traversal::row_loan::field_reader_proof as row_loan_field_reader_proof;
 
 pub(crate) fn program_uses_record_iterator(program: &dyn ProgramSource) -> bool {

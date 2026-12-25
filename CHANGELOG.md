@@ -1,3 +1,11 @@
+## Generic functions call each other in loops (#3000, 2026-12-25)
+
+- In a generic function a loop may call another generic function with the type
+  parameter, `best = larger<T>(best, item);`. It was `SPX-T252`. The call may omit
+  the type arguments, also for the row of `for item in items`.
+- `larger(items[0], items[1])`, `same(items.len())` and `same(string_len(text))`
+  need no type argument any more: the operation decides its type. It was `SPX-T225`.
+
 ## A generic function reads a list that has no name (#3000, 2026-12-25)
 
 - `count<i64>([1, 2])`, `count([1, 2])` and `count(rest<i64>(items))` with a parameter

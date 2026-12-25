@@ -332,18 +332,39 @@ impl HirValidator<'_> {
                         // Copy data and lent vectors only: no operand or result
                         // needs a per-iteration owner. A lent vector is a whole
                         // name of the parameter's type; the others are replayed.
-                        let target = self
+                        // The proof of a template may reach an instance that the
+                        // program does not hold: the callee's template gives its
+                        // signature, as for a call outside a loop.
+                        let proved;
+                        let (params, return_type, effects) = match self
                             .program
                             .resolve_call_target(callee, Some(instance))
-                            .filter(|target| {
-                                target.params.len() == args.len()
-                                    && crate::loop_calls::resolved_generic_call_admitted(
-                                        target,
-                                        type_arguments,
-                                    )
-                            })
-                            .ok_or_else(|| hir_error("while loops cannot contain generic calls"))?;
-                        for (argument, parameter) in args.iter().zip(&target.params).rev() {
+                        {
+                            Some(target) => (&target.params, &target.return_type, &target.effects),
+                            None if self.proof_generic_calls => {
+                                proved = generic_template::proof_signature(
+                                    self.program,
+                                    callee,
+                                    Some(instance),
+                                    type_arguments,
+                                )?;
+                                (&proved.0, &proved.1, &proved.2)
+                            }
+                            None => {
+                                return Err(hir_error("while loops cannot contain generic calls"))
+                            }
+                        };
+                        if params.len() != args.len()
+                            || !crate::loop_calls::resolved_generic_call_admitted(
+                                params,
+                                return_type,
+                                effects,
+                                type_arguments,
+                            )
+                        {
+                            return Err(hir_error("while loops cannot contain generic calls"));
+                        }
+                        for (argument, parameter) in args.iter().zip(params).rev() {
                             if parameter.ownership != OwnershipMode::Borrow {
                                 pending.push(argument);
                             } else if parameter.ty != argument.ty

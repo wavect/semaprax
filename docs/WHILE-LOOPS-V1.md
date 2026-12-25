@@ -102,7 +102,8 @@ A loop body or condition therefore also admits:
   by-value parameters and result are Copy scalars, and whose other parameters
   borrow a vector of them, with at most the effects other loop calls may use:
   `best = larger<i64>(i, best, i > best);`. The call may omit the type arguments
-  where a call outside a loop may;
+  where a call outside a loop may. In a generic function it may pass on a type
+  parameter, `larger<T>(item, best, true)`; each instance has to follow this rule;
 - construction, field reads, by-value passing and return of a flat Copy record,
   meaning a record with at least one field whose every field is a Copy scalar
   after type substitution, also when it is generic, has more than eight fields
@@ -112,8 +113,7 @@ A loop body or condition therefore also admits:
 Operands are scanned like any other loop expression, evaluation stays left to
 right, and an update completes before the binding is replaced. These keep
 `SPX-T252`: generic calls with an owned, `own` or other borrowed parameter or an owned
-result, calls whose type arguments are abstract inside a template, updates of
-records with owned or nested fields, and classes. `Vec<R>` elements keep
+result, updates of records with owned or nested fields, and classes. `Vec<R>` elements keep
 the narrower record shape of their own profile.
 
 ### Class methods

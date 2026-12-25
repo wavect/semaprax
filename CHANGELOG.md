@@ -723,7 +723,6 @@
   codes of `semaprax run`. Such a file was refused with `SPX-W116` if it printed,
   read arguments or called `file_status`. The option `fileReadText` stays.
 
-## Types of record fields, and more loop sources (#3036, 2026-12-25)
 ## A loop body may pass a callback (2026-12-25)
 
 - `total += apply(inc, i);` and `apply(|x: i64| x * k, i)` in a `while` or
@@ -736,6 +735,18 @@
   (`let step = inc;` before the loop, `twice(step, total)` inside).
 
 ## A loop body may hold an `Option<string>` or `Result<T, string>` (2026-12-25)
+
+- Inside a `while` or `for` body, a call that returns `Option<string>` or
+  `Result<T, string>` (Copy scalar `T`), `Some(text)` / `Err(text)`, and a
+  `match` on such a value were each `SPX-T252`, so parsing a line into a
+  result and matching it had to move into a helper function. All three are
+  now admitted by the source verifier, HIR resolution and HIR validation.
+  The value belongs to the iteration. An own match of a value made before
+  the loop stays refused (`ownership of ... changes inside a while loop`);
+  `match borrow` of one is admitted. First version, written without a
+  build.
+
+## Types of record fields, and more loop sources (#3036, 2026-12-25)
 
 - The parser knows the scalar fields of the records of a file: `sale.count as f64`,
   `counts[sale.day]` with an `i64` field, and `println(row.price)` in a loop. The

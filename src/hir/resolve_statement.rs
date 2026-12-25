@@ -435,10 +435,13 @@ impl Resolver<'_, '_> {
                         let scalar_signature = self.byte_helpers.target_ref(declared)
                             || crate::stdin_stream_ops::ast_forward_signature(declared.payload())
                             || (crate::loop_calls::effects_admitted(&declared.payload().effects)
-                                && crate::loop_calls::ast_result_admitted(
+                                && (crate::loop_calls::ast_result_admitted(
                                     self.program,
                                     &declared.payload().return_type,
-                                )
+                                ) || crate::loop_calls::ast_text_outcome(
+                                    self.program,
+                                    &declared.payload().return_type,
+                                ))
                                 && declared.payload().params.iter().all(|param| {
                                     crate::loop_calls::ast_param_admitted(
                                         self.program,
@@ -524,7 +527,8 @@ impl Resolver<'_, '_> {
                     if !crate::loop_calls::resolved_match_scrutinee_admitted(
                         &self.declarations,
                         &resolved,
-                    ) {
+                    ) && !crate::loop_calls::resolved_text_outcome(&resolved)
+                    {
                         return Err(self.error(
                             "SPX-T252",
                             "variant construction in a loop requires only Copy scalar payloads",

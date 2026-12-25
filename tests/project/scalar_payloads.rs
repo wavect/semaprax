@@ -154,7 +154,8 @@ fn an_owned_or_nested_member_stays_refused() {
             ITEMS_TESTS,
             ITEMS_EXPORTS,
         );
-        let checked = crate::cli_fixture::cli(fixture.root.path(), &["check"]);
+        // `check` accepts the owned member: that Project runs as one program.
+        let checked = crate::cli_fixture::cli(fixture.root.path(), &["build", "--target", "web"]);
         assert!(!checked.status.success(), "{label}");
         let report = stderr(&checked);
         assert!(report.contains("SPX-G172"), "{label}: {report}");

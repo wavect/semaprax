@@ -1,0 +1,66 @@
+# Project Program v1
+
+Status: implemented for `check`, `run` and `run --native`. The gates are `project::program_link::tests` and
+`tests/project.rs::program_main`.
+
+Audience: people and agents who write a program in several files, and compiler
+contributors.
+
+A Project without a `profile` is linked by the scalar contract
+([Project Manifest v1](PROJECT-MANIFEST-V1.md)): Copy scalars between functions
+and no effects. Where that contract refuses the modules with `SPX-G172` or
+`SPX-G174`, the compiler joins them into the one program that a single file
+with the same declarations would be. That program may print, read its
+arguments, files and the environment, and use every type and generic function
+of the language. No manifest key selects it.
+
+```semaprax
+module shop.app;
+use function @id("shop.make") from shop.core as make;
+use type @id("shop.row") from shop.core as Row;
+permit { process.args.read, process.stdout.write }
+```
+
+## What stays the same
+
+A Project that the scalar contract links, and each Project with a `profile`,
+keeps its graph, its artifacts and its output byte for byte. An error with any
+other code is reported as before; nothing is joined to avoid it. The joined
+program passes the same verifier, interpreter and native backend as a single
+file, with the same step budget and limits
+([Text Toolkit v1](TEXT-TOOLKIT-V1.md)).
+
+## Rules
+
+- **Names.** `use` finds a declaration by its `@id`. Two modules may use one
+  name for different things: each keeps its meaning. A name of another module
+  is unknown without its `use`.
+- **Types.** A module imports each type that an imported signature shows, and
+  the parent of an imported class. The help gives the missing line.
+- **Authority.** A function uses only what its own module permits. The `permit`
+  of the entry module names the authority of the whole program: a module that
+  the entry reaches may not permit more. `fs.write` and
+  `process.environment.read` still need `--allow-write` and `--allow-env`.
+- **`main`.** The entry module and the test module may have one. With a `permit`
+  in the entry module the value of `main` is the exit status, 0 to 255; without
+  one `run` prints it.
+- **Places.** A diagnostic and a run-time failure name the file and the line of
+  the module.
+- **Exports.** Each identity under `web` names a function with Copy scalars, as
+  before.
+
+`run` takes `-- <arg>...`, `--native` and the `--allow-*` flags for a Project.
+With one of them a scalar Project without dependencies is linked as a program
+too.
+
+## Refused
+
+| Form | Diagnostic | What works |
+| --- | --- | --- |
+| a dependency, also `std.*` | `SPX-G172` at the `use` | a module of the Project |
+| an effect that no single file has, such as `network.connect` | `SPX-G172` | a `profile` |
+| `test` and `build` | the scalar refusal | the commands that its help names |
+| an `interface`, an `agent`, native law sources, modules that import each other | the ordinary refusal | separate files or a `profile` |
+
+The editor, the semantic workspace and the Project graph commands still show
+the scalar refusal for such a Project.

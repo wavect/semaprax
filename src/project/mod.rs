@@ -86,6 +86,8 @@ mod program_root;
 mod project_lock;
 mod public_api;
 pub(crate) use public_api::replay_public_api_descriptor_validated;
+mod program_link;
+pub use program_link::ProjectProgram;
 mod public_utf8_api;
 #[cfg(test)]
 mod publication_tests;

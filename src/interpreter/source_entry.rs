@@ -175,6 +175,45 @@ pub fn interpret_checked(
         .or_else(|errors| attempt(SourceProfile::InternalStrings).map_err(|_| errors))
 }
 
+/// Evaluate a program that was joined from several files, so that no one file
+/// has its text (`crate::project::ProjectProgram`). `text_bytes` bounds all
+/// owned text the run builds; without it the run has the bounds of `run`.
+pub fn interpret_linked(
+    label: &Path,
+    checked: CheckedSource<'_>,
+    entry_id: &str,
+    options: &InterpreterOptions,
+    text_bytes: Option<u64>,
+    envelope_use: EnvelopeUse,
+) -> Result<Interpretation, Vec<Diagnostic>> {
+    InterpreterOptions::new(options.max_bytes, options.max_steps).map_err(|error| vec![error])?;
+    let attempt = |profile| {
+        on_evaluation_thread(|| {
+            super::interpret_program_on_current_thread(
+                checked.program,
+                label,
+                checked.text,
+                None,
+                text_bytes.map_or(
+                    super::Utf8MaterializationBudget::UnlimitedLegacy,
+                    super::Utf8MaterializationBudget::Bytes,
+                ),
+                entry_id,
+                &[],
+                options,
+                profile,
+                super::EntryMode::AutomaticMain,
+                envelope_use,
+            )
+        })
+    };
+    attempt(SourceProfile::Legacy).or_else(|errors| {
+        attempt(SourceProfile::InternalStrings)
+            // Keep a budget refusal of the profile that did run the program.
+            .map_err(|second| if exhausted(&second) { second } else { errors })
+    })
+}
+
 fn on_evaluation_thread(
     evaluate: impl FnOnce() -> Result<Interpretation, Vec<Diagnostic>> + Send,
 ) -> Result<Interpretation, Vec<Diagnostic>> {

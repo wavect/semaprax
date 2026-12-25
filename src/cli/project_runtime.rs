@@ -6,6 +6,7 @@ use semaprax::diagnostic::Diagnostic;
 use semaprax::project;
 
 use super::super::declared_tests;
+use super::super::source_execution::project_program;
 
 pub(crate) fn execute_held(
     command: &str,
@@ -44,6 +45,7 @@ pub(crate) fn execute_held(
         })
         .map_err(|errors| {
             let errors = super::manifest_hint::hint_missing_manifest(errors, manifest_path);
+            let errors = project_program::explain_refusal(manifest_path, errors);
             report(&errors, options.json)
         })?;
         if !output.is_empty() {
@@ -137,11 +139,18 @@ pub(crate) fn execute_held(
             }
         }
         Ok(Some((execution, command_note, None)))
-    })
-    .map_err(|errors| {
-        let errors = super::manifest_hint::hint_missing_manifest(errors, manifest_path);
-        report(&errors, options.json)
-    })?;
+    });
+    let completed = match completed {
+        Ok(completed) => completed,
+        Err(errors) => {
+            let errors = super::manifest_hint::hint_missing_manifest(errors, manifest_path);
+            if command == "run" && project::ProjectProgram::may_follow(&errors) {
+                return project_program::run_after_refusal(manifest_path, errors, options);
+            }
+            let errors = project_program::explain_refusal(manifest_path, errors);
+            return Err(report(&errors, options.json));
+        }
+    };
     let Some((execution, command_note, coverage)) = completed else {
         return declared_tests::publish(&declared, &laws, options);
     };
@@ -246,6 +255,7 @@ fn execute_affected(
     })
     .map_err(|errors| {
         let errors = super::manifest_hint::hint_missing_manifest(errors, manifest_path);
+        let errors = project_program::explain_refusal(manifest_path, errors);
         report(&errors, options.json)
     })?;
     match outcome {

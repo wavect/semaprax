@@ -536,19 +536,9 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
         }
         None => (None, None),
     };
-    if native && !matches!(input, ExecutionInput::Source(_)) {
-        eprintln!("run option `--native` requires a single .spx source file");
-        return Err(2);
-    }
-    if !arguments.is_empty() && !matches!(input, ExecutionInput::Source(_)) {
-        eprintln!(
-            "{command} passes program arguments after `--` only to a single .spx source file"
-        );
-        return Err(2);
-    }
     if native && ((json && fused_account.is_none()) || max_steps.is_some() || max_bytes.is_some()) {
         eprintln!(
-            "native single-file run cannot combine `--native` with interpreter output or capacity options"
+            "native run cannot combine `--native` with interpreter output or capacity options"
         );
         return Err(2);
     }
@@ -657,12 +647,12 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
         eprintln!("test <file.spx> combines only with --json, --summary, --max-steps, and --target native or wasm with its limits");
         return Err(2);
     }
-    if !grants.is_empty() && (command != "run" || !matches!(input, ExecutionInput::Source(_))) {
-        eprintln!("`--allow-read`, `--allow-write` and `--allow-env` belong to `run <file.spx>`; a Project names its authority in its manifest, and a test declares its inputs");
+    if !grants.is_empty() && command != "run" {
+        eprintln!("`--allow-read`, `--allow-write` and `--allow-env` belong to `run`; a test declares its inputs");
         return Err(2);
     }
     if !grants.is_empty() && (command_policy.is_some() || profile.is_some()) {
-        eprintln!("`--allow-read`, `--allow-write` and `--allow-env` grant a plain `run <file.spx>`; they do not combine with --caps, --policy or --profile");
+        eprintln!("`--allow-read`, `--allow-write` and `--allow-env` grant a plain `run`; they do not combine with --caps, --policy or --profile");
         return Err(2);
     }
     Ok(ExecutionOptions {
@@ -1083,7 +1073,7 @@ mod tests {
     }
 
     #[test]
-    fn flags_that_grant_belong_to_a_plain_run_of_one_file() {
+    fn flags_that_grant_belong_to_a_plain_run() {
         let granted = parse_run(&strings(&["f.spx", "--allow-env", "HOME", "--", "x"])).unwrap();
         assert_eq!(granted.grants.env, ["HOME"]);
         assert_eq!(granted.arguments, ["x"]);
@@ -1092,11 +1082,28 @@ mod tests {
             policy,
             "f.spx --allow-read in --profile fused-construction-v1",
             "f.spx --allow-env HOME --profile byte-partition-v1",
-            "--project semaprax.toml --allow-env HOME",
         ] {
             let words: Vec<&str> = refused.split(' ').collect();
             assert_eq!(parse_run(&strings(&words)).unwrap_err(), 2, "{refused}");
         }
+        // Whether the Project is such a program shows only when it is linked.
+        let project = parse_run(&strings(&[
+            "--manifest-path",
+            "semaprax.toml",
+            "--native",
+            "--allow-env",
+            "HOME",
+            "--",
+            "x",
+        ]))
+        .unwrap();
+        assert!(project.native);
+        assert_eq!(project.grants.env, ["HOME"]);
+        assert_eq!(project.arguments, ["x"]);
+        assert_eq!(
+            parse_test(&strings(&["--allow-env", "HOME"])).unwrap_err(),
+            2
+        );
     }
 
     #[test]

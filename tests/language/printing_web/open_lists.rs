@@ -274,7 +274,7 @@ fn fmt_keeps_a_value_in_its_field() {
     );
     let short = semaprax::formatted(&source, path).unwrap();
     for line in [
-        "println(\"{name} {} {x:.2}\", v[1usize]);",
+        "println(\"{name} {} {x:.2}\", v[1]);",
         "println(\"{row.item}\");",
         "println(\"{}\", \"{n}\");",
         "println(\"{x: 1}\");",

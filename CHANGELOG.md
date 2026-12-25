@@ -1,3 +1,9 @@
+## First attempts, fourth round (#3058, 2026-12-25)
+
+- A variant value takes the field shorthand of a record: `Tree::Node { left:
+  insert(left, k), key, right }`. Before: `SPX-P106`. `fmt` prints `key: key`.
+  Not built and not tested.
+
 ## Lists of cases at their ends, in tuples and in arms (#3055, 2026-12-25)
 
 - `stack.pop()` where a value stands, `let t = stack.pop();`,

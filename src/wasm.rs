@@ -1192,7 +1192,9 @@ fn emit_for_runtime(
         };
     }
     aggregate::conversions::validate_public_profile(program, has_public_profile)?;
-    if crate::list_ops::resolved_program_uses_list(program) {
+    let uses_list = crate::list_ops::resolved_program_uses_list(program);
+    if uses_list && (!web_package || has_public_profile || aggregate::list_ops::is_closed(program))
+    {
         return aggregate::list_ops::emit_closed_list(program, has_public_profile);
     }
     if !scalar_exports.is_empty() && !text_exports.is_empty() {
@@ -1238,6 +1240,7 @@ fn emit_for_runtime(
         || has_authored_aggregate
         || !concrete_variants.is_empty()
         || uses_aggregate_operations(program)
+        || uses_list
     {
         if has_public_profile {
             if !scalar_exports.is_empty()
@@ -2218,9 +2221,10 @@ pub fn build_web(program: &Program, output: &Path) -> Result<(), Diagnostic> {
     if writes_output && !hosted {
         return Err(aggregate::text_output::refusal(&resolved).expect("the program writes output"));
     }
-    let reads_input = aggregate::web_input::uses(&resolved);
+    let needs = aggregate::web_input::Needs::of(&resolved);
+    let reads_input = needs.has_imports();
     if reads_input && !hosted {
-        return Err(aggregate::web_input::refusal());
+        return Err(needs.refusal());
     }
     let only_text = !writes_output && !reads_input && uses_scalar_strings(&resolved)?;
     if only_text && !owned_plans.is_empty() {
@@ -2256,8 +2260,11 @@ pub fn build_web(program: &Program, output: &Path) -> Result<(), Diagnostic> {
         runtime = printing_web::splice(&runtime);
         page = printing_web::page(&page);
     }
-    if reads_input {
-        runtime = input_web::splice(&runtime, writes_output);
+    if reads_input || needs.files {
+        runtime = input_web::splice(&runtime, needs, writes_output);
+    }
+    if needs.clock {
+        page = input_web::page(&page);
     }
     let runtime = aggregate::read_windows::splice(runtime, &resolved);
     let runtime = runtime

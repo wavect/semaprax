@@ -15,7 +15,7 @@ import replay as r  # noqa: E402
 
 class Evidence(unittest.TestCase):
     def test_graph_strings_never_become_lean_expressions(self):
-        for invalid in ['x")\n#eval "oops', "a b", "foo\\", "", None]:
+        for invalid in ['x")\n#eval "oops', "a b", "auto:a:b", "foo\\", "", None]:
             with self.assertRaises(ValueError):
                 r.spelling(invalid)
         with self.assertRaises(ValueError):

@@ -384,6 +384,27 @@ fn a_list_grows_on_one_path_behind_every_live_owner_everywhere() {
         ),
         "465",
     );
+    // A `match` with a range behind a record that gave a field away (#3081).
+    same_everywhere(
+        r#"module app.guards;
+@id("app.shop")
+record Shop { @id("app.shop.n") n: i64, @id("app.shop.tags") tags: Vec<i64>, }
+@id("app.size")
+fn size(s: own Shop, k: i64) -> i64
+{
+    let mut tags = s.tags;
+    tags[0] = 3;
+    let z = match k { 1..=4 => 1, _ => 2 };
+    tags[0] * 10 + z
+}
+@id("app.main")
+fn main() -> i64
+{
+    size(Shop { n: 1, tags: [1] }, 4) * 100 + size(Shop { n: 1, tags: [1] }, 5)
+}
+"#,
+        "3132",
+    );
     same_everywhere(
         r#"module app.fields;
 @id("app.state")

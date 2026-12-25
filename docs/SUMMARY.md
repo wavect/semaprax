@@ -776,6 +776,7 @@ Audience: all documentation readers.
 - [Region structure report](REGION-REPORT-V1.md)
 - [Portable SIMD eligibility report](SIMD-REPORT-V1.md)
 - [UI dialect schema projection](UI-SCHEMA-V1.md)
+- [Browser playground](PLAYGROUND-V1.md)
 - [Web application projection](WEBAPP-PROJECTION-V1.md)
 - [Web application projection v2](WEBAPP-PROJECTION-V2.md)
 - [Web application projection v3](WEBAPP-PROJECTION-V3.md)

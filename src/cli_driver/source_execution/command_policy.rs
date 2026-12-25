@@ -117,6 +117,24 @@ fn refuse(message: &str) -> u8 {
     2
 }
 
+/// The entry a policy names, judged once for the three engines.
+fn check_entry(program: &hir::ResolvedProgram, entry: &str) -> Result<(), u8> {
+    let function = program.functions.iter().find(|f| f.id.as_str() == entry);
+    if function.is_some_and(|f| f.params.is_empty() && f.return_type == hir::ResolvedType::Bool) {
+        return Ok(());
+    }
+    let found = match function {
+        Some(_) => format!("the policy entry `{entry}` is not a `fn() -> bool`"),
+        None => format!("no function has the identity `{entry}` that the policy names as `entry`"),
+    };
+    Err(refuse(&format!(
+        "{found}\n  help: `entry` is the `@id` of a function without parameters that returns \
+         `bool`, where `true` publishes its output; an ordinary `main` runs without a policy: \
+         `semaprax run <file>`, with `--allow-read`, `--allow-write` and `--allow-env` as its \
+         grants"
+    )))
+}
+
 fn grants(input: &str) -> Result<[bool; 6], u8> {
     let mut granted = [false; 6];
     if input != "none" {
@@ -325,6 +343,7 @@ pub(crate) fn run_with_policy(
             "the program permits clock.read, which is not granted",
         ));
     }
+    check_entry(&program, &plan.entry)?;
     let authored = program.permits.clone();
     let reads_stdin = authored.iter().any(|permit| permit == EFFECTS[1]);
     if options.native || policy.wasm {
@@ -865,10 +884,11 @@ fn child_status(stderr: &[u8]) -> Option<String> {
         .strip_prefix("language status semaprax.status.v1/")?
         .rsplit_once('/')?;
     let named = !domain.is_empty()
-        && domain
-            .bytes()
-            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || b".-_".contains(&byte));
-    let counted = !code.is_empty() && code.len() <= 10 && code.bytes().all(|byte| byte.is_ascii_digit());
+        && domain.bytes().all(|byte| {
+            byte.is_ascii_lowercase() || byte.is_ascii_digit() || b".-_".contains(&byte)
+        });
+    let counted =
+        !code.is_empty() && code.len() <= 10 && code.bytes().all(|byte| byte.is_ascii_digit());
     (named && counted).then(|| line.to_owned())
 }
 

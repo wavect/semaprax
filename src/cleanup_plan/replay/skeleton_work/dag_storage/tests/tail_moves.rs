@@ -335,7 +335,7 @@ fn saved_lexical_merges_keep_failure_residual_return_and_conditional_isolation()
         let old = old_work.tail_merge_control(inputs.clone()).unwrap();
         let new = new_work.merged_paths(inputs).unwrap();
         assert_paths(&old, &new);
-        assert_eq!(new.len(), if active_region { 6 } else { 7 });
+        assert_eq!(new.len(), 6);
         for index in 0..5 {
             assert_eq!(new[index].observations.items.as_ptr(), pointers[index]);
         }

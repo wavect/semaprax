@@ -161,16 +161,16 @@ fn unique_scalar_store_preserves_owned_leaf_identity_and_unrelated_float_bits_wi
     ] {
         let mut observations = Vec::new();
         for store in [false, true] {
-            let mut evaluator = Evaluator::new_prepared(
-                FunctionLookup::Borrowed(&admitted),
-                BTreeMap::new(),
-                &program.declarations,
-                100_000,
-                0,
-                PreparedCancellation::Never,
-            );
-            evaluator.utf8_materialization_budget = Utf8MaterializationBudget::fixed();
             let ((), metrics) = measure(|| {
+                let mut evaluator = Evaluator::new_prepared(
+                    FunctionLookup::Borrowed(&admitted),
+                    BTreeMap::new(),
+                    &program.declarations,
+                    100_000,
+                    0,
+                    PreparedCancellation::Never,
+                );
+                evaluator.utf8_materialization_budget = Utf8MaterializationBudget::fixed();
                 let vector = make(&mut evaluator, &program, bits32, bits64);
                 let vector_pointer = Arc::as_ptr(&vector);
                 let generation = vector.generation;
@@ -241,16 +241,16 @@ fn aliased_vector_and_row_are_refused_before_the_scalar_store_and_drop_once() {
         .map(|f| (f.id.as_str(), f))
         .collect();
     for alias_vector in [true, false] {
-        let mut evaluator = Evaluator::new_prepared(
-            FunctionLookup::Borrowed(&admitted),
-            BTreeMap::new(),
-            &program.declarations,
-            100_000,
-            0,
-            PreparedCancellation::Never,
-        );
-        evaluator.utf8_materialization_budget = Utf8MaterializationBudget::fixed();
         let ((), metrics) = measure(|| {
+            let mut evaluator = Evaluator::new_prepared(
+                FunctionLookup::Borrowed(&admitted),
+                BTreeMap::new(),
+                &program.declarations,
+                100_000,
+                0,
+                PreparedCancellation::Never,
+            );
+            evaluator.utf8_materialization_budget = Utf8MaterializationBudget::fixed();
             let vector = make(&mut evaluator, &program, 0x7fc0_0123, 0x8000_0000_0000_0000);
             let expected = snapshot(row(&vector));
             let paid = counters(&evaluator);
@@ -303,16 +303,16 @@ fn generation_overflow_is_selected_before_row_alias_and_survives_complete_owner_
         .iter()
         .map(|f| (f.id.as_str(), f))
         .collect();
-    let mut evaluator = Evaluator::new_prepared(
-        FunctionLookup::Borrowed(&admitted),
-        BTreeMap::new(),
-        &program.declarations,
-        100_000,
-        0,
-        PreparedCancellation::Never,
-    );
-    evaluator.utf8_materialization_budget = Utf8MaterializationBudget::fixed();
     let ((), metrics) = measure(|| {
+        let mut evaluator = Evaluator::new_prepared(
+            FunctionLookup::Borrowed(&admitted),
+            BTreeMap::new(),
+            &program.declarations,
+            100_000,
+            0,
+            PreparedCancellation::Never,
+        );
+        evaluator.utf8_materialization_budget = Utf8MaterializationBudget::fixed();
         let mut vector = make(&mut evaluator, &program, 0xff80_0000, 0x7ff8_0000_0000_0042);
         // Trusted hostile-carrier fixture only. Construction, parameter staging,
         // update dispatch and all settlement still use their ordinary receivers.

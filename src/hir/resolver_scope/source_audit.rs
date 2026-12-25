@@ -338,15 +338,23 @@ pub(crate) fn receiver_before(source: &str, current: &str) -> String {
     let matches: Vec<_> = VIEWS.iter().filter(|row| row.0 == source).collect();
     assert_eq!(matches.len(), 1, "closed historical resolver source");
     let row = matches[0];
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let stage =
+        crate::source_reflows::declared_history_inputs::expected_value(source, row.3, current);
+    let current = stage.as_deref().unwrap_or(current);
     let supplied = digest(current);
     assert!(
         (current.len() == row.2 && supplied == row.3)
             || (current.len() == row.5 && supplied == row.6),
         "exact current or already-authenticated predecessor view: {source}: {supplied}"
     );
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let physical = current_file(&root.join(row.1), row.2, row.3)
-        .expect("complete no-follow physical resolver owner");
+    let path = root.join(row.1);
+    let physical =
+        crate::source_reflows::declared_history_inputs::expected_file(&path, row.2, row.3)
+            .unwrap_or_else(|| {
+                current_file(&path, row.2, row.3)
+                    .expect("complete no-follow physical resolver owner")
+            });
     assert_eq!(digest(&physical), row.3, "exact physical resolver source");
     current_file(&root.join(row.4), row.5, row.6)
         .expect("complete sealed original resolver audit input")

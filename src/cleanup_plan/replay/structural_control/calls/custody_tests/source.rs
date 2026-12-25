@@ -108,7 +108,16 @@ fn every_call_receiver_source_and_complete_before_body_remains_bound() {
             .collect::<Vec<_>>();
         assert_eq!(found.len(), 1, "{name}");
         let row = found[0];
-        let mut current = crate::source_reflows_merge::receiver_fixture_source_before(name, source);
+        let mut current =
+            if name == "src/cleanup_plan/replay/selected_profile/paid_children/collections.rs" {
+                crate::source_reflows::original_fixture_source(
+                    name,
+                    "4dbf8019f4aa9c8352f7a14d74accbaa635ef9c2ac440721d3458180a86c6dad",
+                    source,
+                )
+            } else {
+                crate::source_reflows_merge::receiver_fixture_source_before(name, source)
+            };
         for edit in row["edits"].as_array().unwrap() {
             let new = edit["new"].as_str().unwrap();
             assert_eq!(current.matches(new).count(), 1, "{name}");

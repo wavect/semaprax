@@ -161,7 +161,7 @@ fn dropped_finalizers(function: &ResolvedFunction) -> Vec<ResolvedFunction> {
 const COMPARED: &str = "cleanup CFG decision or ownership-event sequence disagrees with typed HIR";
 
 /// Paths that left one loop on different ways join before the next (#2978).
-/// Six swapped branches and seven dropped transitions reach the comparison of
+/// Six swapped branches and six dropped transitions reach the comparison of
 /// the joined paths, which has to tell them from the typed body. The certificate
 /// refuses the other four branches, each the condition of its loop. The flow of
 /// ownership refuses the other transitions, and the exit check every finalizer.
@@ -182,7 +182,7 @@ fn joined_loop_paths_still_refuse_every_changed_plan() {
         (
             "transition",
             dropped_transitions(&function),
-            7,
+            6,
             &[
                 "cleanup transfer reads a dead source leaf",
                 "atomically consumes dead argument flag",

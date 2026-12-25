@@ -928,7 +928,11 @@ fn complete_incoming_main_and_shipping_keep_source_results_work_and_full_drop() 
     let method = original.split_once("#[allow(clippy::too_many_arguments)] // Keep the independently held phase index explicit.\n").unwrap().1.split_once("\ntype ControlKey =").unwrap().0;
     let acquired = current.strip_prefix("use super::*;\n\n#[allow(clippy::too_many_arguments)] // Keep the independently held phase index explicit.\n").unwrap().split_once("\n// Independently retained incoming-main source and complete caller comparison.\n").unwrap().0;
     assert_eq!(acquired, method);
-    let root = include_str!("../path_join.rs");
+    let root = crate::source_reflows::original_fixture_source(
+        "src/cleanup_plan/replay/path_join.rs",
+        "09a55239f076ceb10b4ed6a9a08afa0cc7f06d1acf5fd6ccdaeab41a0548dbdd",
+        include_str!("../path_join.rs"),
+    );
     let helpers = original
         .split_once("type ControlKey =")
         .unwrap()

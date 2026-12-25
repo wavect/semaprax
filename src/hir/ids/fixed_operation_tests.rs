@@ -454,7 +454,11 @@ fn full_original_operation_sources_and_receivers_have_only_declared_identity_hoo
         ),
         "6badd599deed511632f2cfc396a09ef8b04dbace494c1496a75a6bfdef8f200d"
     );
-    let current = ci_str!("../../../src/hir/resolve_box_call/iterator.rs");
+    let current = crate::source_reflows::original_fixture_source(
+        "src/hir/resolve_box_call/iterator.rs",
+        "baae64178a8d976efc9b4878012de2ddb3b21156d85cfcb481bab4188e5c03c6",
+        include_str!("../resolve_box_call/iterator.rs"),
+    );
     // The later retained resolver separates its two input lifetimes.
     assert_eq!(current.matches("&Resolver<'_, '_>").count(), 3);
     let current = current.replace("&Resolver<'_, '_>", "&Resolver<'_>");

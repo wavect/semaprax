@@ -40,6 +40,22 @@ CLAIM = dict(
     excluded="that the source in the receipt is the one you mean: compare it with --source",
 )
 
+# leanchecker 4.34.0 replays a mutual block from the member that it meets first. It
+# adds what the constructors use, but not what the types of the other members use:
+#   abbrev N := Nat
+#   mutual
+#   inductive C : N → Prop | mk : C (0 : Nat)
+#   inductive D : Nat → Prop | mk : D 0
+#   end
+# is refused as "unknown constant 'N'". `Eval` is such a block. The checker goes by
+# the hash of the names, and this name has a very small one, so this definition brings
+# the types first. It proves nothing. If the order changes, the replay is refused.
+ORDER = b"""
+namespace KernelStack
+def order2872371 (_ : Prog) (_ : Env) (_ : Fun) (_ : Result) (_ : Results) : Prop := True
+end KernelStack
+"""
+
 
 def exports(raw):
     """Every export of a Core Wasm file, also outside the profile."""
@@ -129,6 +145,8 @@ end StackCase0
 
 def prove(args, chunk):
     library = b"\n".join(map(r.read, PARTS))
+    if args.replay:
+        chunk += ORDER
     with tempfile.TemporaryDirectory(dir=args.scratch) as root:
         work = Path(root)
         version = r.run(work, args.lean, "--version").decode().strip()

@@ -49,9 +49,9 @@ and what is assumed. **Is that the program I wrote?** That is `source.compared`:
 `matches` with `--source`, else `not compared`. Inside the profile no link between
 the source text and the bytes is left to the compiler.
 
-`--replay LEANCHECKER` (experimental: #3066) compiles the proof and lets the `leanchecker` of the same Lean
-release check every declaration again, without the elaborator. `lean.replayed` says
-so, and `lean.axioms` lists the axioms used; any other than `propext`,
+`--replay LEANCHECKER` compiles the proof and lets the `leanchecker` of the same Lean
+release check every declaration again in an empty environment, with those of the
+Lean library and without the elaborator. `lean.replayed` says so, and `lean.axioms` lists the axioms used; any other than `propext`,
 `Classical.choice` and `Quot.sound` is refused. A receipt holds data only. It cannot
 bring Lean code: names must match a fixed pattern before they reach the proof file.
 

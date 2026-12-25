@@ -82,6 +82,18 @@ impl Emitter<'_> {
         {
             return self.emit_float_binary(expr, op, &left, &right, destination);
         }
+        let unchecked = crate::wasm::ranges::opcode(op, value_type(&left))
+            .filter(|_| self.cannot_fail.contains(&expr.id));
+        if let Some(opcode) = unchecked {
+            self.get_scalar(&left);
+            self.get_scalar(&right);
+            self.output.extend([opcode, 0x21]);
+            write_u32(self.output, destination);
+            return Ok(Value::Scalar {
+                local: destination,
+                ty: expr.ty.clone(),
+            });
+        }
         let int32_operands = matches!(value_type(&left), ResolvedType::I32);
         if matches!(value_type(&left), ResolvedType::U8)
             && matches!(

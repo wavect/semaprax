@@ -198,6 +198,11 @@ pub(super) fn holds_vectors(program: &ResolvedProgram) -> bool {
     selected(program) && super::super::program_uses_vec(program)
 }
 
+/// Whether bytes that `program` reads one by one may live in module memory.
+pub(super) fn holds_byte_views(program: &ResolvedProgram) -> bool {
+    selected(program) && uses_texts(program) && read_windows::reads_bytes(program)
+}
+
 /// Whether the module keeps vectors whose elements hold texts or are vectors.
 fn holds_leaves(program: &ResolvedProgram) -> bool {
     super::super::vec_ops::program_uses_owned_leaf_vec(program)
@@ -286,20 +291,23 @@ fn replaces(name: &str) -> Option<FunctionExecutionId> {
         }
         "view" => return Some(compiler_function(read_windows::BYTE_VIEW)),
         "byte" => return Some(compiler_function(read_windows::BYTE_GET)),
+        "byte_span" => return Some(module_function_id("core.bytes.wasm.span.v1")),
+        "join" => return Some(module_function_id("core.string.wasm.join.v1")),
+        "vec_row" => return Some(module_function_id("core.vec.wasm.row.v1")),
         "map_checked" => return Some(map_collections::CHECKED_ID),
         "map_drop" => return Some(map_collections::DROP_ID),
         "list_cons" => return Some(FunctionExecutionId::Monomorphic(list_ops::cell_id())),
         "list_reset" => return Some(FunctionExecutionId::Monomorphic(list_ops::reset_id())),
         "output_write" => return Some(text_output::import_id()),
         "vec_drop" => return Some(compiler_function(CompilerDeclaration::VecDrop)),
-        "vec_view" => {
-            return Some(FunctionExecutionId::Monomorphic(DeclarationId::new(
-                "core.vec.wasm.view.v1",
-            )))
-        }
+        "vec_view" => return Some(module_function_id("core.vec.wasm.view.v1")),
         _ => text_operation(name)?,
     };
     Some(FunctionExecutionId::Monomorphic(operation.resolved_id()))
+}
+
+fn module_function_id(id: &str) -> FunctionExecutionId {
+    FunctionExecutionId::Monomorphic(DeclarationId::new(id))
 }
 
 fn vec_function_id(operation: VecOp) -> FunctionExecutionId {
@@ -452,6 +460,11 @@ impl TextMemory {
         let texts = string_runtime::program_uses_runtime(program);
         let orders = texts && string_runtime::program_uses_ordering(program);
         functions.retain(|function| {
+            match function.name {
+                "join" => return texts,
+                "byte_span" => return read_windows::reads_bytes(program),
+                _ => {}
+            }
             text_operation(function.name).is_none_or(|operation| {
                 if text_toolkit::admitted(operation) {
                     toolkit.contains(&operation)
@@ -480,6 +493,7 @@ impl TextMemory {
             functions.extend(vectors.into_iter().filter(|function| match function.name {
                 "vec_reserve" | "vec_set" | "vec_clear" => extended,
                 "vec_pop" => pops,
+                "vec_row" => crate::hir::copy_record_collection::program_uses(program),
                 _ => true,
             }));
             constants.extend(more);
@@ -861,6 +875,21 @@ impl Emitter<'_> {
     /// Where a loop finds the elements of a vector, if the module keeps any.
     pub(super) fn vec_view_function(&self) -> Option<u32> {
         self.replaced("vec_view")
+    }
+
+    /// Where a row of a vector of copied records is, if the module keeps any.
+    pub(super) fn vec_row_function(&self) -> Option<u32> {
+        self.replaced("vec_row")
+    }
+
+    /// Where the bytes of a view are and how many, if the module keeps any.
+    pub(super) fn byte_span_function(&self) -> Option<u32> {
+        self.replaced("byte_span")
+    }
+
+    /// Joins two texts and ends both, if the module keeps any.
+    pub(super) fn text_join_function(&self) -> Option<u32> {
+        self.replaced("join")
     }
 
     pub(super) fn vec_drop_function(&self) -> u32 {

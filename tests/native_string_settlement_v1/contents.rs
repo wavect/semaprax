@@ -474,6 +474,38 @@ fn an_appended_piece_is_read_where_it_is() {
     compile_and_run("appended-pieces", &source, false);
 }
 
+/// Joins that are appended as a whole, and one with two texts of its own.
+const JOINED: &str = r#"
+module strings.joined;
+@id("s.part") fn part(n: i64) -> string { string_from_i64(100 / n) }
+@id("s.join") fn join(text: borrow str, count: i64) -> string {
+    let mut out = "";
+    let name = "n\u{0}m";
+    for k in 1..count {
+        out += string_from_i64(k) + ",";
+        out += part(k) + "\n";
+        out += "<" + string_from_i64(k * 3) + ":" + string_slice(text, 0, k % 7) + ">";
+        out += string_from_char('\u{20ac}') + string_from_str(string_as_str(name)) + (string_from_str(text) + "") + part(k) + ".";
+        out += part(k) + part(k + 1);
+    }
+    out
+}
+@id("s.main") fn main() -> i64 {
+    let out = join("abcdefghi", 9);
+    let first = string_slice(out, 0, 37);
+    if string_len(out) == 278 && first == "1,100\n<3:a>\u{20ac}n\u{0}mabcdefghi100.100502," { 42 } else { string_len(out) }
+}
+"#;
+
+#[test]
+fn a_join_that_is_appended_needs_no_text_of_its_own() {
+    let source = native(JOINED);
+    assert_eq!(source.matches(" = spx_string_append_pieces_v1(").count(), 4);
+    assert_eq!(source.matches(" = spx_string_concat(").count(), 1);
+    assert_eq!(source.matches(" = spx_string_append(").count(), 1);
+    compile_and_run("appended-joins", &source, false);
+}
+
 /// The vector buffer comes from `calloc`, so the observer tracks it as well.
 fn appended() -> String {
     format!("#define FIXTURE_TRACK_CALLOC\n{}", native(APPENDED))

@@ -14,10 +14,7 @@ impl Evaluator<'_> {
             return Err(Flow::Guard("invalid explicit Vec sort operands"));
         };
         if vector.element != *element
-            || vector
-                .values
-                .iter()
-                .any(|value| !element_value_matches_type(self.declarations, value, element))
+            || !elements_match_type(self.declarations, &vector.values, element)
         {
             return Err(Flow::Guard("forged explicit Vec sort carrier"));
         }

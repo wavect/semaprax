@@ -196,3 +196,47 @@ fn project_impact_and_context_follow_calls_inside_one_file() {
     assert_eq!(context["edges"].as_array().unwrap().len(), 1);
     assert_eq!(context["nodes"][1]["id"], "calculator.scale");
 }
+
+#[test]
+fn a_record_is_the_caller_of_its_invariant_clauses() {
+    let fixture = calculator("project-semantic-unit");
+    let core = fixture.join("src/core.spx");
+    let source = std::fs::read_to_string(&core).unwrap();
+    let extra = r#"
+@id("calculator.seats")
+record Seats {
+    @id("calculator.seats.count")
+    count: i64,
+}
+    requires low(count)
+
+@id("calculator.low")
+fn low(count: i64) -> bool
+{
+    count < 100
+}
+"#;
+    std::fs::write(&core, source + extra).unwrap();
+    let snapshot = crate::project::load_snapshot(&fixture.join("semaprax.toml")).unwrap();
+    let impact: serde_json::Value = serde_json::from_str(
+        &snapshot
+            .semantic_impact(
+                WorkspaceAnalysisTargetKind::Declaration,
+                "calculator.low",
+                WorkspaceImpactOptions::default(),
+            )
+            .unwrap(),
+    )
+    .unwrap();
+    let affected = impact["affected"].as_array().unwrap();
+    assert!(
+        affected
+            .iter()
+            .any(|row| row["id"] == "calculator.seats" && row["minimum_depth"] == 1),
+        "{affected:?}"
+    );
+    let revision = snapshot.retain_revision();
+    assert!(revision
+        .checked_calls()
+        .contains(&("calculator.seats", "calculator.low")));
+}

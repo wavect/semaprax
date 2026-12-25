@@ -1,0 +1,232 @@
+"""Projections and packages of printing programs, and individually damaged ones."""
+
+import copy
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import types
+import unittest
+
+HERE = Path(__file__).resolve().parent
+sys.path[:0] = [str(HERE.parent)]
+from reify import fragments, reify  # noqa: E402
+import importlib.util  # noqa: E402
+
+_spec = importlib.util.spec_from_file_location("print_replay", HERE / "replay.py")
+printing = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(printing)
+
+
+class Pure(unittest.TestCase):
+    def test_templates(self):
+        self.assertEqual(fragments("{{{}}} of {}"), ["{", None, "} of ", None])
+        self.assertEqual(fragments(""), [])
+        for bad in ("{", "}", "{0}", "{}}"):
+            with self.assertRaises(ValueError):
+                fragments(bad)
+
+    def test_literal_offsets(self):
+        raw = bytes.fromhex("00 42 e8 00 41 02 10 07 0b")
+        events = [[0, [1, 2], 3], [7, [0x68, 2], None]]
+        self.assertEqual(printing.literal(raw, events), (2, 5))
+        with self.assertRaises(ValueError):
+            printing.literal(raw + raw, events)
+
+    def test_straight_bodies(self):
+        end = ("done", ("i", 0))
+        self.assertTrue(printing.straight(("when", ("b", True), end, end, end)))
+        leave = ("when", ("b", True), ("leave", False), ("close",), end)
+        self.assertFalse(printing.straight(leave))
+        self.assertEqual(
+            printing.talk(("bind", ("i", 1), leave)),
+            "(.bind (.intLit (1)) (.when (.boolLit true) (.leave false) (.close) "
+            "(.done (.intLit (0)))))",
+        )
+
+    def test_programs_of_the_general_theorem(self):
+        def fn(body, requires=()):
+            return dict(body=body, requires=requires, ensures=())
+
+        end = ("done", ("i", 0))
+        call = ("done", ("arith", "add", ("i", 1), ("call", 1, [("i", 2)])))
+        spoken = ("print", False, True, ("number", ("call", 1, [])), end)
+        self.assertEqual(printing.callees([call, spoken]), {1})
+        self.assertEqual("every", printing.general([fn(call), fn(end)]))
+        self.assertEqual("every", printing.general([fn(spoken), fn(end)]))
+        # A cycle, also through a contract. The last call of a body becomes a loop.
+        self.assertEqual("finite", printing.general([fn(end), fn(call)]))
+        clause = [("call", 1, [])]
+        self.assertEqual("finite", printing.general([fn(end), fn(end, clause)]))
+        test = ("b", True)
+        again = ("done", ("ite", test, ("i", 0), ("call", 0, [])))
+        self.assertIsNone(printing.general([fn(again)]))
+        self.assertIsNone(printing.general([fn(("fork", test, end, again))]))
+        self.assertIsNone(printing.general([fn(("loop", test, end, end))]))
+
+
+@unittest.skipUnless(os.getenv("SPX"), "set SPX to the semaprax executable")
+class Graph(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        path = HERE / "cases/streams.spx"
+        output = subprocess.check_output([os.environ["SPX"], "graph", str(path)])
+        cls.graph = json.loads(output)
+
+    def test_prints(self):
+        (main,) = reify(self.graph, statements=True)
+        flags, tree = [], main["body"]
+        while tree[0] == "print":
+            flags.append(tree[1:3])
+            tree = tree[4]
+        self.assertEqual(
+            flags,
+            [(False, True), (True, True), (True, False), (False, True), (False, False)],
+        )
+        self.assertEqual(tree, ("done", ("i", 0)))
+
+    def test_loops(self):
+        path = HERE / "cases/loops.spx"
+        output = subprocess.check_output([os.environ["SPX"], "graph", str(path)])
+        graph = json.loads(output)
+        table, main = reify(graph, statements=True)
+        rows = table["body"][2]
+        self.assertEqual(rows[:2], ("count", ("i", 1)))
+        self.assertEqual(rows[3][:3], ("count", ("i", 1), rows[3][2]))
+        # The loop of `for` counts in steps of one.
+        for change in (
+            {"value": "2"},
+            {"value": "0"},
+        ):
+            damaged = copy.deepcopy(graph)
+            loop = damaged["nodes"][-2]["body"]["statements"][3]
+            loop["body"]["statements"][1]["value"]["right"].update(change)
+            with self.assertRaises(ValueError):
+                reify(damaged, statements=True)
+
+    def test_only_with_statements(self):
+        with self.assertRaises(ValueError):
+            reify(self.graph)
+
+    def test_damaged_projections(self):
+        def main(g):
+            return g["nodes"][-1]
+
+        def statement(g):
+            return main(g)["body"]["statements"][0]
+
+        def value(g):
+            return statement(g)["value"]
+
+        damage = {
+            "effect": lambda g: main(g)["effects"].append("fs.read"),
+            "permit": lambda g: g["permits"].append("fs.read"),
+            "stream": lambda g: value(g)["tail"].update(
+                operation="core.host.stdin-read", callee="core.host.stdin-read"
+            ),
+            "count name": lambda g: statement(g)["binding"].update(name="count"),
+            "text name": lambda g: value(g)["statements"][0]["binding"].update(
+                name="text"
+            ),
+            "view root": lambda g: value(g)["statements"][1]["value"]["place"].update(
+                root="other"
+            ),
+            "bytes root": lambda g: value(g)["tail"]["args"][0]["place"].update(
+                root="other"
+            ),
+            "text type": lambda g: value(g)["statements"][0]["value"].update(
+                type_id="str"
+            ),
+            "character": lambda g: value(g)["statements"][0]["value"].update(
+                value="\x00"
+            ),
+            "third view": lambda g: value(g)["statements"].append(
+                copy.deepcopy(value(g)["statements"][1])
+            ),
+            "read count": lambda g: main(g)["body"].update(
+                tail={
+                    "id": main(g)["body"]["tail"]["id"],
+                    "type_id": "i64",
+                    "ownership_mode": "value",
+                    "kind": "place",
+                    "place": {
+                        "root": statement(g)["binding"]["id"],
+                        "projections": [],
+                    },
+                }
+            ),
+        }
+        for name, change in damage.items():
+            with self.subTest(name):
+                graph = copy.deepcopy(self.graph)
+                change(graph)
+                with self.assertRaises(ValueError):
+                    reify(graph, statements=True)
+
+
+@unittest.skipUnless(
+    all(os.getenv(k) for k in ("SPX", "NODE", "LEAN")), "needs live tools"
+)
+class Live(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.work = Path(tmp.name)
+        self.args = types.SimpleNamespace(
+            compiler=Path(os.environ["SPX"]),
+            node=Path(os.environ["NODE"]),
+            lean=Path(os.environ["LEAN"]),
+            scratch=self.work,
+            source=[HERE / "cases/streams.spx"],
+            unrun=False,
+        )
+
+    def test_one_file(self):
+        (row,) = json.loads(printing.replay(self.args))["cases"]
+        self.assertTrue(
+            {"PrintCase0.every", "PrintCase0.plainEvery"} <= set(row["axioms"])
+        )
+        self.assertEqual(bytes(row["stdout"]), b"out\n\n12")
+        self.assertEqual(bytes(row["stderr"]), b"err\n\nsixteen letters.")
+
+    def test_without_a_run(self):
+        self.args.unrun = True
+        self.args.source = [HERE / "cases/twice.spx"]
+        (row,) = json.loads(printing.replay(self.args))["cases"]
+        names = {"PrintCase0." + n for n in ("finite", "plainFinite", "text")}
+        self.assertEqual(set(row["axioms"]), names)
+        self.args.source = [HERE / "cases/loops.spx"]
+        with self.assertRaises(ValueError):
+            printing.replay(self.args)
+
+    def test_a_text_value_is_refused(self):
+        path = self.work / "text.spx"
+        source = (
+            self.args.source[0]
+            .read_text()
+            .replace(
+                '    println("out");\n', '    let text = "out";\n    println(text);\n'
+            )
+        )
+        path.write_text(source)
+        self.args.source = [path]
+        with self.assertRaises(ValueError):
+            printing.replay(self.args)
+
+    def test_changed_runtime_is_refused(self):
+        source = self.args.source[0].read_bytes()
+        (self.work / "case.spx").write_bytes(source)
+        target = ("--target", "wasm", "-o", "web")
+        printing.run(self.work, self.args.compiler, "build", "case.spx", *target)
+        module = self.work / "web/app.wasm"
+        printing.observe(self.args.node, self.work, module)
+        runtime = module.with_name("semaprax.js")
+        runtime.write_bytes(runtime.read_bytes() + b"\n")
+        with self.assertRaises(ValueError):
+            printing.observe(self.args.node, self.work, module)
+
+
+if __name__ == "__main__":
+    unittest.main()

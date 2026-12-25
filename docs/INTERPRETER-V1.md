@@ -243,7 +243,7 @@ step profile, cancellation, or a materialization budget. Before the first use in
 an evaluation, the operation and the source run on fixed arguments, uncounted;
 if value, steps or work differ, that function keeps its source.
 
-`string_to_i64_radix`, the generic `vec_reverse<T>`, and the decimal, number,
+`string_to_i64_radix`, the generic `vec_reverse<T>`, `vec_copied_i64` and its kind, and the decimal, number,
 statistics and mathematics functions always run their source.
 
 ## Scalar functions

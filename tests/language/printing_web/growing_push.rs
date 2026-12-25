@@ -290,3 +290,68 @@ fn a_push_that_cannot_be_written_is_refused_once() {
         "{help}"
     );
 }
+
+/// The same certain failure without a `let mut`: the literal itself, an
+/// immutable name, and a function that always pushes onto what it is given.
+#[test]
+fn a_push_onto_a_literal_is_refused_through_names_and_calls() {
+    let module = |declarations: &str, body: &str| {
+        format!(
+            "module lists.r;\n\n{declarations}@id(\"lists.main\")\nfn main() -> i64\n{{\n{body}\n    \
+             i64_from_usize(vec_len<i64>(v))\n}}\n"
+        )
+    };
+    let add = "@id(\"lists.add\")\nfn add(items: own Vec<i64>, x: i64) -> Vec<i64>\n{\n    \
+               let more = x + 1;\n    vec_push<i64>(items, more)\n}\n";
+    let twice = "@id(\"lists.twice\")\nfn twice(items: own Vec<i64>) -> Vec<i64>\n{\n    \
+                 add(add(items, 1), 2)\n}\n";
+    let maybe = "@id(\"lists.maybe\")\nfn maybe(items: own Vec<i64>, x: i64) -> Vec<i64>\n{\n    \
+                 if x > 0 { vec_push<i64>(items, x) } else { items }\n}\n";
+    let both = format!("{add}{twice}");
+    for (declarations, body, callee) in [
+        ("", "    let v = vec_push<i64>([1], 2);", "vec_push"),
+        (
+            "",
+            "    let none: Vec<i64> = [];\n    let v = vec_push<i64>(none, 2);",
+            "vec_push",
+        ),
+        (add, "    let v = add([1, 2], 3);", "add"),
+        (
+            add,
+            "    let none: Vec<i64> = [];\n    let v = add(none, 3);",
+            "add",
+        ),
+        (
+            add,
+            "    let mut v: Vec<i64> = [];\n    v = add(v, 3);",
+            "add",
+        ),
+        (&both, "    let v = twice([1, 2]);", "twice"),
+    ] {
+        let found = errors(&module(declarations, body));
+        assert_eq!(found.len(), 1, "{found:?}\n{body}");
+        assert_eq!(found[0].code, "SPX-T281");
+        assert!(
+            found[0].message.contains(&format!("this `{callee}` fails")),
+            "{found:?}"
+        );
+        assert!(found[0].help.as_deref().unwrap().contains(".push("));
+    }
+    // Room that was given, a push on one path, and a name bound twice.
+    for (declarations, body) in [
+        (add, "    let v = add(vec_with_capacity<i64>(1usize), 3);"),
+        (
+            add,
+            "    let none: Vec<i64> = [];\n    let room = vec_reserve_exact<i64>(none, 1usize);\n    let v = add(room, 3);",
+        ),
+        (maybe, "    let v = maybe([1, 2], 0);"),
+        (
+            "",
+            "    let mut v: Vec<i64> = [1];\n    v = vec_clear<i64>(v);\n    v = vec_push<i64>(v, 2);",
+        ),
+        ("", "    let mut v: Vec<i64> = [1];\n    v.push(2);"),
+    ] {
+        let source = module(declarations, body);
+        assert!(errors(&source).is_empty(), "{:?}\n{source}", errors(&source));
+    }
+}

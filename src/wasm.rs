@@ -61,6 +61,7 @@ mod print_calls;
 mod printing_web;
 pub(crate) mod process_io;
 mod public_generic_provider;
+mod ranges;
 #[cfg(any(test, feature = "unstable-wit-component-harness"))]
 mod record_pattern_component_v8;
 #[cfg(any(test, feature = "unstable-wit-component-harness"))]

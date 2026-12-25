@@ -59,7 +59,7 @@ fn read(expression: &ResolvedExpr) -> Option<(&ValueId, VecOp, &ResolvedType, &[
         .then_some((&place.root, operation, element, others))
 }
 
-fn statements(expression: &ResolvedExpr) -> &[ResolvedStatement] {
+pub(super) fn statements(expression: &ResolvedExpr) -> &[ResolvedStatement] {
     match &expression.kind {
         ResolvedExprKind::Block { statements, .. }
         | ResolvedExprKind::VecConstructor { statements, .. } => statements,
@@ -67,7 +67,7 @@ fn statements(expression: &ResolvedExpr) -> &[ResolvedStatement] {
     }
 }
 
-fn loop_parts(statement: &ResolvedStatement) -> Option<(&ResolvedExpr, &ResolvedExpr)> {
+pub(super) fn loop_parts(statement: &ResolvedStatement) -> Option<(&ResolvedExpr, &ResolvedExpr)> {
     match statement {
         ResolvedStatement::While {
             condition, body, ..
@@ -220,18 +220,23 @@ impl Emitter<'_> {
             write_i64(self.output, i64::from(vec_element_tag(&view.element)?));
             self.output.push(0x10);
             write_u32(self.output, function);
-            // The low word is the block, the high one the length.
-            self.output.push(0x22);
-            write_u32(self.output, view.length);
-            self.output.extend([0xa7, 0x21]);
-            write_u32(self.output, view.block);
-            self.output.push(0x20);
-            write_u32(self.output, view.length);
-            self.output.extend([0x42, 0x20, 0x88, 0x21]); // >> 32
-            write_u32(self.output, view.length);
+            self.split_view(view.block, view.length);
             self.vec_views.push(view.clone());
         }
         Ok(open)
+    }
+
+    /// Stores the word that a lookup leaves: the low half is the place in memory, the
+    /// high one the length.
+    pub(super) fn split_view(&mut self, place: u32, length: u32) {
+        self.output.push(0x22);
+        write_u32(self.output, length);
+        self.output.extend([0xa7, 0x21]);
+        write_u32(self.output, place);
+        self.output.push(0x20);
+        write_u32(self.output, length);
+        self.output.extend([0x42, 0x20, 0x88, 0x21]); // >> 32
+        write_u32(self.output, length);
     }
 
     pub(super) fn close_vec_views(&mut self, open: usize) {

@@ -236,13 +236,11 @@ fn validate_runtime_value(
                     <= hir::owned_leaf_collection::capacity(declarations, &vector.element)
                         as usize
                 && (!require_unique || Arc::strong_count(vector) == 1)
-                && vector.values.iter().all(|value| {
-                    super::owned_vec::element_value_matches_type(
-                        declarations,
-                        value,
-                        &vector.element,
-                    )
-                }) =>
+                && super::owned_vec::elements_match_type(
+                    declarations,
+                    &vector.values,
+                    &vector.element,
+                ) =>
         {
             Ok(())
         }

@@ -1463,15 +1463,17 @@ typedef struct {
 #define SPX_BORROWED_STR_MAX_BYTES UINT64_C(65536)
 
 static __attribute__((unused)) void spx_str_require_valid(spx_str_v1 value) {
-    if (value.len != UINT64_C(0) && value.data == NULL) {
-        spx_runtime_invariant_failure("borrowed str has null data with nonzero length");
-    }
+    if (value.len != UINT64_C(0) && value.data == NULL) { spx_runtime_invariant_failure("borrowed str has null data with nonzero length"); }
     if (value.len > SPX_BORROWED_STR_MAX_BYTES
-        || value.len > (uint64_t)SIZE_MAX
-        || value.len > (uint64_t)INT64_MAX) {
+        || value.len > (uint64_t)SIZE_MAX || value.len > (uint64_t)INT64_MAX) {
         spx_runtime_invariant_failure("borrowed str length exceeds native profile");
     }
     uint64_t offset = UINT64_C(0);
+    /* Eight ASCII bytes at a time from the start; the rest byte by byte. */
+    for (uint64_t word; value.len - offset >= sizeof(word); offset += sizeof(word)) {
+        memcpy(&word, value.data + offset, sizeof(word));
+        if ((word & UINT64_C(0x8080808080808080)) != UINT64_C(0)) break;
+    }
     while (offset < value.len) {
         const uint8_t first = value.data[offset];
         uint64_t width = UINT64_C(0);
@@ -1486,9 +1488,7 @@ static __attribute__((unused)) void spx_str_require_valid(spx_str_v1 value) {
         } else {
             spx_runtime_invariant_failure("borrowed str is not canonical UTF-8");
         }
-        if (width > value.len - offset) {
-            spx_runtime_invariant_failure("borrowed str has truncated UTF-8");
-        }
+        if (width > value.len - offset) { spx_runtime_invariant_failure("borrowed str has truncated UTF-8"); }
         if (width >= UINT64_C(2)) {
             const uint8_t second = value.data[offset + UINT64_C(1)];
             if ((second & UINT8_C(0xc0)) != UINT8_C(0x80)
@@ -1500,9 +1500,7 @@ static __attribute__((unused)) void spx_str_require_valid(spx_str_v1 value) {
             }
         }
         for (uint64_t tail = UINT64_C(2); tail < width; ++tail) {
-            if ((value.data[offset + tail] & UINT8_C(0xc0)) != UINT8_C(0x80)) {
-                spx_runtime_invariant_failure("borrowed str is not canonical UTF-8");
-            }
+            if ((value.data[offset + tail] & UINT8_C(0xc0)) != UINT8_C(0x80)) { spx_runtime_invariant_failure("borrowed str is not canonical UTF-8"); }
         }
         offset += width;
     }

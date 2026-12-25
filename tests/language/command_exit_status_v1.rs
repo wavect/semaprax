@@ -619,3 +619,30 @@ fn a_single_file_that_streams_standard_input_is_told_of_stdin_read() {
         assert!(!stderr.contains("file_read_text"), "{stderr}");
     }
 }
+
+const LITERAL_PATHS: &str = r#"permit { fs.read }
+
+fn main() -> i64
+{
+    let name = "present.txt";
+    let text = file_read_text("present.txt") + file_read_text(name);
+    print(text);
+    file_status("absent.txt") + file_status(name)
+}
+"#;
+
+/// A path written as a literal, or held in a `string`, is lent to the host
+/// reads as it is to a function of the file (#3036). NOT RUN where it was
+/// written.
+#[test]
+fn a_literal_path_is_read_on_every_engine() {
+    let program = Program::new(LITERAL_PATHS);
+    std::fs::write(program.0.join("present.txt"), "hello\n").unwrap();
+    for &native in engines() {
+        assert_eq!(
+            program.run(native, &[], b""),
+            (2, "hello\nhello\n".to_owned(), String::new()),
+            "native={native}"
+        );
+    }
+}

@@ -111,6 +111,7 @@ mod source_command;
 use snapshot_building::load_snapshot_building;
 mod source_hint;
 pub(crate) mod standard_dependencies;
+pub mod type_detail;
 mod std_collections;
 mod std_mem;
 mod target_cache;
@@ -359,7 +360,9 @@ pub use canonical_workspace_revision::{
     MAX_SEMANTIC_WORKSPACE_AGENT_DEFINITION_INPUT_BYTES, MAX_SEMANTIC_WORKSPACE_REVISION_BYTES,
     SEMANTIC_WORKSPACE_REVISION_COMPATIBILITY, SEMANTIC_WORKSPACE_REVISION_SCHEMA,
 };
-pub use checked_modules::{operation_effects, CheckedModule, CheckedModules};
+pub use checked_modules::{
+    observing_checked_modules, operation_effects, CheckedModule, CheckedModules,
+};
 pub use contract_lock::{
     compare_contract_lock, render_contract_lock, ContractLock, ContractLockComparison,
     CONTRACT_LOCK_FILE, CONTRACT_LOCK_SCHEMA, MAX_CONTRACT_LOCK_BYTES,
@@ -380,12 +383,12 @@ pub use exact_program_context::{
     MAX_EXACT_PROGRAM_CONTEXT_V2_BYTES,
 };
 pub use execution::{
-    verify_execution_envelope, AffectedTests, ProjectContractArgument, ProjectContractFailure,
-    source_contract_verdict, ProjectContractVerdict, ProjectDecidedClause, ProjectDecidedClauses, ProjectExecution,
-    ProjectExecutionOptions, ProjectExecutionOutcome, ProjectExecutionRole, ProjectLockStatus,
-    ProjectRuntimeFault, ProjectTestCase, ProjectTestComparison, ProjectTestDecision,
-    SkippedTestCase, DEFAULT_COVERAGE_BYTES, PROJECT_CONTRACT_VERDICT_SCHEMA,
-    PROJECT_EXECUTION_SCHEMA, TEST_CASE_PREFIX,
+    sampled_counterexamples, source_contract_verdict, verify_execution_envelope, AffectedTests,
+    ProjectContractArgument, ProjectContractFailure, ProjectContractVerdict, ProjectDecidedClause,
+    ProjectDecidedClauses, ProjectExecution, ProjectExecutionOptions, ProjectExecutionOutcome,
+    ProjectExecutionRole, ProjectLockStatus, ProjectRuntimeFault, ProjectTestCase,
+    ProjectTestComparison, ProjectTestDecision, SkippedTestCase, DEFAULT_COVERAGE_BYTES,
+    PROJECT_CONTRACT_VERDICT_SCHEMA, PROJECT_EXECUTION_SCHEMA, TEST_CASE_PREFIX,
 };
 pub use flat_owned_record::{
     derive_flat_owned_record_api_descriptor, render_flat_owned_record_c_header,

@@ -152,7 +152,7 @@ impl Evaluator<'_> {
         if carrier.case == *ok_case {
             Ok(payload)
         } else {
-            let mut fields = BTreeMap::new();
+            let mut fields = FieldMap::new();
             fields.insert(err_field.clone(), payload);
             Err(Flow::Residual(Value::Variant(Arc::new(
                 OwnedVariantValue {

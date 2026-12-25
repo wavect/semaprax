@@ -1328,7 +1328,7 @@ fn foreign_methods_on_text_vectors_and_maps_name_the_form_to_write() {
         (
             ITEM,
             "    let mut items: Vec<Item> = [Item { price: 2 }, Item { price: 1 }];\n    items.sort_by(fn(a: Item, b: Item) -> bool { a.price < b.price });\n    0",
-            "vec_sort_by<Item>(v, \"field:asc\")",
+            "write `items.sort_by(\"price:asc\");`",
         ),
         (
             "",

@@ -11,14 +11,19 @@ pub(super) type SelfTailSites = Option<Arc<[usize]>>;
 type FrameFacts = (u32, SelfTailSites, Option<(ProvidedText, bool)>, ScalarForm);
 
 #[derive(Default)]
-pub(super) struct FrameFactCache<'a> {
+pub(super) struct FrameFactCache {
     /// By function address: every function outlives its evaluator.
     known: HashMap<usize, FrameFacts>,
     /// Frames the active calls take beyond one each.
     pub(super) extra: usize,
     pub(super) scalar: ScalarRuns,
     /// By the address of the field that a vector read names.
-    pub(super) field_reads: HashMap<usize, vec_field::FieldRead<'a>>,
+    pub(super) field_reads: HashMap<usize, Arc<vec_field::FieldRead>>,
+    /// The rows that a push admits, by the address of its element type.
+    pub(super) row_shapes: HashMap<usize, vec_field::RowShape>,
+    /// Vector operations that the declarations admit for an element, by the
+    /// address of the element.
+    pub(super) vec_operations: HashMap<usize, (crate::vec_ops::VecOp, ResolvedType)>,
 }
 
 impl Evaluator<'_> {

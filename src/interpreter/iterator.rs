@@ -67,15 +67,11 @@ impl Evaluator<'_> {
                     if !iterator.vector.values[..iterator.cursor]
                         .iter()
                         .all(|value| matches!(value, Value::Bool(false)))
-                        || !iterator.vector.values[iterator.cursor..]
-                            .iter()
-                            .all(|value| {
-                                owned_vec::element_value_matches_type(
-                                    self.declarations,
-                                    value,
-                                    element,
-                                )
-                            })
+                        || !owned_vec::elements_match_type(
+                            self.declarations,
+                            &iterator.vector.values[iterator.cursor..],
+                            element,
+                        )
                     {
                         return Err(Flow::Guard("invalid owned iterator initialized window"));
                     }
@@ -106,7 +102,7 @@ impl Evaluator<'_> {
                 self.finish_owned_iterator_next(iterator, element)
             }
             (IteratorOp::Next, Value::Iter(iterator)) => {
-                let mut fields = BTreeMap::new();
+                let mut fields = FieldMap::new();
                 let case = if let Some(item) = item {
                     fields.insert(
                         hir::DeclarationId::compiler(hir::CompilerDeclaration::IterItem),
@@ -146,7 +142,7 @@ impl Evaluator<'_> {
             Arc::try_unwrap(iterator).map_err(|_| Flow::Guard("aliased owned iterator"))?;
         let mut vector = Arc::try_unwrap(iterator.vector)
             .map_err(|_| Flow::Guard("aliased owned iterator backing"))?;
-        let mut fields = BTreeMap::new();
+        let mut fields = FieldMap::new();
         let case = if iterator.cursor < vector.values.len() {
             let item = std::mem::replace(&mut vector.values[iterator.cursor], Value::Bool(false));
             fields.insert(

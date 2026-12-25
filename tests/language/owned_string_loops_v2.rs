@@ -473,17 +473,43 @@ fn flat_copy_record_loop_call_arguments_verify_cleanly() {
 
 #[test]
 fn loop_matches_refuse_owned_scrutinees_and_outer_argument_moves() {
-    for mode in ["own", "borrow"] {
+    // An owned text outcome of before the loop may be read in the body, but
+    // an own match would move it on the first iteration.
+    for (mode, refusal) in [
+        (
+            "own",
+            Some("ownership of `selected` changes inside a while loop, which is not yet admitted"),
+        ),
+        ("borrow", None),
+    ] {
         let source = format!(
             "module test.loop_match_owned;\n@id(\"app.main\")\nfn main() -> i64\n{{\n    let selected = Option<string>::Some {{ value: \"owned\" }};\n    let mut i = 0;\n    while i < 2 {{\n        i = i + match {mode} selected {{ Option::Some {{ value: text }} => string_len(text), Option::None {{}} => 1, }};\n        0\n    }}\n    i\n}}\n"
         );
         let found = diagnostics(&source);
-        assert!(
-            found.iter().any(|diagnostic| diagnostic.code == "SPX-T252"
-                && diagnostic.message == "a match in a loop body needs a Copy scalar or a variant with only Copy scalar payloads; this one matches `Option<string>`, so match it before the loop"),
-            "{mode}: {found:?}"
-        );
+        match refusal {
+            Some(message) => assert!(
+                found.iter().any(
+                    |diagnostic| diagnostic.code == "SPX-T252" && diagnostic.message == message
+                ),
+                "{mode}: {found:?}"
+            ),
+            None => assert!(
+                found
+                    .iter()
+                    .all(|diagnostic| !diagnostic.severity.is_error()),
+                "{mode}: {found:?}"
+            ),
+        }
     }
+    // Any other owned payload stays outside the loop profile.
+    let found = diagnostics(
+        "module test.loop_match_owned;\n@id(\"app.main\")\nfn main() -> i64\n{\n    let selected = Option<Bytes>::None {};\n    let mut i = 0;\n    while i < 2 {\n        i = i + match borrow selected { Option::Some { value: bytes } => 2, Option::None {} => 1, };\n        0\n    }\n    i\n}\n",
+    );
+    assert!(
+        found.iter().any(|diagnostic| diagnostic.code == "SPX-T252"
+            && diagnostic.message == "a match in a loop body needs a Copy scalar, a variant with only Copy scalar payloads, `Option<string>` or `Result<T, string>`; this one matches `Option<Bytes>`, so match it before the loop"),
+        "{found:?}"
+    );
     let source = format!(
         "{HELPERS}@id(\"app.main\")\nfn main() -> i64\n{{\n    let text = \"x\";\n    let mut i = 0;\n    while i < 2 {{\n        i = i + match i {{ 0 => weight(text), _ => 1, }};\n        0\n    }}\n    i\n}}\n"
     );

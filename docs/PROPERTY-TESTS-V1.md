@@ -174,7 +174,7 @@ for a loop. `--strict` fails such a report.
 - `loop` and `for` take no clause. Use `while`; a `for` always ends.
 - A [`law`](FILE-LAWS-V1.md) takes no clause. A single file compares the measures of
   the functions a law calls, and one that does not decrease fails the law. The laws
-  of a Project are sampled without this comparison.
+  of a Project compare them too, also in the functions of other sources.
 
 ### Laws
 

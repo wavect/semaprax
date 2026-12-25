@@ -44,6 +44,11 @@ owned argument before the ordinary failure cleanup. The selected failure is
 sticky and no partial result is published. The worker creates no source
 function, capability, provider, or public String ABI.
 
+Native programs that report a failed allocation do not need the worker. They
+write digits, literals and owned texts into the result with one allocation, and
+read a view, a slice or a literal argument where it is, unless a later argument
+could end its owner. The limit, the status and the settlement are the same.
+
 The aggregate Wasm host adds one format-only private import,
 `spx_format_step_v1`. It returns zero for checked String allocation refusal;
 the generated worker then releases its owned inputs and reports

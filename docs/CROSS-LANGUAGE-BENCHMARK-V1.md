@@ -69,7 +69,9 @@ second-host requirements below remain open.
   `benchmarks/agent-task-comparison-v1/manifest.json` already reserves
   (`vercel-labs/zerolang@eb2ed6c2...`), rather than restating "not located"
   for a toolchain this repository has, in fact, already identified and
-  pinned but cannot fetch without build-time network access.
+  pinned but cannot fetch without build-time network access. That revision is
+  the last one of Zero as a language; its current releases have none
+  ([review](AGENT-TASK-COMPARISON-V1.md#the-zero-subject-is-historical)).
 - **Deterministic harness self-tests.** `tests/documentation/cross_language_benchmark_suite.rs`
   exercises the harness against synthetic mock adapters with known
   pass/fail artifacts, independent of any real language toolchain, alongside

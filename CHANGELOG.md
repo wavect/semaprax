@@ -1,3 +1,10 @@
+## A command Project names the function that its profile refuses (#2934, 2026-12-25)
+
+- A Project with one of the owned-data command profiles that has a function
+  such as `fn find(n: i64) -> Option<i64>` is refused with `SPX-G174` at that
+  function, and the help says what a signature may hold. Before, it was the
+  internal `SPX-H006` without a place.
+
 ## `Some(x)` and `None` as arguments, fields and new values (#2934, 2026-12-25)
 
 - `find(Some(4))`, `User { age: 3, nick: None }` and `best = Some(n);` take the

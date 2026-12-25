@@ -13,7 +13,9 @@ whose result is a Copy scalar, flat Copy variant, `string` or `Vec<string>`, and
 scalars or flat Copy variants, named borrowed byte slices or `str` views, exact
 compiler-owned `borrow Vec<T>` values for Copy-scalar `T`, or consumed strings.
 [Copy Record Collections v1](COPY-RECORD-COLLECTIONS-V1.md) additively admits a
-flat Copy record as a by-value parameter or result of such a call. The
+flat Copy record as a by-value parameter or result of such a call. A
+parameter of a function type over Copy scalars, such as `fn(i64) -> i64`,
+takes a named function or a closure there: `total += apply(inc, i);`. The
 closed read-only effects `process.args.read`, `fs.read`, and
 `process.environment.read` are admitted when ordinarily declared and permitted.
 So are `process.stdout.write` and `process.stderr.write`, where the called

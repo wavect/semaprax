@@ -268,3 +268,63 @@ fn the_help_of_a_record_update_shows_the_name_of_the_source() {
     assert!(help.contains("name: one.name"), "{help}");
     assert!(!help.contains("one_2"), "{help}");
 }
+
+const CONFIG: &str = "record Config { name: string, port: i64 }\n\
+    variant ParseError { Bad { text: string }, Missing, At { line: i64, what: string } }\n\
+    fn fail(n: i64) -> ParseError {\n    \
+    if n == 0 { ParseError::Missing } else if n == 1 { ParseError::Bad { text: \"x\" } } else { ParseError::At { line: n, what: \"w\" } }\n}\n\
+    fn config(n: i64) -> Result<Config, ParseError> {\n    \
+    if n > 2 { return Ok(Config { name: \"c\", port: n }); }\n    \
+    Err(fail(n))\n}\n";
+
+/// `Result<Config, ParseError>` where the error is a variant with texts: the
+/// record holds the fields of `Config`, the number of the case, the scalars
+/// of every case and one text. An arm that leaves reads the error as the
+/// variant again.
+#[test]
+fn a_match_reads_a_record_or_a_variant_with_a_text() {
+    let printed = runs(
+        &format!(
+            "{CONFIG}fn name(n: i64) -> Result<string, string> {{\n    \
+             let c: Config = match config(n) {{\n        \
+             Ok(c) => c,\n        \
+             Err(e) => {{\n            \
+             let m = match e {{ ParseError::Bad {{ text }} => \"bad \" + text, ParseError::Missing => \"missing\", ParseError::At {{ line, what }} => what + line.to_string(), }};\n            \
+             return Err(m);\n        }}\n    }};\n    \
+             Ok(c.name + c.port.to_string())\n}}\n\
+             fn show(n: i64) {{\n    \
+             match name(n) {{ Ok(t) => println(t), Err(m) => println(m), }}\n}}\n\
+             fn main() {{\n    show(0);\n    show(1);\n    show(2);\n    show(7);\n}}\n"
+        ),
+        "missing\nbad x\nw2\nc7\n",
+    );
+    for explicit in [
+        "record ResultOfConfigOrParseError",
+        "value_name: string,",
+        "value_port: i64,",
+        "error_case: i64,",
+        "error_at_line: i64,",
+        "error_text: string,",
+    ] {
+        assert!(printed.contains(explicit), "{explicit}\n{printed}");
+    }
+}
+
+/// `config(n)?` passes the variant on, and the record is built again from
+/// the value that it gave.
+#[test]
+fn a_question_mark_passes_a_variant_with_a_text_on() {
+    runs(
+        &format!(
+            "{CONFIG}fn again(n: i64) -> Result<Config, ParseError> {{\n    \
+             let c: Config = config(n)?;\n    \
+             Ok(Config {{ name: c.name + \"!\", port: c.port + 1 }})\n}}\n\
+             fn bump(n: i64) {{\n    \
+             match again(n) {{\n        \
+             Ok(c) => println(\"{{c.name}} {{c.port}}\"),\n        \
+             Err(e) => match e {{ ParseError::Bad {{ text }} => println(\"bad \" + text), ParseError::Missing => println(\"missing\"), ParseError::At {{ line, what }} => println(what + line.to_string()), }},\n    }}\n}}\n\
+             fn main() {{\n    bump(7);\n    bump(1);\n    bump(0);\n    bump(2);\n}}\n"
+        ),
+        "c! 8\nbad x\nmissing\nw2\n",
+    );
+}

@@ -15,6 +15,13 @@
   type (before: `SPX-T258`). A variant with a list payload was judged and not
   taken: a declared variant holds no list (`SPX-T215`). Not built and not
   tested; the explicit forms ran by hand on the interpreter and native C11.
+- `Result<Config, ParseError>` where `ParseError` has cases with a text, or
+  `Config` holds a list: `match`, an arm that leaves and `?`. Before:
+  `SPX-T223`. The record of the outcome holds the fields of the record, the
+  number of the case, the scalars of every case and one text, and a pattern
+  builds the record or the variant again. `Result<Config, string>` keeps the
+  variant it had, with `SPX-T218` for `?` beside a text. Not built and not
+  tested; the explicit forms ran by hand on the interpreter and native C11.
 
 ## Forms of other languages in a first try (#3054, 2026-12-25)
 

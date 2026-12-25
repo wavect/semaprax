@@ -564,6 +564,13 @@ impl Lowering<'_> {
                     owns = true;
                     Part::Plain(ty.clone())
                 }
+                Type::Named { name, arguments } if arguments.is_empty() => {
+                    owns = true;
+                    match self.carriers.records.get(name) {
+                        Some(fields) => Part::Record(name.clone(), fields.clone()),
+                        None => Part::Cases(name.clone(), self.carriers.cases.get(name)?.clone()),
+                    }
+                }
                 _ => return None,
             });
         }

@@ -157,6 +157,39 @@ r.is_ok()                match r.ok { true => true, _ => false, }
   as a variant are not in this form. Every such type was `SPX-T223`, so no
   accepted program changes.
 
+### A record or a variant that owns, in such a record
+
+```text
+record Config { name: string, port: i64 }
+variant ParseError { Bad { text: string }, Missing, At { line: i64, what: string } }
+fn config(n: i64) -> Result<Config, ParseError>
+    record ResultOfConfigOrParseError { ok: bool, value_name: string, value_port: i64,
+        error_case: i64, error_at_line: i64, error_text: string, }
+Ok(Config { name: "c", port: n })   … { ok: true, value_name: "c", value_port: n, error_case: 0, error_at_line: 0, error_text: "" }
+pattern Ok(c)                       let c: Config = Config { name: r.value_name, port: r.value_port };
+pattern Err(e)                      let e: ParseError = if r.error_case == 0 { ParseError::Bad { text: r.error_text } }
+                                        else { if r.error_case == 1 { ParseError::Missing }
+                                        else { ParseError::At { line: r.error_at_line, what: r.error_text } } };
+```
+
+- A record of the file with 1 to 16 fields, each a scalar, a `string`, a list
+  or a map as above, has its fields in the record of the outcome under
+  `value_` or `error_`.
+- A variant of the file whose cases hold scalars and at most one `string`
+  each, at most 16 scalars together, is the number of its case, the scalars of
+  every case under the name of the case, and one text for all cases. A value
+  that is no case written in place is read by one `match borrow` for each
+  field and one `match` that takes its text.
+- This is the form for the types that the section above does not take: a
+  variant with a text, a record with a list, and any of them beside a list or
+  a map. `Result<Config, string>` stays the variant of that section, where a
+  `?` beside a text keeps `SPX-T218` and an arm yields a number (`SPX-T216`).
+- Such a record without a list or a map is not called in a loop
+  (`SPX-T252`), as any record that holds a text and no vector.
+- `unwrap_or` of a record or a variant, a variant with two texts in one case,
+  a record or variant with type parameters, and a record inside a record keep
+  their refusals.
+
 The owning gate is `language::printing_web::owning_outcomes`.
 
 ## Names keep their owners

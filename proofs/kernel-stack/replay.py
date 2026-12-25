@@ -27,7 +27,7 @@ PARTS = [
         for name in "Wire Numeric Inline Machine Depth Decode Raw Fuel Joint Relation Blocks Layout Table Compose Primitives Scope BlockRuns Call Export Simulation Certified Budget DepthSpec Stable StableCall Ranked Domain Admission Finite Allocate Selection Build Total".split()
     ),
 ]
-CASES = "add allcmp calls choice countdown divide entry first lazy locals mixed mul neg ordered rem second signed sub".split()
+CASES = "add allcmp calls choice contracts countdown divide ensures entry first lazy locals mixed mul neg ordered rem requires second signed sub".split()
 TARGET = ("--target", "wasm", "--certify")
 FUEL = 256
 LIMIT = 1 << 20
@@ -100,7 +100,13 @@ def function(fn):
         + ","
         + ty[fn["ret"]]
         + ","
-        + term(fn["body"])
+        + ",".join(
+            [
+                term(fn["body"]),
+                array(map(term, fn["requires"])),
+                array(map(term, fn["ensures"])),
+            ]
+        )
         + "⟩"
     )
 
@@ -139,7 +145,8 @@ def alteration(raw, functions):
 
 def spelling(name):
     need(
-        type(name) is str and re.fullmatch(r"[a-zA-Z0-9_.-]+", name), "unsupported name"
+        type(name) is str and re.fullmatch(r"(auto:)?[a-zA-Z0-9_.-]+", name),
+        "unsupported name",
     )
     return '"' + name + '"'
 
@@ -168,6 +175,8 @@ def observation(row):
         status = ".returned " + number(int(out["value"]))
     elif out["status"]["domain_id"] == "semaprax.runtime.v1":
         status = ".depthLimit"
+    elif out["status"]["domain_id"] == "semaprax.contract.v1":
+        status = ".contract " + number(out["status"]["code"])
     else:
         status = ".arithmetic " + number(out["status"]["code"])
     return (
@@ -229,10 +238,12 @@ def proof(i, program, main, raw, row, edit, source, graph, plain=None):
         expected = f".inr (.i ({int(outcome['value'])}))"
     else:
         status = outcome["status"]
-        need(
-            status["domain_id"] == "semaprax.arithmetic.v1", "outside arithmetic model"
-        )
-        expected = f".inl {int(status['code'])}"
+        kind = {
+            "semaprax.arithmetic.v1": "arithmetic",
+            "semaprax.contract.v1": "contract",
+        }.get(status["domain_id"])
+        need(kind, "outside the fault model")
+        expected = f".inl (.{kind} {int(status['code'])})"
     layout = witness.witness(program, main)
     j, replacement = edit
     # Change the unsigned guard comparison to the signed opcode.
@@ -244,7 +255,7 @@ namespace StackCase{i}
 open Kernel0 KernelStack
 set_option maxRecDepth 8192
 set_option maxHeartbeats 5000000
-def program : Program := {array(map(function, program))}
+def program : Prog := {array(map(function, program))}
 def labels : List Names := {labels}
 def source : Bytes := {array(source)}
 def file : Bytes := {array(raw)}
@@ -254,7 +265,7 @@ theorem generated : CoreBytes.decode file = some (Bridge.Build.image program {ma
 theorem built : Bridge.Build.buildImage program {main} = CoreBytes.decode file := by
   simp [Bridge.Build.buildImage, admitted, generated]
 {rank_proof(program, main)}
-def result : Sum Nat Val := {expected}
+def result : Sum Fault Val := {expected}
 def report : CoreBytes.Observation := {observation(row)}
 theorem executed : CoreBytes.runFile file {FUEL} 0 = some report := by decide
 theorem consistent : CoreBytes.normalize result = some report.status := by decide
@@ -311,7 +322,7 @@ def build(args, root, i, source):
         need(read(args.artifact) in (raw, plain), "artifact differs from both builds")
     functions, main = artifacts.parse(raw)
     need(
-        len(functions) == len(program) and program[main]["id"] == "app.main",
+        len(functions) == len(program) and program[main]["id"] == parsed["entrypoint"],
         "function inventory or entry",
     )
     for f, fn in zip(program, functions, strict=True):
@@ -544,9 +555,16 @@ def replay(args):
             rows.append(row)
         if not args.source:
             codes = {
-                r["outcome"]["status"]["code"] for r in rows if "status" in r["outcome"]
+                (s["domain_id"].split(".")[1], s["code"])
+                for s in (r["outcome"].get("status") for r in rows)
+                if s
             }
-            need(codes == set(range(1, 9)), "failure coverage")
+            need(
+                codes
+                == {("arithmetic", code) for code in range(1, 9)}
+                | {("contract", 1), ("contract", 2)},
+                "failure coverage",
+            )
         ranked = {i for i, row in enumerate(rows) if row["ranked"]}
         if not args.source:
             need(

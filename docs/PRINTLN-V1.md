@@ -37,8 +37,9 @@ here for a `string` named `text`:
 
 A `string` field of a record that a name holds or borrows, as in
 `println(sale.item)`, is read through `string_as_str(sale.item)` and stays in
-the record. `let sale = Sale { … };` is such a name without a written type. The record and that field need an `@id`; without one the read is
-`SPX-T266`.
+the record. `let sale = Sale { … };` is such a name without a written type.
+Neither the record nor the field needs an `@id`, except where the record holds a
+`Vec`: such a read is `SPX-T266`.
 
 The argument is one `string` or `str` whose type the file spells: a literal, a
 call to a compiler-owned function or a function of the same file that returns
@@ -55,7 +56,13 @@ With a template and values, `println("{} of {}", n, name)` is
 `println(string_format("{} of {}", n, name))`, with the fields, precision and
 width of [`string_format`](STRING-PLUS-V1.md). A `string` name and the text field
 of a record are copied here too. The template is a literal that holds a field:
-one argument alone is printed as it is, braces included.
+one argument alone is printed as it is, braces included. A line such as
+`println("{name}")`, one literal with a field that names a value in scope, is
+`SPX-T204`, because other languages print the value there: write
+`println("{}", name)`, or `println("{}", "{name}")` for the text with its braces.
+The rule covers `{name}`, `{name.field}`, `{name[…]}` and `{name:.2}`, also in
+`print`, `eprintln` and `eprint`; `{name: 1}`, `{{name}}` and a name that is not
+in scope stay text.
 
 Any other argument keeps `SPX-T203`, and the help names `let text: string = …;`
 `string_from_i64(n)` and a template. A file that declares its own `println` keeps its
@@ -231,7 +238,7 @@ write per path keeps `stdout_write` and its graph. The rule covers `println`,
 | Question | Answer |
 | --- | --- |
 | Order | Program order within each channel. Stderr is written before stdout |
-| Budget | 16,777,216 bytes per run for stdout and stderr together with `semaprax run`, on the interpreter and in native C11; 65,536 in the Web package |
+| Budget | 16,777,216 bytes per run for stdout and stderr together with `semaprax run`, on the interpreter and in native C11, and in the default Web package; 65,536 in `text-toolkit-v1` |
 | Over budget | The run fails with `semaprax.command-output.v1` code 1 |
 | A later statement fails | Nothing is published, not even earlier lines |
 
@@ -286,9 +293,13 @@ const value = instance.exports.semaprax_main();
 const { stdout, stderr } = output();
 ```
 
-A call that writes over 65,536 bytes ends with `semaprax.command-output.v1`
+A call that writes over 16,777,216 bytes ends with `semaprax.command-output.v1`
 code 1, also for a single text. A text of this package holds up to 16 MiB, and
 all live values together 64 MiB.
+
+A file that also permits `process.args.read`, `process.stdin.read`, `fs.read`,
+`process.environment.read` or `clock.read` takes its [input](TEXT-TOOLKIT-V1.md#input-files-and-environment-of-a-web-package)
+as options of `instantiateBytes`.
 
 To call functions other than `main`, use the
 [`text-toolkit-v1` web package](WASM-TEXT-TOOLKIT-V1.md#program-output):
@@ -319,8 +330,9 @@ embedder can [lower these limits](WASM-TEXT-TOOLKIT-V1.md#program-output).
 
 Still refused on Core Wasm:
 
-- every other package, a file with further permits, `List`, and a file with
-  owned resource exports, with `SPX-W116` and help that names both packages;
+- every other package and a file with further permits such as `fs.write`, with `SPX-W116` and
+  help that names both packages;
+- a file with a function that takes a resource, with `SPX-W116` that names the function;
 - in the profile, functions with effects other than `fs.read`, `process.stderr.write` and
   `process.stdout.write`, such as `args_len` (`SPX-W111`);
 - in the profile, values outside it, such as `Vec` and a name bound to a static

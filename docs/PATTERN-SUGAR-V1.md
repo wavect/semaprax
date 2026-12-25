@@ -13,11 +13,18 @@ admits. Canonical text prints the explicit form.
 | `if let P = v { a } else { b }` | `match v { P => { a }, _ => { b }, }` |
 | statement `match v { P => { a; }, Q => x += 1, R => (), }` | `match v { P => { a; 0 }, Q => { x = x + 1; 0 }, R => 0, };` |
 | `match v { P => Ok(a), _ => Err("no"), }` where `Result<i64, string>` is declared | a selecting `match` and a plain `if` that builds the value |
+| `Red` for a case without payload of a variant of the file | `Light::Red {}` |
 | pattern `a..=b`, `a..b` | a fresh binding guarded by both bounds |
 | `0xff`, `0o17`, `0b1010`, `1_000` | the decimal integer, with the same suffixes |
 
 ## Rules
 
+- `match light { Red => 3, Green => 2, }` names cases where the source shows that
+  the matched value has the type of that variant: a parameter, a typed or
+  constructed local, or a call. A match on any other value keeps `Red` as the
+  name of the whole value. As a value, `Red` is the case where nothing in scope
+  and no function has the name and one variant of the file has the case
+  (`SPX-T202` otherwise). Cases with a payload keep `Shape::Circle { r: 1 }`.
 - `loop` is a loop only before `{`. It has no value; `break` leaves it.
   A variable named `loop` keeps its other uses, such as `loop[2]`.
 - A statement `if let` may omit `else` and its branch values; a branch value of

@@ -214,7 +214,9 @@ fn option_error(message: String) -> Diagnostic {
 }
 
 /// The property report of one source that a Project check already admitted.
-/// A call into another module is unresolved here and defers its function.
+/// A call into another module is unresolved here and defers its function. A
+/// callee's postconditions are checked, as in a run, so that a sample which
+/// breaks one is not a counterexample to the caller's clause.
 pub(crate) fn sample_checked_source(source: &str, path: &Path) -> Result<String, Diagnostic> {
     let program = parse(source, path)?;
     let options = PropertyTestOptions::new(
@@ -223,7 +225,7 @@ pub(crate) fn sample_checked_source(source: &str, path: &Path) -> Result<String,
         graph::MAX_AGENT_CONTEXT_BYTES,
         DEFAULT_SEED,
     )?;
-    Ok(build_report(source, path, &program, &options))
+    Ok(build_report(source, path, &program, &options, true))
 }
 
 pub fn generate(
@@ -257,7 +259,7 @@ fn generate_with_hook(
             format!("property test hook failed: {error}"),
         )]
     })?;
-    let report = build_report(snapshot.source(), source_path, &program, options);
+    let report = build_report(snapshot.source(), source_path, &program, options, false);
     hook(HookPhase::BeforeFinalCheck, &canonical_source_path).map_err(|error| {
         vec![Diagnostic::io(
             "SPX-I207",
@@ -285,9 +287,11 @@ fn build_report<'a>(
     source_path: &Path,
     program: &'a Program,
     options: &PropertyTestOptions,
+    strict_nested: bool,
 ) -> String {
     let mut analyzer = Analyzer::new(program);
     analyzer.source = Some(source);
+    analyzer.strict_nested = strict_nested;
     let mut entries: Vec<String> = Vec::new();
     let mut summary = Summary::default();
     let mut used_cases = 0usize;

@@ -35,18 +35,26 @@ at BYTES 20
 ;; The next token without bit 30, and the first unused byte of the arena.
 at NEXT 24
 at BUMP 28
-;; First free block of each size; sizes 5 to 24 are used.
+;; First free block of each size; sizes 5 to 24 are used, and `output_memory.txt`
+;; has the words of the smaller ones.
 at FREE 32
 ;; The table of texts comes last. A module whose vectors hold texts has room for
-;; every text the host admits, and any other for ENTRY_COUNT of them.
-at TABLE 69856
-at TABLE_BLOCK 69864
-at TABLE_ADDRESS 69868
+;; every text the host admits, and any other for ENTRY_LIMIT of them. It moves up
+;; where the table of vectors before it is longer.
+at TABLE 70240
+at TABLE_BLOCK 70248
+at TABLE_ADDRESS 70252
 const ENTRY_COUNT 2048
 const ENTRY_MASK 2047
+;; Texts that the table takes: three quarters of its entries, so that the search for
+;; an unused one passes over few on average.
+const ENTRY_LIMIT 1536
 const TOKEN_BIT 1073741824
 ;; Bits 31 and 30, which mark the root of a module text.
 const ROOT_BITS -1073741824
+;; Bit 30 alone, which marks a range.
+const RANGE_BIT 1073741824
+const FRAMES 131072
 const PAGE 65536
 ;; Most pages that the memory may grow to, which the host sets.
 at MOST_PAGES 188
@@ -113,7 +121,7 @@ fn block size:i32 = i32 | log:i32 free:i32 at:i32 next:i32 pages:i32 more:i32
 fn claim length:i32 place:i32 at:i32 = i64 | serial:i32 slot:i32 tries:i32 made:i64
   i32.const ENTRIES i32.load 0 i32.const HOST_ENTRIES i32.load 0 i32.add
   i32.const MAX_ENTRIES i32.load 0 i32.ge_u
-  i32.const ENTRIES i32.load 0 i32.const ENTRY_COUNT i32.ge_u i32.or
+  i32.const ENTRIES i32.load 0 i32.const ENTRY_LIMIT i32.ge_u i32.or
   if - i64.const 0 return end
   i32.const BYTES i32.load 0 i32.const HOST_BYTES i32.load 0 i32.add
   local.get length i32.add i32.const MAX_BYTES i32.load 0 i32.gt_u
@@ -181,8 +189,33 @@ fn own carrier:i64 = i64 | slot:i32 at:i32 made:i64
   end
   local.get made
 
-fn copy carrier:i64 = i64 | made:i64
-  local.get carrier call own local.tee made i64.eqz
+;; Also of bytes outside the module texts: a range, whose descriptor the generated
+;; code just checked, and an array in the frame of a function.
+fn copy carrier:i64 = i64 | made:i64 whole:i64 at:i32 from:i32 length:i32
+  local.get carrier call own local.tee made i64.eqz i32.eqz
+  if - local.get made return end
+  local.get carrier local.set whole
+  local.get carrier i64.const 32 i64.shr_u i32.wrap_i64 local.tee from i32.const ROOT_BITS i32.and
+  i32.const RANGE_BIT i32.eq
+  if -
+    local.get from i32.const 65535 i32.and i32.const 3 i32.shl local.tee from i64.load 8 local.set whole
+    local.get from i64.load 16 i32.wrap_i64 local.set at
+  end
+  local.get whole call address local.tee from i32.eqz
+  if -
+    ;; The frames are the first FRAMES bytes of the memory.
+    local.get whole i64.const 32 i64.shr_u i32.wrap_i64 local.set from
+    local.get whole i32.wrap_i64 local.set length
+    local.get from i32.const FRAMES i32.ge_u
+    if - i32.const 0 local.set from end
+    local.get length i32.const FRAMES local.get from i32.sub i32.gt_u
+    if - i32.const 0 local.set from end
+  end
+  local.get from
+  if -
+    local.get whole local.get from local.get at i32.add local.get carrier i32.wrap_i64 call part local.set made
+  end
+  local.get made i64.eqz
   if - local.get carrier call host.copy local.set made end
   local.get made
 

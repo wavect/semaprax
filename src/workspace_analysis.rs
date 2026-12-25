@@ -762,6 +762,9 @@ impl WorkspaceAnalysis {
     pub(crate) fn edges(&self) -> &[WorkspaceEdge] {
         self.projection.edges()
     }
+    pub(crate) fn projection(&self) -> &WorkspaceGraphProjection {
+        &self.projection
+    }
 
     pub(crate) fn usage(&self) -> WorkspaceGraphProjectionUsage {
         self.projection.usage()

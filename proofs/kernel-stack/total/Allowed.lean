@@ -47,9 +47,9 @@ private theorem negAllowed (way : Way)
 -- the slot types through each let, including both arms of skipped branches.
 theorem payloadAllowed {P slots Γ e t ops} (h : Layout P slots Γ e t ops)
     (small : 7 + P.length < 4294967296) (bound : slots.length < 4294967296)
-    (a : Nat) : Access a slots Γ → Above a ops → Allowed ops := by
+    (phase a : Nat) : Access phase a slots Γ → Above a ops → Allowed ops := by
   induction h using Layout.rec
-      (motive_2 := fun ctx _ _ code _ => Access a slots ctx → Above a code → Allowed code) with
+      (motive_2 := fun ctx _ _ code _ => Access phase a slots ctx → Above a code → Allowed code) with
   | num x fit =>
     intro _ _
     have range : -9223372036854775808 ≤ x ∧ x < 9223372036854775808 := by
@@ -115,10 +115,24 @@ theorem payloadAllowed {P slots Γ e t ops} (h : Layout P slots Γ e t ops)
     obtain ⟨one, two⟩ := Above.append.mp above
     exact joinAllowed.mpr ⟨item access one, items access two⟩
 
-private theorem framedAllowed {arity : Nat} {ops : List Op}
-    (ok : arity < 4294967296) (allowed : Allowed ops) : Allowed (framedCode arity ops) := by
-  simp only [framedCode, joinAllowed]
-  simp [allowed, enter, leave, Allowed, atom, CoreBytes.Codec.small, ok]
+private theorem demandsAllowed {P slots Γ clause qs ops} (h : Demands P slots Γ clause qs ops)
+    (known : clause = 1 ∨ clause = 2) (small : 7 + P.length < 4294967296)
+    (bound : slots.length < 4294967296) (a : Nat) (access : Access clause a slots Γ)
+    (above : Above a ops) : Allowed ops := by
+  induction h with
+  | nil => simp [Allowed]
+  | cons x _ ih =>
+    simp only [Above.append] at above
+    simp only [joinAllowed]
+    exact ⟨payloadAllowed x small bound clause a access above.1,
+      by rcases known with rfl | rfl <;> simp [demandCode, Allowed, atom, CoreBytes.Codec.small],
+      ih above.2.2⟩
+
+private theorem framedAllowed {arity : Nat} {ops checks : List Op}
+    (ok : arity < 4294967296) (allowed : Allowed ops) (later : Allowed checks) :
+    Allowed (framedCode arity ops checks) := by
+  simp only [framedCode, enclosed, joinAllowed]
+  simp [allowed, later, enter, leave, Allowed, atom, CoreBytes.Codec.small, ok]
 
 theorem allAllowed {P main} (ok : Bridge.admit P main = true)
     (small : 7 + P.length < 4294967296)
@@ -134,16 +148,20 @@ theorem allAllowed {P main} (ok : Bridge.admit P main = true)
     obtain ⟨i, index⟩ := List.mem_iff_getElem?.mp mem
     let extra := (body P fd inline).extra
     let a := fd.params.length
-    have layout := bodyLayout (inline := inline) typed index
+    have parts := bodyLayout (inline := inline) typed index
     have room : ((fd.params ++ fd.ret :: extra).map tag).length < 4294967296 := by
       rw [List.map_append, List.length_append]
       exact bound
-    have above := aboveLower (way P inline fd) P (paramCtx fd.params) a (a+1) fd.body (by omega)
-      fun _ => wayAbove
-    simp only [List.length_map, List.length_append] at room
-    exact framedAllowed (by omega)
-      (payloadAllowed layout small (by simpa only [List.length_map, List.length_append]) a
-        (initialAccess _ _) above)
+    obtain ⟨above, later⟩ := aboveParts P fd inline
+    have low := Above.append.mp above
+    have access := initialAccess 1 fd.params (fd.ret :: extra)
+    have size : a < 4294967296 := by
+      simp only [List.length_map, List.length_append] at room
+      omega
+    exact framedAllowed size
+      (joinAllowed.mpr ⟨demandsAllowed parts.requires (.inl rfl) small room a access low.1,
+        payloadAllowed parts.body small room 1 a access low.2⟩)
+      (demandsAllowed parts.ensures (.inr rfl) small room a (resultAccess fd extra) later)
   · obtain rfl := List.mem_singleton.mp wrapper
     obtain ⟨fd, index, _, _⟩ := entry
     have ok := Nat.lt_trans (Nat.add_lt_add_left (indexBound index) 7) small

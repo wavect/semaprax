@@ -225,6 +225,27 @@ the option. A run that fails or exhausts its budget still prints the profile of
 the steps it used; a program that never starts prints none. Steps are not time
 on any backend. `--native`, `--caps` and `--profile` are refused.
 
+## Provided text functions
+
+`string_split`, `string_lines`, `string_words`, `string_chars`, `string_count`,
+`string_replace`, `string_join`, `string_ends_with`, `string_repeat`,
+`string_pad_left`, `string_pad_right`, `string_trim_start`, `string_trim_end`,
+`string_trim_chars`, `vec_index_of_string`, `vec_reverse_string`, `vec_sum_i64`
+and `vec_sum_f64` are SEMAPRAX source that the compiler adds to a file. The
+interpreter runs a call of one as a single operation and charges the steps and
+the stage semantic work that the source would use.
+
+The source stays the authority. A call that would fail, or that the remaining
+step budget or stage work does not cover, runs the source from its first step,
+so the status, its position and `steps_used` are those of the source. So does
+every call while something watches single steps: a trace, a contract trace, a
+step profile, cancellation, or a materialization budget. Before the first use in
+an evaluation, the operation and the source run on fixed arguments, uncounted;
+if value, steps or work differ, that function keeps its source.
+
+`string_to_i64_radix`, the generic `vec_reverse<T>`, and the decimal, number,
+statistics and mathematics functions always run their source.
+
 ## Admission model
 
 The separate opt-in [Internal String Interpreter v1](INTERPRETER-INTERNAL-STRINGS-V1.md)
@@ -374,11 +395,12 @@ Outcomes:
   backends report;
 - `{"kind":"fuel_exhausted"}` when the step budget is consumed before the
   evaluation finishes; each expression node, statement, and contract clause
-  consumes exactly one step (library default 1,000,000), exhaustion pins
+  consumes exactly one step (library default 1,000,000; `run` and `test` have
+  10,000,000), exhaustion pins
   `steps_used == budget`, and exhausted evaluations are fail-closed capacity
   facts, never language statuses. For a person, `run` without `--json` repeats
   an effect-free evaluation with a larger budget (20,000,000 steps, or four
-  times the given one, up to 160,000,000) and names the steps it needs. Runs
+  times a given one of at least that, up to 160,000,000) and names the steps it needs. Runs
   with effects are not repeated and name only the budget;
 - `{"kind":"call_depth_exceeded"}` at the fixed call-depth ceiling of 256
   SPX frames. A [self tail call](SELF-TAIL-CALLS-V1.md) reuses its frame, and a

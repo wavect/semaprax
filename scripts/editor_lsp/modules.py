@@ -25,7 +25,13 @@ def _int(value):
 
 
 def validate(
-    sources: list[bytes], request: bytes, envelope: dict, *, _project=False, _wide=False
+    sources: list[bytes],
+    request: bytes,
+    envelope: dict,
+    *,
+    _project=False,
+    _wide=False,
+    _members=False,
 ):
     """Return a source-bound projection, None for refusal, or raise ValueError."""
     try:
@@ -52,7 +58,12 @@ def validate(
         report = envelope["projection"]
         if report is None:
             return None
-        if type(report) is not dict or set(report) != {"functions", "calls", "imports"}:
+        # Only a project report has methods, and records that call functions.
+        extra = {"records"} if _members else set()
+        if (
+            type(report) is not dict
+            or set(report) != {"functions", "calls", "imports"} | extra
+        ):
             raise ValueError("invalid projection")
         indexes = [Index(s, "utf-8") for s in sources]
         funcs = {}
@@ -110,18 +121,20 @@ def validate(
         starts = [len(v) for v in sources]
         names = set()
         for row in rows:
-            d, a, b = base(
-                row,
-                {"doc", "id", "name", "start", "end", "name_start", "name_end"},
-                previous,
-            )
+            keys = {"doc", "id", "name", "start", "end", "name_start", "name_end"}
+            method = _members and type(row) is dict and "owner" in row
+            d, a, b = base(row, keys | {"owner"} if method else keys, previous)
             ident, ns, ne = row["id"], row["name_start"], row["name_end"]
+            if method and (type(row["owner"]) is not str or not row["owner"]):
+                raise ValueError("invalid method owner")
+            # A method has its name in its class only.
+            scope = (d, row["owner"], row["name"]) if method else (d, row["name"])
             if (
                 type(ident) is not str
                 or not ident
                 or len(ident.encode()) > 256
                 or any(ord(c) < 32 or 127 <= ord(c) <= 159 for c in ident)
-                or (d, row["name"]) in names
+                or scope in names
                 or ident in funcs
                 or not _int(ns)
                 or not _int(ne)
@@ -133,7 +146,7 @@ def validate(
             funcs[ident] = row
             ends[d] = b
             starts[d] = min(starts[d], a)
-            names.add((d, row["name"]))
+            names.add(scope)
             previous = (d, a)
         imports = report["imports"]
         if type(imports) is not list or len(imports) > 4096:
@@ -156,6 +169,30 @@ def validate(
             aliases[(d, target)] = row["name"]
             names.add((d, row["name"]))
             previous = (d, a)
+        callers = dict(funcs)
+        records = report["records"] if _members else []
+        if type(records) is not list or len(records) > 4096:
+            raise ValueError("record limit")
+        previous = (-1, -1)
+        for row in records:
+            d, a, b = base(
+                row,
+                {"doc", "id", "name", "start", "end", "name_start", "name_end"},
+                previous,
+            )
+            ident, ns, ne = row["id"], row["name_start"], row["name_end"]
+            if (
+                type(ident) is not str
+                or not 0 < len(ident.encode()) <= 256
+                or ident in callers
+                or not _int(ns)
+                or not _int(ne)
+                or not (a <= ns < ne <= b)
+            ):
+                raise ValueError("invalid record")
+            token(d, ns, ne, row["name"])
+            callers[ident] = row
+            previous = (d, a)
         calls = report["calls"]
         if type(calls) is not list or len(calls) > 32768:
             raise ValueError("call limit")
@@ -168,13 +205,14 @@ def validate(
             if (
                 type(caller) is not str
                 or type(target) is not str
-                or caller not in funcs
+                or caller not in callers
                 or target not in funcs
-                or funcs[caller]["doc"] != d
-                or not (funcs[caller]["start"] <= a < b <= funcs[caller]["end"])
+                or callers[caller]["doc"] != d
+                or not (callers[caller]["start"] <= a < b <= callers[caller]["end"])
             ):
                 raise ValueError("invalid call owner")
-            if funcs[target]["doc"] == d:
+            # A method keeps its own name in every source.
+            if funcs[target]["doc"] == d or "owner" in funcs[target]:
                 if row["name"] != funcs[target]["name"]:
                     raise ValueError("invalid local call")
             elif aliases.get((d, target)) != row["name"]:

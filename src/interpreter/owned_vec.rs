@@ -118,16 +118,25 @@ pub(super) fn element_value_matches_type(
     else {
         return false;
     };
-    if !arguments.is_empty()
-        || record.record != *declaration
-        || !(crate::hir::owned_leaf_collection::runtime_element(declarations, ty)
-            || crate::hir::copy_record_collection::admitted(declarations, ty))
-    {
+    if !arguments.is_empty() || record.record != *declaration {
         return false;
     }
     let Some(fields) = declarations.record_fields(declaration) else {
         return false;
     };
+    // Both profiles are asked; the one that a row of scalars has comes first.
+    let copy = || crate::hir::copy_record_collection::admitted(declarations, ty);
+    let owned = || crate::hir::owned_leaf_collection::runtime_element(declarations, ty);
+    let scalars = fields
+        .iter()
+        .all(|field| crate::vec_ops::resolved_element_is_admitted(&field.ty));
+    if !(if scalars {
+        copy() || owned()
+    } else {
+        owned() || copy()
+    }) {
+        return false;
+    }
     fields.len() == record.fields.len()
         && fields.iter().all(|field| {
             record
@@ -145,16 +154,6 @@ pub(super) fn normalize_vec(code: u32) -> NormalizedStatus {
         Retryability::Known(false),
     )
     .expect("compiler-owned bounded Vec status table is valid")
-}
-
-pub(super) fn is_intrinsic_call(
-    callee: &crate::hir::DeclarationId,
-    instance: &Option<FunctionInstanceId>,
-    type_arguments: &[ResolvedType],
-) -> bool {
-    instance.is_none()
-        && crate::vec_ops::by_id(callee.as_str()).is_some()
-        && type_arguments.len() == 1
 }
 
 impl Evaluator<'_> {
@@ -459,6 +458,31 @@ impl Evaluator<'_> {
                     .ok_or(Flow::Guard("bounded Vec generation overflowed"))?;
                 Ok(Value::Vec(Arc::new(vector)))
             }
+            crate::vec_ops::VecOp::Pop => {
+                let Some(Value::Vec(vector)) = values.into_iter().next() else {
+                    return Err(Flow::Guard(
+                        "ill-typed compiler-owned bounded Vec operation",
+                    ));
+                };
+                if vector.element != element {
+                    return Err(Flow::Guard("forged bounded Vec element type"));
+                }
+                if vector.values.is_empty() {
+                    return Err(self.index_failure(0, 0));
+                }
+                let mut vector = Arc::try_unwrap(vector)
+                    .map_err(|_| Flow::Guard("aliased owned bounded Vec carrier"))?;
+                if let Some(last) = vector.values.last_mut() {
+                    self.fused.preflight_value(last)?;
+                    self.fused.settle_value(last)?;
+                }
+                vector.values.pop();
+                vector.generation = vector
+                    .generation
+                    .checked_add(1)
+                    .ok_or(Flow::Guard("bounded Vec generation overflowed"))?;
+                Ok(Value::Vec(Arc::new(vector)))
+            }
             crate::vec_ops::VecOp::Len => match values.as_slice() {
                 [Value::Vec(vector)] if vector.element == element => {
                     Ok(Value::Usize(vector.values.len() as u64))
@@ -532,7 +556,7 @@ impl Evaluator<'_> {
 }
 
 /// The exact bits of one Copy scalar; `None` for every other value.
-fn copy_scalar(value: &Value) -> Option<Value> {
+pub(super) fn copy_scalar(value: &Value) -> Option<Value> {
     Some(match value {
         Value::Int(value) => Value::Int(*value),
         Value::Int32(value) => Value::Int32(*value),

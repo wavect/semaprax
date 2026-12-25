@@ -136,6 +136,11 @@ impl<'a> CandidateNative<'a> {
             validated: native_resource::OrdinaryValidatedProgram::validate_staged(program)?,
         })
     }
+    /// The validation that this value holds, for another target of the same
+    /// program.
+    pub(crate) fn receipt(&self) -> &crate::call_index::OrdinaryValidatedProgram<'a> {
+        self.validated.proof()
+    }
     pub(crate) fn emit(self) -> Result<String, Diagnostic> {
         let result = emit_hir_c_with_validated_kind(
             self.validated.program(),

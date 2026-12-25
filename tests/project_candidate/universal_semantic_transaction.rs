@@ -7,10 +7,10 @@ use semaprax::project::{
     ProjectCandidate, ProjectRevision, ProjectSemanticImage, SemanticChange, SemanticQuery,
     SemanticTransaction, SemanticTransactionAddContract, SemanticTransactionAddDeclaration,
     SemanticTransactionArtifacts, SemanticTransactionRenameDisplayName,
-    SemanticTransactionReplaceBlock, SemanticWorkspaceService, MAX_SEMANTIC_TRANSACTION_BYTES,
-    SEMANTIC_TRANSACTION_EVIDENCE_SCHEMA, SEMANTIC_TRANSACTION_IMPACT_SCHEMA,
-    SEMANTIC_TRANSACTION_RESULT_SCHEMA, SEMANTIC_TRANSACTION_REVIEW_SCHEMA,
-    SEMANTIC_TRANSACTION_SCHEMA,
+    SemanticTransactionReplaceBlock, SemanticWorkspaceService, SemanticWorkspaceSnapshot,
+    MAX_SEMANTIC_TRANSACTION_BYTES, SEMANTIC_TRANSACTION_EVIDENCE_SCHEMA,
+    SEMANTIC_TRANSACTION_IMPACT_SCHEMA, SEMANTIC_TRANSACTION_RESULT_SCHEMA,
+    SEMANTIC_TRANSACTION_REVIEW_SCHEMA, SEMANTIC_TRANSACTION_SCHEMA,
 };
 use serde_json::{json, Value};
 
@@ -25,6 +25,32 @@ fn transaction(revision: &ProjectRevision) -> SemanticTransaction {
         SemanticTransactionRenameDisplayName::new("calculator.add", "add", "sum"),
     )
     .unwrap()
+}
+
+/// A law names the function by its ID, so its source keeps every byte.
+#[test]
+fn a_function_with_laws_can_be_renamed() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/native-law-project");
+    let revision =
+        semaprax::project::with_authenticated_project(&root.join("semaprax.toml"), |snapshot| {
+            Ok(snapshot.retain_revision())
+        })
+        .unwrap();
+    let workspace = revision.canonical_workspace_revision().unwrap();
+    let transaction = SemanticTransaction::rename_display_name(
+        workspace.workspace_revision(),
+        SemanticTransactionRenameDisplayName::new("native-law.add", "add", "plus"),
+    )
+    .unwrap();
+    let artifacts = transaction.validate(Arc::clone(&revision)).unwrap();
+    let after = artifacts.candidate().revision();
+    let text = |revision: &ProjectRevision, path: &str| {
+        let mut sources = revision.sources().iter();
+        let source = sources.find(|source| source.path() == path).unwrap();
+        source.source().to_owned()
+    };
+    assert_eq!(text(after, "src/LAWS.spx"), text(&revision, "src/LAWS.spx"));
+    assert!(text(after, "src/core.spx").contains("fn plus(left"));
 }
 
 #[test]
@@ -751,4 +777,32 @@ fn add_contract_rejects_stale_inventory_bad_phase_and_non_boolean_predicate() {
     )
     .unwrap();
     assert!(non_boolean.validate(revision).is_err());
+}
+
+/// One command asks a snapshot, which has no module cache to fill.
+#[test]
+fn a_one_shot_snapshot_gives_the_artifacts_of_a_service() {
+    let revision = calculator_fixture().revision();
+    let bytes = transaction(&revision).to_json().to_owned();
+    let view = SemanticWorkspaceSnapshot::derive(Arc::clone(&revision)).unwrap();
+    let service = SemanticWorkspaceService::open(revision).unwrap();
+    assert_eq!(
+        view.workspace_revision(),
+        service.active_generation().workspace_revision()
+    );
+    let expected = service.validate_transaction(bytes.as_bytes()).unwrap();
+    let artifacts = view.validate_transaction(bytes.as_bytes()).unwrap();
+    assert_eq!(artifacts.evidence(), expected.evidence());
+
+    let digest = artifacts.candidate().candidate_digest();
+    let receipt = view.patch_receipt(bytes.as_bytes(), digest).unwrap();
+    let held = service.patch_receipt(bytes.as_bytes(), digest).unwrap();
+    assert_eq!(receipt, held);
+    assert_eq!(
+        view.verify_patch_receipt(bytes.as_bytes(), digest, receipt.as_bytes())
+            .unwrap(),
+        service
+            .verify_patch_receipt(bytes.as_bytes(), digest, receipt.as_bytes())
+            .unwrap()
+    );
 }

@@ -25,16 +25,21 @@ use crate::ast::{
     BinaryOp, Expr, ExprKind, Function, LetSyntax, LexicalExitKind, ParamMode, Program, Span,
     Statement, Type, TypeDeclarationKind, UnaryOp,
 };
+use crate::diagnostic::Diagnostic;
 
 use super::{casts::is_scalar, lazy_run, list_syntax::vec_element, Parser};
 
 // The parent names this file by a path, so its modules need one too.
 #[path = "inferred/callees.rs"]
 mod callees;
+#[path = "inferred/cases.rs"]
+mod cases;
 #[path = "inferred/choices.rs"]
 mod choices;
 #[path = "inferred/indexes.rs"]
 mod indexes;
+#[path = "inferred/literal_lines.rs"]
+mod literal_lines;
 #[path = "inferred/text_copies.rs"]
 mod text_copies;
 
@@ -94,11 +99,15 @@ struct Pass<'a> {
     classes: callees::Classes,
     payloads: choices::Payloads,
     texts: text_copies::TextFields,
+    stored: text_copies::StoredFields,
+    cases: cases::Cases,
     scope: Scope,
+    /// The first line that `literal_lines` refuses.
+    refused: Option<Diagnostic>,
 }
 
 impl Parser {
-    pub(super) fn inferred_spellings(&mut self, program: &mut Program) {
+    pub(super) fn inferred_spellings(&mut self, program: &mut Program) -> Result<(), Diagnostic> {
         let mut functions: BTreeMap<String, Option<Signature>> = BTreeMap::new();
         for function in &program.functions {
             let signature = Signature {
@@ -125,7 +134,10 @@ impl Parser {
             classes: callees::classes(program),
             payloads: choices::payloads(program),
             texts: text_copies::text_fields(program),
+            stored: text_copies::stored_fields(program),
+            cases: cases::cases(program),
             scope: Scope::default(),
+            refused: None,
         };
         for function in &mut program.functions {
             pass.function(function);
@@ -136,6 +148,10 @@ impl Parser {
                     pass.function(method);
                 }
             }
+        }
+        match pass.refused {
+            Some(refused) => Err(refused.at_path(&program.path)),
+            None => Ok(()),
         }
     }
 }
@@ -399,7 +415,14 @@ impl Pass<'_> {
         }
         if matches!(
             name,
-            "vec_of" | "vec_new" | "vec_with_capacity" | "vec_push" | "vec_set"
+            "vec_of"
+                | "vec_new"
+                | "vec_with_capacity"
+                | "vec_push"
+                | "vec_set"
+                | "vec_pop"
+                | "vec_sort_by"
+                | "vec_update_field"
         ) {
             return types.first().cloned().map(vector);
         }
@@ -720,13 +743,26 @@ impl Pass<'_> {
                 name: type_name.clone(),
                 arguments: type_arguments.clone(),
             },
-            ExprKind::Project { base, field, .. } => return self.lent_field(base, field),
+            ExprKind::ConstructVariant {
+                type_name,
+                type_arguments,
+                ..
+            } => return self.constructed_case(type_name, type_arguments),
+            ExprKind::Project { base, field, .. } => {
+                return self
+                    .lent_field(base, field)
+                    .or_else(|| self.stored_scalar(base, field))
+            }
             _ => return None,
         })
     }
 
     /// Rewrite `value` where source declares it to be `expected`.
     fn value(&mut self, value: &mut Expr, expected: Option<&Type>) {
+        self.bare_case(value);
+        if let ExprKind::String(text) = &value.kind {
+            self.literal_line(text, value.span);
+        }
         self.children(value, expected);
         self.computed_length(value);
         match expected {
@@ -827,8 +863,12 @@ impl Pass<'_> {
             } => {
                 self.value(scrutinee, None);
                 let matched = self.certain(scrutinee);
+                self.bare_arms(matched.as_ref(), arms);
                 for arm in arms {
                     let outer = self.scope.names.len();
+                    let every = cases::binders(&arm.pattern).into_iter();
+                    let every = every.map(|name| (name.to_owned(), None));
+                    self.scope.names.extend(every);
                     let bound = self.bound(*mode, matched.as_ref(), &arm.pattern);
                     self.scope.names.extend(bound);
                     if let Some(guard) = &mut arm.guard {

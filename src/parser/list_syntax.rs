@@ -4,8 +4,9 @@
 //! The explicit forms need the element type, so a spelling is accepted only
 //! where the source declares it: the vector's own declaration, a declared
 //! `let` type, a declared function result, an unsuffixed integer literal,
-//! which is always `i64`, or elements that are all texts, which a `Vec<string>`
-//! holds. Nothing is inferred from later uses. A literal that starts with a
+//! which is always `i64`, elements that are all texts, which a `Vec<string>`
+//! holds, or elements that all show one scalar, record or vector type. Nothing
+//! is inferred from later uses. A literal that starts with a
 //! `u8` literal stays the byte array it always was, and an empty `[]` stays one
 //! unless its place declares a `Vec<T>`.
 
@@ -14,7 +15,15 @@ use crate::diagnostic::Diagnostic;
 use crate::lexer::TokenKind;
 use crate::vec_ops::{by_name, string_slot, VecOp, GET_NAME, SET_NAME};
 
+use super::bit_operators::Compound;
+use super::row_writes::repeatable;
+use super::text_spellings::lists::STRING_AT;
 use super::{hints, Parser};
+
+/// No operation reads or replaces one element of a `Vec<Bytes>`.
+const BYTES_HELP: &str =
+    "a `Vec<Bytes>` gives its elements only to `vec_into_iter`; keep each in a \
+                          record, `record Chunk { data: Bytes }`, and read `chunks[index].data`";
 
 /// A bracket literal of the current function whose place may still declare
 /// its element type.
@@ -36,6 +45,16 @@ pub(super) struct Lists {
     expected: Option<Type>,
     /// Maps that the `for` loops around the cursor visit.
     pub(super) traversed: Vec<String>,
+    pub(super) open: super::open_lists::OpenLists,
+}
+
+impl Lists {
+    pub(super) fn with_open(open: super::open_lists::OpenLists) -> Self {
+        Self {
+            open,
+            ..Self::default()
+        }
+    }
 }
 
 /// The element type of `Vec<T>`.
@@ -86,14 +105,24 @@ impl Parser {
             .span;
         let span = start.merge(end);
         let text = self.are_texts(&items);
-        let typed = text || is_integer_literal(&items[0]);
+        let integer = is_integer_literal(&items[0]);
+        let shown = if text || integer {
+            None
+        } else {
+            self.shown_element(&items)
+        };
+        let typed = text || integer || shown.is_some();
         let declare = match &items[0].kind {
             ExprKind::String(_) => Some("let items: Vec<string> = [\"a\", \"b\"];"),
             ExprKind::Bool(_) => Some("let items: Vec<bool> = [true, false];"),
             ExprKind::Char(_) => Some("let items: Vec<char> = ['a', 'b'];"),
             _ => None,
         };
-        let element = if text { Type::String } else { Type::I64 };
+        let element = if text {
+            Type::String
+        } else {
+            shown.unwrap_or(Type::I64)
+        };
         let literal = self.vec_constructor(vec![element], items, span)?;
         self.lists.literals.push(Literal {
             span,
@@ -248,6 +277,21 @@ impl Parser {
         }
     }
 
+    /// The element type of a vector operation that leaves it out, where the
+    /// source declares the vector it reads or takes: `vec_len(v)`.
+    pub(super) fn vec_call(&mut self, name: &str, type_arguments: &mut Vec<Type>, args: &[Expr]) {
+        let typed = match by_name(name) {
+            Some(op) => !matches!(op, VecOp::WithCapacity | VecOp::StrAt),
+            None => name == crate::vec_field::NAME,
+        };
+        if !typed || !type_arguments.is_empty() || self.introduces(name) {
+            return;
+        }
+        if let Some(element) = args.first().and_then(|vector| self.list_element(vector)) {
+            type_arguments.push(element);
+        }
+    }
+
     /// The declared result of a function of this file when it starts with `ty`.
     pub(super) fn declared_result(&mut self, name: &str, ty: &str) -> Option<Type> {
         let at = self.strings.returns(&self.tokens, name, ty)?;
@@ -257,20 +301,19 @@ impl Parser {
         result
     }
 
-    /// `name[index]` where `name` is a vector of a declared element type.
+    /// `name[index]` or `name.field[index]`, a vector of a declared element type.
     pub(super) fn index_read(&mut self, base: &Expr) -> Result<Option<Expr>, Diagnostic> {
-        let ExprKind::Var(name) = &base.kind else {
-            return Ok(None);
+        let element = match &base.kind {
+            ExprKind::Var(name) => self.strings.element(name, self.cursor).cloned(),
+            _ => self.path_element(base),
         };
-        let Some(element) = self.strings.element(name, self.cursor).cloned() else {
+        let Some(element) = element else {
             return Ok(None);
         };
         if element == Type::Bytes {
             return Err(self
                 .error_here("SPX-P106", "an index does not read owned elements")
-                .with_help(format!(
-                    "copy the element with `vec_clone_at<Bytes>({name}, index)`"
-                )));
+                .with_help(BYTES_HELP));
         }
         let (index, mut end) = self.bracket_index()?;
         let mut args = vec![base.clone(), index];
@@ -281,8 +324,16 @@ impl Parser {
             args.push(column);
             end = close;
         }
+        let span = base.span.merge(end);
         let (name, type_arguments) = match element {
-            Type::String => (string_slot::NAME, Vec::new()),
+            Type::String if matches!(base.kind, ExprKind::Var(_)) => {
+                (string_slot::NAME, Vec::new())
+            }
+            // A view lends a named vector, so a path gives a copy.
+            Type::String => {
+                self.strings.text_methods.read(STRING_AT, span);
+                (STRING_AT, Vec::new())
+            }
             element if cell => (crate::vec_ops::nested::CELL_NAME, vec![element]),
             element => (GET_NAME, vec![element]),
         };
@@ -292,13 +343,13 @@ impl Parser {
                 type_arguments,
                 args,
             },
-            span: base.span.merge(end),
+            span,
         }))
     }
 
     /// `[index]`. An unsuffixed literal can only be meant as a `usize`; every
     /// other index keeps its own type and is checked like the call argument.
-    fn bracket_index(&mut self) -> Result<(Expr, Span), Diagnostic> {
+    pub(super) fn bracket_index(&mut self) -> Result<(Expr, Span), Diagnostic> {
         self.bump();
         let mut index = self.expression(0)?;
         if let ExprKind::Int(value) = index.kind {
@@ -313,8 +364,14 @@ impl Parser {
     /// Whether the statement at the cursor is `name[…] =` or `name[…] op=`, or
     /// the same with one field, which `index_assignment` refuses.
     pub(super) fn at_index_assignment(&self) -> bool {
+        self.assigned_index(self.cursor + 1).is_some()
+    }
+
+    /// Where the target of the index assignment whose `[` is at `open` goes on
+    /// behind its `]`.
+    pub(super) fn assigned_index(&self, open: usize) -> Option<usize> {
         let mut depth = 0usize;
-        for index in self.cursor + 1..self.tokens.len() {
+        for index in open..self.tokens.len() {
             match self.tokens[index].kind {
                 TokenKind::LBracket => depth += 1,
                 TokenKind::RBracket if depth == 1 => {
@@ -323,16 +380,17 @@ impl Parser {
                         (Some(TokenKind::Dot), Some(TokenKind::Ident(_))) => index + 3,
                         _ => index + 1,
                     };
-                    return after(end) == Some(&TokenKind::Eq)
-                        || self.compound_operator(end).is_some();
+                    let assigns =
+                        after(end) == Some(&TokenKind::Eq) || self.compound_operator(end).is_some();
+                    return assigns.then_some(index + 1);
                 }
-                TokenKind::Semicolon | TokenKind::Eof => return false,
-                _ if depth == 0 => return false,
+                TokenKind::Semicolon | TokenKind::Eof => return None,
+                _ if depth == 0 => return None,
                 TokenKind::RBracket => depth -= 1,
                 _ => {}
             }
         }
-        false
+        None
     }
 
     /// `name[index] = value;` is `name = vec_set<T>(name, index, value);`.
@@ -350,33 +408,59 @@ impl Parser {
                 .with_help(hints::INDEX_HELP));
         };
         if matches!(element, Type::String | Type::Bytes) {
-            let ty = if element == Type::String {
-                "string"
+            let help = if element == Type::String {
+                format!("write `{name} = vec_replace<string>({name}, index, value);`")
             } else {
-                "Bytes"
+                BYTES_HELP.to_owned()
             };
             return Err(self
                 .error_here(
                     "SPX-P106",
                     "index assignment does not replace owned elements",
                 )
-                .with_help(format!(
-                    "write `{name} = vec_replace<{ty}>({name}, index, value);`"
-                )));
+                .with_help(help));
         }
-        let (index, _) = self.bracket_index()?;
+        let (index, close) = self.bracket_index()?;
         if self.at(&TokenKind::Dot) {
             return Err(self.row_field_assignment(&name, &element));
         }
-        if self.compound_operator(self.cursor).is_some() {
-            return Err(self
-                .error_here("SPX-P106", "compound assignment does not take an index")
-                .with_help(format!(
-                    "read first: `let next = {name}[index] + value; {name}[index] = next;`"
-                )));
+        // `v[i] += x` is `v[i] = v[i] + x`, so the index is read twice.
+        let compound = self.compound_operator(self.cursor);
+        if compound.is_some() {
+            if !super::casts::is_scalar(&element) || !repeatable(&index) {
+                return Err(self
+                    .error_here(
+                        "SPX-P106",
+                        "compound assignment takes a scalar element and an index of names and numbers",
+                    )
+                    .with_help(format!(
+                        "bind the index first: `let at = …; {name}[at] = {name}[at] + value;`"
+                    )));
+            }
+            self.bump();
+            self.bump();
+        } else {
+            self.expect(&TokenKind::Eq, "`=` in assignment")?;
         }
-        self.expect(&TokenKind::Eq, "`=` in assignment")?;
-        let value = self.expression(0)?;
+        let mut value = self.expression(0)?;
+        if let Some(op) = compound {
+            let list = Expr {
+                kind: ExprKind::Var(name.clone()),
+                span: name_span,
+            };
+            let read = Expr {
+                kind: ExprKind::Call {
+                    name: GET_NAME.to_owned(),
+                    type_arguments: vec![element.clone()],
+                    args: vec![list, index.clone()],
+                },
+                span: name_span.merge(close),
+            };
+            value = match op {
+                Compound::Plain(op) => self.operation(read, op, value),
+                Compound::Bit(op) => self.bit_operation(read, op, value)?,
+            };
+        }
         let end = self.assignment_end()?;
         let span = name_span.merge(end);
         Ok(Statement::Assign {
@@ -423,9 +507,12 @@ fn returns_the_vector(op: VecOp) -> bool {
             | VecOp::ReserveExact
             | VecOp::Set
             | VecOp::Clear
+            | VecOp::Pop
             | VecOp::Sort
             | VecOp::Replace
             | VecOp::ReserveOwned
             | VecOp::SortOwned
+            | VecOp::SortBy
+            | VecOp::UpdateField
     )
 }

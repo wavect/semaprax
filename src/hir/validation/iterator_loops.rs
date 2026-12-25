@@ -133,7 +133,12 @@ impl HirValidator<'_> {
                             place,
                             &expression.ty,
                         );
+                    // A name that holds a function over Copy scalars is neither
+                    // an owner nor a scalar: reading it copies a reference.
+                    let function_value = place.projections.is_empty()
+                        && crate::loop_calls::resolved_scalar_function(&expression.ty);
                     if !whole_string
+                        && !function_value
                         && !projected_text
                         && !crate::hir::owned_collection_record::projected_field(
                             &self.program.declarations,
@@ -363,7 +368,10 @@ impl HirValidator<'_> {
                                 "while loop vector operation is outside Owned Bounded Vec v1",
                             ));
                         }
-                        pending.extend(args[1..].iter().rev());
+                        // A constructor has no vector operand: its first
+                        // argument is the capacity expression.
+                        let scanned = usize::from(operation != crate::vec_ops::VecOp::WithCapacity);
+                        pending.extend(args[scanned..].iter().rev());
                         continue;
                     }
                     if let Some(operation) = crate::str_ops::by_id(callee.as_str()) {

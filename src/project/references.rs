@@ -12,6 +12,8 @@ use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
+pub mod editor;
+mod locals;
 mod members;
 mod nominal;
 
@@ -88,24 +90,31 @@ struct Callable<'a> {
     ensures: &'a [hir::ResolvedExpr],
 }
 
+fn callable(function: &hir::ResolvedFunction) -> Callable<'_> {
+    Callable {
+        id: function.id.as_str(),
+        name: &function.name,
+        span: function.span,
+        body: &function.body,
+        requires: &function.requires,
+        ensures: &function.ensures,
+    }
+}
+
+fn template(template: &hir::ResolvedFunctionTemplate) -> Callable<'_> {
+    Callable {
+        id: template.id.as_str(),
+        name: &template.name,
+        span: template.span,
+        body: &template.body,
+        requires: &template.requires,
+        ensures: &template.ensures,
+    }
+}
+
 fn callables(module: &WorkspaceGraphProjectionModule) -> impl Iterator<Item = Callable<'_>> {
-    let functions = module.functions().iter().map(|f| Callable {
-        id: f.id.as_str(),
-        name: &f.name,
-        span: f.span,
-        body: &f.body,
-        requires: &f.requires,
-        ensures: &f.ensures,
-    });
-    let templates = module.function_templates().iter().map(|f| Callable {
-        id: f.id.as_str(),
-        name: &f.name,
-        span: f.span,
-        body: &f.body,
-        requires: &f.requires,
-        ensures: &f.ensures,
-    });
-    functions.chain(templates)
+    let functions = module.functions().iter().map(callable);
+    functions.chain(module.function_templates().iter().map(template))
 }
 
 impl ProjectRevision {
@@ -136,6 +145,16 @@ struct Inventory<'a> {
     sites: Vec<Site<'a>>,
     /// The Project also has methods, invariants or law sources of its own.
     members: bool,
+    /// The records whose invariant clauses use a function.
+    records: Vec<Record<'a>>,
+}
+
+/// A caller that is no function: the ranges of its name and of its text.
+struct Record<'a> {
+    source: &'a ProjectSource,
+    id: String,
+    name: Span,
+    whole: Span,
 }
 
 /// The function sites of the Project. A dependency is read only: its functions
@@ -187,6 +206,7 @@ fn inventory(revision: &ProjectRevision) -> Option<Inventory<'_>> {
     };
 
     let mut has_members = false;
+    let mut callers = Vec::new();
     let mut sites = Vec::new();
     let mut seen = BTreeSet::new();
     for source in revision.sources() {
@@ -331,7 +351,16 @@ fn inventory(revision: &ProjectRevision) -> Option<Inventory<'_>> {
         let functions = program.functions.iter();
         names.extend(functions.map(|f| (f.name.as_str(), f.stable_id.as_str())));
         for record in &program.types {
-            for (id, kind, span) in members::invariant_uses(record, &names, &tokens)? {
+            let uses = members::invariant_uses(record, &names, &tokens)?;
+            if let (false, Some(clause)) = (uses.is_empty(), record.invariants().last()) {
+                callers.push(Record {
+                    source,
+                    id: record.stable_id.clone(),
+                    name: record.name_span,
+                    whole: record.span.merge(clause.span),
+                });
+            }
+            for (id, kind, span) in uses {
                 let caller = record.stable_id.as_str();
                 push(id, kind, span, Some((caller, "requires")))?;
             }
@@ -399,10 +428,14 @@ fn inventory(revision: &ProjectRevision) -> Option<Inventory<'_>> {
     Some(Inventory {
         sites,
         members: has_members,
+        records: callers,
     })
 }
 
-/// Direct-function editor projection in lexical Project source path order.
+/// Editor projection in lexical Project source path order. A Project with class
+/// methods, invariants or law sources also has `records`, the records whose
+/// invariant clauses call a function, an `owner` for each method, and the
+/// subjects of law contracts in `identities`.
 pub fn editor_index(revision: &ProjectRevision) -> Option<Value> {
     editor_snapshot_index(revision, false, false)
 }
@@ -420,6 +453,9 @@ enum EditorRow<'a> {
         end: usize,
         name_start: usize,
         name_end: usize,
+        /// The class of a method.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        owner: Option<&'a str>,
     },
     Identity {
         doc: usize,
@@ -496,10 +532,38 @@ pub fn editor_index_with_contracts(
         remaining = remaining.checked_sub(r#","contracts":[]"#.len())?;
     }
     let own = spans.keys().copied().collect::<BTreeSet<&str>>();
-    // The rows of an editor are direct calls between free functions.
-    let inventory = inventory(revision)?;
-    if inventory.members {
-        return None;
+    let mut inventory = inventory(revision)?;
+    let members = inventory.members;
+    let mut owners = BTreeMap::new();
+    if members {
+        if wide {
+            remaining = remaining.checked_sub(r#","records":[]"#.len())?;
+        }
+        let records = &mut inventory.records;
+        records.sort_unstable_by_key(|record| (record.source.path(), record.whole.start));
+        for module in revision.semantic.image_modules() {
+            for class in module.types().iter() {
+                if let hir::ResolvedTypeDeclarationKind::Class { methods, .. } = &class.kind {
+                    owners.extend(methods.iter().map(|m| (m.as_str(), class.id.as_str())));
+                }
+            }
+        }
+    }
+    let mut records = Vec::new();
+    for record in &inventory.records {
+        let doc = paths.binary_search(&record.source.path()).ok()?;
+        let name = record
+            .source
+            .source()
+            .get(record.name.start..record.name.end)?;
+        let row = json!({"doc":doc,"id":record.id,"name":name,
+            "start":record.whole.start,"end":record.whole.end,
+            "name_start":record.name.start,"name_end":record.name.end});
+        if wide && !records.is_empty() {
+            remaining = remaining.checked_sub(1)?;
+        }
+        remaining -= super::bounded_json::serialized_len(&row, remaining, false)?;
+        records.push(row);
     }
     for site in inventory.sites {
         if !own.contains(site.target.as_str()) {
@@ -514,7 +578,7 @@ pub fn editor_index_with_contracts(
             return None;
         }
         let (slot, row) = match site.kind {
-            "declaration_id" | "import_id" => (
+            "declaration_id" | "import_id" | "law_subject" => (
                 2,
                 EditorRow::Identity {
                     doc,
@@ -577,6 +641,7 @@ pub fn editor_index_with_contracts(
                         end: span.end,
                         name_start: start,
                         name_end: end,
+                        owner: owners.get(target).copied(),
                     },
                 )
             }
@@ -625,6 +690,9 @@ pub fn editor_index_with_contracts(
     let mut out = json!({});
     for (key, rows) in KEYS.into_iter().zip(arrays) {
         out[key] = Value::Array(rows);
+    }
+    if members {
+        out["records"] = Value::Array(records);
     }
     if contracts {
         out["contracts"] = Value::Array(headers);
@@ -681,11 +749,16 @@ fn select<'a>(
     if let Some(id) = target(&sites) {
         return Ok((id, sites));
     }
-    Err(invalid(match selector {
+    Err(invalid(missing(selector, complete)))
+}
+
+/// Why no site was found. `complete` says whether every function has its sites.
+fn missing(selector: &Selector, complete: bool) -> &'static str {
+    match selector {
         _ if !complete => "project references require an exact declared-source inventory of functions with explicit identities whose calls all have a position",
         Selector::Id(_) => "project reference identity was not found",
         Selector::At { .. } => "position is outside a checked project reference",
-    }))
+    }
 }
 
 /// Whole-site pages only. A cursor is a public consistency check. The CLI

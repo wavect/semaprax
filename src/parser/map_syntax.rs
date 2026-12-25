@@ -279,7 +279,7 @@ impl Parser {
     }
 
     /// Whether tokens `from..` up to the cursor use `name`, or assign it.
-    fn uses(&self, from: usize, name: &str, assigned: bool) -> bool {
+    pub(super) fn uses(&self, from: usize, name: &str, assigned: bool) -> bool {
         (from..self.cursor).any(|index| {
             matches!(&self.tokens[index].kind, TokenKind::Ident(word) if word == name)
                 && (!assigned || self.tokens[index + 1].kind == TokenKind::Eq)
@@ -310,6 +310,11 @@ impl Parser {
         self.expect(&TokenKind::Eq, "`=` in assignment")?;
         let second = self.cursor;
         let mut value = self.expression(0)?;
+        let map = Expr {
+            kind: ExprKind::Var(name.clone()),
+            span: name_span,
+        };
+        self.fill_map(&map, &key, &value);
         self.own_entry(&mut value, &entry[1]);
         let value_reads = self.uses(second, &name, false);
         let end = self
@@ -336,10 +341,6 @@ impl Parser {
             value = self.bind(value, statements);
         }
         let span = name_span.merge(end);
-        let map = Expr {
-            kind: ExprKind::Var(name.clone()),
-            span: name_span,
-        };
         statements.push(Statement::Assign {
             value: call(MapOp::Set, &entry, vec![map, key, value], span),
             name,
@@ -418,16 +419,20 @@ impl Parser {
         ))
     }
 
-    /// `(key, value)`, or `key, value`, after `for`.
-    pub(super) fn entry_pattern(&mut self) -> Result<[(String, Span); 2], Diagnostic> {
+    /// `(key, value)` or `key, value` after `for`, and up to four names for the
+    /// parts of a tuple.
+    pub(super) fn entry_pattern(&mut self) -> Result<Vec<(String, Span)>, Diagnostic> {
         let closed = self.take(&TokenKind::LParen);
         let key = self.ident("map key binding")?;
         self.expect(&TokenKind::Comma, "`,` after map key binding")?;
-        let value = self.ident("map value binding")?;
+        let mut names = vec![key, self.ident("map value binding")?];
+        while names.len() < 4 && self.take(&TokenKind::Comma) {
+            names.push(self.ident("tuple element binding")?);
+        }
         if closed {
             self.expect(&TokenKind::RParen, "`)` after map value binding")?;
         }
-        Ok([key, value])
+        Ok(names)
     }
 
     /// The map a `for` visits: a name whose map type the source declares.

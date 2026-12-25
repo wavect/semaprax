@@ -483,7 +483,7 @@ pub(super) fn defers_owner_commit(expression: &crate::hir::ResolvedExpr) -> bool
                 crate::vec_ops::VecOp::Push
                     | crate::vec_ops::VecOp::ReserveExact
                     | crate::vec_ops::VecOp::Set
-                | crate::vec_ops::VecOp::Replace | crate::vec_ops::VecOp::ReserveOwned | crate::vec_ops::VecOp::UpdateField
+                | crate::vec_ops::VecOp::Replace | crate::vec_ops::VecOp::Pop | crate::vec_ops::VecOp::ReserveOwned | crate::vec_ops::VecOp::UpdateField
             )
         )
             || callee.as_str() == crate::iterator_ops::NEXT_ID

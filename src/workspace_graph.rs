@@ -45,6 +45,7 @@ mod project_render;
 mod record_traversal;
 mod related;
 mod retain_module;
+mod retained_operation_facts;
 mod retained_validation;
 mod retained_vectors;
 mod session_protocol_decl;
@@ -74,6 +75,7 @@ use expected_projection::{dependency_depths, synthetic_builder_bytes};
 use operation_sidecar::build_operation_sidecar;
 pub(crate) use operation_sidecar::{is_language_operation, project_operation_sidecar};
 use project_render::render_project_graph_json;
+pub(crate) use retained_operation_facts::{retained_operation_facts, RetainedOperationFacts};
 #[cfg(test)]
 use retained_validation::validate_effect_and_capability_edges;
 #[cfg(test)]
@@ -1301,7 +1303,7 @@ impl WorkspaceGraphBuild {
         );
         if profile.is_owned_api() {
             let mut linked = self.linked_owned_data_api_program_with_roots(entry_module, &[])?;
-            self.attach_project_agents(&mut linked)?;
+            self.attach_agents_to_checked(&mut linked)?;
             return Ok(linked);
         }
         if let Some(linked) = retained_validation::owned_stream_entry(self, profile, entry_module)?
@@ -1642,13 +1644,13 @@ impl WorkspaceGraphBuild {
             }
         }
         .map_err(|error| vec![error])?;
-        self.attach_project_agents(&mut linked)?;
+        self.attach_agents_to_checked(&mut linked)?;
         Ok(linked)
     }
-    /// Every linker returns a program that it validated, and `linked` must be
-    /// that program unchanged. The selection always runs. The validation is
-    /// reused only if attaching the selected agents cannot change the program.
-    fn attach_project_agents(
+    /// Attach to a program that its linker returned validated, as every linker
+    /// does, with nothing changed since. The paid selection always runs; that
+    /// validation is repeated only when the selected inventory changes the program.
+    fn attach_agents_to_checked(
         &self,
         linked: &mut hir::ResolvedProgram,
     ) -> Result<(), Vec<Diagnostic>> {
@@ -2039,7 +2041,7 @@ impl WorkspaceGraphBuild {
             web_roots.dependency_anchors,
             Some(&entry_program),
         )?;
-        self.attach_project_agents(&mut web_program)?;
+        self.attach_agents_to_checked(&mut web_program)?;
         let test_program = retained_validation::stream_test_program(
             &self,
             web_roots.profile,

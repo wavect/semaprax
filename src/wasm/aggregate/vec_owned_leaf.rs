@@ -737,7 +737,7 @@ impl Emitter<'_> {
                 self.leaf_validate_words(scratch, &descriptor)?;
                 self.leaf_store_words(&result, scratch, &descriptor)?;
             }
-            VecOp::ReserveOwned | VecOp::SortOwned | VecOp::SortBy | VecOp::Clear => {
+            VecOp::ReserveOwned | VecOp::SortOwned | VecOp::SortBy | VecOp::Clear | VecOp::Pop => {
                 let _ = self.emit_expr(&args[0])?;
                 let additional = if op == VecOp::ReserveOwned {
                     let value = self.emit_expr(&args[1])?;
@@ -748,9 +748,13 @@ impl Emitter<'_> {
                 };
                 let owner = self.leaf_owner_epoch(expr, args)?;
                 self.get_scalar(&owner);
-                if op == VecOp::Clear {
+                if matches!(op, VecOp::Clear | VecOp::Pop) {
                     self.output.push(0x41);
                     write_i64(self.output, descriptor.tag);
+                    if op == VecOp::Pop {
+                        self.output.push(0x42);
+                        write_i64(self.output, 1);
+                    }
                     let function = self.vec_function(op);
                     self.output.push(0x10);
                     write_u32(self.output, function);
@@ -774,6 +778,8 @@ impl Emitter<'_> {
                 // allocation failure lane in the canonical cleanup plan.
                 if op == VecOp::ReserveOwned {
                     self.emit_vec_failure_if(expr, STATUS_VEC_ALLOCATION_FAILURE)?;
+                } else if op == VecOp::Pop {
+                    self.emit_vec_failure_if(expr, STATUS_VEC_GET_OUT_OF_BOUNDS)?;
                 } else {
                     self.trap_if();
                 }

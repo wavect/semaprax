@@ -42,7 +42,7 @@ function createCollectionOperations({authenticate,mint,checkedMemory,requireActi
         if(collections.size>=maxOwners)return refuseCapacity("collection_owners");
         if(next>0xffffffffn)return refuseCapacity("collection_tokens");
         const handle=0x6000000000000000n|next++;
-        collections.set(handle,{keyTag,valueTag,legacy,capacity:Number(keyWord),entries:[],order:null,head:0,size:0,edge:0,chunks:null,starts:null});out.setBigInt64(0,handle,true);return 0;
+        collections.set(handle,{keyTag,valueTag,legacy,capacity:Number(keyWord),entries:[],order:null,head:0,size:0,edge:0,chunks:null,starts:null,firsts:null,prefix:null});out.setBigInt64(0,handle,true);return 0;
       }
       const map=collections.get(token);
       if(map===undefined||map.keyTag!==keyTag||map.valueTag!==valueTag||map.legacy!==legacy)fail();

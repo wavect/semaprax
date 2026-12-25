@@ -29,6 +29,14 @@ name elsewhere keeps `SPX-T203` or `SPX-T202`.
 Short patterns take one binding. Nested and literal payload patterns stay
 outside this profile.
 
+## An `Option` with a fallback
+
+`option.unwrap_or(fallback)` is `match option { Some(n) => n, None => fallback, }`:
+`string_to_i64(word).unwrap_or(0)`. The source must show an `Option` of a scalar:
+`string_to_i64`, `string_to_f64`, a function of the file that declares that result,
+or a name declared with that type. The fallback is a literal or a name, because a
+call would run also where there is a value. Everything else keeps `SPX-T203`.
+
 ## Names keep their owners
 
 If a file declares `Some`, `None`, `Ok` or `Err` as a function, type, local,

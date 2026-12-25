@@ -45,8 +45,32 @@ line is still too long; what fits stays on one line. Each form is kept only wher
 prints the text of the program byte for byte, so a `+` of numbers stays. What
 `fmt` prints depends on the program alone: two files of one program, and the
 text with everything, are printed alike. It still writes `permit`, `uses` and
-`@id`, `1..6` for `1..=5`, a function call for most methods, and the `if` and
-`else` that an early `return` means.
+`@id`.
+
+It keeps four more forms by the same rule. A method stands for its function
+behind a name alone: `text.split(",")`, `lines`, `replace`, `starts_with`,
+`ends_with`, `contains`, `chars`, `parts.join("-")`, `reverse`, `index_of`,
+`c.is_digit()`, `is_alphabetic`, `is_whitespace`, and `x.exp()`, `ln`, `sqrt`,
+`abs`, `floor`, `powf`; `text.trim()`, `text.len()` and the other methods
+that the parser reads as another program stay a function call. A `for` over
+`a..b + 1` is printed `a..=b` where `b` is one word. An arm of a `match` that
+is a statement ends without the `0` that the text of the program gives it.
+The `if` that ends a function and holds the rest of it in its `else` is
+printed as the early `return` it was: `if c { …; return 2; }` and then the
+statements, where the `else` holds more than a value. The `match` that ends
+a function and holds the rest of it in the arm that binds a name, while its
+other arm returns, is printed as `let n = match … { Some(n) => n, None => {
+…; return 2; }, };` and then the statements.
+
+A text that is read is printed without `string_from_str(…)`, and
+`parts[1]` stands for `vec_str_at(parts, 1usize)`, `v[1]` for `v[1usize]`,
+`v[n - 1]` for `v[usize_from_i64(n - 1)]`, `string_len(word)` for
+`str_len_bytes(word)`, `line.contains(p)` for `str_contains(line, p)`,
+`n as f64` for `f64_from_i64(n)`, `v.len()` for `i64_from_usize(v.len())`,
+`v.sort();` for `v = vec_sort_owned<T>(v);`, and a literal for the generated
+name that held it. Each is kept only where the parser puts the long spelling
+back, so an owned text, a size that is meant as an `i64` and an index that is
+a `usize` by itself stay as they are written.
 
 In the sources of a Project `fmt <dir>` prints the text of the program, the
 only one a Project admits.
@@ -83,6 +107,7 @@ Names that start with `_` are generated.
 | `let (a, b) = pair;` | `let _if6 = pair; let a = _if6.first; let b = _if6.second;` | 0.13.0 | [tuples](TUPLES-V1.md) |
 | `(x, x) = (n, x);` | `let _if6 = n; let _if7 = x; x = _if6; x = _if7;` | 0.13.0 | [tuples](TUPLES-V1.md) |
 | `let r: Vec<i64> = [1, 2];` | `let r: Vec<i64> = vec_of<i64>(1, 2);` | 0.13.0 | [list](LIST-SYNTAX-V1.md) |
+| `let r = string_to_i64(t).unwrap_or(0);` | `let r = match string_to_i64(t) { Option::Some { value: _if6 } => _if6, Option::None {} => 0, };` | 0.13.0 | [prelude](PRELUDE-SHORTHAND-V1.md) |
 | `let r = v[0];` | `let r = vec_get<i64>(v, 0usize);` | 0.13.0 | [list](LIST-SYNTAX-V1.md) |
 | `v[0] = n;` | `v = vec_set<i64>(v, 0usize, n);` | 0.13.0 | [list](LIST-SYNTAX-V1.md) |
 | `let r = names[0];` | `let r = vec_str_at(names, 0usize);` | 0.13.0 | [list](LIST-SYNTAX-V1.md) |

@@ -81,16 +81,6 @@ fn allocation_failure() -> Flow {
     )
 }
 
-pub(super) fn is_intrinsic_call(
-    callee: &crate::hir::DeclarationId,
-    instance: &Option<FunctionInstanceId>,
-    type_arguments: &[ResolvedType],
-) -> bool {
-    instance.is_none()
-        && crate::box_ops::by_id(callee.as_str()).is_some()
-        && type_arguments.len() == 1
-}
-
 impl Evaluator<'_> {
     pub(super) fn evaluate_box_op(
         &mut self,

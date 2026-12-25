@@ -131,19 +131,26 @@ fn translate_checked(
 ) -> Result<KernelProgram, Refusal> {
     // Check bounded structure before calling recursive HIR replay or allocating
     // terms. Memoization visits a shared callee once; the grey set detects cycles.
+    admit(program, entry, false)?;
+    Ok(translate_admitted(program, entry))
+}
+
+fn admit(program: &ResolvedProgram, entry: &DeclarationId, contracts: bool) -> Result<(), Refusal> {
     let mut admission = Admission {
         program,
+        contracts,
         visiting: HashSet::new(),
         done: HashSet::new(),
         nodes: 0,
     };
     admission.function(entry, 0)?;
-    crate::hir::validate(program).map_err(|_| Refusal::InvalidHir)?;
-    Ok(translate_admitted(program, entry))
+    crate::hir::validate(program).map_err(|_| Refusal::InvalidHir)
 }
 
 struct Admission<'a> {
     program: &'a ResolvedProgram,
+    /// The Wasm proofs cover contracts. The term translation has none.
+    contracts: bool,
     visiting: HashSet<DeclarationId>,
     done: HashSet<DeclarationId>,
     nodes: usize,
@@ -172,7 +179,7 @@ impl Admission<'_> {
         if !function.effects.is_empty() || function.yields.is_some() {
             return Err(Refusal::Effects);
         }
-        if !function.requires.is_empty() || !function.ensures.is_empty() {
+        if !self.contracts && !(function.requires.is_empty() && function.ensures.is_empty()) {
             return Err(Refusal::Contracts);
         }
         if !scalar(&function.return_type) || function.params.iter().any(|p| !scalar(&p.ty)) {
@@ -186,6 +193,9 @@ impl Admission<'_> {
             return Err(Refusal::Ownership);
         }
         self.visiting.insert(id.clone());
+        for clause in function.requires.iter().chain(&function.ensures) {
+            self.expression(clause, depth)?;
+        }
         self.expression(&function.body, depth)?;
         self.visiting.remove(id);
         self.done.insert(id.clone());
@@ -278,12 +288,10 @@ pub(crate) fn translate_program(
     translate_checked(program, entry).ok()
 }
 
-/// The refusal of [`translate_program`], if any.
-pub(crate) fn translation_refusal(
-    program: &ResolvedProgram,
-    entry: &DeclarationId,
-) -> Option<Refusal> {
-    translate_checked(program, entry).err()
+/// Why the Wasm proofs do not cover `entry`, if they do not. Unlike
+/// [`translate_program`], they cover contracts.
+pub(crate) fn proof_refusal(program: &ResolvedProgram, entry: &DeclarationId) -> Option<Refusal> {
+    admit(program, entry, true).err()
 }
 
 fn translate_admitted(program: &ResolvedProgram, entry: &DeclarationId) -> KernelProgram {

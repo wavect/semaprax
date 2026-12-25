@@ -150,6 +150,7 @@ struct Generation {
     native_text: Option<String>,
     emitted: Vec<EmittedFunction>,
     excluded: usize,
+    revision: String,
     canonical_source: Option<String>,
     source_path: String,
 }
@@ -384,6 +385,7 @@ fn generate_from_source(
         native_text,
         emitted,
         excluded: excluded.len(),
+        revision,
         canonical_source: capture_canonical_source.then(|| format::canonical(&program)),
         source_path: path_text,
     })

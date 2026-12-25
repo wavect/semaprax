@@ -18,6 +18,7 @@ impl Parser {
     }
 
     fn from_tokens(tokens: Vec<Token>, path: String) -> Result<Self, Diagnostic> {
+        let open = super::open_lists::OpenLists::of(&tokens);
         let (tokens, provided) = super::text_spellings::split::provide(tokens, &path);
         let tokens = super::int_alias::normalize(super::law::normalize(tokens));
         let (tokens, tuples) = super::tuples::normalize(tokens);
@@ -49,18 +50,47 @@ impl Parser {
             own_short_names,
             strings,
             class_self: None,
-            lists: Default::default(),
+            lists: super::list_syntax::Lists::with_open(open),
             tuples,
             reordered,
         })
     }
 
+    /// Parse the tokens, again with each type that a later use of a list or map
+    /// shows (`open_lists`). The tokens returned are the file's own.
+    pub(crate) fn parse_with_tokens(mut self) -> Result<(Program, Vec<Token>), Diagnostic> {
+        let Some(mut file) = self.lists.open.file.take() else {
+            return self.parse_with_provided();
+        };
+        let imported = self.strings.imported.clone();
+        let path = self.path.clone();
+        for reading in 1..super::open_lists::READINGS {
+            let found = self.lists.open.found.clone();
+            let parsed = self.parse_with_provided();
+            if !super::open_lists::declare(&mut file, &found, &path) {
+                return parsed.map(|(program, mut tokens)| {
+                    if reading > 1 {
+                        super::open_lists::strip(&mut tokens);
+                    }
+                    (program, tokens)
+                });
+            }
+            self = Self::from_tokens(file.clone(), path.clone())?;
+            self.strings.imported = imported.clone();
+        }
+        let (program, mut tokens) = self.parse_with_provided()?;
+        super::open_lists::strip(&mut tokens);
+        Ok((program, tokens))
+    }
+
     /// Parse the tokens, again with each function that a method call brought
     /// in (`text_spellings::split`). The tokens returned are
     /// the file's own.
-    pub(crate) fn parse_with_tokens(mut self) -> Result<(Program, Vec<Token>), Diagnostic> {
+    fn parse_with_provided(mut self) -> Result<(Program, Vec<Token>), Diagnostic> {
+        let found = self.lists.open.found.clone();
         let mut methods = self.strings.text_methods.clone();
         let mut provided = std::mem::take(&mut self.strings.provided);
+        let imported = self.strings.imported.clone();
         let path = self.path.clone();
         let mut parsed = self.parse_once();
         // A function brought in may type a name whose method brings in the
@@ -69,7 +99,9 @@ impl Parser {
         // for. The compiler provides a fixed list of them, so there is at most
         // one round for each.
         while let Some(tokens) = provided.again(&methods, &path) {
-            let next = Self::from_tokens(tokens, path.clone())?;
+            let mut next = Self::from_tokens(tokens, path.clone())?;
+            next.strings.imported = imported.clone();
+            next.lists.open.found = found.clone();
             methods = next.strings.text_methods.clone();
             parsed = next.parse_once();
         }
@@ -86,10 +118,22 @@ impl Parser {
         source: &str,
         path: &Path,
     ) -> Result<(Program, Comments), Diagnostic> {
+        Self::parse_among(source, path, &Default::default())
+    }
+
+    /// [`Self::parse_with_comments`] with the fields of the records that this
+    /// file imports from `records`.
+    pub(crate) fn parse_among(
+        source: &str,
+        path: &Path,
+        records: &super::project_records::ProjectRecords,
+    ) -> Result<(Program, Comments), Diagnostic> {
         let path = path.display().to_string();
         let (tokens, comments) = lexer::lex_with_comments(source, &path)?;
-        let program = Self::from_tokens(tokens, path)?.parse()?;
-        Ok((program, comments))
+        let imported = records.imported(&tokens);
+        let mut parser = Self::from_tokens(tokens, path)?;
+        parser.strings.imported = imported;
+        Ok((parser.parse()?, comments))
     }
 }
 

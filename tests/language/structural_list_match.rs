@@ -55,6 +55,56 @@ fn immutable_list_source_matches_real_cons_tail_in_graph_and_interpreter() {
 }
 
 #[test]
+fn a_list_beside_a_record_or_text_names_what_the_web_profile_lacks() {
+    const SUM: &str = "module web.listed;
+
+@id(\"web.listed.sum\")
+fn sum(v: List<i64>) -> i64
+{
+    match list_uncons(v) {
+        ListStep::Nil {} => 0,
+        ListStep::Cons { head, tail } => head + sum(tail),
+    }
+}
+
+@id(\"web.listed.main\")
+fn main() -> i64
+{
+    sum(list_cons(4, list_cons(5, list_nil())))
+}
+";
+    const RECORD: &str = "
+record Point { x: i64, y: i64 }
+
+@id(\"web.listed.first\")
+fn first() -> i64
+{
+    let p = Point { x: 1, y: 2 };
+    p.x
+}
+";
+    const TEXT: &str = "
+@id(\"web.listed.text\")
+fn text() -> string
+{
+    \"a\"
+}
+";
+    let closed = semaprax::check(SUM, "listed.spx").unwrap();
+    wasmparser::Validator::new()
+        .validate_all(&semaprax::wasm::emit_module(&closed).unwrap())
+        .unwrap();
+    for (more, named) in [(RECORD, "has the type `Point`"), (TEXT, "has text values")] {
+        let program = semaprax::check(&format!("{SUM}{more}"), "listed.spx").unwrap();
+        let error = semaprax::wasm::emit_module(&program).unwrap_err();
+        assert_eq!(error.code, "SPX-W130");
+        let help = error.help.unwrap();
+        assert!(help.contains(named), "{help}");
+        assert!(help.contains("`Vec<i64>`"), "{help}");
+    }
+}
+
+#[test]
 fn immutable_list_source_executes_in_core_wasm_with_private_cells_and_root_reset() {
     use std::process::Command;
     let node = std::env::var_os("SEMAPRAX_LAW_NODE");

@@ -19,7 +19,7 @@ static __attribute__((unused)) const char *spx_failure_meaning(
         {"semaprax.map.v2", UINT32_C(1), "a new key in a map or set that is full; create it with a larger capacity"},
         {"semaprax.map.v2", UINT32_C(3), "a set, or a map other than `Map<string, i64>`, holds at most 65536 entries"},
         {"semaprax.box.v1", UINT32_C(1), "box allocation failure"},
-        {"semaprax.allocation.v1", UINT32_C(1), "the host has no memory for a string"},
+        {"semaprax.allocation.v1", UINT32_C(1), "the host has no memory for a value"},
         {"semaprax.runtime.v1", UINT32_C(2), "a List holds at most 8192 items"},
         {"semaprax.runtime.v1", UINT32_C(3), "a joined text holds at most 16777216 bytes"},
         {"semaprax.text.v1", UINT32_C(1), "text offset or index out of range"},

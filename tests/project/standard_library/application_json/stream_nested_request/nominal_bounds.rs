@@ -234,6 +234,7 @@ int main(int argc, char **argv) {
                 .collect::<Vec<_>>(),
             [
                 "refused exact output Bytes request",
+                "error: the host has no memory for a value",
                 "SEMAPRAX operation failure: semaprax.allocation.v1/1",
             ],
         );

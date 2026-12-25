@@ -24,12 +24,14 @@ fn ambiguous(owned: bool, method: &str) -> Option<&'static str> {
             "`string_find(string_from_str(s), needle, 0)` returns the first byte offset, or `-1`; \
              `str_contains(s, needle)` only tests"
         }
-        ("trim" | "strip", true) => {
+        ("trim" | "strip", _) => {
             "`string_trim(s)` removes ASCII whitespace at both ends and keeps other Unicode spaces"
         }
-        ("trim" | "strip", false) => {
-            "`string_trim(string_from_str(s))` removes ASCII whitespace at both ends and keeps \
-             other Unicode spaces"
+        ("to_upper" | "to_uppercase" | "toUpperCase" | "upper", _) => {
+            "`string_to_upper(s)` changes ASCII letters only and leaves `é` as it is"
+        }
+        ("to_lower" | "to_lowercase" | "toLowerCase" | "lower", _) => {
+            "`string_to_lower(s)` changes ASCII letters only and leaves `É` as it is"
         }
         ("ends_with" | "endsWith" | "endswith" | "has_suffix", _) => {
             "write `string_ends_with(s, suffix)`; `s.ends_with(suffix)` is the same call on a \
@@ -60,8 +62,6 @@ pub(super) fn help(owned: bool, method: &str) -> String {
             "concat" | "push_str" | "append" | "add" | "join" => "string_concat(a, b)",
             "as_str" | "borrow" | "view" => "string_as_str(binding)",
             "to_string" | "to_owned" | "clone" => "string_from_str(string_as_str(binding))",
-            "to_upper" | "to_uppercase" | "toUpperCase" | "upper" => "string_to_upper(s)",
-            "to_lower" | "to_lowercase" | "toLowerCase" | "lower" => "string_to_lower(s)",
             "as_bytes" | "bytes" | "to_bytes" => "let view = string_as_str(s); str_as_bytes(view)",
             _ => "",
         }

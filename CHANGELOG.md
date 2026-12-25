@@ -1,3 +1,10 @@
+## A refused text method names its function (#3047, 2026-12-25)
+
+- `line.to_upper()`, `line.lower()` and `line.trim()` on a `str` name
+  `string_to_upper(s)`, `string_to_lower(s)` and `string_trim(s)`, as on a
+  `string`, and say that they read ASCII only. The methods stay refused, since
+  other languages change `é` too.
+
 ## A loop over an `if` of texts, and names that formatting keeps (2026-12-25)
 
 - `for w in if first { a.split(" ") } else { a.split(",") } { … }`, and the same over

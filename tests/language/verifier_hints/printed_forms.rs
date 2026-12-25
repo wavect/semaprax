@@ -324,3 +324,30 @@ fn a_replaced_text_that_was_taken_names_where_it_was_passed() {
     );
     assert_eq!(only(&read, "SPX-O101").span.unwrap().line, 13);
 }
+
+/// A case or trim method names the function for an owned and a borrowed text
+/// and says that it reads ASCII only.
+#[test]
+fn a_text_method_with_another_meaning_names_the_function() {
+    for (method, form) in [
+        (
+            "to_upper",
+            "`string_to_upper(s)` changes ASCII letters only",
+        ),
+        (
+            "toLowerCase",
+            "`string_to_lower(s)` changes ASCII letters only",
+        ),
+        ("trim", "`string_trim(s)` removes ASCII whitespace"),
+    ] {
+        for kind in ["string", "borrow str"] {
+            let refusal = only(
+                &format!(
+                    "module habit.text;\n@id(\"habit.f\")\nfn f(name: {kind}) -> string\n{{\n    name.{method}()\n}}\n@id(\"app.main\")\nfn main() -> i64\n{{\n    0\n}}\n"
+                ),
+                "SPX-T203",
+            );
+            assert!(help(&refusal).contains(form), "{kind}: {refusal}");
+        }
+    }
+}

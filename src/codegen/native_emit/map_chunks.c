@@ -59,11 +59,13 @@ static inline __attribute__((always_inline)) bool spx_chunk_search(
 }
 
 /* The rank of `key`, or the one where it belongs. `edge` predicts the first
- * comparison: 1 the last entry, -1 the first one, 0 no prediction. */
+ * comparison: 1 the last entry, -1 the first one, 0 no prediction. `out` is
+ * NULL for a caller that only asks whether the key is there. */
 static inline __attribute__((always_inline)) bool spx_rows_search(
     const spx_map_rows *rows, size_t width, uint64_t len, int edge,
-    spx_rows_order *order, const void *key, uint64_t *rank
+    spx_rows_order *order, const void *key, uint64_t *out
 ) {
+    uint64_t ignored, *rank = out != NULL ? out : &ignored;
     uint64_t low = 0, high = len;
     if (edge != 0 && len != 0) {
         uint64_t end = edge > 0 ? len - 1 : 0;

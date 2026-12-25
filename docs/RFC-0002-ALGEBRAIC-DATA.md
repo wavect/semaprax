@@ -68,8 +68,11 @@ payloads are Copy scalars or Copy records. A record that owns a `string`, `Bytes
 map or `Vec` also holds `Option` and `Result` of Copy scalars, and declared
 variants without type parameters whose payloads are Copy scalars
 (`tests/language/owned_record_outcomes.rs`). Beside an owner, a declared variant
-with a record payload or type arguments stays refused, and so does every field
-whose variant owns, such as `Option<string>`.
+with a record payload or type arguments stays refused. A declared variant that
+owns its payload also stays refused as a field. A record without type parameters
+can hold an owning prelude outcome such as `Option<string>`. The
+[owning outcome field rules](OWNED-STRING-RECORDS-V1.md#owning-outcomes-in-a-field)
+describe the admitted types and how to move or replace a field.
 The original bounded postfix-`?` slice accepted only direct-`i64`/direct-`bool` Copy
 carriers: `Result<T, E>` into `Result<U, E>` with exact `E`, and `Option<T>`
 into `Option<U>`. It authenticates every compiler-owned carrier member,

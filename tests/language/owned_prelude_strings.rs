@@ -511,6 +511,13 @@ pub(super) fn settled_web_main(program: &semaprax::ast::Program) -> String {
         assert_eq!(runtime.matches(statement).count(), 1);
         observed = observed.replace(statement, &format!("{statement} {count}"));
     }
+    // A package can keep a string in module memory instead of the host table.
+    // Count those entries independently, as scripts/shape_parity/probe.py does.
+    let texts = "const texts = createTextMemory();";
+    if runtime.contains(texts) {
+        assert_eq!(runtime.matches(texts).count(), 1);
+        observed = observed.replace(texts, &format!("{texts} globalThis.textOwners = texts;"));
+    }
     std::fs::write(root.join("observed.mjs"), observed).unwrap();
     std::fs::write(
         root.join("probe.mjs"),
@@ -524,6 +531,8 @@ for(let repeat=0;repeat<32;repeat++){
   try{observed=`ok|${instance.exports.semaprax_main()}`}
   catch(error){const status=semanticStatus(error);if(status===null)throw error;observed=`${status.domain_id}|${status.code}`}
   if(globalThis.live!==0)throw Error(`live owners ${globalThis.live}`);
+  const texts=globalThis.textOwners?.entries()??0;
+  if(texts!==0)throw Error(`live texts ${texts}`);
   if(first===undefined)first=observed;else if(first!==observed)throw Error(observed);
 }
 process.stdout.write(first);

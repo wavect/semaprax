@@ -1,8 +1,11 @@
 //! Same-owner append, `text = string_concat(text, more)`, that grows in place.
 //!
 //! The assignment moves the only owner of `text` into the call, so nobody can
-//! observe its allocation being reused. Every other concatenation keeps the one
-//! exact allocation of `spx_string_concat`.
+//! observe its allocation being reused. A chain on `text`,
+//! `text = string_concat(string_concat(text, first), second)`, which is also
+//! `text = text + first + second`, moves it into its innermost call and grows it
+//! once for each piece. Every other concatenation keeps the one exact allocation
+//! of `spx_string_concat`.
 
 use super::output_profile::StringRuntimeSelection;
 use super::*;
@@ -106,7 +109,7 @@ fn one_character(piece: &ResolvedExpr) -> Option<&ResolvedExpr> {
 }
 
 /// The `string_concat` calls of `function` whose result replaces their first
-/// operand.
+/// operand, and the reads that hand the replaced text to a chain of them.
 pub(super) fn sites(
     function: &ResolvedFunction,
     profile: NativeOutputProfile,
@@ -125,10 +128,69 @@ pub(super) fn sites(
     if concats.is_empty() {
         return concats;
     }
-    crate::string_ops::same_owner_concat_appends(function)
+    let mut sites: BTreeSet<_> = crate::string_ops::same_owner_concat_appends(function)
         .into_values()
         .filter(|site| concats.contains(site))
-        .collect()
+        .collect();
+    hir::function_value::walk(function, |expr| {
+        if let ResolvedExprKind::Block { statements, .. }
+        | ResolvedExprKind::VecConstructor { statements, .. } = &expr.kind
+        {
+            for statement in statements {
+                if let hir::ResolvedStatement::Assign {
+                    binding,
+                    field: None,
+                    value,
+                    ..
+                } = statement
+                {
+                    append_chain(value, &binding.id, &mut sites);
+                }
+            }
+        }
+    });
+    sites
+}
+
+/// Add the calls of `text = string_concat(string_concat(text, a), b)` and the
+/// read of `text` that starts them. The statement replaces `text`, so its old
+/// contents have one reader left. That holds if no piece reads `text`, and none
+/// leaves the statement for code that still can.
+fn append_chain(value: &ResolvedExpr, owner: &ValueId, sites: &mut BTreeSet<ExpressionId>) {
+    let (mut calls, mut pieces, mut first) = (Vec::new(), Vec::new(), value);
+    while let ResolvedExprKind::Call { args, .. } = &first.kind {
+        let [left, piece] = args.as_slice() else {
+            return;
+        };
+        if !is_append(first) {
+            return;
+        }
+        calls.push(first.id.clone());
+        pieces.push(piece);
+        first = left;
+    }
+    if calls.len() < 2
+        || first.ownership != hir::OwnershipMode::Own
+        || !matches!(&first.kind, ResolvedExprKind::Place(place)
+            if place.root == *owner && place.projections.is_empty())
+    {
+        return;
+    }
+    let needle = format!("{owner:?}");
+    if (pieces.iter()).any(|piece| format!("{piece:?}").contains(&needle)) {
+        return;
+    }
+    while let Some(piece) = pieces.pop() {
+        if matches!(
+            piece.kind,
+            ResolvedExprKind::LexicalExit { .. } | ResolvedExprKind::Yield { .. }
+        ) {
+            return;
+        }
+        hir::push_resolved_expression_children_in_authored_order(piece, &mut pieces);
+    }
+    sites.extend(calls);
+    sites.insert(first.id.clone());
 }
 
 /// Whether the program appends in place, and whether it so appends a character.
@@ -176,6 +238,26 @@ pub(super) fn emit_owner_runtime<O: COutput>(
 }
 
 impl<O: COutput> CEmitter<'_, O> {
+    /// Give `temporary` its own text from `source`, which the owned read
+    /// `expression` names: a copy, or the text itself where a chain replaces it.
+    pub(super) fn emit_owned_text_read(
+        &mut self,
+        expression: &ExpressionId,
+        temporary: &str,
+        source: &str,
+    ) -> Result<(), Diagnostic> {
+        let moved = (self.bytes_plan)
+            .filter(|_| self.string_appends.contains(expression))
+            .and_then(|plan| plan.string_consumed(source));
+        if let Some(consumed) = moved {
+            self.line(&format!("{temporary} = {source};"));
+            self.line(&consumed);
+            return Ok(());
+        }
+        self.line(&format!("{temporary} = spx_string_clone({source});"));
+        self.emit_text_allocation_check(temporary)
+    }
+
     /// Refuse a join over the longest text before it takes its two owners. The
     /// profiles left out have their own smaller bound.
     pub(super) fn emit_text_join_check(

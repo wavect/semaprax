@@ -1,3 +1,11 @@
+## Native text grown by several pieces in a statement (#3036, 2026-12-25)
+
+- `text = text + a + b` copied all of `text` for each statement in native programs,
+  so a loop of them took time in the square of the length. It now appends to `text`
+  in place, as `text = text + a` and `text += a + b` already did: 20,000 steps to
+  109 kB went from 75 ms to 1.5 ms. The limit of 16 MiB stays. See
+  [appending in place](docs/NATIVE-STRING-CONTENTS-V1.md#appending-in-place).
+
 ## Types of empty lists, bare case names and braces in a line (#3036, 2026-12-25)
 
 - `let mut out = [];` and `let mut m = map_new(8);` take their type from the first

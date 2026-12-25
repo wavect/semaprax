@@ -405,6 +405,37 @@ fn an_appended_character_needs_no_text_of_its_own() {
     compile_and_run("appended-characters", &source, false);
 }
 
+/// Chains on one owner, with a branch, a call that can fail and a view of a copy.
+const CHAINS: &str = r#"
+module strings.chain;
+@id("s.part") fn part(n: i64) -> string { string_from_i64(100 / n) }
+@id("s.main") fn main() -> i64 {
+    let mut text = "";
+    let mut n = 0;
+    while n < 300 {
+        n = n + 1;
+        text = text + part(n) + if n % 2 == 0 { "\u{e9}" } else { "-" } + ",";
+        text = string_concat(string_concat(text, "x"), "y");
+        0
+    }
+    let copy = string_from_str(string_as_str(text));
+    text = text + "a" + "b" + string_from_str(string_as_str(copy)) + "z";
+    let half = string_len(copy);
+    let same = string_slice(text, 0, 13) == "100-,xy50\u{e9},x" && string_slice(text, half, half + 6) == "ab100-";
+    if same && string_len(text) == 2 * half + 3 && half == 1661 { 42 } else { half }
+}
+"#;
+
+#[test]
+fn a_chain_of_appends_moves_the_owner_that_it_replaces() {
+    let source = native(CHAINS);
+    // Two chains in the loop and one after it: 3, 2 and 4 pieces.
+    assert_eq!(source.matches(" = spx_string_append").count(), 9);
+    assert!(!source.contains(" = spx_string_clone("));
+    assert!(!source.contains(" = spx_string_concat("));
+    compile_and_run("append-chains", &source, false);
+}
+
 /// The vector buffer comes from `calloc`, so the observer tracks it as well.
 fn appended() -> String {
     format!("#define FIXTURE_TRACK_CALLOC\n{}", native(APPENDED))

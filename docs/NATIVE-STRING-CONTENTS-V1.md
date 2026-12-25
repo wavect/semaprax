@@ -51,6 +51,11 @@ that allocation:
 - An appended owner is marked by bit 63 of the header's length. Its allocation is
   the smallest power of two that holds header, text and terminator. The capacity
   follows from the length and the header stays at eight bytes.
+- `text = text + a + b`, which is `string_concat(string_concat(text, a), b)`, moves
+  `text` into its innermost call instead of copying it, and appends each piece. The
+  move ends the liveness of the slot that the plan holds for `text`, and the
+  assignment starts it again. A chain with a piece that reads `text`, or that can
+  leave the statement with `break`, `continue` or `return`, keeps its copy.
 - With `more` as `string_from_char(c)`, `spx_string_append_char` writes the bytes
   of the character, and no owner is made for them.
 - An append that fits writes in place. Otherwise it makes one `malloc` request,

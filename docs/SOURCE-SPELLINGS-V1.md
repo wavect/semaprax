@@ -55,6 +55,12 @@ It writes `} else if c { … }` for `} else { if c { … } }`, and
 `const SIZE: i64 = 5;` with `SIZE` for `fn SIZE() -> i64 { 5 }` with `SIZE()`:
 the declarations and every use together, or none of them.
 
+It writes `v[i].f` for `vec_field<T>(v, i, "f")`, `v[i].f += x`,
+`if let Some(x) = v.pop() { … }` and `v.pop().unwrap_or(d)` for the `if` that
+takes the last element off, `v.len() as i64`, `match f(x)` for `match own f(x)`,
+`|x| e` for `fn(x: T) -> U { e }`, and a character among the values of a format
+without `string_from_char`.
+
 It keeps four more forms by the same rule. A method stands for its function
 behind a name alone: `text.split(",")`, `lines`, `replace`, `starts_with`,
 `ends_with`, `contains`, `chars`, `parts.join("-")`, `reverse`, `index_of`,

@@ -464,3 +464,47 @@ fn fmt_writes_back_a_constant_and_an_else_if() {
     assert_eq!(semaprax::formatted(&explicit, path).unwrap(), short);
     assert_eq!(semaprax::formatted(&short, path).unwrap(), short);
 }
+
+/// A field of an element, a `pop` as a value and under `if let`, and what
+/// stands after a `pop`: `fmt` writes them back.
+#[test]
+fn fmt_writes_back_fields_of_elements_and_pops() {
+    let path = Path::new("first.spx");
+    let lines = [
+        "    let mut teams: Vec<Team> = [];",
+        "    teams.push(Team { name: \"red\", points: 1 });",
+        "    teams.push(Team { name: \"blue\", points: 2 });",
+        "    for i in 0..2 {",
+        "        teams[i].points += i + 3;",
+        "    }",
+        "    println(\"{} {}\", teams[0].name, teams[1].points);",
+        "    let mut stack = [7, 8];",
+        "    let top = stack.pop().unwrap_or(0);",
+        "    if let Some(next) = stack.pop() {",
+        "        println(\"{next}\");",
+        "    }",
+        "    let c = 'x';",
+        "    println(\"{c} {top} {}\", stack.len() as i64 - 1);",
+    ];
+    let source = format!(
+        "module m;\n\npermit {{ process.stdout.write }}\n\nrecord Team {{\n    name: string,\n    \
+         points: i64,\n}}\n\n@id(\"m.main\")\nfn main() -> i64\n    \
+         uses {{ process.stdout.write }}\n{{\n{}\n    0\n}}\n",
+        lines.join("\n")
+    );
+    let explicit = canonical(&source);
+    assert!(
+        explicit.contains("vec_field<Team>(teams, 0usize, \"name\")"),
+        "{explicit}"
+    );
+    assert!(
+        explicit.contains("stack = vec_pop<i64>(stack); _if"),
+        "{explicit}"
+    );
+    let short = semaprax::formatted(&source, path).unwrap();
+    for line in [lines[4], lines[6], lines[8], lines[9], lines[10], lines[13]] {
+        assert!(short.contains(&format!("\n{line}\n")), "{line}\n{short}");
+    }
+    assert_eq!(semaprax::formatted(&explicit, path).unwrap(), short);
+    assert_eq!(semaprax::formatted(&short, path).unwrap(), short);
+}

@@ -32,7 +32,7 @@ parser to compiler-owned functions. Canonical text prints the function.
 | `v.len()` | `vec_len<T>(v)`, a `usize` |
 | `v.is_empty()` | `vec_len<T>(v) == 0usize` |
 | `v.last()` for Copy elements and texts | `vec_get<T>(v, vec_len<T>(v) - 1usize)`, for a text the view `vec_str_at(v, …)` |
-| `v.pop();`, `let x = v.pop();`, `x = v.pop();` | `v = vec_pop<T>(v);`, after the read of the last element ([rule](VEC-POP-V1.md)) |
+| `v.pop();`, `let x = v.pop();`, `x = v.pop();` | `v = vec_pop<T>(v);`, after the read of the last element; anywhere else a value that does the same ([rule](VEC-POP-V1.md)) |
 | `v.push(x);` | `v = vec_push<T>(v, x);`, after a reserve when `v` is full (see "Push grows") |
 | `m.len()` | `map_len<K, V>(m)`, a `usize` |
 | `m.get(k)`, `m.get_or(k, d)`, `m.contains_key(k)`, `m.is_empty()`, `m.insert(k, x);`, `m.remove(k);` | see [Map Syntax](MAP-SYNTAX-V1.md) |
@@ -145,6 +145,7 @@ explicit form.
 | a Copy scalar (`i64`, `i32`, `u8`, `usize`, `f64`, `f32`, `bool`, `char`) | `vec_reserve_exact<T>` |
 | a record of this file whose fields are Copy scalars | `vec_reserve_exact<T>` |
 | `string`, or a record of this file whose fields are Copy scalars and `string` | `vec_reserve_owned<T>` |
+| a tuple of those, where `v` was a list literal and the file reserves for no such tuple | as for a record |
 | anything else (`Vec<…>`, `Bytes`, a record declared in another file) | none: the statement is `v = vec_push<T>(v, x);` |
 
 `v` grows only where the nearest `let` of the name is a `let mut`; any other
@@ -180,7 +181,6 @@ function.
 | `v.reverse();` as a statement | only a compiler-owned function gives a vector back to its name | `let turned = v.reverse();` |
 | `m.insert(k, x)` or `m.remove(k)` as a value | the old value, or nothing, by language | the statement, after `m[k]` or `m.get(k)` |
 | `v.sort()` as a value | a new list or nothing, by language | the statement `v.sort();` |
-| `v.pop()` inside a larger expression | the rest of the expression may read `v` | `let x = v.pop();` first |
 | `v.push(x)` as a value | its result differs between languages | the statement `v.push(x);` |
 
 The owning gate is `language::method_calls`.

@@ -58,6 +58,10 @@ pub(super) fn read_type(mut value: &Expr) -> Option<&Type> {
     }
 }
 
+/// The keys that `map_new()` admits: the most of every map but a
+/// `Map<string, i64>`. A map takes storage as its entries come.
+const ROOM: u64 = 65_536;
+
 fn call(op: MapOp, entry: &[Type; 2], args: Vec<Expr>, span: Span) -> Expr {
     Expr {
         kind: ExprKind::Call {
@@ -169,7 +173,7 @@ impl Parser {
         &mut self,
         name: &mut String,
         type_arguments: &mut Vec<Type>,
-        args: &mut [Expr],
+        args: &mut Vec<Expr>,
         span: Span,
     ) -> Result<(), Diagnostic> {
         let known = match name.as_str() {
@@ -184,17 +188,11 @@ impl Parser {
             return Ok(());
         }
         known.name().clone_into(name);
-        if known == MapOp::New && args.is_empty() {
-            return Err(Diagnostic::error(
-                "SPX-T204",
-                "`map_new` expects 1 arguments, received 0",
+        if known == MapOp::New && args.is_empty() && self.in_function_body {
+            args.push(Expr {
+                kind: ExprKind::Usize(ROOM),
                 span,
-            )
-            .at_path(&self.path)
-            .with_help(
-                "pass the largest number of keys, at most 65536 (1048576 in a `Map<string, i64>`): \
-                 `let mut counts = map_new<string, i64>(256usize);`",
-            ));
+            });
         }
         let declared = match args.first().map(|map| &map.kind) {
             Some(ExprKind::Var(map)) => self.entry_of(map),

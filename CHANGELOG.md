@@ -1,3 +1,15 @@
+## Popped values and numbers from texts (#3036, 2026-12-25)
+
+- `v.pop()` stands where any value does: `v.pop() + v.pop()`, `f(v.pop())`,
+  `match v.pop() { Some(x) => …, None => … }`, `if let`, `while let Some(x) = v.pop()`
+  and `v.pop().unwrap_or(0)`. It was `SPX-T203`. See [Vec Pop](docs/VEC-POP-V1.md).
+- `i64(text)` and `f64(text)`, also `int` and `float`, read a number and fail with
+  `semaprax.contract.v1` code 1 where the text has none. See
+  [numbers](docs/TEXT-TOOLKIT-V1.md).
+- `map_new()` has room for 65,536 keys, `q.push((1, 2))` makes room on a list of tuples
+  that began as a literal, and the last arm of a `match` may leave out its `,`.
+- A list without a type also takes it from `if let Some(n) = string_to_i64(text)`.
+
 ## Field identities from the record (#3036, 2026-12-25)
 
 - A record with `@id("geo.city")` and none on its fields may be sorted by a field and

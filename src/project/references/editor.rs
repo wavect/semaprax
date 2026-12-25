@@ -299,7 +299,8 @@ pub fn rename(
         }
         let edits = local_edits(source, &sites, name);
         let renamed = vec![renamed_source(path, source, edits)?];
-        same_uses(revision, &build(&renamed)?)?;
+        let built = build(&renamed)?;
+        same_uses(revision, &built)?;
         return Ok(renamed);
     }
     let selected = select(revision, path, offset)?;

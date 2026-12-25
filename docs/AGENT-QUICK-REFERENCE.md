@@ -722,7 +722,7 @@ fn main() -> i64
 | `string_len`, `string_len_chars` | `(s: string) -> i64` bytes / scalars |
 | `string_is_empty` | `(s: string) -> bool` |
 | `string_concat` | `(a: string, b: string) -> string` consumes both |
-| `string_format` | `(literal, fields...) -> string`; literal-only template, up to 32 fields; `{}`, `{:.2}`, `{:>8}`, `{:<8}`, `{:08}` |
+| `string_format` | `(literal, fields...) -> string`; literal-only template, up to 32 fields; `{}`, `{:.2}`, `{:>8}`, `{:<8}`, `{:-^8}`, `{:08}` |
 | `string_starts_with`, `string_contains` | `(s: string, other: string) -> bool` |
 | `string_from_char` | `(c: char) -> string` |
 | `string_from_i64` | `(value: i64) -> string` canonical decimal |

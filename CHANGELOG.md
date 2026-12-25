@@ -96,6 +96,12 @@
 - An arm may be a statement `if` or a `match` without a value, without a block around it:
   `'F' => match facing { North => y += 1, … },`.
 
+## A field stands in the middle or is filled (#3036, 2026-12-25)
+
+- `{:^20}` centres a text or a number, and `{:-^30}`, `{:.<20}` and `{:0>5}` fill with
+  the character in front of the side, also as `{name:*^9}`. They were `SPX-T204`. See
+  [String `+`](docs/STRING-PLUS-V1.md).
+
 ## Two lists compare with `==` (#3036, 2026-12-25)
 
 - `a == b`, `a != [1, 2]`, `text.split(",") == ["a", "b"]` and `assert_eq(a, b)` compare

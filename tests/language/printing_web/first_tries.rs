@@ -607,3 +607,33 @@ fn lists_of_other_elements_stay_refused() {
         ),
     ]);
 }
+
+#[test]
+fn a_field_stands_in_the_middle_or_is_filled() {
+    let body = r#"    let name = "é";
+    let n = -42;
+    let x = 2.5;
+    println("[{:^4}] [{:^5}] [{:^2}] [{:^9.2}]", name, n, 12345, x);
+    println("[{name:*^4}] [{:-^30}]", " Report ");
+    println("[{:.<8}] [{:0>5}] [{:=>6.1}]", "Total", 7, x);"#;
+    let text = prints(
+        body,
+        "[ é  ] [ -42 ] [12345] [  2.50   ]\n[*é**] [----------- Report -----------]\n\
+         [Total...] [00007] [===2.5]\n",
+    );
+    assert!(!text.contains("{:"), "{text}");
+    let path = Path::new("first.spx");
+    let short = semaprax::formatted(&program(body), path).unwrap();
+    for kept in ["{:^4}", ":*^4}", "{:-^30}", "{:.<8}", "{:0>5}", "{:=>6.1}"] {
+        let named = kept.replace("{:", ":");
+        assert!(
+            short.contains(kept) || short.contains(&named),
+            "{kept}\n{short}"
+        );
+    }
+    assert_eq!(semaprax::formatted(&text, path).unwrap(), short);
+    refusals(&[
+        ("    println(\"{:8}\", 1);", "SPX-T204", "`{:^8}`"),
+        ("    println(\"{:é^8}\", 1);", "SPX-T204", "`{:-^8}`"),
+    ]);
+}

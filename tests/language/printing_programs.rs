@@ -210,6 +210,45 @@ fn fmt_keeps_the_lines_a_program_prints() {
     assert_eq!(format::canonical(&parse(&short, path).unwrap()), explicit);
 }
 
+/// `fmt` keeps the small forms and gives a block of statements its lines
+/// (`small_forms`, `laid_out`), whatever the file wrote.
+#[test]
+fn fmt_keeps_the_small_forms() {
+    let path = Path::new("printing.spx");
+    let source = printing(
+        "    let mut total = 0;\n    let found: Option<i64> = Some(4);\n    \
+         if let Some(x) = found { total += x; }\n    let v: Vec<i64> = [1, 2];\n    \
+         total += v[0usize] * i64_from_usize(v.len());\n    \
+         let name = if total > 5 { \"big\" } else { \"small\" };\n    \
+         if total > 100 { println(\"huge\"); }\n    println(name + \"!\");\n    total",
+    );
+    let explicit = round_trips(&source);
+    for spelled in [
+        "Option<i64>::Some { value: 4 }",
+        "let _if1 = match found { Option::Some { value: x } => { total = total + x; 0 }, _ => { 0 }, };",
+        "total = total + vec_get<i64>(v, 0usize) * i64_from_usize(vec_len<i64>(v));",
+    ] {
+        assert!(explicit.contains(spelled), "{spelled}\n{explicit}");
+    }
+    let short = semaprax::formatted(&source, path).unwrap();
+    let body = "{\n    let mut total = 0;\n    let found: Option<i64> = Some(4);\n    \
+        if let Some(x) = found {\n        total += x;\n    }\n    \
+        let v: Vec<i64> = [1, 2];\n    total += v[0usize] * i64_from_usize(v.len());\n    \
+        let name = if total > 5 { \"big\" } else { \"small\" };\n    \
+        if total > 100 {\n        println(\"huge\");\n    }\n    \
+        println(name + \"!\");\n    total\n}\n";
+    assert!(short.ends_with(body), "{short}");
+    // One text for the program: the same from the text with everything.
+    assert_eq!(semaprax::formatted(&short, path).unwrap(), short);
+    assert_eq!(semaprax::formatted(&explicit, path).unwrap(), short);
+    assert_eq!(format::canonical(&parse(&short, path).unwrap()), explicit);
+    // A `+` of numbers is no `string_concat`, and a sum behind the name is
+    // not `+=`: `fmt` leaves both.
+    let plain = printing("    let mut n = 1;\n    n = n + 2 + 3;\n    n = 4 + n;\n    n");
+    let kept = semaprax::formatted(&plain, path).unwrap();
+    assert!(kept.contains("    n = n + 2 + 3;\n    n = 4 + n;\n"), "{kept}");
+}
+
 /// `fmt` keeps the fields of `string_format` and `string_from_f64`.
 #[test]
 fn fmt_keeps_format_fields() {

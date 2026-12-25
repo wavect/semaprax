@@ -78,6 +78,18 @@
   function of that name renames it.
 - `file_exists`, `path_exists`, `is_file` and similar names are answered with
   the form to write.
+
+## `fmt` keeps the small forms and lays out blocks (2026-12-24)
+
+- `semaprax fmt` of a single file prints `x += 1`, `a + b`, `Some(x)`, `Ok(x)`,
+  `v.len()`, `m.get_or(k, 0)`, `m.insert(k, x)`, `[1, 2]`, `v[i]`, `if let`,
+  `string_to_upper(s)` and plain names and literals where it printed the long
+  spelling, and gives a block of statements its own lines. The result depends
+  on the program alone. See [Source Spellings](docs/SOURCE-SPELLINGS-V1.md).
+- The parses that `fmt` spends on one file are bounded: 54 for the earlier
+  forms, 40 for the small forms, one for the lines, and two and one for each
+  provided function.
+
 ## A skipped helper capture is named as a limit (#3034, 2026-12-24)
 
 - A module with a text literal and an early `return` needs the captured facts

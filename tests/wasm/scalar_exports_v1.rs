@@ -384,7 +384,7 @@ fn a_scalar_export_calls_generic_functions_over_scalars() {
     let error =
         wasm::emit_module_with_scalar_exports(&program, &["scalar.pick".to_owned()]).unwrap_err();
     assert_eq!(error.code, "SPX-W115");
-    assert!(error.message.contains("monomorphic function"), "{error:?}");
+    assert!(error.message.contains("is a generic function"), "{error:?}");
 
     let owned = parsed(&source.replace("second } }", "second } } @id(\"scalar.box\") fn boxed<T>(value: T) -> Box<T> { box_new<T>(value) }").replace("{ 0 }", "{ box_into_inner<i64>(boxed<i64>(0)) }"));
     let error =
@@ -414,7 +414,9 @@ fn profile_rejects_automatic_aggregate_duplicate_and_hostile_id_admission() {
     let error =
         wasm::emit_module_with_scalar_exports(&aggregate, &["scalar.read".to_owned()]).unwrap_err();
     assert_eq!(error.code, "SPX-W115");
-    assert!(error.message.contains("non-scalar parameter"));
+    assert!(error
+        .message
+        .contains("its parameter `value: Value` is no scalar"));
 
     let variant = parsed(
         "module scalar.variant; @id(\"value.type\") variant Value { @id(\"value.some\") Some { @id(\"value.field\") field: i64, }, } @id(\"scalar.read\") fn read() -> i64 { let value = Value::Some { field: 1 }; match value { Value::Some { field } => field, } } @id(\"app.main\") fn main() -> i64 { 0 }",

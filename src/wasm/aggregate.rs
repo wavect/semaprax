@@ -813,6 +813,11 @@ fn error(message: impl Into<String>) -> Diagnostic {
     Diagnostic::io("SPX-W110", message)
 }
 
+/// The one source form known to reach the refusal of a missing call carrier.
+const LOOP_WITHOUT_END: &str = "a `for own` loop does this when its body has a `continue` and no \
+     path reaches the end of the body: write `if !a { ..; break; }` for `if a { continue; } ..; \
+     break;`; `semaprax run` and `--target native` take both";
+
 fn flatten_byte_leaves(
     storage: &crate::cleanup_plan::StorageId,
     shape: &crate::cleanup::FieldLivenessShape,
@@ -856,12 +861,8 @@ fn flatten_byte_leaves(
     }
 }
 
-fn resource_gate() -> Diagnostic {
-    Diagnostic::io(
-        "SPX-W111",
-        "WebAssembly aggregate resource execution remains private and is not admitted by the public backend",
-    )
-    .with_help(super::owned::OWN_FILE)
+fn resource_gate(program: &ResolvedProgram) -> Diagnostic {
+    crate::build_refusal::no_resource("SPX-W111", "Web", program).with_help(super::owned::OWN_FILE)
 }
 
 fn is_record(program: &ResolvedProgram, ty: &ResolvedType) -> Result<bool, Diagnostic> {
@@ -1071,7 +1072,7 @@ fn lower_function_closure<Index>(
         .iter()
         .any(|item| matches!(item.kind, ResolvedTypeDeclarationKind::Resource { .. }))
     {
-        return Err(resource_gate());
+        return Err(resource_gate(program));
     }
     let variant_layouts = VariantLayoutCache::build(program, VariantTarget::Wasm32)?;
     let mut types = Vec::<Signature>::new();
@@ -1159,7 +1160,7 @@ pub(super) fn lower_selected_function_instances(
         .iter()
         .any(|item| matches!(item.kind, ResolvedTypeDeclarationKind::Resource { .. }))
     {
-        return Err(resource_gate());
+        return Err(resource_gate(program));
     }
     if ordered_instance_ids.len() != program.function_instances.len()
         || ordered_instance_ids
@@ -2128,7 +2129,10 @@ fn emit_byte_exports_profile(
             false,
             None,
             command_limits,
-        )?;
+        )
+        .map_err(|refusal| {
+            crate::build_refusal::emitted(refusal, "a Web build", program, function)
+        })?;
         write_u32(&mut code, body.len() as u32);
         code.extend(body);
     }
@@ -3023,7 +3027,10 @@ fn emit_profile_with_scalar_exports(
             owned_utf8.then_some(&mut utf8_literals),
             None,
             list_heap_global,
-        )?;
+        )
+        .map_err(|refusal| {
+            crate::build_refusal::emitted(refusal, "a Web build", program, function)
+        })?;
         write_u32(&mut code, body.len() as u32);
         code.extend(body);
     }
@@ -3562,7 +3569,8 @@ struct Emitter<'a> {
 
 impl Emitter<'_> {
     fn emit_expr(&mut self, expr: &ResolvedExpr) -> Result<Value, Diagnostic> {
-        let value = self.emit_expr_inner(expr)?;
+        let at = |refusal: Diagnostic| refusal.placed(expr.span);
+        let value = self.emit_expr_inner(expr).map_err(at)?;
         if matches!(value, Value::Bottom) {
             return Ok(value);
         }
@@ -3594,12 +3602,13 @@ impl Emitter<'_> {
                         &value,
                         &crate::cleanup_plan::StorageId::Temporary(expr.id.clone()),
                         false,
-                    )?;
+                    )
+                    .map_err(at)?;
                 } else {
-                    self.apply_post_transitions(&expr.id, &value)?;
+                    self.apply_post_transitions(&expr.id, &value).map_err(at)?;
                 }
             }
-            nested_owned::emit_update_scope_cleanup(self, expr)?;
+            nested_owned::emit_update_scope_cleanup(self, expr).map_err(at)?;
         }
         Ok(value)
     }
@@ -3841,7 +3850,8 @@ impl Emitter<'_> {
                             .get(&place.storage)
                             .cloned()
                             .ok_or_else(|| {
-                                error("aggregate call epoch has no authenticated carrier")
+                                error("an owned value has no place at the end of this loop or call")
+                                    .with_help(LOOP_WITHOUT_END)
                             })?;
                         require_type(value_type(&carrier), &ty, "aggregate call epoch carrier")?;
                         if !matches!(carrier, Value::Aggregate { .. }) {
@@ -4880,9 +4890,11 @@ impl Emitter<'_> {
                 start,
                 end,
             } => self.emit_byte_range(expr, operation, source, start, end),
-            ResolvedExprKind::NativeRustImportCall(_) => Err(Diagnostic::io(
+            ResolvedExprKind::NativeRustImportCall(_) => Err(crate::build_refusal::no_rust_import(
                 "SPX-W114",
-                "Native Rust imports are unavailable for WebAssembly targets",
+                "WebAssembly",
+                "this call",
+                expr.span,
             )),
             ResolvedExprKind::HostCommandCall(call) => self.emit_host_command_call(expr, call),
             ResolvedExprKind::Unary { .. }
@@ -5521,11 +5533,7 @@ impl Emitter<'_> {
             // matching the Core Wasm scalar lane's -- see
             // `docs/RESUMABLE-EFFECTS-V1.md`.
             ResolvedExprKind::Yield { .. } => {
-                return Err(Diagnostic::io(
-                    "SPX-W126",
-                    "`yield` is not yet lowered by the WebAssembly backend; a `yields`-declaring \
-                     function is not admitted for this target",
-                ));
+                return Err(crate::build_refusal::no_yield("SPX-W126", "Web", expr.span));
             }
             ResolvedExprKind::Upcast { source } => {
                 // Class Inheritance v1: copy the ancestor prefix fields from
@@ -6981,7 +6989,8 @@ impl Emitter<'_> {
             )
         {
             let ResolvedExprKind::Place(place) = &args[0].kind else {
-                return Err(error("standalone byte view lacks a retained place root"));
+                return Err(error("the byte view has no name")
+                    .with_help("bind the view first, as in `let view = ..;`, and pass `view`"));
             };
             if !place.projections.is_empty() {
                 return Err(error("standalone byte view has a projected root"));

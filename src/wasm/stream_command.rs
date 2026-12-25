@@ -54,17 +54,7 @@ pub(crate) fn prepare(
     identity: &Identity<'_>,
 ) -> Result<Prepared, Diagnostic> {
     crate::hir::validate(program)?;
-    if program
-        .interfaces
-        .iter()
-        .flat_map(|interface| &interface.imports)
-        .any(|import| import.native_rust)
-    {
-        return Err(Diagnostic::io(
-            "SPX-W114",
-            "Native Rust imports are unavailable for WebAssembly targets",
-        ));
-    }
+    crate::build_refusal::refuse_rust_imports(program, "SPX-W114", "WebAssembly")?;
     let streams = crate::stdin_stream_ops::resolved_program_uses(program);
     let permits = [
         ARGS_READ_EFFECT,

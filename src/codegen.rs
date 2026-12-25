@@ -181,16 +181,7 @@ impl COutput for crate::bounded_output::CappedString {
 
 /// Resolve a parsed program fail-closed, then emit its checked native bootstrap IR.
 pub fn emit_c(program: &Program) -> Result<String, Diagnostic> {
-    if program
-        .interfaces
-        .iter()
-        .flat_map(|interface| &interface.imports)
-        .any(|import| import.native_rust)
-    {
-        return Err(backend_error(
-            "native Rust imports are unavailable for the ordinary native target",
-        ));
-    }
+    crate::build_refusal::refuse_parsed_rust_imports(program, "SPX-B103", "native")?;
     // SPX-AI-021 bounded owning closures: substitute `own fn(...)`
     // construction-plus-call with a direct call before resolving, exactly as
     // the interpreter does. `contract_labels` pairs source declarations with
@@ -527,17 +518,7 @@ fn require_native_command_capacity(
 }
 
 fn reject_native_rust_for_native(program: &ResolvedProgram) -> Result<(), Diagnostic> {
-    if program
-        .interfaces
-        .iter()
-        .flat_map(|interface| &interface.imports)
-        .any(|import| import.native_rust)
-    {
-        return Err(backend_error(
-            "native Rust imports are unavailable for the ordinary native target",
-        ));
-    }
-    Ok(())
+    crate::build_refusal::refuse_rust_imports(program, "SPX-B103", "native")
 }
 
 /// Doc-hidden public descriptor/provider artifact for one already validated
@@ -703,14 +684,7 @@ fn emit_native_callable_admission_core(
     program: &ResolvedProgram,
     function_id: &DeclarationId,
 ) -> Result<NativeCallableAdmissionCore, Diagnostic> {
-    if program
-        .interfaces
-        .iter()
-        .flat_map(|interface| &interface.imports)
-        .any(|import| import.native_rust)
-    {
-        return Err(resource_lowering_gate());
-    }
+    crate::build_refusal::refuse_rust_imports(program, "SPX-B104", "native-callable")?;
     hir::validate(program)?;
     if !program.function_templates.is_empty() || !program.function_instances.is_empty() {
         return Err(backend_error(
@@ -1386,10 +1360,10 @@ fn first_backend_diagnostic(diagnostics: Vec<Diagnostic>) -> Diagnostic {
         .unwrap_or_else(|| backend_error("HIR resolution failed without a diagnostic"))
 }
 
-fn resource_lowering_gate() -> Diagnostic {
-    Diagnostic::io(
-        "SPX-B104",
-        "native resource lowering requires lifecycle declarations and the verified cleanup ABI",
+fn resource_lowering_gate(program: &ResolvedProgram) -> Diagnostic {
+    crate::build_refusal::no_resource("SPX-B104", "native", program).with_help(
+        "a program never makes a resource itself, only its host does: `--target native-callable \
+         --function <id>` builds one function that takes it, and `semaprax run` executes the file",
     )
 }
 

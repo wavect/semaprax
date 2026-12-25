@@ -98,6 +98,7 @@ pub mod audit_capsule;
 pub mod authentication;
 pub(crate) mod bounded_output;
 pub(crate) mod box_ops;
+pub(crate) mod build_refusal;
 pub(crate) mod byte_data_capacity;
 
 /// Reservation-only bridge for the independently compiled transcript model.

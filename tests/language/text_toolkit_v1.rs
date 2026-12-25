@@ -315,7 +315,7 @@ fn core_wasm_refuses_text_toolkit_with_one_stable_diagnostic() {
     assert_eq!(error.code, "SPX-W116");
     assert_eq!(
         error.message,
-        "Text Toolkit v1 operation `string_trim` is not lowered to Core Wasm; run it on the reference interpreter or native C11"
+        "`string_trim` is not part of this WebAssembly build"
     );
 }
 
@@ -599,7 +599,7 @@ fn command_line_profile_admits_only_its_closed_authority() {
             .contains("file_read_text requires the native single-file command profile")
             || error
                 .message
-                .contains("command I/O operation requires the native language-command profile"),
+                .contains("needs a host that this native build does not have"),
         "{error:?}"
     );
 }

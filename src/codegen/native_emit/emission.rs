@@ -15,7 +15,7 @@ pub(in crate::codegen) fn emit_selected_fused_row_prelude(
     hir::validate(program)?;
     let resource_abi = native_resource::build_resource_abi(program)?;
     if !resource_abi.resources.is_empty() {
-        return Err(resource_lowering_gate());
+        return Err(resource_lowering_gate(program));
     }
     let mut output = crate::bounded_output::CappedString::new();
     emit_native_prelude_profile(
@@ -37,7 +37,7 @@ pub(in crate::codegen) fn emit_validated_fused_row_prelude(
     let resource_abi = native_resource::build_selected_resource_abi(owner)?;
     let program = owner.program();
     if !resource_abi.resources.is_empty() {
-        return Err(resource_lowering_gate());
+        return Err(resource_lowering_gate(program));
     }
     let mut output = crate::bounded_output::CappedString::new();
     emit_native_prelude_profile(
@@ -353,9 +353,7 @@ fn emit_hir_c_with_validated_kind(
     }
     if !output_profile.is_stdin_stream() && crate::stdin_stream_ops::resolved_program_uses(program)
     {
-        return Err(backend_error(
-            "stdin reader requires the explicit native streaming-command profile",
-        ));
+        return Err(crate::build_refusal::no_stdin_reader(program));
     }
     if program.types.iter().any(|declaration| {
         matches!(
@@ -363,7 +361,7 @@ fn emit_hir_c_with_validated_kind(
             ResolvedTypeDeclarationKind::Resource { .. }
         )
     }) {
-        return Err(resource_lowering_gate());
+        return Err(resource_lowering_gate(program));
     }
     let resource_abi = if let Some(projection) = allocation {
         native_resource::build_checked_allocation_resource_abi(projection.owner())?

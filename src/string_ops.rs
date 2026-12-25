@@ -1224,22 +1224,16 @@ pub(crate) fn append_publication_order(
         .collect()
 }
 
-/// Text Toolkit v1 is not lowered by any Core Wasm lane. Every lane refuses
-/// it with this one stable diagnostic before emitting any operand.
+/// A text, map or conversion operation that a WebAssembly lane has no code for.
+/// Every lane refuses it with this one diagnostic before emitting any operand.
 pub(crate) fn text_toolkit_wasm_refusal(op: StringOp) -> crate::diagnostic::Diagnostic {
     crate::diagnostic::Diagnostic::io(
         "SPX-W116",
-        format!(
-            "{} operation `{}` is not lowered to Core Wasm; run it on the reference interpreter or native C11",
-            if op.is_collection() {
-                "String Collections v1"
-            } else if op.is_conversion() {
-                "Conversions v1"
-            } else {
-                "Text Toolkit v1"
-            },
-            op.name()
-        ),
+        format!("`{}` is not part of this WebAssembly build", op.name()),
+    )
+    .with_help(
+        "`--target web` without `--profile` and `--export` has it, and so have `semaprax run` \
+         and `--target native`",
     )
 }
 
@@ -1266,11 +1260,11 @@ pub(crate) fn refuse_collections_for_wasm(
             if let Some(op) = by_id(callee.as_str()).filter(|op| {
                 op.is_collection() || (op.is_conversion() && !op.is_integer_conversion())
             }) {
-                return Err(text_toolkit_wasm_refusal(op));
+                return Err(text_toolkit_wasm_refusal(op).placed(expression.span));
             }
         }
         if expression.ty == ResolvedType::StringMap {
-            return Err(text_toolkit_wasm_refusal(StringOp::MapNew));
+            return Err(text_toolkit_wasm_refusal(StringOp::MapNew).placed(expression.span));
         }
         crate::hir::push_resolved_expression_children_in_authored_order(expression, &mut pending);
     }

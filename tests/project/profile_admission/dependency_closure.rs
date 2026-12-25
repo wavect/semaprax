@@ -49,7 +49,13 @@ fn main() -> i64 {
     let error =
         with_authenticated_project(&fixture.0.manifest(), |snapshot| snapshot.check()).unwrap_err();
     assert_eq!(error[0].code, "SPX-G172", "{error:?}");
-    assert_eq!(error[0].message, "function target must be monomorphic with admitted value parameters, or borrowed byte-slice parameters and a scalar return");
+    let message = &error[0].message;
+    assert!(
+        message.starts_with("function `")
+            && (message.contains("cannot be linked into this Project")
+                || message.contains("cannot be imported here")),
+        "{error:?}"
+    );
 }
 
 /// `V1` exports `compat.main`, which the Public Useful Data Export v1 gate

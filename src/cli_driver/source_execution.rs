@@ -269,12 +269,12 @@ pub(super) fn build_source(options: &cli::build::BuildOptions, input: &Path) -> 
         return Ok(());
     }
     let program = checked_for_output(input, options.json)?;
+    let refused = |error: Diagnostic| report(&in_file(&program, error), options.json);
     match options.target.as_str() {
         "native" => {
             let destination = cli::build::SourceNativeOutput::prepare(output)
                 .map_err(|error| report(&[error], options.json))?;
-            let c_source =
-                native_source(&program).map_err(|error| report(&[error], options.json))?;
+            let c_source = native_source(&program).map_err(refused)?;
             publish_native_source(&c_source, destination, options.json)?;
             report_source_build_success(options, "native executable", output, None);
         }
@@ -285,15 +285,14 @@ pub(super) fn build_source(options: &cli::build::BuildOptions, input: &Path) -> 
                 } else {
                     wasm::build_web
                 };
-                build(&program, output).map_err(|error| report(&[error], options.json))?;
+                build(&program, output).map_err(refused)?;
             } else {
                 let build = if options.certify {
                     wasm::build_web_with_scalar_exports_through_host
                 } else {
                     wasm::build_web_with_scalar_exports
                 };
-                build(&program, output, &options.exports)
-                    .map_err(|error| report(&[error], options.json))?;
+                build(&program, output, &options.exports).map_err(refused)?;
             }
             if options.certify {
                 write_receipt(&program, output).map_err(|errors| report(&errors, options.json))?;
@@ -306,7 +305,7 @@ pub(super) fn build_source(options: &cli::build::BuildOptions, input: &Path) -> 
                 .as_deref()
                 .expect("validated build options");
             let bundle = codegen::build_native_callable_bundle(&program, function, output)
-                .map_err(|error| report(&[error], options.json))?;
+                .map_err(refused)?;
             if options.json {
                 report_source_build_success(
                     options,
@@ -325,6 +324,14 @@ pub(super) fn build_source(options: &cli::build::BuildOptions, input: &Path) -> 
         _ => unreachable!("validated build target"),
     }
     Ok(())
+}
+
+/// `error` of a backend, which knows the place in the source but not its file.
+fn in_file(program: &semaprax::ast::Program, mut error: Diagnostic) -> Vec<Diagnostic> {
+    if error.span.is_some() && error.path.is_none() {
+        error.path = Some(program.path.clone());
+    }
+    vec![error]
 }
 
 /// The C source of a checked program that `build` publishes. A program that
@@ -560,7 +567,7 @@ fn run_native_program(
         codegen::emit_c(program)
     }
     .map(run.emitted)
-    .map_err(|error| run.report(vec![error], false))?;
+    .map_err(|error| run.report(in_file(program, error), false))?;
     let scratch = compile_native(&c_source)?;
     // The program takes its flags before its arguments, and opens the
     // directories and reads the named variables itself.

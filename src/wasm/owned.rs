@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
 use super::ByteOutput;
-use crate::ast::BinaryOp;
+use crate::ast::{BinaryOp, Span};
 use crate::cleanup_plan::{
     CleanupPlace, CleanupResultSource, CleanupTransition, ContractPhase, ExitContinuation,
     FinalizeAction, StatusProducer, StatusSourceId, StorageId,
@@ -423,17 +423,42 @@ pub(super) fn plan(program: &ResolvedProgram) -> Result<Vec<OwnedPlan>, Diagnost
     if resources.is_empty() {
         return Ok(Vec::new());
     }
-    if !program.function_templates.is_empty() || !program.function_instances.is_empty() {
+    if let Some(template) = program.function_templates.first() {
+        return Err(refused(
+            format!(
+                "a file with a resource and the generic function `{}`",
+                template.name
+            ),
+            template.span,
+        )
+        .with_help(OWN_FILE));
+    }
+    if !program.function_instances.is_empty() {
         return Err(unsupported());
     }
-    if resources
-        .values()
-        .any(|(_, kind)| !matches!(kind, ResolvedResourceDropKind::Trivial))
+    let mut declared = program.types.iter().filter_map(|item| match &item.kind {
+        ResolvedTypeDeclarationKind::Resource { drop } => Some((item, &drop.kind)),
+        _ => None,
+    });
+    if let Some((resource, _)) = declared
+        .clone()
+        .find(|(_, kind)| !matches!(kind, ResolvedResourceDropKind::Trivial))
     {
-        return Err(unsupported());
+        return Err(refused(
+            format!("resource `{}`, whose `drop` calls the host", resource.name),
+            resource.span,
+        )
+        .with_help(
+            "a Web build takes a resource with `drop trivial;`; run this file with \
+             `semaprax run`",
+        ));
     }
-    if resources.len() != 1 {
-        return Err(unsupported());
+    if let Some((second, _)) = declared.nth(1) {
+        return Err(refused(
+            format!("a second resource, `{}`,", second.name),
+            second.span,
+        )
+        .with_help("keep each resource in a file of its own"));
     }
 
     let mut plans = Vec::new();
@@ -446,13 +471,10 @@ pub(super) fn plan(program: &ResolvedProgram) -> Result<Vec<OwnedPlan>, Diagnost
         if !signature_contains_resource {
             continue;
         }
-        plans.push(plan_function(
-            program,
-            function,
-            function_index,
-            &resources,
-            plans.len(),
-        )?);
+        plans.push(
+            plan_function(program, function, function_index, &resources, plans.len())
+                .map_err(|refusal| explain(refusal, function))?,
+        );
     }
     Ok(plans)
 }
@@ -1241,9 +1263,31 @@ pub(super) fn join(runtime: &str) -> String {
     runtime.replacen(OWNED, &joined, 1)
 }
 
+/// The planner's own refusal, which [`explain`] puts in the terms of the source.
 fn unsupported() -> Diagnostic {
-    Diagnostic::io(
-        "SPX-W111",
-        "WebAssembly resource lowering requires the verified cleanup ABI; semaprax.wasm-owned.v1 currently admits one exact direct trivial-resource identity with its verified signature and cleanup-plan shape",
+    refused("this use of a resource".to_owned(), Span::default())
+}
+
+fn refused(what: String, span: Span) -> Diagnostic {
+    Diagnostic::io("SPX-W111", format!("a Web build cannot compile {what}")).placed(span)
+}
+
+/// Name the function that the planner refused, and the ones that it takes.
+fn explain(refusal: Diagnostic, function: &ResolvedFunction) -> Diagnostic {
+    if refusal.code != "SPX-W111" {
+        return refusal.placed(function.span);
+    }
+    refused(
+        format!(
+            "function `{}`, which takes or returns a resource",
+            function.name
+        ),
+        function.span,
+    )
+    .with_help(
+        "a Web build takes such a function when its parameters are `own` resources, `i64` and \
+         `bool`, it has no effects, and its body is one expression without `let` or a call: the \
+         resource itself, or an `i64` made with `+`; `semaprax run` executes any file whose \
+         `main` does not need the resource",
     )
 }

@@ -68,15 +68,21 @@ impl<O: COutput> CEmitter<'_, O> {
                                 self.mutable_bindings.insert(binding.id.clone());
                             }
                             let value_id = value.id.clone();
-                            // `let mine = v;` for a borrowed owner names the
-                            // owner again; it has no storage of its own.
+                            // `let mine = v;` or `let name = r.name;` for a
+                            // borrowed owner names the owner again; it has no
+                            // storage of its own.
                             let names_borrowed_owner = binding.ownership
                                 == hir::OwnershipMode::Borrow
                                 && !*mutable
-                                && matches!(&value.kind,
-                                    ResolvedExprKind::Place(place)
-                                        if place.projections.is_empty()
-                                            && self.lent_parameter(&place.root).is_none());
+                                && match &value.kind {
+                                    ResolvedExprKind::Place(place) => {
+                                        self.lent_parameter(&place.root).is_none()
+                                    }
+                                    // An `if` or a block that selects one.
+                                    ResolvedExprKind::If { .. }
+                                    | ResolvedExprKind::Block { .. } => true,
+                                    _ => false,
+                                };
                             let value = self.emit_expr(value)?;
                             // An abrupt initializer has no local carrier or
                             // continuation, including a certified Yield-only match.
@@ -367,7 +373,9 @@ impl<O: COutput> CEmitter<'_, O> {
                         self.string_drop(&name);
                     }
                 }
-                if is_direct_plan_owned(self.program, &tail.ty) {
+                if self.selects_borrowed_owner(expr) {
+                    // The tail names a borrowed owner of outside the block.
+                } else if is_direct_plan_owned(self.program, &tail.ty) {
                     let plan = self.bytes_plan.ok_or_else(|| {
                         backend_error("owned Bytes block has no canonical cleanup plan")
                     })?;

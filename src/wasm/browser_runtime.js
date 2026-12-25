@@ -359,21 +359,41 @@ function createByteDataRuntime(options = {}, formatSelected = false) {
     for (let i = 0; i < n; i++) if (a[i] !== b[i]) return a[i] < b[i] ? -1 : 1;
     return a.length < b.length ? -1 : a.length > b.length ? 1 : 0;
   };
-  // A rank selects a slot ID. All IDs, including spare ones, form a
-  // permutation of 0..length-1. 65,536 entries fit Uint16 exactly; the longer
-  // order of a larger map takes Uint32.
+  // Up to collectionChunk entries a map is one sorted chunk. A larger one keeps
+  // its entries in `chunks` of the same shape, with the rank of the first entry
+  // of each in `starts`, so a change moves the IDs of one chunk at any size.
+  const collectionChunk = 4096;
+  // In a chunk, a rank selects a slot ID. All IDs, including spare ones, form a
+  // permutation of 0..length-1.
   // Entry objects stay put while the compact ID ring moves in bulk.
   const collectionPos = (map, rank) => (map.head + rank) % map.order.length;
   const collectionSlot = (map, rank) => map.order === null ? rank : map.order[collectionPos(map, rank)];
-  const collectionAt = (map, rank) => map.entries[collectionSlot(map, rank)];
+  // The chunk that holds `rank`, or the last one for the rank at the end.
+  const collectionPart = (map, rank) => {
+    let low = 0, high = map.chunks.length;
+    while (high - low > 1) {
+      const mid = (low + high) >>> 1;
+      if (map.starts[mid] <= rank) low = mid; else high = mid;
+    }
+    return low;
+  };
+  const collectionAt = (map, rank) => {
+    if (map.chunks === null) return map.entries[collectionSlot(map, rank)];
+    const at = collectionPart(map, rank), chunk = map.chunks[at];
+    return chunk.entries[collectionSlot(chunk, rank - map.starts[at])];
+  };
+  const collectionReplace = (map, rank, entry) => {
+    const at = map.chunks === null ? -1 : collectionPart(map, rank);
+    const chunk = at < 0 ? map : map.chunks[at];
+    chunk.entries[collectionSlot(chunk, at < 0 ? rank : rank - map.starts[at])] = entry;
+  };
   const collectionGrow = map => {
     const n = map.size;
     // Append-only sequences use their rank directly. The first interior
     // edit can therefore arrive at any size, even a full map on removal.
     let length = 4;
     while (length <= n) length *= 2;
-    length = Math.min(map.capacity, length);
-    const grown = length > 65536 ? new Uint32Array(length) : new Uint16Array(length);
+    const grown = new Uint16Array(Math.min(map.capacity, length));
     if (map.order !== null) {
       grown.set(map.order.subarray(map.head));
       grown.set(map.order.subarray(0, map.head), n - map.head);
@@ -402,11 +422,10 @@ function createByteDataRuntime(options = {}, formatSelected = false) {
       }
     }
   };
-  const collectionInsert = (map, index, entry) => {
+  const collectionPut = (map, index, entry) => {
     if (map.order === null && index === map.size) {
       map.entries.push(entry);
       map.size++;
-      map.edge = 1;
       return;
     }
     if (map.order === null || map.size === map.order.length) collectionGrow(map);
@@ -422,10 +441,9 @@ function createByteDataRuntime(options = {}, formatSelected = false) {
     }
     slots[collectionPos(map, index)] = spare;
     map.entries[spare] = entry;
-    map.edge = index === map.size ? 1 : index === 0 ? -1 : 0;
     map.size++;
   };
-  const collectionRemove = (map, index) => {
+  const collectionTake = (map, index) => {
     if (map.order === null) {
       if (index === map.size - 1) {
         map.size--;
@@ -447,17 +465,103 @@ function createByteDataRuntime(options = {}, formatSelected = false) {
     map.size--;
     return removed;
   };
+  const collectionDense = entries => ({ capacity: collectionChunk, entries, order: null, head: 0, size: entries.length });
+  const collectionRows = (chunk, from, to) => {
+    const rows = [];
+    for (let rank = from; rank < to; rank++) rows.push(chunk.entries[collectionSlot(chunk, rank)]);
+    return rows;
+  };
+  const collectionDivide = map => {
+    map.chunks = [];
+    map.starts = [];
+    for (let from = 0; from < map.size; from += collectionChunk) {
+      map.chunks.push(collectionDense(collectionRows(map, from, Math.min(map.size, from + collectionChunk))));
+      map.starts.push(from);
+    }
+    map.entries = [];
+    map.order = null;
+    map.head = 0;
+  };
+  const collectionInsert = (map, index, entry) => {
+    map.edge = index === map.size ? 1 : index === 0 ? -1 : 0;
+    if (map.chunks === null && map.size < collectionChunk) return collectionPut(map, index, entry);
+    if (map.chunks === null) collectionDivide(map);
+    let at = collectionPart(map, index), place = index - map.starts[at], chunk = map.chunks[at];
+    if (chunk.size === collectionChunk) {
+      // At either end of the map the full chunk stays, so sorted input packs.
+      const half = index === map.size ? collectionChunk : index === 0 ? 0 : collectionChunk / 2;
+      if (half === 0) {
+        map.chunks.unshift(collectionDense([]));
+        map.starts.unshift(0);
+      } else {
+        map.chunks.splice(at + 1, 0, collectionDense(collectionRows(chunk, half, collectionChunk)));
+        map.starts.splice(at + 1, 0, map.starts[at] + half);
+        if (half < collectionChunk) map.chunks[at] = collectionDense(collectionRows(chunk, 0, half));
+        if (place > half || half === collectionChunk) {
+          at++;
+          place -= half;
+        }
+      }
+      chunk = map.chunks[at];
+    }
+    collectionPut(chunk, place, entry);
+    map.size++;
+    for (let next = at + 1; next < map.starts.length; next++) map.starts[next]++;
+  };
+  // Join the chunks `at` and `at + 1` where they fill half a chunk or less.
+  const collectionJoin = (map, at) => {
+    const left = map.chunks[at], right = map.chunks[at + 1];
+    if (left === undefined || right === undefined || left.size + right.size > collectionChunk / 2) return;
+    const rows = collectionRows(left, 0, left.size).concat(collectionRows(right, 0, right.size));
+    map.chunks.splice(at, 2, collectionDense(rows));
+    map.starts.splice(at + 1, 1);
+  };
+  const collectionRemove = (map, index) => {
+    if (map.chunks === null && map.size > collectionChunk) collectionDivide(map);
+    if (map.chunks === null) return collectionTake(map, index);
+    const at = collectionPart(map, index), chunk = map.chunks[at];
+    const removed = collectionTake(chunk, index - map.starts[at]);
+    map.size--;
+    for (let next = at + 1; next < map.starts.length; next++) map.starts[next]--;
+    if (chunk.size === 0 && map.chunks.length > 1) {
+      map.chunks.splice(at, 1);
+      map.starts.splice(at, 1);
+    } else if (chunk.size <= collectionChunk / 2) {
+      collectionJoin(map, at);
+      collectionJoin(map, at - 1);
+    }
+    return removed;
+  };
   const collectionFind = (map, key, updating) => {
     let low = 0, high = map.size;
     // A previous insertion predicts one comparison, never a result.
-    let edge = updating ? map.edge : 0;
-    while (low < high) {
-      const mid = edge < 0 ? low : edge > 0 ? high - 1 : low + Math.floor((high - low) / 2);
-      edge = 0;
-      const order = collectionOrder(map.keyTag, collectionAt(map, mid)[0], key);
-      if (order === 0) return { index: mid, found: true }; if (order < 0) low = mid + 1; else high = mid;
+    if (updating && map.edge !== 0 && high > 0) {
+      const end = map.edge > 0 ? high - 1 : 0;
+      const order = collectionOrder(map.keyTag, collectionAt(map, end)[0], key);
+      if (order === 0) return { index: end, found: true };
+      if (order < 0) low = end + 1; else high = end;
     }
-    return { index: low, found: false };
+    let chunk = map, base = 0;
+    if (map.chunks !== null && low < high) {
+      let first = 0, last = map.chunks.length;
+      while (last - first > 1) {
+        const mid = (first + last) >>> 1, part = map.chunks[mid];
+        const order = collectionOrder(map.keyTag, part.entries[collectionSlot(part, 0)][0], key);
+        if (order === 0) return { index: map.starts[mid], found: true };
+        if (order < 0) first = mid; else last = mid;
+      }
+      chunk = map.chunks[first];
+      base = map.starts[first];
+      low = 0;
+      high = chunk.size;
+    }
+    while (low < high) {
+      const mid = (low + high) >>> 1;
+      const order = collectionOrder(map.keyTag, chunk.entries[collectionSlot(chunk, mid)][0], key);
+      if (order === 0) return { index: base + mid, found: true };
+      if (order < 0) low = mid + 1; else high = mid;
+    }
+    return { index: base + low, found: false };
   };
   // END shared sorted collection storage
   const collectionTextSize = entry => (entry[0] instanceof Uint8Array ? entry[0].length : 0) + (entry[1] instanceof Uint8Array ? entry[1].length : 0);
@@ -482,7 +586,7 @@ function createByteDataRuntime(options = {}, formatSelected = false) {
       if (collections.size >= maxCollections || nextCollection > 0xffffffffn) throw new Error("SEMAPRAX collection arena exhausted");
       if (collectionTag === null) collectionTag = runtimeTagAllocator().take();
       const handle = 0x6000000000000000n | (BigInt(collectionTag) << 32n) | nextCollection++;
-      collections.set(handle, { keyTag, valueTag, legacy, capacity: Number(keyWord), entries: [], order: null, head: 0, size: 0, edge: 0 }); output.setBigInt64(0, handle, true); return 0;
+      collections.set(handle, { keyTag, valueTag, legacy, capacity: Number(keyWord), entries: [], order: null, head: 0, size: 0, edge: 0, chunks: null, starts: null }); output.setBigInt64(0, handle, true); return 0;
     }
     const map = collections.get(token);
     if (!map || map.keyTag !== keyTag || map.valueTag !== valueTag || map.legacy !== legacy) throw new Error("SEMAPRAX collection token/type invariant");
@@ -506,7 +610,7 @@ function createByteDataRuntime(options = {}, formatSelected = false) {
     const entry = [storedKey, valueTag === 1 ? fresh(() => new Uint8Array(value)) : value];
     const delta = collectionTextSize(entry) - (old === null ? 0 : collectionTextSize(old));
     if (collectionBytes + delta > maxCollectionBytes) throw new Error("SEMAPRAX collection byte arena exhausted");
-    if (position.found) map.entries[collectionSlot(map, position.index)] = entry;
+    if (position.found) collectionReplace(map, position.index, entry);
     else collectionInsert(map, position.index, entry);
     collectionBytes += delta; output.setBigInt64(0, token, true); return 0;
   };

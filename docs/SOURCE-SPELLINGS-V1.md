@@ -36,11 +36,12 @@ provided function `f64_fixed_text` that prints an `f64`.
 `fmt` of a single file also keeps the small forms: `x += 1`, `a + b` for
 `string_concat`, `Some(x)`, `None`, `Ok(x)` and `Err(e)`, `v.len()`,
 `m.len()`, `m.get_or(k, 0)`, `m.insert(k, x)`, `[1, 2]`, `v[i]`,
-`if let P = x { … }`, `string_to_upper(s)` and `string_to_lower(s)`, and a
+`if let P = x { … }`, `let (a, b) = f(x)`, `m[k] = m[k] - 3`,
+`env_get_or("NAME", d)`, `string_to_upper(s)` and `string_to_lower(s)`, and a
 name or a literal where the text of the program has `string_as_str(name)` or
-`str"…"`. It gives a block that holds a statement its own lines, and breaks a
-line of more than 100 characters at its blocks; an `if` or a `match` of plain
-values stays on one line. Each form is kept only where a parse of the result
+`str"…"`. It breaks a line of more than 100 characters at its outermost
+blocks, one line for each statement and each arm, and again inside where a
+line is still too long; what fits stays on one line. Each form is kept only where a parse of the result
 prints the text of the program byte for byte, so a `+` of numbers stays. What
 `fmt` prints depends on the program alone: two files of one program, and the
 text with everything, are printed alike. It still writes `permit`, `uses` and

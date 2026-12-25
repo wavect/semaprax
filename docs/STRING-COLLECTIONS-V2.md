@@ -105,27 +105,26 @@ native C11 and the web.
 A larger capacity is code 3. `map_new` names the capacity and nothing raises it
 later, so a program that cannot know the number of keys asks for the limit;
 storage grows with the entries. The prelude contract v13 is pinned by digest
-and names 65536 for the typed operations, so a larger limit for them needs a
-new contract version.
+and names 65536 for the typed operations. A larger limit for them needs a new
+contract version, which is the owner's decision, so it stays.
 
 A web module numbers entries with 16 bits. The host takes a map over with its
 65,537th entry. All texts in maps and sets of one run share 64 MiB there.
 
 The storage is a sorted sequence, not a hash table: there is no load factor and
-no probing. A lookup compares about 20 keys in a full map. An insertion in key
-order costs the same at every size; one at a random place also moves up to half
-of the order, so building a map from keys in random order is quadratic.
-The storage routines alone, with eight-byte text keys on one Apple laptop:
+no probing. A lookup compares about 20 keys in a full map. An insertion or a
+removal also moves entries of one [chunk](#ordered-construction), so its cost
+hardly depends on the size of the map or on the order of the keys.
+The storage routines alone, with eight-byte text keys on one busy Apple laptop:
 
 | Entries | Native, random order | Node host, random order | Node host, key order |
 | ---: | ---: | ---: | ---: |
-| 65536 | 0.2 s | 0.2 s | 0.05 s |
-| 262144 | 6 s | 2.5 s | 0.2 s |
-| 1048576 | 95 s | 22 s | 0.6 s |
+| 65536 | 0.02 s | 0.2 s | 0.03 s |
+| 262144 | 0.2 s | 0.9 s | 0.2 s |
+| 1048576 | 1 to 2 s | 7 to 9 s | 1 s |
 
-A million lookups in the full map take 1.5 s natively and 5 to 7 s on Node.
-Native code is slower at insertion because it moves entries of 16 bytes where
-the host moves numbers of 4. Sort the keys first where the order is free.
+A million lookups in the full map take 1 to 2 s natively. Sort the keys first
+where the order is free and the program runs on Node.
 
 ## Ordered construction
 
@@ -138,19 +137,29 @@ Replacement and removal may leave the hint unchanged. It carries no key,
 owner or index. Lookup and removal always begin with normal binary search.
 
 This applies to both map profiles and typed sets. Sorted builds require
-one key comparison per insertion after the first. The sorted
-sequence uses a double-ended queue in the interpreter and growing ring
-storage in native code and both JavaScript hosts. Inserting or removing at
-either end moves no surviving entries except during geometric growth.
-A middle edit moves the shorter side. JavaScript uses dense appends until
-the first edit that needs separate rank storage. That transition initializes
-the rank array once in linear time. Inserting at rank `r` into `n` entries
-shifts `min(r, n - r)` ranks in addition to any growth. JavaScript
-keeps entries in stable slots and shifts only slot IDs, of 16 bits up to
-65,536 entries and 32 bits above. Ranks always refer
-to logical order, including when storage wraps across slot zero. Reads by
-rank still locate the slot in constant time. String copying and comparison
-also depend on byte length. [Measurements](../benchmarks/cross-language-v1/ailangcore/SCALE.md)
+one key comparison per insertion after the first.
+
+The sorted sequence is divided into chunks: at most 512 entries in the
+interpreter and in native code, 4,096 in the JavaScript hosts. A smaller map is
+one chunk. A full chunk splits in half, except at either end of the map, where
+a new chunk begins, so sorted input fills its chunks. After a removal two
+neighbours that fill half a chunk or less together become one. How the entries
+are divided is not observable. Without memory for a chunk nothing changes.
+
+A chunk is a double-ended queue in the interpreter and a growing ring in native
+code and both JavaScript hosts. Inserting or removing at either end moves no
+surviving entries except during geometric growth. A middle edit moves the
+shorter side: at rank `r` of a chunk of `n` entries `min(r, n - r)` of them.
+JavaScript uses dense appends until the first edit that needs separate rank
+storage. That transition initializes the rank array once in linear time. It
+keeps entries in stable slots and shifts only slot IDs of 16 bits. Ranks always
+refer to logical order, including when storage wraps across slot zero.
+Module memory of a web program keeps its single ring of 16-bit numbers: it holds
+at most 65,536 entries, so one change moves at most 64 KiB of numbers, and
+65,536 entries in random order take 0.03 to 0.05 s there.
+
+Reads by rank find the chunk by binary search and the slot in constant time.
+String copying and comparison also depend on byte length. [Measurements](../benchmarks/cross-language-v1/ailangcore/SCALE.md)
 separate comparisons, relocations and elapsed time.
 
 ## Failures and settlement

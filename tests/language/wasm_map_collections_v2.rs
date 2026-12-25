@@ -193,7 +193,7 @@ if (i === 0) {
   if (js.split(marker).length !== 2 || js.split(grow).length !== 2) throw Error('missing move counter site');
   // The unmodified module above owns its maps. Leave the arena unopened
   // on this second instance to measure the host fallback's actual moves.
-  const open = '      texts.open(wasmInstance, maxLiveEntries, maxLiveBytes);';
+  const open = /\n *texts\.open\(wasmInstance, [^\n]*/;
   if (js.split(open).length !== 2) throw Error('missing module arena initialization');
   const measured = 'export let growth=0, shifts=0;\n' +
     js.replace(open, '').replace(marker, marker+' shifts += count;').replace(grow, grow+' if (map.order !== null) growth += map.size;');
@@ -271,8 +271,29 @@ fn wasm_rank_ring_uses_every_u16_slot_without_aliasing() {
     );
 }
 
+/// The second instance leaves the module arena unopened, so the host holds the
+/// map, in chunks of 16 entries instead of 4,096.
+#[test]
+fn wasm_map_chunks_split_and_join_in_module_memory_and_on_the_host() {
+    run(
+        super::map_collections_v2::CHUNKS,
+        &r#"if (instance.exports.semaprax_main() !== ANSWERn) throw Error('map in module memory');
+if (i === 0) {
+  const js = await readFile('./semaprax.js','utf8');
+  const open = /\n *texts\.open\(wasmInstance, [^\n]*/;
+  const size = 'const collectionChunk = 4096;';
+  if (js.split(open).length !== 2 || js.split(size).length !== 2) throw Error('missing storage site');
+  const host = js.replace(open, '').replace(size, 'const collectionChunk = 16;');
+  const probe = await import('data:text/javascript;base64,'+Buffer.from(host).toString('base64'));
+  const check = await probe.instantiateBytes(bytes);
+  if (check.instance.exports.semaprax_main() !== ANSWERn) throw Error('map chunks on the host');
+}"#
+        .replace("ANSWER", &super::map_collections_v2::CHUNKS_ANSWER.to_string()),
+    );
+}
+
 /// Module memory numbers 65,536 entries; the host takes the map with the next
-/// one and orders it with wider numbers.
+/// one and divides it into chunks.
 #[test]
 fn wasm_string_counts_grow_past_the_entries_of_module_memory() {
     run(

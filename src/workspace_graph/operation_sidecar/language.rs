@@ -69,6 +69,49 @@ pub(super) fn collect(
     declarations: &mut [WorkspaceOperationDeclaration],
     imports: &mut [WorkspaceOperationImport],
 ) -> Result<(), Vec<Diagnostic>> {
+    if let Some(result) = classes::collect(
+        program,
+        source,
+        resolved,
+        tokens,
+        owner,
+        declaration_index,
+        import_index,
+        declarations,
+        imports,
+    ) {
+        return result;
+    }
+    if let Some(value) = invariants::authored_value(source, resolved) {
+        return collect_operation_expr_occurrences(
+            program,
+            source,
+            value,
+            tokens,
+            owner,
+            declaration_index,
+            import_index,
+            declarations,
+            imports,
+        );
+    }
+    if matches!(resolved.kind, hir::ResolvedExprKind::VecFieldRead { .. }) {
+        return rows::field_read(
+            program,
+            source,
+            resolved,
+            tokens,
+            owner,
+            declaration_index,
+            import_index,
+            declarations,
+            imports,
+        );
+    }
+    // No name of a declaration is in the name of a row.
+    if rows::is_row_name(source, resolved) {
+        return Ok(());
+    }
     let ExprKind::Call {
         name,
         type_arguments,

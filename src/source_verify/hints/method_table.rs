@@ -172,12 +172,9 @@ pub(super) enum Receiver {
 /// the other spellings.
 const SPLIT: &str = "write `string_split(text, sep)`, a `Vec<string>` of every field with the \
                      empty ones; `text.split(sep)` is the same call on a named text";
-/// Not `string_split(text, " ")` alone: two neighbouring spaces hold an empty
-/// field, and a tab or a line end is no separator.
-const WORDS: &str = "there is no split at runs of whitespace: write `let fields = \
-                     string_split(text, \" \");` and skip the empty fields that two \
-                     neighbouring spaces leave, as in `for field in fields { if \
-                     string_len(field) > 0 { … } }`; a tab or a line end does not separate";
+const WORDS: &str = "write `string_words(text)`, a `Vec<string>` of the parts between runs of \
+                     whitespace, none of them empty; `text.words()` and \
+                     `text.split_whitespace()` are the same call on a named text";
 const LINES: &str = "write `string_lines(text)`, a `Vec<string>` of every line without its \
                      `\\n` or `\\r\\n`; `text.lines()` is the same call on a named text";
 const PARSE: &str = "write `string_to_i64(text)`, an `Option<i64>` that is `None` unless the \
@@ -231,7 +228,18 @@ const TABLE: &[(Receiver, &[&str], &str)] = &[
         &["is_lower", "is_lowercase", "is_ascii_lowercase", "islower", "isLowerCase"],
         "write `char_is_lower(c)`, true for `'a'` to `'z'`; `c.is_lower()` is the same call on a name declared `char`",
     ),
-    (Receiver::Text, &["split_whitespace", "words"], WORDS),
+    (
+        Receiver::Text,
+        &["split_whitespace", "splitWhitespace", "words"],
+        WORDS,
+    ),
+    (
+        Receiver::Text,
+        &["count", "count_of", "occurrences"],
+        "write `string_count(text, part)`, how often `part` stands in `text` without overlap; \
+         `text.count(part)` is the same call on a named text. The number of characters is \
+         `string_len_chars(text)`",
+    ),
     (
         Receiver::Text,
         &["repeat", "repeated", "times"],
@@ -430,6 +438,10 @@ pub(super) fn function(name: &str) -> Option<&'static str> {
         .iter()
         .find_map(|prefix| name.strip_prefix(prefix))
         .unwrap_or(name);
+    // `count(x)` alone is more likely a function that the file lacks.
+    if name == "count" {
+        return None;
+    }
     TABLE
         .iter()
         .find(|(family, names, _)| {

@@ -51,6 +51,24 @@ impl<'a, O: COutput> CEmitter<'a, O> {
         }
     }
 
+    /// The place for the result of a text operation: its slot in the cleanup plan
+    /// if it owns storage.
+    pub(super) fn string_result(
+        &mut self,
+        ty: &ResolvedType,
+        expression: &ExpressionId,
+    ) -> Result<String, Diagnostic> {
+        if !is_direct_plan_owned(self.program, ty) {
+            return self.temporary(ty);
+        }
+        let storage = crate::cleanup_plan::StorageId::Temporary(expression.clone());
+        Ok(self
+            .bytes_plan
+            .ok_or_else(|| backend_error("owned String operation has no cleanup plan"))?
+            .value(&storage)?
+            .to_owned())
+    }
+
     pub(super) fn emit_string_op(
         &mut self,
         op: crate::string_ops::StringOp,
@@ -58,6 +76,12 @@ impl<'a, O: COutput> CEmitter<'a, O> {
         result_type: &ResolvedType,
         expression: &ExpressionId,
     ) -> Result<CValue, Diagnostic> {
+        if op == crate::string_ops::StringOp::Concat {
+            if let Some(value) = self.emit_character_append(args, expression)? {
+                self.require_type(result_type, &value.ty, "string operation result")?;
+                return Ok(value);
+            }
+        }
         // Arguments evaluate left-to-right. Only concat reaches a consuming
         // CallArgument epoch; borrowed temporaries remain plan-live until the
         // canonical region finalizer selects their cleanup.
@@ -86,16 +110,7 @@ impl<'a, O: COutput> CEmitter<'a, O> {
             });
         }
         self.require_type(result_type, &op.return_type(), "string operation result")?;
-        let temporary = if is_direct_plan_owned(self.program, &op.return_type()) {
-            self.bytes_plan
-                .ok_or_else(|| backend_error("owned String operation has no cleanup plan"))?
-                .value(&crate::cleanup_plan::StorageId::Temporary(
-                    expression.clone(),
-                ))?
-                .to_owned()
-        } else {
-            self.temporary(&op.return_type())?
-        };
+        let temporary = self.string_result(&op.return_type(), expression)?;
         if !self.emit_checked_string_operation(op, &arguments, &temporary, expression)?
             && !self.emit_view_read(op, &arguments, &temporary)?
         {

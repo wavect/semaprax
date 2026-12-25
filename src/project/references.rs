@@ -12,6 +12,7 @@ use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
+mod members;
 mod nominal;
 
 pub const MAX_BYTES: usize = 1 << 20;
@@ -131,11 +132,28 @@ impl ProjectRevision {
     }
 }
 
+struct Inventory<'a> {
+    sites: Vec<Site<'a>>,
+    /// The Project also has methods, invariants or law sources of its own.
+    members: bool,
+}
+
 /// The function sites of the Project. A dependency is read only: its functions
 /// have their declaration sites, and no source of it is searched for calls.
-fn inventory(revision: &ProjectRevision) -> Option<Vec<Site<'_>>> {
+fn inventory(revision: &ProjectRevision) -> Option<Inventory<'_>> {
     let modules = revision.semantic.image_modules();
-    if modules.len() != revision.sources().len() {
+    // A law source has no module: its laws are no declarations of a program.
+    let is_law = |schema: &str| schema == members::LAW_SCHEMA;
+    let retained = modules
+        .iter()
+        .filter(|module| !is_law(module.source_graph_schema()))
+        .count();
+    let authored = revision
+        .sources()
+        .iter()
+        .filter(|source| !is_law(source.source_graph_schema()))
+        .count();
+    if retained != authored {
         return None;
     }
     let own = |path: &str| revision.manifest().sources().iter().any(|p| p == path);
@@ -155,9 +173,38 @@ fn inventory(revision: &ProjectRevision) -> Option<Vec<Site<'_>>> {
         }
     }
 
+    let records = modules
+        .iter()
+        .flat_map(|module| module.types().iter())
+        .map(|declaration| declaration.id.as_str())
+        .collect::<BTreeSet<_>>();
+    // The check that the compiler puts around a record with invariants.
+    let is_check = |id: &str| {
+        !owners.contains_key(id)
+            && id
+                .strip_suffix("#check")
+                .is_some_and(|record| records.contains(record))
+    };
+
+    let mut has_members = false;
     let mut sites = Vec::new();
     let mut seen = BTreeSet::new();
     for source in revision.sources() {
+        if is_law(source.source_graph_schema()) {
+            has_members = true;
+            let laws = crate::native_law_source::parse(source.source(), source.path()).ok()?;
+            let tokens = crate::lexer::lex(source.source(), source.path()).ok()?;
+            for (subject, law, span) in members::law_subjects(&laws, &tokens)? {
+                if !owners.contains_key(subject) || sites.len() >= MAX_SITES {
+                    return None;
+                }
+                sites.push(Site {
+                    used: Some((law.to_owned(), false)),
+                    ..Site::new(source, subject, "law_subject", span)
+                });
+            }
+            continue;
+        }
         let module = modules
             .iter()
             .find(|module| module.path() == source.path())?;
@@ -170,14 +217,17 @@ fn inventory(revision: &ProjectRevision) -> Option<Vec<Site<'_>>> {
         let (program, tokens) =
             crate::parse_with_tokens(source.source(), Path::new(source.path())).ok()?;
         let own_source = own(source.path());
+        let declared = || program.functions.iter().chain(members::methods(&program));
         if program.module != module.module()
             || own_source
-                && (program.functions.len()
+                && declared().count()
                     != module.functions().len() + module.function_templates().len()
-                    || program.types.iter().any(|ty| !ty.invariants().is_empty()))
         {
             return None;
         }
+        has_members |= own_source
+            && (members::methods(&program).next().is_some()
+                || program.types.iter().any(|ty| !ty.invariants().is_empty()));
         let mut push = |target: &str,
                         kind: &'static str,
                         span: Span,
@@ -192,7 +242,7 @@ fn inventory(revision: &ProjectRevision) -> Option<Vec<Site<'_>>> {
             });
             Some(())
         };
-        for f in &program.functions {
+        for f in declared() {
             let id = f.stable_id.as_str();
             // The build drops the unused functions of a dependency.
             if !own_source && !owners.contains_key(id) {
@@ -274,6 +324,22 @@ fn inventory(revision: &ProjectRevision) -> Option<Vec<Site<'_>>> {
             push(id, "import_id", id_token.span, None)?;
             push(id, "alias", alias.span, None)?;
         }
+        let mut names = aliases
+            .iter()
+            .map(|(id, alias)| (*alias, *id))
+            .collect::<BTreeMap<_, _>>();
+        let functions = program.functions.iter();
+        names.extend(functions.map(|f| (f.name.as_str(), f.stable_id.as_str())));
+        for record in &program.types {
+            for (id, kind, span) in members::invariant_uses(record, &names, &tokens)? {
+                let caller = record.stable_id.as_str();
+                push(id, kind, span, Some((caller, "requires")))?;
+            }
+        }
+        let methods = members::methods(&program)
+            .map(|method| method.stable_id.as_str())
+            .collect::<BTreeSet<_>>();
+        let method_calls = members::method_calls(&program);
         for f in callables(module) {
             let roots = std::iter::once((f.body, "body"))
                 .chain(f.requires.iter().map(|e| (e, "requires")))
@@ -284,7 +350,8 @@ fn inventory(revision: &ProjectRevision) -> Option<Vec<Site<'_>>> {
                     match &expr.kind {
                         ResolvedExprKind::Call { callee, .. }
                             if !owners.contains_key(callee.as_str())
-                                && is_language_operation(callee.as_str()) => {}
+                                && is_language_operation(callee.as_str())
+                                || is_check(callee.as_str()) => {}
                         ResolvedExprKind::Call { callee, .. }
                         | ResolvedExprKind::FunctionReference { target: callee } => {
                             let kind = match &expr.kind {
@@ -292,14 +359,19 @@ fn inventory(revision: &ProjectRevision) -> Option<Vec<Site<'_>>> {
                                 _ => "value",
                             };
                             let &(path, _, name) = owners.get(callee.as_str())?;
-                            let spelling = if path == source.path() {
+                            // A method has its own name in every source.
+                            let method =
+                                method_calls.get(&(expr.span.start, expr.span.end)).copied();
+                            let spelling = if method.is_some() || path == source.path() {
                                 name
                             } else {
                                 *aliases.get(callee.as_str())?
                             };
-                            let at = tokens
-                                .binary_search_by_key(&expr.span.start, |t| t.span.start)
-                                .ok()?;
+                            if method.is_none() && methods.contains(callee.as_str()) {
+                                return None;
+                            }
+                            let start = method.unwrap_or(expr.span).start;
+                            let at = tokens.binary_search_by_key(&start, |t| t.span.start).ok()?;
                             let token = &tokens[at];
                             if !ident(token, spelling) || token.span.end > expr.span.end {
                                 return None;
@@ -324,7 +396,10 @@ fn inventory(revision: &ProjectRevision) -> Option<Vec<Site<'_>>> {
     {
         return None;
     }
-    Some(sites)
+    Some(Inventory {
+        sites,
+        members: has_members,
+    })
 }
 
 /// Direct-function editor projection in lexical Project source path order.
@@ -421,7 +496,12 @@ pub fn editor_index_with_contracts(
         remaining = remaining.checked_sub(r#","contracts":[]"#.len())?;
     }
     let own = spans.keys().copied().collect::<BTreeSet<&str>>();
-    for site in inventory(revision)? {
+    // The rows of an editor are direct calls between free functions.
+    let inventory = inventory(revision)?;
+    if inventory.members {
+        return None;
+    }
+    for site in inventory.sites {
         if !own.contains(site.target.as_str()) {
             continue;
         }
@@ -592,7 +672,7 @@ fn select<'a>(
     };
     let functions = inventory(revision);
     let complete = functions.is_some();
-    if let Some(sites) = functions {
+    if let Some(Inventory { sites, .. }) = functions {
         if let Some(id) = target(&sites) {
             return Ok((id, sites));
         }
@@ -602,7 +682,7 @@ fn select<'a>(
         return Ok((id, sites));
     }
     Err(invalid(match selector {
-        _ if !complete => "project references require an exact declared-source inventory of functions with explicit identities and direct calls",
+        _ if !complete => "project references require an exact declared-source inventory of functions with explicit identities whose calls all have a position",
         Selector::Id(_) => "project reference identity was not found",
         Selector::At { .. } => "position is outside a checked project reference",
     }))

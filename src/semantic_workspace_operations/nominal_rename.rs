@@ -118,8 +118,7 @@ fn plan(
         .iter()
         .find(|file| file.path() == selected.path)
         .ok_or_else(|| binding(false))?;
-    // The historical sidecar groups classes with records. Authenticate the
-    // actual source declaration kind rather than widening this private route.
+    // The kind of the sidecar must be the kind of the declaration in the source.
     reserve_operations(
         file.source()
             .len()
@@ -333,6 +332,9 @@ fn source_subject<'a>(
                         return Some((DeclarationSubject::VariantField, &field.name));
                     }
                 }
+            }
+            TypeDeclarationKind::Class { .. } if declaration.stable_id == target => {
+                return Some((DeclarationSubject::Class, &declaration.name));
             }
             _ => {}
         }

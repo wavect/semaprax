@@ -106,7 +106,8 @@ impl Strings {
                         }
                     })
                     .or_insert(result);
-            } else if matches!(before, Some("let" | "mut" | "as"))
+            } else if matches!(before, Some("let" | "mut"))
+                || before == Some("as") && !is_cast(tokens, index)
                 || tokens
                     .get(index + 1)
                     .is_some_and(|token| token.kind == TokenKind::Colon)
@@ -545,6 +546,27 @@ impl Parser {
                 .then_some(Text::Owned),
         }
     }
+}
+
+/// Whether the type word at `index`, after an `as`, is the target of a cast and
+/// not the local name of `use function … from module as name;`.
+fn is_cast(tokens: &[Token], index: usize) -> bool {
+    let word = |at: usize| match &tokens.get(at)?.kind {
+        TokenKind::Ident(word) => Some(word.as_str()),
+        _ => None,
+    };
+    let scalar = word(index).is_some_and(|name| {
+        matches!(name, "int" | "float") || super::casts::scalar_word(name).is_some()
+    });
+    if !scalar {
+        return false;
+    }
+    // `from a.b as name`: back over the module to its first name.
+    let mut first = index.saturating_sub(2);
+    while first >= 2 && tokens[first - 1].kind == TokenKind::Dot {
+        first -= 2;
+    }
+    first == 0 || word(first - 1) != Some("from")
 }
 
 /// The type one word spells.

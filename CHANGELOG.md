@@ -1,5 +1,7 @@
 ## Popped values and numbers from texts (#3036, 2026-12-25)
 
+- `f64(text)` and `i64(text)` also work in a file with a cast such as `count as f64`.
+  The type after `as` was taken for a name of the file, and the call was `SPX-T203`.
 - `v.pop()` stands where any value does: `v.pop() + v.pop()`, `f(v.pop())`,
   `match v.pop() { Some(x) => …, None => … }`, `if let`, `while let Some(x) = v.pop()`
   and `v.pop().unwrap_or(0)`. It was `SPX-T203`. See [Vec Pop](docs/VEC-POP-V1.md).

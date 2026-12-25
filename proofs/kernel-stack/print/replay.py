@@ -44,7 +44,7 @@ COMMON = "PrintCommon"
 SCRIPT = HERE / "run.mjs"
 CASES = "pieces streams nested fault broken twice loops exits returns tail".split()
 # `semaprax.js` of a package with these two imports, with `@` for the module digest.
-RUNTIME_SHA256 = "253392b942ba8f9e37353d91e36d265ca05f5d74c5caa6ad30244d6c041ddcf2"
+RUNTIME_SHA256 = "e26507a358625cd5a5690670546701b7865561ac62fd451a9f7c81c956078958"
 # Each turn of a loop takes one, and so does each nested construct.
 FUEL = 4096
 THEOREMS = [

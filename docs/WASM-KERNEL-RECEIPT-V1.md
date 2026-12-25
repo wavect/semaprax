@@ -156,6 +156,14 @@ If a certified function prints, the module has two more imports, and this is ass
 - the generated JavaScript publishes these bytes after a return, and none after a
   failure.
 
+The replay checks the JavaScript runtime bytes independently. For a print
+module it replaces the single embedded module digest with `@` before hashing.
+For a silent scalar module it checks the runtime template digest and compares
+the emitted file byte for byte with that template after substitutions. The
+loader can report allocation failure when the host runs out of memory while
+staging or publishing output. As with engine stack exhaustion, the theorem
+assumes sufficient host resources.
+
 ## Trusted base
 
 - The Lean 4.34.0 kernel, with at most the axioms `propext`, `Classical.choice` and

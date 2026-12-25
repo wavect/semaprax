@@ -1425,7 +1425,8 @@ impl Parser {
         } else {
             self.expect(&TokenKind::Eq, "`=` in assignment")?;
         }
-        let mut value = self.expression(0)?;
+        let list = field.is_none() && compound.is_none();
+        let mut value = self.assigned_value(list.then_some(name.as_str()))?;
         if let Some(op) = compound {
             let target = Expr {
                 kind: ExprKind::Var(name.clone()),

@@ -195,10 +195,10 @@ fn neighbouring_vector_loop_calls_stay_refused() {
             "let made=make(1); let mut i=0; while i<2 {i=i+helper(made); 0} 42",
             "SPX-T252",
         ),
-        // Replacing an outer vector is not admitted.
+        // An update of another vector does not replace this one.
         (
             "fn helper()->i64 {1}",
-            "let mut made=make(1); let mut i=0; while i<2 {made=make(2); i=i+1; 0} 42",
+            "let mut made=make(1); let mut i=0; while i<2 {let next=make(2); made=vec_clear<string>(next); i=i+1; 0} 42",
             "SPX-U105",
         ),
     ] {

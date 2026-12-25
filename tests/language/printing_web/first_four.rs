@@ -58,3 +58,27 @@ fn methods_read_a_list_that_has_no_name() {
         "true\n15\n9\n2\n2\n-1\ntrue\ntrue\n2\n9\n2.5\na\n",
     );
 }
+
+/// `v.iter().sum() as f64`: a conversion after a method whose result the
+/// source shows. The program also prints a list that is a field and one
+/// taken out of a field.
+#[test]
+fn a_conversion_follows_a_method_of_a_list() {
+    runs(
+        "record Student { name: string, scores: Vec<i64> }\n\
+         fn average(v: Vec<i64>) -> f64 { if v.is_empty() { return 0.0; } v.iter().sum() as f64 / v.len() as f64 }\n\
+         fn main() {\n    let mut class: Vec<Student> = [];\n    \
+         class.push(Student { name: \"ann\", scores: [90, 80] }); class.push(Student { name: \"bob\", scores: [] });\n    \
+         class[1].scores.push(70); class[0].scores[1] = 85; class[1].scores.sort();\n    \
+         for s in class { println(\"{s.name}: {average(s.scores):.1}\"); }\n    \
+         let mut one = Student { name: \"z\", scores: [3, 1, 2] }; one.scores.sort(); println(one.scores); one.scores = [7]; println(one.scores.len()); let two = Student { name: one.name, scores: [1, 2] }; println(two.scores);\n    \
+         let taken = two.scores; println(taken.len());\n}\n",
+        "ann: 87.5\nbob: 70.0\n[1, 2, 3]\n1\n[1, 2]\n2\n",
+    );
+    runs(
+        "fn main() {\n    let v = [4, 2];\n    let f = [1.5, 2.5];\n    \
+         println(v.iter().count() as f64);\n    println(v.iter().max().unwrap_or(0) as f64);\n    println([1, 2].sum() as f64);\n    \
+         println(v.index_of(2) as f64);\n    println(f.iter().sum() as i64);\n    println(v.max() as f64 / v.len() as f64);\n}\n",
+        "2.0\n4.0\n3.0\n1.0\n4\n2.0\n",
+    );
+}

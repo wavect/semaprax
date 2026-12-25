@@ -9,6 +9,11 @@
   `.min()` are an `Option`, `None` for an empty list, so
   `[3, 1].iter().max().unwrap_or(0)` reads it; `v.max()` still requires an
   element. Before: `SPX-T203`. Not built and not tested.
+- `v.iter().sum() as f64` converts: the result of a method of a list is known
+  to `as` behind `iter()` and for a list in place too. Before: `SPX-P106`.
+  `println(row.scores)` prints a list that is a field (before: `SPX-T205`),
+  and `let w = row.scores;` gives `w` the type of the field. Not built and not
+  tested.
 
 ## Lists of cases at their ends, in tuples and in arms (#3055, 2026-12-25)
 

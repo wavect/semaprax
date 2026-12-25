@@ -21,8 +21,9 @@ one immutable move binding. Normal source/HIR ownership verification and
 canonical cleanup replay govern it. Rust remains formatter authority: only a
 fully settled Rust-equal candidate may enter the caller's 20-byte token.
 
-At source `27d8d8c`, this ordinary checked owned boundary is already
-implemented in the production candidate route. Admission authenticates the
+At source `27d8d8c`, this ordinary checked owned boundary was already
+implemented in the candidate route, which now runs in test builds only
+([Formatter Authority v1](KERNEL-ZERO-RUNG-TWO-AUTHORITY-V1.md)). Admission authenticates the
 source/core-term/target binding before staging a byte owner; publication
 requires observed last-owner release and the existing
 `CopyOutAndSettleBytes` event. The wrapper transfers Rust-assembled scalar
@@ -77,7 +78,7 @@ this is not recovery from allocator abort, stack overflow, or fail-stop.
 Initialization derives and authenticates the embedded wrapper, entry, five
 unchanged scalar sources, each exact entry and canonical core term, 20-byte
 maximum, descriptor, native C provider bytes, Core-Wasm bytes, and Cargo.lock.
-The production route publishes that immutable checked boundary once through a
+The candidate route publishes that immutable checked boundary once through a
 `OnceLock`; it does not reserialize and reauthenticate the fixed binding for
 each formatter handoff. Every handoff still executes the prepared wrapper and
 requires exact settled-output equality before publication. The test-only
@@ -108,7 +109,7 @@ One panic-safe thread-local scope covers scalar execution and handoff. Nested
 formatting and active bounded-output scopes bypass both. Refusal, binding drift,
 exhaustion, missing settlement, mismatch or unwind panic selects the original
 Rust fallback; a later ordinary invocation may re-enter. Production formatting
-runs no target executable and gains no filesystem, network, process,
+evaluates no candidate, runs no target executable and gains no filesystem, network, process,
 persistence, or worker-thread authority.
 
 The `owned_handoff` library selector covers real owner lifetime, async/synchronous

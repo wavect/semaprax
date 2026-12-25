@@ -68,6 +68,7 @@
 //!    alone.
 
 pub mod certificate;
+pub mod contract;
 pub mod installed;
 pub mod installed_project;
 pub mod kernel_report;

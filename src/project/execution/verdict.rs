@@ -595,6 +595,8 @@ fn render(
         "schema": PROJECT_CONTRACT_VERDICT_SCHEMA,
         (subject.0): subject.1,
         "verdict": verdict,
+        "scope": VERDICT_SCOPE,
+        "premises": VERDICT_PREMISES,
         "statically_checked": ["types", "effects", "ownership"],
         "lock": match lock {
             Some(ProjectLockStatus::Verified) => "verified",

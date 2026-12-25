@@ -4,9 +4,9 @@
 //! rewritten in the token stream before parsing.
 //!
 //! ```text
-//! let mut shop = made();       let shop = made();
-//! shop.items.push(x);          let shop_name: string = shop.name;
-//!                              let mut shop_items: Vec<Item> = shop.items;
+//! let mut shop = made();       let shop_1 = made();
+//! shop.items.push(x);          let shop_name: string = shop_1.name;
+//!                              let mut shop_items: Vec<Item> = shop_1.items;
 //!                              shop_items.push(x);
 //! print(shop);                 let shop_2 = Shop { name: shop_name, items: shop_items };
 //!                              print(shop_2);
@@ -17,6 +17,9 @@
 //! own before the first change, and the record is built from them again before
 //! the next use of it as a whole. Each of these is a move: no list is copied. A
 //! field that is read meanwhile is read under its name.
+//!
+//! Nothing keeps the name `shop`: a use that this does not see is one of an
+//! unknown name, or of a parameter that was moved, and never the old value.
 //!
 //! A loop, or a branch that goes on, leaves the record in the form it had
 //! before, so it cannot both change a field and use the record whole. That is
@@ -31,6 +34,7 @@ use super::let_exit::{before, Layout};
 use crate::diagnostic::Diagnostic;
 use crate::lexer::{Token, TokenKind};
 
+pub(super) mod methods;
 mod uses;
 mod walk;
 
@@ -54,12 +58,16 @@ struct File<'a> {
     records: BTreeMap<&'a str, Vec<Field<'a>>>,
     /// The result type of each function that the file declares once.
     results: BTreeMap<&'a str, Option<&'a [Token]>>,
+    /// The result type of each method, by its class; only for `methods`.
+    methods: BTreeMap<(&'a str, &'a str), Option<&'a [Token]>>,
 }
 
 /// A name that owns a record whose fields may move.
 struct Binding<'a> {
     name: &'a str,
     record: &'a str,
+    /// The name in its `let`; `None` for a parameter.
+    at: Option<usize>,
     /// The `mut` of its `let`.
     mutable: Option<usize>,
     /// Whether the name may change: `let mut`, or an `own` parameter.
@@ -100,7 +108,7 @@ fn round(tokens: &[Token], path: &str) -> Result<Option<Vec<Token>>, Diagnostic>
     let mut output = Vec::new();
     let mut copied = 0usize;
     for binding in bindings {
-        let start = binding.mutable.unwrap_or(binding.from);
+        let start = binding.mutable.or(binding.at).unwrap_or(binding.from);
         if start < copied {
             continue;
         }
@@ -116,14 +124,18 @@ fn round(tokens: &[Token], path: &str) -> Result<Option<Vec<Token>>, Diagnostic>
         let changes = found
             .values()
             .any(|found| matches!(found, uses::Use::Change(..)));
-        let body = match walk::rewrite(&file, &binding, found, taken, path) {
-            Ok(body) => body,
+        let (owner, body) = match walk::rewrite(&file, &binding, found, taken, path) {
+            Ok(rewritten) => rewritten,
             Err(error) if changes => return Err(error),
             Err(_) => continue,
         };
         output.extend_from_slice(&tokens[copied..start]);
-        if binding.mutable.is_some() {
-            output.extend_from_slice(&tokens[start + 1..binding.from]);
+        if let Some(at) = binding.at {
+            output.push(Token {
+                kind: TokenKind::Ident(owner),
+                span: tokens[at].span,
+            });
+            output.extend_from_slice(&tokens[at + 1..binding.from]);
         }
         output.extend(body);
         copied = binding.until;
@@ -161,12 +173,18 @@ fn argument<'a>(ty: &'a [Token], names: &[&str]) -> Option<&'a [Token]> {
 }
 
 impl<'a> File<'a> {
+    /// `None` where no record owns data.
     fn new(tokens: &'a [Token]) -> Option<Self> {
+        Self::of(tokens).filter(|file| file.records.keys().any(|name| file.owns(name)))
+    }
+
+    fn of(tokens: &'a [Token]) -> Option<Self> {
         let mut file = Self {
             tokens,
             layout: Layout::new(tokens)?,
             records: BTreeMap::new(),
             results: BTreeMap::new(),
+            methods: BTreeMap::new(),
         };
         for at in 2..tokens.len() {
             if file.word(at - 2) == Some("record") && file.is(at, &TokenKind::LBrace) {
@@ -174,9 +192,6 @@ impl<'a> File<'a> {
                     file.records.insert(name, fields);
                 }
             }
-        }
-        if !file.records.keys().any(|name| file.owns(name)) {
-            return None;
         }
         for at in 1..tokens.len() {
             if file.word(at - 1) != Some("fn") {
@@ -321,6 +336,11 @@ impl<'a> File<'a> {
     fn value_type(&self, start: usize, end: usize, depth: usize) -> Option<&'a [Token]> {
         let name = self.word(start)?;
         let depth = depth.checked_sub(1)?;
+        if !self.methods.is_empty() {
+            if let Some(ty) = self.typed(start, end, depth) {
+                return Some(ty);
+            }
+        }
         let named = || self.name_type(name, start, depth);
         if end == start + 1 {
             return named();
@@ -362,6 +382,12 @@ impl<'a> File<'a> {
             }
             if word != Some(name) {
                 continue;
+            }
+            if self.word(found - 1) == Some("for") && self.word(found + 1) == Some("in") {
+                match self.row_type(found, at, depth) {
+                    Some(ty) => return Some(ty),
+                    None => continue,
+                }
             }
             let typed = self.is(found + 1, &TokenKind::Colon);
             if matches!(self.word(found - 1), Some("let" | "mut")) {
@@ -431,11 +457,29 @@ impl<'a> File<'a> {
         Some(Binding {
             name: word,
             record: self.owning(ty)?,
+            at: Some(name),
             mutable,
             changes: mutable.is_some(),
             from: self.semicolon(name)? + 1,
             until: self.layout.partner[open]?,
         })
+    }
+
+    /// The `{` of the function whose parameters end at `close`.
+    fn body(&self, close: usize) -> Option<usize> {
+        let mut body = close + 1;
+        while !self.is(body, &TokenKind::LBrace) || self.word(body - 1) == Some("uses") {
+            if body + 1 >= self.tokens.len()
+                || self.word(body) == Some("fn")
+                || [TokenKind::Semicolon, TokenKind::RBrace]
+                    .iter()
+                    .any(|kind| self.is(body, kind))
+            {
+                return None;
+            }
+            body = self.next(body);
+        }
+        Some(body)
     }
 
     /// Each `name: own T` of the function whose name is at `at`.
@@ -446,18 +490,9 @@ impl<'a> File<'a> {
         let Some(close) = self.layout.partner[open] else {
             return;
         };
-        let mut body = close + 1;
-        while !self.is(body, &TokenKind::LBrace) || self.word(body - 1) == Some("uses") {
-            if body + 1 >= self.tokens.len()
-                || self.word(body) == Some("fn")
-                || [TokenKind::Semicolon, TokenKind::RBrace]
-                    .iter()
-                    .any(|kind| self.is(body, kind))
-            {
-                return;
-            }
-            body = self.next(body);
-        }
+        let Some(body) = self.body(close) else {
+            return;
+        };
         let Some(until) = self.layout.partner[body] else {
             return;
         };
@@ -473,6 +508,7 @@ impl<'a> File<'a> {
                 found.push(Binding {
                     name,
                     record,
+                    at: None,
                     mutable: None,
                     changes: true,
                     from: body + 1,

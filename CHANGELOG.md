@@ -1,3 +1,12 @@
+## No use reads the value of before a change (#3068, 2026-12-25)
+
+- A record that owns data and changes keeps no name that could still show its old
+  fields: `shop` is printed as `shop_1`, then as its fields. A use that the
+  rewrite misses is refused. The same holds for a parameter that the body changes.
+- `let v = match c { Some(n) => if 5 < n { … } … };` beside an outer `n` reads the
+  `n` of the arm in front of a `{` (`if`, `while`, `for`, `match`). Before: a
+  silent wrong value, the outer `n`.
+
 ## The end of a range that is a changed field (#3068, 2026-12-25)
 
 - `for i in 0..shop.n` after `shop.n += 4;`, where `shop` owns data, runs to the

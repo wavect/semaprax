@@ -111,7 +111,7 @@ fn a_list_in_a_record_changes_where_it_stands() {
     );
     // The list moves out of the record and back: nothing copies it.
     assert!(
-        text.contains("let mut shop_items: Vec<Item> = shop.items;"),
+        text.contains("let mut shop_items: Vec<Item> = shop_1.items;"),
         "{text}"
     );
     assert!(!text.contains("vec_clone_at<Item>(shop_items"), "{text}");

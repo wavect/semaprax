@@ -165,7 +165,7 @@ impl Emitter<'_> {
                 } else if box_leaf {
                     box_import_base(self.program) + 3
                 } else {
-                    BYTE_DROP_IMPORT
+                    self.text_drop_function()
                 };
                 self.output.push(0x10);
                 write_u32(self.output, function);

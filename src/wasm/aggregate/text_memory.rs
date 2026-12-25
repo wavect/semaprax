@@ -19,6 +19,7 @@ use crate::string_ops::StringOp;
 use crate::vec_ops::VecOp;
 
 const SOURCE: &str = include_str!("text_memory.txt");
+const BYTES: &str = include_str!("bytes_memory.txt");
 const MAPS: &str = include_str!("map_memory.txt");
 const VECTORS: &str = include_str!("vec_memory.txt");
 const LEAVES: &str = include_str!("leaf_memory.txt");
@@ -159,9 +160,12 @@ const VEC_TEXTS: (&str, &str) = (
     "release, output: toolkitOutput, texts })",
 );
 
-/// Whether `program` has texts or maps, which bring the functions for texts.
+/// Whether `program` has texts or maps, or changes `Bytes`, which the functions
+/// for texts hold too.
 fn uses_texts(program: &ResolvedProgram) -> bool {
-    string_runtime::program_uses_runtime(program) || map_collections::uses(program)
+    string_runtime::program_uses_runtime(program)
+        || map_collections::uses(program)
+        || program_uses_owned_buffer(program)
 }
 
 /// Whether the texts, maps and vectors of `program` may live in module memory.
@@ -246,6 +250,11 @@ fn replaces(name: &str) -> Option<FunctionExecutionId> {
     if name.starts_with("leaf_") || name == "sort_by" {
         return leaf_function_id(name);
     }
+    if let Some(operation) = bytes_operation(name) {
+        return Some(compiler_function(CompilerDeclaration::ByteOperation(
+            operation,
+        )));
+    }
     let operation = match name {
         "drop" => return Some(compiler_function(CompilerDeclaration::StringDrop)),
         "copy" => {
@@ -325,6 +334,18 @@ fn vec_import_offset(operation: VecOp) -> u32 {
     }
 }
 
+/// An operation that makes or changes `Bytes`.
+fn bytes_operation(name: &str) -> Option<ByteOp> {
+    Some(match name {
+        "bytes_zeroed" => ByteOp::Zeroed,
+        "bytes_set" => ByteOp::Set,
+        "bytes_set5" => ByteOp::Set5,
+        "bytes_set1_or5" => ByteOp::Set1Or5,
+        "bytes_set1_or6_or48" => ByteOp::Set1Or6Or48,
+        _ => return None,
+    })
+}
+
 fn text_operation(name: &str) -> Option<StringOp> {
     Some(match name {
         "from_i64" => StringOp::FromI64,
@@ -372,6 +393,11 @@ impl TextMemory {
         let base = base(program);
         let toolkit = text_toolkit::selected(program);
         let (mut functions, mut constants) = parse(SOURCE, base);
+        if program_uses_owned_buffer(program) {
+            let (bytes, more) = parse(BYTES, base);
+            functions.extend(bytes);
+            constants.extend(more);
+        }
         if map_collections::uses(program) {
             let (maps, more) = parse(MAPS, base);
             functions.extend(maps);
@@ -389,7 +415,7 @@ impl TextMemory {
                 }
             })
         });
-        // Without texts and maps the functions for texts have no use, and without
+        // Without any of these the functions for texts have no use, and without
         // byte data no imports either.
         if !uses_texts(program) {
             functions.retain(|function| matches!(function.name, "block" | "release"));
@@ -472,6 +498,11 @@ impl TextMemory {
             ("next.view", BYTE_AS_SLICE_IMPORT),
             ("next.byte", BYTE_GET_IMPORT),
             ("host.vec_drop", self.vec_base + 5),
+            ("host.bytes_zeroed", BYTE_ZEROED_IMPORT),
+            ("host.bytes_set", BYTE_SET_IMPORT),
+            ("host.bytes_set5", BYTE_SET5_IMPORT),
+            ("host.bytes_set1_or5", BYTE_SET1_OR5_IMPORT),
+            ("host.bytes_set1_or6_or48", BYTE_SET1_OR6_OR48_IMPORT),
         ]);
         for (name, operation) in [
             ("host.vec_with_capacity", VecOp::WithCapacity),
@@ -721,12 +752,12 @@ fn instruction(name: &str) -> (&'static [u8], Immediate) {
 }
 
 impl Emitter<'_> {
-    /// Drops an owned text.
+    /// Drops an owned text or `Bytes`.
     pub(super) fn text_drop_function(&self) -> u32 {
         self.replaced("drop").unwrap_or(BYTE_DROP_IMPORT)
     }
 
-    /// Copies a text or a text literal into an owned text.
+    /// Copies a text, `Bytes` or a text literal.
     pub(super) fn text_copy_function(&self) -> u32 {
         self.replaced("copy").unwrap_or(BYTE_COPY_IMPORT)
     }

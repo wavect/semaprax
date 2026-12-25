@@ -257,7 +257,7 @@ What remains shows in other programs, here with their counts:
 | --- | --- | --- |
 | Vector of vectors | `vec_leaf_new` 1, `vec_leaf_push` 20, `vec_leaf_clone_at` 20, `vec_len` 40, `vec_capacity` 20, `vec_drop` 1 | A table of 20 rows, each copied out once |
 | Record with exactly two `Bytes` and a scalar in a vector | One for each operation | Not measured |
-| `Bytes` that the program makes or changes | `bytes_zeroed` 1, `bytes_set` 1, `bytes_get` 7, `bytes_as_slice` 2, `bytes_drop` 1 | One buffer |
+| `Bytes` copied from a range of others, and writes to them | One for each operation | Not measured |
 | Noting the fields of records of scalars that are sorted by a field | `vec_sort_by` 1 for each new vector | 210 for 210 vectors |
 | Looking whether a field is unique | `vec_unique_by` 1 for each look | 1 |
 | Printing | `output_write` 1 for each call | 12 for 12 lines |

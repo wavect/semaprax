@@ -40,6 +40,7 @@ at FREE 32
 ;; The table of texts comes last. A module whose vectors hold texts has room for
 ;; every text the host admits, and any other for ENTRY_COUNT of them.
 at TABLE 69856
+at TABLE_BLOCK 69864
 at TABLE_ADDRESS 69868
 const ENTRY_COUNT 2048
 const ENTRY_MASK 2047

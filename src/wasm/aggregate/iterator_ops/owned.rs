@@ -593,8 +593,9 @@ impl Emitter<'_> {
         self.trap_if();
         self.emit_pointer(item);
         self.load_scalar(&ResolvedType::Bytes);
+        let view = self.byte_view_function();
         self.output.push(0x10);
-        write_u32(self.output, BYTE_AS_SLICE_IMPORT);
+        write_u32(self.output, view);
         self.output.push(0x1a); // authenticate even an owned empty carrier
         self.emit_pointer(item);
         self.load_scalar(&ResolvedType::Bytes);
@@ -653,8 +654,9 @@ impl Emitter<'_> {
             self.trap_if();
             self.emit_pointer(item);
             self.load_scalar(&ResolvedType::Bytes);
+            let view = self.byte_view_function();
             self.output.push(0x10);
-            write_u32(self.output, BYTE_AS_SLICE_IMPORT);
+            write_u32(self.output, view);
             self.output.push(0x1a);
             self.output.push(0x0b);
         }

@@ -6855,7 +6855,8 @@ impl Emitter<'_> {
                 let local = self.plan.expr_scalar(expr)?;
                 self.get_scalar(&values[0]);
                 self.output.push(0x10);
-                write_u32(self.output, BYTE_COPY_IMPORT);
+                let function = self.text_copy_function();
+                write_u32(self.output, function);
                 self.output.push(0x21);
                 write_u32(self.output, local);
                 Ok(Value::Scalar {
@@ -7062,8 +7063,9 @@ impl Emitter<'_> {
             ) => {
                 require_type(value_type(&source), &ResolvedType::Bytes, "bytes view root")?;
                 self.get_scalar(&source);
+                let view = self.byte_view_function();
                 self.output.push(0x10);
-                write_u32(self.output, BYTE_AS_SLICE_IMPORT);
+                write_u32(self.output, view);
             }
             (
                 crate::byte_ops::STR_AS_BYTES_ID,

@@ -1,3 +1,11 @@
+## More ensures proved, and a warning through dependencies (2026-12-25)
+
+- `--contract-verdict` walks a function whose paths it had given up on once
+  more, taking together those that bind the same values, so that a long
+  `match` into a `bool` no longer leaves a later `ensures` open.
+- A Project without a contract is warned (`SPX-S114`) when its calls break a
+  `requires` of a dependency.
+
 ## Counting by a row's text in one operation (#3036, 2026-12-25)
 
 - `totals = map_add(totals, row.name, row.amount);`, `totals[row.name] = row.amount;`

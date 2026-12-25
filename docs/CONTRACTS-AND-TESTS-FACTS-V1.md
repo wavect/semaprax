@@ -311,7 +311,10 @@ follows its arms, patterns and guards, over numbers, bools, variants and
 records. A callee may take records, vectors and views that it cannot share.
 Lengths of byte views and vectors are followed through `bytes_zeroed`,
 `bytes_copy`, the `as_slice` views, `vec_with_capacity` and `vec_push`;
-`byte_get` and `vec_get` give an unknown element. More than 64 paths, field
+`byte_get` and `vec_get` give an unknown element. A function left open is
+walked once more: after each statement, the paths that bind the same values
+are taken together, and the one path keeps only what all of them say (several
+arms of a `match` that give the same `bool`). More than 64 paths, field
 assignment, other vector and byte operations, `for` over values, `?`,
 recursion and effects decide nothing.
 

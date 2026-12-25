@@ -13,7 +13,10 @@
 //! and `loops` finds what holds at the head of a `while` or a range `for`, with
 //! `break`, `continue` and `return`.
 //! More than
-//! `PATHS` paths, or anything outside the class, decides nothing.
+//! `PATHS` paths, or anything outside the class, decides nothing. A function
+//! that this leaves open is walked once more with the paths that bind the same
+//! values taken together after each statement, keeping only what all of them
+//! say.
 use super::{apply, conversion, literal, Callees, Range};
 use semaprax::ast::{BinaryOp as B, LexicalExitKind, UnaryOp};
 use semaprax::hir::{
@@ -101,6 +104,8 @@ struct Walk<'c, 'a> {
     exits: Vec<(ExpressionId, LexicalExitKind, Path)>,
     /// The paths that reached `return`, with what they return.
     returns: Paths,
+    /// Take the paths that bind the same values together.
+    join: bool,
 }
 
 type Paths = Vec<(Path, Value)>;
@@ -468,7 +473,7 @@ fn eval(walk: &mut Walk, expr: &ResolvedExpr, path: Path, clause: bool) -> Optio
                         return None;
                     }
                 }
-                open = next;
+                open = if walk.join { joined(walk, next)? } else { next };
             }
             let mut found = Vec::new();
             for path in open {
@@ -553,6 +558,27 @@ fn eval(walk: &mut Walk, expr: &ResolvedExpr, path: Path, clause: bool) -> Optio
         found
     };
     (found.len() <= PATHS).then_some(found)
+}
+
+/// One path for those that bind the same values. It says only what every one
+/// of them says, so it covers each of them.
+fn joined(walk: &Walk, paths: Vec<Path>) -> Option<Vec<Path>> {
+    let mut found: Vec<Path> = Vec::new();
+    for path in paths {
+        walk.charge(1 + found.len() * path.env.len() + path.facts.len())?;
+        let Some(kept) = found.iter_mut().find(|kept| kept.env == path.env) else {
+            found.push(path);
+            continue;
+        };
+        walk.charge(kept.facts.len() * path.facts.len())?;
+        kept.facts.retain(|fact| path.facts.contains(fact));
+        kept.completed.retain(|ran| path.completed.contains(ran));
+        kept.cases
+            .retain(|value, case| path.cases.get(value) == Some(&*case));
+        kept.ruled_out
+            .retain(|ruled| path.ruled_out.contains(ruled));
+    }
+    Some(found)
 }
 
 type Parts = Vec<(Path, Vec<(DeclarationId, Value)>)>;
@@ -726,7 +752,10 @@ pub(super) fn prove(
 ) -> Vec<(usize, usize)> {
     let allowed = (*file).min(FUNCTION_WORK);
     let work = Cell::new(allowed);
-    let found = proved(function, callees, &work).unwrap_or_default();
+    // What the first walk decides is kept as it is.
+    let found = proved(function, callees, &work, false)
+        .or_else(|| proved(function, callees, &work, true))
+        .unwrap_or_default();
     *file -= allowed - work.get();
     found
 }
@@ -735,6 +764,7 @@ fn proved(
     function: &ResolvedFunction,
     callees: &Callees,
     work: &Cell<u64>,
+    join: bool,
 ) -> Option<Vec<(usize, usize)>> {
     // Parameters and results of any type: a value is read only by its fields.
     if !function.effects.is_empty() || function.yields.is_some() || function.ensures.is_empty() {
@@ -748,6 +778,7 @@ fn proved(
         types: BTreeMap::new(),
         exits: Vec::new(),
         returns: Vec::new(),
+        join,
     };
     let mut entry = Path {
         env: BTreeMap::new(),

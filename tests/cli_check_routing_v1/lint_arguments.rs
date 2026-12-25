@@ -168,3 +168,39 @@ fn main() -> i64
     );
     fs::remove_dir_all(root).unwrap();
 }
+
+/// The arms that give the same `bool` are one path after the `let`.
+#[test]
+fn an_ensures_behind_a_long_match_into_a_bool_is_proved() {
+    let root = fixture();
+    let source = r#"module p.join;
+
+@id("p.join.at")
+fn at(input: borrow Slice<u8>, index: usize) -> bool
+{
+    match byte_get(input, index) { Option::Some { value: byte } => byte == 92u8, Option::None {} => false, }
+}
+
+@id("p.join.kind")
+fn kind(input: borrow Slice<u8>, start: usize) -> i64
+    ensures result >= 0 && result <= 3
+{
+    let simple = match byte_get(input, start) { Option::Some { value: byte } => match byte { 34u8 => true, 92u8 => true, 47u8 => true, 98u8 => true, 102u8 => true, 110u8 => true, 114u8 => true, 116u8 => true, _ => false, }, Option::None {} => false, };
+    let high = at(input, start + 1usize);
+    let low = at(input, start + 2usize);
+    let other = at(input, start + 3usize);
+    if simple { 1 } else { if high { 3 } else { if low { 2 } else { if other { 2 } else { 0 } } } }
+}
+
+@id("p.join.main")
+fn main() -> i64
+{
+    0
+}
+"#;
+    fs::write(root.join("join.spx"), source).unwrap();
+    let result = cli(&root, &["join.spx", "--contract-verdict"]);
+    let text = String::from_utf8(result.stdout).unwrap();
+    assert!(text.contains("1 proved statically"), "{text}");
+    fs::remove_dir_all(root).unwrap();
+}

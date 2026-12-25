@@ -414,6 +414,7 @@ pub mod public_generic_surface;
 pub mod public_generic_type;
 pub mod quality_route;
 pub mod query;
+pub(crate) mod recursive_variants;
 pub mod region_report;
 #[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
 #[allow(

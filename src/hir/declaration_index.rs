@@ -591,7 +591,10 @@ impl DeclarationIndex {
                             .get(&declaration)?
                             .iter()
                             .flat_map(|case| &case.fields)
-                            .map(|field| substitute_type(&field.ty, &declaration, &arguments).ok())
+                            .map(|field| {
+                                let ty = crate::recursive_variants::fact_type(self, &field.ty);
+                                substitute_type(ty, &declaration, &arguments).ok()
+                            })
                             .collect::<Option<Vec<_>>>()?,
                         _ => unreachable!(),
                     };

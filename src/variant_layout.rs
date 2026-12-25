@@ -47,6 +47,8 @@ pub(crate) enum VariantFieldValueKind {
     OwnedIterator,
     OwnedRecord,
     OwnedVec,
+    /// The address of an immutable node (`recursive_variants`).
+    Node,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -468,6 +470,13 @@ fn layout_case(
                 nested.align,
                 VariantFieldValueKind::OwnedRecord,
             )
+        } else if crate::recursive_variants::is_node(&program.declarations, &concrete_ty) {
+            // Recursive Variants v1: the address of an immutable node.
+            let size = match target {
+                VariantTarget::Native64 => 8,
+                VariantTarget::Wasm32 => 4,
+            };
+            (size, size, VariantFieldValueKind::Node)
         } else if matches!(concrete_ty, ResolvedType::Nominal { ref arguments, .. } if arguments.is_empty())
             && crate::hir::is_admitted_copy_aggregate_variant_field(
                 &program.declarations,
@@ -614,7 +623,15 @@ fn collect_variant_type(
             .type_declaration(declaration)
             .ok_or_else(|| layout_error(format!("unknown concrete type `{declaration}`")))?;
         match &item.kind {
-            ResolvedTypeDeclarationKind::Variant { .. } => {
+            ResolvedTypeDeclarationKind::Variant { cases } => {
+                let index = &program.declarations;
+                pending.extend(
+                    cases
+                        .iter()
+                        .flat_map(|case| &case.fields)
+                        .filter(|field| crate::recursive_variants::is_recursive(index, &field.ty))
+                        .map(|field| field.ty.clone()),
+                );
                 instances.insert(ty.clone());
             }
             ResolvedTypeDeclarationKind::Record { fields }

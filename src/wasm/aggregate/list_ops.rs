@@ -145,6 +145,10 @@ impl Emitter<'_> {
         type_arguments: &[ResolvedType],
         args: &[ResolvedExpr],
     ) -> Result<Value, Diagnostic> {
+        if let (ListOp::Node, [ty], [value]) = (op, type_arguments, args) {
+            require_type(&expr.ty, ty, "recursive variant node")?;
+            return self.emit_node(expr, value);
+        }
         if !type_arguments.is_empty() || args.len() != op.argument_count() {
             return Err(error("immutable List operation has invalid resolved shape"));
         }
@@ -154,6 +158,7 @@ impl Emitter<'_> {
             "immutable List result",
         )?;
         match op {
+            ListOp::Node => Err(error("recursive variant node has invalid resolved shape")),
             ListOp::Nil => {
                 let local = self.plan.expr_scalar(expr)?;
                 self.output.extend([0x41, 0x00, 0x21]);

@@ -12,6 +12,7 @@ use crate::source_verify::declared_type::{
     check_declared_type, native_rust_status_domain, record_layout_is_recursive,
 };
 use crate::source_verify::diagnostics::error;
+use crate::source_verify::hints::{recursive, with_optional_help};
 use crate::source_verify::type_table::{
     classify_nested_owned_byte_record, owned_byte_record_copy_field_is_admitted,
     NestedOwnedRecordAdmission, TypeTable,
@@ -93,11 +94,17 @@ pub(super) fn check_byte_data_declarations<'p>(
                     ));
                 }
                 for field in fields {
+                    let explained = |refusal| {
+                        with_optional_help(
+                            refusal,
+                            recursive::case_field(types, declaration, &field.ty),
+                        )
+                    };
                     if has_direct_bytes
                         && field.ty != Type::Bytes
                         && !owned_byte_record_copy_field_is_admitted(&field.ty)
                     {
-                        diagnostics.push(error(
+                        diagnostics.push(explained(error(
                             program,
                             "SPX-T268",
                             format!(
@@ -105,7 +112,7 @@ pub(super) fn check_byte_data_declarations<'p>(
                                 declaration.name, field.name
                             ),
                             field.span,
-                        ));
+                        )));
                     } else if !has_direct_bytes && types.contains_owned_bytes(&field.ty)
                         && !super::super::declared_type::collection_outcome::runtime_declaration_admitted(types, declaration) {
                         diagnostics.push(error(
@@ -121,7 +128,7 @@ pub(super) fn check_byte_data_declarations<'p>(
                         && !has_direct_bytes
                         && !types.is_admitted_owned_string_variant_field(&field.ty)
                     {
-                        diagnostics.push(error(
+                        diagnostics.push(explained(error(
                             program,
                             "SPX-T268",
                             format!(
@@ -129,7 +136,7 @@ pub(super) fn check_byte_data_declarations<'p>(
                                 declaration.name, field.name
                             ),
                             field.span,
-                        ));
+                        )));
                     }
                 }
             }
@@ -621,6 +628,12 @@ pub(super) fn check_declared_fields<'p>(
                                 && !parameters.is_empty()
                                 && types.declaration(name).is_none()
                     );
+                    let explained = |refusal| {
+                        with_optional_help(
+                            refusal,
+                            recursive::case_field(types, declaration, &field.ty),
+                        )
+                    };
                     let is_copy_aggregate = parameters.is_empty()
                         && types.is_admitted_copy_aggregate_variant_field(&field.ty);
                     if !owned_byte_variant
@@ -634,7 +647,7 @@ pub(super) fn check_declared_fields<'p>(
                         && !is_unknown_parameter
                         && !is_copy_aggregate
                     {
-                        diagnostics.push(error(
+                        diagnostics.push(explained(error(
                             program,
                             "SPX-T215",
                             format!(
@@ -642,7 +655,7 @@ pub(super) fn check_declared_fields<'p>(
                                 declaration.name, case.name, field.name
                             ),
                             field.span,
-                        ));
+                        )));
                     }
                 }
             }
@@ -666,15 +679,18 @@ pub(super) fn check_record_layouts<'p>(
             &mut HashSet::new(),
             checked_layouts,
         ) {
-            diagnostics.push(error(
-                program,
-                "SPX-T217",
-                format!(
-                    "record `{}` has an illegal recursive by-value layout",
-                    declaration.name
-                ),
-                declaration.span,
-            ));
+            diagnostics.push(
+                error(
+                    program,
+                    "SPX-T217",
+                    format!(
+                        "record `{}` has an illegal recursive by-value layout",
+                        declaration.name
+                    ),
+                    declaration.span,
+                )
+                .with_help(recursive::RECORD),
+            );
             break;
         }
     }

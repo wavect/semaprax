@@ -46,6 +46,7 @@ pub(in crate::wasm) mod list_ops;
 pub(super) mod map_collections;
 mod nested_owned;
 mod network_io;
+pub(in crate::wasm) mod node_ops;
 mod owned_buffer;
 mod owned_stack;
 mod owned_strings;
@@ -2252,6 +2253,7 @@ fn emit_profile_with_scalar_exports(
     if uses_list && !web_package {
         list_ops::require_closed(program, false)?;
     }
+    node_ops::require_web_package(program, web_package)?;
     target_gates::reject_unsupported_profiles(program)?;
     target_gates::reject_host_commands(program, web_input)?;
     let variant_layouts = VariantLayoutCache::build(program, VariantTarget::Wasm32)?;
@@ -3010,9 +3012,14 @@ fn emit_profile_with_scalar_exports(
             .ok_or_else(|| error("aggregate main function is not indexed"))?,
         host_output,
         list_heap_global,
-        function_indexes
-            .get(&FunctionExecutionId::Monomorphic(list_ops::reset_id()))
-            .copied(),
+        [list_ops::reset_id(), node_ops::reset_id()]
+            .into_iter()
+            .filter_map(|id| {
+                function_indexes
+                    .get(&FunctionExecutionId::Monomorphic(id))
+                    .copied()
+            })
+            .collect(),
         truth,
     );
     write_u32(&mut code, wrapper.len() as u32);
@@ -3105,6 +3112,8 @@ fn emit_function_profile(
             "List carrier requires the closed Core Wasm profile",
         ));
     }
+    let nodes = FunctionExecutionId::Monomorphic(node_ops::new_id());
+    node_ops::require_web_package(program, function_indexes.contains_key(&nodes))?;
     let owned_string_profile = owned_utf8_literals.is_some();
     let mut plan =
         FunctionPlan::build_profile(program, function, variant_layouts, standalone_strings)?;
@@ -4936,18 +4945,19 @@ impl Emitter<'_> {
                             })?;
                     let value = self.emit_expr(&initializer.value)?;
                     require_type(value_type(&value), &field.ty, "variant field initializer")?;
-                    let field_destination = value_at(
-                        Pointer {
-                            local: pointer.local,
-                            offset: pointer
-                                .offset
-                                .checked_add(layout.payload_offset)
-                                .and_then(|offset| offset.checked_add(field.offset))
-                                .ok_or_else(|| error("variant field pointer overflows u32"))?,
-                        },
-                        field.ty,
-                        self.program,
-                    )?;
+                    let field_pointer = Pointer {
+                        local: pointer.local,
+                        offset: pointer
+                            .offset
+                            .checked_add(layout.payload_offset)
+                            .and_then(|offset| offset.checked_add(field.offset))
+                            .ok_or_else(|| error("variant field pointer overflows u32"))?,
+                    };
+                    if field.value_kind == crate::variant_layout::VariantFieldValueKind::Node {
+                        self.store_node(field_pointer, &value)?;
+                        continue;
+                    }
+                    let field_destination = value_at(field_pointer, field.ty, self.program)?;
                     self.copy_value(&field_destination, &value, "variant field initializer")?;
                 }
                 self.emit_pointer(*pointer);
@@ -8670,7 +8680,7 @@ fn emit_wrapper(
     main_index: u32,
     host_output: bool,
     list_heap_global: Option<u32>,
-    list_reset: Option<u32>,
+    resets: Vec<u32>,
     truth: bool,
 ) -> Vec<u8> {
     let old_stack = 0_u32;
@@ -8689,7 +8699,7 @@ fn emit_wrapper(
         list_heap_global,
         shadow_stack::top(list_ops::HEAP_START),
     );
-    if let Some(reset) = list_reset {
+    for reset in resets {
         body.push(0x10);
         write_u32(&mut body, reset);
     }

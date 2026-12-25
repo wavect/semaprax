@@ -139,9 +139,11 @@ pub(crate) fn reassignable(index: &DeclarationIndex, ty: &ResolvedType) -> bool 
                     .iter()
                     .all(|field| scalar(field) || scalar_variant(index, &field.ty))
         }),
-        Some(DeclarationKind::Variant) => index
-            .variant_cases(declaration)
-            .is_some_and(|cases| cases.iter().all(|case| case.fields.iter().all(scalar))),
+        Some(DeclarationKind::Variant) => index.variant_cases(declaration).is_some_and(|cases| {
+            cases.iter().flat_map(|case| &case.fields).all(|field| {
+                scalar(field) || crate::recursive_variants::is_recursive(index, &field.ty)
+            })
+        }),
         // The members of a class include the inherited ones.
         Some(DeclarationKind::Class) => {
             arguments.is_empty()
@@ -153,7 +155,8 @@ pub(crate) fn reassignable(index: &DeclarationIndex, ty: &ResolvedType) -> bool 
     }
 }
 
-/// A variant without type arguments whose every payload is a Copy scalar.
+/// A variant without type arguments whose every payload is a Copy scalar or a
+/// node (`recursive_variants`).
 fn scalar_variant(index: &DeclarationIndex, ty: &ResolvedType) -> bool {
     matches!(ty, ResolvedType::Nominal { declaration, arguments }
     if arguments.is_empty()
@@ -163,7 +166,10 @@ fn scalar_variant(index: &DeclarationIndex, ty: &ResolvedType) -> bool {
             cases
                 .iter()
                 .flat_map(|case| &case.fields)
-                .all(|field| super::is_scalar_resolved_type(&field.ty))
+                .all(|field| {
+                    super::is_scalar_resolved_type(&field.ty)
+                        || crate::recursive_variants::is_recursive(index, &field.ty)
+                })
         }))
 }
 

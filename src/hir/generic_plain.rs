@@ -20,7 +20,8 @@ pub(crate) fn profile(template: &ResolvedFunctionTemplate) -> bool {
         .all(slot)
 }
 
-/// A scalar, `string`, or a declared record or variant of plain data.
+/// A scalar, `string`, or a declared record or variant of plain data, which a
+/// recursive variant is not.
 pub(crate) fn argument(declarations: &DeclarationIndex, ty: &ResolvedType) -> bool {
     super::type_reachability::nested_record_copy_scalar_is_admitted(ty)
         || *ty == ResolvedType::String
@@ -29,7 +30,8 @@ pub(crate) fn argument(declarations: &DeclarationIndex, ty: &ResolvedType) -> bo
                 && declarations.declaration(declaration).is_some_and(|item| {
                     matches!(item.kind, DeclarationKind::Record | DeclarationKind::Variant)
                 })
-                && declarations.type_flags(ty).is_some_and(|flags| flags.copy))
+                && declarations.type_flags(ty).is_some_and(|flags| flags.copy)
+                && !crate::recursive_variants::is_recursive(declarations, ty))
 }
 
 /// A value of `T` is copied in the template. In an instance for `string` it is

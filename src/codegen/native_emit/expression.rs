@@ -1406,7 +1406,11 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                         self.line(&format!(
                             "{temporary}.spx_payload.{case_symbol}.{} = {};",
                             c_field_symbol(&field.field),
-                            if crate::iterator_ops::is_step(&expr.ty) {
+                            if field.value_kind
+                                == crate::variant_layout::VariantFieldValueKind::Node
+                            {
+                                format!("&{}", value.code)
+                            } else if crate::iterator_ops::is_step(&expr.ty) {
                                 super::super::native_iter::item_bits(&value.code, &value.ty)
                             } else {
                                 value.code
@@ -1795,6 +1799,14 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                                     && crate::iterator_ops::is_step(&scrutinee.ty)
                                 {
                                     super::super::native_iter::item_read(&staged, &field.ty)
+                                } else if field.value_kind
+                                    == crate::variant_layout::VariantFieldValueKind::Node
+                                {
+                                    // Nothing writes to a node: the binding reads it.
+                                    format!(
+                                        "(*({staged}).spx_payload.{case_symbol}.{})",
+                                        c_field_symbol(&field.field)
+                                    )
                                 } else if pattern_field.binding.ownership
                                     == hir::OwnershipMode::Value
                                 {

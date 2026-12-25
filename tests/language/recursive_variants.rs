@@ -1,0 +1,324 @@
+//! Recursive Variants v1 (`docs/RECURSIVE-VARIANTS-V1.md`) on the interpreter,
+//! native C11 and Web packages.
+
+use super::web_command_input::{Program, RUN};
+use crate::backend_tools::command_available;
+use std::path::Path;
+use std::process::Command;
+
+const HEAD: &str = "module cli.probe;\n\npermit { process.args.read, process.stdout.write }\n\n";
+
+const TREE: &str = "variant Tree {
+    Leaf,
+    Node { left: Tree, key: i64, right: Tree },
+}
+
+fn insert(tree: Tree, key: i64) -> Tree {
+    match tree {
+        Tree::Leaf => Tree::Node { left: Tree::Leaf, key: key, right: Tree::Leaf },
+        Tree::Node { left, key: here, right } => if key < here {
+            Tree::Node { left: insert(left, key), key: here, right: right }
+        } else {
+            if key > here { Tree::Node { left: left, key: here, right: insert(right, key) } } else { tree }
+        },
+    }
+}
+";
+
+const ITEMS: &str = "variant Items {
+    End,
+    Item { value: i64, next: Items },
+}
+
+fn total(items: Items) -> i64 {
+    let mut at = items;
+    let mut total = 0;
+    let mut open = true;
+    while open {
+        match at {
+            Items::End => { open = false; },
+            Items::Item { value, next } => { total += value; at = next; },
+        }
+    }
+    total
+}
+";
+
+fn prints(source: &str, stdout: &str) {
+    Program::new(&format!("{HEAD}{source}")).gives(&[], b"", (0, "", stdout));
+}
+
+#[test]
+fn a_search_tree_grows_in_a_loop_and_shares_its_branches() {
+    let source = format!(
+        "{TREE}
+fn walk(tree: Tree) uses {{ process.stdout.write }} {{
+    match tree {{
+        Tree::Leaf => {{}},
+        Tree::Node {{ left, key, right }} => {{
+            walk(left);
+            println(\"{{}}\", key);
+            walk(right);
+        }},
+    }}
+}}
+
+fn size(tree: Tree) -> i64 {{
+    match tree {{
+        Tree::Leaf => 0,
+        Tree::Node {{ left, key: _key, right }} => size(left) + 1 + size(right),
+    }}
+}}
+
+record Index {{ root: Tree, changes: i64 }}
+
+fn added(index: Index, key: i64) -> Index {{
+    Index {{ root: insert(index.root, key), changes: index.changes + 1 }}
+}}
+
+fn main() -> i64 uses {{ process.stdout.write }} {{
+    let mut root = Tree::Leaf;
+    for key in [5, 2, 8, 1, 9, 3, 5] {{
+        root = insert(root, key);
+    }}
+    walk(root);
+    let before = root;
+    let mut index = Index {{ root: root, changes: 0 }};
+    for key in [7, 4] {{
+        index = added(index, key);
+    }}
+    println(\"{{}} {{}} {{}}\", size(before), size(index.root), index.changes);
+    0
+}}
+"
+    );
+    prints(&source, "1\n2\n3\n5\n8\n9\n6 8 2\n");
+}
+
+#[test]
+fn expressions_are_built_and_evaluated() {
+    prints(
+        "variant Expr {
+    Num { value: i64 },
+    Add { left: Expr, right: Expr },
+    Mul { left: Expr, right: Expr },
+    Less { left: Expr, right: Expr, yes: bool },
+}
+
+fn evaluate(expr: Expr) -> i64 {
+    match expr {
+        Expr::Num { value } => value,
+        Expr::Add { left, right } => evaluate(left) + evaluate(right),
+        Expr::Mul { left, right } => evaluate(left) * evaluate(right),
+        Expr::Less { left, right, yes } => if (evaluate(left) < evaluate(right)) == yes { 1 } else { 0 },
+    }
+}
+
+fn parse(text: borrow str, pos: usize) -> Expr {
+    let left = Expr::Num { value: match str_byte_at(text, pos) { Some(b) => i64_from_u8(b) - 48, None => 0, } };
+    if pos + 1usize >= byte_len(str_as_bytes(text)) { left } else { Expr::Add { left: left, right: parse(text, pos + 2usize) } }
+}
+
+fn main() -> i64 uses { process.stdout.write } {
+    let product = Expr::Mul { left: Expr::Num { value: 3 }, right: Expr::Num { value: 4 } };
+    let sum = Expr::Add { left: Expr::Num { value: 2 }, right: product };
+    println(\"{}\", evaluate(sum));
+    println(\"{}\", evaluate(Expr::Less { left: sum, right: product, yes: false }));
+    println(\"{}\", evaluate(parse(\"1+2+3\", 0usize)));
+    0
+}
+",
+        "14\n1\n6\n",
+    );
+}
+
+#[test]
+fn a_list_reverses_and_two_variants_name_each_other() {
+    let source = format!(
+        "{ITEMS}
+fn reverse(items: Items, done: Items) -> Items {{
+    match items {{
+        Items::End => done,
+        Items::Item {{ value, next }} => reverse(next, Items::Item {{ value: value, next: done }}),
+    }}
+}}
+
+variant Forest {{
+    Bare,
+    Tree {{ first: Plant, rest: Forest }},
+}}
+
+variant Plant {{
+    Seed {{ grams: f64, kind: char }},
+    Grown {{ branches: Forest, age: i32 }},
+}}
+
+variant Yard {{
+    Empty,
+    Planted {{ plant: Plant, count: usize }},
+}}
+
+fn seeds(forest: Forest) -> i64 {{
+    match forest {{
+        Forest::Bare => 0,
+        Forest::Tree {{ first, rest }} => seeds_of(first) + seeds(rest),
+    }}
+}}
+
+fn seeds_of(plant: Plant) -> i64 {{
+    match plant {{
+        Plant::Seed {{ grams: _grams, kind: _kind }} => 1,
+        Plant::Grown {{ branches, age: _age }} => seeds(branches),
+    }}
+}}
+
+fn main() -> i64 uses {{ process.stdout.write }} {{
+    let mut head = Items::End;
+    for value in 1..6 {{
+        head = Items::Item {{ value: value, next: head }};
+    }}
+    let first = match reverse(head, Items::End) {{ Items::Item {{ value, next: _next }} => value, Items::End => 0, }};
+    println(\"{{}} {{}}\", total(head), first);
+    let seed = Plant::Seed {{ grams: 0.5, kind: 'a' }};
+    let pair = Forest::Tree {{ first: seed, rest: Forest::Tree {{ first: seed, rest: Forest::Bare }} }};
+    let yard = Yard::Planted {{ plant: Plant::Grown {{ branches: Forest::Tree {{ first: Plant::Grown {{ branches: pair, age: 2i32 }}, rest: pair }}, age: 9i32 }}, count: 1usize }};
+    match yard {{
+        Yard::Empty => 1,
+        Yard::Planted {{ plant, count }} => {{ println(\"{{}} {{}}\", seeds_of(plant), count); 0 }},
+    }}
+}}
+"
+    );
+    prints(&source, "15 1\n4 1\n");
+}
+
+/// The nodes of a long chain are released without a stack of its length.
+#[test]
+fn a_long_chain_is_walked_and_released() {
+    let source = format!(
+        "{ITEMS}
+fn main() -> i64 uses {{ process.stdout.write }} {{
+    let mut head = Items::End;
+    for value in 0..10000 {{
+        head = Items::Item {{ value: value, next: head }};
+    }}
+    println(\"{{}}\", total(head));
+    0
+}}
+"
+    );
+    prints(&source, "49995000\n");
+}
+
+/// Six nodes a turn: 174,762 turns make 1,048,572 nodes and one more turn is too many.
+#[test]
+fn the_node_limit_has_one_status() {
+    let source = |turns: usize| {
+        let mut chain = "head".to_owned();
+        for _ in 0..6 {
+            chain = format!("Items::Item {{ value: 1, next: {chain} }}");
+        }
+        format!("{HEAD}{ITEMS}\nfn main() -> i64 uses {{ process.stdout.write }} {{\n    let mut head = Items::End;\n    for turn in 0..{turns} {{\n        head = {chain};\n    }}\n    println(\"{{}}\", total(head));\n    0\n}}\n")
+    };
+    let full = Program::new(&source(174_762));
+    let over = Program::new(&source(174_763));
+    std::fs::write(over.0.join("stdin"), "").unwrap();
+    std::fs::write(full.0.join("stdin"), "").unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_semaprax"))
+        .current_dir(&over.0)
+        .args(["run", "source.spx", "--max-steps", "100000000"])
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(1), "{stderr}");
+    assert!(stderr.contains("at most 1048576 nodes"), "{stderr}");
+    if command_available("clang") {
+        let (code, stderr, stdout) = over.run(true, &[], b"");
+        assert_eq!((code, stdout.as_str()), (1, ""), "{stderr}");
+        assert!(stderr.contains("at most 1048576 nodes"), "{stderr}");
+        let (code, stderr, stdout) = full.run(true, &[], b"");
+        assert_eq!((code, stdout.as_str()), (0, "1048572\n"), "{stderr}");
+    }
+    if command_available("node") {
+        let line = over.node(RUN, &[]);
+        assert!(line.contains("semaprax.runtime.v1"), "{line}");
+        assert!(line.contains("code\\\":4,"), "{line}");
+        assert_eq!(full.node(RUN, &[]), "[0,\"\",\"1048572\\n\"]");
+    }
+}
+
+/// Code and help of the first error that `declarations` and `body` give.
+fn refusal(declarations: &str, body: &str) -> (String, String) {
+    let source = format!("{HEAD}{declarations}\nfn main() -> i64 {{\n{body}\n}}\n");
+    let program = semaprax::parse(&source, Path::new("recursive.spx"))
+        .unwrap_or_else(|error| panic!("{error:?}\n{source}"));
+    let error = semaprax::verify::verify(&program)
+        .into_iter()
+        .find(|diagnostic| diagnostic.severity.is_error())
+        .unwrap_or_else(|| panic!("accepted\n{source}"));
+    (
+        error.code.to_string(),
+        error.help.map(|help| help.to_string()).unwrap_or_default(),
+    )
+}
+
+#[test]
+fn refused_uses_say_what_to_write() {
+    let tree = |body: &str| refusal(TREE, body);
+    for ((code, help), expected, text) in [
+        (
+            tree("    if Tree::Leaf == insert(Tree::Leaf, 1) { 1 } else { 0 }"),
+            "SPX-T207",
+            "a function of your own",
+        ),
+        (
+            tree("    let trees: Vec<Tree> = [];\n    0"),
+            "SPX-T223",
+            "variant TreeList { End, Item { first: Tree, rest: TreeList } }",
+        ),
+        (
+            refusal(
+                &format!("{TREE}\nfn same<T>(value: T) -> T {{ value }}\n"),
+                "    match same<Tree>(Tree::Leaf) { Tree::Leaf => 1, _ => 0, }",
+            ),
+            "SPX-T225",
+            "write a function like `same` for `Tree`",
+        ),
+        (
+            refusal(
+                "variant Named { None_, Name { text: string, next: Named } }\n",
+                "    0",
+            ),
+            "SPX-T215",
+            "the index of a text in the node",
+        ),
+        (
+            refusal(
+                "variant Bush { Bare, Twigs { all: Vec<Bush>, age: i64 } }\n",
+                "    0",
+            ),
+            "SPX-T215",
+            "variant BushList { End, Item { first: Bush, rest: BushList } }",
+        ),
+        (
+            refusal("record Link { value: i64, next: Link }\n", "    0"),
+            "SPX-T217",
+            "variant Tree { Leaf, Node { left: Tree, key: i64, right: Tree } }",
+        ),
+    ] {
+        assert_eq!(code, expected, "{help}");
+        assert!(help.contains(text), "{expected}: {help}");
+    }
+}
+
+/// Only a Web package has the memory for nodes.
+#[test]
+fn a_module_without_a_package_refuses_nodes() {
+    let source = format!(
+        "{HEAD}{TREE}\nfn main() -> i64 {{\n    match insert(Tree::Leaf, 1) {{ Tree::Leaf => 1, _ => 0, }}\n}}\n"
+    );
+    let program = semaprax::check(&source, "recursive.spx").unwrap();
+    let error = semaprax::wasm::emit_module(&program).unwrap_err();
+    assert_eq!(error.code, "SPX-W130");
+    assert!(error.help.unwrap().contains("--target web"));
+}

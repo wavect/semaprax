@@ -670,7 +670,9 @@ fn bounded_layout_instance_is_admitted(
                     || (owned_text
                         && (!arguments.is_empty()
                             || !item.type_parameters.is_empty()
-                            || program.declarations.has_record_invariant(&declaration)))
+                            || program
+                                .declarations
+                                .has_unchecked_record_invariant(&declaration, depth)))
                 {
                     return false;
                 }

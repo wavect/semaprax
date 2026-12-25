@@ -68,7 +68,7 @@ pub(crate) fn admitted(root: &ResolvedType, declarations: &DeclarationIndex) -> 
                 else {
                     unreachable!()
                 };
-                if declarations.has_record_invariant(declaration)
+                if declarations.has_unchecked_record_invariant(declaration, depth)
                     || !arguments.is_empty()
                     || declarations
                         .type_parameters(declaration)

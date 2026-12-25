@@ -1,3 +1,12 @@
+## A `requires` on a record that owns a value (#2990, #3036, 2026-12-25)
+
+- In a single file, `record Row { s: string, n: i64, } requires n >= 0` passed
+  the source checks and ended in the internal `SPX-H006`. It is now built,
+  passed and checked as described.
+- On a record with an owning `Option` or `Result` (or `Bytes`, a `Map`) the
+  answer is one `SPX-C104` at the clause. It names what to write; the
+  `SPX-T309` at each use of the record is gone.
+
 ## Collections as other languages begin them (#3056, 2026-12-25)
 
 - `let mut m: Map<string, i64> = {};`, `{"a": 1, "b": 2}`, `Map::new()`,

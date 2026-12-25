@@ -76,7 +76,7 @@ borrowed as before, and `row.id` reads the other fields.
 | `Vec<Row>`, `Option<Row>`, `Result<Row, E>` | `SPX-T223` | `note: string, has_note: bool` |
 | A case field of type `Row` or `Option<string>` | `SPX-T215`, `SPX-T268` | the fields in the case, with `note: string, has_note: bool` |
 | The field in a class, in a generic record or beside `[u8; N]` | `SPX-T234`, `SPX-T223`, `SPX-T268` | a record without type parameters |
-| `requires` on the record | `SPX-T309` | the rule on the functions that take the values |
+| `requires` on the record | `SPX-C104` | the rule on the functions that take the values |
 | `use type` of the record where modules are linked one by one | `SPX-G172` | `note: string, has_note: bool`, or a Project without a `profile` |
 
 The gates are `language::owning_record_outcomes` and

@@ -63,7 +63,7 @@ pub(crate) fn admitted(
         return false;
     }
     let mut ty = root;
-    for projection in path {
+    for (position, projection) in path.iter().enumerate() {
         let PlaceProjection::Field(id) = projection else {
             return false;
         };
@@ -81,7 +81,7 @@ pub(crate) fn admitted(
             || index
                 .declaration(declaration)
                 .is_none_or(|d| d.kind != DeclarationKind::Record || !authored(d))
-            || index.has_record_invariant(declaration)
+            || index.has_unchecked_record_invariant(declaration, position + 1)
         {
             return false;
         }

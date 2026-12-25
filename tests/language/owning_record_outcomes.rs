@@ -279,17 +279,24 @@ fn every_other_use_of_an_owning_outcome_in_a_record_says_what_to_write() {
     }
 }
 
-/// `requires` on such a record keeps its values out, as with a `string` field.
+/// `requires` on such a record is refused once, at the clause, whether or not
+/// the program has a value of it.
 #[test]
 fn an_invariant_of_a_record_with_an_owning_outcome_is_not_checked_yet() {
     let source = REFUSED.replace(
         "note: Option<string>, }",
         "note: Option<string>, } requires id > 0",
     );
-    let report = errors(&format!("{source}@id(\"main\") fn main() -> i64 {{ 0 }}\n"));
-    assert!(!report.is_empty());
-    assert!(
-        report.iter().all(|item| item.code == "SPX-T309"),
-        "{report:?}"
-    );
+    let source = format!("{source}@id(\"main\") fn main() -> i64 {{ 0 }}\n");
+    let report = errors(&source);
+    let [found] = report.as_slice() else {
+        panic!("{report:?}")
+    };
+    assert_eq!(found.code, "SPX-C104");
+    let clause = source.find("id > 0").unwrap();
+    assert_eq!(found.span.unwrap().start, clause);
+    assert!(found
+        .help
+        .as_deref()
+        .is_some_and(|help| help.contains("remove the `requires` of `Row`")));
 }

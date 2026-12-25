@@ -586,3 +586,36 @@ fn a_record_that_owns_a_text_is_checked_where_it_is_produced() {
         }
     }
 }
+
+/// Such a record is a value like another one: a function returns it, one
+/// borrows it, and a list holds it. A function that takes one is enough.
+#[test]
+fn a_checked_record_that_owns_a_text_is_passed_and_stored() {
+    let helpers = r#"
+@id("owned.make")
+fn make(n: i64) -> Row
+{
+    Row("a", "b", n)
+}
+
+@id("owned.size")
+fn size(row: borrow Row) -> i64
+{
+    row.n + string_len(row.s)
+}
+"#;
+    let source = |value: &str| {
+        let body = format!(
+            "    let row = make({value});\n    let first = size(row);\n    let mut rows: Vec<Row> = [];\n    rows.push(row);\n    rows.push(make(5));\n    first + rows[1].n"
+        );
+        OWNED.replace("BODY", &body) + helpers
+    };
+    assert_eq!(interpret_main(&source("4"), "owned-passed")["value"], "10");
+    assert_contract_failure(&interpret_main(&source("0 - 1"), "owned-refused"));
+    if let Some((success, stdout, stderr)) = run_native(&source("4"), "owned-passed") {
+        assert_eq!((success, stdout.as_str()), (true, "10"), "{stderr}");
+    }
+    let only_taken = OWNED.replace("BODY", "    0")
+        + "\n@id(\"owned.taken\")\nfn taken(row: own Row) -> i64\n{\n    row.n\n}\n";
+    assert_eq!(interpret_main(&only_taken, "owned-taken")["value"], "0");
+}

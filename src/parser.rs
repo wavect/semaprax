@@ -15,6 +15,7 @@ pub(crate) mod agent_embedded_tests;
 #[path = "parser/agent_tests.rs"]
 mod agent_tests;
 mod agents;
+mod ambiguous_forms;
 mod assertions;
 mod bit_operators;
 mod branch_texts;
@@ -1032,6 +1033,7 @@ impl Parser {
                     expression = read;
                     continue;
                 }
+                self.text_index(&expression)?;
             }
             let mut type_arguments = if self.at(&TokenKind::Lt)
                 && matches!(&expression.kind, ExprKind::Var(_))

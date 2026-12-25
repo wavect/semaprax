@@ -239,3 +239,24 @@ fn a_function_of_the_file_and_an_ambiguous_word_keep_their_meaning() {
         ),
     ]);
 }
+
+#[test]
+fn an_index_of_a_text_is_refused_with_both_meanings() {
+    for body in [
+        "    let s = \"abc\";\n    let c = s[1];",
+        "    let s = \"a b\";\n    for w in s.split(\" \") {\n        let c = w[0];\n    }",
+        "    let s = \"abc\";\n    let c = s[0..1];",
+    ] {
+        let (code, help) = refused(body);
+        assert_eq!(code, "SPX-P106", "{body}: {help}");
+        for form in ["s.chars()", "string_byte_at(s, 1)", "string_slice(s, 1, 3)"] {
+            assert!(help.contains(form), "{body}: {help}");
+        }
+    }
+    prints(
+        r#"    let s = "aéc";
+    let chars = s.chars();
+    println("{} {} {}", chars[1], string_byte_at(s, 1), string_slice(s, 0, 1));"#,
+        "é 195 a\n",
+    );
+}

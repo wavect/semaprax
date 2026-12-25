@@ -217,6 +217,7 @@ results already did.
 | `[1.5, 2]`, `["a", 1]`, `[f(x)]` of an imported `f`, without a declared type | `SPX-T262` | `let v: Vec<T> = […];` or `vec_of<T>(…)` |
 | a list literal in a contract | `SPX-T262` | contracts do not allocate |
 | `n[i]` on any other name, `f(x)[i]` | `SPX-P106` | bind it: `let v: Vec<T> = …;` |
+| `s[1]`, `s[0..3]` on a text: a character in Python, a byte in Go | `SPX-P106` | `let chars = s.chars();` and `chars[1]`, `string_byte_at(s, 1)`, `string_slice(s, 0, 3)` |
 | `v[i]` and `v[i] = x` on `Vec<Bytes>` | `SPX-P106` | a record around the bytes: `chunks[i].data` |
 | `v[f(x)] += y` | `SPX-P106` | `let at = f(x); v[at] += y;` |
 | `v[i] = x` on `Vec<string>` as the only statement of a match arm | `SPX-P106` | put it in a block |

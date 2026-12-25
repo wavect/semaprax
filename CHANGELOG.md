@@ -11,6 +11,8 @@
   `v.sort_by("n:desc");` work, and so do methods on `string_to_lower(text)`. They were
   `SPX-T203`, `SPX-T205` or `SPX-T250`. `len(text)` stays refused. See
   [Method Calls](docs/METHOD-CALLS-V1.md#functions-of-other-languages).
+- `text[1]` stays refused, because it is a character in some languages and a byte in
+  others, and the help now writes both.
 
 ## Popped values and numbers from texts (#3036, 2026-12-25)
 

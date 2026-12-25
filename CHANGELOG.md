@@ -289,6 +289,10 @@
   written in a list: its fields get `geo.city.name`, which `fmt` prints. It was
   `SPX-T311` or `SPX-T320`. A record that gives some of its fields an `@id` keeps that
   message. See [lists](docs/LIST-SYNTAX-V1.md#records-without-id).
+## Out of room for records on the Web is a call-depth failure (2026-12-25)
+
+- A Web program whose nested calls had no more room for their records ended with a bare
+  `unreachable`. It now ends with `semaprax.runtime.v1` code 1, the call-depth failure.
 
 ## Faster maps and sorts in a Web package (#3036, 2026-12-25)
 

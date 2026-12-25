@@ -10,8 +10,9 @@ and declaration-only logical JSON schemas do not complete #723.
 ## Element and storage boundary
 
 The new element is either primitive `string` or an explicitly identified,
-monomorphic flat record with one through eight fields, of which one or two are
+monomorphic flat record with one through eight fields, of which one or more are
 direct owned `string`/`Bytes` leaves and the rest are direct Copy scalars. The
+first tranche stopped at two owned leaves (`SPX-T281` until 2026-12-25). The
 record declares its own `@id`. A field may keep its automatic identity, as in
 Copy-record collections; renaming such a field changes its identity (`SPX-S112`).
 Typed sort keys still need explicit field identities, and so does a record that
@@ -20,7 +21,7 @@ SEMAPRAX source spells the text type `string`; `String` below names the
 owned runtime representation, not source syntax.
 The scalar set is `i64`, `i32`, `u8`, `usize`, `char`, `f32`, `f64`, and `bool`.
 Field names and declaration order do not determine admission. Nested, recursive,
-generic, resource, class, third-owned-leaf and borrowed-field elements are
+generic, resource, class and borrowed-field elements are
 outside this tranche. Existing record invariants remain checked at ordinary
 construction. Copy-out duplicates an already checked value exactly.
 
@@ -62,7 +63,8 @@ existing 131072-byte carrier envelope. Each Copy field charges one eight-byte
 word against the existing 8192-word scalar envelope. Logical capacity is the
 minimum of 8192, `floor(8192 / scalar_count)` when nonzero, and
 `floor(131072 / (16 * owned_count))`. This gives 8192 for `Vec<string>`, 2048 for
-a String-plus-four-scalar record, and 4096 for two owned leaves plus one scalar.
+a String-plus-four-scalar record, 4096 for two owned leaves plus one scalar, and
+1024 for eight owned leaves.
 This is the bound of the contract, and the limit of a vector whose element owns a
 `Bytes`. Where every owned leaf is a `string`, the engines
 [hold more](OWNED-BOUNDED-VEC-V1.md#how-much-a-vector-holds).

@@ -27,6 +27,37 @@
 - A Project without a contract is warned (`SPX-S114`) when its calls break a
   `requires` of a dependency.
 
+## Row checks ask the declarations once per vector (#3036, 2026-12-25)
+
+- Sorting, uniqueness, iteration, calls that pass a vector, `set`, copies of a row and
+  row loops looked the record up in the declarations for each row they checked in the
+  interpreter. They now ask once and check every row against the answer. Values, steps
+  and failures are unchanged.
+
+## A pushed row asks the declarations once (#3036, 2026-12-25)
+
+- `rows.push(Row { … })` looked the record up in the declarations for every row in the
+  interpreter. It does so once for each place in the program, and then checks only the
+  row. Values, steps and failures are unchanged.
+
+## Values take half the room in the interpreter (#3036, 2026-12-25)
+
+- Every value took the 184 bytes of a borrowed byte slice, also each `i64` of a vector
+  and each field of a row. A slice is now shared behind one pointer, and a value takes
+  96 bytes. Values, order, steps and failures are unchanged.
+
+## A text is read as an `f64` in one operation (#3036, 2026-12-25)
+
+- `string_to_f64(text)` and `f64(text)` ran about 400 steps of provided source for a
+  price like `12.25` in the interpreter. It is now one operation, as `split` and `join`
+  are. Values, steps and failures are unchanged.
+
+## Rows of records take less memory in the interpreter (#3036, 2026-12-25)
+
+- The fields of a record were held in a tree node with room for eleven of them. They
+  now take the room of the fields that the record has: a vector of 100,000 rows with
+  three fields took about 300 MB. Values, order, steps and failures are unchanged.
+
 ## Counting by a row's text in one operation (#3036, 2026-12-25)
 
 - `totals = map_add(totals, row.name, row.amount);`, `totals[row.name] = row.amount;`

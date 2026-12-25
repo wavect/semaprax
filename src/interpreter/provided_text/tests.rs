@@ -8,6 +8,15 @@ thread_local! {
 
 /// The outcome, the steps, and how many calls took the operation.
 fn run(body: &str, budget: usize) -> (Result<Value, String>, usize, usize) {
+    run_within(body, budget, Utf8MaterializationBudget::UnlimitedLegacy)
+}
+
+/// A counted text budget is watched, so every function runs its source.
+fn run_within(
+    body: &str,
+    budget: usize,
+    texts: Utf8MaterializationBudget,
+) -> (Result<Value, String>, usize, usize) {
     let source =
         format!("module test.provided;\n\n@id(\"main\")\nfn main() -> i64\n{{\n{body}\n}}\n");
     let program = parse(&source, Path::new("provided.spx")).unwrap();
@@ -31,7 +40,7 @@ fn run(body: &str, budget: usize) -> (Result<Value, String>, usize, usize) {
         &resolved,
         budget,
         false,
-        Utf8MaterializationBudget::UnlimitedLegacy,
+        texts,
     );
     let outcome = outcome.map_err(|flow| match flow {
         Flow::Failure(status) => format!("{status:?}"),
@@ -117,6 +126,10 @@ fn every_operation_agrees_with_its_source() {
             view("a: Vec<f64> = [0.5, 1.5]"),
             "let r = vec_sum_f64(a); 1",
         ),
+        (
+            view("a = \"-12.375\""),
+            "match string_to_f64(string_as_str(a)) { Some(x) => if x == -12.375 { 1 } else { 0 }, None => 0, }",
+        ),
     ] {
         let body = format!("    {setup}\n    {call}");
         let (outcome, _, taken) = run(&body, 100_000);
@@ -150,4 +163,62 @@ fn failures_and_written_functions_run_their_source() {
     let written = "    string_count(\"xx\", \"x\")\n}\n\n@id(\"own.string_count\")\nfn string_count(text: string, part: string) -> i64\n{\n    7";
     let (outcome, _, taken) = run(written, 100_000);
     assert_eq!((outcome, taken), (Ok(Value::Int(7)), 0));
+}
+
+/// The digits and the rounding of a number decide how many steps its source
+/// takes, so the operation counts them as it goes.
+#[test]
+fn a_number_takes_the_steps_of_its_source() {
+    for text in [
+        "0",
+        "-0.0",
+        "12",
+        "3.25",
+        "0.1",
+        "-123456789.987654321",
+        "0.000000000000000000000000000000000000005",
+        "9007199254740993",
+        "9007199254740995",
+        "9007199254740992.0000000000000000001",
+        "9007199254740993.0000000000000000000000000000000000001",
+        "4503599627370497.000000000000000001",
+        "9223372036854775807.5",
+        "9223372036854775808",
+        "3.111111111111111111111111111111111111111111111111111111",
+        "3.1111111111111111111111111111111111111111111111111111111",
+        "",
+        "-",
+        "--1",
+        ".5",
+        "1.",
+        "1.2.3",
+        "item",
+        "1\u{e9}",
+    ] {
+        let body = format!(
+            "    let a = \"{text}\";
+    match string_to_f64(string_as_str(a)) {{
+        Some(x) => {{ let y: f64 = x; string_len(string_format(\"{{}}\", y)) }}
+        None => 0 - 1,
+    }}"
+        );
+        let watched = Utf8MaterializationBudget::Bytes(u64::MAX);
+        let (expected, steps, taken) = run_within(&body, 100_000, watched);
+        assert!(expected.is_ok(), "{text}");
+        assert_eq!(taken, 0, "{text}");
+        assert_eq!(run(&body, 100_000), (expected, steps, 1), "{text}");
+        for budget in [steps - 1, steps / 2, 40] {
+            let (outcome, used, _) = run(&body, budget);
+            assert_eq!((outcome, used), (Err("exhausted".to_owned()), budget));
+        }
+        // The value, against the reader of the standard library.
+        let number = decimal(text, u64::MAX).unwrap().0;
+        if let Some(number) = number {
+            assert_eq!(
+                number.to_bits(),
+                text.parse::<f64>().unwrap().to_bits(),
+                "{text}"
+            );
+        }
+    }
 }

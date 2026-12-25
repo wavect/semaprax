@@ -140,6 +140,55 @@ pub(super) fn element_value_matches_type(
     record_matches_fields(record, declaration, fields)
 }
 
+/// [`element_value_matches_type`] for many values of one element type. The
+/// declarations are asked for the first row, and the others are checked against
+/// what they said.
+pub(super) struct ElementCheck<'a> {
+    declarations: &'a crate::hir::DeclarationIndex,
+    element: &'a ResolvedType,
+    admitted: bool,
+    shape: Option<super::vec_field::RowShape>,
+}
+
+impl<'a> ElementCheck<'a> {
+    pub(super) fn new(
+        declarations: &'a crate::hir::DeclarationIndex,
+        element: &'a ResolvedType,
+    ) -> Self {
+        Self {
+            declarations,
+            element,
+            admitted: false,
+            shape: None,
+        }
+    }
+
+    pub(super) fn admits(&mut self, value: &Value) -> bool {
+        let Value::Record(row) = value else {
+            return element_value_matches_type(self.declarations, value, self.element);
+        };
+        // A shape costs copies, so a single row does without one.
+        if self.admitted && self.shape.is_none() {
+            self.shape = super::vec_field::RowShape::of(self.declarations, self.element);
+        }
+        if let Some(shape) = &self.shape {
+            return shape.holds(row);
+        }
+        self.admitted = element_value_matches_type(self.declarations, value, self.element);
+        self.admitted
+    }
+}
+
+/// Whether every one of `values` is an element of the type `element`.
+pub(super) fn elements_match_type(
+    declarations: &crate::hir::DeclarationIndex,
+    values: &[Value],
+    element: &ResolvedType,
+) -> bool {
+    let mut check = ElementCheck::new(declarations, element);
+    values.iter().all(|value| check.admits(value))
+}
+
 /// The part of [`element_value_matches_type`] that a record decides, once its
 /// declaration is known to be admitted with exactly `fields`.
 pub(super) fn record_matches_fields(
@@ -194,6 +243,26 @@ impl Evaluator<'_> {
                 .insert(address, (op, element.clone()));
         }
         admitted
+    }
+
+    /// Whether `value` is an element of the type `element` of the program. The
+    /// declarations are asked for the first one at each address, and each row is
+    /// checked against them.
+    pub(super) fn element_is_authentic(&mut self, element: &ResolvedType, value: &Value) -> bool {
+        let address = element as *const ResolvedType as usize;
+        if let Value::Record(row) = value {
+            let known = self.frame_facts.row_shapes.get(&address);
+            if let Some(shape) = known.filter(|shape| shape.is_of(element)) {
+                return shape.holds(row);
+            }
+        }
+        let authentic = element_value_matches_type(self.declarations, value, element);
+        if authentic && matches!(value, Value::Record(_)) {
+            if let Some(shape) = super::vec_field::RowShape::of(self.declarations, element) {
+                self.frame_facts.row_shapes.insert(address, shape);
+            }
+        }
+        authentic
     }
 
     pub(super) fn evaluate_vec_op(
@@ -262,7 +331,9 @@ impl Evaluator<'_> {
             crate::vec_ops::VecOp::StrAt => Err(Flow::Guard(
                 "String-slot operation requires exact borrowed call dispatch",
             )),
-            crate::vec_ops::VecOp::CloneAt => self.clone_owned_vec_element(&element, &values),
+            crate::vec_ops::VecOp::CloneAt => {
+                self.clone_owned_vec_element(&type_arguments[0], &values)
+            }
             crate::vec_ops::VecOp::Cell | crate::vec_ops::VecOp::RowLen => {
                 self.read_row(&element, op, &values)
             }
@@ -310,7 +381,7 @@ impl Evaluator<'_> {
                     ));
                 };
                 if vector.element != element
-                    || !element_value_matches_type(declarations, &value, &element)
+                    || !self.element_is_authentic(&type_arguments[0], &value)
                 {
                     return Err(Flow::Guard("forged bounded Vec element type"));
                 }
@@ -397,7 +468,7 @@ impl Evaluator<'_> {
                     ));
                 };
                 if vector.element != element
-                    || !element_value_matches_type(declarations, &value, &element)
+                    || !self.element_is_authentic(&type_arguments[0], &value)
                 {
                     return Err(Flow::Guard("forged bounded Vec element type"));
                 }
@@ -427,10 +498,7 @@ impl Evaluator<'_> {
                 if vector.element != element
                     || !(crate::vec_ops::resolved_element_is_admitted(&element)
                         || crate::hir::copy_record_collection::admitted(declarations, &element))
-                    || vector
-                        .values
-                        .iter()
-                        .any(|v| !element_value_matches_type(declarations, v, &element))
+                    || !elements_match_type(declarations, &vector.values, &element)
                 {
                     return Err(Flow::Guard("forged Vec sort element type"));
                 }

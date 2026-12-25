@@ -247,12 +247,12 @@ impl Evaluator<'_> {
                             let (case, fields) = match decoded {
                                 Some(value) => (
                                     Id::OptionSome,
-                                    BTreeMap::from([(
+                                    FieldMap::from([(
                                         DeclarationId::compiler(Id::OptionSomeValue),
                                         Value::Usize(value),
                                     )]),
                                 ),
-                                None => (Id::OptionNone, BTreeMap::new()),
+                                None => (Id::OptionNone, FieldMap::new()),
                             };
                             Ok(Value::Variant(Arc::new(OwnedVariantValue {
                                 ty: expression.ty.clone(),

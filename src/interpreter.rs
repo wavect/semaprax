@@ -81,6 +81,7 @@ pub mod hosted_budget;
 pub mod partition_source;
 use construction_fusion::{BorrowedSliceValue, OwnedBytesValue};
 mod static_text;
+use field_map::FieldMap;
 use static_text::{BorrowedRoot, Utf8Backing};
 pub mod effect_trace;
 pub(crate) mod environment;
@@ -90,6 +91,7 @@ mod evaluation_stack;
 mod expression_children;
 mod failure_detail;
 pub mod failure_site;
+mod field_map;
 pub(crate) mod filesystem;
 mod function_values;
 mod generic_owned;
@@ -3704,7 +3706,9 @@ enum Value {
     String(String),
     CheckedString(checked_allocation::OwnedUtf8),
     BorrowedStr(BorrowedStrValue),
-    BorrowedSlice(BorrowedSliceValue),
+    /// Shared, because it is more than twice as large as any other value: every
+    /// element of a vector and every field of a row would take its room.
+    BorrowedSlice(Arc<BorrowedSliceValue>),
     /// A `byte_get` or `str_byte_at` result under the `match` that reads it.
     /// Every other place holds the ordinary `Variant` carrier.
     OptionU8(Option<u8>),
@@ -3733,7 +3737,7 @@ struct BorrowedStrValue {
 #[derive(Debug, PartialEq)]
 struct OwnedRecordValue {
     record: hir::DeclarationId,
-    fields: BTreeMap<hir::DeclarationId, Value>,
+    fields: FieldMap,
 }
 
 #[derive(Debug, PartialEq)]
@@ -3741,7 +3745,7 @@ struct OwnedVariantValue {
     ty: ResolvedType,
     variant: hir::DeclarationId,
     case: hir::DeclarationId,
-    fields: BTreeMap<hir::DeclarationId, Value>,
+    fields: FieldMap,
 }
 
 fn borrowed_text(value: &Value) -> Option<&str> {
@@ -4257,7 +4261,7 @@ impl Evaluator<'_> {
             ));
         }
         let identity = record.record.clone();
-        let mut fields = BTreeMap::new();
+        let mut fields = FieldMap::new();
         for (id, existing) in &record.fields {
             let copied = if id == field {
                 None
@@ -4422,10 +4426,10 @@ impl Evaluator<'_> {
                     Value::String(inner.clone())
                 }
                 (ResolvedType::SliceU8, ArgumentValue::BorrowedSlice(inner)) => {
-                    Value::BorrowedSlice(BorrowedSliceValue::whole(
+                    Value::BorrowedSlice(Arc::new(BorrowedSliceValue::whole(
                         param.id.clone(),
                         Arc::from(inner.as_slice()),
-                    ))
+                    )))
                 }
                 (ty, ArgumentValue::ListI64(inner))
                     if crate::vec_ops::resolved_vec_matches(ty, &ResolvedType::I64) =>
@@ -5426,7 +5430,7 @@ fn main() -> i64 { 0 }
             root.clone(),
             Value::Record(Arc::new(OwnedRecordValue {
                 record: hir::DeclarationId::new("test.packet"),
-                fields: BTreeMap::from([
+                fields: FieldMap::from([
                     (
                         left.clone(),
                         Value::Bytes(left_value.borrow_alias().unwrap()),
@@ -5611,9 +5615,9 @@ fn main() -> i64 { 0 }
         for (case, fields) in [
             (
                 hir::DeclarationId::new("hostile.variant.case"),
-                BTreeMap::new(),
+                FieldMap::new(),
             ),
-            (hir::DeclarationId::new("sum.choice.data"), BTreeMap::new()),
+            (hir::DeclarationId::new("sum.choice.data"), FieldMap::new()),
         ] {
             let mut evaluator = Evaluator {
                 admitted: FunctionLookup::Borrowed(&admitted),
@@ -5753,7 +5757,7 @@ fn inspect(value: borrow Either<Bytes, Bytes>) -> i64 {
                         ty,
                         variant: declaration.clone(),
                         case,
-                        fields: BTreeMap::new(),
+                        fields: FieldMap::new(),
                     })),
                 )],
                 0,

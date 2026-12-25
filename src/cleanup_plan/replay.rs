@@ -160,6 +160,7 @@ mod paid_type_facts;
 mod path_join;
 mod renewal;
 mod renewal_value;
+mod sealed_transfer;
 mod string_replacement;
 mod strings;
 mod transition;
@@ -2102,23 +2103,15 @@ fn validate_blocks_and_edges(
                     require_expression(function, expressions, at)?;
                     let source_flags = validate_place(function, source, storage, leaves)?;
                     let destination_flags = validate_place(function, destination, storage, leaves)?;
-                    if source_flags.len() != destination_flags.len()
-                        || function
-                            .cleanup_plan
-                            .slots
-                            .iter()
-                            .filter(|slot| {
-                                slot.storage == source.storage
-                                    || slot.storage == destination.storage
-                            })
-                            .any(|slot| {
-                                !matches!(
-                                    &slot.ty,
-                                    ResolvedType::Nominal { declaration, .. }
-                                        if declaration == variant
-                                )
-                            })
-                    {
+                    if !sealed_transfer::ends_agree(
+                        program,
+                        function,
+                        (source, &source_flags),
+                        (destination, &destination_flags),
+                        variant,
+                        leaves,
+                        budget,
+                    )? {
                         return Err(replay_error(
                             function,
                             "variant transfer has incompatible conditional inventories",

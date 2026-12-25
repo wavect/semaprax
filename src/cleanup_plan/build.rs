@@ -58,6 +58,7 @@ mod record_destructure;
 pub(super) mod refusal_states;
 mod renewal;
 mod schema;
+mod sealed_transfer;
 mod string_replacement;
 mod strings;
 mod transfer;

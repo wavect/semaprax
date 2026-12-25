@@ -406,6 +406,19 @@ impl<'a> Probes<'a> {
 
 #[cfg(test)]
 impl DeclarationIndex {
+    /// Changes one declared field type and derives the type facts again.
+    pub(crate) fn set_record_field_type_for_test(
+        &mut self,
+        record: &DeclarationId,
+        field: usize,
+        ty: ResolvedType,
+    ) {
+        let mut fields = self.record_fields[record].to_vec();
+        fields[field].ty = ty;
+        self.record_fields.insert(record.clone(), fields);
+        assert!(self.populate_type_facts());
+    }
+
     pub(crate) fn inventory_insert_fact_for_test(&mut self, ty: &ResolvedType, facts: TypeFacts) {
         self.type_facts_by_id.insert(ty.identity_key(), facts);
     }

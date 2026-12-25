@@ -34,6 +34,8 @@ mod replay;
 pub(crate) use replay::{main44_current_source, take_replay_work_refusal};
 mod row_loan;
 #[cfg(test)]
+mod sealed_outcome_fixture;
+#[cfg(test)]
 pub(crate) use replay::validate_retained_lexical_with_reservation;
 pub(crate) use replay::{
     replay_btree_node_upper, replay_reserve_vec, ClonePayload as ReplayClonePayload,

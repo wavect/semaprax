@@ -493,7 +493,7 @@ impl Parser {
         self.cover(&columns, &arms, tuple, span)?;
         self.raise(2 * arms.len())?;
         let mode = single.unwrap_or(MatchMode::Value);
-        self.chain(columns, arms, mode, span, statements)
+        self.rows_in_order(columns, arms, mode, span, statements)
     }
 
     /// The values under names, evaluated from left to right.

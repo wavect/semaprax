@@ -119,7 +119,7 @@ impl Parser {
     }
 
     /// The rows over one value, or over the values that a case holds.
-    pub(super) fn chain(
+    pub(super) fn rows_in_order(
         &mut self,
         mut columns: Vec<Column>,
         arms: Vec<Arm>,
@@ -276,10 +276,8 @@ impl Parser {
                 }
             }
             let value = at(ExprKind::Var(name.clone()), part.span);
-            let inner = std::mem::replace(
-                &mut part.column,
-                Column::new(value.clone(), part.column.ty.clone(), true),
-            );
+            let named = Column::new(value.clone(), part.column.ty.clone(), true);
+            let inner = std::mem::replace(&mut part.column, named);
             self.declare_type(&name, inner.ty.clone());
             columns.push(Column {
                 value,
@@ -314,7 +312,7 @@ impl Parser {
             } else {
                 MatchMode::Value
             };
-            self.chain(columns, rows, mode, span, Vec::new())?
+            self.rows_in_order(columns, rows, mode, span, Vec::new())?
         };
         Ok(MatchArm {
             pattern,

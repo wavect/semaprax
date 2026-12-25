@@ -1,3 +1,8 @@
+## Out of room for records on the Web is a call-depth failure (2026-12-25)
+
+- A Web program whose nested calls had no more room for their records ended with a bare
+  `unreachable`. It now ends with `semaprax.runtime.v1` code 1, the call-depth failure.
+
 ## Faster maps and sorts in a Web package (#3036, 2026-12-25)
 
 - A map in a Web package finds its keys by a hash index instead of a search in key

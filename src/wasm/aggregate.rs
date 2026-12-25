@@ -3085,7 +3085,8 @@ fn emit_function_profile(
             external_root_bytes,
         )?;
     }
-    if plan.frame_size != 0 {
+    // With call-depth admission a frame without room ends there, with a status.
+    if plan.frame_size != 0 && !call_admission::is_active() {
         super::local_get(&mut body, plan.old_stack);
         body.push(0x41);
         write_i64(&mut body, i64::from(plan.frame_size));
@@ -3237,8 +3238,9 @@ fn emit_function_profile(
     };
     frame.enter(emitter.output);
     saved_ranges.enter(emitter.output);
-    emitter.rehome_range_parameters()?;
     emitter.call_depth_admission()?;
+    // This writes to the frame, so it follows the admission.
+    emitter.rehome_range_parameters()?;
     let restarts = emitter.enter_self_tail();
     emitter.semantic_charge()?;
     for contract in &function.requires {

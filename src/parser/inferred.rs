@@ -56,6 +56,10 @@ mod text_copies;
 #[path = "inferred/updates.rs"]
 mod updates;
 
+pub(super) fn binders(pattern: &crate::ast::MatchPattern) -> Vec<&str> {
+    cases::binders(pattern)
+}
+
 /// Host reads whose one argument is the `str` of a path.
 const HOST_PATHS: [&str; 2] = ["file_read_text", "file_status"];
 
@@ -85,6 +89,7 @@ const SIZES: [&str; 11] = [
 ];
 
 struct Signature {
+    bound_receiver: Option<usize>,
     type_parameters: Vec<String>,
     params: Vec<(ParamMode, Type)>,
     result: Type,
@@ -135,6 +140,7 @@ impl Parser {
         let mut functions: BTreeMap<String, Option<Signature>> = BTreeMap::new();
         for function in &program.functions {
             let signature = Signature {
+                bound_receiver: super::protocol_bounds::receiver(function),
                 type_parameters: function
                     .type_parameters
                     .iter()
@@ -995,6 +1001,21 @@ impl Pass<'_> {
                 type_arguments,
                 args,
             } => {
+                // Make a bound call explicit only when the lexical argument
+                // already determines the type. Verification checks every argument.
+                if type_arguments.is_empty() && self.scope.get(name).is_none() {
+                    let receiver = self
+                        .functions
+                        .get(name)
+                        .and_then(Option::as_ref)
+                        .and_then(|signature| signature.bound_receiver);
+                    if let Some(ty) = receiver
+                        .and_then(|index| args.get(index))
+                        .and_then(|argument| self.certain(argument))
+                    {
+                        type_arguments.push(ty);
+                    }
+                }
                 let params = self.expected(name, type_arguments);
                 let format = *name == crate::literal_format::NAME && self.builtin(name);
                 let joins = *name == super::string_plus::CONCAT && self.builtin(name);

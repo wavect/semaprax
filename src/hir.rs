@@ -787,6 +787,16 @@ pub struct Analysis {
 
 /// Verify source once and resolve it when only warnings remain.
 pub fn analyze(program: &Program) -> Analysis {
+    let lowered = match crate::parser::protocol_bounds::lower(program) {
+        Ok(lowered) => lowered,
+        Err(error) => {
+            return Analysis {
+                diagnostics: vec![error],
+                resolved: None,
+            };
+        }
+    };
+    let program = lowered.as_ref().unwrap_or(program);
     let diagnostics = source_verify::verify(program);
     if diagnostics
         .iter()

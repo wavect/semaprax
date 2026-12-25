@@ -19,6 +19,8 @@ pub enum FunctionAnnex {
         inputs: Vec<(usize, String)>,
         result: Option<String>,
     },
+    /// A single type parameter constrained by a local protocol name.
+    ProtocolBound(String),
 }
 
 /// The `@given_…` and `@expect_…` attributes in source order.
@@ -119,6 +121,14 @@ impl TestInputKind {
 }
 
 impl Function {
+    /// The local protocol named by `fn f<T: Protocol>`.
+    pub fn protocol_bound(&self) -> Option<&str> {
+        match self.follows.as_deref() {
+            Some(FunctionAnnex::ProtocolBound(name)) => Some(name),
+            _ => None,
+        }
+    }
+
     /// The `follows session protocol` clause.
     pub fn session_follows(&self) -> Option<&SessionProtocolFollowsClause> {
         match self.follows.as_deref() {

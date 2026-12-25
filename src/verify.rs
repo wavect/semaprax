@@ -9,6 +9,11 @@ use crate::diagnostic::Diagnostic;
 
 /// Verify parsed source while preserving the established diagnostic contract.
 pub fn verify(program: &Program) -> Vec<Diagnostic> {
+    let lowered = match crate::parser::protocol_bounds::lower(program) {
+        Ok(lowered) => lowered,
+        Err(error) => return vec![error],
+    };
+    let program = lowered.as_ref().unwrap_or(program);
     let mut diagnostics = crate::source_verify::verify(program);
     // Reports and editors stop here without resolving, so the one refusal that
     // needs the class of a receiver joins the source diagnostics.

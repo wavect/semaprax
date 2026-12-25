@@ -73,6 +73,7 @@ mod prefix_atoms;
 mod prelude_constructor;
 mod println;
 pub(crate) mod project_records;
+pub(crate) mod protocol_bounds;
 mod quantifiers;
 mod refinements;
 mod record_identities;
@@ -838,7 +839,7 @@ impl Parser {
         let start = self.current().span;
         self.keyword("fn")?;
         let (name, name_span) = self.ident("function name")?;
-        let type_parameters = self.type_parameters()?;
+        let (type_parameters, bound) = self.function_type_parameters()?;
         self.type_names = type_parameters
             .iter()
             .map(|parameter| parameter.name.clone())
@@ -917,6 +918,15 @@ impl Parser {
         let follows = self
             .session_protocol_follows_clause()?
             .map(|clause| Box::new(FunctionAnnex::Follows(clause)));
+        let follows = match bound {
+            Some(_) if follows.is_some() || self.class_self.is_some() => {
+                return Err(
+                    self.error_here("SPX-P106", "a protocol bound needs an ordinary function")
+                );
+            }
+            Some(name) => Some(Box::new(FunctionAnnex::ProtocolBound(name))),
+            None => follows,
+        };
         let mut requires = Vec::new();
         let mut ensures = Vec::new();
         let mut measure = None;

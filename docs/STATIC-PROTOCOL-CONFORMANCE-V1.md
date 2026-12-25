@@ -84,6 +84,66 @@ prefixes. This is a deliberately closed selector vocabulary, not a migration of
 every legacy declaration's identity grammar. Display renaming an implementation
 function does not change its binding because the table contains its stable ID.
 
+## A protocol bound on a function
+
+The single-file addition for [#3077](https://github.com/wavect/semaprax/issues/3077)
+has a separate focused gate. The v0.4.0 evidence above covers the original
+implementation tables only.
+
+An ordinary function can constrain one type parameter by the name of a local
+protocol. With the declarations above, the following function accepts two
+points. Its result for the example call is 11.
+
+```text
+@id("geometry.total")
+fn total<T: ReadX>(a: T, b: T) -> i64 {
+    a.get() + b.get()
+}
+
+total<Point>(Point { x: 4 }, Point { x: 7 })
+```
+
+A second record can use the same function by implementing `ReadX` with its
+own table. A free function with a matching signature alone is insufficient.
+An implementation can rename its target without changing the table, since
+the binding uses the function's stable ID.
+
+* Write one bound as `<T: Protocol>`. The function must be effect-free, have
+  a direct parameter of type `T` and use an ordinary local identity in the
+  selector vocabulary above. The bound does not apply to a record, class
+  method, law, entry function or session clause.
+* A direct parameter such as `a` supplies the receiver of `a.get()`. Additional
+  arguments follow that receiver in source order. The protocol declares the
+  method, and the implementation supplies its target. A binding that shadows
+  a receiver or implementation inside the bounded body is refused.
+* Give one concrete record type at a call. It may be omitted when the first
+  direct argument of type `T` has a type known to the parser, as with a
+  record literal or a local initialized by one. Canonical formatting retains
+  the bound and writes the inferred type. All arguments still have to match.
+* The compiler checks a concrete body for every local implementation, even
+  one never called. At least one implementation must exist. Substitution
+  covers direct parameter and result types. Nested type constructors,
+  forwarding an abstract bound, imported implementations and runtime
+  dispatch are outside this addition.
+* A missing implementation gives `SPX-Q107` with the concrete type and the
+  required protocol. An unknown protocol or method also gives `SPX-Q107`.
+  More than 256 specializations or more than 1 MiB of function source summed
+  across them gives `SPX-Q109`.
+
+The parsed function stores the name in `FunctionAnnex::ProtocolBound`. Before
+ordinary single-file verification and HIR resolution, the compiler validates
+the original implementation tables and builds private concrete functions.
+The verifier checks their bodies, effects, contracts and calls using the
+ordinary rules. The interpreter, native compiler and Wasm emitter consume
+the same direct calls. For a file with bounds, `graph` adds `protocol_bounds`
+in function order. Each row has the written function ID, parameter name,
+protocol ID and an `instances` array in implementation order. Each instance
+identifies the receiver, implementation and concrete HIR function.
+
+The `language` harness filter `printing_web::protocol_bounds` covers the
+canonical round trip, graph mapping, two implementations across the engines,
+and missing, incompatible and shadowed bindings. Execution is pending.
+
 ## AST and read-only facts
 
 `Program.implementations` holds `ProtocolImplementation` values with

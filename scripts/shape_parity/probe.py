@@ -659,8 +659,8 @@ def main():
                             record.update(ledger="absent")
                         for table in TABLES:
                             if text.count(table) == 1:
-                                name = table.split()[1]
-                                text = text.replace(table, f"{table} (globalThis.tables ??= []).push({name});")
+                                counted = table.split()[1]
+                                text = text.replace(table, f"{table} (globalThis.tables ??= []).push({counted});")
                         if text.count(TEXTS[0]) == 1:
                             text = text.replace(TEXTS[0], f"{TEXTS[0]} {TEXTS[1]}")
                         with open(os.path.join(package, "observed.mjs"), "w") as out:

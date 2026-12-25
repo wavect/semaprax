@@ -4049,7 +4049,7 @@ impl<'a> FunctionLookup<'a> {
 
 struct Evaluator<'a> {
     admitted: FunctionLookup<'a>,
-    closure_functions: BTreeMap<hir::ExpressionId, ResolvedFunction>,
+    closure_functions: closures::CheckedFunctions,
     declarations: &'a hir::DeclarationIndex,
     steps: usize,
     budget: usize,
@@ -4119,7 +4119,7 @@ impl Evaluator<'_> {
     /// observer.
     fn new_prepared<'a>(
         admitted: FunctionLookup<'a>,
-        closure_functions: BTreeMap<hir::ExpressionId, ResolvedFunction>,
+        closure_functions: closures::CheckedFunctions,
         declarations: &'a hir::DeclarationIndex,
         budget: usize,
         trace_limit: usize,

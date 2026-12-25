@@ -1,3 +1,10 @@
+## Closures that take turns keep their own body (#3030, 2026-12-25)
+
+- On the interpreter, a closure that runs often could give the value of another
+  closure of the same loop, such as `apply(|x| x * 3 + s, 1)` for
+  `apply(|x| x + 1, s)`. Native code and the Web were right. A closure value no
+  longer copies its function either.
+
 ## A map made in a loop condition (#3031, 2026-12-25)
 
 - `while map_len(counts(i)) > 0usize { … }` runs: the map ends before each

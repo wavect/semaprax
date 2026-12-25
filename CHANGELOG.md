@@ -9,16 +9,6 @@
   request linked and validated the project again. See
   [language server](docs/LANGUAGE-SERVER-V1.md#rename).
 
-## A type or field rename compares the candidate that it builds (#3034, 2026-12-25)
-
-- The planner of such a rename built one more graph of the renamed sources to
-  compare it with the base. The comparison now reads the candidate itself, after
-  its build and its source replay agree. It checks the same names, identities,
-  owners, uses, edges and normalized text. This was 11% of the samples of a field
-  rename on `catalog-normalizer-project`. An invalid new name can now be refused
-  by the build of the candidate instead of the planner. See
-  [nominal rename](docs/PROJECT-NOMINAL-RENAME-V1.md).
-
 ## A type or field rename plans from the checked Project (#3034, 2026-12-25)
 
 - `rename_declaration` of a type, class, field, method or case built a graph of

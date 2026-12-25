@@ -7,12 +7,12 @@
 use super::{
     authenticated_declaration_fingerprints, dependency_pruning, graph_error, hir,
     project_operation_sidecar, Diagnostic, Program, WorkspaceDeclarationFact,
-    WorkspaceGraphChangeDeclaration, WorkspaceGraphProjectionDeclaration,
-    WorkspaceGraphProjectionModule, WorkspaceOperationSidecar, WorkspaceSource,
+    WorkspaceGraphChangeDeclaration, WorkspaceGraphChangeModule,
+    WorkspaceGraphProjectionDeclaration, WorkspaceGraphProjectionModule, WorkspaceOperationSidecar,
+    WorkspaceSource,
 };
 use std::collections::BTreeMap;
 
-#[derive(Eq, PartialEq)]
 pub(crate) struct RetainedOperationModule {
     path: String,
     pub(crate) module: String,
@@ -24,6 +24,22 @@ pub(crate) struct RetainedOperationFacts {
     pub(crate) modules: Vec<RetainedOperationModule>,
     pub(crate) declarations: Vec<WorkspaceGraphChangeDeclaration>,
     pub(crate) sidecar: WorkspaceOperationSidecar,
+}
+
+impl RetainedOperationFacts {
+    /// Whether a graph built from other sources has these modules.
+    pub(crate) fn same_modules(&self, modules: &[WorkspaceGraphChangeModule]) -> bool {
+        self.modules.iter().eq(modules.iter())
+    }
+}
+
+impl PartialEq<WorkspaceGraphChangeModule> for RetainedOperationModule {
+    fn eq(&self, module: &WorkspaceGraphChangeModule) -> bool {
+        self.path == module.path
+            && self.module == module.module
+            && self.source_graph_schema == module.source_graph_schema
+            && self.permits == module.permits
+    }
 }
 
 /// `programs` and `sources` are the complete parsed sources of the Project in

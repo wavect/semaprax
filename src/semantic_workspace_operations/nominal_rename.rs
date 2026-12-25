@@ -1,9 +1,8 @@
 //! Source-only reuse of the checked Operations occurrence and replay engine.
 //! This private route does not parse or relax the public multi-operation wire.
 //!
-//! Both sides of a rename are complete checked Projects. Their facts are read
-//! from what the Projects retain, so no graph is built for the plan or for its
-//! replay.
+//! The base of a rename is a complete checked Project. Its facts are read from
+//! what the Project retains, so no second graph is built for it.
 
 use super::*;
 use workspace_graph::{RetainedOperationFacts, WorkspaceEdge, WorkspaceSource};
@@ -52,26 +51,12 @@ pub(crate) struct NominalRenameSide<'a> {
     pub(crate) edges: &'a [WorkspaceEdge],
 }
 
-/// The base of a planned rename, kept to compare the checked candidate with it.
-pub(crate) struct NominalRenamePlan<'a> {
-    operations: [Operation; 1],
-    base: RetainedOperationFacts,
-    edges: &'a [WorkspaceEdge],
-    spent: usize,
-}
-
-pub(crate) fn derive_nominal_rename<'a>(
-    base: NominalRenameSide<'a>,
+pub(crate) fn derive_nominal_rename(
+    base: NominalRenameSide<'_>,
     entry_module: &str,
     target: &str,
     name: &str,
-) -> Result<
-    (
-        Vec<semantic_workspace::SemanticWorkspaceSource>,
-        NominalRenamePlan<'a>,
-    ),
-    Vec<Diagnostic>,
-> {
+) -> Result<Vec<semantic_workspace::SemanticWorkspaceSource>, Vec<Diagnostic>> {
     bounded(target, "target_id_bytes", MAX_TARGET_ID_BYTES, false)?;
     bounded(name, "name_bytes", MAX_NAME_BYTES, true)?;
     if !valid_qualified_module(entry_module) || entry_module.len() > MAX_ENTRY_MODULE_BYTES {
@@ -99,40 +84,39 @@ pub(crate) fn derive_nominal_rename<'a>(
     let (operations, sources) = charged(&mut spent, || {
         plan(files, &facts, entry_module, target, name)
     })?;
-    let plan = NominalRenamePlan {
-        operations,
-        base: facts,
-        edges: base.edges,
-        spent,
-    };
-    Ok((sources, plan))
-}
-
-impl NominalRenamePlan<'_> {
-    /// Require that the checked candidate differs from the base in the planned
-    /// name only: the same declarations, owners, uses, edges and normalized
-    /// text, each with its identity.
-    pub(crate) fn replay(&self, candidate: NominalRenameSide<'_>) -> Result<(), Vec<Diagnostic>> {
-        let mut spent = self.spent;
-        let facts = charged(&mut spent, || {
-            workspace_graph::retained_operation_facts(
-                candidate.programs,
-                &candidate.sources,
-                candidate.modules,
-                candidate.declarations,
-            )
-        })?;
-        if self.base.modules != facts.modules {
-            return Err(replay());
-        }
-        charged(&mut spent, || {
-            replay_facts(
-                ReplayFacts::of(&self.base, self.edges),
-                ReplayFacts::of(&facts, candidate.edges),
-                &self.operations,
-            )
-        })
+    let mut paths = sources
+        .iter()
+        .map(|source| source.path.clone())
+        .collect::<Vec<_>>();
+    paths.sort();
+    let path_set = semantic_workspace::render_path_set(&paths)?;
+    // The candidate graph is built outside the budget of the plan. Inside it
+    // the builder may not repeat an attempt with a tighter layout, which a
+    // large Project needs, and each of its bytes would count twice.
+    let remaining = MAX_RENAME_BYTES
+        .checked_sub(spent)
+        .ok_or_else(|| limit(BYTES, MAX_RENAME_BYTES))?;
+    let candidate = semantic_workspace::preflight_owned_for_operations(
+        &path_set,
+        sources,
+        workspace_graph::MAX_BUILDER_BYTES,
+        remaining,
+    )
+    .map_err(rename_limit)?;
+    let (candidate_files, _, _, candidate_build) = candidate.into_snapshot_parts();
+    let candidate_view = candidate_build.into_operation_view()?;
+    if !facts.same_modules(candidate_view.graph.modules()) {
+        return Err(replay());
     }
+    spent = spent.saturating_add(candidate_view.builder_bytes);
+    charged(&mut spent, || {
+        finish(
+            candidate_files,
+            ReplayFacts::of(&facts, base.edges),
+            &candidate_view,
+            &operations,
+        )
+    })
 }
 
 /// Run one step of a rename on what is left of its budget.
@@ -315,6 +299,43 @@ fn plan(
         });
     }
     Ok((operations, sources))
+}
+
+fn finish(
+    candidate_files: Vec<semantic_workspace::SemanticWorkspaceFileFact>,
+    base: ReplayFacts<'_>,
+    candidate_view: &workspace_graph::WorkspaceGraphOperationView,
+    operations: &[Operation],
+) -> Result<Vec<semantic_workspace::SemanticWorkspaceSource>, Vec<Diagnostic>> {
+    replay_facts(base, candidate_view.into(), operations)?;
+    reserve_operations(
+        candidate_files.len() * std::mem::size_of::<semantic_workspace::SemanticWorkspaceSource>(),
+    )?;
+    candidate_files
+        .into_iter()
+        .map(|file| {
+            reserve_operations(file.path().len() + file.source().len())?;
+            Ok(semantic_workspace::SemanticWorkspaceSource {
+                path: file.path().to_owned(),
+                source: file.source().to_owned(),
+            })
+        })
+        .collect()
+}
+
+/// One name for the budget of a rename, whichever builder used it up.
+fn rename_limit(diagnostics: Vec<Diagnostic>) -> Vec<Diagnostic> {
+    match diagnostics.as_slice() {
+        [only]
+            if only.code == "SPX-G171"
+                && only
+                    .message
+                    .starts_with("Workspace Semantic Graph `change_builder_bytes` exceeds ") =>
+        {
+            limit(BYTES, MAX_RENAME_BYTES)
+        }
+        _ => diagnostics,
+    }
 }
 
 fn source_subject<'a>(

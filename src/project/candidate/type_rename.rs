@@ -5,7 +5,7 @@ use crate::diagnostic::Diagnostic;
 use crate::project::canonical_sources::program_sources;
 use crate::project::ProjectRevision;
 use crate::semantic_workspace::SemanticWorkspaceSource;
-use crate::semantic_workspace_operations::{NominalRenamePlan, NominalRenameSide};
+use crate::semantic_workspace_operations::NominalRenameSide;
 use crate::workspace_graph::WorkspaceSource;
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -15,12 +15,11 @@ use super::{intent, parse_revision};
 type Result<T> = std::result::Result<T, Vec<Diagnostic>>;
 
 /// Invocation-local output of the Operations planner; never caller supplied.
-pub(super) struct NominalRename<'a> {
+pub(super) struct NominalRename {
     sources: Vec<SemanticWorkspaceSource>,
-    plan: NominalRenamePlan<'a>,
 }
 
-impl NominalRename<'_> {
+impl NominalRename {
     /// The planned sources. The plan kept their comments, and its spans are no
     /// longer those of the base.
     pub(super) fn sources(&self) -> &[SemanticWorkspaceSource] {
@@ -218,11 +217,11 @@ pub(super) fn method_stands_alone<'a>(
     Ok(())
 }
 
-pub(super) fn apply<'a>(
-    revision: &'a ProjectRevision,
+pub(super) fn apply(
+    revision: &ProjectRevision,
     programs: &mut [Program],
     request: &Value,
-) -> Result<(intent::IntentSummary, NominalRename<'a>)> {
+) -> Result<(intent::IntentSummary, NominalRename)> {
     let object = request
         .as_object()
         .ok_or_else(|| invalid("candidate nominal rename must be an object"))?;
@@ -260,7 +259,7 @@ pub(super) fn apply<'a>(
     if old.member_kind == Some("method") {
         method_stands_alone(programs, target, name)?;
     }
-    let (sources, plan) = crate::semantic_workspace_operations::derive_nominal_rename(
+    let sources = crate::semantic_workspace_operations::derive_nominal_rename(
         side(revision, programs.to_vec()),
         revision.manifest().entry(),
         target,
@@ -276,9 +275,9 @@ pub(super) fn apply<'a>(
             "candidate nominal rename changed the canonical source inventory",
         ));
     }
-    // Preserve canonical source as the sole handoff. Candidate apply builds the
-    // complete Project from it, replays that build, and then `validate`
-    // compares the result with the base.
+    // Preserve canonical source as the sole handoff. The shared planner already
+    // replayed identities, occurrences, names, normalized meaning and edges;
+    // Candidate apply still independently rebuilds the complete Project twice.
     for (program, source) in programs.iter_mut().zip(&sources) {
         *program = crate::parse(&source.source, &source.path).map_err(|error| vec![error])?;
     }
@@ -288,16 +287,11 @@ pub(super) fn apply<'a>(
             kind: "rename_declaration".to_owned(),
             migrated_calls: 0,
         },
-        NominalRename { sources, plan },
+        NominalRename { sources },
     ))
 }
 
-/// `programs` are the parsed sources of the checked candidate `after`.
-pub(super) fn validate(
-    after: &ProjectRevision,
-    programs: &[Program],
-    rename: &NominalRename<'_>,
-) -> Result<()> {
+pub(super) fn validate(after: &ProjectRevision, rename: &NominalRename) -> Result<()> {
     if rename.sources.len() != program_sources(after).count()
         || rename
             .sources
@@ -311,8 +305,7 @@ pub(super) fn validate(
             "candidate nominal rename disagrees with its replayed source plan",
         ));
     }
-    // Identities, occurrences, names, normalized meaning and edges.
-    rename.plan.replay(side(after, programs.to_vec()))
+    Ok(())
 }
 
 fn invalid(message: &'static str) -> Vec<Diagnostic> {

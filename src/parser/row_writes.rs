@@ -6,16 +6,19 @@
 //!                     rows = vec_update_field<Sale>(rows, i, _if1, "count");
 //! rows are Copy       let _if1 = vec_get<Point>(points, i) with { x: value };
 //!                     points = vec_set<Point>(points, i, _if1);
+//! names[i] = value;   names = vec_replace<string>(names, i, value);
+//! names[i] += "!";    let _if1 = names[i] + "!";
+//!                     names = vec_replace<string>(names, i, _if1);
 //! ```
 //!
-//! Both updates take the vector first, so a value that reads it is bound
+//! The updates take the vector first, so a value that reads it is bound
 //! before the call; any other value stands in the call itself.
 
-use crate::ast::{Expr, ExprKind, FieldInitializer, Span, Statement, Type, UnaryOp};
+use crate::ast::{BinaryOp, Expr, ExprKind, FieldInitializer, Span, Statement, Type, UnaryOp};
 use crate::diagnostic::Diagnostic;
 use crate::lexer::TokenKind;
 use crate::vec_ops::field_update::NAME as UPDATE_NAME;
-use crate::vec_ops::{GET_NAME, SET_NAME};
+use crate::vec_ops::{string_slot, GET_NAME, REPLACE_NAME, SET_NAME};
 
 use super::bit_operators::Compound;
 use super::Parser;
@@ -80,6 +83,11 @@ impl Parser {
         let Some(behind) = self.assigned_index(self.cursor + 1) else {
             return Ok(false);
         };
+        if self.strings.element(name, self.cursor) == Some(&Type::String)
+            && kind(behind) != Some(&TokenKind::Dot)
+        {
+            return self.text_assignment(statements).map(|()| true);
+        }
         let (Some(TokenKind::Dot), Some(TokenKind::Ident(field))) =
             (kind(behind), kind(behind + 1))
         else {
@@ -169,6 +177,67 @@ impl Parser {
             span,
         });
         Ok(true)
+    }
+
+    /// `names[index] = value;` and `names[index] += value;` on a `Vec<string>`.
+    /// The text that stood there is dropped by `vec_replace`.
+    fn text_assignment(&mut self, statements: &mut Vec<Statement>) -> Result<(), Diagnostic> {
+        let (name, name_span) = self.ident("assignable binding name")?;
+        self.refuse_traversed(&name, name_span)?;
+        let names = Expr {
+            kind: ExprKind::Var(name.clone()),
+            span: name_span,
+        };
+        let first = self.cursor;
+        let (mut index, close) = self.bracket_index()?;
+        let index_reads = self.uses(first, &name, false);
+        let compound = self.compound_operator(self.cursor);
+        match compound {
+            None => {
+                self.expect(&TokenKind::Eq, "`=` in assignment")?;
+            }
+            Some(Compound::Plain(BinaryOp::Add)) => {
+                self.bump();
+                self.bump();
+            }
+            Some(_) => {
+                return Err(self
+                    .error_here("SPX-P106", "a text has no such compound assignment")
+                    .with_help(format!("`{name}[index] += text;` appends to the text")));
+            }
+        }
+        let second = self.cursor;
+        let mut value = self.expression(0)?;
+        let binds = compound.is_some() || self.uses(second, &name, false);
+        let end = self.assignment_end()?;
+        let changes = (second..self.cursor).any(|at| self.tokens[at].kind == TokenKind::Eq);
+        if index_reads || binds && (changes || !repeatable(&index)) {
+            index = self.bind(index, statements);
+        }
+        if compound.is_some() {
+            let read = Expr {
+                kind: ExprKind::Call {
+                    name: string_slot::NAME.to_owned(),
+                    type_arguments: Vec::new(),
+                    args: vec![names.clone(), index.clone()],
+                },
+                span: name_span.merge(close),
+            };
+            value = self.operation(read, BinaryOp::Add, value);
+        }
+        self.own_text(&mut value);
+        if binds {
+            value = self.bind(value, statements);
+        }
+        let span = name_span.merge(end);
+        statements.push(Statement::Assign {
+            value: call(REPLACE_NAME, &Type::String, vec![names, index, value], span),
+            name,
+            name_span,
+            field: None,
+            span,
+        });
+        Ok(())
     }
 
     /// `name.field[index] = value;`: a record that owns a vector is not

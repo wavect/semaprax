@@ -254,9 +254,9 @@ fn undeclared_element_types_are_refused_with_the_fix() {
             "`let at = …; v[at] = v[at] + value;`",
         ),
         (
-            "    let mut v = vec_of<string>(\"a\");\n    v[0] = \"b\";\n    0",
+            "    let mut v = vec_of<string>(\"a\");\n    v[0] -= \"b\";\n    0",
             "SPX-P106",
-            "vec_replace<string>(v, index, value)",
+            "`v[index] += text;`",
         ),
         (
             "    let v = vec_of<Bytes>(bytes_zeroed(1usize));\n    let b = v[0];\n    0",
@@ -733,6 +733,35 @@ fn a_field_of_a_row_is_written_by_the_explicit_update() {
     let short = semaprax::formatted(WRITES, "writes.spx").unwrap();
     assert!(short.contains("rows[usize_from_i64(i)].n = ") || short.contains("rows[i].n = "));
     assert_eq!(semaprax::formatted(&short, "writes.spx").unwrap(), short);
+}
+
+/// `names[i] = x;` and `names[i] += x;` replace a text of a `Vec<string>`.
+#[test]
+fn a_text_of_a_vector_is_replaced_by_index() {
+    let source = body(
+        "    let mut names: Vec<string> = [\"a\", \"bc\", \"d\"];
+    for i in 0..2 { names[i] += \"!\"; names[i + 1] = names[i] + \"-\"; }
+    names[0] = \"xyz\";
+    println(names[0]);
+    println(names[1]);
+    println(names[2]);
+    0",
+    );
+    assert_explicit(
+        &source,
+        &[
+            "= string_concat(string_from_str(vec_str_at(names, usize_from_i64(i))), \"!\");",
+            "names = vec_replace<string>(names, usize_from_i64(i), _if",
+            "names = vec_replace<string>(names, 0usize, \"xyz\");",
+        ],
+    );
+    let printed = "xyz\na!-!\na!-!-\n0";
+    assert_eq!(run(&source, "texts", false), (true, printed.to_owned()));
+    if command_available("clang") {
+        assert_eq!(run(&source, "texts", true), (true, printed.to_owned()));
+    }
+    let short = semaprax::formatted(&source, "texts.spx").unwrap();
+    assert_eq!(semaprax::formatted(&short, "texts.spx").unwrap(), short);
 }
 
 /// A text in a field's vector is read as a copy; the vector is not written.

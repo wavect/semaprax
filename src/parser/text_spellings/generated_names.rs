@@ -118,6 +118,16 @@ pub(super) fn row_writes(text: &str) -> Vec<Edit> {
         let read = (|| {
             let rows = cursor.name()?;
             cursor.eat(" = ")?;
+            if text[cursor.at..].starts_with("vec_replace<string>") {
+                let (given, close) = generic(text, cursor.at, "vec_replace")?;
+                let [first, index, element] = given[..] else {
+                    return None;
+                };
+                return (first == rows
+                    && element == name
+                    && text.as_bytes().get(close) == Some(&b';'))
+                .then(|| (close, format!("{rows}[{index}] = {value}")));
+            }
             let owned = text[cursor.at..].starts_with("vec_update_field<");
             if !owned && !text[cursor.at..].starts_with("vec_set<") {
                 return None;

@@ -4,6 +4,8 @@
   `v[i] += x;` one scalar element. They are `vec_update_field`, `vec_set` with
   `with` for Copy rows, and `vec_set`; they were `SPX-P106`
   ([rule](docs/LIST-SYNTAX-V1.md#changing-a-row-or-an-element)).
+- `names[i] = x;` and `names[i] += "!";` on a `Vec<string>` are `vec_replace`;
+  they were `SPX-P106`.
 - `day.names[i]` reads a text of a `Vec<string>` in a record field as a copy,
   through the provided function `vec_string_at`.
 - The help for an index of a `Vec<Bytes>` named `vec_clone_at<Bytes>` and

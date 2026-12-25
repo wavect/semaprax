@@ -686,8 +686,15 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
                         }
                         Ok((output, snapshot.manifest().project_profile()))
                     };
-                    let hints =
-                        |errors| cli::manifest_hint::hint_missing_manifest(errors, manifest_path);
+                    let hints = |errors| {
+                        let errors =
+                            cli::manifest_hint::hint_missing_manifest(errors, manifest_path);
+                        if options.target == "native" {
+                            errors
+                        } else {
+                            project_program::explain_refusal(manifest_path, errors)
+                        }
+                    };
                     // Package descriptors bind the ordinary Project graph. Its
                     // digest covers the builder bill, including transport costs.
                     let output = if options.target == "native" {
@@ -695,8 +702,23 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
                     } else {
                         project::with_authenticated_project(manifest_path, build)
                             .map_err(|errors| hints(errors).into())
-                    }
-                    .map_err(|failure| report_workspace(&failure, options.json))?;
+                    };
+                    let output = match output {
+                        Ok(output) => output,
+                        Err(failure)
+                            if options.target == "native"
+                                && failure
+                                    .reported()
+                                    .is_some_and(project::ProjectProgram::may_follow) =>
+                        {
+                            return project_program::build_native_after_refusal(
+                                manifest_path,
+                                failure.into_legacy_unfunded(),
+                                &options,
+                            );
+                        }
+                        Err(failure) => return Err(report_workspace(&failure, options.json)),
+                    };
                     cli::project_runtime::report_build_success(
                         &options.target,
                         output.1,

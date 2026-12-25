@@ -137,7 +137,7 @@ archives.
 
 | `profile` | Contract | Owning specification |
 | --- | --- | --- |
-| omitted | `semaprax.project.v1` | [Project Manifest v1](PROJECT-MANIFEST-V1.md) |
+| omitted | `semaprax.project.v1` | [Project Manifest v1](PROJECT-MANIFEST-V1.md); `check`, `run` and native builds of modules beyond it: [Project Program v1](PROJECT-PROGRAM-V1.md) |
 | `useful-text-consumer.v1` | `semaprax.project.v2` | [Project Manifest v2](PROJECT-MANIFEST-V2.md) |
 | `useful-data.v1` | `semaprax.project.v3` | [Project Manifest v3](PROJECT-MANIFEST-V3.md) |
 | `useful-data-command.v1` | `semaprax.project.v4` | [Project Manifest v4](PROJECT-MANIFEST-V4.md) |

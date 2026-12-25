@@ -321,7 +321,7 @@ fn run_source(arguments: &Arguments) -> Answer {
     let run = source_entry::interpret_text(source, label, &entry.stable_id, &options, bytes as u64)
         .map_err(|errors| rows(&errors))?;
     let detail = contract_detail::single_file(label, source, run.failure.as_ref());
-    interpretation_text(&run.envelope, &detail, || {
+    interpretation_text("single-file", &run.envelope, &detail, || {
         let advice = if steps < MAX_STEPS {
             format!("max_steps accepts at most {MAX_STEPS}")
         } else {

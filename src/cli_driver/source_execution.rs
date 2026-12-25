@@ -14,6 +14,9 @@ mod native_fault;
 #[path = "source_execution/status_meaning.rs"]
 mod status_meaning;
 use status_meaning::single_file_meaning;
+
+#[path = "source_execution/project_program.rs"]
+pub(super) mod project_program;
 pub(super) use status_meaning::{failure_sentence, status_meaning};
 
 #[path = "source_execution/command_policy.rs"]
@@ -270,16 +273,8 @@ pub(super) fn build_source(options: &cli::build::BuildOptions, input: &Path) -> 
         "native" => {
             let destination = cli::build::SourceNativeOutput::prepare(output)
                 .map_err(|error| report(&[error], options.json))?;
-            // A program that writes files or reads the environment takes
-            // `--allow-write`, `--allow-read` and `--allow-env` itself.
-            let c_source = if semaprax::source_grants::selects(&program.permits) {
-                codegen::emit_c_with_source_grants(&program)
-            } else if semaprax::source_command::runs_as_command(&program.permits) {
-                codegen::emit_c_with_source_command(&program)
-            } else {
-                codegen::emit_c(&program)
-            }
-            .map_err(|error| report(&[error], options.json))?;
+            let c_source =
+                native_source(&program).map_err(|error| report(&[error], options.json))?;
             publish_native_source(&c_source, destination, options.json)?;
             report_source_build_success(options, "native executable", output, None);
         }
@@ -330,6 +325,19 @@ pub(super) fn build_source(options: &cli::build::BuildOptions, input: &Path) -> 
         _ => unreachable!("validated build target"),
     }
     Ok(())
+}
+
+/// The C source of a checked program that `build` publishes. A program that
+/// writes files or reads the environment takes `--allow-write`, `--allow-read`
+/// and `--allow-env` itself.
+fn native_source(program: &semaprax::ast::Program) -> Result<String, Diagnostic> {
+    if semaprax::source_grants::selects(&program.permits) {
+        codegen::emit_c_with_source_grants(program)
+    } else if semaprax::source_command::runs_as_command(&program.permits) {
+        codegen::emit_c_with_source_command(program)
+    } else {
+        codegen::emit_c(program)
+    }
 }
 
 /// Write the Kernel-0 receipt of the published module beside it.
@@ -445,6 +453,11 @@ pub(super) fn run_selected_input(options: &cli::execution::ExecutionOptions) -> 
             run_native_source(path, &options.arguments, &options.grants)
         }
         ExecutionInput::Source(path) => run_interpreted_source(path, options),
+        ExecutionInput::Project(manifest_path)
+            if options.native || !options.arguments.is_empty() || !options.grants.is_empty() =>
+        {
+            project_program::run_with_program_options(manifest_path, options)
+        }
         ExecutionInput::Project(manifest_path) => {
             cli::project_runtime::execute_held("run", manifest_path, options)
         }
@@ -459,6 +472,34 @@ pub(super) fn run_selected_input(options: &cli::execution::ExecutionOptions) -> 
     result
 }
 
+/// How one run names its program: a single file, or the modules of a Project
+/// joined into one program ([`project_program`]).
+struct ProgramRun<'a> {
+    /// The first word of a refusal: `single-file` or `project`.
+    subject: &'a str,
+    /// The file of `main`.
+    path: &'a Path,
+    /// Diagnostics about the program in the terms of its files.
+    locate: &'a dyn Fn(Vec<Diagnostic>) -> Vec<Diagnostic>,
+    /// What failed, and where.
+    detail: &'a dyn Fn(Option<&interpreter::FailureDetail>) -> String,
+}
+
+impl ProgramRun<'_> {
+    /// `help` for `semaprax run <file>`, with the input of this run.
+    fn help(&self, help: &str) -> String {
+        if self.subject == "project" {
+            help.replace("<file>", "<project>")
+        } else {
+            help.to_owned()
+        }
+    }
+
+    fn report(&self, errors: Vec<Diagnostic>, json: bool) -> u8 {
+        report(&(self.locate)(errors), json)
+    }
+}
+
 pub(super) fn run_native_source(
     path: &Path,
     arguments: &[String],
@@ -466,6 +507,35 @@ pub(super) fn run_native_source(
 ) -> Result<(), u8> {
     // Source rejection cannot acquire scratch or cleanup authority.
     let (program, text) = checked_with_text(path, false)?;
+    let run = ProgramRun {
+        subject: "single-file",
+        path,
+        locate: &|errors| errors,
+        detail: &|failure| contract_detail::single_file(path, &text, failure),
+    };
+    run_native_program(&run, &program, arguments, grants, |entry, limits| {
+        interpreter::source_entry::interpret_text(
+            &text,
+            path,
+            entry,
+            limits,
+            native_fault::REPLAY_TEXT_BYTES,
+        )
+    })
+}
+
+/// Build a checked program, run it and leave with its status. `replay` is that
+/// of [`native_fault::location`].
+fn run_native_program(
+    run: &ProgramRun<'_>,
+    program: &semaprax::ast::Program,
+    arguments: &[String],
+    grants: &semaprax::source_grants::Grants,
+    replay: impl FnOnce(
+        &str,
+        &interpreter::InterpreterOptions,
+    ) -> Result<interpreter::Interpretation, Vec<Diagnostic>>,
+) -> Result<(), u8> {
     let granted = granted_run(&program.permits, grants, false)?;
     let command = granted || semaprax::source_command::selects_single_file(&program.permits);
     if !command && !arguments.is_empty() {
@@ -475,18 +545,18 @@ pub(super) fn run_native_source(
         // The status of a command cannot tell a failure from a value of `main`,
         // so the program itself prints the help when it fails.
         if granted {
-            codegen::emit_c_with_source_grants(&program)
+            codegen::emit_c_with_source_grants(program)
         } else {
-            codegen::emit_c_with_source_command(&program)
+            codegen::emit_c_with_source_command(program)
         }
         .map(|c_source| {
-            let help = native_fault::RUN_AGAIN;
+            let help = run.help(native_fault::RUN_AGAIN);
             format!("#define SPX_FAILURE_HELP \"{help}\\n\"\n{c_source}")
         })
     } else {
-        codegen::emit_c(&program)
+        codegen::emit_c(program)
     }
-    .map_err(|error| report(&[error], false))?;
+    .map_err(|error| run.report(vec![error], false))?;
     let scratch = compile_native(&c_source)?;
     // The program takes its flags before its arguments, and opens the
     // directories and reads the named variables itself.
@@ -509,7 +579,7 @@ pub(super) fn run_native_source(
     }
     if !status.success() {
         let code = child_result_code(&status);
-        eprint!("{}", native_fault::location(path, &text, &program, code));
+        eprint!("{}", native_fault::location(run, program, code, replay));
         return Err(native_fault::run_status(code));
     }
     // Failures retain their exact scratch for inspection. Even successful
@@ -528,18 +598,58 @@ pub(super) fn run_interpreted_source(
         println!("{}", result.envelope);
         return result.returned.then_some(()).ok_or(1);
     }
-    let defaults = interpreter::InterpreterOptions::default();
-    let interpreter_options = interpreter::InterpreterOptions::new(
-        options.max_bytes.unwrap_or(defaults.max_bytes),
-        options.max_steps.unwrap_or(interpreter::MAX_STEPS_LIMIT),
-    )
-    .map_err(|error| report(&[error], options.json))?;
+    let interpreter_options = run_limits(options)?;
 
     // The bounded stdout profile is a distinct interpreter seam because the
     // canonical `semaprax.interpret.v1` profile is deliberately effect-free.
     // Preliminary loading and verification publish through the requested
     // diagnostic mode so that `run --json` never falls back to human text.
     let (program, text) = checked_with_text(path, options.json)?;
+    let run = ProgramRun {
+        subject: "single-file",
+        path,
+        locate: &|errors| errors,
+        detail: &|failure| contract_detail::single_file(path, &text, failure),
+    };
+    let checked = interpreter::source_entry::CheckedSource {
+        program: &program,
+        text: &text,
+    };
+    run_interpreted_program(
+        &run,
+        &program,
+        options,
+        &interpreter_options,
+        |entry, limits, envelope_use| {
+            interpreter::source_entry::interpret_checked(path, checked, entry, limits, envelope_use)
+        },
+    )
+}
+
+fn run_limits(
+    options: &cli::execution::ExecutionOptions,
+) -> Result<interpreter::InterpreterOptions, u8> {
+    let defaults = interpreter::InterpreterOptions::default();
+    interpreter::InterpreterOptions::new(
+        options.max_bytes.unwrap_or(defaults.max_bytes),
+        options.max_steps.unwrap_or(interpreter::MAX_STEPS_LIMIT),
+    )
+    .map_err(|error| report(&[error], options.json))
+}
+
+/// Run a checked program: as a command where its module permits effects, else
+/// as a calculation, whose value is printed. `evaluate` runs the calculation.
+fn run_interpreted_program(
+    run: &ProgramRun<'_>,
+    program: &semaprax::ast::Program,
+    options: &cli::execution::ExecutionOptions,
+    interpreter_options: &interpreter::InterpreterOptions,
+    evaluate: impl Fn(
+        &str,
+        &interpreter::InterpreterOptions,
+        interpreter::source_entry::EnvelopeUse,
+    ) -> Result<interpreter::Interpretation, Vec<Diagnostic>>,
+) -> Result<(), u8> {
     let granted = granted_run(&program.permits, &options.grants, options.json)?;
     // Persistent identities survive renames; default execution follows the
     // verified declaration named main and then forwards its exact identity.
@@ -549,15 +659,8 @@ pub(super) fn run_interpreted_source(
         .find(|function| function.name == "main")
         .map_or_else(|| "app.main".to_owned(), |main| main.stable_id.clone());
     if granted || semaprax::source_command::selects_single_file(&program.permits) {
-        let resolved = hir::resolve(&program).map_err(|errors| report(&errors, options.json))?;
-        return run_source_command(
-            path,
-            &resolved,
-            &entry,
-            options,
-            &interpreter_options,
-            |failure| contract_detail::single_file(path, &text, failure),
-        );
+        let resolved = hir::resolve(program).map_err(|errors| run.report(errors, options.json))?;
+        return run_source_command(run, &resolved, &entry, options, interpreter_options);
     }
     if !options.arguments.is_empty() {
         return Err(refuse_program_arguments());
@@ -565,27 +668,22 @@ pub(super) fn run_interpreted_source(
     // The canonical profile keeps its pinned closed boundary; a program it
     // refuses whose closure fits the internal String profile (user functions
     // that take or return `string`) runs there instead.
-    let checked = interpreter::source_entry::CheckedSource {
-        program: &program,
-        text: &text,
-    };
     let envelope_use = if options.json {
         interpreter::source_entry::EnvelopeUse::Published
     } else {
         interpreter::source_entry::EnvelopeUse::OutcomeOnly
     };
-    let interpret = |limits: &interpreter::InterpreterOptions| {
-        interpreter::source_entry::interpret_checked(path, checked, &entry, limits, envelope_use)
-    };
+    let interpret =
+        |limits: &interpreter::InterpreterOptions| evaluate(&entry, limits, envelope_use);
     let interpretation =
-        interpret(&interpreter_options).map_err(|errors| report(&errors, options.json))?;
+        interpret(interpreter_options).map_err(|errors| run.report(errors, options.json))?;
     if options.json {
         println!("{}", interpretation.envelope);
         return interpretation.returned.then_some(()).ok_or(1);
     }
-    let detail = contract_detail::single_file(path, &text, interpretation.failure.as_ref());
+    let detail = (run.detail)(interpretation.failure.as_ref());
     let budget = interpreter_options.max_steps;
-    publish_interpretation(&interpretation.envelope, &detail, || {
+    publish_interpretation(run.subject, &interpretation.envelope, &detail, || {
         let needed = cli::step_budget::measurement(budget).and_then(|steps| {
             let limits =
                 interpreter::InterpreterOptions::new(interpreter_options.max_bytes, steps).ok()?;
@@ -603,7 +701,7 @@ pub(super) fn run_interpreted_source(
                 Ok(used)
             })
         });
-        cli::step_budget::refusal("single-file", budget, needed)
+        cli::step_budget::refusal(run.subject, budget, needed)
     })
 }
 
@@ -730,12 +828,11 @@ fn refuse_program_arguments() -> u8 {
 /// permits `fs.read`, the time of the start when it permits `clock.read`, both
 /// output channels, and `main`'s result as the exit status.
 fn run_source_command(
-    path: &Path,
+    run: &ProgramRun<'_>,
     program: &semaprax::hir::ResolvedProgram,
     entry: &str,
     options: &cli::execution::ExecutionOptions,
     interpreter_options: &interpreter::InterpreterOptions,
-    contract_detail: impl Fn(Option<&interpreter::FailureDetail>) -> String,
 ) -> Result<(), u8> {
     use hosted_interpreter::CommandSteps;
     use interpreter::ResolvedEvaluationOutcome;
@@ -811,7 +908,9 @@ fn run_source_command(
         )
     };
     let steps = CommandSteps::Exactly(options.max_steps.unwrap_or(interpreter::MAX_STEPS_LIMIT));
-    let hosted = run_streaming(options.json, |output| execute(steps, output))?;
+    let hosted = run_streaming(options.json, |output| {
+        execute(steps, output).map_err(run.locate)
+    })?;
     // A second run only measures; one that writes files is not run twice.
     let writes = (program.permits.iter()).any(|permit| permit == "fs.write");
     let needed = (!writes)
@@ -834,7 +933,7 @@ fn run_source_command(
                     .find(|function| function.id == program.entrypoint);
                 let refusal = match main {
                     Some(main) => Diagnostic::error("SPX-F116", message, main.span)
-                        .at_path(path.display().to_string()),
+                        .at_path(run.path.display().to_string()),
                     None => Diagnostic::io("SPX-F116", message),
                 }
                 .with_help(semaprax::source_command::EXIT_STATUS_HELP);
@@ -892,11 +991,12 @@ fn run_source_command(
         }
         (None, ResolvedEvaluationOutcome::LanguageFailure(status)) => {
             if !options.json {
-                let detail = contract_detail(hosted.evaluation.failure.as_ref());
+                let detail = (run.detail)(hosted.evaluation.failure.as_ref());
                 let (sentence, meaning) =
                     single_file_meaning(status.domain_id(), u64::from(status.code()), &detail);
                 eprint!(
-                    "{sentence}single-file execution failed with language status {}{meaning}\n{detail}",
+                    "{sentence}{} execution failed with language status {}{meaning}\n{detail}",
+                    run.subject,
                     status.to_json(),
                 );
             }
@@ -906,7 +1006,7 @@ fn run_source_command(
             if !options.json {
                 eprintln!(
                     "{}",
-                    cli::step_budget::refusal("single-file", hosted.evaluation.max_steps, needed)
+                    cli::step_budget::refusal(run.subject, hosted.evaluation.max_steps, needed)
                 );
             }
             Err(1)
@@ -915,7 +1015,7 @@ fn run_source_command(
             if !options.json {
                 eprintln!(
                     "{}",
-                    interpreter::call_depth_refusal("single-file execution")
+                    interpreter::call_depth_refusal(&format!("{} execution", run.subject))
                 );
             }
             Err(1)
@@ -1065,12 +1165,13 @@ fn read_bounded_file(path: &Path, max_bytes: usize, label: &str) -> Result<Vec<u
 }
 
 /// `exhausted` renders the refusal of a run that spent its step budget.
-pub(super) fn publish_interpretation(
+fn publish_interpretation(
+    subject: &str,
     envelope: &str,
     detail: &str,
     exhausted: impl FnOnce() -> String,
 ) -> Result<(), u8> {
-    match interpretation_text(envelope, detail, exhausted) {
+    match interpretation_text(subject, envelope, detail, exhausted) {
         Ok(Ok(value)) => {
             println!("{value}");
             Ok(())
@@ -1084,7 +1185,9 @@ pub(super) fn publish_interpretation(
 }
 
 /// The returned value, or the text of a run that did not return one.
+/// `subject` is the first word of a failure report.
 pub(crate) fn interpretation_text(
+    subject: &str,
     envelope: &str,
     detail: &str,
     exhausted: impl FnOnce() -> String,
@@ -1103,7 +1206,7 @@ pub(crate) fn interpretation_text(
             let domain = status["domain_id"].as_str().unwrap_or("unknown");
             let code = status["code"].as_u64().unwrap_or(0);
             let mut text = format!(
-                "single-file execution failed with language status {}/{domain}/{code}{}\n{detail}",
+                "{subject} execution failed with language status {}/{domain}/{code}{}\n{detail}",
                 status["schema"].as_str().unwrap_or("semaprax.status.v1"),
                 status_meaning(domain, code)
             );
@@ -1112,9 +1215,9 @@ pub(crate) fn interpretation_text(
             Ok(Err(text))
         }
         Some("fuel_exhausted") => Ok(Err(exhausted())),
-        Some("call_depth_exceeded") => Ok(Err(interpreter::call_depth_refusal(
-            "single-file execution",
-        ))),
+        Some("call_depth_exceeded") => Ok(Err(interpreter::call_depth_refusal(&format!(
+            "{subject} execution"
+        )))),
         _ => Err(Diagnostic::io(
             "SPX-F106",
             "interpreter envelope has an unknown outcome",

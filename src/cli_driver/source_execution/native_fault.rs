@@ -1,17 +1,17 @@
 //! Where a native fault happened. Generated code keeps only the kind of a
 //! failure, so that programs which do not fail pay nothing for positions. The
 //! reference interpreter knows the expression: an effect-free program is
-//! replayed there, from the text that was compiled and within the default
-//! budgets. `run --native` then leaves with status 1, like `run`
+//! replayed there, as it was compiled and within the default budgets. `run
+//! --native` then leaves with status 1, like `run`
 //! ([`run_status`]).
 
-use super::{contract_detail, interpreter, status_meaning};
+use super::{interpreter, status_meaning, Diagnostic, ProgramRun};
 use semaprax::ast::Program;
-use semaprax::interpreter::{observation, source_entry, FailureDetail};
-use std::path::Path;
+use semaprax::interpreter::{observation, FailureDetail};
 
 /// What a failed command says under `run --native`. Its effects happened, so
 /// nothing runs it again unasked. No character needs an escape in C.
+/// [`ProgramRun::help`] names the input.
 pub(super) const RUN_AGAIN: &str = "  help: `semaprax run <file>` with the same arguments and input reports where it failed; that performs the effects of the program again";
 
 /// Exit codes of the generated `main` (`public_failure.c`).
@@ -20,7 +20,7 @@ const OPERATION_EXIT: u8 = 73;
 const CONTRACT_EXIT: u8 = 70;
 const ARITHMETIC_DOMAIN: &str = "semaprax.arithmetic.v1";
 /// Owned text one replay may build; steps do not bound it.
-const REPLAY_TEXT_BYTES: u64 = 16 * 1024 * 1024;
+pub(super) const REPLAY_TEXT_BYTES: u64 = 16 * 1024 * 1024;
 
 /// The status `run --native` leaves with after the program left with `exit`.
 /// A language failure is 1 on every engine (`docs/TEXT-TOOLKIT-V1.md`, "Exit
@@ -36,8 +36,17 @@ pub(super) fn run_status(exit: u8) -> u8 {
 
 /// Lines for standard error after a native failure, or nothing for a failure
 /// that has no place. The program itself already named a failed contract clause
-/// and its arguments, so a contract gets only the position.
-pub(super) fn location(path: &Path, text: &str, program: &Program, exit: u8) -> String {
+/// and its arguments, so a contract gets only the position. `replay` evaluates
+/// `main` with its identity, the limits and at most [`REPLAY_TEXT_BYTES`].
+pub(super) fn location(
+    run: &ProgramRun<'_>,
+    program: &Program,
+    exit: u8,
+    replay: impl FnOnce(
+        &str,
+        &interpreter::InterpreterOptions,
+    ) -> Result<interpreter::Interpretation, Vec<Diagnostic>>,
+) -> String {
     let contract = exit == CONTRACT_EXIT;
     if !matches!(exit, ARITHMETIC_EXIT | OPERATION_EXIT)
         && !(contract && program.permits.is_empty())
@@ -45,7 +54,7 @@ pub(super) fn location(path: &Path, text: &str, program: &Program, exit: u8) -> 
         return String::new();
     }
     if !program.permits.is_empty() {
-        return format!("{RUN_AGAIN}\n");
+        return format!("{}\n", run.help(RUN_AGAIN));
     }
     let entry = program
         .functions
@@ -53,15 +62,15 @@ pub(super) fn location(path: &Path, text: &str, program: &Program, exit: u8) -> 
         .find(|function| function.name == "main")
         .map_or("app.main", |main| main.stable_id.as_str());
     let options = interpreter::InterpreterOptions::default();
-    let replay = observation::unobserved(|| {
-        source_entry::interpret_text(text, path, entry, &options, REPLAY_TEXT_BYTES)
-    });
+    let replay = observation::unobserved(|| replay(entry, &options));
     if contract {
         return replay
             .ok()
             .and_then(|replay| {
-                let failure = replay.failure.as_ref()?.contract()?;
-                Some(contract_detail::source_line(path, failure.clause_span))
+                replay.failure.as_ref()?.contract()?;
+                // The last line of the detail is the position of the clause.
+                let detail = (run.detail)(replay.failure.as_ref());
+                Some(format!("{}\n", detail.lines().last()?))
             })
             .unwrap_or_default();
     }
@@ -72,10 +81,10 @@ pub(super) fn location(path: &Path, text: &str, program: &Program, exit: u8) -> 
     let envelope: serde_json::Value = serde_json::from_str(&replay.envelope).unwrap_or_default();
     let outcome = &envelope["payload"]["outcome"];
     if outcome["kind"] == "fuel_exhausted" {
-        return format!(
+        return run.help(&format!(
             "  help: a replay of {} steps did not reach the failure; `semaprax run <file> --max-steps N` reports the expression\n",
             options.max_steps
-        );
+        ));
     }
     let domain = outcome["status"]["domain_id"].as_str().unwrap_or_default();
     let same_kind = (domain == ARITHMETIC_DOMAIN) == (exit == ARITHMETIC_EXIT);
@@ -83,7 +92,7 @@ pub(super) fn location(path: &Path, text: &str, program: &Program, exit: u8) -> 
         Some(failure @ FailureDetail::Fault(_)) if same_kind => format!(
             "  located by replaying the program in the interpreter{}:\n{}",
             status_meaning(domain, outcome["status"]["code"].as_u64().unwrap_or(0)),
-            contract_detail::single_file(path, text, Some(failure))
+            (run.detail)(Some(failure))
         ),
         _ => String::new(),
     }

@@ -396,8 +396,18 @@ pub(crate) fn check_project(manifest: &Path, json: bool, detail: bool) -> Result
             },
         )
     });
-    let (name, revision, mut warnings) =
-        loaded.map_err(|failure| report_workspace(&failure, json))?;
+    let (name, revision, mut warnings) = match loaded {
+        Ok(loaded) => loaded,
+        Err(failure)
+            if failure
+                .reported()
+                .is_some_and(project::ProjectProgram::may_follow) =>
+        {
+            let errors = failure.into_legacy_unfunded();
+            return super::project_program::check(manifest, errors, json);
+        }
+        Err(failure) => return Err(report_workspace(&failure, json)),
+    };
     warnings.extend(refuted.map_err(|errors| report(&errors, json))?);
     report_all(&warnings, json);
     if json {

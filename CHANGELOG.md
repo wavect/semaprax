@@ -54,6 +54,15 @@
 - A Project without a contract is warned (`SPX-S114`) when its calls break a
   `requires` of a dependency.
 
+## Several joins append in place, and a run at the largest step budget names `--native` (#2997, 2026-12-25)
+
+- `text = text + a + b` copied the whole text for each round of a loop in the
+  interpreter, so its time grew with the square of the length. It now extends the text
+  where it is, as `text = text + a` does. Values, steps and failures are unchanged.
+- A failed append at the text limit reports its position again.
+- A run that exhausts 160,000,000 steps was told to raise `--max-steps`, which accepts no
+  more. It now names `semaprax run --native`, which has no step budget.
+
 ## Row checks ask the declarations once per vector (#3036, 2026-12-25)
 
 - Sorting, uniqueness, iteration, calls that pass a vector, `set`, copies of a row and

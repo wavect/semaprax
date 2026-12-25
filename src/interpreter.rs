@@ -4075,7 +4075,7 @@ struct Evaluator<'a> {
     /// Whether a contract clause, not a function body, is being evaluated.
     in_contract: bool,
     self_tail: HashMap<usize, call_frame::SelfTailSites>,
-    string_appends: HashMap<usize, bool>,
+    string_appends: HashMap<usize, u32>,
     map_updates: map_update::Sites,
     frame_facts: call_frame::FrameFactCache,
     checked_allocation: Option<checked_allocation::Invocation<'a>>,

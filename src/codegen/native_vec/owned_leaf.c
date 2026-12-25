@@ -16,9 +16,12 @@ static __attribute__((unused)) spx_leaf_storage_v1 *spx_leaf_storage(unsigned ch
 }
 static __attribute__((unused)) void spx_leaf_layout_check(const spx_leaf_layout_v1 *d) {
     if (!d || !d->identity || !d->count || d->count > 8 || !d->stride || d->stride > 80
-        || !d->capacity || d->capacity > 8192 || (d->tag != 10 && d->tag != 12))
+        || !d->capacity || d->capacity > 1048576 || (d->tag != 10 && d->tag != 12))
         spx_runtime_invariant_failure("invalid owned leaf Vec layout");
     uint32_t owners = 0, scalars = 0;
+    /* Rows whose only owners are texts have the wide limits; a Bytes or a
+       nested row keeps the bound of the contract. */
+    bool texts = true;
     for (uint32_t k = 0; k < d->count; ++k) {
         uint32_t kind = d->kinds[k], width = kind == 10 ? 16 : 8;
         if (!kind || kind > 10 || d->offsets[k] > d->stride || width > d->stride - d->offsets[k])
@@ -29,9 +32,11 @@ static __attribute__((unused)) void spx_leaf_layout_check(const spx_leaf_layout_
                 spx_runtime_invariant_failure("overlapping owned leaf Vec fields");
         }
         if (kind >= 9) ++owners; else ++scalars;
+        if (kind > 9) texts = false;
     }
-    uint32_t bound = scalars ? 8192 / scalars : 8192;
-    if (!owners || owners > 2 || d->capacity != (bound < 8192 / owners ? bound : 8192 / owners))
+    uint32_t words = texts ? 16777216 : 8192, carriers = texts ? 1048576 : 8192;
+    uint32_t bound = scalars ? words / scalars : words;
+    if (!owners || owners > 2 || d->capacity != (bound < carriers / owners ? bound : carriers / owners))
         spx_runtime_invariant_failure("owned leaf Vec capacity drift");
 }
 static __attribute__((unused)) struct spx_vec_authority_entry *spx_leaf_check(
@@ -174,22 +179,14 @@ static __attribute__((unused)) int spx_leaf_compare(const unsigned char *a, cons
     }
     return 0;
 }
+static __attribute__((unused)) int spx_leaf_row_order_v1(const void *layout, const unsigned char *a, const unsigned char *b) {
+    return spx_leaf_compare(a, b, layout);
+}
 static __attribute__((unused)) spx_status_token spx_leaf_sort(
     struct spx_context *c, spx_vec_v1 *s, const spx_leaf_layout_v1 *d, spx_vec_v1 *r
 ) {
     struct spx_vec_authority_entry *e = spx_leaf_check(c, s, d);
-    unsigned char *rows = (unsigned char *)(void *)s->ptr;
-    for (uint64_t i = 1; i < s->len; ++i) {
-        unsigned char row[80]; memcpy(row, rows + i * d->stride, d->stride);
-        uint64_t low = 0, high = i;
-        while (low < high) {
-            uint64_t middle = low + (high - low) / 2;
-            if (spx_leaf_compare(row, rows + middle * d->stride, d) < 0) high = middle;
-            else low = middle + 1;
-        }
-        memmove(rows + (low + 1) * d->stride, rows + low * d->stride, (size_t)((i - low) * d->stride));
-        memcpy(rows + low * d->stride, row, d->stride);
-    }
+    spx_vec_sort_rows_v1((unsigned char *)(void *)s->ptr, s->len, d->stride, d, spx_leaf_row_order_v1);
     spx_vec_transfer_result(c, s, e, r); return SPX_STATUS_SUCCESS;
 }
 static __attribute__((unused)) spx_status_token spx_leaf_clone(

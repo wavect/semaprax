@@ -20,7 +20,7 @@ fn retain_owned_workspace_module(
     } else {
         None
     };
-    let scalar_helpers = static_text::scalar_helpers::capture(
+    let (scalar_helpers, helper_work_exhausted) = static_text::scalar_helpers::capture_or_decline(
         program,
         &resolved,
         programs,
@@ -116,6 +116,7 @@ fn retain_owned_workspace_module(
             native_law: false,
             static_text,
             scalar_helpers,
+            helper_work_exhausted,
             record_closure,
             record_source_revision,
             scalar_lexical,

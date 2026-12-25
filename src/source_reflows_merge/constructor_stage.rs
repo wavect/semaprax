@@ -23,6 +23,17 @@ pub(super) fn project_entry(source: &str, expected: &str, current: &str) -> Stri
 // consumer and its immutable tables run before this adapter. Both the producer
 // output and the fresh physical/compiled/archive source channels stay bound.
 pub(super) fn after(domain: &str, source: &str, current: &str, projected: String) -> String {
+    if domain == "signature825"
+        && source == "src/workspace_graph/expected_projection/type_rewrite.rs"
+    {
+        assert_eq!(projected, current);
+        return super::main_e177_final_inputs::declared_history_inputs::expected_value(
+            source,
+            "0e589025697e8401d1672d05b37251fb80dac85dfc0df45851d89a9e3b9a60f9",
+            current,
+        )
+        .expect("complete signature input before Copy outcome support");
+    }
     let (expected, compiled) = match (domain, source) {
         ("cost825", "src/workspace_graph/expected_projection/cost.rs") => (
             "ddf8dc2e74e4c0cc193e4e592671ffcfd9118b8bfe91cef2d0cf19eca3a635ce",

@@ -37,6 +37,54 @@ impl<'a> HirValidator<'a> {
         }
     }
 
+    /// The owner that a call reads in place for a parameter that borrows it: a
+    /// vector, map, set, record or byte owner. A text is not one; a text that a
+    /// later argument could take is its own copy.
+    pub(super) fn lent_argument(
+        argument: &ResolvedExpr,
+        parameter: OwnershipMode,
+    ) -> Option<&Place> {
+        match &argument.kind {
+            ResolvedExprKind::Place(place)
+                if parameter == OwnershipMode::Borrow
+                    && argument.ownership == OwnershipMode::Own
+                    && argument.ty != ResolvedType::String =>
+            {
+                Some(place)
+            }
+            // A byte view written in the argument is read by the call itself:
+            // `file_stat(bytes_as_slice(path), take(path))`.
+            ResolvedExprKind::BorrowPlace { place, .. }
+                if parameter == OwnershipMode::Borrow && argument.ty == ResolvedType::SliceU8 =>
+            {
+                Some(place)
+            }
+            _ => None,
+        }
+    }
+
+    /// The call reads a lent argument after every argument has run, so none of
+    /// them may have moved it: `map_get_or(m, key, take(m))` read a freed map.
+    /// `binding` is the root of `place` in the scope after the last argument.
+    pub(super) fn require_lent_argument(
+        place: &Place,
+        binding: Option<&ValidationBinding>,
+        span: crate::ast::Span,
+    ) -> Result<(), Diagnostic> {
+        match binding {
+            Some(binding)
+                if Self::place_availability(binding, &place.projections)
+                    != Availability::Available =>
+            {
+                Err(hir_error_at_span(
+                    span,
+                    "SPX-T265: a later argument moves an owner that the call reads in place",
+                ))
+            }
+            _ => Ok(()),
+        }
+    }
+
     /// A view that is the left operand of a comparison is read after the
     /// right operand has run, so the right operand may not have moved its
     /// owner: `names[0] == others[take(names)]` compared freed bytes.

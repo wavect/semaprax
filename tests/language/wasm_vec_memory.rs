@@ -252,7 +252,7 @@ fn outside() -> i64
 fn beyond() -> i64
 {
     let mut values = numbers(3, 1);
-    values = vec_reserve_exact<i64>(values, 8190usize);
+    values = vec_reserve_exact<i64>(values, 16777214usize);
     mix(values)
 }
 
@@ -279,6 +279,34 @@ const CASES: &[(&str, &str, u32)] = &[
 #[test]
 fn vector_cases_in_the_interpreter() {
     agree_in_the_interpreter(SOURCE, CASES);
+}
+
+#[test]
+fn vector_storage_follows_the_runtime_for_the_same_program() {
+    use super::owned_string_loops_v1::support::Fixture;
+    use semaprax::wasm;
+    use wasmparser::{Operator, Parser, Payload, Validator};
+
+    fn grows_memory(bytes: &[u8]) -> bool {
+        Validator::new().validate_all(bytes).unwrap();
+        Parser::new(0).parse_all(bytes).any(|payload| {
+            let Payload::CodeSectionEntry(body) = payload.unwrap() else {
+                return false;
+            };
+            body.get_operators_reader()
+                .unwrap()
+                .into_iter()
+                .any(|op| matches!(op.unwrap(), Operator::MemoryGrow { .. }))
+        })
+    }
+
+    let (source, program) = super::wasm_text_memory::program(SOURCE, "grown");
+    let core = wasm::emit_module(&program).unwrap();
+    assert!(!grows_memory(&core), "standalone vectors use host handles");
+    let fixture = Fixture::new(&source);
+    let web = fixture.root.join("web");
+    wasm::build_web(&program, &web).unwrap();
+    assert!(grows_memory(&std::fs::read(web.join("app.wasm")).unwrap()));
 }
 
 #[test]

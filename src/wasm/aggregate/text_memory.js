@@ -56,7 +56,9 @@ function createTextMemory() {
   };
   // A block for `size` bytes, or 0, by the rule of `block` in the module.
   const claim = size => {
-    const log = Math.max(5, 32 - Math.clz32(size + 15)), first = FREE + log * 4, known = load(first);
+    const log = Math.max(5, 32 - Math.clz32(size + 15));
+    if (log > 24) return 0;
+    const first = FREE + log * 4, known = load(first);
     const block = known === 0 ? load(BUMP) : known, next = block + 2 ** log;
     expect(block >= ARENA && block % 16 === 0);
     const pages = memory.buffer.byteLength / 65536, more = Math.ceil(next / 65536) - pages;
@@ -153,7 +155,7 @@ function createTextMemory() {
       whole(map, 44);
       const [kind, capacity, size, edge, order, length, head, entries, room, , used] =
         Array.from({ length: 11 }, (_, word) => words().getInt32(map + word * 4, true));
-      expect(capacity >= 0 && capacity <= 65536 && size >= 0 && size <= capacity);
+      expect(capacity >= 0 && capacity <= 1048576 && size >= 0 && size <= capacity);
       expect(size <= used && used <= room && room <= 65536);
       expect(head >= 0 && length >= 0 && length <= 262144 && head + size <= length);
       if (order !== 0 || size !== 0) whole(order, length * 2);
@@ -199,7 +201,7 @@ function createTextMemory() {
         const [identity, shape] = [16, 24].map(offset => words().getBigInt64(block + offset, true));
         const order = places(shape), stride = order.length * 8;
         expect(stride > 0 && new Set(order).size === order.length && order.every(place => place < order.length));
-        expect(length <= capacity && capacity <= 8192);
+        expect(length <= capacity && capacity <= 1048576);
         whole(block + 16, 16 + capacity * stride);
         const memoryWords = words(), rows = new Array(length);
         for (let index = 0, from = block + 32; index < length; index++, from += stride) {
@@ -209,7 +211,7 @@ function createTextMemory() {
         }
         return { tag, identity, shape, capacity: BigInt(capacity), values: rows };
       }
-      expect(length <= capacity && capacity <= 8192 && bound <= descriptors.length);
+      expect(length <= capacity && capacity <= 16777216 && bound <= descriptors.length);
       whole(block + 16, capacity * 8);
       const elements = words(), values = new Array(length);
       for (let index = 0; index < length; index++) values[index] = elements.getBigInt64(block + 16 + index * 8, true);

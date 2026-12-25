@@ -70,8 +70,13 @@ fn missing_authority_and_uncalled_or_condition_writes_fail_closed() {
     );
     // The parser writes the output effect that a file leaves out (#3029).
     let ast = parse(&missing_uses, Path::new("missing-uses.spx")).unwrap();
-    assert!(ast.functions.iter().any(|function| function.effects == ["process.stdout.write"]));
-    assert!(!verify::verify(&ast).iter().any(|item| item.code == "SPX-E102"));
+    assert!(ast
+        .functions
+        .iter()
+        .any(|function| function.effects == ["process.stdout.write"]));
+    assert!(!verify::verify(&ast)
+        .iter()
+        .any(|item| item.code == "SPX-E102"));
 
     let two = SOURCE.replace(
         "let written = stdout_write(view);",

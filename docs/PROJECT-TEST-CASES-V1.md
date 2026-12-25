@@ -194,6 +194,12 @@ permit; a `source-command.v1` Project needs no native target for such a test.
 Projects with `--case`, `--affected-by`, `--coverage` or `--list`, and the
 larger source-command profiles, answer `SPX-F118`.
 
+Without `--max-steps`, a run on declared inputs has 1,000,000 steps and 200 more
+for each byte of the arguments, standard input, the environment and each file it
+reads, up to 50,000,000
+([Steps and input](TEXT-TOOLKIT-V1.md#steps-and-input)). Boundary answers and the
+comparison of two versions have the same budget. `--max-steps N` is exactly `N`.
+
 ### Several answers
 
 An input with more than one text has several answers, and the test runs once for

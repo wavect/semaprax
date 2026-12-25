@@ -260,7 +260,10 @@ fn fmt_keeps_format_fields() {
          println(string_format(\"{:<8}|{:.3}\", \"left\", pi) + string_from_f64(pi));\n    0",
     );
     let explicit = round_trips(&source);
-    assert!(explicit.contains("f64_floor("), "{explicit}");
+    assert!(
+        explicit.contains("f64_fixed_text(pi, 1000.0)"),
+        "{explicit}"
+    );
     let short = semaprax::formatted(&source, path).unwrap();
     for kept in [
         "string_format(\"{:.2}|{:>6}|{:05}|{}\", 19.987, n, 7, n)",
@@ -269,10 +272,42 @@ fn fmt_keeps_format_fields() {
     ] {
         assert!(short.contains(kept), "{kept}\n{short}");
     }
-    assert!(!short.contains("f64_floor("), "{short}");
+    assert!(!short.contains("f64_fixed_text"), "{short}");
     assert_eq!(semaprax::formatted(&short, path).unwrap(), short);
     assert_eq!(semaprax::formatted(&explicit, path).unwrap(), short);
     assert_eq!(format::canonical(&parse(&short, path).unwrap()), explicit);
+}
+
+/// A width with a precision, and a field without either, are kept as written.
+/// A value whose type the source does not spell needs the precision of six.
+#[test]
+fn fmt_keeps_a_width_with_a_precision() {
+    let path = Path::new("printing.spx");
+    for (kept, other) in [
+        ("string_format(\"{:>8.2}|{:<8.0}|{:08.3}\", pi, pi, pi)", ""),
+        ("string_format(\"{}|{:>12}|{:.2}\", pi, pi, pi)", ""),
+        (
+            "string_format(\"{:.6}|{:>12.6}\", item.price, item.price)",
+            "item",
+        ),
+    ] {
+        let bind = if other.is_empty() {
+            "    let pi = 3.14159;\n"
+        } else {
+            "    let item = Item { price: 2.0 };\n"
+        };
+        let source = printing(&format!("{bind}    println({kept});\n    0")).replacen(
+            "@id(",
+            "@id(\"p.item\")\nrecord Item {\n    @id(\"p.item.price\")\n    price: f64,\n}\n\n@id(",
+            1,
+        );
+        let explicit = round_trips(&source);
+        let short = semaprax::formatted(&source, path).unwrap();
+        assert!(short.contains(kept), "{kept}\n{short}");
+        assert!(!short.contains("f64_fixed_text"), "{short}");
+        assert_eq!(semaprax::formatted(&explicit, path).unwrap(), short);
+        assert_eq!(format::canonical(&parse(&short, path).unwrap()), explicit);
+    }
 }
 
 /// One write per path keeps the write that cannot fail.

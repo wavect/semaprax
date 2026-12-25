@@ -13,6 +13,16 @@ macro_rules! owned_dispatch_1 {
                     path,
                 } => {
                     if index == args.len() {
+                        for (index, argument) in args.iter().enumerate() {
+                            let lent = params.parameter(index).ownership;
+                            if let Some(place) = Self::lent_argument(argument, lent) {
+                                Self::require_lent_argument(
+                                    place,
+                                    scope.get(&place.root),
+                                    argument.span,
+                                )?;
+                            }
+                        }
                         $this.finish_expr(expression, &return_type, return_ownership)?;
                         $scopes.push(scope);
                     } else {

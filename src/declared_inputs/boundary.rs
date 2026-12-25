@@ -10,6 +10,7 @@ use crate::command_io_ops::{MAX_ARGUMENTS, MAX_INPUT_BYTES};
 use crate::diagnostic::Diagnostic;
 use crate::filesystem_provider::{MAX_FILE_BYTES, MAX_TOTAL_BYTES};
 use crate::hir::ResolvedProgram;
+use crate::interpreter::source_command::CommandSteps;
 use crate::interpreter::FailureDetail;
 
 /// One input a test declares.
@@ -117,7 +118,7 @@ impl BoundaryRun {
 pub fn run(
     program: &ResolvedProgram,
     tests: &[DeclaredTest],
-    max_steps: usize,
+    steps: CommandSteps,
 ) -> Result<Vec<BoundaryRun>, Vec<Diagnostic>> {
     let mut runs = Vec::new();
     // The first run of a test has the first answer of each input, and the runs
@@ -130,7 +131,7 @@ pub fn run(
                 let Some((answers, bytes)) = changed(&given, &input, boundary) else {
                     continue;
                 };
-                let (run, trace) = evaluate(program, &test.stable_id, answers, max_steps, true)?;
+                let (run, trace) = evaluate(program, &test.stable_id, answers, steps, true)?;
                 runs.push(BoundaryRun {
                     stable_id: test.stable_id.clone(),
                     input: input.clone(),

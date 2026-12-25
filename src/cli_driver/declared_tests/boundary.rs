@@ -16,7 +16,7 @@ pub(crate) fn located(
     options: &ExecutionOptions,
     detail: impl Fn(&interpreter::FailureDetail) -> String,
 ) -> Result<Vec<Located>, Vec<Diagnostic>> {
-    let steps = options.max_steps.unwrap_or(interpreter::DEFAULT_MAX_STEPS);
+    let steps = declared_inputs::CommandSteps::named(options.max_steps);
     let runs = boundary::run(program, tests, steps)?;
     let locate = |run: BoundaryRun| {
         let text = run.detail.as_ref().map(&detail).unwrap_or_default();

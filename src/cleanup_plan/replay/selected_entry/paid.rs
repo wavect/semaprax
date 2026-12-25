@@ -610,6 +610,10 @@ impl PaidRefusal {
             Refusal::Paid { form, .. } | Refusal::Unpaid { form, .. } => *form,
         }
     }
+    /// Whether `stage` is the first boundary that refused.
+    pub(crate) fn stopped_at(&self, stage: &str) -> bool {
+        matches!(&self.0, Refusal::Paid { refused, .. } if refused.stage == Some(stage))
+    }
     pub(crate) fn published_for(&self, expected: ReportForm) -> Option<&[Diagnostic]> {
         match &self.0 {
             Refusal::Paid { report, form, .. } if *form == expected => Some(report),

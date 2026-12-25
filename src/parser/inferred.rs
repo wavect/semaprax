@@ -31,6 +31,8 @@ use super::{casts::is_scalar, lazy_run, list_syntax::vec_element, Parser};
 // The parent names this file by a path, so its modules need one too.
 #[path = "inferred/callees.rs"]
 mod callees;
+#[path = "inferred/choices.rs"]
+mod choices;
 #[path = "inferred/indexes.rs"]
 mod indexes;
 #[path = "inferred/text_copies.rs"]
@@ -38,10 +40,11 @@ mod text_copies;
 
 /// Calls whose result borrows an argument, so an owner for that argument has to
 /// enclose the call around them.
-const VIEWS: [&str; 4] = [
+const VIEWS: [&str; 5] = [
     "string_as_str",
     "str_as_bytes",
     "vec_str_at",
+    "vec_field",
     "bytes_as_slice",
 ];
 
@@ -89,6 +92,7 @@ struct Pass<'a> {
     /// a name declared more than once.
     functions: BTreeMap<String, Option<Signature>>,
     classes: callees::Classes,
+    payloads: choices::Payloads,
     texts: text_copies::TextFields,
     scope: Scope,
 }
@@ -119,6 +123,7 @@ impl Parser {
             parser: self,
             functions,
             classes: callees::classes(program),
+            payloads: choices::payloads(program),
             texts: text_copies::text_fields(program),
             scope: Scope::default(),
         };
@@ -414,7 +419,7 @@ impl Pass<'_> {
         }
         let element = types.first().cloned();
         match name {
-            "vec_get" | "vec_str_at" | "byte_get" => vec![None, Some(Type::Usize)],
+            "vec_get" | "vec_str_at" | "vec_field" | "byte_get" => vec![None, Some(Type::Usize)],
             "vec_set" => vec![None, Some(Type::Usize), element],
             "vec_cell" => vec![None, Some(Type::Usize), Some(Type::Usize)],
             "vec_push" => vec![None, element],
@@ -501,7 +506,7 @@ impl Pass<'_> {
         let Some(last) = owners.iter().rposition(Option::is_some) else {
             return;
         };
-        let moved = args[..=last].iter().any(|argument| assigns(argument));
+        let moved = args[..=last].iter().any(assigns);
         if moved {
             return;
         }
@@ -682,12 +687,15 @@ impl Pass<'_> {
             ExprKind::Call {
                 name,
                 type_arguments,
-                args,
+                ..
             } => {
-                return match crate::map_ops::by_name(name).filter(|_| self.builtin(name)) {
-                    Some(op) => self.map_result(op, type_arguments, args),
-                    None => self.result_of(name, type_arguments),
+                if let Some(ty) = self.parser.row_field_type(value) {
+                    return Some(ty);
                 }
+                return match crate::map_ops::by_name(name).filter(|_| self.builtin(name)) {
+                    Some(op) => Self::map_result(op, type_arguments),
+                    None => self.result_of(name, type_arguments),
+                };
             }
             ExprKind::Unary {
                 op: UnaryOp::Neg,
@@ -810,14 +818,21 @@ impl Pass<'_> {
                 self.value(else_branch, expected);
             }
             ExprKind::Match {
-                scrutinee, arms, ..
+                mode,
+                scrutinee,
+                arms,
             } => {
                 self.value(scrutinee, None);
+                let matched = self.certain(scrutinee);
                 for arm in arms {
+                    let outer = self.scope.names.len();
+                    let bound = self.bound(*mode, matched.as_ref(), &arm.pattern);
+                    self.scope.names.extend(bound);
                     if let Some(guard) = &mut arm.guard {
                         self.value(guard, Some(&Type::Bool));
                     }
                     self.value(&mut arm.value, expected);
+                    self.scope.names.truncate(outer);
                 }
             }
             ExprKind::LexicalExit { kind, value } => {
@@ -869,7 +884,7 @@ impl Pass<'_> {
                 ..
             } => {
                 self.value(value, declared.as_ref());
-                let ty = declared.clone().or_else(|| self.certain(value));
+                let ty = declared.clone().or_else(|| self.chosen(value));
                 self.scope.names.push((name.clone(), ty));
             }
             Statement::Assign {

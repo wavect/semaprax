@@ -50,17 +50,31 @@ fn main() -> i64 {
 }
 "#;
 
+pub(super) fn fixed_memory(bytes: &[u8], pages: u64) {
+    let mut memories = Vec::new();
+    for payload in wasmparser::Parser::new(0).parse_all(bytes) {
+        if let wasmparser::Payload::MemorySection(section) = payload.unwrap() {
+            for memory in section {
+                let memory = memory.unwrap();
+                memories.push((memory.initial, memory.maximum));
+            }
+        }
+    }
+    assert_eq!(memories, [(pages, Some(pages))]);
+}
+
 #[test]
 fn core_wasm_arrays_and_owned_bytes_are_exact_and_execute() {
     let program = parse(SOURCE, Path::new("useful-data-wasm.spx")).unwrap();
     let first = wasm::emit_module(&program).unwrap();
     assert_eq!(first, wasm::emit_module(&program).unwrap());
+    fixed_memory(&first, 2);
     assert!(first.windows(14).any(|window| window == b"spx_bytes_copy"));
 
     if !crate::backend_tools::command_available("node") {
         return;
     }
-    let output = run_web(&program, "import {readFile} from 'node:fs/promises';\nimport {instantiateBytes} from './semaprax.js';\nconst bytes=await readFile('./app.wasm');\nfor(let i=0;i<2;i+=1){const {instance}=await instantiateBytes(bytes);if(instance.exports.semaprax_main()!==45n)throw Error('semantic');const memory=instance.exports.__spx_byte_memory;if(memory.buffer.byteLength!==131072)throw Error('memory');let fixed=false;try{memory.grow(1)}catch{fixed=true}if(!fixed)throw Error('grow');}\nconsole.log('useful-data-wasm-v1-ok');\n",);
+    let output = run_web(&program, "import {readFile} from 'node:fs/promises';\nimport {instantiateBytes} from './semaprax.js';\nconst bytes=await readFile('./app.wasm');\nfor(let i=0;i<2;i+=1){const {instance}=await instantiateBytes(bytes);if(instance.exports.semaprax_main()!==45n)throw Error('semantic');const memory=instance.exports.__spx_byte_memory;if(memory.buffer.byteLength!==9*65536)throw Error('memory');let fixed=false;try{memory.grow(1)}catch{fixed=true}if(!fixed)throw Error('grow');}\nconsole.log('useful-data-wasm-v1-ok');\n",);
     assert!(
         output.status.success(),
         "stdout={} stderr={}",

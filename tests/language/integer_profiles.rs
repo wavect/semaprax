@@ -164,13 +164,11 @@ else {{ if(value!=INT64_MAX) return 92; const struct spx_normalized_status *stat
             ));
             let web = fixture.root.join("web");
             if internal_strings {
-                // Bytes beside text take the aggregate lowering, whose imports
-                // the default Web package supplies.
-                wasm::build_web(&selected, &web).unwrap();
+                // Exercise standalone host handles here, then execute the
+                // package with its own Web loader and the same status below.
                 let resolved = semaprax::hir::resolve(&selected).unwrap();
                 let bytes = wasm::emit_resolved_module(&resolved).unwrap();
-                assert_eq!(std::fs::read(web.join("app.wasm")).unwrap(), bytes);
-                std::fs::remove_dir_all(&web).unwrap();
+                assert_eq!(wasm::emit_resolved_module(&resolved).unwrap(), bytes);
                 wasmparser::Validator::new().validate_all(&bytes).unwrap();
                 let path = fixture.write("private-strings.wasm", bytes);
                 let (domain, code, value) = if let Some(value) = observation.strip_prefix("ok|") {
@@ -192,7 +190,6 @@ else {{ if(value!=INT64_MAX) return 92; const struct spx_normalized_status *stat
                     "{id}: {}",
                     String::from_utf8_lossy(&output.stderr)
                 );
-                continue;
             }
             wasm::build_web(&selected, &web).unwrap();
             std::fs::write(web.join("package.json"), "{\"type\":\"module\"}").unwrap();
@@ -553,7 +550,7 @@ fn checked_operations() -> (String, Vec<(String, String)>) {
                     let (value, code) = match name {
                         "add" => (Some(a + b), 1),
                         "sub" => (Some(a - b), 2),
-                        "mul" => (Some(a * b), 3),
+                        "mul" => (a.checked_mul(b), 3),
                         "div" => (a.checked_div(b), if b == 0 { 4 } else { 5 }),
                         // The remainder fails where the quotient has no result.
                         "rem" if b == -1 && a == low => (None, 7),

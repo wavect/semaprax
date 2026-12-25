@@ -106,7 +106,7 @@ pub(in crate::workspace_graph) fn refuse_excess<T>(actual: usize, count: usize) 
 }
 
 fn debit(work: &mut usize, units: usize) -> Result<(), Vec<Diagnostic>> {
-    *work = work.checked_sub(units).ok_or_else(fail)?;
+    *work = work.checked_sub(units).ok_or_else(exhausted)?;
     Ok(())
 }
 /// Selection debit before demand is known: exhaustion declines the profile

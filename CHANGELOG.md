@@ -5,9 +5,109 @@
   `string_to_upper(s)` and plain names and literals where it printed the long
   spelling, and gives a block of statements its own lines. The result depends
   on the program alone. See [Source Spellings](docs/SOURCE-SPELLINGS-V1.md).
-- The parses that `fmt` spends on one file are bounded: 36 for the earlier
+- The parses that `fmt` spends on one file are bounded: 54 for the earlier
   forms, 40 for the small forms, one for the lines, and two and one for each
   provided function.
+
+## A skipped helper capture is named as a limit (#3034, 2026-12-24)
+
+- A module with a text literal and an early `return` needs the captured facts
+  of the helpers it imports. Where that capture ran out of work, the module was
+  refused with "retained static UTF-8 source-site authority disagrees". The
+  refusal stays, and its text is now "static source authority of one module
+  exceeds its work limit of 1048576". Facts that are absent for any other
+  reason are still a disagreement.
+
+## Many functions in one imported module no longer "disagree" (#3034, 2026-12-24)
+
+- A Project whose imported module has many functions or long identities was
+  refused with `SPX-G410` "static literal retained source/HIR authority
+  disagrees", although nothing disagreed: sorting and finding the identities
+  used up the bounded work of an optional capture. At 600 added functions the
+  catalog example failed, at 605 it built, because there the work ran out one
+  step later, in the body digests, which decline the capture. Every step
+  declines it now.
+- Where the capture is not optional, work that runs out says so: "static source
+  authority of one module exceeds its work limit of 1048576".
+
+## The explorer shows the relations of a context (#3034, 2026-12-24)
+
+- `explore` in context mode listed the declarations of a target but never a
+  relation: it looked for `path_edges`, and the context report names them
+  `edges`. It reads the inventories by the name each report gives them, and a
+  report without one is refused instead of shown as empty.
+
+## Shorter first programs (#3036, 2026-12-24)
+
+- A single file states an effect once, in `permit { process.args.read }`. A
+  function without a `uses` line gains the permitted effects that its calls need,
+  and `fmt` prints the lines. A `uses` written by hand is not widened, and
+  nothing is permitted that the file does not name
+  ([rule](docs/PRINTLN-V1.md#a-permit-once)).
+- The value that a `match` arm binds, and a `let` whose value is a `match` or an
+  `if`, have the type that the file declares for them. After `let field = match
+  arg_i64(0usize) { Some(n) => n, None => { return 2; }, };` the test
+  `field <= parts.len()` and the read `parts[field - 1]` were `SPX-T208`
+  ([rule](docs/CASTS-V1.md#without-as-and-without-usize)).
+- The language skill says what a single file may leave out: the `module` line,
+  the `@id` of a function and the type of a `let`, and what `fmt` writes.
+
+## `{:.N}` prints up to 17 decimals (2026-12-24)
+
+- A field of `string_format` takes 0 to 17 decimals; it was 0 to 9. The digits
+  are those of the exact value, so `{:.17}` of `0.1` is `0.10000000000000001`.
+  `{:.18}` keeps the refusal (`SPX-T204`), whose help names the range.
+
+## `rows[i].field` on rows that own a text (2026-12-24)
+
+- `rows[i].n` on a `Vec` of a record with a `string` or `Bytes` field was
+  refused (`SPX-T281`). It is now the existing `vec_field<Sale>(rows, i, "n")`,
+  which `fmt` prints, with the loan of that read. A text field is a `str` that
+  compares, prints and joins, and is copied where a `string` is declared.
+- The same types are known for an authored `vec_field` call, so
+  `println(vec_field<Sale>(rows, 0usize, "name"))` and an `i64` index work too.
+- `rows[i].n = x` was a parse error about a block. It now names
+  `vec_update_field` or `vec_replace`. The help for a whole row that cannot be
+  copied out lists the fields of the record.
+
+## A `Map<string, i64>` holds 1,048,576 entries (2026-12-24)
+
+- `map_new` of a `Map<string, i64>` accepts a capacity up to 1,048,576 on the
+  interpreter, native C11, the web and `internal-strings-v1` modules. It was
+  65,536. Sets and the other maps keep 65,536: the pinned prelude contract v13
+  names that number for them.
+- The two failure reasons of code 3 name the kind of map and its limit, and
+  `every_engine_states_the_same_limits` compares every engine's text with it.
+- On the web, texts in maps and sets share 64 MiB instead of 8 MiB.
+- `docs/STRING-COLLECTIONS-V2.md` owns the limits and says what a large map
+  costs: building one from keys in random order is quadratic.
+
+## A single file that streams standard input is told of `stdin_read` (2026-12-24)
+
+- `SPX-T273` for `stdin_stream_open` or `stdin_stream_next` in a single file
+  names `stdin_read` and the Project profiles instead of `file_read_text`.
+- `examples/catalog-scoped-record-successor/README.md` writes only the
+  Project's own sources from the codec bundle; its step stopped at the first
+  dependency source.
+
+## Steps for programs that read input (2026-12-24)
+
+- `string_to_upper(text)` on 40 KB of standard input exhausted the interpreter's
+  1,000,000 steps, while `--native` printed it (#3036). Without `--max-steps`, a
+  single file that reads arguments, standard input or files now has 200 steps more
+  for each byte it is given, and at most 50,000,000. `--max-steps N` is still exactly `N`.
+- `semaprax test` gives a test the same budget for its declared inputs, also with
+  `--boundary-answers` and `--against`. A run under `--policy` keeps its fixed one.
+- A program that prints or reads input is told how many steps it needs when they
+  run out, as one without effects was.
+- `string_trim_chars`, `string_trim_start` and `string_trim_end` look only at the
+  characters they remove, on every engine.
+
+## Replace and character classes again (2026-12-24)
+
+- A file that calls `string_replace`, `text.replace(a, b)` or a character class such
+  as `c.is_digit()` was refused with `SPX-S101` "duplicate function" since the change
+  "Provided functions never call a function of the file" of the same day.
 
 ## `stdin_text()` and `arg_i64(i)` for command-line programs (#3036, 2026-12-24)
 
@@ -58,6 +158,10 @@
 - `string_from_str(s)` of a `string` is a copy of it, also for a map key.
 - `v[i]`, `v[i - 1]` and `v[i] = x;` take an `i64`. The parser writes
   `usize_from_i64(i)`: a value below zero fails with `semaprax.convert.v1`.
+- `match w { "a" => …, _ => … }` reads a `str` without a copy.
+- `println`, `print` and their error forms take an `if` or `match` of texts.
+- `let c = if b { w } else { "x" };` is a `string`, and `let v = ["a", w];` a
+  `Vec<string>`, without a declared type.
 - [What a loop yields](docs/RANGE-FOR-V1.md#what-a-loop-yields) lists the item of
   every `for` form. The refusals of a `string` for a `str`, a `str` for a
   `string` and an `i64` for a `usize` name the form to write (#3032).
@@ -91,6 +195,23 @@
   own file were missing, and so was each caller in another file that reaches it
   through them. The impact in a candidate and in a rename follows them too
   (#3034).
+
+## Steps for programs that read input (2026-12-24)
+
+- `string_to_upper(text)` on 40 KB of standard input exhausted the interpreter's
+  1,000,000 steps, while `--native` printed it (#3036). Without `--max-steps`, a
+  single file that reads arguments, standard input or files now has 200 steps more
+  for each byte it is given, and at most 50,000,000. `--max-steps N` is still exactly `N`.
+- A program that prints or reads input is told how many steps it needs when they
+  run out, as one without effects was.
+- `string_trim_chars`, `string_trim_start` and `string_trim_end` look only at the
+  characters they remove, on every engine.
+
+## Replace and character classes again (2026-12-24)
+
+- A file that calls `string_replace`, `text.replace(a, b)` or a character class such
+  as `c.is_digit()` was refused with `SPX-S101` "duplicate function" since the change
+  "Provided functions never call a function of the file" of the same day.
 
 ## Queries and renames in a Project of several files (2026-12-24)
 
@@ -201,14 +322,40 @@
   `SPX-O108` for a borrowed text field names the copy.
 - `x.pow(y)` of two `f64` values is `x.powf(y)`.
 
-
-
-
 ## Hosted macOS CI capacity (2026-12-24)
 
 - Queue the 26 macOS release checks in seven groups per run. Release-tag CI
   can retry unassigned hosted Mac jobs up to twice while preserving successful
   checks and the exact-commit release gate.
+
+## Vectors past 8192 elements (2026-12-24)
+
+- A vector holds 16777216 scalars or 1048576 texts, counted over all fields for a
+  record, where it held 8192. `v.push(x)` makes room up to that on the
+  interpreter, native C11 and the web. `Vec<Bytes>`, `Vec<Vec<T>>` and list literals
+  keep 8192. The limits are in
+  [Owned Bounded Vec](docs/OWNED-BOUNDED-VEC-V1.md#how-much-a-vector-holds) (#3032).
+- `v.push(x)` on a vector of records failed before the limit of the record was
+  reached: at 2048 rows of three scalar fields, where 2730 fit. The room now follows
+  the fields.
+- Sorting a vector of records or texts takes about `n * log2(n)` steps on the
+  interpreter and native C11, where rows were inserted one by one.
+- The messages of `semaprax.vec.v1` code 1 and 3 say which forms make room and what
+  the limits are, `semaprax.map.v1` code 1 and 3 have one, and a native program
+  prints the same reasons.
+
+## Every `f64` has a text (2026-12-24)
+
+- `string_from_f64`, `println` of an `f64` and every `string_format` field with
+  decimals print any value. From about 9.2e12 on (for six decimals) they failed
+  with `semaprax.convert.v1`. NaN is `NaN`, and the infinities are `inf` and
+  `-inf`.
+- The text is the decimal number nearest to the exact value, as `f64_round_to`
+  rounds: `0.615` with `{:.2}` is `0.61`, where `0.62` was printed because the
+  product `0.615 * 100.0` rounds to a tie. A tie such as `0.125` still goes away
+  from zero. See
+  [String Plus](docs/STRING-PLUS-V1.md) (#3032).
+- `fmt` keeps a width with a precision, such as `{:>8.2}`, as written.
 
 ## Mean, median, quantile and spread of a vector (2026-12-24)
 
@@ -234,10 +381,6 @@
   and the older command profiles still abort.
 - The default Web package reports the same status, but releases nothing; discard
   the instance. The interpreter does not report it.
-
-
-
-
 
 ## `print`, plainer refusals and a sentence ahead of a failed run (2026-12-24)
 
@@ -297,6 +440,43 @@
   with `SPX-E102` before; a file in the explicit form parses as it did. No
   other effect is implied.
 - `SPX-T269` is no longer reported beside an `SPX-E102` of the same function.
+## A native `let` may name a borrowed owner (2026-12-24)
+
+- `let mine = v; vec_len<i64>(mine)` for a `borrow` parameter `v` (a vector,
+  map, set, bytes or box) verified and ran on the interpreter and Wasm, but
+  the native build stopped as `SPX-B103` "owned Bytes binding has no
+  canonical cleanup plan". The immutable name has no storage of its own; the
+  native emitter now reads the owner through it.
+
+## A host operation holds its view; an annotated borrow stays borrowed (2026-12-24)
+
+- `file_stat(bytes_as_slice(path), take(path))` verified, as a file and as a
+  Project of the filesystem profile, although the operation reads the path
+  after `take` has freed it. The iterative source verifier now holds a view
+  argument of a host or command operation while the later arguments run, as
+  it does for a byte operation: `SPX-T265`. The three HIR validator copies
+  refuse the move as well.
+- `let mine: Vec<i64> = v; take(mine)` for a `borrow` parameter `v` passed
+  the source verifier, because the annotation made the binding an owned
+  local, and stopped as a bare `SPX-H006` of the cleanup plan. The binding
+  stays borrowed, so the transfer is `SPX-O102` as it is without the
+  annotation.
+
+## A built-in holds the map, set or view it reads for all its arguments (2026-12-24)
+
+- `map_get_or(m, "zz", take(m) + 9)` and `set_has<i64>(s, take(s))` verified,
+  although the call reads the map or set after `take` has freed it: the native
+  program faulted, and a typed map gave a wrong value under MallocScribble.
+  The iterative source verifier lent only vectors to a built-in call; it now
+  lends maps and sets as well, also for the text-keyed operations that
+  declare the map by value. A later argument that moves or replaces the owner
+  is `SPX-T265`. The three HIR validator copies refuse the move too.
+- A view argument of a built-in beside a later argument that takes its owner,
+  as in `str_contains(names[0], others[take(names)])` or
+  `byte_get(bytes_as_slice(b), take(b))`, was refused only by HIR validation
+  with a bare `SPX-H006`. It is `SPX-T265` with help now.
+- A program with such a call is refused now; the first kind could fault.
+
 ## Equality on byte slices is refused (2026-12-24)
 
 - `a == b` on two `Slice<u8>` values verified, but no engine compares them:
@@ -414,7 +594,6 @@
 - The interpreter runs a function with an early exit beside a temporary map; it
   stopped with `SPX-F105`.
 
-
 ## A Project names the lines for a module that prints undeclared (2026-12-24)
 
 - A Project module that writes output and leaves `process.stdout.write` or
@@ -455,10 +634,6 @@
   lines, says which effects still need both, and states the rule for the
   value of `main`: printed as a last line with exit 0 only in a file whose
   one effect is `println`, the exit status otherwise (#3029).
-
-
-
-
 
 ## Help for the map and vector names newcomers guess (2026-12-23)
 

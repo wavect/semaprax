@@ -17,6 +17,7 @@ mod agent_tests;
 mod agents;
 mod assertions;
 mod bit_operators;
+mod branch_texts;
 mod byte_array_literal;
 mod casts;
 mod closures;
@@ -211,11 +212,9 @@ impl Parser {
         Ok((program, self.tokens))
     }
 
-    /// Protocol Projection v1 fail-closed structural gates: protocol names are
-    /// unique module-wide, method names are unique inside one protocol, every
-    /// protocol declares at least one method, and protocol/method stable ids
-    /// never repeat. (There is no `impl` syntax in v1, so implements cycles
-    /// cannot be expressed; conformance stays explicitly empty.)
+    /// Protocol Projection v1 requires unique module-wide protocol names and unique
+    /// protocol and method IDs. Each protocol needs one or more distinct method names.
+    /// Without `impl` syntax, conformance is empty and cycles are unrepresentable.
     fn reject_duplicate_protocols(
         &self,
         protocols: &[ProtocolDeclaration],
@@ -1280,14 +1279,7 @@ impl Parser {
                 "generic arguments require a call; use `.method::<T>(...)`",
             ));
         }
-        Ok(Expr {
-            kind: ExprKind::Project {
-                base: Box::new(expression),
-                field,
-                field_span,
-            },
-            span: start.merge(field_span),
-        })
+        Ok(self.field_read(expression, field, field_span))
     }
 
     fn block(&mut self, description: &str) -> Result<Expr, Diagnostic> {
@@ -1340,6 +1332,7 @@ impl Parser {
         if let Some(declared) = &declared {
             self.expect_constructors(&mut value, declared)?;
         }
+        let declared = declared.or_else(|| self.branched_text(&value));
         let end = self
             .expect(&TokenKind::Semicolon, "`;` after local binding")?
             .span;
@@ -1499,28 +1492,6 @@ impl Parser {
             audit,
             audit_span: attribute_span.merge(audit_end),
             body: Box::new(body),
-            span,
-        })
-    }
-
-    /// Resumable Effects v1 (issue #204): `yield <expr>`. The operand parses
-    /// at the lowest precedence (record literals admitted) so `yield Prompt
-    /// { seed }` parses the whole construction, matching how a `let` value
-    /// or tail expression is parsed. Whether this appears in a `yields`-
-    /// declaring function, at most once, and only at statement/tail
-    /// position, is a resolver/verifier concern (`SPX-T297`/`SPX-T298`), not
-    /// a parse-time one -- see `docs/RESUMABLE-EFFECTS-V1.md`.
-    fn yield_expression(
-        &mut self,
-        start: Span,
-        allow_record_literals: bool,
-    ) -> Result<Expr, Diagnostic> {
-        let request = self.expression_with_record_literals(0, allow_record_literals)?;
-        let span = start.merge(request.span);
-        Ok(Expr {
-            kind: ExprKind::Yield {
-                request: Box::new(request),
-            },
             span,
         })
     }

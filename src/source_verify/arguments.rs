@@ -271,7 +271,11 @@ pub(super) fn activate_borrowed_bytes_call_loans(
                 )
             })
             .flatten();
-        if parameter.mode != ParamMode::Borrow
+        // The text-keyed map operations declare the map they read by value.
+        let lent = parameter.mode == ParamMode::Borrow
+            || (parameter.mode == ParamMode::Value
+                && crate::map_ops::ast_collection(&parameter.ty));
+        if !lent
             || (!reader
                 && text_view.is_none()
                 && !collection

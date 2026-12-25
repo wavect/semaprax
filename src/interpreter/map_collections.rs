@@ -124,7 +124,7 @@ impl Evaluator<'_> {
             let [Value::Usize(capacity)] = values.as_slice() else {
                 return Err(Flow::Guard("invalid collection capacity"));
             };
-            if *capacity > 65536 {
+            if *capacity > crate::map_ops::MAX_CAPACITY {
                 return Err(failure(3));
             }
             return Ok(Value::Collection(Arc::new(MapValue {

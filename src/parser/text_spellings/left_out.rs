@@ -32,7 +32,7 @@ use crate::lexer::Comments;
 /// and `comments` alone: two files of one program are printed alike.
 ///
 /// The parses of one file are bounded: two and one for each provided function
-/// that the file writes (`without_provided`), 36 for the forms (`shortest`),
+/// that the file writes (`without_provided`), 54 for the forms (`shortest`),
 /// `small_forms::PARSES` for the small forms and one for the lines. A file
 /// whose forms all fit takes three.
 pub(crate) fn left_out(
@@ -56,16 +56,22 @@ pub(crate) fn left_out(
 }
 
 /// `short` with the forms that `printed_fields`, `short_forms`, `grown` and
-/// `printed_lines` write back: the first of at most 36 texts (two starts, six
-/// forms of each, three spellings of the lines) that `fits`.
+/// `printed_lines` write back: the first of at most 54 texts (three starts,
+/// six forms of each, three spellings of the lines) that `fits`.
 fn shortest(short: String, fits: &impl Fn(&str) -> bool) -> String {
     // The loops and map reads first, as a line may print one. Then the lines,
     // with `println(name)` for a copied name before the copy spelled.
     // Before both, the fields of `string_format`: a text with them written
-    // back, then the text as it is. Each with growing pushes and loop bodies
-    // without a value first (`grown`).
-    let fields = super::printed_fields::spelled(&short);
-    let starts: Vec<&str> = fields.as_deref().into_iter().chain([short.as_str()]).collect();
+    // back, six decimals without a precision and then with one, then the text
+    // as it is. Each with growing pushes and loop bodies without a value first
+    // (`grown`).
+    let fields = [true, false].map(|implied| super::printed_fields::spelled(&short, implied));
+    let starts: Vec<&str> = fields
+        .iter()
+        .flatten()
+        .map(String::as_str)
+        .chain([short.as_str()])
+        .collect();
     let mut forms: Vec<String> = Vec::new();
     for start in starts {
         for named in [true, false] {

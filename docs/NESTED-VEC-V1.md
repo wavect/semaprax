@@ -77,7 +77,8 @@ rules as `Vec<string>`.
   The row bound is checked before the column bound.
 - A row is never lent out, so no view of a row can outlive the outer vector.
 - `vec_clone_at` keeps the row's length and capacity.
-- The outer capacity is at most 8192 rows; each row keeps its own 8192 bound.
+- The outer capacity is at most 8192 rows; a row holds what
+  a vector of its scalar [holds](OWNED-BOUNDED-VEC-V1.md#how-much-a-vector-holds).
 - Failures use `semaprax.vec.v1`: code 1 for a push beyond capacity, code 2 for
   an index out of bounds, code 3 for a refused allocation.
 - No engine limits the number of live vectors. The 256-frame call depth bounds

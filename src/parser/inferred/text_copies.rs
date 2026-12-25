@@ -2,6 +2,7 @@
 //!
 //! ```text
 //! let w: string = words[0];          let w: string = string_from_str(vec_str_at(words, 0usize));
+//! let w: string = rows[i].item;      let w: string = string_from_str(vec_field<Sale>(rows, i, "item"));
 //! Sale { item: fields[0] }           Sale { item: string_from_str(vec_str_at(fields, 0usize)) }
 //! take(name)                         take(string_from_str(name))
 //! string_format("{}", row.item)      string_format("{}", string_from_str(row.item))
@@ -58,7 +59,7 @@ impl Pass<'_> {
         let direct = match &value.kind {
             ExprKind::BorrowedUtf8Literal(_) | ExprKind::Var(_) | ExprKind::Project { .. } => true,
             ExprKind::Call { name, .. } => {
-                matches!(name.as_str(), "vec_str_at" | "string_as_str")
+                matches!(name.as_str(), "vec_str_at" | "vec_field" | "string_as_str")
             }
             _ => return,
         };

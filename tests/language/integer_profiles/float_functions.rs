@@ -160,7 +160,14 @@ int main(void) {{
         format!("#define SPX_F64_SQRT_PORTABLE 1\n{probe}"),
     ] {
         for optimization in ["-O0", "-O2"] {
-            assert_eq!(fixture.native(&source, optimization), "exact\n");
+            assert_eq!(
+                fixture.native(&source, optimization),
+                if cfg!(windows) {
+                    "exact\r\n"
+                } else {
+                    "exact\n"
+                }
+            );
         }
     }
     fixture.cleanup();

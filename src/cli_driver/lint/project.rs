@@ -3,11 +3,13 @@ use super::super::report_workspace;
 use super::*;
 use semaprax::ast::TypeDeclarationKind;
 use semaprax::project::{
-    sampled_counterexamples, with_authenticated_project_reporting, ProjectDecidedClause,
-    ProjectDecidedClauses, ProjectManifest, ProjectRevision, ProjectSource,
+    observing_checked_modules, sampled_counterexamples, with_authenticated_project_reporting,
+    ProjectDecidedClause, ProjectDecidedClauses, ProjectManifest, ProjectRevision, ProjectSource,
 };
+use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::Arc;
 
 /// The nearest manifest above `path`, which may list it as a source.
@@ -212,27 +214,20 @@ fn functions_of(program: &Program) -> impl Iterator<Item = &semaprax::ast::Funct
 /// Whether a run could refute a clause: a listed function states one, or calls
 /// lead from a listed function to a `requires`, through imports. This reads the
 /// parsed sources only, so no other Project is checked a second time.
-fn reaches_contracts(revision: &ProjectRevision) -> Result<bool, Vec<Diagnostic>> {
-    let manifest = revision.manifest();
-    let sources = revision.sources();
-    if !sources
-        .iter()
-        .any(|source| states_contracts(source.source()))
-    {
+fn reaches_contracts(
+    manifest: &ProjectManifest,
+    sources: &[(&str, &str)],
+) -> Result<bool, Vec<Diagnostic>> {
+    if !sources.iter().any(|(_, text)| states_contracts(text)) {
         return Ok(false);
     }
     let mut programs = Vec::new();
-    for source in sources {
-        if manifest
-            .law_sources()
-            .iter()
-            .any(|law| law == source.path())
-        {
+    for &(path, text) in sources {
+        if manifest.law_sources().iter().any(|law| law == path) {
             continue;
         }
-        let program = semaprax::parse(source.source(), Path::new(source.path()))
-            .map_err(|error| vec![error])?;
-        programs.push((listed(manifest, source.path()), program));
+        let program = semaprax::parse(text, Path::new(path)).map_err(|error| vec![error])?;
+        programs.push((listed(manifest, path), program));
     }
     let by_id: std::collections::BTreeMap<_, _> = programs
         .iter()
@@ -274,24 +269,65 @@ fn reaches_contracts(revision: &ProjectRevision) -> Result<bool, Vec<Diagnostic>
     Ok(false)
 }
 
+/// The paths and texts of the sources of a revision.
+fn texts(revision: &ProjectRevision) -> Vec<(&str, &str)> {
+    let sources = revision.sources().iter();
+    sources
+        .map(|source| (source.path(), source.source()))
+        .collect()
+}
+
+/// [`refutation_warnings`] of the listed sources among checked `modules`.
+fn listed_refutations(
+    manifest: &ProjectManifest,
+    sources: &[(&str, &str)],
+    modules: Vec<CheckedModule<'_>>,
+) -> Vec<Diagnostic> {
+    let chosen = |path: &str| listed(manifest, path);
+    let mut budget = SAMPLE_STEPS;
+    let mut sampled = Vec::new();
+    for &(path, text) in sources {
+        if chosen(path) {
+            sampled.extend(samples(path, text, &mut budget));
+        }
+    }
+    refutation_warnings(modules, chosen, sampled)
+}
+
 /// [`refutation_warnings`] of the sources of a checked Project. A Project in
 /// which no run could refute a clause is not checked a second time.
 pub(in super::super) fn project_refutations(
     revision: &ProjectRevision,
 ) -> Result<Vec<Diagnostic>, Vec<Diagnostic>> {
-    if !reaches_contracts(revision)? {
+    let sources = texts(revision);
+    if !reaches_contracts(revision.manifest(), &sources)? {
         return Ok(Vec::new());
     }
     let checked = revision.checked_modules()?;
-    let chosen = |path: &str| listed(revision.manifest(), path);
-    let mut budget = SAMPLE_STEPS;
-    let mut sampled = Vec::new();
-    for source in revision.sources() {
-        if chosen(source.path()) {
-            sampled.extend(samples(source.path(), source.source(), &mut budget));
-        }
-    }
-    Ok(refutation_warnings(checked.modules(), chosen, sampled))
+    let modules = checked.modules();
+    Ok(listed_refutations(revision.manifest(), &sources, modules))
+}
+
+/// `load`, and the warnings of [`project_refutations`] for the Project that it
+/// builds, read from what that build checked. Nothing is checked twice.
+pub(in super::super) fn with_refutations<T>(
+    load: impl FnOnce() -> T,
+) -> (T, Result<Vec<Diagnostic>, Vec<Diagnostic>>) {
+    let found = Rc::new(RefCell::new(Ok(Vec::new())));
+    let into = Rc::clone(&found);
+    let loaded = observing_checked_modules(
+        move |manifest, sources, modules| {
+            *into.borrow_mut() = reaches_contracts(manifest, sources).map(|reaches| {
+                if reaches {
+                    listed_refutations(manifest, sources, modules)
+                } else {
+                    Vec::new()
+                }
+            });
+        },
+        load,
+    );
+    (loaded, found.replace(Ok(Vec::new())))
 }
 
 /// The clauses of the chosen modules that are decided without running them.
@@ -398,46 +434,46 @@ pub(in super::super) fn fixes(
 /// findings inside a dependency belong to its own Project.
 pub(super) fn run(manifest: &Path, only: Option<&Path>, json: bool, fatal: bool) -> Result<(), u8> {
     let only = only.map(|path| (path, path.canonicalize().ok()));
-    let checked = with_authenticated_project_reporting(
-        manifest,
-        |snapshot| {
-            snapshot.check()?;
-            let sources: Vec<_> = snapshot
-                .sources()
-                .iter()
-                .filter(|source| listed(snapshot.manifest(), source.path()))
-                .filter(|source| match &only {
-                    Some((_, file)) => {
-                        *file == snapshot.root().join(source.path()).canonicalize().ok()
-                    }
-                    None => true,
-                })
-                .collect();
-            if only.is_some() && sources.is_empty() {
-                return Ok(None);
-            }
-            let revision = snapshot.retain_revision();
-            let chosen = |path: &str| sources.iter().any(|source| source.path() == path);
-            let (shown, totals, unfollowed) = self::warnings(&revision, chosen, MAX_SHOWN)?;
-            let mut refuted = project_refutations(&revision)?;
-            if only.is_some() {
-                refuted.retain(|warning| {
-                    let path = warning.path.as_deref();
-                    sources.iter().any(|source| Some(source.path()) == path)
-                });
-            }
-            Ok(Some((
-                snapshot.project_revision().to_owned(),
-                shown,
-                totals,
-                unfollowed,
-                refuted,
-            )))
-        },
-        |errors| cli::manifest_hint::hint_missing_manifest(errors, manifest),
-    )
-    .map_err(|failure| report_workspace(&failure, json))?;
-    let Some((revision, shown, totals, unfollowed, refuted)) = checked else {
+    let load = || {
+        with_authenticated_project_reporting(
+            manifest,
+            |snapshot| {
+                snapshot.check()?;
+                let sources: Vec<_> = snapshot
+                    .sources()
+                    .iter()
+                    .filter(|source| listed(snapshot.manifest(), source.path()))
+                    .filter(|source| match &only {
+                        Some((_, file)) => {
+                            *file == snapshot.root().join(source.path()).canonicalize().ok()
+                        }
+                        None => true,
+                    })
+                    .collect();
+                if only.is_some() && sources.is_empty() {
+                    return Ok(None);
+                }
+                let revision = snapshot.retain_revision();
+                let chosen = |path: &str| sources.iter().any(|source| source.path() == path);
+                let (shown, totals, unfollowed) = self::warnings(&revision, chosen, MAX_SHOWN)?;
+                let paths: Vec<_> = sources
+                    .iter()
+                    .map(|source| source.path().to_owned())
+                    .collect();
+                Ok(Some((
+                    snapshot.project_revision().to_owned(),
+                    shown,
+                    totals,
+                    unfollowed,
+                    paths,
+                )))
+            },
+            |errors| cli::manifest_hint::hint_missing_manifest(errors, manifest),
+        )
+    };
+    let (checked, refuted) = with_refutations(load);
+    let checked = checked.map_err(|failure| report_workspace(&failure, json))?;
+    let Some((revision, shown, totals, unfollowed, paths)) = checked else {
         // The file belongs to no Project, so its imports have no meaning here.
         let (path, _) = only.unwrap_or((manifest, None));
         let program = load(path).map_err(|errors| report(&errors, json))?;
@@ -446,6 +482,13 @@ pub(super) fn run(manifest: &Path, only: Option<&Path>, json: bool, fatal: bool)
             json,
         ));
     };
+    let mut refuted = refuted.map_err(|errors| report(&errors, json))?;
+    if only.is_some() {
+        refuted.retain(|warning| {
+            let path = warning.path.as_deref();
+            paths.iter().any(|source| Some(source.as_str()) == path)
+        });
+    }
     report_all(&refuted, json);
     report_all(&shown, json);
     let shown = shown.len();

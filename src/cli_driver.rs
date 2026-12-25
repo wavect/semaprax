@@ -198,22 +198,25 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
             let path = match options.input {
                 cli::project::CheckInput::Source(path) => path,
                 cli::project::CheckInput::Project(manifest_path) => {
-                    let (name, revision, warnings) = project::with_authenticated_project_reporting(
-                        &manifest_path,
-                        |snapshot| {
-                            snapshot.check()?;
-                            let mut warnings = cli::project_lock::contract_warnings(snapshot);
-                            let revision = snapshot.retain_revision();
-                            warnings.extend(lint::project_refutations(&revision)?);
-                            Ok((
-                                snapshot.manifest().name().to_owned(),
-                                snapshot.project_revision().to_owned(),
-                                warnings,
-                            ))
-                        },
-                        |errors| cli::manifest_hint::hint_missing_manifest(errors, &manifest_path),
-                    )
-                    .map_err(|failure| report_workspace(&failure, json))?;
+                    let (loaded, refuted) = lint::with_refutations(|| {
+                        project::with_authenticated_project_reporting(
+                            &manifest_path,
+                            |snapshot| {
+                                snapshot.check()?;
+                                Ok((
+                                    snapshot.manifest().name().to_owned(),
+                                    snapshot.project_revision().to_owned(),
+                                    cli::project_lock::contract_warnings(snapshot),
+                                ))
+                            },
+                            |errors| {
+                                cli::manifest_hint::hint_missing_manifest(errors, &manifest_path)
+                            },
+                        )
+                    });
+                    let (name, revision, mut warnings) =
+                        loaded.map_err(|failure| report_workspace(&failure, json))?;
+                    warnings.extend(refuted.map_err(|errors| report(&errors, json))?);
                     report_all(&warnings, json);
                     if json {
                         println!(
@@ -239,7 +242,10 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
             } else {
                 // `verified` alone would read as if no clause were known false.
                 if let Some(resolved) = &analysis.resolved {
-                    report_all(&lint::file_refutations(&program.path, &source, resolved), json);
+                    report_all(
+                        &lint::file_refutations(&program.path, &source, resolved),
+                        json,
+                    );
                 }
                 if json {
                     println!(

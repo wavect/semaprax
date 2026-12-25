@@ -2,7 +2,7 @@
 //! first version in both, on its declared inputs, comparing their effect calls.
 use super::*;
 use semaprax::declared_inputs::effects::{compare, Exception, Verdict};
-use semaprax::declared_inputs::{self, CommandSteps, DeclaredTest};
+use semaprax::declared_inputs::{self, CommandSteps, DeclaredTest, WitnessCase};
 use semaprax::diagnostic::terminal_field;
 use semaprax::hir::ResolvedProgram;
 use serde_json::{json, Value};
@@ -36,21 +36,7 @@ fn parse(args: &[String]) -> Result<Options, u8> {
         };
         let repeated = match argument.as_str() {
             "--against" => after.replace(PathBuf::from(value()?)).is_some(),
-            "--max-steps" => {
-                let text = value()?;
-                let number = text
-                    .parse()
-                    .ok()
-                    .filter(|number: &usize| number.to_string() == *text)
-                    .filter(|number| (1..=interpreter::MAX_STEPS_LIMIT).contains(number))
-                    .ok_or_else(|| {
-                        refuse(&format!(
-                            "test option `--max-steps` requires an integer between 1 and {}",
-                            interpreter::MAX_STEPS_LIMIT
-                        ))
-                    })?;
-                steps.replace(number).is_some()
-            }
+            "--max-steps" => steps.replace(max_steps(value()?)?).is_some(),
             "--allow" => {
                 let text = value()?;
                 let exception = Exception::parse(text).ok_or_else(|| {
@@ -98,6 +84,82 @@ fn parse(args: &[String]) -> Result<Options, u8> {
         steps: CommandSteps::named(steps),
         json,
     })
+}
+
+fn max_steps(text: &str) -> Result<usize, u8> {
+    text.parse()
+        .ok()
+        .filter(|number: &usize| number.to_string() == *text)
+        .filter(|number| (1..=interpreter::MAX_STEPS_LIMIT).contains(number))
+        .ok_or_else(|| {
+            refuse(&format!(
+                "test option `--max-steps` requires an integer between 1 and {}",
+                interpreter::MAX_STEPS_LIMIT
+            ))
+        })
+}
+
+const WITNESS_USAGE: &str = "usage: semaprax test <before.spx> --against <after.spx> --as-test <case-id>[#<run>] [--name test_<name>] [--max-steps N]";
+
+/// `--as-test <case>`: one difference as a test, printed to append to a file.
+pub(super) fn print_witness(args: &[String]) -> Result<(), u8> {
+    let refuse = |message: &str| {
+        eprintln!("{message}\n{WITNESS_USAGE}");
+        2
+    };
+    let (mut before, mut after, mut case, mut name, mut steps) = (None, None, None, None, None);
+    let mut rest = args.iter();
+    while let Some(argument) = rest.next() {
+        let place = match argument.as_str() {
+            "--against" => &mut after,
+            "--as-test" => &mut case,
+            "--name" => &mut name,
+            "--max-steps" => &mut steps,
+            option if option.starts_with('-') => {
+                return Err(refuse(&format!(
+                    "test option {} does not go with `--as-test`",
+                    terminal_field(option)
+                )))
+            }
+            path => {
+                if before.replace(path).is_some() {
+                    return Err(refuse("name one first version"));
+                }
+                continue;
+            }
+        };
+        let value = rest
+            .next()
+            .ok_or_else(|| refuse(&format!("test option `{argument}` requires a value")))?;
+        if place.replace(value.as_str()).is_some() {
+            return Err(refuse(&format!("test option `{argument}` is given twice")));
+        }
+    }
+    let (Some(before), Some(after), Some(case)) = (before, after, case) else {
+        return Err(refuse("name two source files and a case"));
+    };
+    let (before, after) = (Path::new(before), Path::new(after));
+    if [before, after]
+        .iter()
+        .any(|path| !path.is_file() || is_manifest(path))
+    {
+        return Err(refuse("`--as-test` compares two source files"));
+    }
+    let numbered = case.rsplit_once('#');
+    let numbered = numbered.and_then(|(id, run)| Some((id, run.parse::<usize>().ok()?)));
+    let (stable_id, run) = numbered.unwrap_or((case, 1));
+    let steps = CommandSteps::named(steps.map(max_steps).transpose()?);
+    let (_, old) = source_execution::checked_with_text(before, false)?;
+    let (_, new) = source_execution::checked_with_text(after, false)?;
+    let wanted = WitnessCase {
+        stable_id,
+        run,
+        name,
+    };
+    let text = declared_inputs::case_from_difference((&old, before), (&new, after), wanted, steps)
+        .map_err(|errors| report(&errors, false))?;
+    print!("{text}");
+    Ok(())
 }
 
 pub(super) fn manifest_or_source(path: PathBuf) -> PathBuf {
@@ -192,6 +254,7 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
     let mut rows = Vec::new();
     let mut lines = String::new();
     let mut agreeing = 0;
+    let mut differing = None;
     let pairs = |case: &DeclaredTest, other: &DeclaredTest| {
         case.stable_id() == other.stable_id() && case.same_inputs(other)
     };
@@ -234,6 +297,9 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
             .map_err(|errors| report(&errors, options.json))?,
         };
         let (status, mut row, text) = describe(verdict);
+        if status == "differs" && differing.is_none() {
+            differing = Some(label.clone());
+        }
         if status == "agrees" {
             agreeing += 1;
         } else {
@@ -305,6 +371,12 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
             println!("unused exception {}", terminal_field(exception));
         }
         println!("{agreeing} of {total} cases agree");
+        if let Some(label) = differing.filter(|_| !is_manifest(&options.before)) {
+            println!(
+                "keep a difference as a test: add --as-test '{}'",
+                terminal_field(&label)
+            );
+        }
     }
     if passed {
         Ok(())

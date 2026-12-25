@@ -197,20 +197,16 @@ fn test_selected(
     let max_bytes = options
         .max_bytes
         .unwrap_or_else(|| project::ProjectExecutionOptions::default().max_bytes);
-    // A selected law gets the decision that the whole suite gives it.
-    let proofs = if selection.cases.is_empty() {
-        Default::default()
-    } else {
-        lint::law_proofs(vec![semaprax::project::CheckedModule::from(linked.whole())])
-    };
-    let selected = semaprax::properties::with_law_proofs(proofs, || {
-        linked.select_test_cases(
-            &selection.cases,
-            selection.revision.as_deref(),
-            max_bytes,
-            options.max_steps,
-        )
-    });
+    let selected = linked.select_test_cases_with_laws(
+        &selection.cases,
+        selection.revision.as_deref(),
+        max_bytes,
+        options.max_steps,
+        |program, laws| {
+            let whole = semaprax::project::CheckedModule::from(program.whole());
+            lint::prove_laws(vec![whole], laws);
+        },
+    );
     let (output, passed) = selected
         .and_then(|(output, passed)| {
             if !(selection.brief || selection.lines || options.summary) {

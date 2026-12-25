@@ -140,13 +140,25 @@ impl ProjectRevision {
         expected_revision: Option<&str>,
         options: &ProjectExecutionOptions,
     ) -> Result<(String, Option<bool>), Vec<Diagnostic>> {
+        self.select_test_cases_with_laws(ids, expected_revision, options, |_, _| {})
+    }
+
+    /// Run the same selection, letting the caller annotate only its sampled
+    /// laws with proofs from this checked revision before reporting them.
+    pub fn select_test_cases_with_laws(
+        &self,
+        ids: &[String],
+        expected_revision: Option<&str>,
+        options: &ProjectExecutionOptions,
+        decide: impl FnOnce(&Self, &mut [LawSample]),
+    ) -> Result<(String, Option<bool>), Vec<Diagnostic>> {
         ProjectExecutionOptions::new(options.max_bytes, options.max_steps)
             .map_err(|error| vec![error])?;
         if expected_revision.is_some_and(|expected| expected != self.project_revision()) {
             return Err(refusal("test selection project revision is stale"));
         }
         let requested = requested(ids)?;
-        self.evaluate_selection(&requested, ids.is_empty(), options)
+        self.evaluate_selection(&requested, ids.is_empty(), options, decide)
     }
 
     /// Run the cases `affected_test_cases` chose. None is an empty run, not
@@ -156,10 +168,21 @@ impl ProjectRevision {
         ids: &[String],
         options: &ProjectExecutionOptions,
     ) -> Result<(String, Option<bool>), Vec<Diagnostic>> {
+        self.run_affected_test_cases_with_laws(ids, options, |_, _| {})
+    }
+
+    /// Run the same selection, letting the caller annotate only its sampled
+    /// laws with proofs from this checked revision before reporting them.
+    pub fn run_affected_test_cases_with_laws(
+        &self,
+        ids: &[String],
+        options: &ProjectExecutionOptions,
+        decide: impl FnOnce(&Self, &mut [LawSample]),
+    ) -> Result<(String, Option<bool>), Vec<Diagnostic>> {
         ProjectExecutionOptions::new(options.max_bytes, options.max_steps)
             .map_err(|error| vec![error])?;
         let requested = ids.iter().map(String::as_str).collect();
-        self.evaluate_selection(&requested, false, options)
+        self.evaluate_selection(&requested, false, options, decide)
     }
 
     fn evaluate_selection(
@@ -167,6 +190,7 @@ impl ProjectRevision {
         requested: &BTreeSet<&str>,
         list: bool,
         options: &ProjectExecutionOptions,
+        decide: impl FnOnce(&Self, &mut [LawSample]),
     ) -> Result<(String, Option<bool>), Vec<Diagnostic>> {
         let program = self.test_program();
         let module = self.manifest().test_module();
@@ -209,6 +233,7 @@ impl ProjectRevision {
             }
             if selected_laws != 0 {
                 sampled = self.sample_laws_of(&law_sources, &|id| requested.contains(id));
+                decide(self, &mut sampled);
             }
             match cases::run_selected(self, program, selected.into_iter(), options, None)? {
                 cases::CaseRun::Completed(rows) => rows,

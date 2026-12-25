@@ -426,3 +426,75 @@ fn laws_are_listed_selected_and_followed_like_cases() {
     let (lines, _) = run(&["--affected-by", "aff.add.commutes", "--summary"], 0);
     assert_eq!(lines, "selected 1 passed 0 failed\n");
 }
+
+#[test]
+fn affected_laws_keep_the_proof_and_reject_whole_suite_flags() {
+    let fixture = project("affected-law-decision");
+    let law = r#"
+@id("aff.add.zero")
+law add_zero(a: i64)
+    requires 0 <= a && a <= 9
+{
+    add(a, 0) == a
+}
+"#;
+    fs::write(fixture.root.join("src/core.spx"), format!("{CORE}{law}")).unwrap();
+    let decision = |selector| {
+        let output = cli(&fixture.root, &["test", selector, "aff.add.zero", "--json"]);
+        assert!(output.status.success(), "{output:?}");
+        let report: Value = serde_json::from_str(stdout(&output)).unwrap();
+        assert_eq!(report["selected"], 1);
+        report["cases"][0]["outcome"].clone()
+    };
+    let direct = decision("--case");
+    assert_eq!(direct["decision"], "proved", "{direct}");
+    assert_eq!(decision("--affected-by"), direct);
+    let refused = cli(
+        &fixture.root,
+        &["test", "--affected-by", "aff.add.zero", "--fail-undecided"],
+    );
+    assert_eq!(refused.status.code(), Some(2), "{refused:?}");
+    assert!(stderr(&refused).contains("--affected-by"));
+    assert!(stdout(&refused).is_empty());
+}
+
+#[test]
+fn a_selected_proof_cannot_reach_another_law_with_the_same_id() {
+    use semaprax::project::{with_authenticated_project, ProjectExecutionOptions};
+    let fixture = project("local-law-proof");
+    let law = r#"
+@id("aff.same")
+law same(a: i64)
+{
+    add(a, 0) == a
+}
+"#;
+    fs::write(fixture.root.join("src/core.spx"), format!("{CORE}{law}")).unwrap();
+    let unrelated = semaprax::parse(
+        "module other; @id(\"aff.same\") law same(a: i64) { a == a }",
+        "other.spx",
+    )
+    .unwrap();
+    let independent = || {
+        let samples = semaprax::properties::sample_laws(&unrelated, &[]);
+        assert_eq!(samples[0].decision(), "undecided");
+    };
+    with_authenticated_project(&fixture.root.join("semaprax.toml"), |snapshot| {
+        let options = ProjectExecutionOptions::default();
+        let ids = ["aff.same".to_owned()];
+        let (report, _) =
+            snapshot.select_test_cases_with_laws(&ids, None, &options, |_, laws| {
+                assert_eq!(laws.len(), 1);
+                laws[0].prove("body_paths");
+                independent();
+            })?;
+        let report: Value = serde_json::from_str(&report).unwrap();
+        assert_eq!(report["cases"][0]["outcome"]["decision"], "proved");
+        independent();
+        let (plain, _) = snapshot.select_test_cases(&ids, None, &options)?;
+        let plain: Value = serde_json::from_str(&plain).unwrap();
+        assert_eq!(plain["cases"][0]["outcome"]["decision"], "undecided");
+        Ok(())
+    })
+    .unwrap();
+}

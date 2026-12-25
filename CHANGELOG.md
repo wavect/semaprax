@@ -111,7 +111,13 @@
   the order of the text: the first `fmt` printed every provided call in
   full, and the graphs of a file and of its printed text named hidden
   statements apart. The names, with their reads, are now those of the
-  printed text. The `SPX-T268` help shows `one.name` (it still showed
+  printed text. The statement that leaves, `if !r.ok { …; return Err(e); }`,
+  is the value of its block wherever the printed text is read so
+  (`if !r.ok { …; Err(e) } else { … }`), since a function body with a
+  `return` is read that way and the source had none; and every file with
+  such a result gets the names of its printed text, also one where no
+  statement was built late (`r.unwrap_or(spare)` beside `let spare: Vec<i64>
+  = [];`). The `SPX-T268` help shows `one.name` (it still showed
   `one_2.name`: `one` itself is bound no longer after a field changed). `?`
   on a `Result<i64, string>` in a function that returns a list result keeps
   `SPX-T218`; before it was `SPX-O111` on a hidden name. Not built and not

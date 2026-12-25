@@ -33,6 +33,8 @@ use super::{binding, each_child, each_statement_child, is_scalar, take, variable
 
 #[path = "record_outcomes/carriers.rs"]
 mod carriers;
+#[path = "record_outcomes/guard_shape.rs"]
+mod guard_shape;
 #[path = "record_outcomes/variant_payloads.rs"]
 mod variant_payloads;
 
@@ -278,6 +280,11 @@ impl Parser {
             .extend(used.values().map(|shape| shape.declaration(span)));
         let refused = lowering.carriers.refused.take();
         let carriers = lowering.carriers.used;
+        // A record of an outcome is read where the text has a call, and a
+        // list beside it is typed after the statements behind it are named.
+        if !carriers.is_empty() {
+            self.discards.rewritten();
+        }
         // The record of an outcome has no name that a program may write.
         let written = self.tokens.iter().find(
             |token| matches!(&token.kind, TokenKind::Ident(word) if carriers.contains_key(word)),

@@ -191,9 +191,9 @@ fn release_automation_checks_version_surfaces_and_renders_only_one_changelog_buc
     for exact in [
         title.as_str(),
         "## Changes",
-        "Replay multiple edits in persistent and batched proof sessions.",
-        "Round signed ratios with four integer rounding policies in `std.num`.",
-        "Correct the encoding of string pointers at signed LEB128 boundaries.",
+        "Import generic scalar functions across Project modules.",
+        "Use typed holes to see which bindings and functions fit a missing expression.",
+        "Preserve the specific diagnostic for mutable byte views in traversal loops.",
         "These archives are not notarized",
         "SHA-256 checksums alone are integrity facts, not signatures",
     ] {
@@ -203,6 +203,7 @@ fn release_automation_checks_version_surfaces_and_renders_only_one_changelog_buc
     // release: a renderer that walked past its section would pick that up
     // first.
     for other in [
+        "## 0.13.0",
         "## 0.12.0",
         "## 0.11.0",
         "## 0.10.1",

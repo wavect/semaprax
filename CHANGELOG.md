@@ -7154,6 +7154,27 @@ format: `Unreleased` then release buckets, grouped by impact.
 
 ## Unreleased
 
+## 0.14.0 — 2026-12-25
+
+### Language and Projects
+
+- Import generic scalar functions across Project modules.
+- Use inherited classes across modules and call imported functions from methods.
+- Nest vector traversals and iterate over mutable vectors that remain unchanged
+  throughout the loop.
+
+### Diagnostics and tooling
+
+- Export check and lint diagnostics as SARIF 2.1.0.
+- Use typed holes to see which bindings and functions fit a missing expression.
+- Check `decreases` clauses on sampled recursive calls and loop iterations.
+
+### Execution
+
+- Keep owned match results alive through native and WebAssembly calls.
+- Use `f64_exp`, `f64_ln` and `f64_pow` across execution engines.
+- Preserve the specific diagnostic for mutable byte views in traversal loops.
+
 ## 0.13.0 — 2026-12-22
 
 ### Editor and agent tools

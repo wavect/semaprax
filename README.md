@@ -418,7 +418,7 @@ goal as **Partial** and lists the checks and limits for each feature.
 
 - **Published binaries** are listed on the [latest release page](https://github.com/wavect/semaprax/releases/latest)
   with their version, platform requirements, and checksums.
-- **This checkout** declares [version 0.13.0](Cargo.toml). The `main` branch
+- **This checkout** declares [version 0.14.0](Cargo.toml). The `main` branch
   can include changes that have yet to ship in a release.
 
 General ownership and lifetime support, a stable public ABI, and broader

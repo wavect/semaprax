@@ -85,6 +85,20 @@ def replace_required(text, old, new, label):
     return text.replace(old, new)
 
 
+def update_manifest(text, relative, old, version):
+    # A third-party dependency may have the same version as the compiler.
+    if relative in ("Cargo.toml", "crates/semaprax-toolchain/Cargo.toml"):
+        name = "semaprax" if relative == "Cargo.toml" else "semaprax-toolchain"
+        package = f'name = "{name}"\nversion = "{old}"'
+        text = replace_required(text, package, f'name = "{name}"\nversion = "{version}"', relative)
+    if relative != "Cargo.toml":
+        pattern = rf'^(semaprax(?:-toolchain)?\s*=\s*\{{[^\n]*?\bversion\s*=\s*"=?){re.escape(old)}"'
+        text, count = re.subn(pattern, lambda match: match[1] + version + '"', text, flags=re.M)
+        if count != 1:
+            reject(f"{relative} must pin exactly one SEMAPRAX dependency at {old}")
+    return text
+
+
 def verify(version):
     if root_version() != version:
         reject("requested version does not match root Cargo.toml")
@@ -144,13 +158,8 @@ def write(version, date):
         if relative in MANUAL_VERSION_FILES:
             continue
         text = (ROOT / relative).read_text(encoding="utf-8")
-        if relative == "Cargo.toml":
-            text = replace_required(
-                text,
-                f'name = "semaprax"\nversion = "{old}"',
-                f'name = "semaprax"\nversion = "{version}"',
-                relative,
-            )
+        if Path(relative).name == "Cargo.toml":
+            text = update_manifest(text, relative, old, version)
         elif old in text:
             text = replace_required(text, old, version, relative)
         if old_tag in text:

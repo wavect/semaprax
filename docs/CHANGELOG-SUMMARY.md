@@ -8,7 +8,7 @@ the [full changelog](https://github.com/wavect/semaprax/blob/main/CHANGELOG.md).
 For implementation status and required evidence, use the
 [completion matrix](COMPLETION-MATRIX.md).
 
-## Development source (0.13.0)
+## Development source (0.14.0)
 
 Start with [one edit](../handbook/getting-started/source-tour.md). The CLI can
 preview formatting and show diagnostic pages. The [Rattle experiments](RATTLE-OPT-V1.md)

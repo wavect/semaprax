@@ -1,8 +1,11 @@
 //! Bounded, authenticated AST/HIR rename/alias facts with no filesystem, locking,
 //! staging, publication, or runtime authority.
 
+mod classes;
 mod constructor;
+mod invariants;
 mod language;
+mod rows;
 mod tokens;
 pub(crate) use language::is_language_operation;
 use std::collections::BTreeMap;
@@ -103,7 +106,8 @@ fn build_sidecar(
         for declaration in &program.types {
             let kind = match declaration.kind {
                 TypeDeclarationKind::Resource { .. } => "resource",
-                TypeDeclarationKind::Record { .. } | TypeDeclarationKind::Class { .. } => "record",
+                TypeDeclarationKind::Record { .. } => "record",
+                TypeDeclarationKind::Class { .. } => "class",
                 TypeDeclarationKind::Variant { .. } => "variant",
             };
             push_operation_declaration(
@@ -164,7 +168,12 @@ fn build_sidecar(
                         }
                     }
                 }
-                _ => {}
+                _ => classes::push_members(
+                    &mut declarations,
+                    &mut declaration_index,
+                    program,
+                    declaration,
+                )?,
             }
         }
         for interface in &program.interfaces {
@@ -486,6 +495,16 @@ fn collect_program_operation_occurrences(
                 if fields.len() != resolved_fields.len() {
                     return Err(operation_sidecar_disagreement());
                 }
+                invariants::collect(
+                    program,
+                    declaration,
+                    fields,
+                    tokens,
+                    declaration_index,
+                    import_index,
+                    declarations,
+                    imports,
+                )?;
                 for (field, resolved_field) in fields.iter().zip(resolved_fields) {
                     if field.stable_id != resolved_field.id.as_str()
                         || field.name != resolved_field.name
@@ -553,7 +572,16 @@ fn collect_program_operation_occurrences(
                 TypeDeclarationKind::Resource { .. },
                 hir::ResolvedTypeDeclarationKind::Resource { .. },
             ) => {}
-            _ => return Err(operation_sidecar_disagreement()),
+            _ => classes::collect_declaration(
+                program,
+                declaration,
+                resolved_declaration,
+                tokens,
+                declaration_index,
+                import_index,
+                declarations,
+                imports,
+            )?,
         }
     }
     for interface in &program.interfaces {
@@ -596,7 +624,7 @@ fn collect_program_operation_occurrences(
             }
         }
     }
-    for function in &program.functions {
+    for function in program.functions.iter().chain(classes::methods(program)) {
         let (resolved_params, resolved_return, requires, body, ensures) =
             if function.type_parameters.is_empty() {
                 let item = resolved
@@ -919,6 +947,15 @@ fn collect_operation_expr_occurrences(
                 declarations,
                 imports,
             )?;
+            let args = rows::evaluated_arguments(
+                program,
+                callee.as_str(),
+                args,
+                tokens,
+                owner,
+                declaration_index,
+                declarations,
+            )?;
             if type_arguments.len() != resolved_types.len() || args.len() != resolved_args.len() {
                 return Err(operation_sidecar_disagreement());
             }
@@ -1085,38 +1122,9 @@ fn collect_operation_expr_occurrences(
                         imports,
                     )?;
                 }
-                let same_kind = matches!(
-                    (statement, resolved_statement),
-                    (
-                        crate::ast::Statement::Let { .. },
-                        hir::ResolvedStatement::Let { .. }
-                    ) | (
-                        crate::ast::Statement::Assign { .. },
-                        hir::ResolvedStatement::Assign { .. }
-                    ) | (
-                        crate::ast::Statement::Unsafe { .. },
-                        hir::ResolvedStatement::Unsafe { .. }
-                    ) | (
-                        crate::ast::Statement::While { .. },
-                        hir::ResolvedStatement::While { .. }
-                            | hir::ResolvedStatement::LexicalWhile { .. }
-                    )
-                );
-                let same_kind = same_kind
-                    || matches!(
-                        resolved_statement,
-                        hir::ResolvedStatement::CopyDiscard { .. }
-                    ) && crate::hir::copy_discard_source(statement);
-                if !same_kind || statement.child_count() != resolved_statement.child_count() {
-                    return Err(operation_sidecar_disagreement());
-                }
-                for index in 0..statement.child_count() {
-                    let value = statement
-                        .child(index)
-                        .ok_or_else(operation_sidecar_disagreement)?;
-                    let resolved_value = resolved_statement
-                        .child(index)
-                        .ok_or_else(operation_sidecar_disagreement)?;
+                for (value, resolved_value) in
+                    rows::statement_children(statement, resolved_statement)?
+                {
                     collect_operation_expr_occurrences(
                         program,
                         value,

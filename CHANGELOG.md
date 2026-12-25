@@ -1,3 +1,45 @@
+## Guide for a repository that candidate publication admits (#3034, 2026-12-25)
+
+- The guide of `project-candidate-git-publish` names the source of the approved
+  digest and the Git commands that make an admitted bare repository. A plain
+  `git clone --bare` is refused for its remote and its shared object files, and
+  on macOS a new bare repository is refused for two settings of its config.
+
+## Invariant clauses in references and renames (#3034, 2026-12-25)
+
+- `query <project> references` left out the uses of a record field in the
+  invariant clauses of the record when the Project never built the record. They are now listed, and a rename of the field
+  changes them. A Project that builds a record with invariants no longer refuses
+  the references and renames of its types. A clause that binds a name or selects
+  a member of a field refuses.
+
+## Class renames (#3034, 2026-12-25)
+
+- `rename_declaration` takes a class. The rename follows the class into the
+  heads of its subclasses, the types of its methods, constructions and
+  annotations. Its fields and methods keep their names. A Project with a class
+  no longer refuses the renames and the references of its other types, and
+  references list a class and its fields.
+
+## Field names in literal keys and row loops (#3034, 2026-12-25)
+
+- One `vec_sort_by`, `vec_unique_by`, `vec_update_field` or `vec_field` in a
+  Project refused the references and the renames of every type in it, and so
+  did a `for` or `for borrow` loop. The name inside a literal key is now a use
+  of its field: a query lists it and a rename changes it. A `for own` loop and a
+  class still refuse.
+
+## Project references with classes, invariants and laws (#3034, 2026-12-25)
+
+- `query <project> references` refused every Project with a class method, a
+  record invariant or a law source. A method is now a target with its
+  declaration and its calls, `super` calls included; each call names the method
+  that the receiver type selects. Calls in an invariant clause have the record
+  as `caller`, and a law contract is a `law_subject` site of its function.
+- An invariant clause that binds names of its own next to a function name still
+  refuses the query, and the editor indexes keep to calls between free
+  functions.
+
 ## The contract verdict follows calls through contracts (2026-12-24)
 
 - The body decision now reads a call of a non-recursive `i64`/`bool` function

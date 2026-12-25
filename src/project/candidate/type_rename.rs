@@ -39,6 +39,20 @@ pub(super) fn member_kind(
     Ok(selection(&programs, target)?.and_then(|selected| selected.member_kind))
 }
 
+/// The declaration that a rename of a type requires in the source.
+pub(super) fn owner_constraint(revision: &ProjectRevision, target: &str) -> Result<&'static str> {
+    let programs = parse_revision(revision)?;
+    let class = programs
+        .iter()
+        .flat_map(|program| &program.types)
+        .any(|ty| ty.stable_id == target && matches!(ty.kind, TypeDeclarationKind::Class { .. }));
+    Ok(if class {
+        "source_class_owner"
+    } else {
+        "source_record_or_variant_owner"
+    })
+}
+
 struct Selection<'a> {
     name: &'a str,
     member_kind: Option<&'static str>,
@@ -89,7 +103,10 @@ fn selection<'a>(programs: &'a [Program], target: &str) -> Result<Option<Selecti
                         }
                     }
                 }
-                _ => {}
+                TypeDeclarationKind::Class { .. } => {
+                    retain(&declaration.stable_id, true, &declaration.name, None)?;
+                }
+                TypeDeclarationKind::Resource { .. } => {}
             }
         }
     }
@@ -128,7 +145,7 @@ pub(super) fn apply(
             .ok_or_else(|| invalid("candidate nominal rename requires a display name"))?,
     )?;
     let old = selection(programs, target)?.ok_or_else(|| {
-        invalid("candidate nominal rename requires an explicit record, variant or member ancestry")
+        invalid("candidate nominal rename requires an explicit record, variant, class or member ancestry")
     })?;
     if old.name == name {
         return Err(invalid(

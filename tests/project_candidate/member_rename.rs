@@ -177,6 +177,65 @@ fn record_field_rename_migrates_cross_file_places_updates_contracts_and_nested_p
     assert_eq!(fixture.bytes(), disk);
 }
 
+/// Literal keys, reads by name and rows of a loop follow the field.
+#[test]
+fn record_field_rename_migrates_literal_keys_and_row_reads() {
+    let rows = r#"
+@id("members.row") record Row { @id("members.row.label") label:string, @id("members.row.rank") rank:i64, }
+@id("members.row-rank") fn row_rank(row:borrow Row)->i64 {row.rank}
+@id("members.row-sum") fn row_sum(rows:borrow Vec<Row>)->i64 {let mut sum = 0; for borrow row in rows {sum = sum + row.rank + row_rank(row); 0} sum}
+@id("members.row-sort") fn row_sort(rows:own Vec<Row>)->Vec<Row> {vec_sort_by<Row>(rows, "label:asc,rank:desc")}
+@id("members.row-set") fn row_set(rows:own Vec<Row>)->Vec<Row> {vec_update_field<Row>(rows, 0usize, 1, "rank")}
+@id("members.row-first") fn row_first(rows:borrow Vec<Row>)->i64 {vec_field<Row>(rows, 0usize, "rank")}
+@id("members.row-text") fn row_text()->i64 {if str"rank" == str"label" {1} else {0}}
+"#;
+    let fixture = Fixture::new();
+    let core = format!("{CORE}{rows}");
+    fixture.write("core", &core);
+    let base = fixture.candidate();
+    let candidate = apply(&base, rename("members.row.rank", "level")).unwrap();
+    let expected = core
+        .replace(") rank:i64", ") level:i64")
+        .replace("row.rank}", "row.level}")
+        .replace("row.rank +", "row.level +")
+        .replace(",rank:desc", ",level:desc")
+        .replace("\"rank\")", "\"level\")");
+    assert_eq!(source(&candidate, "core"), canonical(&expected, "core"));
+    preserved(&base, &candidate);
+}
+
+/// The clauses of an invariant and the checks around it follow the field.
+#[test]
+fn record_field_rename_migrates_invariant_clauses() {
+    let records = r#"
+@id("members.range") record Range { @id("members.range.low") low:i64, @id("members.range.high") high:i64, } requires low <= high requires positive(low)
+@id("members.named") record Named { @id("members.named.text") text:i64, @id("members.named.size") size:i64, } requires size > 0
+@id("members.positive") fn positive(low:i64)->bool {low > 0}
+@id("members.range-use") fn range_use(low:i64)->i64 requires low > 0 {let mut range = Range {low:low, high:low + 5}; range.low = low + 1; let next = range with {low:low + 2}; next.low + range.high}
+@id("members.named-use") fn named_use(named:Named)->i64 {named.size}
+"#;
+    let fixture = Fixture::new();
+    let core = format!("{CORE}{records}");
+    fixture.write("core", &core);
+    let base = fixture.candidate();
+    let candidate = apply(&base, rename("members.range.low", "first")).unwrap();
+    let expected = core
+        .replace(") low:i64, @id", ") first:i64, @id")
+        .replace("requires low <= high", "requires first <= high")
+        .replace("Range {low:", "Range {first:")
+        .replace("range.low", "range.first")
+        .replace("with {low:", "with {first:")
+        .replace("next.low", "next.first")
+        .replace("requires positive(low)", "requires positive(first)");
+    assert_eq!(source(&candidate, "core"), canonical(&expected, "core"));
+    preserved(&base, &candidate);
+    // No function builds this record, so its clause has no checked call.
+    let candidate = apply(&base, rename("members.named.size", "count")).unwrap();
+    let text = source(&candidate, "core");
+    assert!(text.contains("requires count > 0"), "{text}");
+    assert!(text.contains("count: i64") && text.contains("named.count"));
+}
+
 #[test]
 fn variant_case_rename_changes_only_the_selected_owner_in_provider_and_alias_consumers() {
     let fixture = Fixture::new();

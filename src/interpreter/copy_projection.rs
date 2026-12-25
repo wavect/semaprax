@@ -1,4 +1,4 @@
-//! Scalar projections of flat Copy record and class temporaries.
+//! Projections of flat Copy temporaries and freshly constructed text records.
 use super::*;
 use crate::hir::{OwnershipMode, ResolvedProgram};
 
@@ -6,9 +6,18 @@ pub(super) fn admitted(program: &ResolvedProgram, expression: &ResolvedExpr) -> 
     let ResolvedExprKind::Project { base, field } = &expression.kind else {
         return false;
     };
-    base.ownership == OwnershipMode::Value
-        && expression.ownership == OwnershipMode::Value
-        && flat_fields(&program.declarations, &base.ty).is_some_and(|fields| {
+    let index = &program.declarations;
+    let fresh_text = matches!(&base.kind, ResolvedExprKind::ConstructRecord { .. })
+        && base.ownership == OwnershipMode::Own
+        && hir::owned_text_record::admitted(&base.ty, index);
+    let result_mode = if expression.ty == ResolvedType::String {
+        OwnershipMode::Own
+    } else {
+        OwnershipMode::Value
+    };
+    (base.ownership == OwnershipMode::Value || fresh_text)
+        && expression.ownership == result_mode
+        && flat_fields(index, &base.ty, fresh_text).is_some_and(|fields| {
             fields
                 .iter()
                 .any(|item| item.id == *field && item.ty == expression.ty)
@@ -29,12 +38,13 @@ pub(super) fn upcast_admitted(program: &ResolvedProgram, expression: &ResolvedEx
             .is_some_and(|facts| facts.copy && !facts.needs_drop)
 }
 
-// Keep this admission local to a scalar read; the collection profile accepts
+// Keep this admission local to a field read; the collection profile accepts
 // only identified records. Identities are internal to one evaluation, so a
 // record or class written without `@id` reads like any other (#2909).
 fn flat_fields<'a>(
     index: &'a hir::DeclarationIndex,
     ty: &ResolvedType,
+    fresh_text: bool,
 ) -> Option<&'a [hir::ResolvedFieldDeclaration]> {
     let ResolvedType::Nominal {
         declaration,
@@ -55,9 +65,10 @@ fn flat_fields<'a>(
     }
     let fields = index.record_fields(declaration)?;
     ((1..=hir::copy_record_collection::MAX_FIELDS).contains(&fields.len())
-        && fields
-            .iter()
-            .all(|item| crate::vec_ops::resolved_element_is_admitted(&item.ty)))
+        && fields.iter().all(|item| {
+            crate::vec_ops::resolved_element_is_admitted(&item.ty)
+                || (fresh_text && item.ty == ResolvedType::String)
+        }))
     .then_some(fields)
 }
 
@@ -74,6 +85,15 @@ impl Evaluator<'_> {
         let Value::Record(record) = self.evaluate(base, environment, depth)? else {
             return Err(Flow::Guard("Copy projection carrier"));
         };
+        // A constructor produces a fresh carrier. Move its selected value,
+        // dropping the remaining strings without charging for a second copy.
+        if base.ownership == OwnershipMode::Own {
+            return Arc::try_unwrap(record)
+                .map_err(|_| Flow::Guard("shared temporary record"))?
+                .fields
+                .remove(field)
+                .ok_or(Flow::Guard("missing temporary field"));
+        }
         let value = record
             .fields
             .iter()
@@ -103,6 +123,15 @@ impl Evaluator<'_> {
             .ok_or(Flow::Guard("Copy upcast ancestor"))?;
         let mut fields = FieldMap::with_capacity(members.len());
         for member in members {
+            // A constructor produces a fresh carrier. Move its selected value,
+            // dropping the remaining strings without charging for a second copy.
+            if base.ownership == OwnershipMode::Own {
+                return Arc::try_unwrap(record)
+                    .map_err(|_| Flow::Guard("shared temporary record"))?
+                    .fields
+                    .remove(field)
+                    .ok_or(Flow::Guard("missing temporary field"));
+            }
             let value = record
                 .fields
                 .get(&member.id)

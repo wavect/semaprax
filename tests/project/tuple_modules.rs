@@ -92,6 +92,25 @@ fn a_tuple_crosses_modules_on_every_engine() {
     );
     assert!(built.status.success(), "{}", stderr(&built));
     assert!(root.join("web-package/app.wasm").is_file());
+
+    // The toolkit above exports only twice. Build the program page too, so
+    // both the annotated and inferred calls actually execute in WebAssembly.
+    fs::write(
+        root.join("semaprax.toml"),
+        MANIFEST.replace("pairs.twice", "pairs.main"),
+    )
+    .unwrap();
+    let page = cli(
+        root.path(),
+        &["build", ".", "--target", "web", "-o", "page"],
+    );
+    assert!(page.status.success(), "{}", stderr(&page));
+    let script = r#"import { readFileSync } from "node:fs";
+import { instantiateBytes } from "./page/semaprax.js";
+const { instance } = await instantiateBytes(readFileSync("page/app.wasm"));
+console.log(String(instance.exports.semaprax_main()));
+"#;
+    assert_eq!(crate::program_main::node(root.path(), script), "45\n");
 }
 
 /// A variant belongs to its file, so a tuple with one is imported by hand.

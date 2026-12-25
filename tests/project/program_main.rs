@@ -444,7 +444,7 @@ fn a_command_that_takes_no_program_names_those_that_do() {
 }
 
 /// Runs `script`, an ES module, next to the Web package of the Project.
-fn node(root: &std::path::Path, script: &str) -> String {
+pub(super) fn node(root: &std::path::Path, script: &str) -> String {
     fs::write(root.join("probe.mjs"), script).unwrap();
     let output = std::process::Command::new("node")
         .arg("probe.mjs")

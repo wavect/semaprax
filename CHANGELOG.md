@@ -1,3 +1,9 @@
+## Nested literal bindings and text projections (#3057)
+
+- `let (a, (b, c)) = (1, (2, 3));` binds names after evaluating every leaf.
+  The interpreter also reads fields of freshly constructed flat text records,
+  including `println((2, "a").1)`.
+
 ## Named scalar refinements (#3076)
 
 - A [named predicate](docs/NAMED-REFINEMENTS-V1.md) such as

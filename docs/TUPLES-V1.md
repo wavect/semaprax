@@ -81,6 +81,13 @@ type, because a wrong count must not drop a value silently:
 `let (a, b): (i64, i64) = value;` supplies it. `fmt` on a Project also reads the
 result of an imported function: `let (a, b) = pair();`.
 
+A binding can match groups of names with groups of literal elements, as in
+`let (a, (b, c)) = (1, (2, 3));`. Each group has two to four entries and can
+nest up to three levels below the outer group. Every leaf, including a skipped
+one, is evaluated once in left-to-right order before any name is bound.
+Canonical text stages those leaves as locals. No nested tuple type is needed.
+A missing group reports `SPX-P105` and a count mismatch reports `SPX-P106`.
+
 A loop over a vector of tuples names two to four elements. Each row is lent, so a
 `string` element is a `str`. `let (a, b) = pairs[i];` reads one row of Copy scalars.
 `pairs[i].0` reads one element of any row, a `string` as a `str`, as

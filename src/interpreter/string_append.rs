@@ -31,7 +31,43 @@ fn joins(value: &ResolvedExpr, owner: &ValueId) -> u32 {
     0
 }
 
+/// From this length on a joined text gets room for more, so that a text which
+/// many joins extend is not copied by each of them.
+const GROWS_FROM: usize = 4096;
+
+/// `text` with `more` at its end, in the room of `text` where that suffices.
+pub(super) fn extended(mut text: String, more: &str) -> Result<String, Flow> {
+    let reserved = if text.len() < GROWS_FROM {
+        text.try_reserve_exact(more.len())
+    } else {
+        text.try_reserve(more.len())
+    };
+    reserved.map_err(|_| super::string_operations::no_memory())?;
+    text.push_str(more);
+    Ok(text)
+}
+
 impl Evaluator<'_> {
+    /// The text that `expression` reads for the last time, without the copy of
+    /// an ordinary read. A watched evaluation counts and shows that copy.
+    pub(super) fn take_last_text(
+        &self,
+        expression: &ResolvedExpr,
+        place: &hir::Place,
+        environment: &mut Environment,
+    ) -> Option<Value> {
+        let site = expression as *const ResolvedExpr as usize;
+        if expression.ty != ResolvedType::String
+            || self.in_contract
+            || !self.frame_facts.last_text_reads.contains(&site)
+            || self.is_watched()
+        {
+            return None;
+        }
+        let text = environment.get_mut(&place.root)?;
+        matches!(text, Value::String(_)).then(|| std::mem::replace(text, Value::Moved))
+    }
+
     /// Whether this assignment appends to its own String. The answer is a
     /// property of the source site, so it is derived once for each. Several
     /// joins copy the owner first in an ordinary evaluation, which a watched

@@ -21,6 +21,23 @@
   `semaprax run <file>` with the same arguments and input reports the place, and performs
   the effects again. Nothing is run twice unasked. Executables of `build` do not have it.
 
+## A helper that takes and returns a text no longer copies it (#2997, 2026-12-25)
+
+- `out = emit(out, i)` with `fn emit(out: string, n: i64) -> string { out + ... }`
+  copied the whole text twice in every round, on the interpreter and natively, so
+  100,000 rounds took about six seconds. A read of a `string` name that no path
+  reads again now hands over the text itself. Values, steps and failures are
+  unchanged. [Owned String Loops](docs/OWNED-STRING-LOOPS-V1.md#the-last-read-of-a-text)
+  states the rule.
+
+## The end of the step budget names what can help (#2997, 2026-12-25)
+
+- When 20,000,000 steps were not enough either, the message only named the
+  largest `--max-steps`. It now says that a larger budget helps a program that
+  ends, and names `semaprax run --native` beside it.
+- The `run_source` tool no longer names the largest `max_steps` to a run that
+  already had it.
+
 ## Output appears while the program runs (#3039, 2026-12-25)
 
 - `semaprax run`, `run --native` and the executable built from a single file

@@ -20,6 +20,28 @@ fn read() -> string
     line
 }
 
+@id("part")
+fn part(out: string, n: i64, zero: i64) -> string
+{
+    if n == 1 { return out + "one"; }
+    let mut text = out;
+    text = text + "<" + string_from_i64(12 / (zero - n));
+    text + ">"
+}
+
+@id("helper")
+fn helper(rounds: i64, zero: i64) -> string
+{
+    let mut all = "é";
+    for i in 0..rounds {
+        if i == 3 { all = part(all, i, zero); continue; }
+        all = part(all, i, zero);
+        if i == 4 { break; }
+    }
+    let kept = part(all, 0, zero);
+    all + "|" + kept
+}
+
 @id("main")
 fn main() -> i64
 {
@@ -39,6 +61,13 @@ fn joins_in_place_are_the_calls_for_every_budget() {
         ("joined", vec![2, 3], Some("éab4cdab6cd")),
         ("joined", vec![3, 1], None),
         ("read", vec![], Some("ab-ab")),
+        // A helper gets the text itself, and `all` where it is read again a copy.
+        (
+            "helper",
+            vec![9, 14],
+            Some("é<0>one<1><1><1>|é<0>one<1><1><1><0>"),
+        ),
+        ("helper", vec![9, 2], None),
     ] {
         let function = program
             .functions

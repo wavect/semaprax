@@ -4,8 +4,10 @@
 //! observe its allocation being reused. A chain on `text`,
 //! `text = string_concat(string_concat(text, first), second)`, which is also
 //! `text = text + first + second`, moves it into its innermost call and grows it
-//! once for each piece. Every other concatenation keeps the one exact allocation
-//! of `spx_string_concat`.
+//! once for each piece. So does a chain that starts with the last read of a
+//! parameter or of a variable that changes, or with the result of a function.
+//! Every other concatenation keeps the one exact allocation of
+//! `spx_string_concat`.
 
 use super::output_profile::StringRuntimeSelection;
 use super::*;
@@ -267,7 +269,7 @@ fn keeps_owners(expression: &ResolvedExpr) -> bool {
 }
 
 /// The `string_concat` calls of `function` whose result replaces their first
-/// operand, and the reads that hand the replaced text to a chain of them.
+/// operand, and the reads that hand over their text instead of a copy.
 pub(super) fn sites(
     function: &ResolvedFunction,
     profile: NativeOutputProfile,
@@ -283,8 +285,11 @@ pub(super) fn sites(
             concats.insert(expr.id.clone());
         }
     });
+    let last_reads: BTreeSet<_> = (hir::last_text_read::sites(function).into_iter())
+        .map(|read| read.id.clone())
+        .collect();
     if concats.is_empty() {
-        return concats;
+        return last_reads;
     }
     let mut sites: BTreeSet<_> = crate::string_ops::same_owner_concat_appends(function)
         .into_values()
@@ -307,7 +312,73 @@ pub(super) fn sites(
             }
         }
     });
+    let growing = growing_names(function);
+    // A contract keeps its exact joins.
+    let mut pending = vec![&function.body];
+    while let Some(expr) = pending.pop() {
+        if is_append(expr) && continues_text(expr, &growing, &last_reads) {
+            sites.insert(expr.id.clone());
+        }
+        hir::push_resolved_expression_children_in_authored_order(expr, &mut pending);
+    }
+    sites.extend(last_reads);
     sites
+}
+
+/// The names of `function` that a helper or a loop extends step by step: its
+/// parameters and the variables that change.
+fn growing_names(function: &ResolvedFunction) -> BTreeSet<ValueId> {
+    let mut names: BTreeSet<_> = (function.params.iter())
+        .map(|param| param.id.clone())
+        .collect();
+    hir::function_value::walk(function, |expr| {
+        if let ResolvedExprKind::Block { statements, .. }
+        | ResolvedExprKind::VecConstructor { statements, .. } = &expr.kind
+        {
+            for statement in statements {
+                if let hir::ResolvedStatement::Let {
+                    binding,
+                    mutable: true,
+                    ..
+                } = statement
+                {
+                    names.insert(binding.id.clone());
+                }
+            }
+        }
+    });
+    names
+}
+
+/// Whether the chain `append` starts with a text that another call or pass began:
+/// the last read of a growing name, or the result of a function of the program.
+/// Its text then keeps room for the next one.
+fn continues_text(
+    append: &ResolvedExpr,
+    growing: &BTreeSet<ValueId>,
+    last_reads: &BTreeSet<ExpressionId>,
+) -> bool {
+    let mut first = append;
+    while is_append(first) {
+        let ResolvedExprKind::Call { args, .. } = &first.kind else {
+            return false;
+        };
+        let [left, _] = args.as_slice() else {
+            return false;
+        };
+        first = left;
+    }
+    match &first.kind {
+        ResolvedExprKind::Place(place) => {
+            growing.contains(&place.root) && last_reads.contains(&first.id)
+        }
+        ResolvedExprKind::Call { callee, .. } => {
+            first.ownership == hir::OwnershipMode::Own
+                && crate::string_ops::by_id(callee.as_str()).is_none()
+                && crate::map_ops::by_id(callee.as_str()).is_none()
+        }
+        _ => false,
+    }
 }
 
 /// Add the calls of `text = string_concat(string_concat(text, a), b)` and the
@@ -371,14 +442,14 @@ fn used(program: &ResolvedProgram, strings: StringRuntimeSelection) -> Used {
         if sites.is_empty() {
             continue;
         }
-        used.appends = true;
         hir::function_value::walk(function, |expr| {
             let ResolvedExprKind::Call { args, .. } = &expr.kind else {
                 return;
             };
-            if !sites.contains(&expr.id) {
+            if !is_append(expr) || !sites.contains(&expr.id) {
                 return;
             }
+            used.appends = true;
             let Some(piece) = args.get(1) else {
                 return;
             };
@@ -453,7 +524,7 @@ pub(super) fn emit_owner_runtime<O: COutput>(
 
 impl<O: COutput> CEmitter<'_, O> {
     /// Give `temporary` its own text from `source`, which the owned read
-    /// `expression` names: a copy, or the text itself where a chain replaces it.
+    /// `expression` names: a copy, or the text itself where nothing reads it later.
     pub(super) fn emit_owned_text_read(
         &mut self,
         expression: &ExpressionId,

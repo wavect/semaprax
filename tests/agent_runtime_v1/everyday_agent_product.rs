@@ -823,4 +823,30 @@ mod real_filesystem_and_json {
         );
         root.close().unwrap();
     }
+
+    #[test]
+    fn review_ok_runs_as_a_native_executable_on_one_directory() {
+        let root = scoped_report_fixture("native");
+        fs::write(root.join("fixtures/input.json"), fixture_input_bytes()).unwrap();
+        let executable = root.join("review");
+        semaprax::project::with_authenticated_project(&manifest_path(), |snapshot| {
+            snapshot.build_native(&executable)
+        })
+        .unwrap();
+        let run = || {
+            std::process::Command::new(&executable)
+                .arg(root.path())
+                .output()
+                .unwrap()
+        };
+        let first = run();
+        assert_eq!(first.status.code(), Some(0), "{first:?}");
+        let report = root.join("fixtures/report.json");
+        assert_eq!(fs::read(&report).unwrap(), b"{\"a\":2}");
+        // The report exists now, and create-new refuses to replace it.
+        let second = run();
+        assert_eq!(second.status.code(), Some(2), "{second:?}");
+        assert_eq!(fs::read(&report).unwrap(), b"{\"a\":2}");
+        root.close().unwrap();
+    }
 }

@@ -51,6 +51,7 @@ pub(crate) fn ast_param_admitted(program: &dyn ProgramSource, mode: ParamMode, t
         }
         ParamMode::Own => {
             *ty == Type::String
+                || ast_text_variant(program, ty)
                 || ast_string_vec(ty)
                 || crate::map_ops::ast_collection(ty)
                 || crate::source_verify::owned_leaf_source_admitted(program, ty)
@@ -126,12 +127,13 @@ pub(crate) fn effects_admitted(effects: &[String]) -> bool {
 
 /// Loop-body results include Copy scalars, flat Copy variants, flat Copy records
 /// (`docs/COPY-RECORD-COLLECTIONS-V1.md`), new `string` values, a new
-/// `Vec<string>` and the independently authenticated owned-leaf/collection
-/// profiles below.
+/// `Vec<string>`, a new variant that owns a `string`, and the independently
+/// authenticated owned-leaf/collection profiles below.
 pub(crate) fn ast_result_admitted(program: &dyn ProgramSource, ty: &Type) -> bool {
     is_scalar_source_type(ty)
         || *ty == Type::String
         || ast_copy_variant(program, ty)
+        || ast_text_variant(program, ty)
         || ast_copy_record(program, ty)
         || crate::source_verify::owned_leaf_source_admitted(program, ty)
         || crate::map_ops::ast_collection(ty)
@@ -298,6 +300,7 @@ pub(crate) fn resolved_param_admitted(
         }
         OwnershipMode::Own => {
             *ty == ResolvedType::String
+                || resolved_text_variant(declarations, ty)
                 || resolved_string_vec(ty)
                 || crate::map_ops::is_collection(ty)
                 || crate::hir::owned_leaf_collection::layout(declarations, ty).is_some()
@@ -322,6 +325,7 @@ pub(crate) fn resolved_result_admitted(
     crate::hir::is_scalar_resolved_type(ty)
         || *ty == ResolvedType::String
         || resolved_match_scrutinee_admitted(declarations, ty)
+        || resolved_text_variant(declarations, ty)
         || crate::hir::copy_record_collection::reassignable(declarations, ty)
         || crate::hir::owned_leaf_collection::copy_or_leaf_admitted(declarations, ty)
         || crate::map_ops::is_collection(ty)
@@ -402,49 +406,57 @@ pub(crate) fn resolved_match_scrutinee_admitted(
     })
 }
 
-/// Owned text outcomes in loop bodies: `Option<string>` and `Result<T, string>`
-/// for a Copy scalar `T`, of the prelude. A loop body may build one, receive
-/// one from a call and match it; the value belongs to the iteration, which
-/// releases what no arm took. A separate predicate on purpose: the Copy
-/// classifier above also selects lowerings in the engines.
-pub(crate) fn ast_text_outcome(program: &dyn ProgramSource, ty: &Type) -> bool {
+/// A variant whose every payload is a Copy scalar, a flat Copy record or a
+/// `string`, with at least one `string`: `Result<i64, string>`,
+/// `Option<string>` or a declared one. An iteration owns such a value like a
+/// `string`: `match own` moves the payload of the active case into the arm,
+/// which releases it, and the body region releases the active case of a value
+/// that nothing consumed, also after a borrowing match. One predicate for the
+/// production verifier, the oracle and the HIR validator; it is apart from the
+/// Copy classifier above, which also selects lowerings in the engines. A value
+/// of an outer binding that `match own` consumes still changes ownership
+/// liveness and keeps that diagnostic. `Bytes` payloads allocate and stay out.
+pub(crate) fn ast_text_variant(program: &dyn ProgramSource, ty: &Type) -> bool {
     let Type::Named { name, arguments } = ty else {
         return false;
     };
+    let types = program.types();
     // A declared type of the same name is not the prelude's.
-    if program.types().iter().any(|item| item.name == *name) {
+    if matches!(name.as_str(), "Option" | "Result") && !types.iter().any(|item| item.name == *name)
+    {
+        return crate::source_verify::text_outcome_admitted(name, arguments);
+    }
+    if !arguments.is_empty() {
         return false;
     }
-    match arguments.as_slice() {
-        [Type::String] => name == "Option",
-        [ok, Type::String] => name == "Result" && is_scalar_source_type(ok),
-        _ => false,
-    }
-}
-
-/// The resolved twin of [`ast_text_outcome`].
-pub(crate) fn resolved_text_outcome(ty: &ResolvedType) -> bool {
-    let ResolvedType::Nominal {
-        declaration,
-        arguments,
-    } = ty
+    let Some(TypeDeclarationKind::Variant { cases }) = types
+        .iter()
+        .find(|item| item.name == *name && item.type_parameters.is_empty())
+        .map(|item| &item.kind)
     else {
         return false;
     };
-    match arguments.as_slice() {
-        [ResolvedType::String] => declaration.as_str() == crate::prelude::OPTION_ID,
-        [ok, ResolvedType::String] => {
-            declaration.as_str() == crate::prelude::RESULT_ID
-                && crate::hir::is_scalar_resolved_type(ok)
-        }
-        _ => false,
-    }
+    let mut fields = cases.iter().flat_map(|case| &case.fields);
+    fields.clone().any(|field| field.ty == Type::String)
+        && fields.all(|field| {
+            field.ty == Type::String
+                || is_scalar_source_type(&field.ty)
+                || crate::source_verify::copy_record_source_admitted(program, &field.ty)
+        })
+}
+
+/// The resolved twin of [`ast_text_variant`].
+pub(crate) fn resolved_text_variant(
+    declarations: &crate::hir::DeclarationIndex,
+    ty: &ResolvedType,
+) -> bool {
+    crate::hir::is_admitted_owned_string_variant(declarations, ty)
 }
 
 /// The `SPX-T252` refusal for a loop-body `match` over any other scrutinee.
 pub(crate) fn match_scrutinee_refusal(ty: &str) -> String {
     format!(
-        "a match in a loop body needs a Copy scalar, a variant with only Copy scalar payloads, `Option<string>` or `Result<T, string>`; this one matches `{ty}`, so match it before the loop"
+        "a match in a loop body needs a Copy scalar, a variant with only Copy scalar payloads, or a variant of Copy scalars and `string` such as `Option<string>` or `Result<T, string>`; this one matches `{ty}`, so match it before the loop"
     )
 }
 

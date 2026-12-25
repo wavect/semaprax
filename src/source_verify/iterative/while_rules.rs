@@ -506,7 +506,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                     // established unresolved-value diagnostic fires instead.
                     if let Some(declared) = self.functions.get(name.as_str()) {
                         let scalar_signature = self.byte_helper_target(declared) || crate::stdin_stream_ops::ast_forward_signature(declared.payload()) || ( crate::loop_calls::effects_admitted(&declared.payload().effects)
-                            && (crate::loop_calls::ast_result_admitted(self.program, &declared.payload().return_type) || crate::loop_calls::ast_text_outcome(self.program, &declared.payload().return_type))
+                            && crate::loop_calls::ast_result_admitted(self.program, &declared.payload().return_type)
                             && declared.payload().params.iter().zip(args).all(|(param, argument)| {
                                 crate::loop_calls::ast_param_admitted(self.program, param.mode, &param.ty)
                                     || (param.mode == ParamMode::Borrow
@@ -596,14 +596,14 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                         arguments: type_arguments.clone(),
                     };
                     if crate::source_verify::variant_guards::copy_variant(self.types, &ty)
-                        || crate::loop_calls::ast_text_outcome(self.program, &ty)
+                        || crate::loop_calls::ast_text_variant(self.program, &ty)
                     {
                         frames.push(Frame::FieldsNext { fields, next: 0 });
                     } else {
                         self.diagnostics.push(error(
                             self.program,
                             "SPX-T252",
-                            "variant construction in a loop requires only Copy scalar payloads",
+                            "variant construction in a loop requires only Copy scalar and `string` payloads",
                             expression.span,
                         ));
                         results.push(Err(()));

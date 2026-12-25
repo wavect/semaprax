@@ -297,6 +297,33 @@ impl Parser {
         separate
     }
 
+    /// `if true { binding; chain }`: the scope of a `match` over the texts of
+    /// a value that is not a name, with an arm that leaves. The chain ends
+    /// the branch, as its text is read. `end` is the `;` of the `match`.
+    pub(super) fn scoped_chain(
+        &mut self,
+        binding: Statement,
+        chain: Expr,
+        span: Span,
+        end: Option<Span>,
+    ) -> Statement {
+        let condition = Expr {
+            kind: ExprKind::Bool(true),
+            span: Span {
+                end: span.start,
+                ..span
+            },
+        };
+        let body = Branch {
+            statements: vec![binding],
+            tail: Some(chain),
+            ends_with_value: false,
+            span,
+        };
+        let (expression, syntax) = self.assemble(vec![(span, condition, body)], None, false);
+        self.discard(span, expression, end, syntax)
+    }
+
     /// The value chain `if … { … } else { … }` of a discarded `match` over
     /// texts with an arm that leaves, as the statement `if` that its canonical
     /// text is read as: every branch keeps its value. `end` is its `;`.

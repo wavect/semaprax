@@ -64,11 +64,11 @@ other generic type gains a `string` argument.
   when the error is `string`. No other owned value may be live across `?`
   (`SPX-T218`).
 - An unused value is dropped at the end of its scope.
-- A `while` or `for` body may build an `Option<string>` or a
-  `Result<T, string>` with a Copy scalar `T`, take one from a call, name it
-  and match it. The value belongs to the iteration, which releases what no
-  arm took at its end and at `continue`, `break` and `return`. `match borrow`
-  may also read a value made before the loop.
+- [Loop bodies](OWNED-STRING-LOOPS-V2.md#variants-that-own-a-string) may construct,
+  receive and consume them, and a declared variant that owns a `string` as
+  well. The value belongs to the iteration, which releases what no arm took at
+  its end and at `continue`, `break` and `return`. `match borrow` may also
+  read a value made before the loop.
 
 ## Cleanup
 
@@ -88,7 +88,7 @@ builder's classifier.
 | Generic functions over `Result<T, string>` | `SPX-T224` |
 | Fields of records, classes and variants | `SPX-T223`, `SPX-T234`, `SPX-T215` |
 | `Vec`, `Box` and map elements | the collection's own code |
-| An own match in a loop body of a value made before the loop | `SPX-T252` |
+| `?` inside loop bodies, and an own match in a loop body of a value made before the loop | `SPX-T252` |
 | Replacing a `let mut` value | `SPX-U105` |
 | `_` arms and guards in `match own` or `match borrow` | `SPX-O117`, `SPX-T254` |
 | `?` on `Option<string>` | `SPX-T218` |

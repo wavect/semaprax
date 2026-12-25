@@ -507,7 +507,7 @@ fn loop_matches_refuse_owned_scrutinees_and_outer_argument_moves() {
     );
     assert!(
         found.iter().any(|diagnostic| diagnostic.code == "SPX-T252"
-            && diagnostic.message == "a match in a loop body needs a Copy scalar, a variant with only Copy scalar payloads, `Option<string>` or `Result<T, string>`; this one matches `Option<Bytes>`, so match it before the loop"),
+            && diagnostic.message == "a match in a loop body needs a Copy scalar, a variant with only Copy scalar payloads, or a variant of Copy scalars and `string` such as `Option<string>` or `Result<T, string>`; this one matches `Option<Bytes>`, so match it before the loop"),
         "{found:?}"
     );
     let source = format!(

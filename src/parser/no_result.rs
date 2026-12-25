@@ -39,7 +39,7 @@ impl Parser {
     /// Whether a branch whose `}` was just consumed ended with a value.
     pub(super) fn ends_with_value(&self, tail: Option<&Expr>) -> bool {
         tail.map_or(self.discarded_end + 1 == self.cursor, |tail| {
-            !crate::ast::has_no_normal_completion(tail)
+            !crate::ast::has_no_normal_completion(tail) && !exit_guard(tail)
         })
     }
 
@@ -71,4 +71,25 @@ impl Parser {
             )
             .with_help("declare the type, `fn name() -> i64`, or write `return;`"))
     }
+}
+
+/// Whether `value` leaves by a lexical exit and otherwise completes with the
+/// `0` of a statement: a guard, which no writer means as a result.
+fn exit_guard(value: &Expr) -> bool {
+    fn zero(value: &Expr, depth: usize) -> bool {
+        use crate::ast::ExprKind;
+        match &value.kind {
+            ExprKind::LexicalExit { .. } | ExprKind::Int(0) => true,
+            ExprKind::Block { tail, .. } => depth < 128 && zero(tail, depth + 1),
+            ExprKind::If {
+                then_branch,
+                else_branch,
+                ..
+            } => depth < 128 && zero(then_branch, depth + 1) && zero(else_branch, depth + 1),
+            _ => false,
+        }
+    }
+    matches!(value.kind, crate::ast::ExprKind::If { .. })
+        && value.contains_lexical_exit()
+        && zero(value, 0)
 }

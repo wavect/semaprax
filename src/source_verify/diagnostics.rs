@@ -127,6 +127,10 @@ pub(super) fn reject_loop_record_update(
     None
 }
 
+/// A loop body may match a variant that owns a `string`
+/// ([`crate::loop_calls::ast_text_variant`]): `match own` consumes it and a
+/// borrowing match reads it. `SPX-O111` refuses a plain match of an owned
+/// value with its rewrite.
 pub(super) fn reject_loop_match_scrutinee(
     program: &dyn ProgramSource,
     types: &TypeTable<'_>,
@@ -136,7 +140,7 @@ pub(super) fn reject_loop_match_scrutinee(
 ) {
     if value.native_unit
         || is_scalar_source_type(&value.ty)
-        || crate::loop_calls::ast_text_outcome(program, &value.ty)
+        || crate::loop_calls::ast_text_variant(program, &value.ty)
     {
         return;
     }

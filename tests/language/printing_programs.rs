@@ -488,6 +488,34 @@ fn fmt_settles_a_text_match_that_leaves() {
     }
 }
 
+/// Such a `match` as the last item of an `if` branch is the value that ends
+/// the branch, and on a value that is not a name it stands in `if true { … }`
+/// behind the binding of that value. Neither is `SPX-T312`.
+#[test]
+fn fmt_settles_a_text_match_in_a_branch_and_on_a_value() {
+    let path = Path::new("printing.spx");
+    let branch = "    let words: Vec<string> = [\"go\", \"stop\", \"after\"];\n    \
+        let mut count = 0;\n    for word in words {\n        if count < 5 {\n            \
+        match word { \"stop\" => { break; } _ => { count += 1; } }\n        }\n    }\n    \
+        println(\"{count}\");\n    count";
+    let value = "    let mut count = 0;\n    while count < 5 {\n        \
+        match string_from_i64(count) { \"3\" => { break; } _ => { count += 1; } }\n    }\n    \
+        println(\"{count}\");\n    count";
+    for (body, spelled) in [
+        (branch, "if count < 5 { if word == str\"stop\" { break; }"),
+        (value, "if true { let _if"),
+    ] {
+        let source = printing(body);
+        assert!(errors(&source).is_empty(), "{source}");
+        let explicit = round_trips(&source);
+        assert!(explicit.contains(spelled), "{explicit}");
+        let short = semaprax::formatted(&source, path).unwrap();
+        assert_eq!(semaprax::formatted(&short, path).unwrap(), short);
+        assert_eq!(semaprax::formatted(&explicit, path).unwrap(), short);
+        assert_eq!(format::canonical(&parse(&short, path).unwrap()), explicit);
+    }
+}
+
 /// A `match` over texts that leaves, as an arm of another `match`: the
 /// source is the program that its text with everything is read as.
 #[test]

@@ -55,8 +55,8 @@ fn main() -> i64 {
 
 A value of a recursive variant is Copy. It is a parameter, a result, a local, a
 `let mut` that a loop assigns, a scrutinee of `match` and a field of a Copy
-record, as any other Copy variant. A loop body reads the field of such a record
-through a function, `index = added(index, key)`. No program changes a node, so two values may
+record, as any other Copy variant. A loop body builds nodes and reads them from
+such a record, `index = Index { root: insert(index.root, key) }`. No program changes a node, so two values may
 share one, and a cycle of nodes cannot be made.
 
 ## Nodes

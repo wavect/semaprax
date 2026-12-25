@@ -210,6 +210,50 @@ fn main() -> i64 uses {{ process.stdout.write }} {{
     prints(&source, "49995000\n");
 }
 
+/// A turn that ends early leaves the data as it was, also inside another loop
+/// and where a loop reads the data from a field of a record.
+#[test]
+fn a_loop_builds_nodes_beside_break_and_continue() {
+    let source = format!(
+        "{ITEMS}
+{TREE}
+record Index {{ root: Tree, changes: i64 }}
+
+fn sum(tree: Tree) -> i64 {{
+    match tree {{
+        Tree::Leaf => 0,
+        Tree::Node {{ left, key, right }} => sum(left) + key + sum(right),
+    }}
+}}
+
+fn main() -> i64 uses {{ process.stdout.write }} {{
+    let mut evens = Items::End;
+    let mut all = Items::End;
+    for value in 0..100 {{
+        all = Items::Item {{ value: 1, next: all }};
+        if value % 2 == 1 {{ continue; }}
+        if value > 10 {{ break; }}
+        evens = Items::Item {{ value: value, next: evens }};
+        for inner in 0..3 {{
+            if inner == 1 {{ continue; }}
+            all = Items::Item {{ value: 100, next: all }};
+        }}
+    }}
+    println(\"{{}} {{}}\", total(evens), total(all));
+    let mut index = Index {{ root: Tree::Leaf, changes: 0 }};
+    for key in [4, 2, 6] {{
+        index = Index {{ root: insert(index.root, key), changes: index.changes + 1 }};
+        index = Index {{ root: Tree::Node {{ left: index.root, key: 100, right: Tree::Leaf }}, changes: index.changes }};
+        if index.changes == 2 {{ break; }}
+    }}
+    println(\"{{}} {{}}\", sum(index.root), index.changes);
+    0
+}}
+"
+    );
+    prints(&source, "30 1213\n206 2\n");
+}
+
 /// Six nodes a turn: 174,762 turns make 1,048,572 nodes and one more turn is too many.
 #[test]
 fn the_node_limit_has_one_status() {
@@ -218,7 +262,7 @@ fn the_node_limit_has_one_status() {
         for _ in 0..6 {
             chain = format!("Items::Item {{ value: 1, next: {chain} }}");
         }
-        format!("{HEAD}{ITEMS}\nfn main() -> i64 uses {{ process.stdout.write }} {{\n    let mut head = Items::End;\n    for turn in 0..{turns} {{\n        head = {chain};\n    }}\n    println(\"{{}}\", total(head));\n    0\n}}\n")
+        format!("{HEAD}{ITEMS}\nfn main() -> i64 uses {{ process.stdout.write }} {{\n    let mut head = Items::End;\n    for turn in 0..{turns} {{\n        if turn < 0 {{ continue; }}\n        if turn > 900000 {{ break; }}\n        head = {chain};\n    }}\n    println(\"{{}}\", total(head));\n    0\n}}\n")
     };
     let full = Program::new(&source(174_762));
     let over = Program::new(&source(174_763));

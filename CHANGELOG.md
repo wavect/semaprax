@@ -1,3 +1,10 @@
+## Lists and trees built in a loop (#3040, 2026-12-25)
+
+- A loop body may construct a recursive variant, `l = Items::Item { value: i,
+  next: l };`, also beside `break` and `continue`. It was `SPX-T252`.
+- A loop body may read a whole Copy record or variant from a field,
+  `insert(index.root, key)`.
+
 ## A Web instance survives missing memory (#3037, 2026-12-25)
 
 - When the JavaScript engine has no memory for a text, `Bytes`, a map or the program's

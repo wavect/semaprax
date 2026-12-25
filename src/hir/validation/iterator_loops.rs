@@ -122,6 +122,13 @@ impl HirValidator<'_> {
                                 &expression.ty,
                             )))
                         && place.projections.is_empty();
+                    // A field of a Copy record is copied like the record.
+                    let projected_copy = !place.projections.is_empty()
+                        && expression.ownership == OwnershipMode::Value
+                        && crate::hir::copy_record_collection::reassignable(
+                            &self.program.declarations,
+                            &expression.ty,
+                        );
                     let named_str = expression.ty == ResolvedType::Str
                         && expression.ownership == OwnershipMode::Borrow
                         && place.projections.is_empty();
@@ -143,6 +150,7 @@ impl HirValidator<'_> {
                         && crate::loop_calls::resolved_scalar_function(&expression.ty);
                     if !whole_string
                         && !function_value
+                        && !projected_copy
                         && !projected_text
                         && !crate::hir::owned_collection_record::projected_field(
                             &self.program.declarations,
@@ -326,6 +334,13 @@ impl HirValidator<'_> {
                         {
                             return Err(hir_error("invalid streaming EOF inspection in while"));
                         }
+                        continue;
+                    }
+                    // Recursive Variants v1: a node is Copy data that the call of
+                    // the host releases, so an iteration owns nothing of it.
+                    // Ordinary replay authenticates the call and its field.
+                    if let Some(value) = crate::recursive_variants::node_value(expression) {
+                        pending.push(value);
                         continue;
                     }
                     if let Some(instance) = instance {

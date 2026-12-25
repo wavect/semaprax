@@ -402,10 +402,49 @@ pub(crate) fn resolved_match_scrutinee_admitted(
     })
 }
 
+/// Owned text outcomes in loop bodies: `Option<string>` and `Result<T, string>`
+/// for a Copy scalar `T`, of the prelude. A loop body may build one, receive
+/// one from a call and match it; the value belongs to the iteration, which
+/// releases what no arm took. A separate predicate on purpose: the Copy
+/// classifier above also selects lowerings in the engines.
+pub(crate) fn ast_text_outcome(program: &dyn ProgramSource, ty: &Type) -> bool {
+    let Type::Named { name, arguments } = ty else {
+        return false;
+    };
+    // A declared type of the same name is not the prelude's.
+    if program.types().iter().any(|item| item.name == *name) {
+        return false;
+    }
+    match arguments.as_slice() {
+        [Type::String] => name == "Option",
+        [ok, Type::String] => name == "Result" && is_scalar_source_type(ok),
+        _ => false,
+    }
+}
+
+/// The resolved twin of [`ast_text_outcome`].
+pub(crate) fn resolved_text_outcome(ty: &ResolvedType) -> bool {
+    let ResolvedType::Nominal {
+        declaration,
+        arguments,
+    } = ty
+    else {
+        return false;
+    };
+    match arguments.as_slice() {
+        [ResolvedType::String] => declaration.as_str() == crate::prelude::OPTION_ID,
+        [ok, ResolvedType::String] => {
+            declaration.as_str() == crate::prelude::RESULT_ID
+                && crate::hir::is_scalar_resolved_type(ok)
+        }
+        _ => false,
+    }
+}
+
 /// The `SPX-T252` refusal for a loop-body `match` over any other scrutinee.
 pub(crate) fn match_scrutinee_refusal(ty: &str) -> String {
     format!(
-        "a match in a loop body needs a Copy scalar or a variant with only Copy scalar payloads; this one matches `{ty}`, so match it before the loop"
+        "a match in a loop body needs a Copy scalar, a variant with only Copy scalar payloads, `Option<string>` or `Result<T, string>`; this one matches `{ty}`, so match it before the loop"
     )
 }
 

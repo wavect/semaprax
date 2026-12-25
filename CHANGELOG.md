@@ -1,3 +1,15 @@
+## A loop body may hold an `Option<string>` or `Result<T, string>` (2026-12-25)
+
+- Inside a `while` or `for` body, a call that returns `Option<string>` or
+  `Result<T, string>` (Copy scalar `T`), `Some(text)` / `Err(text)`, and a
+  `match` on such a value were each `SPX-T252`, so parsing a line into a
+  result and matching it had to move into a helper function. All three are
+  now admitted by the source verifier, HIR resolution and HIR validation.
+  The value belongs to the iteration. An own match of a value made before
+  the loop stays refused (`ownership of ... changes inside a while loop`);
+  `match borrow` of one is admitted. First version, written without a
+  build.
+
 ## A native block no longer releases a borrowed text it names (2026-12-25)
 
 - `let name = r.name;` for a borrowed record, and `let text = if first {

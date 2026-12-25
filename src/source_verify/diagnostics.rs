@@ -134,7 +134,10 @@ pub(super) fn reject_loop_match_scrutinee(
     value: &CheckedValue,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
-    if value.native_unit || is_scalar_source_type(&value.ty) {
+    if value.native_unit
+        || is_scalar_source_type(&value.ty)
+        || crate::loop_calls::ast_text_outcome(program, &value.ty)
+    {
         return;
     }
     if let (Type::Named { name, arguments }, Some(cases)) =

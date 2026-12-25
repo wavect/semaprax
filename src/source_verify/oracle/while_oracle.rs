@@ -352,7 +352,7 @@ pub(in crate::source_verify) fn reject_with_scratch(
                 let scalar_signature = crate::loop_calls::byte_writer::SourceIndex::new(program).target_ref(declared)
                     || crate::stdin_stream_ops::ast_forward_signature(declared.payload())
                     || (crate::loop_calls::effects_admitted(&declared.payload().effects)
-                        && crate::loop_calls::ast_result_admitted(program, &declared.payload().return_type)
+                        && (crate::loop_calls::ast_result_admitted(program, &declared.payload().return_type) || crate::loop_calls::ast_text_outcome(program, &declared.payload().return_type))
                         && declared.payload().params.iter().zip(args).all(|(param, argument)| {
                             crate::loop_calls::ast_param_admitted(program, param.mode, &param.ty)
                                 || (param.mode == crate::ast::ParamMode::Borrow
@@ -461,7 +461,9 @@ pub(in crate::source_verify) fn reject_with_scratch(
                 name: type_name.clone(),
                 arguments: type_arguments.clone(),
             };
-            if !crate::source_verify::variant_guards::copy_variant(types, &ty) {
+            if !crate::source_verify::variant_guards::copy_variant(types, &ty)
+                && !crate::loop_calls::ast_text_outcome(program, &ty)
+            {
                 diagnostics.push(error(
                     program,
                     "SPX-T252",

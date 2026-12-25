@@ -90,7 +90,7 @@
 - `semaprax build --target web` builds a file that moves a `Vec<Bytes>` into an
   iterator, with `for own` or `iter_next`. It was refused with `SPX-W131`.
 - The same holds for a `Vec` of records with two `Bytes` fields and one scalar
-  field, and for its iterators.
+  field, and for its iterators, and for a `Box` that owns `Bytes`.
 
 ## Path proofs follow lengths (2026-12-25)
 

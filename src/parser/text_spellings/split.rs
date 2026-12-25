@@ -327,10 +327,12 @@ impl Provided {
                 && word(&tokens, index - 1).is_some()
                 && tokens[index - 2].kind == TokenKind::Dot
         });
-        // `i64(text)` means one, and `i64(number)` does not.
+        // `i64(text)` and `sum(v)` mean one, and `i64(number)` does not.
         open |= (0..own).any(|index| {
-            word(&tokens, index).is_some_and(|name| super::read_numbers::WORDS.contains(&name))
-                && opens_call(&tokens, index)
+            word(&tokens, index).is_some_and(|name| {
+                super::read_numbers::WORDS.contains(&name)
+                    || super::super::method_calls::free::WORDS.contains(&name)
+            }) && opens_call(&tokens, index)
         });
         // `[0; n]` and `let (a, b) = parts;` mean one where the value is a list.
         open |= super::super::repeated_lists::stands_in(&tokens[..own])

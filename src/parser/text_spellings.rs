@@ -161,6 +161,9 @@ impl Parser {
             EPRINT => return self.printed(args, span, "stderr_write", false),
             _ => {}
         }
+        if super::method_calls::free::WORDS.contains(&name) {
+            return self.free_function(name, args, span);
+        }
         let [argument] = args else {
             return None;
         };

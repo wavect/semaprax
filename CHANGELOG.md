@@ -6,6 +6,11 @@
 - `[0; 25]`, `[""; n]` and `[[0; width]; height]` make a list of equal elements, and
   `let mut rows: Vec<Vec<i64>> = [];` takes `rows.push(row)`. See
   [lists](docs/LIST-SYNTAX-V1.md#a-list-of-equal-elements).
+- `max(a, b)`, `min(a, b)`, `abs(x)`, `sum(v)`, `len(v)` and `str(n)` are the methods of
+  these names; `"#".repeat(3)`, `n.to_string()`, `s.push(c);`, `s += c;`, `v.clear();` and
+  `v.sort_by("n:desc");` work, and so do methods on `string_to_lower(text)`. They were
+  `SPX-T203`, `SPX-T205` or `SPX-T250`. `len(text)` stays refused. See
+  [Method Calls](docs/METHOD-CALLS-V1.md#functions-of-other-languages).
 
 ## Popped values and numbers from texts (#3036, 2026-12-25)
 

@@ -26,6 +26,11 @@ parser to compiler-owned functions. Canonical text prints the function.
 | `v.sum()` for `i64` or `f64` | `vec_sum_i64(v)`, by element type, likewise |
 | `v.mean()`, `v.median()`, `v.quantile(q)`, `v.variance()`, `v.stddev()` for `f64`; `v.min()`, `v.max()` for `i64` or `f64` | `vec_mean_f64(v)` and so on, the [statistics](NUMERIC-FUNCTIONS-V1.md#statistics-of-a-vector) |
 | `v.reverse()` as a value | `vec_reverse<T>(v)`, for texts `vec_reverse_string(v)`, likewise; it takes `v` |
+| `s.repeat(n)` on a `string` or `str` | `string_repeat(s, n)`, likewise; `n` is an `i64` or a `usize` |
+| `s.push(c);` for a `char`, `s.push_str(t);` | `s += c;`, `s += t;` ([String Plus](STRING-PLUS-V1.md)) |
+| `n.to_string()` for `i64`, `usize` and `char` | `string_from_i64(n)`, `string_from_usize(n)`, `string_from_char(n)` |
+| `v.clear();` | `v = vec_clear<T>(v);` |
+| `v.sort_by("n:desc");` for a flat record | `v = vec_sort_by<T>(v, "n:desc");` |
 | `v.sort();` for Copy scalars and texts | `v = vec_sort<T>(v);`, for texts `v = vec_sort_owned<string>(v);` |
 | `s.replace(a, b)`, also `replace_all`, `replaceAll`, on a `string` or `str` | `string_replace(s, a, b)`, a [provided function](TEXT-TOOLKIT-V1.md#replace-and-character-classes) |
 | `c.is_digit()`, `c.is_alpha()`, `c.is_alnum()`, `c.is_whitespace()`, `c.is_upper()`, `c.is_lower()` on a `char` literal, a name declared `char` or the item of `for c in text` | `char_is_digit(c)` and its five siblings, likewise; `is_ascii_digit`, `isdigit`, `is_alphabetic`, `isalpha`, `isspace` and their kin mean the same |
@@ -69,6 +74,21 @@ fn main() -> i64
 ```
 
 This returns `20`.
+
+## Functions of other languages
+
+| Written | Meaning |
+| --- | --- |
+| `max(a, b)`, `min(a, b)`, also with more arguments | `a.max(b)`, `a.min(b)`, then the next argument |
+| `abs(x)` | `x.abs()` |
+| `max(v)`, `min(v)`, `sum(v)` on a named vector | `v.max()`, `v.min()`, `v.sum()` |
+| `len(v)` on a named vector or map | `v.len()` |
+| `str(n)` | `n.to_string()` |
+
+The source shows the type of the arguments; otherwise the call stays `SPX-T203`. A
+function or a name of the file with that word keeps its own meaning, also one that
+`use function … as max;` brings in. `len(s)` of a text and `str(x)` of an `f64` stay
+refused, because languages differ in what they count and how many digits they print.
 
 ## When a receiver is known
 

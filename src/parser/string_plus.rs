@@ -463,6 +463,7 @@ impl Parser {
     /// `left op right`, with string `+` spelled as the call it means.
     pub(super) fn operation(&mut self, left: Expr, op: BinaryOp, right: Expr) -> Expr {
         let (left, right) = self.compared(left, op, right);
+        let (left, right) = self.joined_char(left, op, right);
         let joins = op == BinaryOp::Add
             && self.joins(&left, &right)
             && !certainly_scalar(&left)
@@ -478,6 +479,24 @@ impl Parser {
                 args: vec![self.owned_text(left), self.owned_text(right)],
             },
         }
+    }
+
+    /// `text + c` of a `char`: the `string` of that one character.
+    fn joined_char(&self, left: Expr, op: BinaryOp, right: Expr) -> (Expr, Expr) {
+        let text = |value: &Expr| self.certain_text(value).is_some();
+        let one = |value: &Expr| self.scalar_type(value) == Some(Type::Char);
+        if op != BinaryOp::Add || !self.in_function_body {
+            return (left, right);
+        }
+        if text(&left) && one(&right) {
+            let right = self.shown_scalar(&right, right.span).unwrap_or(right);
+            return (left, right);
+        }
+        if one(&left) && text(&right) {
+            let left = self.shown_scalar(&left, left.span).unwrap_or(left);
+            return (left, right);
+        }
+        (left, right)
     }
 
     pub(super) fn certainly_string(&self, value: &Expr) -> bool {

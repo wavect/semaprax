@@ -257,16 +257,23 @@ fn settled(value: &Expr) -> bool {
     }
 }
 
+/// Whether `value` assigns a name that it does not bind itself, as the block of
+/// `string_to_lower(text)` does with its own result.
 fn assigns(value: &Expr) -> bool {
-    let mut found = false;
+    let mut own = BTreeSet::new();
+    let mut assigned = BTreeSet::new();
     value.visit_all_nodes(&mut |node| {
         if let ExprKind::Block { statements, .. } = &node.kind {
-            found |= statements
-                .iter()
-                .any(|statement| matches!(statement, Statement::Assign { .. }));
+            for statement in statements {
+                match statement {
+                    Statement::Let { name, .. } => own.insert(name.clone()),
+                    Statement::Assign { name, .. } => assigned.insert(name.clone()),
+                    _ => false,
+                };
+            }
         }
     });
-    found
+    assigned.iter().any(|name| !own.contains(name))
 }
 
 /// The computed owner of `string_as_str(owner)`, also inside `str_as_bytes`.

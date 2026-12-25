@@ -162,3 +162,80 @@ fn a_negative_count_fails_and_a_row_is_no_repeated_value() {
         ("    let v = [1, 2; 3];", "SPX-P106", ""),
     ]);
 }
+
+#[test]
+fn free_functions_and_methods_of_other_languages_are_the_known_ones() {
+    let text = prints(
+        r##"    let a = 3;
+    let x = 1.5;
+    let mut v: Vec<i64> = [4, 9, 2];
+    println("{} {} {}", max(a, 7), min(a, 7, -2), abs(0 - a));
+    println("{} {} {} {}", max(v), min(v), sum(v), len(v));
+    println("{:.1}", max(x, 2.5));
+    println("{} {}", "#".repeat(3), "ab".repeat(v.len()));
+    v.clear();
+    println("{}", v.len());
+    let mut out = "";
+    for c in "héy" {
+        out.push(c);
+        out += '.';
+        out.push_str("-");
+    }
+    println("{} {} {}", out, a.to_string() + "!", 'z'.to_string());
+    println(str(a) + "?");
+    let text = "The End the";
+    let found = string_to_lower(text).words();
+    println("{}", found.len());"##,
+        "7 -2 3\n9 2 15 3\n2.5\n### ababab\n0\nh.-é.-y.- 3! z\n3?\n3\n",
+    );
+    for form in ["i64_max(", "string_repeat(", "vec_clear<i64>(v)"] {
+        assert!(text.contains(form), "{form}\n{text}");
+    }
+}
+
+#[test]
+fn a_statement_sorts_rows_by_their_fields() {
+    let source = r#"module m;
+
+permit { process.stdout.write }
+
+@id("m.p")
+record P {
+    @id("m.p.name") name: string,
+    @id("m.p.n") n: i64,
+}
+
+@id("m.main")
+fn main() -> i64
+    uses { process.stdout.write }
+{
+    let mut rows: Vec<P> = [P { name: "a", n: 1 }, P { name: "b", n: 2 }];
+    rows.sort_by("n:desc");
+    for row in rows { println("{} {}", row.name, row.n); }
+    0
+}
+"#;
+    assert!(canonical(source).contains("rows = vec_sort_by<P>(rows, \"n:desc\");"));
+    default_prints(source, 0, "b 2\na 1\n");
+}
+
+#[test]
+fn a_function_of_the_file_and_an_ambiguous_word_keep_their_meaning() {
+    let own = "module m;\n@id(\"m.max\")\nfn max(a: i64, b: i64) -> i64\n{\n    a - b\n}\n\
+               @id(\"m.main\")\nfn main() -> i64\n{\n    max(4, 1)\n}\n";
+    assert!(!canonical(own).contains("i64_max"));
+    refusals(&[
+        ("    let s = \"abc\";\n    let n = len(s);", "SPX-T203", ""),
+        ("    let n = max(\"a\", \"b\");", "SPX-T203", ""),
+        (
+            "    let n = str(1.5);",
+            "SPX-T203",
+            "string_from_f64(value)",
+        ),
+        (
+            "    let mut v: Vec<i64> = [1];\n    v.reverse();",
+            "SPX-T203",
+            "let turned",
+        ),
+    ]);
+}

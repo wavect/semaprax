@@ -843,15 +843,21 @@ fn the_page_shows_a_failure_and_no_output() {
     }
 }
 
-/// A program that prints nothing keeps the loader without output.
+/// A program that may write but does not has an `output` that gives nothing. Its
+/// loader has none of the text that stages output.
 #[test]
-fn a_silent_program_gets_no_output_entry() {
+fn a_silent_program_has_an_empty_output() {
     main_package(&printing("    7"), |web| {
         let loader = std::fs::read_to_string(web.join("semaprax.js")).unwrap();
         assert!(!loader.contains("rogramOutput"));
         let page = std::fs::read_to_string(web.join("index.html")).unwrap();
         assert!(!page.contains("output()"));
     });
+    for outcome in main_calls(&printing("    7")) {
+        assert_eq!(outcome["value"], "7", "{outcome}");
+        assert_eq!(outcome["stdout"], "", "{outcome}");
+        assert_eq!(outcome["stderr"], "", "{outcome}");
+    }
 }
 
 /// Packages that cannot publish the output refuse the program and name the

@@ -86,7 +86,8 @@ same field order as Project v24, with only the schema/profile values replaced.
 Schema/profile or input mismatches are refused. Build with
 `semaprax build --manifest-path semaprax.toml --target native --output app`.
 `semaprax run` still executes ordinary `main`; it does not acquire command stdin.
-Wasm/npm requests are `SPX-W120` before candidate creation. The compiler-native
+Web, Wasm and npm builds write the
+[Web package of the stream](BOUNDED-STDIN-STREAM-V1.md#web-package). The compiler-native
 entry is `emit_hir_c_with_stdin_stream_text`.
 
 A private helper can consume an owned input and return the independent slice:
@@ -109,7 +110,7 @@ while conditions remain outside this addition.
 `project::tests::stdin_stream_command::text` covers frozen/table selection,
 exact capability/input refusals, owned String helpers across modules in both
 pure entry and command closures, native Unicode/NUL output, earlier-profile
-`SPX-G174`, and Wasm/npm refusal without artifacts.
+`SPX-G174`, and refusal of inline Web/npm builds without artifacts.
 `language::stream_text_command` covers canonical graph round trip, deterministic
 native output, old native Text Toolkit `SPX-B103`, String helper transfers and
 text failure inside a stream loop and local map operations at native O0/O2, with allocation and provider

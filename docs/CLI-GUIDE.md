@@ -217,7 +217,7 @@ and line ([coverage](PROJECT-TEST-CASES-V1.md#coverage)).
 For the native-only Project v26 and v28 source-command profiles, the ordinary
 interpreter test route retains `SPX-F102`. Use the explicit native target to
 compile and run the authenticated test module's `main` and selected named
-cases:
+cases. Library Projects accept the same target:
 
 ```sh
 semaprax test semaprax.toml --target native

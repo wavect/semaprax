@@ -451,6 +451,7 @@ impl TextMemory {
             let (output, more) = parse(OUTPUT, base);
             functions.extend(output);
             constants.extend(more);
+            constants.insert("MAX_OUTPUT", text_output::limit(program) as i64);
         }
         if map_collections::uses(program) {
             let (maps, more) = parse(MAPS, base);

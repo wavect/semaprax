@@ -3,11 +3,12 @@
 //! A module that prints gets one more import, which stages the bytes of the
 //! running call. The module gathers short writes in its memory first, and `texts`,
 //! which `text_memory.rs` adds, reads them there. The loader hands them out after a successful call, and the
-//! page shows them. Packages that print nothing keep their bytes.
+//! page shows them. A program that may write but does not gets `output` too, which
+//! gives nothing. Packages of files without permits keep their bytes.
 //!
 //! The host holds the bytes, so the limit is a number of the runtime text and no
-//! part of the module or its memory. It is the limit of `semaprax run`, as only a
-//! single file has this package.
+//! part of the module or its memory. It is the limit of `semaprax run` for a single
+//! file, and that of the profile for a streaming Project command.
 
 use super::aggregate::text_output::WEB_IMPORT_NAME;
 use crate::source_command::{OUTPUT_BYTES, OUTPUT_MEANING};
@@ -15,6 +16,16 @@ use crate::source_command::{OUTPUT_BYTES, OUTPUT_MEANING};
 const RUNTIME: &str = include_str!("printing_runtime.js");
 /// What the runtime of a package that prints contains.
 pub(super) const RUNTIME_START: &str = "function createProgramOutput(";
+
+/// Where the loader of a silent program hands out the instance.
+pub(super) const SILENT: &str = "    return silentInstance(result);\n";
+const SILENT_RUNTIME: &str = r#"
+// A program that writes nothing has the `output` of a failed call.
+function silentInstance(result) {
+  const output = () => Object.freeze({ stdout: new Uint8Array(0), stderr: new Uint8Array(0) });
+  return Object.freeze({ ...result, output });
+}
+"#;
 
 /// `(marker, replacement)` pairs; each marker occurs once in the runtime.
 const EDITS: [(&str, &str); 4] = [
@@ -40,7 +51,9 @@ const STATE: (&str, &str) = (
     "  const programOutput = createProgramOutput(texts);\n  const byteImports = Object.freeze({\n",
 );
 
-pub(super) fn splice(runtime: &str) -> String {
+pub(super) fn splice(runtime: &str, limit: usize) -> String {
+    let [single, limit] = [OUTPUT_BYTES, limit].map(|bytes| bytes.to_string());
+    let meaning = OUTPUT_MEANING.replace(&single, &limit);
     let mut text = runtime.to_owned();
     for (marker, replacement) in EDITS.into_iter().chain([STATE]) {
         replace(
@@ -48,16 +61,20 @@ pub(super) fn splice(runtime: &str) -> String {
             marker,
             &replacement
                 .replace("@IMPORT@", WEB_IMPORT_NAME)
-                .replace("@MEANING@", OUTPUT_MEANING),
+                .replace("@MEANING@", &meaning),
         );
     }
     text.push('\n');
     text.push_str(RUNTIME);
-    replace(
-        &mut text,
-        "__SEMAPRAX_OUTPUT_LIMIT__",
-        &OUTPUT_BYTES.to_string(),
-    );
+    replace(&mut text, "__SEMAPRAX_OUTPUT_LIMIT__", &limit);
+    text
+}
+
+/// The runtime of a program that has permits and writes nothing.
+pub(super) fn silent(runtime: &str) -> String {
+    let mut text = runtime.to_owned();
+    replace(&mut text, "    return Object.freeze(result);\n", SILENT);
+    text.push_str(SILENT_RUNTIME);
     text
 }
 

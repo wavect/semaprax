@@ -46,6 +46,9 @@ pub(super) fn reject_host_commands(
     program: &ResolvedProgram,
     web_input: super::web_input::Needs,
 ) -> Result<(), Diagnostic> {
+    if !web_input.stream && crate::stdin_stream_ops::resolved_program_uses(program) {
+        return Err(host_command_refusal());
+    }
     for (function, _) in super::executable_functions(program) {
         let mut pending = vec![&function.body];
         pending.extend(function.requires.iter().chain(&function.ensures));
@@ -54,9 +57,6 @@ pub(super) fn reject_host_commands(
                 ResolvedExprKind::HostCommandCall(call) => {
                     super::text_output::written_bytes(expression).is_some()
                         || web_input.admits(call.operation)
-                }
-                ResolvedExprKind::Call { callee, .. } => {
-                    crate::stdin_stream_ops::pure_by_id(callee.as_str()).is_none()
                 }
                 _ => true,
             };

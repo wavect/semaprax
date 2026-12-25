@@ -140,6 +140,12 @@ impl Evaluator<'_> {
             self.note_failed_call(&outcome, &values);
             return outcome;
         }
+        if op == crate::string_ops::StringOp::FileStatus {
+            let [Value::BorrowedStr(path)] = values.as_slice() else {
+                return Err(Flow::Guard("ill-typed Text Toolkit operand"));
+            };
+            return Ok(Value::Int(self.file_status(path.bytes.as_ref())));
+        }
         if op.is_collection() {
             let outcome = self.evaluate_collection(op, &mut values);
             self.note_failed_call(&outcome, &values);

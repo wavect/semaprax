@@ -208,8 +208,11 @@ Record invariants, generic functions and clauses of law sources are not judged.
 
 An `ensures` clause that compares `result`, a parameter or a written value with
 another one is also judged from the body. The function must take and return
-`i64` or `bool`, declare no effect, and use only `let`, assignment, `if` and the
-operators: no call, loop, early exit, record or text.
+`i64` or `bool`, declare no effect, and use only `let`, assignment, `if`, the
+operators and calls of functions that take and return the same types without an
+effect: no recursion, generic call, loop, early exit, record or text. A function
+that calls itself, directly or through others, is left alone, and so are its
+callers.
 
 Each value gets an interval. `requires` narrows the parameters where it compares
 them, a branch narrows by its condition, and the values of two branches are
@@ -226,7 +229,27 @@ row is then a `counterexample` whose evidence starts `refuted from the body:`
 and names the arguments. When `requires` admits no value here, nothing is
 claimed.
 
-A row proved this way has the member `derivation`: the interval of each named
+A call is read through the contract of the callee, not its body. A callee
+checks its `ensures` when it returns, so the value of a call meets them. The
+decision is sound on that condition alone, and the guard of a callee clause is
+itself only a run-time check unless the clause is proved. So there are two
+cases:
+
+- The caller's clause follows from the callee clauses that are proved here. It
+  is `proved_statically` with reasoning `body_interval`.
+- It needs a callee clause that is not proved. It is **not** counted as proved:
+  its status stays what tests and samples show, its `reasoning` is
+  `body_interval_assuming_callees`, and `rests_on` lists the callee clauses,
+  as `["aff.id ensures[0]"]`. Such a clause cannot fail unless one of those
+  guards fails first.
+
+A caller is also run on the ends of its parameter intervals and on -1, 0 and 1.
+When a run that meets its `requires` calls a function with arguments that the
+callee's `requires` refuses, that `requires` row of the callee is a
+`counterexample`, and the evidence names the caller and both argument lists.
+The ranges alone never report this.
+
+A row decided this way has the member `derivation`: the interval of each named
 value at the clause, as decimal strings, `{"result":["0","9"]}`. Parameters have
 the values they were called with.
 

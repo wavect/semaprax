@@ -28,7 +28,7 @@ fn string_join(parts: borrow Vec<string>, separator: borrow str) -> string
 "#;
 
 /// Whether the last bytes of `text` are `suffix`. An empty suffix ends every
-/// text.
+/// text. No slice is taken, since `from` may stand inside a character.
 const ENDS_WITH_SOURCE: &str = r#"
 @id("MODULE.string_ends_with")
 fn string_ends_with(text: borrow str, suffix: borrow str) -> bool
@@ -36,7 +36,7 @@ fn string_ends_with(text: borrow str, suffix: borrow str) -> bool
     let whole = string_from_str(text);
     let end = string_from_str(suffix);
     let from = string_len(whole) - string_len(end);
-    from >= 0 && string_slice(whole, from, string_len(whole)) == end
+    from >= 0 && string_find(whole, end, from) == from
 }
 "#;
 

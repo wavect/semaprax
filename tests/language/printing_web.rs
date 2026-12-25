@@ -197,12 +197,20 @@ fn default_prints(source: &str, value: i64, stdout: &str) {
 
 fn prints_in(source: &str, value: i64, stdout: &str, text_profile: bool) {
     for native in engines() {
-        // A program that may only print also prints the value of `main`.
-        assert_eq!(
-            run(source, native),
-            (Some(0), format!("{stdout}{value}\n"), String::new()),
-            "native={native}\n{source}"
-        );
+        // A file with a permit, written or implied by a `println`, is a
+        // command: the value of `main` is its exit status and is not printed
+        // (every value here is in `0..=255`). A file without one is a
+        // calculation: the value is printed and the status is 0.
+        let command = !semaprax::parse(source, Path::new("printing.spx"))
+            .unwrap()
+            .permits
+            .is_empty();
+        let expected = if command {
+            (Some(value as i32), stdout.to_owned(), String::new())
+        } else {
+            (Some(0), format!("{stdout}{value}\n"), String::new())
+        };
+        assert_eq!(run(source, native), expected, "native={native}\n{source}");
     }
     if command_available("node") {
         let toolkit = if text_profile {
@@ -339,8 +347,7 @@ fn the_output_budget_agrees_on_every_engine() {
     for native in engines() {
         let (code, stdout, stderr) = run(&most, native);
         assert_eq!(code, Some(0), "native={native}: {stderr}");
-        // The value of `main` follows the output.
-        assert_eq!(stdout.len(), OUTPUT_BYTES + 2, "native={native}");
+        assert_eq!(stdout.len(), OUTPUT_BYTES, "native={native}");
     }
     if command_available("node") {
         let lengths = main_package(&most, |web| node(web, LENGTHS, &[]));
@@ -762,7 +769,8 @@ fn the_default_package_prints_values_outside_the_toolkit() {
     for native in engines() {
         assert_eq!(
             run(&source, native),
-            (Some(0), format!("{expected}5\n"), String::new()),
+            // The value of `main`, 5, is the exit status of a file that prints.
+            (Some(5), expected.to_owned(), String::new()),
             "native={native}"
         );
     }
@@ -799,7 +807,7 @@ fn a_printing_program_checks_record_invariants_on_every_engine() {
     for native in engines() {
         assert_eq!(
             run(&canonical, native),
-            (Some(0), "first\n6\n3\n".to_owned(), String::new()),
+            (Some(3), "first\n6\n".to_owned(), String::new()),
             "native={native}"
         );
         let (code, stdout, stderr) = run(&broken, native);
@@ -1088,6 +1096,8 @@ mod exponential;
 mod field_vectors;
 #[path = "printing_web/first_tries.rs"]
 mod first_tries;
+#[path = "printing_web/float_texts.rs"]
+mod float_texts;
 #[path = "printing_web/growing_push.rs"]
 mod growing_push;
 #[path = "printing_web/implied_output.rs"]

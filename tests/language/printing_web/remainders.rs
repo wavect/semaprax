@@ -275,7 +275,7 @@ fn main() -> i64
     0
 }
 "#;
-    let text = prints(source, "3 4.500000\n-947 3 9\ntea x2\nnone\n9\nbad -4\n");
+    let text = prints(source, "3 4.5\n-947 3 9\ntea x2\nnone\n9\nbad -4\n");
     for part in [
         "variant OptionOfPoint",
         "variant ResultOfCounterOrI64",

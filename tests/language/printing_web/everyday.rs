@@ -73,7 +73,7 @@ fn a_borrowed_view_changes_case_like_its_text() {
 }
 
 #[test]
-fn float_text_has_six_decimals_on_every_engine() {
+fn float_text_is_the_shortest_on_every_engine() {
     let source = printing(
         "    let mean = 7.5;\n    println(string_format(\"mean={} n={}\", mean, 3));\n    \
          let third = 2.0 / 3.0;\n    let text = string_from_f64(third);\n    \
@@ -84,13 +84,13 @@ fn float_text_has_six_decimals_on_every_engine() {
     );
     let text = canonical(&source);
     assert!(!text.contains("string_from_f64"), "{text}");
-    assert!(text.contains("f64_fixed_text(third, 1000000.0)"), "{text}");
-    assert_eq!(text.matches("fn f64_fixed_text(").count(), 1, "{text}");
+    assert!(text.contains("f64_shortest_text(third)"), "{text}");
+    assert_eq!(text.matches("fn f64_shortest_text(").count(), 1, "{text}");
     prints(
         &source,
         0,
-        "mean=7.500000 n=3\n0.666667 -2.250000 0.300000\n1234567.000000 -0.000000 4.000000\n\
-         0.000001 1.000000 12.345600\n",
+        "mean=7.5 n=3\n0.6666666666666666 -2.25 0.30000000000000004\n1234567.0 -4e-07 3.9999999\n\
+         1e-06 0.9999995 12.3456\n",
     );
 }
 
@@ -107,7 +107,7 @@ fn a_format_precision_rounds_half_up_on_every_engine() {
     prints(
         &source,
         0,
-        "19.99 EUR, {3}\n2.67 0.12 -0.00 10.00\n2 -0 7.0 0.333333333\n1234.50 19.990000\n",
+        "19.99 EUR, {3}\n2.67 0.12 -0.00 10.00\n2 -0 7.0 0.333333333\n1234.50 19.99\n",
     );
 }
 
@@ -122,7 +122,7 @@ fn a_format_width_pads_on_every_engine() {
     prints(
         &source,
         0,
-        "[   é] [-42  ] [-00042] [12345]\n[   -2.50] [-2.5    ] [-0002.50] [ -2.500000]\n",
+        "[   é] [-42  ] [-00042] [12345]\n[   -2.50] [-2.5    ] [-0002.50] [      -2.5]\n",
     );
 }
 
@@ -207,9 +207,9 @@ fn a_float_of_any_size_has_a_text_on_every_engine() {
         &source,
         0,
         &format!(
-            "[100000000000000000000.00] [-100000000000000000000] [100000000000000000000.000000]\n\
+            "[100000000000000000000.00] [-100000000000000000000] [1e+20]\n\
              [ 100000000000000000000.0] [100000000000000000000  ] [-00100000000000000000000]\n\
-             9223372036854775808.000000 -9223372036854775808.000000\n\
+             9.223372036854776e+18 -9.223372036854776e+18\n\
              9007199254740992.0 9007199254740991.000000000\n{largest}\n\
              NaN inf -inf\n[  NaN] [inf ] [-00inf]\n"
         ),
@@ -323,7 +323,7 @@ fn an_unspelled_argument_keeps_its_refusal_with_help() {
         (
             "    let s = string_from_f64(4);\n    0",
             "string_from_f64",
-            "six decimals",
+            "shortest text",
         ),
         ("    eprintln(4);\n    0", "eprintln", "standard error"),
     ] {

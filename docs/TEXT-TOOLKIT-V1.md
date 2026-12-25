@@ -237,9 +237,12 @@ module name adds its length once.
   `v.sort();` is there. They take a borrowed vector, except the two that
   reverse. The numeric ones are in
   [Numeric Functions](NUMERIC-FUNCTIONS-V1.md#provided-functions).
-- `f64_fixed_text(value, scale)` is what `string_from_f64(x)` and a field such as
-  `{:.2}` mean ([case and float text](STRING-PLUS-V1.md#case-and-float-text)); a
-  file that prints an `f64` gets it with `f64_large_text`, `f64_point_text`,
+- `f64_shortest_text(value)` is what `string_from_f64(x)` and an `f64` in a `{}`
+  mean ([case and float text](STRING-PLUS-V1.md#case-and-float-text)); a file that
+  prints one so gets it with `f64_exact_text`, `f64_limb_order`, `f64_placed_text`
+  and the functions behind `f64_fixed_text`.
+- `f64_fixed_text(value, scale)` is what a field such as `{:.2}` means; a
+  file that prints an `f64` so gets it with `f64_large_text`, `f64_point_text`,
   `f64_whole_text`, `f64_limb_text`, `f64_scaled_round` and `f64_product_error`.
   A file that declares `f64_fixed_text` keeps its own meaning, and its float texts
   then call that function; one that declares another of these names with another
@@ -365,9 +368,8 @@ A single `.spx` file whose `permit` set is a nonempty subset of
 `process.stdout.write` is a command-line program. It may also permit
 [`clock.read`](#read-the-clock) and
 [`process.stdin.read`](#read-standard-input). A file that permits exactly
-`process.stdout.write` runs in the same profile on both engines, but takes no
-arguments, prints the value of `main` after its output and exits with 0
-([Println](PRINTLN-V1.md#engines)). For the others:
+`process.stdout.write`, written or implied by a `println`, is such a program
+too ([Println](PRINTLN-V1.md#engines)):
 
 - `semaprax run <file> [--native] -- <arg>...` passes the arguments after
   `--` to `args_len()` and `arg_utf8(i)`. A built program
@@ -524,9 +526,8 @@ This is the rule for `semaprax run <file>` on the interpreter and with
 
 | Single file | `main` returns | A run-time failure |
 | --- | --- | --- |
-| no `permit` | the output, then the value on its own line; status 0 | status 1 |
-| only `process.stdout.write` | the output, then the value on its own line; status 0 | status 1 |
-| command-line program | both channels, then the value as the status | status 1 |
+| no `permit`: a calculation | the value on its own line; status 0 | status 1 |
+| any `permit`, written or implied by a `println`: a command | both channels, then the value as the status | status 1 |
 
 - A run-time failure is a false contract, an overflow, a division by zero, an
   index, key or slice out of range, a push over capacity, a refused
@@ -539,7 +540,9 @@ This is the rule for `semaprax run <file>` on the interpreter and with
 - The value of a command-line program must be in `0..=255`. Any other value
   is a failure of its own: both channels are discarded, the value is named on
   stderr with the position of `main` (`SPX-F116` on the interpreter) and the
-  status is 1. It is never cut to its low byte.
+  status is 1. It is never cut to its low byte. A help line names the way
+  out for a `main` that returned its answer: end `main` with `0`, and print
+  the result with `println(string_from_i64(value));`.
 - `run <file> --profile fused-construction-v1 --native` follows the same
   rule for a failure.
 - Status 2 is a refused invocation: arguments for a program that takes none,

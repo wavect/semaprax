@@ -34,12 +34,8 @@ pub(super) fn run_status(exit: u8) -> u8 {
 /// that has no place. The program itself already named a failed contract clause
 /// and its arguments, so a contract gets only the position.
 pub(super) fn location(path: &Path, text: &str, program: &Program, exit: u8) -> String {
-    // A program that prints runs in the command-line profile, whose failures
-    // all leave with status 1.
-    let prints = semaprax::source_command::prints_only(&program.permits);
     let contract = exit == CONTRACT_EXIT;
     if !matches!(exit, ARITHMETIC_EXIT | OPERATION_EXIT)
-        && !(prints && exit == 1)
         && !(contract && program.permits.is_empty())
     {
         return String::new();

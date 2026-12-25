@@ -160,23 +160,52 @@ fn the_value_of_main_follows_one_rule_on_every_engine() {
             "native={native}"
         );
     }
-    // Without a command permit the value is printed whole, after the output,
-    // and the status is 0: no range applies.
-    for (source, output) in [
-        ("module e.plain;\n\n@id(\"e.main\")\nfn main() -> i64\n{\n    300\n}\n", "300\n"),
+    // Without a permit the value is printed whole and the status is 0: no
+    // range applies. With any permit, also the one a `println` implies, the
+    // value is the status and is not printed.
+    for (source, status, output) in [
+        ("module e.plain;\n\n@id(\"e.main\")\nfn main() -> i64\n{\n    300\n}\n", 0, "300\n"),
         (
-            "module e.prints;\n\npermit { process.stdout.write }\n\n@id(\"e.main\")\nfn main() -> i64\n    uses { process.stdout.write }\n{\n    println(\"hi\");\n    0 - 300\n}\n",
-            "hi\n-300\n",
+            "module e.prints;\n\npermit { process.stdout.write }\n\n@id(\"e.main\")\nfn main() -> i64\n    uses { process.stdout.write }\n{\n    println(\"hi\");\n    7\n}\n",
+            7,
+            "hi\n",
+        ),
+        (
+            "module e.implied;\n\n@id(\"e.main\")\nfn main() -> i64\n{\n    print(\"done\");\n    0\n}\n",
+            0,
+            "done",
         ),
     ] {
         let program = Program::new(source);
         for &native in engines() {
             assert_eq!(
                 program.run(native, &[], b""),
-                (0, output.to_owned(), String::new()),
+                (status, output.to_owned(), String::new()),
                 "native={native}: {source}"
             );
         }
+    }
+    // A printing `main` that returns its answer is told the way out.
+    let program = Program::new(
+        "module e.answer;\n\n@id(\"e.main\")\nfn main() -> i64\n{\n    println(\"hi\");\n    0 - 300\n}\n",
+    );
+    for &native in engines() {
+        let (status, stdout, stderr) = program.run(native, &[], b"");
+        assert_eq!(
+            (status, stdout.as_str()),
+            (1, ""),
+            "native={native}: {stderr}"
+        );
+        assert!(
+            stderr.contains("returned -300, outside the exit status range 0..=255"),
+            "native={native}: {stderr}"
+        );
+        assert!(
+            stderr.contains(
+                "end `main` with `0`, and print a result with `println(string_from_i64(value));`"
+            ),
+            "native={native}: {stderr}"
+        );
     }
 }
 

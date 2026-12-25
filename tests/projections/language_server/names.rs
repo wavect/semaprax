@@ -280,21 +280,119 @@ fn language_server_refuses_a_rename_that_changes_the_program() {
 }
 
 #[test]
-fn language_server_finds_the_calls_of_a_single_file() {
-    const FILE: &str = "module one;\n\n@id(\"one.f\")\nfn f() -> i64\n{\n    1\n}\n\n@id(\"one.main\")\nfn main() -> i64\n{\n    f() + f()\n}\n";
+fn language_server_renames_local_names_and_keeps_their_meaning() {
+    let mut shop = Shop::open(json!({}));
+    let rows = shop.found("let item", true);
+    let lines: Vec<_> = rows.iter().map(|(_, line)| line.as_str()).collect();
+    let declared = "let item = Item { count: 3, cost: 2 };";
+    assert_eq!(lines, [declared, CALLS, CALLS]);
+    assert_eq!(shop.found("price(item", false).len(), 2);
+    let name = shop.ask("prepareRename", "price(item", json!({}));
+    assert_eq!(name["result"]["placeholder"], "item");
+
+    let answer = shop.ask("rename", "price(item", json!({"newName": "cart"}));
+    let written = APP.replace("let item", "let cart");
+    assert_eq!(
+        shop.after(&answer, "app"),
+        written.replace("item.co", "cart.co")
+    );
+    // `{ side }` names a field and a local value; only the local value changes.
+    let answer = shop.ask("rename", "=> side", json!({"newName": "edge"}));
+    let written = APP.replace("{ side } => side", "{ side: edge } => edge");
+    assert_eq!(shop.after(&answer, "app"), written);
+    // Another local value or a function would take over the uses.
+    for name in ["size", "price", "self", "let"] {
+        let answer = shop.ask("rename", "let item", json!({"newName": name}));
+        assert_eq!(answer["error"]["code"], -32803, "{name}: {answer}");
+    }
+    shop.session.stop();
+}
+
+const FILE: &str = r#"module one;
+
+@id("one.pair")
+record Pair {
+    @id("one.pair.left")
+    left: i64,
+}
+
+@id("one.half")
+fn half(value: i64) -> i64
+    requires value >= 0
+{
+    let part = value / 2;
+    let pair = Pair { left: part };
+    pair.left + part
+}
+
+@id("one.main")
+fn main() -> i64
+{
+    half(4) - half(2) - 3
+}
+"#;
+
+#[test]
+fn language_server_renames_in_a_single_file() {
     let mut session = Session::start(None);
     assert_eq!(session.open(URI, FILE), json!([]));
-    let rows = session.at("references", URI, 3, 3);
-    let ranges: Vec<_> = rows
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|r| &r["range"])
-        .collect();
-    assert_eq!(ranges, [&span(3, 3, 4), &span(11, 4, 5), &span(11, 10, 11)]);
-    let params = json!({"textDocument": {"uri": URI}, "newName": "g",
-        "position": {"line": 3, "character": 3}});
-    let refused = session.ask("textDocument/rename", params);
-    assert_eq!(refused["error"]["code"], -32803);
+    let rows = session.on("references", URI, FILE, "half(value");
+    assert_eq!(rows.as_array().unwrap().len(), 3);
+    let rows = session.on("references", URI, FILE, "part =");
+    assert_eq!(rows.as_array().unwrap().len(), 3);
+    let mut rename = |needle: &str, name: &str| {
+        let mut answer = session.on("prepareRename", URI, FILE, needle);
+        let start = answer["range"]["start"].take();
+        let params = json!({"textDocument": {"uri": URI}, "position": start, "newName": name});
+        let answer = session.ask("textDocument/rename", params);
+        let edits = answer["result"]["changes"][URI].as_array().cloned();
+        edits.map(|edits| {
+            let edits = edits.iter().rev();
+            edits.fold(FILE.to_owned(), |text, edit| apply(&text, edit))
+        })
+    };
+    assert_eq!(
+        rename("half(value", "both").unwrap(),
+        FILE.replace("half(", "both(")
+    );
+    assert_eq!(
+        rename("value:", "whole").unwrap(),
+        FILE.replace("value", "whole")
+    );
+    assert_eq!(
+        rename("part =", "piece").unwrap(),
+        FILE.replace("part", "piece")
+    );
+    let field = FILE
+        .replace("    left:", "    first:")
+        .replace("{ left:", "{ first:");
+    let field = field.replace("pair.left +", "pair.first +");
+    assert_eq!(rename("left: i64", "first").unwrap(), field);
+    assert_eq!(rename("half(value", "main"), None);
+    session.stop();
+}
+
+/// Both texts pass the check, but `times * times` has another meaning.
+#[test]
+fn language_server_refuses_a_local_name_that_a_closure_takes_over() {
+    const FILE: &str = r#"module one;
+
+@id("one.main")
+fn main() -> i64
+{
+    let part = 4;
+    let scale = fn(times: i64) -> i64 { times * part };
+    scale(2) - 8
+}
+"#;
+    let mut session = Session::start(None);
+    assert_eq!(session.open(URI, FILE), json!([]));
+    for (name, renamed) in [("piece", true), ("times", false)] {
+        let params = json!({"textDocument": {"uri": URI}, "newName": name,
+            "position": {"line": 5, "character": 8}});
+        let answer = session.ask("textDocument/rename", params);
+        let edits = answer["result"]["changes"][URI].as_array();
+        assert_eq!(edits.map(Vec::len), renamed.then_some(2), "{answer}");
+    }
     session.stop();
 }

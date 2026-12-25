@@ -448,8 +448,7 @@ impl<W: Write> Server<W> {
 
     fn references(&mut self, uri: &str, offset: usize, declaration: bool) -> Option<Value> {
         let Some(project) = self.project(uri) else {
-            let calls = Calls::of_document(uri, &self.text(uri)?)?;
-            return calls.references(uri, offset, declaration);
+            return names::file_references(uri, &self.text(uri)?, offset, declaration);
         };
         let path = text::path(uri)?;
         let checked = &mut self.checked;
@@ -459,19 +458,24 @@ impl<W: Write> Server<W> {
     /// The edits that give a declaration a new name, or without one the name
     /// that a rename would replace.
     fn rename(&mut self, uri: &str, offset: usize, name: Option<&str>) -> Result<Value, String> {
-        let (Some(project), Some(path)) = (self.project(uri), text::path(uri)) else {
-            return Err("a rename needs a project that lists this file".to_owned());
-        };
-        let project = project.map_err(|_| "the project cannot be read".to_owned())?;
-        let Some(name) = name else {
-            return names::prepare(&project, &mut self.checked, &path, offset);
-        };
+        let project = self.project(uri);
         let documents = &self.documents;
         let version = |uri: &str| {
             let open = documents.get(uri);
             open.map_or(Value::Null, |document| document.version.clone())
         };
         let version = self.versioned_edits.then_some(version);
+        let (Some(project), Some(path)) = (project, text::path(uri)) else {
+            let source = self.text(uri).ok_or("this file has no text to rename in")?;
+            return match name {
+                Some(name) => names::rename_file(uri, &source, offset, name, version),
+                None => names::prepare_file(uri, &source, offset),
+            };
+        };
+        let project = project.map_err(|_| "the project cannot be read".to_owned())?;
+        let Some(name) = name else {
+            return names::prepare(&project, &mut self.checked, &path, offset);
+        };
         names::rename(&project, &mut self.checked, &path, offset, name, version)
     }
 

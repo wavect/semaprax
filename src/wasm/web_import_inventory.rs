@@ -129,31 +129,8 @@ fn kind(ty: TypeRef) -> &'static str {
     }
 }
 
-/// The source shape that needs an import the loader lacks, and its rewrite.
-fn shape(name: &str) -> Option<(&'static str, &'static str)> {
-    if name.starts_with("spx_box_") {
-        Some((
-            "a `Box<T>` that owns `Bytes` needs it",
-            "keep the `Bytes` in a local, a parameter or a record field instead of a `Box<T>`; a `Box` of one scalar builds for the Web",
-        ))
-    } else {
-        None
-    }
-}
-
 fn unsupported(module: &str, name: &str, ty: TypeRef) -> Diagnostic {
     let kind = kind(ty);
-    if let Some((shape, rewrite)) = shape(name).filter(|_| module == LOADER_MODULE) {
-        return Diagnostic::io(
-            "SPX-W131",
-            format!(
-                "legacy scalar Web packages do not supply the required runtime import {module}.{name} ({kind}); {shape}"
-            ),
-        )
-        .with_help(format!(
-            "{rewrite}, or run the program with `semaprax run` or build a native target"
-        ));
-    }
     Diagnostic::io(
         "SPX-W131",
         format!(
@@ -267,19 +244,17 @@ mod tests {
     }
 
     #[test]
-    fn box_import_is_refused_with_its_name_shape_and_rewrite() {
-        let bytes = module_with(&[("env", "spx_add", true), ("env", "spx_box_new_v2", true)]);
+    fn unknown_import_is_refused_with_its_name_and_kind() {
+        let bytes = module_with(&[("env", "spx_add", true), ("env", "spx_box_new_v9", true)]);
         for owned in [false, true] {
             let error = refusal(&bytes, owned);
             assert_eq!(error.code, "SPX-W131");
             assert!(
-                error
-                    .message
-                    .contains("env.spx_box_new_v2 (function); a `Box<T>` that owns `Bytes` needs it"),
+                error.message.contains("env.spx_box_new_v9 (function)"),
                 "{}",
                 error.message
             );
-            assert!(error.help.unwrap().contains("instead of a `Box<T>`"));
+            assert!(error.help.unwrap().contains("`semaprax run`"));
         }
     }
 
@@ -333,6 +308,10 @@ mod tests {
             let supplied = format!("    {name}: ");
             assert_eq!(linked.matches(&supplied).count(), 1, "{name}");
         }
+        // A module with such a `Box` can also hold one of a scalar.
+        for text in [&linked, &super::super::owned_vec_web::splice_box(&linked)] {
+            assert_eq!(text.matches("\"semaprax.box.v1\", 1").count(), 1);
+        }
     }
 
     #[test]
@@ -357,12 +336,12 @@ mod tests {
     #[test]
     fn first_unsupported_import_in_section_order_is_reported() {
         let bytes = module_with(&[
-            ("env", "spx_box_get_v2", true),
-            ("env", "spx_box_new_v2", true),
+            ("env", "spx_box_get_v9", true),
+            ("env", "spx_box_new_v9", true),
         ]);
         let error = refusal(&bytes, false);
         assert!(
-            error.message.contains("env.spx_box_get_v2"),
+            error.message.contains("env.spx_box_get_v9"),
             "{}",
             error.message
         );

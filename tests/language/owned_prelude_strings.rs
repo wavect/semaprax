@@ -733,6 +733,7 @@ fn a_try_into_an_owned_result_names_the_arms() {
     let errors = verify::verify(&written);
     assert!(errors.is_empty(), "{errors:?}");
     hir::validate(&hir::resolve(&written).unwrap()).unwrap();
+}
 
 const BUILT: &str = r#"module test.built_variants;
 

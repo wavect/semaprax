@@ -90,6 +90,14 @@ impl Parser {
         let Ok(mut printed) = printed else {
             return;
         };
+        // A statement that leaves is the value of its block where the
+        // printed text is read so (`guard_shape`), which takes its `let` away.
+        for function in &mut program.functions {
+            let mut read = printed.functions.iter();
+            if let Some(read) = read.find(|read| read.name == function.name) {
+                super::guard_shape::follow(&mut function.body, &read.body);
+            }
+        }
         // The printed text has the same statements. One that it spells has
         // its name already; one that it leaves out is numbered as it is read,
         // which is not the order in which a rewrite built it.
@@ -98,19 +106,18 @@ impl Parser {
             theirs.push(std::mem::take(name))
         });
         let mut ours = Vec::new();
-        bound(program, &mut |name, hidden| {
-            ours.push((name.clone(), hidden))
-        });
+        bound(program, &mut |name, _| ours.push(name.clone()));
         if ours.len() != theirs.len() {
             return;
         }
         let mut names: BTreeMap<String, String> = BTreeMap::new();
-        for ((old, hidden), new) in ours.into_iter().zip(theirs) {
+        for (old, new) in ours.into_iter().zip(theirs) {
             if old == new {
                 continue;
             }
-            // Only a name that the parser made changes, to one such name.
-            let made = hidden && discard_order::made(&old) && discard_order::made(&new);
+            // Only a name that the parser made changes, to one such name. One
+            // inside a list that the text spells `[…]` is left out as well.
+            let made = discard_order::made(&old) && discard_order::made(&new);
             if !made || names.get(&old).is_some_and(|earlier| *earlier != new) {
                 return;
             }

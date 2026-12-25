@@ -57,6 +57,10 @@ impl DiscardNames {
     pub(super) fn built_later(&self) -> bool {
         self.late
     }
+    /// A rewrite gave names in another order than the printed text has them.
+    pub(super) fn rewritten(&mut self) {
+        self.late = true;
+    }
     pub(super) fn file_is_read(&mut self) {
         self.read = true;
     }

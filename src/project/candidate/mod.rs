@@ -470,8 +470,8 @@ impl ProjectCandidate {
         let generic_rename = generic_rename::plan(&self.revision, &programs, &change.intent)?;
         let (summary, addition) = match change.intent.get("kind").and_then(Value::as_str) {
             Some("rename_declaration")
-                if type_rename::eligible(
-                    &self.revision,
+                if type_rename::selects(
+                    &programs,
                     change.intent["target"].as_str().unwrap_or(""),
                 )? =>
             {

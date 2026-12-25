@@ -5,6 +5,8 @@ use crate::diagnostic::Diagnostic;
 use crate::project::canonical_sources::program_sources;
 use crate::project::ProjectRevision;
 use crate::semantic_workspace::SemanticWorkspaceSource;
+use crate::semantic_workspace_operations::NominalRenameSide;
+use crate::workspace_graph::WorkspaceSource;
 use serde_json::Value;
 use std::collections::BTreeMap;
 
@@ -12,7 +14,7 @@ use super::{intent, parse_revision};
 
 type Result<T> = std::result::Result<T, Vec<Diagnostic>>;
 
-/// Invocation-local output of exact Operations replay; never caller supplied.
+/// Invocation-local output of the Operations planner; never caller supplied.
 pub(super) struct NominalRename {
     sources: Vec<SemanticWorkspaceSource>,
 }
@@ -28,8 +30,28 @@ impl NominalRename {
 /// Eligibility is source ownership/kind discovery, not a guarantee that an
 /// arbitrary name or every reference form passes the shared replay engine.
 pub(super) fn eligible(revision: &ProjectRevision, target: &str) -> Result<bool> {
-    let programs = parse_revision(revision)?;
-    Ok(selection(&programs, target)?.is_some())
+    selects(&parse_revision(revision)?, target)
+}
+
+/// The same over the parsed sources of a revision.
+pub(super) fn selects(programs: &[Program], target: &str) -> Result<bool> {
+    Ok(selection(programs, target)?.is_some())
+}
+
+/// What the planner and its replay read of one checked revision.
+fn side(revision: &ProjectRevision, programs: Vec<Program>) -> NominalRenameSide<'_> {
+    NominalRenameSide {
+        programs,
+        sources: program_sources(revision)
+            .map(|source| WorkspaceSource {
+                path: source.path().to_owned(),
+                source: source.source().to_owned(),
+            })
+            .collect(),
+        modules: revision.semantic.image_modules(),
+        declarations: revision.semantic.image_declarations(),
+        edges: revision.semantic.image_edges(),
+    }
 }
 
 /// Member-specific discovery uses the same source ancestry rules as apply.
@@ -234,12 +256,7 @@ pub(super) fn apply(
         method_stands_alone(programs, target, name)?;
     }
     let sources = crate::semantic_workspace_operations::derive_nominal_rename(
-        program_sources(revision)
-            .map(|source| SemanticWorkspaceSource {
-                path: source.path().to_owned(),
-                source: source.source().to_owned(),
-            })
-            .collect(),
+        side(revision, programs.to_vec()),
         revision.manifest().entry(),
         target,
         name,

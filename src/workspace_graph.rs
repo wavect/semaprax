@@ -45,6 +45,7 @@ mod project_render;
 mod record_traversal;
 mod related;
 mod retain_module;
+mod retained_operation_facts;
 mod retained_validation;
 mod retained_vectors;
 mod session_protocol_decl;
@@ -74,6 +75,7 @@ use expected_projection::{dependency_depths, synthetic_builder_bytes};
 use operation_sidecar::build_operation_sidecar;
 pub(crate) use operation_sidecar::{is_language_operation, project_operation_sidecar};
 use project_render::render_project_graph_json;
+pub(crate) use retained_operation_facts::{retained_operation_facts, RetainedOperationFacts};
 #[cfg(test)]
 use retained_validation::validate_effect_and_capability_edges;
 #[cfg(test)]

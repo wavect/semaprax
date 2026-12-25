@@ -76,7 +76,12 @@ pub(super) fn sites<'a>(
         return Ok(Vec::new());
     }
     let (proof, overflow) = crate::bounded_output::with_limit(MAX_PROOF_BYTES, || {
-        project_operation_sidecar(&programs, &sources, revision.semantic.image_modules())
+        project_operation_sidecar(
+            &programs,
+            &sources,
+            revision.semantic.image_modules(),
+            false,
+        )
     });
     if overflow {
         return Err(super::capacity(

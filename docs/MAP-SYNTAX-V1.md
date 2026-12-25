@@ -115,10 +115,11 @@ forms above and in `map_*` calls, not to `set_*` calls. `Map<char, V>` stays
 ## Update statements
 
 `map_set(m, key, value);`, `map_insert(m, key, value);` and
-`map_remove(m, key);` assign `m`, which must be `let mut` (`SPX-U101`). Like
-`v.push(x);`, the statement is exactly the assignment it prints: it consumes
-`m` before the other operands, so bind a read of `m` first. `m[key] = value;`
-does that itself.
+`map_remove(m, key);` assign `m`, which must be `let mut` (`SPX-U101`). These function
+forms consume `m` before the other operands, so bind a read of `m` first.
+The assignment `m[key] = value;` and the methods `insert`, `set` and `put`
+bind reads automatically. For example, `m.insert(next_key(), m[k] + 1);`
+calls `next_key()` once before reading `m[k]`, then updates `m`.
 
 ## Traversal
 

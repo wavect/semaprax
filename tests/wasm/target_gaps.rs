@@ -384,6 +384,30 @@ fn a_list_grows_on_one_path_behind_every_live_owner_everywhere() {
         ),
         "465",
     );
+    // Two changes on one path with only a record behind the list (#3081).
+    same_everywhere(
+        r#"module app.behind;
+@id("app.row")
+record Row { @id("app.row.n") n: i64, @id("app.row.name") name: string, }
+@id("app.size")
+fn size(k: i64) -> i64
+{
+    let mut v: Vec<i64> = [3, 1, 2];
+    let x = Row { n: k, name: "ab" };
+    if x.n > 1 {
+        v[0] = 7;
+        if x.n > 2 { v[1] = 8; }
+    }
+    v[0] * 100 + v[1] * 10 + string_len(x.name)
+}
+@id("app.main")
+fn main() -> i64
+{
+    size(1) * 1000000 + size(2) * 1000 + size(3)
+}
+"#,
+        "312712782",
+    );
     // A `match` with a range behind a record that gave a field away (#3081).
     same_everywhere(
         r#"module app.guards;

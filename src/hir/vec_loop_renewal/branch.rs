@@ -499,12 +499,16 @@ fn puts_last(frames: &[Option<ChildCursor<'_>>], owner: &ResolvedBinding) -> boo
         .is_some_and(|value| !crate::string_ops::replacement::admitted(owner, value))
 }
 
-/// A type whose every live value has one owner to release.
+/// Whether a value of `ty` whose ownership is `own` has storage to release. A
+/// record or a variant that owns nothing is a copy, so its ownership says so,
+/// and a move of any part of it is a move of its root. Where a variant holds
+/// no storage in one of its cases the update is renewed without need, which
+/// changes no result.
 fn always_owns(ty: &ResolvedType) -> bool {
-    matches!(ty, ResolvedType::String | ResolvedType::Bytes)
-        || crate::map_ops::is_collection(ty)
-        || matches!(ty, ResolvedType::Nominal { declaration, .. }
-            if declaration.as_str() == crate::prelude::VEC_ID)
+    matches!(
+        ty,
+        ResolvedType::String | ResolvedType::Bytes | ResolvedType::Nominal { .. }
+    ) || crate::map_ops::is_collection(ty)
 }
 
 /// An update that gives a vector back. Outside every branch it puts it last.

@@ -22,7 +22,7 @@ use super::call;
 
 impl Parser {
     /// Whether an element of this type owns something, where the source says so.
-    fn element_owns(&self, element: &Type) -> Option<bool> {
+    pub(in crate::parser) fn element_owns(&self, element: &Type) -> Option<bool> {
         match element {
             Type::String => Some(true),
             Type::Bytes => None,

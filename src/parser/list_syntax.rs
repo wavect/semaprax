@@ -13,7 +13,8 @@
 use crate::ast::{Expr, ExprKind, Span, Statement, Type, UnaryOp};
 use crate::diagnostic::Diagnostic;
 use crate::lexer::TokenKind;
-use crate::vec_ops::{by_name, string_slot, VecOp, GET_NAME, SET_NAME};
+use crate::vec_ops::nested::ROW_LEN_NAME;
+use crate::vec_ops::{by_name, string_slot, VecOp, CLONE_AT_NAME, GET_NAME, SET_NAME};
 
 use super::bit_operators::Compound;
 use super::row_writes::repeatable;
@@ -305,6 +306,8 @@ impl Parser {
                 {
                     Some(element.clone())
                 }
+                // A copied row of `grid`.
+                [row] if name == CLONE_AT_NAME => vec_element(row).cloned(),
                 [] => self
                     .declared_result(name, "Vec")
                     .as_ref()
@@ -375,6 +378,11 @@ impl Parser {
             end = close;
         }
         let span = base.span.merge(end);
+        if !cell {
+            if let Some(row) = self.whole_row(&element, &args, span) {
+                return Ok(Some(row));
+            }
+        }
         let (name, type_arguments) = match element {
             Type::String if matches!(base.kind, ExprKind::Var(_)) => {
                 (string_slot::NAME, Vec::new())
@@ -395,6 +403,56 @@ impl Parser {
             },
             span,
         }))
+    }
+
+    /// `rows[index]` of an element that owns data, once its `]` is read.
+    /// `grid[i].len()` and `grid[i].is_empty()` read the length in place, and the
+    /// row as a value is a copy, which `fmt` prints. A field is read in place.
+    fn whole_row(&mut self, element: &Type, args: &[Expr], span: Span) -> Option<Expr> {
+        if *element == Type::String || self.element_owns(element) != Some(true) {
+            return None;
+        }
+        let call = |name: &str, span: Span| Expr {
+            kind: ExprKind::Call {
+                name: name.to_owned(),
+                type_arguments: vec![element.clone()],
+                args: args.to_vec(),
+            },
+            span,
+        };
+        if self.at(&TokenKind::Dot) {
+            let kind = |ahead: usize| {
+                self.tokens
+                    .get(self.cursor + ahead)
+                    .map(|token| &token.kind)
+            };
+            let empty = match kind(1) {
+                Some(TokenKind::Ident(word)) if word == "len" => false,
+                Some(TokenKind::Ident(word)) if word == "is_empty" => true,
+                _ => return None,
+            };
+            if !crate::vec_ops::ast_copy_vec(element)
+                || self.introduces(ROW_LEN_NAME)
+                || (kind(2), kind(3)) != (Some(&TokenKind::LParen), Some(&TokenKind::RParen))
+            {
+                return None;
+            }
+            let span = span.merge(self.tokens[self.cursor + 3].span);
+            for _ in 0..4 {
+                self.bump();
+            }
+            let length = call(ROW_LEN_NAME, span);
+            let zero = Expr {
+                kind: ExprKind::Usize(0),
+                span,
+            };
+            return Some(if empty {
+                super::lazy_run::pair(length, BinaryOp::Eq, zero)
+            } else {
+                length
+            });
+        }
+        (!self.introduces(CLONE_AT_NAME)).then(|| call(CLONE_AT_NAME, span))
     }
 
     /// `[index]`. An unsuffixed literal can only be meant as a `usize`; every

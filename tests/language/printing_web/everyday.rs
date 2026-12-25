@@ -409,3 +409,41 @@ fn a_million_calls_fit_the_default_budget() {
         (Some(0), "500000500000\n".to_owned(), String::new())
     );
 }
+
+/// `grid[i]` as a value is a copy of the row, its length is read in place, and a
+/// change of a row replaces it.
+#[test]
+fn a_row_of_a_nested_list_is_an_ordinary_value() {
+    let source = main_with(
+        "process.stdout.write",
+        "@id(\"p.total\")\nfn total(items: borrow Vec<i64>) -> i64\n{\n    let mut sum = 0;\n    \
+         for item in items { sum += item; }\n    sum\n}\n",
+        "    let mut grid: Vec<Vec<i64>> = [[3, 1], [], [2]];\n    \
+         println(\"{grid[0].len()} {grid[1].is_empty()} {total(grid[0])}\");\n    \
+         let row = grid[0];\n    grid[0].push(5);\n    grid[0].sort();\n    grid[1].push(9);\n    \
+         grid[2].pop();\n    println(\"{row.len()} {row[0]} {grid[0][0]} {grid[0].len()}\");\n    \
+         println(\"{grid[1][0]} {grid[2].len()} {grid[1] == [9]}\");\n    \
+         for item in grid[0] { print(\"{item} \"); }\n    println(\"\");\n    0",
+    );
+    let text = canonical(&source);
+    assert!(
+        text.contains("vec_row_len<Vec<i64>>(grid, 0usize)"),
+        "{text}"
+    );
+    prints(&source, 0, "2 false 4\n2 3 1 3\n9 0 true\n1 3 5 \n");
+}
+
+/// The same for a row that is a record with a text.
+#[test]
+fn a_record_of_a_list_is_an_ordinary_value() {
+    let source = main_with(
+        "process.stdout.write",
+        "@id(\"p.P\")\nrecord P { name: string, n: i64 }\n@id(\"p.show\")\n\
+         fn show(p: borrow P) -> string\n{\n    \"{p.name}{p.n}\"\n}\n",
+        "    let mut ps: Vec<P> = [P { name: \"a\", n: 1 }, P { name: \"b\", n: 2 }];\n    \
+         let first = ps[0];\n    ps[0] = ps[1] with { n: 7 };\n    \
+         println(\"{first.name} {show(ps[0])} {show(first)} {ps[1].n}\");\n    0",
+    );
+    canonical(&source);
+    prints(&source, 0, "a b7 a1 2\n");
+}

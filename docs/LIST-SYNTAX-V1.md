@@ -119,6 +119,9 @@ A field also stands where a name of a vector could:
 | Written | Read as |
 | --- | --- |
 | `Day { hours: [] }`, `Day { hours: [1, 2] }` | the list with the element type of the field |
+| `let row = grid[i];`, `total(grid[i])`, `grid[i] == [1]`, `let p = people[i];` where the row owns data | `vec_clone_at<Vec<i64>>(grid, i)`, a copy; a field `people[i].name` and a cell `grid[i][j]` are read in place |
+| `grid[i].len()`, `grid[i].is_empty()` | `vec_row_len<Vec<i64>>(grid, i)`, and that compared with `0usize`; no copy |
+| `grid[i].push(x);`, `.pop();`, `.clear();`, `.sort();` | a copy of the row, its change, and `vec_replace<Vec<i64>>(grid, i, row)` |
 | `[[], [2, 3]]` where `Vec<Vec<i64>>` is declared, `total([])`, `rows.push([])` | `vec_of<i64>()` for each `[]`, with the element type of the row, of the parameter of a function of this file, or of the rows |
 | `day.hours.len()`, `day.hours.is_empty()` | `vec_len<i64>(day.hours)`, the same `== 0usize` |
 | `day.names.join(", ")` | `string_join(day.names, ", ")` |

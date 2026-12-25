@@ -1,3 +1,11 @@
+## A row of a list is an ordinary value (#3043, 2026-12-25)
+
+- `let row = grid[i];`, `total(grid[i])`, `for x in grid[i]` and
+  `let p = people[i];` copy the row where it owns data; `fmt` prints the copy.
+  Before, each was refused with `SPX-T281`.
+- `grid[i].len()` and `grid[i].is_empty()` read the length without a copy.
+- `grid[i].push(x);`, `.pop();`, `.clear();` and `.sort();` change a row.
+
 ## Four first-hour faults (#2934, 2026-12-25)
 
 - `1e21`, `2E-3` and `1e5f64` are floating-point literals. Before, a float

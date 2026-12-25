@@ -9,6 +9,9 @@
 //! teams = vec_replace<Team>(teams, _i, Team { name: _row.name, scores: _list });
 //! ```
 //!
+//! `grid[i].push(x);` on a `Vec<Vec<T>>` is the same without a record: a copy of
+//! the row, its change, and `vec_replace<Vec<T>>(grid, _i, _list)`.
+//!
 //! No operation writes into a row in place, so the row is copied once, as for
 //! `grid[row][column] = x;`. `push` (which makes room), `pop`, `clear`, `sort`
 //! and an element take this form.
@@ -25,7 +28,8 @@ use super::Parser;
 /// `rows[index].field` at the cursor, before a change of the vector there.
 struct Target {
     element: Type,
-    record: String,
+    /// The record that owns the vector; none where the row is the vector.
+    record: Option<String>,
     /// The type of the vector.
     list: Type,
 }
@@ -79,14 +83,20 @@ impl Parser {
         else {
             return None;
         };
-        let changes = match (kind(behind + 2), kind(behind + 3), kind(behind + 4)) {
-            (Some(TokenKind::LBracket), _, _) => self.assigned_index(behind + 2).is_some(),
+        let row = self
+            .strings
+            .element(rows, self.cursor)
+            .is_some_and(ast_copy_vec);
+        // The token after the vector, where its change begins.
+        let after = if row { behind } else { behind + 2 };
+        let changes = match (kind(after), kind(after + 1), kind(after + 2)) {
+            (Some(TokenKind::LBracket), _, _) => self.assigned_index(after).is_some(),
             (Some(TokenKind::Dot), Some(TokenKind::Ident(method)), Some(TokenKind::LParen)) => {
                 match method.as_str() {
                     "push" => true,
                     "pop" | "clear" | "sort" => {
-                        kind(behind + 5) == Some(&TokenKind::RParen)
-                            && kind(behind + 6) == Some(&TokenKind::Semicolon)
+                        kind(after + 3) == Some(&TokenKind::RParen)
+                            && kind(after + 4) == Some(&TokenKind::Semicolon)
                     }
                     _ => false,
                 }
@@ -98,6 +108,13 @@ impl Parser {
         }
         let field = field.clone();
         let element = self.strings.element(rows, self.cursor)?.clone();
+        if row {
+            return Some(Target {
+                list: element.clone(),
+                record: None,
+                element,
+            });
+        }
         let record = match &element {
             Type::Named { name, arguments } if arguments.is_empty() => name.clone(),
             _ => return None,
@@ -107,7 +124,7 @@ impl Parser {
         let list = self.plain_list_field(&record, &field)?;
         ast_copy_vec(&list).then_some(Target {
             element,
-            record,
+            record: Some(record),
             list,
         })
     }
@@ -135,14 +152,22 @@ impl Parser {
         if !repeatable(&index) || self.uses(first, &rows, false) {
             index = self.bind(index, statements);
         }
-        self.expect(&TokenKind::Dot, "`.` before field name")?;
-        let (field, field_span) = self.ident("field name")?;
-        let span = rows_span.merge(field_span);
+        let (field, span) = if record.is_some() {
+            self.expect(&TokenKind::Dot, "`.` before field name")?;
+            let (field, field_span) = self.ident("field name")?;
+            (field, rows_span.merge(field_span))
+        } else {
+            (String::new(), rows_span.merge(close))
+        };
         let var = |name: &str| Expr {
             kind: ExprKind::Var(name.to_owned()),
             span,
         };
-        let (row, vector) = (self.discard_name(), self.discard_name());
+        let row = match record {
+            Some(_) => self.discard_name(),
+            None => String::new(),
+        };
+        let vector = self.discard_name();
         let read = |field: &str| Expr {
             kind: ExprKind::Project {
                 base: Box::new(var(&row)),
@@ -166,8 +191,12 @@ impl Parser {
             vec![var(&rows), index.clone()],
             rows_span.merge(close),
         );
-        statements.push(bind(&row, false, &element, copy));
-        statements.push(bind(&vector, true, &list, read(&field)));
+        if record.is_some() {
+            statements.push(bind(&row, false, &element, copy));
+            statements.push(bind(&vector, true, &list, read(&field)));
+        } else {
+            statements.push(bind(&vector, true, &list, copy));
+        }
         // The vector has its name from here on, as a `let` would give it.
         let until = self.strings.closing(self.cursor);
         self.strings
@@ -178,25 +207,30 @@ impl Parser {
             self.row_vector_method(&vector, &scalar, span)?
         };
         statements.push(change);
-        let fields = self.declared_fields(&record);
-        let fields = fields.into_iter().map(|name| FieldInitializer {
-            value: if name == field {
-                var(&vector)
-            } else {
-                read(&name)
-            },
-            name,
-            name_span: span,
-            span,
-        });
-        let next = Expr {
-            kind: ExprKind::ConstructRecord {
-                type_name: record,
-                type_span: span,
-                type_arguments: Vec::new(),
-                fields: fields.collect(),
-            },
-            span,
+        let next = match record {
+            None => var(&vector),
+            Some(record) => {
+                let fields = self.declared_fields(&record);
+                let fields = fields.into_iter().map(|name| FieldInitializer {
+                    value: if name == field {
+                        var(&vector)
+                    } else {
+                        read(&name)
+                    },
+                    name,
+                    name_span: span,
+                    span,
+                });
+                Expr {
+                    kind: ExprKind::ConstructRecord {
+                        type_name: record,
+                        type_span: span,
+                        type_arguments: Vec::new(),
+                        fields: fields.collect(),
+                    },
+                    span,
+                }
+            }
         };
         statements.push(Statement::Assign {
             value: call(REPLACE_NAME, &element, vec![var(&rows), index, next], span),

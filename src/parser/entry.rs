@@ -45,6 +45,7 @@ impl Parser {
         let tokens = super::pattern_sugar::while_let::normalize(tokens, &path)?;
         let tokens = super::pattern_sugar::nested_let::normalize(tokens);
         let tokens = super::pattern_sugar::let_else::normalize(tokens, &path)?;
+        let tokens = super::pattern_sugar::flat_try::normalize(tokens);
         let tokens = super::pattern_sugar::copy_try::normalize(tokens);
         let tokens = super::pattern_sugar::ok_or::normalize(tokens);
         let (tokens, moved) = super::let_exit::normalize(tokens);

@@ -12,6 +12,7 @@ use super::for_loop::binary;
 use super::Parser;
 
 pub(super) mod copy_try;
+pub(super) mod flat_try;
 pub(super) mod let_else;
 pub(super) mod nested_let;
 pub(super) mod ok_or;

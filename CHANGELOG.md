@@ -63,6 +63,31 @@
   the help of a map of records and the help of `items: Vec<Json>` in the
   variant `Json` show. Not built and not tested.
 
+## `?` with an error of the program, and `_` more than once (#3054, 2026-12-25)
+
+- `let left = withdraw(have)?;` where the error or the value is a record or a
+  variant of scalars, also as `v += f(n)?;`, `f(n)?;`, `Ok(f(n)? + 1)` and in
+  loops. Before: `SPX-T312`.
+- `_` may stand in the scope of another `_`: `for _ in` in `for _ in`, a second
+  `let _ = …;`, `Some(_)` in an arm of `Some(_)`. The inner one takes a name of
+  its own. Before: `SPX-T209`, `SPX-M104`.
+- The rows of a `match` over a tuple may follow a block without a comma, and one
+  arm may return. `let r = f(n);` keeps the `Option` or `Result` of the call for
+  nested patterns. `Result<i64, string>::Ok { … }` as an arm value no longer
+  makes the canonical text of a plain `match` read as a chain of `if`.
+
+## A case gives its owner to its arm (#3054, 2026-12-25)
+
+- `match withdraw(a, 30) { Ok(a) => …, Err(BankError::NoFunds { need }) => …, … }`
+  with `Ok` holding a record that owns a text: the rows become one arm for each
+  case, so the owner moves once. Before, this was `SPX-P206`.
+- Arms of a `match` on a variant with texts may print or yield a `string`, a
+  `usize` or an `f64`; `_` may stand for several cases, and a guard may test the
+  value: `Msg::Text { s } if s == "stop" => …`. Before: `SPX-T216`, `SPX-O117`,
+  `SPX-O111`. A parameter that such a `match` only reads stays with the caller.
+- `a with { balance: a.balance - n }` on a record that owns data reads the fields
+  before it takes `a`. Before, this was `SPX-O101`.
+
 ## Lists of cases at their ends, in tuples and in arms (#3055, 2026-12-25)
 
 - `stack.pop()` where a value stands, `let t = stack.pop();`,

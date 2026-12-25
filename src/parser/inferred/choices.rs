@@ -18,6 +18,7 @@ use crate::ast::{
 };
 
 use super::cases::binders;
+use super::owner_arms::made_type;
 use super::{is_scalar, Pass};
 
 /// The type of each case field, by the name of a variant without type
@@ -168,7 +169,7 @@ impl Pass<'_> {
     }
 
     /// The type that `value` certainly has, where an arm binds `names`.
-    fn branch(&self, value: &Expr, names: &[(String, Option<Type>)]) -> Option<Type> {
+    pub(super) fn branch(&self, value: &Expr, names: &[(String, Option<Type>)]) -> Option<Type> {
         let choices: Vec<Option<Type>> = match &value.kind {
             ExprKind::Var(read) => {
                 let mut names = names.iter();
@@ -177,7 +178,12 @@ impl Pass<'_> {
                     None => self.certain(value),
                 };
             }
-            ExprKind::Block { tail, .. } => return self.branch(tail, names),
+            ExprKind::Block { statements, tail } => {
+                return match made_type(statements, tail) {
+                    Some(ty) => Some(ty.clone()),
+                    None => self.branch(tail, names),
+                }
+            }
             ExprKind::If {
                 then_branch,
                 else_branch,

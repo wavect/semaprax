@@ -307,10 +307,7 @@ impl Parser {
     /// An `f64` as the shortest text that reads back as the same value.
     pub(super) fn float_text(&self, argument: &Expr, span: Span) -> Option<Expr> {
         // Also the `f64` that `Ok(v)` binds from a call of this file (#3058).
-        let shown = self
-            .written_scalar(argument)
-            .or_else(|| self.noted_scalar(argument));
-        (shown == Some(Type::F64)).then(|| {
+        (self.written_scalar(argument) == Some(Type::F64)).then(|| {
             self.strings.text_methods.read(shortest::SHORTEST, span);
             At(span).call(shortest::SHORTEST, vec![argument.clone()])
         })

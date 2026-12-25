@@ -22,6 +22,7 @@ use crate::ast::{
 use crate::lexer::{Token, TokenKind};
 
 use super::casts::is_scalar;
+use super::inferred::owner_arms::holds_text;
 use super::project_records::Imported;
 
 /// One word to write into the file: after the `:` of the parameter at
@@ -34,7 +35,7 @@ pub(super) struct Edit {
 
 /// Whether a declared type refers to itself; its values are then immutable
 /// nodes that are copied.
-fn recursive(declaration: &TypeDeclaration) -> bool {
+pub(super) fn recursive(declaration: &TypeDeclaration) -> bool {
     fn names(ty: &Type, name: &str) -> bool {
         matches!(ty, Type::Named { name: named, arguments }
             if named == name || arguments.iter().any(|argument| names(argument, name)))
@@ -523,9 +524,16 @@ impl Walk<'_> {
             self.arms(arms, Some(&place), root, why);
             return;
         }
-        let variants = arms
-            .iter()
-            .all(|arm| arm.guard.is_none() && matches!(arm.pattern, MatchPattern::Variant { .. }));
+        // The last `_` of a `match` on a variant that holds texts, and what its
+        // arms yield, are settled with the mode (`owner_arms`).
+        let settled = matches!(&place.ty, Some(Type::Named { name, .. })
+            if self.types.declared.iter().any(|item| item.name == *name && holds_text(item)));
+        let variants = arms.iter().enumerate().all(|(index, arm)| {
+            let rest = matches!(arm.pattern, MatchPattern::Wildcard { .. });
+            arm.guard.is_none()
+                && (matches!(arm.pattern, MatchPattern::Variant { .. })
+                    || settled && rest && index + 1 == arms.len())
+        });
         // The arms give their payloads to a root of their own first.
         let payloads = self.given.len();
         self.given.push(None);
@@ -533,11 +541,11 @@ impl Walk<'_> {
         let taken = self.given[payloads].take();
         self.given.truncate(payloads);
         // Under `match borrow` an arm yields a scalar.
-        let mut scalar = why != Some(RETURNS) || is_scalar(self.result);
+        let mut scalar = settled || why != Some(RETURNS) || is_scalar(self.result);
         for arm in arms {
             let before = self.names.len();
             self.bind(&arm.pattern, place.ty.as_ref(), root);
-            scalar &= self.scalar(&arm.value);
+            scalar &= settled || self.scalar(&arm.value);
             self.names.truncate(before);
         }
         if variants && scalar && taken.is_none() {

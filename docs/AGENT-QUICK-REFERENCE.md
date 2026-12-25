@@ -1241,7 +1241,7 @@ edit is certain; `fix <file> --apply <source-sha256>` applies them.
 | implicit helper ownership|SPX-O001|own/borrow; results move|
 | String/collection record|SPX-T309|IDs; acyclic monomorphic; own/borrow; no invariants|
 | record method|SPX-T203|get(point) or class; no record methods|
-| shadowed binding|SPX-T209|Fresh name; `_` is an ordinary binding|
+| shadowed binding|SPX-T209|Fresh name; `_` may repeat|
 | assign immutable|SPX-U101|let mut|
 | bool main|SPX-T104|i64; CLI 0 succeeds|
 | reuse after own|SPX-O101|Callee borrow or fresh value|

@@ -637,7 +637,6 @@ fn shapes_outside_the_profile_stay_refused() {
         ("@id(\"p\") class P { @id(\"p.x\") x: Option<string>, }", "0", "SPX-T234"),
         ("@id(\"p\") variant P { @id(\"p.a\") A { @id(\"p.a.x\") x: Option<string>, }, }", "0", "SPX-T215"),
         ("", "let v = vec_with_capacity<Option<string>>(1usize); 0", "SPX-T281"),
-        ("", "match make(0) { Ok(v) if v > 0 => v, _ => 0, }", "SPX-O111"),
         ("", "match own make(0) { Ok(v) => v, _ => 0, }", "SPX-O117"),
         ("", "let r = make(0); let a = match own r { Ok(v) => v, Err(e) => 0, }; a + match own r { Ok(v) => v, Err(e) => 0, }", "SPX-O101"),
         ("", "let mut r = make(0); r = make(1); 0", "SPX-U105"),

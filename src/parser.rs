@@ -1200,7 +1200,7 @@ impl Parser {
                 continue;
             }
 
-            if self.take(&TokenKind::LParen) {
+            if !self.at_row_after_block(&expression) && self.take(&TokenKind::LParen) {
                 let mut name = match expression.kind {
                     ExprKind::Var(name) => name,
                     callee => return Err(self.callee_refusal(&callee)),

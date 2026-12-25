@@ -23,7 +23,7 @@ fn plain_type(ty: &Type) -> Option<&str> {
 
 impl Parser {
     /// Whether a value of `ty` certainly owns a text.
-    fn owns_text(&mut self, ty: &Type, depth: usize) -> bool {
+    pub(super) fn owns_text(&mut self, ty: &Type, depth: usize) -> bool {
         match ty {
             Type::String => true,
             Type::Named { arguments, .. } if !arguments.is_empty() => arguments
@@ -199,14 +199,14 @@ impl Parser {
             let held = self.whole_case(
                 &column.owner,
                 &case,
-                Some((field.as_str(), name.as_str())),
+                &[(field.as_str(), name.as_str())],
                 span,
             );
             let value = at(ExprKind::Var(name), span);
             let read = match prelude_cases(&column.owner) {
                 Some(known) => {
                     let beside = if case == known[0] { known[1] } else { known[0] };
-                    let spared = self.whole_case(&column.owner, beside, None, span);
+                    let spared = self.whole_case(&column.owner, beside, &[], span);
                     let arms = [(held, value), (spared, other)];
                     let [first, second] = if case == known[0] {
                         arms
@@ -241,11 +241,11 @@ impl Parser {
                 mode,
                 &column.value,
                 (
-                    self.whole_case(&column.owner, first, None, span),
+                    self.whole_case(&column.owner, first, &[], span),
                     truth(true),
                 ),
                 (
-                    self.whole_case(&column.owner, second, None, span),
+                    self.whole_case(&column.owner, second, &[], span),
                     truth(false),
                 ),
             );
@@ -258,7 +258,7 @@ impl Parser {
             return;
         }
         for case in column.tested.clone() {
-            let held = self.whole_case(&column.owner, &case, None, span);
+            let held = self.whole_case(&column.owner, &case, &[], span);
             let flag = self.read_case(column, &case, mode, held, truth(true), truth(false));
             let flag = self.bind(flag, statements);
             column.flags.push((case, flag));
@@ -290,27 +290,27 @@ impl Parser {
             let last = arms.pop().expect("two arms");
             for beside in column.cases.iter().filter(|beside| *beside != case) {
                 let mut arm = last.clone();
-                arm.pattern = self.whole_case(&column.owner, beside, None, span);
+                arm.pattern = self.whole_case(&column.owner, beside, &[], span);
                 arms.push(arm);
             }
         }
         read
     }
 
-    /// The pattern of a case, no field named but the one of `held`.
-    fn whole_case(
+    /// The pattern of a case, no field named but those of `held`.
+    pub(super) fn whole_case(
         &mut self,
         owner: &str,
         case: &str,
-        held: Option<(&str, &str)>,
+        held: &[(&str, &str)],
         span: Span,
     ) -> MatchPattern {
         let mut unnamed = 0;
         let mut fields = Vec::new();
         for (name, _) in self.case_fields(owner, case, None) {
-            let binding = match held {
-                Some((field, binding)) if field == name => binding.to_owned(),
-                _ => {
+            let binding = match held.iter().find(|(field, _)| *field == name) {
+                Some((_, binding)) => (*binding).to_owned(),
+                None => {
                     // A pattern has one `_`.
                     unnamed += 1;
                     if unnamed == 1 {

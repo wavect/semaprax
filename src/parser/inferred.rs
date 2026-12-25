@@ -36,16 +36,22 @@ mod callees;
 mod cases;
 #[path = "inferred/choices.rs"]
 mod choices;
+#[path = "inferred/ignored.rs"]
+mod ignored;
 #[path = "inferred/indexes.rs"]
 mod indexes;
 #[path = "inferred/outcomes.rs"]
 mod outcomes;
+#[path = "inferred/owner_arms.rs"]
+pub(super) mod owner_arms;
 #[path = "inferred/record_arms.rs"]
 mod record_arms;
 #[path = "inferred/record_outcomes.rs"]
 pub(super) mod record_outcomes;
 #[path = "inferred/text_copies.rs"]
 mod text_copies;
+#[path = "inferred/updates.rs"]
+mod updates;
 
 /// Host reads whose one argument is the `str` of a path.
 const HOST_PATHS: [&str; 2] = ["file_read_text", "file_status"];
@@ -87,6 +93,8 @@ struct Scope {
     result: Option<Type>,
     /// The parameters that the function borrows.
     borrowed: BTreeSet<String>,
+    /// The parameters that no `own` gives to the function.
+    unmoved: BTreeSet<String>,
     /// The body, not a contract clause, is being read.
     body: bool,
 }
@@ -111,6 +119,10 @@ struct Pass<'a> {
     stored: text_copies::StoredFields,
     outcomes: text_copies::StoredFields,
     cases: cases::Cases,
+    owners: owner_arms::Owners,
+    owning: BTreeSet<String>,
+    /// The value that is read next is discarded.
+    discarded: bool,
     scope: Scope,
 }
 
@@ -146,6 +158,9 @@ impl Parser {
             stored: text_copies::stored_fields(program),
             outcomes: outcomes::outcome_fields(program),
             cases: cases::cases(program),
+            owners: owner_arms::owners(program),
+            owning: updates::owning_records(program),
+            discarded: false,
             scope: Scope::default(),
         };
         for function in &mut program.functions {
@@ -158,6 +173,8 @@ impl Parser {
                 }
             }
         }
+        drop(pass);
+        self.ignored_names(program);
     }
 }
 
@@ -380,6 +397,9 @@ impl Pass<'_> {
                 .push((param.name.clone(), Some(param.ty.clone())));
             if param.mode == ParamMode::Borrow {
                 self.scope.borrowed.insert(param.name.clone());
+            }
+            if param.mode != ParamMode::Own {
+                self.scope.unmoved.insert(param.name.clone());
             }
         }
         self.scope.result = Some(function.return_type.clone());
@@ -847,10 +867,12 @@ impl Pass<'_> {
                 }
                 _ => Type::Bool,
             },
-            ExprKind::Block { tail, .. } => {
+            ExprKind::Block { statements, tail } => {
                 return match super::method_calls::taken::taken(value) {
                     Some((_, element)) => Some(element.clone()),
-                    None => self.certain(tail),
+                    None => owner_arms::made_type(statements, tail)
+                        .cloned()
+                        .or_else(|| self.certain(tail)),
                 }
             }
             // `m[key]` is a test for the key around the read.
@@ -880,10 +902,17 @@ impl Pass<'_> {
 
     /// Rewrite `value` where source declares it to be `expected`.
     fn value(&mut self, value: &mut Expr, expected: Option<&Type>) {
+        let discarded = std::mem::take(&mut self.discarded);
         self.bare_case(value);
         self.short_outcome(value, expected);
         self.record_arms(value);
         self.children(value, expected);
+        self.updated_reads(value);
+        if discarded {
+            self.owner_statement(value);
+        } else {
+            self.owner_value(value, expected);
+        }
         self.computed_length(value);
         match expected {
             Some(Type::Usize) => count(value),
@@ -963,12 +992,18 @@ impl Pass<'_> {
                 while next < statements.len() {
                     self.statement(&mut statements[next]);
                     let mut first = self.element_write(&mut statements[next]);
+                    if let Statement::Let { value, .. } | Statement::Assign { value, .. } =
+                        &mut statements[next]
+                    {
+                        first.extend(Self::lifted(value));
+                    }
                     self.taken_first(&mut statements[next], &mut first);
                     let added = first.len();
                     statements.splice(next..next, first);
                     next += added + 1;
                 }
                 self.value(tail, expected);
+                statements.extend(Self::lifted(tail));
                 self.scope.names.truncate(outer);
             }
             ExprKind::If {
@@ -988,6 +1023,7 @@ impl Pass<'_> {
                 self.value(scrutinee, None);
                 let matched = self.certain(scrutinee);
                 self.bare_arms(matched.as_ref(), arms);
+                self.owner_cases(mode, scrutinee, arms);
                 for arm in arms {
                     let outer = self.scope.names.len();
                     let every = cases::binders(&arm.pattern).into_iter();
@@ -997,6 +1033,8 @@ impl Pass<'_> {
                     let texts = text_copies::shared(&bound);
                     self.scope.names.extend(bound);
                     self.scope.names.extend(texts);
+                    let lent = self.lent_texts(*mode, &arm.pattern);
+                    self.scope.names.extend(lent);
                     if let Some(guard) = &mut arm.guard {
                         self.value(guard, Some(&Type::Bool));
                     }
@@ -1047,11 +1085,13 @@ impl Pass<'_> {
         let lent = matches!(statement, Statement::ForBorrow { .. });
         match statement {
             Statement::Let {
+                syntax,
                 name,
                 declared,
                 value,
                 ..
             } => {
+                self.discarded = *syntax == LetSyntax::ExpressionStatement;
                 // A text of a node that a branch gives is copied, as another
                 // branch gives a text of its own.
                 let copied = declared.is_none() && self.gives_node_text(value);
@@ -1202,7 +1242,7 @@ pub(super) fn each_child(value: &mut Expr, visit: &mut dyn FnMut(&mut Expr)) {
 
 /// Every read and assignment of `from` in `value` becomes one of `to`. A
 /// closure that declares `from` again keeps its own.
-fn rename(value: &mut Expr, from: &str, to: &str) {
+pub(super) fn rename(value: &mut Expr, from: &str, to: &str) {
     match &mut value.kind {
         ExprKind::Var(name) if name == from => to.clone_into(name),
         ExprKind::Closure { params, .. } if params.iter().any(|param| param.name == from) => return,

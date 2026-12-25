@@ -615,7 +615,12 @@ impl Rewrite<'_> {
             })
             .unwrap_or(pattern.1);
         for index in (guard..pattern.1).chain(value.0..value.1) {
-            if matches!(&self.tokens[index].kind, TokenKind::String(text) if text.contains('{')) {
+            // `"got {v}"` reads the name where no token shows it.
+            if matches!(&self.tokens[index].kind, TokenKind::String(text) if text.contains('{')
+                && text
+                    .split(|part: char| !part.is_alphanumeric() && part != '_')
+                    .any(|word| names.contains_key(word)))
+            {
                 return None;
             }
             let Some(new) = self.word(index).and_then(|word| names.get(word)) else {

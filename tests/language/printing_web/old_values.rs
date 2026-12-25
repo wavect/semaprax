@@ -144,6 +144,19 @@ fn main() {{ println(show(Some(3))); }}
     }
 }
 
+/// A text with `{}` in the arm names no value, so the arm's binding may have the
+/// name of the `let`.
+#[test]
+fn an_arm_that_prints_binds_the_name_of_the_let() {
+    let source = "fn show(c: Option<i64>) -> i64 {
+    let n = match c { Some(n) => { println(\"{} {}\", n, 1); n * 2 }, None => { return 9; }, };
+    n + 1
+}
+fn main() { println(show(Some(4))); println(show(None)); }
+";
+    default_prints(source, 0, "4 1\n9\n9\n");
+}
+
 /// A row of a map of records that changed.
 #[test]
 fn a_row_of_a_map_is_read_after_the_change() {

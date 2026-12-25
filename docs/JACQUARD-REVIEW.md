@@ -6,6 +6,11 @@ Audience: language, compiler and agent tooling contributors.
 
 23 December 2026 · [Source snapshot](https://github.com/FriendMachine/jacquard-lang/tree/cc754690be8820869bc491d5c47bc159e1b05445) · [Core 0.4.0](https://github.com/FriendMachine/jacquard-lang/releases/tag/jacquard-core-0.4.0) · [Aver review](AVER-REVIEW.md)
 
+**Update, 25 December 2026.** An input of a test now takes several answers, and
+the test runs once for each combination; `test --against` compares two
+versions. See [Project test cases](PROJECT-TEST-CASES-V1.md). The findings
+below describe the release they name.
+
 Two versions of a thermostat step return the same kind of answer. One leaves
 the heater on after a lost sensor reading. Jacquard's `review branches`
 runs both under every modeled reading, pairs the executions and prints the

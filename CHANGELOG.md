@@ -33,6 +33,9 @@
   and `fmt` prints the lines. A `uses` written by hand is not widened, and
   nothing is permitted that the file does not name
   ([rule](docs/PRINTLN-V1.md#a-permit-once)).
+- `arg_utf8(0)`, `byte_range(view, 0, 4)` and every other call of a compiler
+  function read a literal as a `usize` where the function takes one
+  ([rule](docs/CASTS-V1.md#without-as-and-without-usize)).
 - `for line in string_lines(text) { … }` and `for word in line.split(" ") { … }`
   run over the result of a call whose type the file declares, and over a list
   literal; `fmt` prints the name in front of the loop

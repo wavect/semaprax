@@ -808,8 +808,8 @@ permit { fs.read, process.args.read, process.stdin.read }
 @id("app.lines.text")
 fn text() -> string
 {
-    if args_len() == 1usize {
-        return file_read_text(arg_utf8(0usize));
+    if args_len() == 1 {
+        return file_read_text(arg_utf8(0));
     }
     stdin_text()
 }
@@ -817,7 +817,7 @@ fn text() -> string
 @id("app.lines.main")
 fn main() -> i64
 {
-    if args_len() > 1usize {
+    if args_len() > 1 {
         eprintln("usage: lines [file]");
         return 2;
     }

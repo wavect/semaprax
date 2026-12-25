@@ -556,8 +556,19 @@ int main(int argc, char **argv) {
     if (spx_vec_with_capacity(&ctx, UINT32_C(1), UINT64_C(1), &value) != SPX_STATUS_SUCCESS) return 3;
     if (argc == 1) { spx_vec_drop(&ctx, &value); return 0; }
     if (strcmp(argv[1], "stale") == 0) {
-        spx_vec_v1 stale = value; spx_vec_v1 moved = spx_vec_move(&ctx, &value); (void)moved;
+        spx_vec_v1 stale = value, pushed = {0};
+        if (spx_vec_push(&ctx, UINT32_C(1), &value, UINT64_C(9), &pushed) != SPX_STATUS_SUCCESS) return 3;
         (void)spx_vec_len(&ctx, &stale, UINT32_C(1));
+    } else if (strcmp(argv[1], "moved-stale") == 0) {
+        spx_vec_v1 stale = value, pushed = {0};
+        if (spx_vec_push(&ctx, UINT32_C(1), &value, UINT64_C(9), &pushed) != SPX_STATUS_SUCCESS) return 3;
+        spx_vec_v1 moved = spx_vec_move(&ctx, &stale); spx_vec_drop(&ctx, &moved);
+    } else if (strcmp(argv[1], "moved-forged") == 0) {
+        value.generation += UINT64_C(1);
+        spx_vec_v1 moved = spx_vec_move(&ctx, &value); (void)spx_vec_len(&ctx, &moved, UINT32_C(1));
+    } else if (strcmp(argv[1], "moved-twice") == 0) {
+        (void)spx_vec_move(&ctx, &value);
+        spx_vec_v1 moved = spx_vec_move(&ctx, &value); spx_vec_drop(&ctx, &moved);
     } else if (strcmp(argv[1], "pointer-read") == 0) {
         value.ptr = (uint64_t *)(uintptr_t)UINT64_C(1); (void)spx_vec_len(&ctx, &value, UINT32_C(1));
     } else if (strcmp(argv[1], "pointer-free") == 0) {
@@ -567,8 +578,9 @@ int main(int argc, char **argv) {
     } else if (strcmp(argv[1], "generation") == 0) {
         value.generation += UINT64_C(1); spx_vec_drop(&ctx, &value);
     } else if (strcmp(argv[1], "reserve-stale") == 0) {
-        spx_vec_v1 stale = value; spx_vec_v1 moved = spx_vec_move(&ctx, &value), result = {0};
-        (void)moved; (void)spx_vec_reserve_exact(&ctx, UINT32_C(1), &stale, UINT64_C(1), &result);
+        spx_vec_v1 stale = value, pushed = {0}, result = {0};
+        if (spx_vec_push(&ctx, UINT32_C(1), &value, UINT64_C(9), &pushed) != SPX_STATUS_SUCCESS) return 3;
+        (void)spx_vec_reserve_exact(&ctx, UINT32_C(1), &stale, UINT64_C(1), &result);
     } else if (strcmp(argv[1], "set-tag") == 0) {
         spx_vec_v1 result = {0}; value.type_tag = UINT32_C(2);
         (void)spx_vec_set(&ctx, UINT32_C(1), &value, UINT64_C(0), UINT64_C(9), &result);
@@ -602,6 +614,9 @@ int main(int argc, char **argv) {
         );
         for attack in [
             "stale",
+            "moved-stale",
+            "moved-forged",
+            "moved-twice",
             "pointer-read",
             "pointer-free",
             "tag",
@@ -610,14 +625,13 @@ int main(int argc, char **argv) {
             "set-tag",
             "clear-generation",
         ] {
+            // The probe itself returns a small code when an attack passes.
+            let stopped = Command::new(&binary).arg(attack).output().unwrap();
             assert!(
-                !Command::new(&binary)
-                    .arg(attack)
-                    .output()
-                    .unwrap()
-                    .status
-                    .success(),
-                "{optimization}/{attack} did not fail-stop"
+                String::from_utf8_lossy(&stopped.stderr)
+                    .contains("SEMAPRAX native runtime invariant failure"),
+                "{optimization}/{attack} did not fail-stop: {}",
+                stopped.status
             );
             assert!(
                 Command::new(&binary).output().unwrap().status.success(),

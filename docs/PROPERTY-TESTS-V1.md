@@ -27,10 +27,13 @@ semaprax properties <file> [--max-cases N] [--max-functions N] [--max-bytes N] [
   for the deterministic per-parameter sampling streams.
 - `--strict`: after the report is printed, exit with status 1 when a function
   is `deferred`, a case ended with `call_depth_exceeded`, or a sampled input
-  that meets `requires` stopped the function at a division, an index or an
-  overflow (`division_by_zero`, `remainder_by_zero`, `arithmetic_overflow`,
-  `negation_overflow`): that input is a witness of an operation that nothing
-  guards. Without such an input nothing is claimed. Standard error
+  that meets `requires` stopped the function at a division by zero or an
+  index outside its list (`division_by_zero`, `remainder_by_zero`, a reason
+  with `index` or `bounds`): that input is a witness of an operation that
+  nothing guards. Without such an input nothing is claimed. An integer
+  overflow (`arithmetic_overflow`, `negation_overflow`) is counted in
+  `runtime_reasons` and does not fail `--strict`: every `a + b` without
+  bounds has one. Standard error
   names each one. Without it the command exits 0 for any report.
 
 ## Admission and evaluation model

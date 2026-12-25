@@ -203,15 +203,12 @@ pub(super) fn place(value: Value, (low, high): (i128, i128), sampled: Option<usi
 }
 
 /// The stops of an operation that `--strict` takes for an unguarded failure.
-const UNGUARDED: [&str; 4] = [
-    "arithmetic_overflow",
-    "division_by_zero",
-    "remainder_by_zero",
-    "negation_overflow",
-];
+/// An overflow is not one: every `a + b` without bounds has one, and the
+/// report counts it in `runtime_reasons`.
+const UNGUARDED: [&str; 2] = ["division_by_zero", "remainder_by_zero"];
 
 /// Why `--strict` fails a report: every function that an input which meets
-/// its `requires` stops at a division, an index or an overflow, every
+/// its `requires` stops at a division by zero or an index, every
 /// deferred function and every function with a case that exceeded the call
 /// depth or whose `decreases` measure did not decrease.
 pub fn strict_failures(report: &str) -> Vec<String> {

@@ -516,14 +516,15 @@ fn main() -> i64
 /// A `let` of a borrowed owner names one place. `let name = r.name;` and
 /// `let items = r.items;` for a borrowed record verified and ran on the
 /// interpreter and as Wasm, and the native build stopped as `SPX-B103`; it
-/// builds now. A borrowed owner that an `if`, a `match` or a block selects,
-/// and a `let mut` one, stopped natively in the same way and are refused at
-/// check instead, with the form to write.
+/// builds now, and so does a borrowed owner that an `if` or a block selects.
+/// A borrowed owner that a `match` selects, and a `let mut` one, stopped
+/// natively in the same way and are refused at check instead, with the form
+/// to write.
 #[test]
 fn a_borrowed_owner_is_named_or_refused_never_left_to_the_backend() {
     let kept = NAMED_OWNER.replace(
         "BODY",
-        "let name = r.name;\n    let items = r.items;\n    let n = if first { vec_len<i64>(a) } else { vec_len<i64>(b) };\n    string_len(name) * 100 + i64_from_usize(vec_len<i64>(items)) * 10 + i64_from_usize(n)",
+        "let name = r.name;\n    let items = r.items;\n    let mine = if first { a } else { b };\n    let same = { a };\n    let text = if first { r.name } else { { r.other } };\n    string_len(name) * 1000 + i64_from_usize(vec_len<i64>(items)) * 100 + i64_from_usize(vec_len<i64>(mine)) * 10 + i64_from_usize(vec_len<i64>(same)) + string_len(text)",
     );
     for native in [false, true] {
         if native && !crate::backend_tools::command_available("clang") {
@@ -532,19 +533,11 @@ fn a_borrowed_owner_is_named_or_refused_never_left_to_the_backend() {
         let output = crate::probes::run_cli(&kept, "named-owner", native);
         let found = String::from_utf8_lossy(&output.stdout);
         assert!(output.status.success(), "native={native}: {output:?}");
-        assert!(found.contains("343"), "native={native}: {found}");
+        assert!(found.contains("3437"), "native={native}: {found}");
     }
     for (body, message) in [
         (
-            "let mine = if first { a } else { b };\n    i64_from_usize(vec_len<i64>(mine))",
-            "would name a borrowed",
-        ),
-        (
             "let text = match first { true => r.name, _ => r.other, };\n    string_len(text)",
-            "would name a borrowed",
-        ),
-        (
-            "let mine = { a };\n    i64_from_usize(vec_len<i64>(mine))",
             "would name a borrowed",
         ),
         (

@@ -660,6 +660,12 @@ pub(super) fn emit_with_control(
                 write_u32(output, left_scratch);
                 return Ok(());
             }
+            if let Some(opcode) = super::ranges::opcode(*op, &left.ty)
+                .filter(|_| control.cannot_fail.contains(&expr.id))
+            {
+                output.push(opcode);
+                return Ok(());
+            }
             if matches!(left.ty, ResolvedType::Usize)
                 && matches!(
                     op,

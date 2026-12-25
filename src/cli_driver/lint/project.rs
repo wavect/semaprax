@@ -1,12 +1,15 @@
 //! The lint pass over the sources of a Project.
 use super::super::report_workspace;
 use super::*;
+use semaprax::ast::TypeDeclarationKind;
 use semaprax::project::{
-    with_authenticated_project_reporting, ProjectDecidedClause, ProjectDecidedClauses,
-    ProjectManifest, ProjectRevision, ProjectSource,
+    observing_checked_modules, sampled_counterexamples, with_authenticated_project_reporting,
+    ProjectDecidedClause, ProjectDecidedClauses, ProjectManifest, ProjectRevision,
 };
+use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::Arc;
 
 /// The nearest manifest above `path`, which may list it as a source.
@@ -30,24 +33,45 @@ fn listed(manifest: &ProjectManifest, path: &str) -> bool {
 fn judge(
     revision: &ProjectRevision,
     chosen: impl Fn(&str) -> bool,
-    mut each: impl FnMut(&ProjectSource, &Judged<'_, '_>),
+    each: impl FnMut(&str, &str, &Judged<'_, '_>),
 ) -> Result<(), Vec<Diagnostic>> {
     let checked = revision.checked_modules()?;
     let modules = checked.modules();
+    judge_modules(
+        revision.manifest(),
+        &texts(revision),
+        &modules,
+        chosen,
+        each,
+    )
+}
+
+/// [`judge`] over the checked `modules` of a Project and the paths and texts
+/// of its sources.
+fn judge_modules(
+    manifest: &ProjectManifest,
+    sources: &[(&str, &str)],
+    modules: &[CheckedModule<'_>],
+    chosen: impl Fn(&str) -> bool,
+    mut each: impl FnMut(&str, &str, &Judged<'_, '_>),
+) -> Result<(), Vec<Diagnostic>> {
     let names: Vec<_> = modules.iter().map(|module| module.path).collect();
-    let flows = flow::collect_all(&modules);
-    let functions = unread::Functions::new(&modules);
-    let sources = revision.sources().iter();
-    for source in sources.filter(|s| listed(revision.manifest(), s.path()) && chosen(s.path())) {
-        let index = checked.position(source.path())?;
-        let program = semaprax::parse(source.source(), Path::new(source.path()))
-            .map_err(|error| vec![error])?;
-        let required = Some(revision.manifest().capabilities());
-        let (module, text) = (&modules[index], source.source());
+    let flows = flow::collect_all(modules);
+    let functions = unread::Functions::new(modules);
+    let sources = sources.iter().copied();
+    for (path, text) in sources.filter(|&(path, _)| listed(manifest, path) && chosen(path)) {
+        let index = names.iter().position(|name| *name == path).ok_or_else(|| {
+            let message = "a Project source has no checked module";
+            vec![Diagnostic::io("SPX-G173", message)]
+        })?;
+        let program = semaprax::parse(text, Path::new(path)).map_err(|error| vec![error])?;
+        let required = Some(manifest.capabilities());
+        let module = &modules[index];
         let advice = advise(&program, module, &functions, text, required);
         let findings = findings(&program, &modules[index], &flows[index], &advice);
         each(
-            source,
+            path,
+            text,
             &Judged {
                 program: &program,
                 module: &modules[index],
@@ -76,7 +100,11 @@ pub(in super::super) fn proved_clauses(
     revision: &ProjectRevision,
     dependencies: bool,
 ) -> Result<ProjectDecidedClauses, Vec<Diagnostic>> {
-    let checked = revision.checked_modules()?;
+    let checked = if dependencies {
+        revision.whole_checked_modules()?
+    } else {
+        revision.checked_modules()?
+    };
     let chosen = |path: &str| dependencies || listed(revision.manifest(), path);
     Ok(decided_clauses(checked.modules(), chosen))
 }
@@ -104,8 +132,9 @@ pub(in super::super) fn file_clauses(
 
 /// The clauses that a run refutes, as warnings in path and byte order.
 fn refutation_warnings(
-    modules: Vec<CheckedModule<'_>>,
+    modules: &[CheckedModule<'_>],
     chosen: impl Fn(&str) -> bool,
+    sampled: Vec<(String, usize, String)>,
 ) -> Vec<Diagnostic> {
     let functions: Vec<_> = modules
         .iter()
@@ -127,7 +156,16 @@ fn refutation_warnings(
             })
         })
         .collect();
-    body::refutations(&functions, chosen)
+    let mut refuted = body::refutations(&functions, chosen);
+    // A sample finds what no body reading does, such as `result > x` of `x`.
+    for (path, start, witness) in sampled {
+        let mut from = spans.range((path.clone(), start, 0)..);
+        let place = from.next().map(|(place, _)| place.clone());
+        if let Some(place) = place.filter(|place| place.0 == path && place.1 == start) {
+            refuted.entry(place).or_insert(witness);
+        }
+    }
+    refuted
         .into_iter()
         .filter_map(|(place, witness)| {
             let span = *spans.get(&place)?;
@@ -146,6 +184,26 @@ fn states_contracts(source: &str) -> bool {
     source.contains("requires") || source.contains("ensures")
 }
 
+/// The steps that the samples behind the warnings of one Project may take.
+const SAMPLE_STEPS: usize = 1_000_000;
+
+/// The sampled counterexamples of the source at `path`, taking from `budget`.
+fn samples(
+    path: &str,
+    source: &str,
+    budget: &mut usize,
+) -> impl Iterator<Item = (String, usize, String)> {
+    let found = if source.contains("ensures") {
+        sampled_counterexamples(path, source, budget)
+    } else {
+        Vec::new()
+    };
+    let path = path.to_owned();
+    found
+        .into_iter()
+        .map(move |(start, witness)| (path.clone(), start, witness))
+}
+
 /// [`refutation_warnings`] of one checked file with the text `source`.
 pub(in super::super) fn file_refutations(
     path: &str,
@@ -157,23 +215,189 @@ pub(in super::super) fn file_refutations(
     }
     let mut module = CheckedModule::from(program);
     module.path = path;
-    refutation_warnings(vec![module], |_| true)
+    let mut budget = SAMPLE_STEPS;
+    let sampled = samples(path, source, &mut budget).collect();
+    refutation_warnings(&[module], |_| true, sampled)
 }
 
-/// [`refutation_warnings`] of the sources of a checked Project. A Project
-/// without a contract is not checked a second time.
+/// Every function of a source, methods included.
+fn functions_of(program: &Program) -> impl Iterator<Item = &semaprax::ast::Function> {
+    let methods = program
+        .types
+        .iter()
+        .flat_map(|declared| match &declared.kind {
+            TypeDeclarationKind::Class { methods, .. } => methods.as_slice(),
+            _ => &[],
+        });
+    program.functions.iter().chain(methods)
+}
+
+/// Whether a run could refute a clause: a listed function states one, or calls
+/// lead from a listed function to a `requires`, through imports. This reads the
+/// parsed sources only, so no other Project is checked a second time.
+fn reaches_contracts(
+    manifest: &ProjectManifest,
+    sources: &[(&str, &str)],
+) -> Result<bool, Vec<Diagnostic>> {
+    if !sources.iter().any(|(_, text)| states_contracts(text)) {
+        return Ok(false);
+    }
+    let mut programs = Vec::new();
+    for &(path, text) in sources {
+        if manifest.law_sources().iter().any(|law| law == path) {
+            continue;
+        }
+        let program = semaprax::parse(text, Path::new(path)).map_err(|error| vec![error])?;
+        programs.push((listed(manifest, path), program));
+    }
+    let by_id: std::collections::BTreeMap<_, _> = programs
+        .iter()
+        .enumerate()
+        .flat_map(|(at, (_, program))| {
+            functions_of(program).map(move |function| (function.stable_id.as_str(), (at, function)))
+        })
+        .collect();
+    let mut pending = Vec::new();
+    for (at, (listed, program)) in programs.iter().enumerate() {
+        if !*listed {
+            continue;
+        }
+        for function in functions_of(program) {
+            if !function.requires.is_empty() || !function.ensures.is_empty() {
+                return Ok(true);
+            }
+            pending.push((at, function));
+        }
+    }
+    let mut seen = BTreeSet::new();
+    while let Some((at, function)) = pending.pop() {
+        if !function.requires.is_empty() {
+            return Ok(true);
+        }
+        if !seen.insert(function.stable_id.as_str()) {
+            continue;
+        }
+        let program = &programs[at].1;
+        function.body.visit_calls(&mut |name, _| {
+            let local = program.functions.iter().find(|local| local.name == name);
+            let called = local.map(|local| (at, local)).or_else(|| {
+                let imported = program.module_uses.iter().find(|used| used.alias == name)?;
+                by_id.get(imported.persistent_id.as_str()).copied()
+            });
+            pending.extend(called);
+        });
+    }
+    Ok(false)
+}
+
+/// The paths and texts of the sources of a revision.
+fn texts(revision: &ProjectRevision) -> Vec<(&str, &str)> {
+    let sources = revision.sources().iter();
+    sources
+        .map(|source| (source.path(), source.source()))
+        .collect()
+}
+
+/// [`refutation_warnings`] of the listed sources among checked `modules`.
+fn listed_refutations(
+    manifest: &ProjectManifest,
+    sources: &[(&str, &str)],
+    modules: &[CheckedModule<'_>],
+) -> Vec<Diagnostic> {
+    let chosen = |path: &str| listed(manifest, path);
+    let mut budget = SAMPLE_STEPS;
+    let mut sampled = Vec::new();
+    for &(path, text) in sources {
+        if chosen(path) {
+            sampled.extend(samples(path, text, &mut budget));
+        }
+    }
+    refutation_warnings(modules, chosen, sampled)
+}
+
+/// [`refutation_warnings`] of the sources of a checked Project. A Project in
+/// which no run could refute a clause is not checked a second time.
 pub(in super::super) fn project_refutations(
     revision: &ProjectRevision,
 ) -> Result<Vec<Diagnostic>, Vec<Diagnostic>> {
-    let stated = revision.sources().iter().any(|source| {
-        listed(revision.manifest(), source.path()) && states_contracts(source.source())
-    });
-    if !stated {
+    let sources = texts(revision);
+    if !reaches_contracts(revision.manifest(), &sources)? {
         return Ok(Vec::new());
     }
     let checked = revision.checked_modules()?;
-    let chosen = |path: &str| listed(revision.manifest(), path);
-    Ok(refutation_warnings(checked.modules(), chosen))
+    let modules = checked.modules();
+    Ok(listed_refutations(revision.manifest(), &sources, &modules))
+}
+
+/// What [`observing`] read from the checked Project of a load.
+pub(in super::super) struct Observed {
+    /// The paths and texts of the sources that were checked, by path.
+    sources: Vec<(String, String)>,
+    pub(in super::super) rows: Vec<Diagnostic>,
+}
+
+impl Observed {
+    /// Whether the observed Project has the sources of `revision`.
+    pub(in super::super) fn is_of(&self, revision: &ProjectRevision) -> bool {
+        let laws = revision.manifest().law_sources();
+        let ordinary = texts(revision)
+            .into_iter()
+            .filter(|(path, _)| !laws.iter().any(|law| law == path));
+        ordinary.eq(self.sources.iter().map(|(path, text)| (&**path, &**text)))
+    }
+}
+
+/// Which sources to choose.
+pub(in super::super) type Chosen = Box<dyn Fn(&str) -> bool>;
+
+/// `load`, and the warnings for the Project that it builds, read from what that
+/// build checked: those of [`project_refutations`], and with `lint` those of
+/// [`warnings`] after them, for the chosen sources and at most that many.
+/// Nothing is checked twice. There is no reading when
+/// `load` builds no Project on this thread; the last Project that it builds is
+/// the one read.
+pub(in super::super) fn observing<T>(
+    lint: Option<(Chosen, usize)>,
+    load: impl FnOnce() -> T,
+) -> (T, Option<Result<Observed, Vec<Diagnostic>>>) {
+    let found = Rc::new(RefCell::new(None));
+    let into = Rc::clone(&found);
+    let loaded = observing_checked_modules(
+        move |manifest, sources, modules| {
+            let mut sources = sources.to_vec();
+            sources.sort_unstable();
+            let read = || -> Result<Observed, Vec<Diagnostic>> {
+                let mut rows = if reaches_contracts(manifest, &sources)? {
+                    listed_refutations(manifest, &sources, &modules)
+                } else {
+                    Vec::new()
+                };
+                if let Some((chosen, limit)) = &lint {
+                    rows.retain(|warning| warning.path.as_deref().is_none_or(chosen));
+                    let (more, ..) = module_warnings(manifest, &sources, &modules, chosen, *limit)?;
+                    rows.extend(more);
+                }
+                let owned = |&(path, text): &(&str, &str)| (path.to_owned(), text.to_owned());
+                Ok(Observed {
+                    sources: sources.iter().map(owned).collect(),
+                    rows,
+                })
+            };
+            *into.borrow_mut() = Some(read());
+        },
+        load,
+    );
+    (loaded, found.take())
+}
+
+/// `load`, and the warnings of [`project_refutations`] for the Project that it
+/// builds, read from what that build checked.
+pub(in super::super) fn with_refutations<T>(
+    load: impl FnOnce() -> T,
+) -> (T, Result<Vec<Diagnostic>, Vec<Diagnostic>>) {
+    let (loaded, observed) = observing(None, load);
+    let rows = observed.map_or(Ok(Vec::new()), |read| read.map(|read| read.rows));
+    (loaded, rows)
 }
 
 /// The clauses of the chosen modules that are decided without running them.
@@ -221,11 +445,25 @@ pub(in super::super) fn warnings(
     chosen: impl Fn(&str) -> bool,
     limit: usize,
 ) -> Result<(Vec<Diagnostic>, Totals, usize), Vec<Diagnostic>> {
+    let checked = revision.checked_modules()?;
+    let modules = checked.modules();
+    let sources = texts(revision);
+    module_warnings(revision.manifest(), &sources, &modules, chosen, limit)
+}
+
+/// [`warnings`] over checked `modules`.
+fn module_warnings(
+    manifest: &ProjectManifest,
+    sources: &[(&str, &str)],
+    modules: &[CheckedModule<'_>],
+    chosen: impl Fn(&str) -> bool,
+    limit: usize,
+) -> Result<(Vec<Diagnostic>, Totals, usize), Vec<Diagnostic>> {
     let mut shown = Vec::new();
     let mut totals = Vec::new();
     let mut unfollowed = 0;
-    judge(revision, chosen, |source, judged| {
-        totals.push((source.path().to_owned(), judged.findings.len()));
+    judge_modules(manifest, sources, modules, chosen, |path, _, judged| {
+        totals.push((path.to_owned(), judged.findings.len()));
         unfollowed += judged.flows.ends.len();
         shown.extend(super::warnings(
             judged.program,
@@ -251,10 +489,10 @@ pub(in super::super) fn fixes(
     let read = judge(
         revision,
         |source| source == path,
-        |source, judged| {
+        |_, text, judged| {
             let functions = &judged.module.functions;
             let (findings, advice) = (&judged.findings, &judged.advice);
-            candidates = repair::candidates(source.source(), functions, findings, advice, &range);
+            candidates = repair::candidates(text, functions, findings, advice, &range);
         },
     );
     if read.is_err() {
@@ -268,7 +506,7 @@ pub(in super::super) fn fixes(
         let read = judge(
             &revision,
             |source| source == path,
-            |_, judged| kept = fix.keeps(&judged.findings),
+            |_, _, judged| kept = fix.keeps(&judged.findings),
         );
         read.is_ok() && kept
     });
@@ -280,46 +518,46 @@ pub(in super::super) fn fixes(
 /// findings inside a dependency belong to its own Project.
 pub(super) fn run(manifest: &Path, only: Option<&Path>, json: bool, fatal: bool) -> Result<(), u8> {
     let only = only.map(|path| (path, path.canonicalize().ok()));
-    let checked = with_authenticated_project_reporting(
-        manifest,
-        |snapshot| {
-            snapshot.check()?;
-            let sources: Vec<_> = snapshot
-                .sources()
-                .iter()
-                .filter(|source| listed(snapshot.manifest(), source.path()))
-                .filter(|source| match &only {
-                    Some((_, file)) => {
-                        *file == snapshot.root().join(source.path()).canonicalize().ok()
-                    }
-                    None => true,
-                })
-                .collect();
-            if only.is_some() && sources.is_empty() {
-                return Ok(None);
-            }
-            let revision = snapshot.retain_revision();
-            let chosen = |path: &str| sources.iter().any(|source| source.path() == path);
-            let (shown, totals, unfollowed) = self::warnings(&revision, chosen, MAX_SHOWN)?;
-            let mut refuted = project_refutations(&revision)?;
-            if only.is_some() {
-                refuted.retain(|warning| {
-                    let path = warning.path.as_deref();
-                    sources.iter().any(|source| Some(source.path()) == path)
-                });
-            }
-            Ok(Some((
-                snapshot.project_revision().to_owned(),
-                shown,
-                totals,
-                unfollowed,
-                refuted,
-            )))
-        },
-        |errors| cli::manifest_hint::hint_missing_manifest(errors, manifest),
-    )
-    .map_err(|failure| report_workspace(&failure, json))?;
-    let Some((revision, shown, totals, unfollowed, refuted)) = checked else {
+    let load_project = || {
+        with_authenticated_project_reporting(
+            manifest,
+            |snapshot| {
+                snapshot.check()?;
+                let sources: Vec<_> = snapshot
+                    .sources()
+                    .iter()
+                    .filter(|source| listed(snapshot.manifest(), source.path()))
+                    .filter(|source| match &only {
+                        Some((_, file)) => {
+                            *file == snapshot.root().join(source.path()).canonicalize().ok()
+                        }
+                        None => true,
+                    })
+                    .collect();
+                if only.is_some() && sources.is_empty() {
+                    return Ok(None);
+                }
+                let revision = snapshot.retain_revision();
+                let chosen = |path: &str| sources.iter().any(|source| source.path() == path);
+                let (shown, totals, unfollowed) = self::warnings(&revision, chosen, MAX_SHOWN)?;
+                let paths: Vec<_> = sources
+                    .iter()
+                    .map(|source| source.path().to_owned())
+                    .collect();
+                Ok(Some((
+                    snapshot.project_revision().to_owned(),
+                    shown,
+                    totals,
+                    unfollowed,
+                    paths,
+                )))
+            },
+            |errors| cli::manifest_hint::hint_missing_manifest(errors, manifest),
+        )
+    };
+    let (checked, refuted) = with_refutations(load_project);
+    let checked = checked.map_err(|failure| report_workspace(&failure, json))?;
+    let Some((revision, shown, totals, unfollowed, paths)) = checked else {
         // The file belongs to no Project, so its imports have no meaning here.
         let (path, _) = only.unwrap_or((manifest, None));
         let program = load(path).map_err(|errors| report(&errors, json))?;
@@ -328,6 +566,13 @@ pub(super) fn run(manifest: &Path, only: Option<&Path>, json: bool, fatal: bool)
             json,
         ));
     };
+    let mut refuted = refuted.map_err(|errors| report(&errors, json))?;
+    if only.is_some() {
+        refuted.retain(|warning| {
+            let path = warning.path.as_deref();
+            paths.iter().any(|source| Some(source.as_str()) == path)
+        });
+    }
     report_all(&refuted, json);
     report_all(&shown, json);
     let shown = shown.len();

@@ -68,7 +68,7 @@ pub(crate) enum CapacityFlow {
     },
     /// Runtime-bounded transcript publication. Unlike the legacy write
     /// operations, an append may execute repeatedly, also through a call from a
-    /// loop body; the command runtime owns
+    /// loop body and in a call cycle; the command runtime owns
     /// the exact cumulative `MAX_COMBINED_TRANSCRIPT_BYTES` check.
     StdoutAppend {
         site: String,
@@ -311,7 +311,22 @@ struct ValidatedFunction<'a> {
     callees: BTreeSet<&'a str>,
     has_local_copy: bool,
     has_local_stdin_read: bool,
-    has_local_transcript_write: bool,
+    output: LocalOutput,
+}
+
+/// The output operations a function executes itself.
+#[derive(Clone, Copy, Default)]
+struct LocalOutput {
+    /// `stdout_write` or `stderr_write`, which one path executes once.
+    write: bool,
+    stdout_append: bool,
+    stderr_append: bool,
+}
+
+impl LocalOutput {
+    fn any(self) -> bool {
+        self.write || self.stdout_append || self.stderr_append
+    }
 }
 
 /// The unchanged default: `Legacy`, under which a fused flow is an invariant.
@@ -347,7 +362,7 @@ pub(crate) fn analyze_with_strategy(
     let mut validated = BTreeMap::<&str, ValidatedFunction<'_>>::new();
     for (identity, function) in &by_id {
         let frame_bytes = validate_slots(function)?;
-        let (callees, has_local_copy, has_local_stdin_read, has_local_transcript_write) =
+        let (callees, has_local_copy, has_local_stdin_read, output) =
             validate_flow(function, &by_id, strategy)?;
         validated.insert(
             identity,
@@ -357,7 +372,7 @@ pub(crate) fn analyze_with_strategy(
                 callees,
                 has_local_copy,
                 has_local_stdin_read,
-                has_local_transcript_write,
+                output,
             },
         );
     }
@@ -366,7 +381,7 @@ pub(crate) fn analyze_with_strategy(
     let allocation_relevant = reverse_reachable(&validated, |item| {
         item.has_local_copy || item.has_local_stdin_read
     });
-    let transcript_relevant = reverse_reachable(&validated, |item| item.has_local_transcript_write);
+    let transcript_relevant = reverse_reachable(&validated, |item| item.output.any());
     let array_order =
         relevant_topological_order(&validated, &array_relevant, CapacityDiagnostic::Array)?;
     let allocation_order = relevant_topological_order(
@@ -374,11 +389,14 @@ pub(crate) fn analyze_with_strategy(
         &allocation_relevant,
         CapacityDiagnostic::Allocation,
     )?;
-    let transcript_order = relevant_topological_order(
-        &validated,
-        &transcript_relevant,
-        CapacityDiagnostic::Transcript,
-    )?;
+    let appended = appended_only(&validated, &transcript_relevant);
+    let repeated = reaches_a_cycle(&validated, &appended);
+    let bounded = transcript_relevant
+        .difference(&repeated)
+        .copied()
+        .collect::<BTreeSet<_>>();
+    let transcript_order =
+        relevant_topological_order(&validated, &bounded, CapacityDiagnostic::Transcript)?;
 
     let mut summaries = validated
         .iter()
@@ -470,74 +488,164 @@ pub(crate) fn analyze_with_strategy(
         summary.fused_backing_events = allocation.fused;
     }
 
-    for identity in transcript_order.into_iter().rev() {
-        let item = &validated[identity];
-        let (_, _, transcript) = fold_flow(
-            &item.input.execution,
-            FoldMode::Transcript,
-            identity,
-            &summaries,
-            &by_id,
-        )?;
-        let mut stdout_sites = 0;
-        let mut stderr_sites = 0;
-        let mut stdout_append_sites = 0;
-        let mut stderr_append_sites = 0;
-        let mut transcript_bytes = 0;
-        for path in &transcript.paths {
-            if path.stdout_sites > MAX_STDOUT_WRITES_PER_PATH {
-                let mut selected = transcript_error(
-                    identity,
-                    format!(
-                        "stdout_write path reaches {} sites; limit is {}",
-                        path.stdout_sites, MAX_STDOUT_WRITES_PER_PATH
-                    ),
-                );
-                selected.witness_help = witnesses::repeated(
-                    &item.input.execution,
-                    identity,
-                    &by_id,
-                    witnesses::Query::Stdout,
-                );
-                return Err(selected);
-            }
-            if path.stderr_sites > MAX_STDERR_WRITES_PER_PATH {
-                let mut selected = transcript_error(
-                    identity,
-                    format!(
-                        "stderr_write path reaches {} sites; limit is {}",
-                        path.stderr_sites, MAX_STDERR_WRITES_PER_PATH
-                    ),
-                );
-                selected.witness_help = witnesses::repeated(
-                    &item.input.execution,
-                    identity,
-                    &by_id,
-                    witnesses::Query::Stderr,
-                );
-                return Err(selected);
-            }
-            stdout_sites = stdout_sites.max(path.stdout_sites);
-            stderr_sites = stderr_sites.max(path.stderr_sites);
-            stdout_append_sites = stdout_append_sites.max(path.stdout_append_sites);
-            stderr_append_sites = stderr_append_sites.max(path.stderr_append_sites);
-            transcript_bytes = transcript_bytes.max(transcript_path_bytes(identity, path)?);
+    // Callees first. A function that only appends never calls one that writes,
+    // so the repeated ones fold between the two groups.
+    let (before, after): (Vec<_>, Vec<_>) = transcript_order
+        .into_iter()
+        .rev()
+        .partition(|identity| !repeated.is_empty() && appended.contains(identity));
+    for identity in before {
+        let summary = fold_transcript(identity, &validated[identity], &summaries, &by_id)?;
+        summaries.insert(identity.to_owned(), summary);
+    }
+    if !repeated.is_empty() {
+        // The runtime budget bounds the appends of a call cycle, so no static
+        // count exists or is needed: a call into `repeated` counts as one
+        // append on each channel it can reach.
+        let stdout = reverse_reachable(&validated, |item| item.output.stdout_append);
+        let stderr = reverse_reachable(&validated, |item| item.output.stderr_append);
+        for identity in &repeated {
+            summaries
+                .get_mut(*identity)
+                .expect("validated function has a summary")
+                .transcript_paths = vec![TranscriptPath {
+                stdout_append_sites: u64::from(stdout.contains(identity)),
+                stderr_append_sites: u64::from(stderr.contains(identity)),
+                ..TranscriptPath::default()
+            }];
         }
-        let summary = summaries
-            .get_mut(identity)
-            .expect("validated function has a summary");
-        summary.stdout_write_sites = stdout_sites;
-        summary.stderr_write_sites = stderr_sites;
-        summary.stdout_append_sites = stdout_append_sites;
-        summary.stderr_append_sites = stderr_append_sites;
-        summary.transcript_bytes = transcript_bytes;
-        summary.transcript_paths = transcript.paths;
+        let folded = repeated
+            .iter()
+            .map(|identity| {
+                fold_transcript(identity, &validated[identity], &summaries, &by_id)
+                    .map(|summary| ((*identity).to_owned(), summary))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        summaries.extend(folded);
+    }
+    for identity in after {
+        let summary = fold_transcript(identity, &validated[identity], &summaries, &by_id)?;
+        summaries.insert(identity.to_owned(), summary);
     }
 
     Ok(ProgramCapacitySummary {
         strategy,
         functions: summaries,
     })
+}
+
+/// The summary of `identity` with its transcript, from the summaries of its
+/// callees.
+fn fold_transcript(
+    identity: &str,
+    item: &ValidatedFunction<'_>,
+    summaries: &BTreeMap<String, FunctionCapacitySummary>,
+    by_id: &BTreeMap<&str, &FunctionCapacityInput>,
+) -> Result<FunctionCapacitySummary, CapacityError> {
+    let (_, _, transcript) = fold_flow(
+        &item.input.execution,
+        FoldMode::Transcript,
+        identity,
+        summaries,
+        by_id,
+    )?;
+    let mut stdout_sites = 0;
+    let mut stderr_sites = 0;
+    let mut stdout_append_sites = 0;
+    let mut stderr_append_sites = 0;
+    let mut transcript_bytes = 0;
+    for path in &transcript.paths {
+        if path.stdout_sites > MAX_STDOUT_WRITES_PER_PATH {
+            let mut selected = transcript_error(
+                identity,
+                format!(
+                    "stdout_write path reaches {} sites; limit is {}",
+                    path.stdout_sites, MAX_STDOUT_WRITES_PER_PATH
+                ),
+            );
+            selected.witness_help = witnesses::repeated(
+                &item.input.execution,
+                identity,
+                by_id,
+                witnesses::Query::Stdout,
+            );
+            return Err(selected);
+        }
+        if path.stderr_sites > MAX_STDERR_WRITES_PER_PATH {
+            let mut selected = transcript_error(
+                identity,
+                format!(
+                    "stderr_write path reaches {} sites; limit is {}",
+                    path.stderr_sites, MAX_STDERR_WRITES_PER_PATH
+                ),
+            );
+            selected.witness_help = witnesses::repeated(
+                &item.input.execution,
+                identity,
+                by_id,
+                witnesses::Query::Stderr,
+            );
+            return Err(selected);
+        }
+        stdout_sites = stdout_sites.max(path.stdout_sites);
+        stderr_sites = stderr_sites.max(path.stderr_sites);
+        stdout_append_sites = stdout_append_sites.max(path.stdout_append_sites);
+        stderr_append_sites = stderr_append_sites.max(path.stderr_append_sites);
+        transcript_bytes = transcript_bytes.max(transcript_path_bytes(identity, path)?);
+    }
+    let mut summary = summaries[identity].clone();
+    summary.stdout_write_sites = stdout_sites;
+    summary.stderr_write_sites = stderr_sites;
+    summary.stdout_append_sites = stdout_append_sites;
+    summary.stderr_append_sites = stderr_append_sites;
+    summary.transcript_bytes = transcript_bytes;
+    summary.transcript_paths = transcript.paths;
+    Ok(summary)
+}
+
+/// The functions of `relevant` that reach an append and no `stdout_write` or
+/// `stderr_write`.
+fn appended_only<'a>(
+    functions: &BTreeMap<&'a str, ValidatedFunction<'a>>,
+    relevant: &BTreeSet<&'a str>,
+) -> BTreeSet<&'a str> {
+    let written = reverse_reachable(functions, |item| item.output.write);
+    relevant.difference(&written).copied().collect()
+}
+
+/// The functions of `selected` on a call cycle or calling into one. `selected`
+/// holds every callee that matters.
+fn reaches_a_cycle<'a>(
+    functions: &BTreeMap<&'a str, ValidatedFunction<'a>>,
+    selected: &BTreeSet<&'a str>,
+) -> BTreeSet<&'a str> {
+    let mut open = BTreeMap::new();
+    let mut callers = BTreeMap::<&str, Vec<&'a str>>::new();
+    for identity in selected {
+        let callees = functions[identity].callees.intersection(selected);
+        let mut count = 0usize;
+        for callee in callees {
+            callers.entry(*callee).or_default().push(*identity);
+            count += 1;
+        }
+        open.insert(*identity, count);
+    }
+    let mut ready = open
+        .iter()
+        .filter_map(|(identity, count)| (*count == 0).then_some(*identity))
+        .collect::<Vec<_>>();
+    while let Some(identity) = ready.pop() {
+        for caller in callers.remove(identity).unwrap_or_default() {
+            let count = open.get_mut(caller).expect("a selected caller is counted");
+            *count -= 1;
+            if *count == 0 {
+                ready.push(caller);
+            }
+        }
+    }
+    open.into_iter()
+        .filter_map(|(identity, count)| (count != 0).then_some(identity))
+        .collect()
 }
 
 fn validate_slots(function: &FunctionCapacityInput) -> Result<u64, CapacityError> {
@@ -593,14 +701,14 @@ fn validate_flow<'a>(
     function: &'a FunctionCapacityInput,
     functions: &BTreeMap<&str, &FunctionCapacityInput>,
     strategy: AllocationStrategy,
-) -> Result<(BTreeSet<&'a str>, bool, bool, bool), CapacityError> {
+) -> Result<(BTreeSet<&'a str>, bool, bool, LocalOutput), CapacityError> {
     let mut pending = vec![&function.execution];
     let mut nodes = 0usize;
     let mut callees = BTreeSet::new();
     let mut sites = BTreeSet::new();
     let mut has_local_copy = false;
     let mut has_local_stdin_read = false;
-    let mut has_local_transcript_write = false;
+    let mut output = LocalOutput::default();
     while let Some(flow) = pending.pop() {
         nodes = nodes.checked_add(1).ok_or_else(|| {
             invariant(
@@ -686,7 +794,7 @@ fn validate_flow<'a>(
                         format!("duplicate capacity site `{site}`"),
                     ));
                 }
-                has_local_transcript_write = true;
+                output.write = true;
             }
             CapacityFlow::StderrWrite { site, .. } => {
                 require_identity(site, Some(&function.function), "stderr_write site")?;
@@ -696,7 +804,7 @@ fn validate_flow<'a>(
                         format!("duplicate capacity site `{site}`"),
                     ));
                 }
-                has_local_transcript_write = true;
+                output.write = true;
             }
             CapacityFlow::StdoutAppend { site } => {
                 require_identity(site, Some(&function.function), "stdout_append site")?;
@@ -706,7 +814,7 @@ fn validate_flow<'a>(
                         format!("duplicate capacity site `{site}`"),
                     ));
                 }
-                has_local_transcript_write = true;
+                output.stdout_append = true;
             }
             CapacityFlow::StderrAppend { site } => {
                 require_identity(site, Some(&function.function), "stderr_append site")?;
@@ -716,7 +824,7 @@ fn validate_flow<'a>(
                         format!("duplicate capacity site `{site}`"),
                     ));
                 }
-                has_local_transcript_write = true;
+                output.stderr_append = true;
             }
             CapacityFlow::FiniteOwnedLoop {
                 iterations,
@@ -757,12 +865,7 @@ fn validate_flow<'a>(
             }
         }
     }
-    Ok((
-        callees,
-        has_local_copy,
-        has_local_stdin_read,
-        has_local_transcript_write,
-    ))
+    Ok((callees, has_local_copy, has_local_stdin_read, output))
 }
 
 fn reverse_reachable<'a>(

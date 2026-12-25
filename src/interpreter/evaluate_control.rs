@@ -247,12 +247,12 @@ impl Evaluator<'_> {
                             let (case, fields) = match decoded {
                                 Some(value) => (
                                     Id::OptionSome,
-                                    BTreeMap::from([(
+                                    FieldMap::from([(
                                         DeclarationId::compiler(Id::OptionSomeValue),
                                         Value::Usize(value),
                                     )]),
                                 ),
-                                None => (Id::OptionNone, BTreeMap::new()),
+                                None => (Id::OptionNone, FieldMap::new()),
                             };
                             Ok(Value::Variant(Arc::new(OwnedVariantValue {
                                 ty: expression.ty.clone(),
@@ -420,7 +420,9 @@ impl Evaluator<'_> {
                         ResolvedStatement::Let { binding, value, .. } => {
                             match self.resolve_let_value(&binding.id, value, environment, depth) {
                                 Ok(bound) => {
-                                    if let Err(flow) = measures::check(value.span, &bound) {
+                                    if let Err(flow) =
+                                        measures::check(&binding.id, value.span, &bound)
+                                    {
                                         interrupted = Some(flow);
                                         break;
                                     }

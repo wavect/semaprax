@@ -2,6 +2,8 @@ use super::*;
 
 #[path = "lexical.rs"]
 mod lexical;
+#[path = "returning_arms.rs"]
+mod returning_arms;
 
 #[test]
 fn skeleton_replay_rejects_a_transition_location_substitution() {

@@ -358,6 +358,64 @@ fn before() -> i64
     string_byte_at(text, string_find(text, "z", 0))
 }
 
+// A join ends both texts. One that ends its block grows there, and a text that
+// shares the block keeps its own bytes.
+@id("text.joined")
+fn joined() -> i64
+{
+    let mut text = "";
+    let mut check = 0;
+    for i in 0..60 {
+        text = string_concat(text, "");
+        let same = string_slice(text, 0, string_len(text));
+        text = string_concat(text, "é, ");
+        text = string_concat(text, string_from_i64(i));
+        let other = string_concat(same, "other");
+        let start = if i % 7 == 0 { "0123456789" } else { "<" };
+        let twice = string_concat(start, string_slice(text, 0, string_len(text)));
+        check = (check * 31 + hash(string_as_str(other)) + hash(string_as_str(twice))) % 1000003;
+        text = string_concat(text, string_concat(twice, ">"));
+        if string_len(text) > 3000 { text = string_slice(text, string_len(text) - 9, string_len(text)); }
+        0
+    }
+    check * 1000 + string_len(string_concat(string_concat("", ""), string_concat("a", "")))
+}
+
+@id("text.pairs")
+fn pairs(left: borrow str, right: borrow str) -> i64
+{
+    let mut same = 0;
+    let mut i = 0usize;
+    while i64_from_usize(i) < str_len_bytes(left) + 2 {
+        let mut j = 0usize;
+        while i64_from_usize(j) < str_len_bytes(right) + 1 {
+            let a = match str_byte_at(left, i) { Option::None {} => 1u8, Option::Some { value } => value, };
+            let b = match str_byte_at(right, j) { Option::Some { value } => value, _ => 2u8, };
+            if a == b { same = same + i64_from_usize(i * 3usize + j) + 1; }
+            j = j + 1usize;
+            0
+        }
+        i = i + 1usize;
+        0
+    }
+    same
+}
+
+// Views that a loop looks up: of a module text, of a literal, of a part, and one
+// that is another in every pass.
+@id("text.viewed")
+fn viewed() -> i64
+{
+    let text = string_concat("the cat, ", string_from_i64(987654321));
+    let mut check = pairs(string_as_str(text), "a tea, 9") * 7 + pairs("literal", string_as_str(text));
+    for i in 0..9 {
+        let part = string_slice(text, i, string_len(text) - i);
+        check = (check * 31 + hash(string_as_str(part)) + pairs(string_as_str(part), string_as_str(text))) % 1000003;
+        0
+    }
+    check
+}
+
 "#;
 
 /// Function, observation, and the most host calls for texts and maps one call may make.
@@ -383,6 +441,9 @@ const CASES: &[Case] = &[
     ("reads", "ok|235303", 0),
     ("past", "semaprax.text.v1|1", 0),
     ("before", "semaprax.text.v1|1", 0),
+    ("joined", "ok|504118001", 0),
+    // The host answers for the bytes past the end of a literal.
+    ("viewed", "ok|869994", 191),
 ];
 
 pub(super) fn program(source: &str, name: &str) -> (String, semaprax::ast::Program) {
@@ -654,4 +715,39 @@ fn main() -> i64
         }
     }
     assert!(stores > 0);
+}
+
+/// A loop that reads bytes looks their view up once: the read itself loads the byte,
+/// and only an index past the end or bytes of the host need a call.
+#[test]
+fn a_loop_reads_bytes_without_a_call() {
+    use wasmparser::Operator;
+    let (source, program) = program(SOURCE, "viewed");
+    let fixture = Fixture::new(&source);
+    let web = fixture.root.join("web");
+    wasm::build_web(&program, &web).unwrap();
+    let bytes = std::fs::read(web.join("app.wasm")).unwrap();
+    fixture.cleanup();
+    let mut reads = 0;
+    for payload in wasmparser::Parser::new(0).parse_all(&bytes) {
+        let wasmparser::Payload::CodeSectionEntry(body) = payload.unwrap() else {
+            continue;
+        };
+        let operators = body
+            .get_operators_reader()
+            .unwrap()
+            .into_iter()
+            .map(Result::unwrap)
+            .collect::<Vec<_>>();
+        // The other case starts with the check of the view.
+        reads += operators
+            .windows(3)
+            .filter(|window| {
+                matches!(window[0], Operator::I32Load8U { .. })
+                    && matches!(window[1], Operator::Else)
+                    && matches!(window[2], Operator::LocalGet { .. })
+            })
+            .count();
+    }
+    assert!(reads >= 3, "{reads}");
 }

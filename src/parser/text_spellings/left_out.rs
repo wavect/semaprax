@@ -34,7 +34,8 @@ use crate::lexer::Comments;
 ///
 /// The parses of one file are bounded: two and one for each provided function
 /// that the file writes (`without_provided`), 54 for the forms (`shortest`),
-/// `small_forms::PARSES` for the small forms, fewer in a large file, as many
+/// `small_forms::PARSES` for the small forms, fewer in a large file, and ten
+/// for each kind of them with a place that does not fit, as many
 /// for the lines with a template and one for the lines of the blocks, after
 /// one for all of these at once. A file whose forms all fit takes two.
 pub(crate) fn left_out(

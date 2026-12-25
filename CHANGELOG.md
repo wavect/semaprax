@@ -9,6 +9,155 @@
   same bytes. `scripts/check_f64_text.py` compares it with `repr` on random bit patterns.
   See [String Plus](docs/STRING-PLUS-V1.md).
 
+## Closures that take turns keep their own body (#3030, 2026-12-25)
+
+- On the interpreter, a closure that runs often could give the value of another
+  closure of the same loop, such as `apply(|x| x * 3 + s, 1)` for
+  `apply(|x| x + 1, s)`. Native code and the Web were right. A closure value no
+  longer copies its function either.
+
+## A map made in a loop condition (#3031, 2026-12-25)
+
+- `while map_len(counts(i)) > 0usize { … }` runs: the map ends before each
+  outcome, as a text made there does. `check` refused it with `SPX-H006`.
+
+## Comparisons between commas are no type arguments (2026-12-25)
+
+- `f(a < b, b > (0))`, `[a < b, b > (0)]` and `assert_eq(a < b, b > (0));` were
+  read as `a<b, b>(0)`, a call with type arguments, in a contract clause as in a
+  body. A list that names a parameter, field, `let` or `for` name of the file,
+  or `result`, is now two comparisons (#3035).
+- The table of `f64_round_to` in the tests follows the rule for exact halves
+  that `f64_round_to(0.125, 2) == 0.12` has had since #3036.
+
+## A command Project names the function that its profile refuses (#2934, 2026-12-25)
+
+- A Project with one of the owned-data command profiles that has a function
+  such as `fn find(n: i64) -> Option<i64>` is refused with `SPX-G174` at that
+  function, and the help says what a signature may hold. Before, it was the
+  internal `SPX-H006` without a place.
+
+## `Some(x)` and `None` as arguments, fields and new values (#2934, 2026-12-25)
+
+- `find(Some(4))`, `User { age: 3, nick: None }` and `best = Some(n);` take the
+  type that the parameter, the field or the variable declares, as `let` and
+  results already did. The same holds for `Ok(v)` and `Err(e)`. Before, they
+  were an unknown function or value.
+
+## Operators on the type parameter of a generic function (#3000, 2026-12-25)
+
+- A generic function over values or vectors of `T` may use arithmetic,
+  ordering and negation on `T`, as in
+  `fn largest<T>(a: T, b: T) -> T { if a > b { a } else { b } }`. It is checked
+  for each type that a call uses: `largest<bool>` is refused (`SPX-T208`) at the
+  operator, and the help names the call. Both operands have the type `T`, so
+  `a > 0` stays refused.
+
+## The detailed type mode for Projects, MCP and the editor (#3008, 2026-12-25)
+
+- `check <project> --type-detail` lists the steps that set an expected type,
+  through imported functions too.
+- The MCP tools `check_source` and `check_project` take `type_detail`, and the
+  language server takes the initialization option `semaprax.typeDetail`.
+- The mode stays opt-in. A count without a model is in
+  `docs/TYPE-DETAIL-V1.md`; whether it helps a repair is not measured.
+
+## Definition of a row field and of a library name in the editor (#3034, 2026-12-25)
+
+- In `semaprax lsp`, `textDocument/definition` finds the field of a loop row and
+  a field key such as `"id"` through the checked project. A name from the
+  standard library leads to its `use` in the same file. Both answered `null`.
+
+## Calls in record invariants, and functions used as values (#3034, 2026-12-25)
+
+- A rename or a signature change of a function also changes the `requires`
+  clauses of a record. Before, it was refused with an unknown function.
+- A rename also changes a function used as a value, as in `apply(twice, n)`, and
+  leaves a parameter or binding of the same name alone.
+- `query --calls`, `context` and `impact` list the record whose clause calls a
+  function of the same file, and `references` reads clauses that bind names.
+
+## A repeated rename in the editor checks nothing again (#3034, 2026-12-25)
+
+- `semaprax lsp` kept only the renamed project after a rename, so the next request
+  on the unchanged text checked the project from the start. It now keeps the
+  project before and after the rename.
+
+## More ensures proved, and a warning through dependencies (2026-12-25)
+
+- `--contract-verdict` walks a function whose paths it had given up on once
+  more, taking together those that bind the same values, so that a long
+  `match` into a `bool` no longer leaves a later `ensures` open.
+- The same second walk reads a callee without `ensures` in place of its call,
+  so `if valid(state) { state } else { 2usize }` and a bound written as
+  `max_depth()` are followed. So is a callee with no loop that calls only
+  conversions and vector and byte operations, and then `byte_value(byte) - 48`
+  keeps what is known of `byte`, and `get_or(view, at, 0)` is never `-1`.
+- `--include-dependencies` judges the dependency functions that the Project
+  never calls too. Before, their clauses were listed as not checked.
+- `SPX-S114` also reports an `ensures` that only a property sample breaks,
+  such as `result > x` of a function that returns `x`, as
+  `--contract-verdict` already did.
+- The laws of a Project compare `decreases` measures, as those of a single file
+  do (#3013).
+- The text of `check --contract-verdict` states its `scope:` and `premises:`.
+- Sums, differences and products with a constant are compared term by term,
+  so `result == value * 2` of `value + value` under a bounded `requires` is
+  proved (#3017).
+- A path knows that a remainder is smaller than its divisor and that a
+  product with a constant is divisible by it, so `result < upper` of
+  `value % upper` is proved.
+- A path that has compared two numbers bounds their difference, so
+  `if now >= deadline { 0 } else { deadline - now }` is never negative.
+- The sample behind that warning takes at most 250,000 steps for a source and
+  1,000,000 for a Project, in equal shares for the functions with an `ensures`.
+  `--contract-verdict` and `properties` sample as before.
+- Project `check`, `--lint`, the SARIF form and the language server find that
+  warning in what the load checked, and resolve nothing a second time for it.
+  SARIF with `--lint` and the language server read the lint warnings there too.
+- A Project without a contract is warned (`SPX-S114`) when its calls break a
+  `requires` of a dependency.
+
+## Several joins append in place, and a run at the largest step budget names `--native` (#2997, 2026-12-25)
+
+- `text = text + a + b` copied the whole text for each round of a loop in the
+  interpreter, so its time grew with the square of the length. It now extends the text
+  where it is, as `text = text + a` does. Values, steps and failures are unchanged.
+- A failed append at the text limit reports its position again.
+- A run that exhausts 160,000,000 steps was told to raise `--max-steps`, which accepts no
+  more. It now names `semaprax run --native`, which has no step budget.
+
+## Row checks ask the declarations once per vector (#3036, 2026-12-25)
+
+- Sorting, uniqueness, iteration, calls that pass a vector, `set`, copies of a row and
+  row loops looked the record up in the declarations for each row they checked in the
+  interpreter. They now ask once and check every row against the answer. Values, steps
+  and failures are unchanged.
+
+## A pushed row asks the declarations once (#3036, 2026-12-25)
+
+- `rows.push(Row { … })` looked the record up in the declarations for every row in the
+  interpreter. It does so once for each place in the program, and then checks only the
+  row. Values, steps and failures are unchanged.
+
+## Values take half the room in the interpreter (#3036, 2026-12-25)
+
+- Every value took the 184 bytes of a borrowed byte slice, also each `i64` of a vector
+  and each field of a row. A slice is now shared behind one pointer, and a value takes
+  96 bytes. Values, order, steps and failures are unchanged.
+
+## A text is read as an `f64` in one operation (#3036, 2026-12-25)
+
+- `string_to_f64(text)` and `f64(text)` ran about 400 steps of provided source for a
+  price like `12.25` in the interpreter. It is now one operation, as `split` and `join`
+  are. Values, steps and failures are unchanged.
+
+## Rows of records take less memory in the interpreter (#3036, 2026-12-25)
+
+- The fields of a record were held in a tree node with room for eleven of them. They
+  now take the room of the fields that the record has: a vector of 100,000 rows with
+  three fields took about 300 MB. Values, order, steps and failures are unchanged.
+
 ## Counting by a row's text in one operation (#3036, 2026-12-25)
 
 - `totals = map_add(totals, row.name, row.amount);`, `totals[row.name] = row.amount;`
@@ -57,6 +206,38 @@
   `items[i]` on a vector of records ask the declarations once for each place in the
   program. Values, steps and failures are unchanged.
 
+## Faster Web modules (#2996, 2026-12-25)
+
+- An overflow or division check goes away where the result always fits: for loop
+  counters, for remainders, and for what a program computes from those and from
+  literals. A nested loop over `(i * j + j) % 7` takes about 60% of the time it took.
+- A loop that reads the bytes of a text looks the text up once, and `match` on
+  `byte_get` or `str_byte_at` stores no `Option<u8>`. Counting words byte by byte takes
+  about 60% of the time.
+- `a + b` on texts ends both operands in one step. A text at the end of its block grows
+  there, and a literal on the right is not copied first. Building a text from pieces
+  takes about 57% of the time. A program at the exact limit of live texts may now hold
+  one more, since such a literal is no longer one.
+- A read of a record in a vector looks the vector up once, and small records are copied
+  with loads and stores. Updating rows takes about 40% of the time.
+
+## Faster native text checks (#3036, 2026-12-25)
+
+- Native programs check borrowed text as UTF-8. The check now takes eight ASCII bytes
+  at a time from the start of the text, so long ASCII text costs about 0.04 ns for each
+  byte, down from 0.28. It accepts and refuses the same texts.
+
+## Faster native vector loops (#3036, 2026-12-25)
+
+- A push, a write or a move of a native vector stored the vector header in parts and
+  read it back whole, which made the processor wait each time. The header is now
+  copied field by field, and the small vector operations are part of the loop that
+  uses them. Every ownership check stays. Filling and summing a `Vec<i64>` of 200,000
+  entries takes 0.73 ms, down from 1.7, and updating rows of a `Vec` of records takes
+  a tenth of the time.
+- Code that only records a failure no longer sits in the middle of each native
+  function, so executables are up to 4% smaller.
+
 ## Native map keys without a copy (#3036, 2026-12-25)
 
 - `m = map_add(m, string_from_str(word), 1)` copied the word before the map looked it
@@ -95,7 +276,8 @@
 
 ## `check` warns of a clause known to be false (#3036, 2026-12-25)
 
-- `check` and `check --lint` report `SPX-S114`, with the call that reproduces it,
+- `check` and `check --lint`, their `--sarif` form and the language server
+  report `SPX-S114`, with the call that reproduces it,
   for a clause that a run of the body refutes. The exit status is unchanged
   without `--fatal-warnings`.
 
@@ -106,6 +288,46 @@
   was the hex digits of its bits, and a `u8`, `i32` or `usize` argument found
   from the body carries its suffix.
 
+
+## `fmt` writes no text that is not read back (2026-12-25)
+
+- `fmt` replaced a file with text that does not parse where a `let Some(b) = v.pop() else
+  { return …; };` stood in a branch: exit 0, and `fmt --check` then failed with `SPX-P106`.
+  Every format route now reads the text with everything back before it is used, where no
+  shorter text was read back already and the source is not that text. A file whose text is
+  not read back keeps its bytes and gets the refusal of `check` (here `SPX-T312`), or
+  `SPX-P106` at the function. The cost is one parse, only in that case.
+
+## `fmt` keeps the forms of a first try (2026-12-25)
+
+- Also `v[i].f`, `v[i].f += x`, `if let Some(x) = v.pop()`, `v.pop().unwrap_or(d)`,
+  `v[i] = w`, `v.len() as i64`, `match f(x)`, `|x| e` and a character in a format. After
+  a `pop`, no `println` and no size of that file was written back: the parser takes names
+  for a `pop`, so those lines read back only together with it.
+- Also `else if` for an `if` that is all an `else` holds, and `const NAME: T = v;` with
+  `NAME` for the function and its calls, all of them together or none.
+- A `match` over texts with an arm that leaves, standing as the arm of another `match`,
+  is the statement that its text with everything is read as. It was refused with
+  `SPX-T312`, and `fmt` needed two runs to settle.
+- Also `v[i] = x`, `v[i] += x`, `c as i64`, `(n) as char`, `"#".repeat(3)`, `let mut v = [];`,
+  `for item in items` and `2` for `2usize`. 30 of 32 size literals, 13 of 14 empty lists and
+  every other such place in 18 fresh programs read back as the same program.
+- The parses of the small forms follow the places found in a declaration instead of the
+  size of the file: `std/pattern` kept 8 places long for want of a parse.
+- `fmt` writes back `let (a, b) = line.split(",");`, `v.push(x)` on a list that began empty,
+  `for (i, (x, y)) in a.zip(b).enumerate()`, `g[1][2] = 7`, `g[1][2] += 1`, `g[1][2]`,
+  `[[0; 3]; 2]`, `max`/`min`/`abs`, `i64(text)`, `s += x + y` and a loop body without its
+  `0`, each where a parse gives the same text with everything. A 870-byte program had
+  6,076 bytes after `fmt`.
+- `[[0; 3]; 2]` no longer brings in `vec_filled_i64`, which its rows never call. The text
+  with everything had that function and a written `vec_filled_rows_i64(…)` did not, so
+  `fmt` kept eight provided functions in that program.
+
+## `fmt` keeps a loop over a value (2026-12-25)
+
+- `for word in text.words() {` and `for n in [4, 49] {` stay as written. `fmt` printed
+  `let _if2: Vec<string> = string_words(text);` and `for word in _if2 {`; 5 of 17 fresh
+  programs had such a loop.
 ## Reads of a record's field in a vector (#3036, 2026-12-25)
 
 - The interpreter looked the record up in the declarations at every `row.field` of
@@ -239,6 +461,10 @@
   written in a list: its fields get `geo.city.name`, which `fmt` prints. It was
   `SPX-T311` or `SPX-T320`. A record that gives some of its fields an `@id` keeps that
   message. See [lists](docs/LIST-SYNTAX-V1.md#records-without-id).
+## Out of room for records on the Web is a call-depth failure (2026-12-25)
+
+- A Web program whose nested calls had no more room for their records ended with a bare
+  `unreachable`. It now ends with `semaprax.runtime.v1` code 1, the call-depth failure.
 
 ## Faster maps and sorts in a Web package (#3036, 2026-12-25)
 
@@ -276,6 +502,26 @@
   `map_get_or` and `map_has` read a `str` key without a copy. Step counts, statuses
   and `--max-bytes` are unchanged. See
   [String Collections](docs/STRING-COLLECTIONS-V1.md#backends).
+## An `own` vector parameter takes a push (#2988, 2026-12-25)
+
+- `fn add(v: own Vec<i64>, x: i64) -> Vec<i64> { v.push(x); v }` is accepted. A
+  function may assign an `own` parameter of a `Vec`, `Map` or `Set` type and a
+  `string` parameter, as it could a scalar one: it means `let mut` of a second name
+  at the start of the body, which `fmt` prints. These were `SPX-U101`.
+
+## A push that always fails is refused (#3020, 2026-12-25)
+
+- `check` refuses `vec_push` onto a list literal, onto an immutable name that holds
+  one, and the call of a function that always pushes onto the vector it is given,
+  when that vector is a list literal. A literal has room for its elements only, so
+  these compiled and then failed with `semaprax.vec.v1` code 1.
+
+## A recursive function that prints (#3036, 2026-12-25)
+
+- A function that calls itself, directly or through others, may print on all
+  engines when `main` prints. It was refused with `SPX-T269`. The output budget of
+  the run bounds it, as it does for a loop.
+- A recursive method may print too when another class has a method of the same name.
 
 ## Many texts in a Web package (#3036, 2026-12-25)
 
@@ -580,7 +826,6 @@
   codes of `semaprax run`. Such a file was refused with `SPX-W116` if it printed,
   read arguments or called `file_status`. The option `fileReadText` stays.
 
-## Types of record fields, and more loop sources (#3036, 2026-12-25)
 ## A loop body may pass a callback (2026-12-25)
 
 - `total += apply(inc, i);` and `apply(|x: i64| x * k, i)` in a `while` or
@@ -593,6 +838,18 @@
   (`let step = inc;` before the loop, `twice(step, total)` inside).
 
 ## A loop body may hold an `Option<string>` or `Result<T, string>` (2026-12-25)
+
+- Inside a `while` or `for` body, a call that returns `Option<string>` or
+  `Result<T, string>` (Copy scalar `T`), `Some(text)` / `Err(text)`, and a
+  `match` on such a value were each `SPX-T252`, so parsing a line into a
+  result and matching it had to move into a helper function. All three are
+  now admitted by the source verifier, HIR resolution and HIR validation.
+  The value belongs to the iteration. An own match of a value made before
+  the loop stays refused (`ownership of ... changes inside a while loop`);
+  `match borrow` of one is admitted. First version, written without a
+  build.
+
+## Types of record fields, and more loop sources (#3036, 2026-12-25)
 
 - The parser knows the scalar fields of the records of a file: `sale.count as f64`,
   `counts[sale.day]` with an `i64` field, and `println(row.price)` in a loop. The

@@ -548,3 +548,89 @@ fn a_loop_reads_a_call_with_a_method_a_block_and_an_if() {
         assert_eq!(refused(line).0, "SPX-T284", "{line}");
     }
 }
+
+/// A function that calls itself prints, directly, through another function, from
+/// two calls of one path and beside `eprintln`. One write per call is enough to
+/// repeat, and the canonical text means the same.
+#[test]
+fn a_recursive_function_prints() {
+    let down = "@id(\"p.down\")\nfn down(n: i64) -> i64\n    uses { process.stdout.write }\n{\n    println(string_from_i64(n));\n    if n == 0 { 0 } else { down(n - 1) }\n}\n";
+    let hanoi = "@id(\"p.hanoi\")\nfn hanoi(n: i64, a: i64, b: i64, c: i64) -> i64\n    uses { process.stdout.write }\n{\n    if n == 0 { 0 } else {\n        let before = hanoi(n - 1, a, c, b);\n        println(string_from_i64(a * 10 + b));\n        before + 1 + hanoi(n - 1, c, b, a)\n    }\n}\n";
+    let mutual = "@id(\"p.even\")\nfn even(n: i64) -> i64\n    uses { process.stdout.write }\n{\n    println(\"even\");\n    if n == 0 { 0 } else { odd(n - 1) }\n}\n@id(\"p.odd\")\nfn odd(n: i64) -> i64\n    uses { process.stdout.write }\n{\n    if n == 0 { 1 } else { even(n - 1) }\n}\n";
+    for (declarations, body, stdout, value) in [
+        (down, "    down(2)", "2\n1\n0\n", 0),
+        (
+            down,
+            "    let mut n = 0;\n    for i in 0..2 { n += down(i); }\n    println(\"end\");\n    n",
+            "0\n1\n0\nend\n",
+            0,
+        ),
+        (hanoi, "    hanoi(2, 1, 2, 3)", "13\n12\n32\n", 3),
+        (mutual, "    even(3)", "even\neven\n", 1),
+        (down, "    let _n = down(200);\n    0", "", 0),
+    ] {
+        let source = super::main_with("process.stdout.write", declarations, body);
+        let program = parse(&source, Path::new("recursion.spx")).unwrap();
+        let canonical = format::canonical(&program);
+        let stdout = if stdout.is_empty() {
+            (0..=200).rev().map(|n| format!("{n}\n")).collect()
+        } else {
+            stdout.to_owned()
+        };
+        for source in [source.as_str(), canonical.as_str()] {
+            for native in engines() {
+                assert_eq!(
+                    run(source, native),
+                    (Some(0), format!("{stdout}{value}\n"), String::new()),
+                    "native={native}\n{source}"
+                );
+            }
+        }
+        if command_available("node") {
+            for outcome in main_calls(&source) {
+                assert_eq!(outcome["value"], value.to_string(), "{outcome}\n{source}");
+                assert_eq!(outcome["stdout"], stdout, "{source}");
+            }
+        }
+    }
+}
+
+/// Two classes with a method of the same name. The receiver tells them apart: a
+/// method that calls itself repeats its write, and one that calls the method of
+/// another class or of its parent does not.
+#[test]
+fn a_recursive_method_prints_beside_one_of_the_same_name() {
+    let classes = |tail: &str| {
+        format!("@id(\"p.pen\")\nclass Pen {{\n    @id(\"p.pen.mark\")\n    mark: i64,\n\n    @id(\"p.pen.put\")\n    fn put(self: Pen, n: i64) -> i64\n        uses {{ process.stdout.write }}\n    {{\n        println(string_from_i64(self.mark + n));\n        {tail}\n    }}\n}}\n\n@id(\"p.loud\")\nclass Loud : Pen {{\n    @id(\"p.loud.put\")\n    fn put(self: Loud, n: i64) -> i64\n        uses {{ process.stdout.write }}\n    {{\n        super.put(n) + 2\n    }}\n}}\n\n@id(\"p.cap\")\nclass Cap {{\n    @id(\"p.cap.pen\")\n    pen: Pen,\n\n    @id(\"p.cap.put\")\n    fn put(self: Cap, n: i64) -> i64\n        uses {{ process.stdout.write }}\n    {{\n        self.pen.put(n) + 1\n    }}\n}}\n\n")
+    };
+    let again = classes("if n == 0 { self.mark } else { self.put(n - 1) }");
+    let once = classes("self.mark");
+    let cap = "    let cap = Cap { pen: Pen { mark: 10 } };\n    cap.put(2)";
+    let loud = "    let loud = Loud { mark: 10 };\n    loud.put(2)";
+    for (classes, body, stdout, value, write) in [
+        (&again, cap, "12\n11\n10\n", 11, "stdout_append("),
+        (&again, loud, "12\n11\n10\n", 12, "stdout_append("),
+        (&once, cap, "12\n", 11, "stdout_write("),
+        (&once, loud, "12\n", 12, "stdout_write("),
+    ] {
+        let source = super::main_with("process.stdout.write", classes, body);
+        let program = parse(&source, Path::new("methods.spx")).unwrap();
+        let canonical = format::canonical(&program);
+        assert!(canonical.contains(write), "{canonical}");
+        for source in [source.as_str(), canonical.as_str()] {
+            for native in engines() {
+                assert_eq!(
+                    run(source, native),
+                    (Some(0), format!("{stdout}{value}\n"), String::new()),
+                    "native={native}\n{source}"
+                );
+            }
+        }
+        if command_available("node") {
+            for outcome in main_calls(&source) {
+                assert_eq!(outcome["value"], value.to_string(), "{outcome}\n{source}");
+                assert_eq!(outcome["stdout"], stdout, "{source}");
+            }
+        }
+    }
+}

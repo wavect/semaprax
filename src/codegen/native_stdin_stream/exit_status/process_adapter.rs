@@ -244,7 +244,8 @@ int main(int argc, char **argv) {
         uint64_t length = UINT64_C(0);
         while (length <= SPX_COMMAND_INPUT_CAPACITY_V1 && argument[length] != '\0') ++length;
         if (length > SPX_COMMAND_INPUT_CAPACITY_V1 - used ||
-            !spx_command_utf8_v1((const uint8_t *)argument, length)) {
+            (length != UINT64_C(0) &&
+             !spx_command_utf8_v1((const uint8_t *)argument, length))) {
             return spx_language_command_stream_finish_v1(arena, result, NULL);
         }
         if (length != UINT64_C(0)) memcpy(arena + (size_t)used, argument, (size_t)length);

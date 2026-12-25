@@ -141,7 +141,7 @@ impl<'a, O: COutput> CEmitter<'a, O> {
     }
 
     /// The condition of a loop has a region of its own only when it makes a
-    /// `string` temporary. Without one there is no exit to replay here.
+    /// text or a map. Without one there is no exit to replay here.
     fn emit_loop_condition_scope_exit(
         &mut self,
         condition: &ResolvedExpr,
@@ -862,7 +862,8 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                         if !self.output_profile.supports_stdout_transcript() {
                             return Err(backend_error(
                                 "host stdout write requires the native stdout-transcript profile",
-                            ));
+                            )
+                            .with_help(crate::source_command::PROFILE_HELP));
                         }
                         if args.len() != 1 {
                             return Err(backend_error(

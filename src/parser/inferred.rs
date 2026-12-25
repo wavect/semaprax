@@ -12,6 +12,7 @@
 //! v[i] = v[j];             let _v = v[j]; v = vec_set<i64>(v, i, _v);
 //! fn f(n: i64) { n += 1; } let mut _n = n; _n = _n + 1;
 //! let s: string = v[0];    let s: string = string_from_str(vec_str_at(v, 0usize));
+//! f(Some(4))               f(Option<i64>::Some { value: 4 })
 //! v[i - 1]       (i64 i)   vec_get<i64>(v, usize_from_i64(i - 1))
 //! ```
 //!
@@ -22,8 +23,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::ast::{
-    BinaryOp, Expr, ExprKind, Function, LetSyntax, LexicalExitKind, ParamMode, Program, Span,
-    Statement, Type, TypeDeclarationKind, UnaryOp,
+    BinaryOp, Expr, ExprKind, Function, LetSyntax, LexicalExitKind, Param, ParamMode, Program,
+    Span, Statement, Type, TypeDeclarationKind, UnaryOp,
 };
 
 use super::{casts::is_scalar, lazy_run, list_syntax::vec_element, Parser};
@@ -37,6 +38,8 @@ mod cases;
 mod choices;
 #[path = "inferred/indexes.rs"]
 mod indexes;
+#[path = "inferred/outcomes.rs"]
+mod outcomes;
 #[path = "inferred/record_arms.rs"]
 mod record_arms;
 #[path = "inferred/record_outcomes.rs"]
@@ -103,6 +106,7 @@ struct Pass<'a> {
     payloads: choices::Payloads,
     texts: text_copies::TextFields,
     stored: text_copies::StoredFields,
+    outcomes: text_copies::StoredFields,
     cases: cases::Cases,
     scope: Scope,
 }
@@ -137,6 +141,7 @@ impl Parser {
             payloads: choices::payloads(program),
             texts: text_copies::text_fields(program),
             stored: text_copies::stored_fields(program),
+            outcomes: outcomes::outcome_fields(program),
             cases: cases::cases(program),
             scope: Scope::default(),
         };
@@ -150,6 +155,17 @@ impl Parser {
                 }
             }
         }
+    }
+}
+
+/// Whether a body may assign `param`: the types whose name takes a whole new
+/// value after `let mut`.
+fn assignable(param: &Param) -> bool {
+    match param.mode {
+        ParamMode::Value => param.ty == Type::String || is_scalar(&param.ty),
+        ParamMode::Own => matches!(&param.ty, Type::Named { name, arguments }
+            if !arguments.is_empty() && ["Vec", "Map", "Set"].contains(&name.as_str())),
+        _ => false,
     }
 }
 
@@ -369,7 +385,8 @@ impl Pass<'_> {
         self.value(&mut function.body, Some(&result));
     }
 
-    /// `let mut _n = n;` for each scalar parameter the body assigns. Contracts
+    /// `let mut _n = n;` for each parameter the body assigns that is a scalar, a
+    /// `string` or an `own` vector, map or set, which the copy takes. Contracts
     /// keep reading the parameter, which holds the argument.
     fn parameter_copies(&mut self, function: &mut Function) {
         let mut assigned = BTreeSet::new();
@@ -388,8 +405,7 @@ impl Pass<'_> {
         let mut copies = Vec::new();
         for param in &function.params {
             if !assigned.contains(&param.name)
-                || param.mode != ParamMode::Value
-                || !is_scalar(&param.ty)
+                || !assignable(param)
                 || !matches!(function.body.kind, ExprKind::Block { .. })
             {
                 continue;
@@ -833,7 +849,7 @@ impl Pass<'_> {
     /// Rewrite `value` where source declares it to be `expected`.
     fn value(&mut self, value: &mut Expr, expected: Option<&Type>) {
         self.bare_case(value);
-        self.outcome(value, expected);
+        self.short_outcome(value, expected);
         self.record_arms(value);
         self.children(value, expected);
         self.computed_length(value);
@@ -842,25 +858,6 @@ impl Pass<'_> {
             Some(Type::I64) if self.certain(value) == Some(Type::Usize) => widen(value),
             Some(Type::String) => self.copy_text(value),
             _ => {}
-        }
-    }
-
-    /// `f(Some(2))` where `f` takes an `Option<i64>`: the declared type of a
-    /// place gives `Some`, `None`, `Ok` and `Err` theirs.
-    fn outcome(&mut self, value: &mut Expr, expected: Option<&Type>) {
-        let Some(ty @ Type::Named { name, .. }) = expected else {
-            return;
-        };
-        let short = match &value.kind {
-            ExprKind::Call { name, args, .. } => {
-                args.len() == 1 && matches!(name.as_str(), "Some" | "Ok" | "Err")
-            }
-            ExprKind::Var(name) => name == "None",
-            _ => false,
-        };
-        if short && self.scope.body && matches!(name.as_str(), "Option" | "Result") {
-            // Only a list or a tuple is refused there.
-            let _ = self.parser.expect_constructors(value, ty);
         }
     }
 

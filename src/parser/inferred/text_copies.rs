@@ -252,7 +252,13 @@ impl Pass<'_> {
         };
         for field in fields {
             let text = self.stores_text(ty, arguments, case, &field.name);
-            let expected = text.then_some(Type::String);
+            let expected = if text {
+                Some(Type::String)
+            } else if case.is_none() {
+                self.outcome_field(ty, &field.name)
+            } else {
+                None
+            };
             self.value(&mut field.value, expected.as_ref());
         }
     }

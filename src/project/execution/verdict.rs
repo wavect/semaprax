@@ -18,7 +18,7 @@ use crate::interpreter::observation;
 use crate::properties::LawSample;
 
 mod source;
-pub use source::source_contract_verdict;
+pub use source::{sampled_counterexamples, source_contract_verdict};
 
 pub const PROJECT_CONTRACT_VERDICT_SCHEMA: &str = "semaprax.project-contract-verdict.v1";
 
@@ -356,9 +356,13 @@ fn run_tests(revision: &ProjectRevision, clauses: &mut [Clause]) -> Tests {
 /// calling another module, stays with what the tests showed. Returns the
 /// number of functions sampled.
 fn sample_source(source: &str, path: &str, clauses: &mut [Clause]) -> usize {
-    let report = crate::properties::sample_checked_source(source, std::path::Path::new(path))
-        .ok()
-        .and_then(|report| serde_json::from_str::<Value>(&report).ok());
+    let report = crate::properties::sample_checked_source(source, std::path::Path::new(path));
+    judge_samples(report.ok(), path, clauses)
+}
+
+/// Record what the property report of the source at `path` says of its clauses.
+fn judge_samples(report: Option<String>, path: &str, clauses: &mut [Clause]) -> usize {
+    let report = report.and_then(|report| serde_json::from_str::<Value>(&report).ok());
     let Some(report) = report else {
         for clause in clauses.iter_mut().filter(|clause| clause.path == path) {
             clause.unran = Some("its source cannot be sampled".to_owned());
@@ -486,6 +490,13 @@ impl ProjectRevision {
     }
 }
 
+/// What a verdict speaks about.
+const VERDICT_SCOPE: &str = "the clauses of this source, as `run` evaluates them; a \
+     sampled clause holds only for the inputs that were tried";
+/// What a verdict assumes and does not show.
+const VERDICT_PREMISES: &str = "the checker itself, and arithmetic that stops instead of \
+     wrapping; nothing about the host, foreign functions, other compiled targets or their ABI";
+
 /// The report over judged clauses. A single source has no lock.
 fn render(
     clauses: &[Clause],
@@ -526,6 +537,8 @@ fn render(
     let mut text = format!(
             "contract verdict: {verdict}\n\
              checked statically: types, effects and ownership; {statically}\n\
+             scope: {VERDICT_SCOPE}\n\
+             premises: {VERDICT_PREMISES}\n\
              semaprax.lock: {}\n\
              tests: {} ({} named cases, {} skipped){}\n\
              properties: {sampled} functions sampled\n\

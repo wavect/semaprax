@@ -131,6 +131,8 @@ Audience: all documentation readers.
 - [Aver on certificates for delivered bytes, laws and effect lists](AVER-REVIEW.md)
 - [Jacquard on effect rows, grants and comparing two versions by what they do](JACQUARD-REVIEW.md)
 - [Truss on proofs that ship with a package](TRUSS-REVIEW.md)
+- [Fire on first attempts, contracts and silent errors](FIRE-REVIEW.md)
+- [Bend 2 on laws, proof checking and edit cost](BEND2-REVIEW.md)
 - [Vera XV on parallel startup and native output paths](VERA-PARALLEL-REVIEW.md)
 - [Vera XII on bounded input generation, review cost and distinguishing suites](VERA-GENERATION-REVIEW.md)
 - [Vera XI on compiler reuse, fixed contracts and generated inputs](VERA-COVERAGE-REVIEW.md)

@@ -1,6 +1,6 @@
 # File Laws v1
 
-Status: `law` declarations sampled by `semaprax test` and `semaprax properties`; `test` also proves a law over calls of integer functions without loops or recursion.
+Status: As of the 25 December 2026 survey at `00c562822`, both `semaprax test` and `semaprax properties` sample laws. At `322668b6b`, `test` can also prove some laws for all inputs that meet the guard and return a value. See [decisions](#decisions) and [checks at `a07b112db` and `0f40ede41`](https://github.com/wavect/semaprax/issues/3072#issuecomment-8078758428).
 
 Audience: language users, agent authors, and compiler contributors.
 

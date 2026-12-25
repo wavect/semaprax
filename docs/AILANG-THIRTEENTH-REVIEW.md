@@ -1,6 +1,6 @@
 # AILANG review XIII | Can an editor trust a lookup after a rename?
 
-Status: Comparative review.
+Status: Historical comparison. The [series dates and engine change](AILANG-REVIEW.md#measurement-scope) apply to the pinned results below.
 
 Audience: language designers and benchmark maintainers.
 

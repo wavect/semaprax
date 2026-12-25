@@ -77,8 +77,8 @@ mod shared_owner;
     reason = "consumed by the crate-private fused_source facade"
 )]
 pub(crate) use fused_source_package::{emit_fused_source_package, publish_fused_source_package};
-mod string_ops_v2_use;
 pub(crate) mod stream_command;
+mod string_ops_v2_use;
 use string_ops_v2_use::{program_uses_numeric_text, program_uses_string_ops_v2};
 mod borrowed_equality;
 /// Call-depth admission for the legacy scalar-core emitter (#293 P2-2).
@@ -2268,7 +2268,7 @@ pub fn build_web(program: &Program, output: &Path) -> Result<(), Diagnostic> {
     {
         let runtime = numeric_conversions::runtime(&calls.program);
         let runtime = live_entries::raise(runtime, &calls.program, false);
-        let limit = aggregate::text_output::limit(&resolved);
+        let limit = aggregate::text_output::limit(false);
         let runtime = print_calls::splice(&printing_web::splice(&runtime, limit));
         let page = printing_web::page(browser_html());
         return publish_web(program, output, &calls.module, runtime, &page, "", "");
@@ -2293,7 +2293,7 @@ pub fn build_web(program: &Program, output: &Path) -> Result<(), Diagnostic> {
         emit_for_runtime(&resolved, &[], &[], true, None)?
     };
     let uses_owned_vec = web_import_inventory::admit(&wasm_bytes, !owned_plans.is_empty())?;
-    let runtime = web_runtime(&resolved, &wasm_bytes, uses_owned_vec);
+    let runtime = web_runtime(&resolved, &wasm_bytes, uses_owned_vec, false);
     let mut page = browser_html().to_owned();
     if writes_output {
         page = printing_web::page(&page);
@@ -2324,7 +2324,13 @@ pub fn build_web(program: &Program, output: &Path) -> Result<(), Diagnostic> {
 
 /// The loader text of a default Web module whose imports `web_import_inventory`
 /// admitted: what the module uses, the output it writes and the input it reads.
-fn web_runtime(program: &ResolvedProgram, wasm_bytes: &[u8], uses_owned_vec: bool) -> String {
+/// The `command` of a Project has the limits of its profile.
+fn web_runtime(
+    program: &ResolvedProgram,
+    wasm_bytes: &[u8],
+    uses_owned_vec: bool,
+    command: bool,
+) -> String {
     let writes_output = aggregate::text_output::writes(program);
     let needs = aggregate::web_input::Needs::of(program);
     let mut runtime = numeric_conversions::runtime(program);
@@ -2339,12 +2345,12 @@ fn web_runtime(program: &ResolvedProgram, wasm_bytes: &[u8], uses_owned_vec: boo
     }
     runtime = live_entries::raise(runtime, program, uses_owned_vec);
     if writes_output {
-        runtime = printing_web::splice(&runtime, aggregate::text_output::limit(program));
+        runtime = printing_web::splice(&runtime, aggregate::text_output::limit(command));
     } else if !program.permits.is_empty() {
         runtime = printing_web::silent(&runtime);
     }
     if needs.has_imports() || needs.files {
-        runtime = input_web::splice(&runtime, needs, writes_output);
+        runtime = input_web::splice(&runtime, needs, writes_output, command);
     }
     aggregate::read_windows::splice(runtime, program)
 }

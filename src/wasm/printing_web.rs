@@ -8,7 +8,7 @@
 //!
 //! The host holds the bytes, so the limit is a number of the runtime text and no
 //! part of the module or its memory. It is the limit of `semaprax run` for a single
-//! file, and that of the profile for a streaming Project command.
+//! file, and that of the profile for the command of a Project.
 
 use super::aggregate::text_output::WEB_IMPORT_NAME;
 use crate::source_command::{OUTPUT_BYTES, OUTPUT_MEANING};

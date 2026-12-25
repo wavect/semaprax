@@ -4,8 +4,8 @@
 //! clock gets the imports of what it uses, and `instantiate` and `instantiateBytes`
 //! take the options `args` and `stdin`, `files`, `env`, and `clockMs`. The host
 //! checks and holds them, with the limits and sentences of `semaprax run` for a
-//! single file. A streaming Project command has the limit of its profile for the
-//! arguments, and reads `stdin` in chunks. Packages of files without permits keep
+//! single file. The command of a Project has the limit of its profile for the
+//! arguments, and one that streams reads `stdin` in chunks. Packages of files without permits keep
 //! their bytes.
 
 use super::aggregate::stdin_stream::READ_FAILED_STATUS;
@@ -53,12 +53,12 @@ const STATE: &str = "  const byteImports = Object.freeze({\n";
 
 /// Extends the runtime text after `printing_web`, which `prints` says took output, and
 /// before the module texts.
-pub(super) fn splice(runtime: &str, needs: Needs, prints: bool) -> String {
+pub(super) fn splice(runtime: &str, needs: Needs, prints: bool, command: bool) -> String {
     let mut result = runtime.to_owned();
     let mut instance = "result".to_owned();
-    // A streaming command has its arguments checked even if it reads none.
-    if needs.input || needs.stream {
-        input(&mut result, needs.stream);
+    // The command of a Project has its arguments checked even if it reads none.
+    if needs.input || command {
+        input(&mut result, command);
         instance = format!("readingInstance({instance}, byteRuntime.programInput)");
     }
     if needs.files {
@@ -93,8 +93,9 @@ pub(super) fn splice(runtime: &str, needs: Needs, prints: bool) -> String {
     result
 }
 
-/// The options `args` and `stdin`. With `streams`, `stdin` is that of [`stream`].
-fn input(runtime: &mut String, streams: bool) {
+/// The options `args` and `stdin`. The `command` of a Project has no `stdin`, or
+/// that of [`stream`].
+fn input(runtime: &mut String, command: bool) {
     let [len, text, read] = INPUT_IMPORT_NAMES;
     let failures = [
         (NO_ARGUMENT_STATUS, ARG_INDEX_OUT_OF_BOUNDS),
@@ -114,7 +115,7 @@ fn input(runtime: &mut String, streams: bool) {
         &format!("    {len}: programInput.length,\n    {text}: programInput.carrier,\n    {read}: () => programInput.read(allocate),\n"),
     );
     after(runtime, RUNTIME_PARTS, "    programInput,\n");
-    let given = if streams {
+    let given = if command {
         "{ args: options.args }"
     } else {
         "options"
@@ -131,9 +132,9 @@ fn input(runtime: &mut String, streams: bool) {
         .replace("__SEMAPRAX_ARGUMENTS_REFUSAL__", ARGUMENTS_REFUSAL)
         .replace("__SEMAPRAX_STDIN_REFUSAL__", STDIN_REFUSAL);
     let single = INPUT_BYTES.to_string();
-    let text = if streams {
+    let text = if command {
         let limit = MAX_INPUT_BYTES.to_string();
-        text.replace("single-file command", "streaming command")
+        text.replace("single-file command", "Project command")
             .replace(&single, &limit)
             .replace("__SEMAPRAX_INPUT_LIMIT__", &limit)
     } else {

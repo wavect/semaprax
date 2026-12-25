@@ -265,7 +265,8 @@ fn source_command_manifest_projects_exact_profile_and_refuses_other_targets() {
     assert_eq!(manifest.to_canonical_toml(), MANIFEST);
     for invalid in [
         MANIFEST.replace("argv-utf8+file-text.v1", "argv-utf8+stdin-bytes.v1"),
-        MANIFEST.replace("matrix = [\"native64\"]", "matrix = [\"native64\", \"wasm32\"]"),
+        MANIFEST.replace("matrix = [\"native64\"]", "matrix = [\"wasm32\"]"),
+        RESOURCE_MANIFEST.replace("matrix = [\"native64\"]", "matrix = [\"native64\", \"wasm32\"]"),
         MANIFEST.replace("\"fs.read\", \"process.args.read\", \"process.stderr.write\", \"process.stdout.write\"", "\"process.stdout.write\""),
         MANIFEST.replace("\"fs.read\",", "\"fs.write\","),
         MANIFEST.replace("web = []", "web = [\"decimal.command.main\"]"),
@@ -706,4 +707,80 @@ fn source_command_invalid_entry_authority_and_drift_leave_source_unchanged() {
         "held-input drift must fail the session recheck"
     );
     assert_ne!(std::fs::read(path).unwrap(), original);
+}
+
+/// The program of the native tests as a Web package, whose embedder gives the file.
+#[test]
+fn a_source_command_that_names_wasm32_has_a_web_package() {
+    let both = MANIFEST.replace("[\"native64\"]", "[\"native64\", \"wasm32\"]");
+    assert_eq!(
+        ProjectManifest::parse(&both).unwrap().to_canonical_toml(),
+        both
+    );
+    let native = Fixture::new(APP, MANIFEST);
+    let refused = native.0.join("web");
+    let errors = project::with_authenticated_project(&native.0.join("semaprax.toml"), |snapshot| {
+        snapshot.build_web(&refused)
+    })
+    .unwrap_err();
+    assert_eq!(errors[0].code, "SPX-W120");
+    assert!(!refused.exists());
+
+    let fixture = Fixture::new(APP, &both);
+    let web = fixture.0.join("web");
+    project::with_authenticated_project(&fixture.0.join("semaprax.toml"), |snapshot| {
+        assert_eq!(
+            snapshot.build_npm_inline(1_000_000).unwrap_err()[0].code,
+            "SPX-W120"
+        );
+        snapshot.build_web(&web)
+    })
+    .unwrap();
+    assert!(!web.join("semaprax.command.js").exists());
+    if Command::new("node").arg("--version").output().is_err() {
+        return;
+    }
+    std::fs::write(
+        web.join("probe.mjs"),
+        r#"import {readFile} from 'node:fs/promises';
+import {instantiateBytes,semanticStatus} from './semaprax.bindings.js';
+const bytes=await readFile('./app.wasm'),text=value=>new TextDecoder().decode(value);
+const run=async(...args)=>{
+  const {instance,output}=await instantiateBytes(bytes,{args,files:{digits:'000'+'9'.repeat(24),letters:'x1'}});
+  try{
+    const value=instance.exports.semaprax_main(),{stdout,stderr}=output();
+    console.log(String(value),text(stdout)+'|'+text(stderr).trim());
+  }catch(error){
+    const status=semanticStatus(error);
+    if(status===null)throw error;
+    console.log(status.domain_id,Number(status.code));
+  }
+};
+await run();
+await run('digits');
+await run('letters');
+await run('absent');
+try{await run('a'.repeat(65537))}catch(error){console.log(error.message)}
+"#,
+    )
+    .unwrap();
+    let output = Command::new("node")
+        .current_dir(&web)
+        .arg("probe.mjs")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "2 |usage
+0 333333333333333333333333|
+semaprax.contract.v1 1
+semaprax.filesystem.v1 2
+SEMAPRAX Project command arguments must be UTF-8 and at most 65536 bytes
+"
+    );
 }

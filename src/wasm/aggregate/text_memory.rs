@@ -431,15 +431,15 @@ pub(super) struct TextMemory {
 
 impl TextMemory {
     /// `taken` holds for an output transcript, whose host fixes the memory, and
-    /// `web_output` for a default Web package that writes.
+    /// `web_output` is the most bytes that a default Web package may write.
     pub(super) fn select(
         program: &ResolvedProgram,
         taken: bool,
-        web_output: bool,
+        web_output: Option<usize>,
         types: &mut Vec<Signature>,
         indexes: &mut HashMap<Signature, u32>,
     ) -> Option<Self> {
-        if taken || !(selected(program) || web_output) {
+        if taken || !(selected(program) || web_output.is_some()) {
             return None;
         }
         let base = base(program);
@@ -450,11 +450,11 @@ impl TextMemory {
             functions.extend(bytes);
             constants.extend(more);
         }
-        if web_output {
+        if let Some(limit) = web_output {
             let (output, more) = parse(OUTPUT, base);
             functions.extend(output);
             constants.extend(more);
-            constants.insert("MAX_OUTPUT", text_output::limit(program) as i64);
+            constants.insert("MAX_OUTPUT", limit as i64);
         }
         if map_collections::uses(program) {
             let (maps, more) = parse(MAPS, base);

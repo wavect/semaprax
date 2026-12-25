@@ -58,6 +58,11 @@
   `println(row.scores)` prints a list that is a field (before: `SPX-T205`),
   and `let w = row.scores;` gives `w` the type of the field. Not built and not
   tested.
+- The three forms above read a list in a field of a record that is not `mut`
+  too: the type of a field was known only where one word spells it, so
+  `t.scores.contains(9)`, `println(two.scores)` and `let taken = two.scores;`
+  stopped with `SPX-T203` and `SPX-T205` after `let t = Team { … };`. Not built
+  and not tested; the explicit forms ran by hand.
 - `while let Chain::Cons { head, tail } = at { …; at = tail; }` over a chain of
   nodes ran before; the program of the issue stopped at the field shorthand
   in the same body, and then at the name `List`, which the prelude owns

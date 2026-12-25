@@ -111,7 +111,7 @@ impl Parser {
             return None;
         }
         let element = if field {
-            vec_element(&self.field_type(list)?)?.clone()
+            vec_element(&self.field_list(list)?)?.clone()
         } else {
             self.list_element(list)?
         };

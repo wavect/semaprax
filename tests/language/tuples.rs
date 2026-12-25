@@ -279,7 +279,7 @@ fn other_tuple_shapes_are_refused() {
     assert_eq!(refused("", "let t = pair(); t.2").code, "SPX-T214");
     let typed = refused("", "let t: (i64, bool) = (1, 2); t.0");
     assert!(typed.code.starts_with("SPX-T"), "{typed}");
-    refused("", "match pair() { (a, b) => a, }");
+    // `match pair() { (a, b) => a, }` is a match on a tuple now (#3054).
 }
 
 /// An imported record of the same name is the tuple type of this module.
@@ -482,8 +482,11 @@ fn a_tuple_holds_a_list_and_a_map() {
     let printed = semaprax::formatted(MEMO, "tuples.spx").unwrap();
     assert!(printed.contains("-> (i64, Vec<Option<i64>>)"), "{printed}");
     assert!(!printed.contains("record Tuple"), "{printed}");
+    // `fmt` gives a `main` without `@id` the identity of its module, so the
+    // graphs agree for the source with that identity.
+    let named = MEMO.replace("fn main()", "@id(\"tuples.main\")\nfn main()");
     assert_eq!(
-        graph::to_json(&program(MEMO)).unwrap(),
+        graph::to_json(&program(&named)).unwrap(),
         graph::to_json(&program(&printed)).unwrap()
     );
     let expected = "12586269025\n55\ntrue\n3 3 made";

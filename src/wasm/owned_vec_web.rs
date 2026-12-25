@@ -6,9 +6,8 @@
 //! the imports of `owned_vec_runtime.js`. A module that imports
 //! [`BOX_IMPORT_NAMES`] gets [`splice_box`]: a `Box` of one scalar. A module that
 //! imports [`OWNER_IMPORT_NAMES`] also gets [`splice_owners`]: rows of two `Bytes`
-//! and one scalar, and the consuming iterators of `Vec<Bytes>` and of those rows.
-//! A `Box` that owns `Bytes` has no Web implementation; the inventory refuses it
-//! by shape.
+//! and one scalar, the consuming iterators of `Vec<Bytes>` and of those rows, and
+//! a `Box` that owns `Bytes`.
 
 /// Imports `createOwnedVecImports` supplies, in its declaration order.
 pub(super) const IMPORT_NAMES: [&str; 34] = [
@@ -83,7 +82,7 @@ pub(super) fn splice(runtime: &str) -> String {
 }
 
 /// Imports of `declared_owners.cjs` that the Web package supplies.
-pub(super) const OWNER_IMPORT_NAMES: [&str; 7] = [
+pub(super) const OWNER_IMPORT_NAMES: [&str; 11] = [
     "spx_vec_record_push_v2",
     "spx_iter_bytes_into_v2",
     "spx_iter_bytes_next_v2",
@@ -91,6 +90,10 @@ pub(super) const OWNER_IMPORT_NAMES: [&str; 7] = [
     "spx_iter_record_into_v3",
     "spx_iter_record_next_v3",
     "spx_iter_record_drop_v3",
+    "spx_box_new_v2",
+    "spx_box_get_v2",
+    "spx_box_into_inner_v2",
+    "spx_box_drop_v2",
 ];
 
 /// Adds the import table of `declared_owners.cjs`, which the caller supplies with
@@ -107,9 +110,10 @@ pub(super) fn link_owners(text: &str) -> String {
 
 /// Adds the imports of `declared_owners.cjs` to runtime text of [`splice`].
 pub(super) fn splice_owners(runtime: &str) -> String {
+    let runtime = replace(runtime, BOX_FAILURE);
     format!(
         "{}\nconst LAYOUT = Object.freeze({{ boxes: {}, records: {}n }});\n{}",
-        link_owners(runtime),
+        link_owners(&runtime),
         crate::box_ops::MAX_LIVE_ALLOCATIONS,
         super::vec_ops::RECORD_ELEMENT_MAX_CAPACITY,
         include_str!("declared_owners.cjs")
@@ -124,26 +128,29 @@ pub(super) const BOX_IMPORT_NAMES: [&str; 4] = [
     "spx_box_drop",
 ];
 
-/// `(marker, replacement)` pairs; each marker occurs once in the runtime, with
-/// or without the text of [`splice`]. The limit is `MAX_LIVE_ALLOCATIONS` of
-/// `src/box_ops.rs`, and wire status 17 is its `semaprax.box.v1` failure.
-const BOX_EDITS: [(&str, &str); 2] = [
-    (
-        "  const byteImports = Object.freeze({\n",
-        "  const boxes = new Map();\n  let nextBox = 1n;\n  const boxOf = (handle, tag) => {\n    const held = typeof handle === \"bigint\" ? boxes.get(handle) : undefined;\n    if (held === undefined || held.tag !== tag) throw new Error(\"SEMAPRAX Box handle invariant\");\n    return held;\n  };\n  const byteImports = Object.freeze({\n    spx_box_new: (tag, bits) => {\n      if (!Number.isInteger(tag) || tag < 1 || tag > 8 || typeof bits !== \"bigint\") throw new Error(\"SEMAPRAX Box tag invariant\");\n      if (boxes.size >= 4096) return 0n;\n      const handle = nextBox++;\n      boxes.set(handle, { tag, bits });\n      return handle;\n    },\n    spx_box_get: (handle, tag) => boxOf(handle, tag).bits,\n    spx_box_into_inner: (handle, tag) => {\n      const held = boxOf(handle, tag);\n      boxes.delete(handle);\n      return held.bits;\n    },\n    spx_box_drop: handle => {\n      if (typeof handle !== \"bigint\" || !boxes.delete(handle)) throw new Error(\"SEMAPRAX stale Box drop\");\n    },\n",
-    ),
-    (
-        "    spx_contract_fail: code => {\n",
-        "    spx_contract_fail: code => {\n      if (code === 17) throw new SpxSemanticFailure(\"semaprax.box.v1\", 1, \"SEMAPRAX Box allocation failure\");\n",
-    ),
-];
+/// A marker that occurs once in the runtime, with or without the text of
+/// [`splice`], and its replacement. The limit is `MAX_LIVE_ALLOCATIONS` of
+/// `src/box_ops.rs`.
+const BOXES: (&str, &str) = (
+    "  const byteImports = Object.freeze({\n",
+    "  const boxes = new Map();\n  let nextBox = 1n;\n  const boxOf = (handle, tag) => {\n    const held = typeof handle === \"bigint\" ? boxes.get(handle) : undefined;\n    if (held === undefined || held.tag !== tag) throw new Error(\"SEMAPRAX Box handle invariant\");\n    return held;\n  };\n  const byteImports = Object.freeze({\n    spx_box_new: (tag, bits) => {\n      if (!Number.isInteger(tag) || tag < 1 || tag > 8 || typeof bits !== \"bigint\") throw new Error(\"SEMAPRAX Box tag invariant\");\n      if (boxes.size >= 4096) return 0n;\n      const handle = nextBox++;\n      boxes.set(handle, { tag, bits });\n      return handle;\n    },\n    spx_box_get: (handle, tag) => boxOf(handle, tag).bits,\n    spx_box_into_inner: (handle, tag) => {\n      const held = boxOf(handle, tag);\n      boxes.delete(handle);\n      return held.bits;\n    },\n    spx_box_drop: handle => {\n      if (typeof handle !== \"bigint\" || !boxes.delete(handle)) throw new Error(\"SEMAPRAX stale Box drop\");\n    },\n",
+);
+/// Wire status 17 is the `semaprax.box.v1` failure.
+const BOX_FAILURE: (&str, &str) = (
+    "    spx_contract_fail: code => {\n",
+    "    spx_contract_fail: code => {\n      if (code === 17) throw new SpxSemanticFailure(\"semaprax.box.v1\", 1, \"SEMAPRAX Box allocation failure\");\n",
+);
 
 /// Adds the imports of a `Box` of one scalar to generated Web runtime text.
 pub(super) fn splice_box(runtime: &str) -> String {
-    let mut text = runtime.to_owned();
-    for (marker, replacement) in BOX_EDITS {
-        assert_eq!(text.matches(marker).count(), 1, "Web runtime marker moved");
-        text = text.replacen(marker, replacement, 1);
+    let text = replace(runtime, BOXES);
+    if text.contains(BOX_FAILURE.1) {
+        return text;
     }
-    text
+    replace(&text, BOX_FAILURE)
+}
+
+fn replace(text: &str, (marker, replacement): (&str, &str)) -> String {
+    assert_eq!(text.matches(marker).count(), 1, "Web runtime marker moved");
+    text.replacen(marker, replacement, 1)
 }

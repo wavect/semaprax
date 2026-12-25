@@ -264,6 +264,15 @@ fn evaluate_admitted<'a>(
         .filter(|function| internal_strings::signature_is_admitted(function, &program.declarations))
         .map(|function| (function.id.as_str(), function))
         .chain(super::admitted_instances(program))
+        // Only a command can lend its output to an effectful instance.
+        // Pure interpreter profiles keep the effect-free selection above.
+        .chain(program.function_instances.iter().filter_map(|instance| {
+            let function = &instance.function;
+            (function.effects == [crate::host_io_ops::STDOUT_WRITE_EFFECT]
+                && program.permits.contains(&function.effects[0])
+                && internal_strings::signature_is_admitted(function, &program.declarations))
+            .then_some((instance.id.as_str(), function))
+        }))
         .collect::<BTreeMap<_, _>>();
     let entry = admitted.get(entry_id).copied().ok_or_else(|| {
         vec![selection_error(

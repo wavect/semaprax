@@ -1,3 +1,10 @@
+## Private generic vector helpers (#3050)
+
+- Generic collection loops accept `break`, `continue` and `return`.
+  [Whole-vector helpers](docs/GENERIC-COMPILER-COLLECTIONS-V1.md) can
+  count and relay vectors of text and plain rows, and can call an ordinary
+  function that prints under the command's output permission.
+
 ## Named scalar refinements (#3076)
 
 - A [named predicate](docs/NAMED-REFINEMENTS-V1.md) such as

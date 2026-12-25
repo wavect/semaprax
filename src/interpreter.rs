@@ -3158,17 +3158,16 @@ fn admitted_resolved_functions_with_profile(
     admitted
 }
 
-/// The instances of generic functions. Each is an ordinary function of the
-/// closure in every source profile; the scan of its body applies the rules of
-/// the profile to what it calls.
+/// Pure instances admitted across profiles. A source command separately
+/// admits output helpers after checking its authority.
 fn admitted_instances(
     program: &hir::ResolvedProgram,
 ) -> impl Iterator<Item = (&str, &ResolvedFunction)> {
     let admitted = move |instance: &&hir::ResolvedFunctionInstance| {
-        owned_vec::instance_is_admitted(program, instance)
-            || owned_box::instance_is_admitted(program, instance)
-            || (instance.function.effects.is_empty()
-                && internal_strings::signature_is_admitted(
+        instance.function.effects.is_empty()
+            && (owned_vec::instance_is_admitted(program, instance)
+                || owned_box::instance_is_admitted(program, instance)
+                || internal_strings::signature_is_admitted(
                     &instance.function,
                     &program.declarations,
                 ))

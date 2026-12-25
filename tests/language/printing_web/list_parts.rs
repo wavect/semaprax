@@ -63,6 +63,8 @@ class Queue {
 }
 
 fn main() {
+    let mut low = [-3, 8];
+    println(low.remove(0));
     let mut v = [4, 5, 6, 7];
     let x = v.remove(1);
     println("{x} {v.len()} {v[0]}{v[1]}{v[2]}");
@@ -94,7 +96,9 @@ const QUOTES: &str = r#"fn main() {
     println(f"{ages["ann"] + ages["bob"]:>4}|{names.join(", ")}|{names.join("-")}");
     let line: string = f"<{names.join("")}>";
     println(line);
+    println("{names.join(" - ")}, {names.join(".")}, {names.join("; ")}");
     println("{\"plain\"}");
+    println("{a[" + "]}");
 }
 "#;
 
@@ -131,13 +135,17 @@ fn remove_gives_the_element_and_keeps_the_order() {
     default_prints(
         REMOVED,
         0,
-        "5 3 467\n2 5 6\na\nb\nc\np1 1 q\n2 3\nx 2\nm n 0\n",
+        "-3\n5 3 467\n2 5 6\na\nb\nc\np1 1 q\n2 3\nx 2\nm n 0\n",
     );
 }
 
 #[test]
 fn a_field_of_a_template_holds_a_text() {
-    default_prints(QUOTES, 0, "4 years\n   9|a, b|a-b\n<ab>\n{\"plain\"}\n");
+    default_prints(
+        QUOTES,
+        0,
+        "4 years\n   9|a, b|a-b\n<ab>\na - b, a.b, a; b\n{\"plain\"}\n{a[]}\n",
+    );
 }
 
 #[test]

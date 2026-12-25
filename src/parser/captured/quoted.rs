@@ -3,7 +3,7 @@
 //!
 //! Only a template that no program had is read this way: an `f"…"`, or the first
 //! argument of a call that prints, whose text ends inside `{name…(` or
-//! `{name…[`, with the rest of the field on the same line and in the same call.
+//! `{name…[`, with the rest of the text on the same line.
 
 use super::{own, LINES};
 use crate::lexer::{self, Token, TokenKind};
@@ -72,43 +72,38 @@ fn template(tokens: &[Token], at: usize) -> bool {
         return false;
     };
     let method = matches!(kind(3), Some(TokenKind::Dot | TokenKind::ColonColon));
-    // Behind a text these begin nothing that is one value with it.
-    let ends = matches!(
-        tokens.get(at + 1).map(|token| &token.kind),
+    // A whole text with one of these behind it was a value of its own.
+    let kind = |at: usize| tokens.get(at).map(|token| &token.kind);
+    let whole = match kind(at + 1) {
+        Some(TokenKind::Dot) => !matches!(kind(at + 2), Some(TokenKind::String(_))),
         Some(
-            TokenKind::Comma
-                | TokenKind::Ident(_)
-                | TokenKind::String(_)
-                | TokenKind::Int(_)
-                | TokenKind::Usize(_)
-                | TokenKind::Float(_)
-                | TokenKind::Char(_)
+            TokenKind::RParen
+            | TokenKind::LBracket
+            | TokenKind::Plus
+            | TokenKind::EqEq
+            | TokenKind::BangEq
+            | TokenKind::Lt
+            | TokenKind::Le
+            | TokenKind::Gt
+            | TokenKind::Ge
+            | TokenKind::Eof,
         )
-    );
+        | None => true,
+        _ => false,
+    };
     let reads = LINES.contains(&name.as_str()) || name == crate::literal_format::NAME;
-    reads && ends && !method && !own(tokens, name)
+    reads && !whole && !method && !own(tokens, name)
 }
 
 /// The literal at `at` with the pieces behind it, and the last of them.
 fn literal(tokens: &[Token], at: usize, source: &str) -> Option<(Token, usize)> {
     let start = tokens[at].span.start;
     let (end, quotes) = extent(source, start)?;
-    let mut depth = 0usize;
     let mut last = at;
-    while tokens[last].span.end < end {
+    while tokens.get(last)?.span.end < end {
         last += 1;
-        match tokens.get(last)?.kind {
-            TokenKind::LParen | TokenKind::LBracket => depth += 1,
-            TokenKind::RParen | TokenKind::RBracket => depth = depth.checked_sub(1)?,
-            TokenKind::Semicolon | TokenKind::LBrace | TokenKind::RBrace | TokenKind::Eof => {
-                return None
-            }
-            _ => {}
-        }
     }
-    let whole = depth == 0
-        && tokens[last].span.end == end
-        && matches!(tokens[last].kind, TokenKind::String(_));
+    let whole = tokens[last].span.end == end && matches!(tokens[last].kind, TokenKind::String(_));
     if !whole {
         return None;
     }

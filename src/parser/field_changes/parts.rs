@@ -176,18 +176,21 @@ impl File<'_> {
                 let span = self.tokens[start].span;
                 Some(Shown::List(vec![Token { kind, span }]))
             };
-            return match &self.tokens[start + 1].kind {
+            // `-1` is a number as `1` is.
+            let first = start + 1 + usize::from(self.is(start + 1, &TokenKind::Minus));
+            return match &self.tokens[first].kind {
+                TokenKind::Ident(word) if word == "true" || word == "false" => Some(Shown::Scalars),
                 TokenKind::Int(_)
                 | TokenKind::Usize(_)
                 | TokenKind::Float(_)
                 | TokenKind::Char(_)
-                    if stop == start + 2 =>
+                    if stop == first + 1 =>
                 {
                     Some(Shown::Scalars)
                 }
-                TokenKind::String(_) if stop == start + 2 => named("string"),
+                TokenKind::String(_) if stop == first + 1 => named("string"),
                 _ => {
-                    let ty = self.value_type(start + 1, stop, depth)?;
+                    let ty = self.value_type(first, stop, depth)?;
                     named(word(ty, 0).filter(|name| {
                         ty.len() == 1 && (self.records.contains_key(name) || *name == "string")
                     })?)

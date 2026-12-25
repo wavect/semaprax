@@ -770,8 +770,8 @@ pub(in crate::source_verify) fn attach_row_help(
             row.help = row_help(program, row);
         }
         if row.help.is_none() {
-            row.help =
-                ownership_help(&row.message).or_else(|| forms::outcome_method_help(&row.message));
+            row.help = ownership_help(&row.message)
+                .or_else(|| forms::outcome_method_help(&row.message));
         }
     }
 }

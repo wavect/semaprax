@@ -49,7 +49,7 @@ and serialization.
 | --- | --- |
 | `SPX-U107` | Field assignment targets an immutable binding (declare it `let mut`). |
 | `SPX-U108` | The target record/class has no field with the given name. |
-| `SPX-U109` | The targeted field is neither a Copy scalar nor an `Option` or `Result` of Copy scalars, or the record owns a value, so it is updated as a whole with `with`. |
+| `SPX-U109` | The targeted field is neither a Copy scalar nor an `Option` or `Result` of Copy scalars, or the record owns a value, so it is updated as a whole with `with`. A record of the file that owns texts, vectors or maps is [assigned by its fields](LIST-SYNTAX-V1.md#a-record-that-changes) where a `let mut` holds it. |
 | `SPX-U110` | Assigned value type does not exactly match the field type. |
 | `SPX-U111` | Nested place chains (`a.b.c = ...`) are outside this slice (parse-time). |
 | `SPX-U112` | Field mutation base is not a record/class value. |

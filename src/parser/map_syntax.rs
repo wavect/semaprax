@@ -135,13 +135,18 @@ impl Parser {
         entry(self.strings.declared(name, self.cursor)?)
     }
 
-    /// `name.len()` on a name whose map type the source spells, as
+    /// The types of the map that a name or a field of a record holds.
+    pub(super) fn held_entry(&mut self, map: &Expr) -> Option<[Type; 2]> {
+        match &map.kind {
+            ExprKind::Var(name) => self.entry_of(name),
+            _ => self.path_map(map).as_ref().and_then(entry),
+        }
+    }
+
+    /// `name.len()` on a name or a field whose map type the source spells, as
     /// `map_len<K, V>(name)`.
-    pub(super) fn map_length(&self, receiver: &Expr, span: Span) -> Option<Expr> {
-        let ExprKind::Var(name) = &receiver.kind else {
-            return None;
-        };
-        let entry = self.entry_of(name)?;
+    pub(super) fn map_length(&mut self, receiver: &Expr, span: Span) -> Option<Expr> {
+        let entry = self.held_entry(receiver)?;
         Some(call(MapOp::Len, &entry, vec![receiver.clone()], span))
     }
 
@@ -206,9 +211,9 @@ impl Parser {
                 span,
             });
         }
-        let declared = match args.first().map(|map| &map.kind) {
-            Some(ExprKind::Var(map)) => self.entry_of(map),
-            _ => None,
+        let declared = match args.first() {
+            Some(map) => self.held_entry(map),
+            None => None,
         };
         if let Some(entry) = &declared {
             if type_arguments.is_empty() && *entry != [Type::String, Type::I64] {
@@ -253,15 +258,14 @@ impl Parser {
         Ok((key, end))
     }
 
-    /// `name[key]` where `name` is a map of a declared type.
+    /// `name[key]` where `name` is a map of a declared type, or a field that is
+    /// one.
     pub(super) fn map_read(&mut self, base: &Expr) -> Result<Option<Expr>, Diagnostic> {
-        let ExprKind::Var(name) = &base.kind else {
-            return Ok(None);
-        };
-        let Some(entry) = self.entry_of(name) else {
+        let Some(entry) = self.held_entry(base) else {
             return Ok(None);
         };
         if !self.in_function_body {
+            let name = crate::format::expr(base, 0);
             return Err(self
                 .error_here("SPX-P106", "a contract does not read a map by key")
                 .with_help(format!(

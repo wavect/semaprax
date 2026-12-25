@@ -1,10 +1,12 @@
 //! The refusals of a vector that a record holds, each with a form that runs
 //! (`docs/LIST-SYNTAX-V1.md`, a vector in a field).
 //!
-//! `with`, a field assignment and a changing method do not reach such a field:
-//! the vector gets a name, changes there, and the record is built again. The
-//! rows named an update that is refused as well, or a missing `@id` in the
-//! words of the storage it stands for.
+//! A field assignment and a changing method reach such a field where a `let mut`
+//! or an `own` parameter holds the record (`parser/field_changes.rs`). `with`
+//! does not, and neither does a change through any other name: the vector gets a
+//! name, changes there, and the record is built again. The rows named an update
+//! that is refused as well, or a missing `@id` in the words of the storage it
+//! stands for.
 
 use std::collections::BTreeSet;
 
@@ -68,6 +70,13 @@ impl Record {
                     || matches!(&field.ty, Type::Named { name, .. }
                         if named(all, name).is_some_and(|inner| inner.holds_vector(all, seen)))
             })
+    }
+
+    /// A field that is a vector and one that is a map or a set.
+    fn mixed(&self) -> Option<(&Field, &Field)> {
+        let vector = self.fields.iter().find(|field| is_vector(&field.ty))?;
+        let map = (self.fields.iter()).find(|field| crate::map_ops::ast_collection(&field.ty))?;
+        Some((vector, map))
     }
 
     /// `let next = Team { name: t.name, scores: … };`
@@ -189,9 +198,11 @@ fn changing_help(
     Some(format!(
         "a vector changes under a name of its own: `let mut items: {ty} = {};`, then `{call}`, \
          and then the record is built again: {}. This takes the fields out of `{owner}`, which \
-         must be owned, not borrowed",
+         must be owned, not borrowed; of an owned one declared with `let mut`, `{}` changes the \
+         vector where it stands",
         place.path,
-        record.rebuilt(&owner, &[(place.field.as_str(), "items")])
+        record.rebuilt(&owner, &[(place.field.as_str(), "items")]),
+        call.replacen("items", &place.path, 1)
     ))
 }
 
@@ -229,7 +240,8 @@ fn assigned_help(program: &dyn ProgramSource, all: &[Record], span: Span) -> Opt
     let record = record_of(program, all, value, &name, &field)?;
     record.holds_vector(all, &mut BTreeSet::new()).then(|| {
         format!(
-            "a record that holds a vector is built again: {}",
+            "a record that holds a vector is built again: {}; declared with `let mut {owner}` its \
+             fields are assigned",
             record.rebuilt(&owner, &[(field.as_str(), "…")])
         )
     })
@@ -293,6 +305,24 @@ pub(super) fn settle(program: &dyn ProgramSource, diagnostics: &mut Vec<Diagnost
         record.holds_vector(&all, &mut BTreeSet::new()) && record.identities().is_some()
     };
     let mut without: BTreeSet<&str> = BTreeSet::new();
+    let both = (all.iter()).find_map(|record| record.mixed().map(|held| (record, held)));
+    let mixed = both.map(|(record, (vector, map))| {
+        without.insert(record.name.as_str());
+        format!(
+            "a record holds vectors or maps, not both: `{0}` has `{1}: {2}` and `{3}: {4}`. Keep \
+             the map under a name of its own beside the record, `let mut {3}: {4} = map_new();`, \
+             and pass both, `f(value: borrow {0}, {3}: borrow {4})`",
+            record.name, vector.name, vector.ty, map.name, map.ty
+        )
+    });
+    // A refused declaration names its record.
+    let about_both = |row: &Diagnostic| {
+        row.code == "SPX-T281"
+            || both.is_some_and(|(record, _)| {
+                row.message
+                    .starts_with(&format!("record field `{}.", record.name))
+            })
+    };
     for row in diagnostics.iter_mut().filter(|row| about(&**row)) {
         let Some(span) = row.span else { continue };
         let help = match row.code {
@@ -302,6 +332,7 @@ pub(super) fn settle(program: &dyn ProgramSource, diagnostics: &mut Vec<Diagnost
                 .and_then(|(method, _)| changing_help(program, &all, span, method)),
             "SPX-T268" => update_help(program, &all, span),
             "SPX-T284" => traversal_help(program, &all, span),
+            "SPX-T223" | "SPX-T281" if mixed.is_some() && about_both(row) => mixed.clone(),
             _ => {
                 let record = if row.code == "SPX-T223" {
                     (row.message.strip_prefix("record field `"))

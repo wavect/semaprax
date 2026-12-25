@@ -1,6 +1,7 @@
 //! `m.get(key)`, `m.get_or(key, fallback)`, `m.contains_key(key)`,
 //! `m.is_empty()` and the statements `m.insert(key, value);` and
-//! `m.remove(key);` of a named map whose type the source spells.
+//! `m.remove(key);` of a named map whose type the source spells. A map in a
+//! field of a record is read by the same methods.
 
 use crate::ast::{BinaryOp, Expr, ExprKind, Span, Statement};
 use crate::diagnostic::Diagnostic;
@@ -20,9 +21,6 @@ impl Parser {
         args: &[Expr],
         span: Span,
     ) -> Option<Expr> {
-        let ExprKind::Var(name) = &receiver.kind else {
-            return None;
-        };
         let op = match (method, args.len()) {
             ("is_empty", 0) => MapOp::Len,
             ("contains_key" | "contains" | "has", 1) => MapOp::Has,
@@ -30,7 +28,7 @@ impl Parser {
             ("get", 1) if self.in_function_body => MapOp::GetOr,
             _ => return None,
         };
-        let entry = self.entry_of(name)?;
+        let entry = self.held_entry(receiver)?;
         let mut operands = args.to_vec();
         if self.in_function_body {
             for (operand, ty) in operands.iter_mut().zip(&entry) {

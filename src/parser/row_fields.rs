@@ -63,14 +63,23 @@ impl Parser {
 
     /// The type of the `Vec` in `field` of the record `name`.
     fn list_field(&mut self, name: &str, field: &str) -> Option<Type> {
-        let Some(open) = self.record_opens(name) else {
+        if self.record_opens(name).is_none() {
             return self.strings.imported.list(name, field).cloned();
-        };
+        }
+        self.held_field(name, field, &["Vec"])
+    }
+
+    /// The type of `field` in the record `name` of this file, where it starts
+    /// with one of `words`.
+    fn held_field(&mut self, name: &str, field: &str, words: &[&str]) -> Option<Type> {
+        let open = self.record_opens(name)?;
         let mut body = open + 1..self.strings.closing(open).min(self.tokens.len());
         let at = body.find(|index| {
             self.tokens[*index].kind == TokenKind::Colon
                 && self.ident_at(index - 1) == Some(field)
-                && self.ident_at(index + 1) == Some("Vec")
+                && self
+                    .ident_at(index + 1)
+                    .is_some_and(|word| words.contains(&word))
         })?;
         let cursor = std::mem::replace(&mut self.cursor, at + 1);
         let ty = self.ty().ok();
@@ -126,6 +135,15 @@ impl Parser {
         let record = self.path_record(base)?;
         let list = self.list_field(&record, field)?;
         super::list_syntax::vec_element(&list).cloned()
+    }
+
+    /// The type of the map in `name.field` or a longer path of record fields.
+    pub(super) fn path_map(&mut self, value: &Expr) -> Option<Type> {
+        let ExprKind::Project { base, field, .. } = &value.kind else {
+            return None;
+        };
+        let record = self.path_record(base)?;
+        self.held_field(&record, field, &["Map", "StringMap"])
     }
 
     /// The fields that the record `name` declares as `string`.

@@ -241,6 +241,10 @@ listed above.
 
 ## Design: `xs = f(xs)` for a vector or a record (not implemented)
 
+For a record this works outside a loop and a branch that goes on: the parser gives the
+result a name of its own ([a record that changes](LIST-SYNTAX-V1.md#a-record-that-changes)).
+The text below holds for a vector, and for a record in a loop.
+
 `xs = grow(xs);` is `SPX-U105` for a `Vec<T>` and for a record that owns a
 vector or a text, also outside a loop; inside a loop the call itself is
 `SPX-T252` for such a record. A text works today (`t = more(t);`, through

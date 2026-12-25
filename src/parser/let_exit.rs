@@ -72,15 +72,15 @@ pub(super) fn normalize(tokens: Vec<Token>) -> (Vec<Token>, bool) {
 }
 
 /// Which delimiter each delimiter matches, and which one encloses each token.
-struct Layout {
-    partner: Vec<Option<usize>>,
-    enclosing: Vec<Option<usize>>,
+pub(super) struct Layout {
+    pub(super) partner: Vec<Option<usize>>,
+    pub(super) enclosing: Vec<Option<usize>>,
 }
 
 impl Layout {
     /// `None` for unpaired or too deep delimiters, which the parser refuses, and
     /// for a file with an ordinary name that is spelled like an exit.
-    fn new(tokens: &[Token]) -> Option<Self> {
+    pub(super) fn new(tokens: &[Token]) -> Option<Self> {
         let mut partner = vec![None; tokens.len()];
         let mut enclosing = vec![None; tokens.len()];
         let mut open: Vec<usize> = Vec::new();
@@ -669,7 +669,7 @@ impl Rewrite<'_> {
 }
 
 /// The empty span in front of `span`.
-fn before(span: Span) -> Span {
+pub(super) fn before(span: Span) -> Span {
     Span {
         end: span.start,
         ..span

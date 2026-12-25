@@ -18,6 +18,25 @@
   text or holds a record, a `Map` value, `Option<i64>` elements and a
   recursive variant are still refused. Not built and not tested.
 
+## A record that owns a list changes where it stands (2026-12-25)
+
+- `shop.items.push(item);`, `shop.items[0].qty -= 1;`, `shop.items[i] = item;`,
+  `shop.items.sort_by("name");`, `shop.names.pop();`, `shop.counts["a"] = 1;`,
+  `shop.name += "!";` and `shop = grown(shop);` run on a `let mut` or an `own`
+  parameter, also through a field of a field and `org.teams[i].scores.push(x)`.
+  The fields move to names and back; no list is copied. Before, these were
+  `SPX-P106`, `SPX-T203`, `SPX-U105` or `SPX-U109`.
+- A loop that changes a field and uses the record whole is refused with the form
+  to write.
+- `for item in shop.items` runs over a field of records, and `bag.counts["a"]`,
+  `.len()`, `.contains(k)` and `for (k, v) in bag.counts` over a map in a field.
+- `let mut g = [[1]]; g.push([2]);` makes room up to 8,192 rows, and so does a
+  vector of records that hold a vector. Before, `SPX-T281`.
+- A web package reads `shop.points.len()` and `shop.points[0].x` of a vector of
+  Copy records in a field. Before, `SPX-W110`.
+- A file without identities gives them also to a record that holds a record with
+  a vector.
+
 ## First attempts that ran into a refusal (#3054, 2026-12-25)
 
 - A list of scalars or texts prints as its literal: `println([1, 2])`,

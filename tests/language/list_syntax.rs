@@ -979,7 +979,10 @@ fn a_text_of_a_vector_in_a_field_is_a_copy() {
     if command_available("clang") {
         assert_eq!(run(&read, "names", true), (true, "17".to_owned()));
     }
-    let written = refusal(&source("day.hours[0] = 2; 0"));
+    // The record of a plain `let` does not change; that of a `let mut` does
+    // (`printing_web/field_changes.rs`).
+    let fixed = source("day.hours[0] = 2; 0").replace("let mut day", "let day");
+    let written = refusal(&fixed);
     assert_eq!(written.code, "SPX-P106");
     assert!(written
         .help

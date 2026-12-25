@@ -53,6 +53,30 @@ fn holds_vec(ty: &Type) -> bool {
     matches!(ty, Type::Named { name, .. } if name == "Vec")
 }
 
+/// The records that hold a `Vec`, themselves or in a record that they hold.
+fn holders(program: &Program) -> BTreeSet<String> {
+    let mut found = BTreeSet::new();
+    loop {
+        let before = found.len();
+        for ty in &program.types {
+            let TypeDeclarationKind::Record { fields } = &ty.kind else {
+                continue;
+            };
+            let holds = |ty: &Type| {
+                holds_vec(ty)
+                    || matches!(ty, Type::Named { name, arguments }
+                        if arguments.is_empty() && found.contains(name))
+            };
+            if !found.contains(&ty.name) && fields.iter().any(|field| holds(&field.ty)) {
+                found.insert(ty.name.clone());
+            }
+        }
+        if found.len() == before {
+            return found;
+        }
+    }
+}
+
 fn row(ty: &Type, found: &mut BTreeSet<String>) {
     match ty {
         Type::Named { name, arguments } if arguments.is_empty() => {
@@ -236,14 +260,12 @@ pub(super) fn write(program: &mut Program) {
     for function in &program.functions {
         function_rows(function, &mut found);
     }
+    let holders = holders(program);
     for ty in &program.types {
         match &ty.kind {
             TypeDeclarationKind::Record { fields } => {
                 for field in fields {
                     rows(&field.ty, &mut found);
-                    if holds_vec(&field.ty) {
-                        found.insert(ty.name.clone());
-                    }
                 }
             }
             TypeDeclarationKind::Class {
@@ -259,6 +281,7 @@ pub(super) fn write(program: &mut Program) {
             _ => {}
         }
     }
+    found.extend(holders);
     let taken: BTreeSet<String> = program
         .functions
         .iter()

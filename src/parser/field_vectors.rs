@@ -12,7 +12,8 @@
 //! The field and its type come from the declaration of the record, so each
 //! form is the authored one in every respect. A view of a text lends a vector
 //! that a name holds: a loop over the texts of a field copies each of them and
-//! lends the copy.
+//! lends the copy. A loop over the records of a field reads each with
+//! `vec_get<T>`, or copies it with `vec_clone_at<T>` where it owns data.
 
 use crate::ast::{BinaryOp, Expr, ExprKind, Span, Type};
 use crate::diagnostic::Diagnostic;
@@ -78,11 +79,20 @@ impl Parser {
             .map(Some)
     }
 
-    /// The element type of the vector in a field that a loop reads in place:
-    /// a scalar or a text.
+    /// The element type of the vector in a field that a loop reads by its
+    /// positions: a scalar, a text, or a record whose fields the source shows.
     pub(super) fn read_field_element(&mut self, value: &Expr) -> Option<Type> {
-        self.path_element(value)
-            .filter(|element| *element == Type::String || is_scalar(element))
+        let element = self.path_element(value)?;
+        let known = element == Type::String
+            || is_scalar(&element)
+            || self.record_element(&element) && self.element_owns(&element).is_some();
+        known.then_some(element)
+    }
+
+    /// Whether `element` names a type, not a vector or a scalar.
+    pub(super) fn record_element(&self, element: &Type) -> bool {
+        matches!(element, Type::Named { arguments, .. } if arguments.is_empty())
+            && !is_scalar(element)
     }
 
     /// `path.len()`, `path.is_empty()` and `path.join(separator)` where the

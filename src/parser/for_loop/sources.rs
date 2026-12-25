@@ -271,8 +271,10 @@ impl Parser {
         let Some(element) = element else {
             return Ok(Source::Other);
         };
-        let read =
-            element == Type::String || is_scalar(&element) || self.is_type_parameter(&element);
+        let read = element == Type::String
+            || is_scalar(&element)
+            || self.is_type_parameter(&element)
+            || self.copies_rows(&element);
         match (items, methods) {
             ([_], []) => Ok(Source::Name(list)),
             ([index, item], ["enumerate"]) if read => self
@@ -307,6 +309,11 @@ impl Parser {
                 .map(|()| Source::Loop),
             _ => Ok(Source::Other),
         }
+    }
+
+    /// Whether a loop over a vector of `element` copies each row, a vector.
+    pub(super) fn copies_rows(&self, element: &Type) -> bool {
+        crate::vec_ops::ast_copy_vec(element) && !self.introduces(crate::vec_ops::CLONE_AT_NAME)
     }
 
     /// Whether `ty` is a type parameter of the function being parsed.
@@ -504,6 +511,8 @@ impl Parser {
         // free again in the canonical text and move every later one.
         let limit = index.map(|_| self.discard_name()).unwrap_or_default();
         let text = element == Type::String;
+        // A row of a nested vector is a copy that the iteration owns.
+        let row = crate::vec_ops::ast_copy_vec(&element);
         let shown = if text { Type::Str } else { element.clone() };
         let names = index.map(|index| (index.0.as_str(), &Type::Usize));
         self.declare_parameters(names.into_iter().chain([(item.0.as_str(), &shown)]));
@@ -530,11 +539,12 @@ impl Parser {
         } else if text {
             call(crate::vec_ops::string_slot::NAME, Vec::new(), place.clone())
         } else {
-            call(
-                crate::vec_ops::GET_NAME,
-                vec![element.clone()],
-                place.clone(),
-            )
+            let name = if row {
+                crate::vec_ops::CLONE_AT_NAME
+            } else {
+                crate::vec_ops::GET_NAME
+            };
+            call(name, vec![element.clone()], place.clone())
         };
         let copied = copy.map(|copy| {
             let string_at = crate::parser::text_spellings::lists::STRING_AT;
@@ -544,7 +554,10 @@ impl Parser {
         let length = call(crate::vec_ops::LEN_NAME, vec![element], vec![list.clone()]);
         let one = form.at(ExprKind::Usize(1));
         let zero = form.at(ExprKind::Usize(0));
-        let read = (item.0 != "_").then(|| form.bind(&item.0, item.1, false, read));
+        let mut read = (item.0 != "_").then(|| form.bind(&item.0, item.1, false, read));
+        if let (true, Some(Statement::Let { declared, .. })) = (row, &mut read) {
+            *declared = Some(shown);
+        }
         let mut head = Vec::new();
         let condition = if let Some(index) = index {
             if index.0 != "_" {

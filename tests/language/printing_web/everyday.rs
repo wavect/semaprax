@@ -366,11 +366,11 @@ fn an_empty_list_takes_the_type_of_its_place() {
          vec_len<f64>(items) + vec_len<string>(more)\n}\n",
         "    let mut grid: Vec<Vec<i64>> = [[], [2, 3], []];\n    grid.push([]);\n    \
          grid.push([4]);\n    let shown = [[1.5], []];\n    \
-         println(\"{grid.len()} {shown.len()} {size([], [])} {size([1.0], [])}\");\n    \
+         println(\"{grid.len()} {shown.len()}\");\n    let sizes = (size([], []), size([1.0], []));\n    println(\"{sizes.0} {sizes.1}\");\n    \
          for row in grid { print(\"{row.len()} \"); }\n    println(\"\");\n    0",
     );
     canonical(&source);
-    prints(&source, 0, "5 2 0 1\n0 2 0 0 1 \n");
+    prints(&source, 0, "5 2\n0 1\n0 2 0 0 1 \n");
 }
 
 /// `1e21` is a floating-point number, with or without a sign.
@@ -446,4 +446,39 @@ fn a_record_of_a_list_is_an_ordinary_value() {
     );
     canonical(&source);
     prints(&source, 0, "a b7 a1 2\n");
+}
+
+/// `f"…"` is `string_format("…")` wherever a text is made.
+#[test]
+fn a_prefixed_text_takes_its_values() {
+    let source = printing(
+        "    let n = 4;\n    let p = 3.14159;\n    let mut names: Vec<string> = [f\"w{n}\"];\n    \
+         names.push(f\"p{n + 1}\");\n    let mut all = f\"{names[0]}, {names[1]}\";\n    \
+         all += f\" {p:.2}\";\n    println(all);\n    println(f\"{n}é{n}\");\n    \
+         println(f\"plain {{n}}\");\n    let f = 2;\n    println(f\"{f}\");\n    0",
+    );
+    let text = canonical(&source);
+    assert!(
+        !text.contains("f\"") || text.contains("string_format("),
+        "{text}"
+    );
+    prints(&source, 0, "w4, p5 3.14\n4é4\nplain {n}\n2\n");
+}
+
+/// `for row in grid` visits copies of the rows, forward, backward and with
+/// their positions.
+#[test]
+fn a_loop_visits_the_rows_of_a_nested_list() {
+    let source = main_with(
+        "process.stdout.write",
+        "@id(\"p.sum\")\nfn sum(grid: borrow Vec<Vec<i64>>) -> i64\n{\n    let mut all = 0;\n    \
+         for row in grid { for x in row { if x == 9 { continue; } all += x; } }\n    all\n}\n",
+        "    let grid = [[1, 2], [], [9, 4]];\n    println(sum(grid));\n    \
+         for (i, row) in grid.enumerate() { println(\"{i}: {row.len()}\"); }\n    \
+         for row in grid.rev() { if row.is_empty() { break; } println(row[0]); }\n    \
+         let mut count = 0;\n    for _ in grid { count += 1; }\n    println(count);\n    0",
+    );
+    let text = canonical(&source);
+    assert!(text.contains("= vec_clone_at<Vec<i64>>(grid, "), "{text}");
+    prints(&source, 0, "7\n0: 2\n1: 0\n2: 2\n9\n3\n");
 }

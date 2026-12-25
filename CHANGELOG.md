@@ -1,9 +1,17 @@
+## `f"…"` (#3002, 2026-12-25)
+
+- `f"p{n}"` is another spelling of `string_format("p{n}")` wherever a text is
+  made: a binding, a list, an argument, `names.push(f"…")`. Before, it was
+  refused as a missing `;`. A text without the `f` stays what it is.
+
 ## A row of a list is an ordinary value (#3043, 2026-12-25)
 
 - `let row = grid[i];`, `total(grid[i])`, `for x in grid[i]` and
   `let p = people[i];` copy the row where it owns data; `fmt` prints the copy.
   Before, each was refused with `SPX-T281`.
 - `grid[i].len()` and `grid[i].is_empty()` read the length without a copy.
+- `for row in grid`, `grid.enumerate()` and `grid.rev()` visit the rows, each a
+  copy that the iteration owns.
 - `grid[i].push(x);`, `.pop();`, `.clear();` and `.sort();` change a row.
 
 ## Four first-hour faults (#2934, 2026-12-25)

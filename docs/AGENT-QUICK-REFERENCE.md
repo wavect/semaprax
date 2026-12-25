@@ -599,7 +599,7 @@ author:static-utf8` and the
 `str_byte_at(text,index)` returns `Option<u8>`; match `Some`, then `i64_from_u8`.
 `std.bytes.get_or`: `useful-data.v1` (`help library std.bytes.get_or`).
 
-`string_format("id={}", n)` fills literal templates:
+`f"id={n}"` and `string_format("id={}", n)` fill literal templates:
 `help language author:literal-format`, pending gates there.
 
 `text: string` transfers ownership; `text: own string` is `SPX-O002`. Pass

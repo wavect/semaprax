@@ -5,6 +5,7 @@
 //! println("{x} and {p.y:.2}")      println("{} and {:.2}", x, p.y)
 //! println("{} {x} {}", a, b)       println("{} {} {}", a, x, b)
 //! println("{{x}}")                 println("{}", "{x}")
+//! f"{x}!"                          string_format("{}!", x)
 //! ```
 //!
 //! The rewrite is one of tokens, before any other, so a value in a field is
@@ -321,16 +322,29 @@ fn places(source: &str, span: Span) -> Vec<(usize, usize, usize)> {
 
 /// The literals that lost their values, as the file has them.
 #[derive(Default)]
-pub(super) struct Written(Vec<(Span, String)>);
+pub(super) struct Written {
+    literals: Vec<(Span, String)>,
+    /// The `f` and the literal of each `f"…"`.
+    prefixed: Vec<(Span, Span)>,
+}
 
 impl Written {
     /// Leave the file's own tokens in their order. The tokens of a value in a
     /// literal stay, as editor tools find a name by its place.
     pub(super) fn restore(self, tokens: &mut Vec<Token>) {
-        if self.0.is_empty() {
+        if self.literals.is_empty() && self.prefixed.is_empty() {
             return;
         }
-        for (literal, text) in self.0 {
+        for (prefix, literal) in self.prefixed {
+            tokens.retain(|token| {
+                token.span.start != literal.start
+                    || !matches!(token.kind, TokenKind::LParen | TokenKind::RParen)
+            });
+            if let Some(token) = tokens.iter_mut().find(|token| token.span == prefix) {
+                token.kind = TokenKind::Ident("f".to_owned());
+            }
+        }
+        for (literal, text) in self.literals {
             tokens.retain(|token| token.span.start != literal.start || token.span == literal);
             if let Some(token) = tokens.iter_mut().find(|token| token.span == literal) {
                 token.kind = TokenKind::String(text);
@@ -408,6 +422,51 @@ fn own(tokens: &[Token], name: &str) -> bool {
     })
 }
 
+/// `f"…"`, an `f` that touches a text, as `string_format("…")`. No other source
+/// has a text there. The parentheses stand where the text begins.
+fn prefixed(tokens: Vec<Token>, written: &mut Written) -> Vec<Token> {
+    let touches = |at: usize| {
+        matches!(&tokens[at].kind, TokenKind::Ident(word) if word == "f")
+            && tokens.get(at + 1).is_some_and(|text| {
+                matches!(text.kind, TokenKind::String(_)) && text.span.start == tokens[at].span.end
+            })
+    };
+    let found: Vec<usize> = (0..tokens.len()).filter(|at| touches(*at)).collect();
+    if found.is_empty() || own(&tokens, crate::literal_format::NAME) {
+        return tokens;
+    }
+    let mut output = Vec::with_capacity(tokens.len() + 2 * found.len());
+    let mut found = found.into_iter().peekable();
+    let mut tokens = tokens.into_iter().enumerate();
+    while let Some((at, mut token)) = tokens.next() {
+        if found.next_if_eq(&at).is_none() {
+            output.push(token);
+            continue;
+        }
+        let Some((_, text)) = tokens.next() else {
+            break;
+        };
+        let span = text.span;
+        written.prefixed.push((token.span, span));
+        token.kind = TokenKind::Ident(crate::literal_format::NAME.to_owned());
+        let open = Span {
+            end: span.start + 1,
+            ..span
+        };
+        output.push(token);
+        output.push(Token {
+            kind: TokenKind::LParen,
+            span: open,
+        });
+        output.push(text);
+        output.push(Token {
+            kind: TokenKind::RParen,
+            span,
+        });
+    }
+    output
+}
+
 /// The tokens of a file with each value in a template behind it.
 pub(super) fn normalize(
     tokens: Vec<Token>,
@@ -415,6 +474,7 @@ pub(super) fn normalize(
     path: &str,
 ) -> Result<(Vec<Token>, Written), Diagnostic> {
     let mut written = Written::default();
+    let tokens = prefixed(tokens, &mut written);
     // A file is read for a name once, however many templates go to it.
     let found: Vec<usize> = {
         let mut owned: std::collections::BTreeMap<&str, bool> = Default::default();
@@ -515,7 +575,9 @@ pub(super) fn normalize(
     for (at, text) in texts {
         let token = &mut tokens[at];
         if let TokenKind::String(own) = &mut token.kind {
-            written.0.push((token.span, std::mem::replace(own, text)));
+            written
+                .literals
+                .push((token.span, std::mem::replace(own, text)));
         }
     }
     added.sort_by_key(|(at, _)| *at);

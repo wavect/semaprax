@@ -46,7 +46,7 @@ rule of the next section.
 ## A name in braces outside a template
 
 `"odd {n}"` is a text of seven characters. Only a template takes a value:
-`string_format("odd {n}")`, and the lines that print, `println("odd {n}")`.
+`f"odd {n}"`, which is `string_format("odd {n}")`, and the lines that print, `println("odd {n}")`.
 Where a plain text holds `{name}`, `{name.field}` or `{name:spec}` and `name`
 is a parameter or a local of the same function, `check` and `run` report the
 warning `SPX-S115` with the template to write. The program stays valid and

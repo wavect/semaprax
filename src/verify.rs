@@ -43,7 +43,7 @@ fn braced_names(program: &Program) -> impl Iterator<Item = Diagnostic> + '_ {
             )
             .at_path(program.path.clone())
             .with_help(format!(
-                "a text takes values only in a template: write `string_format(\"… {{{name}}} …\")` \
+                "a text takes values only in a template: write `f\"… {{{name}}} …\"` \
                  for the value of `{name}`, or `string_format(\"… {{{{{name}}}}} …\")` to keep the \
                  braces and end this warning"
             ))

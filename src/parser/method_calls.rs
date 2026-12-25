@@ -92,6 +92,9 @@ impl Parser {
         if named(receiver) && args.is_empty() && method == "pop" {
             return self.pop_value(receiver, span);
         }
+        if let Some(value) = self.field_vector_method(receiver, method, args, span) {
+            return Some(value);
+        }
         if let Some(read) = self.map_method(receiver, method, args, span) {
             return Some(read);
         }

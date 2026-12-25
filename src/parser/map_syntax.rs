@@ -398,6 +398,12 @@ impl Parser {
             ExprKind::Var(name) if crate::loop_calls::body_assigns(body, name) => {
                 Err(self.traversal_changed(name, "vector", list.span))
             }
+            ExprKind::Project { .. } => match super::field_vectors::root(list) {
+                Some(name) if crate::loop_calls::body_assigns(body, name) => {
+                    Err(self.traversal_changed(name, "record", list.span))
+                }
+                _ => Ok(()),
+            },
             _ => Ok(()),
         }
     }

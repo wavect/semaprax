@@ -78,6 +78,17 @@ impl Parser {
         ty
     }
 
+    /// [`Self::list_field`] of a record without type parameters.
+    pub(super) fn plain_list_field(&mut self, name: &str, field: &str) -> Option<Type> {
+        let plain = match self.record_opens(name) {
+            Some(open) => open
+                .checked_sub(1)
+                .is_some_and(|before| self.ident_at(before) == Some(name)),
+            None => true,
+        };
+        plain.then(|| self.list_field(name, field)).flatten()
+    }
+
     /// The name of the record that a name or a path of record fields holds.
     fn path_record(&self, value: &Expr) -> Option<String> {
         match &value.kind {

@@ -185,7 +185,7 @@ const renew = (token, tag, values) => {
   vectors.delete(token);
   return alloc(tag, capacity, values);
 };
-const { instance } = await WebAssembly.instantiate(bytes, { env: {
+const env = {
   spx_add: (a, b) => bounded(a + b, "addition"),
   spx_sub: (a, b) => bounded(a - b, "subtraction"),
   spx_mul: (a, b) => bounded(a * b, "multiplication"),
@@ -221,7 +221,17 @@ const { instance } = await WebAssembly.instantiate(bytes, { env: {
     return alloc(tag, Math.max(capacity, values.length + Number(additional)), values);
   },
   spx_vec_drop: (token) => { if (!vectors.delete(token)) throw new Error("vector drop"); },
-}});
+};
+// A module that knows texts or owned elements imports the second generation of
+// the vector operations, which means the same for scalars. Operations on texts
+// and owned elements are linked, and any call of them is an error.
+const module = new WebAssembly.Module(bytes);
+for (const { name } of WebAssembly.Module.imports(module)) {
+  if (name in env) continue;
+  if (/^spx_vec_[a-z_]+_v2$/.test(name) && name.slice(0, -3) in env) env[name] = env[name.slice(0, -3)];
+  else if (/^spx_(string|vec_leaf)_/.test(name)) env[name] = () => { throw new Error("unexpected owner operation: " + name); };
+}
+const instance = new WebAssembly.Instance(module, { env });
 const result = instance.exports.semaprax_main();
 if (vectors.size !== 0) throw new Error("vector leak");
 checkOwners();

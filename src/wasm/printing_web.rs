@@ -1,7 +1,8 @@
 //! Program output of the default Web package.
 //!
 //! A module that prints gets one more import, which stages the bytes of the
-//! running call. The loader hands them out after a successful call, and the
+//! running call. The module gathers short writes in its memory first, and `texts`,
+//! which `text_memory.rs` adds, reads them there. The loader hands them out after a successful call, and the
 //! page shows them. Packages that print nothing keep their bytes.
 //!
 //! The host holds the bytes, so the limit is a number of the runtime text and no
@@ -12,6 +13,8 @@ use super::aggregate::text_output::WEB_IMPORT_NAME;
 use crate::source_command::{OUTPUT_BYTES, OUTPUT_MEANING};
 
 const RUNTIME: &str = include_str!("printing_runtime.js");
+/// What the runtime of a package that prints contains.
+pub(super) const RUNTIME_START: &str = "function createProgramOutput(";
 
 /// `(marker, replacement)` pairs; each marker occurs once in the runtime.
 const EDITS: [(&str, &str); 4] = [
@@ -34,7 +37,7 @@ const EDITS: [(&str, &str); 4] = [
 ];
 const STATE: (&str, &str) = (
     "  const byteImports = Object.freeze({\n",
-    "  const programOutput = createProgramOutput();\n  const byteImports = Object.freeze({\n",
+    "  const programOutput = createProgramOutput(texts);\n  const byteImports = Object.freeze({\n",
 );
 
 pub(super) fn splice(runtime: &str) -> String {

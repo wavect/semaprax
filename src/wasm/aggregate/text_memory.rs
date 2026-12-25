@@ -8,10 +8,10 @@
 //!
 //! [`MAPS`] does the same for maps and sets, [`VECTORS`] for vectors of scalars
 //! and [`LEAVES`] for vectors whose elements hold texts, in the same memory.
-//! [`SORT`] sorts both.
+//! [`SORT`] sorts both, and [`OUTPUT`] gathers what a program prints.
 //!
-//! No program with texts, maps or vectors is in the Kernel-0 profile, so none of
-//! this changes what a `--certify` receipt claims.
+//! No program with texts, maps, vectors or output is in the Kernel-0 profile, so
+//! none of this changes what a `--certify` receipt claims.
 
 use super::*;
 use crate::byte_ops::ByteOp;
@@ -24,6 +24,7 @@ const MAPS: &str = include_str!("map_memory.txt");
 const VECTORS: &str = include_str!("vec_memory.txt");
 const LEAVES: &str = include_str!("leaf_memory.txt");
 const SORT: &str = include_str!("sort_memory.txt");
+const OUTPUT: &str = include_str!("output_memory.txt");
 /// What [`SORT`] calls for texts, in a module whose vectors hold none.
 const SORT_WITHOUT_TEXTS: &str = "
 fn sort_texts p:i64 q:i64 = i32
@@ -182,6 +183,7 @@ fn uses_texts(program: &ResolvedProgram) -> bool {
 
 /// Whether the texts, maps and vectors of `program` may live in module memory.
 /// Lists grow the memory that the arena would take, and build only without them.
+/// A Web package that prints has the memory as well, and has no lists.
 fn selected(program: &ResolvedProgram) -> bool {
     (uses_texts(program) || super::super::program_uses_vec(program))
         && !crate::list_ops::resolved_program_uses_list(program)
@@ -224,7 +226,7 @@ fn base(program: &ResolvedProgram) -> u32 {
 
 /// The host side, for the runtime text of a Web package.
 pub(super) fn splice(runtime: String, program: &ResolvedProgram) -> String {
-    if !selected(program) {
+    if !selected(program) && !runtime.contains(super::super::printing_web::RUNTIME_START) {
         return runtime;
     }
     let mut text = runtime;
@@ -291,6 +293,7 @@ fn replaces(name: &str) -> Option<FunctionExecutionId> {
         "byte" => return Some(compiler_function(read_windows::BYTE_GET)),
         "map_checked" => return Some(map_collections::CHECKED_ID),
         "map_drop" => return Some(map_collections::DROP_ID),
+        "output_write" => return Some(text_output::import_id()),
         "vec_drop" => return Some(compiler_function(CompilerDeclaration::VecDrop)),
         "vec_view" => {
             return Some(FunctionExecutionId::Monomorphic(DeclarationId::new(
@@ -415,14 +418,16 @@ pub(super) struct TextMemory {
 }
 
 impl TextMemory {
-    /// `taken` holds for an output transcript, whose host fixes the memory.
+    /// `taken` holds for an output transcript, whose host fixes the memory, and
+    /// `web_output` for a default Web package that writes.
     pub(super) fn select(
         program: &ResolvedProgram,
         taken: bool,
+        web_output: bool,
         types: &mut Vec<Signature>,
         indexes: &mut HashMap<Signature, u32>,
     ) -> Option<Self> {
-        if taken || !selected(program) {
+        if taken || !(selected(program) || web_output) {
             return None;
         }
         let base = base(program);
@@ -431,6 +436,11 @@ impl TextMemory {
         if program_uses_owned_buffer(program) {
             let (bytes, more) = parse(BYTES, base);
             functions.extend(bytes);
+            constants.extend(more);
+        }
+        if web_output {
+            let (output, more) = parse(OUTPUT, base);
+            functions.extend(output);
             constants.extend(more);
         }
         if map_collections::uses(program) {
@@ -455,7 +465,7 @@ impl TextMemory {
         });
         // Without any of these the functions for texts have no use, and without
         // byte data no imports either.
-        if !uses_texts(program) {
+        if !uses_texts(program) && !web_output {
             functions.retain(|function| matches!(function.name, "block" | "release"));
         }
         let mut leaf_imports = Vec::new();
@@ -590,6 +600,7 @@ impl TextMemory {
             ("host.map_drop", "map_drop"),
             ("next.view", "view"),
             ("next.byte", "byte"),
+            ("host.output_write", "output_write"),
         ] {
             if let Some(index) = replaces(function).and_then(|key| indexes.get(&key)) {
                 calls.insert(name, *index);

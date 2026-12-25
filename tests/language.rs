@@ -359,6 +359,8 @@ mod string_conditions;
 #[path = "language/wasm_text_toolkit_v1.rs"]
 mod wasm_text_toolkit_v1;
 
+#[path = "language/web_command_input.rs"]
+mod web_command_input;
 #[path = "language/web_live_entries.rs"]
 mod web_live_entries;
 

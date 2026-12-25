@@ -40,23 +40,28 @@ pub(in crate::wasm) fn host_command_refusal() -> Diagnostic {
 }
 
 /// Refuse command input, files, network and processes in a module without the
-/// imports and globals of the command lane. Output has its own refusal.
-pub(super) fn reject_host_commands(program: &ResolvedProgram) -> Result<(), Diagnostic> {
+/// imports and globals of the command lane. Output has its own refusal, and with
+/// `web_input` the default Web package supplies arguments and standard input.
+pub(super) fn reject_host_commands(
+    program: &ResolvedProgram,
+    web_input: bool,
+) -> Result<(), Diagnostic> {
     for (function, _) in super::executable_functions(program) {
         let mut pending = vec![&function.body];
         pending.extend(function.requires.iter().chain(&function.ensures));
         while let Some(expression) = pending.pop() {
-            let refused = match &expression.kind {
-                ResolvedExprKind::HostCommandCall(_) => {
-                    super::text_output::written_bytes(expression).is_none()
+            let supplied = match &expression.kind {
+                ResolvedExprKind::HostCommandCall(call) => {
+                    super::text_output::written_bytes(expression).is_some()
+                        || web_input && super::web_input::position(call.operation).is_some()
                 }
                 ResolvedExprKind::Call { callee, .. } => {
-                    crate::stdin_stream_ops::pure_by_id(callee.as_str()).is_some()
+                    crate::stdin_stream_ops::pure_by_id(callee.as_str()).is_none()
                 }
-                _ => false,
+                _ => true,
             };
-            if refused {
-                return Err(host_command_refusal());
+            if !supplied {
+                return Err(super::web_input::refusal());
             }
             crate::hir::push_resolved_expression_children_in_authored_order(
                 expression,

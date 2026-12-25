@@ -1,7 +1,7 @@
 //! One exit status rule for `semaprax run` on the interpreter and with
 //! `--native` (`docs/TEXT-TOOLKIT-V1.md`, "Exit status and the value of
-//! `main`"), and single files that read standard input (#3001). Wasm has no
-//! process route for a single file, so there is no third lane here.
+//! `main`"), and single files that read standard input (#3001). The Web
+//! package returns the value of `main`; `web_command_input.rs` compares it.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};

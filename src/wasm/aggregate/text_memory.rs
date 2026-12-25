@@ -516,7 +516,7 @@ impl TextMemory {
         });
         // Without any of these the functions for texts have no use, and without
         // byte data no imports either.
-        if !uses_texts(program) && !web_output {
+        if !uses_texts(program) && web_output.is_none() {
             functions.retain(|function| matches!(function.name, "room" | "block" | "release"));
         }
         if holds_lists(program) {

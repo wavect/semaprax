@@ -47,12 +47,32 @@ file, with the same step budget and limits
   one `run` prints it.
 - **Places.** A diagnostic and a run-time failure name the file and the line of
   the module.
-- **Exports.** Each identity under `web` names a function with Copy scalars, as
-  before.
+- **Exports.** Each identity under `web` names an own function with Copy
+  scalars.
 
 `run` takes `-- <arg>...`, `--native` and the `--allow-*` flags for a Project.
-With one of them a scalar Project without dependencies is linked as a program
-too.
+With one of them a scalar Project is linked as a program too.
+
+## Dependencies
+
+A module may import from the packages under `[dependencies]`: `std.*` from the
+compiler, another package from the subjects that `[dependency-sources]` lists.
+These are the sources that the scalar contract authenticates; joining fetches
+nothing and reads no other file.
+
+- Only the functions that the Project can reach are joined, with the types of
+  their modules. The laws and the `test_` functions of a dependency do not run
+  here.
+- A dependency has no authority of its own. Its module permits what its
+  functions use, and the `permit` of the entry module names each effect of a
+  function that the program can reach. An effect that it does not reach needs
+  no `permit`.
+- The functions of `std.collections` and `std.mem` are other names for
+  `vec_push`, `box_new` and the like. The call becomes that operation, so a
+  report shows its name.
+- What a single file cannot do, a dependency cannot do here either: `file_read`,
+  which `std.fs.read` calls, is `SPX-T273`, and `process.execute` is refused at
+  the `permit`. `file_read_text` works.
 
 ## Tests
 
@@ -80,7 +100,6 @@ tracks what a change can reach here. `--coverage` is refused with `SPX-F118`.
 
 | Form | Diagnostic | What works |
 | --- | --- | --- |
-| a dependency, also `std.*` | `SPX-G172` at the `use` | a module of the Project |
 | an effect that no single file has, such as `network.connect` | `SPX-G172` | a `profile` |
 | `build` for another target than `native` | the scalar refusal | the commands that its help names |
 | an `interface`, an `agent`, native law sources, modules that import each other | the ordinary refusal | separate files or a `profile` |

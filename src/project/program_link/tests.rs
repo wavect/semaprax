@@ -130,21 +130,105 @@ fn what_cannot_be_joined_keeps_the_ordinary_refusal() {
     }
 }
 
-#[test]
-fn a_dependency_is_refused_at_its_import() {
-    let app = APP.replacen(
+/// `step` is a third function of that name, and `test_none` no case of the
+/// Project.
+const LIBRARY: &str = "module std.one;\nuse function @id(\"std.two\") from std.two as two;\n\npermit { process.stdout.write }\n\n@id(\"std.one\")\nfn one() -> i64\n{\n    step() + two()\n}\n\n@id(\"std.one.step\")\nfn step() -> i64\n{\n    1\n}\n\n@id(\"std.one.say\")\nfn say() -> i64\n    uses { process.stdout.write }\n{\n    test_none()\n}\n\n@id(\"std.one.test\")\nfn test_none() -> i64\n{\n    1\n}\n";
+const SECOND: &str = "module std.two;\n\n@id(\"std.two\")\nfn two() -> i64\n{\n    2\n}\n\n@id(\"std.two.unused\")\nfn unused() -> i64\n{\n    3\n}\n";
+
+fn with_library(app: &str, library: &str) -> Result<ProjectProgram, Refusal> {
+    let more = [
+        ("dependencies/std.one/0.1.0/one.spx", library),
+        ("dependencies/std.two/0.1.0/two.spx", SECOND),
+    ];
+    linked(app, CORE, &more)
+}
+
+fn calling(function: &str, id: &str) -> String {
+    APP.replacen(
         "module shop.app;\n",
-        "module shop.app;\nuse function @id(\"std.one\") from std.one as one;\n",
+        &format!("module shop.app;\nuse function @id(\"{id}\") from std.one as {function};\n"),
+        1,
+    )
+    .replace("step(3) * 100", &format!("step(3) * 100 + {function}()"))
+}
+
+#[test]
+fn a_dependency_is_joined_as_far_as_the_project_calls_it() {
+    let linked = with_library(&calling("one", "std.one"), LIBRARY)
+        .unwrap_or_else(|errors| panic!("{errors:?}"));
+    assert_eq!(value(&linked), "713");
+    let ids: Vec<&str> = linked.program().functions[5..]
+        .iter()
+        .map(|function| function.stable_id.as_str())
+        .collect();
+    // `say` and its effect stay out, so the entry permits nothing.
+    assert_eq!(ids, ["std.one", "std.one.step", "std.two"]);
+    assert_eq!(linked.tests().unwrap().len(), 1);
+    let one = &linked.program().functions[5];
+    assert_eq!(
+        linked.place(one.name_span.line),
+        ("dependencies/std.one/0.1.0/one.spx", 7)
+    );
+}
+
+#[test]
+fn a_dependency_has_only_the_authority_of_the_entry_module() {
+    let app = calling("say", "std.one.say");
+    let errors = with_library(&app, LIBRARY).err().unwrap();
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert_eq!(errors[0].path.as_deref(), Some("src/app.spx"));
+    assert!(
+        errors[0].message.contains(
+            "function `say` of the dependency `std.one` uses `process.stdout.write`, which the \
+             entry module `shop.app` does not permit"
+        ),
+        "{errors:?}"
+    );
+    // The permit alone is not enough: the caller names the effect as well.
+    let permitted = app.replacen(
+        "as twice;\n",
+        "as twice;\npermit { process.stdout.write }\n",
         1,
     );
-    let library = "module std.one;\n\n@id(\"std.one\")\nfn one() -> i64\n{\n    1\n}\n";
-    let more = [("dependencies/std-one/src/one.spx", library)];
-    let errors = linked(&app, CORE, &more).err().unwrap();
-    assert_eq!(errors.len(), 1);
-    assert_eq!(errors[0].code, "SPX-G172");
+    let errors = with_library(&permitted, LIBRARY).err().unwrap();
+    assert!(!errors.is_empty());
     assert_eq!(errors[0].path.as_deref(), Some("src/app.spx"));
-    assert_eq!(errors[0].span.unwrap().line, 2);
-    assert!(errors[0].message.contains("belongs to a dependency"));
+    // Its own module permits what a dependency uses.
+    let silent = LIBRARY.replace("permit { process.stdout.write }\n\n", "");
+    let errors = with_library(&permitted, &silent).err().unwrap();
+    assert!(
+        errors[0]
+            .message
+            .contains("module `std.one` does not permit"),
+        "{errors:?}"
+    );
+}
+
+#[test]
+fn a_dependency_does_not_import_the_project() {
+    let back = LIBRARY.replacen(
+        "module std.one;\n",
+        "module std.one;\nuse function @id(\"core.add\") from shop.core as add;\n",
+        1,
+    );
+    let errors = with_library(&calling("one", "std.one"), &back)
+        .err()
+        .unwrap();
+    assert!(errors.is_empty(), "{errors:?}");
+}
+
+/// The compiler reserves these declarations for their module.
+#[test]
+fn a_vector_wrapper_is_the_operation_that_it_wraps() {
+    let app = "module shop.app;\nuse function @id(\"std.collections.vec.with-capacity\") from std.collections as room;\nuse function @id(\"std.collections.vec.push\") from std.collections as push;\nuse function @id(\"std.collections.vec.get\") from std.collections as get;\n\n@id(\"app.main\")\nfn main() -> i64\n{\n    let values = push<i64>(room<i64>(1usize), 42);\n    get<i64>(values, 0usize)\n}\n";
+    let library = include_str!("../../../std/collections/src/collections.spx");
+    let more = [(
+        "dependencies/std.collections/0.1.0/collections.spx",
+        library,
+    )];
+    let linked = linked(app, CORE, &more).unwrap_or_else(|errors| panic!("{errors:?}"));
+    assert_eq!(linked.program().functions.len(), 1);
+    assert_eq!(value(&linked), "42");
 }
 
 #[test]

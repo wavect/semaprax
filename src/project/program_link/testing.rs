@@ -2,6 +2,8 @@
 //! module, and the cases and laws of every module. They run as those of a
 //! single file do (`docs/PROJECT-PROGRAM-V1.md`).
 
+use std::collections::BTreeSet;
+
 use super::ProjectProgram;
 use crate::ast::Function;
 use crate::declared_inputs::{self, DeclaredTest};
@@ -13,9 +15,7 @@ impl ProjectProgram {
     /// [`Self::whole`]. Each has only the inputs that it declares.
     pub fn tests(&self) -> Result<Vec<DeclaredTest>, Vec<Diagnostic>> {
         let main = self
-            .joined
-            .functions
-            .iter()
+            .own_functions()
             .filter(|function| self.test_main.as_ref() == Some(&function.stable_id));
         self.runs(main.chain(self.case_functions()))
     }
@@ -40,7 +40,7 @@ impl ProjectProgram {
 
     /// The functions of the Project's own modules.
     pub(in crate::project) fn own_functions(&self) -> impl Iterator<Item = &Function> + '_ {
-        self.joined.functions.iter()
+        self.joined.functions[..self.own].iter()
     }
 
     pub(in crate::project) fn case_functions(&self) -> impl Iterator<Item = &Function> + '_ {
@@ -73,9 +73,15 @@ impl ProjectProgram {
         &self,
         selected: &dyn Fn(&str) -> bool,
     ) -> Vec<LawSample> {
-        sample_selected_laws(&self.joined, &[], &[], selected)
-            .into_iter()
-            .map(|law| law.respelled(&|text| self.authored(text)))
-            .collect()
+        let own: BTreeSet<&str> = self
+            .law_functions()
+            .map(|law| law.stable_id.as_str())
+            .collect();
+        sample_selected_laws(&self.joined, &[], &[], &|id| {
+            own.contains(id) && selected(id)
+        })
+        .into_iter()
+        .map(|law| law.respelled(&|text| self.authored(text)))
+        .collect()
     }
 }

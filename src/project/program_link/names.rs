@@ -7,6 +7,7 @@
 //! same. Members (fields, cases and methods) are found through their type and
 //! keep their names.
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::ast::{
@@ -21,11 +22,34 @@ pub(super) struct Names {
     pub(super) values: BTreeMap<String, String>,
     /// Types, type parameters and protocols.
     pub(super) types: BTreeMap<String, String>,
+    /// Every name in these places, for a caller that asks for them.
+    seen: Option<RefCell<BTreeSet<String>>>,
+}
+
+/// The names that `function` spells, without its own.
+pub(super) fn mentioned_by(function: &Function) -> BTreeSet<String> {
+    mentioned(|names| names.function(&mut function.clone()))
+}
+
+/// The names that the types and protocols of `program` spell.
+pub(super) fn mentioned_by_types(program: &Program) -> BTreeSet<String> {
+    let mut types = program.clone();
+    types.functions.clear();
+    mentioned(|names| names.apply(&mut types))
+}
+
+fn mentioned(visit: impl FnOnce(&Names)) -> BTreeSet<String> {
+    let names = Names {
+        seen: Some(RefCell::default()),
+        ..Names::default()
+    };
+    visit(&names);
+    names.seen.map(RefCell::into_inner).unwrap_or_default()
 }
 
 impl Names {
     pub(super) fn apply(&self, program: &mut Program) {
-        if self.values.is_empty() && self.types.is_empty() {
+        if self.values.is_empty() && self.types.is_empty() && self.seen.is_none() {
             return;
         }
         for function in &mut program.functions {
@@ -82,13 +106,21 @@ impl Names {
         }
     }
 
+    fn note(&self, name: &str) {
+        if let Some(seen) = &self.seen {
+            seen.borrow_mut().insert(name.to_owned());
+        }
+    }
+
     fn value(&self, name: &mut String) {
+        self.note(name);
         if let Some(new) = self.values.get(name.as_str()) {
             name.clone_from(new);
         }
     }
 
     fn type_name(&self, name: &mut String) {
+        self.note(name);
         if let Some(new) = self.types.get(name.as_str()) {
             name.clone_from(new);
         }

@@ -180,7 +180,7 @@ permit { process.args.read, process.stdout.write }
 fn test_twice() -> i64
     uses { process.args.read, process.stdout.write }
 {
-    print({ let _if1 = arg_utf8(0); string_format("{} {}\n", _if1, twice(3)) });
+    { let _if2 = { let _if1 = arg_utf8(0usize); string_format("{} {}\n", string_from_str(_if1), twice(3)) }; let _if3 = string_as_str(_if2); stdout_write(str_as_bytes(_if3)) };
     0
 }
 
@@ -531,5 +531,63 @@ fn a_selection_by_change_runs_the_whole_suite() {
         stderr(&coverage).contains("SPX-F118"),
         "{}",
         stderr(&coverage)
+    );
+}
+
+/// `std.*` is in the compiler, so nothing is fetched.
+const STD_APP: &str = r#"module shop.app;
+use function @id("std.num.gcd") from std.num as gcd;
+use function @id("std.text.ops.replace_all") from std.text.ops as replace_all;
+
+permit { process.stdout.write }
+
+@id("shop.main")
+fn main() -> i64
+    uses { process.stdout.write }
+{
+    { let _if1 = string_format("{} {}\n", gcd(12, 18), replace_all(str"a-b", str"-", str"+")); let _if2 = string_as_str(_if1); stdout_write(str_as_bytes(_if2)) };
+    0
+}
+"#;
+
+#[test]
+fn a_program_calls_bundled_packages_on_both_engines() {
+    let fixture = project("program-main-std", STD_APP, &quiet_core());
+    let root = fixture.root.path();
+    let manifest =
+        format!("{MANIFEST}\n[dependencies]\nstd.num = \"=0.1.0\"\nstd.text.ops = \"=0.1.0\"\n");
+    fs::write(root.join("semaprax.toml"), &manifest).unwrap();
+    let checked = cli(root, &["check"]);
+    assert!(checked.status.success(), "{}", stderr(&checked));
+    for command in [&["run"][..], &["run", ".", "--native"]] {
+        let run = cli(root, command);
+        assert!(run.status.success(), "{command:?}: {}", stderr(&run));
+        assert_eq!(stdout(&run), "6 a+b\n", "{command:?}");
+    }
+    let tested = cli(root, &["test"]);
+    assert!(tested.status.success(), "{}", stderr(&tested));
+    assert_eq!(stdout(&tested), "tests passed (1 on declared inputs)\n");
+
+    // The entry module lends a package no effect that it does not name.
+    let app = replace_exactly_once(
+        STD_APP,
+        "use function @id(\"std.num.gcd\") from std.num as gcd;",
+        "use function @id(\"std.env.count\") from std.env as count;\nuse function @id(\"std.num.gcd\") from std.num as gcd;",
+    );
+    fs::write(root.join("src/app.spx"), app).unwrap();
+    fs::write(
+        root.join("semaprax.toml"),
+        replace_exactly_once(&manifest, "std.num =", "std.env = \"=0.1.0\"\nstd.num ="),
+    )
+    .unwrap();
+    let refused = cli(root, &["check"]);
+    assert_eq!(refused.status.code(), Some(1));
+    let report = stderr(&refused);
+    assert!(
+        report.contains(
+            "error[SPX-E101]: module `shop.app` imports `count` from `std.env`, which uses \
+             `process.environment.read`, but does not permit it at src/app.spx:2:1"
+        ),
+        "{report}"
     );
 }

@@ -18,6 +18,11 @@
 //! - **Authority.** A module may use only what it permits itself, and the
 //!   program permits what its entry module permits. Nothing is added.
 //!
+//! The modules of a dependency are joined like those of the Project, from the
+//! authenticated sources that the ordinary link takes. Only the functions that
+//! the Project can call are, so an effect that it does not reach asks for no
+//! authority.
+//!
 //! No new meaning comes from here: the joined program passes the ordinary
 //! verifier, and what this module cannot join keeps the ordinary refusal.
 
@@ -58,6 +63,8 @@ pub struct ProjectProgram {
     /// All modules, before and after their check.
     joined: Program,
     whole: ResolvedProgram,
+    /// How many functions of `joined` are the Project's own. They come first.
+    own: usize,
     test_module: String,
     /// The identity of the test module's `main`.
     test_main: Option<String>,
@@ -82,6 +89,8 @@ struct Part {
 
 struct Module {
     program: Program,
+    /// Whether the Project lists it. The others are those of a dependency.
+    own: bool,
     /// Every word of the source.
     words: BTreeSet<String>,
 }
@@ -303,7 +312,7 @@ fn link(manifest_path: &Path) -> Result<ProjectProgram, Refusal> {
             return Err(errors);
         }
     }
-    let Some((manifest, sources)) = held else {
+    let Some((manifest, mut sources)) = held else {
         return Err(Refusal::new());
     };
     if manifest.project_profile() != ProjectProfile::ScalarV1
@@ -312,6 +321,9 @@ fn link(manifest_path: &Path) -> Result<ProjectProgram, Refusal> {
     {
         return Err(Refusal::new());
     }
+    // The modules of `std.*` are in the compiler, those of other packages in
+    // the files that the manifest lists.
+    super::standard_dependencies::extend_sources(&manifest, &mut sources)?;
     let root = std::fs::canonicalize(manifest_path)
         .ok()
         .and_then(|path| path.parent().map(Path::to_path_buf))
@@ -327,38 +339,46 @@ fn link_sources(
     let (own, dependencies): (Vec<_>, Vec<_>) = sources
         .iter()
         .partition(|source| manifest.sources().contains(&source.path));
-    let (modules, mut layout) = parse(manifest, own)?;
+    let dependencies = imported(&own, dependencies)?;
+    let (modules, mut layout) = parse(manifest, own, dependencies)?;
     let targets = targets(&modules);
     check_modules(manifest, &modules)?;
-    check_exports(manifest, &targets)?;
+    check_exports(manifest, &modules, &targets)?;
     let providers = modules
         .iter()
         .enumerate()
-        .map(|(index, _)| check_uses(index, &modules, &targets, &dependencies))
+        .map(|(index, _)| check_uses(index, &modules, &targets))
         .collect::<Result<Vec<_>, _>>()
         .map_err(|errors| layout.locate(errors))?;
-    let reached = reachable(&providers).ok_or_else(Refusal::new)?;
-    check_authority(&modules, &reached).map_err(|errors| layout.locate(errors))?;
+    let mut reached = reachable(&providers).ok_or_else(Refusal::new)?;
+    reached.retain(|index| modules[*index].own);
+    let needed = used(&modules, &targets, &reached);
+    check_authority(&modules, &reached, &needed).map_err(|errors| layout.locate(errors))?;
 
     let test_main = check_test_main(manifest, &modules).map_err(|errors| layout.locate(errors))?;
     let (names, respelled) = spellings(&modules, &targets, &layout.text);
     layout.respelled = respelled;
     // Every module of the Project is checked, as the ordinary link does it.
-    let all: Vec<usize> = (0..modules.len()).collect();
+    let all: Vec<usize> = (0..modules.len())
+        .filter(|index| modules[*index].own)
+        .collect();
     let permitted: BTreeSet<&String> = modules
         .iter()
+        .filter(|module| module.own)
         .flat_map(|module| &module.program.permits)
         .collect();
     let whole = join(
         &modules,
         &names,
         &all,
+        &used(&modules, &targets, &all),
         permitted.into_iter().cloned().collect(),
     );
     let program = join(
         &modules,
         &names,
         &reached,
+        &needed,
         modules[0].program.permits.clone(),
     );
     let failed =
@@ -378,6 +398,11 @@ fn link_sources(
         revision: crate::graph::revision(&whole),
         program,
         joined: whole,
+        own: modules
+            .iter()
+            .filter(|module| module.own)
+            .map(|module| module.program.functions.len())
+            .sum(),
         whole: checked,
         test_module: manifest.test_module().to_owned(),
         test_main,
@@ -386,17 +411,63 @@ fn link_sources(
     })
 }
 
+/// The sources of `dependencies` that the modules of `own` import, also
+/// through each other.
+fn imported<'a>(
+    own: &[&SemanticWorkspaceSource],
+    dependencies: Vec<&'a SemanticWorkspaceSource>,
+) -> Result<Vec<&'a SemanticWorkspaceSource>, Refusal> {
+    if dependencies.is_empty() {
+        return Ok(dependencies);
+    }
+    // The name of a module, and those that it imports.
+    let read = |source: &SemanticWorkspaceSource| {
+        let program = crate::parse(&source.source, &source.path).map_err(|_| Refusal::new())?;
+        let imports: Vec<String> = program
+            .module_uses
+            .into_iter()
+            .map(|import| import.target_module)
+            .collect();
+        Ok::<_, Refusal>((program.module, imports))
+    };
+    let offered = dependencies
+        .iter()
+        .map(|source| read(source))
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut pending = Vec::new();
+    for source in own {
+        pending.extend(read(source)?.1);
+    }
+    let mut wanted = BTreeSet::new();
+    while let Some(name) = pending.pop() {
+        for (_, imports) in offered.iter().filter(|(module, _)| *module == name) {
+            if wanted.insert(name.clone()) {
+                pending.extend(imports.iter().cloned());
+            }
+        }
+    }
+    Ok(dependencies
+        .into_iter()
+        .zip(&offered)
+        .filter(|(_, (module, _))| wanted.contains(module))
+        .map(|(source, _)| source)
+        .collect())
+}
+
 /// The own modules of the Project, the entry module first, so that its spans
-/// are those of its file.
+/// are those of its file, then those of the dependencies.
 fn parse(
     manifest: &ProjectManifest,
     sources: Vec<&SemanticWorkspaceSource>,
+    dependencies: Vec<&SemanticWorkspaceSource>,
 ) -> Result<(Vec<Module>, Layout), Refusal> {
     let header = format!("module {};", manifest.entry());
     let (mut ordered, others): (Vec<_>, Vec<_>) = sources
         .into_iter()
         .partition(|source| source.source.lines().any(|line| line == header));
     ordered.extend(others);
+    let own = ordered.len();
+    ordered.extend(dependencies);
     let mut modules: Vec<Module> = Vec::with_capacity(ordered.len());
     let mut layout = Layout {
         text: String::new(),
@@ -428,7 +499,11 @@ fn parse(
         layout.text.push_str(&source.source);
         layout.text.push('\n');
         lines += source.source.matches('\n').count() + 1;
-        modules.push(Module { program, words });
+        modules.push(Module {
+            program,
+            own: modules.len() < own,
+            words,
+        });
     }
     let distinct: BTreeSet<&str> = modules
         .iter()
@@ -477,10 +552,15 @@ fn check_modules(manifest: &ProjectManifest, modules: &[Module]) -> Result<(), R
         let program = &module.program;
         program.interfaces.is_empty()
             && program.agents.is_empty()
-            && (index == 0 || program.module == manifest.test_module() || !main(program))
+            && (index == 0
+                || !module.own
+                || program.module == manifest.test_module()
+                || !main(program))
     });
+    // What a dependency permits says nothing about what the Project calls.
     let permitted = modules
         .iter()
+        .filter(|module| module.own)
         .all(|module| single_file_permits(&module.program.permits));
     if joinable && permitted && main(&modules[0].program) {
         Ok(())
@@ -524,6 +604,7 @@ fn single_file_permits(permits: &[String]) -> bool {
 /// A Web export keeps the signature that the host boundary takes.
 fn check_exports(
     manifest: &ProjectManifest,
+    modules: &[Module],
     targets: &BTreeMap<&str, Target<'_>>,
 ) -> Result<(), Refusal> {
     let scalar = |ty: &Type| {
@@ -533,8 +614,11 @@ fn check_exports(
         )
     };
     let admitted = manifest.web_exports().iter().all(|id| {
+        let own = targets
+            .get(id.as_str())
+            .filter(|target| modules[target.module].own);
         matches!(
-            targets.get(id.as_str()).map(|target| target.declared),
+            own.map(|target| target.declared),
             Some(Declared::Function(function)) if function.type_parameters.is_empty()
                 && scalar(&function.return_type)
                 && function
@@ -551,37 +635,19 @@ fn check_uses(
     index: usize,
     modules: &[Module],
     targets: &BTreeMap<&str, Target<'_>>,
-    dependencies: &[&SemanticWorkspaceSource],
 ) -> Result<BTreeSet<usize>, Refusal> {
     let program = &modules[index].program;
+    let own = modules[index].own;
     let mut providers = BTreeSet::new();
     let mut aliases = BTreeSet::new();
     let mut identities = BTreeSet::new();
     for import in &program.module_uses {
-        let header = format!("module {};", import.target_module);
-        if dependencies
-            .iter()
-            .any(|source| source.source.lines().any(|line| line == header))
-        {
-            return Err(vec![refused(
-                program,
-                import,
-                format!(
-                    "module `{}` belongs to a dependency, and a Project that runs as one program \
-                     links only its own modules",
-                    import.target_module
-                ),
-            )
-            .with_help(
-                "write the function in a module of this Project, or keep effects and types \
-                 inside each module, so that the scalar profile links the Project with its \
-                 dependencies",
-            )]);
-        }
         let known = targets.get(import.persistent_id.as_str()).filter(|target| {
             target.declared.kind() == import.kind
                 && target.module != index
                 && modules[target.module].program.module == import.target_module
+                // A dependency knows nothing of the Project.
+                && (own || !modules[target.module].own)
         });
         let taken = !aliases.insert((import.kind, import.alias.as_str()))
             || !identities.insert((import.kind, import.persistent_id.as_str()))
@@ -590,9 +656,28 @@ fn check_uses(
             return Err(Refusal::new());
         };
         providers.insert(target.module);
-        check_exposed(program, import, target, modules, targets)?;
+        if own {
+            check_exposed(program, import, target, modules, targets)?;
+        }
     }
     Ok(providers)
+}
+
+/// The operation of the language that the imported function of `std.collections`
+/// or `std.mem` is another name for. The compiler reserves the declarations for
+/// their own module, so the operation takes the place of the call.
+fn builtin(import: &ModuleUse) -> Option<&'static str> {
+    if import.kind != ModuleUseKind::Function {
+        return None;
+    }
+    let id = import.persistent_id.as_str();
+    if import.target_module == crate::vec_ops::MODULE {
+        crate::vec_ops::wrapper_by_id(id).map(|operation| operation.name())
+    } else if import.target_module == crate::box_ops::MODULE {
+        crate::box_ops::wrapper_by_id(id).map(|operation| operation.name())
+    } else {
+        None
+    }
 }
 
 /// Whether the alias of `import` already means something in `program`.
@@ -740,16 +825,82 @@ fn reachable(providers: &[BTreeSet<usize>]) -> Option<Vec<usize>> {
     Some(reached.into_iter().collect())
 }
 
+/// For each dependency module that the own modules `selected` use, also
+/// through another one, the names of the functions that they can reach.
+/// `None` stands for every other module.
+fn used(
+    modules: &[Module],
+    targets: &BTreeMap<&str, Target<'_>>,
+    selected: &[usize],
+) -> Vec<Option<BTreeSet<String>>> {
+    let mut used: Vec<Option<BTreeSet<String>>> = modules.iter().map(|_| None).collect();
+    // A module with a name that it spells.
+    let mut pending: Vec<(usize, String)> = Vec::new();
+    for index in selected {
+        let imports = &modules[*index].program.module_uses;
+        pending.extend(imports.iter().map(|import| (*index, import.alias.clone())));
+    }
+    while let Some((index, name)) = pending.pop() {
+        let program = &modules[index].program;
+        if let Some(functions) = &mut used[index] {
+            let declared = program.functions.iter().find(|item| item.name == name);
+            if let Some(function) = declared {
+                if functions.insert(name.clone()) {
+                    let names = names::mentioned_by(function);
+                    pending.extend(names.into_iter().map(|name| (index, name)));
+                }
+            }
+        }
+        let imports = program.module_uses.iter();
+        for import in imports.filter(|import| import.alias == name && builtin(import).is_none()) {
+            let Some(target) = targets.get(import.persistent_id.as_str()) else {
+                continue;
+            };
+            let provider = &modules[target.module];
+            if provider.own {
+                continue;
+            }
+            if used[target.module].is_none() {
+                used[target.module] = Some(BTreeSet::new());
+                let names = always_used(&provider.program);
+                pending.extend(names.into_iter().map(|name| (target.module, name)));
+            }
+            if import.kind == ModuleUseKind::Function {
+                pending.push((target.module, target.name.to_owned()));
+            }
+        }
+    }
+    used
+}
+
+/// The names that a dependency module needs whichever function is called.
+fn always_used(program: &Program) -> BTreeSet<String> {
+    let mut names = names::mentioned_by_types(program);
+    // These name functions by other means than their spelling.
+    if !program.implementations.is_empty() || !program.session_protocols.is_empty() {
+        names.extend(program.functions.iter().map(|item| item.name.clone()));
+    }
+    names
+}
+
+fn methods(program: &Program) -> impl Iterator<Item = &Function> {
+    program.types.iter().flat_map(|item| match &item.kind {
+        TypeDeclarationKind::Class { methods, .. } => methods.as_slice(),
+        _ => &[],
+    })
+}
+
 /// Each module states its own authority, and the entry module states that of
-/// the program.
-fn check_authority(modules: &[Module], reached: &[usize]) -> Result<(), Refusal> {
+/// the program: the own modules `reached` permit no more, and what they use of
+/// a dependency needs no more.
+fn check_authority(
+    modules: &[Module],
+    reached: &[usize],
+    used: &[Option<BTreeSet<String>>],
+) -> Result<(), Refusal> {
     for module in modules {
         let program = &module.program;
-        let methods = program.types.iter().flat_map(|item| match &item.kind {
-            TypeDeclarationKind::Class { methods, .. } => methods.as_slice(),
-            _ => &[],
-        });
-        for function in program.functions.iter().chain(methods) {
+        for function in program.functions.iter().chain(methods(program)) {
             let missing = function
                 .effects
                 .iter()
@@ -771,19 +922,52 @@ fn check_authority(modules: &[Module], reached: &[usize]) -> Result<(), Refusal>
         }
     }
     let entry = &modules[0].program;
+    // The entry module is the first part, so line 1 is its own.
+    let top = Span {
+        start: 0,
+        end: 0,
+        line: 1,
+        column: 1,
+    };
+    for (module, names) in modules.iter().zip(used) {
+        let Some(names) = names else {
+            continue;
+        };
+        let program = &module.program;
+        let functions = program
+            .functions
+            .iter()
+            .filter(|function| names.contains(&function.name));
+        for function in functions.chain(methods(program)) {
+            let missing = function
+                .effects
+                .iter()
+                .find(|effect| !entry.permits.contains(effect));
+            if let Some(effect) = missing {
+                return Err(vec![Diagnostic::error(
+                    "SPX-G172",
+                    format!(
+                        "function `{}` of the dependency `{}` uses `{effect}`, which the entry \
+                         module `{}` does not permit",
+                        function.name, program.module, entry.module
+                    ),
+                    top,
+                )
+                .at_path(&entry.path)
+                .with_help(format!(
+                    "a dependency has the authority that the entry module names: add `{effect}` \
+                     to the `permit {{ … }}` of `{}`, or do not call what uses it",
+                    entry.module
+                ))]);
+            }
+        }
+    }
     for program in reached.iter().map(|index| &modules[*index].program) {
         let missing = program
             .permits
             .iter()
             .find(|effect| !entry.permits.contains(effect));
         if let Some(effect) = missing {
-            // The entry module is the first part, so line 1 is its own.
-            let top = Span {
-                start: 0,
-                end: 0,
-                line: 1,
-                column: 1,
-            };
             return Err(vec![Diagnostic::error(
                 "SPX-G172",
                 format!(
@@ -887,6 +1071,9 @@ fn spellings(
                 .module_uses
                 .iter()
                 .filter_map(|import| {
+                    if let Some(operation) = builtin(import) {
+                        return Some((import.kind, import.alias.clone(), operation.to_owned()));
+                    }
                     let target = targets.get(import.persistent_id.as_str())?;
                     let own = &names[target.module];
                     let changed = match import.kind {
@@ -924,17 +1111,31 @@ fn spellings(
     (names, respelled)
 }
 
-/// The modules `selected`, the entry module first, as one program.
-fn join(modules: &[Module], names: &[Names], selected: &[usize], permits: Vec<String>) -> Program {
+/// The own modules `selected`, the entry module first, with what is `used` of
+/// each dependency, as one program.
+fn join(
+    modules: &[Module],
+    names: &[Names],
+    selected: &[usize],
+    used: &[Option<BTreeSet<String>>],
+    permits: Vec<String>,
+) -> Program {
     let renamed = |index: usize| {
         let mut program = modules[index].program.clone();
+        if let Some(functions) = &used[index] {
+            program
+                .functions
+                .retain(|function| functions.contains(&function.name));
+        }
         names[index].apply(&mut program);
         program
     };
     let mut joined = renamed(0);
     joined.module_uses.clear();
     joined.permits = permits;
-    for index in selected.iter().copied().filter(|index| *index != 0) {
+    let dependencies = (0..modules.len()).filter(|index| used[*index].is_some());
+    let own = selected.iter().copied().filter(|index| *index != 0);
+    for index in own.chain(dependencies) {
         let mut program = renamed(index);
         joined.types.append(&mut program.types);
         joined.protocols.append(&mut program.protocols);

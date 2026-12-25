@@ -50,8 +50,10 @@
 - `run <project>` takes `--native`, `--allow-*` and arguments after `--`.
 - `test` of such a Project runs the cases and laws of every module on the inputs that they
   declare, with the report of a single file and the selection options of a Project.
-- Dependencies and the other build targets keep the scalar contract, and their refusals
-  name the commands that work.
+- Its modules may import `std.*` and the other locked dependencies. Only the functions that
+  the Project reaches are joined, and the entry module permits each effect of those.
+- The other build targets keep the scalar contract, and their refusals name the commands
+  that work.
 
 ## A refused text method names its function (#3047, 2026-12-25)
 

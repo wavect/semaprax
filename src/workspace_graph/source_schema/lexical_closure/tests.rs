@@ -250,15 +250,15 @@ const SITES: &str = "SPX-G410: retained static UTF-8 source-site authority disag
 const OUTSIDE: [(&str, &str); 8] = [
     (
         "an outcome result",
-        r#"@id("exits.own") fn own(n: i64) -> Option<i64> { if n > 3 { Option<i64>::Some { value: n } } else { Option<i64>::None {} } }"#,
+        r#"@id("exits.own") fn local_value(n: i64) -> Option<i64> { if n > 3 { Option<i64>::Some { value: n } } else { Option<i64>::None {} } }"#,
     ),
     (
         "a result with an error",
-        r#"@id("exits.own") fn own(n: i64) -> Result<i64, i64> { if n > 3 { Result<i64, i64>::Ok { value: n } } else { Result<i64, i64>::Err { error: n } } }"#,
+        r#"@id("exits.own") fn local_value(n: i64) -> Result<i64, i64> { if n > 3 { Result<i64, i64>::Ok { value: n } } else { Result<i64, i64>::Err { error: n } } }"#,
     ),
     (
         "a generic function",
-        r#"@id("exits.own") fn own<T>(value: T) -> T { value }"#,
+        r#"@id("exits.own") fn local_value<T>(value: T) -> T { value }"#,
     ),
     (
         "a class",
@@ -274,7 +274,7 @@ const OUTSIDE: [(&str, &str); 8] = [
     ),
     (
         "a function parameter",
-        r#"@id("exits.own") fn own(f: fn(i64) -> i64, n: i64) -> i64 { f(n) }"#,
+        r#"@id("exits.own") fn local_value(f: fn(i64) -> i64, n: i64) -> i64 { f(n) }"#,
     ),
     (
         "a record with nine fields",

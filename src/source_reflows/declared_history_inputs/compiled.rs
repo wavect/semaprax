@@ -872,6 +872,8 @@ pub(super) fn packet_slot(source: &str, expected: &str) -> Option<(usize, usize)
         ("src/hir/validation/frame_reuse/source_inverse.rs", "90229befdcbfe84060c1bdc5af3f243c6924bba77b3ca78e1f220180e5c05082") => Some((30, 111)),
         ("src/loan_plan.rs", "2f78945fa77adb0c3842796654c9736c82773a6f26a7984781c5dd41bd0e8c7e") => Some((30, 112)),
         ("src/loan_plan/paid_plan.rs", "5bae007e7a72e73632a52d429c30a6f8c5dccfd2c66d385f3a2e0484ea64ffa2") => Some((30, 113)),
+        ("src/hir/identity_resolution/nominal_original.rs", "bad6ec02c52765fce45b4ec5325e0fb4ea450e5a8993c44a0b0bd3a4ec7bdbcb") => Some((30, 114)),
+        ("src/hir/identity_resolution/nominal_tests.rs", "07bbdb5cd82c3ece59732acb004783f1e097462b85bd88f0ce15e7f1da1e1560") => Some((30, 115)),
         ("src/iterator_ops.rs", "dc67527ee0802e057d0e6469871b46bf721b639b0f083588ec53f0de5cd28fdf") => Some((30, 11)),
         ("src/stdin_stream_ops.rs", "5047ad6d240b80faa47d8bb4195f6fdf559ec694cf453a2f68a38c395d9bfcfb") => Some((30, 12)),
         ("tests/workspace/semantic_operations.rs", "6c35499d0856f02c0b581216cc56c36bfeb1fee5576e8b415d9c9b0de0c4e863") => Some((30, 2)),

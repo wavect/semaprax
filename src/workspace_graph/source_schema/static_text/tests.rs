@@ -442,7 +442,7 @@ mod missing_lexical_authority {
             "generic function `generic` uses an expression outside the direct-scalar slice",
             crate::ast::Span {
                 start: exit,
-                end: exit + "continue".len(),
+                end: exit + "continue;".len(),
                 line: 1,
                 column: exit + 1,
             },

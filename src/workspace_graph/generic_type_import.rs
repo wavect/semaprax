@@ -182,7 +182,11 @@ pub(super) fn rewrite_declaration(
     if let Some(parent) = &mut declaration.extends {
         super::expected_projection::rewrite_type(parent, target_module, caller, programs)?;
     }
-    super::reserve_builder_structure(super::class_shapes::import_methods(declaration))
+    let bytes = super::class_shapes::import_methods(declaration);
+    if bytes > 0 {
+        super::reserve_builder_structure(bytes)?;
+    }
+    Ok(())
 }
 
 pub(super) fn rewrite_declaration_with_layout(

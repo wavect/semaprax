@@ -1,6 +1,7 @@
 //! Closed selection and iterative work admission before recursive lowering.
 
 use super::{error, Closure, Export, PreparedSelection};
+use crate::build_refusal as words;
 use crate::diagnostic::Diagnostic;
 use crate::hir::{
     self, IdentityOrigin, OwnershipMode, ResolvedExprKind, ResolvedFunction, ResolvedProgram,
@@ -44,6 +45,17 @@ pub(super) fn prepare_toolkit(
     prepare_profile(program, ids, true, true, true, true)
 }
 
+const TOOLKIT_HELP: &str = "`--profile text-toolkit-v1` takes scalars, `string`, `borrow str`, \
+     maps, and records, classes and variants of these; keep the rest in functions that no \
+     `--export` reaches, or build the whole program from `main` with `--target web` and neither \
+     `--profile` nor `--export`";
+const REPLACEMENT_HELP: &str = "assigning a new text to a `let mut` needs `--profile \
+     text-toolkit-v1`, or `--target web` without `--profile` and `--export`; with this profile \
+     bind each text to a name of its own";
+const STRINGS_HELP: &str = "`--profile internal-strings-v1` takes only `i64`, `bool`, `char` and \
+     `string`; `--profile text-toolkit-v1` takes more, and `--target web` without `--profile` \
+     and `--export` builds the whole program from `main`";
+
 fn prepare_profile(
     program: &ResolvedProgram,
     ids: &[String],
@@ -68,7 +80,7 @@ fn prepare_profile(
             .functions
             .iter()
             .find(|function| function.id.as_str() == id)
-            .ok_or_else(|| error("standalone String export is absent"))?;
+            .ok_or_else(|| absent(program, id))?;
         if !program
             .declarations
             .declaration(&function.id)
@@ -79,9 +91,15 @@ fn prepare_profile(
                 parameter.ownership != OwnershipMode::Value || !public_scalar(&parameter.ty)
             })
         {
-            return Err(error(
-                "standalone String export requires an explicit identity and bounded value i64/bool signature",
-            ));
+            return Err(error(format!(
+                "function `{}` cannot be an export of a String profile",
+                function.name
+            ))
+            .with_help(
+                "an export has an `@id(\"..\")` of its own, at most 8 parameters, each an `i64` or \
+                 a `bool`, and returns an `i64` or a `bool`; texts stay inside the module",
+            )
+            .placed(function.span));
         }
         exports.push(Export {
             id: function.id.clone(),
@@ -103,89 +121,118 @@ fn prepare_profile(
     let mut literal_bytes = 0usize;
     for function in closure.functions(program) {
         let owned_string_roots = owned_string_roots(function);
+        let general_help = if toolkit { TOOLKIT_HELP } else { STRINGS_HELP };
+        let refuse = |span, what: std::fmt::Arguments<'_>| {
+            error(format!("function `{}` {what}", function.name))
+                .with_help(general_help)
+                .placed(span)
+        };
+        let outside = |expression: &hir::ResolvedExpr| {
+            refuse(
+                expression.span,
+                format_args!(
+                    "contains {}, which this String profile does not take",
+                    words::form(program, expression)
+                ),
+            )
+        };
         if !replacements && crate::string_ops::replacement::requires(function) {
             return Err(error(
                 "whole String replacement requires the explicit string-replacement-v1 profile",
-            ));
+            )
+            .with_help(REPLACEMENT_HELP)
+            .placed(function.span));
         }
         if toolkit {
             if let Some(effect) = function.effects.iter().find(|effect| {
                 *effect != crate::string_ops::FILE_READ_TEXT_EFFECT
                     && !text_output::is_effect(effect)
             }) {
-                return Err(error(
-                    "standalone String internal signature is outside the closed profile",
+                return Err(refuse(
+                    function.span,
+                    format_args!("uses `{effect}`, which this String profile does not take"),
                 )
-                .with_help(format!(
-                    "`{}` uses `{effect}`; a text-toolkit-v1 export may use only `fs.read`, `process.stderr.write` and `process.stdout.write`",
-                    function.name
-                )));
+                .with_help(
+                    "a text-toolkit-v1 export may use only `fs.read`, `process.stderr.write` and `process.stdout.write`",
+                ));
             }
         }
-        if (!toolkit && !function.effects.is_empty())
-            || !(signature_type(
-                program,
-                &function.return_type,
-                copy_variants,
-                toolkit,
-                general_guards,
-                literal_format,
-            ) || general_guards
-                && crate::variant_guards::copy_variant(
-                    &program.declarations,
-                    &function.return_type,
-                ))
-            || function.params.iter().any(|parameter| {
-                // By-value String source parameters are implicitly Own in
-                // validated HIR; only the internal Copy scalars are Value.
-                let ownership = if parameter.ty == ResolvedType::String
-                    || toolkit
-                        && (crate::map_ops::is_collection(&parameter.ty)
-                            || hir::is_admitted_owned_string_variant(
-                                &program.declarations,
-                                &parameter.ty,
-                            )
-                            || hir::owned_text_record::admitted(
-                                &parameter.ty,
-                                &program.declarations,
-                            )) {
-                    OwnershipMode::Own
-                } else if toolkit && parameter.ty == ResolvedType::Str {
-                    OwnershipMode::Borrow
-                } else {
-                    OwnershipMode::Value
-                };
-                !(parameter.ownership == ownership
-                    || toolkit
-                        && (hir::is_admitted_owned_string_variant(
-                            &program.declarations,
-                            &parameter.ty,
-                        ) || parameter.ty == ResolvedType::String
-                            || crate::map_ops::is_collection(&parameter.ty)
-                            || hir::owned_text_record::admitted(
-                                &parameter.ty,
-                                &program.declarations,
-                            ))
-                        && matches!(
-                            parameter.ownership,
-                            OwnershipMode::Own | OwnershipMode::Borrow
-                        ))
-                    || !(signature_type(
-                        program,
-                        &parameter.ty,
-                        copy_variants,
-                        toolkit,
-                        general_guards,
-                        literal_format,
-                    ) || general_guards
-                        && crate::variant_guards::copy_variant(
-                            &program.declarations,
-                            &parameter.ty,
-                        ))
-            })
+        if let Some(effect) = function.effects.first().filter(|_| !toolkit) {
+            return Err(refuse(
+                function.span,
+                format_args!("uses `{effect}`, which this String profile does not take"),
+            )
+            .with_help("an internal-strings-v1 export may use no effects; `--profile text-toolkit-v1` takes `fs.read`, `process.stderr.write` and `process.stdout.write`"));
+        }
+        if !(signature_type(
+            program,
+            &function.return_type,
+            copy_variants,
+            toolkit,
+            general_guards,
+            literal_format,
+        ) || general_guards
+            && crate::variant_guards::copy_variant(&program.declarations, &function.return_type))
         {
-            return Err(error(
-                "standalone String internal signature is outside the closed profile",
+            return Err(refuse(
+                function.span,
+                format_args!(
+                    "returns `{}`, which this String profile does not take",
+                    words::type_text(program, &function.return_type)
+                ),
+            ));
+        }
+        if let Some(parameter) = function.params.iter().find(|parameter| {
+            // By-value String source parameters are implicitly Own in
+            // validated HIR; only the internal Copy scalars are Value.
+            let ownership = if parameter.ty == ResolvedType::String
+                || toolkit
+                    && (crate::map_ops::is_collection(&parameter.ty)
+                        || hir::is_admitted_owned_string_variant(
+                            &program.declarations,
+                            &parameter.ty,
+                        )
+                        || hir::owned_text_record::admitted(&parameter.ty, &program.declarations))
+            {
+                OwnershipMode::Own
+            } else if toolkit && parameter.ty == ResolvedType::Str {
+                OwnershipMode::Borrow
+            } else {
+                OwnershipMode::Value
+            };
+            !(parameter.ownership == ownership
+                || toolkit
+                    && (hir::is_admitted_owned_string_variant(
+                        &program.declarations,
+                        &parameter.ty,
+                    ) || parameter.ty == ResolvedType::String
+                        || crate::map_ops::is_collection(&parameter.ty)
+                        || hir::owned_text_record::admitted(&parameter.ty, &program.declarations))
+                    && matches!(
+                        parameter.ownership,
+                        OwnershipMode::Own | OwnershipMode::Borrow
+                    ))
+                || !(signature_type(
+                    program,
+                    &parameter.ty,
+                    copy_variants,
+                    toolkit,
+                    general_guards,
+                    literal_format,
+                ) || general_guards
+                    && crate::variant_guards::copy_variant(&program.declarations, &parameter.ty))
+        }) {
+            return Err(refuse(
+                parameter.span,
+                format_args!(
+                    "has the parameter `{}`, which this String profile does not take",
+                    words::parameter_text(
+                        program,
+                        &parameter.name,
+                        parameter.ownership,
+                        &parameter.ty
+                    )
+                ),
             ));
         }
         let mut expressions = function
@@ -213,19 +260,29 @@ fn prepare_profile(
                         | ResolvedExprKind::If { .. }
                         | ResolvedExprKind::Match { .. }
                 );
-            if depth > 256
-                || !(lexical_bottom
-                    || expression_type(
-                        program,
-                        &expression.ty,
-                        copy_variants,
-                        toolkit,
-                        general_guards,
-                        literal_format,
-                    ))
+            if depth > 256 {
+                return Err(refuse(
+                    expression.span,
+                    format_args!("nests expressions more than 256 deep"),
+                )
+                .with_help("name the inner parts with `let`"));
+            }
+            if !(lexical_bottom
+                || expression_type(
+                    program,
+                    &expression.ty,
+                    copy_variants,
+                    toolkit,
+                    general_guards,
+                    literal_format,
+                ))
             {
-                return Err(error(
-                    "standalone String expression depth or type is outside the profile",
+                return Err(refuse(
+                    expression.span,
+                    format_args!(
+                        "uses a value of type `{}`, which this String profile does not take",
+                        words::type_text(program, &expression.ty)
+                    ),
                 ));
             }
             if copy_variants
@@ -291,9 +348,11 @@ fn prepare_profile(
                         && admits_written_text(function, expression, operation.as_str(), place, &owned_string_roots) => {}
                 ResolvedExprKind::BorrowPlace { operation, place }
                     if copy_variants && operation.as_str() == crate::byte_ops::ARRAY_AS_SLICE_ID && place.projections.is_empty() => {}
-                ResolvedExprKind::VecConstructor { .. } => return Err(error("Vec constructors are outside the standalone String arena profile")),
+                ResolvedExprKind::VecConstructor { .. } => return Err(outside(expression)),
                     ResolvedExprKind::BorrowedUtf8Literal(_) => {
-                    return Err(error("static borrowed UTF-8 literals are outside the standalone String arena profile"));
+                    return Err(outside(expression).with_help(
+                        "bind the text as a `string` and borrow it: `let owned: string = \"..\";` and `string_as_str(owned)`",
+                    ));
                 }
                 ResolvedExprKind::String(value) => {
                     // The selected profile owns the fixed literal segment's
@@ -317,10 +376,7 @@ fn prepare_profile(
                                 && params.iter().zip(args).all(|(ty, arg)| ty == &arg.ty)) => {}
                 ResolvedExprKind::Call { instance: Some(instance), .. } => {
                     if !toolkit || !closure.contains_instance(instance) {
-                        return Err(error(
-                            "standalone String expression is outside the closed profile",
-                        )
-                        .with_help("a call of a generic function needs `--profile text-toolkit-v1`; otherwise write the function for one type"));
+                        return Err(outside(expression).with_help("a call of a generic function needs `--profile text-toolkit-v1`; otherwise write the function for one type"));
                     }
                 }
                 ResolvedExprKind::Call {
@@ -337,18 +393,32 @@ fn prepare_profile(
                 ResolvedExprKind::Block { statements, .. } => {
                     if !toolkit && statements.iter().any(|statement| matches!(statement,
                         ResolvedStatement::While { condition, .. } | ResolvedStatement::LexicalWhile { condition, .. } if condition_allocates_string(condition))) {
-                        return Err(error("String condition temporaries require text-toolkit-v1"));
+                        return Err(error("String condition temporaries require text-toolkit-v1")
+                            .with_help("the condition of a `while` makes a new text each time: compute it into a `let mut` before and in the loop, or build with `--profile text-toolkit-v1`")
+                            .placed(expression.span));
                     }
-                    if statements.iter().any(|statement| {
-                        matches!(
-                            statement,
-                            ResolvedStatement::Unsafe { .. }
-                                | ResolvedStatement::Assign { field: Some(_), .. }
-                        )
-                    }) {
-                        return Err(error(
-                            "standalone String profile excludes unsafe or projected mutation",
-                        ));
+                    for statement in statements {
+                        match statement {
+                            ResolvedStatement::Unsafe { span, .. } => {
+                                return Err(refuse(
+                                    *span,
+                                    format_args!(
+                                        "has an `unsafe` block, which this String profile does not take"
+                                    ),
+                                ));
+                            }
+                            ResolvedStatement::Assign { field: Some(_), binding, span, .. } => {
+                                return Err(refuse(
+                                    *span,
+                                    format_args!(
+                                        "assigns one field of `{}`, which this String profile does not take",
+                                        binding.name
+                                    ),
+                                )
+                                .with_help("assign a whole new record instead"));
+                            }
+                            _ => {}
+                        }
                     }
                 }
                 ResolvedExprKind::Match {
@@ -373,19 +443,20 @@ fn prepare_profile(
                         ResolvedType::I64 | ResolvedType::Bool | ResolvedType::Char
                     ) =>
                 {
-                    return Err(error(
-                        "standalone String profile matches only `i64`, `bool`, or `char` scrutinees",
+                    return Err(refuse(
+                        expression.span,
+                        format_args!(
+                            "matches on a `{}`, which this String profile does not take",
+                            words::type_text(program, &scrutinee.ty)
+                        ),
                     )
-                    .with_help(
-                        "run a variant or record `match` on the reference interpreter or native C11, \
-                         or match an `i64` code in the exported Wasm function",
-                    ))
+                    .with_help(if toolkit {
+                        "match on an `i64`, a `bool`, a `char`, or a variant or record of scalars and texts; `--target web` without `--profile` and `--export`, `semaprax run` and `--target native` take the other matches"
+                    } else {
+                        "match on an `i64`, a `bool` or a `char`, or build with `--profile text-toolkit-v1`; `--target web` without `--profile` and `--export` takes every `match`"
+                    }))
                 }
-                _ => {
-                    return Err(error(
-                        "standalone String expression is outside the closed profile",
-                    ))
-                }
+                _ => return Err(outside(expression)),
             }
             for child in crate::interpreter::trace_child_expressions(expression) {
                 expressions.push((child, depth + 1));
@@ -397,6 +468,23 @@ fn prepare_profile(
         closure,
         literal_format,
     })
+}
+
+/// `id` names no function of concrete types.
+fn absent(program: &ResolvedProgram, id: &str) -> Diagnostic {
+    let template = program
+        .function_templates
+        .iter()
+        .any(|template| template.id.as_str() == id);
+    if template {
+        error(format!(
+            "`{id}` is a generic function, which cannot be an export"
+        ))
+        .with_help("export a function of concrete types that calls it")
+    } else {
+        error(format!("no function has the identity `{id}`"))
+            .with_help("`--export` takes the text in `@id(\"..\")` before the function")
+    }
 }
 
 fn owned_string_roots(function: &ResolvedFunction) -> BTreeSet<ValueId> {

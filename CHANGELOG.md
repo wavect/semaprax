@@ -1,3 +1,14 @@
+## What a refused `build` says (#3051, 2026-12-25)
+
+- A `build` that refuses a program which `check` accepts names the function,
+  parameter, type or expression, shows `file:line:column` for a single file, and
+  its help says what to write or which target takes the program. Codes are
+  unchanged: `SPX-W110`, `W111`, `W114` to `W116`, `W119`, `W126`, `B103`, `B104`,
+  `B116` and `SPX-G172`. Before: "standalone String internal signature is outside
+  the closed profile", "function target must be monomorphic with admitted value
+  parameters". No program builds that did not build before. Not built and not
+  tested.
+
 ## Collections as other languages begin them (#3056, 2026-12-25)
 
 - `let mut m: Map<string, i64> = {};`, `{"a": 1, "b": 2}`, `Map::new()`,

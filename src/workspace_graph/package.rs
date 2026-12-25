@@ -44,12 +44,14 @@ pub(super) fn admitted_byte_parameter(param: &Param) -> bool {
             && param.ty == Type::Bytes)
 }
 
-/// The exact refusal text for the import profile the active build admits.
-pub(super) fn import_profile_refusal() -> &'static str {
+/// How an imported function may take its parameters in the active build.
+pub(super) fn import_help() -> &'static str {
     if ACTIVE_PACKAGE_SOURCE_BUILD.with(Cell::get) {
-        "function target must be monomorphic with admitted value parameters, or byte parameters and a scalar return"
+        "an imported function takes values, `borrow str`, a `borrow Vec<T>` of scalars, and \
+         `borrow Slice<u8>` or `own Bytes` when it returns a scalar"
     } else {
-        "function target must be monomorphic with admitted value parameters, or borrowed byte-slice parameters and a scalar return"
+        "an imported function takes values, `borrow str`, a `borrow Vec<T>` of scalars, and \
+         `borrow Slice<u8>` when it returns a scalar"
     }
 }
 

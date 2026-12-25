@@ -59,9 +59,20 @@ pub(super) fn validate_program(program: &ResolvedProgram) -> Result<(), Diagnost
     expected.sort_by(|left, right| left.id.cmp(&right.id));
     actual.sort_by(|left, right| left.id.cmp(&right.id));
     if actual != expected {
-        return Err(admission(
-            "Public Scalar Export Profile v1 admits only the exact reachable internal generic record closure",
-        ));
+        let unused = actual
+            .iter()
+            .find(|declaration| !expected.contains(declaration));
+        let refusal = admission(
+            "a web export takes a generic record only where its functions use it",
+        )
+        .with_help(
+            "take the generic records that no function uses out of the file, or build the whole \
+             program from `main` without `--export`",
+        );
+        return Err(match unused {
+            Some(declaration) => refusal.placed(declaration.span),
+            None => refusal,
+        });
     }
     validate_generic_closure(program)?;
     Ok(())
@@ -79,7 +90,7 @@ pub(super) fn validate_instance(
         && instance.function.params[0].ty == instance.function.return_type
         && hir::is_flat_owned_byte_record(&program.declarations, &instance.function.return_type);
     if !instance.function.effects.is_empty() || (!scalar_signature && !owned_identity_signature) {
-        return Err(body_error(&instance.template));
+        return Err(body_error(&instance.template, instance.function.span));
     }
     for expression in instance
         .function
@@ -143,8 +154,9 @@ fn validate_generic_closure(program: &ResolvedProgram) -> Result<(), Diagnostic>
         || seen_instances != instances.keys().cloned().collect()
     {
         return Err(admission(
-            "Public Scalar Export Profile v1 internal generic closure is not exact",
-        ));
+            "a web export takes a generic function only where another one calls it",
+        )
+        .with_help("take the generic functions that nothing calls out of the file"));
     }
     Ok(())
 }
@@ -179,14 +191,16 @@ pub(super) fn validate_expression(
     let mut pending = vec![expression];
     while let Some(expression) = pending.pop() {
         if !internal_type(program, &expression.ty) {
-            return Err(body_error(function_id));
+            return Err(body_error(function_id, expression.span));
         }
         match &expression.kind {
-            ResolvedExprKind::LexicalExit { .. } => return Err(body_error(function_id)),
+            ResolvedExprKind::LexicalExit { .. } => {
+                return Err(body_error(function_id, expression.span))
+            }
             ResolvedExprKind::Closure { .. }
             | ResolvedExprKind::FunctionReference { .. }
             | ResolvedExprKind::Invoke { .. } => {
-                return Err(body_error(function_id));
+                return Err(body_error(function_id, expression.span));
             }
             ResolvedExprKind::Int(_)
             | ResolvedExprKind::Int32(_)
@@ -203,15 +217,17 @@ pub(super) fn validate_expression(
             | ResolvedExprKind::String(_)
             | ResolvedExprKind::LiteralFormat { .. }
             | ResolvedExprKind::VecFieldRead { .. }
-            | ResolvedExprKind::RowLoan { .. } => return Err(body_error(function_id)),
+            | ResolvedExprKind::RowLoan { .. } => {
+                return Err(body_error(function_id, expression.span))
+            }
             ResolvedExprKind::Place(place) => {
                 if !place.projections.is_empty() {
-                    return Err(body_error(function_id));
+                    return Err(body_error(function_id, expression.span));
                 }
             }
             ResolvedExprKind::BorrowPlace { .. } => {
                 if expression.ty != ResolvedType::SliceU8 {
-                    return Err(body_error(function_id));
+                    return Err(body_error(function_id, expression.span));
                 }
             }
             ResolvedExprKind::ByteRange { .. }
@@ -223,7 +239,9 @@ pub(super) fn validate_expression(
             | ResolvedExprKind::UpdateRecord { .. }
             | ResolvedExprKind::Project { .. }
             | ResolvedExprKind::Upcast { .. }
-            | ResolvedExprKind::Yield { .. } => return Err(body_error(function_id)),
+            | ResolvedExprKind::Yield { .. } => {
+                return Err(body_error(function_id, expression.span))
+            }
             ResolvedExprKind::Call {
                 type_arguments,
                 instance,
@@ -233,14 +251,14 @@ pub(super) fn validate_expression(
             } => {
                 if !type_arguments.is_empty() || instance.is_some() {
                     let Some(instance) = instance else {
-                        return Err(body_error(function_id));
+                        return Err(body_error(function_id, expression.span));
                     };
                     if *instance != hir::FunctionInstanceId::derive(callee, type_arguments)
                         || program
                             .resolve_call_target(callee, Some(instance))
                             .is_none()
                     {
-                        return Err(body_error(function_id));
+                        return Err(body_error(function_id, expression.span));
                     }
                 }
                 pending.extend(args);
@@ -255,7 +273,7 @@ pub(super) fn validate_expression(
                     match statement {
                         ResolvedStatement::Let { binding, value, .. } => {
                             if !internal_type(program, &binding.ty) {
-                                return Err(body_error(function_id));
+                                return Err(body_error(function_id, expression.span));
                             }
                             pending.push(value);
                         }
@@ -270,7 +288,7 @@ pub(super) fn validate_expression(
                         | ResolvedStatement::Unsafe { .. }
                         | ResolvedStatement::While { .. }
                         | ResolvedStatement::LexicalWhile { .. } => {
-                            return Err(body_error(function_id))
+                            return Err(body_error(function_id, expression.span))
                         }
                     }
                 }
@@ -287,12 +305,12 @@ pub(super) fn validate_expression(
             }
             ResolvedExprKind::ConstructRecord { record, fields } => {
                 let ResolvedType::Nominal { declaration, .. } = &expression.ty else {
-                    return Err(body_error(function_id));
+                    return Err(body_error(function_id, expression.span));
                 };
                 if declaration != record
                     || !hir::is_flat_owned_byte_record(&program.declarations, &expression.ty)
                 {
-                    return Err(body_error(function_id));
+                    return Err(body_error(function_id, expression.span));
                 }
                 pending.extend(fields.iter().map(|field| &field.value));
             }
@@ -307,7 +325,7 @@ pub(super) fn validate_expression(
                         arm.guard.is_some() || !record_pattern_is_exact(program, &arm.pattern)
                     })
                 {
-                    return Err(body_error(function_id));
+                    return Err(body_error(function_id, expression.span));
                 }
                 pending.push(scrutinee);
                 pending.extend(arms.iter().map(|arm| &arm.value));
@@ -335,8 +353,14 @@ fn internal_type(program: &ResolvedProgram, ty: &ResolvedType) -> bool {
         || hir::is_flat_owned_byte_record(&program.declarations, ty)
 }
 
-fn body_error(function_id: &DeclarationId) -> Diagnostic {
+fn body_error(function_id: &DeclarationId, span: crate::ast::Span) -> Diagnostic {
     admission(format!(
-        "Public Scalar Export Profile v1 function `{function_id}` is outside the internal flat owned-record body profile"
+        "function `{function_id}` does more with a generic record than a web export takes"
     ))
+    .with_help(
+        "behind `--export` a body builds a generic record of `Bytes` and scalars, passes it on \
+         and takes it apart with `match own`; build a program that does more from `main`, \
+         without `--export`",
+    )
+    .placed(span)
 }

@@ -60,8 +60,15 @@ fn build_profile(
     } else {
         emit_module
     };
-    let module = emitter(&program, export_ids, InternalStringOptions::default())
-        .map_err(|error| vec![error])?;
+    let module =
+        emitter(&program, export_ids, InternalStringOptions::default()).map_err(|error| {
+            let placed = error.span.is_some() && error.path.is_none();
+            vec![if placed {
+                error.at_path(program.path.clone())
+            } else {
+                error
+            }]
+        })?;
     bounded(module.descriptor().len(), DESCRIPTOR_LIMIT, "descriptor")
         .map_err(|error| vec![error])?;
     let artifacts = render::artifacts(&program.module, snapshot.source(), &revision, &module)

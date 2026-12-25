@@ -967,10 +967,7 @@ pub fn emit_resolved_module_with_scalar_exports(
     export_ids: &[String],
 ) -> Result<Vec<u8>, Diagnostic> {
     if hir::validate_with_static_text(program)? {
-        return Err(Diagnostic::io(
-            "SPX-W119",
-            "static borrowed UTF-8 does not widen public export profiles",
-        ));
+        return Err(crate::build_refusal::no_fixed_text(program));
     }
     aggregate::map_collections::validate_scalar_route(program)?;
     let plans = scalar_exports::prepare(program, export_ids)?;
@@ -1009,10 +1006,7 @@ pub fn emit_resolved_module_with_text_exports(
     export_ids: &[String],
 ) -> Result<Vec<u8>, Diagnostic> {
     if hir::validate_with_static_text(program)? {
-        return Err(Diagnostic::io(
-            "SPX-W119",
-            "static borrowed UTF-8 does not widen public export profiles",
-        ));
+        return Err(crate::build_refusal::no_fixed_text(program));
     }
     crate::string_ops::refuse_collections_for_wasm(program)?;
     let plans = text_exports::prepare(program, export_ids)?;
@@ -1170,23 +1164,10 @@ fn emit_for_runtime(
     if aggregate::map_collections::uses(program) {
         let static_utf8 = validate()?;
         if static_utf8 && has_public_profile {
-            return Err(Diagnostic::io(
-                "SPX-W119",
-                "static borrowed UTF-8 does not widen public export profiles",
-            ));
+            return Err(crate::build_refusal::no_fixed_text(program));
         }
         aggregate::conversions::validate_public_profile(program, has_public_profile)?;
-        if program
-            .interfaces
-            .iter()
-            .flat_map(|interface| &interface.imports)
-            .any(|import| import.native_rust)
-        {
-            return Err(Diagnostic::io(
-                "SPX-W114",
-                "Native Rust imports are unavailable for WebAssembly targets",
-            ));
-        }
+        crate::build_refusal::refuse_rust_imports(program, "SPX-W114", "WebAssembly")?;
         if !text_exports.is_empty() {
             return Err(Diagnostic::io(
                 "SPX-W119",
@@ -1217,23 +1198,10 @@ fn emit_for_runtime(
             "scalar-v1 and borrowed-text-v1 exports cannot share one module",
         ));
     }
-    if program
-        .interfaces
-        .iter()
-        .flat_map(|interface| &interface.imports)
-        .any(|import| import.native_rust)
-    {
-        return Err(Diagnostic::io(
-            "SPX-W114",
-            "Native Rust imports are unavailable for WebAssembly targets",
-        ));
-    }
+    crate::build_refusal::refuse_rust_imports(program, "SPX-W114", "WebAssembly")?;
     let static_utf8 = validate()?;
     if static_utf8 && has_public_profile {
-        return Err(Diagnostic::io(
-            "SPX-W119",
-            "static borrowed UTF-8 does not widen public export profiles",
-        ));
+        return Err(crate::build_refusal::no_fixed_text(program));
     }
     if hir::closure::requires_runtime_closures(program) {
         if !text_exports.is_empty() {
@@ -3784,19 +3752,7 @@ fn scalar_browser_html() -> &'static str {
 }
 
 fn reject_native_rust_imports(program: &Program) -> Result<(), Diagnostic> {
-    if program
-        .interfaces
-        .iter()
-        .flat_map(|interface| &interface.imports)
-        .any(|import| import.native_rust)
-    {
-        Err(Diagnostic::io(
-            "SPX-W114",
-            "Native Rust imports are unavailable for WebAssembly targets",
-        ))
-    } else {
-        Ok(())
-    }
+    crate::build_refusal::refuse_parsed_rust_imports(program, "SPX-W114", "WebAssembly")
 }
 
 use function_value::collect_locals;

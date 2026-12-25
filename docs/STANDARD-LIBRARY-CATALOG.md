@@ -266,8 +266,8 @@ assumed:
    requires `std.auth.tests` to `use function` import every `@id`'d
    declaration in this module, and `use function` cannot import a
    function whose signature mentions a record at all (`SPX-G172`,
-   "function signature leaves the admitted scalar/Copy workspace
-   domain") — checked directly by adding such functions and watching
+   "function `..` cannot be imported here: its parameter is `..`") —
+   checked directly by adding such functions and watching
    the conformance gate, not assumed. This independent import boundary
    keeps the shipped `Secret<T>` values call-local here:
    constructed and read with a literal and `.value`, exactly like
@@ -838,8 +838,8 @@ declaration in this module — checked directly, not assumed, by adding
 exactly these functions and watching that gate fail with "conformance
 module does not import `std.auth.secret.wrap_i64`" before removing them
 again. `use function` cannot import a function whose signature mentions a
-record (`SPX-G172`, "function signature leaves the admitted scalar/Copy
-workspace domain" — see point 4 above), so no wrap/expose/match function
+record (`SPX-G172`, "function `..` cannot be imported here: its parameter
+is `..`" — see point 4 above), so no wrap/expose/match function
 over `Secret<T>` can satisfy both gates at once today. `Secret<T>` values
 therefore stay call-local, constructed and read with a literal and `.value`
 exactly like `secret_self_check` below — the only shape this tranche can

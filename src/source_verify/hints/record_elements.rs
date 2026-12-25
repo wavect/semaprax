@@ -23,7 +23,12 @@ pub(in crate::source_verify) fn help(
     if crate::recursive_variants::ast_program_is_recursive(program, element?) {
         return Some(super::recursive::element(name));
     }
-    if let TypeDeclarationKind::Variant { .. } = &declaration.kind {
+    if let TypeDeclarationKind::Variant { cases } = &declaration.kind {
+        // `Vec<Bush>` in a case of `Bush` is a tree with many children.
+        let mut fields = cases.iter().flat_map(|case| &case.fields);
+        if fields.any(|field| super::recursive::names(&field.ty, name)) {
+            return Some(super::recursive::element(name));
+        }
         return Some(format!(
             "a vector does not store the variant `{name}`: store a record with a number for \
              the case and the values of the cases, `record {name}Row {{ kind: i64, size: i64 }}`, \

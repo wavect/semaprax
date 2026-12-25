@@ -333,7 +333,7 @@ fn refused_uses_say_what_to_write() {
                 "variant Named { None_, Name { text: string, next: Named } }\n",
                 "    0",
             ),
-            "SPX-T215",
+            "SPX-T268",
             "the index of a text in the node",
         ),
         (
@@ -341,7 +341,7 @@ fn refused_uses_say_what_to_write() {
                 "variant Bush { Bare, Twigs { all: Vec<Bush>, age: i64 } }\n",
                 "    0",
             ),
-            "SPX-T215",
+            "SPX-T223",
             "variant BushList { End, Item { first: Bush, rest: BushList } }",
         ),
         (

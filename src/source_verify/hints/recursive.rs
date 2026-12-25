@@ -14,7 +14,7 @@ pub(in crate::source_verify) fn record_spells_itself(types: &TypeTable<'_>, name
             if fields.iter().any(|field| names(&field.ty, name)))
 }
 
-fn names(ty: &Type, name: &str) -> bool {
+pub(super) fn names(ty: &Type, name: &str) -> bool {
     match ty {
         Type::Named {
             name: other,

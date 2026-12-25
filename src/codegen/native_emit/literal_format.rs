@@ -16,7 +16,7 @@ pub(super) fn emit_runtime(
 ) {
     if strings.length_delimited && program_uses(program, strings.include_instances) {
         output.push_str(STATUS_C);
-        if joins_at_once(strings) {
+        if strings.reads_in_place() {
             if !string_append::emits_digits(program, strings) {
                 output.push_str(string_append::DIGITS_RUNTIME_C);
             }
@@ -25,11 +25,6 @@ pub(super) fn emit_runtime(
             output.push_str(WORKER_C);
         }
     }
-}
-
-/// The other profiles account for each request of the worker.
-const fn joins_at_once(strings: super::StringRuntimeSelection) -> bool {
-    strings.allocation_status && strings.appends_in_place()
 }
 
 pub(super) fn program_uses(program: &ResolvedProgram, include_instances: bool) -> bool {
@@ -63,7 +58,7 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                 "literal format field count changed after validation",
             ));
         }
-        if joins_at_once(self.output_profile.string_runtime()) {
+        if self.output_profile.string_runtime().reads_in_place() {
             return self.emit_joined_format(expression, pieces, args);
         }
         let mut values = Vec::with_capacity(args.len());
@@ -262,7 +257,7 @@ impl<'a, O: COutput> CEmitter<'a, O> {
         let mut owners = Vec::new();
         for (index, arg) in args.iter().enumerate() {
             if arg.ty == ResolvedType::String {
-                if let Some(bytes) = self.emit_formatted_piece(arg, &args[index + 1..])? {
+                if let Some(bytes) = self.emit_borrowed_text(arg, &args[index + 1..])? {
                     fields.push(bytes);
                     continue;
                 }

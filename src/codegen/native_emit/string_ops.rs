@@ -71,6 +71,12 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                     continue;
                 }
             }
+            if index == 1 && op.keyed_map() {
+                if let Some(key) = self.emit_key_in_place(args)? {
+                    arguments.push(key);
+                    continue;
+                }
+            }
             if let Some(view) = self.emit_view_operand(argument)? {
                 arguments.push(view);
                 continue;

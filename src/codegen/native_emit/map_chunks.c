@@ -278,3 +278,32 @@ static void spx_rows_free(spx_map_rows *rows) {
     free(rows->chunks);
     free(rows->starts);
 }
+
+/* A text key. `lead` is its first eight bytes as a number that orders like
+ * them, with zeros after a shorter text. An entry keeps the lead of its key, so
+ * most comparisons read only the entry. The text needs no header. */
+typedef struct spx_map_text_key {
+    const char *text;
+    uint64_t len, lead;
+} spx_map_text_key;
+
+static __attribute__((unused)) spx_map_text_key spx_map_text_key_of(const char *text, uint64_t len) {
+    uint64_t lead = 0;
+    if (len >= 8) {
+        for (uint64_t at = 0; at < 8; ++at) lead = lead << 8 | (unsigned char)text[at];
+    } else {
+        for (uint64_t at = 0; at < len; ++at) lead = lead << 8 | (unsigned char)text[at];
+        if (len != 0) lead <<= 8 * (8 - len);
+    }
+    return (spx_map_text_key){text, len, lead};
+}
+
+static __attribute__((unused)) inline int spx_map_text_order(
+    const char *held, uint64_t lead, const spx_map_text_key *key
+) {
+    if (lead != key->lead) return lead < key->lead ? -1 : 1;
+    const uint64_t len = spx_string_length_v10(held), shared = len < key->len ? len : key->len;
+    /* Equal leads: the first eight bytes are the same. */
+    const int order = shared > 8 ? memcmp(held + 8, key->text + 8, (size_t)shared - 8) : 0;
+    return order != 0 ? (order < 0 ? -1 : 1) : (len > key->len) - (len < key->len);
+}

@@ -1,3 +1,11 @@
+## Native map keys without a copy (#3036, 2026-12-25)
+
+- `m = map_add(m, string_from_str(word), 1)` copied the word before the map looked it
+  up. Native maps and sets now read such a key, a literal, a slice or a number's
+  digits where it is. Adding to a `Map<string, i64>` takes about 51 ns, down from 88.
+- `Map<string, string>` and `Set<string>` also keep the first eight bytes of a key
+  beside its entry.
+
 ## Native `string_format` with one allocation (#3036, 2026-12-25)
 
 - A native `string_format` made a text for each piece and joined them one by one. It

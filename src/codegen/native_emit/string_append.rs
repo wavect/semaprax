@@ -164,6 +164,12 @@ impl StringRuntimeSelection {
             && !self.selected_final_utf8
             && !self.reserved_bytes
     }
+
+    /// Whether formats and map keys read their texts without a copy. The other
+    /// profiles account for each allocation.
+    pub(super) const fn reads_in_place(self) -> bool {
+        self.allocation_status && self.appends_in_place()
+    }
 }
 
 fn is_append(value: &ResolvedExpr) -> bool {
@@ -393,7 +399,30 @@ fn used(program: &ResolvedProgram, strings: StringRuntimeSelection) -> Used {
 
 /// Whether [`emit_owner_runtime`] gives [`DIGITS_RUNTIME_C`].
 pub(super) fn emits_digits(program: &ResolvedProgram, strings: StringRuntimeSelection) -> bool {
-    used(program, strings).digits
+    used(program, strings).digits || has_number_key(program, strings)
+}
+
+/// Whether a map operation reads the digits of a number as its key.
+fn has_number_key(program: &ResolvedProgram, strings: StringRuntimeSelection) -> bool {
+    use crate::string_ops::StringOp;
+    let mut found = false;
+    if strings.reads_in_place() {
+        for function in string_runtime_functions(program, strings.include_instances) {
+            hir::function_value::walk(function, |expr| {
+                let ResolvedExprKind::Call { callee, args, .. } = &expr.kind else {
+                    return;
+                };
+                let keyed = crate::map_ops::by_id(callee.as_str()).is_some_and(|op| op.keyed())
+                    || crate::string_ops::by_id(callee.as_str()).is_some_and(StringOp::keyed_map);
+                found |= keyed
+                    && matches!(
+                        args.get(1).and_then(text_call),
+                        Some((StringOp::FromI64 | StringOp::FromUsize, _))
+                    );
+            });
+        }
+    }
+    found
 }
 
 /// The ordinary owned-text runtime, extended only for programs that append.
@@ -411,14 +440,14 @@ pub(super) fn emit_owner_runtime<O: COutput>(
         if used.characters {
             output.push_str(CHAR_RUNTIME_C);
         }
-        if used.digits {
-            output.push_str(DIGITS_RUNTIME_C);
-        }
         if used.pieces {
             output.push_str(&text_allocation::constructors(strings, PIECES_RUNTIME_C));
         }
     } else {
         output.push_str(&runtime);
+    }
+    if used.digits || has_number_key(program, strings) {
+        output.push_str(DIGITS_RUNTIME_C);
     }
 }
 
@@ -659,9 +688,28 @@ impl<O: COutput> CEmitter<'_, O> {
         }
     }
 
-    /// Evaluate the text `piece` of a format without a copy, as the address and the
-    /// number of its bytes, if they stay where they are while `later` is evaluated.
-    pub(super) fn emit_formatted_piece(
+    /// The key `args[1]` of a map operation without a text of its own: a view whose
+    /// C code is the address and the number of its bytes. `None` if it needs one.
+    pub(super) fn emit_key_in_place(
+        &mut self,
+        args: &[ResolvedExpr],
+    ) -> Result<Option<CValue>, Diagnostic> {
+        if !self.output_profile.string_runtime().reads_in_place() {
+            return Ok(None);
+        }
+        let Some((key, later)) = args.get(1..).and_then(<[ResolvedExpr]>::split_first) else {
+            return Ok(None);
+        };
+        let bytes = self.emit_borrowed_text(key, later)?;
+        Ok(bytes.map(|(data, size)| CValue {
+            code: format!("{data}, {size}"),
+            ty: ResolvedType::Str,
+        }))
+    }
+
+    /// Evaluate the text `piece` without a copy, as the address and the number of
+    /// its bytes, if they stay where they are while `later` is evaluated.
+    pub(super) fn emit_borrowed_text(
         &mut self,
         piece: &ResolvedExpr,
         later: &[ResolvedExpr],
@@ -679,7 +727,7 @@ impl<O: COutput> CEmitter<'_, O> {
         }
         match self.emit_piece_in_place(piece)? {
             Some(Piece::Bytes { data, size }) => Ok(Some((data, size))),
-            _ => Err(backend_error("formatted piece needs a text of its own")),
+            _ => Err(backend_error("borrowed text needs a text of its own")),
         }
     }
 

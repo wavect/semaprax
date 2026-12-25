@@ -146,6 +146,11 @@ a new chunk begins, so sorted input fills its chunks. After a removal two
 neighbours that fill half a chunk or less together become one. How the entries
 are divided is not observable. Without memory for a chunk nothing changes.
 
+A native entry with a text key also holds the first eight bytes of the key as a
+number, so most comparisons do not read the key. An operation reads a key that
+is a view, a literal, a slice or the digits of a number where it is, unless a
+later operand could end its owner. An insert copies the key once.
+
 A chunk is a double-ended queue in the interpreter and a growing ring in native
 code and both JavaScript hosts. Inserting or removing at either end moves no
 surviving entries except during geometric growth. A middle edit moves the

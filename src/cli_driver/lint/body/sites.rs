@@ -324,7 +324,8 @@ pub(super) fn judge(
         let Some((place, kind, text)) = located(path, function, &env, &fault, callees) else {
             continue;
         };
-        if settled.insert(place.clone()) {
+        // A stop that is certain says more than the run that found the site.
+        if settled.insert(place.clone()) || certain {
             let reasoning = if certain {
                 "site_certain"
             } else {

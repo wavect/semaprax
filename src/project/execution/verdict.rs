@@ -17,6 +17,7 @@ use crate::diagnostic::{terminal_field, Diagnostic};
 use crate::interpreter::observation;
 use crate::properties::LawSample;
 
+mod sites;
 mod source;
 pub use source::{sampled_counterexamples, source_contract_verdict};
 
@@ -521,13 +522,19 @@ impl ProjectRevision {
         }
         let tests = run_tests(self, &mut clauses);
         let sampled = sample(self, &mut clauses)?;
-        Ok(render(
+        let verdict = render(
             &clauses,
             &tests,
             sampled,
             Some(lock),
             ("project_revision", self.project_revision()),
-        ))
+        );
+        let sources: Vec<_> = self
+            .sources()
+            .iter()
+            .map(|source| (source.path(), source.source()))
+            .collect();
+        Ok(sites::add(verdict, decided, &sources))
     }
 }
 

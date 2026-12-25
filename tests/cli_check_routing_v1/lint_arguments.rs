@@ -64,6 +64,104 @@ fn check_and_lint_warn_of_a_clause_that_a_run_refutes() {
     fs::remove_dir_all(root).unwrap();
 }
 
+/// #3071: a `main` that always stops is told so, with the call and the
+/// value; `requires` proves the divisor; an ordinary file gets one line.
+#[test]
+fn a_stop_that_is_certain_is_a_warning_and_the_verdict_counts_the_sites() {
+    const STOPS: &str = r#"module p.stops;
+@id("avg") fn avg(total: i64, count: i64) -> i64 { total / count }
+@id("app.main") fn main() -> i64 { let args = 0; avg(10, args) }
+"#;
+    const GUARDED: &str = r#"module p.stops;
+@id("avg") fn avg(total: i64, count: i64) -> i64 requires count > 0 { total / count }
+@id("app.main") fn main() -> i64 { avg(10, 2) }
+"#;
+    const ORDINARY: &str = r#"module p.stops;
+@id("add") fn add(a: i64, b: i64) -> i64 { a + b }
+@id("app.main") fn main() -> i64 { add(1, 2) }
+"#;
+    let root = fixture();
+    let warnings = |source: &str, arguments: &[&str]| {
+        fs::write(root.join("lint.spx"), source).unwrap();
+        let result = cli(&root, arguments);
+        assert!(result.status.success(), "{result:?}");
+        let text = String::from_utf8(result.stdout).unwrap();
+        let found: Vec<serde_json::Value> = text
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .filter(|row: &serde_json::Value| row["code"] == "SPX-S114")
+            .collect();
+        found
+    };
+    let verdict = |source: &str, json: bool| {
+        fs::write(root.join("lint.spx"), source).unwrap();
+        let flags: &[&str] = if json {
+            &["lint.spx", "--contract-verdict", "--json"]
+        } else {
+            &["lint.spx", "--contract-verdict"]
+        };
+        String::from_utf8(cli(&root, flags).stdout).unwrap()
+    };
+    let stop = "every run of `main` stops here in the call `avg(10, 0)`: `10 / 0` divides by zero";
+    for arguments in [
+        &["lint.spx", "--json"][..],
+        &["lint.spx", "--lint", "--json"],
+    ] {
+        let found = warnings(STOPS, arguments);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0]["severity"], "warning");
+        assert_eq!(
+            found[0]["message"],
+            format!("this operation stops the program: {stop}")
+        );
+        assert!(warnings(GUARDED, arguments).is_empty());
+        assert!(warnings(ORDINARY, arguments).is_empty());
+    }
+
+    let text = verdict(STOPS, false);
+    assert!(
+        text.contains(
+            "run-time checks: 1 division, index and arithmetic sites: 0 proved never to stop, \
+             1 refuted by a run, 0 guarded at run time\n"
+        ),
+        "{text}"
+    );
+    assert!(
+        text.contains(&format!("lint.spx:2 `total / count`: {stop}\n")),
+        "{text}"
+    );
+    let report: serde_json::Value = serde_json::from_str(&verdict(STOPS, true)).unwrap();
+    let row = &report["sites"]["rows"][0];
+    assert_eq!(row["kind"], "division");
+    assert_eq!(row["status"], "refuted");
+    assert_eq!(row["certain"], true);
+    assert_eq!(row["line"], 2);
+
+    // `requires count > 0` proves the divisor nonzero.
+    let text = verdict(GUARDED, false);
+    assert!(
+        text.contains("1 proved never to stop, 0 refuted by a run, 0 guarded at run time\n"),
+        "{text}"
+    );
+    assert!(!text.contains("always stops"), "{text}");
+
+    // An addition of two unbounded numbers overflows for some: one line, no
+    // warning and nothing listed.
+    let text = verdict(ORDINARY, false);
+    assert_eq!(text.matches("run-time checks: ").count(), 1, "{text}");
+    assert!(
+        text.contains("0 proved never to stop, 1 refuted by a run, 0 guarded at run time\n"),
+        "{text}"
+    );
+    assert!(!text.contains("always stops"), "{text}");
+    let report: serde_json::Value = serde_json::from_str(&verdict(ORDINARY, true)).unwrap();
+    assert_eq!(report["sites"]["rows"][0]["certain"], false);
+    assert!(report["sites"]["rows"][0]["evidence"]
+        .as_str()
+        .is_some_and(|text| text.contains("does not fit its type")));
+    fs::remove_dir_all(root).unwrap();
+}
+
 /// A refuting argument is the smallest found, not the end of its type.
 #[test]
 fn a_refuting_argument_is_moved_toward_zero() {

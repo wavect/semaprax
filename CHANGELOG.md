@@ -38,6 +38,26 @@
 - A later use of an argument that the function changed (`SPX-O101`), and `&mut`
   (`SPX-P002`), show the form that gives the value back.
 
+## Divisions, indexes and overflows in the verdict (#3071, 2026-12-25)
+
+- `check --contract-verdict` counts every division, index and integer
+  arithmetic site as proved never to stop, refuted by a run, or guarded at
+  run time, in one line; `--json` lists them in `sites.rows`. `requires
+  count > 0` proves `total / count`. Proofs are the intervals of the existing
+  body reading and refutations are runs of its runner; an index, a recursive
+  function and anything outside that class stay guarded.
+- `fn main() -> i64 { let args = 0; avg(10, args) }` gets an `SPX-S114`
+  warning under plain `check` and `--lint`: `this operation stops the
+  program: every run of `main` stops here in the call `avg(10, 0)`: `10 / 0`
+  divides by zero`. Before: `verified` and 0 warnings. An ordinary program
+  gets no warning.
+- `properties --strict` exits 1 when a sampled input that meets `requires`
+  stops a function at a division, an index or an overflow. A file whose
+  functions add or multiply unbounded `i64` parameters therefore fails
+  `--strict` until it states their bounds.
+- `test --case <law-id>` gives a law the decision of the whole suite (#3072).
+- Not built and not tested.
+
 ## A false law fails (#3072, 2026-12-25)
 
 - A law is also evaluated at every integer literal that it and the functions

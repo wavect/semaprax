@@ -135,7 +135,8 @@ fn f64_cbrt(value: f64) -> f64
 "#;
 
 /// Both sides of the quotient are exact, so it is the nearest `f64` to the
-/// decimal number. From `2^53` on, `value` has no digit behind the last one.
+/// decimal number. From `2^53` on, `value` has no digit behind the last one. A
+/// zero keeps its sign, as a negative value that rounds to zero does.
 const ROUND_TO_SOURCE: &str = r#"
 @id("MODULE.f64_round_to")
 fn f64_round_to(value: f64, decimals: i64) -> f64
@@ -149,7 +150,7 @@ fn f64_round_to(value: f64, decimals: i64) -> f64
     }
     let size = f64_abs(value);
     let scaled = size * power;
-    if !(scaled < 9007199254740992.0) {
+    if !(scaled < 9007199254740992.0) || value == 0.0 {
         return value;
     }
     let whole = f64_scaled_round(size, power);

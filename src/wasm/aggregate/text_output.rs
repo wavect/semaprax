@@ -107,7 +107,7 @@ pub(in crate::wasm) fn emit_web_beside(
     )
 }
 
-/// The same module for a streaming Project: `semaprax_main` is `command`, and
+/// The same module for a Project: `semaprax_main` is `command`, and
 /// gives the `bool` or `i64` of the command as an `i64`.
 pub(in crate::wasm) fn emit_web_command(
     program: &ResolvedProgram,
@@ -128,9 +128,9 @@ pub(in crate::wasm) fn emit_web_command(
 }
 
 /// The most bytes one call of a default Web package may write: what the engines
-/// give a single file, and for a streaming Project the limit of its profile.
-pub(in crate::wasm) fn limit(program: &ResolvedProgram) -> usize {
-    if crate::stdin_stream_ops::resolved_program_uses(program) {
+/// give a single file, and for the `command` of a Project the limit of its profile.
+pub(in crate::wasm) fn limit(command: bool) -> usize {
+    if command {
         crate::command_io_ops::MAX_OUTPUT_BYTES as usize
     } else {
         crate::source_command::OUTPUT_BYTES

@@ -1009,8 +1009,8 @@ impl ProjectSnapshot {
                 "public-generic-wasm-provider.v1 has a compiler API for its Core Wasm provider, but no Web package yet",
             )]);
         }
-        if self.manifest.project_profile().is_stdin_stream() {
-            return self.build_stream_package(output, WEB_PUBLICATION_SUBJECT);
+        if self.manifest.has_command_package() {
+            return self.build_command_package(output, WEB_PUBLICATION_SUBJECT);
         }
         // Project v2-v7 each have one public JavaScript product: their exact
         // schema-selected npm/Web package. Keeping `web` and the default route as

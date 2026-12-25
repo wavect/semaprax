@@ -421,14 +421,23 @@ pub(super) fn parse(lines: &[&str], law_layout: bool) -> Result<TableParts, Vec<
         }
     };
 
-    if profile.is_source_command()
-        && !target_matrix
-            .as_ref()
-            .is_some_and(|matrix| matrix.len() == 1 && matrix[0] == PACKAGE_TARGET_NATIVE64)
-    {
-        return Err(grammar(
-            "source-command profiles require [targets] matrix = [\"native64\"]",
-        ));
+    if profile.is_source_command() {
+        // The Web package has the limits of `source-command.v1` only.
+        let web = profile == ProjectProfile::SourceCommandV1;
+        let admitted = target_matrix.as_deref().is_some_and(|matrix| match matrix {
+            [native] => native == PACKAGE_TARGET_NATIVE64,
+            [native, wasm] => {
+                web && native == PACKAGE_TARGET_NATIVE64 && wasm == PACKAGE_TARGET_WASM32
+            }
+            _ => false,
+        });
+        if !admitted {
+            return Err(grammar(if web {
+                "source-command.v1 requires [targets] matrix = [\"native64\"] or [\"native64\", \"wasm32\"]"
+            } else {
+                "this source-command profile requires [targets] matrix = [\"native64\"]"
+            }));
+        }
     }
     let schema = lower_profile(
         profile,

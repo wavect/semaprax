@@ -2186,7 +2186,7 @@ pub fn build_web(program: &Program, output: &Path) -> Result<(), Diagnostic> {
     {
         let runtime = numeric_conversions::runtime(&calls.program);
         let runtime = live_entries::raise(runtime, &calls.program, false);
-        let limit = aggregate::text_output::limit(&resolved);
+        let limit = aggregate::text_output::limit(false);
         let runtime = print_calls::splice(&printing_web::splice(&runtime, limit));
         let page = printing_web::page(browser_html());
         return publish_web(program, output, &calls.module, runtime, &page, "", "");
@@ -2229,7 +2229,14 @@ pub fn build_web(program: &Program, output: &Path) -> Result<(), Diagnostic> {
     };
     let uses_owned_vec = web_import_inventory::admit(&wasm_bytes, !owned_plans.is_empty())?;
     let joined = rest.is_some() && !owned_plans.is_empty();
-    let runtime = web_runtime(&resolved, lowered, &wasm_bytes, uses_owned_vec, joined);
+    let runtime = web_runtime(
+        &resolved,
+        lowered,
+        &wasm_bytes,
+        uses_owned_vec,
+        joined,
+        false,
+    );
     let mut page = browser_html().to_owned();
     if writes_output {
         page = printing_web::page(&page);
@@ -2262,12 +2269,14 @@ pub fn build_web(program: &Program, output: &Path) -> Result<(), Diagnostic> {
 /// admitted: what the module uses, the output it writes and the input it reads.
 /// `lowered` is what the module was emitted from: `program` without its
 /// resources where `joined` puts their adapters beside the rest.
+/// The `command` of a Project has the limits of its profile.
 fn web_runtime(
     program: &ResolvedProgram,
     lowered: &ResolvedProgram,
     wasm_bytes: &[u8],
     uses_owned_vec: bool,
     joined: bool,
+    command: bool,
 ) -> String {
     let writes_output = aggregate::text_output::writes(program);
     let needs = aggregate::web_input::Needs::of(program);
@@ -2287,12 +2296,12 @@ fn web_runtime(
     }
     runtime = live_entries::raise(runtime, lowered, uses_owned_vec);
     if writes_output {
-        runtime = printing_web::splice(&runtime, aggregate::text_output::limit(program));
+        runtime = printing_web::splice(&runtime, aggregate::text_output::limit(command));
     } else if !program.permits.is_empty() {
         runtime = printing_web::silent(&runtime);
     }
     if needs.has_imports() || needs.files {
-        runtime = input_web::splice(&runtime, needs, writes_output);
+        runtime = input_web::splice(&runtime, needs, writes_output, command);
     }
     if joined {
         runtime = owned::join(&runtime);

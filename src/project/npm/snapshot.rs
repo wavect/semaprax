@@ -8,6 +8,16 @@ use crate::project::{
     NPM_PUBLICATION_SUBJECT,
 };
 
+impl ProjectManifest {
+    /// Whether the Web package holds the command itself: it streams its standard
+    /// input, or is a source command that names `wasm32`.
+    pub(in crate::project) fn has_command_package(&self) -> bool {
+        self.project_profile().is_stdin_stream()
+            || self.project_profile() == ProjectProfile::SourceCommandV1
+                && self.admit_build_target("web").is_ok()
+    }
+}
+
 impl ProjectSnapshot {
     /// Build and publish the exact installable schema-selected npm package.
     pub fn build_npm(&mut self, output: &Path) -> Result<(), Vec<Diagnostic>> {
@@ -26,8 +36,8 @@ impl ProjectSnapshot {
         if self.manifest.project_profile() == ProjectProfile::ScalarV1 {
             return self.build_scalar_npm(output);
         }
-        if self.manifest.project_profile().is_stdin_stream() {
-            return self.build_stream_package(output, NPM_PUBLICATION_SUBJECT);
+        if self.manifest.has_command_package() {
+            return self.build_command_package(output, NPM_PUBLICATION_SUBJECT);
         }
         let prepared = super::prepare(
             &self.manifest,
@@ -45,15 +55,19 @@ impl ProjectSnapshot {
             .map_err(|drift| self.publication_uncertainty(drift))
     }
 
-    /// A streaming command has one package for `web`, `wasm` and `npm`. It has no
-    /// inline carrier.
-    pub(in crate::project) fn build_stream_package(
+    /// These commands have one package for `web`, `wasm` and `npm`. It has no inline
+    /// carrier.
+    pub(in crate::project) fn build_command_package(
         &mut self,
         output: &Path,
         subject: &'static str,
     ) -> Result<(), Vec<Diagnostic>> {
         let prepared = crate::wasm::stream_command::prepare(
-            &self.public_api_program,
+            if self.manifest.project_profile().is_source_command() {
+                &self.entry_program
+            } else {
+                &self.public_api_program
+            },
             &crate::wasm::stream_command::Identity {
                 package: self.manifest.name(),
                 version: self.manifest.package_version(),

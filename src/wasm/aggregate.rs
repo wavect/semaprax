@@ -2378,7 +2378,7 @@ fn emit_profile_with_scalar_exports(
     let text_memory = text_memory::TextMemory::select(
         program,
         host_output || !package_memory,
-        web_output,
+        web_output.then(|| text_output::limit(command.is_some())),
         stack_bytes,
         &mut types,
         &mut type_indexes,

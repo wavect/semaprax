@@ -1,3 +1,49 @@
+## Counting by a row's text in one operation (#3036, 2026-12-25)
+
+- `totals = map_add(totals, row.name, row.amount);`, `totals[row.name] = row.amount;`
+  and `totals[row.name] = totals.get_or(row.name, 0) + row.amount;` in a `for borrow`
+  loop run as one operation in the interpreter, as they already did for names and
+  literals. The text is copied only for a key that enters the map. Values, steps and
+  failures are unchanged. See [string collections](docs/STRING-COLLECTIONS-V1.md).
+
+## A row's text is read where it lies (#3036, 2026-12-25)
+
+- The interpreter copied the text of `row.name` at every read. It no longer does
+  where the text is only compared, looked up in a map or inspected:
+  `row.name == "x"`, `counts.contains_key(row.name)`, `row.name.starts_with("x")`.
+- A read checks its row in one walk over the fields, and `items.len()` and
+  `items[i]` on a vector of records ask the declarations once for each place in the
+  program. Values, steps and failures are unchanged.
+
+## Native map keys without a copy (#3036, 2026-12-25)
+
+- `m = map_add(m, string_from_str(word), 1)` copied the word before the map looked it
+  up. Native maps and sets now read such a key, a literal, a slice or a number's
+  digits where it is. Adding to a `Map<string, i64>` takes about 51 ns, down from 88.
+- `Map<string, string>` and `Set<string>` also keep the first eight bytes of a key
+  beside its entry.
+
+## Native `string_format` with one allocation (#3036, 2026-12-25)
+
+- A native `string_format` made a text for each piece and joined them one by one. It
+  now writes all pieces into one text and reads views, slices and numbers where they
+  are. `string_format("{} {}", i, name)` takes about 33 ns, down from 170.
+
+## Faster native maps (#3036, 2026-12-25)
+
+- An insert into a native map searches once and moves entries of a shorter chunk.
+  A `Map<i64, i64>` with 1,000 scattered keys takes about 50 ns for each insert, down
+  from 70, and a lookup takes 26 ns, down from 38. A `Map<string, i64>` keeps the
+  first eight bytes of each key beside its entry, which takes about 15% off a
+  `map_add` and 30% off a lookup.
+
+## Native `text += a + b` without a text for `a + b` (#3036, 2026-12-25)
+
+- `out += string_from_i64(n) + ","` built the joined piece, copied it into `out` and
+  released it, with up to four allocations. Native programs now write the pieces into
+  `out` directly. See
+  [appending in place](docs/NATIVE-STRING-CONTENTS-V1.md#appending-in-place).
+
 ## Smaller counterexamples, with records (#3036, 2026-12-25)
 
 - Arguments that refute a clause from the body are moved toward zero while the
@@ -48,6 +94,22 @@
   its row. See [Nested Vec](docs/NESTED-VEC-V1.md).
 - An arm may be a statement `if` or a `match` without a value, without a block around it:
   `'F' => match facing { North => y += 1, … },`.
+
+## Two lists that both grow, and rows copied by index (2026-12-25)
+
+- `let mut a = []; let mut b = []; a.push(1); b.push(2);` works. The push onto the
+  list declared last was refused with the internal code `SPX-H006` ("branch join has
+  conflicting cleanup initialization histories") after a push onto an earlier one.
+- `points[i] = points[j];` and `points[i] = Point(points[j].x, 5);` work for rows of
+  plain values, as `numbers[i] = numbers[j];` did. They were refused with `SPX-O101`.
+
+## Loops read record texts and row bytes directly (2026-12-25)
+
+- `let c: string = string_as_str(sale.item);`, `byte_len(rows[i].data)` and
+  `byte_get(rows[i].data, at)` work in a loop body. They were refused with the
+  internal code `SPX-H006`, although the same read through a name was accepted.
+- What a loop body still leaves out, such as a new list of records that hold
+  texts, is refused with `SPX-T252` and names a form that compiles.
 
 ## `file_status` in a program without texts builds natively (2026-12-25)
 

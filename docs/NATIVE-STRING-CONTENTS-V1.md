@@ -60,6 +60,10 @@ that allocation:
   literal, a named text, `string_from_str(view)`, `string_slice(…)`,
   `string_from_i64(n)`, `string_from_usize(n)` and `string_from_char(c)`. A slice
   is still checked first. The slots that the plan holds for such a piece stay empty.
+- `text += a + b + …` appends all pieces with one request at most, and builds no
+  text for `a + b`. Each piece is read where it is, or is one text of its own if the
+  pieces after it cannot leave the statement. The pieces are evaluated in order, and
+  a join over the limit is still refused before a later piece that can fail.
 - An append that fits writes in place. Otherwise it makes one `malloc` request,
   copies the text and frees the old owner. It never calls `realloc`.
 - An append therefore requests memory at most as often as before, but one owner

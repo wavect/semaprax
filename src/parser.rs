@@ -80,6 +80,7 @@ mod test_inputs;
 mod text_for;
 mod text_match;
 mod text_operands;
+pub(crate) use text_operands::braced_names;
 mod text_spellings;
 mod tuples;
 mod types;

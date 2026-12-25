@@ -464,14 +464,30 @@ pub(super) fn copy_reused_texts(program: &mut crate::ast::Program) {
             .filter(|name| !declared.contains_key(name))
             .map(str::to_owned),
     );
+    // The `string` fields of the records of this file, by record.
+    let mut records: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for declaration in &program.types {
+        let crate::ast::TypeDeclarationKind::Record { fields } = &declaration.kind else {
+            continue;
+        };
+        let texts: BTreeSet<String> = fields
+            .iter()
+            .filter(|field| field.ty == Type::String)
+            .map(|field| field.name.clone())
+            .collect();
+        if declaration.type_parameters.is_empty() && !texts.is_empty() {
+            records.insert(declaration.name.clone(), texts);
+        }
+    }
     for function in &mut program.functions {
-        let texts = reused_text_names(function, &returns);
-        if texts.is_empty() {
+        let (texts, fields) = reused_text_names(function, &returns, &records);
+        if texts.is_empty() && fields.is_empty() {
             continue;
         }
         let mut copies = Copies {
             takes: &takes,
             texts,
+            fields,
             live: BTreeSet::new(),
             replaced: BTreeSet::new(),
             frozen: false,
@@ -489,18 +505,41 @@ fn spelled_text(param: &crate::ast::Param) -> bool {
     param.ty == Type::String && param.mode == crate::ast::ParamMode::Value
 }
 
-/// The names of one body that are spelled as `string` and bound once.
+/// The `string` fields of each record of the file that has one.
+type TextFields = std::collections::BTreeMap<String, std::collections::BTreeSet<String>>;
+
+/// The record of `records` that `ty` names.
+fn text_record<'a>(ty: &Type, records: &'a TextFields) -> Option<&'a str> {
+    match ty {
+        Type::Named { name, arguments } if arguments.is_empty() => {
+            records.get_key_value(name).map(|(name, _)| name.as_str())
+        }
+        _ => None,
+    }
+}
+
+/// The names of one body that are spelled as `string` and bound once, and
+/// the names bound once that the source spells as a record with a `string`
+/// field (an `own` parameter, a `let` with that type or with a record
+/// literal), with those fields.
 fn reused_text_names(
     function: &crate::ast::Function,
     returns: &std::collections::BTreeSet<String>,
-) -> std::collections::BTreeSet<String> {
+    records: &TextFields,
+) -> (std::collections::BTreeSet<String>, TextFields) {
     use std::collections::{BTreeMap, BTreeSet};
     let mut bound: BTreeMap<String, usize> = BTreeMap::new();
     let mut texts = BTreeSet::new();
+    let mut owners: BTreeMap<String, String> = BTreeMap::new();
     for param in &function.params {
         *bound.entry(param.name.clone()).or_default() += 1;
         if spelled_text(param) {
             texts.insert(param.name.clone());
+        }
+        if param.mode == crate::ast::ParamMode::Own {
+            if let Some(record) = text_record(&param.ty, records) {
+                owners.insert(param.name.clone(), record.to_owned());
+            }
         }
     }
     function.body.visit_all_nodes(&mut |node| match &node.kind {
@@ -530,6 +569,23 @@ fn reused_text_names(
                             };
                         if spelled {
                             texts.insert(name.clone());
+                        }
+                        let record = match (declared, &value.kind) {
+                            (Some(declared), _) => text_record(declared, records),
+                            (
+                                None,
+                                ExprKind::ConstructRecord {
+                                    type_name,
+                                    type_arguments,
+                                    ..
+                                },
+                            ) if type_arguments.is_empty() => records
+                                .get_key_value(type_name)
+                                .map(|(name, _)| name.as_str()),
+                            _ => None,
+                        };
+                        if let Some(record) = record {
+                            owners.insert(name.clone(), record.to_owned());
                         }
                     }
                     Statement::For { item, .. } | Statement::ForOwn { item, .. } => {
@@ -564,7 +620,12 @@ fn reused_text_names(
         _ => {}
     });
     texts.retain(|name| bound.get(name) == Some(&1));
-    texts
+    let fields = owners
+        .into_iter()
+        .filter(|(name, _)| bound.get(name) == Some(&1))
+        .map(|(name, record)| (name, records[&record].clone()))
+        .collect();
+    (texts, fields)
 }
 
 fn pattern_names(pattern: &crate::ast::MatchPattern, names: &mut Vec<String>) {
@@ -601,6 +662,10 @@ fn record_pattern_names(fields: &[crate::ast::RecordMatchPatternField], names: &
 struct Copies<'a> {
     takes: &'a std::collections::BTreeMap<String, Vec<bool>>,
     texts: std::collections::BTreeSet<String>,
+    /// The records of this body whose `string` fields are copied like a
+    /// name: `owner.field` stands in `live` as that path, and `owner` alone
+    /// for a use of the whole record.
+    fields: TextFields,
     live: std::collections::BTreeSet<String>,
     replaced: std::collections::BTreeSet<String>,
     /// Inside a closure nothing is rewritten.
@@ -617,10 +682,21 @@ impl Copies<'_> {
     /// that the loop mentions is read again after the body.
     fn repeat(&mut self, parts: &[&Expr], items: &[&str]) {
         let mut inside = Vec::new();
+        // The fields of a record of this body that the loop mentions, and the
+        // record of each: a use of the record alone is one more `Var` than
+        // these.
+        let mut paths: Vec<(String, String)> = Vec::new();
         let mut bound: Vec<String> = items.iter().map(|item| (*item).to_owned()).collect();
         for part in parts {
             part.visit_all_nodes(&mut |node| match &node.kind {
                 ExprKind::Var(name) => inside.push(name.clone()),
+                ExprKind::Project { base, field, .. } => {
+                    if let ExprKind::Var(owner) = &base.kind {
+                        if self.fields.contains_key(owner) {
+                            paths.push((owner.clone(), format!("{owner}.{field}")));
+                        }
+                    }
+                }
                 ExprKind::Block { statements, .. } => {
                     for statement in statements {
                         match statement {
@@ -632,6 +708,18 @@ impl Copies<'_> {
                 }
                 _ => {}
             });
+        }
+        for (owner, path) in &paths {
+            if !bound.contains(owner) {
+                self.live.insert(path.clone());
+            }
+        }
+        for owner in self.fields.keys() {
+            let alone = inside.iter().filter(|name| *name == owner).count()
+                > paths.iter().filter(|(of, _)| of == owner).count();
+            if alone && !bound.contains(owner) {
+                self.live.insert(owner.clone());
+            }
         }
         for name in inside {
             if self.texts.contains(&name) && !bound.contains(&name) {
@@ -657,13 +745,41 @@ impl Copies<'_> {
     fn unbind(&mut self, name: &str) {
         self.live.remove(name);
         self.replaced.remove(name);
+        if self.fields.contains_key(name) {
+            let fields = format!("{name}.");
+            self.live.retain(|path| !path.starts_with(&fields));
+        }
     }
 
     fn read(&mut self, name: &str) {
         if self.texts.contains(name) {
             self.replaced.remove(name);
             self.live.insert(name.to_owned());
+        } else if self.fields.contains_key(name) {
+            // The whole record: each of its fields is read with it.
+            self.live.insert(name.to_owned());
         }
+    }
+
+    /// `owner.field` of a record of this body: copied where it is a text in
+    /// an owning position and that field, or the record, is read later.
+    fn field(&mut self, value: &mut Expr, taken: bool) -> bool {
+        let ExprKind::Project { base, field, .. } = &value.kind else {
+            return false;
+        };
+        let ExprKind::Var(owner) = &base.kind else {
+            return false;
+        };
+        let Some(texts) = self.fields.get(owner) else {
+            return false;
+        };
+        let path = format!("{owner}.{field}");
+        let later = self.live.contains(&path) || self.live.contains(owner);
+        if taken && !self.frozen && texts.contains(field) && later {
+            *value = call(FROM_STR, call(AS_STR, value.clone()));
+        }
+        self.live.insert(path);
+        true
     }
 
     /// `taken`: this position takes ownership of a text.
@@ -678,6 +794,9 @@ impl Copies<'_> {
                 *value = text_copy(&name, value.span);
             }
             self.read(&name);
+            return;
+        }
+        if self.field(value, taken) {
             return;
         }
         match &mut value.kind {
@@ -842,6 +961,16 @@ impl Copies<'_> {
                     self.replaced.insert(name.clone());
                 }
             }
+            Statement::Assign {
+                name,
+                field: Some(field),
+                value,
+                ..
+            } if self.fields.contains_key(name.as_str()) => {
+                // A field of a record of this body: only that field is used.
+                self.value(value, false);
+                self.live.insert(format!("{name}.{}", field.name));
+            }
             Statement::Assign { name, value, .. } => {
                 self.value(value, false);
                 self.read(name);
@@ -893,4 +1022,107 @@ fn text_copy(name: &str, span: Span) -> Expr {
         span,
     };
     call(FROM_STR, call(AS_STR, read))
+}
+
+/// The plain literals of `program` that hold `{name}` for a name of their
+/// function, outside a template: such a text prints the braces. Each with the
+/// name. A value of `string_format` is left out, since `{{name}}` in a
+/// template is that literal, and so is a text with a quote or a blank in its
+/// braces (`{"a": 1}`).
+pub(crate) fn braced_names(program: &crate::ast::Program) -> Vec<(Span, String)> {
+    use std::collections::BTreeSet;
+    let mut found = Vec::new();
+    for function in &program.functions {
+        let mut names: BTreeSet<String> = function
+            .params
+            .iter()
+            .map(|param| param.name.clone())
+            .collect();
+        let mut templates = BTreeSet::new();
+        function.body.visit_all_nodes(&mut |node| match &node.kind {
+            ExprKind::Block { statements, .. } => {
+                for statement in statements {
+                    match statement {
+                        Statement::Let { name, .. } => {
+                            names.insert(name.clone());
+                        }
+                        Statement::For { item, .. } | Statement::ForOwn { item, .. } => {
+                            names.insert(item.clone());
+                        }
+                        Statement::ForBorrow { item, index, .. } => {
+                            names.insert(item.clone());
+                            names.extend(index.iter().map(|index| index.name.clone()));
+                        }
+                        Statement::Assign { .. }
+                        | Statement::Unsafe { .. }
+                        | Statement::While { .. } => {}
+                    }
+                }
+            }
+            ExprKind::Match { arms, .. } => {
+                for arm in arms {
+                    let mut bound = Vec::new();
+                    pattern_names(&arm.pattern, &mut bound);
+                    names.extend(bound);
+                }
+            }
+            ExprKind::Closure { params, .. } => {
+                names.extend(params.iter().map(|param| param.name.clone()));
+            }
+            ExprKind::Call { name, args, .. } if name == FORMAT => {
+                templates.extend(args.iter().map(|value| (value.span.start, value.span.end)));
+            }
+            _ => {}
+        });
+        function.body.visit_all_nodes(&mut |node| {
+            let (ExprKind::String(text) | ExprKind::BorrowedUtf8Literal(text)) = &node.kind else {
+                return;
+            };
+            if templates.contains(&(node.span.start, node.span.end)) {
+                return;
+            }
+            if let Some(name) = braced_name(text, &names) {
+                found.push((node.span, name));
+            }
+        });
+    }
+    found.sort_by_key(|(span, _)| (span.start, span.end));
+    found.dedup();
+    found
+}
+
+/// The first `{name}`, `{name.field}` or `{name:spec}` of `text` whose name is
+/// one of `names`. `{{` is no field.
+fn braced_name(text: &str, names: &std::collections::BTreeSet<String>) -> Option<String> {
+    let bytes = text.as_bytes();
+    let mut at = 0;
+    while let Some(open) = text[at..].find('{').map(|found| at + found) {
+        if bytes.get(open + 1) == Some(&b'{') {
+            at = open + 2;
+            continue;
+        }
+        at = open + 1;
+        let Some(close) = text[at..].find('}').map(|found| at + found) else {
+            return None;
+        };
+        let group = &text[at..close];
+        let (value, spec) = group.split_once(':').unwrap_or((group, ""));
+        let name = value.split('.').next().unwrap_or("");
+        let word = |part: &str| {
+            !part.is_empty()
+                && !part.starts_with(|first: char| first.is_ascii_digit())
+                && part
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+        };
+        let plain = word(name)
+            && value.split('.').skip(1).all(|part| {
+                !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+            })
+            && !spec.contains(|other: char| other.is_whitespace() || matches!(other, '"' | '{'));
+        if plain && names.contains(name) {
+            return Some(name.to_owned());
+        }
+    }
+    None
 }

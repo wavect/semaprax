@@ -122,6 +122,50 @@ fn a_list_of_variants_names_the_record_to_store() {
     assert!(written.is_empty(), "{written:?}");
 }
 
+/// A plain text with `{name}` for a name of its function prints the braces.
+/// `check` says so with a warning and the template to write; a template, a
+/// text that is no field and a name that is not there stay silent.
+#[test]
+fn a_plain_text_with_a_braced_name_warns_with_the_template() {
+    let file = |helper: &str, body: &str| {
+        format!(
+            "module habit.braces;\n@id(\"b.parity\")\nfn parity(n: i64) -> Result<i64, string>\n{{\n    {helper}\n}}\n@id(\"app.main\")\nfn main() -> i64\n    uses {{ process.stdout.write }}\n{{\n    let n = 3;\n    let p = match parity(n) {{ Ok(v) => v, Err(e) => string_len(e), }};\n{body}\n    p\n}}\n"
+        )
+    };
+    let even = "if n % 2 == 0 { Ok(n) } else { Err(\"odd {n}\") }";
+    let found = diagnostics(&file(even, "    let s = \"v={n}\";\n    println(s);"));
+    let lines: Vec<_> = found
+        .iter()
+        .map(|item| (item.code, item.severity.is_error(), item.span.unwrap().line))
+        .collect();
+    assert_eq!(
+        lines,
+        [("SPX-S115", false, 5), ("SPX-S115", false, 13)],
+        "{found:?}"
+    );
+    assert_eq!(
+        found[0].message,
+        "this text prints `{n}` as written, not the value of `n`"
+    );
+    assert!(
+        help(&found[0]).contains("write `string_format(\"… {n} …\")` for the value of `n`"),
+        "{}",
+        help(&found[0])
+    );
+    // The form of the help, and every text that is no mistake.
+    let written = "if n % 2 == 0 { Ok(n) } else { Err(string_format(\"odd {n}\")) }";
+    for body in [
+        "    let s = string_format(\"v={n}\");\n    println(s);",
+        "    println(\"v={n}\");",
+        "    let s = string_format(\"v={{n}}\");\n    println(s);",
+        "    let s = \"{\\\"n\\\": 1}\";\n    println(s);",
+        "    let s = \"{missing} {} {n }\";\n    println(s);",
+    ] {
+        let found = diagnostics(&file(written, body));
+        assert!(found.is_empty(), "{body}: {found:?}");
+    }
+}
+
 fn main_of(body: &str) -> String {
     format!(
         "module habit.forms;\n@id(\"habit.mk\")\nfn mk() -> Vec<i64>\n{{\n    [1, 2]\n}}\n\

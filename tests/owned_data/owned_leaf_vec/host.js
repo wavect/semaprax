@@ -478,6 +478,17 @@ const env = {
     else if(value.shape!==undefined&&tag>=10)for(const row of value.values)dropRow(row,value.shape);
     value.values=[];return move(handle,value);
   },
+  // The last elements leave the vector and every owner in them ends.
+  spx_vec_pop_v1:(handle,tag,count)=>{
+    const value=vec(handle,tag),length=BigInt(value.values.length);
+    if(count<1n||(tag>=9&&count!==1n))throw Error('invalid Vec pop count');
+    if(count>length)return 0n;
+    const ended=value.values.splice(Number(length-count));
+    if(tag===9)for(const word of ended)drop(word);
+    else if(value.shape===undefined&&tag===10){for(const row of ended){drop(row[0]);drop(row[1])}}
+    else if(value.shape!==undefined&&tag>=10)for(const row of ended)dropRow(row,value.shape);
+    return move(handle,value);
+  },
   spx_vec_sort_v3:(handle,tag)=>{
     const value=vec(handle,tag);
     if(tag>=9)throw Error('old sort cannot reorder owned payloads');

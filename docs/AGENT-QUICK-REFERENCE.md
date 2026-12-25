@@ -395,23 +395,18 @@ fn main() -> i64
   signatures, nor while an owned `string` made earlier or passed in is live
   (`SPX-T218`): apply `?` first, or take `borrow str`
   ([Owned Prelude Strings](OWNED-PRELUDE-STRINGS-V1.md)).
-- Generic functions take every scalar for `T`, and `string` and plain records
-  when they only pass values on. If a Copy generic type rejects `usize` or `u8`
-  (`SPX-T223`), carry the value as `i64` with the named conversions.
-- `record … with { field: value }` is immutable update. Record construction
-  must name every field (`SPX-T213`).
-- Owned String/Bytes records, record loops and record Vecs have exact
-  admitting profiles, some pending: `help language detail:records`, `author:copy-record-vec`, `author:owned-data`.
-
-- Import every type you name with `use type`, including nested types,
-  factory results, annotations, patterns and constructors (`SPX-G172`); see
-  `help language detail:imports`.
-
-- Classes hold fields and `fn name(self: Class, …)` methods, called as
-  `value.method(args)`. `class Dog : Animal` inherits; `super.method()`
-  dispatches to the parent. A class of Copy scalars
-  is replaced whole like a Copy record: `c = c.bumped(1);`. `Option` and
-  `Result` carry no record or class (`SPX-T223`): declare a variant.
+- Generic functions accept scalars and can forward strings or plain records.
+  For `SPX-T223` on `usize` or `u8`, convert through `i64`.
+- Construct every field (`SPX-T213`). Use `record … with { field: value }`
+  for immutable updates.
+- For owned records, record loops and vectors, check profile status with
+  `help language detail:records`, `author:copy-record-vec`, `author:owned-data`.
+- Import every named type with `use type`, including nested types, results,
+  annotations, patterns and constructors (`SPX-G172`). See `help language detail:imports`.
+- Call `fn name(self: Class, …)` as `value.name(args)`. In `class Dog : Animal`,
+  `super.method()` calls the parent. Replace Copy-scalar classes as a whole
+  (`c = c.bumped(1);`). Use a variant for records or classes in place of
+  `Option` or `Result` (`SPX-T223`).
 
 ```semaprax
 module app.rules;
@@ -754,13 +749,6 @@ fn main() -> i64
 | `file_write_new`, `file_write_atomic` | `(path: borrow Slice<u8>, length: usize, data: borrow Slice<u8>, data_length: usize) -> usize` |
 | `file_stat`, `file_create_dir`, `file_remove` | `(path: borrow Slice<u8>, length: usize) -> usize` |
 | `file_list` | `(path: borrow Slice<u8>, length: usize, max: usize) -> own Bytes` |
-| `i64_bit_and`, `i64_bit_or`, `i64_bit_xor` | `(a: i64, b: i64) -> i64`; the operators `&`, `\|`, `^`, `~`, `<<` and `>>` mean these functions on declared `i64` operands ([precedence](NUMERIC-FUNCTIONS-V1.md#bit-operators)) |
-| `i64_bit_not` | `(value: i64) -> i64` |
-| `i64_shl`, `i64_shr`, `i64_ushr` | `(value: i64, count: i64) -> i64` left / arithmetic right / logical right; a count outside `0..=63` fails with `semaprax.convert.v1` code 1 |
-| `i64_min`, `i64_max` | `(a: i64, b: i64) -> i64` |
-| `i64_abs` | `(value: i64) -> i64`; the minimum value fails with `semaprax.arithmetic.v1` code 8 |
-| `i64_from_char` | `(value: char) -> i64` scalar value; never fails |
-| `f64_sqrt`, `f64_floor`, `f64_ceil`, `f64_trunc`, `f64_abs` | `(value: f64) -> f64`; never fails; the root of a negative value is NaN |
 | `box_new<T>` | `(value: T) -> Box<T>` for an explicit admitted Copy scalar |
 | `box_get<T>` | `(value: borrow Box<T>) -> T` Copy read |
 | `box_into_inner<T>` | `(value: own Box<T>) -> T` consumes |
@@ -770,7 +758,8 @@ Exact grammar/gates: `help language author:literal-format`.
 
 Reserved `string_len`: `SPX-S113`.
 
-Box boundaries: `help language detail:boxes` gives complete constraints.
+See `help language detail:boxes` for ownership and `help language detail:numeric`
+for bit operations, shifts, conversions and numeric functions.
 
 Integers print through `string_from_i64` or `string_from_usize`, a view and
 `stdout_write`.
@@ -803,37 +792,9 @@ output; `@audit("reason") println(x);` accepts one
 `SPX-LINT020`: a literal argument that a `requires` refuses. `SPX-LINT021`: a
 value replaced before it is read, or an `if` with equal branches.
 
-Source-library CLI (`source-command.v1`, v26): empty web exports, exact
-`[command]` main ID, `argv-utf8+file-text.v1`, sorted capabilities, `native64`.
-Web/Wasm/npm and interpretation refuse; test with `semaprax test . --target
-native`. V28 `source-command.resource-output.v1` keeps file quotas with 1 MiB
-Strings, authenticated text borrows and combined staged output ([V26][v26],
-[V28][v28], [Tests][native-tests]). Starter: `semaprax new <dir> --template
-source-command-file-text` pins `std.int.decimal = "=0.1.0"`; import
-`canonicalize`, `add`, `divide` by the IDs from `help library std.int.decimal`,
-build with `--manifest-path semaprax.toml --target native --output app`.
-
-Fake test inputs, between `@id` and `fn`: `@given_file("p", "t")`,
-`@given_env("N", "v")`, `@given_stdin("t")`, `@given_args("a")`,
-`@expect_stdout("t")`, `@expect_stderr("t")`, `@expect_file("p", "t")`. More
-texts are more answers, one run each. Interpreter only:
-`@expect_called("file_read p")`, `@expect_not_called("c")`,
-`@expect_followed_by("c", "d")`, `@expect_call_count("c", "2")`. Run
-`semaprax test <file.spx|project> [--target native|wasm]`;
-`--boundary-answers` tries empty, largest, missing and non-UTF-8 inputs
-([declared inputs](PROJECT-TEST-CASES-V1.md#declared-inputs)).
-`test before.spx --against after.spx` runs the tests of the first file in both
-and reports the first effect call or result that differs; `test <file.spx>
---from-recording <recording.json>` prints a recorded run as a test
-([compare](PROJECT-TEST-CASES-V1.md#compare-two-versions)).
-
-ASCII patterns: `[dependencies]` `std.pattern = "^0.1.0"`, `owned-data-api.v1`;
-import `std.pattern.matcher`/functions by ID. `semaprax help library std.pattern`
-gives imports/escapes/renewal. One `Matcher`: `compile` before observers;
-pass its returned owner to `full-match` on independent named inputs.
-Check `result-valid` before packets; captures are input byte offsets.
-Searches may refuse at the work limit; no general regex/Unicode.
-`std/packages.json` `api` is catalogue conformance only.
+For native Project profiles and ASCII patterns, see `help language detail:commands`.
+For fake inputs, effect assertions and comparing versions, see
+`help language detail:test-inputs`.
 
 Build `lines.spx`: fresh native `--output`, no `--profile`:
 `text-toolkit-v1`/`internal-strings-v1` are Wasm/web exports. `SPX-I307` needs
@@ -1587,6 +1548,54 @@ Normalizer `Ready { bytes, length }` passes exactly
 Exact topics name `help language detail:<slug>` to retrieve one complete section
 below. `help language all` retains this appendix and every compiler-checked
 example; lookup does not change admission or qualification status.
+
+### Numeric functions
+
+| Function | Signature |
+| --- | --- |
+| `i64_bit_and`, `i64_bit_or`, `i64_bit_xor` | `(a: i64, b: i64) -> i64`; the operators `&`, `\|`, `^`, `~`, `<<` and `>>` mean these functions on declared `i64` operands ([precedence](NUMERIC-FUNCTIONS-V1.md#bit-operators)) |
+| `i64_bit_not` | `(value: i64) -> i64` |
+| `i64_shl`, `i64_shr`, `i64_ushr` | `(value: i64, count: i64) -> i64` left / arithmetic right / logical right; a count outside `0..=63` fails with `semaprax.convert.v1` code 1 |
+| `i64_min`, `i64_max` | `(a: i64, b: i64) -> i64` |
+| `i64_abs` | `(value: i64) -> i64`; the minimum value fails with `semaprax.arithmetic.v1` code 8 |
+| `i64_from_char` | `(value: char) -> i64` scalar value; never fails |
+| `f64_sqrt`, `f64_floor`, `f64_ceil`, `f64_trunc`, `f64_abs` | `(value: f64) -> f64`; never fails; the root of a negative value is NaN |
+
+### Native commands and patterns
+
+Source-library CLI (`source-command.v1`, v26): empty web exports, exact
+`[command]` main ID, `argv-utf8+file-text.v1`, sorted capabilities, `native64`.
+Web/Wasm/npm and interpretation refuse; test with `semaprax test . --target
+native`. V28 `source-command.resource-output.v1` keeps file quotas with 1 MiB
+Strings, authenticated text borrows and combined staged output ([V26][v26],
+[V28][v28], [Tests][native-tests]). Starter: `semaprax new <dir> --template
+source-command-file-text` pins `std.int.decimal = "=0.1.0"`; import
+`canonicalize`, `add`, `divide` by the IDs from `help library std.int.decimal`,
+build with `--manifest-path semaprax.toml --target native --output app`.
+
+ASCII patterns: `[dependencies]` `std.pattern = "^0.1.0"`, `owned-data-api.v1`;
+import `std.pattern.matcher`/functions by ID. `semaprax help library std.pattern`
+gives imports/escapes/renewal. One `Matcher`: `compile` before observers;
+pass its returned owner to `full-match` on independent named inputs.
+Check `result-valid` before packets; captures are input byte offsets.
+Searches may refuse at the work limit; no general regex/Unicode.
+`std/packages.json` `api` is catalogue conformance only.
+
+### Test inputs and comparisons
+
+Fake test inputs, between `@id` and `fn`: `@given_file("p", "t")`,
+`@given_env("N", "v")`, `@given_stdin("t")`, `@given_args("a")`,
+`@expect_stdout("t")`, `@expect_stderr("t")`, `@expect_file("p", "t")`. More
+texts are more answers, one run each. Interpreter only:
+`@expect_called("file_read p")`, `@expect_not_called("c")`,
+`@expect_followed_by("c", "d")`, `@expect_call_count("c", "2")`. Run
+`semaprax test <file.spx|project> [--target native|wasm]`;
+`--boundary-answers` tries empty, largest, missing and non-UTF-8 inputs
+([declared inputs](PROJECT-TEST-CASES-V1.md#declared-inputs)).
+`test before.spx --against after.spx` runs the tests of the first file in both
+and reports the first effect call or result that differs; `test <file.spx>
+--from-recording <recording.json>` prints a recorded run as a test
+([compare](PROJECT-TEST-CASES-V1.md#compare-two-versions)).
 
 ### JSON profile details
 

@@ -28,6 +28,18 @@ const ORIGINAL: &[(&str, &str)] = &[
         "loops",
         include_str!("../../../../tests/cli_help_surface_v1/language_details/loops.md"),
     ),
+    (
+        "numeric",
+        include_str!("../../../../tests/cli_help_surface_v1/language_details/numeric.md"),
+    ),
+    (
+        "commands",
+        include_str!("../../../../tests/cli_help_surface_v1/language_details/commands.md"),
+    ),
+    (
+        "test-inputs",
+        include_str!("../../../../tests/cli_help_surface_v1/language_details/test-inputs.md"),
+    ),
 ];
 #[test]
 fn all_exact_details_preserve_complete_original_heading_and_paragraph_bytes() {

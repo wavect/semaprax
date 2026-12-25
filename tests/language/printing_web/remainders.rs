@@ -327,12 +327,12 @@ fn main() -> i64
     );
 }
 
-/// The stages of an iterator stay refused; the help is the loop.
+/// The other stages of an iterator stay refused; the help is the loop.
 #[test]
 fn a_stage_of_an_iterator_names_the_loop() {
     for value in [
-        "v.iter().map(|x| x * 2).collect()",
-        "v.filter(|x| x > 1)",
+        "v.iter().flat_map(|x| x * 2).collect()",
+        "v.filter(|x| { return x > 1; })",
         "[x * 2 for x in v]",
     ] {
         let source =

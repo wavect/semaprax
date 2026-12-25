@@ -169,6 +169,22 @@ impl Parser {
                 (self.shown_value(else_branch)? == ty).then_some(ty)
             }
             ExprKind::Project { .. } => self.field_type(value),
+            // `xs.map(|x| x > 1)`.
+            ExprKind::Unary {
+                op: UnaryOp::Not, ..
+            } => Some(Type::Bool),
+            ExprKind::Binary { op, .. } => matches!(
+                op,
+                BinaryOp::Eq
+                    | BinaryOp::Ne
+                    | BinaryOp::Lt
+                    | BinaryOp::Le
+                    | BinaryOp::Gt
+                    | BinaryOp::Ge
+                    | BinaryOp::And
+                    | BinaryOp::Or
+            )
+            .then_some(Type::Bool),
             _ => None,
         }
     }

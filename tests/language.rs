@@ -151,6 +151,8 @@ mod interop_scalar_widen;
 mod interpreter_scalar_widen;
 #[path = "language/let_exits.rs"]
 mod let_exits;
+#[path = "language/list_chains.rs"]
+mod list_chains;
 #[path = "language/list_syntax.rs"]
 mod list_syntax;
 #[path = "language/loop_command_input_v1.rs"]

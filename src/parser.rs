@@ -47,6 +47,7 @@ mod law;
 mod lazy_run;
 mod let_exit;
 mod lexical_exit;
+mod list_chains;
 mod list_syntax;
 mod list_values;
 mod lookahead;

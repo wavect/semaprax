@@ -304,12 +304,48 @@ and settles it at its end and at `continue`, `break` and `return`.
 A `let` annotation accepts `Vec<T>` for every Copy scalar `T`, as parameters and
 results already did.
 
+## `map`, `filter`, `fold`, `any` and `all`
+
+```text
+let ys = xs.map(|x| x * x).filter(|y| y > 4);
+    let mut ys = [];
+    for x in xs { let y = x * x; if y > 4 { ys.push(y); } }
+
+let t = xs.fold(0, |a, x| a + x);
+    let mut t = 0;
+    for x in xs { t = t + x; }
+
+if xs.any(|x| x > 3) { … }
+    let mut any_1 = false;
+    for x in xs { if !any_1 && x > 3 { any_1 = true; } }
+    if any_1 { … }
+```
+
+- The receiver is what `for` visits: a list, a call that gives one, `(0..n)`,
+  `text.chars()`, `xs.enumerate()` with `|(i, x)|`. `.iter()` before the first stage
+  and `.collect()` behind the last one say nothing here and may stay.
+- The stages of a chain share one loop. What stands behind them, `.sum()`,
+  `.len()`, `[0]`, reads the list that the loop built; `.count()` is its length.
+- A closure may read names from outside. A parameter whose name is taken gets
+  another one, `x_1`.
+- The loop stands before the statement where the statement evaluates the chain
+  first, otherwise in a block in the place of the chain. `any` and `all` test
+  nothing more once they are settled.
+- The element type of the result is the one that the value shows, as for
+  `let mut ys = [];`; `SPX-T262` asks for it otherwise: `let ys: Vec<i64> = …;`.
+- `filter` on a list of records keeps `SPX-T284`: a row of a list is lent. Behind it
+  a `map` to a field, or a record that the closure builds, is a value.
+- A closure with `return` or `?`, other stages, and a file that declares a function
+  of the same name keep their meaning; the help of `SPX-P201` is the loop.
+
+The gate is `language::list_chains`.
+
 ## Refused forms
 
 | Written | Code | Write |
 | --- | --- | --- |
 | `[1.5, 2]`, `["a", 1]`, `[f(x)]` of an imported `f`, without a declared type | `SPX-T262` | `let v: Vec<T> = […];` or `vec_of<T>(…)` |
-| `v.iter().map(\|x\| x * 2).collect()`, `v.filter(\|x\| …)`, `[x * 2 for x in v]` | `SPX-P201`, `SPX-P106` | `let mut out: Vec<i64> = []; for x in v { out.push(x * 2); }` |
+| `v.flat_map(\|x\| …)`, `v.map(\|x\| parse(x)?)`, `[x * 2 for x in v]` | `SPX-P201`, `SPX-P106` | `let mut out: Vec<i64> = []; for x in v { out.push(x * 2); }` |
 | a list literal in a contract | `SPX-T262` | contracts do not allocate |
 | `n[i]` on any other name, `f(x)[i]` | `SPX-P106` | bind it: `let v: Vec<T> = …;` |
 | `s[1]`, `s[0..3]` on a text: a character in Python, a byte in Go | `SPX-P106` | `let chars = s.chars();` and `chars[1]`, `string_byte_at(s, 1)`, `string_slice(s, 0, 3)` |

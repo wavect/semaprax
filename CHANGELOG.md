@@ -12,6 +12,9 @@
   `Some(0)`, also in `if let` and `while let`. Before: `SPX-P106`.
 - `Result<i64, Bank>` and `Option<Shape>` hold a variant of the file whose cases
   have scalar fields. Before: `SPX-T223`.
+- `xs.map(|x| x * x)`, `filter`, `fold`, `any` and `all` on a list, a range or the
+  characters of a text, in one loop for a chain; `.sum()`, `.len()` and `.count()`
+  behind it. Before: `SPX-P201`.
 - `Counter::new()` and `Counter::from(3)` call functions of a class without `self`,
   and `Self` is the class in its functions. Before: `SPX-P202` and `SPX-T001`.
 - `let n = string_to_i64(t).ok_or("no number")?;` and `let r = o.ok_or(e);` build

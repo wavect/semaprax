@@ -1,3 +1,12 @@
+## A row's text is read where it lies (#3036, 2026-12-25)
+
+- The interpreter copied the text of `row.name` at every read. It no longer does
+  where the text is only compared, looked up in a map or inspected:
+  `row.name == "x"`, `counts.contains_key(row.name)`, `row.name.starts_with("x")`.
+- A read checks its row in one walk over the fields, and `items.len()` and
+  `items[i]` on a vector of records ask the declarations once for each place in the
+  program. Values, steps and failures are unchanged.
+
 ## Reads of a record's field in a vector (#3036, 2026-12-25)
 
 - The interpreter looked the record up in the declarations at every `row.field` of

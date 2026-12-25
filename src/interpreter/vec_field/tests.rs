@@ -71,10 +71,40 @@ fn main() -> i64
 #[test]
 fn repeated_reads_keep_their_values_steps_and_failures() {
     let read_past_the_end = "    items[7].count\n}\n";
-    for (source, expected, steps) in [
+    let mut cases = vec![
         (ROWS.to_owned(), Some(104), 318),
         (ROWS.replace("    total\n}\n", read_past_the_end), None, 319),
+    ];
+    // Operations that read the text where the row has it.
+    let names = "    let mut names: Map<string, i64> = map_new(4);
+    names = map_add(names, \"3\", 1);
+    let mut total = 0;";
+    for (condition, expected, steps) in [
+        ("item.name == \"3\"", Some(100), 294),
+        ("\"3\" != item.name", Some(103), 303),
+        ("item.name == items[4].name", Some(100), 299),
+        ("item.name == items[7].name", None, 154),
+        ("string_from_str(item.name) == \"3\"", Some(100), 304),
+        (
+            "string_contains(string_from_str(item.name), \"3\")",
+            Some(100),
+            309,
+        ),
+        (
+            "string_compare(string_from_str(item.name), string_from_str(items[2].name)) < 0",
+            Some(101),
+            337,
+        ),
+        ("str_len_bytes(item.name) == 1", Some(104), 316),
+        ("names.contains_key(item.name)", Some(100), 304),
+        ("names.get_or(item.name, 9) == 9", Some(103), 328),
     ] {
+        let source = ROWS
+            .replace("string_len(string_from_str(item.name)) == 1", condition)
+            .replace("    let mut total = 0;", names);
+        cases.push((source, expected, steps));
+    }
+    for (source, expected, steps) in cases {
         let program = hir::resolve(&crate::check(&source, "rows.spx").unwrap()).unwrap();
         let functions = program.functions.iter();
         let admitted = functions.map(|f| (f.id.as_str(), f)).collect();
@@ -113,6 +143,13 @@ fn a_forged_row_is_refused_by_both_checks() {
         arguments: Vec::new(),
     };
     let fields = program.declarations.record_fields(&item).unwrap();
+    let read = FieldRead::of(
+        &program.declarations,
+        &element,
+        &id("rows.item.price"),
+        false,
+    )
+    .unwrap();
     let genuine = || OwnedRecordValue {
         record: item.clone(),
         fields: BTreeMap::from([
@@ -147,6 +184,7 @@ fn a_forged_row_is_refused_by_both_checks() {
             owned_vec::record_matches_fields(&row, &item, fields),
             admitted
         );
+        assert_eq!(read.value(&row) == Some(&Value::Int(2)), admitted);
         let row = Value::Record(Arc::new(row));
         assert_eq!(
             owned_vec::element_value_matches_type(&program.declarations, &row, &element),

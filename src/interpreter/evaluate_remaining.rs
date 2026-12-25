@@ -465,7 +465,7 @@ impl Evaluator<'_> {
                 field,
                 bytes,
                 args,
-            } => self.evaluate_vec_field(element, field, *bytes, args, environment, depth),
+            } => self.evaluate_vec_field(element, field, *bytes, false, args, environment, depth),
             // Only the call boundary stages a row loan, against its parameter.
             ResolvedExprKind::RowLoan { .. } => Err(Flow::Guard(
                 "row loan reached evaluation outside its call argument slot",

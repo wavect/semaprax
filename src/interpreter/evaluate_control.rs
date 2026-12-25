@@ -15,7 +15,12 @@ impl Evaluator<'_> {
             ResolvedExprKind::Binary {
                 op, left, right, ..
             } => {
-                let lhs = self.evaluate(left, environment, depth)?;
+                // The text of a row that is compared stays in the row.
+                let lhs = if vec_field::is_text(left) {
+                    self.evaluate_view(left, std::slice::from_ref(&**right), environment, depth)?
+                } else {
+                    self.evaluate(left, environment, depth)?
+                };
                 match op {
                     BinaryOp::And => match lhs {
                         Value::Bool(false) => Ok(Value::Bool(false)),
@@ -40,7 +45,11 @@ impl Evaluator<'_> {
                         _ => Err(Flow::Guard("ill-typed disjunction operand")),
                     },
                     _ => {
-                        let rhs = self.evaluate(right, environment, depth)?;
+                        let rhs = if vec_field::is_text(right) {
+                            self.evaluate_view(right, &[], environment, depth)?
+                        } else {
+                            self.evaluate(right, environment, depth)?
+                        };
                         test_decision::compared(expression, *op, &lhs, &rhs, depth);
                         self.combine_completed(expression, lhs, rhs, environment)
                     }
@@ -112,8 +121,9 @@ impl Evaluator<'_> {
                 if let Some(CallOperation::Str(op)) = operation {
                     self.charge()?;
                     let mut values = Vec::with_capacity(args.len());
-                    for argument in args {
-                        values.push(self.evaluate(argument, environment, depth)?);
+                    for (index, argument) in args.iter().enumerate() {
+                        let later = &args[index + 1..];
+                        values.push(self.evaluate_view(argument, later, environment, depth)?);
                     }
                     return match op {
                         crate::str_ops::StrOp::ByteAt => match values.as_slice() {

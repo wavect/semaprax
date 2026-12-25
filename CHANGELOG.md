@@ -14,6 +14,10 @@
   `println(row.scores)` prints a list that is a field (before: `SPX-T205`),
   and `let w = row.scores;` gives `w` the type of the field. Not built and not
   tested.
+- `while let Chain::Cons { head, tail } = at { …; at = tail; }` over a chain of
+  nodes ran before; the program of the issue stopped at the field shorthand
+  in the same body, and then at the name `List`, which the prelude owns
+  (`SPX-S113`, whose help says to rename). A test pins both.
 
 ## Lists of cases at their ends, in tuples and in arms (#3055, 2026-12-25)
 

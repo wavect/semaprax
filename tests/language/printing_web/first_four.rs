@@ -82,3 +82,34 @@ fn a_conversion_follows_a_method_of_a_list() {
         "2.0\n4.0\n3.0\n1.0\n4\n2.0\n",
     );
 }
+
+/// `while let Chain::Cons { head, tail } = at { …; at = tail; }` walks a chain
+/// of nodes; the value that reverses it uses the field shorthand. The name
+/// `List` is the list of the prelude (`SPX-S113`), so the chain has another.
+#[test]
+fn a_while_let_walks_a_chain_of_nodes() {
+    runs(
+        "variant Chain { Nil, Cons { head: i64, tail: Chain } }\n\
+         fn sum(l: Chain) -> i64 { let mut at = l; let mut t = 0; while let Chain::Cons { head, tail } = at { t += head; at = tail; } t }\n\
+         fn rev(l: Chain) -> Chain { let mut out = Chain::Nil; let mut at = l; while let Chain::Cons { head, tail } = at { out = Chain::Cons { head, tail: out }; at = tail; } out }\n\
+         fn main() { let mut l = Chain::Nil; for i in 1..=5 { l = Chain::Cons { head: i, tail: l }; } println(sum(l)); if let Chain::Cons { head, .. } = rev(l) { println(head); } }\n",
+        "15\n1\n",
+    );
+    let refused = semaprax::check(
+        "variant List { Nil, Cons { head: i64, tail: List } }\nfn main() -> i64 { 0 }\n",
+        "list.spx",
+    )
+    .err()
+    .unwrap();
+    let renamed = refused
+        .iter()
+        .find(|item| item.code == "SPX-S113")
+        .unwrap_or_else(|| panic!("{refused:?}"));
+    assert!(
+        renamed
+            .help
+            .as_deref()
+            .is_some_and(|help| help.contains("rename this declaration")),
+        "{renamed:?}"
+    );
+}

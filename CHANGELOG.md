@@ -1,3 +1,12 @@
+## Less work per call and per record row in the interpreter (2026-12-25)
+
+- `run` decides which compiler-owned operation a call names from its identity's
+  family, where it asked up to nine tables one after the other. A call of a
+  program's own function asks none.
+- A record whose every field is a scalar is classified without the general walk,
+  and `row with { … }` classifies its base once. Steps, statuses and results are
+  the same.
+
 ## `v.pop()` and `v.last()` (2026-12-25)
 
 - `vec_pop<T>(v)` returns a vector without its last element, on the interpreter,

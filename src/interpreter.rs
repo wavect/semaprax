@@ -67,6 +67,7 @@ mod binding_slots;
 )]
 pub(crate) mod byte_partition;
 mod call_frame;
+mod call_operation;
 mod checked_allocation;
 mod closures;
 pub mod command_journal;

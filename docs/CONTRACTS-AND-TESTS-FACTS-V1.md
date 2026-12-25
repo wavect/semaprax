@@ -275,3 +275,15 @@ Generic and method clauses are listed too. A Project that fails its check
 prints its diagnostics and no verdict. `--json` prints one
 `semaprax.project-contract-verdict.v1` object. The owning gate is
 `project::developer_loop::verdict`.
+
+### Path by path (`body_paths`)
+
+What the intervals leave open is tried path by path. An `ensures` clause is
+`proved_statically` when no path through the body that meets `requires` and
+returns can make it false or fail while evaluating it. A path knows what its
+own conditions, completed operations, types and proved callee clauses say, as
+differences between values, so `clamp` bounds and `result == left + right`
+are decided. Fields of record parameters, constructed records and record
+results are values of their own; record invariants are not assumed. More than
+64 paths, field assignment, a record passed to a call, loops, `match` and
+effects decide nothing.

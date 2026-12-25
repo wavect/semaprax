@@ -23,7 +23,9 @@
 //! that `short_forms` made of it (`v.len()`, `v[i]`, `n += 1usize`).
 
 use super::laid_out::close_of;
-use super::small_forms::{apart, arguments, edit, is_name, is_word, rewritten, scan, Edit};
+use super::small_forms::{
+    apart, arguments, edit, end_at, is_name, is_word, rewritten, scan, starts, Edit,
+};
 
 /// One line: where it begins, its blanks, and the rest without them.
 struct Line<'a> {
@@ -468,16 +470,25 @@ pub(super) fn element_writes(text: &str) -> Vec<Edit> {
                 let place = plain(place.strip_prefix(" = ")?.strip_suffix(';')?);
                 let sum = level(1)?.code.strip_prefix("let ")?.strip_prefix(*value)?;
                 let sum = sum.split_once(" = ")?.1.strip_suffix(';')?;
-                let rest = sum.strip_prefix(&format!("{list}[{place}]"))?;
-                let operator = rest
-                    .get(..3)
-                    .filter(|operator| [" + ", " - ", " * ", " / ", " % "].contains(operator))?;
                 generated(at)?;
                 generated(value)?;
-                let sign = operator.trim();
+                // `v[i] += x;` where the value was read from that place
+                // first, and `v[i] = w;` for any other value.
+                let compound = sum
+                    .strip_prefix(&format!("{list}[{place}]"))
+                    .and_then(|rest| {
+                        let operator = rest.get(..3).filter(|operator| {
+                            [" + ", " - ", " * ", " / ", " % "].contains(operator)
+                        })?;
+                        Some(format!(
+                            "{list}[{place}] {}= {};",
+                            operator.trim(),
+                            &rest[3..]
+                        ))
+                    });
                 Some((
                     level(2)?.start(),
-                    format!("{list}[{place}] {sign}= {};", &rest[3..]),
+                    compound.unwrap_or_else(|| format!("{list}[{place}] = {sum};")),
                 ))
             })();
             Some(
@@ -520,17 +531,25 @@ pub(super) fn plain_loops(text: &str) -> Vec<Edit> {
     })
 }
 
-/// `c as i64` for `i64_from_char(c)` and `(n) as char` for `char_from_i64(n)`.
+/// `c as i64` for `i64_from_char(c)`, `(n) as char` for `char_from_i64(n)` and
+/// `v.len() as i64` for an `i64_from_usize(v.len())` that has to stay.
 pub(super) fn casts(text: &str) -> Vec<Edit> {
     let mut found = Vec::new();
-    for (key, ty) in [("i64_from_char(", "i64"), ("char_from_i64(", "char")] {
+    let keys = [
+        ("i64_from_char(", "i64"),
+        ("char_from_i64(", "char"),
+        ("i64_from_usize(", "i64"),
+    ];
+    for (key, ty) in keys {
         found.extend(scan(text, key, true, |text, start| {
             let (given, end) = arguments(text, start + key.len())?;
             let [value] = given[..] else {
                 return None;
             };
+            // A name, a character, or a chain such as `v.len()`.
             let atom = is_name(value)
-                || (value.starts_with('\'') && value.ends_with('\'') && value.len() <= 4);
+                || (value.starts_with('\'') && value.ends_with('\'') && value.len() <= 4)
+                || (key == "i64_from_usize(" && !value.contains(' ') && !value.starts_with('-'));
             let written = if atom {
                 format!("{value} as {ty}")
             } else {
@@ -683,4 +702,158 @@ pub(super) fn constants(text: &str) -> Vec<Edit> {
         text.len() - back,
         whole[front..whole.len() - back].to_owned(),
     )]
+}
+
+/// The statements of `text` that end in `;` on their line, in a block of one
+/// line too: where each begins, and its text with the `;`.
+fn statements(text: &str) -> Vec<(usize, &str)> {
+    let mut found = Vec::new();
+    for start in starts(text) {
+        let Some(length) = end_at(&text[start..], b";") else {
+            continue;
+        };
+        if text.as_bytes().get(start + length) == Some(&b';') {
+            found.push((start, &text[start..=start + length]));
+        }
+    }
+    found
+}
+
+/// `if let Some(x) = v.pop() {` for the `if` that asks whether the list holds
+/// an element, names the last one and takes it off, and
+/// `v.pop().unwrap_or(d)` where that `if` is a value. The parser takes names
+/// for a `pop`, so the lines after it read back only together with it.
+pub(super) fn popped(text: &str) -> Vec<Edit> {
+    const KEY: &str = "if vec_len<";
+    scan(text, KEY, true, |text, start| {
+        let rest = &text[start + KEY.len()..];
+        let (ty, rest) = rest.split_once(">(")?;
+        let (list, rest) = rest.split_once(')')?;
+        if !is_name(list) || ty.contains([';', '{', '\n']) {
+            return None;
+        }
+        let rest = rest.strip_prefix(" != 0usize { let ")?;
+        let (name, rest) = rest.split_once(" = ")?;
+        let taken = format!(
+            "vec_get<{ty}>({list}, vec_len<{ty}>({list}) - 1usize); {list} = vec_pop<{ty}>({list}); "
+        );
+        let rest = rest.strip_prefix(taken.as_str())?;
+        if !is_name(name) {
+            return None;
+        }
+        let body = text.len() - rest.len();
+        let value = generated(name)
+            .filter(|(_, after)| after.is_empty())
+            .and_then(|_| rest.strip_prefix(name)?.strip_prefix(" } else { "));
+        match value {
+            Some(otherwise) => {
+                let open = text.len() - otherwise.len() - 2;
+                let close = close_of(text, open)?;
+                let fallback = text[open + 1..close].trim();
+                (!fallback.contains([';', '{', '\n']))
+                    .then(|| (close + 1, format!("{list}.pop().unwrap_or({fallback})")))
+            }
+            None => Some((body, format!("if let Some({name}) = {list}.pop() {{ "))),
+        }
+    })
+}
+
+/// `v[i].f` for `vec_field<T>(v, i, "f")`, and `v[i].f = x;` for
+/// `v = vec_update_field<T>(v, i, x, "f");`.
+pub(super) fn element_fields(text: &str) -> Vec<Edit> {
+    const READ: &str = "vec_field<";
+    const WRITE: &str = "vec_update_field<";
+    let field = |quoted: &str| {
+        let name = quoted.strip_prefix('"')?.strip_suffix('"')?;
+        is_name(name).then(|| name.to_owned())
+    };
+    let mut found = Vec::new();
+    for (start, code) in statements(text) {
+        let written = (|| {
+            let (list, value) = code.split_once(" = ")?;
+            let (given, end) = generic_call(value, WRITE)?;
+            let ([same, at, value, name], ";") = (&given[..], end) else {
+                return None;
+            };
+            (is_name(list) && *same == list)
+                .then(|| field(*name))
+                .flatten()
+                .map(|name| format!("{list}[{}].{name} = {value};", plain(at)))
+        })();
+        if let Some(written) = written {
+            found.push(edit(start, start + code.len(), written));
+        }
+    }
+    found.extend(scan(text, READ, true, |text, start| {
+        let (given, rest) = generic_call(&text[start..], READ)?;
+        let [list, at, name] = given[..] else {
+            return None;
+        };
+        let written = format!("{list}[{}].{}", plain(at), field(name)?);
+        is_name(list).then(|| (text.len() - rest.len(), written))
+    }));
+    apart(found)
+}
+
+/// `v[i].f += x;` for `v[i].f = v[i].f + (x);`: the compound assignment of a
+/// place that is no name alone.
+pub(super) fn place_sums(text: &str) -> Vec<Edit> {
+    let mut found = Vec::new();
+    for (start, code) in statements(text) {
+        let written = (|| {
+            let (target, value) = code.split_once(" = ")?;
+            if !target.contains('[') || target.starts_with("let ") {
+                return None;
+            }
+            let rest = value.strip_prefix(target)?.strip_suffix(';')?;
+            let operator = rest
+                .get(..3)
+                .filter(|operator| [" + ", " - ", " * ", " / ", " % "].contains(operator))?;
+            let mut value = &rest[3..];
+            // `(x)` around all of the value.
+            if let Some((given, end)) = value.strip_prefix('(').and_then(|_| arguments(value, 1)) {
+                if let ([whole], true) = (&given[..], end == value.len()) {
+                    value = *whole;
+                }
+            }
+            Some(format!("{target} {}= {value};", operator.trim()))
+        })();
+        if let Some(written) = written {
+            found.push(edit(start, start + code.len(), written));
+        }
+    }
+    apart(found)
+}
+
+/// A character among the values of a format without `string_from_char`,
+/// `match f(x)` for `match own f(x)`, and `|x| e` for `fn(x: T) -> U { e }`.
+pub(super) fn plain_values(text: &str) -> Vec<Edit> {
+    const TEXT: &str = "string_from_char(";
+    const OWN: &str = "match own ";
+    const CLOSURE: &str = "fn(";
+    let mut found = scan(text, TEXT, true, |text, start| {
+        let (given, end) = arguments(text, start + TEXT.len())?;
+        let [value] = given[..] else {
+            return None;
+        };
+        is_name(value).then(|| (end, value.to_owned()))
+    });
+    found.extend(scan(text, OWN, true, |_, start| {
+        Some((start + OWN.len(), "match ".to_owned()))
+    }));
+    found.extend(scan(text, CLOSURE, true, |text, start| {
+        let (given, end) = arguments(text, start + CLOSURE.len())?;
+        let [parameter] = given[..] else {
+            return None;
+        };
+        let (name, _) = parameter.split_once(": ")?;
+        let open = end + text[end..].strip_prefix(" -> ")?.find(" { ")? + " -> ".len() + 1;
+        if text[end..open].contains(['\n', ';', '(']) || !is_name(name) {
+            return None;
+        }
+        let close = close_of(text, open)?;
+        let body = text[open + 1..close].trim();
+        (!body.contains([';', '{', '\n'])).then(|| (close + 1, format!("|{name}| {body}")))
+    }));
+    apart(found)
 }

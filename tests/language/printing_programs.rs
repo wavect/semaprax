@@ -513,6 +513,33 @@ fn fmt_settles_a_text_match_that_is_an_arm() {
     assert_eq!(format::canonical(&parse(&short, path).unwrap()), explicit);
 }
 
+/// `fmt` writes no text that is not read back: a `let` with `else` on a
+/// `pop` in a branch has none, and the file keeps its bytes.
+#[test]
+fn fmt_leaves_a_file_whose_text_is_not_read_back() {
+    let source = "fn evaluate(n: i64) -> Result<i64, string>\n{\n    \
+        let mut stack: Vec<i64> = [4];\n    for token in 0..n {\n        \
+        if token == 1 { let Some(b) = stack.pop() else { return Err(\"m\"); }; stack.push(b); }\n    \
+        }\n    Ok(stack.len())\n}\n\nfn main()\n{\n    \
+        match evaluate(3) { Ok(v) => println(\"{v}\"), Err(e) => println(\"{e}\"), }\n}\n";
+    let refused = semaprax::formatted(source, Path::new("left.spx")).unwrap_err();
+    assert_eq!(refused.code, "SPX-T312", "{refused}");
+    let directory = crate::temp_dir::TempDir::new("fmt-not-read-back");
+    let file = directory.join("left.spx");
+    std::fs::write(&file, source).unwrap();
+    for arguments in [&["fmt"][..], &["fmt", "--check"][..]] {
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_semaprax"))
+            .args(arguments)
+            .arg(&file)
+            .output()
+            .unwrap();
+        let error = String::from_utf8(output.stderr).unwrap();
+        assert!(!output.status.success(), "{arguments:?}");
+        assert!(error.contains("SPX-T312"), "{arguments:?}: {error}");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), source);
+    }
+}
+
 /// `fmt` keeps the loop over a value that is not a name.
 #[test]
 fn fmt_keeps_a_loop_over_a_value() {

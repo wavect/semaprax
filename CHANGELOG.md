@@ -143,8 +143,21 @@
   from the body carries its suffix.
 
 
+## `fmt` writes no text that is not read back (2026-12-25)
+
+- `fmt` replaced a file with text that does not parse where a `let Some(b) = v.pop() else
+  { return …; };` stood in a branch: exit 0, and `fmt --check` then failed with `SPX-P106`.
+  Every format route now reads the text with everything back before it is used, where no
+  shorter text was read back already and the source is not that text. A file whose text is
+  not read back keeps its bytes and gets the refusal of `check` (here `SPX-T312`), or
+  `SPX-P106` at the function. The cost is one parse, only in that case.
+
 ## `fmt` keeps the forms of a first try (2026-12-25)
 
+- Also `v[i].f`, `v[i].f += x`, `if let Some(x) = v.pop()`, `v.pop().unwrap_or(d)`,
+  `v[i] = w`, `v.len() as i64`, `match f(x)`, `|x| e` and a character in a format. After
+  a `pop`, no `println` and no size of that file was written back: the parser takes names
+  for a `pop`, so those lines read back only together with it.
 - Also `else if` for an `if` that is all an `else` holds, and `const NAME: T = v;` with
   `NAME` for the function and its calls, all of them together or none.
 - A `match` over texts with an arm that leaves, standing as the arm of another `match`,

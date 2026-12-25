@@ -21,6 +21,8 @@
   `f64_round_to(2.5, 0)` is `2.0`, it was `3.0`. No other value changes. An `f64` such as
   `2.675`, which is a little less than its text, was never a tie. See
   [case and float text](docs/STRING-PLUS-V1.md#case-and-float-text).
+- **Changed output:** a negative value that rounds to zero keeps its sign, also as
+  in those languages: `string_format("{:.2}", -0.004)` is `-0.00`, it was `0.00`.
 
 ## Decimals in a print template (#3036, 2026-12-25)
 

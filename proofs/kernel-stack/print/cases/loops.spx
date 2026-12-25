@@ -1,0 +1,32 @@
+module loops;
+
+permit { process.stdout.write }
+
+@id("loops.table")
+fn table(size: i64) -> i64
+    uses { process.stdout.write }
+{
+    let mut total = 0;
+    for row in 1..=size {
+        for column in 1..=row {
+            print(string_from_i64(row * column) + " ");
+            total += row * column;
+        }
+        println("");
+    }
+    total
+}
+
+@id("loops.main")
+fn main() -> i64
+    uses { process.stdout.write }
+{
+    println("total " + string_from_i64(table(4)));
+    let mut n = 27;
+    let mut steps = 0;
+    while n != 1 {
+        if n % 2 == 0 { n /= 2; } else { n = 3 * n + 1; }
+        steps += 1;
+    }
+    steps
+}

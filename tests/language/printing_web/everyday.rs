@@ -364,7 +364,8 @@ fn an_empty_list_takes_the_type_of_its_place() {
         "process.stdout.write",
         "@id(\"p.size\")\nfn size(items: borrow Vec<f64>, more: own Vec<string>) -> usize\n{\n    \
          vec_len<f64>(items) + vec_len<string>(more)\n}\n",
-        "    let mut grid: Vec<Vec<i64>> = [[], [2, 3], []];\n    grid.push([]);\n    \
+        "    let fixed: Vec<Vec<i64>> = [[], [2, 3], []];\n    \
+         let mut grid: Vec<Vec<i64>> = [];\n    for row in fixed { grid.push(row); }\n    grid.push([]);\n    \
          grid.push([4]);\n    let shown = [[1.5], []];\n    \
          println(\"{grid.len()} {shown.len()}\");\n    let sizes = (size([], []), size([1.0], []));\n    println(\"{sizes.0} {sizes.1}\");\n    \
          for row in grid { print(\"{row.len()} \"); }\n    println(\"\");\n    0",
@@ -422,7 +423,7 @@ fn a_row_of_a_nested_list_is_an_ordinary_value() {
          println(\"{grid[0].len()} {grid[1].is_empty()} {total(grid[0])}\");\n    \
          let row = grid[0];\n    grid[0].push(5);\n    grid[0].sort();\n    grid[1].push(9);\n    \
          grid[2].pop();\n    println(\"{row.len()} {row[0]} {grid[0][0]} {grid[0].len()}\");\n    \
-         println(\"{grid[1][0]} {grid[2].len()} {grid[1] == [9]}\");\n    \
+         println(\"{grid[1][0]} {grid[2].len()}\");\n    println(grid[1] == [9]);\n    \
          for item in grid[0] { print(\"{item} \"); }\n    println(\"\");\n    0",
     );
     let text = canonical(&source);
@@ -430,7 +431,7 @@ fn a_row_of_a_nested_list_is_an_ordinary_value() {
         text.contains("vec_row_len<Vec<i64>>(grid, 0usize)"),
         "{text}"
     );
-    prints(&source, 0, "2 false 4\n2 3 1 3\n9 0 true\n1 3 5 \n");
+    prints(&source, 0, "2 false 4\n2 3 1 3\n9 0\ntrue\n1 3 5 \n");
 }
 
 /// The same for a row that is a record with a text.
@@ -488,7 +489,7 @@ fn a_loop_visits_the_rows_of_a_nested_list() {
 fn a_vector_in_a_row_of_a_list_is_read_in_a_value() {
     let source = main_with(
         "process.stdout.write",
-        "@id(\"p.T\")\nrecord T { name: string, points: Vec<i64> }\n@id(\"p.sum\")\n\
+        "@id(\"p.T\")\nrecord T { @id(\"p.T.name\") name: string, @id(\"p.T.points\") points: Vec<i64> }\n@id(\"p.sum\")\n\
          fn sum(items: borrow Vec<i64>) -> i64\n{\n    let mut all = 0;\n    \
          for item in items { all += item; }\n    all\n}\n",
         "    let mut ts: Vec<T> = [T { name: \"a\", points: [1, 2] }, T { name: \"b\", points: [] }];\n    \

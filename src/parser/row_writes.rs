@@ -87,7 +87,7 @@ impl Parser {
         let Some(behind) = self.assigned_index(self.cursor + 1) else {
             return Ok(false);
         };
-        if matches!(kind(behind), Some(TokenKind::Eq | TokenKind::Plus)) {
+        if !matches!(kind(behind), Some(TokenKind::Dot | TokenKind::LBracket)) {
             let element = self.strings.element(name, self.cursor).cloned();
             let owns = |element: &Type| self.element_owns(element) == Some(true);
             if let Some(element) = element.filter(owns) {

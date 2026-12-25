@@ -483,6 +483,21 @@ impl Parser {
                     type_arguments,
                     ..
                 } if type_arguments.is_empty() => Some(word_type(type_name)),
+                // `let first = people[0];`, a copy of the row.
+                ExprKind::Call {
+                    name,
+                    type_arguments,
+                    ..
+                } if name == crate::vec_ops::CLONE_AT_NAME => type_arguments.first().cloned(),
+                // `let next = first with { … };`
+                ExprKind::UpdateRecord { base, .. } => match &base.kind {
+                    ExprKind::Var(base) => self
+                        .strings
+                        .declared(base, self.cursor)
+                        .filter(|ty| matches!(ty, Type::Named { .. }))
+                        .cloned(),
+                    _ => None,
+                },
                 _ => None,
             });
             // Text from a tuple counts too, so the `let` a destructuring prints

@@ -112,7 +112,7 @@ fn canonical_text_keeps_the_clauses() {
     for line in [
         "    while i < n invariant s == i * (i - 1) / 2 invariant i <= n decreases n - i {\n",
         "        while column < n invariant cells == row * n + column {\n",
-        "    while true invariant v[0] == 1 invariant text != \"\" {\n",
+        "    while true invariant vec_get<i64>(v, 0usize) == 1 invariant text != \"\" {\n",
         " while k < 2 invariant k >= 0 { ",
         "invariant at >= self.n && i >= 0 {\n",
     ] {
@@ -143,12 +143,8 @@ fn canonical_text_keeps_the_clauses() {
 #[test]
 fn comments_stay_with_their_statements() {
     let source = "module app.notes;\n\npermit { process.stdout.write }\n\n@id(\"app.main\")\nfn main() -> i64\n    uses { process.stdout.write }\n{\n    let mut i = 0;\n    // Up to three.\n    while i < 3 invariant i >= 0 {\n        // One more.\n        i += 1;\n    }\n    println(\"{i}\");\n    0\n}\n";
-    let (program, comments) =
-        semaprax::parse_with_comments(source, Path::new("notes.spx")).unwrap();
-    assert_eq!(
-        format::comments::canonical_with_comments(&program, &comments),
-        source
-    );
+    // As `semaprax fmt` prints it, in the short forms of the source.
+    assert_eq!(semaprax::formatted(source, "notes.spx").unwrap(), source);
 }
 
 #[test]

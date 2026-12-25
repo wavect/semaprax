@@ -266,37 +266,55 @@ pub(in crate::codegen) trait NativeBytesProducer: Sized {
         &self,
         match_id: &ExpressionId,
         arm_value_id: &ExpressionId,
+        source_value: &str,
     ) -> Result<String, Diagnostic> {
         let source_storage = crate::cleanup_plan::StorageId::Temporary(arm_value_id.clone());
         let dest_storage = crate::cleanup_plan::StorageId::Temporary(match_id.clone());
-        let mut matches = self
-            .transitions()
-            .get(match_id)
-            .into_iter()
-            .flatten()
-            .filter_map(|transition| match transition {
-                CleanupTransition::Transfer {
-                    source,
-                    destination,
-                    ..
+        let into_match = || {
+            self.transitions()
+                .get(match_id)
+                .into_iter()
+                .flatten()
+                .filter_map(|transition| match transition {
+                    CleanupTransition::Transfer {
+                        source,
+                        destination,
+                        ..
+                    }
+                    | CleanupTransition::Renew {
+                        source,
+                        destination,
+                        ..
+                    } if destination.storage == dest_storage => Some((source, destination)),
+                    _ => None,
+                })
+        };
+        let mut found = into_match().filter(|(source, _)| source.storage == source_storage);
+        let (source, destination) = match found.next() {
+            Some(first) => {
+                if found.next().is_some() {
+                    return Err(error("scalar match arm transfer is ambiguous"));
                 }
-                | CleanupTransition::Renew {
-                    source,
-                    destination,
-                    ..
-                } if source.storage == source_storage && destination.storage == dest_storage => {
-                    Some((source, destination))
+                first
+            }
+            // An arm that only names an owner moves it from its own storage,
+            // which its value tells, as a branch of an `if` does. Two arms may
+            // name the same one.
+            None => {
+                let mut named = into_match().filter(|(source, _)| {
+                    (self.base().slots.get(source)).is_some_and(|slot| slot.value == source_value)
+                });
+                let first = named.next().ok_or_else(|| {
+                    error(format!(
+                        "scalar match arm `{arm_value_id}` has no canonical transfer to match `{match_id}`"
+                    ))
+                })?;
+                if named.any(|other| other != first) {
+                    return Err(error("scalar match arm transfer is ambiguous"));
                 }
-                _ => None,
-            });
-        let (source, destination) = matches.next().ok_or_else(|| {
-            error(format!(
-                "scalar match arm `{arm_value_id}` has no canonical transfer to match `{match_id}`"
-            ))
-        })?;
-        if matches.next().is_some() {
-            return Err(error("scalar match arm transfer is ambiguous"));
-        }
+                first
+            }
+        };
         let source_slot = self
             .base()
             .slots

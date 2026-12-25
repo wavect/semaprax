@@ -367,7 +367,7 @@ fn a_list_grows_on_one_path_behind_every_live_owner_everywhere() {
     same_everywhere(
         &program(
             r#"    let mut v: Vec<i64> = [1, 2];
-    let text = f"{vec_text_i64(v)} {if v[1] != 1 { v[0] = v[0] * 2; 1 } else { 1 }}";
+    let text = string_format("{} {}", vec_text_i64(v), if v[1] != 1 { v[0] = v[0] * 2; 1 } else { 1 });
     string_len(text) * 10 + v[0]"#,
         ),
         "82",
@@ -383,6 +383,20 @@ fn a_list_grows_on_one_path_behind_every_live_owner_everywhere() {
     w[1] * 100 + v[1] * 10 + v[2]"#,
         ),
         "465",
+    );
+    // An arm that only names a list gives it away, also in two arms.
+    same_everywhere(
+        &program(
+            r#"    let a: Vec<i64> = [1];
+    let b: Vec<i64> = [2];
+    let c: Vec<i64> = [3];
+    let k = 2;
+    let d: Vec<i64> = match k { 1 => a, _ => b, };
+    let e: Vec<i64> = match k == 2 { true => c, _ => [4], };
+    let f: Vec<i64> = match k { 1 => d, 5 => e, _ => d, };
+    f[0]"#,
+        ),
+        "2",
     );
     // Two changes on one path with only a record behind the list (#3081).
     same_everywhere(

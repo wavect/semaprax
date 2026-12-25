@@ -305,6 +305,16 @@ impl Parser {
             // `with` is a legal postfix continuation of the legacy
             // identifier scrutinee: `match own with { field: value } { ... }`.
             Some(TokenKind::Ident(value)) => value != "with",
+            // `match own ({ …; value }) { ... }`, which canonical text writes
+            // for a method that changes its receiver. No other `own(` changes:
+            // it calls a function of that name.
+            Some(TokenKind::LParen) => {
+                self.at_keyword("own")
+                    && matches!(
+                        self.tokens.get(self.cursor + 2).map(|token| &token.kind),
+                        Some(TokenKind::LBrace)
+                    )
+            }
             Some(
                 TokenKind::Int(_)
                 | TokenKind::IntMinMagnitude

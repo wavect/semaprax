@@ -32,6 +32,10 @@ pub(super) fn begin(limit: usize, byte_limit: usize) {
     });
 }
 
+pub(super) fn is_active() -> bool {
+    ACTIVE.with(|active| active.borrow().is_some())
+}
+
 pub(super) fn finish() -> Collector {
     ACTIVE.with(|active| active.borrow_mut().take().expect("contract trace active"))
 }

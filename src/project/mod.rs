@@ -381,7 +381,7 @@ pub use exact_program_context::{
 };
 pub use execution::{
     verify_execution_envelope, AffectedTests, ProjectContractArgument, ProjectContractFailure,
-    ProjectContractVerdict, ProjectDecidedClause, ProjectDecidedClauses, ProjectExecution,
+    source_contract_verdict, ProjectContractVerdict, ProjectDecidedClause, ProjectDecidedClauses, ProjectExecution,
     ProjectExecutionOptions, ProjectExecutionOutcome, ProjectExecutionRole, ProjectLockStatus,
     ProjectRuntimeFault, ProjectTestCase, ProjectTestComparison, ProjectTestDecision,
     SkippedTestCase, DEFAULT_COVERAGE_BYTES, PROJECT_CONTRACT_VERDICT_SCHEMA,

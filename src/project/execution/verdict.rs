@@ -6,15 +6,19 @@
 //! test or a property sample), as not evaluated, or as violated. The verdict
 //! is never positive when a part was skipped.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{json, Value};
 
 use super::{ProjectContractFailure, ProjectExecutionOptions, ProjectExecutionOutcome};
 use super::{ProjectRevision, ProjectTestCase};
-use crate::ast::{Expr, TypeDeclarationKind};
+use crate::ast::{Expr, Program, TypeDeclarationKind};
 use crate::diagnostic::{terminal_field, Diagnostic};
 use crate::interpreter::observation;
+use crate::properties::LawSample;
+
+mod source;
+pub use source::source_contract_verdict;
 
 pub const PROJECT_CONTRACT_VERDICT_SCHEMA: &str = "semaprax.project-contract-verdict.v1";
 
@@ -72,6 +76,10 @@ struct Clause {
     proof: Option<ProjectDecidedClause>,
     violated: Option<String>,
     evaluated: Vec<String>,
+    /// Byte offset of the clause in its source.
+    at: usize,
+    /// Why no run evaluated the clause, when that is known.
+    unran: Option<String>,
 }
 
 impl Clause {
@@ -99,7 +107,10 @@ impl Clause {
             return violated.clone();
         }
         let ran = if self.evaluated.is_empty() {
-            "no test or sample evaluated it".to_owned()
+            match &self.unran {
+                Some(reason) => format!("not run: {reason}"),
+                None => "no test or sample evaluated it".to_owned(),
+            }
         } else {
             self.evaluated.join("; ")
         };
@@ -136,56 +147,74 @@ fn clauses(
         }
         let (program, _) = crate::parse_with_comments(source.source(), source.path())
             .map_err(|error| vec![error])?;
-        let mut add = |owner: &str, phase: &'static str, list: &[Expr]| {
-            for (index, clause) in list.iter().enumerate() {
-                let place = (source.path().to_owned(), clause.span.start, clause.span.end);
-                let decision = decided.get(&place);
-                let refuted = decision.and_then(|decision| decision.witness.as_ref());
-                found.push(Clause {
-                    owner: owner.to_owned(),
-                    phase,
-                    index,
-                    path: source.path().to_owned(),
-                    line: clause.span.line,
-                    text: crate::format::expr(clause, 0),
-                    source: source
-                        .source()
-                        .get(clause.span.start..clause.span.end)
-                        .unwrap_or_default()
-                        .trim()
-                        .to_owned(),
-                    proof: decision
-                        .filter(|decision| decision.witness.is_none())
-                        .cloned(),
-                    violated: refuted.map(|witness| format!("refuted from the body: {witness}")),
-                    evaluated: Vec::new(),
-                });
-            }
-        };
-        for declaration in &program.types {
-            add(
-                &format!("{}#invariant", declaration.stable_id),
-                "invariant",
-                declaration.invariants(),
-            );
-            if let TypeDeclarationKind::Class { methods, .. } = &declaration.kind {
-                for method in methods {
-                    add(&method.stable_id, "requires", &method.requires);
-                    add(&method.stable_id, "ensures", &method.ensures);
-                }
-            }
+        clauses_of(
+            source.path(),
+            source.source(),
+            &program,
+            decided,
+            &mut found,
+        );
+    }
+    Ok(found)
+}
+
+/// The clauses of one source.
+fn clauses_of(
+    path: &str,
+    source: &str,
+    program: &Program,
+    decided: &ProjectDecidedClauses,
+    found: &mut Vec<Clause>,
+) {
+    let mut add = |owner: &str, phase: &'static str, list: &[Expr]| {
+        for (index, clause) in list.iter().enumerate() {
+            let place = (path.to_owned(), clause.span.start, clause.span.end);
+            let decision = decided.get(&place);
+            let refuted = decision.and_then(|decision| decision.witness.as_ref());
+            found.push(Clause {
+                owner: owner.to_owned(),
+                phase,
+                index,
+                path: path.to_owned(),
+                line: clause.span.line,
+                text: crate::format::expr(clause, 0),
+                source: source
+                    .get(clause.span.start..clause.span.end)
+                    .unwrap_or_default()
+                    .trim()
+                    .to_owned(),
+                proof: decision
+                    .filter(|decision| decision.witness.is_none())
+                    .cloned(),
+                violated: refuted.map(|witness| format!("refuted from the body: {witness}")),
+                evaluated: Vec::new(),
+                at: clause.span.start,
+                unran: None,
+            });
         }
-        for function in &program.functions {
-            add(&function.stable_id, "requires", &function.requires);
-            if function.is_law() {
-                let proposition = std::slice::from_ref(function.proposition());
-                add(&function.stable_id, "ensures", proposition);
-            } else {
-                add(&function.stable_id, "ensures", &function.ensures);
+    };
+    for declaration in &program.types {
+        add(
+            &format!("{}#invariant", declaration.stable_id),
+            "invariant",
+            declaration.invariants(),
+        );
+        if let TypeDeclarationKind::Class { methods, .. } = &declaration.kind {
+            for method in methods {
+                add(&method.stable_id, "requires", &method.requires);
+                add(&method.stable_id, "ensures", &method.ensures);
             }
         }
     }
-    Ok(found)
+    for function in &program.functions {
+        add(&function.stable_id, "requires", &function.requires);
+        if function.is_law() {
+            let proposition = std::slice::from_ref(function.proposition());
+            add(&function.stable_id, "ensures", proposition);
+        } else {
+            add(&function.stable_id, "ensures", &function.ensures);
+        }
+    }
 }
 
 struct Tests {
@@ -259,68 +288,78 @@ fn run_tests(revision: &ProjectRevision, clauses: &mut [Clause]) -> Tests {
     }
 }
 
-/// Property sampling per source. A function it cannot evaluate, such as one
-/// calling another module, stays with what the tests showed.
+/// Property sampling of one source. A function it cannot evaluate, such as one
+/// calling another module, stays with what the tests showed. Returns the
+/// number of functions sampled.
+fn sample_source(source: &str, path: &str, clauses: &mut [Clause]) -> usize {
+    let report = crate::properties::sample_checked_source(source, std::path::Path::new(path))
+        .ok()
+        .and_then(|report| serde_json::from_str::<Value>(&report).ok());
+    let Some(report) = report else {
+        for clause in clauses.iter_mut().filter(|clause| clause.path == path) {
+            clause.unran = Some("its source cannot be sampled".to_owned());
+        }
+        return 0;
+    };
+    let mut rows = BTreeMap::new();
+    let mut sampled = 0;
+    for row in report["functions"].as_array().into_iter().flatten() {
+        if row["outcome"] == "analyzed" {
+            sampled += 1;
+            rows.insert(row["stable_id"].as_str().unwrap_or_default(), row);
+        }
+    }
+    for clause in clauses.iter_mut() {
+        let Some(row) = rows.get(clause.owner.as_str()) else {
+            continue;
+        };
+        // Sampling only keeps inputs that meet `requires`.
+        if clause.phase != "ensures" {
+            continue;
+        }
+        let counterexample = &row["counterexample"];
+        if counterexample.is_null() {
+            let held = row["discharged_cases"].as_u64().unwrap_or_default();
+            if held != 0 {
+                clause
+                    .evaluated
+                    .push(format!("held on {held} sampled inputs"));
+            }
+        } else if counterexample["index"] == clause.index && clause.violated.is_none() {
+            let arguments = counterexample["arguments"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|argument| {
+                    format!(
+                        "{} = {}",
+                        argument["name"].as_str().unwrap_or_default(),
+                        argument["value"].as_str().unwrap_or_default()
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
+            clause.violated = Some(format!("property sample with {arguments}"));
+        }
+    }
+    sampled
+}
+
 fn sample(revision: &ProjectRevision, clauses: &mut [Clause]) -> Result<usize, Vec<Diagnostic>> {
     let mut sampled = 0;
     for source in revision.sources() {
         if source.source_graph_schema() == "semaprax.native-law.v1" {
             continue;
         }
-        let report = crate::properties::sample_checked_source(
-            source.source(),
-            std::path::Path::new(source.path()),
-        )
-        .map_err(|error| vec![error])?;
-        let report: Value = serde_json::from_str(&report).map_err(|_| {
-            vec![Diagnostic::io(
-                "SPX-F105",
-                "invalid internal property report",
-            )]
-        })?;
-        let mut rows = BTreeMap::new();
-        for row in report["functions"].as_array().into_iter().flatten() {
-            if row["outcome"] == "analyzed" {
-                sampled += 1;
-                rows.insert(row["stable_id"].as_str().unwrap_or_default(), row);
-            }
-        }
-        for clause in clauses.iter_mut() {
-            let Some(row) = rows.get(clause.owner.as_str()) else {
-                continue;
-            };
-            // Sampling only keeps inputs that meet `requires`.
-            if clause.phase != "ensures" {
-                continue;
-            }
-            let counterexample = &row["counterexample"];
-            if counterexample.is_null() {
-                let held = row["discharged_cases"].as_u64().unwrap_or_default();
-                if held != 0 {
-                    clause
-                        .evaluated
-                        .push(format!("held on {held} sampled inputs"));
-                }
-            } else if counterexample["index"] == clause.index && clause.violated.is_none() {
-                let arguments = counterexample["arguments"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .map(|argument| {
-                        format!(
-                            "{} = {}",
-                            argument["name"].as_str().unwrap_or_default(),
-                            argument["value"].as_str().unwrap_or_default()
-                        )
-                    })
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                clause.violated = Some(format!("property sample with {arguments}"));
-            }
-        }
+        sampled += sample_source(source.source(), source.path(), clauses);
     }
     // A law may call another module, which the sample of one source leaves out.
-    for law in revision.sample_laws()? {
+    sampled_laws(revision.sample_laws()?, clauses);
+    Ok(sampled)
+}
+
+fn sampled_laws(laws: Vec<LawSample>, clauses: &mut [Clause]) {
+    for law in laws {
         let open = clauses.iter_mut().find(|clause| {
             clause.owner == law.stable_id()
                 && clause.phase == "ensures"
@@ -337,7 +376,6 @@ fn sample(revision: &ProjectRevision, clauses: &mut [Clause]) -> Result<usize, V
             Some(_) => {}
         }
     }
-    Ok(sampled)
 }
 
 impl ProjectRevision {
@@ -347,48 +385,76 @@ impl ProjectRevision {
         &self,
         lock: ProjectLockStatus,
         decided: &ProjectDecidedClauses,
+        unjudged: &BTreeSet<String>,
     ) -> Result<ProjectContractVerdict, Vec<Diagnostic>> {
         self.check()?;
         let mut clauses = clauses(self, decided)?;
+        for clause in &mut clauses {
+            if unjudged.contains(&clause.path) {
+                clause.unran = Some(
+                    "no test or sample evaluated this dependency; \
+                     --include-dependencies judges its clauses"
+                        .to_owned(),
+                );
+            }
+        }
         let tests = run_tests(self, &mut clauses);
         let sampled = sample(self, &mut clauses)?;
-        let count = |status: &str| clauses.iter().filter(|c| c.status() == status).count();
-        let (proved, run_time, not_checked, counterexamples) = (
-            count("proved_statically"),
-            count("run_time"),
-            count("not_checked"),
-            count("counterexample"),
-        );
-        let verdict = if counterexamples != 0 {
-            "counterexample"
-        } else if tests.status == "failed" || lock == ProjectLockStatus::Mismatch {
-            "failed"
-        } else if lock == ProjectLockStatus::Missing
-            || tests.status == "skipped"
-            || tests.skipped_cases != 0
-            || not_checked != 0
-        {
-            "incomplete"
-        } else if clauses.is_empty() {
-            "no_contracts"
-        } else if proved == clauses.len() {
-            "proved"
-        } else {
-            "not_proved"
-        };
-        let statically = if proved == 0 {
-            "no contract clause is proved statically"
-        } else {
-            "contract clauses as counted below"
-        };
-        let mut text = format!(
+        Ok(render(
+            &clauses,
+            &tests,
+            sampled,
+            Some(lock),
+            ("project_revision", self.project_revision()),
+        ))
+    }
+}
+
+/// The report over judged clauses. A single source has no lock.
+fn render(
+    clauses: &[Clause],
+    tests: &Tests,
+    sampled: usize,
+    lock: Option<ProjectLockStatus>,
+    subject: (&str, &str),
+) -> ProjectContractVerdict {
+    let count = |status: &str| clauses.iter().filter(|c| c.status() == status).count();
+    let (proved, run_time, not_checked, counterexamples) = (
+        count("proved_statically"),
+        count("run_time"),
+        count("not_checked"),
+        count("counterexample"),
+    );
+    let verdict = if counterexamples != 0 {
+        "counterexample"
+    } else if tests.status == "failed" || lock == Some(ProjectLockStatus::Mismatch) {
+        "failed"
+    } else if lock == Some(ProjectLockStatus::Missing)
+        || tests.status == "skipped"
+        || tests.skipped_cases != 0
+        || not_checked != 0
+    {
+        "incomplete"
+    } else if clauses.is_empty() {
+        "no_contracts"
+    } else if proved == clauses.len() {
+        "proved"
+    } else {
+        "not_proved"
+    };
+    let statically = if proved == 0 {
+        "no contract clause is proved statically"
+    } else {
+        "contract clauses as counted below"
+    };
+    let mut text = format!(
             "contract verdict: {verdict}\n\
              checked statically: types, effects and ownership; {statically}\n\
              semaprax.lock: {}\n\
              tests: {} ({} named cases, {} skipped){}\n\
              properties: {sampled} functions sampled\n\
              clauses: {proved} proved statically, {run_time} sampled, not proved, {not_checked} not checked, {counterexamples} with a counterexample\n",
-            lock.text(),
+            lock.map_or("not applicable to a single file", ProjectLockStatus::text),
             tests.status,
             tests.named_cases,
             tests.skipped_cases,
@@ -396,72 +462,72 @@ impl ProjectRevision {
                 .diagnostic
                 .map_or_else(String::new, |code| format!(" {code}")),
         );
-        let rows: Vec<Value> = clauses
-            .iter()
-            .map(|clause| {
-                let status = clause.status();
-                text.push_str(&format!(
-                    "{} {} {}[{}] {}:{} `{}`: {}\n",
-                    // A run-time guard and samples are not a proof.
-                    match status {
-                        "run_time" => "sampled, not proved:".to_owned(),
-                        "proved_statically" => "proved statically:".to_owned(),
-                        _ => status.replace('_', " "),
-                    },
-                    terminal_field(&clause.owner),
-                    clause.phase,
-                    clause.index,
-                    terminal_field(&clause.path),
-                    clause.line,
-                    terminal_field(&clause.text),
-                    terminal_field(&clause.evidence()),
-                ));
-                json!({
-                    "function": clause.owner, "phase": clause.phase, "index": clause.index,
-                    "path": clause.path, "line": clause.line, "text": clause.text,
-                    "status": status, "evidence": clause.evidence(),
-                    "reasoning": clause.proof.as_ref().filter(|_| status != "counterexample")
-                        .map(|proof| proof.reasoning),
-                    "rests_on": clause.proof.as_ref().filter(|_| status != "counterexample")
-                        .filter(|proof| !proof.rests_on.is_empty())
-                        .map(|proof| &proof.rests_on),
-                    "derivation": clause.proof.as_ref().filter(|_| status != "counterexample")
-                        .filter(|proof| !proof.derivation.is_empty())
-                        .map(|proof| {
-                            let ranges = proof.derivation.iter().map(|(name, low, high)| {
-                                (name.clone(), json!([low.to_string(), high.to_string()]))
-                            });
-                            Value::Object(ranges.collect())
-                        }),
-                })
+    let rows: Vec<Value> = clauses
+        .iter()
+        .map(|clause| {
+            let status = clause.status();
+            text.push_str(&format!(
+                "{} {} {}[{}] {}:{} `{}`: {}\n",
+                // A run-time guard and samples are not a proof.
+                match status {
+                    "run_time" => "sampled, not proved:".to_owned(),
+                    "proved_statically" => "proved statically:".to_owned(),
+                    _ => status.replace('_', " "),
+                },
+                terminal_field(&clause.owner),
+                clause.phase,
+                clause.index,
+                terminal_field(&clause.path),
+                clause.line,
+                terminal_field(&clause.text),
+                terminal_field(&clause.evidence()),
+            ));
+            json!({
+                "function": clause.owner, "phase": clause.phase, "index": clause.index,
+                "path": clause.path, "line": clause.line, "text": clause.text,
+                "status": status, "evidence": clause.evidence(),
+                "reasoning": clause.proof.as_ref().filter(|_| status != "counterexample")
+                    .map(|proof| proof.reasoning),
+                "rests_on": clause.proof.as_ref().filter(|_| status != "counterexample")
+                    .filter(|proof| !proof.rests_on.is_empty())
+                    .map(|proof| &proof.rests_on),
+                "derivation": clause.proof.as_ref().filter(|_| status != "counterexample")
+                    .filter(|proof| !proof.derivation.is_empty())
+                    .map(|proof| {
+                        let ranges = proof.derivation.iter().map(|(name, low, high)| {
+                            (name.clone(), json!([low.to_string(), high.to_string()]))
+                        });
+                        Value::Object(ranges.collect())
+                    }),
             })
-            .collect();
-        let json = json!({
-            "schema": PROJECT_CONTRACT_VERDICT_SCHEMA,
-            "project_revision": self.project_revision(),
-            "verdict": verdict,
-            "statically_checked": ["types", "effects", "ownership"],
-            "lock": match lock {
-                ProjectLockStatus::Verified => "verified",
-                ProjectLockStatus::Missing => "skipped",
-                ProjectLockStatus::Mismatch => "mismatch",
-            },
-            "tests": {
-                "status": tests.status, "named_cases": tests.named_cases,
-                "skipped_cases": tests.skipped_cases, "diagnostic": tests.diagnostic,
-            },
-            "properties": {"sampled_functions": sampled},
-            "counts": {
-                "proved_statically": proved, "run_time": run_time,
-                "not_checked": not_checked, "counterexample": counterexamples,
-            },
-            "clauses": rows,
         })
-        .to_string();
-        Ok(ProjectContractVerdict {
-            passed: matches!(verdict, "proved" | "not_proved" | "no_contracts"),
-            json,
-            text,
-        })
+        .collect();
+    let json = json!({
+        "schema": PROJECT_CONTRACT_VERDICT_SCHEMA,
+        (subject.0): subject.1,
+        "verdict": verdict,
+        "statically_checked": ["types", "effects", "ownership"],
+        "lock": match lock {
+            Some(ProjectLockStatus::Verified) => "verified",
+            Some(ProjectLockStatus::Missing) => "skipped",
+            Some(ProjectLockStatus::Mismatch) => "mismatch",
+            None => "not_applicable",
+        },
+        "tests": {
+            "status": tests.status, "named_cases": tests.named_cases,
+            "skipped_cases": tests.skipped_cases, "diagnostic": tests.diagnostic,
+        },
+        "properties": {"sampled_functions": sampled},
+        "counts": {
+            "proved_statically": proved, "run_time": run_time,
+            "not_checked": not_checked, "counterexample": counterexamples,
+        },
+        "clauses": rows,
+    })
+    .to_string();
+    ProjectContractVerdict {
+        passed: matches!(verdict, "proved" | "not_proved" | "no_contracts"),
+        json,
+        text,
     }
 }

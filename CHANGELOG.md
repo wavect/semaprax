@@ -1,3 +1,9 @@
+## The contract verdict takes a single file and dependencies (2026-12-25)
+
+- `check <file> --contract-verdict` judges a single file without a manifest.
+  `--include-dependencies` judges the clauses of a Project's dependencies.
+- A source that cannot be sampled no longer refuses the whole command (#3013).
+
 ## The contract verdict judges more integer types and compound clauses (2026-12-25)
 
 - The body decision now covers `i32`, `u8` and `usize` with the checked

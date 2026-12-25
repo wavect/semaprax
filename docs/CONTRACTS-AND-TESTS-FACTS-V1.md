@@ -161,7 +161,7 @@ test results, or any authority.
 ## Contract verdict
 
 ```sh
-semaprax check <project> --contract-verdict [--json]
+semaprax check <file|project> --contract-verdict [--include-dependencies] [--json]
 ```
 
 This command composes existing routes over one held Project revision and
@@ -169,6 +169,19 @@ writes nothing: the Project check, every `requires`, `ensures` and record
 invariant clause of the project sources, property sampling, the tests and
 `lock --verify`. It adds no solver. Types, effects and ownership are checked
 statically, and a clause counts as proved only in the narrow cases below.
+
+A single file needs no manifest: the command accepts what `check <file>`
+accepts, runs the file's `test_` functions, never `main`, samples its functions
+and laws, and has no lock (`"lock": "not_applicable"`, `source_path` in place of
+`project_revision`). For a Project it accepts what `check <project>` accepts.
+The clauses of a dependency's sources are listed and judged only with
+`--include-dependencies`. A part that cannot run, such as tests or the sampling
+of one source, is reported with its reason on the clauses that needed it.
+
+What stays out of reach: an input that `check` refuses. A single file with
+imports (`SPX-G172`) or without `main` (`SPX-T105`) is judged as part of its
+Project. A Project whose profile refuses a signature (`SPX-G174`) does not
+pass `check` either; a module of it that stands alone can be judged as a file.
 
 | Clause status | Meaning |
 | --- | --- |

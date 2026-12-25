@@ -495,3 +495,65 @@ fn next(value: u8) -> u8
     // `value + 1u8` can overflow, so the analysis knows nothing of the sum.
     assert_ne!(status("aff.next", 0), "proved_statically", "{value}");
 }
+
+/// A record parameter is outside every Project profile, and a single file
+/// takes it.
+const ALONE: &str = r#"module one.file;
+
+@id("one.pair")
+record Pair {
+    @id("one.pair.left")
+    left: i64,
+}
+
+@id("one.left")
+fn left_of(pair: Pair) -> i64
+    ensures result == pair.left
+{
+    pair.left
+}
+
+@id("one.half")
+fn half(value: i64) -> i64
+    requires value >= 0
+    ensures result >= 0
+{
+    value / 2
+}
+
+@id("one.test-half")
+fn test_half() -> i64 {
+    half(4) - 2
+}
+
+@id("one.main")
+fn main() -> i64 {
+    0
+}
+"#;
+
+#[test]
+fn a_single_file_gets_a_verdict_without_a_manifest() {
+    let fixture = Fixture::new("verdict-single");
+    fs::write(fixture.root.join("one.spx"), ALONE).unwrap();
+    let output = cli(
+        &fixture.root,
+        &["check", "one.spx", "--contract-verdict", "--json"],
+    );
+    assert!(output.stderr.is_empty(), "{output:?}");
+    let value: Value = serde_json::from_str(stdout(&output).trim()).unwrap();
+    assert_eq!(value["lock"], "not_applicable", "{value}");
+    assert_eq!(value["tests"]["status"], "passed", "{value}");
+    let row = |function: &str, phase: &str| {
+        value["clauses"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["function"] == function && row["phase"] == phase)
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(row("one.half", "ensures")["status"], "proved_statically");
+    assert_eq!(row("one.half", "requires")["status"], "run_time");
+    assert_ne!(row("one.left", "ensures")["status"], "proved_statically");
+}

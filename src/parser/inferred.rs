@@ -665,7 +665,8 @@ impl Pass<'_> {
         if callee != "vec_set"
             || !self.builtin("vec_set")
             || !matches!(&vector.kind, ExprKind::Var(taken) if taken == name)
-            || !is_scalar(element)
+            || !(is_scalar(element)
+                || matches!(element, Type::Named { arguments, .. } if arguments.is_empty()))
         {
             return first;
         }

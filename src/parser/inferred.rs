@@ -22,8 +22,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::ast::{
-    BinaryOp, Expr, ExprKind, Function, LetSyntax, LexicalExitKind, ParamMode, Program, Span,
-    Statement, Type, TypeDeclarationKind, UnaryOp,
+    BinaryOp, Expr, ExprKind, Function, LetSyntax, LexicalExitKind, Param, ParamMode, Program,
+    Span, Statement, Type, TypeDeclarationKind, UnaryOp,
 };
 
 use super::{casts::is_scalar, lazy_run, list_syntax::vec_element, Parser};
@@ -145,6 +145,17 @@ impl Parser {
                 }
             }
         }
+    }
+}
+
+/// Whether a body may assign `param`: the types whose name takes a whole new
+/// value after `let mut`.
+fn assignable(param: &Param) -> bool {
+    match param.mode {
+        ParamMode::Value => param.ty == Type::String || is_scalar(&param.ty),
+        ParamMode::Own => matches!(&param.ty, Type::Named { name, arguments }
+            if !arguments.is_empty() && ["Vec", "Map", "Set"].contains(&name.as_str())),
+        _ => false,
     }
 }
 
@@ -356,7 +367,8 @@ impl Pass<'_> {
         self.value(&mut function.body, Some(&result));
     }
 
-    /// `let mut _n = n;` for each scalar parameter the body assigns. Contracts
+    /// `let mut _n = n;` for each parameter the body assigns that is a scalar, a
+    /// `string` or an `own` vector, map or set, which the copy takes. Contracts
     /// keep reading the parameter, which holds the argument.
     fn parameter_copies(&mut self, function: &mut Function) {
         let mut assigned = BTreeSet::new();
@@ -375,8 +387,7 @@ impl Pass<'_> {
         let mut copies = Vec::new();
         for param in &function.params {
             if !assigned.contains(&param.name)
-                || param.mode != ParamMode::Value
-                || !is_scalar(&param.ty)
+                || !assignable(param)
                 || !matches!(function.body.kind, ExprKind::Block { .. })
             {
                 continue;

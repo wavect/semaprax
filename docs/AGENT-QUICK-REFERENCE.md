@@ -279,8 +279,9 @@ fn main() -> i64
   { "a" | "b" => 1, _ => 0, }` matches text, `apply(|x| x * 3, 5)` takes its
   types from `apply`, and a method may take a bare `self`
   ([Call Sugar](CALL-SUGAR-V1.md)).
-- Bindings and parameters are immutable unless `let mut`. Assignment is a
-  statement (`x += 1;`, `point.x = 5;`).
+- Bindings are immutable unless `let mut`. Assignment is a statement
+  (`x += 1;`, `point.x = 5;`). Scalar and `string` parameters and an `own` `Vec`,
+  `Map` or `Set` take it too: `v.push(x);`.
 - `requires`/`ensures` lines sit between signature and body; `result` names
   the return value. They are checked at run time. `ensures` cannot read an
   `own` parameter that the body returns (`SPX-O101`).

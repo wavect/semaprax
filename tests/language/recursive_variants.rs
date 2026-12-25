@@ -321,14 +321,14 @@ fn a_hundred_thousand_texts_are_released() {
     Word {{ text: string, next: Words }},
 }}
 
-fn bytes(words: Words) -> usize {{
+fn bytes(words: Words) -> i64 {{
     let mut at = words;
-    let mut total = 0usize;
+    let mut total = 0;
     let mut open = true;
     while open {{
         match at {{
             Words::End => {{ open = false; }},
-            Words::Word {{ text, next }} => {{ total += byte_len(str_as_bytes(text)); at = next; }},
+            Words::Word {{ text, next }} => {{ total += str_len_bytes(text); at = next; }},
         }}
     }}
     total

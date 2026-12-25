@@ -36,6 +36,8 @@ mod callees;
 mod cases;
 #[path = "inferred/choices.rs"]
 mod choices;
+#[path = "inferred/discard_order.rs"]
+mod discard_order;
 #[path = "inferred/ignored.rs"]
 mod ignored;
 #[path = "inferred/indexes.rs"]
@@ -175,6 +177,7 @@ impl Parser {
         }
         drop(pass);
         self.ignored_names(program);
+        discard_order::settle(program);
     }
 }
 
@@ -183,8 +186,11 @@ impl Parser {
 fn assignable(param: &Param) -> bool {
     match param.mode {
         ParamMode::Value => param.ty == Type::String || is_scalar(&param.ty),
-        ParamMode::Own => matches!(&param.ty, Type::Named { name, arguments }
-            if !arguments.is_empty() && ["Vec", "Map", "Set"].contains(&name.as_str())),
+        ParamMode::Own => {
+            matches!(&param.ty, Type::Named { name, arguments }
+            if !arguments.is_empty() && ["Vec", "Map", "Set"].contains(&name.as_str()))
+                || param.ty == Type::StringMap
+        }
         _ => false,
     }
 }

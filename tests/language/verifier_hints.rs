@@ -1337,7 +1337,7 @@ fn foreign_methods_on_text_vectors_and_maps_name_the_form_to_write() {
         ),
         (
             "",
-            "    let counts: Map<string, i64> = map_new(4usize);\n    let keys = counts.keys();\n    0",
+            "    let counts: Map<string, i64> = map_new(4usize);\n    let pairs = counts.entries();\n    0",
             "for (k, v) in m { … }",
         ),
         (

@@ -3,6 +3,13 @@
 - `for i in 0..shop.n` after `shop.n += 4;`, where `shop` owns data, runs to the
   changed field. Before: a silent wrong value, the field of before the change.
 
+## Older tests of the run on e0b6e4363 (#3054, 2026-12-25)
+
+- `c[key] = value;` and `c = map_set(c, key, value);` change an
+  `own Map<string, i64>` parameter, as every other map. Before: `SPX-U101`.
+- The names that no text shows (that of an `if` statement) are numbered without
+  gaps, so a file and its canonical text have one graph.
+
 ## Forms of other languages in a first try (#3054, 2026-12-25)
 
 - A local named `result` in a function without `ensures` is read as `outcome`.
@@ -63,6 +70,11 @@
   `println(row.scores)` prints a list that is a field (before: `SPX-T205`),
   and `let w = row.scores;` gives `w` the type of the field. Not built and not
   tested.
+- The three forms above read a list in a field of a record that is not `mut`
+  too: the type of a field was known only where one word spells it, so
+  `t.scores.contains(9)`, `println(two.scores)` and `let taken = two.scores;`
+  stopped with `SPX-T203` and `SPX-T205` after `let t = Team { … };`. Not built
+  and not tested; the explicit forms ran by hand.
 - `while let Chain::Cons { head, tail } = at { …; at = tail; }` over a chain of
   nodes ran before; the program of the issue stopped at the field shorthand
   in the same body, and then at the name `List`, which the prelude owns

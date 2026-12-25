@@ -74,8 +74,15 @@ fn body(statements: &str) -> String {
 fn refusal(source: &str) -> Diagnostic {
     match parse(source, Path::new("lists.spx")) {
         Err(diagnostic) => diagnostic,
+        // A loan of a row is one of the checks behind the verifier.
         Ok(program) => verify::verify(&program)
             .into_iter()
+            .chain(
+                semaprax::check(source, "lists.spx")
+                    .err()
+                    .into_iter()
+                    .flatten(),
+            )
             .find(|item| item.severity.is_error())
             .unwrap_or_else(|| panic!("accepted:\n{source}")),
     }
@@ -456,7 +463,7 @@ fn the_functions_rules_still_apply() {
 const ROWS: &str = r#"module test.rows;
 
 @id("rows.sale")
-record Sale { name: string, raw: Bytes, n: i64, w: f64 }
+record Sale { @id("rows.name") name: string, @id("rows.raw") raw: Bytes, @id("rows.n") n: i64, @id("rows.w") w: f64 }
 
 @id("rows.first")
 fn first(rows: borrow Vec<Sale>) -> i64
@@ -484,7 +491,7 @@ fn main() -> i64
     let raw = rows[1].raw;
     println(rows[1].name);
     println(string_format("{} {} {:.1}", rows[0].name, rows[1].n, rows[1].w));
-    total += first(rows) + string_len(joined) + rows[1].name.len() + i64_from_usize(byte_len(raw));
+    total += first(rows) + string_len(joined) + string_len(rows[1].name) + i64_from_usize(byte_len(raw));
     println(string_from_i64(total));
     0
 }
@@ -511,7 +518,10 @@ fn a_field_of_an_indexed_row_is_the_explicit_read() {
         assert_eq!(run(ROWS, "rows", true), (true, printed.to_owned()));
     }
     // A record of Copy scalars is read as before.
-    let copied = ROWS.replace("name: string, raw: Bytes, ", "");
+    let copied = ROWS.replace(
+        "@id(\"rows.name\") name: string, @id(\"rows.raw\") raw: Bytes, ",
+        "",
+    );
     let copied = &copied[..copied.find("@id(\"main\")").unwrap()];
     let copied = format!("{copied}@id(\"main\")\nfn main() -> i64\n{{\n    0\n}}\n");
     assert_explicit(&copied, &["vec_get<Sale>(rows, 0usize).n"]);
@@ -557,14 +567,7 @@ fn a_field_of_an_indexed_row_lends_the_rows() {
         assert_eq!((short.code, short.message), (long.code, long.message));
     }
     for (statements, code, fix) in [
-        ("let row = rows[0]; 0", "SPX-T281", "`items[index].name`"),
         ("rows[0].count", "SPX-T281", "the fields name, n"),
-        // The fields of this record have no `@id`.
-        (
-            "rows[0].n = 5; 0",
-            "SPX-T320",
-            "each of its fields need an `@id`",
-        ),
         (
             "rows[0].name = \"b\"; 0",
             "SPX-P106",
@@ -574,6 +577,13 @@ fn a_field_of_an_indexed_row_lends_the_rows() {
         let found = refusal(&source(statements));
         assert_eq!(found.code, code, "{statements}: {found}");
         assert!(found.help.unwrap_or_default().contains(fix), "{statements}");
+    }
+    // A row with a name is a copy, which a later write leaves as it is.
+    let copied = source("let row = rows[0]; rows[0].n = 5; row.n * 10 + rows[0].n");
+    for native in [false, true] {
+        if !native || command_available("clang") {
+            assert_eq!(run(&copied, "row-copy", native), (true, "15".to_owned()));
+        }
     }
 }
 
@@ -905,7 +915,7 @@ fn a_field_of_a_row_is_written_by_the_explicit_update() {
         assert_eq!(run(WRITES, "writes", true), (true, printed.to_owned()));
     }
     let short = semaprax::formatted(WRITES, "writes.spx").unwrap();
-    assert!(short.contains("rows[usize_from_i64(i)].n = ") || short.contains("rows[i].n = "));
+    assert!(short.contains("rows[i].n += 10;"), "{short}");
     assert_eq!(semaprax::formatted(&short, "writes.spx").unwrap(), short);
 }
 

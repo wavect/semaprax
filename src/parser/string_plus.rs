@@ -582,10 +582,7 @@ impl Parser {
                 .or_else(|| super::method_calls::ok_or::built(value).cloned())
                 .or_else(|| super::method_calls::in_place::optional(value))
                 // `let w = row.scores;`: the list of a field.
-                .or_else(|| {
-                    self.field_type(value)
-                        .filter(|ty| super::list_syntax::vec_element(ty).is_some())
-                })
+                .or_else(|| self.field_list(value))
                 .or_else(|| self.outcome_result(value))
         });
         if ty.is_none() {

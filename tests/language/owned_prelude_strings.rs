@@ -977,3 +977,60 @@ fn a_loop_body_holds_a_text_outcome_on_every_engine() {
         );
     }
 }
+
+/// An arm of `match borrow` leaves the iteration that owns the value: the exit
+/// finalizes the owner while the arm still reads it.
+#[test]
+fn a_borrowed_arm_leaves_the_iteration_that_owns_the_value() {
+    let source = r#"module test.borrowed_exit;
+
+@id("o.find")
+fn find(i: i64) -> Option<string>
+{
+    if i % 2 == 0 { Some(string_from_i64(i)) } else { None }
+}
+
+@id("o.stops")
+fn stops() -> i64
+{
+    let mut n = 0;
+    for i in 0..5 {
+        let f = find(i);
+        match borrow f {
+            Some(t) => { if i == 4 { break; } if i == 2 { continue; } n += string_len(t); },
+            None => { n += 10; },
+        }
+    }
+    n
+}
+
+@id("o.leaves")
+fn leaves() -> i64
+{
+    let mut n = 0;
+    for i in 0..5 {
+        let f = find(i);
+        match borrow f {
+            Some(t) => { if i == 2 { return string_len(t) + n; } n += string_len(t); },
+            None => { n += 10; },
+        }
+    }
+    0
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    stops() * 100 + leaves()
+}
+"#;
+    for native in [false, true] {
+        let output = crate::probes::run_cli(source, "borrowed-exit", native);
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout).trim(),
+            "2112",
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+}

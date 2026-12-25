@@ -115,7 +115,7 @@ impl Parser {
 
     fn compared_element(&mut self, value: &Expr) -> Option<Type> {
         match self.list_element(value) {
-            None => vec_element(&self.field_type(value)?).cloned(),
+            None => vec_element(&self.field_list(value)?).cloned(),
             element => element,
         }
     }

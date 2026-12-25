@@ -191,7 +191,7 @@ impl Parser {
         for argument in args.iter_mut().skip(1) {
             let span = argument.span;
             // Also a list in a field, which the function borrows (#3058).
-            let field = self.field_type(argument);
+            let field = self.field_list(argument);
             let name = self
                 .list_element(argument)
                 .or_else(|| {

@@ -253,7 +253,8 @@ impl Program {
     }
 
     /// The outcome is `expected` on every engine: the status, then the text on
-    /// stderr, or a part of the report of a failure, and the text on stdout.
+    /// stderr, or a part of the report of a failure, and the text on stdout. What a
+    /// failed run printed stays on stdout; the package gives no output of a failed call.
     pub(super) fn gives(&self, arguments: &[&str], stdin: &[u8], expected: (i32, &str, &str)) {
         let (code, error, stdout) = expected;
         let fails = error.starts_with("\"domain_id\"");
@@ -274,9 +275,10 @@ impl Program {
             std::fs::write(self.0.join("stdin"), stdin).unwrap();
             let line = self.node(RUN, arguments);
             let found: (i32, String, String) = serde_json::from_str(&line).unwrap();
+            let stdout = if fails { "" } else { stdout };
             assert_eq!(
                 (found.0, found.1.as_str(), found.2.as_str()),
-                expected,
+                (code, error, stdout),
                 "web {arguments:?}"
             );
         }
@@ -443,7 +445,7 @@ fn file_status_agrees_on_every_engine() {
     counted.supply(&[("a", b"abc")]);
     counted.gives(&["63"], b"", (3, "", "0\n"));
     let spent = "\"domain_id\":\"semaprax.filesystem.v1\",\"code\":4,";
-    counted.gives(&["64"], b"", (1, spent, ""));
+    counted.gives(&["64"], b"", (1, spent, "4\n"));
 }
 
 /// Without the option nothing may be read. Its contents are those at the load.

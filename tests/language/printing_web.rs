@@ -43,12 +43,12 @@ process.stdout.write(found.get('#transcript').textContent);
 "#;
 
 /// Calls `semaprax_main` of the default package three times on one instance and
-/// prints the same lines as `LOADER`.
+/// prints the same lines as `LOADER`. A package that cannot print has no `output`.
 const MAIN: &str = r#"import {readFile} from 'node:fs/promises';
 import {webcrypto} from 'node:crypto';
 if(globalThis.crypto===undefined)Object.defineProperty(globalThis,'crypto',{value:webcrypto});
 const {instantiateBytes,semanticStatus}=await import('./semaprax.js');
-const {instance,output}=await instantiateBytes(await readFile('./app.wasm'));
+const {instance,output=()=>({stdout:new Uint8Array(),stderr:new Uint8Array()})}=await instantiateBytes(await readFile('./app.wasm'));
 const text=value=>new TextDecoder('utf-8',{fatal:true}).decode(value);
 for(let call=0;call<3;call++){
   let line;
@@ -64,14 +64,15 @@ for(let call=0;call<3;call++){
 }
 "#;
 
-/// Calls `semaprax_main` in an engine that has no memory for 4,321 bytes.
+/// Calls `semaprax_main` where neither the module, whose memory may not grow, nor
+/// the engine has 54,321 bytes left.
 const NO_MEMORY: &str = r#"import {readFile} from 'node:fs/promises';
 import {webcrypto} from 'node:crypto';
 if(globalThis.crypto===undefined)Object.defineProperty(globalThis,'crypto',{value:webcrypto});
 const {instantiateBytes,semanticStatus}=await import('./semaprax.js');
-const {instance}=await instantiateBytes(await readFile('./app.wasm'));
+const {instance}=await instantiateBytes(await readFile('./app.wasm'),{maxMemoryBytes:393216});
 globalThis.Uint8Array=new Proxy(Uint8Array,{construct(target,values){
-  if(values[0]===4321)throw new RangeError('Array buffer allocation failed');
+  if(values[0]===54321)throw new RangeError('Array buffer allocation failed');
   return Reflect.construct(target,values);
 }});
 try{instance.exports.semaprax_main();console.log('returned')}
@@ -83,7 +84,7 @@ fn a_web_program_without_memory_reports_the_native_status() {
     if !command_available("node") {
         return;
     }
-    let source = "module app.main;\n\n@id(\"main\")\nfn main() -> i64\n{\n    let held = bytes_zeroed(4321usize);\n    i64_from_usize(byte_len(bytes_as_slice(held)))\n}\n";
+    let source = "module app.main;\n\n@id(\"main\")\nfn main() -> i64\n{\n    let held = bytes_zeroed(54321usize);\n    i64_from_usize(byte_len(bytes_as_slice(held)))\n}\n";
     let output = main_package(source, |web| node(web, NO_MEMORY, &[]));
     assert_eq!(output, "semaprax.allocation.v1 1\n");
 }

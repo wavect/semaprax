@@ -528,10 +528,8 @@ impl TextMemory {
         ] {
             constants.insert(name, i64::from(value));
         }
-        for name in ["TABLE", "TABLE_BLOCK", "TABLE_ADDRESS"] {
-            *constants.get_mut(name).expect("text memory table address") +=
-                i64::from((vectors - VEC_COUNT) * 16);
-        }
+        let table = constants.get_mut("TABLE").expect("text memory table");
+        *table += i64::from((vectors - VEC_COUNT) * 16);
         let types = functions
             .iter()
             .map(|function| intern_type(function.signature.clone(), types, indexes))

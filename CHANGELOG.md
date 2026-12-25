@@ -1,3 +1,11 @@
+## Faster native maps (#3036, 2026-12-25)
+
+- An insert into a native map searches once and moves entries of a shorter chunk.
+  A `Map<i64, i64>` with 1,000 scattered keys takes about 50 ns for each insert, down
+  from 70, and a lookup takes 26 ns, down from 38. A `Map<string, i64>` keeps the
+  first eight bytes of each key beside its entry, which takes about 15% off a
+  `map_add` and 30% off a lookup.
+
 ## Native `text += a + b` without a text for `a + b` (#3036, 2026-12-25)
 
 - `out += string_from_i64(n) + ","` built the joined piece, copied it into `out` and

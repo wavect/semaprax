@@ -665,6 +665,40 @@ fn main() -> i64 { chunks() }
 "#;
 pub(super) const CHUNKS_ANSWER: i64 = 448_961_184;
 
+/// Keys that differ only in zero bytes, or only after eight bytes.
+const LEADS: &str = r#"module test.map_leads;
+
+@id("map.leads")
+fn leads() -> i64 {
+    let mut m = map_new<string, i64>(9usize);
+    m = map_add(m, "abcdefghi", 8);
+    m = map_add(m, "\u{ff}", 9);
+    m = map_add(m, "abcdefgh\u{0}", 7);
+    m = map_add(m, "a\u{0}", 4);
+    m = map_add(m, "", 1);
+    m = map_add(m, "abcdefgh", 6);
+    m = map_add(m, "a", 3);
+    m = map_add(m, "\u{0}", 2);
+    m = map_add(m, "abc", 5);
+    m = map_add(m, "a\u{0}", 0);
+    let mut digits = 0;
+    for rank in 0..9 {
+        let key = map_key_at(m, usize_from_i64(rank));
+        digits = digits * 10 + map_get_or(m, key, 0);
+        0
+    }
+    if map_has(m, "a\u{0}\u{0}") || map_has(m, "abcdefg") { -1 } else { digits }
+}
+
+@id("app.main")
+fn main() -> i64 { leads() }
+"#;
+
+#[test]
+fn native_text_keys_sort_by_all_their_bytes() {
+    native_balances_owners(LEADS, &[("map.leads", "ok|123456789")]);
+}
+
 #[test]
 fn map_chunks_split_and_join_the_same_on_the_interpreter_and_native() {
     let result =

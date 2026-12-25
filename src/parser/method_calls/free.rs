@@ -13,7 +13,7 @@ use super::{call, view};
 use crate::parser::string_plus::Text;
 
 /// The words that `json_values` leaves to the types of their arguments.
-const JSON_WORDS: [&str; 7] = [
+pub(in crate::parser) const JSON_WORDS: [&str; 7] = [
     "json_at",
     "json_key_get",
     "json_key_has",

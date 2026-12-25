@@ -147,7 +147,11 @@ fn code(template: &str, parts: &[&[Token]], anchor: Span) -> Vec<Token> {
                 .and_then(|number| parts.get(number)),
             _ => None,
         };
-        let provided = matches!(&token.kind, TokenKind::Ident(word) if json::holds(word));
+        // Also the words that the parser turns into such a call: a function
+        // that is brought in for a call has its place, and one without a width
+        // means a token that no one wrote.
+        let provided = matches!(&token.kind, TokenKind::Ident(word)
+            if json::holds(word) || super::method_calls::free::JSON_WORDS.contains(&word.as_str()));
         match part {
             Some(part) => output.extend_from_slice(part),
             None if provided => output.push(Token {

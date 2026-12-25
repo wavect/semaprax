@@ -58,3 +58,15 @@ Each concrete instance owns its loop targets, including the step on a
 This extension does not admit exits in contracts, closure bodies or arbitrary
 expression operands. The focused case is
 `generic_borrowed_vectors::a_generic_vector_loop_can_skip_stop_and_return`.
+
+## Helpers over whole vectors (#3050)
+
+A private helper with one type parameter, one or more `borrow Vec<T>` or
+`own Vec<T>` parameters and a scalar or `Vec<T>` result also accepts `string`
+and flat Copy records and variants that a vector can store. For example,
+`fn size<T>(items: borrow Vec<T>) -> i64 { i64_from_usize(vec_len<T>(items)) }`
+can count text or records. A call requests an additional check of the body
+with its concrete element type. A borrowed vector stays with the caller.
+Passing a vector on as a result requires ownership. A callback, standalone
+element parameter or element result stays under the scalar collection rules.
+The focused case is `generic_borrowed_vectors::vector_helpers_accept_text_and_plain_rows`.

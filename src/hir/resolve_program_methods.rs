@@ -117,7 +117,8 @@ impl<'v, 'p> Resolver<'v, 'p> {
             return Ok(super::generic_collection::arguments_for_count(
                 arguments,
                 function.payload().type_parameters.len(),
-            ));
+            ) || (crate::source_verify::generic_vector_signature(function.payload())
+                && super::generic_collection::vector_element(&self.declarations, arguments)));
         }
         if crate::source_verify::generic_variant_profile(self.program, function.payload()) {
             return Ok(super::generic_variant::arguments(arguments));

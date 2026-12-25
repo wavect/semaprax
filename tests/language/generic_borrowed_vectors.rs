@@ -488,3 +488,59 @@ fn main() -> i64 {
     let rows = semaprax::check(&outside, "outside.spx").unwrap_err();
     assert!(rows.iter().any(|row| row.code == "SPX-T226"), "{rows:?}");
 }
+
+/// The caller keeps each borrowed carrier. The relay moves the carrier once,
+/// without copying or changing ownership of an individual row (#3050).
+#[test]
+fn vector_helpers_accept_text_and_plain_rows() {
+    let source = r#"module test.vector_rows;
+
+@id("row.point")
+record Point { @id("row.point.x") x: i64, }
+
+@id("row.step")
+variant Step {
+    @id("row.step.go")
+    Go { @id("row.step.go.n") n: i64 },
+    @id("row.step.stop")
+    Stop,
+}
+
+@id("row.size")
+fn size<T>(items: borrow Vec<T>) -> i64 {
+    i64_from_usize(vec_len<T>(items))
+}
+
+@id("row.relay")
+fn relay<T>(items: own Vec<T>) -> Vec<T> { items }
+
+@id("app.main")
+fn main() -> i64 {
+    let words: Vec<string> = ["one", "two"];
+    let points: Vec<Point> = [Point { x: 7 }];
+    let steps: Vec<Step> = [Step::Go { n: 1 }, Step::Stop {}, Step::Go { n: 2 }];
+    let a = size<string>(words);
+    let b = size<Point>(points);
+    let c = size<Step>(steps);
+    let kept = relay<string>(words);
+    let more = relay<Point>(points);
+    let last = relay<Step>(steps);
+    a * 100 + b * 10 + c + size<string>(kept) + size<Point>(more) + size<Step>(last)
+}
+"#;
+    assert_roundtrip(source);
+    let cases = &[("app.main", "ok|219", false)];
+    assert_interpreter(source, cases);
+    assert_native_settlement(source, cases);
+    if crate::backend_tools::command_available("node") {
+        super::owned_match_handoffs::web_repeats(source, 219);
+    }
+    let mut forged = hir::resolve(&program(source)).unwrap();
+    let instance = forged
+        .function_instances
+        .iter_mut()
+        .find(|instance| instance.type_arguments == [ResolvedType::String])
+        .unwrap();
+    instance.type_arguments[0] = ResolvedType::Bytes;
+    assert_eq!(hir::validate(&forged).unwrap_err().code, "SPX-H006");
+}

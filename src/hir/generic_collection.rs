@@ -81,6 +81,24 @@ pub(crate) fn concrete_signature(function: &super::ResolvedFunction) -> bool {
         })
 }
 
+/// Additional concrete arguments for a helper that keeps its type parameter
+/// inside vectors. The ordinary vector and plain-data checks must both agree.
+pub(super) fn vector_element(index: &super::DeclarationIndex, arguments: &[ResolvedType]) -> bool {
+    matches!(arguments, [ty] if *ty == ResolvedType::String
+        || (super::copy_record_collection::element(index, ty)
+            && super::generic_plain::argument(index, ty)))
+}
+
+pub(super) fn vector_signature(template: &ResolvedFunctionTemplate) -> bool {
+    template.type_parameters.len() == 1
+        && !template.params.is_empty()
+        && template
+            .params
+            .iter()
+            .all(|param| vector(&param.ty, &template.id, 1))
+        && (vector(&template.return_type, &template.id, 1) || scalar(&template.return_type))
+}
+
 pub(crate) fn arguments_for_count(arguments: &[ResolvedType], count: usize) -> bool {
     (1..=2).contains(&count) && arguments.len() == count && arguments.iter().all(scalar)
 }

@@ -423,7 +423,8 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
 mod iterative_verifier_tests;
 
 pub(crate) use declared_type::generic_collection::{
-    body_takes_collections as generic_body_takes_collections, profile as generic_collection_profile,
+    body_takes_collections as generic_body_takes_collections,
+    profile as generic_collection_profile, vector_signature as generic_vector_signature,
 };
 pub(crate) use declared_type::generic_plain::profile as generic_plain_profile;
 

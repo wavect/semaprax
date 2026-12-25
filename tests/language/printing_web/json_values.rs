@@ -184,7 +184,9 @@ fn fmt_leaves_out_the_type_and_the_functions() {
 fn main() { let v = json_parse("[1]").unwrap(); println(v); }
 "#;
     for source in [literal, READS, BUILDS] {
-        let program = parse(source, path).unwrap();
+        let mut program = parse(source, path).unwrap();
+        // Single-file fmt supplies the main identity before shortening.
+        semaprax::write_main_identity(&mut program);
         let errors: Vec<_> = verify::verify(&program)
             .into_iter()
             .filter(|item| item.severity.is_error())

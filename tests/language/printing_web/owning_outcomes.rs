@@ -413,3 +413,36 @@ fn a_question_mark_behind_a_call_is_refused() {
     let help = refusal.help.clone().unwrap_or_default();
     assert!(help.contains("let n = number(text)?;"), "{help}");
 }
+
+/// The error leaves a partly populated list and an active split traversal.
+/// Check the native allocation ledger after both outcomes, including repeats.
+#[test]
+fn forwarding_a_number_error_balances_native_owners() {
+    let source = format!(
+        r#"module app.forward;
+{NUMBER}
+fn numbers(line: string) -> Result<Vec<i64>, string> {{
+    let mut out: Vec<i64> = [];
+    for part in line.split(" ") {{ out.push(number(part)?); }}
+    Ok(out)
+}}
+
+fn count(line: string) -> i64 {{
+    match numbers(line) {{
+        Ok(values) => values.len() as i64,
+        Err(message) => if message == "bad x" {{ -1 }} else {{ -2 }},
+    }}
+}}
+
+@id("app.forward.error")
+fn on_error() -> i64 {{ count("1 x 3") }}
+
+@id("app.forward.main")
+fn main() -> i64 {{ count("1 2 3") }}
+"#
+    );
+    super::super::map_collections_v2::native_balances_owners(
+        &source,
+        &[("app.forward.main", "ok|3"), ("app.forward.error", "ok|-1")],
+    );
+}

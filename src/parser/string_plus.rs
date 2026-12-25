@@ -417,7 +417,7 @@ impl Parser {
         self.declare_type(name, known.map(word_type));
     }
 
-    fn declare_type(&mut self, name: &str, ty: Option<Type>) {
+    pub(super) fn declare_type(&mut self, name: &str, ty: Option<Type>) {
         if let Some(ty) = ty {
             let scope = Scope {
                 from: self.cursor,

@@ -7,7 +7,8 @@
 //!                      v = vec_pop<T>(v);
 //! ```
 //!
-//! `x = v.pop();` is the same with an assignment. A popped text, or a row that
+//! `x = v.pop();` is the same with an assignment, and `taken` has `v.pop()`
+//! where any other value stands. A popped text, or a row that
 //! owns one, is a copy (`vec_clone_at<T>`), since no operation gives back a
 //! vector and an owned element together. `names.last()` is a view, as
 //! `names[i]` is.
@@ -36,7 +37,13 @@ impl Parser {
 
     /// The last element of the vector `list`: a copy that the caller owns, or
     /// for `names.last()` the view of a text.
-    fn last_element(&self, list: &Expr, element: &Type, taken: bool, span: Span) -> Option<Expr> {
+    pub(super) fn last_element(
+        &self,
+        list: &Expr,
+        element: &Type,
+        taken: bool,
+        span: Span,
+    ) -> Option<Expr> {
         let owns = self.element_owns(element)?;
         let types = vec![element.clone()];
         let length = call(LEN_NAME, types.clone(), vec![list.clone()], span);
@@ -75,6 +82,18 @@ impl Parser {
         else {
             return None;
         };
+        // `v.pop().unwrap()`, whose two statements need no block here.
+        if super::taken::taken(value)
+            .is_some_and(|(list, _)| !matches!(&list.kind, ExprKind::Var(list) if list == name))
+        {
+            if let ExprKind::Block { statements, .. } = &mut value.kind {
+                let shortened = statements.pop();
+                if let Some(Statement::Let { value: last, .. }) = statements.pop() {
+                    *value = last;
+                }
+                return shortened;
+            }
+        }
         let ExprKind::MethodCall {
             receiver,
             method,

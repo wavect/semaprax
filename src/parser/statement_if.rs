@@ -318,6 +318,17 @@ impl Parser {
         mut otherwise: Option<Branch>,
         valued: bool,
     ) -> (Expr, LetSyntax) {
+        for arm in &mut arms {
+            // `Some(x)` on `v.pop()` is a condition (`method_calls::taken`).
+            let IfTest::Let(pattern, scrutinee) = &arm.test else {
+                continue;
+            };
+            if let Some((condition, mut first)) = self.popped_test(pattern, scrutinee) {
+                arm.test = IfTest::Condition(condition);
+                first.append(&mut arm.body.statements);
+                arm.body.statements = first;
+            }
+        }
         // The conditions after the nearest `if let`, last one first.
         let mut run: Vec<(Span, Expr, Branch)> = Vec::new();
         // The `match` built so far, while no condition precedes it.

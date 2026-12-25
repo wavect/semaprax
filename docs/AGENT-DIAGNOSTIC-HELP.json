@@ -225,7 +225,7 @@
           "wrote": "tuple of unknown element types"
         },
         {
-          "fix": "Arm commas; last field/case comma optional",
+          "fix": "Arm commas; last arm/field/case comma optional",
           "wrote": "missing arm comma"
         },
         {

@@ -203,6 +203,7 @@ pub(super) fn functions() -> impl Iterator<Item = Function> {
         .chain(super::joined::FUNCTIONS)
         .chain(super::replace::FUNCTIONS)
         .chain(super::char_classes::FUNCTIONS)
+        .chain(super::read_numbers::FUNCTIONS)
         .chain(super::number::FUNCTIONS)
         .chain(super::characters::FUNCTIONS)
         .chain(super::lists::FUNCTIONS)
@@ -324,6 +325,11 @@ impl Provided {
             tokens[index].kind == TokenKind::LBracket
                 && word(&tokens, index - 1).is_some()
                 && tokens[index - 2].kind == TokenKind::Dot
+        });
+        // `i64(text)` means one, and `i64(number)` does not.
+        open |= (0..own).any(|index| {
+            word(&tokens, index).is_some_and(|name| super::read_numbers::WORDS.contains(&name))
+                && opens_call(&tokens, index)
         });
         self.calls.clear();
         self.clashes.clear();

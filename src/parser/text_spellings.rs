@@ -42,6 +42,7 @@ mod method_forms;
 mod number;
 mod printed_fields;
 mod printed_lines;
+mod read_numbers;
 pub(super) mod replace;
 mod roots;
 mod short_forms;
@@ -164,6 +165,7 @@ impl Parser {
         match name {
             UPPER | LOWER => self.case_text(name == UPPER, argument, span),
             FROM_F64 => self.float_text(argument, span),
+            word if read_numbers::WORDS.contains(&word) => self.number_of(word, argument, span),
             // The view of a `str` is that `str`.
             "string_as_str" if self.certain_text(argument) == Some(Text::View) => {
                 Some(argument.clone())

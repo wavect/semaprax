@@ -42,7 +42,7 @@ admits. Canonical text prints the explicit form.
   that `match` followed by `;`: the arms are unchanged and agree on a type as
   before. A name, a keyword other than `as` and `with`, or a literal must
   follow; before an operator or the end of the block it stays a value.
-- An arm that is a block may leave out its `,`, also the last one:
+- The last arm may leave out its `,`, and so may an arm that is a block:
   `Some(n) => { total += n; }` and the next arm on the next line. The
   canonical text has the `,`, and every other arm needs it (`SPX-P106`).
 - A `match` that begins a statement may have arms without a value: a block

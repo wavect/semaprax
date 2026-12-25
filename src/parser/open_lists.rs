@@ -145,6 +145,12 @@ impl Parser {
         names.push(open);
     }
 
+    /// Whether a list before the cursor has no type yet.
+    pub(super) fn awaits_element(&self) -> bool {
+        let mut names = self.lists.open.names.iter();
+        names.any(|open| !open.map && !open.known && self.cursor <= open.until)
+    }
+
     fn open_name(&self, value: &Expr) -> Option<usize> {
         let ExprKind::Var(name) = &value.kind else {
             return None;

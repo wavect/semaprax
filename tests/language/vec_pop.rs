@@ -186,23 +186,16 @@ fn the_statements_are_the_explicit_forms() {
 }
 
 #[test]
-fn a_pop_inside_an_expression_and_of_bytes_is_refused() {
-    for (body, help) in [
-        (
-            "let mut v: Vec<i64> = [1];\n    v.pop() + 1",
-            "`let x = v.pop();`",
-        ),
-        (
-            "let mut v = vec_with_capacity<Bytes>(1usize);\n    v = vec_pop<Bytes>(v);\n    0",
-            "",
-        ),
+fn a_pop_of_bytes_is_refused() {
+    for body in [
+        "let mut v = vec_with_capacity<Bytes>(1usize);\n    v = vec_pop<Bytes>(v);\n    0",
+        "let mut v = vec_with_capacity<Bytes>(1usize);\n    match v.pop() { Some(b) => 1, None => 0 }",
     ] {
         let source =
             format!("module test.l;\n@id(\"main\")\nfn main() -> i64\n{{\n    {body}\n}}\n");
         let parsed = semaprax::parse(&source, std::path::Path::new("pop.spx")).unwrap();
         let found = semaprax::verify::verify(&parsed);
         let error = found.iter().find(|item| item.severity.is_error());
-        let error = error.unwrap_or_else(|| panic!("accepted:\n{source}"));
-        assert!(error.help.clone().unwrap_or_default().contains(help));
+        assert!(error.is_some(), "accepted:\n{source}");
     }
 }

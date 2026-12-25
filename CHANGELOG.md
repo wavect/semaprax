@@ -54,6 +54,24 @@
   engine, and a copy of a longer view of standard input is refused with
   `semaprax.byte-buffer.v1` code 2 natively as on the interpreter.
 
+## Environment of a Web package (#3036, 2026-12-25)
+
+- `semaprax build --target web` builds a single file that also permits
+  `process.environment.read`. `instantiate` and `instantiateBytes` take the option
+  `env`, an object of strings by name; an absent one is empty, and the runtime
+  never reads the environment of the process. Order, limits and the failure of an
+  index past the last variable are those of the other engines. `semaprax run`
+  still refuses such a file.
+
+## Files in a Web package (#3036, 2026-12-25)
+
+- `semaprax build --target web` builds a single file that also permits `fs.read`.
+  `instantiate` and `instantiateBytes` take the option `files`, an object with the
+  contents of each file, a `Uint8Array` or a string, by its path; the program
+  reads no other file. `file_read_text` and `file_status` have the limits and
+  codes of `semaprax run`. Such a file was refused with `SPX-W116` if it printed,
+  read arguments or called `file_status`. The option `fileReadText` stays.
+
 ## Arguments and standard input in a Web package (#3036, 2026-12-25)
 
 - `semaprax build --target web` builds a single file that reads arguments or

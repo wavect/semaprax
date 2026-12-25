@@ -2209,13 +2209,17 @@ fn emit_profile_with_scalar_exports(
     let text_helper_count = u32::from(program_uses_str_ops(program)) * 2;
     let uses_record_iterator = crate::iterator_ops::resolved_program_uses_record_iterator(program);
     let uses_maps = map_collections::uses(program);
-    let web_input = web_package && web_input::uses(program);
+    let web_input = if web_package {
+        web_input::Needs::of(program)
+    } else {
+        Default::default()
+    };
     // An argument is a `str` of the host, also where the program has no other.
     let uses_byte_data = super::program_uses_byte_data(program)
         || super::aggregate_uses_strings(program)
         || uses_record_iterator
         || uses_maps
-        || web_input
+        || web_input.has_imports()
         || super::vec_ops::program_uses_owned_leaf_vec(program);
     let uses_owned_buffer = program_uses_owned_buffer(program);
     let uses_list = crate::list_ops::resolved_program_uses_list(program);
@@ -2412,8 +2416,8 @@ fn emit_profile_with_scalar_exports(
     };
     let owned_leaf_import_count = owners.leaf_count();
     let output_type = web_output.then(|| text_output::import_type(&mut types, &mut type_indexes));
-    let input_types = web_input.then(|| web_input::import_types(&mut types, &mut type_indexes));
-    let input_count = input_types.map_or(0, |types| types.len() as u32);
+    let input_types = web_input.import_types(&mut types, &mut type_indexes);
+    let input_count = input_types.len() as u32;
     let map_count = if uses_maps {
         map_collections::IMPORT_COUNT
     } else {
@@ -2474,10 +2478,8 @@ fn emit_profile_with_scalar_exports(
         let index = imports_end - 1 - input_count - u32::from(partition_type.is_some());
         text_output::insert_index(&mut function_indexes, index);
     }
-    if web_input {
-        let first = imports_end - input_count - u32::from(partition_type.is_some());
-        web_input::insert_indexes(&mut function_indexes, first);
-    }
+    let first_input = imports_end - input_count - u32::from(partition_type.is_some());
+    web_input.insert_indexes(&mut function_indexes, first_input);
 
     let mut module = b"\0asm\x01\0\0\0".to_vec();
     let mut type_section = Vec::new();
@@ -2587,10 +2589,7 @@ fn emit_profile_with_scalar_exports(
     if let Some(ty) = output_type {
         function_import(&mut imports, "env", text_output::WEB_IMPORT_NAME, ty);
     }
-    for (name, ty) in web_input::IMPORT_NAMES
-        .into_iter()
-        .zip(input_types.into_iter().flatten())
-    {
+    for ((name, _, _), ty) in web_input.imports().zip(input_types) {
         function_import(&mut imports, "env", name, ty);
     }
     if let Some(ty) = partition_type {

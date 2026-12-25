@@ -854,8 +854,9 @@ numbers` on stderr, exit 1; two arguments: usage, exit 2.
   `1usize` (`SPX-T208`).
 - A flag: `let arg: string = arg_utf8(i);` then `arg == "--upper"`,
   `arg.starts_with("--")`.
-- On the web: with only argument, stdin and output effects, `--target web` builds;
-  load it with `instantiateBytes(bytes, { args: ["a"], stdin: "text" })`.
+- On the web: with only argument, stdin, `fs.read`, environment and output effects,
+  `--target web` builds; load it with `instantiateBytes(bytes,
+  { args: ["a"], stdin: "text", files: { "a.txt": "text" }, env: { NAME: "value" } })`.
 - Limits of one run: stdin and arguments 16 MiB together (exit 2); stdout and
   stderr 16 MiB together, also on the web; a file 1 MiB, its path relative and below
   the current directory. A failed run writes nothing to stdout, names the
@@ -863,8 +864,8 @@ numbers` on stderr, exit 1; two arguments: usage, exit 2.
   `file_status(path)` was asked first (2: no such file).
 - `run` neither writes files nor reads the environment: redirect stdout, pass
   values as arguments. `env_get_or("NAME", "fallback")` under
-  `process.environment.read` answers in `semaprax test` only (`SPX-F102`,
-  `SPX-B103` under `run`).
+  `process.environment.read` answers in `semaprax test` and on the web
+  (`SPX-F102`, `SPX-B103` under `run`).
 - `SPX-T269`: a loop condition or a call cycle cannot write.
   [Text Toolkit](TEXT-TOOLKIT-V1.md),
   [Transcript rules](BOUNDED-STDOUT-TRANSCRIPT-V1.md).

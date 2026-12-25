@@ -1,6 +1,7 @@
 //! Command-line programs in the default Web package: `instantiateBytes` takes the
-//! arguments and standard input that `semaprax run` takes from the process, and the
+//! arguments, standard input and files that `semaprax run` takes from the process, and the
 //! interpreter, native C11 and the package give the same status, bytes and failures.
+//! Its environment is compared with the declared inputs of `semaprax test`.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -18,7 +19,9 @@ const RUN: &str = r#"import {readFile} from 'node:fs/promises';
 import {webcrypto} from 'node:crypto';
 if(globalThis.crypto===undefined)Object.defineProperty(globalThis,'crypto',{value:webcrypto});
 const {instantiateBytes,semanticStatus}=await import('./semaprax.js');
-const {instance,output}=await instantiateBytes(await readFile('./app.wasm'),{args:process.argv.slice(2),stdin:await readFile('../stdin')});
+const files={};
+for(const path of JSON.parse(await readFile('../supplied.json','utf8')))files[path]=await readFile(`../${path}`);
+const {instance,output}=await instantiateBytes(await readFile('./app.wasm'),{args:process.argv.slice(2),stdin:await readFile('../stdin'),files});
 const call=()=>{
   try{return {code:Number(instance.exports.semaprax_main()),...output?.()}}
   catch(error){const status=semanticStatus(error);if(status===null)throw error;return {code:1,failure:`"domain_id":"${status.domain_id}","code":${status.code},`}}
@@ -49,6 +52,107 @@ for(const options of [undefined,{},{args:['a'],stdin:'b\u00e9'},{args:['a','b'],
 }
 "#;
 
+/// Prints the outcome of each set of files.
+const FILES: &str = r#"import {readFile} from 'node:fs/promises';
+import {webcrypto} from 'node:crypto';
+if(globalThis.crypto===undefined)Object.defineProperty(globalThis,'crypto',{value:webcrypto});
+const {instantiate,instantiateBytes,semanticStatus}=await import('./semaprax.js');
+const bytes=await readFile('./app.wasm');
+globalThis.fetch=async()=>new Response(bytes);
+const held=new Uint8Array([97,98]);
+const provider={read:()=>({ok:true,bytes:new Uint8Array(3)})};
+for(const options of [undefined,{files:{}},{files:{'a/b':'h\u00e9'}},{files:{'a/b':held}},{fileReadText:provider},
+  {files:null},{files:['a']},{files:new Map()},{files:{'./a':''}},{files:{'a/b':1}},{files:{'a/b':'\ud800'}},
+  {files:{},fileReadText:provider}]){
+  const outcomes=[];
+  for(const load of [()=>instantiateBytes(bytes,options),()=>instantiate(undefined,options)]){
+    try{
+      const {instance}=await load();
+      held[0]=255;
+      outcomes.push(String(instance.exports.semaprax_main()));
+      held[0]=97;
+    }catch(error){
+      const status=semanticStatus(error);
+      outcomes.push(status===null?error.message:`${status.domain_id}/${status.code}`);
+    }
+  }
+  if(outcomes[0]!==outcomes[1])throw Error(outcomes.join(' and '));
+  console.log(outcomes[0]);
+}
+"#;
+
+/// Prints the outcome of each environment.
+const ENVIRONMENTS: &str = r#"import {readFile} from 'node:fs/promises';
+import {webcrypto} from 'node:crypto';
+if(globalThis.crypto===undefined)Object.defineProperty(globalThis,'crypto',{value:webcrypto});
+const {instantiate,instantiateBytes,semanticStatus}=await import('./semaprax.js');
+const bytes=await readFile('./app.wasm');
+globalThis.fetch=async()=>new Response(bytes);
+const many=count=>Object.fromEntries(Array.from({length:count},(_,index)=>[`k${index}`,'']));
+for(const options of [undefined,{env:{}},{env:{B:'x',A:'h\u00e9'}},{env:{A:'x'.repeat(65535)}},{env:many(256)},
+  {env:{A:'x'.repeat(65536)}},{env:many(257)},{env:null},{env:['A=b']},{env:{A:1}},{env:{'A=':''}},{env:{A:'\0'}},
+  {env:{A:'\ud800'}}]){
+  const outcomes=[];
+  for(const load of [()=>instantiateBytes(bytes,options),()=>instantiate(undefined,options)]){
+    try{outcomes.push(String((await load()).instance.exports.semaprax_main()))}
+    catch(error){
+      const status=semanticStatus(error);
+      outcomes.push(status===null?error.message:`${status.domain_id}/${status.code}`);
+    }
+  }
+  if(outcomes[0]!==outcomes[1])throw Error(outcomes.join(' and '));
+  console.log(outcomes[0]);
+}
+"#;
+
+/// Lists the environment it is given.
+const ENVIRONMENT_SCRIPT: &str = r#"import {readFile} from 'node:fs/promises';
+import {webcrypto} from 'node:crypto';
+if(globalThis.crypto===undefined)Object.defineProperty(globalThis,'crypto',{value:webcrypto});
+const {instantiateBytes}=await import('./semaprax.js');
+const env={z:'','\u00e9':'two',NAME:'ann'};
+for(const options of [{env},{}]){
+  const {instance,output}=await instantiateBytes(await readFile('./app.wasm'),options);
+  env.NAME='bob';
+  instance.exports.semaprax_main();
+  process.stdout.write(output().stdout);
+}
+"#;
+
+const ENVIRONMENT_PROGRAM: &str = r#"module cli.probe;
+
+permit { process.environment.read, process.stdout.write }
+
+@id("app.listing")
+fn listing() -> string
+    uses { process.environment.read }
+{
+    let mut text = "";
+    for i in 0usize..env_len() {
+        text = string_format("{}{}={};", text, env_name_utf8(i), env_value_utf8(i));
+    }
+    string_format("{}{}", text, env_get_or("NAME", "world"))
+}
+
+@id("app.test")
+@given_env("z", "")
+@given_env("é", "two")
+@given_env("NAME", "ann")
+fn test_listing() -> i64
+    uses { process.environment.read }
+{
+    assert(listing() == "NAME=ann;z=;é=two;ann");
+    0
+}
+
+@id("main")
+fn main() -> i64
+{
+    println(listing());
+    0
+}
+"#;
+
 struct Program(PathBuf);
 
 impl Program {
@@ -60,10 +164,27 @@ impl Program {
         ));
         std::fs::create_dir_all(&root).unwrap();
         std::fs::write(root.join("source.spx"), source).unwrap();
+        std::fs::write(root.join("supplied.json"), "[]").unwrap();
         let program = parse(source, Path::new("source.spx")).unwrap();
         wasm::build_web(&program, &root.join("web"))
             .unwrap_or_else(|error| panic!("{error:?}\n{source}"));
         Self(root)
+    }
+
+    /// Puts these files where `semaprax run` finds them, and gives the package the
+    /// same ones.
+    fn supply(&self, files: &[(&str, &[u8])]) {
+        for (path, bytes) in files {
+            let path = self.0.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, bytes).unwrap();
+        }
+        let paths = files.iter().map(|(path, _)| path).collect::<Vec<_>>();
+        std::fs::write(
+            self.0.join("supplied.json"),
+            serde_json::to_string(&paths).unwrap(),
+        )
+        .unwrap();
     }
 
     /// Status, stderr and stdout of one run.
@@ -219,13 +340,160 @@ fn the_package_checks_its_options() {
     assert_eq!(found.lines().collect::<Vec<_>>(), expected);
 }
 
-/// Files and the clock have no place in a Web package, also beside input.
+const MIB: usize = 1_048_576;
+
+#[test]
+fn files_agree_on_every_engine() {
+    let program = Program::new(&command(
+        "fs.read, process.args.read",
+        "    println(file_read_text(arg_utf8(0usize)));\n    0",
+    ));
+    let long = vec![b'x'; MIB + 1];
+    program.supply(&[
+        ("data/a.txt", b"one\ntwo"),
+        ("data/deep/h\u{e9}.txt", "w\u{f6}rld".as_bytes()),
+        ("data/empty", b""),
+        ("data/bad", b"a\xff"),
+        ("data/long", &long),
+    ]);
+    program.gives(&["data/a.txt"], b"", (0, "", "one\ntwo\n"));
+    program.gives(&["data/deep/h\u{e9}.txt"], b"", (0, "", "w\u{f6}rld\n"));
+    program.gives(&["data/empty"], b"", (0, "", "\n"));
+    let text = "\"domain_id\":\"semaprax.text.v1\",\"code\":3,";
+    program.gives(&["data/bad"], b"", (1, text, ""));
+    for (path, code) in [
+        ("../data/a.txt", 1),
+        ("data//a.txt", 1),
+        ("", 1),
+        ("data/none", 2),
+        ("none/a.txt", 2),
+        ("data/long", 4),
+        ("data", 7),
+        ("data/deep", 7),
+        ("data/a.txt/b", 7),
+    ] {
+        let status = format!("\"domain_id\":\"semaprax.filesystem.v1\",\"code\":{code},");
+        program.gives(&[path], b"", (1, &status, ""));
+    }
+}
+
+/// `file_status` answers what the read would meet, and each is one operation.
+#[test]
+fn file_status_agrees_on_every_engine() {
+    let program = Program::new(&command(
+        "fs.read, process.args.read",
+        "    for i in 0usize..args_len() {\n        let path = arg_utf8(i);\n        let code = file_status(path);\n        if code == 0 {\n            print(file_read_text(path));\n        } else {\n            print(string_from_i64(code));\n        }\n    }\n    println(file_read_text_or(\"data/none\", \"!\"));\n    0",
+    ));
+    let long = vec![b'x'; MIB + 1];
+    program.supply(&[("data/a.txt", b"[a]"), ("data/long", &long)]);
+    program.gives(
+        &[
+            "data/a.txt",
+            "data/none",
+            "data",
+            "data/a.txt/b",
+            "/a",
+            "data/long",
+        ],
+        b"",
+        (0, "", "[a]27714!\n"),
+    );
+
+    let counted = Program::new(&command(
+        "fs.read, process.args.read",
+        "    let checks = match arg_i64(0usize) {\n        Some(n) => n,\n        None => 0,\n    };\n    let mut last = 0;\n    for i in 0..checks { last = file_status(str\"a\"); }\n    println(string_from_i64(last));\n    string_len(file_read_text(str\"a\"))",
+    ));
+    counted.supply(&[("a", b"abc")]);
+    counted.gives(&["63"], b"", (3, "", "0\n"));
+    let spent = "\"domain_id\":\"semaprax.filesystem.v1\",\"code\":4,";
+    counted.gives(&["64"], b"", (1, spent, ""));
+}
+
+/// Without the option nothing may be read. Its contents are those at the load.
+#[test]
+fn the_package_checks_its_files() {
+    if !command_available("node") {
+        return;
+    }
+    let program = Program::new(&command(
+        "fs.read",
+        "    string_len(file_read_text(str\"a/b\"))",
+    ));
+    let object = "SEMAPRAX option files is not an object of files by path";
+    let expected = [
+        "semaprax.filesystem.v1/6",
+        "semaprax.filesystem.v1/2",
+        "3",
+        "2",
+        "3",
+        object,
+        object,
+        object,
+        "SEMAPRAX option files has a path that no program reads: \"./a\"",
+        "SEMAPRAX option files has no Uint8Array or string for \"a/b\"",
+        "SEMAPRAX program input is not well-formed Unicode",
+        "SEMAPRAX options files and fileReadText exclude each other",
+    ];
+    let found = program.node(FILES, &[]);
+    assert_eq!(found.lines().collect::<Vec<_>>(), expected);
+}
+
+/// `semaprax run` gives no environment, so `semaprax test` stands for the other
+/// engines: the test and the package read the same variables.
+#[test]
+fn the_environment_agrees_with_declared_inputs() {
+    let program = Program::new(ENVIRONMENT_PROGRAM);
+    let output = Command::new(env!("CARGO_BIN_EXE_semaprax"))
+        .current_dir(&program.0)
+        .args(["test", "source.spx"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    if command_available("node") {
+        assert_eq!(
+            program.node(ENVIRONMENT_SCRIPT, &[]),
+            "NAME=ann;z=;\u{e9}=two;ann\nworld\n"
+        );
+    }
+}
+
+#[test]
+fn the_package_checks_its_environment() {
+    if !command_available("node") {
+        return;
+    }
+    let program = Program::new(&command(
+        "process.environment.read",
+        "    let first = env_value_utf8(0usize);\n    i64_from_usize(env_len()) * 100000 + string_len(string_from_str(first))",
+    ));
+    let object = "SEMAPRAX option env is not an object of strings by name";
+    let limit = "SEMAPRAX option env has at most 256 variables and 65536 bytes of names and values together";
+    let expected = [
+        "semaprax.environment-input.v1/1",
+        "semaprax.environment-input.v1/1",
+        "200003",
+        "165535",
+        "25600000",
+        limit,
+        limit,
+        object,
+        object,
+        "SEMAPRAX option env has no string for \"A\"",
+        "SEMAPRAX option env has an invalid name or value: \"A=\"",
+        "SEMAPRAX option env has an invalid name or value: \"A\"",
+        "SEMAPRAX program input is not well-formed Unicode",
+    ];
+    let found = program.node(ENVIRONMENTS, &[]);
+    assert_eq!(found.lines().collect::<Vec<_>>(), expected);
+}
+
+/// The clock has no place in a Web package, also beside input.
 #[test]
 fn other_effects_stay_refused() {
     for (permits, body, code) in [
         (
-            "fs.read, process.args.read",
-            "    println(file_read_text(arg_utf8(0usize)));\n    0",
+            "clock.read, fs.read, process.args.read",
+            "    println(file_read_text(arg_utf8(0usize)));\n    clock_read()",
             "SPX-W116",
         ),
         (

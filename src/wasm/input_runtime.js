@@ -50,13 +50,3 @@ function createProgramInput(options, encoder, token) {
     },
   });
 }
-
-function readingInstance(result, programInput) {
-  const main = result.instance.exports.semaprax_main;
-  const semaprax_main = () => {
-    programInput.begin();
-    return main();
-  };
-  const exports = Object.freeze({ ...result.instance.exports, semaprax_main });
-  return Object.freeze({ ...result, instance: Object.freeze({ exports }) });
-}

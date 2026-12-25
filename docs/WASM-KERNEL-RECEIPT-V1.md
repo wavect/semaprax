@@ -7,8 +7,9 @@ successful check proves, and what the reader must trust. The
 [codec README](../proofs/kernel-stack/codec/README.md#check-a-module-without-the-compiler)
 has the commands. `semaprax certificate explain app.wasm` shows the claim beside a
 module without a proof, and `semaprax certificate verify app.wasm --checker
-certificate.py --lean LEAN --scratch DIR` starts that checker. The compiler adds
-nothing to its verdict. `semaprax certificate export-checker DIR` writes the files of
+certificate.py --lean LEAN --scratch DIR --python PYTHON` starts that checker.
+Use an absolute path for `PYTHON`. Omitting `--python` selects `python3` on
+the search path. The compiler adds nothing to the verdict. `semaprax certificate export-checker DIR` writes the files of
 the checker to a new directory, with `SHA256SUMS`, and prints the digest of that list.
 They are those of the revision that this compiler was built from. A reader who does not
 trust the binary compares them with `proofs/` in the repository.
@@ -22,9 +23,9 @@ these fields. A duplicate, missing or additional field is refused.
 | --- | --- |
 | `schema` | `semaprax.wasm-kernel-receipt.v1` |
 | `module` | `sha256` (64 hexadecimal digits) and `bytes` (length) of the Wasm file |
-| `exports` | One row for each export, in the order of the export section |
+| `exports` | A nonempty array with one row per export, in export section order |
 | `source` | The source text, with its comments, as `semaprax fmt` writes it |
-| `graph` | The semantic graph of that source |
+| `graph` | The semantic graph of that source, with distinct node identities |
 
 A row is `{"name", "status": "claimed"}` or `{"name", "status": "uncertified",
 "reason"}`. The build runs no proof, so it never writes `certified`. The checker
@@ -75,8 +76,9 @@ these theorems about the literal bytes of the file and of the source:
 | `exactFile` | The same functions compile to exactly the bytes of the file |
 | `automatic` | `main()` has a source result. From each sufficient fuel on, and at every incoming call depth, the run of those bytes ends with that value or failure code |
 
-Failure codes are those of checked arithmetic (overflow, division and remainder by
-zero) and of a false `requires` or `ensures` clause. A function has `i64` and `bool`
+The report lists `semaprax.arithmetic.v1` codes 1–8 for checked arithmetic
+and `semaprax.contract.v1` codes 1 and 2 for false `requires` and `ensures`
+clauses. A function has `i64` and `bool`
 values, no effects, no recursion and at most 255 nested calls. The source has no
 comments. A file with one goes the next way.
 

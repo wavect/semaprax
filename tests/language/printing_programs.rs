@@ -435,14 +435,10 @@ fn fmt_leaves_out_a_derived_uses() {
     assert_eq!(semaprax::formatted(&short, path).unwrap(), short);
     assert_eq!(semaprax::formatted(&explicit, path).unwrap(), short);
     assert_eq!(format::canonical(&parse(&short, path).unwrap()), explicit);
-    // A `uses` in another order than the derived one is another text, and stays.
+    // A `uses` in another order is the same set: one text for the program.
     let other = file("process.stdout.write, process.args.read");
-    let kept = semaprax::formatted(&other, path).unwrap();
-    assert!(
-        kept.contains("fn main() -> i64\n    uses { process.stdout.write, process.args.read }\n{"),
-        "{kept}"
-    );
-    assert!(kept.contains("fn count() -> i64\n{\n"), "{kept}");
+    assert_eq!(round_trips(&other), explicit);
+    assert_eq!(semaprax::formatted(&other, path).unwrap(), short);
 }
 
 /// `fmt` keeps the fields of `string_format` and `string_from_f64`.

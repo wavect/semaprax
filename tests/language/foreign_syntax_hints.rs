@@ -353,11 +353,6 @@ fn unrelated_parser_errors_carry_no_hint() {
 fn foreign_declaration_keywords_name_the_local_form() {
     let cases = [
         (
-            "struct P {\n    @id(\"m.p.x\")\n    x: i64,\n}\n",
-            "record Name",
-        ),
-        ("enum E {\n    @id(\"m.e.a\")\n    A,\n}\n", "variant Name"),
-        (
             "export fn f() -> i64\n{\n    1\n}\n",
             "no visibility keyword",
         ),

@@ -114,6 +114,10 @@ impl Pass<'_> {
         if self.scope.body && self.builtin(COPY) && self.borrowed_text(value) {
             return self.copy_field(value);
         }
+        if self.scope.body && self.builtin(COPY) && self.lent_payload(value) {
+            *value = call(COPY, call(LEND, take(value)));
+            return;
+        }
         let direct = match &value.kind {
             ExprKind::BorrowedUtf8Literal(_) | ExprKind::Var(_) | ExprKind::Project { .. } => true,
             ExprKind::Call { name, .. } => {
@@ -195,6 +199,10 @@ impl Pass<'_> {
         if self.owned_field(text) {
             *value = take(text);
             return self.copy_field(value);
+        }
+        if self.lent_payload(text) {
+            *text = call(LEND, take(text));
+            return;
         }
         if self.certain(text) != Some(Type::String) {
             return;
@@ -319,6 +327,15 @@ impl Pass<'_> {
                 None
             };
             self.value(&mut field.value, expected.as_ref());
+            let counts = match (ty, case, arguments) {
+                ("Option", Some("Some"), [held]) | ("Result", Some("Ok"), [held, _]) => {
+                    *held == Type::Usize
+                }
+                _ => false,
+            };
+            if counts {
+                self.counted(&mut field.value);
+            }
         }
     }
 

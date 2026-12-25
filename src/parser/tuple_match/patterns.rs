@@ -4,8 +4,9 @@ use crate::ast::{Expr, ExprKind, MatchPattern, PatternLiteral, Span, Type};
 use crate::diagnostic::Diagnostic;
 use crate::lexer::{Token, TokenKind};
 
-use super::super::assertions::{is, word};
+use super::super::assertions::{is, type_arguments, word};
 use super::super::for_loop::binary;
+use super::super::lookahead::GenericClose;
 use super::super::tuples;
 use super::{at, literal, prelude_cases, Binding, Case, Column, Part, Row, Test};
 use crate::ast::BinaryOp;
@@ -85,7 +86,33 @@ pub(in crate::parser) fn nested(tokens: &[Token], start: usize, end: usize) -> b
 }
 
 /// Whether an arm of the `match` whose `{` is before `first` has such a pattern.
-pub(in crate::parser) fn nested_arms(tokens: &[Token], first: usize) -> bool {
+pub(in crate::parser) fn nested_arms(
+    tokens: &[Token],
+    closes: &[GenericClose],
+    first: usize,
+) -> bool {
+    any_arm(tokens, closes, first, |start, end, _| {
+        nested(tokens, start, end)
+    })
+}
+
+/// Whether an arm of the same `match` has a guard.
+pub(in crate::parser) fn guarded_arms(
+    tokens: &[Token],
+    closes: &[GenericClose],
+    first: usize,
+) -> bool {
+    any_arm(tokens, closes, first, |_, _, guarded| guarded)
+}
+
+/// Whether `asked` holds for the first and the last token of the pattern of an
+/// arm, and whether a guard follows.
+fn any_arm(
+    tokens: &[Token],
+    closes: &[GenericClose],
+    first: usize,
+    asked: impl Fn(usize, usize, bool) -> bool,
+) -> bool {
     let mut start = first;
     while start < tokens.len() && !is(tokens, start, &TokenKind::RBrace) {
         let mut index = start;
@@ -106,7 +133,7 @@ pub(in crate::parser) fn nested_arms(tokens: &[Token], first: usize) -> bool {
                 _ => index + 1,
             };
         }
-        if nested(tokens, start, end.unwrap_or(index)) {
+        if asked(start, end.unwrap_or(index), end.is_some()) {
             return true;
         }
         index += 1;
@@ -132,7 +159,14 @@ pub(in crate::parser) fn nested_arms(tokens: &[Token], first: usize) -> bool {
                 continue;
             }
         }
-        while !is(tokens, index, &TokenKind::Comma) {
+        // The comma of `Result<i64, string>::Ok { … }` ends no arm.
+        let mut angles = 0usize;
+        while angles != 0 || !is(tokens, index, &TokenKind::Comma) {
+            if is(tokens, index, &TokenKind::Lt) && type_arguments(tokens, closes, index) {
+                angles += 1;
+            } else if is(tokens, index, &TokenKind::Gt) {
+                angles = angles.saturating_sub(1);
+            }
             index = match tokens.get(index).map(|token| &token.kind) {
                 Some(TokenKind::LParen | TokenKind::LBrace | TokenKind::LBracket) => {
                     match closing(tokens, index) {

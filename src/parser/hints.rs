@@ -30,8 +30,7 @@ const LOOP_HELP: &str =
                          the required body tail is discarded";
 const EXPRESSION_STATEMENT_HELP: &str = "a block is statements followed by exactly one final value \
                                          expression; an intermediate Copy scalar may use `expr;`, but the final value has no `;`; use an explicit binding for other values \
-                                         or move it to the end of the block; `_` is an ordinary binding, \
-                                         so use fresh names for repeated discards";
+                                         or move it to the end of the block";
 const IF_STATEMENT_HELP: &str = "a final value expression has no trailing `;`; an intermediate Copy scalar `if ... else ...` may use `;` before another item. Keep break/continue/return in statement guards, never in a `let` initializer";
 /// `println("…");` as a statement: the habit is printing, not the statement.
 const PRINT_NAMES: [&str; 6] = ["print", "println", "printf", "puts", "console_log", "echo"];

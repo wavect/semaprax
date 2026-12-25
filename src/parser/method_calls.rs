@@ -14,6 +14,7 @@ use crate::vec_ops::LEN_NAME;
 
 pub(super) mod free;
 mod growing_push;
+pub(super) mod in_place;
 mod last;
 pub(super) mod ok_or;
 mod outcomes;
@@ -56,6 +57,9 @@ impl Parser {
         // The text field of a record is read where it is.
         if let Some(view) = self.text_field_view(receiver) {
             return self.known_method(&view, method, args, span);
+        }
+        if let Some(value) = self.in_place_method(receiver, method, args, span) {
+            return Some(value);
         }
         self.open_method(receiver, method, args, span);
         if let Some(value) = self.popped_or(receiver, method, args, span) {

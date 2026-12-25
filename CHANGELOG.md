@@ -9,6 +9,17 @@
   ([maps of records and of lists](docs/MAP-SYNTAX-V1.md#maps-of-records-and-of-lists)).
   Not built and not tested.
 
+## Forms of other languages in a first try (#3054, 2026-12-25)
+
+- A local named `result` in a function without `ensures` is read as `outcome`.
+  Before: `SPX-T201`.
+- `enum` and `struct` declare a `variant` and a `record`. Before: `SPX-P104`.
+- `text.parse::<i64>()` reads `string_to_i64(text)`, `c.to_digit(10)` the number
+  of a digit, `let names = m.keys();` and `m.values()` a list.
+- `hi = mid;` and `Some(mid)` convert an `i64` to the `usize` of the place, as an
+  index is converted: a negative value stops the program. Before: `SPX-U102`,
+  `SPX-T215`. An argument and a declared `usize` keep their refusal.
+
 ## Texts in a list of a row (2026-12-25)
 
 - `Vec<Team>` where `Team` owns `Vec<string>`, or `Vec<Member>` and `Member` holds
@@ -41,6 +52,63 @@
 - `size({"a": 1})` and `size({})` lend the map to a `borrow` parameter.
 - `org.teams[i].members[j].rank -= 1;` and `= x;` run. Before, `SPX-P106`. Not
   built and not tested.
+
+## First attempts, fourth round (#3058, 2026-12-25)
+
+- A variant value takes the field shorthand of a record: `Tree::Node { left:
+  insert(left, k), key, right }`. Before: `SPX-P106`. `fmt` prints `key: key`.
+  Not built and not tested.
+- A list without a name has the methods of a named one: `[3, 1].contains(3)`
+  on a list written in place, `row.scores.sum()` on a list in a field, and
+  `v.iter().sum()`, `v.iter().count()` behind `iter()`. `v.iter().max()` and
+  `.min()` are an `Option`, `None` for an empty list, so
+  `[3, 1].iter().max().unwrap_or(0)` reads it; `v.max()` still requires an
+  element. Before: `SPX-T203`. Not built and not tested.
+- `v.iter().sum() as f64` converts: the result of a method of a list is known
+  to `as` behind `iter()` and for a list in place too. Before: `SPX-P106`.
+  `println(row.scores)` prints a list that is a field (before: `SPX-T205`),
+  and `let w = row.scores;` gives `w` the type of the field. Not built and not
+  tested.
+- `while let Chain::Cons { head, tail } = at { …; at = tail; }` over a chain of
+  nodes ran before; the program of the issue stopped at the field shorthand
+  in the same body, and then at the name `List`, which the prelude owns
+  (`SPX-S113`, whose help says to rename). A test pins both.
+- The arms of a `match` build a `Result<f64, string>` or an `Option` with an
+  `f64` beside a text: the selection of #2990 had no zero for `f64`. An arm
+  that is `if c { Ok(a) } else { Err(b) }` is selected as two arms with `c`
+  as the guard of the first, so `Expr::Var { name } => if name == "x" { Ok(x)
+  } else { Err("unknown " + name) }` on a tree with a text runs. Before:
+  `SPX-T258`. `Ok(v) => println(v)` prints an `f64` that the result of a
+  function of the file holds (before: `SPX-T205`). Not built and not tested.
+- `Map<string, Vec<i64>>` stays refused (`SPX-T274`); its help now shows the
+  rows form, `rows[m[key]].push(2);`. A test runs the forms that this help,
+  the help of a map of records and the help of `items: Vec<Json>` in the
+  variant `Json` show. Not built and not tested.
+
+## `?` with an error of the program, and `_` more than once (#3054, 2026-12-25)
+
+- `let left = withdraw(have)?;` where the error or the value is a record or a
+  variant of scalars, also as `v += f(n)?;`, `f(n)?;`, `Ok(f(n)? + 1)` and in
+  loops. Before: `SPX-T312`.
+- `_` may stand in the scope of another `_`: `for _ in` in `for _ in`, a second
+  `let _ = …;`, `Some(_)` in an arm of `Some(_)`. The inner one takes a name of
+  its own. Before: `SPX-T209`, `SPX-M104`.
+- The rows of a `match` over a tuple may follow a block without a comma, and one
+  arm may return. `let r = f(n);` keeps the `Option` or `Result` of the call for
+  nested patterns. `Result<i64, string>::Ok { … }` as an arm value no longer
+  makes the canonical text of a plain `match` read as a chain of `if`.
+
+## A case gives its owner to its arm (#3054, 2026-12-25)
+
+- `match withdraw(a, 30) { Ok(a) => …, Err(BankError::NoFunds { need }) => …, … }`
+  with `Ok` holding a record that owns a text: the rows become one arm for each
+  case, so the owner moves once. Before, this was `SPX-P206`.
+- Arms of a `match` on a variant with texts may print or yield a `string`, a
+  `usize` or an `f64`; `_` may stand for several cases, and a guard may test the
+  value: `Msg::Text { s } if s == "stop" => …`. Before: `SPX-T216`, `SPX-O117`,
+  `SPX-O111`. A parameter that such a `match` only reads stays with the caller.
+- `a with { balance: a.balance - n }` on a record that owns data reads the fields
+  before it takes `a`. Before, this was `SPX-O101`.
 
 ## Lists of cases at their ends, in tuples and in arms (#3055, 2026-12-25)
 

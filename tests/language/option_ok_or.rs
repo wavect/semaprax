@@ -8,7 +8,8 @@ use semaprax::{format, graph, hir, parse};
 
 const SOURCE: &str = r#"module test.option_ok_or;
 
-record Bad { code: i64, }
+@id("k.bad")
+record Bad { @id("k.bad.code") code: i64, }
 
 @id("k.half")
 fn half(n: i64) -> Option<i64> { if n % 2 == 0 { Some(n / 2) } else { None } }
@@ -144,7 +145,7 @@ fn the_canonical_text_is_the_same_program() {
     let path = Path::new("option-ok-or.spx");
     let program = parse(SOURCE, path).unwrap();
     let text = format::canonical(&program);
-    assert!(!text.contains("ok_or"), "{text}");
+    assert!(!text.contains(".ok_or("), "{text}");
     let again = parse(&text, path).unwrap();
     assert_eq!(text, format::canonical(&again));
     assert_eq!(

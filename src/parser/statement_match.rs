@@ -212,7 +212,24 @@ impl Parser {
     /// Whether a block arm may end before the token at `index` without its
     /// `,`: the next arm begins there or the `match` closes.
     fn ends_block_arm(&self, index: usize) -> bool {
-        self.kind_at(index) == Some(&TokenKind::RBrace) || self.begins_item(index)
+        matches!(
+            self.kind_at(index),
+            Some(TokenKind::RBrace | TokenKind::LParen)
+        ) || self.begins_item(index)
+    }
+
+    /// Whether the `(` at the cursor begins the next row of a `match` over a
+    /// tuple, `(1, _) => { … } (_, 1) => …`, and not a call of the block `value`.
+    pub(super) fn at_row_after_block(&self, value: &Expr) -> bool {
+        matches!(value.kind, ExprKind::Block { .. })
+            && self.at(&TokenKind::LParen)
+            && self.kind_at(self.cursor.saturating_sub(1)) == Some(&TokenKind::RBrace)
+            && self.closing_bracket(self.cursor).is_some_and(|close| {
+                matches!(
+                    self.kind_at(close + 1),
+                    Some(TokenKind::FatArrow | TokenKind::Pipe)
+                ) || self.word_at(close + 1) == "if"
+            })
     }
 
     /// The `;` that ends an assignment, or nothing where an arm ends.

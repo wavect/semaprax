@@ -98,7 +98,7 @@ fn opening(tokens: &[Token], close: usize) -> Option<usize> {
 }
 
 /// The first token of the value that ends before `end`.
-fn value_start(tokens: &[Token], end: usize) -> Option<usize> {
+pub(super) fn value_start(tokens: &[Token], end: usize) -> Option<usize> {
     let mut last = end.checked_sub(1)?;
     loop {
         let start = match tokens[last].kind {
@@ -238,7 +238,7 @@ fn one(params: Vec<Param>) -> Option<Param> {
 }
 
 /// The token after `.iter()` or `.collect::<Vec<_>>()` at `dot`.
-fn view_end(tokens: &[Token], dot: usize) -> Option<usize> {
+pub(super) fn view_end(tokens: &[Token], dot: usize) -> Option<usize> {
     if !is(tokens, dot, &TokenKind::Dot) || !VIEWS.contains(&word(tokens, dot + 1)?) {
         return None;
     }
@@ -572,7 +572,7 @@ impl Loop {
     }
 }
 
-fn ident(text: &str, span: Span) -> Token {
+pub(super) fn ident(text: &str, span: Span) -> Token {
     Token {
         kind: TokenKind::Ident(text.to_owned()),
         span,

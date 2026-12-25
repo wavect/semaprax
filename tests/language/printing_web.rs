@@ -1104,6 +1104,8 @@ mod exponential;
 mod field_changes;
 #[path = "printing_web/field_vectors.rs"]
 mod field_vectors;
+#[path = "printing_web/first_four.rs"]
+mod first_four;
 #[path = "printing_web/first_tries.rs"]
 mod first_tries;
 #[path = "printing_web/float_texts.rs"]

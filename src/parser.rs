@@ -44,6 +44,7 @@ mod implied_output;
 mod inferred;
 mod int_alias;
 mod interface;
+mod known_forms;
 mod law;
 mod lazy_run;
 mod let_exit;
@@ -72,6 +73,7 @@ pub(crate) mod project_records;
 mod record_identities;
 mod repeated_lists;
 mod repeated_writes;
+mod result_names;
 mod return_flow;
 mod row_fields;
 mod row_vector_reads;
@@ -1083,7 +1085,7 @@ impl Parser {
                 // A payload-free case may omit `{}`; `fmt` writes it back. A
                 // `{` opens a payload only before `}` or `field:`, so
                 // `if x == E::A { 1 } else { 2 }` keeps its block.
-                let (fields, end) = if self.at_variant_payload() {
+                let (fields, end) = if self.at_variant_payload(&type_name, &case_name) {
                     self.bump();
                     let fields = self.field_initializers("variant payload field")?;
                     let end = self
@@ -1201,7 +1203,7 @@ impl Parser {
                 continue;
             }
 
-            if self.take(&TokenKind::LParen) {
+            if !self.at_row_after_block(&expression) && self.take(&TokenKind::LParen) {
                 let mut name = match expression.kind {
                     ExprKind::Var(name) => name,
                     callee => return Err(self.callee_refusal(&callee)),
@@ -1597,8 +1599,17 @@ impl Parser {
         let mut fields = Vec::new();
         while !self.at(&TokenKind::RBrace) {
             let (name, name_span) = self.ident(description)?;
-            self.expect(&TokenKind::Colon, "`:` after variant payload field")?;
-            let value = self.expression(0)?;
+            // `Tree::Node { left, key: k }`: a name alone is its own value,
+            // as in a record.
+            let value = if self.at(&TokenKind::Comma) || self.at(&TokenKind::RBrace) {
+                Expr {
+                    kind: ExprKind::Var(name.clone()),
+                    span: name_span,
+                }
+            } else {
+                self.expect(&TokenKind::Colon, "`:` after variant payload field")?;
+                self.expression(0)?
+            };
             fields.push(FieldInitializer {
                 name,
                 name_span,

@@ -443,6 +443,10 @@ impl Parser {
         match &value.kind {
             // A block that named a view around the call.
             ExprKind::Block { tail, .. } => self.scalar_option(tail),
+            // `v.iter().max()`: both branches construct the `Option`.
+            ExprKind::If { .. } => super::method_calls::in_place::optional(value)
+                .as_ref()
+                .is_some_and(scalar),
             ExprKind::Var(name) => self.strings.declared(name, self.cursor).is_some_and(scalar),
             ExprKind::Call {
                 name,

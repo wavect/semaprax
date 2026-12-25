@@ -30,6 +30,7 @@ use super::casts::is_scalar;
 use super::method_calls::taken::{choose, holds, taken};
 use super::Parser;
 
+pub(super) mod by_case;
 mod lowering;
 pub(super) mod patterns;
 
@@ -39,6 +40,7 @@ const ROW_HELP: &str = "write one pattern for each value, `(Some(x), 1) => …`,
                         the rest; a pattern is a literal, a name, `_`, or a case with patterns in it";
 
 /// What a pattern asks of one value.
+#[derive(Clone)]
 enum Test {
     /// `_`, or a name that takes any value.
     Any,
@@ -49,6 +51,7 @@ enum Test {
     Fields(Vec<(String, Test)>),
 }
 
+#[derive(Clone)]
 struct Case {
     name: String,
     /// The fields that are not `_`.
@@ -56,6 +59,7 @@ struct Case {
 }
 
 /// A name in a row, with the value it takes: the column, then the parts.
+#[derive(Clone)]
 struct Binding {
     path: Vec<usize>,
     name: String,
@@ -432,7 +436,7 @@ impl Parser {
         }
         self.expect(&TokenKind::RParen, "`)` after the values of the `match`")?;
         self.expect(&TokenKind::LBrace, "`{` before match arms")?;
-        self.rows_after_open(start, values, true, arm_value)
+        self.rows_after_open(start, values, None, arm_value)
     }
 
     /// The arms after `{` of a `match` over one value, where a pattern stands
@@ -440,19 +444,21 @@ impl Parser {
     pub(super) fn nested_match(
         &mut self,
         start: Span,
+        mode: MatchMode,
         scrutinee: Expr,
         arm_value: impl FnMut(&mut Self) -> Result<Expr, Diagnostic>,
     ) -> Result<Expr, Diagnostic> {
-        self.rows_after_open(start, vec![scrutinee], false, arm_value)
+        self.rows_after_open(start, vec![scrutinee], Some(mode), arm_value)
     }
 
     fn rows_after_open(
         &mut self,
         start: Span,
         values: Vec<Expr>,
-        tuple: bool,
+        single: Option<MatchMode>,
         mut arm_value: impl FnMut(&mut Self) -> Result<Expr, Diagnostic>,
     ) -> Result<Expr, Diagnostic> {
+        let tuple = single.is_none();
         let mut statements = Vec::new();
         let mut columns = self.columns(values, &mut statements)?;
         let mut arms: Vec<Arm> = Vec::new();
@@ -486,18 +492,8 @@ impl Parser {
         let span = start.merge(end);
         self.cover(&columns, &arms, tuple, span)?;
         self.raise(2 * arms.len())?;
-        for column in &mut columns {
-            self.read_column(column, &mut statements)?;
-        }
-        let chain = lowering::rows(&columns, arms, span);
-        Ok(if statements.is_empty() {
-            chain
-        } else {
-            Expr {
-                span,
-                ..block(statements, chain)
-            }
-        })
+        let mode = single.unwrap_or(MatchMode::Value);
+        self.rows_in_order(columns, arms, mode, span, statements)
     }
 
     /// The values under names, evaluated from left to right.
@@ -594,6 +590,20 @@ impl Parser {
             });
         }
         self.shown_value(value)
+    }
+
+    /// Whether the source shows that `value` is a case that may hold a text.
+    pub(super) fn owned_text_value(&mut self, value: &Expr) -> bool {
+        if taken(value).is_some() {
+            return false;
+        }
+        match self.tested_type(value) {
+            Some(Type::Named { name, arguments }) => {
+                (prelude_cases(&name).is_some() || !self.variant_cases(&name).is_empty())
+                    && self.owns_text(&Type::Named { name, arguments }, 0)
+            }
+            _ => false,
+        }
     }
 
     /// Prove that the rows take every combination and that each can be reached.

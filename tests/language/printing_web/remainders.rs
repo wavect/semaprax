@@ -179,10 +179,9 @@ fn main() -> i64
 }
 
 /// `Option` and `Result` of a record or a class with scalar and text fields are
-/// the variant that a person would declare, in loops too. Three forms are
-/// still refused, each where it stands: `?` on such a `Result` (`SPX-T312`,
-/// and `SPX-T258` for a class), and a `match` on one that holds a text whose
-/// arms print (`SPX-T216`).
+/// the variant that a person would declare, in loops too. `?` on such a
+/// `Result` is still refused where it stands (`SPX-T312`, and `SPX-T258` for a
+/// class).
 #[test]
 fn an_outcome_holds_a_record() {
     let source = r#"module m;
@@ -298,12 +297,6 @@ fn main() -> i64
             "let value = match twice(n) { Ok(c) => c.value, Err(e) => { return Err(e); }, };\n    \
              Ok(value + 1)",
             "let c = twice(n)?;\n    Ok(c.value + 1)",
-        )
-        .replace(
-            "if let Some(item) = item_of(2) { println(\"{} x{}\", item.name, item.qty); } \
-             else { println(\"none\"); }",
-            "match item_of(2) { Some(item) => println(\"{} x{}\", item.name, item.qty), \
-             None => println(\"none\"), }",
         );
     let program = parse(&refused, Path::new("remainders.spx")).unwrap();
     let found: Vec<_> = verify::verify(&program)
@@ -321,8 +314,6 @@ fn main() -> i64
             ("SPX-T312", 54, 13),
             ("SPX-T258", 46, 17),
             ("SPX-T258", 54, 13),
-            ("SPX-T216", 87, 38),
-            ("SPX-T216", 87, 86),
         ]
     );
 }
@@ -354,4 +345,35 @@ fn a_map_of_tables_names_the_list_beside_it() {
     let help = error.help.unwrap();
     assert!(help.contains("Map<string, i64>"), "{help}");
     assert!(help.contains("v[m[key]]"), "{help}");
+}
+
+/// Arms that print, and a value that is read again after a `match` that only
+/// reads it.
+#[test]
+fn arms_print_what_a_case_holds() {
+    let source = r#"
+record Account { id: i64, owner: string, balance: i64 }
+variant BankError { NoFunds { need: i64 }, NoAccount }
+variant Msg { Text { s: string }, Num { n: i64 }, Quit }
+fn withdraw(a: Account, amount: i64) -> Result<Account, BankError> {
+    if amount > a.balance { return Err(BankError::NoFunds { need: amount - a.balance }); }
+    Ok(a with { balance: a.balance - amount })
+}
+fn show(m: Msg) { match m { Msg::Text { s } => println(s), Msg::Num { n } => println(n), _ => println("quit") } }
+fn next(n: i64) -> Msg { if n > 1 { Msg::Text { s: "t" } } else { Msg::Num { n: n } } }
+fn main() {
+    let acc = Account { id: 1, owner: "ann", balance: 100 };
+    match withdraw(acc, 30) {
+        Ok(a) => println("{a.owner} {a.balance}"),
+        Err(BankError::NoFunds { need }) => println("need {need}"),
+        Err(BankError::NoAccount) => println("none")
+    }
+    let m = Msg::Text { s: "hi" };
+    show(m);
+    show(m);
+    show(Msg::Quit);
+    for i in 1..3 { match next(i) { Msg::Text { s } => println("text {s}"), Msg::Num { n } => println("num {n}"), Msg::Quit => println("q") } }
+}
+"#;
+    prints(source, "ann 70\nhi\nhi\nquit\nnum 1\ntext t\n");
 }

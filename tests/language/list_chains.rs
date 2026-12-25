@@ -9,7 +9,7 @@ use semaprax::{format, graph, hir, parse};
 const SOURCE: &str = r#"module test.list_chains;
 
 @id("l.point")
-record Point { x: i64, name: string, }
+record Point { @id("l.point.x") x: i64, @id("l.point.name") name: string, }
 
 @id("l.squares")
 fn squares(xs: Vec<i64>) -> Vec<i64> { xs.iter().map(|x| x * x).filter(|x| x % 2 == 0).collect() }
@@ -81,6 +81,8 @@ fn the_canonical_text_is_the_same_program() {
 fn a_chain_is_one_loop() {
     let source = "module test.one; @id(\"o.f\") fn f(xs: Vec<i64>) -> i64 { let ys = xs.map(|x| x + 1).filter(|x| x > 2).map(|y| y * 2); ys.sum() }\n@id(\"app.main\") fn main() -> i64 { f([1, 2]) }";
     let text = format::canonical(&semaprax::check(source, "one.spx").unwrap());
+    // The sum is a provided function with its own loop.
+    let (text, _provided) = text.split_once("fn main").unwrap();
     assert_eq!(text.matches("for ").count(), 1, "{text}");
     assert!(text.contains("let x_1 = x + 1;"), "{text}");
     assert!(

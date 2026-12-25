@@ -1221,7 +1221,7 @@ edit is certain; `fix <file> --apply <source-sha256>` applies them.
 | native cleanup refusal postcheck|SPX-B104|Check cleanup; String-condition scalar match “parent is not canonical”: backend bug|
 | function ends with statement `if`|SPX-P203|add the result after it, e.g. x|
 | return; without a value|SPX-P106|return 42; or the tail expression 42|
-| local named result|`SPX-S109`, `SPX-T201`|Rename binding/uses to outcome; result denotes return only in ensures|
+| local named result|`SPX-S109`, `SPX-T201`|With `ensures`: rename binding/uses to outcome (fmt does so otherwise)|
 | owned/aggregate/borrowed statement result|SPX-T315|Bind explicitly; intermediate Copy scalar expr; admitted|
 | tuple of unknown element types|SPX-P106|let t: (i64, i64) = (x, y); nested or 5+: declare a record|
 | Option::Some { value: 1 } with undeclared type|SPX-T221|let x: Option<i64> = Some(1); or Option<i64>::Some { value: 1 }|
@@ -1241,7 +1241,7 @@ edit is certain; `fix <file> --apply <source-sha256>` applies them.
 | implicit helper ownership|SPX-O001|own/borrow; results move|
 | String/collection record|SPX-T309|IDs; acyclic monomorphic; own/borrow; no invariants|
 | record method|SPX-T203|get(point) or class; no record methods|
-| shadowed binding|SPX-T209|Fresh name; `_` is an ordinary binding|
+| shadowed binding|SPX-T209|Fresh name; `_` may repeat|
 | assign immutable|SPX-U101|let mut|
 | bool main|SPX-T104|i64; CLI 0 succeeds|
 | reuse after own|SPX-O101|Callee borrow or fresh value|

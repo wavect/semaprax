@@ -79,7 +79,7 @@ builder's classifier.
 
 | Shape | Refusal |
 | --- | --- |
-| Records, nested `Option`/`Result` or `Bytes` beside `string` as an argument | `SPX-T223`, `SPX-T268` |
+| Records outside [Prelude Shorthand](PRELUDE-SHORTHAND-V1.md#a-record-in-an-option-or-a-result), nested `Option`/`Result` or `Bytes` beside `string` as an argument | `SPX-T223`, `SPX-T268` |
 | Generic functions over `Result<T, string>` | `SPX-T224` |
 | Fields of records, classes and variants | `SPX-T223`, `SPX-T234`, `SPX-T215` |
 | `Vec`, `Box` and map elements | the collection's own code |

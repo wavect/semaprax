@@ -6,6 +6,7 @@
 
 use crate::ast::{BinaryOp, Expr, ExprKind, MatchPattern, Span, Type, UnaryOp};
 use crate::diagnostic::Diagnostic;
+use crate::lexer::TokenKind;
 
 use super::{hints, list_syntax::vec_element, Parser};
 
@@ -290,6 +291,9 @@ impl Parser {
         let [field] = fields.as_slice() else {
             return None;
         };
+        if let Some(record) = self.held_record(scrutinee, type_name, case_name) {
+            return Some((field.binding.clone(), record));
+        }
         let ty = match (type_name.as_str(), case_name.as_str()) {
             ("Option", "Some") => match self.optional_scalar(scrutinee) {
                 Some(ty) => ty,
@@ -318,6 +322,33 @@ impl Parser {
                 if self.strings.owned(name, self.cursor).is_none())
         };
         (is_scalar(&ty) || ty == Type::String && !lent()).then(|| (noted(&field.binding), ty))
+    }
+
+    /// The record that a case of an `Option` or a `Result` holds. Only
+    /// `inferred::record_outcomes` admits such a type.
+    fn held_record(&mut self, scrutinee: &Expr, owner: &str, case: &str) -> Option<Type> {
+        let declared = match &scrutinee.kind {
+            ExprKind::Var(name) => self.strings.declared(name, self.cursor).cloned(),
+            _ => self.outcome_result(scrutinee),
+        };
+        let Some(Type::Named { name, arguments }) = declared else {
+            return None;
+        };
+        let held = arguments.into_iter().nth(usize::from(case == "Err"))?;
+        let Type::Named {
+            name: record,
+            arguments,
+        } = &held
+        else {
+            return None;
+        };
+        let word = |index: usize| match self.tokens.get(index).map(|token| &token.kind) {
+            Some(TokenKind::Ident(word)) => word.as_str(),
+            _ => "",
+        };
+        let declared = (1..self.tokens.len())
+            .any(|at| word(at) == record && matches!(word(at - 1), "record" | "class"));
+        (name == owner && arguments.is_empty() && declared).then_some(held)
     }
 
     pub(super) fn scalar_result(&self, name: &str, type_arguments: &[Type]) -> Option<Type> {

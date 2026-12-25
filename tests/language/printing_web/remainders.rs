@@ -178,6 +178,115 @@ fn main() -> i64
     prints(&source, "7 Ada\ntrue 4\n");
 }
 
+/// `Option` and `Result` of a record or a class with scalar and text fields are
+/// the variant that a person would declare, in loops and through `?` too.
+#[test]
+fn an_outcome_holds_a_record() {
+    let source = r#"module m;
+
+@id("m.point")
+record Point {
+    @id("m.point.x")
+    x: i64,
+    @id("m.point.y")
+    y: f64,
+}
+
+@id("m.counter")
+class Counter {
+    @id("m.counter.value")
+    value: i64,
+
+    @id("m.counter.bumped")
+    fn bumped(self: Counter, by: i64) -> Counter { Counter { value: self.value + by } }
+}
+
+@id("m.item")
+record Item {
+    @id("m.item.name")
+    name: string,
+    @id("m.item.qty")
+    qty: i64,
+}
+
+@id("m.find")
+fn find(points: borrow Vec<Point>, x: i64) -> Option<Point>
+{
+    for i in 0..points.len() {
+        if points[i].x == x { return Some(points[i]); }
+    }
+    None
+}
+
+@id("m.make")
+fn make(n: i64) -> Result<Counter, i64>
+{
+    if n >= 0 { Ok(Counter { value: n }) } else { Err(n) }
+}
+
+@id("m.twice")
+fn twice(n: i64) -> Result<Counter, i64>
+{
+    let first = make(n)?;
+    let next = first.bumped(n);
+    Ok(next)
+}
+
+@id("m.sum")
+fn sum(n: i64) -> Result<i64, i64>
+{
+    let c = twice(n)?;
+    Ok(c.value + 1)
+}
+
+@id("m.item_of")
+fn item_of(n: i64) -> Option<Item>
+{
+    if n > 0 { Some(Item { name: "tea", qty: n }) } else { None }
+}
+
+@id("m.count")
+fn count(found: Option<Point>) -> i64
+{
+    match found { Some(p) => p.x, None => 0, }
+}
+
+@id("m.main")
+fn main() -> i64
+{
+    let points = [Point { x: 1, y: 2.5 }, Point { x: 3, y: 4.5 }];
+    match find(points, 3) { Some(p) => println("{} {}", p.x, p.y), None => println("none"), }
+    let mut last: Option<Point> = None;
+    let mut total = 0;
+    for x in 0..4 {
+        last = find(points, x);
+        total += count(find(points, x));
+        if let Some(p) = last { let q = p; total += q.x * 10; }
+        match twice(x - 1) {
+            Ok(c) => { total += c.bumped(1).value; }
+            Err(e) => { total += e * 1000; }
+        }
+    }
+    println("{} {} {}", total, count(last), count(Some(Point { x: 9, y: 0.0 })));
+    match item_of(2) { Some(item) => println("{} x{}", item.name, item.qty), None => println("none"), }
+    if let Some(item) = item_of(0) { println(item.name); } else { println("none"); }
+    match sum(4) { Ok(n) => println("{}", n), Err(e) => println("bad {}", e), }
+    match sum(-4) { Ok(n) => println("{}", n), Err(e) => println("bad {}", e), }
+    0
+}
+"#;
+    let text = prints(source, "3 4.500000\n-947 3 9\ntea x2\nnone\n9\nbad -4\n");
+    for part in [
+        "variant OptionOfPoint",
+        "variant ResultOfCounterOrI64",
+        "-> OptionOfItem",
+        "match own item_of(2)",
+    ] {
+        assert!(text.contains(part), "{part}\n{text}");
+    }
+    assert!(!text.contains("Option<"), "{text}");
+}
+
 /// A map holds scalars and texts; the help names the place of a record.
 #[test]
 fn a_map_of_records_names_the_list_beside_it() {

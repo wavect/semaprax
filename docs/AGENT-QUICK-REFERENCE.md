@@ -419,7 +419,8 @@ fn main() -> i64
   `value.method(args)`. `class Dog : Animal` inherits; `super.method()`
   dispatches to the parent. A class of Copy scalars
   is replaced whole like a Copy record: `c = c.bumped(1);`. `Option` and
-  `Result` carry no record or class (`SPX-T223`): declare a variant.
+  `Result` carry a record or class of scalars and texts; one with a text is
+  matched before a loop, and its arms yield `i64`, `bool` or nothing.
 
 ```semaprax
 module app.rules;

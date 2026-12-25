@@ -431,7 +431,8 @@ fn a_copy_class_is_built_and_replaced_in_a_loop_on_every_backend() {
     all_backends(CLASS_LOOPS, "l.main", Expected::Value(340));
 }
 
-/// `Option` and `Result` carry no record or class; the refusal names the
+/// `Option` and `Result` carry a record or a class of scalars and texts only
+/// (`printing_web::remainders` runs those); the refusal of any other names the
 /// declared variant that does.
 #[test]
 fn a_record_or_class_in_a_prelude_outcome_names_the_declared_variant() {
@@ -441,7 +442,7 @@ fn a_record_or_class_in_a_prelude_outcome_names_the_declared_variant() {
         ("class", "Option<Thing>"),
     ] {
         let source = format!(
-            "module t; @id(\"t.thing\") {kind} Thing {{ @id(\"t.thing.x\") x: i64, }} @id(\"t.keep\") fn keep(v: {result}) -> i64 {{ 0 }} @id(\"t.main\") fn main() -> i64 {{ 0 }}"
+            "module t; @id(\"t.part\") record Part {{ @id(\"t.part.n\") n: i64, }} @id(\"t.thing\") {kind} Thing {{ @id(\"t.thing.x\") x: Part, }} @id(\"t.keep\") fn keep(v: {result}) -> i64 {{ 0 }} @id(\"t.main\") fn main() -> i64 {{ 0 }}"
         );
         let program = parse(&source, Path::new("payload.spx")).unwrap();
         let report = verify::verify(&program);

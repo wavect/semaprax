@@ -39,6 +39,8 @@ mod choices;
 mod indexes;
 #[path = "inferred/record_arms.rs"]
 mod record_arms;
+#[path = "inferred/record_outcomes.rs"]
+pub(super) mod record_outcomes;
 #[path = "inferred/text_copies.rs"]
 mod text_copies;
 
@@ -107,6 +109,7 @@ struct Pass<'a> {
 
 impl Parser {
     pub(super) fn inferred_spellings(&mut self, program: &mut Program) {
+        self.record_outcomes(program);
         let mut functions: BTreeMap<String, Option<Signature>> = BTreeMap::new();
         for function in &program.functions {
             let signature = Signature {
@@ -172,7 +175,7 @@ pub(super) fn count(value: &mut Expr) {
     }
 }
 
-fn take(value: &mut Expr) -> Expr {
+pub(super) fn take(value: &mut Expr) -> Expr {
     Expr {
         span: value.span,
         kind: std::mem::replace(&mut value.kind, ExprKind::Bool(false)),
@@ -204,7 +207,12 @@ fn widen(value: &mut Expr) {
     }
 }
 
-fn binding(name: String, mutable: bool, declared: Option<Type>, value: Expr) -> Statement {
+pub(super) fn binding(
+    name: String,
+    mutable: bool,
+    declared: Option<Type>,
+    value: Expr,
+) -> Statement {
     let span = value.span;
     Statement::Let {
         syntax: LetSyntax::Authored,
@@ -217,7 +225,7 @@ fn binding(name: String, mutable: bool, declared: Option<Type>, value: Expr) -> 
     }
 }
 
-fn variable(name: &str, span: Span) -> Expr {
+pub(super) fn variable(name: &str, span: Span) -> Expr {
     Expr {
         kind: ExprKind::Var(name.to_owned()),
         span,
@@ -1056,8 +1064,33 @@ impl Pass<'_> {
     }
 }
 
+/// Every expression of `statement`, in source order.
+pub(super) fn each_statement_child(statement: &mut Statement, visit: &mut dyn FnMut(&mut Expr)) {
+    match statement {
+        Statement::Let { value, .. } | Statement::Assign { value, .. } => visit(value),
+        Statement::Unsafe { body, .. } => visit(body),
+        Statement::While {
+            condition: head,
+            body,
+            ..
+        }
+        | Statement::For {
+            values: head, body, ..
+        }
+        | Statement::ForBorrow {
+            values: head, body, ..
+        }
+        | Statement::ForOwn {
+            values: head, body, ..
+        } => {
+            visit(head);
+            visit(body);
+        }
+    }
+}
+
 /// Every child expression of `value`, in source order.
-fn each_child(value: &mut Expr, visit: &mut dyn FnMut(&mut Expr)) {
+pub(super) fn each_child(value: &mut Expr, visit: &mut dyn FnMut(&mut Expr)) {
     match &mut value.kind {
         ExprKind::Call { args, .. } | ExprKind::SuperMethod { args, .. } => {
             args.iter_mut().for_each(visit);
@@ -1068,27 +1101,7 @@ fn each_child(value: &mut Expr, visit: &mut dyn FnMut(&mut Expr)) {
         }
         ExprKind::Block { statements, tail } => {
             for statement in statements {
-                match statement {
-                    Statement::Let { value, .. } | Statement::Assign { value, .. } => visit(value),
-                    Statement::Unsafe { body, .. } => visit(body),
-                    Statement::While {
-                        condition: head,
-                        body,
-                        ..
-                    }
-                    | Statement::For {
-                        values: head, body, ..
-                    }
-                    | Statement::ForBorrow {
-                        values: head, body, ..
-                    }
-                    | Statement::ForOwn {
-                        values: head, body, ..
-                    } => {
-                        visit(head);
-                        visit(body);
-                    }
-                }
+                each_statement_child(statement, visit);
             }
             visit(tail);
         }

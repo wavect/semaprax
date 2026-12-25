@@ -52,6 +52,12 @@ impl Parser {
     /// The owned `Option` or `Result` that a call of a function of this file
     /// returns.
     pub(super) fn prelude_result(&mut self, value: &Expr) -> Option<Type> {
+        self.outcome_result(value)
+            .filter(|ty| owned_prelude(ty).is_some())
+    }
+
+    /// Any `Option` or `Result` that such a call returns.
+    pub(super) fn outcome_result(&mut self, value: &Expr) -> Option<Type> {
         let ExprKind::Call {
             name,
             type_arguments,
@@ -69,7 +75,7 @@ impl Parser {
         let cursor = std::mem::replace(&mut self.cursor, at);
         let ty = self.ty();
         self.cursor = cursor;
-        ty.ok().filter(|ty| owned_prelude(ty).is_some())
+        ty.ok()
     }
 
     /// The prelude type of a scrutinee that this body owns: a call result, a

@@ -19,6 +19,10 @@
 - `f(Some(2))`, `f(None)`, `f(Ok(n))` and `f(Err("x"))` take the type of the parameter.
 - `v[m[key]]` converts the `i64` that a map holds, and `counts[k] < 5` compares its `usize`.
   `sizes[k] = v.len();` stores a `usize` in a `Map<string, usize>`.
+- `Option<Point>`, `Result<Counter, i64>` and `Result<Item, string>` of a record or a class
+  whose fields are scalars and texts. They were `SPX-T223`; the file gets the variant with
+  those fields. `Some(p)`, `Ok(p)`, their patterns and `?` work on it, in loops where no
+  field is a text ([Prelude Shorthand](docs/PRELUDE-SHORTHAND-V1.md)).
 - `help language find:<word>:0` also names the compiler-owned functions.
 - The `SPX-T274` help for a map of records names a `Vec` and a `Map<string, i64>` of places.
 

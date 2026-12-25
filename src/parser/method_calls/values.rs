@@ -225,6 +225,12 @@ impl Parser {
         };
         let mut values = vec![(**receiver).clone()];
         values.extend_from_slice(args);
+        // `rows.push([]);` adds an empty row.
+        if let ("push", Some(row)) = (method.as_str(), values.get_mut(1)) {
+            if self.empty_list_as(row, Some(&element)).is_err() {
+                return Err(value);
+            }
+        }
         let assign = Statement::Assign {
             name: name.clone(),
             name_span: receiver.span,

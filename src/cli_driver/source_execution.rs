@@ -531,7 +531,7 @@ pub(super) fn run_interpreted_source(
     let defaults = interpreter::InterpreterOptions::default();
     let interpreter_options = interpreter::InterpreterOptions::new(
         options.max_bytes.unwrap_or(defaults.max_bytes),
-        options.max_steps.unwrap_or(interpreter::RUN_MAX_STEPS),
+        options.max_steps.unwrap_or(interpreter::MAX_STEPS_LIMIT),
     )
     .map_err(|error| report(&[error], options.json))?;
 
@@ -810,8 +810,7 @@ fn run_source_command(
             output,
         )
     };
-    // Without `--max-steps` the budget grows with what the program reads.
-    let steps = CommandSteps::named(options.max_steps);
+    let steps = CommandSteps::Exactly(options.max_steps.unwrap_or(interpreter::MAX_STEPS_LIMIT));
     let hosted = run_streaming(options.json, |output| execute(steps, output))?;
     // A second run only measures; one that writes files is not run twice.
     let writes = (program.permits.iter()).any(|permit| permit == "fs.write");

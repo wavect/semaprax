@@ -15,6 +15,8 @@ static __attribute__((unused)) const char *spx_failure_meaning(
         {"semaprax.vec.v1", UINT32_C(2), "vector index out of bounds"},
         {"semaprax.vec.v1", UINT32_C(3), "vector allocation failure: no memory, or a capacity over the limit of 16777216 scalars, 1048576 texts or 8192 byte strings or rows"},
         {"semaprax.map.v1", UINT32_C(1), "a new key in a map or set that is full; create it with a larger capacity"},
+        {"semaprax.map.v1", UINT32_C(2), "the map has no such key, or an entry number is out of range; `contains_key` asks first, and `get_or` gives a value instead"},
+        {"semaprax.map.v2", UINT32_C(2), "the map has no such key, or an entry number is out of range; `contains_key` asks first, and `get_or` gives a value instead"},
         {"semaprax.map.v1", UINT32_C(3), "a `Map<string, i64>` holds at most 1048576 entries"},
         {"semaprax.map.v2", UINT32_C(1), "a new key in a map or set that is full; create it with a larger capacity"},
         {"semaprax.map.v2", UINT32_C(3), "a set, or a map other than `Map<string, i64>`, holds at most 65536 entries"},

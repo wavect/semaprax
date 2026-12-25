@@ -17,9 +17,11 @@ pub(crate) fn execute_held(
     let envelope_bytes = options.max_bytes.filter(|_| !options.coverage);
     let execution_options = project::ProjectExecutionOptions::new(
         envelope_bytes.unwrap_or(defaults.max_bytes),
-        options
-            .max_steps
-            .unwrap_or(semaprax::interpreter::RUN_MAX_STEPS),
+        options.max_steps.unwrap_or(if command == "run" {
+            semaprax::interpreter::MAX_STEPS_LIMIT
+        } else {
+            semaprax::interpreter::RUN_MAX_STEPS
+        }),
     )
     .map_err(|error| report(&[error], options.json))?;
     if let Some(selection) = &options.test_selection {

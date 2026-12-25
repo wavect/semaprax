@@ -462,8 +462,8 @@ Outcomes:
   backends report;
 - `{"kind":"fuel_exhausted"}` when the step budget is consumed before the
   evaluation finishes; each expression node, statement, and contract clause
-  consumes exactly one step (library default 1,000,000; `run` and `test` have
-  10,000,000), exhaustion pins
+  consumes exactly one step (library default 1,000,000; `run` has
+  160,000,000 and a case of `test` 10,000,000), exhaustion pins
   `steps_used == budget`, and exhausted evaluations are fail-closed capacity
   facts, never language statuses. For a person, `run` without `--json` repeats
   an effect-free evaluation with a larger budget (20,000,000 steps, or four

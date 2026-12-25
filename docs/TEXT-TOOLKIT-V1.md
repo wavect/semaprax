@@ -652,11 +652,10 @@ const status = instance.exports.semaprax_main();
 ### Steps and input
 
 The interpreter stops a run at its step budget; native C11 and the Web have none.
-Without `--max-steps`, the budget of a single-file command-line program is
-10,000,000 steps, and 200 more for each byte of the arguments, of standard input,
-and of each file that `file_read_text` has read. It never passes 50,000,000,
-which takes about ten seconds; a loop that never ends uses up the 10,000,000 in
-about two. `--max-steps N` is exactly `N`, up to 160,000,000.
+Without `--max-steps`, `semaprax run` has 160,000,000 steps, the largest budget;
+`--max-steps N` lowers it to exactly `N`. A case of `semaprax test` has
+10,000,000, and with declared inputs 200 more for each byte of the arguments, of
+standard input, and of each file that `file_read_text` has read, up to 50,000,000.
 The `max_steps` of `--json` is the budget the run had at its end.
 
 One pass that looks at every character costs this much:

@@ -90,7 +90,14 @@ impl Parser {
         }
         let mut items = Vec::new();
         loop {
-            items.push(self.expression(0)?);
+            let mut item = self.expression(0)?;
+            // The declared type of a row, or the type of the row before it.
+            let row = match items.last() {
+                Some(row) => self.shown_element(std::slice::from_ref(row)),
+                None => self.lists.expected.clone(),
+            };
+            self.empty_list_as(&mut item, row.as_ref())?;
+            items.push(item);
             if self.at(&TokenKind::Semicolon) {
                 if let (Some(item), true) = (items.pop(), items.is_empty()) {
                     // The declared element of the list that this literal is.

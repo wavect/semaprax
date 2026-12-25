@@ -342,6 +342,20 @@ impl Parser {
         }
     }
 
+    /// `f([])`: the parameter of a function of this file shows the element.
+    pub(super) fn list_argument(
+        &mut self,
+        name: &str,
+        ordinal: usize,
+        mut argument: Expr,
+    ) -> Result<Expr, Diagnostic> {
+        if matches!(&argument.kind, ExprKind::ArrayU8(bytes) if bytes.is_empty()) {
+            let expected = self.parameter_type(name, ordinal);
+            self.empty_list_as(&mut argument, expected.as_ref())?;
+        }
+        Ok(argument)
+    }
+
     /// The type of a parameter of the only function `name` of this file.
     fn parameter_type(&mut self, name: &str, ordinal: usize) -> Option<Type> {
         let open = self.strings.declaration(name)?;

@@ -1192,7 +1192,8 @@ impl Parser {
                 let mut args = Vec::new();
                 if !self.at(&TokenKind::RParen) {
                     loop {
-                        args.push(self.expression(0)?);
+                        let argument = self.expression(0)?;
+                        args.push(self.list_argument(&name, args.len(), argument)?);
                         if !self.take(&TokenKind::Comma) {
                             break;
                         }

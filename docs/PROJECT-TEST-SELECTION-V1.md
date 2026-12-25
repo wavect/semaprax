@@ -122,7 +122,7 @@ revision. Combining `--lines` with `--json` or `--brief` is a usage error.
 
 ## Bounds and diagnostics
 
-`--max-steps` has the default of `run`, 10,000,000, and a range of
+`--max-steps` has a default of 10,000,000 and a range of
 1 through 160,000,000 per case. `--max-bytes` defaults to 65,536 and
 ranges from 2,048 through 16,777,216. Full report construction is
 bounded for every output mode. Oversized results fail without

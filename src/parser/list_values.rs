@@ -52,6 +52,23 @@ fn length_is_zero(list: &Expr, element: Type, span: Span) -> Expr {
 }
 
 impl Parser {
+    /// `[]` as a row of a list, an argument or a pushed value, where `expected`
+    /// is a list: `vec_of<T>()`. It is replaced as soon as it is read, so that
+    /// canonical text gives the generated names in the same order.
+    pub(super) fn empty_list_as(
+        &mut self,
+        value: &mut Expr,
+        expected: Option<&Type>,
+    ) -> Result<(), Diagnostic> {
+        if !self.in_function_body || !is_empty_list(value) {
+            return Ok(());
+        }
+        if let Some(element) = expected.and_then(vec_element).cloned() {
+            *value = self.vec_constructor(vec![element], Vec::new(), value.span)?;
+        }
+        Ok(())
+    }
+
     /// `a == b` and `a != b` of two vectors whose element type the source spells:
     /// a call of the function that compares them. A list literal stands
     /// where the other side declares its element type. `None` keeps the comparison.

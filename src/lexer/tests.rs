@@ -409,11 +409,18 @@ fn float_literals_record_their_declared_precision() {
 }
 
 #[test]
-fn floats_require_a_fraction_and_a_complete_exponent() {
-    // An exponent alone never promotes an integer literal to a float; `e10`
-    // is read as a glued suffix.
-    assert_eq!(code("1e10"), "SPX-P003");
-    for source in ["1.5e", "1.5e+", "1.5e-", "1.5ex"] {
+fn floats_have_a_fraction_or_a_complete_exponent() {
+    // An exponent makes a float, as in every language that has `1e10`.
+    for (source, value) in [("1e10", 1e10), ("2E-3", 2e-3), ("5e+0f64", 5.0)] {
+        assert_eq!(
+            kinds(source)[0],
+            TokenKind::Float(FloatLiteral { value, wide: true }),
+            "{source}"
+        );
+    }
+    for source in [
+        "1.5e", "1.5e+", "1.5e-", "1.5ex", "1e", "1e+", "1ex", "1e5x", "1i32e5",
+    ] {
         assert_eq!(code(source), "SPX-P003", "{source}");
     }
     // Suffixes other than `f32`/`f64`, and identifier glued to a good one.

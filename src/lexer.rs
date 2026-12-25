@@ -338,6 +338,11 @@ impl Lexer<'_> {
                         .get(self.offset + 1)
                         .is_some_and(|next| next.is_ascii_digit())
                 {
+                    self.bump();
+                    return self.float_token(start, line, column);
+                }
+                // `1e21` is `1.0e21`; a number never ran into a name before.
+                if self.exponent_follows() {
                     return self.float_token(start, line, column);
                 }
                 if self.starts_with("i32") {
@@ -505,15 +510,24 @@ impl Lexer<'_> {
         })
     }
 
+    /// Whether `e`, an optional sign and a digit come next.
+    fn exponent_follows(&self) -> bool {
+        let rest = &self.source.as_bytes()[self.offset..];
+        let digits = match rest {
+            [b'e' | b'E', b'+' | b'-', digits @ ..] | [b'e' | b'E', digits @ ..] => digits,
+            _ => return false,
+        };
+        digits.first().is_some_and(u8::is_ascii_digit)
+    }
+
     fn float_token(
         &mut self,
         start: usize,
         line: usize,
         column: usize,
     ) -> Result<Token, Diagnostic> {
-        // Fraction digits (the caller consumed the leading integer digits and
-        // validated that a fraction follows).
-        self.bump();
+        // The caller consumed the leading integer digits, and the point where a
+        // fraction follows.
         while matches!(self.peek(), Some(next) if next.is_ascii_digit()) {
             self.bump();
         }

@@ -1,3 +1,14 @@
+## Four first-hour faults (#2934, 2026-12-25)
+
+- `1e21`, `2E-3` and `1e5f64` are floating-point literals. Before, a float
+  needed a point and the message advised an integer suffix.
+- `[]` is a list as a row (`[[], [2, 3]]`), as an argument (`total([])`) and in
+  `rows.push([])`, where the declared type shows its element.
+- A read of a missing map key says so on the interpreter and natively. Before,
+  only the status code was printed.
+- `semaprax run` has 160,000,000 steps without `--max-steps`, the largest
+  budget. A case of `semaprax test` keeps 10,000,000.
+
 ## Refused Web exports and policies say what to write (#3046, 2026-12-25)
 
 - `SPX-W115` for a parameter, result or local value that cannot cross the

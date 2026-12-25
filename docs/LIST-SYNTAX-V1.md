@@ -119,6 +119,7 @@ A field also stands where a name of a vector could:
 | Written | Read as |
 | --- | --- |
 | `Day { hours: [] }`, `Day { hours: [1, 2] }` | the list with the element type of the field |
+| `[[], [2, 3]]` where `Vec<Vec<i64>>` is declared, `total([])`, `rows.push([])` | `vec_of<i64>()` for each `[]`, with the element type of the row, of the parameter of a function of this file, or of the rows |
 | `day.hours.len()`, `day.hours.is_empty()` | `vec_len<i64>(day.hours)`, the same `== 0usize` |
 | `day.names.join(", ")` | `string_join(day.names, ", ")` |
 | `for x in day.hours { … }` over scalars, also `.rev()` and `for (i, x) in day.hours.enumerate()` | the loop over the positions with `vec_get<i64>(day.hours, i)` |

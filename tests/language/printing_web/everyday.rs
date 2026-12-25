@@ -356,3 +356,56 @@ fn a_local_before_a_block_remains_visible_only_in_its_enclosing_scope() {
     let hidden = source.replace("let text = \"a\";", "{ let text = \"a\"; 0 };");
     assert!(codes(&hidden).iter().any(|code| code == "SPX-T202"));
 }
+
+/// `[]` is a list where a row, an argument or a pushed value shows its type.
+#[test]
+fn an_empty_list_takes_the_type_of_its_place() {
+    let source = main_with(
+        "process.stdout.write",
+        "@id(\"p.size\")\nfn size(items: borrow Vec<f64>, more: own Vec<string>) -> usize\n{\n    \
+         vec_len<f64>(items) + vec_len<string>(more)\n}\n",
+        "    let mut grid: Vec<Vec<i64>> = [[], [2, 3], []];\n    grid.push([]);\n    \
+         grid.push([4]);\n    let shown = [[1.5], []];\n    \
+         println(\"{grid.len()} {shown.len()} {size([], [])} {size([1.0], [])}\");\n    \
+         for row in grid { print(\"{row.len()} \"); }\n    println(\"\");\n    0",
+    );
+    canonical(&source);
+    prints(&source, 0, "5 2 0 1\n0 2 0 0 1 \n");
+}
+
+/// `1e21` is a floating-point number, with or without a sign.
+#[test]
+fn an_exponent_makes_a_number_with_a_point() {
+    let source =
+        printing("    let (a, b, c, d) = (1e3, 2E-3, 1e21, 5e+0f64);\n    println(\"{a} {b} {c} {d}\");\n    println(1e2 + 0.5);\n    0");
+    assert!(canonical(&source).contains("1000.0"));
+    prints(&source, 0, "1000.0 0.002 1e+21 5.0\n100.5\n");
+}
+
+/// A missing key says what is missing on both engines.
+#[test]
+fn a_missing_key_is_named_as_one() {
+    let source = printing(
+        "    let mut m = map_new<string, i64>(4usize);\n    m[\"a\"] = 1;\n    println(m[\"b\"]);\n    0",
+    );
+    for native in engines() {
+        let (status, stdout, stderr) = run(&source, native);
+        assert_eq!((status, stdout.as_str()), (Some(1), ""), "{stderr}");
+        assert!(stderr.contains("the map has no such key"), "{stderr}");
+    }
+}
+
+/// An ordinary long loop runs without `--max-steps`.
+#[test]
+fn a_million_calls_fit_the_default_budget() {
+    let source = main_with(
+        "process.stdout.write",
+        "@id(\"p.go\")\nfn go(n: i64, sum: i64) -> i64\n{\n    \
+         if n == 0 { sum } else { go(n - 1, sum + n) }\n}\n",
+        "    println(go(1000000, 0));\n    0",
+    );
+    assert_eq!(
+        run(&source, false),
+        (Some(0), "500000500000\n".to_owned(), String::new())
+    );
+}

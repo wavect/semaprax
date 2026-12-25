@@ -382,12 +382,20 @@ class Dog {
 
 @id("family.puppy")
 class Puppy : Dog {
+
     @id("family.puppy.years")
     fn years(self: Puppy) -> i64
 {
         super.years() + 1
     }
 }
+
+@id("family.litter")
+record Litter {
+    @id("family.litter.size")
+    size: i64,
+}
+    requires small(size)
 
 @id("family.twice")
 fn twice(value: i64) -> i64
@@ -400,13 +408,6 @@ fn small(value: i64) -> bool
 {
     value < 100
 }
-
-@id("family.litter")
-record Litter {
-    @id("family.litter.size")
-    size: i64,
-}
-    requires small(size)
 
 @id("family.count")
 fn count() -> i64

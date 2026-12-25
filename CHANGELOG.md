@@ -1,5 +1,11 @@
 
 
+## Four tests of invariants and contracts use canonical sources (#3034, 2026-12-25)
+
+- Three Project fixtures were refused with `SPX-G170`: a record stood after a
+  function, or a function on one line. They now hold the text that `fmt` prints.
+- The field rename in an invariant expected a changed `@id`; a rename keeps it.
+
 ## A printed `f64` reads back, and both cost few steps (#3032, 2026-12-25)
 
 - `string_to_f64(text)`, `f64(text)` and `float(text)` read an exponent: `1e+16`,

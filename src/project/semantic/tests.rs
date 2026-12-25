@@ -202,21 +202,25 @@ fn a_record_is_the_caller_of_its_invariant_clauses() {
     let fixture = calculator("project-semantic-unit");
     let core = fixture.join("src/core.spx");
     let source = std::fs::read_to_string(&core).unwrap();
-    let extra = r#"
+    // A record precedes the functions in canonical source.
+    let record = r#"module calculator.core;
+
 @id("calculator.seats")
 record Seats {
     @id("calculator.seats.count")
     count: i64,
 }
     requires low(count)
-
+"#;
+    let low = r#"
 @id("calculator.low")
 fn low(count: i64) -> bool
 {
     count < 100
 }
 "#;
-    std::fs::write(&core, source + extra).unwrap();
+    let source = source.replacen("module calculator.core;\n", record, 1);
+    std::fs::write(&core, source + low).unwrap();
     let snapshot = crate::project::load_snapshot(&fixture.join("semaprax.toml")).unwrap();
     let impact: serde_json::Value = serde_json::from_str(
         &snapshot

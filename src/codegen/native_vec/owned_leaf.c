@@ -14,7 +14,7 @@ typedef struct {
 static __attribute__((unused)) spx_leaf_storage_v1 *spx_leaf_storage(unsigned char *data) {
     return (spx_leaf_storage_v1 *)(void *)(data - offsetof(spx_leaf_storage_v1, data));
 }
-static __attribute__((unused)) void spx_leaf_layout_check(const spx_leaf_layout_v1 *d) {
+static __attribute__((unused, always_inline)) inline void spx_leaf_layout_check(const spx_leaf_layout_v1 *d) {
     if (!d || !d->identity || !d->count || d->count > 8 || !d->stride || d->stride > 80
         || !d->capacity || d->capacity > 1048576 || (d->tag != 10 && d->tag != 12))
         spx_runtime_invariant_failure("invalid owned leaf Vec layout");
@@ -39,7 +39,7 @@ static __attribute__((unused)) void spx_leaf_layout_check(const spx_leaf_layout_
     if (!owners || owners > 2 || d->capacity != (bound < carriers / owners ? bound : carriers / owners))
         spx_runtime_invariant_failure("owned leaf Vec capacity drift");
 }
-static __attribute__((unused)) struct spx_vec_authority_entry *spx_leaf_check(
+static __attribute__((unused, always_inline)) inline struct spx_vec_authority_entry *spx_leaf_check(
     struct spx_context *c, const spx_vec_v1 *s, const spx_leaf_layout_v1 *d
 ) {
     spx_leaf_layout_check(d);

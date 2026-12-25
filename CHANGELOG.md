@@ -1,3 +1,14 @@
+## Faster native vector loops (#3036, 2026-12-25)
+
+- A push, a write or a move of a native vector stored the vector header in parts and
+  read it back whole, which made the processor wait each time. The header is now
+  copied field by field, and the small vector operations are part of the loop that
+  uses them. Every ownership check stays. Filling and summing a `Vec<i64>` of 200,000
+  entries takes 0.73 ms, down from 1.7, and updating rows of a `Vec` of records takes
+  a tenth of the time.
+- Code that only records a failure no longer sits in the middle of each native
+  function, so executables are up to 4% smaller.
+
 ## Native map keys without a copy (#3036, 2026-12-25)
 
 - `m = map_add(m, string_from_str(word), 1)` copied the word before the map looked it

@@ -1,3 +1,10 @@
+## A counterexample gives the call to paste (#3036, 2026-12-25)
+
+- The evidence of a `counterexample` in `check --contract-verdict` ends with
+  `to reproduce, call \`f(..)\``. A sampled float is written as a number where it
+  was the hex digits of its bits, and a `u8`, `i32` or `usize` argument found
+  from the body carries its suffix.
+
 ## Reads of a record's field in a vector (#3036, 2026-12-25)
 
 - The interpreter looked the record up in the declarations at every `row.field` of

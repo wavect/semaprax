@@ -775,17 +775,35 @@ fn witness(
         };
         if matches!(run(clause, &mut env, &mut machine), Ok(0)) {
             let result = written(&function.return_type, result);
-            return Some(format!("{shown} gives result = {result}"));
+            let call = call_of(function, &env);
+            return Some(format!("{shown} gives result = {result}{call}"));
         }
     }
     None
 }
 
+/// The value as a literal of its type.
 fn written(ty: &T, value: i128) -> String {
     match ty {
         T::Bool => (value == 1).to_string(),
+        T::I32 => format!("{value}i32"),
+        T::U8 => format!("{value}u8"),
+        T::Usize => format!("{value}usize"),
         _ => value.to_string(),
     }
+}
+
+/// The call with these arguments, to paste into a test.
+fn call_of(function: &ResolvedFunction, env: &BTreeMap<ValueId, i128>) -> String {
+    let arguments: Option<Vec<_>> = function
+        .params
+        .iter()
+        .map(|param| env.get(&param.id).map(|value| written(&param.ty, *value)))
+        .collect();
+    arguments.map_or_else(String::new, |arguments| {
+        let arguments = arguments.join(", ");
+        format!("; to reproduce, call `{}({arguments})`", function.name)
+    })
 }
 
 /// The parameter intervals that `requires` leaves, `None` for a function
@@ -939,8 +957,9 @@ fn refused(function: &ResolvedFunction, callees: &Callees) -> Vec<(Place, Projec
         } else {
             format!(" with {shown}")
         };
+        let call = call_of(function, &env);
         let witness = format!(
-            "`{}`{given} calls `{callee}` with {arguments}",
+            "`{}`{given} calls `{callee}` with {arguments}{call}",
             function.id.as_str()
         );
         found

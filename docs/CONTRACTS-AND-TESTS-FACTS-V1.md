@@ -245,6 +245,12 @@ row is then a `counterexample` whose evidence starts `refuted from the body:`
 and names the arguments. When `requires` admits no value here, nothing is
 claimed.
 
+The evidence of a counterexample ends with the call to paste into a test, as in
+`to reproduce, call \`average(-5, 2)\``. It is left out when an argument has no
+literal (a record, a variant, a view or an infinite float) and for a method, a
+law, a record invariant or a function with a type parameter or a borrowed
+parameter.
+
 A call is read through the contract of the callee, not its body. A callee
 checks its `ensures` when it returns, so the value of a call meets them. The
 decision is sound on that condition alone, and the guard of a callee clause is

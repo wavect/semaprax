@@ -91,7 +91,7 @@ pub(super) fn update_owned_record(
     record: Arc<OwnedRecordValue>,
     replacements: Vec<(hir::DeclarationId, Value)>,
 ) -> Result<Value, Flow> {
-    validate_runtime_record(declarations, expected, &record, true)?;
+    let has_bytes = validate_runtime_record(declarations, expected, &record, true)?;
     let ResolvedType::Nominal {
         declaration,
         arguments,
@@ -104,7 +104,7 @@ pub(super) fn update_owned_record(
         .ok_or(Flow::Guard("record update has no field inventory"))?;
     let mut seen = BTreeSet::new();
     for (field, value) in &replacements {
-        if !seen.insert(field.clone()) {
+        if !seen.insert(field) {
             return Err(Flow::Guard("record update repeats a replacement field"));
         }
         let ty = declared
@@ -114,10 +114,8 @@ pub(super) fn update_owned_record(
             .ok_or(Flow::Guard("record update replaces an unknown field"))?;
         validate_runtime_value(declarations, &ty, value, true)?;
     }
-    let copy = !classify_record(declarations, expected)
-        .ok_or(Flow::Guard("record update base profile is absent"))?
-        .has_bytes;
-    let mut record = if copy {
+    drop(seen);
+    let mut record = if !has_bytes {
         OwnedRecordValue {
             record: record.record.clone(),
             fields: record
@@ -140,20 +138,23 @@ pub(super) fn update_owned_record(
     Ok(Value::Record(Arc::new(record)))
 }
 
+/// Returns whether the root record owns anything.
 fn validate_runtime_record(
     declarations: &hir::DeclarationIndex,
     expected: &ResolvedType,
     root: &Arc<OwnedRecordValue>,
     require_unique: bool,
-) -> Result<(), Flow> {
+) -> Result<bool, Flow> {
     let mut pending = vec![(expected.clone(), root, 1usize)];
     let mut visited = 0usize;
+    let mut root_owns = None;
     while let Some((ty, record, depth)) = pending.pop() {
         let owns_bytes = classify_record(declarations, &ty)
             .ok_or(Flow::Guard(
                 "record update carrier is outside its bounded profile",
             ))?
             .has_bytes;
+        root_owns.get_or_insert(owns_bytes);
         if depth > crate::cleanup::MAX_CLEANUP_SHAPE_DEPTH
             || (require_unique && owns_bytes && Arc::strong_count(record) != 1)
         {
@@ -194,7 +195,7 @@ fn validate_runtime_record(
             }
         }
     }
-    Ok(())
+    Ok(root_owns.unwrap_or(false))
 }
 
 fn validate_runtime_value(
@@ -281,7 +282,7 @@ fn validate_runtime_value(
             Ok(())
         }
         (ResolvedType::Nominal { .. }, Value::Record(record)) => {
-            validate_runtime_record(declarations, expected, record, require_unique)
+            validate_runtime_record(declarations, expected, record, require_unique).map(drop)
         }
         _ => Err(Flow::Guard(
             "record update value has the wrong runtime type",
@@ -572,10 +573,46 @@ struct RecordProfile {
     has_variant: bool,
 }
 
+/// A record or class without type arguments whose every field is a scalar: the
+/// walk of [`classify_record`] visits each field once and finds nothing owned.
+fn flat_scalar_record(declarations: &hir::DeclarationIndex, ty: &ResolvedType) -> bool {
+    let ResolvedType::Nominal {
+        declaration,
+        arguments,
+    } = ty
+    else {
+        return false;
+    };
+    arguments.is_empty()
+        && declarations
+            .record_fields(declaration)
+            .is_some_and(|fields| {
+                fields.len() <= crate::cleanup::MAX_CLEANUP_VISITED_FIELDS
+                    && fields
+                        .iter()
+                        .all(|field| super::is_admitted_resolved_scalar(&field.ty))
+            })
+        && declarations
+            .type_parameters(declaration)
+            .is_some_and(<[_]>::is_empty)
+        && declarations.declaration(declaration).is_some_and(|item| {
+            matches!(
+                item.kind,
+                hir::DeclarationKind::Record | hir::DeclarationKind::Class
+            )
+        })
+}
+
 fn classify_record(
     declarations: &hir::DeclarationIndex,
     root: &ResolvedType,
 ) -> Option<RecordProfile> {
+    if flat_scalar_record(declarations, root) {
+        return Some(RecordProfile {
+            has_bytes: false,
+            has_variant: false,
+        });
+    }
     enum Frame {
         Enter(ResolvedType, usize),
         Leave(String),

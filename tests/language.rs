@@ -329,12 +329,14 @@ mod owned_string_records_v1;
 mod string_operand_reads;
 #[path = "language/string_ordering.rs"]
 mod string_ordering;
+#[path = "language/vec_pop.rs"]
+mod vec_pop;
+#[path = "language/wasm_leaf_memory.rs"]
+mod wasm_leaf_memory;
 #[path = "language/wasm_read_windows.rs"]
 mod wasm_read_windows;
 #[path = "language/wasm_text_memory.rs"]
 mod wasm_text_memory;
-#[path = "language/wasm_leaf_memory.rs"]
-mod wasm_leaf_memory;
 #[path = "language/wasm_vec_memory.rs"]
 mod wasm_vec_memory;
 
@@ -359,6 +361,8 @@ mod string_conditions;
 #[path = "language/wasm_text_toolkit_v1.rs"]
 mod wasm_text_toolkit_v1;
 
+#[path = "language/web_command_input.rs"]
+mod web_command_input;
 #[path = "language/web_live_entries.rs"]
 mod web_live_entries;
 

@@ -949,6 +949,7 @@ Audience: all documentation readers.
 - [Lexical structured exits v1](LEXICAL-STRUCTURED-EXITS-V1.md)
 - [Nested owned collection records v1](NESTED-OWNED-COLLECTION-RECORDS-V1.md)
 - [Nested Vec v1](NESTED-VEC-V1.md)
+- [Vec Pop v1](VEC-POP-V1.md)
 - [Nonallocating Byte Helper Renewal v1](NONALLOCATING-BYTE-HELPER-RENEWAL-V1.md)
 - [Owned leaf collections v1](OWNED-LEAF-COLLECTIONS-V1.md)
 - [Owned record scalar field update v1](OWNED-RECORD-SCALAR-FIELD-UPDATE-V1.md)

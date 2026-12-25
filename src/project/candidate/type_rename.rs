@@ -134,7 +134,7 @@ fn selection<'a>(programs: &'a [Program], target: &str) -> Result<Option<Selecti
 /// An override has the name of the method it replaces, and nothing else joins
 /// the two. A rename of one of them would separate them, and a new name that an
 /// ancestor or a descendant uses would join two methods. No call shows either.
-fn method_stands_alone(programs: &[Program], target: &str, name: &str) -> Result<()> {
+fn method_stands_alone<'a>(programs: &'a [Program], target: &str, name: &str) -> Result<()> {
     let mut classes = BTreeMap::new();
     let mut found = None;
     for program in programs {
@@ -167,7 +167,7 @@ fn method_stands_alone(programs: &[Program], target: &str, name: &str) -> Result
     let Some((owner, old)) = found else {
         return Ok(());
     };
-    let extends = |mut child: &str, ancestor: &str| {
+    let extends = |mut child: &'a str, ancestor: &str| {
         for _ in 0..classes.len() {
             match classes.get(child).and_then(|(parent, _)| *parent) {
                 Some(parent) if parent == ancestor => return true,

@@ -104,10 +104,31 @@ refuses the short spelling of an imported row as not canonical (`SPX-G170`).
 A vector that a record holds is indexed by its path: `day.hours[i]`,
 `day.sales[i].name`, `week.first.sales[i].n`. The name must be declared with the
 record type, and each field on the way by the record it belongs to, in this file
-or an imported one. `vec_str_at` and `vec_clone_at` read a vector only by its own
-name, so a `Vec<string>` or `Vec<Bytes>` in a field is not indexed; pass it to a
-function with a `borrow Vec<string>` parameter. An element of a field is not
-assigned by index.
+or an imported one. A view of a text lends a vector that a name holds, so
+`day.names[i]` of a `Vec<string>` is a copy, an owned `string`: the provided
+function `vec_string_at(day.names, i)`
+([provided functions](TEXT-TOOLKIT-V1.md#more-provided-functions)).
+
+`day.hours[i] = x` is refused: a record that owns a vector is assigned neither
+whole nor in that field (`SPX-U105`, `SPX-U109`). Keep the vector in a `let mut`
+name while it changes and build the record afterwards.
+
+## Changing a row or an element
+
+| Written | Read as |
+| --- | --- |
+| `rows[i].n = x;`, the row owns a text or bytes | `rows = vec_update_field<Sale>(rows, i, x, "n");` |
+| `points[i].x = x;`, a Copy row | `let next = vec_get<Point>(points, i) with { x: x }; points = vec_set<Point>(points, i, next);` |
+| `rows[i].n += x;`, `points[i].x -= x;` | the same with `rows[i].n + x` as the value |
+| `names[i] = x;` on a `Vec<string>` | `names = vec_replace<string>(names, i, x);` |
+| `names[i] += "!";` | the same with `names[i] + "!"` as the value |
+| `v[i] += x;` on a scalar element | `v = vec_set<i64>(v, i, vec_get<i64>(v, i) + x);` |
+
+A value that reads the vector is bound to a fresh name before the update. An index
+other than names, numbers and arithmetic is bound too, so it runs once; for
+`v[i] += x` it is refused. A `string` or `Bytes` field of a row is not assigned;
+replace the row with `vec_replace`. As the only statement of a match arm,
+`rows[i].n = x` and `names[i] = x` keep its refusal; put it in a block.
 
 ## Byte arrays
 
@@ -155,12 +176,12 @@ results already did.
 | --- | --- | --- |
 | `[1.5, 2]`, `["a", 1]`, `[f(x)]` of an imported `f`, without a declared type | `SPX-T262` | `let v: Vec<T> = […];` or `vec_of<T>(…)` |
 | a list literal in a contract | `SPX-T262` | contracts do not allocate |
-| `n[i]` on any other name, `f(x)[i]`, `r.items[i]` | `SPX-P106` | bind it: `let v: Vec<T> = …;` |
-| `v[i]` read on `Vec<Bytes>` | `SPX-P106` | `vec_clone_at<Bytes>(v, i)` |
-| `v[i] += x` | `SPX-P106` | `let next = v[i] + x; v[i] = next;` |
-| `v[i] = x` on `Vec<string>` or `Vec<Bytes>` | `SPX-P106` | `v = vec_replace<string>(v, i, x);` |
-
+| `n[i]` on any other name, `f(x)[i]` | `SPX-P106` | bind it: `let v: Vec<T> = …;` |
+| `v[i]` and `v[i] = x` on `Vec<Bytes>` | `SPX-P106` | a record around the bytes: `chunks[i].data` |
+| `v[f(x)] += y` | `SPX-P106` | `let at = f(x); v[at] += y;` |
+| `v[i] = x` on `Vec<string>` as the only statement of a match arm | `SPX-P106` | put it in a block |
+| `r.items[i] = x` | `SPX-P106` | change the vector under its own name first |
 | `rows[i]` whole, or an unknown field of it, where the row owns a text or bytes | `SPX-T281` | `rows[i].field`, or `vec_clone_at<Sale>(rows, i)` |
-| `rows[i].n = x`, `rows[i].n += x` | `SPX-P106` | `rows = vec_update_field<Sale>(rows, i, x, "n");`, or `vec_replace` for the row |
+| `rows[i].name = x` for a `string` or `Bytes` field | `SPX-P106` | `rows = vec_replace<Sale>(rows, i, Sale { … });` |
 
 The owning gate is `language::list_syntax`.

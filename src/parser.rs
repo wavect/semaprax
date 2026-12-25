@@ -60,6 +60,7 @@ mod record_identities;
 mod repeated_writes;
 mod return_flow;
 mod row_fields;
+mod row_writes;
 pub(crate) mod session_protocol;
 mod short_closures;
 mod signed_minimum;
@@ -1386,6 +1387,9 @@ impl Parser {
         // place chains stay outside the slice.
         let field = if self.take(&TokenKind::Dot) {
             let (field_name, field_span) = self.ident("assignment field name")?;
+            if self.at(&TokenKind::LBracket) {
+                return Err(self.path_index_assignment(&name, &field_name));
+            }
             if self.at(&TokenKind::Dot) {
                 return Err(self.error_here(
                     "SPX-U111",

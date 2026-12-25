@@ -13,6 +13,7 @@ use crate::ast::{BinaryOp, Expr, ExprKind, Span, Type};
 use crate::vec_ops::LEN_NAME;
 
 mod growing_push;
+mod last;
 
 use super::{lazy_run, string_plus::Text, Parser};
 
@@ -70,6 +71,11 @@ impl Parser {
                 if let Some(length) = self.map_length(receiver, span) {
                     return Some(length);
                 }
+            }
+        }
+        if named(receiver) && args.is_empty() && method == "last" {
+            if let Some(last) = self.last_method(receiver, span) {
+                return Some(last);
             }
         }
         if let Some(read) = self.map_method(receiver, method, args, span) {

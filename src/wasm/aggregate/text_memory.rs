@@ -8,10 +8,10 @@
 //!
 //! [`MAPS`] does the same for maps and sets, [`VECTORS`] for vectors of scalars
 //! and [`LEAVES`] for vectors whose elements hold texts, in the same memory.
-//! [`SORT`] sorts both.
+//! [`SORT`] sorts both, and [`OUTPUT`] gathers what a program prints.
 //!
-//! No program with texts, maps or vectors is in the Kernel-0 profile, so none of
-//! this changes what a `--certify` receipt claims.
+//! No program with texts, maps, vectors or output is in the Kernel-0 profile, so
+//! none of this changes what a `--certify` receipt claims.
 
 use super::*;
 use crate::byte_ops::ByteOp;
@@ -24,6 +24,7 @@ const MAPS: &str = include_str!("map_memory.txt");
 const VECTORS: &str = include_str!("vec_memory.txt");
 const LEAVES: &str = include_str!("leaf_memory.txt");
 const SORT: &str = include_str!("sort_memory.txt");
+const OUTPUT: &str = include_str!("output_memory.txt");
 /// What [`SORT`] calls for texts, in a module whose vectors hold none.
 const SORT_WITHOUT_TEXTS: &str = "
 fn sort_texts p:i64 q:i64 = i32
@@ -182,6 +183,7 @@ fn uses_texts(program: &ResolvedProgram) -> bool {
 
 /// Whether the texts, maps and vectors of `program` may live in module memory.
 /// Lists grow the memory that the arena would take, and build only without them.
+/// A Web package that prints has the memory as well, and has no lists.
 fn selected(program: &ResolvedProgram) -> bool {
     (uses_texts(program) || super::super::program_uses_vec(program))
         && !crate::list_ops::resolved_program_uses_list(program)
@@ -224,7 +226,7 @@ fn base(program: &ResolvedProgram) -> u32 {
 
 /// The host side, for the runtime text of a Web package.
 pub(super) fn splice(runtime: String, program: &ResolvedProgram) -> String {
-    if !selected(program) {
+    if !selected(program) && !runtime.contains(super::super::printing_web::RUNTIME_START) {
         return runtime;
     }
     let mut text = runtime;
@@ -291,6 +293,7 @@ fn replaces(name: &str) -> Option<FunctionExecutionId> {
         "byte" => return Some(compiler_function(read_windows::BYTE_GET)),
         "map_checked" => return Some(map_collections::CHECKED_ID),
         "map_drop" => return Some(map_collections::DROP_ID),
+        "output_write" => return Some(text_output::import_id()),
         "vec_drop" => return Some(compiler_function(CompilerDeclaration::VecDrop)),
         "vec_view" => {
             return Some(FunctionExecutionId::Monomorphic(DeclarationId::new(
@@ -326,6 +329,7 @@ fn leaf_function_id(name: &str) -> Option<FunctionExecutionId> {
         "sort_by" => "core.vec.wasm.sort-by.v1",
         "unique_by" => "core.vec.wasm.unique-by.v1",
         "leaf_clear" => return Some(vec_function_id(VecOp::Clear)),
+        "leaf_pop" => return Some(vec_function_id(VecOp::Pop)),
         "leaf_drop" => return Some(compiler_function(CompilerDeclaration::VecDrop)),
         _ => return None,
     };
@@ -343,6 +347,7 @@ fn vec_operation(name: &str) -> Option<VecOp> {
         "vec_set" => VecOp::Set,
         "vec_clear" => VecOp::Clear,
         "vec_sort" => VecOp::Sort,
+        "vec_pop" => VecOp::Pop,
         _ => return None,
     })
 }
@@ -415,14 +420,16 @@ pub(super) struct TextMemory {
 }
 
 impl TextMemory {
-    /// `taken` holds for an output transcript, whose host fixes the memory.
+    /// `taken` holds for an output transcript, whose host fixes the memory, and
+    /// `web_output` for a default Web package that writes.
     pub(super) fn select(
         program: &ResolvedProgram,
         taken: bool,
+        web_output: bool,
         types: &mut Vec<Signature>,
         indexes: &mut HashMap<Signature, u32>,
     ) -> Option<Self> {
-        if taken || !selected(program) {
+        if taken || !(selected(program) || web_output) {
             return None;
         }
         let base = base(program);
@@ -431,6 +438,11 @@ impl TextMemory {
         if program_uses_owned_buffer(program) {
             let (bytes, more) = parse(BYTES, base);
             functions.extend(bytes);
+            constants.extend(more);
+        }
+        if web_output {
+            let (output, more) = parse(OUTPUT, base);
+            functions.extend(output);
             constants.extend(more);
         }
         if map_collections::uses(program) {
@@ -455,15 +467,18 @@ impl TextMemory {
         });
         // Without any of these the functions for texts have no use, and without
         // byte data no imports either.
-        if !uses_texts(program) {
+        if !uses_texts(program) && !web_output {
             functions.retain(|function| matches!(function.name, "block" | "release"));
         }
         let mut leaf_imports = Vec::new();
         if super::super::program_uses_vec(program) {
             let (vectors, more) = parse(VECTORS, base);
             let extended = super::super::vec_ops::program_uses_extended_vec(program);
-            functions.extend(vectors.into_iter().filter(|function| {
-                extended || !matches!(function.name, "vec_reserve" | "vec_set" | "vec_clear")
+            let pops = crate::vec_ops::pop::resolved_uses(program);
+            functions.extend(vectors.into_iter().filter(|function| match function.name {
+                "vec_reserve" | "vec_set" | "vec_clear" => extended,
+                "vec_pop" => pops,
+                _ => true,
             }));
             constants.extend(more);
             if holds_leaves(program) {
@@ -473,11 +488,16 @@ impl TextMemory {
                     "leaf_read" => vec_field::uses(program),
                     "leaf_update" => crate::vec_ops::field_update::uses(program),
                     "leaf_clear" => extended,
+                    "leaf_pop" => pops,
                     "leaf_row_len" | "leaf_cell" => crate::vec_ops::nested::resolved_uses(program),
                     _ => true,
                 }));
                 constants.extend(more);
                 leaf_imports = vec_owned_leaf::module_imports(program);
+            }
+            if pops {
+                let pop = vec_import_base(program) + vec_imports::pop_offset(program);
+                leaf_imports.push(("host.vec_pop", pop));
             }
             let sorts = crate::vec_ops::resolved_program_uses_sort(program);
             let keys = vec_owned_leaf::binds_record_keys(program);
@@ -590,6 +610,7 @@ impl TextMemory {
             ("host.map_drop", "map_drop"),
             ("next.view", "view"),
             ("next.byte", "byte"),
+            ("host.output_write", "output_write"),
         ] {
             if let Some(index) = replaces(function).and_then(|key| indexes.get(&key)) {
                 calls.insert(name, *index);
@@ -829,7 +850,14 @@ impl Emitter<'_> {
         self.function_indexes
             .get(&vec_function_id(operation))
             .copied()
-            .unwrap_or_else(|| vec_import_base(self.program) + vec_import_offset(operation))
+            .unwrap_or_else(|| {
+                let offset = if operation == VecOp::Pop {
+                    vec_imports::pop_offset(self.program)
+                } else {
+                    vec_import_offset(operation)
+                };
+                vec_import_base(self.program) + offset
+            })
     }
 
     /// Where a loop finds the elements of a vector, if the module keeps any.

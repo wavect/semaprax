@@ -19,6 +19,37 @@
 - `build --target web` of a program with `vec_sort_by` over a record that owns a
   text or bytes ended in an internal error (`text memory number BOUND`).
 
+## Less work per call and per record row in the interpreter (2026-12-25)
+
+- `run` decides which compiler-owned operation a call names from its identity's
+  family, where it asked up to nine tables one after the other. A call of a
+  program's own function asks none.
+- A record whose every field is a scalar is classified without the general walk,
+  and `row with { … }` classifies its base once. Steps, statuses and results are
+  the same.
+
+## `v.pop()` and `v.last()` (2026-12-25)
+
+- `vec_pop<T>(v)` returns a vector without its last element, on the interpreter,
+  native C11 and Core Wasm, and is admitted in loops. An empty vector fails with
+  `semaprax.vec.v1` code 2 ([Vec Pop](docs/VEC-POP-V1.md)).
+- `v.pop();`, `let x = v.pop();` and `x = v.pop();` are statements over it, and
+  `v.last()` reads the last element. A list could not become shorter by one, so a
+  stack was a vector and an index.
+
+## Rows and texts written and read by index (2026-12-25)
+
+- `rows[i].n = x;` and `rows[i].n += x;` change one scalar field of a row, and
+  `v[i] += x;` one scalar element. They are `vec_update_field`, `vec_set` with
+  `with` for Copy rows, and `vec_set`; they were `SPX-P106`
+  ([rule](docs/LIST-SYNTAX-V1.md#changing-a-row-or-an-element)).
+- `names[i] = x;` and `names[i] += "!";` on a `Vec<string>` are `vec_replace`;
+  they were `SPX-P106`.
+- `day.names[i]` reads a text of a `Vec<string>` in a record field as a copy,
+  through the provided function `vec_string_at`.
+- The help for an index of a `Vec<Bytes>` named `vec_clone_at<Bytes>` and
+  `vec_replace<Bytes>`, which are refused. It names a record around the bytes.
+- `SPX-T320` says that the record and its fields need an `@id`.
 ## Types of record fields, and more loop sources (#3036, 2026-12-25)
 
 - The parser knows the scalar fields of the records of a file: `sale.count as f64`,
@@ -62,6 +93,21 @@
   16,777,216 bytes. A value the program makes keeps 131,072 bytes on every
   engine, and a copy of a longer view of standard input is refused with
   `semaprax.byte-buffer.v1` code 2 natively as on the interpreter.
+
+## Arguments and standard input in a Web package (#3036, 2026-12-25)
+
+- `semaprax build --target web` builds a single file that reads arguments or
+  standard input. `instantiate` and `instantiateBytes` take them as the options
+  `args`, an array of strings, and `stdin`, a `Uint8Array` or a string; an absent
+  one is empty. The limits and their sentences are those of `semaprax run`. Such a
+  file was refused with `SPX-W114` or `SPX-W116`. Files and the clock stay refused.
+
+## Short lines of a Web package without a host call (#3036, 2026-12-25)
+
+- A default Web package gathers what it prints in module memory and hands it to
+  the host 4,080 bytes at a time. A million printed numbers take 51 ms instead of
+  173 ms. The limit, the order within each channel, the failure over the limit and
+  the rule that a failed call publishes nothing are unchanged.
 
 ## A Web package writes 16 MiB (#3036, 2026-12-25)
 
@@ -138,6 +184,25 @@
   comparisons with `!`, `&&` and `||` (#3013).
 
 ## Guide for a repository that candidate publication admits (#3034, 2026-12-25)
+
+## A native block no longer releases a borrowed text it names (2026-12-25)
+
+- `let name = r.name;` for a borrowed record, and `let text = if first {
+  r.name } else { r.other };`, verified and ran on the interpreter and as
+  Wasm, and the native build stopped with `SPX-B102`: at the end of the
+  block the emitter released every `string` name the block introduced, also
+  one that only names a borrowed text, and wrote `(*field)_live`, which is
+  not C. Such names are now left out of the release.
+
+## A loop body may pass a callback (2026-12-25)
+
+- `total += apply(inc, i);` and `apply(|x: i64| x * k, i)` in a `while` or
+  `for` body were `SPX-T252` "call `apply` is not admitted in loop bodies",
+  and the call had to move into a helper function. A by-value parameter of
+  a function type over Copy scalars, such as `fn(i64) -> i64`, is now an
+  admitted loop-call parameter: a named function or a closure owns nothing,
+  so the iteration has nothing to release.
+
 ## A list update behind a leaving `match` arm is planned (2026-12-25)
 
 - `let n = match string_to_i64(w) { Some(n) => n, None => { continue; }, };`

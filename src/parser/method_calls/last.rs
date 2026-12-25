@@ -1,0 +1,111 @@
+//! `v.last()`, `v.pop();` and `let x = v.pop();` (`docs/VEC-POP-V1.md`).
+//!
+//! ```text
+//! v.last()             vec_get<T>(v, vec_len<T>(v) - 1usize)
+//! v.pop();             v = vec_pop<T>(v);
+//! let x = v.pop();     let x = vec_get<T>(v, vec_len<T>(v) - 1usize);
+//!                      v = vec_pop<T>(v);
+//! ```
+//!
+//! `x = v.pop();` is the same with an assignment. A popped text, or a row that
+//! owns one, is a copy (`vec_clone_at<T>`), since no operation gives back a
+//! vector and an owned element together. `names.last()` is a view, as
+//! `names[i]` is.
+
+use crate::ast::{BinaryOp, Expr, ExprKind, Span, Statement, Type};
+use crate::vec_ops::{pop, string_slot, CLONE_AT_NAME, GET_NAME, LEN_NAME};
+
+use super::super::casts::is_scalar;
+use super::super::{lazy_run, Parser};
+use super::call;
+
+impl Parser {
+    /// Whether an element of this type owns something, where the source says so.
+    fn element_owns(&self, element: &Type) -> Option<bool> {
+        match element {
+            Type::String => Some(true),
+            Type::Bytes => None,
+            Type::Named { name, arguments } if arguments.is_empty() => {
+                let (field, _) = self.record_fields(name).first().copied()?;
+                Some(self.owned_row_field(element, field).is_some())
+            }
+            element if crate::vec_ops::ast_copy_vec(element) => Some(true),
+            element => is_scalar(element).then_some(false),
+        }
+    }
+
+    /// The last element of the vector `list`: a copy that the caller owns, or
+    /// for `names.last()` the view of a text.
+    fn last_element(&self, list: &Expr, element: &Type, taken: bool, span: Span) -> Option<Expr> {
+        let owns = self.element_owns(element)?;
+        let types = vec![element.clone()];
+        let length = call(LEN_NAME, types.clone(), vec![list.clone()], span);
+        let one = Expr {
+            kind: ExprKind::Usize(1),
+            span,
+        };
+        let index = lazy_run::pair(length, BinaryOp::Sub, one);
+        let args = vec![list.clone(), index];
+        match (owns, taken) {
+            (false, _) => Some(call(GET_NAME, types, args, span)),
+            (true, true) => Some(call(CLONE_AT_NAME, types, args, span)),
+            (true, false) if *element == Type::String => {
+                Some(call(string_slot::NAME, Vec::new(), args, span))
+            }
+            (true, false) => None,
+        }
+    }
+
+    /// `list.last()` on a named vector.
+    pub(super) fn last_method(&mut self, receiver: &Expr, span: Span) -> Option<Expr> {
+        let element = self.list_element(receiver)?;
+        self.last_element(receiver, &element, false, span)
+    }
+
+    /// For `let x = v.pop();` and `x = v.pop();`: puts the read of the last
+    /// element into `statement` and gives the statement that follows it.
+    pub(in crate::parser) fn popped(&mut self, statement: &mut Statement) -> Option<Statement> {
+        let (Statement::Let { name, value, .. }
+        | Statement::Assign {
+            name,
+            value,
+            field: None,
+            ..
+        }) = statement
+        else {
+            return None;
+        };
+        let ExprKind::MethodCall {
+            receiver,
+            method,
+            type_arguments,
+            args,
+            ..
+        } = &value.kind
+        else {
+            return None;
+        };
+        let ExprKind::Var(list) = &receiver.kind else {
+            return None;
+        };
+        if method != "pop" || !type_arguments.is_empty() || !args.is_empty() || list == name {
+            return None;
+        }
+        let element = self.list_element(receiver)?;
+        let last = self.last_element(receiver, &element, true, value.span)?;
+        let shortened = Statement::Assign {
+            name: list.clone(),
+            name_span: receiver.span,
+            field: None,
+            value: call(
+                pop::NAME,
+                vec![element],
+                vec![(**receiver).clone()],
+                value.span,
+            ),
+            span: value.span,
+        };
+        *value = last;
+        Some(shortened)
+    }
+}

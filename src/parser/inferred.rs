@@ -406,6 +406,7 @@ impl Pass<'_> {
                 | "vec_with_capacity"
                 | "vec_push"
                 | "vec_set"
+                | "vec_pop"
                 | "vec_sort_by"
                 | "vec_update_field"
         ) {

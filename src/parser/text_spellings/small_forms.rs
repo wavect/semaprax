@@ -594,10 +594,11 @@ fn literals(text: &str) -> Vec<Edit> {
     found
 }
 
-const KINDS: [fn(&str) -> Vec<Edit>; 24] = [
+const KINDS: [fn(&str) -> Vec<Edit>; 25] = [
     super::generated_names::environment,
     super::generated_names::tuples,
     super::generated_names::map_writes,
+    super::generated_names::row_writes,
     super::generated_names::valued_if_lets,
     cases,
     arguments_owned,

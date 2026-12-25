@@ -292,6 +292,8 @@ mod std_mem;
 mod test_coverage;
 #[path = "project/type_imports.rs"]
 mod type_imports;
+#[path = "project/unnamed_tests.rs"]
+mod unnamed_tests;
 #[path = "project/v10_recipe_consumer.rs"]
 mod v10_recipe_consumer;
 #[path = "project/v1_ci_contract.rs"]

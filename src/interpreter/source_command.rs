@@ -235,7 +235,11 @@ fn evaluate_admitted<'a>(
     let admitted = program
         .functions
         .iter()
-        .filter(|function| super::source_entry::identity_is_admitted(program, function, entry_id))
+        .filter(|function| {
+            super::source_entry::identity_is_admitted(program, function, entry_id)
+                // A test may have an automatic identity, as its report shows.
+                || (!single_file && function.id.as_str() == entry_id)
+        })
         .filter(|function| internal_strings::signature_is_admitted(function, &program.declarations))
         .map(|function| (function.id.as_str(), function))
         .chain(super::admitted_instances(program))

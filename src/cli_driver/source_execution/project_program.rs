@@ -155,7 +155,7 @@ pub(in super::super) fn test_after_refusal(
     }
     if tests.is_empty() && laws.is_empty() {
         eprintln!(
-            "this Project has no `fn test_<name>() -> i64` with an explicit `@id`, no `law` and \
+            "this Project has no `fn test_<name>()` without parameters, no `law` and \
              no `main` in its test module"
         );
         return Err(1);

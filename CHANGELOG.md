@@ -1,3 +1,10 @@
+## A test needs no identity (#3057, 2026-12-25)
+
+- `fn test_twice() { assert_eq(twice(3), 6); }` without `@id` is a test of a file
+  and of a Project. `--list`, `--case` and the reports show its automatic
+  identity, `auto:<module>.test_twice`. Before, `semaprax test` skipped it.
+  Not built and not tested.
+
 ## Programs that one target refused (#3051, 2026-12-25)
 
 - A Web build takes a `for own` loop whose body has a `continue` and no path to

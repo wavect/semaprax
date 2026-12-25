@@ -419,7 +419,7 @@ pub(crate) fn project_selection(
 
 fn skipped_note(skipped: &project::SkippedTestCase) -> String {
     format!(
-        "note: `{}` is not a test case: {}; a case is `fn test_<name>() -> i64` with an `@id` and no parameters",
+        "note: `{}` is not a test case: {}; a case is `fn test_<name>()` without parameters",
         skipped.name, skipped.reason
     )
 }

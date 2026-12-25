@@ -8,7 +8,7 @@ use super::{
     guard_error, report, selection, ProjectContractArgument, ProjectContractFailure,
     ProjectExecutionOptions, ProjectExecutionOutcome, ProjectTestCase,
 };
-use crate::ast::{Function, Type};
+use crate::ast::Function;
 use crate::bounded_output::{budgeted_format, with_limit};
 use crate::declared_inputs::{self, CommandSteps, DeclaredTest, TestOutcome, TestRun};
 use crate::diagnostic::{quote_json, Diagnostic};
@@ -191,10 +191,8 @@ impl ProjectProgram {
                     "it takes parameters"
                 } else if !function.type_parameters.is_empty() {
                     "it takes type parameters"
-                } else if function.return_type != Type::I64 {
-                    "it does not return `i64`"
                 } else {
-                    "it has no explicit `@id`"
+                    "it does not return `i64`"
                 };
                 budgeted_format(format_args!(
                     "{{\"name\":{},\"reason\":{}}}",

@@ -107,7 +107,7 @@ fn concise_review_is_bounded_and_matches_the_json_diagnostic() {
         "1@{offset}..{} {} {}\n2 expected a final return expression\n",
         offset + 8,
         row["code"].as_str().unwrap(),
-        row["help"].as_str().unwrap()
+        row["help"].as_str().unwrap().replace('\n', " ")
     );
     let run = |n: usize| {
         invoke_args(

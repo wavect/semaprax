@@ -102,9 +102,12 @@ impl<'hir> Canonicalizer<'hir> {
         let root = Rc::new(shared);
         let root_copy = attempt!(share_weighted(function, budget, &root));
         self.frames.push(CanonicalFrame::Enter(root_copy));
-        // The original direct-root admission above prepaid both bool values.
-        // This one primitive frame belongs to this nonrecursive activation.
-        let mut exit_admission_paid = false;
+        // Share the prepaid one-byte exit flag with two order flags.
+        // Once a direction changes, stay conservative for this invocation.
+        const EXIT_PAID: u8 = 1;
+        const ASCENDING: u8 = 2;
+        const DESCENDING: u8 = 4;
+        let mut flags = ASCENDING | DESCENDING;
         // No initializer value is formed. This stable receiving place retains
         // the ORIGINAL Vec::len result used by the signature-work call.
         let mut exit_arity: usize;
@@ -115,11 +118,21 @@ impl<'hir> Canonicalizer<'hir> {
                     if self.states.contains_key(&state) {
                         continue;
                     }
-                    // Every movement of an acyclic automaton leads to later
-                    // nodes, so a chain longer than its nodes repeats one.
-                    // Searching all open states instead costs the square of
-                    // the longest path.
-                    if self.open.len() > self.automaton.nodes.len() {
+                    // Strictly ordered paths cannot repeat a weighted state.
+                    // On the first tie or reversal, check exact membership
+                    // before charging for another frame, as in the original
+                    // receiver. Popping a suffix preserves strict order.
+                    if let Some(last) = self.open.last() {
+                        if state <= *last {
+                            flags &= !ASCENDING;
+                        }
+                        if state >= *last {
+                            flags &= !DESCENDING;
+                        }
+                    }
+                    if self.open.len() > self.automaton.nodes.len()
+                        || (flags & (ASCENDING | DESCENDING) == 0 && self.open.contains(&state))
+                    {
                         receiving.refusal =
                             Some(replay_error(function, "cleanup CFG contains a cycle"));
                         receiving.ready = true;
@@ -297,17 +310,17 @@ impl<'hir> Canonicalizer<'hir> {
                     match exit_arity {
                         1 => {
                             #[cfg(test)]
-                            borrowed_single::note(budget, exit_admission_paid);
+                            borrowed_single::note(budget, flags & EXIT_PAID != 0);
                             attempt!(budget.reserve_bytes(
                                 function,
-                                if exit_admission_paid {
+                                if flags & EXIT_PAID != 0 {
                                     borrowed_single::WARM
                                 } else {
                                     borrowed_single::COLD
                                 },
                                 "canonical lexical exit receiving",
                             ));
-                            exit_admission_paid = true;
+                            flags |= EXIT_PAID;
                             // One original iterator.next, without an Index or slice
                             // helper. Its temporary iterator ends before remove(0).
                             // Retain the funded Iterator/Option representation; first() has a different receiver shape.

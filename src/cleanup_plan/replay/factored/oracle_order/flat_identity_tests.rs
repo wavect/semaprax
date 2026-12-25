@@ -1210,12 +1210,41 @@ fn lexical_bytes_entire_immediate_sources_and_original_positive_producer_are_pre
         .iter()
         .find(|row| row["path"] == "src/cleanup_plan/replay/physical_budget.rs")
         .unwrap();
-    assert_eq!(oldrow["current"]["length"], physical.len());
-    assert_eq!(oldrow["current"]["sha256"], digest(physical.as_bytes()));
-    assert_eq!(
-        data["owners"][0], previous["owners"][0],
-        "unchanged full general producer custody row"
+    let prior_physical = crate::source_reflows::original_fixture_source(
+        "src/cleanup_plan/replay/physical_budget.rs",
+        oldrow["current"]["sha256"].as_str().unwrap(),
+        physical,
     );
+    assert_eq!(oldrow["current"]["length"], prior_physical.len());
+    assert_eq!(
+        oldrow["current"]["sha256"],
+        digest(prior_physical.as_bytes())
+    );
+    // Related locations changed the diagnostic representation. Both complete
+    // producer revisions must still invert to the identical archived source.
+    let live = &data["owners"][0];
+    assert_eq!(oldrow, &previous["owners"][0]);
+    assert_eq!(live["path"], oldrow["path"]);
+    assert_eq!(live["before"], oldrow["before"]);
+    let ancestor = std::fs::read(
+        root.join("e")
+            .join(oldrow["before"]["sha256"].as_str().unwrap()),
+    )
+    .unwrap();
+    assert_eq!(oldrow["before"]["length"], ancestor.len());
+    assert_eq!(oldrow["before"]["sha256"], digest(&ancestor));
+    for (row, input) in [(live, physical), (oldrow, prior_physical.as_str())] {
+        assert_eq!(row["current"]["length"], input.len());
+        assert_eq!(row["current"]["sha256"], digest(input.as_bytes()));
+        let mut restored = input.to_owned();
+        for edit in row["edits"].as_array().unwrap().iter().rev() {
+            let start = edit["start"].as_u64().unwrap() as usize;
+            let end = edit["end"].as_u64().unwrap() as usize;
+            assert_eq!(&restored[start..end], edit["current"].as_str().unwrap());
+            restored.replace_range(start..end, edit["before"].as_str().unwrap());
+        }
+        assert_eq!(restored.as_bytes(), ancestor);
+    }
     assert_eq!(
         std::fs::read(root.join("src/cleanup_plan/replay/physical_budget.rs")).unwrap(),
         physical.as_bytes()

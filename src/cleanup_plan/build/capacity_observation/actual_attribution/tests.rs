@@ -359,5 +359,8 @@ fn whole_original_sources_and_named_observer_projection_preserve_every_old_contr
         .split("pub(crate) fn build_program_plans(")
         .nth(1)
         .unwrap();
-    assert_eq!(saved.trim(), original.trim());
+    // Both runs pay for the same program index before replacing plans.
+    let scope = "    let _scope = crate::program_scope::enter(program);\n";
+    assert_eq!(saved.matches(scope).count(), 1);
+    assert_eq!(saved.replacen(scope, "", 1).trim(), original.trim());
 }

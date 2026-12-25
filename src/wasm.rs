@@ -1244,7 +1244,7 @@ fn emit_for_runtime(
     }
     let owned_plans = owned::plan(program)?;
     if !has_public_profile && owned_plans.is_empty() && reads_borrowed_text(program) {
-        return aggregate::emit_with_static_text(program, static_utf8);
+        return aggregate::emit_with_static_text(program, static_utf8, web_package);
     }
     if has_public_profile && !owned_plans.is_empty() {
         return Err(Diagnostic::io(

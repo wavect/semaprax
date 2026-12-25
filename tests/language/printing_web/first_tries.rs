@@ -370,3 +370,48 @@ fn a_match_without_a_value_is_an_arm() {
         "5\n",
     );
 }
+
+/// `fmt` writes these forms back as they were written: no generated name, no
+/// provided function and no `0` at the end of a loop body is left.
+#[test]
+fn fmt_keeps_the_forms_of_a_first_try() {
+    let path = Path::new("first.spx");
+    let lines = [
+        "    let mut items = [];",
+        "    for line in data.split(\"\\n\") {",
+        "        let (name, c) = line.split(\",\");",
+        "        items.push(name + \":\" + c);",
+        "    let mut g = [[0; 3]; 2];",
+        "    g[1][2] = 7;",
+        "    g[0][1] += g[1][2];",
+        "    let flags = [false; 4];",
+        "    for (i, (x, y)) in a.zip(b).enumerate() {",
+        "    for (x, y) in a.zip(b) {",
+        "    for (i, x) in a.enumerate() {",
+        "    s += max(3, 9) + min(s, 2) + abs(0 - 4) + i64(\"5\");",
+    ];
+    let body = format!(
+        "    let data = \"tea,3\\nmilk,2\";\n{}\n{}\n{}\n    }}\n{}\n{}\n{}\n{}\n    \
+         let a = [1, 2, 3];\n    let b = [10, 20, 30];\n    let mut s = 0;\n{}\n        \
+         s += i * (x + y);\n    }}\n{}\n        s += x + y;\n    }}\n{}\n        s += i * x;\n    }}\n{}\n    \
+         println(\"{{s}} {{}} {{}} {{}}\", g[0][1], flags.len(), items.len());",
+        lines[0], lines[1], lines[2..4].join("\n"), lines[4], lines[5], lines[6], lines[7],
+        lines[8], lines[9], lines[10], lines[11]
+    );
+    let source = program(&body);
+    let explicit = canonical(&source);
+    assert!(explicit.contains("list_fits_names("), "{explicit}");
+    let short = semaprax::formatted(&source, path).unwrap();
+    // The empty list keeps the type that `fmt` found for it.
+    for line in &lines[1..] {
+        assert!(short.contains(&format!("{line}\n")), "{line}\n{short}");
+    }
+    assert!(!short.contains("_if"), "{short}");
+    assert!(
+        !short.contains("\nfn vec_filled") && !short.contains("\n        0\n"),
+        "{short}"
+    );
+    assert_eq!(semaprax::formatted(&short, path).unwrap(), short);
+    assert_eq!(semaprax::formatted(&explicit, path).unwrap(), short);
+    assert_eq!(format::canonical(&parse(&short, path).unwrap()), explicit);
+}

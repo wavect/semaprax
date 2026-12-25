@@ -1,3 +1,14 @@
+## `fmt` keeps the forms of a first try (2026-12-25)
+
+- `fmt` writes back `let (a, b) = line.split(",");`, `v.push(x)` on a list that began empty,
+  `for (i, (x, y)) in a.zip(b).enumerate()`, `g[1][2] = 7`, `g[1][2] += 1`, `g[1][2]`,
+  `[[0; 3]; 2]`, `max`/`min`/`abs`, `i64(text)`, `s += x + y` and a loop body without its
+  `0`, each where a parse gives the same text with everything. A 870-byte program had
+  6,076 bytes after `fmt`.
+- The provided functions of `[[0; 3]; 2]` stand with the rows before the lists they call,
+  so a written `vec_filled_rows_i64(…)` brings `vec_filled_i64` in. Without it `fmt` kept
+  eight provided functions in that program.
+
 ## `fmt` keeps a loop over a value (2026-12-25)
 
 - `for word in text.words() {` and `for n in [4, 49] {` stay as written. `fmt` printed

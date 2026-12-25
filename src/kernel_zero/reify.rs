@@ -45,8 +45,6 @@ pub(crate) enum Refusal {
     NonScalar,
     Ownership,
     Recursion,
-    /// The compiler makes a loop of it (`docs/SELF-TAIL-CALLS-V1.md`).
-    SelfTailCall,
     UnsupportedControlFlow,
     GenericCall,
     BindingMismatch,
@@ -210,9 +208,6 @@ impl Admission<'_> {
         let effects = function.effects.is_empty() || statements && statements::effects(function);
         if !effects || function.yields.is_some() {
             return Err(Refusal::Effects);
-        }
-        if statements && !crate::hir::self_tail::sites(function).is_empty() {
-            return Err(Refusal::SelfTailCall);
         }
         if self.model == Model::Term
             && !(function.requires.is_empty() && function.ensures.is_empty())

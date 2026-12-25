@@ -343,20 +343,20 @@ private theorem Closed.meets {value ty ty' ρ e} (fits : ∀ t, ty = some t → 
 
 private theorem talkSettles {W : World} {S : Site} (ranked : W.ranks ≠ none)
     (narrow : W.wide = false) (below : Below W S.room) : ∀ (t : Talk) {value L Γ ρ i x},
-    talk W S L Γ i t = some x → endsWith value t = true → Typed Γ ρ →
+    L.over = none → talk W S L Γ i t = some x → endsWith value t = true → Typed Γ ρ →
     Settles (fun n => sayBody W.P n ρ t) (Closed value x.ty ρ)
-  | .done e, value, L, Γ, ρ, i, x, made, ends, typed => by
+  | .done e, value, L, Γ, ρ, i, x, once, made, ends, typed => by
     refine .later ?_
     simp only [sayBody]
-    simp only [talk, Option.map_eq_some_iff] at made
+    simp only [talk, ended_plain once, Option.map_eq_some_iff] at made
     obtain ⟨x, made, rfl⟩ := made
     exact .next (exprSettles ranked below e made typed) fun v good =>
       .value ⟨ends, _, rfl, good⟩
-  | .close, value, L, Γ, ρ, i, x, made, ends, typed => by
+  | .close, value, L, Γ, ρ, i, x, once, made, ends, typed => by
     refine .later ?_
     simp only [sayBody]
     exact .value ⟨by simpa [endsWith] using ends, [], rfl⟩
-  | .fork c a b, value, L, Γ, ρ, i, x, made, ends, typed => by
+  | .fork c a b, value, L, Γ, ρ, i, x, once, made, ends, typed => by
     refine .later ?_
     simp only [sayBody]
     simp only [talk, Option.bind_eq_some_iff] at made
@@ -367,12 +367,12 @@ private theorem talkSettles {W : World} {S : Site} (ranked : W.ranks ≠ none)
     cases made
     simp only [endsWith, Bool.and_eq_true] at ends
     refine .next (exprSettles ranked below c mg typed) fun v good => ?_
-    have left := talkSettles ranked narrow below a mx ends.1 typed
-    have right := talkSettles ranked narrow below b my ends.2 typed
+    have left := talkSettles ranked narrow below a (Labels.deeper_plain once 1) mx ends.1 typed
+    have right := talkSettles ranked narrow below b (Labels.deeper_plain once 1) my ends.2 typed
     exact .test (side ▸ good) (left.weaken fun _ => .meets fun _ => (meets joint).1)
       (right.weaken fun _ => .meets fun _ => (meets joint).2)
-  | .bind e rest, value, L, Γ, ρ, i, x, made, ends, typed
-  | .act e rest, value, L, Γ, ρ, i, x, made, ends, typed => by
+  | .bind e rest, value, L, Γ, ρ, i, x, once, made, ends, typed
+  | .act e rest, value, L, Γ, ρ, i, x, once, made, ends, typed => by
     refine .later ?_
     simp only [sayBody]
     simp only [talk, Option.bind_eq_some_iff] at made
@@ -381,8 +381,8 @@ private theorem talkSettles {W : World} {S : Site} (ranked : W.ranks ≠ none)
     case isFalse => contradiction
     cases made
     exact .next (exprSettles ranked below e mx typed) fun v good =>
-      (talkSettles ranked narrow below rest my ends (.cons (a := (_, x.ty)) good typed)).weaken fun _ h => h.under
-  | .print err line message rest, value, L, Γ, ρ, i, x, made, ends, typed => by
+      (talkSettles ranked narrow below rest once my ends (.cons (a := (_, x.ty)) good typed)).weaken fun _ h => h.under
+  | .print err line message rest, value, L, Γ, ρ, i, x, once, made, ends, typed => by
     refine .later ?_
     simp only [sayBody]
     simp only [talk, Option.bind_eq_some_iff] at made
@@ -392,8 +392,8 @@ private theorem talkSettles {W : World} {S : Site} (ranked : W.ranks ≠ none)
     cases made
     exact .next (numbersSettle ranked below message.parts mx typed) fun bytes _ =>
       .next (.value (T := fun _ => True) trivial) fun _ _ =>
-      (talkSettles ranked narrow below rest my ends (.cons (a := (_, .int)) (b := .i 0) KernelStack.zero typed)).weaken fun _ h => h.under
-  | .when c a b rest, value, L, Γ, ρ, i, x, made, ends, typed => by
+      (talkSettles ranked narrow below rest once my ends (.cons (a := (_, .int)) (b := .i 0) KernelStack.zero typed)).weaken fun _ h => h.under
+  | .when c a b rest, value, L, Γ, ρ, i, x, once, made, ends, typed => by
     refine .later ?_
     simp only [sayBody]
     simp only [talk, Option.bind_eq_some_iff] at made
@@ -403,21 +403,21 @@ private theorem talkSettles {W : World} {S : Site} (ranked : W.ranks ≠ none)
     rename_i side
     cases made
     obtain ⟨bool, joint, _, left, right⟩ := side
-    have arm := talkSettles ranked narrow below b my right typed
+    have arm := talkSettles ranked narrow below b (Labels.deeper_plain once 1) my right typed
     refine .next (.next (exprSettles ranked below c mg typed) fun v good =>
       .test (T := Closed false (some .int) ρ) (bool ▸ good)
-        ((talkSettles ranked narrow below a mx left typed).weaken fun _ => .meets fun _ =>
+        ((talkSettles ranked narrow below a (Labels.deeper_plain once 1) mx left typed).weaken fun _ => .meets fun _ =>
           (meets joint).1)
         (arm.weaken fun _ => .meets fun _ => (meets joint).2)) fun last closed => ?_
     match last, closed with
     | .past _, ⟨_, more, rfl⟩ =>
       simp only [KernelStack.resume, same_outer]
-      exact (talkSettles ranked narrow below rest mz ends (.cons (a := (_, .int)) (b := .i 0) KernelStack.zero typed)).weaken fun _ h => h.under
+      exact (talkSettles ranked narrow below rest once mz ends (.cons (a := (_, .int)) (b := .i 0) KernelStack.zero typed)).weaken fun _ h => h.under
     | .value _, ⟨no, _⟩ => contradiction
-  | .turn .., _, _, _, _, _, _, made, _, _ => by simp only [talk, reduceCtorEq] at made
-  | .set .., _, _, _, _, _, _, made, _, _ | .loop .., _, _, _, _, _, _, made, _, _
-  | .count .., _, _, _, _, _, _, made, _, _ | .leave _, _, _, _, _, _, _, made, _, _
-  | .give _, _, _, _, _, _, _, made, _, _ => by
+  | .turn .., _, _, _, _, _, _, _, made, _, _ => by simp only [talk, reduceCtorEq] at made
+  | .set .., _, _, _, _, _, _, _, made, _, _ | .loop .., _, _, _, _, _, _, _, made, _, _
+  | .count .., _, _, _, _, _, _, _, made, _, _ | .leave _, _, _, _, _, _, _, _, made, _, _
+  | .give _, _, _, _, _, _, _, _, made, _, _ => by
     simp [talk, narrow] at made
 
 private theorem paramsTyped {params : List Ty} {vs : Env} (h : Aligned Good params vs) :
@@ -431,14 +431,16 @@ private theorem paramsTyped {params : List Ty} {vs : Env} (h : Aligned Good para
     exact .cons one (ih (j + 1))
 
 private theorem below {W : World} {M : CoreBytes.Program} {free : Prop} (linked : Linked W M free)
-    (ranked : W.ranks ≠ none) (narrow : W.wide = false) : ∀ room, Below W room
+    (ranked : W.ranks ≠ none) (narrow : W.wide = false) (once : W.tails = []) :
+    ∀ room, Below W room
   | 0 => fun _ _ _ _ no => absurd no (Nat.not_lt_zero _)
   | room + 1 => by
     intro f fd vs found low given
     obtain ⟨S, extra, _, same, compiled, _⟩ := linked.each f fd found
     simp only [framed, Option.map_eq_some_iff] at compiled
     obtain ⟨code, compiled, _⟩ := compiled
-    simp only [inner, Option.bind_eq_some_iff] at compiled
+    simp only [core, once, List.contains_nil, Bool.false_eq_true, ↓reduceIte, inner,
+      Option.bind_eq_some_iff] at compiled
     obtain ⟨pre, mpre, x, mx, post, mpost, compiled⟩ := compiled
     split at compiled
     case isFalse => contradiction
@@ -446,13 +448,13 @@ private theorem below {W : World} {M : CoreBytes.Program} {free : Prop} (linked 
     have less : Below W ({ S with slots := some ((fd.params ++ fd.ret :: extra).map tag) } :
         Site).room := by
       intro g gd ws at' lt aligned
-      exact below linked ranked narrow room g gd ws at' (by simp only at lt; omega) aligned
+      exact below linked ranked narrow once room g gd ws at' (by simp only at lt; omega) aligned
     have typed := paramsTyped given
     refine .next (demandsSettle ranked less _ mpre typed) fun _ _ => ?_
     refine .next (T := Good fd.ret) (.next (talkSettles ranked narrow (S := { S with
         slots := some ((fd.params ++ fd.ret :: extra).map tag)
         home := (fd.params.length, fd.ret)
-        held := (paramCtx fd.params).map Prod.fst }) less _ mx side.2.2 typed)
+        held := (paramCtx fd.params).map Prod.fst }) less _ rfl mx side.2.2 typed)
       fun last closed => ?_) fun v good => ?_
     · match last, closed with
       | .value v, ⟨_, _, one, good⟩ =>
@@ -469,7 +471,7 @@ theorem image_settles {P main inline m} (built : image P main inline = some m) :
   have linked := image_linked built
   obtain ⟨fd, _, found, _, params, _, rank, _⟩ := image_parts built
   have ranked : (world P true false).ranks ≠ none := by intro h; cases h
-  have rest := below linked ranked rfl 256 main fd [] ((world_P P true false).symm ▸ found) rank
+  have rest := below linked ranked rfl rfl 256 main fd [] ((world_P P true false).symm ▸ found) rank
     (params ▸ .nil)
   rw [world_P] at rest
   obtain ⟨r, w, _, k, run⟩ := rest
@@ -527,7 +529,9 @@ theorem image_quiet {P main inline ranked m} (built : image P main inline ranked
   obtain ⟨f, found⟩ := List.mem_iff_getElem?.mp mem
   obtain ⟨_, _, _, _, compiled, _⟩ := (image_linked built).each f fd
     ((world_P P ranked false).symm ▸ found)
-  simp only [framed, inner, Option.map_eq_some_iff, Option.bind_eq_some_iff] at compiled
+  have once : (world P ranked false).tails = [] := by cases ranked <;> rfl
+  simp only [framed, core, once, List.contains_nil, Bool.false_eq_true, ↓reduceIte, inner,
+    Option.map_eq_some_iff, Option.bind_eq_some_iff] at compiled
   obtain ⟨_, ⟨_, _, _, body, _⟩, _⟩ := compiled
   exact talk_quiet (by cases ranked <;> rfl) _ body
 

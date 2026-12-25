@@ -78,11 +78,11 @@ fn an_export_outside_the_profile_is_uncertified_with_a_reason() {
         ),
         (
             "fn f(n: i64) -> i64\n    requires n < 1 || f(n - 1) > 0\n{\n    1\n}\n",
-            claimed,
+            claimed.clone(),
         ),
         (
             "fn f(n: i64) -> i64\n{\n    if n < 1 { 0 } else { f(n - 1) }\n}\n",
-            uncertified("ends in a call of itself"),
+            claimed,
         ),
         (
             "fn f(n: i64) -> i64\n{\n    let half = 0.5;\n    if half < 1.0 { n } else { 0 }\n}\n",

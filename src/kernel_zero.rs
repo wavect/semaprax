@@ -122,7 +122,6 @@ pub(crate) fn refusal(
         R::NonScalar => "uses a type other than `i64` and `bool`",
         R::Ownership => "owns or borrows a value",
         R::Recursion => "is recursive",
-        R::SelfTailCall => "ends in a call of itself",
         R::UnsupportedControlFlow => "uses an expression that the proofs do not cover",
         R::GenericCall => "calls a generic function",
         R::InvalidSource | R::InvalidHir | R::MissingFunction | R::BindingMismatch => {

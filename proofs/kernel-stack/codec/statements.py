@@ -58,10 +58,24 @@ def steady(tree):
     return (not tree or tree[0] != "loop") and all(map(steady, tree))
 
 
-def tail_call(node, fn, i):
-    """Whether the compiler makes a loop of a call that ends the function."""
+def restarts(node, fn, i):
+    """Whether the compiler makes a loop of each call that ends the function."""
     last = not node["effects"] and not fn["ensures"]
     return last and words.ends_in(fn["body"], i)
+
+
+def nested(tree, i, last=True):
+    """The functions that a body calls, except where it starts again."""
+    if type(tree) not in (tuple, list):
+        return set()
+    kind = tree[0] if tree and type(tree[0]) is str else ""
+    called = {tree[1]} if kind == "call" and not (last and tree[1] == i) else set()
+    ends = {"ite": (2, 3), "and": (2,), "or": (2,), "done": (1,), "give": (1,)}
+    for at, x in enumerate(tree):
+        block = type(x) is tuple and x and x[0] in words.STATEMENTS
+        tail = at in ends.get(kind, ()) or kind in words.STATEMENTS and block
+        called |= nested(x, i, last and tail)
+    return called
 
 
 def host(functions):
@@ -131,13 +145,15 @@ def labels : List Label := {r.array(labels)}
         for i in members
     ]
     given += f"""def ranks : Option (List Nat) := {"none" if deep else f"some {ranks}"}
+def tails : List Nat := {[i for i in members if found[i]["again"]]}
 """
     # Also what the theorem `functions` says: a proof of it that fails can need far more
     # memory than one that holds.
-    asks.append(f"Bridge.Statements.covers file program ranks {members}")
+    asks.append(f"Bridge.Statements.covers file program ranks tails {members}")
     judge = f"{given}#eval {r.array(asks)}\nend {name}\n"
     text = f"""{given}def passages : List Passage := {r.array(pieces)}
-theorem functions : Bridge.Statements.covers file program ranks (quotedOnes passages) = true := by
+theorem functions : Bridge.Statements.covers file program ranks tails
+    (quotedOnes passages) = true := by
   decide +kernel
 theorem printed : quotes {FUEL} {r.spelling(module)} labels program
     {r.array(source[:start])} passages = some source := by decide +kernel

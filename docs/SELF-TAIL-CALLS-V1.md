@@ -88,6 +88,8 @@ The [Kernel-0 lowering proof](../proofs/kernel-stack/README.md) models calls
 only. It refuses a module that contains a self tail call.
 A [separate theorem](../proofs/kernel-stack/README.md#self-tail-calls) proves
 for that model that the restart loop and the ordinary call have the same
-results. It does not check compiler output.
+results. It does not check compiler output. The
+[check of a certificate](WASM-KERNEL-RECEIPT-V1.md#assignments-loops-early-exits-prints-and-recursion)
+does: it proves that the loop in the bytes of the file does what the authored calls mean.
 
 The owning gates are `language::self_tail_calls` and `useful_data::call_limits`.

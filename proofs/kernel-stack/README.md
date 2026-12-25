@@ -542,7 +542,9 @@ rules of Kernel-0 have no loops: `say` is the only meaning here.
 - The premise is about the program that `reify.py` reads from the graph. The check of
   the source tokens is a separate one for each file.
 - A self tail call is outside, since the module has a loop for it that `image` does not
-  give. This also holds for `return` with such a call.
+  give. This also holds for `return` with such a call. The simulation in `Follow` covers
+  that loop, for the functions that `World.tails` lists, and the
+  [check of a receipt](codec/README.md#check-a-module-without-the-compiler) uses it.
 - A plain build omits an overflow check that can never fail
   ([ranges](../../src/wasm/ranges.rs)). `image` has all checks, so it is another module
   then. The replay shows which case it is: `plainDiffers` is a proof that they differ,

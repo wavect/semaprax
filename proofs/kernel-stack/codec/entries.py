@@ -201,10 +201,13 @@ def functions(graph, source, wide=False, unread=frozenset()):
             attempt(i, text)
             if i in reasons:
                 found.pop(i)
-    if wide:
-        for i, fn in found.items():
-            if statements.tail_call(nodes[i], fn, i):
-                reasons[i] = "ends in a call of itself"
+    for i, fn in found.items():
+        fn["again"] = wide and statements.restarts(nodes[i], fn, i)
+        fn["calls"] = calls(fn)
+        if fn["again"]:
+            # That call is a jump and goes no deeper.
+            clauses = set().union(*map(statements.words.callees, fn["requires"]))
+            fn["calls"] = statements.nested(fn["body"], i) | clauses
     # Only a function whose callees are all in the profile stays.
     for i in list(found):
         for j in sorted(closure(found, i, strict=True)):
@@ -214,9 +217,9 @@ def functions(graph, source, wide=False, unread=frozenset()):
     ranks, waiting = {}, set(found)
     while True:
         ready = {
-            i: max((1 + ranks[j] for j in calls(found[i])), default=0)
+            i: max((1 + ranks[j] for j in found[i]["calls"]), default=0)
             for i in waiting
-            if calls(found[i]) <= ranks.keys()
+            if found[i]["calls"] <= ranks.keys()
         }
         if not ready:
             break
@@ -292,7 +295,10 @@ def plan(data, raw, exports, unread=frozenset()):
         elif i not in others:
             table, reached = wide, closure(wide, i)
             deep = any(wide[j]["deep"] for j in reached)
-            ends = not deep and all(statements.steady(wide[j]["body"]) for j in reached)
+            ends = not deep and not any(
+                wide[j]["again"] or not statements.steady(wide[j]["body"])
+                for j in reached
+            )
             group = 1 if ends else 3 if deep else 2
         else:
             reason = f"`{stable}` {others[i]}"

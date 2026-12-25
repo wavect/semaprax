@@ -40,6 +40,26 @@
   sort benchmark takes 0.7 ms instead of 15.
 
 
+## The generated web page shows a failure (#3036, 2026-12-25)
+
+- The page of a `--target web` package shows `Failed:` with the message and the
+  status when the program fails or cannot start. It stayed on `Loading…` before.
+- The module, the loader and what the page shows after a success are unchanged.
+
+## A failed run says how much it did not print (#3036, 2026-12-25)
+
+- After a failure report, stderr has one line such as `not published: 2 lines
+  (13 bytes) of output; a failed run publishes no output`, when the run had
+  printed something. It holds for `semaprax run`, `run --native`, built
+  executables and `semaprax test`.
+- What is published, the exit statuses and `--json` reports are unchanged.
+
+## Validation without short-lived lists (#3036, 2026-12-25)
+
+- Validation asks a plain type such as `i64` about its parts without a list, and
+  walks the children of an expression without one list for each node. The checks,
+  their order and their diagnostics are unchanged.
+
 ## Counting in a map in the interpreter (#3036, 2026-12-25)
 
 - `m[key] = m.get_or(key, 0) + 1;`, `m = map_add(m, key, n);` and `m = map_set(m, key, n);`

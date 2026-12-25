@@ -384,6 +384,18 @@ fn nested_appends_share_the_budget_on_every_engine() {
 fn a_failure_after_output_publishes_nothing_on_every_engine() {
     let division = "    println(\"first\");\n    let zero = 0;\n    let bad = 1 / zero;\n    println(\"second\");\n    0";
     fails(&printing(division), ARITHMETIC, "semaprax.arithmetic.v1 4");
+    // The report says how much was printed, and shows none of it.
+    let staged = printing(
+        "    println(\"first\");\n    print(\"rest\");\n    let zero = 0;\n    println(\"no\");\n    1 / zero",
+    );
+    for native in engines() {
+        let (code, stdout, stderr) = run(&staged, native);
+        assert_eq!((code, stdout.as_str()), (Some(1), ""), "native={native}");
+        let line =
+            "  not published: 2 lines (13 bytes) of output; a failed run publishes no output";
+        assert_eq!(stderr.matches(line).count(), 1, "native={native}: {stderr}");
+        assert!(!stderr.contains("first"), "native={native}: {stderr}");
+    }
     let contract = printing("    println(\"first\");\n    1").replace(
         "    uses { process.stdout.write }\n",
         "    uses { process.stdout.write }\n    ensures result == 0\n",
@@ -803,6 +815,31 @@ fn a_printing_program_checks_record_invariants_on_every_engine() {
             assert_eq!(outcome["failure"], "semaprax.contract.v1 1", "{outcome}");
             assert_eq!(outcome["stdout"], Value::Null, "{outcome}");
         }
+    }
+}
+
+/// The page of a failed program says so, with the status when there is one.
+#[test]
+fn the_page_shows_a_failure_and_no_output() {
+    if !command_available("node") {
+        return;
+    }
+    let page = |body: &str| {
+        let source = printing(body).replace(
+            "    uses { process.stdout.write }\n",
+            "    uses { process.stdout.write }\n    ensures result != 7\n",
+        );
+        main_package(&source, |web| node(web, DEFAULT_PAGE, &[]))
+    };
+    for printed in ["", "    println(\"first\");\n"] {
+        assert_eq!(
+            page(&format!("{printed}    let zero = 0;\n    1 / zero")),
+            "Failed: SEMAPRAX checked arithmetic failure: invalid division (semaprax.arithmetic.v1 code 4)"
+        );
+        assert_eq!(
+            page(&format!("{printed}    7")),
+            "Failed: SEMAPRAX contract failure (semaprax.contract.v1 code 2)"
+        );
     }
 }
 

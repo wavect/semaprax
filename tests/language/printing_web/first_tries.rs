@@ -415,3 +415,22 @@ fn fmt_keeps_the_forms_of_a_first_try() {
     assert_eq!(semaprax::formatted(&explicit, path).unwrap(), short);
     assert_eq!(format::canonical(&parse(&short, path).unwrap()), explicit);
 }
+
+/// Element writes, casts, a method on a text literal, an empty list, a plain
+/// loop and plain sizes: `fmt` gives back the text that was written.
+#[test]
+fn fmt_gives_back_what_a_first_try_wrote() {
+    let path = Path::new("first.spx");
+    let source = program(
+        "    let mut counts = [0; 6];\n    let seed = 14;\n    counts[seed % 6] += 1;\n    \
+         counts[2] = 9;\n    let c = 'a';\n    let code = c as i64;\n    \
+         let next = (code + 1) as char;\n    let bar = \"#\".repeat(3);\n    \
+         let mut seen = [];\n    for i in 0..counts.len() {\n        seen.push(counts[i]);\n    }\n    \
+         for value in seen {\n        println(\"{value}\");\n    }\n    \
+         println(\"{code} {next} {bar}\");",
+    );
+    let explicit = canonical(&source);
+    assert!(explicit.contains("vec_set<i64>(counts, "), "{explicit}");
+    assert_eq!(semaprax::formatted(&source, path).unwrap(), source);
+    assert_eq!(semaprax::formatted(&explicit, path).unwrap(), source);
+}

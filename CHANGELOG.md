@@ -1,5 +1,10 @@
 ## `fmt` keeps the forms of a first try (2026-12-25)
 
+- Also `v[i] = x`, `v[i] += x`, `c as i64`, `(n) as char`, `"#".repeat(3)`, `let mut v = [];`,
+  `for item in items` and `2` for `2usize`. 30 of 32 size literals, 13 of 14 empty lists and
+  every other such place in 18 fresh programs read back as the same program.
+- The parses of the small forms follow the places found in a declaration instead of the
+  size of the file: `std/pattern` kept 8 places long for want of a parse.
 - `fmt` writes back `let (a, b) = line.split(",");`, `v.push(x)` on a list that began empty,
   `for (i, (x, y)) in a.zip(b).enumerate()`, `g[1][2] = 7`, `g[1][2] += 1`, `g[1][2]`,
   `[[0; 3]; 2]`, `max`/`min`/`abs`, `i64(text)`, `s += x + y` and a loop body without its

@@ -22,7 +22,7 @@
 //! text it was made from. Each reads the text with everything and the text
 //! that `short_forms` made of it (`v.len()`, `v[i]`, `n += 1usize`).
 
-use super::small_forms::{apart, arguments, edit, is_name, scan, Edit};
+use super::small_forms::{apart, arguments, edit, is_name, is_word, scan, Edit};
 
 /// One line: where it begins, its blanks, and the rest without them.
 struct Line<'a> {
@@ -435,6 +435,145 @@ pub(super) fn plain_sums(text: &str) -> Vec<Edit> {
         })();
         if let Some(written) = read {
             found.push(edit(line.start(), line.end(), written));
+        }
+    }
+    found
+}
+
+/// `v[i] = x;` for `v = vec_set<T>(v, i, x);`, and `v[i] += x;` where the two
+/// lines before bind the index and the sum under generated names.
+pub(super) fn element_writes(text: &str) -> Vec<Edit> {
+    let lines = lines(text);
+    let mut found = Vec::new();
+    for (index, last) in lines.iter().enumerate() {
+        let read = (|| {
+            let (list, set) = last.code.split_once(" = ")?;
+            let (given, end) = generic_call(set, "vec_set<")?;
+            let ([same, at, value], ";") = (&given[..], end) else {
+                return None;
+            };
+            if !is_name(list) || list.starts_with("_if") || *same != list {
+                return None;
+            }
+            let level = |back: usize| {
+                index
+                    .checked_sub(back)
+                    .and_then(|at| lines.get(at))
+                    .filter(|line| line.indent == last.indent)
+            };
+            // `let _if1 = usize_from_i64(i);` and `let _if2: T = v[i] + x;`.
+            let changed = (|| {
+                let place = level(2)?.code.strip_prefix("let ")?.strip_prefix(*at)?;
+                let place = plain(place.strip_prefix(" = ")?.strip_suffix(';')?);
+                let sum = level(1)?.code.strip_prefix("let ")?.strip_prefix(*value)?;
+                let sum = sum.split_once(" = ")?.1.strip_suffix(';')?;
+                let rest = sum.strip_prefix(&format!("{list}[{place}]"))?;
+                let operator = rest
+                    .get(..3)
+                    .filter(|operator| [" + ", " - ", " * ", " / ", " % "].contains(operator))?;
+                generated(at)?;
+                generated(value)?;
+                let sign = operator.trim();
+                Some((
+                    level(2)?.start(),
+                    format!("{list}[{place}] {sign}= {};", &rest[3..]),
+                ))
+            })();
+            Some(
+                changed
+                    .unwrap_or_else(|| (last.start(), format!("{list}[{}] = {value};", plain(at)))),
+            )
+        })();
+        if let Some((from, written)) = read {
+            found.push(edit(from, last.end(), written));
+        }
+    }
+    apart(found)
+}
+
+/// `let mut v = [];` for `let mut v: Vec<T> = [];`, where what is pushed shows
+/// the type.
+pub(super) fn empty_lists(text: &str) -> Vec<Edit> {
+    let mut found = Vec::new();
+    for line in lines(text) {
+        let read = (|| {
+            let (name, ty) = line.code.strip_suffix(" = [];")?.split_once(": ")?;
+            let bound = name.strip_prefix("let ")?;
+            let bound = bound.strip_prefix("mut ").unwrap_or(bound);
+            (is_name(bound) && ty.starts_with("Vec<")).then(|| format!("{name} = [];"))
+        })();
+        if let Some(written) = read {
+            found.push(edit(line.start(), line.end(), written));
+        }
+    }
+    found
+}
+
+/// `for item in items {` for `for borrow item in items {`.
+pub(super) fn plain_loops(text: &str) -> Vec<Edit> {
+    const KEY: &str = "for borrow ";
+    scan(text, KEY, true, |text, start| {
+        let name = text[start + KEY.len()..].split(' ').next()?;
+        let rest = &text[start + KEY.len() + name.len()..];
+        (is_name(name) && rest.starts_with(" in ")).then(|| (start + KEY.len(), "for ".to_owned()))
+    })
+}
+
+/// `c as i64` for `i64_from_char(c)` and `(n) as char` for `char_from_i64(n)`.
+pub(super) fn casts(text: &str) -> Vec<Edit> {
+    let mut found = Vec::new();
+    for (key, ty) in [("i64_from_char(", "i64"), ("char_from_i64(", "char")] {
+        found.extend(scan(text, key, true, |text, start| {
+            let (given, end) = arguments(text, start + key.len())?;
+            let [value] = given[..] else {
+                return None;
+            };
+            let atom = is_name(value)
+                || (value.starts_with('\'') && value.ends_with('\'') && value.len() <= 4);
+            let written = if atom {
+                format!("{value} as {ty}")
+            } else {
+                format!("({value}) as {ty}")
+            };
+            Some((end, written))
+        }));
+    }
+    apart(found)
+}
+
+/// `"#".repeat(3)` for `string_repeat("#", 3)`: the method on a text literal.
+pub(super) fn literal_repeats(text: &str) -> Vec<Edit> {
+    const KEY: &str = "string_repeat(";
+    scan(text, KEY, true, |text, start| {
+        let (given, end) = arguments(text, start + KEY.len())?;
+        let [literal, count] = given[..] else {
+            return None;
+        };
+        let plain = literal.len() >= 2
+            && literal.starts_with('"')
+            && literal.ends_with('"')
+            && !literal[1..literal.len() - 1].contains(['"', '\\']);
+        plain.then(|| (end, format!("{literal}.repeat({count})")))
+    })
+}
+
+/// `2` for `2usize`, where the place shows that a size is meant.
+pub(super) fn sizes(text: &str) -> Vec<Edit> {
+    const MARK: &str = "usize";
+    let bytes = text.as_bytes();
+    let mut found = Vec::new();
+    for (at, _) in text.match_indices(MARK) {
+        let digits = bytes[..at]
+            .iter()
+            .rev()
+            .take_while(|byte| byte.is_ascii_digit())
+            .count();
+        let before = at.checked_sub(digits + 1).map(|before| bytes[before]);
+        let after = bytes.get(at + MARK.len()).copied();
+        let whole = !before.is_some_and(|byte| is_word(byte) || byte == b'.')
+            && !after.is_some_and(is_word);
+        if digits > 0 && whole {
+            found.push(edit(at, at + MARK.len(), String::new()));
         }
     }
     found

@@ -42,7 +42,10 @@ impl<'hir> Operands<'hir> {
         match value {
             Value::String(text) => Ok(text),
             Value::CheckedString(text) => Ok(text.as_str()),
-            Value::BorrowedStr(text) if self.reads.contains(index) => {
+            Value::BorrowedStr(text)
+                if self.reads.contains(index)
+                    || matches!(text.bytes, Utf8Backing::RowField { .. }) =>
+            {
                 std::str::from_utf8(text.bytes.as_ref())
                     .map_err(|_| Flow::Guard("ill-typed borrowed string operand"))
             }
@@ -92,7 +95,11 @@ impl Evaluator<'_> {
         let mut values = [const { Value::Moved }; 3];
         for (index, argument) in args.iter().enumerate() {
             if !reads.contains(index) {
-                values[index] = self.evaluate(argument, environment, depth)?;
+                let later = &args[index + 1..];
+                values[index] = match self.evaluate_uncopied(argument, later, environment, depth) {
+                    Some(text) => text?,
+                    None => self.evaluate(argument, environment, depth)?,
+                };
                 continue;
             }
             self.begin_expression(argument, depth)?;

@@ -94,6 +94,7 @@ struct Pass<'a> {
     classes: callees::Classes,
     payloads: choices::Payloads,
     texts: text_copies::TextFields,
+    stored: text_copies::StoredFields,
     scope: Scope,
 }
 
@@ -125,6 +126,7 @@ impl Parser {
             classes: callees::classes(program),
             payloads: choices::payloads(program),
             texts: text_copies::text_fields(program),
+            stored: text_copies::stored_fields(program),
             scope: Scope::default(),
         };
         for function in &mut program.functions {
@@ -399,7 +401,14 @@ impl Pass<'_> {
         }
         if matches!(
             name,
-            "vec_of" | "vec_new" | "vec_with_capacity" | "vec_push" | "vec_set" | "vec_pop"
+            "vec_of"
+                | "vec_new"
+                | "vec_with_capacity"
+                | "vec_push"
+                | "vec_set"
+                | "vec_pop"
+                | "vec_sort_by"
+                | "vec_update_field"
         ) {
             return types.first().cloned().map(vector);
         }
@@ -720,7 +729,11 @@ impl Pass<'_> {
                 name: type_name.clone(),
                 arguments: type_arguments.clone(),
             },
-            ExprKind::Project { base, field, .. } => return self.lent_field(base, field),
+            ExprKind::Project { base, field, .. } => {
+                return self
+                    .lent_field(base, field)
+                    .or_else(|| self.stored_scalar(base, field))
+            }
             _ => return None,
         })
     }

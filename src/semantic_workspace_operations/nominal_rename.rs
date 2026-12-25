@@ -333,8 +333,22 @@ fn source_subject<'a>(
                     }
                 }
             }
-            TypeDeclarationKind::Class { .. } if declaration.stable_id == target => {
-                return Some((DeclarationSubject::Class, &declaration.name));
+            TypeDeclarationKind::Class { fields, methods } => {
+                if declaration.stable_id == target {
+                    return Some((DeclarationSubject::Class, &declaration.name));
+                }
+                if let Some(field) = fields
+                    .iter()
+                    .find(|field| field.explicit_id && field.stable_id == target)
+                {
+                    return Some((DeclarationSubject::ClassField, &field.name));
+                }
+                if let Some(method) = methods
+                    .iter()
+                    .find(|method| method.explicit_id && method.stable_id == target)
+                {
+                    return Some((DeclarationSubject::Method, &method.name));
+                }
             }
             _ => {}
         }

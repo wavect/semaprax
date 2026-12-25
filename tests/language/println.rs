@@ -298,3 +298,49 @@ fn a_line_takes_a_template_and_values() {
         assert_eq!(found[0].code, code, "{statement}: {found:?}");
     }
 }
+
+/// Each kind of field in a line whose file writes no `string_format`: a value
+/// brings in the provided functions that its field means.
+#[test]
+fn a_template_brings_in_what_its_fields_mean() {
+    for (call, value, expected) in [
+        ("println", "\"[{:.2}]\", x / 3.0", "[-0.42]\n"),
+        ("println", "\"[{:.0}]\", x", "[-1]\n"),
+        ("println", "\"[{}]\", x", "[-1.250000]\n"),
+        ("println", "\"[{:>6}]\", n", "[    42]\n"),
+        ("println", "\"[{:<6}]\", word", "[ab    ]\n"),
+        ("println", "\"[{:<8.1}]\", y", "[2.5     ]\n"),
+        ("println", "\"[{:>8.1}]\", y", "[     2.5]\n"),
+        ("println", "\"[{:06}]\", n", "[000042]\n"),
+        ("println", "\"[{:07.2}]\", x", "[-001.25]\n"),
+        ("print", "\"[{:.2}]\", y", "[2.50]"),
+        ("eprintln", "\"[{:.2}]\", y", ""),
+        ("eprint", "\"[{:.2}]\", y", ""),
+    ] {
+        let body = format!(
+            "    let x = -1.25;\n    let y = 2.5;\n    let n = 42;\n    let word = \"ab\";\n    \
+             {call}({value});\n    0"
+        );
+        let source = main_with("process.stderr.write, process.stdout.write", &body);
+        assert!(!source.contains("string_format"), "{source}");
+        assert!(
+            errors(&source).is_empty(),
+            "{:?}\n{source}",
+            errors(&source)
+        );
+        let text = format::canonical(&program(&source));
+        assert_eq!(format::canonical(&program(&text)), text);
+        for native in [false, true] {
+            if native && !crate::backend_tools::command_available("clang") {
+                continue;
+            }
+            let output = crate::probes::run_cli(&source, "field", native);
+            assert_eq!(output.status.code(), Some(0), "{output:?}");
+            assert_eq!(
+                String::from_utf8_lossy(&output.stdout),
+                expected,
+                "{source}"
+            );
+        }
+    }
+}

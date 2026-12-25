@@ -854,8 +854,10 @@ numbers` on stderr, exit 1; two arguments: usage, exit 2.
   `1usize` (`SPX-T208`).
 - A flag: `let arg: string = arg_utf8(i);` then `arg == "--upper"`,
   `arg.starts_with("--")`.
+- On the web: with only argument, stdin and output effects, `--target web` builds;
+  load it with `instantiateBytes(bytes, { args: ["a"], stdin: "text" })`.
 - Limits of one run: stdin and arguments 16 MiB together (exit 2); stdout and
-  stderr 16 MiB together (65,536 bytes on the web); a file 1 MiB, its path relative and below
+  stderr 16 MiB together, also on the web; a file 1 MiB, its path relative and below
   the current directory. A failed run writes nothing to stdout, names the
   reason on stderr and exits 1; a missing file is such a failure unless
   `file_status(path)` was asked first (2: no such file).
@@ -1001,6 +1003,10 @@ Borrowing needs a named carrier: `let values = make();` then
 `vec_set<T>` and `vec_clear<T>` return the next vector, and `vec_push<T>` beyond capacity fails
 (`vec_reserve_exact<T>(v, n)` grows). Move the finished vector into an
 immutable binding before traversing it.
+
+A stack: `v.push(x);`, `let x = v.pop();` or `v.pop();`, and `v.last()`.
+`v.pop()` is a statement or the whole value of a `let`, not part of a larger
+expression. On an empty vector they fail ([Vec Pop](VEC-POP-V1.md)).
 
 `vec_sort<T>(values)` consumes and returns a Copy-scalar vector in ascending
 order, floats by IEEE total order; owned payloads such as Bytes are rejected

@@ -3,9 +3,11 @@
 //! `browser_runtime.js` stays unchanged for every module that imports none of
 //! [`IMPORT_NAMES`]. A module that does gets [`splice`]d runtime text: the same
 //! byte and String runtime, whose table also stores the vector's leaves, plus
-//! the imports of `owned_vec_runtime.js`. Rows of two `Bytes` and one scalar,
-//! the consuming iterators of `Vec<Bytes>` and those rows, and `Box` have no Web
-//! implementation; the inventory refuses them by shape.
+//! the imports of `owned_vec_runtime.js`. A module that imports
+//! [`BOX_IMPORT_NAMES`] gets [`splice_box`]: a `Box` of one scalar. Rows of two
+//! `Bytes` and one scalar, the consuming iterators of `Vec<Bytes>` and those
+//! rows, and a `Box` that owns `Bytes` have no Web implementation; the
+//! inventory refuses them by shape.
 
 /// Imports `createOwnedVecImports` supplies, in its declaration order.
 pub(super) const IMPORT_NAMES: [&str; 35] = [
@@ -77,5 +79,37 @@ pub(super) fn splice(runtime: &str) -> String {
     }
     text.push('\n');
     text.push_str(RUNTIME);
+    text
+}
+
+/// Imports of a `Box` of one scalar, which [`splice_box`] supplies.
+pub(super) const BOX_IMPORT_NAMES: [&str; 4] = [
+    "spx_box_new",
+    "spx_box_get",
+    "spx_box_into_inner",
+    "spx_box_drop",
+];
+
+/// `(marker, replacement)` pairs; each marker occurs once in the runtime, with
+/// or without the text of [`splice`]. The limit is `MAX_LIVE_ALLOCATIONS` of
+/// `src/box_ops.rs`, and wire status 17 is its `semaprax.box.v1` failure.
+const BOX_EDITS: [(&str, &str); 2] = [
+    (
+        "  const byteImports = Object.freeze({\n",
+        "  const boxes = new Map();\n  let nextBox = 1n;\n  const boxOf = (handle, tag) => {\n    const held = typeof handle === \"bigint\" ? boxes.get(handle) : undefined;\n    if (held === undefined || held.tag !== tag) throw new Error(\"SEMAPRAX Box handle invariant\");\n    return held;\n  };\n  const byteImports = Object.freeze({\n    spx_box_new: (tag, bits) => {\n      if (!Number.isInteger(tag) || tag < 1 || tag > 8 || typeof bits !== \"bigint\") throw new Error(\"SEMAPRAX Box tag invariant\");\n      if (boxes.size >= 4096) return 0n;\n      const handle = nextBox++;\n      boxes.set(handle, { tag, bits });\n      return handle;\n    },\n    spx_box_get: (handle, tag) => boxOf(handle, tag).bits,\n    spx_box_into_inner: (handle, tag) => {\n      const held = boxOf(handle, tag);\n      boxes.delete(handle);\n      return held.bits;\n    },\n    spx_box_drop: handle => {\n      if (typeof handle !== \"bigint\" || !boxes.delete(handle)) throw new Error(\"SEMAPRAX stale Box drop\");\n    },\n",
+    ),
+    (
+        "    spx_contract_fail: code => {\n",
+        "    spx_contract_fail: code => {\n      if (code === 17) throw new SpxSemanticFailure(\"semaprax.box.v1\", 1, \"SEMAPRAX Box allocation failure\");\n",
+    ),
+];
+
+/// Adds the imports of a `Box` of one scalar to generated Web runtime text.
+pub(super) fn splice_box(runtime: &str) -> String {
+    let mut text = runtime.to_owned();
+    for (marker, replacement) in BOX_EDITS {
+        assert_eq!(text.matches(marker).count(), 1, "Web runtime marker moved");
+        text = text.replacen(marker, replacement, 1);
+    }
     text
 }

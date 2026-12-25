@@ -136,6 +136,16 @@ struct Inventory<'a> {
     sites: Vec<Site<'a>>,
     /// The Project also has methods, invariants or law sources of its own.
     members: bool,
+    /// The records whose invariant clauses use a function.
+    records: Vec<Record<'a>>,
+}
+
+/// A caller that is no function: the ranges of its name and of its text.
+struct Record<'a> {
+    source: &'a ProjectSource,
+    id: String,
+    name: Span,
+    whole: Span,
 }
 
 /// The function sites of the Project. A dependency is read only: its functions
@@ -187,6 +197,7 @@ fn inventory(revision: &ProjectRevision) -> Option<Inventory<'_>> {
     };
 
     let mut has_members = false;
+    let mut callers = Vec::new();
     let mut sites = Vec::new();
     let mut seen = BTreeSet::new();
     for source in revision.sources() {
@@ -331,7 +342,16 @@ fn inventory(revision: &ProjectRevision) -> Option<Inventory<'_>> {
         let functions = program.functions.iter();
         names.extend(functions.map(|f| (f.name.as_str(), f.stable_id.as_str())));
         for record in &program.types {
-            for (id, kind, span) in members::invariant_uses(record, &names, &tokens)? {
+            let uses = members::invariant_uses(record, &names, &tokens)?;
+            if let (false, Some(clause)) = (uses.is_empty(), record.invariants().last()) {
+                callers.push(Record {
+                    source,
+                    id: record.stable_id.clone(),
+                    name: record.name_span,
+                    whole: record.span.merge(clause.span),
+                });
+            }
+            for (id, kind, span) in uses {
                 let caller = record.stable_id.as_str();
                 push(id, kind, span, Some((caller, "requires")))?;
             }
@@ -399,6 +419,7 @@ fn inventory(revision: &ProjectRevision) -> Option<Inventory<'_>> {
     Some(Inventory {
         sites,
         members: has_members,
+        records: callers,
     })
 }
 
@@ -463,6 +484,24 @@ pub fn editor_index_with_contracts(
     unchanged: bool,
     contracts: bool,
 ) -> Option<Value> {
+    index(revision, wide, unchanged, contracts, false)
+}
+
+/// The index for a call hierarchy. Beside the rows of the wide editor index it
+/// takes the methods of classes, each with its `owner`, the subjects of law
+/// contracts as `identities`, and `records`: the records whose invariant
+/// clauses call a function. A `caller` is a function, a method or a record.
+pub fn call_index(revision: &ProjectRevision) -> Option<Value> {
+    index(revision, true, false, false, true)
+}
+
+fn index(
+    revision: &ProjectRevision,
+    wide: bool,
+    unchanged: bool,
+    contracts: bool,
+    members: bool,
+) -> Option<Value> {
     revision.check().ok()?;
     // An editor shows the sources of the manifest, not those of a dependency.
     let mut paths: Vec<_> = revision
@@ -496,10 +535,33 @@ pub fn editor_index_with_contracts(
         remaining = remaining.checked_sub(r#","contracts":[]"#.len())?;
     }
     let own = spans.keys().copied().collect::<BTreeSet<&str>>();
-    // The rows of an editor are direct calls between free functions.
+    // The rows of an editor report are direct calls between free functions.
     let inventory = inventory(revision)?;
-    if inventory.members {
+    if inventory.members && !members {
         return None;
+    }
+    let mut owners = BTreeMap::new();
+    if members {
+        for module in revision.semantic.image_modules() {
+            for class in module.types().iter() {
+                if let hir::ResolvedTypeDeclarationKind::Class { methods, .. } = &class.kind {
+                    owners.extend(methods.iter().map(|m| (m.as_str(), class.id.as_str())));
+                }
+            }
+        }
+    }
+    let mut records = Vec::new();
+    for record in &inventory.records {
+        let doc = paths.binary_search(&record.source.path()).ok()?;
+        let name = record
+            .source
+            .source()
+            .get(record.name.start..record.name.end)?;
+        let row = json!({"doc":doc,"id":record.id,"name":name,
+            "start":record.whole.start,"end":record.whole.end,
+            "name_start":record.name.start,"name_end":record.name.end});
+        remaining -= super::bounded_json::serialized_len(&row, remaining, false)?;
+        records.push(row);
     }
     for site in inventory.sites {
         if !own.contains(site.target.as_str()) {
@@ -514,7 +576,7 @@ pub fn editor_index_with_contracts(
             return None;
         }
         let (slot, row) = match site.kind {
-            "declaration_id" | "import_id" => (
+            "declaration_id" | "import_id" | "law_subject" => (
                 2,
                 EditorRow::Identity {
                     doc,
@@ -613,7 +675,11 @@ pub fn editor_index_with_contracts(
         remaining -= bytes;
         counts[slot] += 1;
         if !unchanged {
-            arrays[slot].push(serde_json::to_value(row).ok()?);
+            let mut row = serde_json::to_value(row).ok()?;
+            if let (0, Some(owner)) = (slot, owners.get(target)) {
+                row["owner"] = json!(owner);
+            }
+            arrays[slot].push(row);
         }
     }
     if !spans.is_empty() {
@@ -625,6 +691,9 @@ pub fn editor_index_with_contracts(
     let mut out = json!({});
     for (key, rows) in KEYS.into_iter().zip(arrays) {
         out[key] = Value::Array(rows);
+    }
+    if members {
+        out["records"] = Value::Array(records);
     }
     if contracts {
         out["contracts"] = Value::Array(headers);

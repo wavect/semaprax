@@ -19,7 +19,7 @@ theorem depthBoundary (m : Image) (s : State) (fuel : Nat) :
 -- Preserve the caller's live stack, local, and earlier host event on return.
 -- In the failing case the following trap cannot replace the selected limit.
 theorem depthCallControl :
-    let m := Bridge.Build.image [⟨[], .int, .intLit 42⟩] 0
+    let m := Bridge.Build.image [⟨[], .int, .intLit 42, [], []⟩] 0
     let history : List Event := [⟨0,[2,3],some 5⟩]
     let s : State := ⟨[.i64 4], [.i64 5], 255, history⟩
     execute m 3 [.call 7] s =

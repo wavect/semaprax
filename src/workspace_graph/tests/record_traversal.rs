@@ -229,8 +229,8 @@ fn same_typed_field_substitution_cannot_rebind_authored_row_projection() {
 
 #[test]
 fn constructor_items_keep_the_ordinary_block_record_read_identity() {
-    // A constructor inside a traversal body is a Vec allocation in a bounded
-    // loop body and keeps its source refusal.
+    // A constructor inside a traversal body is a Vec allocation that belongs
+    // to the iteration; it no longer has a loop refusal of its own.
     let mut looped = sources();
     looped[1] = canonical_source(
         "app.spx",
@@ -240,11 +240,9 @@ fn constructor_items_keep_the_ordinary_block_record_read_identity() {
         ),
     );
     assert!(looped[1].source.contains("vec_of<i64>(row.left)"));
-    assert!(build_owned(looped)
-        .err()
-        .expect("loop-body constructor remains refused")
+    assert!(!build_owned(looped).err().is_some_and(|refused| refused
         .iter()
-        .any(|diagnostic| diagnostic.code == "SPX-T283"));
+        .any(|diagnostic| diagnostic.code == "SPX-T283")));
     // Admitted constructor items supply the traversed rows; reads through the
     // constructor-built binding keep the ordinary row read identity.
     let mut input = sources();

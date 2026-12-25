@@ -61,8 +61,19 @@ impl<'a, O: COutput> CEmitter<'a, O> {
         // Arguments evaluate left-to-right. Only concat reaches a consuming
         // CallArgument epoch; borrowed temporaries remain plan-live until the
         // canonical region finalizer selects their cleanup.
+        let character = if op == crate::string_ops::StringOp::Concat {
+            self.appended_character(args, expression)
+        } else {
+            None
+        };
         let mut arguments = Vec::with_capacity(args.len());
         for (index, argument) in args.iter().enumerate() {
+            if let (1, Some(character)) = (index, character) {
+                let value = self.emit_expr(character)?;
+                self.require_type(&value.ty, &ResolvedType::Char, "appended character")?;
+                arguments.push(value);
+                continue;
+            }
             if let Some(view) = self.emit_view_operand(argument)? {
                 arguments.push(view);
                 continue;
@@ -115,10 +126,13 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                 crate::string_ops::StringOp::Concat => {
                     let left = &arguments[0].code;
                     let right = &arguments[1].code;
-                    self.emit_text_join_check(left, right)?;
-                    if self.string_appends.contains(expression) {
+                    if character.is_some() {
+                        self.emit_character_append(&temporary, left, right)?;
+                    } else if self.string_appends.contains(expression) {
+                        self.emit_text_join_check(left, right)?;
                         self.emit_string_append(&temporary, left, right)?;
                     } else {
+                        self.emit_text_join_check(left, right)?;
                         self.emit_resource_concat_check(left, right)?;
                         self.line(&format!(
                             "{temporary} = spx_string_concat({left}, {right});"

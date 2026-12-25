@@ -141,8 +141,9 @@ brackets mean. A negative literal and an index of another type stay `SPX-T205`.
 are named first, the index before the element, and `fmt` prints those names.
 Other element types still bind the read first.
 
-A `while` or `for` body cannot build a list (`SPX-T283`), exactly as with
-`vec_of`; reading and replacing elements there is admitted.
+A `while` or `for` body may build a list, as with `vec_of` and
+`vec_with_capacity`: `let row: Vec<i64> = [i, i + 1];`. The iteration owns it
+and settles it at its end and at `continue`, `break` and `return`.
 
 A `let` annotation accepts `Vec<T>` for every Copy scalar `T`, as parameters and
 results already did.

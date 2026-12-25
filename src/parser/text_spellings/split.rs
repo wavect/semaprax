@@ -65,27 +65,28 @@ fn string_split(text: borrow str, separator: borrow str) -> Vec<string>
 
 /// Every line without its `\n` or `\r\n`. A final line needs no terminator,
 /// and a terminator at the end opens no further line: `"a\nb\n"` has two.
-/// The byte before a `\n` is read as a byte: it may end a longer character.
+/// The `\r` is read as a byte: a slice of one byte would split `é` at the end
+/// of a line. The room doubles, so one pass is enough.
 const LINES_SOURCE: &str = r#"
 @id("MODULE.string_lines")
 fn string_lines(text: borrow str) -> Vec<string>
 {
     let whole = string_from_str(text);
     let length = string_len(whole);
-    let mut total = 0;
-    let mut at = 0;
-    while at < length {
-        let found = string_find(whole, "\n", at);
-        total = total + 1;
-        at = if found < 0 { length } else { found + 1 };
-    }
-    let mut lines = vec_with_capacity<string>(usize_from_i64(total));
+    let mut lines = vec_with_capacity<string>(8usize);
+    let mut room = 8;
+    let mut made = 0;
     let mut start = 0;
     while start < length {
         let found = string_find(whole, "\n", start);
         let end = if found < 0 { length } else { found };
         let stop = if end > start && string_byte_at(whole, end - 1) == 13 { end - 1 } else { end };
+        if made == room {
+            lines = vec_reserve_owned<string>(lines, usize_from_i64(room));
+            room = room + room;
+        }
         lines = vec_push<string>(lines, string_slice(whole, start, stop));
+        made = made + 1;
         start = end + 1;
     }
     lines
@@ -269,10 +270,16 @@ impl Provided {
     /// or that a method in `read` means, in the order of [`functions`].
     fn fill(&mut self, mut tokens: Vec<Token>, path: &str) -> Vec<Token> {
         let own = tokens.len();
-        // An `f64` in one of these calls means a provided function too.
-        let mut open = (0..own).any(|index| {
-            word(&tokens, index).is_some_and(|name| super::decimals::WRITTEN.contains(&name))
-        });
+        // An `f64` in one of these calls means a provided function too, also
+        // where the call is a line with a template.
+        let calls = |names: &[&str]| {
+            (0..own).any(|index| word(&tokens, index).is_some_and(|name| names.contains(&name)))
+        };
+        let mut open = calls(&super::decimals::WRITTEN)
+            || tokens[..own]
+                .iter()
+                .any(|token| matches!(&token.kind, TokenKind::String(text) if text.contains('{')))
+                && calls(&super::decimals::PRINTED);
         // `day.names[i]` means one where the field is a `Vec<string>`.
         open |= (2..own).any(|index| {
             tokens[index].kind == TokenKind::LBracket

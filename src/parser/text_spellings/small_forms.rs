@@ -17,6 +17,8 @@
 //!
 //! `generated_names` holds the kinds that read a form with a generated name:
 //! a tuple, a write into a map, an `if let` with a value, `env_get_or`.
+//! `method_forms` holds `text.split(",")` and its kin, `a..=b`, the arm of a
+//! `match` without a value and the early `return`.
 //!
 //! Each kind reads the text of a program and names the places where a shorter
 //! spelling may stand. It decides nothing and knows no type: the caller keeps
@@ -84,7 +86,7 @@ fn is_word(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || byte == b'_'
 }
 
-fn is_name(text: &str) -> bool {
+pub(super) fn is_name(text: &str) -> bool {
     !text.is_empty() && text.bytes().all(is_word) && !text.as_bytes()[0].is_ascii_digit()
 }
 
@@ -116,7 +118,7 @@ pub(super) fn end_at(text: &str, stops: &[u8]) -> Option<usize> {
 }
 
 /// The parts of `text` between the blanks outside every bracket and literal.
-fn top_words(text: &str) -> Vec<&str> {
+pub(super) fn top_words(text: &str) -> Vec<&str> {
     let mut words = Vec::new();
     let mut from = 0;
     loop {
@@ -164,7 +166,7 @@ pub(super) fn scan(
 
 /// Where a statement may begin: the first letter of a line, and behind
 /// `{ `, `; ` and `} `.
-fn starts(text: &str) -> Vec<usize> {
+pub(super) fn starts(text: &str) -> Vec<usize> {
     let bytes = text.as_bytes();
     let mut found = Vec::new();
     let mut fresh = true;
@@ -199,7 +201,7 @@ fn after_types(text: &str, open: usize) -> Option<usize> {
 
 /// The arguments of the call whose `(` stands before `at`, and where the call
 /// ends. The `,` between type arguments ends none.
-fn arguments(text: &str, mut at: usize) -> Option<(Vec<&str>, usize)> {
+pub(super) fn arguments(text: &str, mut at: usize) -> Option<(Vec<&str>, usize)> {
     let mut found = Vec::new();
     loop {
         let mut end = end_at(&text[at..], b",")?;
@@ -592,7 +594,7 @@ fn literals(text: &str) -> Vec<Edit> {
     found
 }
 
-const KINDS: [fn(&str) -> Vec<Edit>; 21] = [
+const KINDS: [fn(&str) -> Vec<Edit>; 25] = [
     super::generated_names::environment,
     super::generated_names::tuples,
     super::generated_names::map_writes,
@@ -614,6 +616,10 @@ const KINDS: [fn(&str) -> Vec<Edit>; 21] = [
     assigns,
     views,
     literals,
+    super::method_forms::methods,
+    super::method_forms::inclusive_ranges,
+    super::method_forms::arm_values,
+    super::method_forms::returns,
 ];
 
 /// `short` with every small form that `fits` admits, or `None` where none is.

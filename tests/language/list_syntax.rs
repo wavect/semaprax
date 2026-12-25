@@ -575,6 +575,176 @@ fn a_field_of_an_indexed_row_lends_the_rows() {
     }
 }
 
+const LOOP_LISTS: &str = r#"module test.loop_lists;
+
+@id("l.pairs")
+fn pairs(limit: i64) -> i64
+{
+    let mut total = 0;
+    for i in 0..5 {
+        let v: Vec<i64> = [i, i + 1];
+        if i == 1 { continue; }
+        if i == limit { break; }
+        total += v[0] + v[1] + i64_from_usize(vec_len<i64>(v));
+    }
+    total
+}
+
+@id("l.early")
+fn early(limit: i64) -> i64
+{
+    let mut i = 0;
+    while i < 5 {
+        let names: Vec<string> = ["a", string_from_i64(i)];
+        if i == limit { return i64_from_usize(vec_len<string>(names)) + i; }
+        i += 1;
+    }
+    0 - 1
+}
+
+@id("l.filled")
+fn filled() -> i64
+{
+    let mut total = 0;
+    for i in 0..3 {
+        let mut row: Vec<i64> = [];
+        row.push(i);
+        row.push(i * 2);
+        total += row[1] + i64_from_usize(vec_len<i64>(row));
+    }
+    total
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    pairs(3) * 10000 + early(2) * 100 + filled() + early(9)
+}
+"#;
+
+/// A loop body may build a list. Each iteration owns its list and settles it at
+/// the end of the iteration and at `continue`, `break` and `return`, exactly as
+/// it settles a list that a called function returned there. Until now the
+/// literal was `SPX-T283` and a program had to move it into a helper.
+#[test]
+fn a_loop_body_builds_a_list_on_every_engine() {
+    // pairs 3 + 7, early 2 + 2, filled 2 + 4 + 6, early without a hit -1.
+    assert_eq!(
+        run(LOOP_LISTS, "loop-lists", false),
+        (true, "100411".to_owned())
+    );
+    if command_available("clang") {
+        assert_eq!(
+            run(LOOP_LISTS, "loop-lists", true),
+            (true, "100411".to_owned())
+        );
+    }
+    if command_available("node") {
+        let web = crate::probes::verify_web(&program(LOOP_LISTS), &["100411"]);
+        assert!(
+            web.status.success(),
+            "{}",
+            String::from_utf8_lossy(&web.stderr)
+        );
+    }
+}
+
+const EXIT_PUSHES: &str = r#"module test.exit_pushes;
+
+@id("e.pick")
+fn pick(i: i64) -> Option<i64>
+{
+    if i == 3 { None } else { Some(i + 1) }
+}
+
+@id("e.skips")
+fn skips() -> i64
+{
+    let mut s: Vec<i64> = [0];
+    let w = "xy";
+    let mut count = 0;
+    for i in 0..6 {
+        let n = match pick(i) { Some(n) => n, None => { continue; }, };
+        s.push(n);
+        count += 1;
+    }
+    s[count] * 10 + count + string_len(w)
+}
+
+@id("e.stops")
+fn stops() -> i64
+{
+    let mut s: Vec<i64> = [0];
+    let w = "xy";
+    let mut count = 0;
+    for i in 0..6 {
+        let n = match pick(i) { Some(n) => n, None => { break; }, };
+        s.push(n);
+        count += 1;
+    }
+    s[count] * 10 + count + string_len(w)
+}
+
+@id("e.leaves")
+fn leaves(text: string) -> i64
+{
+    let mut s: Vec<i64> = [0];
+    let words = text.split(" ");
+    for word in words {
+        let n = match string_to_i64(word) { Some(n) => n, None => { return 500 + s[0]; }, };
+        s[0] = s[0] + n;
+    }
+    s[0]
+}
+
+@id("e.reads")
+fn reads() -> i64
+{
+    let mut s: Vec<i64> = [0];
+    let mut i = 0;
+    while i < 3 {
+        i += 1;
+        match string_to_i64("4") { Some(n) => { s.push(n + i); }, None => { return 9; }, }
+    }
+    s[1] + s[3]
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    skips() + stops() * 100 + leaves("3 4") * 10000 + leaves("3 x 4") * 100000 + reads() * 100000000
+}
+"#;
+
+/// `let n = match … { Some(n) => n, None => { continue; }, };` moves the rest
+/// of the block into the arm that goes on, as a discarded `match`. The plan's
+/// list of vector updates skipped that statement, so `s.push(n)` behind it
+/// was planned as a new owner behind every later one and resolution stopped
+/// with `SPX-H006`.
+#[test]
+fn a_list_grows_behind_a_leaving_match_arm_on_every_engine() {
+    // skips 67, stops 35, leaves 7 and 503, reads 12.
+    let value = "1250373567";
+    assert_eq!(
+        run(EXIT_PUSHES, "exit-pushes", false),
+        (true, value.to_owned())
+    );
+    if command_available("clang") {
+        assert_eq!(
+            run(EXIT_PUSHES, "exit-pushes", true),
+            (true, value.to_owned())
+        );
+    }
+    if command_available("node") {
+        let web = crate::probes::verify_web(&program(EXIT_PUSHES), &[value]);
+        assert!(
+            web.status.success(),
+            "{}",
+            String::from_utf8_lossy(&web.stderr)
+        );
+    }
+}
+
 const DAYS: &str = r#"module test.days;
 
 permit { process.stdout.write }

@@ -35,6 +35,8 @@ class Evidence(unittest.TestCase):
                 )
 
     def test_witness_rejects_bad_names_indices_and_hidden_terms(self):
+        function = dict(params=[], ret="i64", body=("i", 1), requires=[], ensures=[])
+        r.witness.witness([function], 0)
         for body in [
             ("i", "0) --"),
             ("i", False),
@@ -49,13 +51,18 @@ class Evidence(unittest.TestCase):
             ("letIn", ("i", 1), ("var", 1)),
         ]:
             with self.subTest(body=body), self.assertRaises(ValueError):
-                r.witness.witness([dict(params=[], ret="i64", body=body)], 0)
+                r.witness.witness([function | dict(body=body)], 0)
+        for clause in (("i", 1), ("var", 0), ("cmp", "gt", ("var", 0), ("i", 0))):
+            with self.subTest(clause=clause), self.assertRaises(ValueError):
+                # No parameters, and a precondition has no result to read.
+                r.witness.witness([function | dict(requires=[clause])], 0)
 
     def test_call_budget_uses_whole_table_and_syntactic_edges(self):
+        def fn(body, requires=(), ensures=()):
+            return dict(body=body, requires=requires, ensures=ensures)
+
         def chain(count):
-            return [dict(body=("i", 0))] + [
-                dict(body=("call", i - 1, [])) for i in range(1, count)
-            ]
+            return [fn(("i", 0))] + [fn(("call", i - 1, [])) for i in range(1, count)]
 
         self.assertIn("theorem ranked", r.ranks.witness(chain(256), 255))
         self.assertEqual(r.ranks.witness(chain(257), 256), "")
@@ -67,12 +74,15 @@ class Evidence(unittest.TestCase):
             ("and", ("b", False), ("call", 0, [])),
         ]:
             with self.subTest(expr=expr):
-                self.assertEqual(
-                    r.ranks.witness([dict(body=expr), dict(body=("i", 1))], 1), ""
-                )
+                for looped in (
+                    fn(expr),
+                    fn(("i", 0), requires=[expr]),
+                    fn(("i", 0), ensures=[expr]),
+                ):
+                    self.assertEqual(r.ranks.witness([looped, fn(("i", 1))], 1), "")
         for bad in [True, -1, 1, "0) --"]:
             with self.assertRaises(ValueError):
-                r.ranks.witness([dict(body=("call", bad, []))], 0)
+                r.ranks.witness([fn(("call", bad, []))], 0)
 
     def test_axiom_allowlist(self):
         names = [
@@ -433,7 +443,7 @@ example : Budgeted program 2 [0,1,2,3] = false := by decide
             (r.array(source), r.array(source.replace(b"other()", b"renamed()"))),
             (r.array(raw), r.array(changed)),
             (r.array(plain), r.array(plain[:-2] + bytes([7, 11]))),
-            (".inr (.i (18))", ".inl 4"),
+            (".inr (.i (18))", ".inl (.arithmetic 4)"),
         ]
         for original, replacement in mutations:
             self.assertEqual(chunk.count(original.encode()), 1)

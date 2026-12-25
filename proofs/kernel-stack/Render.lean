@@ -18,7 +18,7 @@ private def reserved : List String :=
    "false", "fn", "follows", "for", "from", "function", "i64", "if", "impl",
    "import", "in", "infallible", "initial", "interface", "let", "match", "model",
    "module", "mut", "on", "operations", "own", "permit", "permits", "protocol",
-   "record", "requires", "resource", "return", "rust", "selected", "session",
+   "record", "requires", "resource", "result", "return", "rust", "selected", "session",
    "shared", "states", "status", "terminal", "trivial", "true", "type", "types",
    "unit", "unsafe", "use", "uses", "variant", "vec_of", "via", "while", "with",
    "yield", "yields"]
@@ -52,8 +52,11 @@ private def cmpText : CmpOp → String × Nat
   | .gt => (">", 4)
   | .ge => (">=", 4)
 
-private abbrev Spelling := String × Ty
-private abbrev Declarations := List (Names × FunDef)
+-- The kernel appends lists of characters in linear time. It encodes a `String`
+-- again at each append.
+private abbrev Text := List Char
+private abbrev Spelling := Text × Ty
+private abbrev Declarations := List (Names × Fun)
 
 -- Binary syntax is left associative. The right operand needs parentheses
 -- at equal precedence to preserve the original tree and checked failures.
@@ -62,8 +65,8 @@ private def infixText (child : Nat → Expr → Option Spelling) (parent : Nat)
   let (x, tx) ← child op.2 a
   let (y, ty) ← child (op.2 + 1) b
   guard (tx == ty && types.contains tx)
-  let text := x ++ " " ++ op.1 ++ " " ++ y
-  return (if op.2 < parent then "(" ++ text ++ ")" else text, result)
+  let text := x ++ ' ' :: op.1.toList ++ ' ' :: y
+  return (if op.2 < parent then '(' :: text ++ [')'] else text, result)
 
 private def expressionText (decls : Declarations) (env : List Spelling) :
     Nat → Nat → Expr → Option Spelling
@@ -74,8 +77,8 @@ private def expressionText (decls : Declarations) (env : List Spelling) :
     | .intLit n =>
       -- All other negative spellings represent unary negations.
       guard (n = i64Min ∨ (0 ≤ n ∧ n ≤ i64Max))
-      return (toString n, .int)
-    | .boolLit b => return (toString b, .bool)
+      return ((toString n).toList, .int)
+    | .boolLit b => return ((toString b).toList, .bool)
     | .var j => env[j]?
     | .arith op a b => infixText child parent (arithText op) a b [.int] .int
     | .cmp op a b =>
@@ -87,11 +90,11 @@ private def expressionText (decls : Declarations) (env : List Spelling) :
       if let .intLit n := a then guard (n ≠ i64Min)
       let (x, t) ← child 7 a
       guard (t == .int)
-      return ("-" ++ x, .int)
+      return ('-' :: x, .int)
     | .not a =>
       let (x, t) ← child 7 a
       guard (t == .bool)
-      return ("!" ++ x, .bool)
+      return ('!' :: x, .bool)
     | .and a b => infixText child parent ("&&", 2) a b [.bool] .bool
     | .or a b => infixText child parent ("||", 1) a b [.bool] .bool
     | .ite c a b =>
@@ -99,65 +102,85 @@ private def expressionText (decls : Declarations) (env : List Spelling) :
       let (yes, ta) ← child 0 a
       let (no, tb) ← child 0 b
       guard (tc == .bool && ta == tb)
-      return ("if " ++ test ++ " { " ++ yes ++ " } else { " ++ no ++ " }", ta)
+      return ("if ".toList ++ test ++ " { ".toList ++ yes ++ " } else { ".toList ++ no ++ " }".toList, ta)
     | .letIn .. => none
     | .call f args =>
       let (target, sig) ← decls[f]?
       let actual ← args.mapM (child 0)
       guard (actual.map Prod.snd == sig.params)
-      return (target.name ++ "(" ++ String.intercalate ", " (actual.map Prod.fst) ++ ")", sig.ret)
+      return (target.name.toList ++ '(' :: ", ".toList.intercalate (actual.map Prod.fst) ++ [')'], sig.ret)
 
 private def bodyText (decls : Declarations) (ret : Ty) :
-    Nat → List Spelling → List String → Expr → Option String
+    Nat → List Spelling → List String → Expr → Option Text
   | 0, _, _, _ => none
   | fuel + 1, env, localName :: rest, .letIn value body => do
     let (rhs, ty) ← expressionText decls env fuel 0 value
-    let tail ← bodyText decls ret fuel ((localName, ty) :: env) rest body
-    return "    let " ++ localName ++ " = " ++ rhs ++ ";\n" ++ tail
+    let tail ← bodyText decls ret fuel ((localName.toList, ty) :: env) rest body
+    return "    let ".toList ++ (localName.toList ++ (" = ".toList ++ (rhs ++ (";\n".toList ++ tail))))
   | fuel + 1, env, [], e => do
     let (text, ty) ← expressionText decls env (fuel + 1) 0 e
     guard (ty == ret)
-    return "    " ++ text ++ "\n"
+    return "    ".toList ++ (text ++ ['\n'])
   | _, _, _, _ => none
 
+private def clauseText (decls : Declarations) (env : List Spelling) (fuel : Nat)
+    (keyword : String) (e : Expr) : Option Text := do
+  let (text, ty) ← expressionText decls env fuel 0 e
+  guard (ty == .bool)
+  return "    ".toList ++ (keyword.toList ++ ' ' :: (text ++ ['\n']))
+
 private def declarationText (decls : Declarations) (fuel : Nat)
-    (item : Names × FunDef) : Option String := do
+    (item : Names × Fun) : Option Text := do
   let (info, fn) := item
   guard (dotted info.id && identifier info.name)
-  guard ((info.id == "app.main") == (info.name == "main"))
   if info.name == "main" then guard (fn.params.isEmpty && fn.ret == .int)
   let vars := info.params ++ info.locals
   guard (vars.all identifier && distinctNames vars)
   guard (info.params.length == fn.params.length)
-  let env := info.params.zip fn.params
-  let params := env.map fun p => p.1 ++ ": " ++ tyText p.2
+  let env := (info.params.map String.toList).zip fn.params
+  let params := env.map fun p => p.1 ++ ": ".toList ++ (tyText p.2).toList
+  let pre ← fn.requires.mapM (clauseText decls env fuel "requires")
+  let post ← fn.ensures.mapM (clauseText decls (("result".toList, fn.ret) :: env) fuel "ensures")
   let body ← bodyText decls fn.ret fuel env info.locals fn.body
-  return "@id(\"" ++ info.id ++ "\")\nfn " ++ info.name ++ "(" ++
-    String.intercalate ", " params ++ ") -> " ++ tyText fn.ret ++ "\n{\n" ++ body ++ "}\n"
+  return "@id(\"".toList ++ (info.id.toList ++ ("\")\nfn ".toList ++ (info.name.toList ++
+    '(' :: (", ".toList.intercalate params ++ (") -> ".toList ++ ((tyText fn.ret).toList ++
+    '\n' :: (pre.flatten ++ (post.flatten ++ ("{\n".toList ++ (body ++ "}\n".toList))))))))))
 
 /-- Fuel bounds syntax depth, including the leading let chain. Recursive
     calls resolve by index without unfolding their targets. -/
-def render (fuel : Nat) (moduleName : String) (names : List Names) (P : Program) :
+def render (fuel : Nat) (moduleName : String) (names : List Names) (P : Prog) :
     Option (List Nat) := do
   guard (dotted moduleName && names.length == P.length)
   let ids := names.map Names.id
-  guard (ids.contains "app.main" && distinctNames ids && distinctNames (names.map Names.name))
+  let displays := names.map Names.name
+  guard (displays.contains "main" && distinctNames ids && distinctNames displays)
   let decls := names.zip P
   let functions ← decls.mapM (declarationText decls fuel)
-  let text := "module " ++ moduleName ++ ";\n\n" ++ String.intercalate "\n" functions
-  return text.toList.map Char.toNat
+  let text := "module ".toList ++ (moduleName.toList ++ (";\n\n".toList ++
+    ['\n'].intercalate functions))
+  return text.map Char.toNat
 
 private def mainNames : Names := ⟨"app.main", "main", [], []⟩
 
 example : render 4 "app.test" [mainNames]
-    [⟨[], .int, .arith .sub (.intLit 8) (.arith .sub (.intLit 4) (.intLit 1))⟩] =
+    [⟨[], .int, .arith .sub (.intLit 8) (.arith .sub (.intLit 4) (.intLit 1)), [], []⟩] =
     some ("module app.test;\n\n@id(\"app.main\")\nfn main() -> i64\n{\n    8 - (4 - 1)\n}\n".toList.map
       Char.toNat) := by decide
-example : render 2 "app" [mainNames] [⟨[], .int, .intLit (-1)⟩] = none := by decide
-example : render 2 "app" [mainNames] [⟨[], .int, .var 0⟩] = none := by decide
-example : render 2 "app" [mainNames] [⟨[], .int, .call 1 []⟩] = none := by decide
+example : render 2 "app" [mainNames] [⟨[], .int, .intLit (-1), [], []⟩] = none := by decide
+example : render 2 "app" [mainNames] [⟨[], .int, .var 0, [], []⟩] = none := by decide
+example : render 2 "app" [mainNames] [⟨[], .int, .call 1 [], [], []⟩] = none := by decide
 example : render 3 "app" [{ mainNames with locals := ["x", "x"] }]
-    [⟨[], .int, .letIn (.intLit 1) (.letIn (.intLit 2) (.var 0))⟩] = none := by decide
-example : render 2 "app.if" [mainNames] [⟨[], .int, .intLit 1⟩] = none := by decide
+    [⟨[], .int, .letIn (.intLit 1) (.letIn (.intLit 2) (.var 0)), [], []⟩] = none := by decide
+set_option maxRecDepth 4096 in
+example : render 4 "app" [mainNames, ⟨"app.half", "half", ["n"], []⟩]
+    [⟨[], .int, .call 1 [.intLit 4], [], []⟩,
+     ⟨[.int], .int, .arith .div (.var 0) (.intLit 2), [.cmp .ge (.var 0) (.intLit 0)],
+      [.cmp .le (.var 0) (.var 1)]⟩] =
+    some (("module app;\n\n@id(\"app.main\")\nfn main() -> i64\n{\n    half(4)\n}\n\n" ++
+      "@id(\"app.half\")\nfn half(n: i64) -> i64\n    requires n >= 0\n" ++
+      "    ensures result <= n\n{\n    n / 2\n}\n").toList.map Char.toNat) := by decide
+example : render 3 "app" [mainNames] [⟨[], .int, .intLit 1, [.intLit 1], []⟩] = none := by decide
+example : render 3 "app" [mainNames] [⟨[], .int, .intLit 1, [.var 0], []⟩] = none := by decide
+example : render 2 "app.if" [mainNames] [⟨[], .int, .intLit 1, [], []⟩] = none := by decide
 
 end KernelStack

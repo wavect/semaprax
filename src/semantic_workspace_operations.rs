@@ -81,6 +81,8 @@ enum DeclarationSubject {
     VariantCase,
     VariantField,
     Class,
+    ClassField,
+    Method,
 }
 
 impl DeclarationSubject {
@@ -108,6 +110,8 @@ impl DeclarationSubject {
             Self::VariantCase => "variant_case",
             Self::VariantField => "variant_field",
             Self::Class => "class",
+            Self::ClassField => "class_field",
+            Self::Method => "method",
         }
     }
 }

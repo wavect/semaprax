@@ -19,6 +19,7 @@ mod import_validation;
 use checked_value_retention::retained_signature_type_facts;
 mod constructor_failure;
 mod dependency_pruning;
+pub(crate) use dependency_pruning::keeping_all;
 pub(crate) mod diagnostics;
 mod expected_projection;
 #[cfg(test)]

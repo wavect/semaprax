@@ -1,3 +1,32 @@
+## More ensures proved, and a warning through dependencies (2026-12-25)
+
+- `--contract-verdict` walks a function whose paths it had given up on once
+  more, taking together those that bind the same values, so that a long
+  `match` into a `bool` no longer leaves a later `ensures` open.
+- The same second walk reads a callee without `ensures` in place of its call,
+  so `if valid(state) { state } else { 2usize }` and a bound written as
+  `max_depth()` are followed. So is a callee with no loop that calls only
+  conversions and vector and byte operations, and then `byte_value(byte) - 48`
+  keeps what is known of `byte`, and `get_or(view, at, 0)` is never `-1`.
+- `--include-dependencies` judges the dependency functions that the Project
+  never calls too. Before, their clauses were listed as not checked.
+- `SPX-S114` also reports an `ensures` that only a property sample breaks,
+  such as `result > x` of a function that returns `x`, as
+  `--contract-verdict` already did.
+- A path knows that a remainder is smaller than its divisor and that a
+  product with a constant is divisible by it, so `result < upper` of
+  `value % upper` is proved.
+- A path that has compared two numbers bounds their difference, so
+  `if now >= deadline { 0 } else { deadline - now }` is never negative.
+- The sample behind that warning takes at most 250,000 steps for a source and
+  1,000,000 for a Project, in equal shares for the functions with an `ensures`.
+  `--contract-verdict` and `properties` sample as before.
+- Project `check`, `--lint`, the SARIF form and the language server find that
+  warning in what the load checked, and resolve nothing a second time for it.
+  SARIF with `--lint` and the language server read the lint warnings there too.
+- A Project without a contract is warned (`SPX-S114`) when its calls break a
+  `requires` of a dependency.
+
 ## Counting by a row's text in one operation (#3036, 2026-12-25)
 
 - `totals = map_add(totals, row.name, row.amount);`, `totals[row.name] = row.amount;`
@@ -53,7 +82,8 @@
 
 ## `check` warns of a clause known to be false (#3036, 2026-12-25)
 
-- `check` and `check --lint` report `SPX-S114`, with the call that reproduces it,
+- `check` and `check --lint`, their `--sarif` form and the language server
+  report `SPX-S114`, with the call that reproduces it,
   for a clause that a run of the body refutes. The exit status is unchanged
   without `--fatal-warnings`.
 

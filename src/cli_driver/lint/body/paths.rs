@@ -13,7 +13,11 @@
 //! and `loops` finds what holds at the head of a `while` or a range `for`, with
 //! `break`, `continue` and `return`.
 //! More than
-//! `PATHS` paths, or anything outside the class, decides nothing.
+//! `PATHS` paths, or anything outside the class, decides nothing. A function
+//! that this leaves open is walked once more: the paths that bind the same
+//! values are taken together after each statement, keeping only what all of
+//! them say, and a callee that states no `ensures`, such as a predicate or a
+//! named constant, or that is a leaf, is walked in place of its call.
 use super::{apply, conversion, literal, Callees, Range};
 use semaprax::ast::{BinaryOp as B, LexicalExitKind, UnaryOp};
 use semaprax::hir::{
@@ -101,6 +105,10 @@ struct Walk<'c, 'a> {
     exits: Vec<(ExpressionId, LexicalExitKind, Path)>,
     /// The paths that reached `return`, with what they return.
     returns: Paths,
+    /// The second walk: join alike paths and walk callees without `ensures`.
+    again: bool,
+    /// The callees that are being walked in place of a call.
+    depth: usize,
 }
 
 type Paths = Vec<(Path, Value)>;
@@ -174,6 +182,33 @@ impl Walk<'_, '_> {
 
     fn feasible(&self, path: &Path) -> bool {
         self.distances(path, None).is_some()
+    }
+
+    /// The most that `a - b` can be on this path, where the facts say.
+    fn at_most(&self, path: &Path, a: Value, b: Value) -> Option<i128> {
+        let between = self.distances(path, Some(b.name))?[a.name]?;
+        Some(between.saturating_add(a.offset).saturating_sub(b.offset))
+    }
+
+    /// The term that `value` names, without an offset.
+    fn term(&self, value: Value) -> Option<&Term> {
+        let at = value.name.checked_sub(1).filter(|_| value.offset == 0)?;
+        self.terms.get(at)
+    }
+
+    /// Whether `value` is the remainder of a division by `divisor`, which is
+    /// therefore smaller than `divisor` in magnitude.
+    fn remainder_by(&self, value: Value, divisor: Value) -> bool {
+        matches!(self.term(value), Some(Term::Binary(op, _, by))
+            if *op == B::Rem as u8 && *by == divisor)
+    }
+
+    /// Whether `value` is a product with a constant that `of` divides. A path
+    /// that names a product completed it, so it is exact.
+    fn multiple(&self, value: Value, of: i128) -> bool {
+        let divided = |side: &Value| side.name == 0 && side.offset.checked_rem(of) == Some(0);
+        matches!(self.term(value), Some(Term::Binary(op, a, b))
+            if *op == B::Mul as u8 && (divided(a) || divided(b)))
     }
 
     /// The interval of `value` on this path, `None` on a contradiction.
@@ -468,7 +503,11 @@ fn eval(walk: &mut Walk, expr: &ResolvedExpr, path: Path, clause: bool) -> Optio
                         return None;
                     }
                 }
-                open = next;
+                open = if walk.again {
+                    joined(walk, next)?
+                } else {
+                    next
+                };
             }
             let mut found = Vec::new();
             for path in open {
@@ -530,10 +569,18 @@ fn eval(walk: &mut Walk, expr: &ResolvedExpr, path: Path, clause: bool) -> Optio
                     if walk.feasible(&path) {
                         found.push((path, value));
                     }
-                } else if clause {
-                    return None;
                 } else {
-                    found.extend(returned(walk, path, callee.as_str(), values, every)?);
+                    let walked = walk
+                        .again
+                        .then(|| inlined(walk, path.clone(), callee.as_str(), &values, clause))
+                        .flatten();
+                    match walked {
+                        Some(paths) => found.extend(paths),
+                        None if clause => return None,
+                        None => {
+                            found.extend(returned(walk, path, callee.as_str(), values, every)?);
+                        }
+                    }
                     if found.len() > PATHS {
                         return None;
                     }
@@ -552,6 +599,100 @@ fn eval(walk: &mut Walk, expr: &ResolvedExpr, path: Path, clause: bool) -> Optio
     } else {
         found
     };
+    (found.len() <= PATHS).then_some(found)
+}
+
+/// One path for those that bind the same values. It says only what every one
+/// of them says, so it covers each of them.
+fn joined(walk: &Walk, paths: Vec<Path>) -> Option<Vec<Path>> {
+    let mut found: Vec<Path> = Vec::new();
+    for path in paths {
+        walk.charge(1 + found.len() * path.env.len() + path.facts.len())?;
+        let Some(kept) = found.iter_mut().find(|kept| kept.env == path.env) else {
+            found.push(path);
+            continue;
+        };
+        walk.charge(kept.facts.len() * path.facts.len())?;
+        kept.facts.retain(|fact| path.facts.contains(fact));
+        kept.completed.retain(|ran| path.completed.contains(ran));
+        kept.cases
+            .retain(|value, case| path.cases.get(value) == Some(&*case));
+        kept.ruled_out
+            .retain(|ruled| path.ruled_out.contains(ruled));
+    }
+    Some(found)
+}
+
+/// Whether `body` is one conversion, which says more than bounds on it can.
+fn only_converts(body: &ResolvedExpr) -> bool {
+    match &body.kind {
+        E::Block { statements, tail } => statements.is_empty() && only_converts(tail),
+        E::Call { callee, .. } => conversion(callee.as_str()),
+        _ => false,
+    }
+}
+
+/// Whether the body of `function` has no loop and calls only operations that
+/// a path follows and conversions, so that walking it says at least as much as
+/// its `ensures` does.
+fn leaf(callees: &Callees, function: &ResolvedFunction) -> bool {
+    let mut leaf = true;
+    semaprax::hir::function_value::walk(function, |expr| match &expr.kind {
+        E::Call { callee, .. } => {
+            let callee = callee.as_str();
+            leaf &= conversion(callee)
+                || ops::known(callee)
+                || callees
+                    .get(callee)
+                    .is_some_and(|called| only_converts(&called.function.body));
+        }
+        E::Block { statements, .. } => {
+            leaf &= statements.iter().all(|s| matches!(s, S::Let { .. }));
+        }
+        _ => {}
+    });
+    leaf
+}
+
+/// The paths through the body of a callee that states no `ensures`, or is a
+/// [`leaf`], in place of its call. A clause may call only one without `requires` too, so that no
+/// contract can fail inside it.
+fn inlined(
+    walk: &mut Walk,
+    mut path: Path,
+    callee: &str,
+    args: &[Value],
+    clause: bool,
+) -> Option<Paths> {
+    let callees = walk.callees;
+    let function = callees.get(callee)?.function;
+    let shared = |param: &ResolvedParam| param.ownership == OwnershipMode::Shared;
+    if walk.depth >= 2
+        || (!function.ensures.is_empty() && (clause || !leaf(callees, function)))
+        || (clause && !function.requires.is_empty())
+        || !function.effects.is_empty()
+        || function.yields.is_some()
+        || function.params.iter().any(shared)
+        || function.params.len() != args.len()
+    {
+        return None;
+    }
+    let caller = path.env.clone();
+    for (param, value) in function.params.iter().zip(args) {
+        path.env.insert(param.id.clone(), *value);
+    }
+    let returns = std::mem::take(&mut walk.returns);
+    let exits = walk.exits.len();
+    walk.depth += 1;
+    let ended = eval(walk, &function.body, path, clause);
+    walk.depth -= 1;
+    walk.exits.truncate(exits);
+    let returned = std::mem::replace(&mut walk.returns, returns);
+    let mut found = ended?;
+    found.extend(returned);
+    for (path, _) in &mut found {
+        path.env = caller.clone();
+    }
     (found.len() <= PATHS).then_some(found)
 }
 
@@ -602,7 +743,30 @@ fn operate(
     let divides = matches!(op, B::Div | B::Rem);
     let may_fail =
         divides && (right.has(0) || (every.low < 0 && left.has(every.low) && right.has(-1)));
-    let exact = apply(op, left, right, WIDE);
+    let mut exact = apply(op, left, right, WIDE);
+    // What is known of the order of two names bounds their difference.
+    if op == B::Sub && a.name != 0 && b.name != 0 {
+        let order = Range {
+            low: walk
+                .at_most(&path, b, a)
+                .map_or(i128::MIN, i128::saturating_neg),
+            high: walk.at_most(&path, a, b).unwrap_or(i128::MAX),
+        };
+        exact = exact.meet(order).unwrap_or(exact);
+    }
+    // A remainder plus a positive divisor, or less a negative one, is positive.
+    let lifted = match op {
+        B::Add => right.low > 0,
+        B::Sub => right.high < 0,
+        _ => false,
+    };
+    if lifted && walk.remainder_by(a, b) {
+        let positive = Range {
+            low: 1,
+            high: i128::MAX,
+        };
+        exact = exact.meet(positive).unwrap_or(exact);
+    }
     if clause
         && !path.completed.contains(&ran)
         && (may_fail || exact.low < every.low || exact.high > every.high)
@@ -629,9 +793,18 @@ fn operate(
             name: a.name,
             offset: a.offset.saturating_sub(b.offset),
         },
+        B::Rem if b.name == 0 && walk.multiple(a, b.offset) => constant(0),
         _ => {
             let result = walk.name(Term::Binary(key.0, key.1, key.2));
             match op {
+                // Below a positive divisor, and no more than a dividend that
+                // is not negative.
+                B::Rem if right.low > 0 => {
+                    fact(&mut path, result, b, -1);
+                    if left.low >= 0 {
+                        fact(&mut path, result, a, 0);
+                    }
+                }
                 // `result - a` is `b`, and `result - b` is `a`.
                 B::Add => {
                     fact(&mut path, result, a, right.high);
@@ -726,8 +899,22 @@ pub(super) fn prove(
 ) -> Vec<(usize, usize)> {
     let allowed = (*file).min(FUNCTION_WORK);
     let work = Cell::new(allowed);
-    let found = proved(function, callees, &work).unwrap_or_default();
+    let found = proved(function, callees, &work, false);
     *file -= allowed - work.get();
+    let settled = found
+        .as_ref()
+        .is_some_and(|found| found.len() == function.ensures.len());
+    let mut found = found.unwrap_or_default();
+    // The second walk only adds. Its work is bounded for each function and
+    // not taken from the file, so it takes nothing from a later first walk.
+    if !settled {
+        let more = Cell::new((*file).min(FUNCTION_WORK / 8));
+        for at in proved(function, callees, &more, true).unwrap_or_default() {
+            if !found.contains(&at) {
+                found.push(at);
+            }
+        }
+    }
     found
 }
 
@@ -735,6 +922,7 @@ fn proved(
     function: &ResolvedFunction,
     callees: &Callees,
     work: &Cell<u64>,
+    again: bool,
 ) -> Option<Vec<(usize, usize)>> {
     // Parameters and results of any type: a value is read only by its fields.
     if !function.effects.is_empty() || function.yields.is_some() || function.ensures.is_empty() {
@@ -748,6 +936,8 @@ fn proved(
         types: BTreeMap::new(),
         exits: Vec::new(),
         returns: Vec::new(),
+        again,
+        depth: 0,
     };
     let mut entry = Path {
         env: BTreeMap::new(),

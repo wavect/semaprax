@@ -92,7 +92,7 @@ argon2 = "=0.6.0"
 fs2 = "=0.4.3"
 getrandom = "=0.4.3"
 reqwest = { version = "=0.13.5", default-features = false, features = ["blocking", "http2", "rustls-no-provider"] }
-rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
+rustls = { version = "=0.23.49", default-features = false, features = ["ring", "std", "tls12"] }
 sigstore-verify = { version = "=0.18.0", default-features = false, features = ["aws-lc-rs"] }
 webpki-roots = "=1.0.12"
 x509-cert = { version = "=0.3.1", default-features = false }
@@ -120,10 +120,10 @@ path = "src/bin/semapraxd.rs"
 
 # Source-history gates hash complete immutable inputs repeatedly. Optimize only
 # the allocation-free hashing backend; compiler and test code keep their profiles.
-[profile.dev.package."sha2@0.11.1"]
+[profile.dev.package."sha2@0.11.3"]
 opt-level = 3
 
-[profile.test.package."sha2@0.11.1"]
+[profile.test.package."sha2@0.11.3"]
 opt-level = 3
 
 [profile.release]

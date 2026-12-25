@@ -159,81 +159,128 @@ impl Parser {
                     let end = self.return_end()?;
                     return Ok(block(start.merge(end), statements, value));
                 }
-                let value = match self.unit_match_statement(value, false, false)? {
-                    Ok(statement) => {
-                        statements.push(statement);
-                        continue;
-                    }
-                    Err(value) => value,
-                };
-                // A suffix match with no explicit returns keeps the complete
-                // ordinary postfix/binary tail grammar; it is parsed once.
-                let value = self.postfix(value, true)?;
-                let value = self.binary_continuation(value, 0, true)?;
-                let value = match self.scalar_statement(value, false)? {
-                    statement_if::IfItem::Statement(statement) => {
-                        statements.push(statement);
-                        continue;
-                    }
-                    statement_if::IfItem::Value(value) => value,
-                };
-                if require_return {
-                    return Err(self.required_guard_return());
+                match self.after_match(start, &mut statements, value, require_return)? {
+                    BodyItem::Next => continue,
+                    BodyItem::Value(value) => return Ok(value),
                 }
-                let (_, value, end) = self.block_tail_end(Vec::new(), value)?;
-                return Ok(block(
-                    start.merge(end),
-                    statements,
-                    value.expect("value tail"),
-                ));
             }
-            if self.at_tuple_statement() {
-                self.tuple_statement(&mut statements)?;
-                continue;
+            match self.body_item(start, &mut statements, require_return)? {
+                BodyItem::Next => {}
+                BodyItem::Value(value) => return Ok(value),
             }
-            if self.collection_change(&mut statements)? {
-                continue;
-            }
-            let mut statement = if self.at_keyword("let") {
-                self.let_statement()?
-            } else if self.at_assign_statement() {
-                let mut assign = self.assign_statement()?;
-                self.bind_own_reads(&mut assign, &mut statements);
-                assign
-            } else if self.at_unsafe_statement() {
-                self.unsafe_statement()?
-            } else if self.at_keyword("while") || self.at_loop() {
-                self.while_statement()?
-            } else if self.at_keyword("for") {
-                for_loop::parse(self, &mut statements)?;
-                continue;
-            } else {
-                if self.at(&TokenKind::RBrace) {
-                    break;
-                }
-                if let Some(diagnostic) = self.foreign_statement() {
-                    return Err(diagnostic);
-                }
-                let value = self.expression(0)?;
-                match self.scalar_statement(value, false)? {
-                    statement_if::IfItem::Statement(statement) => statement,
-                    statement_if::IfItem::Value(value) => {
-                        if require_return {
-                            return Err(self.required_guard_return());
-                        }
-                        let (_, value, end) = self.block_tail_end(Vec::new(), value)?;
-                        return Ok(block(
-                            start.merge(end),
-                            statements,
-                            value.expect("value tail"),
-                        ));
-                    }
-                }
-            };
-            let popped = self.popped(&mut statement);
-            statements.push(statement);
-            statements.extend(popped);
         }
+    }
+
+    /// What follows a `match` that does not return: it is a statement, or it
+    /// begins the value of the body.
+    #[inline(never)]
+    fn after_match(
+        &mut self,
+        start: Span,
+        statements: &mut Vec<Statement>,
+        value: Expr,
+        require_return: bool,
+    ) -> Result<BodyItem, Diagnostic> {
+        let value = match self.unit_match_statement(value, false, false)? {
+            Ok(statement) => {
+                statements.push(statement);
+                return Ok(BodyItem::Next);
+            }
+            Err(value) => value,
+        };
+        // A suffix match with no explicit returns keeps the complete
+        // ordinary postfix/binary tail grammar; it is parsed once.
+        let value = self.postfix(value, true)?;
+        let value = self.binary_continuation(value, 0, true)?;
+        let value = match self.scalar_statement(value, false)? {
+            statement_if::IfItem::Statement(statement) => {
+                statements.push(statement);
+                return Ok(BodyItem::Next);
+            }
+            statement_if::IfItem::Value(value) => value,
+        };
+        if require_return {
+            return Err(self.required_guard_return());
+        }
+        let (_, value, end) = self.block_tail_end(Vec::new(), value)?;
+        Ok(BodyItem::Value(block(
+            start.merge(end),
+            std::mem::take(statements),
+            value.expect("value tail"),
+        )))
+    }
+
+    /// One statement of a body that is no returning `if` or `match`, or its
+    /// value. The caller recurses for each returning arm, so what a plain
+    /// statement needs stays out of its frame.
+    #[inline(never)]
+    fn body_item(
+        &mut self,
+        start: Span,
+        statements: &mut Vec<Statement>,
+        require_return: bool,
+    ) -> Result<BodyItem, Diagnostic> {
+        if self.at_tuple_statement() {
+            self.tuple_statement(statements)?;
+            return Ok(BodyItem::Next);
+        }
+        if self.collection_change(statements)? {
+            return Ok(BodyItem::Next);
+        }
+        let mut statement = if self.at_keyword("let") {
+            self.let_statement()?
+        } else if self.at_assign_statement() {
+            let mut assign = self.assign_statement()?;
+            self.bind_own_reads(&mut assign, statements);
+            assign
+        } else if self.at_unsafe_statement() {
+            self.unsafe_statement()?
+        } else if self.at_keyword("while") || self.at_loop() {
+            self.while_statement()?
+        } else if self.at_keyword("for") {
+            for_loop::parse(self, statements)?;
+            return Ok(BodyItem::Next);
+        } else {
+            if self.at(&TokenKind::RBrace) {
+                return Ok(BodyItem::Value(self.body_value(
+                    start,
+                    statements,
+                    require_return,
+                )?));
+            }
+            if let Some(diagnostic) = self.foreign_statement() {
+                return Err(diagnostic);
+            }
+            let value = self.expression(0)?;
+            match self.scalar_statement(value, false)? {
+                statement_if::IfItem::Statement(statement) => statement,
+                statement_if::IfItem::Value(value) => {
+                    if require_return {
+                        return Err(self.required_guard_return());
+                    }
+                    let (_, value, end) = self.block_tail_end(Vec::new(), value)?;
+                    return Ok(BodyItem::Value(block(
+                        start.merge(end),
+                        std::mem::take(statements),
+                        value.expect("value tail"),
+                    )));
+                }
+            }
+        };
+        let popped = self.popped(&mut statement);
+        statements.push(statement);
+        statements.extend(popped);
+        Ok(BodyItem::Next)
+    }
+
+    /// The value at the end of a body.
+    #[inline(never)]
+    fn body_value(
+        &mut self,
+        start: Span,
+        statements: &mut Vec<Statement>,
+        require_return: bool,
+    ) -> Result<Expr, Diagnostic> {
         if require_return {
             return Err(self.required_guard_return());
         }
@@ -247,7 +294,7 @@ impl Parser {
         let (_, value, end) = self.block_tail_end(Vec::new(), value)?;
         Ok(block(
             start.merge(end),
-            statements,
+            std::mem::take(statements),
             value.expect("value tail"),
         ))
     }
@@ -465,6 +512,12 @@ impl Parser {
                 )
             )
     }
+}
+
+/// What a body goes on with behind one of its items.
+enum BodyItem {
+    Next,
+    Value(Expr),
 }
 
 /// Whether the value of `body` is an `if` or `match` that also returns. A

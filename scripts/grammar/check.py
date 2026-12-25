@@ -14,7 +14,7 @@ import derive
 HERE = pathlib.Path(__file__).resolve().parent
 NAMED = {
     "IDENT": r"[A-Za-z_][A-Za-z0-9_]*",
-    "FLOAT": r"[0-9]+\.[0-9]+([eE][+-]?[0-9]+)?(f32|f64)?",
+    "FLOAT": r"[0-9]+(\.[0-9]+([eE][+-]?[0-9]+)?|[eE][+-]?[0-9]+)(f32|f64)?",
     "INT": r"(0x[0-9a-fA-F_]+|0o[0-7_]+|0b[01_]+|[0-9][0-9_]*)(usize|i32|u8)?",
     # The escapes of the lexer and no other; a text may span lines.
     "STRING": r'"(\\[nrt"\'\\]|\\u\{[0-9a-fA-F]{1,6}\}|[^"\\])*"',
@@ -32,8 +32,15 @@ def rules():
         f"'{op[0]}' '{op[0]}'" if op not in tables["punctuation"] else f"'{op}'"
         for op in tables["binary"]
     )
-    inputs = " | ".join(f"'{name}'" for name in tables["test_inputs"])
-    text = text.replace("@BINOP", binop).replace("@TESTINPUTS", f"({inputs})")
+    text = text.replace("@BINOP", binop)
+    for name in ("test_inputs", "quantifiers", "refinement_bases", "law_types", "evidence"):
+        values = tables[name]
+        if not values:
+            raise ValueError(f"empty parser table: {name}")
+        options = " | ".join(f"'{word}'" for word in values)
+        text = text.replace("@" + name.upper(), f"({options})")
+    if re.search(r"@[A-Z]", text):
+        raise ValueError("unexpanded parser table")
     for line in text.splitlines():
         if not line.strip() or line.startswith("#"):
             continue
@@ -278,14 +285,15 @@ def gbnf(grammar):
     rules, start = spaced(glued(plain(grammar)))
     lines = [
         "# Written by scripts/grammar/check.py --gbnf from semaprax.ebnf. Do not edit.",
-        f"root ::= ws ({start})",
+        f'root ::= ws ({start}) ("//" [^\\n]*)?',
     ]
     lines += [f"{name} ::= {body}".rstrip() for name, body in rules.items()]
     lines += [
         r'ws ::= ([ \t\r\n] | "//" [^\n]* "\n")*',
         r'ws1 ::= ([ \t\r\n] | "//" [^\n]* "\n") ws',
         r"IDENT ::= [A-Za-z_] [A-Za-z0-9_]*",
-        r'FLOAT ::= [0-9]+ "." [0-9]+ ([eE] [+-]? [0-9]+)? ("f32" | "f64")?',
+        r'FLOAT ::= [0-9]+ ("." [0-9]+ EXP? | EXP) ("f32" | "f64")?',
+        r'EXP ::= [eE] [+-]? [0-9]+',
         r'INT ::= ("0x" [0-9a-fA-F_]+ | "0o" [0-7_]+ | "0b" [01_]+ | [0-9] [0-9_]*) ("usize" | "i32" | "u8")?',
         r"HEX ::= [0-9a-fA-F]",
         r'UNICODE ::= "\\u{" HEX HEX? HEX? HEX? HEX? HEX? "}"',

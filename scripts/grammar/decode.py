@@ -80,9 +80,31 @@ def decoding_grammar(directory):
     lines = (check.HERE / "semaprax.gbnf").read_text().splitlines()
     kept = [line for line in lines if not line.startswith(("ws ::=", "ws1 ::="))]
     assert len(kept) == len(lines) - 2
+    # The unrestricted grammar also allows an unterminated final line comment.
+    kept = [line.removesuffix(r' ("//" [^\n]*)?') if line.startswith("root ::=") else line
+            for line in kept]
     path = pathlib.Path(directory) / "decode.gbnf"
     path.write_text("\n".join(kept + BLANKS) + "\n")
     return path
+
+
+def main_end(text):
+    """Stop at the matching brace, even on one line or after a nested block."""
+    tokens = re.compile(
+        r"//[^\n]*|" + check.NAMED["STRING"] + "|" + check.NAMED["CHAR"]
+        + r"|(?P<main>^[ \t]*fn\s+main\s*\()|[{}]", re.M,
+    )
+    started, depth = False, 0
+    for part in tokens.finditer(text):
+        if part.lastgroup == "main":
+            started = True
+        elif started and part[0] == "{":
+            depth += 1
+        elif started and part[0] == "}" and depth:
+            depth -= 1
+            if depth == 0:
+                return part.end()
+    return None
 
 
 def written(llama, model, task, seed, tokens, grammar):
@@ -96,17 +118,18 @@ def written(llama, model, task, seed, tokens, grammar):
     except subprocess.TimeoutExpired:
         # Some states of the grammar cost llama.cpp seconds for each token.
         return "\n", False
+    run.check_returncode()
     text = run.stdout.replace("[end of text]", "")
-    main = re.search(r"^fn main\(.*?^}$", text, re.M | re.S)
-    text = text[: main.end()] if main else text
-    ended = main is not None
-    return text.strip() + "\n", ended
+    end = main_end(text)
+    return text[:end].strip() + "\n", end is not None
 
 
 def refusal(compiler, command):
     """The code of the first error that `command` reports, or None."""
     run = subprocess.run([compiler, *command], capture_output=True, text=True, timeout=60)
     found = re.search(r'error\[(SPX-[A-Z]\d+)\]|"code":\s*"(SPX-P\d+)"', run.stdout + run.stderr)
+    if not found and (run.returncode < 0 or (command[0] == "check" and run.returncode)):
+        run.check_returncode()
     return (found[1] or found[2]) if found else None
 
 
@@ -121,9 +144,11 @@ def main(compiler, llama, model, keep, count="12", tokens="120"):
             path = keep / f"{kind}-{seed}.spx"
             # `-` for the model counts the outputs that an earlier run kept.
             if model != "-":
-                text, _ = written(llama, model, task, 3009 + seed, int(tokens), grammar)
+                text, closed = written(llama, model, task, 3009 + seed, int(tokens), grammar)
                 path.write_text(text)
-            if not re.search(r"^fn main\(", path.read_text(), re.M):
+            else:
+                closed = main_end(path.read_text()) is not None
+            if not closed:
                 continue
             ended += 1
             code = refusal(compiler, ["fmt", str(path), "--check", "--json"])

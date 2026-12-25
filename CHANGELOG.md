@@ -1,3 +1,9 @@
+## A Web module is planned without a scan of the program per function (2026-12-25)
+
+- Building a Web module, which `check` of a Project also does, read the whole program
+  twice for every function to learn whether its vectors live in module memory. Only a
+  function with a loop that reads a vector asks now. The modules are the same.
+
 ## Parsing keeps one copy of each token (2026-12-25)
 
 - The tuple pass of the parser copied the text of every name and literal of every

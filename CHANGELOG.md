@@ -1,3 +1,11 @@
+## A file is searched once for the provided functions it uses (#3034, 2026-12-25)
+
+- Every parse walked its tokens several times for each function that the
+  compiler can provide as source. One walk now notes which of their names the
+  file holds, and only those are looked at. In a debug build this was 19% of
+  the samples of a function rename and 18% of `references` on
+  `catalog-normalizer-project`. No accepted file or output changes.
+
 ## Decimals round an exact half to the even digit (#3036, 2026-12-25)
 
 - **Changed output:** `{:.2}`, `{:>8.2}`, `string_from_f64` and `f64_round_to` give an exact

@@ -273,16 +273,8 @@ pub(super) fn build_source(options: &cli::build::BuildOptions, input: &Path) -> 
         "native" => {
             let destination = cli::build::SourceNativeOutput::prepare(output)
                 .map_err(|error| report(&[error], options.json))?;
-            // A program that writes files or reads the environment takes
-            // `--allow-write`, `--allow-read` and `--allow-env` itself.
-            let c_source = if semaprax::source_grants::selects(&program.permits) {
-                codegen::emit_c_with_source_grants(&program)
-            } else if semaprax::source_command::runs_as_command(&program.permits) {
-                codegen::emit_c_with_source_command(&program)
-            } else {
-                codegen::emit_c(&program)
-            }
-            .map_err(|error| report(&[error], options.json))?;
+            let c_source =
+                native_source(&program).map_err(|error| report(&[error], options.json))?;
             publish_native_source(&c_source, destination, options.json)?;
             report_source_build_success(options, "native executable", output, None);
         }
@@ -333,6 +325,19 @@ pub(super) fn build_source(options: &cli::build::BuildOptions, input: &Path) -> 
         _ => unreachable!("validated build target"),
     }
     Ok(())
+}
+
+/// The C source of a checked program that `build` publishes. A program that
+/// writes files or reads the environment takes `--allow-write`, `--allow-read`
+/// and `--allow-env` itself.
+fn native_source(program: &semaprax::ast::Program) -> Result<String, Diagnostic> {
+    if semaprax::source_grants::selects(&program.permits) {
+        codegen::emit_c_with_source_grants(program)
+    } else if semaprax::source_command::runs_as_command(&program.permits) {
+        codegen::emit_c_with_source_command(program)
+    } else {
+        codegen::emit_c(program)
+    }
 }
 
 /// Write the Kernel-0 receipt of the published module beside it.

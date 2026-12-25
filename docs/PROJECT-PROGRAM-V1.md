@@ -1,6 +1,7 @@
 # Project Program v1
 
-Status: implemented for `check`, `run` and `run --native`. The gates are `project::program_link::tests` and
+Status: implemented for `check`, `run`, `run --native` and
+`build --target native`. The gates are `project::program_link::tests` and
 `tests/project.rs::program_main`.
 
 Audience: people and agents who write a program in several files, and compiler
@@ -59,7 +60,7 @@ too.
 | --- | --- | --- |
 | a dependency, also `std.*` | `SPX-G172` at the `use` | a module of the Project |
 | an effect that no single file has, such as `network.connect` | `SPX-G172` | a `profile` |
-| `test` and `build` | the scalar refusal | the commands that its help names |
+| `test`, and `build` for another target than `native` | the scalar refusal | the commands that its help names |
 | an `interface`, an `agent`, native law sources, modules that import each other | the ordinary refusal | separate files or a `profile` |
 
 The editor, the semantic workspace and the Project graph commands still show

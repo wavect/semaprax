@@ -181,6 +181,26 @@ fn a_failure_names_the_file_and_the_line_of_its_module() {
 }
 
 #[test]
+fn build_writes_the_program_where_a_project_executable_goes() {
+    let fixture = project("program-main-build", APP, CORE);
+    let root = fixture.root.path();
+    let output = root.join(format!("shop-out{}", std::env::consts::EXE_SUFFIX));
+    let build = cli(root, &["build", "--target", "native"]);
+    assert!(build.status.success(), "{}", stderr(&build));
+    assert!(stdout(&build).starts_with("built project native executable "));
+    let program = std::process::Command::new(&output)
+        .arg("a")
+        .output()
+        .unwrap();
+    assert_eq!(program.status.code(), Some(7));
+    assert_eq!(stdout(&program), "3 300 3\n");
+    // A second build does not replace the first one.
+    let again = cli(root, &["build", "--target", "native"]);
+    assert_eq!(again.status.code(), Some(1));
+    assert!(stderr(&again).contains("SPX-I307"), "{}", stderr(&again));
+}
+
+#[test]
 fn the_entry_module_names_the_authority_of_the_program() {
     let fixture = project("program-main-authority", QUIET_APP, LOUD_CORE);
     let root = fixture.root.path();
@@ -270,7 +290,7 @@ fn a_type_that_a_signature_shows_is_imported_by_name() {
 fn a_command_that_takes_no_program_names_those_that_do() {
     let fixture = project("program-main-commands", APP, CORE);
     let root = fixture.root.path();
-    for command in [&["test"][..], &["test", "--summary"]] {
+    for command in [&["test"][..], &["build", "--target", "web"]] {
         let refused = cli(root, command);
         assert_eq!(refused.status.code(), Some(1), "{command:?}");
         let report = stderr(&refused);
@@ -279,6 +299,7 @@ fn a_command_that_takes_no_program_names_those_that_do() {
             "{command:?}: {report}"
         );
     }
+    assert!(!root.join("shop-web").exists());
 }
 
 /// The scalar profile links this Project, and its run is the one it had.

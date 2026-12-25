@@ -1,4 +1,4 @@
-//! `check` and `run` for a Project whose `main` is an
+//! `check`, `run` and `build --target native` for a Project whose `main` is an
 //! ordinary program (`docs/PROJECT-PROGRAM-V1.md`). `ProjectProgram` joins and
 //! verifies the modules; from there on this is the pipeline of a single file.
 
@@ -7,8 +7,8 @@ use semaprax::interpreter::source_entry::{interpret_linked, CheckedSource, Envel
 use semaprax::project::ProjectProgram;
 
 /// The commands that take such a Project, for a command that does not.
-const ACCEPTED: &str = "this Project runs as one program: `semaprax check`, `semaprax run` \
-     and `semaprax run --native` accept it";
+const ACCEPTED: &str = "this Project runs as one program: `semaprax check`, `semaprax run`, \
+     `semaprax run --native` and `semaprax build --target native` accept it";
 
 /// `check` after the ordinary link gave `errors`.
 pub(super) fn check(manifest: &Path, errors: Vec<Diagnostic>, json: bool) -> Result<(), u8> {
@@ -99,6 +99,45 @@ fn run(linked: &ProjectProgram, options: &cli::execution::ExecutionOptions) -> R
             interpret_linked(path, checked, entry, limits, None, envelope_use)
         },
     )
+}
+
+/// `build --target native` after the ordinary link gave `errors`. The output
+/// has the name and the place of any other native Project output.
+pub(in super::super) fn build_native_after_refusal(
+    manifest: &Path,
+    errors: Vec<Diagnostic>,
+    options: &cli::build::BuildOptions,
+) -> Result<(), u8> {
+    let refused = |error: Diagnostic| report(&[error], options.json);
+    let linked = ProjectProgram::after_refusal(manifest, errors)
+        .map_err(|errors| report(&errors, options.json))?;
+    let c_source = native_source(linked.program())
+        .map_err(|error| report(&linked.locate(vec![error]), options.json))?;
+    let output = with_native_executable_suffix(options.output.clone().unwrap_or_else(|| {
+        linked.root().join(format!(
+            "{}-out{}",
+            linked.name(),
+            std::env::consts::EXE_SUFFIX
+        ))
+    }));
+    let mut parent = options
+        .output
+        .as_ref()
+        .map(|_| cli::build::ProjectOutputParent::prepare(&output))
+        .transpose()
+        .map_err(refused)?;
+    let destination = cli::build::SourceNativeOutput::prepare(&output).map_err(refused)?;
+    publish_native_source(&c_source, destination, options.json)?;
+    if let Some(parent) = &mut parent {
+        parent.retain().map_err(refused)?;
+    }
+    cli::project_runtime::report_build_success(
+        "native",
+        project::ProjectProfile::ScalarV1,
+        &output,
+        options.json,
+    );
+    Ok(())
 }
 
 /// `errors` of a command that takes no such Project. Where the modules do join

@@ -1,12 +1,12 @@
 ## A Project whose `main` is a program (#3049, 2026-12-25)
 
 - A Project without a `profile` may print, read arguments, files and the environment,
-  and share every type and generic function between its modules. `check`, `run`
-  and `run --native` join the modules into the program that one
+  and share every type and generic function between its modules. `check`, `run`,
+  `run --native` and `build --target native` join the modules into the program that one
   file would be; those were `SPX-G172` and `SPX-G174`. The entry module's `permit` names
   the authority of all modules ([Project Program v1](docs/PROJECT-PROGRAM-V1.md)).
 - `run <project>` takes `--native`, `--allow-*` and arguments after `--`.
-- Dependencies, `test` and `build` keep the scalar contract, and their
+- Dependencies, `test` and the other build targets keep the scalar contract, and their
   refusals name the commands that work.
 
 ## A refused text method names its function (#3047, 2026-12-25)

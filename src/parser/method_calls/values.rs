@@ -210,7 +210,9 @@ impl Parser {
             "clear" => CLEAR_NAME,
             "sort_by" => {
                 let row = matches!(&element, Type::Named { arguments, .. } if arguments.is_empty());
-                if !row {
+                // Any other key keeps its refusal, which names the form.
+                let literal = matches!(args[0].kind, ExprKind::String(_));
+                if !row || !literal {
                     return Err(value);
                 }
                 crate::vec_ops::sort_keys::NAME

@@ -399,3 +399,51 @@ fn a_match_without_a_value_is_an_arm() {
         "5\n",
     );
 }
+
+/// A comparison function in a sort is refused with the key it stands for.
+#[test]
+fn a_sort_by_a_function_names_the_key() {
+    let rows = "    let mut rows: Vec<P> = [];\n    rows.push(P { n: 1, name: \"a\" });\n    ";
+    for (sort, code, form) in [
+        (
+            "rows.sort_by(fn(a: P, b: P) -> bool { a.n < b.n });",
+            "SPX-T203",
+            "write `rows.sort_by(\"n:asc\");`",
+        ),
+        (
+            "rows.sort_by(fn(a: P, b: P) -> bool { b.n < a.n });",
+            "SPX-T203",
+            "write `rows.sort_by(\"n:desc\");`",
+        ),
+        (
+            "rows.sort_by(fn(a: P) -> i64 { a.n });",
+            "SPX-T203",
+            "vec_sort_by<P>(rows, \"n:asc\")",
+        ),
+        (
+            "rows.sort_by(\"size:asc\");",
+            "SPX-T311",
+            "each key is a field of `P` (`n`, `name`)",
+        ),
+        (
+            "rows.sort_by(|a, b| a.n < b.n);",
+            "SPX-P201",
+            "takes no comparison function",
+        ),
+    ] {
+        let source = format!(
+            "record P {{ n: i64, name: string }}\nfn main() {{\n{rows}{sort}\n    println(\"{{}}\", rows.len());\n}}\n"
+        );
+        let found = match parse(&source, Path::new("first.spx")) {
+            Err(error) => vec![error],
+            Ok(program) => verify::verify(&program),
+        };
+        let row = (found.iter().find(|row| row.severity.is_error()))
+            .unwrap_or_else(|| panic!("accepted: {sort}"));
+        assert_eq!(row.code, code, "{sort}: {row}");
+        assert!(
+            row.help.as_deref().unwrap_or_default().contains(form),
+            "{sort}: {row}"
+        );
+    }
+}

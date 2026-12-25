@@ -6,6 +6,7 @@
 //! `text_lines`.
 
 mod forms;
+mod sort_form;
 mod literal_push {
     //! A push that is certain to fail: `vec_push` onto a vector that a list
     //! literal built and that nothing gave room (#3020).
@@ -480,6 +481,7 @@ pub(in crate::source_verify) fn settle(
     drop_cascades(program, diagnostics);
     drop_transcript_cascade(program, diagnostics);
     forms::settle(program, diagnostics);
+    sort_form::settle(program, diagnostics);
     // A vector parameter without a mode is refused once, as `SPX-O001` with
     // its form; the reads of that parameter are not refused again.
     if diagnostics.iter().any(|row| row.code == "SPX-O001") {

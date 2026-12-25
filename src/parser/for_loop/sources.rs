@@ -317,8 +317,14 @@ impl Parser {
         }
     }
 
-    /// Whether a loop over a vector of `element` copies each row, a vector.
+    /// Whether a loop over a vector of `element` copies each row: a vector, or a
+    /// variant, which its body matches on as a whole.
     pub(super) fn copies_rows(&self, element: &Type) -> bool {
+        if matches!(element, Type::Named { name, arguments }
+            if arguments.is_empty() && self.declares_variant(name))
+        {
+            return true;
+        }
         crate::vec_ops::ast_copy_vec(element) && !self.introduces(crate::vec_ops::CLONE_AT_NAME)
     }
 

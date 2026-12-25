@@ -201,7 +201,7 @@ impl Parser {
     }
 
     /// Whether this file has `variant name { … }`, without type parameters.
-    fn declares_variant(&self, name: &str) -> bool {
+    pub(super) fn declares_variant(&self, name: &str) -> bool {
         let word = |at: usize, name: &str| matches!(self.tokens.get(at).map(|token| &token.kind), Some(TokenKind::Ident(word)) if word == name);
         (1..self.tokens.len()).any(|at| {
             word(at, name)

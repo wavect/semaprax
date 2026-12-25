@@ -335,10 +335,9 @@ mod literal_push {
             let (push, callee) = push;
             let help = if callee != PUSH_NAME {
                 format!(
-                    "let `{callee}` make the room: in it, write `let mut items = …;` with its \
-                     parameter, then `items.push(…);` and return `items`; or give the vector room \
-                     here, as `let mut {name}: Vec<{element}> = \
-                     vec_with_capacity<{element}>(64usize);` does"
+                    "let `{callee}` make the room: in it, write `items.push(…);` for its `own` \
+                     parameter `items` and return `items`; or give the vector room here, as \
+                     `let mut {name}: Vec<{element}> = vec_with_capacity<{element}>(64usize);` does"
                 )
             } else if grows(&element) {
                 format!(

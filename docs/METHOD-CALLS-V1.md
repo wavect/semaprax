@@ -94,7 +94,7 @@ profile has the `string_*` functions and refuses `str_contains`,
 `str_starts_with` and `str_is_empty`; it has no vectors. A generated Web package
 admits the vector methods.
 
-`v.push(x);` is a statement and needs `let mut v`. It has the rules of
+`v.push(x);` is a statement and needs `let mut v` or a parameter `v: own Vec<T>`. It has the rules of
 `vec_push`: it consumes `v` before it evaluates `x`, so bind a read of `v`
 first. It may run on one path only, as in `if hot { v.push(x); }`, inside or
 outside a [loop](VEC-LOOP-RENEWAL-V1.md#updates-on-one-path-outside-loops).
@@ -147,8 +147,10 @@ explicit form.
 
 `v` grows only where the nearest `let` of the name is a `let mut`; any other
 push is the plain assignment and is refused once (`SPX-U101`). A push in a
-function that took the vector with `own` grows the same way:
-`let mut out = v; out.push(x); out`. A vector field of a record cannot be
+function that took the vector with `own` grows the same way,
+`fn add(v: own Vec<i64>, x: i64) -> Vec<i64> { v.push(x); v }`, because
+[assigning a parameter](DECLARATION-SUGAR-V1.md#assigning-to-a-parameter) means
+`let mut out = v;` and `out` in the rest of the body. A vector field of a record cannot be
 changed in place: build the vector in a `let mut` name and construct the record
 from it.
 

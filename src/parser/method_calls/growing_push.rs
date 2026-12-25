@@ -74,17 +74,25 @@ impl Parser {
         }
     }
 
-    /// Whether the nearest `let` of `name` before the cursor is a `let mut`.
-    /// A push onto any other name is refused once, as the plain assignment.
+    /// Whether the nearest `let` of `name` before the cursor is a `let mut`, or
+    /// `name` is an `own` parameter, whose mutable copy the body assigns
+    /// (`inferred::Pass::parameter_copies`). A push onto any other name is
+    /// refused once, as the plain assignment.
     pub(in crate::parser) fn is_mutable_local(&self, name: &str) -> bool {
         let word = |index: usize| word(&self.tokens, index);
+        let owned = |index: usize| {
+            self.tokens.get(index + 1).map(|token| &token.kind) == Some(&TokenKind::Colon)
+                && word(index + 2) == Some("own")
+        };
         (2..self.cursor.min(self.tokens.len()))
             .rev()
             .find(|index| {
                 word(*index) == Some(name)
-                    && (word(index - 1) == Some("let") || word(index - 1) == Some("mut"))
+                    && (matches!(word(index - 1), Some("let" | "mut")) || owned(*index))
             })
-            .is_some_and(|index| word(index - 1) == Some("mut") && word(index - 2) == Some("let"))
+            .is_some_and(|index| {
+                owned(index) || (word(index - 1) == Some("mut") && word(index - 2) == Some("let"))
+            })
     }
 
     /// The reserve of a vector of the record `name` of this file. Every `:`

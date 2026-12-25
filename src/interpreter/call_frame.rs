@@ -1,5 +1,5 @@
 //! Function result staging and the single postcondition/publication epilogue.
-use super::provided_text::ProvidedText;
+use super::provided_text::{Compared, ProvidedText};
 use super::scalar_form::{ScalarForm, ScalarRuns};
 use super::*;
 
@@ -8,7 +8,12 @@ pub(super) type SelfTailSites = Option<Arc<[usize]>>;
 /// How many frames one activation takes, its self tail calls, the operation of a
 /// function that the compiler provides, with whether it was compared with the
 /// source, and the form of a function of scalars.
-type FrameFacts = (u32, SelfTailSites, Option<(ProvidedText, bool)>, ScalarForm);
+type FrameFacts = (
+    u32,
+    SelfTailSites,
+    Option<(ProvidedText, Compared)>,
+    ScalarForm,
+);
 
 #[derive(Default)]
 pub(super) struct FrameFactCache {
@@ -30,11 +35,14 @@ impl Evaluator<'_> {
     pub(super) fn call_frame_inner(
         &mut self,
         function: &ResolvedFunction,
-        values: Vec<(ValueId, Value)>,
+        mut values: Vec<(ValueId, Value)>,
         depth: usize,
     ) -> Result<Value, Flow> {
         let (_, sites, provided, form) = self.frame_facts(function);
         if let Some(provided) = provided {
+            if let Some(outcome) = self.charged_text(provided, function, &mut values, depth) {
+                return outcome;
+            }
             if let Some(value) = self.provided_text(provided, function, &values, depth) {
                 return Ok(value);
             }
@@ -82,20 +90,24 @@ impl Evaluator<'_> {
                 (
                     hir::call_units::call_units(declarations, function),
                     sites,
-                    ProvidedText::of(function).map(|operation| (operation, false)),
+                    ProvidedText::of(function).map(|operation| (operation, Compared::NotYet)),
                     ScalarForm::of(function),
                 )
             })
             .clone()
     }
 
-    /// Keep the operation of `function` when it agrees with the source.
+    /// Keep whether the operation of `function` agrees with the source.
     pub(super) fn settle_provided_text(&mut self, function: &ResolvedFunction, agrees: bool) {
         let address = function as *const ResolvedFunction as usize;
         if let Some((_, _, provided, _)) = self.frame_facts.known.get_mut(&address) {
-            *provided = provided
-                .filter(|_| agrees)
-                .map(|(operation, _)| (operation, true));
+            if let Some((_, compared)) = provided {
+                *compared = if agrees {
+                    Compared::Agrees
+                } else {
+                    Compared::Differs
+                };
+            }
         }
     }
 

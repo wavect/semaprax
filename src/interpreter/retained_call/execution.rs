@@ -101,9 +101,7 @@ impl Invocation<'_> {
         // allocation identity or payload the program did not have.
         evaluator.next_byte_allocation = staging.allocations;
         evaluator.allocated_byte_payload = staging.payload;
-        if let Some(limit) = semantic_limit {
-            evaluator.semantic = super::super::semantic_work::SemanticMeter::limited(limit);
-        }
+        evaluator.semantic = super::super::semantic_work::SemanticMeter::reported(semantic_limit);
         let evaluated = evaluator.call_frame(entry, values, 0);
         let mut cleanup_events = Vec::new();
         let outcome = match evaluated {

@@ -21,6 +21,10 @@ fn compared(cases: &[(&str, &str)]) -> String {
 
 #[test]
 fn text_reads_as_the_nearest_f64_on_every_engine() {
+    let small = format!("0.{}1", "0".repeat(59));
+    let large = format!("1{}e-90", "0".repeat(90));
+    let half = "1.00000000000000011102230246251565404236316680908203125";
+    let above = format!("{half}{}1", "0".repeat(60));
     let cases = [
         ("0", "0.0"),
         ("-2.25", "-2.25"),
@@ -38,6 +42,27 @@ fn text_reads_as_the_nearest_f64_on_every_engine() {
             "0.999999999999999999999999999999999999999999999999999999",
             "1.0",
         ),
+        // Exponents, and more digits than an `i64` holds.
+        ("1e+16", "1.0e16"),
+        ("1E-5", "0.00001"),
+        ("2.5e3", "2500.0"),
+        ("-0.0012e3", "-1.2"),
+        ("9223372036854775808", "9223372036854775808.0"),
+        (small.as_str(), "1.0e-60"),
+        (large.as_str(), "1.0"),
+        // The ends of the range, and the halves below the least and the largest.
+        ("1.7976931348623157e308", "1.7976931348623157e308"),
+        ("1.7976931348623158e308", "1.7976931348623157e308"),
+        ("1.7976931348623159e308", "1.0 / 0.0"),
+        ("-1e400", "-1.0 / 0.0"),
+        ("2.2250738585072011e-308", "2.225073858507201e-308"),
+        ("5e-324", "5.0e-324"),
+        ("2.4703282292062328e-324", "5.0e-324"),
+        ("2.4703282292062327e-324", "0.0"),
+        ("1e-99999999999999999999", "0.0"),
+        // Halfway behind the eighteenth digit, and just above.
+        (half, "1.0"),
+        (above.as_str(), "1.0000000000000002"),
     ];
     prints(
         &compared(&cases),
@@ -48,22 +73,9 @@ fn text_reads_as_the_nearest_f64_on_every_engine() {
 
 #[test]
 fn another_text_is_none_on_every_engine() {
-    let long = format!("0.{}7", "0".repeat(54));
     let refused = [
-        "",
-        "-",
-        ".5",
-        "5.",
-        "1.2.3",
-        "1e5",
-        " 1",
-        "+1",
-        "--1",
-        "1.-5",
-        "1.é",
-        "NaN",
-        "9223372036854775808",
-        &long,
+        "", "-", ".5", "5.", "1.2.3", "1.e5", "1e", "1e+", "e5", "1e5.0", "1e 5", " 1", "1_000",
+        "0x10", "inf", "-inf", "+1", "--1", "1.-5", "1.é", "NaN",
     ];
     let cases: Vec<_> = refused.iter().map(|text| (*text, "0.0")).collect();
     prints(

@@ -404,7 +404,8 @@ const PARSE: &str = "write `string_to_i64(text)`, an `Option<i64>` that is `None
                      Some(n) => n, None => fallback, }`; a decimal number is \
                      `string_to_f64(text)`";
 const PARSE_F64: &str = "write `string_to_f64(text)`, an `Option<f64>` that is `None` unless the \
-                         text is an optional `-`, digits and optionally `.` with 1 to 54 digits: \
+                         text is an optional `-`, digits, optionally `.` and digits, and optionally \
+                         an exponent such as `e-5`: \
                          `match string_to_f64(text) { Some(x) => x, None => fallback, }`";
 const MAP_KEYS: &str = "write `for (k, v) in m { … }`, `for k in m.keys() { … }` or `for v in \
                         m.values() { … }` over a named map, or `map_key_at(m, i)` and \

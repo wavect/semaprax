@@ -45,7 +45,7 @@ A single file may leave out the `module` line, the `@id` of a function and the e
 - `for borrow row in rows` visits records; pass fields, not the row.
 - A record or list parameter says `own` or `borrow`: `fn show(user: borrow User)`; its text is copied where a `string` is taken.
 - A call that takes `string` consumes it: declare `text: borrow str` and pass `string_as_str(text)` to keep it.
-- Text: `text.split(",")`, `string_lines(text)`, `text.words()`, `text.count(",")`, `parts.join("+")`, `text.replace("a", "x")`, `string_to_upper(text)`, `c.is_digit()` in `for c in text`, `string_format("{:.2}|{:>6}|{:05}", 19.987, 42, 7)`; `string_to_f64("2.5")` is an `Option<f64>`. Floats: `x.exp()`, `x.ln()`, `x.powf(2.0)`, `f64_pow(x, 3.0)`.
+- Text: `text.split(",")`, `string_lines(text)`, `text.words()`, `text.count(",")`, `parts.join("+")`, `text.replace("a", "x")`, `string_to_upper(text)`, `c.is_digit()` in `for c in text`, `string_format("{:.2}|{:>6}|{:05}", 19.987, 42, 7)`; `string_to_f64("2.5e3")` is an `Option<f64>`. Floats: `x.exp()`, `x.ln()`, `x.powf(2.0)`, `f64_pow(x, 3.0)`.
 - `Option` and `Result` hold scalars, `string` and records of them; with a `string` a parameter is `own Result<i64, string>`, read with `match own r { Ok(v) => …, Err(e) => e, }`. Use `?` before the function owns a `string`.
 - `let Some(n) = string_to_i64(text) else { return Err("bad number"); };` exits early. In a loop write `match f(x) { Ok(n) => …, Err(e) => …, }`, not `?`.
 - Generic bodies only pass `T` on: no operator on `T`, no `Vec<T>` parameter. `max(a, b)`, `min(a, b)`, `abs(x)` take numbers.

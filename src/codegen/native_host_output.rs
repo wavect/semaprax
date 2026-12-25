@@ -34,13 +34,15 @@ pub(super) fn emit_source_command_runtime(output: &mut impl COutput) {
 
 /// [`emit_source_command_runtime`] for a process that says after a failure
 /// report how much output it had staged: the text of
-/// `source_command::unpublished_output`.
+/// `source_command::unpublished_output`. `run --native` defines
+/// `SPX_FAILURE_HELP`, a line that only its reader can use; an executable of
+/// `build` has none.
 pub(super) fn emit_reporting_source_command_runtime(output: &mut impl COutput) {
     emit_language_command_runtime(output);
     output.push_str(&unpublished_report());
     output.push_str(&SOURCE_WRITE_RUNTIME_C.replacen(
         "        exit(1);\n",
-        "        spx_source_command_unpublished_v1(\n            (const struct spx_command_output_staging_v1 *)spx_ctx->target_state);\n        exit(1);\n",
+        "        spx_source_command_unpublished_v1(\n            (const struct spx_command_output_staging_v1 *)spx_ctx->target_state);\n        spx_source_command_help_v1();\n        exit(1);\n",
         1,
     ));
 }
@@ -66,6 +68,12 @@ static __attribute__((unused)) void spx_source_command_unpublished_v1(const stru
     fprintf(stderr, "  not published: %llu line%s (%llu byte%s) of output; {reason}\n",
         (unsigned long long)lines, lines == UINT64_C(1) ? "" : "s",
         (unsigned long long)bytes, bytes == UINT64_C(1) ? "" : "s");
+}
+
+static __attribute__((unused)) void spx_source_command_help_v1(void) {
+#ifdef SPX_FAILURE_HELP
+    fputs(SPX_FAILURE_HELP, stderr);
+#endif
 }
 
 "#;

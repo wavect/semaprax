@@ -127,6 +127,10 @@ fn every_operation_agrees_with_its_source() {
             "let r = vec_sum_f64(a); 1",
         ),
         (
+            view("a: f64 = 0.1"),
+            "let r = f64_shortest_text(a); string_len(r) - 2",
+        ),
+        (
             view("a = \"-12.375\""),
             "match string_to_f64(string_as_str(a)) { Some(x) => if x == -12.375 { 1 } else { 0 }, None => 0, }",
         ),
@@ -165,60 +169,117 @@ fn failures_and_written_functions_run_their_source() {
     assert_eq!((outcome, taken), (Ok(Value::Int(7)), 0));
 }
 
-/// The digits and the rounding of a number decide how many steps its source
-/// takes, so the operation counts them as it goes.
+const TEXTS: [&str; 41] = [
+    "0",
+    "-0.0",
+    "12",
+    "3.25",
+    "0.1",
+    "1e+16",
+    "1E-5",
+    "2.5e3",
+    "-7e-05",
+    "5e-324",
+    "2.4703282292062327e-324",
+    "2.4703282292062328e-324",
+    "2.225073858507201e-308",
+    "1.7976931348623157e308",
+    "1.7976931348623159e308",
+    "1e400",
+    "-1e-400",
+    "0e99999999999",
+    "-123456789.987654321",
+    "0.000000000000000000000000000000000000005",
+    "9007199254740993",
+    "9007199254740995",
+    "9007199254740992.0000000000000000001",
+    "9007199254740993.0000000000000000000000000000000000001",
+    "900719925474099300000000000000000000000000000000e-32",
+    "9223372036854775808",
+    "3.1111111111111111111111111111111111111111111111111111111111111",
+    "",
+    "-",
+    "--1",
+    "+1",
+    ".5",
+    "1.",
+    "1.2.3",
+    "1e",
+    "1e+",
+    "1e5.0",
+    "inf",
+    "NaN",
+    "0x10",
+    "1\u{e9}",
+];
+
+/// A call takes the same steps whatever its value is, also where a counted text
+/// budget keeps it on its source, and both give the same value.
 #[test]
-fn a_number_takes_the_steps_of_its_source() {
-    for text in [
-        "0",
-        "-0.0",
-        "12",
-        "3.25",
-        "0.1",
-        "-123456789.987654321",
-        "0.000000000000000000000000000000000000005",
-        "9007199254740993",
-        "9007199254740995",
-        "9007199254740992.0000000000000000001",
-        "9007199254740993.0000000000000000000000000000000000001",
-        "4503599627370497.000000000000000001",
-        "9223372036854775807.5",
-        "9223372036854775808",
-        "3.111111111111111111111111111111111111111111111111111111",
-        "3.1111111111111111111111111111111111111111111111111111111",
-        "",
-        "-",
-        "--1",
-        ".5",
-        "1.",
-        "1.2.3",
-        "item",
-        "1\u{e9}",
-    ] {
-        let body = format!(
-            "    let a = \"{text}\";
-    match string_to_f64(string_as_str(a)) {{
-        Some(x) => {{ let y: f64 = x; string_len(string_format(\"{{}}\", y)) }}
-        None => 0 - 1,
-    }}"
-        );
-        let watched = Utf8MaterializationBudget::Bytes(u64::MAX);
-        let (expected, steps, taken) = run_within(&body, 100_000, watched);
-        assert!(expected.is_ok(), "{text}");
-        assert_eq!(taken, 0, "{text}");
-        assert_eq!(run(&body, 100_000), (expected, steps, 1), "{text}");
+fn a_number_and_a_text_have_a_fixed_charge() {
+    let watched = Utf8MaterializationBudget::Bytes(u64::MAX);
+    let other = |value: &str| {
+        format!("    let a = \"1\";\n    match string_to_f64(string_as_str(a)) {{ Some(x) => {{ let y: f64 = x; {value} }} None => 0 - 1, }}")
+    };
+    let (_, base, _) = run(&other("0"), 100_000);
+    for text in TEXTS {
+        let body = other("0").replacen('1', text, 1);
+        let (outcome, steps, taken) = run(&body, 100_000);
+        let read = numbers::number(text);
+        let expected = Ok(Value::Int(if read.is_some() { 0 } else { -1 }));
+        assert_eq!((&outcome, taken), (&expected, 1), "{text}");
+        let (source, source_steps, taken) = run_within(&body, 100_000, watched);
+        assert_eq!((source, source_steps, taken), (outcome, steps, 0), "{text}");
+        if read.is_some() {
+            assert_eq!(steps, base - 1 + text.len(), "{text}");
+        }
         for budget in [steps - 1, steps / 2, 40] {
             let (outcome, used, _) = run(&body, budget);
             assert_eq!((outcome, used), (Err("exhausted".to_owned()), budget));
         }
-        // The value, against the reader of the standard library.
-        let number = decimal(text, u64::MAX).unwrap().0;
-        if let Some(number) = number {
-            assert_eq!(
-                number.to_bits(),
-                text.parse::<f64>().unwrap().to_bits(),
-                "{text}"
-            );
+    }
+    let value = |text: &str| {
+        format!("    let y: f64 = {text};\n    let t = f64_shortest_text(y);\n    string_len(t)")
+    };
+    let (_, base, taken) = run(&value("0.5"), 100_000);
+    assert_eq!(taken, 1);
+    for text in ["0.0", "123456789.0", "1.2345678901234567", "1.0e300"] {
+        let (outcome, steps, taken) = run(&value(text), 100_000);
+        assert_eq!((steps, taken), (base, 1), "{text}");
+        let source = run_within(&value(text), 100_000, watched);
+        assert_eq!(source, (outcome, steps, 0), "{text}");
+    }
+}
+
+/// The value itself, bit by bit, against the sources that every other engine
+/// runs. `scripts/check_f64_text.py` compares both with Python on more values.
+#[test]
+fn a_number_and_a_text_are_those_of_their_sources() {
+    let mut texts = TEXTS.map(str::to_owned).to_vec();
+    texts.extend(["1125899906842624.2", "2.9802322387695312e-08"].map(str::to_owned));
+    let mut bits = 0x9e37_79b9_7f4a_7c15u64;
+    for _ in 0..60 {
+        bits ^= bits << 13;
+        bits ^= bits >> 7;
+        bits ^= bits << 17;
+        let value = f64::from_bits(bits);
+        if value.is_finite() {
+            let text = numbers::shortest_text(value);
+            assert_eq!(numbers::number(&text).map(f64::to_bits), Some(bits));
+            texts.push(text);
+        }
+    }
+    let watched = Utf8MaterializationBudget::Bytes(u64::MAX);
+    for text in texts {
+        let written = numbers::number(&text).map_or("none".to_owned(), numbers::shortest_text);
+        let body = format!(
+            "    let a = \"{text}\";\n    let want = \"{written}\";\n    \
+             let got = match string_to_f64(string_as_str(a)) {{ Some(x) => f64_shortest_text(x), None => \"none\", }};\n    \
+             if got == want {{ 1 }} else {{ 0 }}"
+        );
+        for texts in [Utf8MaterializationBudget::UnlimitedLegacy, watched] {
+            let (outcome, _, _) = run_within(&body, 100_000, texts);
+            assert_eq!(outcome, Ok(Value::Int(1)), "{text} {written}");
         }
     }
 }

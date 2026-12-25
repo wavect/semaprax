@@ -501,7 +501,7 @@ fn command_line_programs_receive_arguments_files_and_exit_status() {
         ] {
             let failure = if native {
                 format!(
-                    "error: {reason}\nSEMAPRAX operation failure: semaprax.{domain}.v1/{code}\n"
+                    "error: {reason}\nSEMAPRAX operation failure: semaprax.{domain}.v1/{code}\n  help: `semaprax run <file>` with the same arguments and input reports where it failed; that performs the effects of the program again\n"
                 )
             } else {
                 format!(

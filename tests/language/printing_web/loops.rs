@@ -541,6 +541,11 @@ fn a_loop_reads_a_call_with_a_method_a_block_and_an_if() {
          for w in { let sep = \",\"; text.split(sep) } { println(w); }\n    0",
         "0 a\n1 b\nb\na\na\nb\n0 4\n1 5\n0 a,b\nx\ny\na\nb\na\nb\n",
     );
+    // Alone, without another loop that shows the type first.
+    everywhere(
+        "    let text = \"a,b\";\n    for w in if text == \"a\" { text.split(\" \") } else { text.split(\",\") } { println(w); }\n    0",
+        "a\nb\n",
+    );
     // A block that ends in a name would take the vector from its owner.
     for line in [
         "for x in { v } { println(string_from_i64(x)); }",

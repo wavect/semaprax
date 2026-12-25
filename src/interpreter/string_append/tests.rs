@@ -55,7 +55,9 @@ fn main() -> i64
 #[test]
 fn joins_in_place_are_the_calls_for_every_budget() {
     let program = hir::resolve(&crate::check(SOURCE, "joins.spx").unwrap()).unwrap();
-    let admitted = admitted_resolved_functions(&program);
+    // `helper` calls a function that takes a text, which only this profile holds.
+    let admitted =
+        admitted_resolved_functions_with_profile(&program, SourceProfile::InternalStrings);
     let never = std::sync::atomic::AtomicBool::new(false);
     for (id, arguments, text) in [
         ("joined", vec![2, 3], Some("éab4cdab6cd")),

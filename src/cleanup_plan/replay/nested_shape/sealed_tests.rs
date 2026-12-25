@@ -125,8 +125,11 @@ fn a_nested_sealed_field_selects_the_nested_schema_in_every_summary() {
     ] {
         let function = function(&program, id);
         let built = crate::cleanup::schema_summary::collect(&program, function).unwrap();
-        let mut budget = ReplayBudget::new();
-        let replayed = inventory_summary::collect(&program, function, &mut budget).unwrap();
+        // The replay collects this summary only on a builder's account.
+        let (replayed, refused) = crate::bounded_output::with_limit(usize::MAX, || {
+            inventory_summary::collect(&program, function, &mut ReplayBudget::new()).unwrap()
+        });
+        assert!(!refused, "{id}");
         for (has_nested, has_variant, flag_count) in [
             (
                 built.has_nested_owned_bytes,

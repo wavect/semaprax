@@ -1,3 +1,10 @@
+## A loop over an `if` of texts, and names that formatting keeps (2026-12-25)
+
+- `for w in if first { a.split(" ") } else { a.split(",") } { … }`, and the same over
+  a block, was refused with `SPX-T284`: the loop did not see the type of the list.
+- The canonical text of `for x in items.rev()` gave the generated names of later
+  functions other numbers, so its graph differed from that of the source.
+
 ## Lists and trees built in a loop (#3040, 2026-12-25)
 
 - A loop body may construct a recursive variant, `l = Items::Item { value: i,

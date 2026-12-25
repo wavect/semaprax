@@ -201,17 +201,12 @@ impl Parser {
             return values;
         };
         let name = self.bind(values, statements);
-        if let (
-            Some(Statement::Let {
-                name,
-                declared,
-                value,
-                ..
-            }),
-            ty,
-        ) = (statements.last_mut(), ty)
-        {
-            self.declare_local(name, Some(&ty), value);
+        if let (Some(Statement::Let { name, declared, .. }), ty) = (statements.last_mut(), ty) {
+            // The value may end with a block, whose `}` closes nothing for the name:
+            // it counts in the loop body that follows as well.
+            let closing = |at| self.strings.closing(at);
+            let until = closing(self.cursor).max(closing(self.cursor - 1));
+            self.strings.learn(name, self.cursor, until, ty.clone());
             *declared = Some(ty);
         }
         name
@@ -504,7 +499,9 @@ impl Parser {
         element: Type,
     ) -> Result<(), Diagnostic> {
         let counter = self.discard_name();
-        let limit = self.discard_name();
+        // Only a loop upwards has a limit. A name that no statement gets would be
+        // free again in the canonical text and move every later one.
+        let limit = index.map(|_| self.discard_name()).unwrap_or_default();
         let text = element == Type::String;
         let shown = if text { Type::Str } else { element.clone() };
         let names = index.map(|index| (index.0.as_str(), &Type::Usize));

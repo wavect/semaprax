@@ -733,4 +733,101 @@ fn a_try_into_an_owned_result_names_the_arms() {
     let errors = verify::verify(&written);
     assert!(errors.is_empty(), "{errors:?}");
     hir::validate(&hir::resolve(&written).unwrap()).unwrap();
+
+const BUILT: &str = r#"module test.built_variants;
+
+@id("b.msg")
+variant Msg { @id("b.text") Text { @id("b.body") body: string, }, @id("b.empty") Empty {}, }
+
+@id("b.peek")
+fn peek(value: borrow Result<i64, string>) -> i64
+{
+    match borrow value { Ok(number) => number, Err(message) => string_len(message), }
+}
+
+@id("b.literal")
+fn literal() -> i64
+{
+    let o: Result<i64, string> = Err("abc");
+    match borrow o { Ok(k) => k, Err(e) => string_len(e), }
+}
+
+@id("b.joined")
+fn joined() -> i64
+{
+    let o: Option<string> = Some(string_concat("ab", "c"));
+    match borrow o { Some(e) => string_len(e), None => 0, }
+}
+
+@id("b.own_variant")
+fn own_variant() -> i64
+{
+    let o = Msg::Text { body: "abc" };
+    match borrow o { Msg::Text { body } => string_len(body), Msg::Empty {} => 0, }
+}
+
+@id("b.chosen")
+fn chosen(c: bool) -> i64
+{
+    let o: Option<string> = if c { Some("abc") } else { None };
+    match borrow o { Some(e) => string_len(e), None => 0, }
+}
+
+@id("b.lent")
+fn lent() -> i64
+{
+    let o: Result<i64, string> = Err("abc");
+    peek(o)
+}
+
+@id("b.compared")
+fn compared() -> i64
+{
+    let o: Result<i64, string> = Err("abc");
+    match borrow o { Ok(k) => k, Err(e) => if e == "abc" { 1 } else { 2 }, }
+}
+
+@id("b.twice")
+fn twice() -> i64
+{
+    let o: Option<string> = Some(string_concat("ab", "c"));
+    let first = match borrow o { Some(e) => string_len(e), None => 0, };
+    first + match own o { Some(e) => string_len(e), None => 0, }
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    literal() + joined() + own_variant() + chosen(true) + chosen(false) + lent() + compared() + twice()
+}
+"#;
+
+/// A variant with a text payload that is built in the function and then
+/// borrowed. The native borrowing match read the payload from the inline
+/// field of the variant, which only a call result fills; a constructor keeps
+/// the text in its plan slot, so every function here read a null text and the
+/// program stopped with SIGSEGV. The tests above cover call results only.
+#[test]
+fn a_built_variant_lends_its_text_payload_on_every_engine() {
+    let interpreted = crate::probes::run_cli(BUILT, "built-variants", false);
+    assert_eq!(
+        String::from_utf8_lossy(&interpreted.stdout).trim(),
+        "22",
+        "{}",
+        String::from_utf8_lossy(&interpreted.stderr)
+    );
+    let checked = program(BUILT);
+    if command_available("clang") {
+        let native = crate::probes::run_native(&checked);
+        assert!(native.status.success(), "{native:?}");
+        assert_eq!(String::from_utf8_lossy(&native.stdout).trim(), "22");
+    }
+    if command_available("node") {
+        let web = crate::probes::verify_web(&checked, &["22"]);
+        assert!(
+            web.status.success(),
+            "{}",
+            String::from_utf8_lossy(&web.stderr)
+        );
+    }
 }

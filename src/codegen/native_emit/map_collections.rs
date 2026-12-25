@@ -11,6 +11,7 @@ pub(super) fn emit_runtime(
     let typed = crate::map_ops::resolved_program_uses(program);
     if legacy || typed {
         output.push_str(include_str!("map_ring.c"));
+        output.push_str(include_str!("map_chunks.c"));
         text_allocation::emit_map_runtime(output, strings);
     }
     if legacy {

@@ -103,7 +103,7 @@ const edited = async (from, to, source = text) => {{
 }};
 // Without this line the module makes no texts of its own, so the host sees every
 // value and can measure the peak. The limits below count for both sides.
-const hosted = text.replace("      texts.open(wasmInstance, maxLiveEntries, maxLiveBytes);\n", "");
+const hosted = text.replace(/\n *texts\.open\(wasmInstance, [^\n]*/, "");
 assert.equal(hosted === text, !text.includes("function createTextMemory("));
 const run = async (loader, options, rounds = 1) => {{
   const {{ instance }} = await loader.instantiateBytes(bytes, options);
@@ -118,7 +118,7 @@ const peakOf = async (marker, value) => {{
 }};
 const limits = [
   ["maxOwnedByteEntries", /options\.maxOwnedByteEntries, (\d+), /, "    entries.set(token, owned);\n", "entries.size"],
-  ["maxOwnedCollections", /options\.maxOwnedCollections, (\d+), /, "size: 0, edge: 0 }});", "collections.size"],
+  ["maxOwnedCollections", /options\.maxOwnedCollections, (\d+), /, "chunks: null, starts: null }});", "collections.size"],
 ];
 for (const [option, pattern, marker, value] of limits) {{
   const found = text.match(pattern);

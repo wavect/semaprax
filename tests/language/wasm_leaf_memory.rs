@@ -1,5 +1,5 @@
-//! Vectors whose elements hold texts and that a Web module keeps in its own
-//! memory. Every case gives the same on the interpreter, and the module calls the
+//! Vectors whose elements hold texts or are vectors, and that a Web module keeps
+//! in its own memory. Every case gives the same on the interpreter, and the module calls the
 //! host for at most the stated number of operations on texts and vectors.
 
 use super::wasm_text_memory::{agree_in_the_interpreter, agree_on_the_web};
@@ -118,7 +118,6 @@ fn ordered() -> i64
     joined(all)
 }
 
-// The host only looks whether a field is unique.
 @id("leaf.sorted")
 fn sorted() -> i64
 {
@@ -153,6 +152,15 @@ fn emptied() -> i64
     joined(all) + i64_from_usize(vec_capacity<string>(all))
 }
 
+@id("leaf.reserved")
+fn reserved() -> i64
+{
+    let mut all = words(20);
+    all = vec_reserve_owned<string>(all, 20000usize);
+    all = vec_push<string>(all, "one more");
+    joined(all) + i64_from_usize(vec_capacity<string>(all))
+}
+
 @id("leaf.full")
 fn full() -> i64
 {
@@ -183,10 +191,10 @@ const CASES: &[(&str, &str, u32)] = &[
     ("edited", "ok|881438", 0),
     ("records", "ok|995846", 0),
     ("ordered", "ok|462797", 0),
-    // The host looks whether the names are unique.
-    ("sorted", "ok|1028431", 1),
+    ("sorted", "ok|1028431", 0),
     ("large", "ok|2913315", 0),
     ("emptied", "ok|746416", 0),
+    ("reserved", "ok|995175", 0),
     ("full", "semaprax.vec.v1|1", 0),
     ("outside", "semaprax.vec.v1|2", 0),
     ("beyond", "semaprax.vec.v1|3", 0),
@@ -200,4 +208,130 @@ fn vectors_of_texts_in_the_interpreter() {
 #[test]
 fn web_modules_keep_vectors_of_texts_in_their_memory() {
     agree_on_the_web(SOURCE, CASES, "bytes|string|vec");
+}
+
+/// Vectors of vectors, in a module without texts.
+const TABLES: &str = r#"module test.table_memory;
+
+@id("table.row")
+fn row(count: i64, seed: i64) -> Vec<i64>
+{
+    let mut cells = vec_with_capacity<i64>(40usize);
+    for i in 0..count { cells = vec_push<i64>(cells, (seed * 31 + i * 7) % 101); }
+    cells
+}
+
+@id("table.make")
+fn make(rows: i64, size: usize) -> Vec<Vec<i64>>
+{
+    let mut table = vec_with_capacity<Vec<i64>>(size);
+    for r in 0..rows { table = vec_push<Vec<i64>>(table, row(r % 5, r)); }
+    table
+}
+
+@id("table.sum")
+fn sum(table: borrow Vec<Vec<i64>>) -> i64
+{
+    let mut total = 0;
+    for r in 0usize..vec_len<Vec<i64>>(table) {
+        for c in 0usize..vec_row_len<Vec<i64>>(table, r) {
+            total = (total * 31 + vec_cell<Vec<i64>>(table, r, c)) % 1000003;
+        }
+        total = total * 3 % 1000003 + 1;
+    }
+    total
+}
+
+@id("table.edited")
+fn edited() -> i64
+{
+    let mut table = make(20, 20usize);
+    let mut copy = vec_clone_at<Vec<i64>>(table, 4usize);
+    let room = i64_from_usize(vec_capacity<i64>(copy));
+    copy = vec_set<i64>(copy, 1usize, 1000);
+    let before = sum(table);
+    table = vec_replace<Vec<i64>>(table, 9usize, copy);
+    table = vec_reserve_owned<Vec<i64>>(table, 300usize);
+    for r in 0..300 { table = vec_push<Vec<i64>>(table, row(3, r)); }
+    before * 1000 + sum(table) + room
+}
+
+@id("table.taken")
+fn taken() -> i64
+{
+    let mut total = 0;
+    for own cells in vec_into_iter<Vec<i64>>(make(50, 60usize)) {
+        if vec_len<i64>(cells) == 4usize { total = total * 3 % 1000003 + vec_get<i64>(cells, 3usize); }
+        if total > 900000 { break; }
+    }
+    total
+}
+
+@id("table.kinds")
+fn kinds() -> i64
+{
+    let mut flags = vec_with_capacity<Vec<bool>>(2usize);
+    flags = vec_push<Vec<bool>>(flags, vec_of<bool>(true, false, true));
+    let mut parts = vec_with_capacity<Vec<f64>>(2usize);
+    parts = vec_push<Vec<f64>>(parts, vec_of<f64>(0.5, -1.25));
+    let again = vec_clone_at<Vec<f64>>(parts, 0usize);
+    parts = vec_push<Vec<f64>>(parts, again);
+    let cleared = vec_clear<Vec<i64>>(make(4, 9usize));
+    let flag = if vec_cell<Vec<bool>>(flags, 0usize, 2usize) { 1 } else { 0 };
+    let part = if vec_cell<Vec<f64>>(parts, 1usize, 1usize) == -1.25 { 10 } else { 0 };
+    flag + part + i64_from_usize(vec_len<Vec<i64>>(cleared)) * 100 + i64_from_usize(vec_capacity<Vec<i64>>(cleared)) * 1000
+}
+
+// The module has room for 4096 vectors, so the host holds the later rows.
+@id("table.large")
+fn large() -> i64
+{
+    let mut table = make(4200, 4200usize);
+    let last = vec_clone_at<Vec<i64>>(table, 4199usize);
+    table = vec_replace<Vec<i64>>(table, 7usize, last);
+    sum(table)
+}
+
+@id("table.full")
+fn full() -> i64
+{
+    let mut table = make(3, 3usize);
+    table = vec_push<Vec<i64>>(table, row(1, 1));
+    sum(table)
+}
+
+@id("table.outside")
+fn outside() -> i64
+{
+    let table = make(3, 3usize);
+    vec_cell<Vec<i64>>(table, 3usize, 0usize)
+}
+
+@id("table.column")
+fn column() -> i64
+{
+    let table = make(3, 3usize);
+    vec_cell<Vec<i64>>(table, 2usize, 2usize)
+}
+
+"#;
+
+const TABLE_CASES: &[(&str, &str, u32)] = &[
+    ("edited", "ok|73799732", 0),
+    ("taken", "ok|640623", 0),
+    ("kinds", "ok|9011", 0),
+    ("large", "ok|833146", 1_000),
+    ("full", "semaprax.vec.v1|1", 0),
+    ("outside", "semaprax.vec.v1|2", 0),
+    ("column", "semaprax.vec.v1|2", 0),
+];
+
+#[test]
+fn vectors_of_vectors_in_the_interpreter() {
+    agree_in_the_interpreter(TABLES, TABLE_CASES);
+}
+
+#[test]
+fn web_modules_keep_vectors_of_vectors_in_their_memory() {
+    agree_on_the_web(TABLES, TABLE_CASES, "bytes|vec");
 }

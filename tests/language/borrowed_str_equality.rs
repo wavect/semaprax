@@ -130,6 +130,36 @@ fn byte_slice_equality_is_refused_before_any_engine() {
     }
 }
 
+/// `a == b` on two `Map<string, i64>` verified: the interpreter stopped with
+/// `SPX-F105`, the native program compared the two addresses (two equal maps
+/// were unequal) and the Wasm module did not compile.
+#[test]
+fn map_equality_is_refused_before_any_engine() {
+    for body in ["a == b", "a != b", "a == a"] {
+        let source = format!(
+            "module bad; @id(\"app.main\") fn main()->i64 {{ let a: Map<string, i64> = map_new(4usize); let b: Map<string, i64> = map_new(4usize); let n = i64_from_usize(map_len(b)); if {body} {{ 1 }} else {{ n }} }}"
+        );
+        let ast = parse(&source, Path::new("map-equality.spx")).unwrap();
+        let report = verify::verify(&ast);
+        let refusal = report
+            .iter()
+            .find(|item| item.code == "SPX-T207")
+            .unwrap_or_else(|| panic!("{body}: {report:?}"));
+        assert_eq!(
+            refusal.message,
+            "equality on maps is outside the executable comparison profile"
+        );
+        assert!(
+            refusal
+                .help
+                .as_deref()
+                .unwrap_or_default()
+                .contains("map_len"),
+            "{refusal:?}"
+        );
+    }
+}
+
 #[test]
 fn borrowed_str_equality_interpreter_native_bytes_and_late_failure() {
     for (source, failed, allocations) in [

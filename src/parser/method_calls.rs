@@ -107,9 +107,13 @@ impl Parser {
             ("to_string", []) => one("string_from_str", receiver.clone()),
             // Only a text receiver reaches this match, so a class method of
             // the same name never brings the function in.
-            ("split" | "ends_with" | "trim_chars" | "trim_start" | "trim_end", [other]) => {
+            (
+                "split" | "ends_with" | "count" | "trim_chars" | "trim_start" | "trim_end",
+                [other],
+            ) => {
                 let name = match method {
                     "split" => super::text_spellings::split::SPLIT,
+                    "count" => super::text_spellings::words::COUNT,
                     "ends_with" => super::text_spellings::joined::ENDS_WITH,
                     "trim_chars" => "string_trim_chars",
                     "trim_start" => "string_trim_start",
@@ -127,6 +131,11 @@ impl Parser {
             }
             ("lines", []) => {
                 let name = super::text_spellings::split::LINES;
+                self.strings.text_methods.read(name, span);
+                one(name, receiver.clone())
+            }
+            ("split_whitespace" | "words", []) => {
+                let name = super::text_spellings::words::WORDS;
                 self.strings.text_methods.read(name, span);
                 one(name, receiver.clone())
             }

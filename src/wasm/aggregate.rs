@@ -105,6 +105,7 @@ mod vec_imports;
 mod vec_owned_leaf;
 mod vec_owned_payload;
 mod vec_record_payload;
+mod vec_view;
 use crate::wasm::vec_ops::is_wasm_owned_vec_type as owned_vec;
 use scalar_shape::{scalar_local, scalar_size_align, scalar_wasm_type, vec_element_tag};
 
@@ -214,6 +215,10 @@ pub(in crate::wasm) struct SelectedAggregateLowering<Index = u32> {
     pub(in crate::wasm) selected_index: Index,
 }
 
+/// Most bytes that plain stores set. An engine may call out for `memory.fill`,
+/// which takes V8 longer than these stores up to about 128 bytes.
+const MAX_STORED_FILL: u32 = 96;
+
 #[derive(Clone, Copy)]
 struct Pointer {
     local: u32,
@@ -312,6 +317,7 @@ struct FunctionPlan {
     copy_record_scratch: Option<[u32; 15]>,
     owned_leaf_scratch: HashMap<ExpressionId, u32>,
     row_loans: row_loan::Plan,
+    vec_views: vec_view::Plan,
     cleanup_flags: std::collections::BTreeMap<crate::cleanup::LivenessFlagId, u32>,
     cleanup_place_flags: std::collections::BTreeMap<crate::cleanup_plan::CleanupPlace, u32>,
     runtime_cleanup_storage: std::collections::BTreeSet<crate::cleanup_plan::StorageId>,
@@ -596,6 +602,7 @@ impl FunctionPlan {
             copy_record_scratch,
             owned_leaf_scratch: HashMap::new(),
             row_loans: row_loan::Plan::default(),
+            vec_views: vec_view::Plan::default(),
             cleanup_flags,
             cleanup_place_flags,
             runtime_cleanup_storage: cleanup::runtime_storages(&function.cleanup_plan),
@@ -639,6 +646,7 @@ impl FunctionPlan {
             )?;
         }
         plan.collect_row_loans(program, function, &mut frame)?;
+        plan.collect_vec_views(program, function)?;
         plan.plan_range_reentry(program, function, &mut frame)?;
         plan.frame_size = frame.finish()?;
         Ok(plan)
@@ -3129,6 +3137,7 @@ fn emit_function_profile(
         call_argument_values: HashMap::new(),
         control_depth: 0,
         lexical_loops: Vec::new(),
+        vec_views: Vec::new(),
         lexical_resume: None,
         iterator_true_match: None,
         status_exit_extra_depth: 1,
@@ -3361,6 +3370,8 @@ struct Emitter<'a> {
     call_argument_values: HashMap<crate::cleanup_plan::StorageId, Value>,
     control_depth: u32,
     lexical_loops: Vec<lexical_control::LoopLabel<'a>>,
+    /// The vectors that the loops around this place have looked up.
+    vec_views: Vec<vec_view::View>,
     lexical_resume: Option<crate::cleanup_plan::BlockId>,
     iterator_true_match: Option<ExpressionId>,
     status_exit_extra_depth: u32,
@@ -3757,12 +3768,7 @@ impl Emitter<'_> {
         if !nested_owned::record_contains_owned_bytes(self.program, ty)? {
             return Err(error("owned record poison received a Copy-only record"));
         }
-        self.emit_pointer(*pointer);
-        self.output.push(0x41);
-        write_i64(self.output, 0);
-        self.output.push(0x41);
-        write_i64(self.output, i64::from(record_layout.size));
-        self.output.extend([0xfc, 0x0b, 0x00]);
+        self.fill(*pointer, 0, record_layout.size);
         Ok(())
     }
 
@@ -4778,10 +4784,7 @@ impl Emitter<'_> {
                 // initializer completes, so a later failing initializer must
                 // find the exact token in destination storage. The semantic
                 // tag is still published only after every field succeeds.
-                self.emit_pointer(*pointer);
-                self.output.extend([0x41, 0x00, 0x41]);
-                write_i64(self.output, i64::from(layout.size));
-                self.output.extend([0xfc, 0x0b, 0x00]);
+                self.fill(*pointer, 0, layout.size);
                 for initializer in fields {
                     let field =
                         case_layout
@@ -5153,10 +5156,7 @@ impl Emitter<'_> {
                     local: self.plan.frame_base,
                     offset: residual_offset,
                 };
-                self.emit_pointer(residual_pointer);
-                self.output.extend([0x41, 0x00, 0x41]);
-                write_i64(self.output, i64::from(residual_layout.size));
-                self.output.extend([0xfc, 0x0b, 0x00]);
+                self.fill(residual_pointer, 0, residual_layout.size);
                 let source = Value::ScalarMemory {
                     pointer: Pointer {
                         local: operand_pointer.local,
@@ -5288,10 +5288,7 @@ impl Emitter<'_> {
                     local: self.plan.frame_base,
                     offset: residual_offset,
                 };
-                self.emit_pointer(residual_pointer);
-                self.output.extend([0x41, 0x00, 0x41]);
-                write_i64(self.output, i64::from(residual_layout.size));
-                self.output.extend([0xfc, 0x0b, 0x00]);
+                self.fill(residual_pointer, 0, residual_layout.size);
                 self.emit_pointer(residual_pointer);
                 self.output.push(0x41);
                 write_i64(self.output, i64::from(residual_none.tag));
@@ -5570,10 +5567,7 @@ impl Emitter<'_> {
                     mode,
                 )?;
                 if mode == crate::hir::ResolvedMatchMode::Own {
-                    self.emit_pointer(scrutinee);
-                    self.output.extend([0x41, 0x00, 0x41]);
-                    write_i64(self.output, i64::from(layout.size));
-                    self.output.extend([0xfc, 0x0b, 0x00]);
+                    self.fill(scrutinee, 0, layout.size);
                 }
                 let value = self.emit_expr(&arm.value)?;
                 normal |= !matches!(value, Value::Bottom);
@@ -6616,6 +6610,7 @@ impl Emitter<'_> {
                 let source = self.emit_vec_borrow_place(&args[0], element)?;
                 let index = self.emit_expr(&args[1])?;
                 self.require_scalar(&index, &ResolvedType::Usize, "Vec get index")?;
+                let viewed = self.begin_viewed_read(&args[0], &index);
                 self.get_scalar(&index);
                 self.get_scalar(&source);
                 self.output.push(0x41);
@@ -6636,6 +6631,9 @@ impl Emitter<'_> {
                 self.output.push(0x10);
                 let function = self.vec_function(op);
                 write_u32(self.output, function);
+                if viewed {
+                    self.end_viewed_read();
+                }
                 self.store_vec_element_bits(&result, element)?;
                 Ok(result)
             }
@@ -6857,7 +6855,8 @@ impl Emitter<'_> {
                 let local = self.plan.expr_scalar(expr)?;
                 self.get_scalar(&values[0]);
                 self.output.push(0x10);
-                write_u32(self.output, BYTE_COPY_IMPORT);
+                let function = self.text_copy_function();
+                write_u32(self.output, function);
                 self.output.push(0x21);
                 write_u32(self.output, local);
                 Ok(Value::Scalar {
@@ -7064,8 +7063,9 @@ impl Emitter<'_> {
             ) => {
                 require_type(value_type(&source), &ResolvedType::Bytes, "bytes view root")?;
                 self.get_scalar(&source);
+                let view = self.byte_view_function();
                 self.output.push(0x10);
-                write_u32(self.output, BYTE_AS_SLICE_IMPORT);
+                write_u32(self.output, view);
             }
             (
                 crate::byte_ops::STR_AS_BYTES_ID,
@@ -8091,10 +8091,7 @@ impl Emitter<'_> {
                         );
                         self.output.push(0x4f);
                         self.trap_if();
-                        self.emit_pointer(*destination);
-                        self.output.extend([0x41, 0x00, 0x41]);
-                        write_i64(self.output, i64::from(variant.size));
-                        self.output.extend([0xfc, 0x0b, 0x00]);
+                        self.fill(*destination, 0, variant.size);
                         for case in &variant.cases {
                             self.emit_pointer(*source);
                             self.output.extend([0x28, 0x02, 0x00, 0x41]);
@@ -8142,10 +8139,7 @@ impl Emitter<'_> {
                             self.output.extend([0x36, 0x02, 0x00, 0x0b]);
                         }
                         // The source is now an inert, non-live stage.
-                        self.emit_pointer(*source);
-                        self.output.extend([0x41, 0x00, 0x41]);
-                        write_i64(self.output, i64::from(variant.size));
-                        self.output.extend([0xfc, 0x0b, 0x00]);
+                        self.fill(*source, 0, variant.size);
                         return Ok(());
                     }
                 }
@@ -8227,6 +8221,40 @@ impl Emitter<'_> {
             self.output.push(0x41);
             write_i64(self.output, i64::from(pointer.offset));
             self.output.push(0x6a);
+        }
+    }
+
+    /// Sets every one of `size` bytes to `byte`.
+    fn fill(&mut self, pointer: Pointer, byte: u8, size: u32) {
+        if size > MAX_STORED_FILL {
+            self.emit_pointer(pointer);
+            self.output.push(0x41);
+            write_i64(self.output, i64::from(byte));
+            self.output.push(0x41);
+            write_i64(self.output, i64::from(size));
+            self.output.extend([0xfc, 0x0b, 0x00]);
+            return;
+        }
+        let mut done = 0;
+        while done < size {
+            self.output.push(0x20);
+            write_u32(self.output, pointer.local);
+            let (width, store) = match size - done {
+                8.. => (8, 0x37),
+                4.. => (4, 0x36),
+                2.. => (2, 0x3b),
+                _ => (1, 0x3a),
+            };
+            if width == 8 {
+                self.output.push(0x42);
+                write_i64(self.output, i64::from_le_bytes([byte; 8]));
+            } else {
+                self.output.push(0x41);
+                write_i64(self.output, i64::from(i32::from_le_bytes([byte; 4])));
+            }
+            self.output.extend([store, 0x00]);
+            write_u32(self.output, pointer.offset + done);
+            done += width;
         }
     }
 

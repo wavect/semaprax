@@ -17,7 +17,7 @@
 //! `string_format` (`printed_fields`), `v.push(x);` and loop bodies without a
 //! value (`grown`).
 //! Last come `x += 1`, `a + b`, `Some(x)`, `v.len()` and their kin
-//! (`small_forms`) and the lines of a block of statements (`laid_out`).
+//! (`small_forms`) and the lines of a line that is too long (`laid_out`).
 
 use crate::ast::Program;
 use crate::lexer::Comments;
@@ -26,7 +26,7 @@ use crate::lexer::Comments;
 /// shortest text that is read as the same program: without each provided
 /// function that the parser brings in again, with `println`, loop headers
 /// and map reads where the text spells one, with the small forms
-/// (`small_forms`) and with blocks of statements on their own lines
+/// (`small_forms`) and with a line that is too long broken at its blocks
 /// (`laid_out`). `written` is the text with everything of a source, `None`
 /// when that source does not parse. The result is a function of `program`
 /// and `comments` alone: two files of one program are printed alike.

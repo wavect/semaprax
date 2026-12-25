@@ -1,30 +1,26 @@
-//! `fmt` gives a block of statements its own lines.
+//! `fmt` breaks a long line at its blocks.
 //!
 //! ```text
-//! if n == 1 { break; }                        if n == 1 {
-//!                                                 break;
-//!                                             }
-//! match r { Ok(a) => { f(a); 0 }, Err(e) => { return 2; }, }
-//!                                             match r {
-//!                                                 Ok(a) => {
-//!                                                     f(a);
-//!                                                     0
-//!                                                 },
-//!                                                 Err(e) => {
-//!                                                     return 2;
-//!                                                 },
-//!                                             }
-//! if a < b { a } else { b }                   stays, as does a `match` of values
+//! match r { Ok(a) => { if a == 0 { eprintln("zero"); return 1; } println(string_format("{}", 10 / a)); 0 }, Err(e) => { return 2; }, }
+//!
+//! match r {
+//!     Ok(a) => {
+//!         if a == 0 { eprintln("zero"); return 1; }
+//!         println(string_format("{}", 10 / a));
+//!         0
+//!     },
+//!     Err(e) => { return 2; },
+//! }
 //! ```
 //!
 //! The text of a program prints an `if`, a `match` and a block on one line,
-//! whatever they hold. This breaks a line at its outermost blocks when one of
-//! them, or a block inside, holds a statement, or when the line is longer than
-//! [`WIDTH`]; then every statement and every arm takes a line, and each is
-//! laid out by the same rule. A block inside parentheses stays, and so does a
-//! line with a comment. Only blanks change, and what changes is a function of
-//! the text alone; the caller still keeps the result only when a parse of it
-//! prints the text it was made from.
+//! whatever they hold. A line longer than [`WIDTH`] is broken at its outermost
+//! blocks: every statement and every arm takes a line, and each is laid out by
+//! the same rule, so what fits stays on one line and the text grows by the
+//! blanks of the broken lines alone. A block inside parentheses stays, and so
+//! does a line with a comment. Only blanks change, and what changes is a
+//! function of the text alone; the caller still keeps the result only when a
+//! parse of it prints the text it was made from.
 
 /// A line longer than this is broken at its blocks.
 const WIDTH: usize = 100;
@@ -154,20 +150,10 @@ fn begins_statement(rest: &str) -> bool {
     begins && !goes_on
 }
 
-/// Whether a block of `line`, or a block inside one, holds a statement.
-fn holds_statements(line: &str) -> bool {
-    blocks(line).into_iter().any(|(open, close)| {
-        let content = &line[open + 1..close];
-        let (parts, arms) = pieces(content);
-        (!arms && (parts.len() > 1 || content.trim_end().ends_with(';')))
-            || parts.into_iter().any(holds_statements)
-    })
-}
-
 /// The lines of `line`, which begins after `indent`.
 fn lay(line: &str, indent: &str, output: &mut Vec<String>) {
     let found = blocks(line);
-    if found.is_empty() || !(indent.len() + line.len() > WIDTH || holds_statements(line)) {
+    if found.is_empty() || indent.len() + line.len() <= WIDTH {
         output.push(format!("{indent}{line}"));
         return;
     }

@@ -430,3 +430,129 @@ fn an_annotated_binding_of_a_borrowed_value_stays_borrowed() {
         );
     }
 }
+
+const SECOND_NAME: &str = r#"module test.second_name;
+
+@id("r.rec")
+record Rec { @id("r.name") name: string, @id("r.n") n: i64, }
+
+@id("s.inner")
+fn inner(r: borrow Rec) -> i64
+{
+    string_len(r.name)
+}
+
+@id("s.count")
+fn count(r: borrow Rec, o: borrow Result<i64, string>) -> i64
+{
+    BODY
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    let r = Rec { name: "abc", n: 1 };
+    let o: Result<i64, string> = Err("abc");
+    count(r, o) + string_len(r.name)
+}
+"#;
+
+/// `let mine = r;` for a borrowed record that owns a text verified, and only
+/// the interpreter ran it: `string_len(mine.name) + string_len(r.name)` gave
+/// 3 instead of 6 as Wasm, because the copy cleared the caller's field, and
+/// stopped natively as `SPX-B103`; a second name of a borrowed
+/// `Result<i64, string>` lost its case as Wasm in the same way.
+#[test]
+fn a_borrowed_owning_aggregate_keeps_one_name() {
+    let kept = SECOND_NAME.replace(
+        "BODY",
+        "let n = r.n;\n    let size = match borrow o { Ok(k) => k, Err(e) => string_len(e), };\n    n + size + inner(r)",
+    );
+    let program = parse(&kept, Path::new("second-name.spx")).unwrap();
+    assert_eq!(verify::verify(&program), Vec::new());
+    for body in [
+        "let mine = r;\n    string_len(mine.name) + string_len(r.name)",
+        "let mine = r;\n    mine.n",
+        "let mine = r;\n    inner(mine)",
+        "let mine = o;\n    match borrow mine { Ok(n) => n, Err(e) => string_len(e), }",
+    ] {
+        let source = SECOND_NAME.replace("BODY", body);
+        let program = parse(&source, Path::new("second-name.spx")).unwrap();
+        let refused = verify::verify(&program);
+        let second = refused
+            .iter()
+            .find(|item| item.code == "SPX-O118")
+            .unwrap_or_else(|| panic!("{body}: {refused:?}"));
+        assert!(
+            second
+                .message
+                .starts_with("`mine` would be a second name of a borrowed"),
+            "{body}: {second:?}"
+        );
+    }
+}
+
+const NAMED_OWNER: &str = r#"module test.named_owner;
+
+@id("r.bag")
+record Bag { @id("r.items") items: Vec<i64>, @id("r.name") name: string, @id("r.other") other: string, }
+
+@id("n.size")
+fn size(a: borrow Vec<i64>, b: borrow Vec<i64>, r: borrow Bag, first: bool) -> i64
+{
+    BODY
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    let a: Vec<i64> = [7, 8];
+    let b: Vec<i64> = [1, 2, 3];
+    let r = Bag { items: [4, 5, 6, 7], name: "abc", other: "hello" };
+    size(a, b, r, false)
+}
+"#;
+
+/// A `let` of a borrowed owner names one place. `let name = r.name;` and
+/// `let items = r.items;` for a borrowed record verified and ran on the
+/// interpreter and as Wasm, and the native build stopped as `SPX-B103`; it
+/// builds now, and so does a borrowed owner that an `if` or a block selects.
+/// A borrowed owner that a `match` selects, and a `let mut` one, stopped
+/// natively in the same way and are refused at check instead, with the form
+/// to write.
+#[test]
+fn a_borrowed_owner_is_named_or_refused_never_left_to_the_backend() {
+    let kept = NAMED_OWNER.replace(
+        "BODY",
+        "let name = r.name;\n    let items = r.items;\n    let mine = if first { a } else { b };\n    let same = { a };\n    let text = if first { r.name } else { { r.other } };\n    string_len(name) * 1000 + i64_from_usize(vec_len<i64>(items)) * 100 + i64_from_usize(vec_len<i64>(mine)) * 10 + i64_from_usize(vec_len<i64>(same)) + string_len(text)",
+    );
+    for native in [false, true] {
+        if native && !crate::backend_tools::command_available("clang") {
+            continue;
+        }
+        let output = crate::probes::run_cli(&kept, "named-owner", native);
+        let found = String::from_utf8_lossy(&output.stdout);
+        assert!(output.status.success(), "native={native}: {output:?}");
+        assert!(found.contains("3437"), "native={native}: {found}");
+    }
+    for (body, message) in [
+        (
+            "let text = match first { true => r.name, _ => r.other, };\n    string_len(text)",
+            "would name a borrowed",
+        ),
+        (
+            "let mut mine = a;\n    i64_from_usize(vec_len<i64>(mine))",
+            "is a mutable second name of a borrowed",
+        ),
+    ] {
+        let source = NAMED_OWNER.replace("BODY", body);
+        let program = parse(&source, Path::new("named-owner.spx")).unwrap();
+        let refused = verify::verify(&program);
+        let owner = refused
+            .iter()
+            .find(|item| item.code == "SPX-O118")
+            .unwrap_or_else(|| panic!("{body}: {refused:?}"));
+        assert!(owner.message.contains(message), "{body}: {owner:?}");
+        assert!(owner.help.is_some(), "{body}: {owner:?}");
+    }
+}

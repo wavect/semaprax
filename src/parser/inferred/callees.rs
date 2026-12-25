@@ -89,6 +89,39 @@ fn substituted(ty: &Type, parameters: &[String], arguments: &[Type]) -> Type {
     }
 }
 
+/// The parameters of the compiler function `name` that take a `usize`, as
+/// `arg_utf8(0)`, `byte_range(view, 0, 4)` and `vec_reserve_exact<i64>(v, 8)`.
+pub(super) fn sizes(name: &str, types: &[Type]) -> Vec<Option<Type>> {
+    /// More than any host operation takes.
+    const PARAMETERS: usize = 16;
+    let count = |sized: bool| sized.then_some(Type::Usize);
+    if let Some(op) = crate::command_io_ops::by_name(name) {
+        return (0..PARAMETERS)
+            .map(|index| count(crate::command_io_ops::accepts_ast(op, index, &Type::Usize)))
+            .collect();
+    }
+    let resolved = crate::byte_ops::by_name(name)
+        .map(crate::byte_ops::ByteOp::param_types)
+        .or_else(|| crate::str_ops::by_name(name).map(crate::str_ops::StrOp::param_types));
+    if let Some(params) = resolved {
+        return params
+            .iter()
+            .map(|ty| count(*ty == crate::hir::ResolvedType::Usize))
+            .collect();
+    }
+    if let (Some(op), Some(element)) = (crate::vec_ops::by_name(name), types.first()) {
+        return crate::vec_ops::ast_params(op, element)
+            .into_iter()
+            .map(|param| count(param.ty == Type::Usize))
+            .collect();
+    }
+    match crate::map_ops::by_name(name) {
+        Some(MapOp::KeyAt | MapOp::ValueAt | MapOp::SetKeyAt) => vec![None, Some(Type::Usize)],
+        Some(MapOp::SetNew) => vec![Some(Type::Usize)],
+        _ => Vec::new(),
+    }
+}
+
 impl Pass<'_> {
     /// The parameter types of the function `name` of this file in a call that
     /// spells its type arguments `types`.

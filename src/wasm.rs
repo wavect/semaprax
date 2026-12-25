@@ -2212,6 +2212,9 @@ pub fn build_web(program: &Program, output: &Path) -> Result<(), Diagnostic> {
     if uses_owned_vec {
         runtime = owned_vec_web::splice(&runtime);
     }
+    if web_import_inventory::uses_box(&wasm_bytes) {
+        runtime = owned_vec_web::splice_box(&runtime);
+    }
     runtime = live_entries::raise(runtime, &resolved, uses_owned_vec);
     let mut page = browser_html().to_owned();
     if writes_output {

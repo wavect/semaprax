@@ -17,36 +17,68 @@ pub(in crate::wasm) fn emit_closed_list(
     has_public_adapter: bool,
 ) -> Result<Vec<u8>, Diagnostic> {
     crate::hir::validate(program)?;
-    let closed = !has_public_adapter
-        && program.permits.is_empty()
-        && program.agents.is_empty()
-        && program.interfaces.is_empty()
-        && program.function_templates.is_empty()
-        && program.function_instances.is_empty()
-        && program
-            .functions
-            .iter()
-            .all(|function| function.effects.is_empty())
-        && program.types.iter().all(|item| {
-            program
-                .declarations
-                .declaration(&item.id)
-                .is_some_and(|indexed| {
-                    indexed.identity_origin == crate::hir::IdentityOrigin::CompilerOwned
-                })
-        })
-        && !crate::wasm::program_uses_byte_data(program)
-        && !crate::wasm::program_uses_vec(program)
-        && !crate::wasm::program_uses_box(program)
-        && !crate::wasm::program_uses_strings(program)
-        && !crate::hir::closure::requires_runtime_closures(program);
-    if !closed {
+    if let Some(other) = outside_closed_profile(program, has_public_adapter) {
         return Err(Diagnostic::io(
             "SPX-W130",
             "immutable List requires the closed pure Core Wasm profile",
-        ));
+        )
+        .with_help(format!(
+            "a `List` builds for the Web only in a module of scalar functions, and this one has {other}; keep the items in a `Vec<i64>`, which builds beside it, or run the program with `semaprax run` or build a native target"
+        )));
     }
     super::emit_profile(program, false, false)
+}
+
+/// What `program` has that the closed `List` profile lacks, if anything.
+fn outside_closed_profile(program: &ResolvedProgram, has_public_adapter: bool) -> Option<String> {
+    let authored = program.types.iter().find(|item| {
+        !program
+            .declarations
+            .declaration(&item.id)
+            .is_some_and(|indexed| {
+                indexed.identity_origin == crate::hir::IdentityOrigin::CompilerOwned
+            })
+    });
+    let fixed = [
+        (has_public_adapter, "an `--export` profile"),
+        (!program.permits.is_empty(), "a permit"),
+        (!program.agents.is_empty(), "an agent"),
+        (!program.interfaces.is_empty(), "an interface"),
+        (
+            !program.function_templates.is_empty() || !program.function_instances.is_empty(),
+            "a generic function",
+        ),
+        (
+            program
+                .functions
+                .iter()
+                .any(|function| !function.effects.is_empty()),
+            "a function with effects",
+        ),
+    ];
+    if let Some((_, other)) = fixed.iter().find(|(present, _)| *present) {
+        return Some((*other).to_owned());
+    }
+    if let Some(item) = authored {
+        return Some(format!("the type `{}`", item.name));
+    }
+    let values = [
+        (
+            crate::wasm::program_uses_byte_data(program),
+            "`Bytes` or byte slices",
+        ),
+        (crate::wasm::program_uses_vec(program), "a `Vec`"),
+        (crate::wasm::program_uses_box(program), "a `Box`"),
+        (crate::wasm::program_uses_strings(program), "text values"),
+        (
+            crate::hir::closure::requires_runtime_closures(program),
+            "a closure",
+        ),
+    ];
+    values
+        .iter()
+        .find(|(present, _)| *present)
+        .map(|(_, other)| (*other).to_owned())
 }
 
 /// The bump cursor of a program with lists, whose heap starts at `start`.

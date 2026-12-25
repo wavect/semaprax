@@ -1,4 +1,4 @@
-//! SPX-LINT022: a name in a pattern that looks like a comparison with a
+//! SPX-LINT023: a name in a pattern that looks like a comparison with a
 //! constant, or a local that has the name of a constant. Both only bind.
 //!
 //! The parser refuses the constants of the same file (`SPX-P106`). A constant

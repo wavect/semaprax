@@ -42,7 +42,7 @@ underscore-prefixed local. Both are separate opt-in routes.
 | `SPX-LINT019` | A function or a `permit` declares an effect that nothing needs. | Remove the effect from `uses` or `permit`. See [unneeded effects](#an-effect-that-nothing-needs). |
 | `SPX-LINT020` | A `requires` clause of the called function refuses a literal argument. | Pass a value that meets the clause. See [refused arguments](#an-argument-that-a-contract-refuses). |
 | `SPX-LINT021` | A value is replaced before it is read, both branches of an `if` are equal, or an `else if` repeats an earlier condition. | Correct one of the two places. See [lost and repeated code](#code-that-is-lost-or-repeated). |
-| `SPX-LINT022` | A name in a pattern, or a local in capitals, is the name of a constant and only binds. | Compare in a guard, or rename it. See [names of constants](#a-name-that-looks-like-a-constant). |
+| `SPX-LINT023` | A name in a pattern, or a local in capitals, is the name of a constant and only binds. | Compare in a guard, or rename it. See [names of constants](#a-name-that-looks-like-a-constant). |
 
 The first rule checks parser-marked [scalar expression statements](SCALAR-EXPRESSION-STATEMENTS-V1.md)
 in function bodies. It recognizes scalar literals and plain scalar variable
@@ -400,7 +400,7 @@ are not reported.
 
 ### A name that looks like a constant
 
-`SPX-LINT022` reports a name in a pattern, also of a contract clause, that is the
+`SPX-LINT023` reports a name in a pattern, also of a contract clause, that is the
 name of a function without parameters in the file or among its imports. An
 imported constant is such a function. The name matches every value:
 

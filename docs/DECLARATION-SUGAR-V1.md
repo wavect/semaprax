@@ -34,7 +34,7 @@ parsing. Canonical text prints the function.
   Compare in a guard: `match n { value if value == LIMIT => 1, _ => 0 }`.
 - In a file that imports the constant, `LIMIT` in a pattern is an ordinary new
   name that matches every value. `check --lint` reports it as
-  [`SPX-LINT022`](LINT-V1.md#a-name-that-looks-like-a-constant).
+  [`SPX-LINT023`](LINT-V1.md#a-name-that-looks-like-a-constant).
 - Module constants are the only form; a `const` inside a function is refused.
 
 ## Functions without a result

@@ -113,7 +113,7 @@ fn inventory<'a>(
         for key in head {
             let (_, span) = existing.remove(&key).ok_or("missing_finding")?;
             let advice = advice.get(&key).ok_or("missing_finding")?;
-            add("SPX-LINT022", advice.subject.clone(), span)?;
+            add("SPX-LINT023", advice.subject.clone(), span)?;
         }
         let skipped = match usage::analyze(f, by_id.get(id).copied()) {
             Ok(items) => {
@@ -274,7 +274,7 @@ pub(super) fn render(
                             "condition" => "repeated condition".into(),
                             _ => "replaced value".into(),
                         },
-                        "SPX-LINT022" => format!("new name {}", f.subject),
+                        "SPX-LINT023" => format!("new name {}", f.subject),
                         _ => return Err("unknown_rule"),
                     };
                     text.push_str(&format!("{}@{} {label}\n", f.line, f.start));

@@ -1,4 +1,4 @@
-//! SPX-LINT022: a new name that reads like a comparison with a constant.
+//! SPX-LINT023: a new name that reads like a comparison with a constant.
 use super::*;
 
 /// Every line that ends in `//!` has one finding and no other line has any.
@@ -32,7 +32,7 @@ const NAMES: &str = r#"module p.n022;
 fn lint_reports_names_that_look_like_constants() {
     marked_findings(
         NAMES,
-        "SPX-LINT022",
+        "SPX-LINT023",
         &["MAX", "limit"],
         &["new name MAX", "new name limit"],
     );
@@ -94,7 +94,7 @@ fn main() -> i64
     let found: Vec<serde_json::Value> = text
         .lines()
         .map(|line| serde_json::from_str(line).unwrap())
-        .filter(|row: &serde_json::Value| row["code"] == "SPX-LINT022")
+        .filter(|row: &serde_json::Value| row["code"] == "SPX-LINT023")
         .collect();
     // `TWICE` takes a value, so it is no constant.
     assert_eq!(found.len(), 1, "{text}");

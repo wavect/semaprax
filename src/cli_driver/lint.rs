@@ -298,7 +298,7 @@ impl Rule {
             }
             Self::Repeat => Diagnostic::warning("SPX-LINT021", "code is lost or repeated", span),
             Self::Name => {
-                Diagnostic::warning("SPX-LINT022", "a new name looks like a constant", span)
+                Diagnostic::warning("SPX-LINT023", "a new name looks like a constant", span)
             }
             Self::Read => {
                 Diagnostic::warning("SPX-LINT002", "an underscore-prefixed local is read", span)

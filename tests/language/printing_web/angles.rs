@@ -180,9 +180,9 @@ const ROWS: &[(&str, &[Row])] = &[
         "f64_round_to",
         &[
             ("2.675, 2", "2.67", "2.67"),
-            ("0.125, 2", "0.13", "0.13"),
-            ("-0.125, 2", "-0.13", "-0.13"),
-            ("2.5, 0", "3.0", "3.0"),
+            ("0.125, 2", "0.12", "0.12"),
+            ("-0.125, 2", "-0.12", "-0.12"),
+            ("2.5, 0", "2.0", "2.0"),
             ("0.49999999999999994, 0", "0.0", "0.0"),
             ("1.005, 2", "1.0", "1.0"),
             ("0.1, 22", "0.1", "0.1"),
@@ -758,7 +758,7 @@ fn constants_roots_and_rounding() {
     println(string_format("{} {} {}", f64_cbrt(-inf) == -inf, 1.0 / f64_cbrt(low) == -inf, f64_cbrt(nan) != f64_cbrt(nan)));
     println(string_format("{} {} {}", f64_degrees(f64_pi()) == 180.0, f64_radians(inf) == inf, 1.0 / f64_radians(low) == -inf));
     println(string_format("{} {} {}", f64_round_to(inf, 2) == inf, f64_round_to(nan, 2) != f64_round_to(nan, 2), f64_round_to(9.995, 2) == 9.99));
-    println(string_format("{} {} {}", f64_sin(f64_radians(90.0)) == 1.0, f64_round_to(2.5, 0) == 3.0, f64_round_to(-2.5, 0) == -3.0));
+    println(string_format("{} {} {}", f64_sin(f64_radians(90.0)) == 1.0, f64_round_to(2.5, 0) == 2.0, f64_round_to(-3.5, 0) == -4.0));
     0"#,
         ),
         &"true true true\n".repeat(6),

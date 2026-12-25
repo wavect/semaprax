@@ -4,9 +4,12 @@
 //! ```text
 //! let _if1 = min_max(v); let low = _if1.first; let high = _if1.second;   let (low, high) = min_max(v);
 //! let _if1 = m["a"] - 3; m = map_set<string, i64>(m, "a", _if1);         m["a"] = m["a"] - 3;
+//! let _if1 = vec_field<Sale>(rows, i, "n") + 1;                          rows[i].n = vec_field<Sale>(rows, i, "n") + 1;
+//!     rows = vec_update_field<Sale>(rows, i, _if1, "n");
 //! let _if1 = f(x); let _if2 = match _if1 { Some(n) => 0, _ => 1, };      if let Some(n) = f(x) { Ok(n) } else { Err("bad") }
 //!     if _if2 == 0 { Ok(match _if1 { Some(n) => n, _ => 0, }) } else { Err("bad") }
 //! { let mut _if1 = "world"; let _if2 = env_len(); … string_concat(_if1, "") }   env_get_or("NAME", "world")
+//! let _if1: Vec<string> = string_words(text); for word in _if1 {          for word in string_words(text) {
 //! ```
 //!
 //! These are kinds of `small_forms`, which holds the rule: a kind names
@@ -101,6 +104,59 @@ pub(super) fn map_writes(text: &str) -> Vec<Edit> {
     apart(found)
 }
 
+/// `rows[i].count = value;` for the value under a name and the update of the
+/// row with it (`row_writes` of the parser).
+pub(super) fn row_writes(text: &str) -> Vec<Edit> {
+    let mut found = Vec::new();
+    for (start, _) in text.match_indices(LET) {
+        let Some((name, value, end)) = bound(text, start) else {
+            continue;
+        };
+        let mut cursor = Cursor {
+            text,
+            at: after_blanks(text, end + 1),
+        };
+        let read = (|| {
+            let rows = cursor.name()?;
+            cursor.eat(" = ")?;
+            if text[cursor.at..].starts_with("vec_replace<string>") {
+                let (given, close) = generic(text, cursor.at, "vec_replace")?;
+                let [first, index, element] = given[..] else {
+                    return None;
+                };
+                return (first == rows
+                    && element == name
+                    && text.as_bytes().get(close) == Some(&b';'))
+                .then(|| (close, format!("{rows}[{index}] = {value}")));
+            }
+            let owned = text[cursor.at..].starts_with("vec_update_field<");
+            if !owned && !text[cursor.at..].starts_with("vec_set<") {
+                return None;
+            }
+            let call = if owned { "vec_update_field" } else { "vec_set" };
+            let (given, close) = generic(text, cursor.at, call)?;
+            let (index, field, value) = match given[..] {
+                [first, index, element, field] if owned && first == rows && element == name => {
+                    (index, field.strip_prefix('"')?.strip_suffix('"')?, value)
+                }
+                [first, index, element] if !owned && first == rows && element == name => {
+                    let copied = value.strip_prefix("vec_get<")?;
+                    let (_, update) = copied.split_once(&format!(">({rows}, {index}) with {{ "))?;
+                    let (field, value) = update.strip_suffix(" }")?.split_once(": ")?;
+                    (index, field, value)
+                }
+                _ => return None,
+            };
+            (text.as_bytes().get(close) == Some(&b';'))
+                .then(|| (close, format!("{rows}[{index}].{field} = {value}")))
+        })();
+        if let Some((close, written)) = read {
+            found.push(edit(start, close, written));
+        }
+    }
+    apart(found)
+}
+
 /// `text` with each `match subject { P => x, Q => y, }` as the value of the
 /// arm of `wanted`.
 fn unwrapped(text: &str, subject: &str, wanted: &str) -> String {
@@ -179,6 +235,43 @@ pub(super) fn valued_if_lets(text: &str) -> Vec<Edit> {
 }
 
 /// `env_get_or("NAME", default)` for the loop over the environment.
+/// `let _if1: Vec<string> = string_words(text);` with `for word in _if1 {` on
+/// the next line is `for word in string_words(text) {`: the loop over a value
+/// that is not a name.
+pub(super) fn loop_values(text: &str) -> Vec<Edit> {
+    let mut found = Vec::new();
+    let mut at = 0;
+    for line in text.split_inclusive('\n') {
+        let start = at;
+        at += line.len();
+        let code = line.trim_start_matches(' ');
+        let indent = line.len() - code.len();
+        let read = (|| {
+            let rest = code.strip_prefix("let _if")?.strip_suffix(";\n")?;
+            // The other kinds come first, so the type may be gone.
+            let (name, value) = rest.split_once(" = ")?;
+            let number = name.split_once(": ").map_or(name, |(number, _)| number);
+            if number.is_empty() || !number.bytes().all(|byte| byte.is_ascii_digit()) {
+                return None;
+            }
+            let next = &text[at..];
+            let next = &next[..next.find('\n')?];
+            let head = next.trim_start_matches(' ');
+            if next.len() - head.len() != indent {
+                return None;
+            }
+            let item = head
+                .strip_prefix("for ")?
+                .strip_suffix(&format!(" in _if{number} {{"))?;
+            Some((at + next.len() - 2, format!("for {item} in {value}")))
+        })();
+        if let Some((to, written)) = read {
+            found.push(edit(start + indent, to, written));
+        }
+    }
+    found
+}
+
 pub(super) fn environment(text: &str) -> Vec<Edit> {
     scan(text, "{ let mut _if", false, |text, start| {
         let mut cursor = Cursor { text, at: start };

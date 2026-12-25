@@ -10,7 +10,7 @@
 ;;
 ;; A module text has a carrier like that of a host text, with a token of its
 ;; own: bit 30 is set, and no token is used twice. The table entry at `token`
-;; modulo ENTRY_COUNT, which is zero while unused, is
+;; modulo the size of the table, which is zero while unused, is
 ;;   the carrier, the block, address of the first byte
 ;; and a block, whose size is a power of two, is
 ;;   log2 of its size, number of texts in it, bytes used (next free block), 0
@@ -35,18 +35,27 @@ at BYTES 20
 ;; The next token without bit 30, and the first unused byte of the arena.
 at NEXT 24
 at BUMP 28
-;; First free block of each size; sizes 5 to 24 are used.
+;; First free block of each size; sizes 5 to 24 are used, and `output_memory.txt`
+;; has the words of the smaller ones.
 at FREE 32
-;; The table of texts comes last. A module whose vectors hold texts has room for
-;; every text the host admits, and any other for ENTRY_COUNT of them.
-at TABLE 69856
-at TABLE_BLOCK 69864
-at TABLE_ADDRESS 69868
-const ENTRY_COUNT 2048
-const ENTRY_MASK 2047
+;; The table of texts that a module starts with comes last. It moves up where the
+;; table of vectors before it is longer. When a new text finds its entry taken and
+;; three quarters of all are, `widen` makes a table with 8 times the entries, up to
+;; 1,048,576. So the search for an unused entry passes over few on average.
+at TABLE 70256
+const MOST_MASK 16777200
+;; Where the present table is, and how far its last entry is from its first. The host
+;; sets both for the first table.
+at TABLE_AT 4704
+at TABLE_MASK 4708
+;; Where the bytes of the last text from `fresh` start.
+at MADE 4712
 const TOKEN_BIT 1073741824
 ;; Bits 31 and 30, which mark the root of a module text.
 const ROOT_BITS -1073741824
+;; Bit 30 alone, which marks a range.
+const RANGE_BIT 1073741824
+const FRAMES 131072
 const PAGE 65536
 ;; Most pages that the memory may grow to, which the host sets.
 at MOST_PAGES 188
@@ -55,17 +64,19 @@ at MOST_PAGES 188
 ;; The carrier 0, an empty view, may find an unused entry. That has no address,
 ;; so reads give the same as from the host, and no owner is 0.
 fn entry carrier:i64 = i32 | at:i32
-  local.get carrier i64.const 32 i64.shr_u i32.wrap_i64
-  i32.const ENTRY_MASK i32.and i32.const 4 i32.shl
-  i32.const TABLE i32.add local.tee at
+  local.get carrier i64.const 28 i64.shr_u i32.wrap_i64 i32.const TABLE_MASK i32.load 0 i32.and
+  i32.const TABLE_AT i32.load 0 i32.add local.tee at
   i32.const 0
   local.get at i64.load 0 local.get carrier i64.eq
   select
 
 ;; Where the bytes of a module text or a literal start, or 0.
-fn address carrier:i64 = i32 | found:i32 length:i32
+fn address carrier:i64 = i32 | found:i32
   local.get carrier call entry local.tee found
-  if - local.get found i32.load 12 return end
+  if i32 local.get found i32.load 12 else local.get carrier call literal end
+
+;; Where the bytes of a literal start, or 0.
+fn literal carrier:i64 = i32 | found:i32 length:i32
   local.get carrier i32.wrap_i64 local.set length
   local.get carrier i64.const 32 i64.shr_u i32.wrap_i64 local.tee found
   i32.const 0
@@ -75,8 +86,28 @@ fn address carrier:i64 = i32 | found:i32 length:i32
   i32.const LITERAL_BYTES local.get length i32.sub i32.le_u i32.and
   select
 
+;; `size` bytes that nothing used yet, which are zero, or 0.
+fn room size:i32 = i32 | at:i32 next:i32 pages:i32 more:i32
+  i32.const BUMP i32.load 0 local.tee at
+  local.get size i32.add local.tee next
+  i32.const PAGE i32.const 1 i32.sub i32.add i32.const 16 i32.shr_u
+  memory.size local.tee pages i32.sub local.tee more i32.const 0 i32.gt_s
+  if -
+    ;; By what is missing or a quarter of the memory, whichever is more.
+    local.get pages i32.const 2 i32.shr_u local.get more i32.gt_u
+    if - local.get pages i32.const 2 i32.shr_u local.set more end
+    local.get more i32.const MOST_PAGES i32.load 0 local.get pages i32.sub i32.gt_u
+    if - i32.const MOST_PAGES i32.load 0 local.get pages i32.sub local.set more end
+    local.get more memory.grow i32.const -1 i32.eq
+    if - i32.const 0 return end
+    local.get next memory.size i32.const 16 i32.shl i32.gt_u
+    if - i32.const 0 return end
+  end
+  i32.const BUMP local.get next i32.store 0
+  local.get at
+
 ;; A block for `size` bytes without any text, or 0.
-fn block size:i32 = i32 | log:i32 free:i32 at:i32 next:i32 pages:i32 more:i32
+fn block size:i32 = i32 | log:i32 free:i32 at:i32
   i32.const 32 local.get size i32.const 15 i32.add i32.clz i32.sub local.tee log
   i32.const 5 i32.lt_u if - i32.const 5 local.set log end
   local.get log i32.const 24 i32.gt_u if - i32.const 0 return end
@@ -85,66 +116,99 @@ fn block size:i32 = i32 | log:i32 free:i32 at:i32 next:i32 pages:i32 more:i32
   if -
     local.get free local.get at i32.load 8 i32.store 0
   else
-    i32.const BUMP i32.load 0 local.tee at
-    i32.const 1 local.get log i32.shl i32.add local.tee next
-    i32.const PAGE i32.const 1 i32.sub i32.add i32.const 16 i32.shr_u
-    memory.size local.tee pages i32.sub local.tee more i32.const 0 i32.gt_s
-    if -
-      ;; By what is missing or a quarter of the memory, whichever is more.
-      local.get pages i32.const 2 i32.shr_u local.get more i32.gt_u
-      if - local.get pages i32.const 2 i32.shr_u local.set more end
-      local.get more i32.const MOST_PAGES i32.load 0 local.get pages i32.sub i32.gt_u
-      if - i32.const MOST_PAGES i32.load 0 local.get pages i32.sub local.set more end
-      local.get more memory.grow i32.const -1 i32.eq
-      if - i32.const 0 return end
-      local.get next memory.size i32.const 16 i32.shl i32.gt_u
-      if - i32.const 0 return end
-    end
-    i32.const BUMP local.get next i32.store 0
+    i32.const 1 local.get log i32.shl call room local.tee at i32.eqz
+    if - i32.const 0 return end
   end
   local.get at local.get log i32.store 0
   local.get at i32.const 0 i32.store 4
   local.get at i32.const 0 i32.store 8
   local.get at
 
-;; The carrier of a new text of `length` bytes at `at` in `place`, or of one
-;; with unset bytes in a new block if `place` is 0. Gives 0 if a limit is
-;; reached or there is no room.
-fn claim length:i32 place:i32 at:i32 = i64 | serial:i32 slot:i32 tries:i32 made:i64
-  i32.const ENTRIES i32.load 0 i32.const HOST_ENTRIES i32.load 0 i32.add
-  i32.const MAX_ENTRIES i32.load 0 i32.ge_u
-  i32.const ENTRIES i32.load 0 i32.const ENTRY_COUNT i32.ge_u i32.or
-  if - i64.const 0 return end
-  i32.const BYTES i32.load 0 i32.const HOST_BYTES i32.load 0 i32.add
-  local.get length i32.add i32.const MAX_BYTES i32.load 0 i32.gt_u
-  if - i64.const 0 return end
-  i32.const NEXT i32.load 0 local.set serial
+;; Moves the texts to a larger table, and gives 0 without one. No other function may
+;; keep the address of an entry over a call of `claim` or `fresh`. A table that is no longer
+;; used becomes a block; the first one does not, since it is before all blocks.
+fn widen = i32 | mask:i32 old:i32 new:i32 at:i32 to:i32
+  i32.const TABLE_MASK i32.load 0 local.tee mask
+  i32.const MOST_MASK i32.ge_u if - i32.const 0 return end
+  local.get mask i32.const 16 i32.add i32.const 3 i32.shl call room local.tee new i32.eqz
+  if - i32.const 0 return end
+  i32.const TABLE_AT i32.load 0 local.tee old local.set at
+  loop -
+    local.get at i64.load 0 i64.eqz i32.eqz
+    if -
+      local.get at i32.load 4 i32.const 4 i32.shl
+      local.get mask i32.const 3 i32.shl i32.const 112 i32.or i32.and local.get new i32.add local.tee to
+      local.get at i64.load 0 i64.store 0
+      local.get to local.get at i64.load 8 i64.store 8
+    end
+    local.get at i32.const 16 i32.add local.tee at
+    local.get old i32.sub local.get mask i32.le_u br_if 0
+  end
+  i32.const TABLE_MASK local.get mask i32.const 3 i32.shl i32.const 112 i32.or i32.store 0
+  i32.const TABLE_AT local.get new i32.store 0
+  local.get old i32.const TABLE i32.ne
+  if -
+    local.get old i32.const 32 local.get mask i32.clz i32.sub i32.store 0
+    local.get old i32.const 1 i32.store 4
+    local.get old call release
+  end
+  i32.const 1
+
+;; The first number from `serial` on whose entry is unused, or -1.
+fn unused serial:i32 = i32 | mask:i32
+  i32.const TABLE_MASK i32.load 0 local.tee mask
+  i32.const 6 i32.shr_u i32.const 3 i32.mul i32.const ENTRIES i32.load 0 i32.le_u
+  if -
+    call widen i32.eqz if - i32.const -1 return end
+    i32.const TABLE_MASK i32.load 0 local.set mask
+  end
   loop -
     local.get serial i32.const TOKEN_BIT i32.ge_u
-    local.get tries i32.const ENTRY_COUNT i32.ge_u i32.or
-    if - i64.const 0 return end
-    local.get tries i32.const 1 i32.add local.set tries
-    local.get serial i32.const ENTRY_MASK i32.and i32.const 4 i32.shl
-    i32.const TABLE i32.add local.set slot
-    local.get serial i32.const 1 i32.add local.set serial
-    local.get slot i64.load 0 i64.eqz i32.eqz br_if 0
+    if - i32.const -1 return end
+    i32.const TABLE_AT i32.load 0 local.get serial i32.const 4 i32.shl local.get mask i32.and i32.add
+    i64.load 0 i64.eqz i32.eqz
+    if - local.get serial i32.const 1 i32.add local.set serial br 1 end
   end
-  local.get place i32.eqz
+  local.get serial
+
+;; The carrier of a new text of `length` bytes at `at` in `place`, or 0 if a limit is
+;; reached or there is no room.
+fn claim length:i32 place:i32 at:i32 = i64 | serial:i32 slot:i32 made:i64
+  i32.const ENTRIES i32.load 0 i32.const HOST_ENTRIES i32.load 0 i32.add
+  i32.const MAX_ENTRIES i32.load 0 i32.ge_u
+  i32.const BYTES i32.load 0 i32.const HOST_BYTES i32.load 0 i32.add
+  local.get length i32.add i32.const MAX_BYTES i32.load 0 i32.gt_u i32.or
+  if - i64.const 0 return end
+  i32.const NEXT i32.load 0 local.tee serial
+  i32.const 4 i32.shl i32.const TABLE_MASK i32.load 0 i32.and i32.const TABLE_AT i32.load 0 i32.add
+  local.tee slot i64.load 0 i64.eqz
+  local.get serial i32.const TOKEN_BIT i32.lt_u i32.and i32.eqz
   if -
-    local.get length call block local.tee place i32.eqz
+    local.get serial call unused local.tee serial i32.const 0 i32.lt_s
     if - i64.const 0 return end
-    local.get place i32.const 16 i32.add local.set at
-    local.get place local.get length i32.store 8
+    local.get serial i32.const 4 i32.shl i32.const TABLE_MASK i32.load 0 i32.and
+    i32.const TABLE_AT i32.load 0 i32.add local.set slot
   end
-  i32.const NEXT local.get serial i32.store 0
-  local.get serial i32.const 1 i32.sub i32.const ROOT_BITS i32.or i64.extend_i32_u
-  i64.const 32 i64.shl local.get length i64.extend_i32_u i64.or local.set made
+  i32.const NEXT local.get serial i32.const 1 i32.add i32.store 0
+  local.get slot
+  local.get serial i32.const ROOT_BITS i32.or i64.extend_i32_u
+  i64.const 32 i64.shl local.get length i64.extend_i32_u i64.or local.tee made
+  i64.store 0
   local.get place local.get place i32.load 4 i32.const 1 i32.add i32.store 4
-  local.get slot local.get made i64.store 0
   local.get slot local.get place i32.store 8
   local.get slot local.get at i32.store 12
   i32.const ENTRIES i32.const ENTRIES i32.load 0 i32.const 1 i32.add i32.store 0
   i32.const BYTES i32.const BYTES i32.load 0 local.get length i32.add i32.store 0
+  local.get made
+
+;; The same with unset bytes in a new block. They start at the address in MADE.
+fn fresh length:i32 = i64 | place:i32 made:i64
+  local.get length call block local.tee place i32.eqz
+  if - i64.const 0 return end
+  local.get place local.get length i32.store 8
+  i32.const MADE local.get place i32.const 16 i32.add i32.store 0
+  local.get length local.get place local.get place i32.const 16 i32.add call claim local.tee made i64.eqz
+  if - local.get place i32.const 1 i32.store 4 local.get place call release end
   local.get made
 
 ;; Ends one use of a block. The last one frees it.
@@ -168,21 +232,43 @@ fn own carrier:i64 = i64 | slot:i32 at:i32 made:i64
   local.get carrier call entry local.tee slot
   if -
     local.get carrier i32.wrap_i64 local.get slot i32.load 8 local.get slot i32.load 12
-    call claim local.set made
-  else
-    local.get carrier call address local.tee at
-    if -
-      local.get carrier i32.wrap_i64 i32.const 0 i32.const 0 call claim local.tee made
-      i64.eqz i32.eqz
-      if -
-        local.get made call address local.get at local.get carrier i32.wrap_i64 memory.copy
-      end
-    end
+    call claim return
+  end
+  local.get carrier call literal local.tee at
+  if -
+    local.get carrier i32.wrap_i64 call fresh local.tee made i64.eqz i32.eqz
+    if - i32.const MADE i32.load 0 local.get at local.get carrier i32.wrap_i64 memory.copy end
   end
   local.get made
 
-fn copy carrier:i64 = i64 | made:i64
-  local.get carrier call own local.tee made i64.eqz
+;; Also of bytes outside the module texts: a range, whose descriptor the generated
+;; code just checked, and an array in the frame of a function.
+fn copy carrier:i64 = i64 | made:i64 whole:i64 at:i32 from:i32 length:i32
+  local.get carrier call own local.tee made i64.eqz i32.eqz
+  if - local.get made return end
+  local.get carrier local.set whole
+  local.get carrier i64.const 32 i64.shr_u i32.wrap_i64 local.tee from i32.const ROOT_BITS i32.and
+  i32.const RANGE_BIT i32.eq
+  if -
+    local.get from i32.const 65535 i32.and i32.const 3 i32.shl local.tee from i64.load 8 local.set whole
+    local.get from i64.load 16 i32.wrap_i64 local.set at
+  end
+  local.get whole call address local.tee from i32.eqz
+  if -
+    ;; The frames are the first FRAMES bytes of the memory.
+    local.get whole i64.const 32 i64.shr_u i32.wrap_i64 local.set from
+    local.get whole i32.wrap_i64 local.set length
+    local.get from i32.const FRAMES i32.ge_u
+    if - i32.const 0 local.set from end
+    local.get length i32.const FRAMES local.get from i32.sub i32.gt_u
+    if - i32.const 0 local.set from end
+  end
+  local.get from
+  if -
+    local.get whole call entry local.get from local.get at i32.add local.get carrier i32.wrap_i64
+    call part local.set made
+  end
+  local.get made i64.eqz
   if - local.get carrier call host.copy local.set made end
   local.get made
 
@@ -199,15 +285,22 @@ fn view carrier:i64 = i64
 
 ;; One byte of a text or of bytes, or -1 past the end.
 fn byte carrier:i64 index:i64 = i32 | slot:i32
-  local.get carrier i64.const 32 i64.shr_u i32.wrap_i64
-  i32.const ENTRY_MASK i32.and i32.const 4 i32.shl
-  local.tee slot i64.load TABLE local.get carrier i64.eq
+  local.get carrier i64.const 28 i64.shr_u i32.wrap_i64 i32.const TABLE_MASK i32.load 0 i32.and
+  i32.const TABLE_AT i32.load 0 i32.add
+  local.tee slot i64.load 0 local.get carrier i64.eq
   if i32
     local.get index local.get carrier i64.const 4294967295 i64.and i64.lt_u
     if i32
-      local.get slot i32.load TABLE_ADDRESS local.get index i32.wrap_i64 i32.add i32.load8_u 0
+      local.get slot i32.load 12 local.get index i32.wrap_i64 i32.add i32.load8_u 0
     else i32.const -1 end
   else local.get carrier local.get index call next.byte end
+
+;; For a loop that only reads a view: where its bytes start, and in the high word how
+;; many there are, or 0 for bytes of the host.
+fn byte_span carrier:i64 = i64 | at:i32
+  local.get carrier call address local.tee at
+  if i64 local.get carrier i64.const 32 i64.shl local.get at i64.extend_i32_u i64.or
+  else i64.const 0 end
 
 ;; The decimal text of `magnitude`, after a minus sign if `sign` is 1, or 0.
 fn decimal magnitude:i64 sign:i32 = i64 | rest:i64 length:i32 at:i32 made:i64
@@ -217,9 +310,9 @@ fn decimal magnitude:i64 sign:i32 = i64 | rest:i64 length:i32 at:i32 made:i64
     local.get rest i64.const 10 i64.div_u local.tee rest i64.eqz i32.eqz
     if - local.get length i32.const 1 i32.add local.set length br 1 end
   end
-  local.get length i32.const 0 i32.const 0 call claim local.tee made i64.eqz
+  local.get length call fresh local.tee made i64.eqz
   if - i64.const 0 return end
-  local.get made call address local.tee at i32.const 45 i32.store8 0
+  i32.const MADE i32.load 0 local.tee at i32.const 45 i32.store8 0
   local.get at local.get length i32.add local.set at
   loop -
     local.get at i32.const 1 i32.sub local.tee at
@@ -250,9 +343,9 @@ fn from_char scalar:i32 = i64 | length:i32 lead:i32 at:i32 made:i64
   local.get scalar i32.const 128 i32.ge_u i32.add
   local.get scalar i32.const 2048 i32.ge_u i32.add
   local.get scalar i32.const 65536 i32.ge_u i32.add local.tee length
-  i32.const 0 i32.const 0 call claim local.tee made i64.eqz
+  call fresh local.tee made i64.eqz
   if - local.get scalar call host.from_char return end
-  local.get made call address local.set at
+  i32.const MADE i32.load 0 local.set at
   local.get length i32.const 1 i32.gt_u
   if -
     ;; As many high bits as the text has bytes, then a zero.
@@ -269,12 +362,14 @@ fn from_char scalar:i32 = i64 | length:i32 lead:i32 at:i32 made:i64
 
 ;; The host owns the rule for a text over the bound: it gives 0.
 fn concat left:i64 right:i64 = i64 | a:i32 b:i32 n:i32 m:i32 place:i32 made:i64
-  local.get left call address local.tee a i32.eqz
+  local.get left call entry local.tee place
+  if i32 local.get place i32.load 12 else local.get left call literal end
+  local.tee a i32.eqz
   local.get right call address local.tee b i32.eqz i32.or
   local.get left i32.wrap_i64 local.tee n
   local.get right i32.wrap_i64 local.tee m i32.add i32.const MAX_TEXT i32.gt_u i32.or
   if - local.get left local.get right call host.concat return end
-  local.get left call entry local.tee place
+  local.get place
   if -
     local.get place i32.load 8 local.set place
     local.get a local.get n i32.add
@@ -291,10 +386,47 @@ fn concat left:i64 right:i64 = i64 | a:i32 b:i32 n:i32 m:i32 place:i32 made:i64
       end
     end
   end
-  local.get n local.get m i32.add i32.const 0 i32.const 0 call claim local.tee made i64.eqz
+  local.get n local.get m i32.add call fresh local.tee made i64.eqz
   if - local.get left local.get right call host.concat return end
-  local.get made call address local.tee place local.get a local.get n memory.copy
+  i32.const MADE i32.load 0 local.tee place local.get a local.get n memory.copy
   local.get place local.get n i32.add local.get b local.get m memory.copy
+  local.get made
+
+;; Joins two texts and ends both. A right operand may be a literal that no text was
+;; made for. A text that ends where its block does keeps its entry and gets a longer
+;; carrier. No carrier is used twice: with one token, lengths only grow.
+fn join left:i64 right:i64 = i64 | slot:i32 other:i32 from:i32 length:i32 end:i32 place:i32 made:i64
+  local.get right i32.wrap_i64 local.set length
+  local.get left call entry local.set slot
+  local.get right call entry local.tee other
+  if i32 local.get other i32.load 12 else local.get right call literal end
+  local.set from
+  block -
+    local.get slot i32.eqz local.get from i32.eqz i32.or local.get length i32.eqz i32.or br_if 0
+    local.get slot i32.load 12 local.get left i32.wrap_i64 i32.add local.tee end
+    local.get slot i32.load 8 local.tee place i32.const 16 i32.add
+    local.get place i32.load 8 i32.add i32.ne br_if 0
+    local.get end local.get length i32.add
+    local.get place i32.const 1 local.get place i32.load 0 i32.shl i32.add i32.gt_u br_if 0
+    local.get left i32.wrap_i64 local.get length i32.add i32.const MAX_TEXT i32.gt_u br_if 0
+    ;; The limits that `claim` has for a new text beside the two operands.
+    i32.const ENTRIES i32.load 0 i32.const HOST_ENTRIES i32.load 0 i32.add
+    i32.const MAX_ENTRIES i32.load 0 i32.ge_u br_if 0
+    i32.const BYTES i32.load 0 i32.const HOST_BYTES i32.load 0 i32.add
+    local.get left i32.wrap_i64 i32.add local.get length i32.add
+    i32.const MAX_BYTES i32.load 0 i32.gt_u br_if 0
+    local.get end local.get from local.get length memory.copy
+    local.get place local.get place i32.load 8 local.get length i32.add i32.store 8
+    local.get slot local.get left local.get length i64.extend_i32_u i64.add local.tee made i64.store 0
+    i32.const BYTES i32.const BYTES i32.load 0 local.get length i32.add i32.store 0
+    local.get other if - local.get right call drop end
+    local.get made return
+  end
+  local.get other i32.eqz local.get from i32.const 0 i32.ne i32.and
+  if - local.get right call copy local.set right end
+  local.get left local.get right call concat local.set made
+  local.get left i64.eqz i32.eqz if - local.get left call drop end
+  local.get right i64.eqz i32.eqz if - local.get right call drop end
   local.get made
 
 ;; Whether a text may be cut before byte `index`.
@@ -306,18 +438,19 @@ fn boundary at:i32 length:i64 index:i64 = i32
     i32.const 192 i32.and i32.const 128 i32.ne
   end
 
-;; The text of `length` bytes at `at` inside the text or literal `carrier`, or 0.
-fn part carrier:i64 at:i32 length:i32 = i64 | slot:i32 made:i64
-  local.get carrier call entry local.tee slot
-  if -
-    local.get length local.get slot i32.load 8 local.get at call claim return
-  end
-  local.get length i32.const 0 i32.const 0 call claim local.tee made i64.eqz i32.eqz
-  if - local.get made call address local.get at local.get length memory.copy end
+;; The text of `length` bytes at `at`, inside the text whose entry is `slot` or
+;; elsewhere if that is 0. Gives 0 without room.
+fn part slot:i32 at:i32 length:i32 = i64 | made:i64
+  local.get slot
+  if - local.get length local.get slot i32.load 8 local.get at call claim return end
+  local.get length call fresh local.tee made i64.eqz i32.eqz
+  if - i32.const MADE i32.load 0 local.get at local.get length memory.copy end
   local.get made
 
-fn slice carrier:i64 start:i64 stop:i64 out:i32 = i32 | at:i32 length:i64 made:i64
-  local.get carrier call address local.tee at i32.eqz
+fn slice carrier:i64 start:i64 stop:i64 out:i32 = i32 | slot:i32 at:i32 length:i64 made:i64
+  local.get carrier call entry local.tee slot
+  if i32 local.get slot i32.load 12 else local.get carrier call literal end
+  local.tee at i32.eqz
   if - local.get carrier local.get start local.get stop local.get out call host.slice return end
   local.get carrier i64.const 4294967295 i64.and local.set length
   local.get start local.get stop i64.gt_u local.get stop local.get length i64.gt_u i32.or
@@ -325,7 +458,7 @@ fn slice carrier:i64 start:i64 stop:i64 out:i32 = i32 | at:i32 length:i64 made:i
   local.get at local.get length local.get start call boundary
   local.get at local.get length local.get stop call boundary i32.and i32.eqz
   if - i32.const 24 return end
-  local.get carrier local.get at local.get start i32.wrap_i64 i32.add
+  local.get slot local.get at local.get start i32.wrap_i64 i32.add
   local.get stop local.get start i64.sub i32.wrap_i64 call part local.tee made i64.eqz
   if - local.get carrier local.get start local.get stop local.get out call host.slice return end
   local.get out local.get made i64.store 0
@@ -336,8 +469,10 @@ fn blank at:i32 = i32 | byte:i32
   local.get at i32.load8_u 0 local.tee byte i32.const 32 i32.eq
   local.get byte i32.const 9 i32.sub i32.const 5 i32.lt_u i32.or
 
-fn trim carrier:i64 out:i32 = i32 | at:i32 stop:i32 made:i64
-  local.get carrier call address local.tee at i32.eqz
+fn trim carrier:i64 out:i32 = i32 | slot:i32 at:i32 stop:i32 made:i64
+  local.get carrier call entry local.tee slot
+  if i32 local.get slot i32.load 12 else local.get carrier call literal end
+  local.tee at i32.eqz
   if - local.get carrier local.get out call host.trim return end
   local.get at local.get carrier i32.wrap_i64 i32.add local.set stop
   block -
@@ -356,7 +491,7 @@ fn trim carrier:i64 out:i32 = i32 | at:i32 stop:i32 made:i64
       br 0
     end
   end
-  local.get carrier local.get at local.get stop local.get at i32.sub call part local.tee made i64.eqz
+  local.get slot local.get at local.get stop local.get at i32.sub call part local.tee made i64.eqz
   if - local.get carrier local.get out call host.trim return end
   local.get out local.get made i64.store 0
   i32.const 0

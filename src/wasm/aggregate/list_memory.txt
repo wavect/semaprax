@@ -1,0 +1,48 @@
+;; Cells of immutable lists, in the memory and the notation of `text_memory.txt`.
+;; A module that has nothing beside its lists uses `list_ops.rs` alone.
+;;
+;; A cell is head:i64, length:u32, tail:i32, and never changes. Cells fill blocks
+;; of 64 KiB, whose third word counts the used bytes and whose fourth links the
+;; block before. Nothing frees one cell: the next call of the program frees the
+;; blocks, so the cells of one call share the most memory with texts and vectors.
+
+const MAX_LIST 8192
+const LIST_ROOM 65520
+;; The newest block, or 0, in the word after the free lists.
+at LIST 132
+
+;; The cell of `head` before `tail`, 0 without room for it, or -1 if the list
+;; would be longer than MAX_LIST.
+fn list_cons head:i64 tail:i32 = i32 | length:i32 newest:i32 used:i32 at:i32
+  local.get tail if - local.get tail i32.load 8 local.set length end
+  local.get length i32.const MAX_LIST i32.ge_u if - i32.const -1 return end
+  i32.const LIST i32.load 0 local.tee newest
+  if i32 local.get newest i32.load 8 else i32.const LIST_ROOM end
+  local.tee used i32.const LIST_ROOM i32.ge_u
+  if -
+    ;; A host that does not know this memory has not placed the first block.
+    i32.const BUMP i32.load 0 i32.eqz if - i32.const 0 return end
+    i32.const LIST_ROOM call block local.tee at i32.eqz if - i32.const 0 return end
+    local.get at i32.const 1 i32.store 4
+    local.get at local.get newest i32.store 12
+    i32.const LIST local.get at local.tee newest i32.store 0
+    i32.const 0 local.set used
+  end
+  local.get newest local.get used i32.const 16 i32.add i32.store 8
+  local.get newest i32.const 16 i32.add local.get used i32.add local.tee at
+  local.get head i64.store 0
+  local.get at local.get length i32.const 1 i32.add i32.store 8
+  local.get at local.get tail i32.store 12
+  local.get at
+
+;; Frees the cells of the call before.
+fn list_reset = - | newest:i32
+  block -
+    loop -
+      i32.const LIST i32.load 0 local.tee newest i32.eqz br_if 1
+      i32.const LIST local.get newest i32.load 12 i32.store 0
+      local.get newest i32.const 0 i32.store 12
+      local.get newest call release
+      br 0
+    end
+  end

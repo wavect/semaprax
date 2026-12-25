@@ -188,7 +188,7 @@ fn expression_reads(root: &ResolvedExpr) -> BTreeSet<ExpressionId> {
                 .iter()
                 .map(|argument| argument.id.clone()),
         );
-        pending.extend(crate::interpreter::trace_child_expressions(expression));
+        crate::interpreter::push_trace_child_expressions(expression, &mut pending);
     }
     reads
 }
@@ -197,13 +197,24 @@ pub(crate) fn function_reads(function: &ResolvedFunction) -> BTreeSet<Expression
     expression_reads(&function.body)
 }
 
-/// A condition needs its own lifetime if it creates String storage beyond
-/// authenticated allocation-free reads. Independently derived from core HIR.
+/// Whether `expression` leaves a value behind that its consumer only reads: a
+/// String outside the authenticated allocation-free reads, or a map that is made
+/// here. A named map is lent without storage of its own.
+fn leaves_temporary(expression: &ResolvedExpr, reads: &BTreeSet<ExpressionId>) -> bool {
+    if expression.ty == ResolvedType::String {
+        return !reads.contains(&expression.id);
+    }
+    crate::map_ops::is_collection(&expression.ty)
+        && !matches!(expression.kind, ResolvedExprKind::Place(_))
+}
+
+/// A condition needs its own lifetime if it creates String or map storage.
+/// Independently derived from core HIR.
 pub(crate) fn needs_cleanup(condition: &ResolvedExpr) -> bool {
     let reads = expression_reads(condition);
     let mut pending = vec![condition];
     while let Some(expression) = pending.pop() {
-        if expression.ty == ResolvedType::String && !reads.contains(&expression.id) {
+        if leaves_temporary(expression, &reads) {
             return true;
         }
         crate::hir::push_resolved_expression_children_in_authored_order(expression, &mut pending);

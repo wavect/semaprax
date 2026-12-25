@@ -505,22 +505,42 @@ fn methods_and_invariants_have_their_calls() {
         ]
     );
 
-    // Editor rows are calls between free functions.
+    // The editor has the same rows: a method with its class, a record as caller.
     let index = with_authenticated_project(&manifest, |snapshot| {
         Ok(semaprax::project::references::editor_index(
             &snapshot.retain_revision(),
         ))
-    });
-    assert!(index.unwrap().is_none());
+    })
+    .unwrap()
+    .unwrap();
+    let names = |key: &str, field: &str| {
+        let rows = index[key].as_array().unwrap().iter();
+        rows.filter_map(|row| Some(row[field].as_str()?.to_owned()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        names("functions", "owner"),
+        ["shapes.base", "shapes.base", "shapes.derived"]
+    );
+    assert_eq!(names("records", "id"), ["shapes.seats"]);
+    let callers = names("calls", "caller");
+    let of = |caller: &str| callers.iter().filter(|name| *name == caller).count();
+    assert_eq!((of("shapes.seats"), of("shapes.base.more")), (2, 2));
 
-    // A clause that binds names is not read by name.
+    // A clause that binds names keeps its calls; its fields stay unproved.
     let bound = SHAPES.replace(
         "    requires low(limit)\n    requires add",
         "    requires match limit { n => low(n), }\n    requires add",
     );
     assert_ne!(bound, SHAPES);
     std::fs::write(root.join("src/shapes.spx"), bound).unwrap();
-    refused(&root, &["--id", "shapes.low"], 1);
+    assert_eq!(
+        calls("shapes.low"),
+        [
+            row("low", "shapes.seats", "requires"),
+            row("low", "shapes.total", "requires"),
+        ]
+    );
     refused(&root, &["--id", "shapes.seats.limit"], 1);
 }
 
@@ -639,6 +659,31 @@ web = ["calculator.add"]
     let key = ROWS.find("count:desc").unwrap().to_string();
     let found = page(&root, &["--at", "src/rows.spx", &key]);
     assert_eq!(found["target"], "rows.item.count");
+}
+
+/// A `yields` clause names its two types.
+#[test]
+fn a_type_has_its_uses_in_a_yields_clause() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let root = root.join("examples/offline-repair-model-wait-project");
+    let source = std::fs::read_to_string(root.join("src/app.spx")).unwrap();
+    let uses = |id: &str| {
+        let result = page(&root, &["--id", id, "--max-bytes", "65536"]);
+        let rows = result["sites"].as_array().unwrap().iter();
+        rows.filter(|row| row["kind"] == "use")
+            .map(|row| {
+                let start = row["start"].as_u64().unwrap() as usize;
+                let before = source[..start].trim_end();
+                let word = before.rsplit([' ', '(', '\n']).next();
+                word.unwrap().to_owned()
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        uses("fixture.agent.type.observation"),
+        ["->", "{", "observation:", "yields"]
+    );
+    assert_eq!(uses("fixture.agent.type.proposal"), ["->", "->"]);
 }
 
 #[test]

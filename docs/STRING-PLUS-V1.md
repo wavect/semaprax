@@ -19,6 +19,9 @@ is certainly a `string` or a `str`:
   initialized with one of these;
 - the item of `for name in names` over a `Vec<string>`, and `string_as_str(s)`.
 
+A `char` beside a text is the text of that character: `s += c;` is
+`s = string_concat(s, string_from_char(c));`. It was `SPX-T250`.
+
 No previously accepted program changes meaning. A numeric or boolean literal
 beside a string, every other arithmetic operator, and operands whose type the
 source does not spell keep `SPX-T250`. Contracts also keep it, because joining
@@ -135,9 +138,26 @@ has that form.
 Left as written, with a help that names the copy: an argument of an imported
 function, of `super.method` and of a function value, such an `if` or `match`
 where a value is a name that its own branch binds (`SPX-T211`, `SPX-T259`), and
-every contract. The text field of a record that a
-parameter borrows is a `string`, not a view, and moving it out stays `SPX-O108`;
-write `string_from_str(row.name)`.
+every contract.
+
+### The text of a borrowed record
+
+Nothing can move out of a record that a parameter borrows, so `user.name` with
+`user: borrow User` is copied where the file takes a `string`: every row of the
+table above, both sides of `+`, and the result `{ user.name }`. The copy is
+`{ let _v = string_as_str(user.name); string_from_str(_v) }`. It was `SPX-O108`,
+or `SPX-O104` as a result. `let name: string = user.name;` was accepted before
+and stopped a native build (`SPX-B104`); it has the same value and builds now.
+
+The `string` field of any named record is lent where a function of the file takes
+`text: borrow str`, as `size(string_as_str(user.name))`, and the methods of a
+text read it in place. Taking the text of a record that the body owns still moves
+it: a second use is `SPX-O109`.
+
+## A text that a pattern binds
+
+`println(e)` prints the text that `Ok(t)`, `Err(e)` or `Some(t)` binds from a
+value the body owns, as `println("{e}")` does.
 
 ## A copy of a `string`
 
@@ -208,10 +228,10 @@ function.
   of them. NaN is `NaN` and the infinities are `inf` and `-inf`, without
   decimals. No value fails.
 - The text is the decimal number nearest to the exact value of the `f64`, and of
-  two that are as near the one away from zero.
+  two that are as near the one whose last digit is even.
   [`f64_round_to`](NUMERIC-FUNCTIONS-V1.md) has the same rule, in the same
   function `f64_scaled_round`. A negative value that
-  rounds to zero prints `0.000000`, without a sign. From 2^53 on an `f64` has no
+  rounds to zero prints `-0.000000`, and so does `-0.0`, as in those languages. From 2^53 on an `f64` has no
   fraction, and every decimal is `0`.
 - An `f64` value of `string_format` is printed the same way:
   `string_format("mean={}", mean)` is
@@ -227,17 +247,22 @@ function.
   | --- | --- |
   | `{:.2}` | an `f64` with 0 to 17 decimals; `{:.0}` has no point |
   | `{:>8}`, `{:<8}` | spaces in front of the text or behind it, up to 1 to 64 characters |
+  | `{:^8}` | spaces on both sides; an odd one stands behind the text |
+  | `{:-^30}`, `{:.<20}`, `{:0>5}` | an ASCII character in front of `^`, `<` or `>` fills instead of the space, except a bracket, a quote, `,` and `\` |
   | `{:08}` | zeros between the sign and the digits of a number whose type the source spells |
   | `{:>8.2}`, `{:<8.2}`, `{:08.2}` | both |
 
   A longer text stays whole, and a width applies to `NaN` and `inf` as to digits.
   The rounding is that of `string_from_f64` with 10^N in place of 1000000.0: a
-  tie goes away from zero, so `2.5` with `{:.0}` is `3`. `0.125` with `{:.2}` is `0.13`, where C and
-  Rust round the exact tie to the even `0.12`. Only a tie differs from them:
+  tie goes to the even digit, as in Python, C, Rust and Go, so `2.5` with `{:.0}` is `2`,
+  `3.5` is `4` and `0.125` with `{:.2}` is `0.12`. Only an exact tie does:
   `2.675` is `2.67`, `0.615` is `0.61` and `1.005` is `1.00`, because the `f64`
-  that each of them names is a little smaller. A value that rounds to zero has no
-  sign. A precision on a value of another type is refused. Every other field,
-  such as `{:?}`, `{name}` or `{:8}`, is `SPX-T204`, whose help lists these.
+  that each of them names is a little smaller. A negative value keeps
+  its sign: `-0.004` with `{:.2}` is `-0.00`. A precision on a value of another type is refused. Every other field,
+  such as `{:?}`, `{0}` or `{:8}`, is `SPX-T204`, whose help lists these.
+- A field may [hold its value](PRINTLN-V1.md): `string_format("{n} {x:.2}")` is
+  `string_format("{} {:.2}", n, x)`. A `string` name is consumed as behind the
+  template; the calls that print copy it.
 - A file that introduces one of the names keeps its meaning. A call whose
   argument type the source does not spell keeps `SPX-T203`, and the help names
   the typed binding.

@@ -243,7 +243,7 @@ pub(crate) fn generate_with_program(
                 .to_owned(),
         )]);
     }
-    patch::validate_source_unchanged(&canonical_source_path, source_path, &snapshot, &revision)?;
+    patch::validate_source_unchanged(&canonical_source_path, &snapshot)?;
     Ok((envelope, program))
 }
 

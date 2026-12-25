@@ -67,6 +67,7 @@ mod binding_slots;
 )]
 pub(crate) mod byte_partition;
 mod call_frame;
+mod call_operation;
 mod checked_allocation;
 mod closures;
 pub mod command_journal;
@@ -80,6 +81,7 @@ pub mod hosted_budget;
 pub mod partition_source;
 use construction_fusion::{BorrowedSliceValue, OwnedBytesValue};
 mod static_text;
+use field_map::FieldMap;
 use static_text::{BorrowedRoot, Utf8Backing};
 pub mod effect_trace;
 pub(crate) mod environment;
@@ -89,6 +91,7 @@ mod evaluation_stack;
 mod expression_children;
 mod failure_detail;
 pub mod failure_site;
+mod field_map;
 pub(crate) mod filesystem;
 mod function_values;
 mod generic_owned;
@@ -102,6 +105,7 @@ mod nested_owned;
 pub(crate) mod network;
 pub(crate) mod process;
 pub mod source_entry;
+use source_entry::EnvelopeUse;
 mod test_decision;
 use command_state::CommandInputState;
 #[cfg(test)]
@@ -116,12 +120,15 @@ mod owned_vec;
 mod prepared;
 mod projected_string_view;
 pub(crate) mod property_case;
+mod provided_text;
 mod public_api_argument;
 mod row_loan;
+mod scalar_form;
 mod string_slot;
 mod vec_field;
 pub use public_api_argument::PublicApiArgument;
 mod map_collections;
+mod map_update;
 pub(crate) mod measures;
 mod resolved_case;
 pub mod resumable;
@@ -144,7 +151,7 @@ use api_admission::{
     resolved_signature_is_admitted, validate_flat_owned_record_result_shape,
     validate_public_api_borrowed_input_bound,
 };
-use expression_children::child_expressions;
+use expression_children::{child_expressions, push_child_expressions};
 pub use failure_detail::{
     ContractArgument, ContractFailureDetail, FailureDetail, FaultSource, RuntimeFaultDetail,
 };
@@ -175,9 +182,9 @@ use crate::{graph, hir, parse, patch, verify};
 
 pub(crate) use prepared::{
     evaluate_prepared_resolved_zero_arg_i64, prepare_resolved_zero_arg_i64,
-    trace_child_expressions, PreparedCancellation, PreparedResolvedEvaluation,
-    PreparedResolvedEvaluationOutcome, PreparedResolvedI64, ResolvedTraceEvent, ResolvedTracePhase,
-    MAX_PREPARED_INDEX_BYTES, MAX_PREPARED_ORIGIN_NODES,
+    push_trace_child_expressions, trace_child_expressions, PreparedCancellation,
+    PreparedResolvedEvaluation, PreparedResolvedEvaluationOutcome, PreparedResolvedI64,
+    ResolvedTraceEvent, ResolvedTracePhase, MAX_PREPARED_INDEX_BYTES, MAX_PREPARED_ORIGIN_NODES,
 };
 
 pub const SCHEMA: &str = "semaprax.interpret.v1";
@@ -187,6 +194,10 @@ const DEFAULT_MAX_BYTES: usize = 64 * 1024;
 /// Default interpreter fuel budget; each evaluated expression node, statement,
 /// and contract clause consumes exactly one step.
 pub const DEFAULT_MAX_STEPS: usize = 1_000_000;
+
+/// The step budget of `semaprax run` and `semaprax test` without `--max-steps`: a loop that never
+/// ends stops after about two seconds, and 500,000 map insertions fit.
+pub const RUN_MAX_STEPS: usize = 10_000_000;
 
 /// Hard upper bound for the library-level step budget option.
 pub const MAX_STEPS_LIMIT: usize = 160_000_000;
@@ -2194,7 +2205,36 @@ fn interpret_source_on_current_thread(
     if diagnostics.iter().any(|item| item.severity.is_error()) {
         return Err(diagnostics);
     }
-    let revision = graph::revision(&program);
+    interpret_program_on_current_thread(
+        &program,
+        source_path,
+        source,
+        held,
+        text_budget,
+        function_token,
+        arguments,
+        options,
+        profile,
+        mode,
+        EnvelopeUse::Published,
+    )
+}
+
+/// Evaluate a parsed and verified `program`, whose text is `source`.
+#[allow(clippy::too_many_arguments)]
+fn interpret_program_on_current_thread(
+    program: &Program,
+    source_path: &Path,
+    source: &str,
+    held: Option<&HeldSource>,
+    text_budget: Utf8MaterializationBudget,
+    function_token: &str,
+    arguments: &[String],
+    options: &InterpreterOptions,
+    profile: SourceProfile,
+    mode: EntryMode,
+    envelope_use: EnvelopeUse,
+) -> Result<Interpretation, Vec<Diagnostic>> {
     let function = if mode == EntryMode::FailureSite {
         program
             .functions
@@ -2207,7 +2247,7 @@ fn interpret_source_on_current_thread(
                 )]
             })?
     } else {
-        select_function(&program, function_token)?
+        select_function(program, function_token)?
     };
     let automatic_main = source_entry::admit_automatic(function, mode == EntryMode::AutomaticMain);
     // `interpret` also passes and returns owned text; the failure-site and
@@ -2222,8 +2262,8 @@ fn interpret_source_on_current_thread(
     let parsed_arguments = bind_arguments(function, arguments)?;
 
     // The interpreter's bounded owning-closure lowering remains unchanged.
-    let desugared = hir::closure::desugar_owning_closures(&program);
-    let resolved = hir::resolve(desugared.as_ref().unwrap_or(&program))?;
+    let desugared = hir::closure::desugar_owning_closures(program);
+    let resolved = hir::resolve(desugared.as_ref().unwrap_or(program))?;
     let entry = resolved
         .functions
         .iter()
@@ -2247,6 +2287,8 @@ fn interpret_source_on_current_thread(
         source_entry::include_automatic_callees(&mut admitted, &resolved, profile);
     }
     scan_closure(entry.id.as_str(), &admitted, &resolved)?;
+    // Before the evaluation, so that nothing is left to compute after it.
+    let revision = envelope_use.revision(program);
     let evaluated = function_values::evaluate_with_detail(
         entry,
         &parsed_arguments,
@@ -2301,9 +2343,7 @@ fn interpret_source_on_current_thread(
         if let Some(held) = held {
             patch::validate_source_unchanged_bounded(
                 &held.canonical_path,
-                source_path,
                 &held.snapshot,
-                &revision,
                 failure_site::MAX_SOURCE,
             )?;
         }
@@ -2364,12 +2404,9 @@ fn interpret_source_on_current_thread(
     }
     match (profile, held) {
         (_, None) => {}
-        (SourceProfile::Legacy, Some(held)) => patch::validate_source_unchanged(
-            &held.canonical_path,
-            source_path,
-            &held.snapshot,
-            &revision,
-        )?,
+        (SourceProfile::Legacy, Some(held)) => {
+            patch::validate_source_unchanged(&held.canonical_path, &held.snapshot)?
+        }
         (SourceProfile::InternalStrings, Some(held)) => {
             // Preserve F104 for observable capacity growth. The subsequent
             // identity/revision recheck remains bounded and fail-closed if
@@ -2381,9 +2418,7 @@ fn interpret_source_on_current_thread(
             )?;
             patch::validate_source_unchanged_bounded(
                 &held.canonical_path,
-                source_path,
                 &held.snapshot,
-                &revision,
                 internal_strings::MAX_SOURCE_BYTES,
             )?;
         }
@@ -3083,7 +3118,7 @@ fn resolved_function_value_types(function: &ResolvedFunction) -> BTreeMap<ValueI
             }
             _ => {}
         }
-        pending.extend(child_expressions(expression));
+        push_child_expressions(expression, &mut pending);
     }
     values
 }
@@ -3578,6 +3613,7 @@ fn execute_prepared_hosted_command(
         in_contract: false,
         self_tail: Default::default(),
         string_appends: Default::default(),
+        map_updates: Default::default(),
         frame_facts: Default::default(),
         checked_allocation: None,
         observer: observation::recorder(),
@@ -3673,7 +3709,9 @@ enum Value {
     String(String),
     CheckedString(checked_allocation::OwnedUtf8),
     BorrowedStr(BorrowedStrValue),
-    BorrowedSlice(BorrowedSliceValue),
+    /// Shared, because it is more than twice as large as any other value: every
+    /// element of a vector and every field of a row would take its room.
+    BorrowedSlice(Arc<BorrowedSliceValue>),
     /// A `byte_get` or `str_byte_at` result under the `match` that reads it.
     /// Every other place holds the ordinary `Variant` carrier.
     OptionU8(Option<u8>),
@@ -3702,7 +3740,7 @@ struct BorrowedStrValue {
 #[derive(Debug, PartialEq)]
 struct OwnedRecordValue {
     record: hir::DeclarationId,
-    fields: BTreeMap<hir::DeclarationId, Value>,
+    fields: FieldMap,
 }
 
 #[derive(Debug, PartialEq)]
@@ -3710,7 +3748,7 @@ struct OwnedVariantValue {
     ty: ResolvedType,
     variant: hir::DeclarationId,
     case: hir::DeclarationId,
-    fields: BTreeMap<hir::DeclarationId, Value>,
+    fields: FieldMap,
 }
 
 fn borrowed_text(value: &Value) -> Option<&str> {
@@ -4014,7 +4052,7 @@ impl<'a> FunctionLookup<'a> {
 
 struct Evaluator<'a> {
     admitted: FunctionLookup<'a>,
-    closure_functions: BTreeMap<hir::ExpressionId, ResolvedFunction>,
+    closure_functions: closures::CheckedFunctions,
     declarations: &'a hir::DeclarationIndex,
     steps: usize,
     budget: usize,
@@ -4040,7 +4078,8 @@ struct Evaluator<'a> {
     /// Whether a contract clause, not a function body, is being evaluated.
     in_contract: bool,
     self_tail: HashMap<usize, call_frame::SelfTailSites>,
-    string_appends: HashMap<usize, bool>,
+    string_appends: HashMap<usize, u32>,
+    map_updates: map_update::Sites,
     frame_facts: call_frame::FrameFactCache,
     checked_allocation: Option<checked_allocation::Invocation<'a>>,
     observer: Option<Box<observation::Recorder>>,
@@ -4083,7 +4122,7 @@ impl Evaluator<'_> {
     /// observer.
     fn new_prepared<'a>(
         admitted: FunctionLookup<'a>,
-        closure_functions: BTreeMap<hir::ExpressionId, ResolvedFunction>,
+        closure_functions: closures::CheckedFunctions,
         declarations: &'a hir::DeclarationIndex,
         budget: usize,
         trace_limit: usize,
@@ -4117,6 +4156,7 @@ impl Evaluator<'_> {
             in_contract: false,
             self_tail: Default::default(),
             string_appends: Default::default(),
+            map_updates: Default::default(),
             frame_facts: Default::default(),
             checked_allocation: None,
             observer: None,
@@ -4224,7 +4264,7 @@ impl Evaluator<'_> {
             ));
         }
         let identity = record.record.clone();
-        let mut fields = BTreeMap::new();
+        let mut fields = FieldMap::new();
         for (id, existing) in &record.fields {
             let copied = if id == field {
                 None
@@ -4389,10 +4429,10 @@ impl Evaluator<'_> {
                     Value::String(inner.clone())
                 }
                 (ResolvedType::SliceU8, ArgumentValue::BorrowedSlice(inner)) => {
-                    Value::BorrowedSlice(BorrowedSliceValue::whole(
+                    Value::BorrowedSlice(Arc::new(BorrowedSliceValue::whole(
                         param.id.clone(),
                         Arc::from(inner.as_slice()),
-                    ))
+                    )))
                 }
                 (ty, ArgumentValue::ListI64(inner))
                     if crate::vec_ops::resolved_vec_matches(ty, &ResolvedType::I64) =>
@@ -4490,7 +4530,10 @@ impl Evaluator<'_> {
             ResolvedExprKind::Block { .. } | ResolvedExprKind::VecConstructor { .. } => {
                 self.evaluate_block_expression(expression, environment, depth)
             }
-            _ => self.evaluate_remaining(expression, environment, depth),
+            _ => match scalar_leaf(expression, environment) {
+                Some(value) => return Ok(value),
+                None => self.evaluate_remaining(expression, environment, depth),
+            },
         };
         if matches!(outcome, Err(Flow::Failure(_))) {
             self.site_failure(expression);
@@ -4512,6 +4555,35 @@ impl Evaluator<'_> {
         if self.trace_limit != 0 {
             self.trace_phase = phase;
         }
+    }
+}
+
+/// The value of an integer or boolean literal, or of a whole scalar binding.
+/// Reading one moves nothing and charges nothing beyond its expression, so it
+/// needs neither the general dispatch nor the ownership rules of a place.
+/// `None` leaves every other case, a missing binding included, to those.
+fn scalar_leaf(expression: &ResolvedExpr, environment: &Environment) -> Option<Value> {
+    match &expression.kind {
+        ResolvedExprKind::Place(place)
+            if place.projections.is_empty()
+                && matches!(
+                    expression.ty,
+                    ResolvedType::I64
+                        | ResolvedType::I32
+                        | ResolvedType::U8
+                        | ResolvedType::Usize
+                        | ResolvedType::Char
+                        | ResolvedType::F32
+                        | ResolvedType::F64
+                        | ResolvedType::Bool
+                ) =>
+        {
+            owned_vec::copy_scalar(environment.get(&place.root)?)
+        }
+        ResolvedExprKind::Int(value) => Some(Value::Int(*value)),
+        ResolvedExprKind::Usize(value) => Some(Value::Usize(*value)),
+        ResolvedExprKind::Bool(value) => Some(Value::Bool(*value)),
+        _ => None,
     }
 }
 
@@ -5361,7 +5433,7 @@ fn main() -> i64 { 0 }
             root.clone(),
             Value::Record(Arc::new(OwnedRecordValue {
                 record: hir::DeclarationId::new("test.packet"),
-                fields: BTreeMap::from([
+                fields: FieldMap::from([
                     (
                         left.clone(),
                         Value::Bytes(left_value.borrow_alias().unwrap()),
@@ -5546,9 +5618,9 @@ fn main() -> i64 { 0 }
         for (case, fields) in [
             (
                 hir::DeclarationId::new("hostile.variant.case"),
-                BTreeMap::new(),
+                FieldMap::new(),
             ),
-            (hir::DeclarationId::new("sum.choice.data"), BTreeMap::new()),
+            (hir::DeclarationId::new("sum.choice.data"), FieldMap::new()),
         ] {
             let mut evaluator = Evaluator {
                 admitted: FunctionLookup::Borrowed(&admitted),
@@ -5578,6 +5650,7 @@ fn main() -> i64 { 0 }
                 in_contract: false,
                 self_tail: Default::default(),
                 string_appends: Default::default(),
+                map_updates: Default::default(),
                 frame_facts: Default::default(),
                 checked_allocation: None,
                 observer: None,
@@ -5674,6 +5747,7 @@ fn inspect(value: borrow Either<Bytes, Bytes>) -> i64 {
                 in_contract: false,
                 self_tail: Default::default(),
                 string_appends: Default::default(),
+                map_updates: Default::default(),
                 frame_facts: Default::default(),
                 checked_allocation: None,
                 observer: None,
@@ -5686,7 +5760,7 @@ fn inspect(value: borrow Either<Bytes, Bytes>) -> i64 {
                         ty,
                         variant: declaration.clone(),
                         case,
-                        fields: BTreeMap::new(),
+                        fields: FieldMap::new(),
                     })),
                 )],
                 0,

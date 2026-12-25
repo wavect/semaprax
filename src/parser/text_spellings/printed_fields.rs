@@ -75,7 +75,7 @@ fn precision(digits: usize, implied: bool) -> String {
     }
 }
 
-/// The field that formats one value, as `.2`, `>6`, `<8.2`, `05` or empty, and
+/// The field that formats one value, as `.2`, `>6`, `<8.2`, `-^9`, `05` or empty, and
 /// that value.
 fn field(text: &str, implied: bool) -> Option<(String, &str)> {
     if let Some((digits, value)) = decimals(text) {
@@ -106,7 +106,13 @@ fn field(text: &str, implied: bool) -> Option<(String, &str)> {
     if width.is_empty() || !size[width.len()..].starts_with(" {") {
         return None;
     }
-    let kind = if rest.starts_with("let ") {
+    let middle = rest.strip_prefix("let ").is_some_and(|rest| {
+        rest.split_once(" = ")
+            .is_some_and(|(_, value)| value.starts_with(&key))
+    });
+    let kind = if middle {
+        "^"
+    } else if rest.starts_with("let ") {
         "0"
     } else if rest.starts_with("string_concat(string_slice(\"") {
         ">"
@@ -115,12 +121,19 @@ fn field(text: &str, implied: bool) -> Option<(String, &str)> {
     } else {
         return None;
     };
-    Some((format!("{kind}{width}{digits}"), inner))
+    // The character that the padding repeats.
+    const PADDING: &str = "string_slice(\"";
+    let fill = rest[rest.find(PADDING)? + PADDING.len()..].chars().next()?;
+    let fill = match (kind, fill) {
+        ("0", _) | (_, ' ') => String::new(),
+        _ => fill.to_string(),
+    };
+    Some((format!("{fill}{kind}{width}{digits}"), inner))
 }
 
 /// The `{}` of a template literal, quotes included, as byte ranges; `{{` and
 /// `}}` are text.
-fn slots(template: &str) -> Option<Vec<(usize, usize)>> {
+pub(super) fn slots(template: &str) -> Option<Vec<(usize, usize)>> {
     let bytes = template.as_bytes();
     let mut found = Vec::new();
     let mut at = 1;

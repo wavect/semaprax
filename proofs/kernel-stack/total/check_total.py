@@ -13,7 +13,7 @@ import codec_replay as codec  # noqa: E402
 
 r = codec.r
 need = r.need
-CODEC = "e19038cf04368c7625b0afd6a737d0b21c8d87a336aa26faa33fbde113d96a37"
+CODEC = "f15ab5162a2cee201720845f78ae3fe6de01a886c6b74e95189c8d721901831a"
 PARTS = [
     HERE / (name + ".lean")
     for name in (
@@ -98,7 +98,7 @@ namespace ResourceCase{i}
 open Kernel0 KernelStack CoreBytes CoreBytes.StackProof
 set_option maxRecDepth 8192
 set_option maxHeartbeats 5000000
-def program : Program := {r.array(map(r.function, program))}
+def program : Prog := {r.array(map(r.function, program))}
 theorem admitted : Bridge.admit program {main} = true := by decide
 theorem room : sufficient 256 (Bridge.Build.image program {main}) = true :=
   fits_sound (by decide)

@@ -119,12 +119,11 @@ The storage routines alone, with eight-byte text keys on one busy Apple laptop:
 
 | Entries | Native, random order | Node host, random order | Node host, key order |
 | ---: | ---: | ---: | ---: |
-| 65536 | 0.02 s | 0.2 s | 0.03 s |
-| 262144 | 0.2 s | 0.9 s | 0.2 s |
-| 1048576 | 1 to 2 s | 7 to 9 s | 1 s |
+| 65536 | 0.02 s | 0.1 s | 0.03 s |
+| 262144 | 0.2 s | 0.5 s | 0.1 s |
+| 1048576 | 1 to 2 s | 2 to 3 s | 0.5 s |
 
-A million lookups in the full map take 1 to 2 s natively. Sort the keys first
-where the order is free and the program runs on Node.
+A million lookups in the full map take 1 to 2 s, natively and on Node.
 
 ## Ordered construction
 
@@ -140,11 +139,17 @@ This applies to both map profiles and typed sets. Sorted builds require
 one key comparison per insertion after the first.
 
 The sorted sequence is divided into chunks: at most 512 entries in the
-interpreter and in native code, 4,096 in the JavaScript hosts. A smaller map is
-one chunk. A full chunk splits in half, except at either end of the map, where
+interpreter and 4,096 in the JavaScript hosts. In native code a map of up to 256
+entries is one chunk, and a larger one has chunks of at most 64 entries, or up to
+512 as their number grows. Elsewhere a map that fits is one chunk. A full chunk splits in half, except at either end of the map, where
 a new chunk begins, so sorted input fills its chunks. After a removal two
 neighbours that fill half a chunk or less together become one. How the entries
 are divided is not observable. Without memory for a chunk nothing changes.
+
+A native entry with a text key also holds the first eight bytes of the key as a
+number, so most comparisons do not read the key. An operation reads a key that
+is a view, a literal, a slice or the digits of a number where it is, unless a
+later operand could end its owner. An insert copies the key once.
 
 A chunk is a double-ended queue in the interpreter and a growing ring in native
 code and both JavaScript hosts. Inserting or removing at either end moves no
@@ -152,7 +157,10 @@ surviving entries except during geometric growth. A middle edit moves the
 shorter side: at rank `r` of a chunk of `n` entries `min(r, n - r)` of them.
 JavaScript uses dense appends until the first edit that needs separate rank
 storage. That transition initializes the rank array once in linear time. It
-keeps entries in stable slots and shifts only slot IDs of 16 bits. Ranks always
+keeps entries in stable slots and shifts only slot IDs of 16 bits. A map of more
+than one chunk also has a number for each key, of six bytes after the prefix
+that all its keys share, and reads two keys only where their numbers are equal;
+keys that differ later than that cost a full comparison. Ranks always
 refer to logical order, including when storage wraps across slot zero.
 Module memory of a web program keeps its single ring of 16-bit numbers: it holds
 at most 65,536 entries, so one change moves at most 64 KiB of numbers, and

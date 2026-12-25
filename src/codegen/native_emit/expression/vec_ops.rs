@@ -221,7 +221,9 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                     ty: return_type,
                 })
             }
-            crate::vec_ops::VecOp::Clear | crate::vec_ops::VecOp::Sort => {
+            crate::vec_ops::VecOp::Clear
+            | crate::vec_ops::VecOp::Pop
+            | crate::vec_ops::VecOp::Sort => {
                 self.require_type(
                     &values[0].ty,
                     &crate::vec_ops::resolved_vec(element.clone()),
@@ -234,15 +236,15 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                 let destination = plan
                     .value(&crate::cleanup_plan::StorageId::Temporary(expr.id.clone()))?
                     .to_owned();
-                let operation = if op == crate::vec_ops::VecOp::Sort {
-                    "spx_vec_sort"
-                } else {
-                    "spx_vec_clear"
+                let (operation, count) = match op {
+                    crate::vec_ops::VecOp::Sort => ("spx_vec_sort", ""),
+                    crate::vec_ops::VecOp::Pop => ("spx_vec_pop", "UINT64_C(1), "),
+                    _ => ("spx_vec_clear", ""),
                 };
                 self.line(&format!(
-                    "spx_status = {operation}(spx_ctx, UINT32_C({tag}), &{source}, &{destination});"
+                    "spx_status = {operation}(spx_ctx, UINT32_C({tag}), &{source}, {count}&{destination});"
                 ));
-                self.emit_plan_infallible_vec_status(expr, op)?;
+                self.emit_vec_operation_status(expr, op)?;
                 self.line(&format!("{source_flag} = false;"));
                 for line in plan.apply_at(&expr.id)?.lines() {
                     self.line(line);

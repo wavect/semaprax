@@ -68,12 +68,18 @@ that declares `range` or `reversed` keeps its own function.
 | `for x in v.iter()` | `for x in v` |
 | `for (i, x) in v.enumerate()`, `v.iter().enumerate()`, `for i, x in enumerate(v)` | each element with its position, a `usize` |
 | `for x in v.rev()`, `v.iter().rev()`, `reversed(v)` | the elements, the last one first |
+| `for (i, (a, b)) in pairs.enumerate()` with `pairs: Vec<(string, i64)>` | each row, its parts named, with its position |
+| `for (a, b) in v.zip(w)`, `for a, b in zip(v, w)` | the elements of both at one position, up to the end of the shorter one |
+| `for (i, (a, b)) in v.zip(w).enumerate()` | the same with the position |
 
 `v` is a name whose type the source spells. Scalars are copied and texts are
 lent as `str`. The length is read once. The body does not assign `v`:
 `v.push(x);`, `v.sort();` and `v[i] = x;` are `SPX-T284`, as in `for x in v`.
 Collect the changes in a second vector. Rows of a record vector are lent
 (`for borrow row at i in rows`) and have no reverse form.
+
+`v` and `w` of a `zip` are named vectors of scalars or texts, and the body assigns
+neither. A nested pattern over any other source is `SPX-P106`.
 
 The canonical text of these headers is the generated `while`. `fmt` prints the
 header again where a parse of it gives that text byte for byte.
@@ -88,8 +94,13 @@ for line in string_lines(text) { … }     let _if1: Vec<string> = string_lines(
 A loop reads its source in place, so a call, or a list literal such as `[1, 2]`,
 gets a name in front of the loop, which `fmt` prints. The file has to declare the
 type: a function of the same file or a provided one such as `string_lines` and
-`text.split(",")` that returns a `Vec` or a `Map`. The call runs once. An
-imported function, an `if` and a block still need `let items: Vec<T> = …;`.
+`text.split(",")` that returns a `Vec` or a `Map`. The call runs once.
+
+A call takes the methods of the table above: `for (i, w) in
+text.split(",").enumerate()`, `for w in text.split(",").rev()`. A block that ends
+in such a call is a source too, and so is an `if` whose branches all end in one of
+the same type. An imported function, and a block that ends in a name, still need
+`let items: Vec<T> = …;`.
 
 ## What a loop yields
 

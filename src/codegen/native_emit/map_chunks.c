@@ -1,8 +1,11 @@
 /* The sorted sequence of both map profiles, as chunks of `map_ring.c` in
  * order. Up to SPX_MAP_CHUNK entries it is one ring without a directory; a
  * full chunk splits, so a change moves entries of one chunk at any size. Two
- * neighbours that together fill half a chunk or less are joined. */
-#define SPX_MAP_CHUNK UINT64_C(512)
+ * neighbours that together fill half a chunk or less are joined. Behind a
+ * directory a chunk is full at `spx_rows_full` entries: a change moves entries
+ * of one chunk and counts up the starts of the chunks after it, so few chunks
+ * are short and many are long. */
+#define SPX_MAP_CHUNK UINT64_C(256)
 
 typedef struct spx_map_chunk {
     spx_map_ring ring;
@@ -16,6 +19,15 @@ typedef struct spx_map_rows {
     uint64_t count, room;
 } spx_map_rows;
 
+/* An entry of the sequence, or the place for one: `at` in `chunk`. */
+typedef struct spx_map_place {
+    uint64_t chunk, at;
+} spx_map_place;
+
+static uint64_t spx_rows_full(const spx_map_rows *rows) {
+    return rows->count < 64 ? 64 : rows->count < 256 ? 128 : rows->count < 1024 ? 256 : 512;
+}
+
 /* The chunk that holds `rank`, or the last one for the rank at the end. */
 static uint64_t spx_rows_chunk(const spx_map_rows *rows, uint64_t rank) {
     uint64_t low = 0, high = rows->count;
@@ -26,7 +38,16 @@ static uint64_t spx_rows_chunk(const spx_map_rows *rows, uint64_t rank) {
     return low;
 }
 
-static void *spx_rows_at(const spx_map_rows *rows, size_t width, uint64_t rank) {
+static inline spx_map_chunk *spx_rows_chunk_at(const spx_map_rows *rows, uint64_t chunk) {
+    return rows->count == 0 ? (spx_map_chunk *)&rows->only : &rows->chunks[chunk];
+}
+
+static inline void *spx_rows_entry(const spx_map_rows *rows, size_t width, spx_map_place place) {
+    const spx_map_ring *ring = &spx_rows_chunk_at(rows, place.chunk)->ring;
+    return ring->data + spx_ring_slot(ring, place.at) * width;
+}
+
+static __attribute__((unused)) void *spx_rows_at(const spx_map_rows *rows, size_t width, uint64_t rank) {
     const spx_map_chunk *chunk = &rows->only;
     if (rows->count != 0) {
         uint64_t at = spx_rows_chunk(rows, rank);
@@ -38,64 +59,76 @@ static void *spx_rows_at(const spx_map_rows *rows, size_t width, uint64_t rank) 
 
 typedef int spx_rows_order(const void *entry, const void *key);
 
-/* `key` between `low` and `high` in one chunk, by its rank there. */
-static inline __attribute__((always_inline)) bool spx_chunk_search(
-    const spx_map_ring *ring, size_t width, uint64_t low, uint64_t high,
-    spx_rows_order *order, const void *key, uint64_t *rank
-) {
-    const unsigned char *data = ring->data;
-    const uint64_t head = ring->head, allocated = ring->allocated;
-    while (low < high) {
-        uint64_t middle = low + (high - low) / 2, slot = head + middle;
-        int found = order(data + (slot < allocated ? slot : slot - allocated) * width, key);
-        if (found == 0) {
-            *rank = middle;
-            return true;
-        }
-        if (found < 0) low = middle + 1; else high = middle;
-    }
-    *rank = low;
-    return false;
-}
-
-/* The rank of `key`, or the one where it belongs. `edge` predicts the first
- * comparison: 1 the last entry, -1 the first one, 0 no prediction. */
+/* The place of `key`, or the one where it belongs. `edge` predicts the first
+ * comparison: 1 the last entry, -1 the first one, 0 no prediction. With `steady`
+ * the halving takes no branch on a comparison: that suits an order that costs
+ * less than a wrong prediction. */
 static inline __attribute__((always_inline)) bool spx_rows_search(
     const spx_map_rows *rows, size_t width, uint64_t len, int edge,
-    spx_rows_order *order, const void *key, uint64_t *rank
+    bool steady, spx_rows_order *order, const void *key, spx_map_place *out
 ) {
-    uint64_t low = 0, high = len;
-    if (edge != 0 && len != 0) {
-        uint64_t end = edge > 0 ? len - 1 : 0;
-        int found = order(spx_rows_at(rows, width, end), key);
-        if (found == 0) {
-            *rank = end;
-            return true;
+    *out = (spx_map_place){0, 0};
+    if (len == 0) return false;
+    if (edge != 0) {
+        spx_map_place end = {0, 0};
+        if (edge > 0) {
+            end.chunk = rows->count == 0 ? 0 : rows->count - 1;
+            end.at = spx_rows_chunk_at(rows, end.chunk)->len - 1;
         }
-        if (found < 0) low = end + 1; else high = end;
-    }
-    if (rows->count == 0)
-        return spx_chunk_search(&rows->only.ring, width, low, high, order, key, rank);
-    if (low == high) {
-        *rank = low;
-        return false;
-    }
-    uint64_t first = 0, last = rows->count;
-    while (last - first > 1) {
-        uint64_t middle = first + (last - first) / 2;
-        const spx_map_ring *ring = &rows->chunks[middle].ring;
-        int found = order(ring->data + ring->head * width, key);
-        if (found == 0) {
-            *rank = rows->starts[middle];
-            return true;
+        int found = order(spx_rows_entry(rows, width, end), key);
+        if (found == 0 || (found < 0) == (edge > 0)) {
+            if (found < 0) ++end.at;
+            *out = end;
+            return found == 0;
         }
-        if (found < 0) first = middle; else last = middle;
     }
-    const spx_map_chunk *chunk = &rows->chunks[first];
-    const uint64_t base = rows->starts[first];
-    bool found = spx_chunk_search(&chunk->ring, width, 0, chunk->len, order, key, rank);
-    *rank += base;
-    return found;
+    uint64_t first = 0;
+    for (uint64_t left = rows->count; left > 1;) {
+        const uint64_t half = left / 2;
+        const spx_map_ring *ring = &rows->chunks[first + half].ring;
+        const int found = order(ring->data + ring->head * width, key);
+        if (steady) {
+            first += half & -(uint64_t)(found <= 0);
+            left -= half;
+        } else if (found <= 0) {
+            first += half;
+            left -= half;
+        } else {
+            left = half;
+        }
+    }
+    const spx_map_chunk *chunk = spx_rows_chunk_at(rows, first);
+    const unsigned char *data = chunk->ring.data;
+    const uint64_t head = chunk->ring.head, allocated = chunk->ring.allocated;
+    uint64_t at = 0;
+    for (uint64_t left = chunk->len; left > 1;) {
+        const uint64_t half = left / 2;
+        uint64_t slot = head + at + half;
+        slot -= allocated & -(uint64_t)(slot >= allocated);
+        const int found = order(data + slot * width, key);
+        if (steady) {
+            at += half & -(uint64_t)(found <= 0);
+            left -= half;
+        } else if (found == 0) {
+            *out = (spx_map_place){first, at + half};
+            return true;
+        } else if (found < 0) {
+            at += half;
+            left -= half;
+        } else {
+            left = half;
+        }
+    }
+    int found = order(data + spx_ring_slot(&chunk->ring, at) * width, key);
+    *out = (spx_map_place){first, at + (uint64_t)(found < 0)};
+    return found == 0;
+}
+
+/* The prediction after an entry goes to `place`. */
+static int spx_rows_edge(const spx_map_rows *rows, uint64_t len, spx_map_place place) {
+    const uint64_t start = rows->count == 0 ? 0 : rows->starts[place.chunk];
+    const uint64_t rank = start + place.at;
+    return rank == len ? 1 : rank == 0 ? -1 : 0;
 }
 
 /* Room for one more chunk. Without memory, change nothing and give false. */
@@ -154,90 +187,89 @@ static void spx_chunk_copy(unsigned char *to, const spx_map_chunk *chunk, size_t
     if (count > first) memcpy(to + first * width, chunk->ring.data, (count - first) * width);
 }
 
-/* Make place for an entry at `rank`, which the caller fills. The caller checked
- * len < capacity. Without memory, change nothing and give false. */
-static bool spx_rows_insert(spx_map_rows *rows, size_t width, uint64_t capacity, uint64_t len,
-                            uint64_t rank) {
-    if (capacity > SPX_MAP_CHUNK) capacity = SPX_MAP_CHUNK;
+/* Make room at `place`, which a search gave, and give the entry for the caller
+ * to fill. The caller checked len < capacity. Without memory, change nothing
+ * and give NULL. */
+static void *spx_rows_insert(spx_map_rows *rows, size_t width, uint64_t capacity, uint64_t len,
+                             spx_map_place place) {
     if (rows->count == 0 && len < SPX_MAP_CHUNK) {
-        if (!spx_ring_insert(&rows->only.ring, width, capacity, len, rank)) return false;
+        if (capacity > SPX_MAP_CHUNK) capacity = SPX_MAP_CHUNK;
+        if (!spx_ring_insert(&rows->only.ring, width, capacity, len, place.at)) return NULL;
         rows->only.len = len + 1;
-        return true;
+        return spx_rows_entry(rows, width, place);
     }
-    if (!spx_rows_reserve(rows)) return false;
-    uint64_t at = spx_rows_chunk(rows, rank), place = rank - rows->starts[at];
-    if (rows->chunks[at].len == SPX_MAP_CHUNK) {
+    if (!spx_rows_reserve(rows)) return NULL;
+    const uint64_t full = spx_rows_full(rows), held = rows->chunks[place.chunk].len;
+    if (held >= full) {
         spx_map_chunk added = {0};
-        if (place == SPX_MAP_CHUNK) {
-            /* At the very end: the full chunk stays, so sorted input packs. */
-            if (!spx_ring_insert(&added.ring, width, capacity, 0, 0)) return false;
-            added.len = 1;
-            spx_rows_open(rows, at + 1, added, rank);
-            return true;
-        }
-        if (rank == 0) {
-            if (!spx_ring_insert(&added.ring, width, capacity, 0, 0)) return false;
-            added.len = 1;
-            spx_rows_open(rows, 0, added, 0);
-            for (uint64_t next = 1; next < rows->count; ++next) ++rows->starts[next];
-            return true;
-        }
-        const uint64_t half = SPX_MAP_CHUNK / 2;
-        added.ring.data = malloc(SPX_MAP_CHUNK * width);
-        if (!added.ring.data) return false;
-        added.ring.allocated = SPX_MAP_CHUNK;
-        added.len = SPX_MAP_CHUNK - half;
-        spx_chunk_copy(added.ring.data, &rows->chunks[at], width, half);
-        rows->chunks[at].len = half;
-        spx_rows_open(rows, at + 1, added, rows->starts[at] + half);
-        if (place > half) {
-            ++at;
-            place -= half;
+        const bool last = place.at == held && place.chunk + 1 == rows->count;
+        if (last || (place.at == 0 && place.chunk == 0)) {
+            /* At an end: the full chunk stays, so sorted input packs. */
+            if (!spx_ring_insert(&added.ring, width, full, 0, 0)) return NULL;
+            place = (spx_map_place){last ? rows->count : 0, 0};
+            spx_rows_open(rows, place.chunk, added, last ? len : 0);
+        } else {
+            const uint64_t half = held / 2;
+            added.ring.data = malloc(held * width);
+            if (!added.ring.data) return NULL;
+            added.ring.allocated = held;
+            added.len = held - half;
+            spx_chunk_copy(added.ring.data, &rows->chunks[place.chunk], width, half);
+            rows->chunks[place.chunk].len = half;
+            spx_rows_open(rows, place.chunk + 1, added, rows->starts[place.chunk] + half);
+            if (place.at > half) {
+                ++place.chunk;
+                place.at -= half;
+            }
         }
     }
-    spx_map_chunk *chunk = &rows->chunks[at];
-    if (!spx_ring_insert(&chunk->ring, width, capacity, chunk->len, place)) return false;
+    spx_map_chunk *chunk = &rows->chunks[place.chunk];
+    /* A chunk opened at an end, or emptied, has its room already. */
+    if (chunk->len != 0 && !spx_ring_insert(&chunk->ring, width, full, chunk->len, place.at))
+        return NULL;
     ++chunk->len;
-    for (uint64_t next = at + 1; next < rows->count; ++next) ++rows->starts[next];
-    return true;
+    for (uint64_t next = place.chunk + 1; next < rows->count; ++next) ++rows->starts[next];
+    return spx_rows_entry(rows, width, place);
 }
 
-/* Join the chunks `at` and `at + 1` where they fill half a chunk or less.
+/* Join the chunks `at` and `at + 1` where they fill half of `full` or less.
  * Without memory both stay, which changes no result. */
-static __attribute__((unused)) void spx_rows_join(spx_map_rows *rows, size_t width, uint64_t at) {
+static __attribute__((unused)) void spx_rows_join(spx_map_rows *rows, size_t width, uint64_t full,
+                                                  uint64_t at) {
     if (at + 1 >= rows->count) return;
     spx_map_chunk *left = &rows->chunks[at], *right = left + 1;
-    if (left->len + right->len > SPX_MAP_CHUNK / 2) return;
-    unsigned char *data = malloc(SPX_MAP_CHUNK * width);
+    if (left->len + right->len > full / 2) return;
+    unsigned char *data = malloc(full * width);
     if (!data) return;
     spx_chunk_copy(data, left, width, 0);
     spx_chunk_copy(data + left->len * width, right, width, 0);
     free(left->ring.data);
-    left->ring = (spx_map_ring){data, 0, SPX_MAP_CHUNK};
+    left->ring = (spx_map_ring){data, 0, full};
     left->len += right->len;
     spx_rows_close(rows, at + 1);
 }
 
-/* The caller released the entry at `rank`. */
+/* The caller released the entry at `place`. */
 static __attribute__((unused)) void spx_rows_erase(spx_map_rows *rows, size_t width, uint64_t len,
-                                                   uint64_t rank) {
+                                                   spx_map_place place) {
     if (rows->count == 0) {
-        spx_ring_erase(&rows->only.ring, width, len, rank);
+        spx_ring_erase(&rows->only.ring, width, len, place.at);
         rows->only.len = len - 1;
         return;
     }
-    uint64_t at = spx_rows_chunk(rows, rank);
+    const uint64_t at = place.chunk;
     spx_map_chunk *chunk = &rows->chunks[at];
-    spx_ring_erase(&chunk->ring, width, chunk->len, rank - rows->starts[at]);
+    spx_ring_erase(&chunk->ring, width, chunk->len, place.at);
     --chunk->len;
     for (uint64_t next = at + 1; next < rows->count; ++next) --rows->starts[next];
     if (chunk->len == 0 && rows->count > 1) {
         spx_rows_close(rows, at);
         return;
     }
-    if (chunk->len > SPX_MAP_CHUNK / 2) return;
-    spx_rows_join(rows, width, at);
-    if (at != 0) spx_rows_join(rows, width, at - 1);
+    const uint64_t full = spx_rows_full(rows);
+    if (chunk->len > full / 2) return;
+    spx_rows_join(rows, width, full, at);
+    if (at != 0) spx_rows_join(rows, width, full, at - 1);
 }
 
 static void spx_rows_free(spx_map_rows *rows) {
@@ -245,4 +277,33 @@ static void spx_rows_free(spx_map_rows *rows) {
     for (uint64_t at = 0; at < rows->count; ++at) free(rows->chunks[at].ring.data);
     free(rows->chunks);
     free(rows->starts);
+}
+
+/* A text key. `lead` is its first eight bytes as a number that orders like
+ * them, with zeros after a shorter text. An entry keeps the lead of its key, so
+ * most comparisons read only the entry. The text needs no header. */
+typedef struct spx_map_text_key {
+    const char *text;
+    uint64_t len, lead;
+} spx_map_text_key;
+
+static __attribute__((unused)) spx_map_text_key spx_map_text_key_of(const char *text, uint64_t len) {
+    uint64_t lead = 0;
+    if (len >= 8) {
+        for (uint64_t at = 0; at < 8; ++at) lead = lead << 8 | (unsigned char)text[at];
+    } else {
+        for (uint64_t at = 0; at < len; ++at) lead = lead << 8 | (unsigned char)text[at];
+        if (len != 0) lead <<= 8 * (8 - len);
+    }
+    return (spx_map_text_key){text, len, lead};
+}
+
+static __attribute__((unused)) inline int spx_map_text_order(
+    const char *held, uint64_t lead, const spx_map_text_key *key
+) {
+    if (lead != key->lead) return lead < key->lead ? -1 : 1;
+    const uint64_t len = spx_string_length_v10(held), shared = len < key->len ? len : key->len;
+    /* Equal leads: the first eight bytes are the same. */
+    const int order = shared > 8 ? memcmp(held + 8, key->text + 8, (size_t)shared - 8) : 0;
+    return order != 0 ? (order < 0 ? -1 : 1) : (len > key->len) - (len < key->len);
 }

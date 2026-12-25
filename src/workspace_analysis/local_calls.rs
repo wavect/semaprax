@@ -1,4 +1,5 @@
 //! Calls between two functions of one source, for Project Context and Impact.
+//! A record is the caller of what its invariant clauses call.
 //!
 //! The workspace graph has an edge only where a use crosses a source. Without
 //! the calls inside a source, a traversal also loses each caller that another
@@ -51,6 +52,16 @@ impl LocalCalls {
                     &template.requires,
                     &template.body,
                     &template.ensures,
+                )?;
+            }
+            for (record, clauses) in module.record_invariants() {
+                local.collect(
+                    analysis,
+                    module.path(),
+                    record,
+                    &clauses.requires,
+                    &clauses.body,
+                    &[],
                 )?;
             }
         }

@@ -68,13 +68,7 @@ fn build_profile(
         .map_err(|error| vec![error])?;
     package_size(artifacts.iter().map(|(_, bytes)| bytes.len())).map_err(|error| vec![error])?;
     before_recheck();
-    crate::patch::validate_source_unchanged_bounded(
-        &canonical,
-        source,
-        &snapshot,
-        &revision,
-        SOURCE_LIMIT,
-    )?;
+    crate::patch::validate_source_unchanged_bounded(&canonical, &snapshot, SOURCE_LIMIT)?;
     let borrowed = artifacts
         .iter()
         .map(|(path, bytes)| (*path, bytes.as_slice()))

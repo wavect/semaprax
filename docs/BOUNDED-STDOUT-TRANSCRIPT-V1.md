@@ -55,7 +55,8 @@ The complete executable closure is analyzed target-independently:
 
 - at most one `stdout_write` executes on any call path;
 - a loop condition/body may not reach `stdout_write`;
-- a direct or mutual call cycle that can reach `stdout_write` is rejected;
+- a direct or mutual call cycle that can reach `stdout_write` is rejected; one
+  that reaches only appends is admitted, because the runtime bounds them;
 - the slice must be an existing unprojected `Slice<u8>` place with authenticated
   provenance;
 - the transcript is at most 65,536 bytes;

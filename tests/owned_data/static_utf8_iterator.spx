@@ -8,9 +8,8 @@ fn run() -> i64
     let mut at = 0;
     while at < 3 {
         output = bytes_set(output, 0usize, 65u8);
-        at = at + 1;
+        at += 1;
         if at == 1 { continue; }
-        0
     }
     return str_len_bytes(key);
 }
@@ -25,10 +24,9 @@ fn scratch() -> i64
     let mut seen = 0;
     for own item in vec_into_iter<Bytes>(values) {
         let nested = bytes_zeroed(3usize);
-        seen = seen + 1;
+        seen += 1;
         if seen == 2 { continue; }
         if seen == 3 { break; }
-        0
     }
     if seen == 3 && byte_len(bytes_as_slice(outer)) == 7usize { 9 } else { 0 }
 }

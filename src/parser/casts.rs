@@ -4,8 +4,9 @@
 //! source certainly spells that type. Every conversion stays checked: a value
 //! that does not fit fails and never wraps.
 
-use crate::ast::{BinaryOp, Expr, ExprKind, Type, UnaryOp};
+use crate::ast::{BinaryOp, Expr, ExprKind, MatchPattern, Span, Type, UnaryOp};
 use crate::diagnostic::Diagnostic;
+use crate::lexer::TokenKind;
 
 use super::{hints, list_syntax::vec_element, Parser};
 
@@ -51,6 +52,7 @@ fn conversion(from: &Type, to: &Type) -> Option<&'static [&'static str]> {
         (Type::U8, Type::Char) => &["char_from_u8"],
         (Type::U8, Type::F64) => &["i64_from_u8", "f64_from_i64"],
         (Type::Char, Type::I64) => &["i64_from_char"],
+        (Type::Char, Type::U8) => &["i64_from_char", "u8_from_i64"],
         (Type::Char, Type::Usize) => &["i64_from_char", "usize_from_i64"],
         (Type::I32, Type::I64) => &["i64_from_i32"],
         (Type::I32, Type::F64) => &["i64_from_i32", "f64_from_i64"],
@@ -78,6 +80,25 @@ fn compiler_result(name: &str, type_arguments: &[Type]) -> Option<Type> {
     is_scalar(&ty).then_some(ty)
 }
 
+/// `value` of the type `from` as `to`, where there is a conversion.
+pub(super) fn converted(mut value: Expr, from: &Type, to: &Type, span: Span) -> Option<Expr> {
+    if from == to {
+        value.span = span;
+        return Some(value);
+    }
+    for function in conversion(from, to)? {
+        value = Expr {
+            span,
+            kind: ExprKind::Call {
+                name: (*function).to_owned(),
+                type_arguments: Vec::new(),
+                args: vec![value],
+            },
+        };
+    }
+    Some(value)
+}
+
 pub(super) fn is_scalar(ty: &Type) -> bool {
     SCALARS.iter().any(|(_, scalar)| scalar == ty)
 }
@@ -94,6 +115,12 @@ pub(super) fn spelled(ty: &Type) -> &'static str {
         .iter()
         .find(|(_, scalar)| scalar == ty)
         .map_or("this type", |(name, _)| name)
+}
+
+/// The key of a name whose type only `noted_scalar` reads. No name of a file
+/// has a space.
+pub(super) fn noted(name: &str) -> String {
+    format!("as {name}")
 }
 
 impl Parser {
@@ -115,7 +142,10 @@ impl Parser {
                     hints::CAST_HELP,
                 );
             };
-            let Some(from) = self.scalar_type(&value) else {
+            let known = self
+                .scalar_type(&value)
+                .or_else(|| self.noted_scalar(&value));
+            let Some(from) = known else {
                 return refuse(
                     format!("the type converted by `as {word}` is not declared here"),
                     "bind the value first with its type: `let n: i64 = …;` then `n as f64`",
@@ -156,6 +186,9 @@ impl Parser {
     pub(super) fn scalar_type(&self, value: &Expr) -> Option<Type> {
         if let Some(ty) = super::map_syntax::read_type(value) {
             return Some(ty.clone()).filter(|ty| *ty != Type::String);
+        }
+        if let Some((_, element)) = super::method_calls::taken::taken(value) {
+            return Some(element.clone()).filter(is_scalar);
         }
         Some(match &value.kind {
             ExprKind::Int(_) => Type::I64,
@@ -201,6 +234,121 @@ impl Parser {
             }
             _ => return None,
         })
+    }
+
+    /// The scalar type of a value that a pattern or the arms of a `match` or an
+    /// `if` show. Only `as` asks: it was refused for such a value, and every
+    /// other reading keeps the text it had.
+    pub(super) fn noted_scalar(&self, value: &Expr) -> Option<Type> {
+        let known = |value: &Expr| self.scalar_type(value).or_else(|| self.noted_scalar(value));
+        match &value.kind {
+            ExprKind::Var(name) => (self.strings.declared(&noted(name), self.cursor))
+                .filter(|ty| is_scalar(ty))
+                .cloned(),
+            ExprKind::Unary {
+                op: UnaryOp::Neg,
+                value,
+            } => known(value),
+            ExprKind::Binary {
+                op: BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Rem,
+                left,
+                right,
+            } => known(left).or_else(|| known(right)),
+            ExprKind::Block { tail, .. } => known(tail),
+            ExprKind::If {
+                then_branch,
+                else_branch,
+                ..
+            } => known(then_branch).or_else(|| known(else_branch)),
+            ExprKind::Match { arms, .. } => arms.iter().find_map(|arm| known(&arm.value)),
+            _ => None,
+        }
+    }
+
+    /// Whether `value` is a name that a pattern binds to the `string` of an
+    /// `Option` or a `Result` that this body owns. Only `println` asks.
+    pub(super) fn noted_text(&self, value: &Expr) -> bool {
+        matches!(&value.kind, ExprKind::Var(name)
+            if self.strings.declared(&noted(name), self.cursor) == Some(&Type::String))
+    }
+
+    /// The scalar or the `string` that a case of `Option` or `Result` in
+    /// `pattern` binds, and the name it is noted under.
+    pub(super) fn noted_payload(
+        &mut self,
+        pattern: &MatchPattern,
+        scrutinee: &Expr,
+    ) -> Option<(String, Type)> {
+        let MatchPattern::Variant {
+            type_name,
+            case_name,
+            fields,
+            ..
+        } = pattern
+        else {
+            return None;
+        };
+        let [field] = fields.as_slice() else {
+            return None;
+        };
+        if let Some(record) = self.held_record(scrutinee, type_name, case_name) {
+            return Some((field.binding.clone(), record));
+        }
+        let ty = match (type_name.as_str(), case_name.as_str()) {
+            ("Option", "Some") => match self.optional_scalar(scrutinee) {
+                Some(ty) => ty,
+                None => match self.prelude_result(scrutinee)? {
+                    Type::Named { mut arguments, .. } if arguments.len() == 1 => {
+                        arguments.remove(0)
+                    }
+                    _ => return None,
+                },
+            },
+            ("Result", "Ok" | "Err") => {
+                let declared = match &scrutinee.kind {
+                    ExprKind::Var(name) => self.strings.declared(name, self.cursor).cloned(),
+                    _ => self.prelude_result(scrutinee),
+                };
+                let Some(Type::Named { name, arguments }) = declared else {
+                    return None;
+                };
+                let at = usize::from(case_name == "Err");
+                arguments.get(at).filter(|_| name == "Result").cloned()?
+            }
+            _ => return None,
+        };
+        let lent = || {
+            matches!(&scrutinee.kind, ExprKind::Var(name)
+                if self.strings.owned(name, self.cursor).is_none())
+        };
+        (is_scalar(&ty) || ty == Type::String && !lent()).then(|| (noted(&field.binding), ty))
+    }
+
+    /// The record that a case of an `Option` or a `Result` holds. Only
+    /// `inferred::record_outcomes` admits such a type.
+    fn held_record(&mut self, scrutinee: &Expr, owner: &str, case: &str) -> Option<Type> {
+        let declared = match &scrutinee.kind {
+            ExprKind::Var(name) => self.strings.declared(name, self.cursor).cloned(),
+            _ => self.outcome_result(scrutinee),
+        };
+        let Some(Type::Named { name, arguments }) = declared else {
+            return None;
+        };
+        let held = arguments.into_iter().nth(usize::from(case == "Err"))?;
+        let Type::Named {
+            name: record,
+            arguments,
+        } = &held
+        else {
+            return None;
+        };
+        let word = |index: usize| match self.tokens.get(index).map(|token| &token.kind) {
+            Some(TokenKind::Ident(word)) => word.as_str(),
+            _ => "",
+        };
+        let declared = (1..self.tokens.len())
+            .any(|at| word(at) == record && matches!(word(at - 1), "record" | "class"));
+        (name == owner && arguments.is_empty() && declared).then_some(held)
     }
 
     pub(super) fn scalar_result(&self, name: &str, type_arguments: &[Type]) -> Option<Type> {

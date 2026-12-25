@@ -133,6 +133,15 @@ pub(super) fn verify(program: &Program, resolved: &hir::ResolvedProgram) -> Resu
     Sites::of(program, resolved)
 }
 
+/// The functions with the authored clauses, without the production checks.
+pub(super) fn clauses(facts: Vec<LinkFact>) -> Vec<ResolvedFunction> {
+    let functions = facts.into_iter().filter_map(|fact| match fact {
+        LinkFact::Invariant(function) if function.name.ends_with(INVARIANT) => Some(*function),
+        _ => None,
+    });
+    functions.collect()
+}
+
 /// Copy the already compared functions into the retained module. Linking needs
 /// them: every production in a retained body calls its check.
 pub(super) fn retain(program: &Program, functions: &[ResolvedFunction]) -> Result<Vec<LinkFact>> {

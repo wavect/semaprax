@@ -14,8 +14,9 @@
 ;; there is no room. An operation without a function here is a
 ;; host call that reads the vector, ends it and makes the next one.
 
-at VEC_TABLE 4320
-;; 16 for each of the 256 calls that can be active.
+at VEC_TABLE 4720
+;; 16 for each of the 256 calls that can be active. A module with vectors of
+;; vectors has room for four times as many, and other numbers here.
 const VEC_BYTES 65536
 const VEC_MASK 4095
 const VEC_BIT 4611686018427387904
@@ -120,6 +121,19 @@ fn vec_get handle:i64 tag:i32 index:i64 = i64 | slot:i32
     local.get slot i32.load 8 local.get index i32.wrap_i64 i32.const 3 i32.shl i32.add i64.load 16
   else local.get handle local.get tag local.get index call host.vec_get end
 
+;; Where the words of row `index` of a vector of records with `width` fields start,
+;; less the header of the block, or 0 for a row that is not there and for a vector of
+;; the host. A length is a multiple of the width.
+fn vec_row handle:i64 tag:i32 index:i64 width:i64 = i64 | slot:i32
+  local.get handle call vec_slot local.tee slot i64.load 0
+  local.get handle local.get tag call vec_key i64.eq
+  local.get index i64.const MOST_ELEMENTS i64.lt_u i32.and
+  local.get index local.get width i64.mul local.get slot i32.load 12 i64.extend_i32_u i64.lt_u i32.and
+  if i64
+    local.get slot i32.load 8 i64.extend_i32_u
+    local.get index local.get width i64.mul i64.const 3 i64.shl i64.add
+  else i64.const 0 end
+
 fn vec_set handle:i64 tag:i32 index:i64 word:i64 = i64 | slot:i32
   local.get handle call vec_slot local.tee slot i64.load 0
   local.get handle local.get tag call vec_key i64.eq
@@ -163,6 +177,17 @@ fn vec_clear handle:i64 tag:i32 = i64 | slot:i32
     local.get slot i32.const 0 i32.store 12
     local.get slot local.get handle call vec_renew
   else local.get handle local.get tag call host.vec_clear end
+
+;; Takes `count` elements off the end, or gives 0 where there are fewer.
+fn vec_pop handle:i64 tag:i32 count:i64 = i64 | slot:i32 left:i32
+  local.get handle call vec_slot local.tee slot i64.load 0
+  local.get handle local.get tag call vec_key i64.eq
+  if i64
+    local.get slot i32.load 12 local.tee left i64.extend_i32_u local.get count i64.lt_u
+    if - i64.const 0 return end
+    local.get slot local.get left local.get count i32.wrap_i64 i32.sub i32.store 12
+    local.get slot local.get handle call vec_renew
+  else local.get handle local.get tag local.get count call host.vec_pop end
 
 ;; The caller knows no tag, so this compares the handle without one.
 fn vec_drop handle:i64 = - | slot:i32

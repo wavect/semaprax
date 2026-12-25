@@ -440,6 +440,8 @@ pub struct HostedSourceCommand {
     pub evaluation: crate::interpreter::ResolvedEvaluation,
     pub stdout: Vec<u8>,
     pub stderr: Vec<u8>,
+    /// The number of lines and bytes a failed run had staged, as one line.
+    pub unpublished: Option<String>,
 }
 
 /// The host's own clock for `clock_read`: milliseconds since 1970, or `None`
@@ -504,5 +506,6 @@ pub fn execute_source_command_with_stdin(
         evaluation: settled.evaluation,
         stdout: settled.stdout,
         stderr: settled.stderr,
+        unpublished: settled.unpublished,
     })
 }

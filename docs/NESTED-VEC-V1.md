@@ -14,6 +14,7 @@ Status: focused local interpreter, native C11 and Core Wasm checks.
 | Create | `vec_with_capacity<Vec<i64>>(rows)`, then `vec_push<Vec<i64>>(grid, row)` |
 | Count rows | `vec_len<Vec<i64>>(grid)` |
 | Count cells of a row | `vec_row_len<Vec<i64>>(grid, r)` |
+| Write a cell | `grid[r][c] = x;` |
 | Read a cell | `vec_cell<Vec<i64>>(grid, r, c)` |
 | Copy a row out | `vec_clone_at<Vec<i64>>(grid, r)` |
 | Replace a row | `grid = vec_replace<Vec<i64>>(grid, r, row)` |
@@ -52,12 +53,15 @@ fn main() -> i64
 }
 ```
 
-To change one cell, copy its row, change the copy and replace the row, as
-`main` does. There is no in-place cell write.
+`grid[r][c] = x;` and `grid[r][c] += x;` change one cell of a `let mut` name. Each
+copies the row, changes the copy and replaces the row, as `main` does, so it costs
+the length of the row: there is no in-place cell write. The indexes are evaluated
+before `x`, and an index out of bounds fails with `semaprax.vec.v1` code 2. Write a
+loop over many cells of one row as `main` does, or keep one flat `Vec`.
 
 To build rows in a loop, return each row from a helper and push it:
-`grid = vec_push<Vec<i64>>(grid, make_row(i));`. Constructing a vector directly
-in a loop body stays refused with `SPX-T283`.
+`grid = vec_push<Vec<i64>>(grid, make_row(i));`. A loop body may also construct
+a vector of an admitted element type directly.
 
 A record field and a two-case outcome may hold a nested vector under the same
 rules as `Vec<string>`.

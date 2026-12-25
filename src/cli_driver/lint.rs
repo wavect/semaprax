@@ -84,7 +84,9 @@ pub(super) fn file(
 }
 
 pub(super) use project::{
-    fixes as project_fixes, manifest_of, proved_clauses, warnings as project_warnings,
+    dependencies, file_clauses, file_refutations, fixes as project_fixes, manifest_of, observing,
+    project_refutations, proved_clauses, warnings as project_warnings, with_refutations, Chosen,
+    Observed,
 };
 pub(super) use repair::{file_fixes, Fix};
 
@@ -160,6 +162,8 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
     let shown = warnings.len();
     let omitted = total - shown;
     let unfollowed = flow::alone((&resolved).into()).ends.len();
+    let refuted = file_refutations(&program.path, &source, &resolved);
+    report_all(&refuted, json);
     report_all(&warnings, json);
     let revision = graph::revision(&program);
     if json {
@@ -183,7 +187,7 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
             println!("{}", unfollowed_line(unfollowed));
         }
     }
-    if fatal && (total != 0 || !analysis.diagnostics.is_empty()) {
+    if fatal && (total != 0 || !analysis.diagnostics.is_empty() || !refuted.is_empty()) {
         return Err(1);
     }
     Ok(())

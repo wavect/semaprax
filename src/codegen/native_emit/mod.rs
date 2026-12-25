@@ -319,7 +319,7 @@ fn emit_native_prelude_inner(
         // Gate portable u64 usize helpers so programs without usize retain exact bytes.
         output.push_str(NATIVE_USIZE_RUNTIME_C);
     }
-    if owned_carrier::needs_string_runtime(program, strings.include_instances) {
+    if owned_carrier::needs_string_runtime(program, strings) {
         if strings.selected_final_utf8 {
             output.push_str(NATIVE_LENGTH_DELIMITED_STRING_RUNTIME_C);
             output.push_str(super::selected_final_utf8::STRING_RUNTIME);
@@ -401,7 +401,10 @@ fn emit_native_prelude_inner(
             native_byte_data::emit_owned(output, owned_str_views, strings.allocation_status);
         }
         if program_uses_bounded_byte_allocation(program)
-            || (program_copies_bytes(program) && (owned_str_views || strings.resource_strings))
+            || (program_copies_bytes(program)
+                && (owned_str_views
+                    || strings.resource_strings
+                    || program_reads_stdin_snapshot(program)))
         {
             native_byte_data::emit_bounded_allocation_check(output);
         }
@@ -475,6 +478,24 @@ fn program_uses_bounded_byte_allocation(program: &ResolvedProgram) -> bool {
 }
 fn program_copies_bytes(program: &ResolvedProgram) -> bool {
     program_calls_byte_op(program, crate::byte_ops::ByteOp::Copy)
+}
+/// The bytes of standard input are a value the host made. In a single-file
+/// program they may be longer than an owned `Bytes` the program makes, so a
+/// copy of a view in a program that reads them is checked as a copy of a
+/// view of text is.
+fn program_reads_stdin_snapshot(program: &ResolvedProgram) -> bool {
+    let mut found = false;
+    for function in program
+        .functions
+        .iter()
+        .chain(program.function_instances.iter().map(|i| &i.function))
+    {
+        hir::function_value::walk(function, |expression| {
+            found |= matches!(&expression.kind, ResolvedExprKind::HostCommandCall(call)
+                if call.operation == hir::ResolvedHostCommandOperation::StdinRead);
+        });
+    }
+    found
 }
 fn program_calls_byte_op(program: &ResolvedProgram, op: crate::byte_ops::ByteOp) -> bool {
     let mut found = false;
@@ -1442,15 +1463,17 @@ typedef struct {
 #define SPX_BORROWED_STR_MAX_BYTES UINT64_C(65536)
 
 static __attribute__((unused)) void spx_str_require_valid(spx_str_v1 value) {
-    if (value.len != UINT64_C(0) && value.data == NULL) {
-        spx_runtime_invariant_failure("borrowed str has null data with nonzero length");
-    }
+    if (value.len != UINT64_C(0) && value.data == NULL) { spx_runtime_invariant_failure("borrowed str has null data with nonzero length"); }
     if (value.len > SPX_BORROWED_STR_MAX_BYTES
-        || value.len > (uint64_t)SIZE_MAX
-        || value.len > (uint64_t)INT64_MAX) {
+        || value.len > (uint64_t)SIZE_MAX || value.len > (uint64_t)INT64_MAX) {
         spx_runtime_invariant_failure("borrowed str length exceeds native profile");
     }
     uint64_t offset = UINT64_C(0);
+    /* Eight ASCII bytes at a time from the start; the rest byte by byte. */
+    for (uint64_t word; value.len - offset >= sizeof(word); offset += sizeof(word)) {
+        memcpy(&word, value.data + offset, sizeof(word));
+        if ((word & UINT64_C(0x8080808080808080)) != UINT64_C(0)) break;
+    }
     while (offset < value.len) {
         const uint8_t first = value.data[offset];
         uint64_t width = UINT64_C(0);
@@ -1465,9 +1488,7 @@ static __attribute__((unused)) void spx_str_require_valid(spx_str_v1 value) {
         } else {
             spx_runtime_invariant_failure("borrowed str is not canonical UTF-8");
         }
-        if (width > value.len - offset) {
-            spx_runtime_invariant_failure("borrowed str has truncated UTF-8");
-        }
+        if (width > value.len - offset) { spx_runtime_invariant_failure("borrowed str has truncated UTF-8"); }
         if (width >= UINT64_C(2)) {
             const uint8_t second = value.data[offset + UINT64_C(1)];
             if ((second & UINT8_C(0xc0)) != UINT8_C(0x80)
@@ -1479,9 +1500,7 @@ static __attribute__((unused)) void spx_str_require_valid(spx_str_v1 value) {
             }
         }
         for (uint64_t tail = UINT64_C(2); tail < width; ++tail) {
-            if ((value.data[offset + tail] & UINT8_C(0xc0)) != UINT8_C(0x80)) {
-                spx_runtime_invariant_failure("borrowed str is not canonical UTF-8");
-            }
+            if ((value.data[offset + tail] & UINT8_C(0xc0)) != UINT8_C(0x80)) { spx_runtime_invariant_failure("borrowed str is not canonical UTF-8"); }
         }
         offset += width;
     }

@@ -91,17 +91,19 @@ impl Evaluator<'_> {
                                 "owned byte view has an invalid logical allocation",
                             ));
                         }
-                        Ok(Value::BorrowedSlice(
+                        Ok(Value::BorrowedSlice(Arc::new(
                             self.fused.slice(&value, place.root.clone())?,
-                        ))
+                        )))
                     }
-                    (crate::byte_ops::ByteOp::ArrayAsSlice, Value::ArrayU8(bytes)) => Ok(
-                        Value::BorrowedSlice(BorrowedSliceValue::whole(place.root.clone(), bytes)),
-                    ),
+                    (crate::byte_ops::ByteOp::ArrayAsSlice, Value::ArrayU8(bytes)) => {
+                        Ok(Value::BorrowedSlice(Arc::new(BorrowedSliceValue::whole(
+                            place.root.clone(),
+                            bytes,
+                        ))))
+                    }
                     (crate::byte_ops::ByteOp::StrAsBytes, Value::BorrowedStr(value)) => {
-                        Ok(Value::BorrowedSlice(BorrowedSliceValue::from_view(
-                            value.invocation_root,
-                            value.bytes,
+                        Ok(Value::BorrowedSlice(Arc::new(
+                            BorrowedSliceValue::from_view(value.invocation_root, value.bytes),
                         )))
                     }
                     _ => Err(Flow::Guard("ill-typed compiler-owned byte view")),
@@ -143,7 +145,7 @@ impl Evaluator<'_> {
                         crate::byte_ops::RANGE_END_OUT_OF_BOUNDS_CODE,
                     )));
                 }
-                Ok(Value::BorrowedSlice(source.range(start, end)))
+                Ok(Value::BorrowedSlice(Arc::new(source.range(start, end))))
             }
             ResolvedExprKind::Unary { op, value } => {
                 let inner = self.evaluate(value, environment, depth)?;
@@ -390,7 +392,7 @@ impl Evaluator<'_> {
                 _ => Err(Flow::Guard("unknown host operation")),
             },
             ResolvedExprKind::ConstructRecord { record, fields } => {
-                let mut values = BTreeMap::new();
+                let mut values = FieldMap::with_capacity(fields.len());
                 for field in fields {
                     let value = self.evaluate(&field.value, environment, depth)?;
                     if values.insert(field.field.clone(), value).is_some() {
@@ -435,7 +437,7 @@ impl Evaluator<'_> {
                         "variant constructor field inventory is incomplete",
                     ));
                 }
-                let mut values = BTreeMap::new();
+                let mut values = FieldMap::with_capacity(fields.len());
                 for field in fields {
                     let declared_ty = declared_fields.type_of(&field.field).ok_or(Flow::Guard(
                         "variant constructor references an unauthenticated field",
@@ -465,7 +467,7 @@ impl Evaluator<'_> {
                 field,
                 bytes,
                 args,
-            } => self.evaluate_vec_field(element, field, *bytes, args, environment, depth),
+            } => self.evaluate_vec_field(element, field, *bytes, false, args, environment, depth),
             // Only the call boundary stages a row loan, against its parameter.
             ResolvedExprKind::RowLoan { .. } => Err(Flow::Guard(
                 "row loan reached evaluation outside its call argument slot",

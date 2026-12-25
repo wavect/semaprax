@@ -17,7 +17,7 @@ use std::path::Path;
 
 const PATH: &str = "fixture-controls.spx";
 const RECEIVER_PATH: &str = "scoped-recovery.spx";
-const COMMA_HELP: &str = "every match arm ends with `,`, including the last one before `}`";
+const COMMA_HELP: &str = "every match arm ends with `,`; the last one and a block may leave it out";
 const PARAMS_HELP: &str = "`main` takes no parameters; read command-line arguments with `args_len()` and `arg_utf8(index)`";
 const RESULT_HELP: &str =
     "`main` returns `i64`, the process exit status: `0` conventionally means success";
@@ -270,14 +270,14 @@ fn assert_pair(pair: Pair<'_>) {
 #[test]
 fn original_missing_arm_comma_bodies_stay_independent_parser_refusals() {
     for body in [
-        "match 1 { 0 => missing, n => n }",
-        "match 1 { 0 => 0, n => n }",
+        "match 1 { 0 => missing n => n, }",
+        "match 1 { 0 => 0 n => n, }",
     ] {
         let text = source(body);
         let expected = authored(
             "SPX-P106",
             "expected `,` after match arm",
-            span_at(&text, "n => n }", 7, "}"),
+            span_at(&text, "n => n,", 0, "n"),
             Some(COMMA_HELP),
         );
         let refused = crate::parse(&text, Path::new(PATH))

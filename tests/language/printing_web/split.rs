@@ -230,3 +230,22 @@ fn words_and_occurrences_agree_on_every_engine() {
     assert!(!short.contains("fn string_"), "{short}");
     assert_eq!(format::canonical(&parse(&short, path).unwrap()), full);
 }
+
+/// The byte before a line end may close a character of several bytes, and only
+/// a `\r` there is left out. Growing keeps every element in its place.
+#[test]
+fn lines_and_words_keep_characters_of_several_bytes() {
+    let source = printing(
+        "    let text = \"caf\\u{e9}\\n\\u{e9}\\r\\n\\r\\nx\\ry\\r\";\n    let mut out = \"\";\n    \
+         for line in string_lines(text) {\n        out = out + \"[\" + line + \"]\";\n    }\n    \
+         for word in \"a\\tb\\u{b}c\\u{c} d\\re  \\n\\u{e9}\\u{a0}x\".words() {\n        \
+         out = out + \"<\" + word + \">\";\n    }\n    println(out.replace(\"\\r\", \"~\"));\n    \
+         let many = string_repeat(\"ab c,d\\n\", 40);\n    let words = many.words();\n    \
+         println(\"{} {} {}\", many.lines().len(), words.len(), words[79]);\n    0",
+    );
+    prints(
+        &source,
+        0,
+        "[caf\u{e9}][\u{e9}][][x~y]<a><b><c><d><e><\u{e9}\u{a0}x>\n40 80 c,d\n",
+    );
+}

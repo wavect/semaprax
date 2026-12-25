@@ -49,9 +49,11 @@ Whole record bindings, explicit own/borrow parameters, owning results and exact
 owned destructuring use complete stable field paths. Owned arguments stage
 left to right and transfer together at the ordinary call commit. Record shells
 never retain a second live Vec owner. Result publication follows postconditions
-and non-result cleanup. Vec movement authenticates the existing carrier and
-renews it under its ordinary protocol; copying struct bytes or a Wasm token
-does not create an owner.
+and non-result cleanup. Native Vec movement authenticates the existing carrier,
+hands it over and clears the source. It does not renew the generation: a copy of
+the carrier's bytes made before a move is not detected while the moved vector is
+live and unchanged. Source cannot make such a copy, and copying struct bytes or a
+Wasm token does not create an owner.
 
 Call-local borrowed Vec reads from a named record field are required. For
 example an encoder must be able to inspect the length and clone an admitted

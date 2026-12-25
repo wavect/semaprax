@@ -269,3 +269,26 @@ fn frozen_stream_profile_rejects_owned_collection_uses_in_an_unused_scalar_helpe
         && error.message.contains("language-command-io.owned-data.v1")));
     let _ = std::fs::remove_dir_all(root);
 }
+
+/// A helper with an `Option` is named at its place, with the forms to use.
+#[test]
+fn a_helper_signature_outside_the_owned_profile_is_named() {
+    let root = fixture();
+    let app_path = root.join("a/app.spx");
+    let original = std::fs::read_to_string(&app_path).unwrap();
+    let changed = original.replacen(
+        "    verify()\n",
+        "    match owned_find(verify()) { Some(n) => n, None => 1, }\n",
+        1,
+    ) + "@id(\"owned.find\") fn owned_find(n: i64) -> Option<i64> { Some(n) }\n";
+    assert!(changed.contains("owned_find(verify())"));
+    std::fs::write(&app_path, canonical_source("a/app.spx", &changed)).unwrap();
+    let errors = with_authenticated_project(&root.join(MANIFEST_FILE), |_| Ok(())).unwrap_err();
+    assert_eq!(errors[0].code, "SPX-G174", "{errors:?}");
+    assert_eq!(
+        errors[0].message,
+        "project function `owned.find` has a signature outside the selected profile"
+    );
+    assert!(errors[0].span.is_some() && errors[0].help.is_some());
+    let _ = std::fs::remove_dir_all(root);
+}

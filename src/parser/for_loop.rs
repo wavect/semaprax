@@ -28,6 +28,9 @@ use super::Parser;
 #[path = "for_loop/sources.rs"]
 mod sources;
 
+#[path = "for_loop/pairs.rs"]
+mod pairs;
+
 use sources::{Form, Source, Step};
 
 const OTHER_HEADERS: &str = "there is one `for`: `for x in items { … }`, `for i in 0..n { … }`, \
@@ -52,14 +55,24 @@ pub(super) fn parse(
             .with_help(OTHER_HEADERS));
     }
     if !consuming && !borrowing && parser.at_pair() {
+        if parser.paired_loop(statements, start)? {
+            return Ok(());
+        }
         let items = parser.entry_pattern()?;
         parser.keyword("in")?;
         if let Source::Loop = parser.foreign_source(statements, start, &items)? {
             return Ok(());
         }
         let values = parser.expression_with_record_literals(0, false)?;
+        if let Some(Source::Loop) = parser.computed_source(statements, start, &items, &values)? {
+            return Ok(());
+        }
         let values = parser.named_source(statements, values);
-        let Some(map) = parser.traversed_map(&values) else {
+        if parser.tuple_rows(statements, start, &items, &values)? {
+            return Ok(());
+        }
+        let map = parser.traversed_map(&values);
+        let Some(map) = map.filter(|_| items.len() == 2) else {
             return Err(Diagnostic::error(
                 "SPX-T284",
                 "`for (key, value)` visits a named map whose type is declared",
@@ -68,7 +81,8 @@ pub(super) fn parse(
             .at_path(&parser.path)
             .with_help(
                 "bind the map first: `let entries: Map<K, V> = …;`; the positions of a named list \
-                 are `for (i, x) in items.enumerate() { … }`",
+                 are `for (i, x) in items.enumerate() { … }`, and `for (a, b) in pairs { … }` reads \
+                 a named `Vec<(i64, string)>`",
             ));
         };
         return parser.map_for(statements, start, &items, map, &values);
@@ -120,9 +134,19 @@ pub(super) fn parse(
     let values = if consuming || borrowing {
         values
     } else {
-        parser.named_source(statements, values)
+        let items = [(item.clone(), item_span)];
+        match parser.computed_source(statements, start, &items, &values)? {
+            Some(Source::Loop) => return Ok(()),
+            Some(Source::Name(values)) => values,
+            _ => parser.named_source(statements, values),
+        }
     };
     if !consuming && !borrowing {
+        if let Some(element) = parser.read_field_element(&values) {
+            let every = ("_".to_owned(), start);
+            let item = (item, item_span);
+            return parser.indexed(statements, start, Some(&every), &item, &values, element);
+        }
         if let Some(map) = parser.traversed_map(&values) {
             return parser.map_for(statements, start, &[(item, item_span)], map, &values);
         }
@@ -131,15 +155,8 @@ pub(super) fn parse(
         return super::vec_for::parse(parser, statements, start, (item, item_span), values);
     }
     // A cast names the binder: the traversal index counts in `usize` and an
-    // item of a declared scalar vector has its element type.
-    let element = match &values.kind {
-        ExprKind::Var(name) if !consuming => parser
-            .strings
-            .element(name, parser.cursor)
-            .filter(|ty| super::casts::is_scalar(ty))
-            .cloned(),
-        _ => None,
-    };
+    // item of a declared vector of scalars or records has its element type.
+    let element = parser.item_type(&values).filter(|_| !consuming);
     let binders = element
         .as_ref()
         .map(|ty| (item.as_str(), ty))

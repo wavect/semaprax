@@ -227,12 +227,12 @@ fn a_name_is_a_list_only_in_its_scope() {
 fn undeclared_element_types_are_refused_with_the_fix() {
     for (statements, code, fix) in [
         (
-            "    let v = [1.5, 2.5];\n    0",
+            "    let v = [1.5, 2];\n    0",
             "SPX-T262",
             "`let items: Vec<f64> = [1.5, 2.5];`",
         ),
         (
-            "    let x = 1;\n    let v = [x, 2];\n    0",
+            "    let v = [1.5, true];\n    0",
             "SPX-T262",
             "vec_of<f64>",
         ),
@@ -241,7 +241,7 @@ fn undeclared_element_types_are_refused_with_the_fix() {
             "SPX-T262",
             "a declared element type",
         ),
-        ("    let v = [1; 3];\n    0", "SPX-T262", "`Vec`"),
+        ("    let v = [(1, 2); 3];\n    0", "SPX-T262", "Vec<Row>"),
         (
             "    let n = 1;\n    n[0]",
             "SPX-P106",
@@ -249,19 +249,19 @@ fn undeclared_element_types_are_refused_with_the_fix() {
         ),
         ("    [1, 2][0]", "SPX-P106", "reads a named `Vec<T>`"),
         (
-            "    let mut v = [1, 2];\n    v[0] += 1;\n    0",
+            "    let mut v = [1usize, 2usize];\n    v[vec_len<usize>(v) - 1usize] += 1usize;\n    0",
             "SPX-P106",
-            "`let next = v[index] + value; v[index] = next;`",
+            "`let at = …; v[at] = v[at] + value;`",
         ),
         (
-            "    let mut v = vec_of<string>(\"a\");\n    v[0] = \"b\";\n    0",
+            "    let mut v = vec_of<string>(\"a\");\n    v[0] -= \"b\";\n    0",
             "SPX-P106",
-            "vec_replace<string>(v, index, value)",
+            "`v[index] += text;`",
         ),
         (
             "    let v = vec_of<Bytes>(bytes_zeroed(1usize));\n    let b = v[0];\n    0",
             "SPX-P106",
-            "vec_clone_at<Bytes>(v, index)",
+            "`chunks[index].data`",
         ),
         (
             "    let mut n = 1;\n    n[0] = 2;\n    0",
@@ -557,12 +557,12 @@ fn a_field_of_an_indexed_row_lends_the_rows() {
     for (statements, code, fix) in [
         ("let row = rows[0]; 0", "SPX-T281", "`items[index].name`"),
         ("rows[0].count", "SPX-T281", "the fields name, n"),
+        // The fields of this record have no `@id`.
         (
             "rows[0].n = 5; 0",
-            "SPX-P106",
-            "`rows = vec_update_field<Sale>(rows, index, value, \"n\");`",
+            "SPX-T320",
+            "each of its fields need an `@id`",
         ),
-        ("rows[0].n += 5; 0", "SPX-P106", "vec_update_field<Sale>"),
         (
             "rows[0].name = \"b\"; 0",
             "SPX-P106",
@@ -573,4 +573,412 @@ fn a_field_of_an_indexed_row_lends_the_rows() {
         assert_eq!(found.code, code, "{statements}: {found}");
         assert!(found.help.unwrap_or_default().contains(fix), "{statements}");
     }
+}
+
+const LOOP_LISTS: &str = r#"module test.loop_lists;
+
+@id("l.pairs")
+fn pairs(limit: i64) -> i64
+{
+    let mut total = 0;
+    for i in 0..5 {
+        let v: Vec<i64> = [i, i + 1];
+        if i == 1 { continue; }
+        if i == limit { break; }
+        total += v[0] + v[1] + i64_from_usize(vec_len<i64>(v));
+    }
+    total
+}
+
+@id("l.early")
+fn early(limit: i64) -> i64
+{
+    let mut i = 0;
+    while i < 5 {
+        let names: Vec<string> = ["a", string_from_i64(i)];
+        if i == limit { return i64_from_usize(vec_len<string>(names)) + i; }
+        i += 1;
+    }
+    0 - 1
+}
+
+@id("l.filled")
+fn filled() -> i64
+{
+    let mut total = 0;
+    for i in 0..3 {
+        let mut row: Vec<i64> = [];
+        row.push(i);
+        row.push(i * 2);
+        total += row[1] + i64_from_usize(vec_len<i64>(row));
+    }
+    total
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    pairs(3) * 10000 + early(2) * 100 + filled() + early(9)
+}
+"#;
+
+/// A loop body may build a list. Each iteration owns its list and settles it at
+/// the end of the iteration and at `continue`, `break` and `return`, exactly as
+/// it settles a list that a called function returned there. Until now the
+/// literal was `SPX-T283` and a program had to move it into a helper.
+#[test]
+fn a_loop_body_builds_a_list_on_every_engine() {
+    // pairs 3 + 7, early 2 + 2, filled 2 + 4 + 6, early without a hit -1.
+    assert_eq!(
+        run(LOOP_LISTS, "loop-lists", false),
+        (true, "100411".to_owned())
+    );
+    if command_available("clang") {
+        assert_eq!(
+            run(LOOP_LISTS, "loop-lists", true),
+            (true, "100411".to_owned())
+        );
+    }
+    if command_available("node") {
+        let web = crate::probes::verify_web(&program(LOOP_LISTS), &["100411"]);
+        assert!(
+            web.status.success(),
+            "{}",
+            String::from_utf8_lossy(&web.stderr)
+        );
+    }
+}
+
+const EXIT_PUSHES: &str = r#"module test.exit_pushes;
+
+@id("e.pick")
+fn pick(i: i64) -> Option<i64>
+{
+    if i == 3 { None } else { Some(i + 1) }
+}
+
+@id("e.skips")
+fn skips() -> i64
+{
+    let mut s: Vec<i64> = [0];
+    let w = "xy";
+    let mut count = 0;
+    for i in 0..6 {
+        let n = match pick(i) { Some(n) => n, None => { continue; }, };
+        s.push(n);
+        count += 1;
+    }
+    s[count] * 10 + count + string_len(w)
+}
+
+@id("e.stops")
+fn stops() -> i64
+{
+    let mut s: Vec<i64> = [0];
+    let w = "xy";
+    let mut count = 0;
+    for i in 0..6 {
+        let n = match pick(i) { Some(n) => n, None => { break; }, };
+        s.push(n);
+        count += 1;
+    }
+    s[count] * 10 + count + string_len(w)
+}
+
+@id("e.leaves")
+fn leaves(text: string) -> i64
+{
+    let mut s: Vec<i64> = [0];
+    let words = text.split(" ");
+    for word in words {
+        let n = match string_to_i64(word) { Some(n) => n, None => { return 500 + s[0]; }, };
+        s[0] = s[0] + n;
+    }
+    s[0]
+}
+
+@id("e.reads")
+fn reads() -> i64
+{
+    let mut s: Vec<i64> = [0];
+    let mut i = 0;
+    while i < 3 {
+        i += 1;
+        match string_to_i64("4") { Some(n) => { s.push(n + i); }, None => { return 9; }, }
+    }
+    s[1] + s[3]
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    skips() + stops() * 100 + leaves("3 4") * 10000 + leaves("3 x 4") * 100000 + reads() * 100000000
+}
+"#;
+
+/// `let n = match … { Some(n) => n, None => { continue; }, };` moves the rest
+/// of the block into the arm that goes on, as a discarded `match`. The plan's
+/// list of vector updates skipped that statement, so `s.push(n)` behind it
+/// was planned as a new owner behind every later one and resolution stopped
+/// with `SPX-H006`.
+#[test]
+fn a_list_grows_behind_a_leaving_match_arm_on_every_engine() {
+    // skips 67, stops 35, leaves 7 and 503, reads 12.
+    let value = "1250373567";
+    assert_eq!(
+        run(EXIT_PUSHES, "exit-pushes", false),
+        (true, value.to_owned())
+    );
+    if command_available("clang") {
+        assert_eq!(
+            run(EXIT_PUSHES, "exit-pushes", true),
+            (true, value.to_owned())
+        );
+    }
+    if command_available("node") {
+        let web = crate::probes::verify_web(&program(EXIT_PUSHES), &[value]);
+        assert!(
+            web.status.success(),
+            "{}",
+            String::from_utf8_lossy(&web.stderr)
+        );
+    }
+}
+
+const DAYS: &str = r#"module test.days;
+
+permit { process.stdout.write }
+
+@id("days.sale")
+record Sale { @id("days.sale.name") name: string, @id("days.sale.n") n: i64 }
+
+@id("days.day")
+record Day { @id("days.day.sales") sales: Vec<Sale>, @id("days.day.hours") hours: Vec<i64> }
+
+@id("days.week")
+record Week { @id("days.week.first") first: Day }
+
+@id("days.opened")
+fn opened(day: borrow Day) -> i64
+    requires vec_len<i64>(day.hours) > 0usize && day.hours[0] > 0
+{
+    day.hours[0]
+}
+
+@id("main")
+fn main() -> i64
+    uses { process.stdout.write }
+{
+    let mut rows: Vec<Sale> = vec_with_capacity<Sale>(4usize);
+    rows.push(Sale { name: "pear", n: 3 });
+    rows.push(Sale { name: "fig", n: 4 });
+    let day = Day { sales: rows, hours: [8, 9] };
+    let mut total = opened(day);
+    for i in 0..2 {
+        total += day.sales[i].n;
+        if day.sales[i].name == "fig" {
+            total += day.hours[i];
+        }
+    }
+    println(day.sales[0].name);
+    let week = Week { first: day };
+    total + week.first.sales[1].n
+}
+"#;
+
+/// A vector in a field is indexed as a named one is.
+#[test]
+fn a_vector_in_a_record_field_is_indexed() {
+    assert_explicit(
+        DAYS,
+        &[
+            "vec_get<i64>(day.hours, 0usize) > 0",
+            "vec_field<Sale>(day.sales, usize_from_i64(i), \"n\")",
+            "vec_field<Sale>(day.sales, usize_from_i64(i), \"name\") == str\"fig\"",
+            "vec_get<i64>(day.hours, usize_from_i64(i))",
+            "vec_field<Sale>(week.first.sales, 1usize, \"n\")",
+        ],
+    );
+    // 8 opened, 3 + 4, 9 hours, 4.
+    let printed = "pear\n28";
+    assert_eq!(run(DAYS, "days", false), (true, printed.to_owned()));
+    if command_available("clang") {
+        assert_eq!(run(DAYS, "days", true), (true, printed.to_owned()));
+    }
+}
+
+/// `fmt` of a Project knows the records of its other files: the short spelling
+/// prints the committed explicit reads, which need no other file.
+#[test]
+fn a_row_of_an_imported_record_prints_the_explicit_read() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples");
+    for (project, file, explicit, short) in [
+        (
+            "shiftsim-typed-record-successor",
+            "schedule",
+            "vec_field<Worker>(workers, index, \"free_at\")",
+            "workers[index].free_at",
+        ),
+        (
+            "catalog-scoped-record-successor",
+            "order",
+            "vec_field<InputItem>(items, index - 1usize, \"id\")",
+            "items[index - 1usize].id",
+        ),
+    ] {
+        let source = |name: &str| {
+            std::fs::read_to_string(root.join(project).join(format!("src/{name}.spx"))).unwrap()
+        };
+        let (model, request, committed) = (source("model"), source("request"), source(file));
+        let written = committed.replace(explicit, short);
+        assert_ne!(written, committed);
+        let records = semaprax::ProjectRecords::of([model.as_str(), &request, &written]);
+        assert_eq!(
+            semaprax::formatted_among(&written, "row.spx", &records).unwrap(),
+            committed
+        );
+        // Alone, the file does not say that the rows own a text.
+        assert_ne!(
+            semaprax::formatted_in_project(&written, "row.spx").unwrap(),
+            committed
+        );
+    }
+}
+
+const WRITES: &str = r#"module test.writes;
+
+@id("w.sale")
+record Sale { @id("w.sale.name") name: string, @id("w.sale.n") n: i64 }
+
+@id("w.point")
+record Point { @id("w.point.x") x: i64, @id("w.point.y") y: f64 }
+
+@id("w.next")
+fn next(at: i64) -> i64
+{
+    at + 1
+}
+
+@id("main")
+fn main() -> i64
+{
+    let mut rows: Vec<Sale> = vec_with_capacity<Sale>(4usize);
+    rows.push(Sale { name: "a", n: 1 });
+    rows.push(Sale { name: "b", n: 2 });
+    let mut points: Vec<Point> = [Point { x: 1, y: 0.5 }, Point { x: 2, y: 1.5 }];
+    let mut v: Vec<i64> = [1, 2, 3];
+    for i in 0..2 {
+        rows[i].n += 10;
+        points[i].x = points[i].x * rows[i].n;
+        v[i + 1] += v[i];
+    }
+    rows[0].n = 5;
+    rows[next(0)].n -= 1;
+    if v[2] == 6 { rows[0].n = rows[1].n + rows[0].n; }
+    rows[0].n * 1000 + points[0].x + points[1].x + v[2]
+}
+"#;
+
+/// A write to a field of a row, and `op=` on an element, are the updates.
+#[test]
+fn a_field_of_a_row_is_written_by_the_explicit_update() {
+    assert_explicit(
+        WRITES,
+        &[
+            "= vec_field<Sale>(rows, usize_from_i64(i), \"n\") + 10;",
+            "rows = vec_update_field<Sale>(rows, usize_from_i64(i), _if",
+            "= vec_get<Point>(points, usize_from_i64(i)) with {",
+            "points = vec_set<Point>(points, usize_from_i64(i), _if",
+            "= vec_get<i64>(v, usize_from_i64(i + 1)) + vec_get<i64>(v, usize_from_i64(i));",
+            "rows = vec_update_field<Sale>(rows, 0usize, 5, \"n\");",
+            "= next(0);",
+        ],
+    );
+    // rows 11, 12; points 11, 24; v 1, 3, 6; rows 5, 11; then 16.
+    let printed = "16041";
+    assert_eq!(run(WRITES, "writes", false), (true, printed.to_owned()));
+    if command_available("clang") {
+        assert_eq!(run(WRITES, "writes", true), (true, printed.to_owned()));
+    }
+    let short = semaprax::formatted(WRITES, "writes.spx").unwrap();
+    assert!(short.contains("rows[usize_from_i64(i)].n = ") || short.contains("rows[i].n = "));
+    assert_eq!(semaprax::formatted(&short, "writes.spx").unwrap(), short);
+}
+
+/// `names[i] = x;` and `names[i] += x;` replace a text of a `Vec<string>`.
+/// `rows[i] = rows[j];` takes the vector after its element is read, as the same
+/// write of a scalar element does.
+#[test]
+fn a_copy_row_written_by_index_may_read_its_vector() {
+    let source = "module test.rows;\n@id(\"pt\")\nrecord Pt { @id(\"pt.x\") x: i64, @id(\"pt.y\") y: i64, }\n@id(\"main\")\nfn main() -> i64\n{\n    let mut v = [Pt { x: 1, y: 2 }, Pt { x: 3, y: 4 }];\n    v[0] = v[1];\n    for at in 0..2 { v[at] = Pt { x: v[1 - at].y, y: v[at].x + at }; }\n    v[0].x * 1000 + v[0].y * 100 + v[1].x * 10 + v[1].y\n}\n";
+    assert_eq!(run(source, "copy-rows", false), (true, "4334".to_owned()));
+    if command_available("clang") {
+        assert_eq!(run(source, "copy-rows", true), (true, "4334".to_owned()));
+    }
+    if command_available("node") {
+        let web = crate::probes::verify_web(&program(source), &["4334"]);
+        assert!(
+            web.status.success(),
+            "{}",
+            String::from_utf8_lossy(&web.stderr)
+        );
+    }
+}
+
+#[test]
+fn a_text_of_a_vector_is_replaced_by_index() {
+    let source = body(
+        "    let mut names: Vec<string> = [\"a\", \"bc\", \"d\"];
+    for i in 0..2 { names[i] += \"!\"; names[i + 1] = names[i] + \"-\"; }
+    names[0] = \"xyz\";
+    println(names[0]);
+    println(names[1]);
+    println(names[2]);
+    0",
+    );
+    assert_explicit(
+        &source,
+        &[
+            "= string_concat(string_from_str(vec_str_at(names, usize_from_i64(i))), \"!\");",
+            "names = vec_replace<string>(names, usize_from_i64(i), _if",
+            "names = vec_replace<string>(names, 0usize, \"xyz\");",
+        ],
+    );
+    let printed = "xyz\na!-!\na!-!-\n0";
+    assert_eq!(run(&source, "texts", false), (true, printed.to_owned()));
+    if command_available("clang") {
+        assert_eq!(run(&source, "texts", true), (true, printed.to_owned()));
+    }
+    let short = semaprax::formatted(&source, "texts.spx").unwrap();
+    assert_eq!(semaprax::formatted(&short, "texts.spx").unwrap(), short);
+}
+
+/// A text in a field's vector is read as a copy; the vector is not written.
+#[test]
+fn a_text_of_a_vector_in_a_field_is_a_copy() {
+    let source = |statements: &str| {
+        format!(
+            "module test.names;\n@id(\"day\")\nrecord Day {{ @id(\"day.names\") names: Vec<string>, @id(\"day.hours\") hours: Vec<i64> }}\n@id(\"main\")\nfn main() -> i64\n{{\n    let mut day = Day {{ names: [\"ab\", \"cde\"], hours: [1] }};\n    {statements}\n}}\n"
+        )
+    };
+    let read = source(
+        "let mut size = 0;\n    for i in 0..2 { if day.names[i] == \"cde\" { size += 10; } size += string_len(day.names[i]); }\n    let first: string = day.names[0];\n    size + string_len(first)",
+    );
+    assert_explicit(
+        &read,
+        &[
+            "vec_string_at(day.names, usize_from_i64(i)) == \"cde\"",
+            "let first: string = vec_string_at(day.names, 0usize);",
+        ],
+    );
+    assert_eq!(run(&read, "names", false), (true, "17".to_owned()));
+    if command_available("clang") {
+        assert_eq!(run(&read, "names", true), (true, "17".to_owned()));
+    }
+    let written = refusal(&source("day.hours[0] = 2; 0"));
+    assert_eq!(written.code, "SPX-P106");
+    assert!(written
+        .help
+        .unwrap()
+        .contains("`let mut hours: Vec<T> = …;`"));
 }

@@ -132,6 +132,52 @@ fn sorted() -> i64
     mix(values)
 }
 
+// Enough words of each kind that a sort counts their bytes, and few enough that it
+// does not.
+@id("vec.counted")
+fn counted() -> i64
+{
+    let mut check = 0;
+    for size in [127, 128, 700] {
+        let mut wide = vec_with_capacity<i64>(700usize);
+        let mut narrow = vec_with_capacity<i32>(700usize);
+        let mut unsigned = vec_with_capacity<usize>(700usize);
+        let mut floats = vec_with_capacity<f64>(700usize);
+        let mut small = vec_with_capacity<u8>(700usize);
+        let mut state = 11;
+        let mut other = 11i32;
+        for i in 0..size {
+            state = (state * 1103 + 12345) % 1000003;
+            other = (other * 1103i32 + 12345i32) % 1000003i32;
+            let signed = state - 500000;
+            wide = vec_push<i64>(wide, if i == 5 { 0 - 9223372036854775807 } else { signed * 9000000000001 });
+            narrow = vec_push<i32>(narrow, (other - 500000i32) * 4001i32);
+            unsigned = vec_push<usize>(unsigned, if i == 5 { 18446744073709551615usize } else { usize_from_i64(state) });
+            floats = vec_push<f64>(floats, if i % 90 == 0 { -0.0 } else { if i % 90 == 1 { 0.0 } else { f64_from_i64(signed) / 64.0 } });
+            small = vec_push<u8>(small, u8_from_i64(state % 256));
+            0
+        }
+        wide = vec_sort<i64>(wide);
+        narrow = vec_sort<i32>(narrow);
+        unsigned = vec_sort<usize>(unsigned);
+        floats = vec_sort<f64>(floats);
+        small = vec_sort<u8>(small);
+        let mut before = vec_get<i32>(narrow, 0usize);
+        for i in 0usize..usize_from_i64(size) {
+            let next = vec_get<i32>(narrow, i);
+            check = check + (if next < before { 100 } else { 0 }) + (if next < 0i32 { 1 } else { 0 }) + (if next == before { 0 } else { 7 });
+            before = next;
+            check = (check * 31 + vec_get<i64>(wide, i) % 1000003) % 1000003;
+            check = (check * 31 + i64_from_u8(vec_get<u8>(small, i)) + (if vec_get<usize>(unsigned, i) > 500000usize { 1 } else { 0 })) % 1000003;
+            let number = vec_get<f64>(floats, i);
+            check = check + (if number < 0.0 { 1 } else { if 1.0 / number < 0.0 { 2 } else { 3 } });
+            0
+        }
+        0
+    }
+    check
+}
+
 @id("vec.Shot")
 record Shot {
     @id("vec.Shot.team")
@@ -348,6 +394,59 @@ fn past() -> i64
     total + string_len(text)
 }
 
+@id("vec.Sample")
+record Sample {
+    @id("vec.Sample.level")
+    level: f64,
+    @id("vec.Sample.on")
+    on: bool,
+    @id("vec.Sample.kind")
+    kind: u8,
+    @id("vec.Sample.count")
+    count: usize,
+}
+
+@id("vec.samples")
+fn samples() -> Vec<Sample>
+{
+    let mut all = vec_with_capacity<Sample>(40usize);
+    for i in 0..40 {
+        all = vec_push<Sample>(all, Sample { level: f64_from_i64(i) * 0.5, on: i % 3 == 0, kind: if i % 2 == 0 { 7u8 } else { 250u8 }, count: usize_from_i64(i * i) });
+        0
+    }
+    all
+}
+
+@id("vec.fields")
+fn fields() -> i64
+{
+    let mut all = samples();
+    let mut check = 0;
+    for i in 0usize..40usize {
+        let last = vec_get<Sample>(all, 39usize - i);
+        let here = vec_get<Sample>(all, i);
+        if here.on { check = check + i64_from_u8(last.kind); }
+        if last.level > here.level { check = check + 11; }
+        check = (check * 31 + i64_from_usize(here.count) + i64_from_u8(here.kind)) % 1000003;
+        all = vec_set<Sample>(all, i, Sample { level: last.level, on: !here.on, kind: here.kind, count: last.count + 1usize });
+        0
+    }
+    check
+}
+
+@id("vec.absent")
+fn absent() -> i64
+{
+    let all = samples();
+    let mut check = 0;
+    for i in 38usize..41usize {
+        let here = vec_get<Sample>(all, i);
+        check = check + i64_from_usize(here.count);
+        0
+    }
+    check
+}
+
 "#;
 
 /// Function, observation, and the most host calls for vectors one call may make.
@@ -355,10 +454,11 @@ const CASES: &[(&str, &str, u32)] = &[
     ("inserted", "ok|485953", 0),
     ("grown", "ok|73544040956", 0),
     ("flags", "ok|932646", 0),
-    // The host notes the fields of the records, once for each vector.
+    // The host notes the fields of the records, once for each type.
     ("records", "ok|921093", 1),
     ("sorted", "ok|464747", 0),
-    ("stable", "ok|965624", 210),
+    ("counted", "ok|958854", 0),
+    ("stable", "ok|965624", 1),
     ("capped", "ok|573375", 0),
     // The host owns the table and its rows. A copy of a row belongs to the module.
     ("rows", "ok|-133781", 110),
@@ -370,6 +470,8 @@ const CASES: &[(&str, &str, u32)] = &[
     ("changing", "ok|833626", 0),
     ("both", "ok|973407", 0),
     ("past", "semaprax.vec.v1|2", 0),
+    ("fields", "ok|380428", 1),
+    ("absent", "semaprax.vec.v1|2", 1),
 ];
 
 #[test]

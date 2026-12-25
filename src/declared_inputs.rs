@@ -471,6 +471,8 @@ pub struct TestRun {
     pub more_calls: bool,
     /// The failing expression or contract, from the interpreter.
     pub detail: Option<FailureDetail>,
+    /// What a test that failed before its end had printed, as one line.
+    pub unpublished: Option<String>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -757,11 +759,14 @@ fn evaluate(
         missing: answers.missing,
         undeclared: None,
     };
+    // The record of an observing caller is per thread.
+    let observed = crate::interpreter::observation::current();
     let (settled, trace) = std::thread::scope(|scope| {
         std::thread::Builder::new()
             .name("semaprax-declared-test".to_owned())
             .stack_size(evaluation_stack_bytes())
             .spawn_scoped(scope, || {
+                crate::interpreter::observation::adopt(observed);
                 let run = || {
                     crate::interpreter::source_command::evaluate_declared_inputs(
                         program,
@@ -811,6 +816,7 @@ fn evaluate(
         calls: Vec::new(),
         more_calls: false,
         detail: settled.evaluation.failure,
+        unpublished: settled.unpublished,
     };
     Ok((run, trace))
 }
@@ -894,6 +900,7 @@ pub fn compiled_run(report: &[u8], ending: &str) -> TestRun {
         calls: Vec::new(),
         more_calls: false,
         detail: None,
+        unpublished: None,
     })
 }
 
@@ -952,14 +959,22 @@ fn parse_report(report: &[u8]) -> Option<TestRun> {
     if !ended {
         return None;
     }
+    let outcome = outcome?;
+    let mut unpublished = None;
+    if !matches!(outcome, TestOutcome::Returned(_)) {
+        unpublished = crate::source_command::unpublished_output(&stdout, &stderr);
+        stdout.clear();
+        stderr.clear();
+    }
     Some(TestRun {
-        outcome: outcome?,
+        outcome,
         stdout,
         stderr,
         files,
         calls: Vec::new(),
         more_calls: false,
         detail: None,
+        unpublished,
     })
 }
 

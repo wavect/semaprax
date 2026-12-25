@@ -13,7 +13,8 @@
 //!
 //! `println("{} of {}", a, b)`, and so the other three, is the line
 //! `string_format("{} of {}", a, b)`. A template is a literal with a field and
-//! at least one value after it, so one argument alone keeps its text.
+//! at least one value after it, so one argument alone keeps its text. A field
+//! that holds its value, `{a}`, has it after the template already (`captured`).
 //!
 //! The rewrite adds no authority: `stdout_write` keeps requiring the
 //! `process.stdout.write` effect and permit. A name is copied, not consumed.
@@ -90,7 +91,9 @@ impl Parser {
         let field = self.text_field_view(argument);
         let branches = self.printed_branches(argument);
         let argument = field.as_ref().or(branches.as_ref()).unwrap_or(argument);
-        let string = branches.is_some() || self.is_string_text(argument);
+        let string = branches.is_some()
+            || self.is_string_text(argument)
+            || self.certain_text(argument).is_none() && self.noted_text(argument);
         if !string && !self.is_str_text(argument) {
             return None;
         }

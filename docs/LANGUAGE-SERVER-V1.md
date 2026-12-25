@@ -27,6 +27,8 @@ vim.lsp.enable('semaprax')
 | `textDocument/formatting` | One edit to canonical source with comments kept, as `semaprax fmt` writes it. |
 | `textDocument/hover` | The declaration with its `@id`, effects and contracts, then its leading comments. |
 | `textDocument/definition` | The declaration of a function, type, case, field, method, parameter or local name, or of a persistent ID in `@id("...")`. |
+| `textDocument/references` | Every name of the function, method, type, case, field, parameter or local value under the cursor, in all listed sources. A quoted ID selects its declaration but is not in the answer. |
+| `textDocument/prepareRename`, `rename` | The checked edits that give a declaration a new name. See [Rename](#rename). |
 | `textDocument/documentSymbol` | Declarations with their members. `detail` holds the identity. |
 | `textDocument/prepareCallHierarchy`, `callHierarchy/incomingCalls`, `outgoingCalls` | The function under the cursor, then its direct callers or the functions it calls, with the calls in the text of the caller. |
 | `textDocument/prepareTypeHierarchy`, `typeHierarchy/supertypes`, `subtypes` | The class, record or protocol under the cursor. Above a class are its parent and the protocols it implements; below are its children. Below a protocol are the types that implement it. |
@@ -41,8 +43,14 @@ that class. The receiver declares its class when it is a parameter, a `let` with
 a type, a `let` or an expression that constructs the class, a call of a function
 in the module, or `super`. Any other receiver type is not inferred: that method,
 and a field after `.`, resolves only when one declaration in the module and its
-imports has the name.
-A name from the standard library shows its library entry and has no location.
+imports has the name. For any other name, such as the field of a loop row or a
+field key, `definition` asks the checked project, if it has no errors.
+A name from the standard library shows its library entry; its definition is its
+`use` in the same file, because the package has no file to open.
+
+With the initialization option `{"semaprax": {"typeDetail": true}}` a type
+mismatch also shows the steps that set the expected type, as
+[`check --type-detail`](TYPE-DETAIL-V1.md#the-detailed-mode) does.
 
 ## Hierarchies
 
@@ -54,13 +62,40 @@ are the [`editor-buffer hierarchy`](EDITOR-HIERARCHY-V1.md) projection of each
 module; in a project a parent or child may be in another module.
 
 The bounds of those projections apply. A call hierarchy needs an `@id` on every
-function and gives `null` for a program with function values, for a single file
-with generic functions or, in a project of several files, class methods. An item
+function and gives `null` for a program with function values or for a single file
+with generic functions. In a project of several files it also shows class
+methods, and a record as the caller of the functions in its invariant clauses.
+A law is no caller, but the
+cursor on the ID in `law contract "..."` selects the function. An item
 stays valid after an edit, because it names the function by its identity.
 A quick fix is applied to a copy first. It is offered only when the result passes
 the check, its own finding is gone and every other finding is unchanged. The other
 rules need a decision and have no quick fix. A project shows more findings here
 than on the command line, which stops at 64.
+
+## Rename
+
+A rename needs a project without errors. The cursor is on a name of a function,
+method, type, case or field that a listed source declares. The edits cover every
+name with the declared spelling, the imports and uses in other files included.
+An import with another alias keeps it. With the cursor on such an alias, or on
+the alias of a package declaration, only this file changes.
+
+The server applies the edits to a copy and checks the complete project. It
+returns them only when every use of every declaration is what it was before.
+Otherwise it answers with the reason as error -32803 and changes nothing. It also
+refuses `main`, a new name that is no identifier, a name in a package, and a
+method that overrides another one or is overridden. IDs and comments keep their
+text. A parameter or local name changes in its scope only; a new name that
+another value in scope would take over is refused, also where both texts check.
+In `{ name }` of a pattern the cursor selects the field. A client that supports `documentChanges` gets the edits with the versions
+of its open documents.
+
+In a file outside a project, references cover functions and local names. Rename
+covers local names, and functions, fields and cases within the
+[editor profile](EDITOR-CALL-SITES-V1.md); types have no rename there. A project that the [occurrence proof](PROJECT-REFERENCES-V1.md) does
+not cover, such as one with a native import, has references and renames of
+functions but not of its types.
 
 ## Project files
 
@@ -76,6 +111,12 @@ refuses links to files and folders outside the opened folder. It writes no
 file, starts no process and opens no connection. It does not replay law proofs:
 use `semaprax check` or `semaprax verify` for a verdict on a protected project.
 
+The server keeps the last two projects that passed: after a rename, the one
+before and the one after it. Hierarchies, references, quick fixes and renames
+use them until the manifest or a source text changes. The texts
+are read and compared for each request. A project with package dependencies is checked
+again each time, because its package files are not compared.
+
 ## Limits
 
 | Input | Limit |
@@ -90,17 +131,17 @@ session continues. That message may have been an edit, so the server stops
 answering for open documents until their text arrives again. A document over
 its limit gets a warning instead of a check.
 
-Completion, references and rename are not part of this version.
-The [Python adapter](../scripts/editor_lsp/README.md) provides them from a
-source checkout.
+Completion is not part of this version. The
+[Python adapter](../scripts/editor_lsp/README.md) provides it from a source
+checkout.
 
 ## Verification
 
 `projections::language_server` drives the real binary through scripted
 sessions: UTF-16 positions outside the basic plane, formatting, malformed and
-oversized input, and a project with unsaved changes. Its `hierarchy` tests
+oversized input, a project with unsaved changes, and the lint warnings of a file
+and a project beside the output of `semaprax check --lint --json`. Its `names`
+tests apply the edits of a rename and check the result. Its `hierarchy` tests
 compare every function and class of one project with the editor projections, and
 `scripts/editor_lsp/test_server_agreement_live.py` compares the call hierarchy
 with the one of the Python adapter.
-oversized input, a project with unsaved changes, and the lint warnings of a file
-and a project beside the output of `semaprax check --lint --json`.

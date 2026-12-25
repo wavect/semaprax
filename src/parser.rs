@@ -1,10 +1,10 @@
 use crate::ast::{
     BinaryOp, Expr, ExprKind, FieldDeclaration, FieldInitializer, FieldTarget, Function,
-    FunctionAnnex, ImportDeclaration, ImportFailure, ImportResult, InterfaceDeclaration, MatchArm,
-    ModuleUse, ModuleUseKind, Param, ParamMode, Program, ProtocolDeclaration,
-    ProtocolImplementation, ProtocolImplementationMember, ProtocolMethod,
-    ResourceLifecycleDeclaration, ResourceLifecycleKind, Span, Statement, TypeDeclaration,
-    TypeDeclarationKind, UnaryOp, VariantCaseDeclaration, YieldsClause,
+    FunctionAnnex, ImportDeclaration, ImportFailure, ImportResult, InterfaceDeclaration, ModuleUse,
+    ModuleUseKind, Param, ParamMode, Program, ProtocolDeclaration, ProtocolImplementation,
+    ProtocolImplementationMember, ProtocolMethod, ResourceLifecycleDeclaration,
+    ResourceLifecycleKind, Span, Statement, TypeDeclaration, TypeDeclarationKind, UnaryOp,
+    VariantCaseDeclaration, YieldsClause,
 };
 use crate::diagnostic::Diagnostic;
 use crate::lexer::{Token, TokenKind};
@@ -15,17 +15,22 @@ pub(crate) mod agent_embedded_tests;
 #[path = "parser/agent_tests.rs"]
 mod agent_tests;
 mod agents;
+mod ambiguous_forms;
 mod assertions;
 mod bit_operators;
 mod branch_texts;
 mod byte_array_literal;
+mod captured;
+mod case_values;
 mod casts;
+mod cell_writes;
 mod closures;
 mod declaration_sugar;
 mod depth;
 mod entry;
 mod env_text;
 mod expression_statement;
+mod field_vectors;
 pub(crate) mod file_defaults;
 #[path = "parser/for_loop.rs"]
 mod for_loop;
@@ -42,11 +47,14 @@ mod lazy_run;
 mod let_exit;
 mod lexical_exit;
 mod list_syntax;
+mod list_values;
 mod lookahead;
 mod map_syntax;
+mod match_expression;
 mod member_sugar;
 mod method_calls;
 mod no_result;
+mod open_lists;
 mod owned_arms;
 mod owned_match;
 mod pattern_sugar;
@@ -54,9 +62,13 @@ mod patterns;
 mod prefix_atoms;
 mod prelude_constructor;
 mod println;
+pub(crate) mod project_records;
+mod record_identities;
+mod repeated_lists;
 mod repeated_writes;
 mod return_flow;
 mod row_fields;
+mod row_writes;
 pub(crate) mod session_protocol;
 mod short_closures;
 mod signed_minimum;
@@ -203,6 +215,7 @@ impl Parser {
         implied_output::declare(&mut program);
         self.repeated_writes(&mut program);
         self.inferred_spellings(&mut program);
+        record_identities::write(&mut program);
         // The rewrites nest, so the depth limit is applied to their result.
         let program = depth::validate_program(program)?;
         if self.reordered {
@@ -892,6 +905,7 @@ impl Parser {
         self.return_type = Some(return_type.clone());
         self.expect_list_type(Some(&return_type));
         let mut body = self.function_return_body()?;
+        self.settle_open_lists(&body, &return_type)?;
         self.return_type = None;
         self.expect_constructors(&mut body, &return_type)?;
         self.settle_lists()?;
@@ -965,6 +979,7 @@ impl Parser {
             let height = std::mem::take(&mut self.levels.height);
             let right =
                 self.expression_with_record_literals(precedence + 1, allow_record_literals)?;
+            self.chained_comparison(&left, op, &right)?;
             left = if matches!(op, BinaryOp::And | BinaryOp::Or) && self.binary_op() == Some(op) {
                 self.lazy_run((left, height), op, right, allow_record_literals)?
             } else {
@@ -1022,6 +1037,7 @@ impl Parser {
                     expression = read;
                     continue;
                 }
+                self.text_index(&expression)?;
             }
             let mut type_arguments = if self.at(&TokenKind::Lt)
                 && matches!(&expression.kind, ExprKind::Var(_))
@@ -1123,7 +1139,7 @@ impl Parser {
                 while !self.at(&TokenKind::RBrace) {
                     let (name, name_span) = self.ident("record initializer field name")?;
                     let value = if self.take(&TokenKind::Colon) {
-                        self.expression(0)?
+                        self.field_value(&type_name, &type_arguments, &name)?
                     } else {
                         Expr {
                             kind: ExprKind::Var(name.clone()),
@@ -1176,7 +1192,15 @@ impl Parser {
                 let end = self
                     .expect(&TokenKind::RParen, "`)` after call arguments")?
                     .span;
-                let span = expression.span.merge(end);
+                let (at, span) = (expression.span, expression.span.merge(end));
+                if let Some(record) =
+                    self.positional_record(&name, &type_arguments, &mut args, at, span)?
+                {
+                    expression = record;
+                    continue;
+                }
+                self.open_call(&name, &type_arguments, &args, span);
+                self.vec_call(&name, &mut type_arguments, &args);
                 self.map_call(&mut name, &mut type_arguments, &mut args, span)?;
                 self.float_values(&name, &mut args);
                 let text = self.text_operands(&mut name, &mut args, span);
@@ -1337,6 +1361,9 @@ impl Parser {
             .expect(&TokenKind::Semicolon, "`;` after local binding")?
             .span;
         self.declare_local(&name, declared.as_ref(), &value);
+        if declared.is_none() {
+            self.open_list(&name, name_span, &value);
+        }
         Ok(Statement::Let {
             syntax: crate::ast::LetSyntax::Authored,
             name,
@@ -1375,6 +1402,9 @@ impl Parser {
         // place chains stay outside the slice.
         let field = if self.take(&TokenKind::Dot) {
             let (field_name, field_span) = self.ident("assignment field name")?;
+            if self.at(&TokenKind::LBracket) {
+                return Err(self.path_index_assignment(&name, &field_name));
+            }
             if self.at(&TokenKind::Dot) {
                 return Err(self.error_here(
                     "SPX-U111",
@@ -1528,72 +1558,6 @@ impl Parser {
                 else_branch: Box::new(else_branch),
             },
             span,
-        })
-    }
-
-    fn match_expression(&mut self, start: Span) -> Result<Expr, Diagnostic> {
-        self.match_expression_with_arm(start, |parser| parser.expression(0))
-    }
-
-    fn match_expression_with_arm(
-        &mut self,
-        start: Span,
-        mut arm_value: impl FnMut(&mut Self) -> Result<Expr, Diagnostic>,
-    ) -> Result<Expr, Diagnostic> {
-        let mode = self.contextual_match_mode()?;
-        let scrutinee = self.expression_with_record_literals(0, false)?;
-        self.expect(&TokenKind::LBrace, "`{` before match arms")?;
-        if self.at_text_arm() {
-            return self.text_match(start, mode, scrutinee, arm_value);
-        }
-        let mut arms = Vec::new();
-        while !self.at(&TokenKind::RBrace) {
-            if self.at(&TokenKind::Eof) {
-                return Err(self.error_here("SPX-P205", "expected `}` after match arms"));
-            }
-            let pattern = self.match_pattern()?;
-            let (pattern, range) = self.range_pattern(pattern)?;
-            // Refutable Match v1: `pattern if guard => value`. The guard
-            // expression ends at `=>` because no operator consumes FatArrow.
-            let guard = if self.at_keyword("if") {
-                self.bump();
-                let guard = self.expression(0)?;
-                Some(Box::new(match range {
-                    Some(range) => for_loop::binary(BinaryOp::And, range, guard),
-                    None => guard,
-                }))
-            } else {
-                range.map(Box::new)
-            };
-            if let Some(diagnostic) = self.call_pattern(&pattern) {
-                return Err(diagnostic);
-            }
-            self.expect(&TokenKind::FatArrow, "`=>` after match pattern")?;
-            let value = arm_value(self).map_err(Self::match_arm_help)?;
-            let pattern_end = guard
-                .as_ref()
-                .map_or(pattern.span(), |guard| pattern.span().merge(guard.span));
-            let arm_span = pattern_end.merge(value.span);
-            arms.push(MatchArm {
-                pattern,
-                guard,
-                value,
-                span: arm_span,
-            });
-            self.arm_comma(arms.last().map(|arm| &arm.value))?;
-        }
-        self.settle_none_arms(&mut arms);
-        let mode = self.settle_match_mode(mode, &scrutinee, &mut arms);
-        let end = self
-            .expect(&TokenKind::RBrace, "`}` after match arms")?
-            .span;
-        Ok(Expr {
-            kind: ExprKind::Match {
-                mode,
-                scrutinee: Box::new(scrutinee),
-                arms,
-            },
-            span: start.merge(end),
         })
     }
 

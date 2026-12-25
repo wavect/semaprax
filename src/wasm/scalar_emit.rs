@@ -29,6 +29,11 @@ pub(super) fn emit_with_control(
     result: Option<(u32, &str)>,
     control: &mut super::scalar_control::Control<'_>,
 ) -> Result<(), Diagnostic> {
+    if let Some(prints) = layout.prints {
+        if prints.emit(output, expr, value_indexes)? {
+            return Ok(());
+        }
+    }
     match &expr.kind {
         ResolvedExprKind::LexicalExit {
             kind,
@@ -217,6 +222,9 @@ pub(super) fn emit_with_control(
             args,
             ..
         } => {
+            if crate::stdin_stream_ops::pure_by_id(callee.as_str()).is_some() {
+                return Err(super::aggregate::target_gates::host_command_refusal());
+            }
             if instance.is_none() {
                 if let Some(op) = crate::str_ops::by_id(callee.as_str()) {
                     let helpers = layout.text_intrinsics.ok_or_else(|| {
@@ -366,10 +374,7 @@ pub(super) fn emit_with_control(
             ));
         }
         ResolvedExprKind::HostCommandCall(_) => {
-            return Err(Diagnostic::io(
-                "SPX-W114",
-                "command I/O operations require the Language Command I/O v1 WebAssembly lane",
-            ));
+            return Err(super::aggregate::target_gates::host_command_refusal());
         }
         ResolvedExprKind::Unary { op, value } => match op {
             UnaryOp::Neg => {
@@ -653,6 +658,12 @@ pub(super) fn emit_with_control(
                 );
                 output.push(0x20);
                 write_u32(output, left_scratch);
+                return Ok(());
+            }
+            if let Some(opcode) = super::ranges::opcode(*op, &left.ty)
+                .filter(|_| control.cannot_fail.contains(&expr.id))
+            {
+                output.push(opcode);
                 return Ok(());
             }
             if matches!(left.ty, ResolvedType::Usize)

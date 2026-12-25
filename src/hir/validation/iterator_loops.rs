@@ -112,6 +112,7 @@ impl HirValidator<'_> {
                             &self.program.declarations,
                             &expression.ty,
                         )
+                        || crate::loop_calls::resolved_text_outcome(&expression.ty)
                         || (matches!(expression.ty, ResolvedType::Nominal { .. })
                             && crate::loop_calls::resolved_match_scrutinee_admitted(
                                 &self.program.declarations,
@@ -133,7 +134,12 @@ impl HirValidator<'_> {
                             place,
                             &expression.ty,
                         );
+                    // A name that holds a function over Copy scalars is neither
+                    // an owner nor a scalar: reading it copies a reference.
+                    let function_value = place.projections.is_empty()
+                        && crate::loop_calls::resolved_scalar_function(&expression.ty);
                     if !whole_string
+                        && !function_value
                         && !projected_text
                         && !crate::hir::owned_collection_record::projected_field(
                             &self.program.declarations,
@@ -363,7 +369,10 @@ impl HirValidator<'_> {
                                 "while loop vector operation is outside Owned Bounded Vec v1",
                             ));
                         }
-                        pending.extend(args[1..].iter().rev());
+                        // A constructor has no vector operand: its first
+                        // argument is the capacity expression.
+                        let scanned = usize::from(operation != crate::vec_ops::VecOp::WithCapacity);
+                        pending.extend(args[scanned..].iter().rev());
                         continue;
                     }
                     if let Some(operation) = crate::str_ops::by_id(callee.as_str()) {
@@ -452,7 +461,10 @@ impl HirValidator<'_> {
                             let named_view = matches!(&input.kind, ResolvedExprKind::Place(place) if place.projections.is_empty())
                                 || matches!(input.kind, ResolvedExprKind::VecFieldRead { .. });
                             let owner_view = matches!(&input.kind, ResolvedExprKind::BorrowPlace { operation, place }
-                                if operation.as_str() == crate::byte_ops::STRING_AS_STR_ID && place.projections.is_empty())
+                                if operation.as_str() == crate::byte_ops::STRING_AS_STR_ID
+                                    && (place.projections.is_empty()
+                                        || crate::hir::projected_string_view::path_admitted(
+                                            &self.program.declarations, &place.projections)))
                                 || crate::vec_ops::string_slot::inspect(input).is_some();
                             if input.ty != ResolvedType::Str
                                 || input.ownership != OwnershipMode::Borrow
@@ -495,8 +507,13 @@ impl HirValidator<'_> {
                             args.iter()
                                 .enumerate()
                                 .rev()
-                                .filter(|(index, _)| {
-                                    *index != 0
+                                .filter(|(index, argument)| {
+                                    // A field read by position evaluates its index.
+                                    (*index != 0
+                                        || matches!(
+                                            argument.kind,
+                                            ResolvedExprKind::VecFieldRead { .. }
+                                        ))
                                         && !(matches!(
                                             operation,
                                             crate::byte_ops::ByteOp::Set1Or5
@@ -544,7 +561,7 @@ impl HirValidator<'_> {
                     );
                     let scalar_signature = byte_helper
                         || crate::loop_calls::effects_admitted(&target.effects)
-                        && crate::loop_calls::resolved_result_admitted(&self.program.declarations, &target.return_type)
+                        && (crate::loop_calls::resolved_result_admitted(&self.program.declarations, &target.return_type) || crate::loop_calls::resolved_text_outcome(&target.return_type))
                         && target.params.iter().zip(args).enumerate().all(|(index, (param, argument))| {
                             crate::loop_calls::resolved_param_admitted(&self.program.declarations, param.ownership, &param.ty)
                                 || crate::loop_calls::resolved_receiver_admitted(&self.program.declarations, target, index)
@@ -728,11 +745,14 @@ impl HirValidator<'_> {
                     pending.extend(fields.iter().rev().map(|field| &field.value));
                 }
                 ResolvedExprKind::ConstructVariant { fields, .. } => {
-                    if expression.ownership != OwnershipMode::Value
-                        || !crate::variant_guards::copy_variant(
-                            &self.program.declarations,
-                            &expression.ty,
-                        )
+                    let text_outcome = expression.ownership == OwnershipMode::Own
+                        && crate::loop_calls::resolved_text_outcome(&expression.ty);
+                    if !text_outcome
+                        && (expression.ownership != OwnershipMode::Value
+                            || !crate::variant_guards::copy_variant(
+                                &self.program.declarations,
+                                &expression.ty,
+                            ))
                     {
                         return Err(hir_error(
                             "while loop variant construction requires Copy scalar payloads",
@@ -768,7 +788,13 @@ impl HirValidator<'_> {
                 } => {
                     let owned_record = *mode == ResolvedMatchMode::Own
                         && self.is_owned_iterator_record_item(scrutinee, owned_item);
+                    // An owned text outcome belongs to the iteration: an
+                    // own match moves its payload into the arm, a borrowing
+                    // one leaves it to the end of the body.
+                    let text_outcome = *mode != ResolvedMatchMode::Value
+                        && crate::loop_calls::resolved_text_outcome(&scrutinee.ty);
                     if !(owned_record
+                        || text_outcome
                         || crate::loop_calls::resolved_match_scrutinee_admitted(
                             &self.program.declarations,
                             &scrutinee.ty,
@@ -778,7 +804,9 @@ impl HirValidator<'_> {
                             || crate::loop_calls::resolved_result_admitted(
                                 &self.program.declarations,
                                 &expression.ty,
-                            ))
+                            )
+                            || (text_outcome
+                                && crate::loop_calls::resolved_text_outcome(&expression.ty)))
                     {
                         return Err(hir_error(
                             "while loop match is outside the Copy-scrutinee profile",

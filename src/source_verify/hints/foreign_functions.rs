@@ -376,7 +376,7 @@ const TABLE: &[(&[&str], &str)] = &[
     (
         &["round", "math_round", "f64_round"],
         "write `f64_round_to(x, 0)` for a whole `f64` and `f64_round_to(x, 2)` for two decimals, a \
-         half away from zero; `string_format(\"{:.2}\", x)` prints an `f64` with two decimals",
+         half to the even digit as in Python; `string_format(\"{:.2}\", x)` prints an `f64` with two decimals",
     ),
     (
         &[
@@ -616,8 +616,9 @@ pub(crate) fn path_help(owner: &str, last: &str) -> String {
 /// The fields a `string_format` template admits, for its refusal.
 pub(super) const FORMAT_FIELDS: &str =
     "a field is `{}`, or in a function body `{:.2}` for the decimals of an `f64` (0 to 17), \
-     `{:>8}` or `{:<8}` for a width of 1 to 64 and `{:08}` for zeros before a number whose type \
-     the source spells; `{:>8.2}` and `{:08.2}` join both. Write a brace as `{{` or `}}`, and \
+     `{:>8}`, `{:<8}` or `{:^8}` for a width of 1 to 64, `{:-^8}` to fill it with `-`, and \
+     `{:08}` for zeros before a number whose type the source spells; `{:>8.2}` and `{:08.2}` \
+     join both. Write a brace as `{{` or `}}`, and \
      pass every value as an operand: `string_format(\"{:.2} EUR\", total)`";
 
 #[cfg(test)]

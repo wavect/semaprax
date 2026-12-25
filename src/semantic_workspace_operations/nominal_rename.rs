@@ -1,18 +1,58 @@
 //! Source-only reuse of the checked Operations occurrence and replay engine.
 //! This private route does not parse or relax the public multi-operation wire.
+//!
+//! The base of a rename is a complete checked Project. Its facts are read from
+//! what the Project retains, so no second graph is built for it.
 
 use super::*;
+use workspace_graph::{RetainedOperationFacts, WorkspaceEdge, WorkspaceSource};
 
-/// The base and candidate graph of a rename have the limits of the Project they
-/// come from. The public multi-operation wire keeps its smaller ones.
+/// A rename has the limits of the Project it comes from. The public
+/// multi-operation wire keeps its smaller ones.
 const MAX_FILES: usize = semantic_workspace::MAX_MANAGED_FILES;
-const MAX_GRAPH_BYTES: usize = workspace_graph::MAX_BUILDER_BYTES;
-/// Both graphs, their occurrence facts and the replay of the candidate.
-pub(crate) const MAX_RENAME_BYTES: usize = 4 * MAX_GRAPH_BYTES;
+/// The occurrence facts of both sides, the plan and its replay.
+pub(crate) const MAX_RENAME_BYTES: usize = 4 * workspace_graph::MAX_BUILDER_BYTES;
 const BYTES: &str = "rename_builder_bytes";
 
+/// What a replay compares.
+pub(super) struct ReplayFacts<'a> {
+    pub(super) declarations: &'a [workspace_graph::WorkspaceGraphChangeDeclaration],
+    pub(super) edges: &'a [WorkspaceEdge],
+    pub(super) sidecar: &'a workspace_graph::WorkspaceOperationSidecar,
+}
+
+impl<'a> ReplayFacts<'a> {
+    fn of(facts: &'a RetainedOperationFacts, edges: &'a [WorkspaceEdge]) -> Self {
+        Self {
+            declarations: &facts.declarations,
+            edges,
+            sidecar: &facts.sidecar,
+        }
+    }
+}
+
+impl<'a> From<&'a workspace_graph::WorkspaceGraphOperationView> for ReplayFacts<'a> {
+    fn from(view: &'a workspace_graph::WorkspaceGraphOperationView) -> Self {
+        Self {
+            declarations: view.graph.declarations(),
+            edges: view.graph.edges(),
+            sidecar: &view.sidecar,
+        }
+    }
+}
+
+/// One checked Project: its parsed sources in one order, and what its build
+/// retained.
+pub(crate) struct NominalRenameSide<'a> {
+    pub(crate) programs: Vec<crate::ast::Program>,
+    pub(crate) sources: Vec<WorkspaceSource>,
+    pub(crate) modules: &'a [workspace_graph::WorkspaceGraphProjectionModule],
+    pub(crate) declarations: &'a [workspace_graph::WorkspaceGraphProjectionDeclaration],
+    pub(crate) edges: &'a [WorkspaceEdge],
+}
+
 pub(crate) fn derive_nominal_rename(
-    sources: Vec<semantic_workspace::SemanticWorkspaceSource>,
+    base: NominalRenameSide<'_>,
     entry_module: &str,
     target: &str,
     name: &str,
@@ -22,35 +62,34 @@ pub(crate) fn derive_nominal_rename(
     if !valid_qualified_module(entry_module) || entry_module.len() > MAX_ENTRY_MODULE_BYTES {
         return Err(binding(false));
     }
-    // Preflight owns canonicalization, source cardinality, and source byte limits.
-    if sources.is_empty() || sources.len() > MAX_FILES {
+    let files = &base.sources;
+    if files.is_empty() || files.len() > MAX_FILES {
         return Err(limit("managed_files", MAX_FILES));
     }
-    if sources
+    if files
         .iter()
         .any(|source| source.path.len() > MAX_PATH_BYTES)
     {
         return Err(limit("path_bytes", MAX_PATH_BYTES));
     }
+    let mut spent = 0;
+    let facts = charged(&mut spent, || {
+        workspace_graph::retained_operation_facts(
+            base.programs,
+            files,
+            base.modules,
+            base.declarations,
+        )
+    })?;
+    let (operations, sources) = charged(&mut spent, || {
+        plan(files, &facts, entry_module, target, name)
+    })?;
     let mut paths = sources
         .iter()
         .map(|source| source.path.clone())
         .collect::<Vec<_>>();
     paths.sort();
     let path_set = semantic_workspace::render_path_set(&paths)?;
-    let base = semantic_workspace::preflight_owned_for_operations(
-        &path_set,
-        sources,
-        MAX_GRAPH_BYTES,
-        MAX_RENAME_BYTES,
-    )
-    .map_err(rename_limit)?;
-    let (files, _, _, build) = base.into_snapshot_parts();
-    let view = build.into_operation_view()?;
-    let mut spent = view.builder_bytes;
-    let (operations, sources) = charged(&mut spent, || {
-        plan(files, &view, entry_module, target, name)
-    })?;
     // The candidate graph is built outside the budget of the plan. Inside it
     // the builder may not repeat an attempt with a tighter layout, which a
     // large Project needs, and each of its bytes would count twice.
@@ -60,15 +99,23 @@ pub(crate) fn derive_nominal_rename(
     let candidate = semantic_workspace::preflight_owned_for_operations(
         &path_set,
         sources,
-        MAX_GRAPH_BYTES,
+        workspace_graph::MAX_BUILDER_BYTES,
         remaining,
     )
     .map_err(rename_limit)?;
     let (candidate_files, _, _, candidate_build) = candidate.into_snapshot_parts();
     let candidate_view = candidate_build.into_operation_view()?;
+    if !facts.same_modules(candidate_view.graph.modules()) {
+        return Err(replay());
+    }
     spent = spent.saturating_add(candidate_view.builder_bytes);
     charged(&mut spent, || {
-        finish(candidate_files, &view, &candidate_view, &operations)
+        finish(
+            candidate_files,
+            ReplayFacts::of(&facts, base.edges),
+            &candidate_view,
+            &operations,
+        )
     })
 }
 
@@ -94,17 +141,16 @@ type Plan = (
 );
 
 fn plan(
-    files: Vec<semantic_workspace::SemanticWorkspaceFileFact>,
-    view: &workspace_graph::WorkspaceGraphOperationView,
+    files: &[WorkspaceSource],
+    view: &RetainedOperationFacts,
     entry_module: &str,
     target: &str,
     name: &str,
 ) -> Result<Plan, Vec<Diagnostic>> {
     if !view
-        .graph
-        .modules()
+        .modules
         .iter()
-        .any(|module| module.module() == entry_module)
+        .any(|module| module.module == entry_module)
     {
         return Err(binding(false));
     }
@@ -116,17 +162,16 @@ fn plan(
         .ok_or_else(|| binding(false))?;
     let file = files
         .iter()
-        .find(|file| file.path() == selected.path)
+        .find(|file| file.path == selected.path)
         .ok_or_else(|| binding(false))?;
     // The kind of the sidecar must be the kind of the declaration in the source.
     reserve_operations(
-        file.source()
+        file.source
             .len()
             .checked_mul(4)
             .ok_or_else(|| limit(BYTES, MAX_RENAME_BYTES))?,
     )?;
-    let program =
-        crate::parse(file.source(), Path::new(file.path())).map_err(|error| vec![error])?;
+    let program = crate::parse(&file.source, Path::new(&file.path)).map_err(|error| vec![error])?;
     let (subject, source_name) = source_subject(&program, target).ok_or_else(|| binding(false))?;
     if selected.kind != subject.text() || selected.name != source_name || selected.name == name {
         return Err(binding(false));
@@ -170,11 +215,9 @@ fn plan(
     for occurrence in occurrences {
         let file = files
             .iter()
-            .find(|file| file.path() == occurrence.path)
+            .find(|file| file.path == occurrence.path)
             .ok_or_else(replay)?;
-        if file
-            .source()
-            .get(occurrence.span.start..occurrence.span.end)
+        if file.source.get(occurrence.span.start..occurrence.span.end)
             != Some(selected.name.as_str())
         {
             return Err(replay());
@@ -208,14 +251,14 @@ fn plan(
     )?;
     let mut sources = Vec::with_capacity(files.len());
     let mut changed_bytes = 0usize;
-    for file in &files {
-        reserve_operations(file.path().len())?;
+    for file in files {
+        reserve_operations(file.path.len())?;
         let refs = edits
             .iter()
-            .filter(|edit| edit.path == file.path())
+            .filter(|edit| edit.path == file.path)
             .collect::<Vec<_>>();
         let source = if !refs.is_empty() {
-            let replacement = render_candidate_source(file.source(), &refs)?;
+            let replacement = render_candidate_source(&file.source, &refs)?;
             validate_replacement_source_per_path(&replacement)?;
             // A renamed label can cease to share its binding's spelling (or
             // acquire it). Canonicalize the explicit source transformation so
@@ -227,7 +270,7 @@ fn plan(
                     .ok_or_else(|| limit(BYTES, MAX_RENAME_BYTES))?,
             )?;
             let (parsed, comments) =
-                crate::parse_with_comments(&replacement, Path::new(file.path()))
+                crate::parse_with_comments(&replacement, Path::new(&file.path))
                     .map_err(|error| vec![error])?;
             let replacement = crate::format::comments::canonical_with_comments(&parsed, &comments);
             validate_replacement_source_per_path(&replacement)?;
@@ -247,11 +290,11 @@ fn plan(
             }
             replacement
         } else {
-            reserve_operations(file.source().len())?;
-            file.source().to_owned()
+            reserve_operations(file.source.len())?;
+            file.source.clone()
         };
         sources.push(semantic_workspace::SemanticWorkspaceSource {
-            path: file.path().to_owned(),
+            path: file.path.clone(),
             source,
         });
     }
@@ -260,11 +303,11 @@ fn plan(
 
 fn finish(
     candidate_files: Vec<semantic_workspace::SemanticWorkspaceFileFact>,
-    view: &workspace_graph::WorkspaceGraphOperationView,
+    base: ReplayFacts<'_>,
     candidate_view: &workspace_graph::WorkspaceGraphOperationView,
     operations: &[Operation],
 ) -> Result<Vec<semantic_workspace::SemanticWorkspaceSource>, Vec<Diagnostic>> {
-    replay_candidate(view, candidate_view, operations)?;
+    replay_facts(base, candidate_view.into(), operations)?;
     reserve_operations(
         candidate_files.len() * std::mem::size_of::<semantic_workspace::SemanticWorkspaceSource>(),
     )?;
@@ -333,8 +376,22 @@ fn source_subject<'a>(
                     }
                 }
             }
-            TypeDeclarationKind::Class { .. } if declaration.stable_id == target => {
-                return Some((DeclarationSubject::Class, &declaration.name));
+            TypeDeclarationKind::Class { fields, methods } => {
+                if declaration.stable_id == target {
+                    return Some((DeclarationSubject::Class, &declaration.name));
+                }
+                if let Some(field) = fields
+                    .iter()
+                    .find(|field| field.explicit_id && field.stable_id == target)
+                {
+                    return Some((DeclarationSubject::ClassField, &field.name));
+                }
+                if let Some(method) = methods
+                    .iter()
+                    .find(|method| method.explicit_id && method.stable_id == target)
+                {
+                    return Some((DeclarationSubject::Method, &method.name));
+                }
             }
             _ => {}
         }

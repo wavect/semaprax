@@ -37,8 +37,9 @@ here for a `string` named `text`:
 
 A `string` field of a record that a name holds or borrows, as in
 `println(sale.item)`, is read through `string_as_str(sale.item)` and stays in
-the record. `let sale = Sale { … };` is such a name without a written type. The record and that field need an `@id`; without one the read is
-`SPX-T266`.
+the record. `let sale = Sale { … };` is such a name without a written type.
+Neither the record nor the field needs an `@id`, except where the record holds a
+`Vec`: such a read is `SPX-T266`.
 
 The argument is one `string` or `str` whose type the file spells: a literal, a
 call to a compiler-owned function or a function of the same file that returns
@@ -54,8 +55,24 @@ known here.
 With a template and values, `println("{} of {}", n, name)` is
 `println(string_format("{} of {}", n, name))`, with the fields, precision and
 width of [`string_format`](STRING-PLUS-V1.md). A `string` name and the text field
-of a record are copied here too. The template is a literal that holds a field:
-one argument alone is printed as it is, braces included.
+of a record are copied here too.
+
+A field may hold its value: `println("{n} of {name}")` is
+`println("{} of {}", n, name)`, and `println("{x:.2} {}", f(n))` is
+`println("{:.2} {}", x, f(n))`. The same holds in `print`, `eprintln`, `eprint`
+and `string_format`. A value in a field is
+
+- a name with what follows it: `{n}`, `{sale.item}`, `{pair.0}`, `{v[i + 1]}`,
+  `{v.len()}`;
+- a call or an arithmetic expression whose names the file has: `{len_of(v)}`,
+  `{a + b}`. It has no blank at either end and no brace.
+
+`{{` and `}}` print one brace beside a value, and `println("{{n}}")` prints
+`{n}`. A line without values prints every other text as it is: `{}`, `{n: 1}`,
+`{"a": 1}`, `{1}`. A field of it with a name that stands nowhere else in the file
+is `SPX-T204`, so `println("{nmae}")` does not print its typing error; the help
+gives `{{nmae}}` for the text. A name that the file has, but not in this scope, is
+an unknown variable as behind the template. `"{n}" + text` is no template.
 
 Any other argument keeps `SPX-T203`, and the help names `let text: string = …;`
 `string_from_i64(n)` and a template. A file that declares its own `println` keeps its
@@ -231,16 +248,27 @@ write per path keeps `stdout_write` and its graph. The rule covers `println`,
 | Question | Answer |
 | --- | --- |
 | Order | Program order within each channel. Stderr is written before stdout |
-| Budget | 16,777,216 bytes per run for stdout and stderr together with `semaprax run`, on the interpreter and in native C11; 65,536 in the Web package |
+| Budget | 16,777,216 bytes per run for stdout and stderr together with `semaprax run`, on the interpreter and in native C11, and in the default Web package; 65,536 in `text-toolkit-v1` |
 | Over budget | The run fails with `semaprax.command-output.v1` code 1 |
 | A later statement fails | Nothing is published, not even earlier lines |
 
 Nothing is published early because the
 [success-only rule](BOUNDED-STDOUT-TRANSCRIPT-V1.md#semantic-transcript) is
 unchanged: output is staged until `main`, its contracts and its cleanup
-succeed. A failed run exits with 1 and prints one line about the failure to
+succeed. All output of a run therefore appears together at its end, also after a
+long run, and an interrupted run shows none. A failed run exits with 1 and prints one line about the failure to
 stderr. The interpreter adds
 [where it failed](INTERPRETER-V1.md#locate-a-run-time-fault).
+
+If a failed run had printed something, one more line on stderr says how much:
+
+```text
+  not published: 2 lines (13 bytes) of output; a failed run publishes no output
+```
+
+`semaprax run`, `run --native`, a built executable and `semaprax test` print
+it, and no line when nothing was printed. Both channels are counted, and text
+after the last line break is a line. `--json` reports do not have it.
 
 The specifications fix one write per path as a capacity rule, so that
 `stdout_write` needs no failure; it is not a publication or security rule. The appends are the
@@ -250,13 +278,19 @@ single files now admit them too.
 
 Still refused:
 
-- a write in a loop condition or in a call cycle, also through a call
-  (`SPX-T269`);
+- a write in a loop condition, also through a call (`SPX-T269`);
 - a method in a loop body when the receiver's class holds more than Copy
   scalars ([rule](WHILE-LOOPS-V1.md#class-methods), `SPX-T252`);
 - `stdout_write` next to an authored `stdout_append` on one path (`SPX-T269`);
 - repeated writes in a file whose `main` does not print, and in a
   `source-command.v1` Project. `source-command.resource-output.v1` admits them.
+
+A function that calls itself, directly or through others, repeats its writes, so
+they become appends too. The budget of the run bounds them, and the limit of
+256 nested calls bounds the recursion. Methods of one name in several classes are
+told apart by the class of the receiver: a parameter, a `let`, a constructor, a
+field or a call result. Where it comes from something else, such as a loop item or
+a `match` binding, a recursion through that call stays `SPX-T269`.
 
 ## Engines
 
@@ -276,9 +310,10 @@ states the rule for every single file.
 semaprax build app.spx --target web -o web
 ```
 
-The page shows stderr, stdout and the value of `main`. A program that loads the
-package reads the bytes of the last call with `output()`; after a failed call
-they are empty:
+The page shows stderr, stdout and the value of `main`. After a failure it shows
+`Failed:`, the message and the status instead, and no output. A program that
+loads the package reads the bytes of the last call with `output()`; after a
+failed call they are empty:
 
 ```js
 const { instance, output } = await instantiateBytes(bytes);
@@ -286,9 +321,13 @@ const value = instance.exports.semaprax_main();
 const { stdout, stderr } = output();
 ```
 
-A call that writes over 65,536 bytes ends with `semaprax.command-output.v1`
+A call that writes over 16,777,216 bytes ends with `semaprax.command-output.v1`
 code 1, also for a single text. A text of this package holds up to 16 MiB, and
 all live values together 64 MiB.
+
+A file that also permits `process.args.read`, `process.stdin.read`, `fs.read`,
+`process.environment.read` or `clock.read` takes its [input](TEXT-TOOLKIT-V1.md#input-files-and-environment-of-a-web-package)
+as options of `instantiateBytes`.
 
 To call functions other than `main`, use the
 [`text-toolkit-v1` web package](WASM-TEXT-TOOLKIT-V1.md#program-output):
@@ -319,8 +358,9 @@ embedder can [lower these limits](WASM-TEXT-TOOLKIT-V1.md#program-output).
 
 Still refused on Core Wasm:
 
-- every other package, a file with further permits, `List`, and a file with
-  owned resource exports, with `SPX-W116` and help that names both packages;
+- every other package and a file with further permits such as `fs.write`, with `SPX-W116` and
+  help that names both packages;
+- a file with a function that takes a resource, with `SPX-W116` that names the function;
 - in the profile, functions with effects other than `fs.read`, `process.stderr.write` and
   `process.stdout.write`, such as `args_len` (`SPX-W111`);
 - in the profile, values outside it, such as `Vec` and a name bound to a static

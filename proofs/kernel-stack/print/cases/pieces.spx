@@ -1,0 +1,23 @@
+module pieces;
+
+permit { process.stdout.write }
+
+fn show(n: i64) -> i64
+    uses { process.stdout.write }
+{
+    println("n = " + (string_from_i64(n) + "\t\"q\"\\ {x}"));
+    print(string_format("{{{}}} of {}\n", n, n * 2));
+    println(string_from_i64(n));
+    print("");
+    n
+}
+
+@id("pieces.main")
+fn main() -> i64
+    uses { process.stdout.write }
+{
+    let a = show(0);
+    let b = show(-4611686018427387904);
+    print("done");
+    a - 7
+}

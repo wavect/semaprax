@@ -134,7 +134,8 @@ fn language_server_lints_a_project_like_the_command_line() {
 
     let read = |path: &str| std::fs::read_to_string(folder.join(path)).unwrap();
     let expected = printed(&folder.join("semaprax.toml"), read);
-    assert_eq!(expected.len(), 2, "{expected:#?}");
+    // The two findings, and `divide`'s clause that `broken` is run into.
+    assert_eq!(expected.len(), 3, "{expected:#?}");
     let mut session = Session::start(Some(folder.path()));
     let (app, core) = (uri(&app), uri(&core));
     let mut shown = vec![("src/app.spx", session.open(&app, &source))];
@@ -151,6 +152,35 @@ fn language_server_lints_a_project_like_the_command_line() {
     let edit = &actions[0]["edit"]["changes"][&core][0];
     let fixed = apply(&provider, edit);
     assert_eq!(fixed, provider.replace("    n;\n", ""));
-    assert_eq!(session.change(&core, 2, &fixed), json!([]));
+    let refuted: Vec<_> = expected
+        .iter()
+        .filter(|(_, row)| row["code"] == "SPX-S114")
+        .map(|(_, row)| row.clone())
+        .collect();
+    assert_eq!(refuted.len(), 1, "{expected:#?}");
+    assert_eq!(session.change(&core, 2, &fixed), json!(refuted));
+    session.stop();
+}
+
+/// A clause that a run refutes is published beside the lint findings.
+#[test]
+fn language_server_warns_of_a_refuted_clause_like_the_command_line() {
+    const REFUTED: &str = r#"module demo;
+@id("demo.next") fn next(n: i64) -> i64 requires n >= 0 && n <= 10 ensures result > 100 { n + 1 }
+@id("demo.main") fn main() -> i64 { 0 }
+"#;
+    let folder = TempDir::new("language-server refuted");
+    let file = folder.join("demo.spx");
+    std::fs::write(&file, REFUTED).unwrap();
+    let expected: Vec<_> = printed(&file, |_| REFUTED.to_owned())
+        .into_iter()
+        .map(|(_, row)| row)
+        .collect();
+    assert!(
+        expected.iter().any(|row| row["code"] == "SPX-S114"),
+        "{expected:?}"
+    );
+    let mut session = Session::start(None);
+    assert_eq!(session.open(URI, REFUTED), json!(expected));
     session.stop();
 }

@@ -198,7 +198,7 @@ fn help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot() {
         ("semaprax check <file> --lint --rename-plan --json\n", ""),
         ("semaprax check <file> --lint --rename-preview <source-sha256>\n", ""),
         ("semaprax check <file.md> --examples [--run] [--json]\n", ""),
-        ("semaprax check <file> --type-detail [--json]\n", ""),
+        ("semaprax check <file|project> --type-detail [--json]\n", ""),
         (
             "semaprax check [<file>|<dir>|semaprax.toml|--manifest-path path] [--lint [--fatal-warnings]] --sarif\n",
             "",
@@ -224,7 +224,7 @@ fn help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot() {
             "semaprax add <dir>|semaprax.toml <package> <range> [--external]\n",
             "semaprax add <dir>|semaprax.toml <package> <range>\n",
         ),
-        ("semaprax check <project> --contract-verdict [--json]\n", ""),
+        ("semaprax check <file|project> --contract-verdict [--include-dependencies] [--json]\n", ""),
         (
             "semaprax test [<dir>|semaprax.toml|--manifest-path path] --affected-by <stable-id>... [--summary|--json] [--if-revision <revision>] [--max-steps N] [--max-bytes N]\n",
             "",

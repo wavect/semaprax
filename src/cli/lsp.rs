@@ -6,6 +6,7 @@
 //! `docs/LANGUAGE-SERVER-V1.md` owns the supported methods and limits.
 mod features;
 mod hierarchy;
+mod names;
 mod project;
 mod text;
 mod wire;
@@ -13,10 +14,9 @@ mod wire;
 use super::super::lint;
 use features::Module;
 use hierarchy::{Calls, Types};
-use project::Project;
+use project::{Checked, Project};
 use semaprax::diagnostic::{Diagnostic, Severity};
 use semaprax::hir;
-use semaprax::project::ProjectFrontendCache;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, BufReader, Write};
@@ -40,6 +40,8 @@ const METHOD_NOT_FOUND: i64 = -32601;
 const INVALID_PARAMS: i64 = -32602;
 const INTERNAL_ERROR: i64 = -32603;
 const NOT_INITIALIZED: i64 = -32002;
+/// A valid request that the program does not allow, such as a refused rename.
+const REQUEST_FAILED: i64 = -32803;
 
 type Failure = (i64, String);
 
@@ -100,12 +102,16 @@ struct Server<W> {
     output: W,
     phase: Phase,
     folders: Vec<PathBuf>,
+    /// The client takes edits bound to document versions.
+    versioned_edits: bool,
+    /// The client asked for the steps that set an expected type.
+    type_detail: bool,
     documents: BTreeMap<String, OpenDocument>,
     /// Documents whose diagnostics are out of date.
     stale: BTreeSet<String>,
     /// Documents that currently show diagnostics.
     marked: BTreeSet<String>,
-    cache: ProjectFrontendCache,
+    checked: Checked,
 }
 
 impl<W: Write> Server<W> {
@@ -114,10 +120,12 @@ impl<W: Write> Server<W> {
             output,
             phase: Phase::Started,
             folders: Vec::new(),
+            versioned_edits: false,
+            type_detail: false,
             documents: BTreeMap::new(),
             stale: BTreeSet::new(),
             marked: BTreeSet::new(),
-            cache: ProjectFrontendCache::new_with_semantic_cache(),
+            checked: Checked::new(),
         }
     }
 
@@ -177,7 +185,7 @@ impl<W: Write> Server<W> {
             }
             Ok(Err(failure)) => self.fail(id, failure)?,
             Err(_) => {
-                self.cache = ProjectFrontendCache::new_with_semantic_cache();
+                self.checked = Checked::new();
                 self.fail(id, (INTERNAL_ERROR, format!("{method} failed")))?;
             }
         }
@@ -200,6 +208,10 @@ impl<W: Write> Server<W> {
             (Phase::Started, "initialize") => {
                 self.phase = Phase::Running;
                 self.folders = folders(params);
+                let edits = &params["capabilities"]["workspace"]["workspaceEdit"];
+                self.versioned_edits = edits["documentChanges"] == true;
+                let options = &params["initializationOptions"]["semaprax"];
+                self.type_detail = options["typeDetail"] == true;
                 return Ok(json!({
                     "capabilities": {
                         "positionEncoding": "utf-16",
@@ -208,6 +220,8 @@ impl<W: Write> Server<W> {
                         "hoverProvider": true,
                         "definitionProvider": true,
                         "documentSymbolProvider": true,
+                        "referencesProvider": true,
+                        "renameProvider": {"prepareProvider": true},
                         "callHierarchyProvider": true,
                         "typeHierarchyProvider": true,
                         "codeActionProvider": {"codeActionKinds": ["quickfix"]},
@@ -235,6 +249,9 @@ impl<W: Write> Server<W> {
                 | "textDocument/documentSymbol"
                 | "textDocument/hover"
                 | "textDocument/definition"
+                | "textDocument/references"
+                | "textDocument/prepareRename"
+                | "textDocument/rename"
                 | "textDocument/prepareCallHierarchy"
                 | "textDocument/prepareTypeHierarchy"
                 | "textDocument/codeAction",
@@ -294,6 +311,20 @@ impl<W: Write> Server<W> {
             _ => {
                 let offset = text::offset(source, &params["position"])
                     .ok_or((INVALID_PARAMS, "position is missing".to_owned()))?;
+                if method == "textDocument/references" {
+                    let declaration = params["context"]["includeDeclaration"] != false;
+                    let rows = self.references(uri, offset, declaration);
+                    return Ok(rows.unwrap_or(Value::Null));
+                }
+                if matches!(method, "textDocument/prepareRename" | "textDocument/rename") {
+                    let name = match (method, params["newName"].as_str()) {
+                        ("textDocument/prepareRename", _) => None,
+                        (_, None) => return Err((INVALID_PARAMS, "newName is missing".to_owned())),
+                        (_, name) => name,
+                    };
+                    let answer = self.rename(uri, offset, name);
+                    return answer.map_err(|reason| (REQUEST_FAILED, reason));
+                }
                 if method == "textDocument/prepareCallHierarchy" {
                     let calls = self.calls(uri);
                     let item = calls.and_then(|calls| calls.prepare(uri, offset));
@@ -307,13 +338,16 @@ impl<W: Write> Server<W> {
                 }
                 let project = self.project(uri).and_then(Result::ok);
                 let sources = project.as_ref().map_or(&[][..], |p| p.sources.as_slice());
-                Module::parse(uri, source, sources).and_then(|module| {
-                    if method == "textDocument/hover" {
-                        module.hover(offset)
-                    } else {
-                        module.definition(offset)
-                    }
-                })
+                let module = Module::parse(uri, source, sources);
+                if method == "textDocument/hover" {
+                    module.and_then(|module| module.hover(offset))
+                } else {
+                    let found = module.and_then(|module| module.definition(offset));
+                    found.or_else(|| {
+                        let (project, path) = (project.as_ref()?, text::path(uri)?);
+                        names::definition(project, &mut self.checked, &path, offset)
+                    })
+                }
             }
         };
         Ok(answer.unwrap_or(Value::Null))
@@ -335,7 +369,7 @@ impl<W: Write> Server<W> {
         };
         let range = place("start")?..place("end")?;
         let fixes = match (self.project(uri), text::path(uri)) {
-            (Some(Ok(project)), Some(path)) => project.fixes(&mut self.cache, &path, range),
+            (Some(Ok(project)), Some(path)) => project.fixes(&mut self.checked, &path, range),
             (Some(Err(_)), _) => Vec::new(),
             _ => lint::file_fixes(LABEL, source, range),
         };
@@ -415,9 +449,42 @@ impl<W: Write> Server<W> {
 
     fn calls(&mut self, uri: &str) -> Option<Calls> {
         match self.project(uri) {
-            Some(project) => Calls::of_project(&project.ok()?, &mut self.cache),
+            Some(project) => Calls::of_project(&project.ok()?, &mut self.checked),
             None => Calls::of_document(uri, &self.text(uri)?),
         }
+    }
+
+    fn references(&mut self, uri: &str, offset: usize, declaration: bool) -> Option<Value> {
+        let Some(project) = self.project(uri) else {
+            return names::file_references(uri, &self.text(uri)?, offset, declaration);
+        };
+        let path = text::path(uri)?;
+        let checked = &mut self.checked;
+        names::references(&project.ok()?, checked, &path, offset, declaration)
+    }
+
+    /// The edits that give a declaration a new name, or without one the name
+    /// that a rename would replace.
+    fn rename(&mut self, uri: &str, offset: usize, name: Option<&str>) -> Result<Value, String> {
+        let project = self.project(uri);
+        let documents = &self.documents;
+        let version = |uri: &str| {
+            let open = documents.get(uri);
+            open.map_or(Value::Null, |document| document.version.clone())
+        };
+        let version = self.versioned_edits.then_some(version);
+        let (Some(project), Some(path)) = (project, text::path(uri)) else {
+            let source = self.text(uri).ok_or("this file has no text to rename in")?;
+            return match name {
+                Some(name) => names::rename_file(uri, &source, offset, name, version),
+                None => names::prepare_file(uri, &source, offset),
+            };
+        };
+        let project = project.map_err(|_| "the project cannot be read".to_owned())?;
+        let Some(name) = name else {
+            return names::prepare(&project, &mut self.checked, &path, offset);
+        };
+        names::rename(&project, &mut self.checked, &path, offset, name, version)
     }
 
     fn types(&mut self, uri: &str, id: &str, want: Types) -> Option<Value> {
@@ -425,7 +492,7 @@ impl<W: Write> Server<W> {
             return hierarchy::types(&[(uri, &self.text(uri)?)], false, id, want);
         };
         let project = project.ok()?;
-        project.build(&mut self.cache).ok()?;
+        project.build(&mut self.checked).ok()?;
         let sources = project.sources.iter();
         let texts: Vec<_> = sources.map(|s| (s.uri.as_str(), s.text.as_str())).collect();
         hierarchy::types(&texts, true, id, want)
@@ -454,7 +521,7 @@ impl<W: Write> Server<W> {
         while let Some(uri) = self.stale.pop_first() {
             let checked = catch_unwind(AssertUnwindSafe(|| self.check(&uri)));
             let reports = checked.unwrap_or_else(|_| {
-                self.cache = ProjectFrontendCache::new_with_semantic_cache();
+                self.checked = Checked::new();
                 vec![(uri, vec![notice("the compiler failed on this file")])]
             });
             for (uri, rows) in reports {
@@ -498,12 +565,24 @@ impl<W: Write> Server<W> {
                 match semaprax::check_with_diagnostics(&text, &label) {
                     Ok((program, mut warnings)) => {
                         if let Some(resolved) = hir::analyze(&program).resolved {
+                            warnings.extend(lint::file_refutations(
+                                &program.path,
+                                &text,
+                                &resolved,
+                            ));
                             warnings
                                 .extend(lint::file(&program, &resolved, &text, MAX_DIAGNOSTICS).0);
                         }
                         rows(&warnings, &text, locate)
                     }
-                    Err(errors) => rows(&errors, &text, locate),
+                    Err(mut errors) => {
+                        if self.type_detail {
+                            if let Ok(program) = semaprax::parse(&text, &label) {
+                                semaprax::typed_holes::explain_types(&program, &mut errors);
+                            }
+                        }
+                        rows(&errors, &text, locate)
+                    }
                 }
             }
         };
@@ -511,7 +590,10 @@ impl<W: Write> Server<W> {
     }
 
     fn check_project(&mut self, uri: &str, project: &Project) -> Vec<(String, Vec<Value>)> {
-        let errors = project.check(&mut self.cache, MAX_DIAGNOSTICS);
+        let mut errors = project.check(&mut self.checked, MAX_DIAGNOSTICS);
+        if self.type_detail {
+            project.explain(&mut errors);
+        }
         let mut reports = Vec::new();
         let mut placed = 0;
         for source in &project.sources {

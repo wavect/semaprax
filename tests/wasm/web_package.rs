@@ -218,7 +218,12 @@ fn host_commands_beside_byte_values_are_refused() {
     .unwrap();
     let error = semaprax::wasm::emit_module(&program).unwrap_err();
     assert_eq!(error.code, "SPX-W114");
-    assert!(error.message.contains("command I/O"), "{}", error.message);
+    assert!(
+        error.message.contains("cannot read arguments"),
+        "{}",
+        error.message
+    );
+    assert!(error.help.unwrap().contains("semaprax run"));
 }
 
 /// The module has one memory page and must not place literals above it.
@@ -287,4 +292,74 @@ fn main() -> i64
     .unwrap();
     let module = semaprax::wasm::emit_module(&program).unwrap();
     Validator::new().validate_all(&module).unwrap();
+}
+
+/// Every match arm returns, so nothing commits the tail value of `take`.
+#[test]
+fn an_unreachable_tail_after_an_owned_match_runs() {
+    if !command_available("node") {
+        return;
+    }
+    let program = semaprax::check(
+        r#"module test.unreachable_tail;
+@id("test.leaf") record Leaf {@id("test.leaf.payload") payload:Bytes,}
+@id("test.outer") record Outer {@id("test.outer.leaf") leaf:Leaf,}
+@id("test.take") fn take(value:own Outer)->i64 {
+ match own value {Outer{leaf:Leaf{payload}}=>{return i64_from_usize(byte_len(bytes_as_slice(payload)));},};
+ 0
+}
+@id("test.main") fn main()->i64 {take(Outer{leaf:Leaf{payload:bytes_zeroed(5usize)}})}
+"#,
+        "unreachable_tail.spx",
+    )
+    .unwrap();
+    verify_status(
+        &program,
+        1,
+        r#"import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { pathToFileURL } from "node:url";
+import { join } from "node:path";
+const directory = process.argv[2];
+const runtime = await import(pathToFileURL(join(directory, "semaprax.js")));
+const { instance } = await runtime.instantiateBytes(await readFile(join(directory, "app.wasm")));
+assert.equal(instance.exports.semaprax_main(), 5n);
+"#,
+    );
+}
+
+#[test]
+fn borrowed_text_functions_without_exports_leave_a_valid_module() {
+    for body in ["str_contains(a, b)", "str_len_bytes(a) == 1", "a == b"] {
+        let source = format!(
+            "module test.text;\n@id(\"test.read\") fn read(a: borrow str, b: borrow str) -> bool {{ {body} }}\n@id(\"test.main\") fn main() -> i64 {{ 0 }}\n"
+        );
+        let program = semaprax::check(&source, "text.spx").unwrap();
+        let module = semaprax::wasm::emit_module(&program).unwrap();
+        Validator::new().validate_all(&module).unwrap();
+    }
+}
+
+#[test]
+fn a_stdin_reader_parameter_is_refused_like_other_command_input() {
+    let program = semaprax::check(
+        "module test.reader;\n@id(\"test.done\") fn done(reader: borrow StdinReader) -> bool { stdin_stream_eof(reader) }\n@id(\"test.main\") fn main() -> i64 { 0 }\n",
+        "reader.spx",
+    )
+    .unwrap();
+    let error = semaprax::wasm::emit_module(&program).unwrap_err();
+    assert_eq!(error.code, "SPX-W114");
+}
+
+#[test]
+fn a_call_beside_a_resource_parameter_says_what_to_write() {
+    let program = semaprax::check(
+        "module test.resource;\n@id(\"test.token\") resource Token { @id(\"test.drop\") drop trivial; }\n@id(\"test.seven\") fn seven() -> i64 { 7 }\n@id(\"test.hold\") fn hold(value: own Token) -> i64 { seven() }\n@id(\"test.main\") fn main() -> i64 { 0 }\n",
+        "resource.spx",
+    )
+    .unwrap();
+    let error = semaprax::wasm::emit_module(&program).unwrap_err();
+    assert_eq!(error.code, "SPX-B104");
+    assert!(error.message.contains("use of a resource"));
+    assert!(error.help.unwrap().contains("can make no calls"));
 }

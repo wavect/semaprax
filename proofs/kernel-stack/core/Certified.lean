@@ -3,21 +3,21 @@ open Kernel0 KernelStack CoreBytes
 
 -- This theorem requires no measured output or execution fuel. It also
 -- applies when the program would reach the guard before its source result.
-theorem program_sound {P : Program} {main : Nat} {raw : CoreBytes.Bytes} {r : Result}
+theorem program_sound {P : Prog} {main : Nat} {raw : CoreBytes.Bytes} {r : Result}
     (bound : Bound P main raw)
     (entry : ∃ fd, P[main]? = some fd ∧ fd.params = [] ∧ fd.ret = .int)
     (ev : Eval P [] (.call main []) r) :
     ∃ o, (MatchesResult r o ∨ Limit o) ∧ ∃ k, ∀ n ≥ k, ∀ d, runFile raw n d = some o :=
   exported bound entry (fun linked => simulation linked ev)
 
-def Certified (P : Program) (main fuel : Nat) (moduleName : String) (names : List Names)
-    (source file : CoreBytes.Bytes) (out : Sum Nat Val) (report : Observation) : Prop :=
+def Certified (P : Prog) (main fuel : Nat) (moduleName : String) (names : List Names)
+    (source file : CoreBytes.Bytes) (out : Sum Fault Val) (report : Observation) : Prop :=
   Verified P main fuel moduleName names source file out report ∧
   Bound P main file ∧
   ∀ r, Eval P [] (.call main []) r → MatchesResult r report
 
 -- One completed run at depth zero decides the outcome of every source result.
-theorem measured {P : Program} {main fuel : Nat} {file : CoreBytes.Bytes} {out : Sum Nat Val}
+theorem measured {P : Prog} {main fuel : Nat} {file : CoreBytes.Bytes} {out : Sum Fault Val}
     {report : Observation} (bound : Bound P main file)
     (entry : ∃ fd, P[main]? = some fd ∧ fd.params = [] ∧ fd.ret = .int)
     (seen : runFile file fuel 0 = some report) (same : normalize out = some report.status) :
@@ -31,11 +31,11 @@ theorem measured {P : Program} {main fuel : Nat} {file : CoreBytes.Bytes} {out :
   · exact good
   · rw [limit.1] at same
     cases out with
-    | inl c => simp [normalize] at same
+    | inl c => cases c <;> simp [normalize, stopped] at same
     | inr v => cases v <;> simp [normalize] at same
 
-theorem certify {P : Program} {main fuel : Nat} {moduleName : String} {names : List Names}
-    {source file : CoreBytes.Bytes} {out : Sum Nat Val} {report : Observation}
+theorem certify {P : Prog} {main fuel : Nat} {moduleName : String} {names : List Names}
+    {source file : CoreBytes.Bytes} {out : Sum Fault Val} {report : Observation}
     (checked : Verified P main fuel moduleName names source file out report)
     (bound : Bound P main file)
     (entry : ∃ fd, P[main]? = some fd ∧ fd.params = [] ∧ fd.ret = .int) :

@@ -12,7 +12,7 @@ mod collect_expression;
 mod expressions;
 mod function_value;
 pub(super) mod semantic_work;
-mod target_gates;
+pub(super) mod target_gates;
 #[cfg(test)]
 use function_value::hex_identity;
 pub(in crate::wasm) use function_value::{
@@ -63,6 +63,7 @@ pub(super) use static_text_profile::{
 mod text_memory;
 pub(super) mod text_output;
 pub(super) mod text_toolkit;
+pub(super) mod web_input;
 pub(super) use provider_lowering::{
     lower_public_generic_provider_closure, PUBLIC_GENERIC_PROVIDER_SOURCE_INDEX_MIN,
 };
@@ -93,9 +94,11 @@ use crate::hir::{
 use crate::variant_layout::{VariantLayout, VariantLayoutCache, VariantTarget};
 
 mod box_ops;
+mod byte_view;
 mod row_loan;
 mod scalar_shape;
 mod self_tail;
+mod stored_copy;
 pub(super) mod string_runtime;
 mod string_slot;
 mod variant_equality;
@@ -318,6 +321,7 @@ struct FunctionPlan {
     owned_leaf_scratch: HashMap<ExpressionId, u32>,
     row_loans: row_loan::Plan,
     vec_views: vec_view::Plan,
+    byte_views: byte_view::Plan,
     cleanup_flags: std::collections::BTreeMap<crate::cleanup::LivenessFlagId, u32>,
     cleanup_place_flags: std::collections::BTreeMap<crate::cleanup_plan::CleanupPlace, u32>,
     runtime_cleanup_storage: std::collections::BTreeSet<crate::cleanup_plan::StorageId>,
@@ -603,6 +607,7 @@ impl FunctionPlan {
             owned_leaf_scratch: HashMap::new(),
             row_loans: row_loan::Plan::default(),
             vec_views: vec_view::Plan::default(),
+            byte_views: byte_view::Plan::default(),
             cleanup_flags,
             cleanup_place_flags,
             runtime_cleanup_storage: cleanup::runtime_storages(&function.cleanup_plan),
@@ -647,6 +652,7 @@ impl FunctionPlan {
         }
         plan.collect_row_loans(program, function, &mut frame)?;
         plan.collect_vec_views(program, function)?;
+        plan.collect_byte_views(program, function)?;
         plan.plan_range_reentry(program, function, &mut frame)?;
         plan.frame_size = frame.finish()?;
         Ok(plan)
@@ -844,6 +850,7 @@ fn resource_gate() -> Diagnostic {
         "SPX-W111",
         "WebAssembly aggregate resource execution remains private and is not admitted by the public backend",
     )
+    .with_help(super::owned::OWN_FILE)
 }
 
 fn is_record(program: &ResolvedProgram, ty: &ResolvedType) -> Result<bool, Diagnostic> {
@@ -1369,7 +1376,7 @@ fn emit_byte_exports_profile(
     let process_io = command_io.is_some_and(super::command_io::CommandPlan::is_process_command);
     target_gates::reject_unsupported_profiles(program)?;
     if command_io.is_none() {
-        target_gates::reject_host_commands(program)?;
+        target_gates::reject_host_commands(program, Default::default())?;
     }
     let variant_layouts = VariantLayoutCache::build(program, VariantTarget::Wasm32)?;
     let record_layouts = AggregateLayoutCache::build(program, AggregateTarget::Wasm32)?;
@@ -2208,15 +2215,25 @@ fn emit_profile_with_scalar_exports(
     let text_helper_count = u32::from(program_uses_str_ops(program)) * 2;
     let uses_record_iterator = crate::iterator_ops::resolved_program_uses_record_iterator(program);
     let uses_maps = map_collections::uses(program);
+    let web_input = if web_package {
+        web_input::Needs::of(program)
+    } else {
+        Default::default()
+    };
+    // An argument is a `str` of the host, also where the program has no other.
     let uses_byte_data = super::program_uses_byte_data(program)
         || super::aggregate_uses_strings(program)
         || uses_record_iterator
         || uses_maps
+        || web_input.has_imports()
         || super::vec_ops::program_uses_owned_leaf_vec(program);
     let uses_owned_buffer = program_uses_owned_buffer(program);
     let uses_list = crate::list_ops::resolved_program_uses_list(program);
+    if uses_list && !web_package {
+        list_ops::require_closed(program, false)?;
+    }
     target_gates::reject_unsupported_profiles(program)?;
-    target_gates::reject_host_commands(program)?;
+    target_gates::reject_host_commands(program, web_input)?;
     let variant_layouts = VariantLayoutCache::build(program, VariantTarget::Wasm32)?;
     let record_layouts = AggregateLayoutCache::build(program, AggregateTarget::Wasm32)?;
     for record_layout in record_layouts.layouts() {
@@ -2334,9 +2351,12 @@ fn emit_profile_with_scalar_exports(
     let text_memory = text_memory::TextMemory::select(
         program,
         host_output || !package_memory,
+        web_output,
         &mut types,
         &mut type_indexes,
     );
+    // Without that memory the lists have a heap of their own.
+    let uses_heap = uses_list && text_memory.is_none();
 
     let function_value_plan = function_value::table_plan(program)?;
     let mut executable_functions = executable_functions(program);
@@ -2407,6 +2427,8 @@ fn emit_profile_with_scalar_exports(
     };
     let owned_leaf_import_count = owners.leaf_count();
     let output_type = web_output.then(|| text_output::import_type(&mut types, &mut type_indexes));
+    let input_types = web_input.import_types(&mut types, &mut type_indexes);
+    let input_count = input_types.len() as u32;
     let map_count = if uses_maps {
         map_collections::IMPORT_COUNT
     } else {
@@ -2443,13 +2465,15 @@ fn emit_profile_with_scalar_exports(
                     + map_count
                     + owned_leaf_import_count
                     + u32::from(web_output)
+                    + input_count
                     + u32::from(partition_type.is_some())
                     + text_helper_count
                     + u32::try_from(index).unwrap_or(u32::MAX),
             )
         })
         .collect::<HashMap<_, _>>();
-    // The partition import is the last one; the output import precedes it.
+    // The partition import is the last one; the input imports precede it, and the
+    // output import comes before those.
     let imports_end = function_indexes
         .values()
         .copied()
@@ -2462,9 +2486,11 @@ fn emit_profile_with_scalar_exports(
         function_indexes.insert(byte_partition::PARTITION_ID, index);
     }
     if web_output {
-        let index = imports_end - 1 - u32::from(partition_type.is_some());
+        let index = imports_end - 1 - input_count - u32::from(partition_type.is_some());
         text_output::insert_index(&mut function_indexes, index);
     }
+    let first_input = imports_end - input_count - u32::from(partition_type.is_some());
+    web_input.insert_indexes(&mut function_indexes, first_input);
 
     let mut module = b"\0asm\x01\0\0\0".to_vec();
     let mut type_section = Vec::new();
@@ -2491,7 +2517,8 @@ fn emit_profile_with_scalar_exports(
             + map_count
             + u32::from(partition_type.is_some())
             + owned_leaf_import_count
-            + u32::from(web_output),
+            + u32::from(web_output)
+            + input_count,
     );
     for name in ["spx_add", "spx_sub", "spx_mul", "spx_div", "spx_rem"] {
         function_import(&mut imports, "env", name, binary_checked);
@@ -2573,6 +2600,9 @@ fn emit_profile_with_scalar_exports(
     if let Some(ty) = output_type {
         function_import(&mut imports, "env", text_output::WEB_IMPORT_NAME, ty);
     }
+    for ((name, _, _), ty) in web_input.imports().zip(input_types) {
+        function_import(&mut imports, "env", name, ty);
+    }
     if let Some(ty) = partition_type {
         function_import(&mut imports, "env", "spx_bytes_partition", ty);
     }
@@ -2587,7 +2617,7 @@ fn emit_profile_with_scalar_exports(
     let windows = read_windows::Windows::select(
         program,
         byte_get.zip(byte_unary).map(|(get, view)| [get, view]),
-        host_output || uses_list || !package_memory,
+        host_output || uses_heap || !package_memory,
     );
     let memory_types = windows
         .iter()
@@ -2698,7 +2728,7 @@ fn emit_profile_with_scalar_exports(
                     .map_err(|_| error("byte-range private global count overflows u32"))?,
             )
             .and_then(|count| count.checked_add(call_admission::GLOBAL_COUNT))
-            .and_then(|count| count.checked_add(u32::from(uses_list)))
+            .and_then(|count| count.checked_add(u32::from(uses_heap)))
             .ok_or_else(|| error("byte-range global count overflows u32"))?,
     );
     globals.extend([I32, 0x01, 0x41]);
@@ -2722,7 +2752,7 @@ fn emit_profile_with_scalar_exports(
     let _call_admission = call_admission::activate(call_admission_base)?;
     let list_heap_global = list_ops::append_heap_global(
         &mut globals,
-        uses_list.then_some(list_ops::HEAP_START),
+        uses_heap.then_some(list_ops::HEAP_START),
         call_admission_base,
     );
     section(&mut module, 6, globals);
@@ -2768,6 +2798,7 @@ fn emit_profile_with_scalar_exports(
         .and_then(|value| value.checked_add(map_count))
         .and_then(|value| value.checked_add(u32::from(partition_type.is_some())))
         .and_then(|value| value.checked_add(owned_leaf_import_count + u32::from(web_output)))
+        .and_then(|value| value.checked_add(input_count))
         .ok_or_else(|| error("aggregate wrapper import count overflows u32"))?
         .checked_add(text_helper_count)
         .ok_or_else(|| error("text helper count overflows u32"))?
@@ -2902,6 +2933,9 @@ fn emit_profile_with_scalar_exports(
             .ok_or_else(|| error("aggregate main function is not indexed"))?,
         host_output,
         list_heap_global,
+        function_indexes
+            .get(&FunctionExecutionId::Monomorphic(list_ops::reset_id()))
+            .copied(),
     );
     write_u32(&mut code, wrapper.len() as u32);
     code.extend(wrapper);
@@ -2978,7 +3012,10 @@ fn emit_function_profile(
     byte_get_import: Option<u32>,
     command_limits: Option<&command_budget::Budget>,
 ) -> Result<Vec<u8>, Diagnostic> {
-    if crate::list_ops::resolved_program_uses_list(program) && list_heap_global.is_none() {
+    if crate::list_ops::resolved_program_uses_list(program)
+        && list_heap_global.is_none()
+        && !list_ops::has_cells(function_indexes)
+    {
         return Err(Diagnostic::io(
             "SPX-W130",
             "List carrier requires the closed Core Wasm profile",
@@ -3007,7 +3044,8 @@ fn emit_function_profile(
             external_root_bytes,
         )?;
     }
-    if plan.frame_size != 0 {
+    // With call-depth admission a frame without room ends there, with a status.
+    if plan.frame_size != 0 && !call_admission::is_active() {
         super::local_get(&mut body, plan.old_stack);
         body.push(0x41);
         write_i64(&mut body, i64::from(plan.frame_size));
@@ -3138,6 +3176,10 @@ fn emit_function_profile(
         control_depth: 0,
         lexical_loops: Vec::new(),
         vec_views: Vec::new(),
+        byte_views: Vec::new(),
+        matched_byte: None,
+        cannot_fail: crate::wasm::ranges::cannot_fail(function),
+        borrowed_literal: None,
         lexical_resume: None,
         iterator_true_match: None,
         status_exit_extra_depth: 1,
@@ -3159,8 +3201,9 @@ fn emit_function_profile(
     };
     frame.enter(emitter.output);
     saved_ranges.enter(emitter.output);
-    emitter.rehome_range_parameters()?;
     emitter.call_depth_admission()?;
+    // This writes to the frame, so it follows the admission.
+    emitter.rehome_range_parameters()?;
     let restarts = emitter.enter_self_tail();
     emitter.semantic_charge()?;
     for contract in &function.requires {
@@ -3372,6 +3415,14 @@ struct Emitter<'a> {
     lexical_loops: Vec<lexical_control::LoopLabel<'a>>,
     /// The vectors that the loops around this place have looked up.
     vec_views: Vec<vec_view::View>,
+    /// The bytes that they have looked up.
+    byte_views: Vec<byte_view::View>,
+    /// A byte read whose match takes the byte from a local.
+    matched_byte: Option<ExpressionId>,
+    /// Operations without a check, see `ranges`.
+    cannot_fail: std::collections::HashSet<ExpressionId>,
+    /// A text literal whose reader takes it where it is.
+    borrowed_literal: Option<ExpressionId>,
     lexical_resume: Option<crate::cleanup_plan::BlockId>,
     iterator_true_match: Option<ExpressionId>,
     status_exit_extra_depth: u32,
@@ -4606,7 +4657,8 @@ impl Emitter<'_> {
                     .as_deref_mut()
                     .filter(|table| table.static_pool)
                     .ok_or_else(|| {
-                        error("static borrowed UTF-8 lacks an authenticated literal pool")
+                        error("WebAssembly has no `str` literal in a generic function")
+                            .with_help("write the literal in the caller and pass it as a `borrow str` argument")
                     })?;
                 let (offset, length) = literals.intern(value.as_str())?;
                 let destination = self.plan.expr_scalar(expr)?;
@@ -4647,8 +4699,10 @@ impl Emitter<'_> {
                 let copy = self.text_copy_function();
                 self.output.push(0x42);
                 write_i64(self.output, carrier as i64);
-                self.output.push(0x10);
-                write_u32(self.output, copy);
+                if self.borrowed_literal.as_ref() != Some(&expr.id) {
+                    self.output.push(0x10);
+                    write_u32(self.output, copy);
+                }
                 self.output.push(0x21);
                 write_u32(self.output, destination);
                 Ok(Value::Scalar {
@@ -4826,6 +4880,11 @@ impl Emitter<'_> {
                 let aggregate_result = is_aggregate(self.program, &expr.ty)?;
                 if aggregate_result && !self.match_result_is_admitted(expr, *mode, &scrutinee.ty) {
                     return Err(error("copy match result must be i64 or bool"));
+                }
+                if !aggregate_result {
+                    if let Some(value) = self.emit_byte_match(expr, *mode, scrutinee, arms)? {
+                        return Ok(value);
+                    }
                 }
                 let scrutinee = if *mode == crate::hir::ResolvedMatchMode::Borrow {
                     let ResolvedExprKind::Place(place) = &scrutinee.kind else {
@@ -6354,6 +6413,7 @@ impl Emitter<'_> {
             &self.program.declarations,
             element,
         ) && !op.owned_leaf_only()
+            && op != crate::vec_ops::VecOp::Pop
             && !vec_field::typed_legacy_constructor(self.program, op)
         {
             return self.emit_vec_record_payload(expr, op, element, args);
@@ -6545,7 +6605,9 @@ impl Emitter<'_> {
                 self.clear_scalar(&source)?;
                 Ok(result)
             }
-            crate::vec_ops::VecOp::Clear | crate::vec_ops::VecOp::Sort => {
+            crate::vec_ops::VecOp::Clear
+            | crate::vec_ops::VecOp::Pop
+            | crate::vec_ops::VecOp::Sort => {
                 let source_value = self.emit_expr(&args[0])?;
                 self.require_scalar(
                     &source_value,
@@ -6575,6 +6637,10 @@ impl Emitter<'_> {
                 self.get_scalar(&source);
                 self.output.push(0x41);
                 write_i64(self.output, i64::from(tag));
+                if op == crate::vec_ops::VecOp::Pop {
+                    self.output.push(0x42);
+                    write_i64(self.output, 1);
+                }
                 self.output.push(0x10);
                 let operation = if op == crate::vec_ops::VecOp::Sort {
                     let import = base + vec_imports::program_count(self.program) - 1;
@@ -6587,7 +6653,11 @@ impl Emitter<'_> {
                 write_u32(self.output, scalar_local(&result)?);
                 self.get_scalar(&result);
                 self.output.push(0x50);
-                self.trap_if();
+                if op == crate::vec_ops::VecOp::Pop {
+                    self.emit_vec_failure_if(expr, STATUS_VEC_GET_OUT_OF_BOUNDS)?;
+                } else {
+                    self.trap_if();
+                }
                 self.apply_call_commit(&expr.id)?;
                 self.clear_scalar(&source)?;
                 Ok(result)
@@ -6824,7 +6894,10 @@ impl Emitter<'_> {
         }
         if !matches!(
             op,
-            crate::byte_ops::ByteOp::Zeroed | crate::byte_ops::ByteOp::ZeroedBounded
+            // A read checks its view where it looks it up.
+            crate::byte_ops::ByteOp::Zeroed
+                | crate::byte_ops::ByteOp::ZeroedBounded
+                | crate::byte_ops::ByteOp::Get
         ) {
             self.validate_byte_slice(&values[0]);
         }
@@ -6936,7 +7009,6 @@ impl Emitter<'_> {
             "borrowed text operation result",
         )?;
         if op == crate::str_ops::StrOp::ByteAt {
-            self.validate_byte_slice(&values[0]);
             return self.emit_indexed_byte_get(expr, &values);
         }
         if op == crate::str_ops::StrOp::CharAt {
@@ -8146,11 +8218,7 @@ impl Emitter<'_> {
                     }
                 }
                 let (size, _) = aggregate_size_align(self.program, self.variant_layouts, ty)?;
-                self.emit_pointer(*destination);
-                self.emit_pointer(*source);
-                self.output.push(0x41);
-                write_i64(self.output, i64::from(size));
-                self.output.extend([0xfc, 0x0a, 0x00, 0x00]);
+                self.copy_bytes(ty, *destination, *source, size);
             }
         }
         Ok(())
@@ -8506,7 +8574,12 @@ fn emit_aggregate_status_traps(body: &mut Vec<u8>, status: u32) {
     body.push(0x0b);
 }
 
-fn emit_wrapper(main_index: u32, host_output: bool, list_heap_global: Option<u32>) -> Vec<u8> {
+fn emit_wrapper(
+    main_index: u32,
+    host_output: bool,
+    list_heap_global: Option<u32>,
+    list_reset: Option<u32>,
+) -> Vec<u8> {
     let old_stack = 0_u32;
     let frame_base = 1_u32;
     let status = 2_u32;
@@ -8519,6 +8592,10 @@ fn emit_wrapper(main_index: u32, host_output: bool, list_heap_global: Option<u32
     write_u32(&mut body, 1);
     body.push(I32);
     list_ops::emit_heap_reset(&mut body, list_heap_global, list_ops::HEAP_START);
+    if let Some(reset) = list_reset {
+        body.push(0x10);
+        write_u32(&mut body, reset);
+    }
     if host_output {
         super::host_output::emit_reset(&mut body, super::host_output::ROOT_GLOBALS);
     }

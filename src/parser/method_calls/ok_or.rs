@@ -56,6 +56,9 @@ fn settled(value: &Expr) -> bool {
             value,
         } => !matches!(value.kind, ExprKind::Var(_)) && settled(value),
         ExprKind::Project { base, .. } => settled(base),
+        ExprKind::ConstructRecord { fields, .. } | ExprKind::ConstructVariant { fields, .. } => {
+            fields.iter().all(|field| settled(&field.value))
+        }
         ExprKind::Call { name, args, .. } => {
             matches!(
                 name.as_str(),
@@ -175,7 +178,13 @@ impl Parser {
         let failure = if self.is_string_text(error) || self.is_str_text(error) {
             Type::String
         } else {
-            self.scalar_type(error)?
+            // A record or a variant of scalars (`record_outcomes`).
+            self.scalar_type(error)
+                .or_else(|| self.shown_value(error))
+                .filter(|ty| match ty {
+                    Type::Named { arguments, .. } => arguments.is_empty(),
+                    _ => true,
+                })?
         };
         // The arm that is not chosen needs a value (`owned_arms`).
         let spare = |ty: &Type| matches!(ty, Type::String) || unused(ty, span).is_some();

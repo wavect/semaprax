@@ -1,59 +1,65 @@
-//! `match (a, b) { (Some(x), 1) => …, (None, _) => …, _ => … }`: the parse-level
-//! spelling of a chain of `if` over the values.
+//! `match (a, b) { (Some(x), 1) => …, (None, _) => …, _ => … }` and a pattern
+//! inside a pattern, `Err(Bank::NoFunds { need }) => …`: the parse-level spelling
+//! of a chain of `if` over the values.
 //!
 //! ```text
 //! match (half(n), kind) { (Some(x), 1) => x, (None, _) => 7, _ => 8, }
 //!
 //! let _if1 = half(n);
 //! let _if2 = match _if1 { Some(_) => true, None => false, };
-//! let _if3: i64 = match _if1 { Some(_if4) => _if4, None => 0, };
-//! if _if2 && kind == 1 { let x: i64 = _if3; x } else { if !_if2 { 7 } else { 8 } }
+//! let _if4: i64 = match _if1 { Some(_if3) => _if3, None => 0, };
+//! if _if2 && kind == 1 { let x: i64 = _if4; x } else { if !_if2 { 7 } else { 8 } }
 //! ```
 //!
 //! The values are read once, from left to right; a name is read where it stands.
 //! The rows are tried in order and each body stands once, however the rows
 //! overlap. The last row that can be reached needs no test: this file proves
-//! that the rows cover every combination, and reports one that is missing. A
-//! value that an `Option` or a `Result` holds is a scalar or a `string` whose
-//! type the source shows, so that the other rows have something in its place.
+//! that the rows cover every combination, and reports one that is missing. What
+//! a case holds is read before the rows, so its type is one that the source shows
+//! and that has a value for the other cases (`lowering`). A pattern inside a
+//! pattern is a pattern for the value that the case holds (`patterns`).
 
-use crate::ast::expression_statement::is_generated_name;
 use crate::ast::{
-    BinaryOp, Expr, ExprKind, LetSyntax, MatchArm, MatchMode, MatchPattern, MatchPatternField,
-    PatternLiteral, Span, Statement, Type, UnaryOp,
+    Expr, ExprKind, MatchArm, MatchMode, MatchPattern, PatternLiteral, Span, Statement, Type,
+    UnaryOp,
 };
 use crate::diagnostic::Diagnostic;
 use crate::lexer::TokenKind;
 
 use super::casts::is_scalar;
-use super::for_loop::binary;
+use super::method_calls::taken::{choose, holds, taken};
 use super::Parser;
+
+mod lowering;
+pub(super) mod patterns;
 
 /// Each row nests the rest of the chain.
 const MAX_ROWS: usize = 64;
 const ROW_HELP: &str = "write one pattern for each value, `(Some(x), 1) => …`, and `_ => …` for \
-                        the rest; a pattern is a literal, a name, `_`, or a case with a name in it";
+                        the rest; a pattern is a literal, a name, `_`, or a case with patterns in it";
 
-/// What one row asks of one value.
+/// What a pattern asks of one value.
 enum Test {
     /// `_`, or a name that takes any value.
     Any,
     Literals(Vec<Expr>),
-    /// The cases of one type, by their names.
-    Cases(String, Vec<String>),
+    /// The cases of one type.
+    Cases(Vec<Case>),
+    /// The fields of a record or a tuple that are not `_`.
+    Fields(Vec<(String, Test)>),
 }
 
-/// The value that a name of a row takes.
-enum Source {
-    Whole,
-    Payload(&'static str),
+struct Case {
+    name: String,
+    /// The fields that are not `_`.
+    fields: Vec<(String, Test)>,
 }
 
+/// A name in a row, with the value it takes: the column, then the parts.
 struct Binding {
-    column: usize,
+    path: Vec<usize>,
     name: String,
     span: Span,
-    source: Source,
 }
 
 /// One row: several when it is written `(a, b) | (c, d)`.
@@ -70,19 +76,56 @@ struct Arm {
     value: Expr,
 }
 
-/// One value of the tuple.
+/// One value that the rows look at.
 struct Column {
     /// The name or the field that every row reads.
     value: Expr,
     ty: Option<Type>,
     /// Whether this rewrite named the value.
     named: bool,
-    /// The cases of its type and the test of each.
-    flags: Vec<(String, Expr)>,
+    /// Whether a row gives the whole value a name.
+    kept: bool,
+    /// Whether the value is in `v.pop()`, which has no `Option` to name.
+    popped: Option<Expr>,
+    /// The type with the cases below.
+    owner: String,
     cases: Vec<String>,
-    /// The first pattern of each case of a variant of the file.
-    patterns: Vec<(String, MatchPattern)>,
-    payloads: Vec<(&'static str, Type, Expr)>,
+    tested: Vec<String>,
+    /// The test of each case.
+    flags: Vec<(String, Expr)>,
+    parts: Vec<Part>,
+}
+
+/// A value inside a value: the case, empty for a record, and the field.
+struct Part {
+    case: String,
+    field: String,
+    span: Span,
+    column: Column,
+}
+
+impl Column {
+    fn new(value: Expr, ty: Option<Type>, named: bool) -> Self {
+        Self {
+            value,
+            ty,
+            named,
+            kept: false,
+            popped: None,
+            owner: String::new(),
+            cases: Vec::new(),
+            tested: Vec::new(),
+            flags: Vec::new(),
+            parts: Vec::new(),
+        }
+    }
+
+    fn part(&self, case: &str, field: &str) -> Option<&Column> {
+        self.parts
+            .iter()
+            .find(|part| part.case == case && part.field == field)
+            .map(|part| &part.column)
+    }
 }
 
 fn at(kind: ExprKind, span: Span) -> Expr {
@@ -170,41 +213,6 @@ fn prelude_cases(owner: &str) -> Option<[&'static str; 2]> {
     }
 }
 
-/// The value in place of a payload that is not there.
-fn spare(ty: &Type, span: Span) -> Option<Expr> {
-    match ty {
-        Type::String => Some(at(ExprKind::String(String::new()), span)),
-        Type::F32 => Some(at(ExprKind::Float32(0), span)),
-        _ => super::owned_arms::unused(ty, span),
-    }
-}
-
-fn case_pattern(owner: &str, case_name: &str, binding: Option<&str>, span: Span) -> MatchPattern {
-    let field = match case_name {
-        "Some" | "Ok" => Some("value"),
-        "Err" => Some("error"),
-        _ => None,
-    };
-    MatchPattern::Variant {
-        type_name: owner.to_owned(),
-        type_span: span,
-        case_name: case_name.to_owned(),
-        case_span: span,
-        fields: field
-            .filter(|_| prelude_cases(owner).is_some())
-            .map(|field| MatchPatternField {
-                name: field.to_owned(),
-                name_span: span,
-                binding: binding.unwrap_or("_").to_owned(),
-                binding_span: span,
-                span,
-            })
-            .into_iter()
-            .collect(),
-        span,
-    }
-}
-
 fn two_arms(
     mode: MatchMode,
     scrutinee: &Expr,
@@ -228,65 +236,164 @@ fn two_arms(
     )
 }
 
-/// A combination that no row takes, one word for each value.
-fn missing(rows: &[Vec<&Test>], columns: &[Column], column: usize) -> Option<Vec<String>> {
-    if rows.is_empty() {
-        return Some(vec!["_".to_owned(); columns.len() - column]);
-    }
-    if column == columns.len() {
-        return None;
-    }
-    let mut words: Vec<String> = Vec::new();
-    for test in rows.iter().map(|row| row[column]) {
-        let named: Vec<String> = match test {
-            Test::Any => continue,
-            Test::Literals(values) => values.iter().map(spelled).collect(),
-            Test::Cases(_, names) => names.clone(),
-        };
-        for word in named {
-            if !words.contains(&word) {
-                words.push(word);
+/// How often [`Coverage::missing`] may divide the rows.
+const MAX_STEPS: usize = 20_000;
+
+/// The search for a combination that no row takes.
+struct Coverage<'a> {
+    any: &'a Test,
+    steps: usize,
+}
+
+impl<'a> Coverage<'a> {
+    /// One word for each column that `rows` leave open.
+    fn missing(&mut self, rows: &[Vec<&'a Test>], columns: &[&'a Column]) -> Option<Vec<String>> {
+        if rows.is_empty() {
+            return Some(vec!["_".to_owned(); columns.len()]);
+        }
+        let (column, others) = columns.split_first()?;
+        self.steps += 1;
+        if self.steps > MAX_STEPS {
+            return Some(vec!["_".to_owned(); columns.len()]);
+        }
+        if rows.iter().all(|row| matches!(row[0], Test::Any)) {
+            let rest: Vec<Vec<&Test>> = rows.iter().map(|row| row[1..].to_vec()).collect();
+            let mut words = self.missing(&rest, others)?;
+            words.insert(0, "_".to_owned());
+            return Some(words);
+        }
+        if rows.iter().any(|row| matches!(row[0], Test::Cases(_))) {
+            for case in &column.cases {
+                let parts: Vec<&Part> = (column.parts.iter())
+                    .filter(|part| part.case == *case)
+                    .collect();
+                let mut open = Vec::new();
+                for row in rows {
+                    match row[0] {
+                        Test::Any => open.push(self.divided(&parts, &[], &row[1..])),
+                        Test::Cases(given) => {
+                            for given in given.iter().filter(|given| given.name == *case) {
+                                open.push(self.divided(&parts, &given.fields, &row[1..]));
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                if let Some(words) = self.missing_parts(&open, &parts, others) {
+                    let (inner, rest) = words.split_at(parts.len());
+                    return Some(joined(column.case_word(case, &parts, inner), rest));
+                }
+            }
+            return None;
+        }
+        if rows.iter().any(|row| matches!(row[0], Test::Fields(_))) {
+            let parts: Vec<&Part> = column.parts.iter().collect();
+            let open: Vec<Vec<&Test>> = rows
+                .iter()
+                .map(|row| match row[0] {
+                    Test::Fields(given) => self.divided(&parts, given, &row[1..]),
+                    _ => self.divided(&parts, &[], &row[1..]),
+                })
+                .collect();
+            let words = self.missing_parts(&open, &parts, others)?;
+            let (inner, rest) = words.split_at(parts.len());
+            let fields: Vec<String> = (parts.iter().zip(inner))
+                .map(|(part, word)| format!("{}: {word}", part.field))
+                .collect();
+            return Some(joined(format!("{{ {} }}", fields.join(", ")), rest));
+        }
+        // Literals, then every value that no row names.
+        let mut words: Vec<Option<String>> = Vec::new();
+        for row in rows {
+            if let Test::Literals(values) = row[0] {
+                for value in values {
+                    let word = Some(spelled(value));
+                    if !words.contains(&word) {
+                        words.push(word);
+                    }
+                }
             }
         }
-    }
-    let cases = &columns[column].cases;
-    let truth = words.iter().any(|word| word == "true" || word == "false");
-    // `None`: every value that no row names.
-    let mut values: Vec<Option<String>> = Vec::new();
-    if !cases.is_empty() {
-        values.extend(cases.iter().cloned().map(Some));
-    } else if truth {
-        values.extend(["true", "false"].map(|word| Some(word.to_owned())));
-    } else {
-        values.extend(words.into_iter().map(Some));
-        values.push(None);
-    }
-    for value in values {
-        let taken: Vec<Vec<&Test>> = rows
-            .iter()
-            .filter(|row| match (row[column], &value) {
-                (Test::Any, _) => true,
-                (_, None) => false,
-                (Test::Literals(values), Some(word)) => {
-                    values.iter().any(|value| spelled(value) == *word)
-                }
-                (Test::Cases(_, names), Some(word)) => names.contains(word),
-            })
-            .cloned()
-            .collect();
-        if let Some(mut rest) = missing(&taken, columns, column + 1) {
-            let word = value.map_or_else(
-                || "_".to_owned(),
-                |word| match word.as_str() {
-                    "Some" | "Ok" | "Err" if !cases.is_empty() => format!("{word}(_)"),
-                    _ => word,
-                },
-            );
-            rest.insert(0, word);
-            return Some(rest);
+        let truth = |word: &Option<String>| matches!(word.as_deref(), Some("true" | "false"));
+        if words.iter().any(truth) {
+            words = ["true", "false"].map(|word| Some(word.to_owned())).to_vec();
+        } else {
+            words.push(None);
         }
+        for word in words {
+            let open: Vec<Vec<&Test>> = rows
+                .iter()
+                .filter(|row| match row[0] {
+                    Test::Literals(values) => {
+                        (values.iter()).any(|value| Some(spelled(value)) == word)
+                    }
+                    _ => true,
+                })
+                .map(|row| row[1..].to_vec())
+                .collect();
+            if let Some(rest) = self.missing(&open, others) {
+                return Some(joined(word.unwrap_or_else(|| "_".to_owned()), &rest));
+            }
+        }
+        None
     }
-    None
+
+    /// A row with the parts of its first value in front of the other values.
+    fn divided(
+        &self,
+        parts: &[&Part],
+        given: &'a [(String, Test)],
+        rest: &[&'a Test],
+    ) -> Vec<&'a Test> {
+        parts
+            .iter()
+            .map(|part| {
+                (given.iter())
+                    .find(|(field, _)| *field == part.field)
+                    .map_or(self.any, |(_, test)| test)
+            })
+            .chain(rest.iter().copied())
+            .collect()
+    }
+
+    fn missing_parts(
+        &mut self,
+        rows: &[Vec<&'a Test>],
+        parts: &[&'a Part],
+        others: &[&'a Column],
+    ) -> Option<Vec<String>> {
+        let columns: Vec<&Column> = (parts.iter())
+            .map(|part| &part.column)
+            .chain(others.iter().copied())
+            .collect();
+        self.missing(rows, &columns)
+    }
+}
+
+fn joined(first: String, rest: &[String]) -> Vec<String> {
+    let mut words = vec![first];
+    words.extend_from_slice(rest);
+    words
+}
+
+impl Column {
+    /// A case with the words of its parts, as a pattern of a row spells it.
+    fn case_word(&self, case: &str, parts: &[&Part], inner: &[String]) -> String {
+        if prelude_cases(&self.owner).is_some() {
+            return match (case, inner) {
+                ("None", _) => case.to_owned(),
+                (_, [word]) => format!("{case}({word})"),
+                _ => format!("{case}(_)"),
+            };
+        }
+        let fields: Vec<String> = (parts.iter().zip(inner))
+            .map(|(part, word)| format!("{}: {word}", part.field))
+            .collect();
+        if fields.is_empty() {
+            return format!("{}::{case}", self.owner);
+        }
+        format!("{}::{case} {{ {} }}", self.owner, fields.join(", "))
+    }
 }
 
 impl Parser {
@@ -299,6 +406,7 @@ impl Parser {
             && self.closing_bracket(self.cursor).is_some_and(|close| {
                 kind(close + 1) == Some(&TokenKind::LBrace)
                     && kind(close + 2) == Some(&TokenKind::LParen)
+                    && (self.cursor + 1..close).any(|index| kind(index) == Some(&TokenKind::Comma))
             })
     }
 
@@ -312,7 +420,7 @@ impl Parser {
     pub(super) fn tuple_match(
         &mut self,
         start: Span,
-        mut arm_value: impl FnMut(&mut Self) -> Result<Expr, Diagnostic>,
+        arm_value: impl FnMut(&mut Self) -> Result<Expr, Diagnostic>,
     ) -> Result<Expr, Diagnostic> {
         self.bump();
         let mut values = Vec::new();
@@ -324,8 +432,29 @@ impl Parser {
         }
         self.expect(&TokenKind::RParen, "`)` after the values of the `match`")?;
         self.expect(&TokenKind::LBrace, "`{` before match arms")?;
+        self.rows_after_open(start, values, true, arm_value)
+    }
+
+    /// The arms after `{` of a `match` over one value, where a pattern stands
+    /// inside a pattern.
+    pub(super) fn nested_match(
+        &mut self,
+        start: Span,
+        scrutinee: Expr,
+        arm_value: impl FnMut(&mut Self) -> Result<Expr, Diagnostic>,
+    ) -> Result<Expr, Diagnostic> {
+        self.rows_after_open(start, vec![scrutinee], false, arm_value)
+    }
+
+    fn rows_after_open(
+        &mut self,
+        start: Span,
+        values: Vec<Expr>,
+        tuple: bool,
+        mut arm_value: impl FnMut(&mut Self) -> Result<Expr, Diagnostic>,
+    ) -> Result<Expr, Diagnostic> {
         let mut statements = Vec::new();
-        let mut columns = self.columns(values, &mut statements);
+        let mut columns = self.columns(values, &mut statements)?;
         let mut arms: Vec<Arm> = Vec::new();
         while !self.at(&TokenKind::RBrace) {
             if self.at(&TokenKind::Eof) {
@@ -335,11 +464,11 @@ impl Parser {
                 return Err(self
                     .error_here(
                         "SPX-P207",
-                        format!("a `match` over a tuple has at most {MAX_ROWS} rows"),
+                        format!("a `match` over a tuple or with nested patterns has at most {MAX_ROWS} rows"),
                     )
                     .with_help("split the `match` into named helper functions"));
             }
-            let row = self.row(&mut columns)?;
+            let row = self.row(&mut columns, tuple)?;
             let guard = if self.at_keyword("if") {
                 self.bump();
                 Some(self.expression(0)?)
@@ -355,10 +484,12 @@ impl Parser {
             .expect(&TokenKind::RBrace, "`}` after match arms")?
             .span;
         let span = start.merge(end);
-        self.cover(&columns, &arms, span)?;
+        self.cover(&columns, &arms, tuple, span)?;
         self.raise(2 * arms.len())?;
-        self.read_cases(&mut columns, &arms, &mut statements)?;
-        let chain = rows(&columns, arms, span);
+        for column in &mut columns {
+            self.read_column(column, &mut statements)?;
+        }
+        let chain = lowering::rows(&columns, arms, span);
         Ok(if statements.is_empty() {
             chain
         } else {
@@ -370,7 +501,11 @@ impl Parser {
     }
 
     /// The values under names, evaluated from left to right.
-    fn columns(&mut self, values: Vec<Expr>, statements: &mut Vec<Statement>) -> Vec<Column> {
+    fn columns(
+        &mut self,
+        values: Vec<Expr>,
+        statements: &mut Vec<Statement>,
+    ) -> Result<Vec<Column>, Diagnostic> {
         // A name is read later, so nothing beside it may change it.
         let changes = |value: &Expr| {
             let mut found = false;
@@ -382,35 +517,57 @@ impl Parser {
             found
         };
         let changed = values.iter().any(changes);
-        values
-            .into_iter()
-            .map(|value| {
-                let ty = self.tested_type(&value);
-                let keeps = matches!(value.kind, ExprKind::Var(_))
-                    && !(changed && ty.as_ref().is_some_and(is_scalar));
-                let value = if keeps {
-                    value
-                } else {
-                    let value = self.bind(value, statements);
-                    if let ExprKind::Var(name) = &value.kind {
-                        self.declare_type(name, ty.clone());
-                    }
-                    value
-                };
-                Column {
-                    named: !keeps,
-                    value,
-                    ty,
-                    flags: Vec::new(),
-                    cases: Vec::new(),
-                    patterns: Vec::new(),
-                    payloads: Vec::new(),
+        let mut columns = Vec::with_capacity(values.len());
+        for value in values {
+            if taken(&value).is_some() {
+                columns.push(self.popped_column(value, statements)?);
+                continue;
+            }
+            let ty = self.tested_type(&value);
+            let keeps = matches!(value.kind, ExprKind::Var(_))
+                && !(changed && ty.as_ref().is_some_and(is_scalar));
+            let value = if keeps {
+                value
+            } else {
+                let value = self.bind(value, statements);
+                if let ExprKind::Var(name) = &value.kind {
+                    self.declare_type(name, ty.clone());
                 }
-            })
-            .collect()
+                value
+            };
+            columns.push(Column::new(value, ty, !keeps));
+        }
+        Ok(columns)
     }
 
-    /// The type of a value of the tuple, where the source shows it.
+    /// `v.pop()`: whether the vector holds an element, and the element.
+    fn popped_column(
+        &mut self,
+        value: Expr,
+        statements: &mut Vec<Statement>,
+    ) -> Result<Column, Diagnostic> {
+        let (list, element) = taken(&value).expect("the caller asked");
+        let (test, element, span) = (
+            holds(list, element, value.span),
+            element.clone(),
+            value.span,
+        );
+        let Some(other) = self.spare(&element, &value, 0) else {
+            return Err(self.unknown_part(span));
+        };
+        let some = self.bind(test, statements);
+        let read = choose(some.clone(), as_block(value), as_block(other), span);
+        let held = self.bind_typed(read, &element, statements);
+        let option = Type::Named {
+            name: "Option".to_owned(),
+            arguments: vec![element],
+        };
+        let mut column = Column::new(some, Some(option), true);
+        column.popped = Some(held);
+        Ok(column)
+    }
+
+    /// The type of a value of the `match`, where the source shows it.
     fn tested_type(&mut self, value: &Expr) -> Option<Type> {
         if self.is_str_text(value) {
             return Some(Type::Str);
@@ -427,260 +584,32 @@ impl Parser {
         if let Some(ty) = self.outcome_result(value) {
             return Some(ty);
         }
-        // A pop here is the element, not an `Option`.
-        let popped = super::method_calls::taken::taken(value).is_some();
-        let held = if popped {
-            None
-        } else {
-            self.option_payload(value)
-        };
-        held.map(|ty| Type::Named {
-            name: "Option".to_owned(),
-            arguments: vec![ty],
-        })
-    }
-
-    /// `(p, q)`, several of them with `|`, or `_`.
-    fn row(&mut self, columns: &mut [Column]) -> Result<Row, Diagnostic> {
-        let start = self.current().span;
-        let mut row = Row {
-            choices: Vec::new(),
-            bindings: Vec::new(),
-            range: None,
-            span: start,
-        };
-        if matches!(&self.current().kind, TokenKind::Ident(word) if word == "_") {
-            self.bump();
-            row.choices
-                .push(columns.iter().map(|_| Test::Any).collect());
-            return Ok(row);
+        if let Some(ty) = super::method_calls::ok_or::built(value) {
+            return Some(ty.clone());
         }
-        loop {
-            if !self.at(&TokenKind::LParen) {
-                let span = self.current().span;
-                return Err(
-                    self.row_error("a `match` over a tuple has rows `(…, …)` and `_`", span)
-                );
-            }
-            self.bump();
-            let mut tests = Vec::new();
-            while !self.at(&TokenKind::RParen) {
-                let Some(column) = columns.get_mut(tests.len()) else {
-                    break;
-                };
-                let test = self.column_test(tests.len(), column, &mut row)?;
-                tests.push(test);
-                if !self.take(&TokenKind::Comma) {
-                    break;
-                }
-            }
-            if tests.len() != columns.len() || !self.at(&TokenKind::RParen) {
-                let span = start.merge(self.current().span);
-                return Err(self.row_error(
-                    format!(
-                        "the `match` is over {} values, and this row has another number of patterns",
-                        columns.len()
-                    ),
-                    span,
-                ));
-            }
-            let end = self.bump().span;
-            row.span = start.merge(end);
-            row.choices.push(tests);
-            if !self.take(&TokenKind::Pipe) {
-                break;
-            }
-        }
-        let named = row.bindings.iter().any(|binding| binding.name != "_");
-        if row.choices.len() > 1 && (named || row.range.is_some()) {
-            return Err(self.row_error(
-                "rows joined with `|` cannot name a value: write a row for each",
-                row.span,
-            ));
-        }
-        let mut seen = std::collections::BTreeSet::new();
-        for binding in &row.bindings {
-            if binding.name != "_" && !seen.insert(binding.name.clone()) {
-                return Err(self.row_error(
-                    format!("the row names `{}` twice", binding.name),
-                    binding.span,
-                ));
-            }
-        }
-        for binding in &row.bindings {
-            let ty = columns[binding.column].bound_type(&binding.source);
-            self.declare_type(&binding.name, ty);
-        }
-        Ok(row)
-    }
-
-    fn column_test(
-        &mut self,
-        index: usize,
-        column: &mut Column,
-        row: &mut Row,
-    ) -> Result<Test, Diagnostic> {
-        if matches!(self.current().kind, TokenKind::String(_)) {
-            let mut texts = Vec::new();
-            loop {
-                let token = self.bump().clone();
-                let TokenKind::String(text) = token.kind else {
-                    return Err(self.row_error("a text stands beside texts only", token.span));
-                };
-                texts.push(at(ExprKind::String(text), token.span));
-                if !self.take(&TokenKind::Pipe) {
-                    return Ok(Test::Literals(texts));
-                }
-            }
-        }
-        let pattern = self.match_pattern()?;
-        let (pattern, range) = self.range_pattern(pattern)?;
-        let pattern = self.bare_none(pattern);
-        if let Some(range) = range {
-            row.range = Some(match row.range.take() {
-                Some(first) => binary(BinaryOp::And, first, range),
-                None => range,
+        if let Some(ty) = self.option_payload(value) {
+            return Some(Type::Named {
+                name: "Option".to_owned(),
+                arguments: vec![ty],
             });
         }
-        let alternatives = match pattern {
-            MatchPattern::Or { alternatives, .. } => alternatives,
-            pattern => vec![pattern],
-        };
-        let alone = alternatives.len() == 1;
-        let mut literals = Vec::new();
-        let mut cases: Option<(String, Vec<String>)> = None;
-        for pattern in alternatives {
-            let pattern = self.bare_none(pattern);
-            let kept = pattern.clone();
-            match pattern {
-                MatchPattern::Wildcard { .. } if alone => return Ok(Test::Any),
-                MatchPattern::Binding { name, span } if alone => {
-                    row.bindings.push(Binding {
-                        column: index,
-                        name,
-                        span,
-                        source: Source::Whole,
-                    });
-                    return Ok(Test::Any);
-                }
-                MatchPattern::Literal { value, span } => literals.push(literal(value, span)),
-                MatchPattern::Variant {
-                    type_name,
-                    case_name,
-                    fields,
-                    span,
-                    ..
-                } => {
-                    for field in fields.iter().filter(|field| field.binding != "_") {
-                        let source = prelude_cases(&type_name)
-                            .and_then(|known| known.into_iter().find(|name| *name == case_name));
-                        let (Some(source), true) = (source, alone) else {
-                            return Err(self.row_error(
-                                format!("a row of this `match` cannot name the value in `{type_name}::{case_name}`: `match` that value alone in the arm"),
-                                span,
-                            ));
-                        };
-                        row.bindings.push(Binding {
-                            column: index,
-                            name: field.binding.clone(),
-                            span: field.binding_span,
-                            source: Source::Payload(source),
-                        });
-                    }
-                    let (owner, names) =
-                        cases.get_or_insert_with(|| (type_name.clone(), Vec::new()));
-                    if *owner != type_name {
-                        return Err(self.row_error("the cases are of two types", span));
-                    }
-                    column.patterns.push((case_name.clone(), kept));
-                    names.push(case_name);
-                }
-                other => {
-                    return Err(self.row_error(
-                        "a row of a `match` over a tuple takes no such pattern",
-                        other.span(),
-                    ));
-                }
-            }
-        }
-        let Some((owner, names)) = cases else {
-            return Ok(Test::Literals(literals));
-        };
-        if !literals.is_empty() {
-            return Err(self.row_error("a case stands beside cases only", row.span));
-        }
-        if column.cases.is_empty() {
-            column.cases = match prelude_cases(&owner) {
-                Some(known) => known.map(str::to_owned).to_vec(),
-                None => self.variant_cases(&owner),
-            };
-        }
-        if (column.ty.as_ref())
-            .is_some_and(|ty| is_scalar(ty) || matches!(ty, Type::String | Type::Str))
-        {
-            return Err(self
-                .row_error(
-                    "this value of the `match` is the value itself, no `Option` and no `Result`",
-                    row.span,
-                )
-                .with_help(
-                    "write a literal, a name or `_` for it; `v.pop()` gives the element, so take \
-                     it with `if let Some(x) = v.pop() { … }` first",
-                ));
-        }
-        let unknown =
-            (names.iter()).find(|name| !column.cases.is_empty() && !column.cases.contains(name));
-        if let Some(unknown) = unknown {
-            return Err(self.row_error(
-                format!("`{owner}::{unknown}` is no case of the other rows' type"),
-                row.span,
-            ));
-        }
-        Ok(Test::Cases(owner, names))
-    }
-
-    /// The cases of a variant of this file, in their order.
-    fn variant_cases(&self, name: &str) -> Vec<String> {
-        let word = |index: usize| match self.tokens.get(index).map(|token| &token.kind) {
-            Some(TokenKind::Ident(word)) => word.as_str(),
-            _ => "",
-        };
-        let Some(declared) = (1..self.tokens.len())
-            .find(|index| word(*index) == name && word(index - 1) == "variant")
-        else {
-            return Vec::new();
-        };
-        let mut index = declared + 1;
-        while !matches!(self.tokens[index].kind, TokenKind::LBrace | TokenKind::Eof) {
-            index += 1;
-        }
-        let mut found = Vec::new();
-        index += 1;
-        while let Some(token) = self.tokens.get(index) {
-            match &token.kind {
-                TokenKind::RBrace | TokenKind::Eof => break,
-                TokenKind::Ident(case) if self.tokens[index - 1].kind != TokenKind::At => {
-                    found.push(case.clone());
-                }
-                TokenKind::LParen | TokenKind::LBrace => {
-                    let Some(close) = self.closing_bracket(index) else {
-                        break;
-                    };
-                    index = close;
-                }
-                _ => {}
-            }
-            index += 1;
-        }
-        found
+        self.shown_value(value)
     }
 
     /// Prove that the rows take every combination and that each can be reached.
-    fn cover(&self, columns: &[Column], arms: &[Arm], span: Span) -> Result<(), Diagnostic> {
+    fn cover(
+        &self,
+        columns: &[Column],
+        arms: &[Arm],
+        tuple: bool,
+        span: Span,
+    ) -> Result<(), Diagnostic> {
+        let any = Test::Any;
+        let heads: Vec<&Column> = columns.iter().collect();
         let mut taken: Vec<Vec<&Test>> = Vec::new();
-        let mut complete = None;
-        for (index, arm) in arms.iter().enumerate() {
-            if complete.is_some() {
+        let mut open = Some(Vec::new());
+        for arm in arms {
+            if open.is_none() {
                 return Err(self.row_error(
                     "the rows before this one take every value, so it is never reached",
                     arm.row.span,
@@ -690,314 +619,47 @@ impl Parser {
                 continue;
             }
             taken.extend(arm.row.choices.iter().map(|tests| tests.iter().collect()));
-            if missing(&taken, columns, 0).is_none() {
-                complete = Some(index);
-            }
+            let mut coverage = Coverage {
+                any: &any,
+                steps: 0,
+            };
+            open = coverage.missing(&taken, &heads);
         }
-        if let Some(rest) = missing(&taken, columns, 0) {
-            return Err(Diagnostic::error(
-                "SPX-P206",
-                format!("the `match` has no row for `({})`", rest.join(", ")),
-                span,
-            )
-            .at_path(&self.path)
-            .with_help(format!(
-                "add `({}) => …`, or `_ => …` for every combination that is left; a row with \
-                 `if` or a range does not count",
-                rest.join(", ")
-            )));
-        }
-        Ok(())
+        let Some(words) = open else {
+            return Ok(());
+        };
+        let words = if words.is_empty() {
+            vec!["_".to_owned(); columns.len()]
+        } else {
+            words
+        };
+        let row = if tuple {
+            format!("({})", words.join(", "))
+        } else {
+            words.join(", ")
+        };
+        Err(Diagnostic::error(
+            "SPX-P206",
+            format!("the `match` has no row for `{row}`"),
+            span,
+        )
+        .at_path(&self.path)
+        .with_help(format!(
+            "add `{row} => …`, or `_ => …` for everything that is left; a row with `if` \
+                     or a range does not count"
+        )))
     }
 
-    /// The bindings that hold which case each value is and what it holds.
-    fn read_cases(
-        &mut self,
-        columns: &mut [Column],
-        arms: &[Arm],
-        statements: &mut Vec<Statement>,
-    ) -> Result<(), Diagnostic> {
-        for (index, column) in columns.iter_mut().enumerate() {
-            let mut owner = None;
-            let mut tested: Vec<&String> = Vec::new();
-            for test in arms
-                .iter()
-                .flat_map(|arm| &arm.row.choices)
-                .map(|tests| &tests[index])
-            {
-                if let Test::Cases(name, names) = test {
-                    owner = Some(name.clone());
-                    for name in names {
-                        if !tested.contains(&name) {
-                            tested.push(name);
-                        }
-                    }
-                }
-            }
-            let Some(owner) = owner else { continue };
-            let span = column.value.span;
-            let truth = |value| at(ExprKind::Bool(value), span);
-            let Some(known) = prelude_cases(&owner) else {
-                if column.cases.len() == 1 {
-                    continue;
-                }
-                for name in tested {
-                    let Some((_, pattern)) =
-                        (column.patterns.iter()).find(|(case, _)| case == name)
-                    else {
-                        continue;
-                    };
-                    let flag = two_arms(
-                        MatchMode::Value,
-                        &column.value,
-                        (pattern.clone(), truth(true)),
-                        (MatchPattern::Wildcard { span }, truth(false)),
-                    );
-                    let flag = self.bind(flag, statements);
-                    column.flags.push((name.clone(), flag));
-                }
-                continue;
-            };
-            let mut wanted: Vec<(&'static str, Span)> = Vec::new();
-            for binding in arms.iter().flat_map(|arm| &arm.row.bindings) {
-                if let (true, Source::Payload(case)) = (binding.column == index, &binding.source) {
-                    if !wanted.iter().any(|(known, _)| known == case) {
-                        wanted.push((*case, binding.span));
-                    }
-                }
-            }
-            let owns = |ty: &Type| !is_scalar(ty);
-            let owned = matches!(&column.ty, Some(Type::Named { arguments, .. })
-                if arguments.iter().any(owns));
-            let mut payloads = Vec::new();
-            for (case, at_name) in wanted {
-                let Some(ty) = column.bound_type(&Source::Payload(case)) else {
-                    return Err(self.unknown_payload(at_name));
-                };
-                let Some(other) = spare(&ty, span) else {
-                    return Err(self.unknown_payload(at_name));
-                };
-                payloads.push((case, ty, other));
-            }
-            // What stays in the value is read first; the last one takes it.
-            payloads.sort_by_key(|(_, ty, _)| owns(ty));
-            if payloads.iter().filter(|(_, ty, _)| owns(ty)).count() > 1 {
-                return Err(self
-                    .row_error(
-                        "the rows take a text out of both cases of one `Result`",
-                        span,
-                    )
-                    .with_help(
-                        "`match` that `Result` alone first, and the other values in its arms",
-                    ));
-            }
-            let takes = payloads.last().is_some_and(|(_, ty, _)| owns(ty));
-            let reads = match (owned, takes || !column.named) {
-                (false, _) => MatchMode::Value,
-                (true, true) => MatchMode::Borrow,
-                (true, false) if payloads.is_empty() => MatchMode::Own,
-                (true, false) => MatchMode::Borrow,
-            };
-            let [first, second] = known;
-            let flag = two_arms(
-                reads,
-                &column.value,
-                (case_pattern(&owner, first, None, span), truth(true)),
-                (case_pattern(&owner, second, None, span), truth(false)),
-            );
-            let flag = self.bind(flag, statements);
-            column.flags.push((second.to_owned(), not(flag.clone())));
-            column.flags.push((first.to_owned(), flag));
-            for (case, ty, other) in payloads {
-                let mode = if owns(&ty) { MatchMode::Own } else { reads };
-                let name = self.discard_name();
-                let value = at(ExprKind::Var(name.clone()), span);
-                let beside = if case == first { second } else { first };
-                let mut held = (case_pattern(&owner, case, Some(&name), span), value);
-                let mut spared = (case_pattern(&owner, beside, None, span), other);
-                if case != first {
-                    std::mem::swap(&mut held, &mut spared);
-                }
-                let read = two_arms(mode, &column.value, held, spared);
-                let value = self.bind(read, statements);
-                if let Some(Statement::Let { declared, .. }) = statements.last_mut() {
-                    *declared = Some(ty.clone());
-                }
-                column.payloads.push((case, ty, value));
-            }
-        }
-        Ok(())
-    }
-
-    fn unknown_payload(&self, span: Span) -> Diagnostic {
+    fn unknown_part(&self, span: Span) -> Diagnostic {
         self.row_error(
-            "a row names a value whose type the source does not show here as a scalar or a \
-             `string`",
+            "a pattern takes a value whose type the source does not show here as a scalar, a \
+             `string` or a variant or record of scalars",
             span,
         )
         .with_help(
             "give the `Option` or the `Result` a name with its type first, as in `let a: \
-             Option<i64> = …;`, and `match (a, b)`; for any other type `match` one value at a time",
+             Option<i64> = …;`, and `match a`; for any other type name the value, `Some(x) => …`, \
+             and `match x` in the arm",
         )
     }
-}
-
-impl Column {
-    fn bound_type(&self, source: &Source) -> Option<Type> {
-        let ty = self.ty.as_ref()?;
-        let case = match source {
-            Source::Whole => return Some(ty.clone()),
-            Source::Payload(case) => *case,
-        };
-        let Type::Named { name, arguments } = ty else {
-            return None;
-        };
-        let index = match (name.as_str(), case) {
-            ("Option", "Some") | ("Result", "Ok") => 0,
-            ("Result", "Err") => 1,
-            _ => return None,
-        };
-        arguments
-            .get(index)
-            .filter(|ty| is_scalar(ty) || matches!(ty, Type::String))
-            .cloned()
-    }
-
-    /// The condition of `test`, none for one that every value passes.
-    fn condition(&self, test: &Test) -> Option<Expr> {
-        let terms: Vec<Expr> = match test {
-            Test::Any => return None,
-            Test::Cases(_, names) => {
-                if !self.cases.is_empty() && self.cases.iter().all(|case| names.contains(case)) {
-                    return None;
-                }
-                names
-                    .iter()
-                    .filter_map(|name| self.flags.iter().find(|(case, _)| case == name))
-                    .map(|(_, flag)| flag.clone())
-                    .collect()
-            }
-            Test::Literals(values) => values
-                .iter()
-                .map(|value| match &value.kind {
-                    ExprKind::Bool(true) => self.value.clone(),
-                    ExprKind::Bool(false) => not(self.value.clone()),
-                    ExprKind::String(text) if self.ty == Some(Type::Str) => binary(
-                        BinaryOp::Eq,
-                        self.value.clone(),
-                        at(ExprKind::BorrowedUtf8Literal(text.clone()), value.span),
-                    ),
-                    _ => binary(BinaryOp::Eq, self.value.clone(), value.clone()),
-                })
-                .collect(),
-        };
-        terms
-            .into_iter()
-            .reduce(|first, next| binary(BinaryOp::Or, first, next))
-    }
-}
-
-/// The statements that give the names of a row their values.
-fn named(columns: &[Column], bindings: &[Binding], generated: bool) -> Vec<Statement> {
-    bindings
-        .iter()
-        .filter(|binding| binding.name != "_")
-        .filter(|binding| generated || !is_generated_name(&binding.name))
-        .map(|binding| {
-            let column = &columns[binding.column];
-            let value = match binding.source {
-                Source::Whole => column.value.clone(),
-                Source::Payload(case) => column
-                    .payloads
-                    .iter()
-                    .find(|(known, _, _)| *known == case)
-                    .map(|(_, _, value)| value.clone())
-                    .expect("every named payload was read"),
-            };
-            Statement::Let {
-                syntax: LetSyntax::Authored,
-                name: binding.name.clone(),
-                name_span: binding.span,
-                mutable: false,
-                declared: column
-                    .bound_type(&binding.source)
-                    .filter(|ty| is_scalar(ty) || matches!(ty, Type::String)),
-                value: Expr {
-                    span: binding.span,
-                    ..value
-                },
-                span: binding.span,
-            }
-        })
-        .collect()
-}
-
-/// The chain of the rows. The last one needs no test.
-fn rows(columns: &[Column], arms: Vec<Arm>, span: Span) -> Expr {
-    let last = arms.len() - 1;
-    let mut chain: Option<Expr> = None;
-    for (index, Arm { row, guard, value }) in arms.into_iter().enumerate().rev() {
-        let mut body = as_block(value);
-        if let ExprKind::Block { statements, .. } = &mut body.kind {
-            let mut names = named(columns, &row.bindings, false);
-            names.append(statements);
-            *statements = names;
-        }
-        let Some(rest) = chain.take().filter(|_| index < last) else {
-            chain = Some(body);
-            continue;
-        };
-        let choices: Vec<Option<Expr>> = row
-            .choices
-            .iter()
-            .map(|tests| {
-                tests
-                    .iter()
-                    .zip(columns)
-                    .filter_map(|(test, column)| column.condition(test))
-                    .reduce(|first, next| binary(BinaryOp::And, first, next))
-            })
-            .collect();
-        let tested = choices
-            .into_iter()
-            .collect::<Option<Vec<Expr>>>()
-            .and_then(|choices| {
-                choices
-                    .into_iter()
-                    .reduce(|first, next| binary(BinaryOp::Or, first, next))
-            });
-        let guard = match (row.range, guard) {
-            (Some(range), Some(guard)) => Some(binary(BinaryOp::And, range, guard)),
-            (range, guard) => range.or(guard),
-        };
-        let guard = guard.map(|guard| {
-            let names = named(columns, &row.bindings, true);
-            if names.is_empty() {
-                guard
-            } else {
-                block(names, guard)
-            }
-        });
-        let mut condition = match (tested, guard) {
-            (Some(tested), Some(guard)) => binary(BinaryOp::And, tested, guard),
-            (tested, guard) => tested
-                .or(guard)
-                .expect("a row that takes everything comes last"),
-        };
-        condition.span = row.span;
-        let link = at(
-            ExprKind::If {
-                condition: Box::new(condition),
-                then_branch: Box::new(body),
-                else_branch: Box::new(rest),
-            },
-            span,
-        );
-        chain = Some(if index == 0 {
-            link
-        } else {
-            block(Vec::new(), link)
-        });
-    }
-    chain.expect("the rows take every value, so there is one")
 }

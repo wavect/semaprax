@@ -321,16 +321,13 @@ fn missing_else_names_the_expression_rule() {
 }
 
 #[test]
-fn call_shaped_pattern_shows_the_field_spelling() {
+fn literal_in_a_case_names_the_missing_row() {
     let diagnostic = rejection(
         "module habit.pat;\n@id(\"app.main\")\nfn main() -> i64\n{\n    let sample = [1u8];\n    let view = array_as_slice(sample);\n    match byte_get(view, 0usize) { Some(1u8) => 1, None => 0, }\n}\n",
     );
-    assert_eq!(diagnostic.code, "SPX-P106");
-    assert_eq!(diagnostic.message, "expected `=>` after match pattern");
-    assert!(
-        help(&diagnostic).contains("Option::Some { value: v }"),
-        "{diagnostic}"
-    );
+    assert_eq!(diagnostic.code, "SPX-P206");
+    assert_eq!(diagnostic.message, "the `match` has no row for `Some(_)`");
+    assert!(help(&diagnostic).contains("Some(_) =>"), "{diagnostic}");
 }
 
 #[test]

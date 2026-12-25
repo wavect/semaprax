@@ -367,7 +367,7 @@ impl Parser {
 }
 
 /// `vec_len<T>(list) != 0usize`.
-pub(super) fn holds(list: &Expr, element: &Type, span: Span) -> Expr {
+pub(in crate::parser) fn holds(list: &Expr, element: &Type, span: Span) -> Expr {
     let length = call(LEN_NAME, vec![element.clone()], vec![list.clone()], span);
     let zero = Expr {
         kind: ExprKind::Usize(0),
@@ -389,7 +389,7 @@ pub(super) fn branch(value: Expr) -> Expr {
     }
 }
 
-pub(super) fn choose(condition: Expr, then: Expr, otherwise: Expr, span: Span) -> Expr {
+pub(in crate::parser) fn choose(condition: Expr, then: Expr, otherwise: Expr, span: Span) -> Expr {
     Expr {
         kind: ExprKind::If {
             condition: Box::new(condition),

@@ -24,6 +24,26 @@ struct Form {
     question: usize,
 }
 
+/// Whether the fields between two brackets only read.
+fn plain_fields(&self, from: usize, until: usize) -> bool {
+    self.tokens[from..until].iter().all(|token| {
+        matches!(
+            token.kind,
+            TokenKind::Ident(_)
+                | TokenKind::String(_)
+                | TokenKind::Int(_)
+                | TokenKind::Int32(_)
+                | TokenKind::Uint8(_)
+                | TokenKind::Usize(_)
+                | TokenKind::Char(_)
+                | TokenKind::Colon
+                | TokenKind::Comma
+                | TokenKind::Dot
+                | TokenKind::Minus
+        )
+    })
+}
+
 impl Source<'_> {
     /// Whether the tokens from `from` to `until` are one error that only reads.
     fn plain_error(&self, from: usize, until: usize) -> bool {
@@ -63,21 +83,22 @@ impl Source<'_> {
         if place(from, until) {
             return true;
         }
+        // `Bad::Low` or `Bad::Low { by: 4 }`.
+        if self.word(from).is_some()
+            && self.is(from + 1, &TokenKind::ColonColon)
+            && self.word(from + 2).is_some()
+        {
+            return until == from + 3
+                || (self.is(from + 3, &TokenKind::LBrace)
+                    && self.partner.get(from + 3).copied().flatten() == Some(until - 1)
+                    && self.plain_fields(from + 4, until - 1));
+        }
         // A record of the file: `Bad { code: 4 }` or `Bad(4)`.
         let record = (1..self.tokens.len()).any(|index| {
             self.word(index - 1) == Some("record") && self.word(index) == self.word(from)
         });
         if record && self.partner.get(from + 1).copied().flatten() == Some(until - 1) {
-            return (from + 2..until - 1).all(|index| {
-                self.word(index).is_some()
-                    || literal(index)
-                    || matches!(
-                        kind(index),
-                        Some(
-                            TokenKind::Colon | TokenKind::Comma | TokenKind::Dot | TokenKind::Minus
-                        )
-                    )
-            });
+            return self.plain_fields(from + 2, until - 1);
         }
         // The call that `f"…"` is.
         if self.word(from) != Some("string_format")

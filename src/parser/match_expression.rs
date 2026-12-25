@@ -29,6 +29,12 @@ impl Parser {
         if self.at_text_arm() {
             return self.text_match(start, mode, scrutinee, arm_value);
         }
+        if mode != MatchMode::Borrow
+            && self.in_function_body
+            && super::tuple_match::patterns::nested_arms(&self.tokens, self.cursor)
+        {
+            return self.nested_match(start, scrutinee, arm_value);
+        }
         let released = mode == MatchMode::Value && self.release_taken(&scrutinee);
         let mut arms = Vec::new();
         while !self.at(&TokenKind::RBrace) {

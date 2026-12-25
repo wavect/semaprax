@@ -20,6 +20,29 @@ admits. Canonical text prints the explicit form.
 | pattern `a..=b`, `a..b` | a fresh binding guarded by both bounds |
 | `0xff`, `0o17`, `0b1010`, `1_000` | the decimal integer, with the same suffixes |
 
+## A pattern inside a pattern
+
+```text
+match withdraw(acc, 30) {
+    Ok(a) => a,
+    Err(Bank::NoFunds { need: 1 }) => 0,
+    Err(Bank::NoFunds { need }) => need,
+    Err(Bank::NoAccount) => 9,
+}
+if let Some((a, b)) = pair(n) { … }    match pair(n) { Some((a, b)) => { … } _ => {} }
+```
+
+- The value is read once and so is each part that a row looks at, under a name
+  with its type; the rows are then a chain of `if`, as for `match (a, b)`
+  (`TUPLES-V1.md`). Each body stands once and the last row needs no test.
+- Inside a case, a tuple or a record stand literals, several with `|`, ranges,
+  names, `_`, and cases, tuples and records again.
+- A missing combination is named, `Err(Bank::NoAccount)`, and so is a row that is
+  never reached (`SPX-P206`). A row with `if` or a range does not count.
+- A part is a scalar, the text of an `Option` or a `Result`, or a variant, tuple or
+  record of scalars. For any other part name the value and `match` it in the arm.
+- `match borrow`, an `if let` with `&&`, and types of other files keep their refusal.
+
 ## Rules
 
 - `match light { Red => 3, Green => 2, }` names cases where the source shows that

@@ -13,6 +13,7 @@ use super::Parser;
 
 pub(super) mod copy_try;
 pub(super) mod let_else;
+pub(super) mod nested_let;
 pub(super) mod ok_or;
 pub(super) mod while_let;
 

@@ -8,6 +8,10 @@
 - `match (a, b) { (Some(x), 1) => …, (None, _) => …, _ => … }` over two or more
   options, results, variants, scalars and texts. A missing combination is named.
   Before: `SPX-P206`.
+- A pattern inside a pattern: `Err(Bank::NoFunds { need }) => …`, `Some((a, b))`,
+  `Some(0)`, also in `if let` and `while let`. Before: `SPX-P106`.
+- `Result<i64, Bank>` and `Option<Shape>` hold a variant of the file whose cases
+  have scalar fields. Before: `SPX-T223`.
 - `let n = string_to_i64(t).ok_or("no number")?;` and `let r = o.ok_or(e);` build
   the `Result` of an `Option` that holds a scalar or a text. Before: `SPX-T203`.
   Other methods of an `Option` or a `Result` have a help line with the arms.

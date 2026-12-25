@@ -41,6 +41,7 @@ impl Parser {
         let tokens = super::declaration_sugar::normalize(tokens, &path)?;
         let tokens = super::assertions::normalize(tokens, &path)?;
         let tokens = super::pattern_sugar::while_let::normalize(tokens, &path)?;
+        let tokens = super::pattern_sugar::nested_let::normalize(tokens);
         let tokens = super::pattern_sugar::let_else::normalize(tokens, &path)?;
         let tokens = super::pattern_sugar::copy_try::normalize(tokens);
         let tokens = super::pattern_sugar::ok_or::normalize(tokens);

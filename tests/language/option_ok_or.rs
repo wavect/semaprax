@@ -159,7 +159,7 @@ fn the_canonical_text_is_the_same_program() {
 fn other_uses_name_the_arms() {
     for (body, code, help) in [
         (
-            "let n = half(n).ok_or(Bad::Odd)?; Ok(n)",
+            "let n = half(n).ok_or(parsed(n))?; Ok(n)",
             "SPX-T203",
             "None => { return Err(",
         ),

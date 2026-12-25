@@ -148,8 +148,10 @@ if _if2 && kind == 1 { let x: i64 = _if4; x } else { if !_if2 { 7 } else { 8 } }
   guard. `(None, 1) | (Some(_), 2)` joins rows that name nothing.
 - The rows cover every combination: a missing one is reported by name, and so is
   a row that is never reached (`SPX-P206`).
-- `match` one value at a time for a field of a variant of the file, for a text in
-  both cases of one `Result`, and for `v.pop()`, which is the element itself.
+- `match` one value at a time for a text in a variant of the file and for a text in
+  both cases of one `Result`.
+- A pattern inside a pattern is one for the value that the case holds
+  (`PATTERN-SUGAR-V1.md`).
 
 ## Outside this profile
 

@@ -255,7 +255,7 @@ impl Parser {
             .and_then(word);
         let Some(name) = parameter else {
             return Some(format!(
-                "there are no references: pass the name alone, and take the changed value from \
+                "this reference has no writeback form: pass the name alone, and take the changed value from \
                  the function, `x = f(x);`; {reads}"
             ));
         };
@@ -281,7 +281,7 @@ impl Parser {
             false => format!("{name} = f({name});"),
         };
         Some(format!(
-            "there are no references: a function that changes `{name}` takes it and gives it \
+            "this reference has no writeback form: a function that changes `{name}` takes it and gives it \
              back, `fn f({name}: {ty}) -> {ty} {{ …; {name} }}`, and the caller writes `{next}`; \
              {reads}"
         ))

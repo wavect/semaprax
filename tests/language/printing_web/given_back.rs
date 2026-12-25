@@ -119,7 +119,7 @@ fn a_reference_shows_the_form_that_runs() {
         &["fn f(v: Vec<i64>) -> Vec<i64> { …; v }", "`v = f(v);`"],
     );
     refused(
-        "fn put(m: &mut Map<string, i64>) { m[\"a\"] = 1; }\nfn main() { }",
+        "fn put(m: &mut Map<string, i64>) -> Map<string, i64> { m[\"a\"] = 1; m }\nfn main() { }",
         "SPX-P002",
         &["-> Map<string, i64> { …; m }", "`let mut next = f(m);`"],
     );
@@ -128,4 +128,109 @@ fn a_reference_shows_the_form_that_runs() {
         "SPX-P002",
         &["pass the name alone", "`x = f(x);`"],
     );
+}
+
+fn round_trip(source: &str) -> String {
+    let path = Path::new("writeback.spx");
+    let parsed = parse(source, path).unwrap_or_else(|error| panic!("{error}\n{source}"));
+    let text = semaprax::format::canonical(&parsed);
+    let explicit = parse(&text, path).unwrap_or_else(|error| panic!("{error}\n{text}"));
+    assert_eq!(semaprax::format::canonical(&explicit), text);
+    assert_eq!(
+        semaprax::graph::to_json(&parsed).unwrap(),
+        semaprax::graph::to_json(&explicit).unwrap(),
+        "{text}"
+    );
+    text
+}
+
+const WRITEBACK: &str = r#"module app.writeback;
+@id("wb.put")
+fn put(m: &mut Map<i64, i64>, key: i64, divisor: i64) {
+    m[key] = 4;
+    m[key] = 12 / divisor;
+}
+@id("wb.main")
+fn main() -> i64 {
+    let mut m: Map<i64, i64> = map_new(2usize);
+    put(&mut m, 1, 2);
+    put(&mut m, 2, 3);
+    m[1] = m[1] + 1;
+    m[1] * 10 + m[2]
+}
+"#;
+
+#[test]
+fn map_writeback_publishes_only_success_and_balances_each_owner() {
+    use super::super::map_collections_v2::native_balances_owners;
+    let text = round_trip(WRITEBACK);
+    assert!(text.contains("own Map<i64, i64>"), "{text}");
+    assert!(!text.contains("&mut"), "{text}");
+    default_prints(WRITEBACK, 74, "");
+    native_balances_owners(WRITEBACK, &[("wb.main", "ok|74")]);
+
+    let failed = WRITEBACK.replace("2, 3);", "2, 0);");
+    super::default_fails(&failed, super::ARITHMETIC, "semaprax.arithmetic.v1 4");
+    native_balances_owners(&failed, &[("wb.main", "semaprax.arithmetic.v1|4")]);
+
+    let full = WRITEBACK.replace("2usize", "1usize");
+    native_balances_owners(&full, &[("wb.main", "semaprax.map.v2|1")]);
+}
+
+const MEMO: &str = r#"fn fib(n: i64, memo: &mut Map<i64, i64>) -> i64 {
+    if n < 2 { return n; }
+    if memo.contains_key(n) { return memo[n]; }
+    let a = fib(n - 1, &mut memo);
+    let b = fib(n - 2, &mut memo);
+    let r = a + b;
+    memo[n] = r;
+    r
+}
+fn main() {
+    let mut memo: Map<i64, i64> = {};
+    let value = fib(50, &mut memo);
+    println("{} {} {}", value, memo.len(), memo[49]);
+}
+"#;
+
+#[test]
+fn map_writeback_threads_recursive_results_in_call_order() {
+    round_trip(MEMO);
+    default_prints(MEMO, 0, "12586269025 49 7778742049\n");
+}
+
+#[test]
+fn mutable_parameters_take_ownership_by_value() {
+    for declaration in ["mut m: Map<i64, i64>", "m: mut Map<i64, i64>"] {
+        let source = format!(
+            "fn update({declaration}) -> i64 {{ m[1] = 7; m[1] }}\nfn main() -> i64 {{ update({{}}) }}"
+        );
+        assert!(round_trip(&source).contains("own Map<i64, i64>"));
+        default_prints(&source, 7, "");
+    }
+    default_prints(
+        "fn push(mut v: Vec<i64>) -> i64 { v.push(2); v[1] } fn main() -> i64 { push([1]) }",
+        2,
+        "",
+    );
+    refused(
+        "fn put(mut m: Map<i64, i64>) { m[1] = 3; } fn main() { let mut m: Map<i64, i64> = {}; put(m); println(m.len()); }",
+        "SPX-O101",
+        &["Map<i64, i64>"],
+    );
+}
+
+#[test]
+fn map_writeback_refuses_aliases_immutable_locals_and_joins() {
+    for body in [
+        "let mut m: Map<i64, i64> = {}; put(&mut m, m[1]);",
+        "let m: Map<i64, i64> = {}; put(&mut m, 1);",
+        "let mut m: Map<i64, i64> = {}; if true { put(&mut m, 1); }",
+        "let mut m: Map<i64, i64> = {}; put(m, 1);",
+        "let mut m: Map<i64, i64> = {}; while false { put(&mut m, 1); }",
+    ] {
+        let source =
+            format!("fn put(m: &mut Map<i64, i64>, k: i64) {{ m[k] = 3; }} fn main() {{ {body} }}");
+        refused(&source, "SPX-P106", &["&mut m", "let mut next"]);
+    }
 }

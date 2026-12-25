@@ -60,3 +60,48 @@ returns `Result<string, i64>` or `Result<Bytes, i64>`:
 No disagreement was found for i64, bool, Copy record, Vec or Bytes results, in
 loop bodies, under guards, or on a faulting path (fault, operands and source
 line agree; the first line of the message differs by engine).
+
+
+Second pass, 2026-12-25: more owners, both host ledgers counted on every web run
+
+Kinds added: f64, Option<string>, Vec<string>, a record with a text field (Row),
+Box<i64>, List<i64>, Iter<i64>. The web probe now counts the byte ledger and
+the text memory after each of three runs.
+
+On the binary of efbdfef35 (one program at a time)
+  generated                      4678
+  refused at check               2772
+  interpreter, --native and web  1906 each
+
+  sweep                                          generated  ran
+  depth 2, 13 kinds, 1 position                       2548  903
+  depth 2, the 7 new kinds, sample, 5 positions        750 \  257
+  depth 3, 13 kinds, sample                            400 /
+  depth 2, string, 5 positions                         980  746
+
+The three disagreements of the first pass are gone on that binary. The 61
+programs that still differed were rerun on the binary of e8b1e1e3c with the
+same result:
+
+1. Native: an `if` that yields a Box or an Iter (29 programs;
+   reproducers/native_box_if.spx)
+       if n > 4 { box_new<i64>(n) } else { box_new<i64>(7) }
+   Interpreter 87. Native aborts with `owned plan transfer liveness`; as a
+   call argument the build fails with `SPX-B104: owned Bytes field value
+   disagrees with its plan source`. Every accepted Box or Iter program with an
+   `if` fails and every one without runs. The `if` assigns the branch value to
+   a plain C temporary where the plan transfers it to the slot of the `if`:
+   `plan_owned_leaf_result` in
+   src/codegen/native_emit/expression/variant_if.rs lists Bytes, Vec, the
+   collections and string, not Box or Iter. With the two branch transfers
+   written into the generated C by hand the program returns 87.
+
+2. Web package refuses what the other engines run (45 programs): a Box
+   (`legacy scalar Web packages do not supply the required runtime import
+   env.spx_box_new`) and a List (`immutable List requires the closed pure Core
+   Wasm profile`). Refusals at build, not wrong values.
+
+Nothing differed for f64, Option<string>, Vec<string>, Row or List on the
+interpreter and native, nor for any kind in the web ledgers. Most compositions
+of the owned kinds are refused at check (SPX-T258 for a match arm that yields
+one), so their coverage is `if`, block, call, early exit and `?`.

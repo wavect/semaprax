@@ -225,7 +225,7 @@ write per path keeps `stdout_write` and its graph. The rule covers `println`,
 | Question | Answer |
 | --- | --- |
 | Order | Program order within each channel. Stderr is written before stdout |
-| Budget | 65,536 bytes per run for stdout and stderr together |
+| Budget | 16,777,216 bytes per run for stdout and stderr together with `semaprax run`, on the interpreter and in native C11; 65,536 in the Web package |
 | Over budget | The run fails with `semaprax.command-output.v1` code 1 |
 | A later statement fails | Nothing is published, not even earlier lines |
 

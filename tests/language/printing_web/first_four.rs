@@ -34,7 +34,7 @@ fn a_variant_value_takes_the_field_shorthand() {
     // One field alone, and a block after a case without a payload.
     runs(
         "variant Wrap { One { value: i64 }, Zero }\n\
-         fn main() { let value = 4; let w = Wrap::One { value }; let z = Wrap::Zero; let same = match z { Wrap::Zero => 1, Wrap::One { value } => value, }; let n = match w { Wrap::One { value } => value, Wrap::Zero => 0, }; println(\"{n} {same}\"); }\n",
+         fn main() { let value = 4; let w = Wrap::One { value }; let z = Wrap::Zero; let same = match z { Wrap::Zero => 1, Wrap::One { value: held } => held, }; let n = match w { Wrap::One { value: held } => held, Wrap::Zero => 0, }; println(\"{n} {same}\"); }\n",
         "4 1\n",
     );
 }

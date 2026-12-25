@@ -206,6 +206,47 @@ impl Parser {
         self.record_field(&record, field)
     }
 
+    /// The `Vec<T>` that `value` is, a field of a name whose record declares
+    /// it as `Vec` of one word. [`Self::field_type`] knows the fields of one
+    /// word only.
+    pub(super) fn field_list(&self, value: &Expr) -> Option<Type> {
+        let ExprKind::Project { base, field, .. } = &value.kind else {
+            return None;
+        };
+        let record = match &base.kind {
+            ExprKind::Var(name) => self.strings.declared(name, self.cursor)?.clone(),
+            ExprKind::Project { .. } => self.field_type(base)?,
+            _ => return None,
+        };
+        let Type::Named { name, arguments } = &record else {
+            return None;
+        };
+        if !arguments.is_empty() {
+            return None;
+        }
+        let Some(open) = self.record_opens(name) else {
+            return self.strings.imported.list(name, field).cloned();
+        };
+        let kind = |index: usize| self.tokens.get(index).map(|token| &token.kind);
+        let mut body = open + 1..self.strings.closing(open).min(self.tokens.len());
+        let at = body.find(|index| {
+            kind(*index) == Some(&TokenKind::Colon)
+                && self.ident_at(index - 1) == Some(field.as_str())
+                && self.ident_at(index + 1) == Some("Vec")
+                && kind(index + 2) == Some(&TokenKind::Lt)
+                && kind(index + 4) == Some(&TokenKind::Gt)
+                && matches!(kind(index + 5), Some(TokenKind::Comma | TokenKind::RBrace))
+        })?;
+        let element = match self.ident_at(at + 3)? {
+            "Bytes" => Type::Bytes,
+            word => super::string_plus::word_type(word),
+        };
+        Some(Type::Named {
+            name: "Vec".to_owned(),
+            arguments: vec![element],
+        })
+    }
+
     /// The type of the item of a loop over `values`: a scalar, or a record.
     pub(super) fn item_type(&self, values: &Expr) -> Option<Type> {
         let ExprKind::Var(name) = &values.kind else {

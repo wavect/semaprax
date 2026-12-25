@@ -1144,11 +1144,13 @@ fn a_host_operation_outside_the_single_file_profile_names_the_route() {
 }
 
 /// A file that permits standard input is a command-line program, so a function
-/// that streams it is refused even where `main` never calls it. The advice
-/// names the form that reads standard input, not the one for files.
+/// that streams it is refused where `main` reaches it. The advice names the
+/// form that reads standard input, not the one for files. A native build
+/// leaves such a function out where nothing reaches it (#3051), so `main`
+/// calls it here.
 #[test]
 fn a_single_file_that_streams_standard_input_is_told_of_stdin_read() {
-    let source = "module app.stream;\n\npermit { process.stdin.read }\n\n@id(\"app.main\")\nfn main() -> i64\n{\n    0\n}\n\n@id(\"app.command\")\nfn command() -> i64\n    uses { process.stdin.read }\n{\n    let mut reader = stdin_stream_open();\n    while !stdin_stream_eof(reader) {\n        reader = stdin_stream_next(reader);\n        0\n    }\n    0\n}\n";
+    let source = "module app.stream;\n\npermit { process.stdin.read }\n\n@id(\"app.main\")\nfn main() -> i64\n    uses { process.stdin.read }\n{\n    command()\n}\n\n@id(\"app.command\")\nfn command() -> i64\n    uses { process.stdin.read }\n{\n    let mut reader = stdin_stream_open();\n    while !stdin_stream_eof(reader) {\n        reader = stdin_stream_next(reader);\n        0\n    }\n    0\n}\n";
     let program = Program::new(source);
     for &native in engines() {
         let (status, stdout, stderr) = program.run(native, &[], b"");

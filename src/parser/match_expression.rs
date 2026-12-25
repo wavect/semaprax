@@ -21,11 +21,12 @@ impl Parser {
         mut arm_value: impl FnMut(&mut Self) -> Result<Expr, Diagnostic>,
     ) -> Result<Expr, Diagnostic> {
         let mode = self.contextual_match_mode()?;
-        let scrutinee = self.expression_with_record_literals(0, false)?;
+        let mut scrutinee = self.expression_with_record_literals(0, false)?;
         self.expect(&TokenKind::LBrace, "`{` before match arms")?;
         if self.at_text_arm() {
             return self.text_match(start, mode, scrutinee, arm_value);
         }
+        let released = mode == MatchMode::Value && self.release_taken(&scrutinee);
         let mut arms = Vec::new();
         while !self.at(&TokenKind::RBrace) {
             if self.at(&TokenKind::Eof) {
@@ -70,6 +71,9 @@ impl Parser {
                 self.bump();
                 return Ok(value);
             }
+        }
+        if released {
+            self.name_taken(&mut scrutinee);
         }
         let mode = self.settle_match_mode(mode, &scrutinee, &mut arms);
         self.expect(&TokenKind::RBrace, "`}` after match arms")?;

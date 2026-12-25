@@ -98,10 +98,7 @@ fn word(tokens: &[Token], index: usize) -> Option<&str> {
 }
 
 impl Strings {
-    pub(super) fn inventory(
-        tokens: &[Token],
-        brought: impl Fn(crate::ast::Span) -> bool,
-    ) -> Self {
+    pub(super) fn inventory(tokens: &[Token], brought: impl Fn(crate::ast::Span) -> bool) -> Self {
         let mut results: BTreeMap<String, Option<usize>> = BTreeMap::new();
         let mut functions = BTreeMap::new();
         let mut bound = BTreeSet::new();
@@ -213,6 +210,11 @@ impl Strings {
     /// The token closing the block that `open` opens.
     pub(super) fn closing(&self, open: usize) -> usize {
         self.closes.get(open).copied().unwrap_or(self.closes.len())
+    }
+
+    /// Forget a generated name that goes to something else.
+    pub(super) fn forget(&mut self, name: &str) {
+        self.names.remove(name);
     }
 
     /// End the scopes of `name` that start at `from`.

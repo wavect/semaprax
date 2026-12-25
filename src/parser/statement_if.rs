@@ -657,6 +657,21 @@ pub(super) struct DiscardCheckpoint {
     recording: bool,
 }
 impl DiscardNames {
+    /// Give back the name that was taken last, so that the next one gets it.
+    pub(super) fn release(&mut self, name: &str) -> bool {
+        if self.next == 0 || name != format!("_if{}", self.next) {
+            return false;
+        }
+        if let Some(taken) = &mut self.taken {
+            taken.remove(name);
+        }
+        if self.recording {
+            self.provisional.pop();
+        }
+        self.next -= 1;
+        true
+    }
+
     pub(super) fn checkpoint(&mut self) -> DiscardCheckpoint {
         let checkpoint = DiscardCheckpoint {
             next: self.next,

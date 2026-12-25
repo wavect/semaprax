@@ -478,6 +478,13 @@ fn emit_hir_c_with_validated_kind(
         &variant_layouts,
         output_profile,
     )?;
+    if selected.is_some() && sealed_outcome::program_seals(program, &ResolvedType::String) {
+        // The entry of a selection releases a text through its own function.
+        return Err(backend_error(
+            "a selected entry admits no record with an owning outcome",
+        ));
+    }
+    sealed_outcome::emit_drops(&mut output, &record_layouts, &variant_layouts)?;
     if hir::closure::requires_runtime_closures(program) {
         closure::emit_carrier_declarations(&mut output, program, &resource_abi)?;
     }

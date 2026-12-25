@@ -1,7 +1,8 @@
 use super::{
     backend_error, c_case_symbol, c_field_symbol, c_i32, c_i64, c_pattern_literal, c_string,
-    c_value_type, is_aggregate_type, is_direct_plan_owned, record_declaration_id,
-    variant_declaration_id, CBinding, CEmitter, COutput, CValue,
+    c_value_type, c_variant_symbol, is_aggregate_type, is_direct_plan_owned, is_field_leaf,
+    record_declaration_id, sealed_outcome, variant_declaration_id, CBinding, CEmitter, COutput,
+    CValue,
 };
 use crate::aggregate_layout::AggregateLayout;
 use crate::ast::{BinaryOp, UnaryOp};
@@ -1310,7 +1311,10 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                     if field.size != 0 && self.record_contains_owned_bytes(&field.ty)? {
                         let destination = format!("{temporary}.{}", c_field_symbol(&field.field));
                         self.move_owned_record_fields(&destination, &value.code, &field.ty)?;
-                    } else if field.size != 0 && !is_direct_plan_owned(self.program, &field.ty) {
+                    } else if field.size != 0
+                        && !is_direct_plan_owned(self.program, &field.ty)
+                        && !sealed_outcome::is_sealed(&field.ty)
+                    {
                         self.line(&format!(
                             "{temporary}.{} = {};",
                             c_field_symbol(&field.field),
@@ -1423,7 +1427,8 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                     case_layout.tag
                 ));
                 if let Some(plan) = self.bytes_plan {
-                    let transitions = plan.apply_variant_case_at(&expr.id, case)?;
+                    let transitions =
+                        plan.apply_constructed_variant_at(&expr.id, case, &temporary, &layout)?;
                     for line in transitions.lines() {
                         self.line(line);
                     }

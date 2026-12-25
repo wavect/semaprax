@@ -3,7 +3,7 @@
 //! default web package (#3036).
 
 use super::default_prints;
-use semaprax::{format, formatted, parse, verify};
+use semaprax::{format, formatted, graph, parse, verify};
 use std::path::Path;
 
 const POPPED: &str = r#"module app.taken;
@@ -212,4 +212,38 @@ fn only_the_last_arm_may_end_without_a_comma() {
     let error = parse(&source, Path::new("taken.spx")).unwrap_err();
     assert_eq!(error.code, "SPX-P106");
     assert_eq!(error.message, "expected `,` after match arm");
+}
+
+/// `Some(x)` names the element itself. The generated name of `v.pop()` goes to the
+/// next value that needs one, so the canonical text gives every later name again.
+#[test]
+fn a_named_element_leaves_no_gap_in_the_generated_names() {
+    let taken = |uses: &str| {
+        format!(
+            "module app.names;\n\nfn taken() -> i64\n{{\n    let mut v = [3, 1, 2];\n    let mut n = 0;\n    {uses}\n    n\n}}\n\nfn later() -> i64\n{{\n    let q = [4, 5];\n    q[0]\n}}\n\n@id(\"app.names.main\")\nfn main() -> i64\n{{\n    taken() + later()\n}}\n"
+        )
+    };
+    for uses in [
+        "while let Some(x) = v.pop() { n += x; }",
+        "if let Some(x) = v.pop() { n += x; }",
+        "n = match v.pop() { Some(x) => x, None => 0 };",
+        "n = match v.pop() { Some(x) => { let w = [x]; w[0] }, None => 0 };",
+    ] {
+        let path = Path::new("names.spx");
+        let first = parse(&taken(uses), path).unwrap_or_else(|error| panic!("{uses}: {error}"));
+        assert!(verify::verify(&first).is_empty(), "{uses}");
+        let canonical = format::canonical(&first);
+        let again = parse(&canonical, path).unwrap_or_else(|error| panic!("{canonical}: {error}"));
+        assert_eq!(format::canonical(&again), canonical, "{uses}");
+        let graph = graph::to_json(&first).unwrap();
+        assert_eq!(graph, graph::to_json(&again).unwrap(), "{uses}");
+        // Every number up to the highest one is in use.
+        let names: std::collections::BTreeSet<u32> = graph
+            .split("\"_if")
+            .skip(1)
+            .filter_map(|rest| rest.split('"').next()?.parse().ok())
+            .collect();
+        let highest = names.last().copied().unwrap_or(0);
+        assert_eq!(names.len(), highest as usize, "{uses}: {names:?}");
+    }
 }

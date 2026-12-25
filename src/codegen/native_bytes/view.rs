@@ -72,6 +72,9 @@ impl<'a> NativeBytesView<'a> {
     ) -> Option<&'a str> {
         self.plan.variant_value_if_present(storage, case, field)
     }
+    pub(in crate::codegen) fn opened_outcome(&self, storage: &StorageId) -> Option<&'a str> {
+        self.plan.opened_outcome(storage)
+    }
     pub(in crate::codegen) fn provisional(&self) -> Result<(&'a str, &'a str), Diagnostic> {
         self.plan.provisional()
     }

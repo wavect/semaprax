@@ -100,6 +100,7 @@ mod box_ops;
 mod byte_view;
 mod row_loan;
 mod scalar_shape;
+mod sealed_outcome;
 mod self_tail;
 mod shadow_stack;
 mod stored_copy;
@@ -517,8 +518,12 @@ impl FunctionPlan {
                 &slot.field_liveness_shape,
                 &mut Vec::new(),
                 &mut |place, flag, lifecycle| {
-                    let string_leaf =
-                        lifecycle.as_str() == crate::cleanup::STRING_DROP_LIFECYCLE_ID;
+                    // The payload of a sealed outcome may be a text.
+                    let string_leaf = matches!(
+                        lifecycle.as_str(),
+                        crate::cleanup::STRING_DROP_LIFECYCLE_ID
+                            | crate::cleanup::VARIANT_DROP_LIFECYCLE_ID
+                    );
                     if lifecycle.as_str() != crate::map_ops::DROP_ID
                         && lifecycle.as_str() != crate::string_ops::MAP_DROP_LIFECYCLE_ID
                         && lifecycle.as_str() != crate::cleanup::BYTES_DROP_LIFECYCLE_ID
@@ -4180,6 +4185,9 @@ impl Emitter<'_> {
         expression: &ExpressionId,
         match_phase: Option<(&BTreeSet<crate::cleanup_plan::StorageId>, bool)>,
     ) -> Result<(), Diagnostic> {
+        if let Some((bindings, true)) = match_phase {
+            self.authenticate_opens(expression, bindings)?;
+        }
         let transfers = self
             .cleanup_plan
             .blocks
@@ -4296,6 +4304,9 @@ impl Emitter<'_> {
         variant: &DeclarationId,
         value: &Value,
     ) -> Result<(), Diagnostic> {
+        if self.apply_sealed_transfer(sources, destination, variant, value)? {
+            return Ok(());
+        }
         let destination_ty = self
             .plan
             .cleanup_storage_types
@@ -8158,6 +8169,11 @@ impl Emitter<'_> {
                 ));
             };
             value = self.project_value(&value, field)?;
+            if sealed_outcome::is_sealed(value_type(&value)) {
+                return Err(error(
+                    "an owning outcome leaves its record field by a move only",
+                ));
+            }
         }
         Ok(value)
     }

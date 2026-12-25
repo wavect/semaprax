@@ -3,7 +3,10 @@
 use super::*;
 
 impl<'a, O: COutput> CEmitter<'a, O> {
-    pub(in crate::codegen::native_emit) fn emit_place(&mut self, place: &hir::Place) -> Result<CValue, Diagnostic> {
+    pub(in crate::codegen::native_emit) fn emit_place(
+        &mut self,
+        place: &hir::Place,
+    ) -> Result<CValue, Diagnostic> {
         if let Some(index) = self.lent_parameter(&place.root) {
             return self.emit_row_loan_field_read(index, place);
         }
@@ -27,6 +30,11 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                     layout.record
                 ))
             })?;
+            if sealed_outcome::is_sealed(&field.ty) {
+                return Err(backend_error(
+                    "an owning outcome leaves its record field by a move only",
+                ));
+            }
             field_path.push(field.field.clone());
             // Owned leaves live in plan slots (or their borrowed aliases).
             // The aggregate's inline carrier only holds the Copy fields.

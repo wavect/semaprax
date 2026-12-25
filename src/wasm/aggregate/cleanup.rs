@@ -19,6 +19,10 @@ impl Emitter<'_> {
                 self.emit_once_cleanup(action)?;
                 continue;
             }
+            if action.lifecycle_id.as_str() == crate::cleanup::VARIANT_DROP_LIFECYCLE_ID {
+                self.emit_sealed_cleanup(action)?;
+                continue;
+            }
             let map_leaf = matches!(
                 action.lifecycle_id.as_str(),
                 crate::map_ops::DROP_ID | crate::string_ops::MAP_DROP_LIFECYCLE_ID

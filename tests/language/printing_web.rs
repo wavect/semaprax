@@ -1013,10 +1013,10 @@ mod growing_push;
 mod implied_output;
 #[path = "printing_web/joined.rs"]
 mod joined;
-#[path = "printing_web/loops.rs"]
-mod loops;
 #[path = "printing_web/list_values.rs"]
 mod list_values;
+#[path = "printing_web/loops.rs"]
+mod loops;
 #[path = "printing_web/number.rs"]
 mod number;
 #[path = "printing_web/split.rs"]

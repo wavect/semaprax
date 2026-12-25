@@ -418,9 +418,8 @@ impl Parser {
         ))
     }
 
-    /// `(key, value)`, or `key, value`, after `for`.
-    /// `(key, value)` or `key, value`, and up to four names for the parts of a
-    /// tuple.
+    /// `(key, value)` or `key, value` after `for`, and up to four names for the
+    /// parts of a tuple.
     pub(super) fn entry_pattern(&mut self) -> Result<Vec<(String, Span)>, Diagnostic> {
         let closed = self.take(&TokenKind::LParen);
         let key = self.ident("map key binding")?;

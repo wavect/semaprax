@@ -15,6 +15,39 @@ pub(super) fn authored(declaration: &Declaration) -> bool {
     }
 }
 
+/// Every declaration that a stored type is made of has the origin that its
+/// identity says, whatever holds the type: a payload, a box, a map or a vector.
+pub(super) fn validate_origins(
+    index: &DeclarationIndex,
+) -> Result<(), crate::diagnostic::Diagnostic> {
+    for declaration in index.declarations() {
+        if !matches!(
+            declaration.kind,
+            DeclarationKind::Resource
+                | DeclarationKind::Record
+                | DeclarationKind::Class
+                | DeclarationKind::Variant
+                | DeclarationKind::VariantCase
+                | DeclarationKind::Field
+                | DeclarationKind::CaseField
+        ) {
+            continue;
+        }
+        let compiler = crate::prelude::is_compiler_owned_id(declaration.id.as_str());
+        let consistent = match declaration.identity_origin {
+            IdentityOrigin::CompilerOwned => compiler,
+            _ => !compiler && authored(declaration),
+        };
+        if !consistent {
+            return Err(super::hir_error(format!(
+                "declaration `{}` has an origin that contradicts its identity",
+                declaration.id
+            )));
+        }
+    }
+    Ok(())
+}
+
 /// The root's ownership and availability belong to the caller's live scope.
 /// This proof authenticates every nominal and field against ordinary declarations;
 /// a path or cached result type alone never grants access to a String carrier.

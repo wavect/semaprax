@@ -418,6 +418,7 @@ impl<'a> HirValidator<'a> {
         // Rebuild the target-neutral storage/call-flow projection from the
         // hostile HIR rather than trusting Graph or backend-attached totals.
         self.analyze_capacity()?;
+        super::projected_string_view::validate_origins(&self.program.declarations)?;
         self.finish_static_pool()
     }
 

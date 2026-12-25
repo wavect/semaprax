@@ -1301,7 +1301,7 @@ impl WorkspaceGraphBuild {
         );
         if profile.is_owned_api() {
             let mut linked = self.linked_owned_data_api_program_with_roots(entry_module, &[])?;
-            self.attach_project_agents(&mut linked)?;
+            self.attach_agents_to_checked(&mut linked)?;
             return Ok(linked);
         }
         if let Some(linked) = retained_validation::owned_stream_entry(self, profile, entry_module)?
@@ -1643,18 +1643,26 @@ impl WorkspaceGraphBuild {
         }
         .map_err(|error| vec![error])?;
         if profile == crate::project::ProjectProfile::ScalarV1 {
-            // Both scalar linker variants returned a validated program. Still
-            // perform the paid selection, then reuse that validation only if
-            // attaching the selected inventory cannot change the program.
-            let selected = retained_vectors::project_agents(&self.hir.modules, &linked)?;
-            if !linked.agents.is_empty() || !selected.is_empty() {
-                linked.agents = selected;
-                hir::validate(&linked).map_err(|error| vec![error])?;
-            }
+            // Both scalar linker variants returned a validated program.
+            self.attach_agents_to_checked(&mut linked)?;
         } else {
             self.attach_project_agents(&mut linked)?;
         }
         Ok(linked)
+    }
+    /// Attach to a program that its linker returned validated, with nothing
+    /// changed since. The paid selection always runs; that validation is
+    /// repeated only when the selected inventory changes the program.
+    fn attach_agents_to_checked(
+        &self,
+        linked: &mut hir::ResolvedProgram,
+    ) -> Result<(), Vec<Diagnostic>> {
+        let selected = retained_vectors::project_agents(&self.hir.modules, linked)?;
+        if linked.agents.is_empty() && selected.is_empty() {
+            return Ok(());
+        }
+        linked.agents = selected;
+        hir::validate(linked).map_err(|error| vec![error])
     }
     fn attach_project_agents(
         &self,
@@ -2043,7 +2051,11 @@ impl WorkspaceGraphBuild {
             web_roots.dependency_anchors,
             Some(&entry_program),
         )?;
-        self.attach_project_agents(&mut web_program)?;
+        if web_roots.profile.is_owned_api() {
+            self.attach_agents_to_checked(&mut web_program)?;
+        } else {
+            self.attach_project_agents(&mut web_program)?;
+        }
         let test_program = retained_validation::stream_test_program(
             &self,
             web_roots.profile,

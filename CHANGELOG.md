@@ -1,3 +1,10 @@
+## A linked program without Agents is validated once (#3034, 2026-12-25)
+
+- Linking an owned-data program ends with a complete validation. The Project
+  build then attached the Agent inventory and validated the program again, also
+  when that inventory was empty. It now repeats the validation only where an
+  Agent changes the program, as the scalar profile did already.
+
 ## A file is searched once for the provided functions it uses (#3034, 2026-12-25)
 
 - Every parse walked its tokens several times for each function that the

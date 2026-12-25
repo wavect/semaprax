@@ -118,7 +118,7 @@ fn elements(name: &str) -> Option<Vec<(&str, Type)>> {
             .iter()
             .find(|(_, part, _)| rest.starts_with(part))?;
         rest = &rest[part.len()..];
-        found.push((word, ty.clone()));
+        found.push((*word, ty.clone()));
     }
     (2..=FIELDS.len()).contains(&found.len()).then_some(found)
 }

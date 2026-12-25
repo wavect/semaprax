@@ -41,7 +41,10 @@ pub(in crate::source_verify) fn outcome_argument(
             && matches!(argument, Type::Named { name, arguments }
             if arguments.is_empty()
                 && types.declaration(name).is_some_and(|declaration| {
-                    matches!(declaration.kind, TypeDeclarationKind::Record { .. })
+                    matches!(&declaration.kind, TypeDeclarationKind::Record { fields }
+                        if fields.iter().all(|field| {
+                            crate::source_verify::is_scalar_source_type(&field.ty)
+                        }))
                 }))
             && reassignable(types, argument))
 }

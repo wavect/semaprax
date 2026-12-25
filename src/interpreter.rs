@@ -116,8 +116,8 @@ mod owned_try;
 mod owned_vec;
 mod prepared;
 mod projected_string_view;
-mod provided_text;
 pub(crate) mod property_case;
+mod provided_text;
 mod public_api_argument;
 mod row_loan;
 mod string_slot;
@@ -4493,7 +4493,10 @@ impl Evaluator<'_> {
             ResolvedExprKind::Block { .. } | ResolvedExprKind::VecConstructor { .. } => {
                 self.evaluate_block_expression(expression, environment, depth)
             }
-            _ => self.evaluate_remaining(expression, environment, depth),
+            _ => match scalar_leaf(expression, environment) {
+                Some(value) => return Ok(value),
+                None => self.evaluate_remaining(expression, environment, depth),
+            },
         };
         if matches!(outcome, Err(Flow::Failure(_))) {
             self.site_failure(expression);
@@ -4515,6 +4518,35 @@ impl Evaluator<'_> {
         if self.trace_limit != 0 {
             self.trace_phase = phase;
         }
+    }
+}
+
+/// The value of an integer or boolean literal, or of a whole scalar binding.
+/// Reading one moves nothing and charges nothing beyond its expression, so it
+/// needs neither the general dispatch nor the ownership rules of a place.
+/// `None` leaves every other case, a missing binding included, to those.
+fn scalar_leaf(expression: &ResolvedExpr, environment: &Environment) -> Option<Value> {
+    match &expression.kind {
+        ResolvedExprKind::Place(place)
+            if place.projections.is_empty()
+                && matches!(
+                    expression.ty,
+                    ResolvedType::I64
+                        | ResolvedType::I32
+                        | ResolvedType::U8
+                        | ResolvedType::Usize
+                        | ResolvedType::Char
+                        | ResolvedType::F32
+                        | ResolvedType::F64
+                        | ResolvedType::Bool
+                ) =>
+        {
+            owned_vec::copy_scalar(environment.get(&place.root)?)
+        }
+        ResolvedExprKind::Int(value) => Some(Value::Int(*value)),
+        ResolvedExprKind::Usize(value) => Some(Value::Usize(*value)),
+        ResolvedExprKind::Bool(value) => Some(Value::Bool(*value)),
+        _ => None,
     }
 }
 

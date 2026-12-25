@@ -9,6 +9,12 @@
   with its source once in an evaluation and keeps the source when they differ
   ([Interpreter](docs/INTERPRETER-V1.md#provided-text-functions)).
 
+## Scalar variables and literals are read directly in the interpreter (2026-12-25)
+
+- `run` answers a whole scalar variable, or an integer or boolean literal, before
+  the general dispatch over the remaining expression forms. Steps, traces and
+  results are the same.
+
 ## Less work per call and per record row in the interpreter (2026-12-25)
 
 - `run` decides which compiler-owned operation a call names from its identity's

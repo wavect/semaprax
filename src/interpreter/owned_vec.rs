@@ -556,7 +556,7 @@ impl Evaluator<'_> {
 }
 
 /// The exact bits of one Copy scalar; `None` for every other value.
-fn copy_scalar(value: &Value) -> Option<Value> {
+pub(super) fn copy_scalar(value: &Value) -> Option<Value> {
     Some(match value {
         Value::Int(value) => Value::Int(*value),
         Value::Int32(value) => Value::Int32(*value),

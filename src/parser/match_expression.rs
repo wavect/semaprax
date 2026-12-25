@@ -5,6 +5,7 @@ use crate::ast::{BinaryOp, Expr, ExprKind, MatchArm, MatchMode, Span};
 use crate::diagnostic::Diagnostic;
 use crate::lexer::TokenKind;
 
+use super::tuple_match::patterns::{guarded_arms, nested_arms};
 use super::{for_loop, Parser};
 
 impl Parser {
@@ -29,11 +30,11 @@ impl Parser {
         if self.at_text_arm() {
             return self.text_match(start, mode, scrutinee, arm_value);
         }
-        if mode != MatchMode::Borrow
-            && self.in_function_body
-            && super::tuple_match::patterns::nested_arms(&self.tokens, self.cursor)
+        if self.in_function_body
+            && (nested_arms(&self.tokens, self.cursor)
+                || guarded_arms(&self.tokens, self.cursor) && self.owned_text_value(&scrutinee))
         {
-            return self.nested_match(start, scrutinee, arm_value);
+            return self.nested_match(start, mode, scrutinee, arm_value);
         }
         let released = mode == MatchMode::Value && self.release_taken(&scrutinee);
         let mut arms = Vec::new();

@@ -173,6 +173,8 @@ mod match_modes_syntax;
 mod method_calls;
 #[path = "language/native_if_string_temporaries.rs"]
 mod native_if_string_temporaries;
+#[path = "language/owner_arms.rs"]
+mod owner_arms;
 #[path = "language/nested_patterns.rs"]
 mod nested_patterns;
 #[path = "language/option_ok_or.rs"]

@@ -1,3 +1,15 @@
+## A case gives its owner to its arm (#3054, 2026-12-25)
+
+- `match withdraw(a, 30) { Ok(a) => …, Err(BankError::NoFunds { need }) => …, … }`
+  with `Ok` holding a record that owns a text: the rows become one arm for each
+  case, so the owner moves once. Before, this was `SPX-P206`.
+- Arms of a `match` on a variant with texts may print or yield a `string`, a
+  `usize` or an `f64`; `_` may stand for several cases, and a guard may test the
+  value: `Msg::Text { s } if s == "stop" => …`. Before: `SPX-T216`, `SPX-O117`,
+  `SPX-O111`. A parameter that such a `match` only reads stays with the caller.
+- `a with { balance: a.balance - n }` on a record that owns data reads the fields
+  before it takes `a`. Before, this was `SPX-O101`.
+
 ## Lists beside maps, and lists of records in rows (2026-12-25)
 
 - `record Store { items: Vec<Item>, index: Map<string, i64>, name: string }`: a

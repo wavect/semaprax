@@ -40,8 +40,25 @@ if let Some((a, b)) = pair(n) { … }    match pair(n) { Some((a, b)) => { … }
 - A missing combination is named, `Err(Bank::NoAccount)`, and so is a row that is
   never reached (`SPX-P206`). A row with `if` or a range does not count.
 - A part is a scalar, the text of an `Option` or a `Result`, or a variant, tuple or
-  record of scalars. For any other part name the value and `match` it in the arm.
-- `match borrow`, an `if let` with `&&`, and types of other files keep their refusal.
+  record of scalars.
+- Where a case holds anything else, such as a record with a `string`, or a guard
+  tests a text, the rows become one arm for each case: the arm takes what the case
+  holds, and the rows of the case are the chain over that. A row for several cases
+  stands in the arm of each, where it is short.
+- An `if let` with `&&`, and types of other files keep their refusal.
+
+## A variant that holds a text
+
+```text
+match next(n) { Msg::Text { s } => println(s), _ => println("other") }
+let word = match m { Msg::Text { s } if s == "stop" => "end", Msg::Text { s } => s, _ => "none" };
+```
+
+- The `match` becomes `match own` or, on a parameter that it only reads, `match
+  borrow`; `_` becomes the cases that are left. What an arm yields is discarded in
+  a statement; elsewhere it is assigned to a `let mut` before the `match`, where the
+  arms certainly yield one scalar type or `string`.
+- An arm that takes a borrowed text copies it.
 
 ## Rules
 

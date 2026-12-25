@@ -86,6 +86,17 @@ pub(in crate::parser) fn nested(tokens: &[Token], start: usize, end: usize) -> b
 
 /// Whether an arm of the `match` whose `{` is before `first` has such a pattern.
 pub(in crate::parser) fn nested_arms(tokens: &[Token], first: usize) -> bool {
+    any_arm(tokens, first, |start, end, _| nested(tokens, start, end))
+}
+
+/// Whether an arm of the same `match` has a guard.
+pub(in crate::parser) fn guarded_arms(tokens: &[Token], first: usize) -> bool {
+    any_arm(tokens, first, |_, _, guarded| guarded)
+}
+
+/// Whether `asked` holds for the first and the last token of the pattern of an
+/// arm, and whether a guard follows.
+fn any_arm(tokens: &[Token], first: usize, asked: impl Fn(usize, usize, bool) -> bool) -> bool {
     let mut start = first;
     while start < tokens.len() && !is(tokens, start, &TokenKind::RBrace) {
         let mut index = start;
@@ -106,7 +117,7 @@ pub(in crate::parser) fn nested_arms(tokens: &[Token], first: usize) -> bool {
                 _ => index + 1,
             };
         }
-        if nested(tokens, start, end.unwrap_or(index)) {
+        if asked(start, end.unwrap_or(index), end.is_some()) {
             return true;
         }
         index += 1;

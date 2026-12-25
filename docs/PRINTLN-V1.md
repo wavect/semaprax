@@ -251,13 +251,16 @@ single files now admit them too.
 
 Still refused:
 
-- a write in a loop condition or in a call cycle, also through a call
-  (`SPX-T269`);
+- a write in a loop condition, also through a call (`SPX-T269`);
 - a method in a loop body when the receiver's class holds more than Copy
   scalars ([rule](WHILE-LOOPS-V1.md#class-methods), `SPX-T252`);
 - `stdout_write` next to an authored `stdout_append` on one path (`SPX-T269`);
 - repeated writes in a file whose `main` does not print, and in a
   `source-command.v1` Project. `source-command.resource-output.v1` admits them.
+
+A function that calls itself, directly or through others, repeats its writes, so
+they become appends too. The budget of the run bounds them, and the limit of
+256 nested calls bounds the recursion.
 
 ## Engines
 

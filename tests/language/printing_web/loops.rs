@@ -548,3 +548,49 @@ fn a_loop_reads_a_call_with_a_method_a_block_and_an_if() {
         assert_eq!(refused(line).0, "SPX-T284", "{line}");
     }
 }
+
+/// A function that calls itself prints, directly, through another function, from
+/// two calls of one path and beside `eprintln`. One write per call is enough to
+/// repeat, and the canonical text means the same.
+#[test]
+fn a_recursive_function_prints() {
+    let down = "@id(\"p.down\")\nfn down(n: i64) -> i64\n    uses { process.stdout.write }\n{\n    println(string_from_i64(n));\n    if n == 0 { 0 } else { down(n - 1) }\n}\n";
+    let hanoi = "@id(\"p.hanoi\")\nfn hanoi(n: i64, a: i64, b: i64, c: i64) -> i64\n    uses { process.stdout.write }\n{\n    if n == 0 { 0 } else {\n        let before = hanoi(n - 1, a, c, b);\n        println(string_from_i64(a * 10 + b));\n        before + 1 + hanoi(n - 1, c, b, a)\n    }\n}\n";
+    let mutual = "@id(\"p.even\")\nfn even(n: i64) -> i64\n    uses { process.stdout.write }\n{\n    println(\"even\");\n    if n == 0 { 0 } else { odd(n - 1) }\n}\n@id(\"p.odd\")\nfn odd(n: i64) -> i64\n    uses { process.stdout.write }\n{\n    if n == 0 { 1 } else { even(n - 1) }\n}\n";
+    for (declarations, body, stdout, value) in [
+        (down, "    down(2)", "2\n1\n0\n", 0),
+        (
+            down,
+            "    let mut n = 0;\n    for i in 0..2 { n += down(i); }\n    println(\"end\");\n    n",
+            "0\n1\n0\nend\n",
+            0,
+        ),
+        (hanoi, "    hanoi(2, 1, 2, 3)", "13\n12\n32\n", 3),
+        (mutual, "    even(3)", "even\neven\n", 1),
+        (down, "    let _n = down(200);\n    0", "", 0),
+    ] {
+        let source = super::main_with("process.stdout.write", declarations, body);
+        let program = parse(&source, Path::new("recursion.spx")).unwrap();
+        let canonical = format::canonical(&program);
+        let stdout = if stdout.is_empty() {
+            (0..=200).rev().map(|n| format!("{n}\n")).collect()
+        } else {
+            stdout.to_owned()
+        };
+        for source in [source.as_str(), canonical.as_str()] {
+            for native in engines() {
+                assert_eq!(
+                    run(source, native),
+                    (Some(0), format!("{stdout}{value}\n"), String::new()),
+                    "native={native}\n{source}"
+                );
+            }
+        }
+        if command_available("node") {
+            for outcome in main_calls(&source) {
+                assert_eq!(outcome["value"], value.to_string(), "{outcome}\n{source}");
+                assert_eq!(outcome["stdout"], stdout, "{source}");
+            }
+        }
+    }
+}

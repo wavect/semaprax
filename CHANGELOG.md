@@ -7,6 +7,12 @@
 - `vec_sort` counts the bytes of 128 numbers or more instead of comparing them. The
   sort benchmark takes 0.7 ms instead of 15.
 
+## A recursive function that prints (#3036, 2026-12-25)
+
+- A function that calls itself, directly or through others, may print on all
+  engines when `main` prints. It was refused with `SPX-T269`. The output budget of
+  the run bounds it, as it does for a loop.
+
 ## Many texts in a Web package (#3036, 2026-12-25)
 
 - A Web package keeps up to 786,432 texts of vectors in its own memory, up from

@@ -653,7 +653,7 @@ fn one_text_over_the_budget_is_the_same_failure() {
     }
 }
 
-/// Conditions, call cycles, single writes in loops and mixed explicit
+/// Conditions, repeated writes of a program that does not print and mixed explicit
 /// operations stay refused, and the help names a form that compiles.
 #[test]
 fn unsupported_repetition_stays_refused_with_a_way_out() {
@@ -679,12 +679,12 @@ fn unsupported_repetition_stays_refused_with_a_way_out() {
         "{found:?}"
     );
 
-    let cycle = main_with(
-        "process.stdout.write",
-        "@id(\"p.down\")\nfn down(n: i64) -> i64\n    uses { process.stdout.write }\n{\n    println(string_from_i64(n));\n    println(\"-\");\n    if n == 0 { 0 } else { down(n - 1) }\n}\n",
-        "    let mut n = 0;\n    for i in 0..2 { n += down(i); }\n    n",
-    );
-    assert_eq!(errors(&cycle)[0].code, "SPX-T269");
+    // `main` does not print, so the recursive write is one that cannot repeat.
+    let cycle = "module test.p;\npermit { process.stdout.write }\n@id(\"p.down\")\nfn down(n: i64) -> i64\n    uses { process.stdout.write }\n{\n    println(string_from_i64(n));\n    if n == 0 { 0 } else { down(n - 1) }\n}\n@id(\"main\")\nfn main() -> i64 { 0 }\n";
+    let found = errors(cycle);
+    assert_eq!(found[0].code, "SPX-T269");
+    let help = found[0].help.as_deref().unwrap();
+    assert!(help.contains("whose `main` prints"), "{help}");
 
     let mixed = printing("    let text = \"x\";\n    let bytes = str_as_bytes(string_as_str(text));\n    let a = stdout_write(bytes);\n    let b = stdout_append(bytes);\n    0");
     let found = errors(&mixed);

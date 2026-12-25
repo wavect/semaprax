@@ -115,8 +115,9 @@ fn shortest(short: String, fits: &impl Fn(&str) -> bool) -> String {
     short
 }
 
-/// `program` without the functions that `out` marks, when a parse of that
-/// text prints `target`.
+/// `program` without the functions that `out` marks, and without the type of
+/// the provided ones when it marks all of those, when a parse of that text prints
+/// `target`.
 fn without(
     program: &Program,
     comments: &Comments,
@@ -129,8 +130,21 @@ fn without(
     shorter
         .functions
         .retain(|_| !left.next().copied().unwrap_or(false));
+    if shorter
+        .functions
+        .iter()
+        .all(|function| !super::json::holds(&function.name))
+    {
+        let id = json_type(&shorter.module);
+        shorter.types.retain(|ty| ty.stable_id != id);
+    }
     let text = crate::format::comments::canonical_with_comments(&shorter, comments);
     (written(&text).as_deref() == Some(target)).then_some(text)
+}
+
+/// The identity of the provided type `Json` in `module`.
+fn json_type(module: &str) -> String {
+    format!("{module}.{}", super::json::NAME)
 }
 
 /// The text without the provided functions, and the text with everything that
@@ -145,7 +159,8 @@ fn without_provided(
     let provided: Vec<bool> = (0..program.functions.len())
         .map(|index| rank(index).is_some())
         .collect();
-    if !provided.contains(&true) {
+    let id = json_type(&program.module);
+    if !provided.contains(&true) && program.types.iter().all(|ty| ty.stable_id != id) {
         return (full.clone(), full);
     }
     if let Some(text) = without(program, comments, &provided, &full, written) {

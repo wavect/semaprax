@@ -98,7 +98,7 @@ namespace ResourceCase{i}
 open Kernel0 KernelStack CoreBytes CoreBytes.StackProof
 set_option maxRecDepth 8192
 set_option maxHeartbeats 5000000
-def program : Program := {r.array(map(r.function, program))}
+def program : Prog := {r.array(map(r.function, program))}
 theorem admitted : Bridge.admit program {main} = true := by decide
 theorem room : sufficient 256 (Bridge.Build.image program {main}) = true :=
   fits_sound (by decide)

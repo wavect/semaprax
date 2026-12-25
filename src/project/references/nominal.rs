@@ -11,7 +11,7 @@ use crate::workspace_graph::{project_operation_sidecar, WorkspaceSource};
 use std::collections::{BTreeMap, BTreeSet};
 
 const MAX_PROOF_BYTES: usize = 64 << 20;
-const REFUSAL: &str = "project references cannot join every use of the types of this Project with its declaration; a `for own` loop, a function value and a few other forms are outside the occurrence proof";
+const REFUSAL: &str = "project references cannot join every use of the types of this Project with its declaration; a native import, a command expression and a few other forms are outside the occurrence proof";
 
 fn declares(program: &Program, id: &str) -> bool {
     program.types.iter().any(|declaration| {

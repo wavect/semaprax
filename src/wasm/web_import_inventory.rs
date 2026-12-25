@@ -80,8 +80,10 @@ pub(super) fn admit(bytes: &[u8], owned_branch: bool) -> Result<bool, Diagnostic
             let supplied = import.module == LOADER_MODULE
                 && matches!(import.ty, TypeRef::Func(_))
                 && (owned_vec
+                    || super::owned_vec_web::BOX_IMPORT_NAMES.contains(&import.name)
                     || LOADER_BASE_IMPORTS.contains(&import.name)
                     || import.name == super::aggregate::text_output::WEB_IMPORT_NAME
+                    || super::aggregate::web_input::IMPORT_NAMES.contains(&import.name)
                     || (owned_branch && super::owned::IMPORT_NAMES.contains(&import.name)));
             if !supplied {
                 return Err(unsupported(import.module, import.name, import.ty));
@@ -89,6 +91,21 @@ pub(super) fn admit(bytes: &[u8], owned_branch: bool) -> Result<bool, Diagnostic
         }
     }
     Ok(uses_owned_vec)
+}
+
+/// Whether `bytes`, which [`admit`] accepted, imports a `Box` of one scalar
+/// and so needs the runtime text of [`super::owned_vec_web::splice_box`].
+pub(super) fn uses_box(bytes: &[u8]) -> bool {
+    Parser::new(0)
+        .parse_all(bytes)
+        .filter_map(Result::ok)
+        .filter_map(|payload| match payload {
+            Payload::ImportSection(section) => Some(section),
+            _ => None,
+        })
+        .flat_map(|section| section.into_imports())
+        .filter_map(Result::ok)
+        .any(|import| super::owned_vec_web::BOX_IMPORT_NAMES.contains(&import.name))
 }
 
 fn kind(ty: TypeRef) -> &'static str {
@@ -106,8 +123,8 @@ fn kind(ty: TypeRef) -> &'static str {
 fn shape(name: &str) -> Option<(&'static str, &'static str)> {
     if name.starts_with("spx_box_") {
         Some((
-            "a `Box<T>` value needs it",
-            "keep the value in a local, a parameter or a record field instead of a `Box<T>`",
+            "a `Box<T>` that owns `Bytes` needs it",
+            "keep the `Bytes` in a local, a parameter or a record field instead of a `Box<T>`; a `Box` of one scalar builds for the Web",
         ))
     } else if name == "spx_vec_record_push_v2" || name.starts_with("spx_iter_record_") {
         Some((
@@ -251,18 +268,39 @@ mod tests {
 
     #[test]
     fn box_import_is_refused_with_its_name_shape_and_rewrite() {
-        let bytes = module_with(&[("env", "spx_add", true), ("env", "spx_box_new", true)]);
+        let bytes = module_with(&[("env", "spx_add", true), ("env", "spx_box_new_v2", true)]);
         for owned in [false, true] {
             let error = refusal(&bytes, owned);
             assert_eq!(error.code, "SPX-W131");
             assert!(
                 error
                     .message
-                    .contains("env.spx_box_new (function); a `Box<T>` value needs it"),
+                    .contains("env.spx_box_new_v2 (function); a `Box<T>` that owns `Bytes` needs it"),
                 "{}",
                 error.message
             );
             assert!(error.help.unwrap().contains("instead of a `Box<T>`"));
+        }
+    }
+
+    #[test]
+    fn scalar_box_imports_are_admitted_and_select_their_runtime() {
+        let names = super::super::owned_vec_web::BOX_IMPORT_NAMES;
+        let listed = names.map(|name| ("env", name, true));
+        let bytes = module_with(&listed);
+        for owned in [false, true] {
+            assert!(!admit(&bytes, owned).unwrap());
+        }
+        assert!(super::uses_box(&bytes));
+        assert!(!super::uses_box(&module_with(&[("env", "spx_add", true)])));
+        let runtime = include_str!("browser_runtime.js");
+        let spliced = super::super::owned_vec_web::splice_box(runtime);
+        let both = super::super::owned_vec_web::splice_box(&super::super::owned_vec_web::splice(runtime));
+        for text in [spliced, both] {
+            for name in names {
+                assert_eq!(text.matches(&format!("    {name}: ")).count(), 1, "{name}");
+            }
+            assert!(text.contains("\"semaprax.box.v1\", 1"));
         }
     }
 
@@ -305,10 +343,13 @@ mod tests {
 
     #[test]
     fn first_unsupported_import_in_section_order_is_reported() {
-        let bytes = module_with(&[("env", "spx_box_get", true), ("env", "spx_box_new", true)]);
+        let bytes = module_with(&[
+            ("env", "spx_box_get_v2", true),
+            ("env", "spx_box_new_v2", true),
+        ]);
         let error = refusal(&bytes, false);
         assert!(
-            error.message.contains("env.spx_box_get"),
+            error.message.contains("env.spx_box_get_v2"),
             "{}",
             error.message
         );

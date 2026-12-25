@@ -1,7 +1,19 @@
 //! Authenticated nonescaping views of existing record String leaves.
 use super::{
-    DeclarationId, DeclarationIndex, DeclarationKind, IdentityOrigin, PlaceProjection, ResolvedType,
+    Declaration, DeclarationId, DeclarationIndex, DeclarationKind, IdentityOrigin, PlaceProjection,
+    ResolvedType,
 };
+
+/// A declaration of the source: with a written identity, or with the automatic
+/// one that the parser gives it. A view needs no identity that survives a
+/// rename. An origin that contradicts its identity is a forgery.
+fn authored(declaration: &Declaration) -> bool {
+    match declaration.identity_origin {
+        IdentityOrigin::Explicit => true,
+        IdentityOrigin::Automatic => declaration.id.as_str().starts_with("auto:"),
+        IdentityOrigin::CompilerOwned => false,
+    }
+}
 
 /// The root's ownership and availability belong to the caller's live scope.
 /// This proof authenticates every nominal and field against ordinary declarations;
@@ -33,9 +45,9 @@ pub(crate) fn admitted(
             || index
                 .type_parameters(declaration)
                 .is_none_or(|p| !p.is_empty())
-            || index.declaration(declaration).is_none_or(|d| {
-                d.kind != DeclarationKind::Record || d.identity_origin != IdentityOrigin::Explicit
-            })
+            || index
+                .declaration(declaration)
+                .is_none_or(|d| d.kind != DeclarationKind::Record || !authored(d))
             || index.has_record_invariant(declaration)
         {
             return false;
@@ -49,7 +61,7 @@ pub(crate) fn admitted(
         if usize::try_from(field.index) != Ok(position)
             || index.declaration(id).is_none_or(|d| {
                 d.kind != DeclarationKind::Field
-                    || d.identity_origin != IdentityOrigin::Explicit
+                    || !authored(d)
                     || d.owner.as_ref() != Some(declaration)
                     || d.name != field.name
             })

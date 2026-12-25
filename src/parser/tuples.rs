@@ -511,6 +511,13 @@ impl Parser {
                 },
                 ExprKind::ConstructRecord { type_name, .. } if is_name(type_name) => type_name,
                 ExprKind::Project { base, field, .. } => {
+                    if let Some(ty) = self.field_type(value) {
+                        // A tuple holds no view and no bytes.
+                        if matches!(ty, Type::Str | Type::Bytes) {
+                            continue;
+                        }
+                        return Some(ty.to_string());
+                    }
                     let ExprKind::Var(name) = &base.kind else {
                         continue;
                     };

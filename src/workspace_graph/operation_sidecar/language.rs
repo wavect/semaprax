@@ -18,6 +18,44 @@ pub(crate) fn is_language_operation(id: &str) -> bool {
         || crate::stdin_stream_ops::pure_by_id(id).is_some()
 }
 
+/// The place that an operation lends a view of. The bytes of a `string` are
+/// one checked view, `str_as_bytes(string_as_str(place))`.
+pub(super) fn viewed<'a>(
+    id: &str,
+    name: &str,
+    type_arguments: &[Type],
+    args: &'a [Expr],
+) -> Option<&'a Expr> {
+    use crate::byte_ops::{by_id, ByteOp};
+    let expected = if id == crate::stdin_stream_ops::CHUNK_ID {
+        "stdin_stream_chunk"
+    } else {
+        by_id(id)?.name()
+    };
+    let [place] = args else {
+        return None;
+    };
+    if name != expected || !type_arguments.is_empty() {
+        return None;
+    }
+    match &place.kind {
+        ExprKind::Call {
+            name,
+            type_arguments,
+            args,
+        } if by_id(id) == Some(ByteOp::StrAsBytes)
+            && name == ByteOp::StringAsStr.name()
+            && type_arguments.is_empty() =>
+        {
+            let [place] = args.as_slice() else {
+                return None;
+            };
+            Some(place)
+        }
+        _ => Some(place),
+    }
+}
+
 pub(super) fn is_language_type(id: &str) -> bool {
     crate::map_ops::is_declaration(id)
         || id == crate::prelude::VEC_ID
@@ -70,6 +108,19 @@ pub(super) fn collect(
     imports: &mut [WorkspaceOperationImport],
 ) -> Result<(), Vec<Diagnostic>> {
     if let Some(result) = classes::collect(
+        program,
+        source,
+        resolved,
+        tokens,
+        owner,
+        declaration_index,
+        import_index,
+        declarations,
+        imports,
+    ) {
+        return result;
+    }
+    if let Some(result) = functions::collect(
         program,
         source,
         resolved,

@@ -111,6 +111,19 @@ pub(super) fn emit_reserved_runtime(output: &mut impl super::COutput) {
     output.push_str(include_str!("native_byte_data/reserved_drop.c"));
 }
 
+/// The definition of the bound of an owned `Bytes` value, and the two checks
+/// that run when a value is held or viewed and not when one is made. A value
+/// the host made, the bytes of standard input of a single-file program, may
+/// be longer than any value the program makes, so that route gives these two
+/// checks its input bound (`native_source_command`). `bytes_copy`,
+/// `bytes_zeroed` and the bounded check keep `SPX_OWNED_BYTES_MAX_BYTES`.
+pub(super) const OWNED_BOUND_DEFINITION_C: &str =
+    "#define SPX_OWNED_BYTES_MAX_BYTES UINT64_C(131072)\n";
+pub(super) const HELD_BOUND_CHECKS_C: [&str; 2] = [
+    "    if (value.len > SPX_OWNED_BYTES_MAX_BYTES) {\n        spx_runtime_invariant_failure(\"owned byte view exceeds the exact length bound\");",
+    "    if (value.len > SPX_OWNED_BYTES_MAX_BYTES) {\n        spx_runtime_invariant_failure(\"owned bytes exceed the exact length bound\");",
+];
+
 /// The bounded allocator is additive; frozen byte packages keep their bytes.
 pub(super) fn emit_bounded_allocation_check(output: &mut impl super::COutput) {
     output.push_str(BYTE_DATA_BOUNDED_ALLOCATION_C);
@@ -525,6 +538,38 @@ mod tests {
             1
         );
         assert_eq!(reporting.matches(".ptr = NULL, .len = count }").count(), 1);
+    }
+
+    /// The single-file route finds the definition and both checks of a held
+    /// value in the runtime, with and without long views, and gives only
+    /// those the input bound. NOT RUN where it was written.
+    #[test]
+    fn a_single_file_holds_standard_input_and_makes_no_longer_bytes() {
+        for text in [
+            BYTE_DATA_PREFIX_C.to_owned(),
+            long_views(BYTE_DATA_PREFIX_C, SHAPE),
+        ] {
+            assert_eq!(text.matches(OWNED_BOUND_DEFINITION_C).count(), 1);
+            for check in HELD_BOUND_CHECKS_C {
+                assert_eq!(text.matches(check).count(), 1, "{check}");
+            }
+        }
+        let program = crate::check(
+            "module repro.copy;\n\npermit { process.stdin.read }\n\n@id(\"repro.copy.main\")\nfn main() -> i64\n    uses { process.stdin.read }\n{\n    let input = stdin_read();\n    let kept = bytes_copy(bytes_as_slice(input));\n    println(string_from_usize(byte_len(bytes_as_slice(kept))));\n    0\n}\n",
+            "copy.spx",
+        )
+        .unwrap();
+        let c = crate::codegen::emit_c_with_source_command(&program).unwrap();
+        assert!(c.contains("#define SPX_OWNED_BYTES_MAX_BYTES UINT64_C(131072)\n#define SPX_HOST_BYTES_MAX_BYTES UINT64_C(16777216)\n"));
+        assert!(c.contains("#define SPX_SLICE_U8_MAX_BYTES UINT64_C(65536)\n"));
+        assert_eq!(c.matches("value.len > SPX_HOST_BYTES_MAX_BYTES").count(), 2);
+        assert!(c.contains("if (count > SPX_OWNED_BYTES_MAX_BYTES)"));
+        // The copy is refused with a status before the allocator is called.
+        let check = c
+            .find("spx_status = spx_bytes_bounded_check_v1(spx_ctx, ")
+            .unwrap();
+        assert!(c[check..].contains("= spx_bytes_copy("));
+        assert!(c[check..].contains(".len, SPX_OWNED_BYTES_MAX_BYTES);"));
     }
 
     #[test]

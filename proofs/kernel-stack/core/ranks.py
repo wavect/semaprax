@@ -8,9 +8,9 @@ def check_index(index, count):
         raise ValueError("invalid rank table index")
 
 
-def callees(body, count):
-    """Mirror Kernel0.callTargets, including skipped branches and call arguments."""
-    pending = [body]
+def callees(fn, count):
+    """Mirror Kernel0.callTargets, including skipped branches, call arguments and contracts."""
+    pending = [fn["body"], *fn["requires"], *fn["ensures"]]
     targets = set()
     while pending:
         match pending.pop():
@@ -35,7 +35,7 @@ def witness(program, main):
     """Emit ranks in function order. Lean rechecks them against the actual AST."""
     count = len(program)
     check_index(main, count)
-    edges = {i: callees(fn["body"], count) for i, fn in enumerate(program)}
+    edges = {i: callees(fn, count) for i, fn in enumerate(program)}
     ranks = [0] * count
     try:
         # Callees precede their callers. Only the longest chain consumes

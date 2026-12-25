@@ -54,8 +54,11 @@ are the [`editor-buffer hierarchy`](EDITOR-HIERARCHY-V1.md) projection of each
 module; in a project a parent or child may be in another module.
 
 The bounds of those projections apply. A call hierarchy needs an `@id` on every
-function and gives `null` for a program with function values, for a single file
-with generic functions or, in a project of several files, class methods. An item
+function and gives `null` for a program with function values or for a single file
+with generic functions. In a project of several files it also shows class
+methods, and a record as the caller of the functions in its invariant clauses;
+those rows are not in the `--editor-project` report. A law is no caller, but the
+cursor on the ID in `law contract "..."` selects the function. An item
 stays valid after an edit, because it names the function by its identity.
 A quick fix is applied to a copy first. It is offered only when the result passes
 the check, its own finding is gone and every other finding is unchanged. The other

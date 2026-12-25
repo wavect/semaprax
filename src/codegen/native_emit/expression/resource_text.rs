@@ -6,11 +6,15 @@ use crate::hir::{self, ResolvedExpr, ResolvedExprKind, ResolvedType};
 use super::super::{CEmitter, COutput, CValue, NativeOutputProfile};
 
 impl<O: COutput> CEmitter<'_, O> {
-    /// A view of an owned String may be longer than an owned `Bytes`. A copy of
-    /// such a view is refused with the capacity status of
+    /// A view of an owned String may be longer than an owned `Bytes`, and so
+    /// may a view of the bytes of standard input of a single-file program. A
+    /// copy of such a view is refused with the capacity status of
     /// `bytes_zeroed_bounded`. No other view is that long.
     pub(super) fn emit_text_copy_bound_check(&mut self, view: &str) -> Result<(), Diagnostic> {
-        if !self.owned_str_views && !self.output_profile.string_runtime().resource_strings {
+        if !self.owned_str_views
+            && !self.output_profile.string_runtime().resource_strings
+            && !super::super::program_reads_stdin_snapshot(self.program)
+        {
             return Ok(());
         }
         self.line(&format!(

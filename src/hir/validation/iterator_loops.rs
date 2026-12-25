@@ -363,7 +363,10 @@ impl HirValidator<'_> {
                                 "while loop vector operation is outside Owned Bounded Vec v1",
                             ));
                         }
-                        pending.extend(args[1..].iter().rev());
+                        // A constructor has no vector operand: its first
+                        // argument is the capacity expression.
+                        let scanned = usize::from(operation != crate::vec_ops::VecOp::WithCapacity);
+                        pending.extend(args[scanned..].iter().rev());
                         continue;
                     }
                     if let Some(operation) = crate::str_ops::by_id(callee.as_str()) {

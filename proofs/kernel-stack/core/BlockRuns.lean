@@ -37,7 +37,7 @@ private theorem kept {ls : List Word} {i j : Nat} {old : Word} (w : Word)
     (h : ls[i]? = some old) (ne : j ≠ i) : (ls.set j w)[i]? = some old :=
   (List.getElem?_set_ne ne).trans h
 
-theorem Gives.after {m a b s t} {ok : α → State → Prop} {r : Except Nat α}
+theorem Gives.after {m a b s t} {ok : α → State → Prop} {r : Except Fault α}
     (run : Runs m a s (.next t)) (rest : Gives m b t ok r) : Gives m (a ++ b) s ok r := by
   cases rest with
   | done next post => exact .done (run.chain next) post

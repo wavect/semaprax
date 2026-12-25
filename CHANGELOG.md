@@ -92,6 +92,31 @@
 - The same holds for a `Vec` of records with two `Bytes` fields and one scalar
   field, and for its iterators.
 
+## Path proofs follow lengths (2026-12-25)
+
+- The contract verdict proves clauses over `byte_len` and `vec_len`, and calls
+  that pass records, vectors or views use the callee's proved clauses (#3013).
+
+## No verdict counterexample through a failing callee (2026-12-25)
+
+- The contract verdict no longer reports a counterexample for a clause on a
+  sample that already breaks a callee's `ensures` (#3013).
+
+## The single-file contract verdict observes `main` (2026-12-25)
+
+- `check <file> --contract-verdict` runs a `main` without effects, so the
+  clauses it reaches are no longer reported as not checked (#3013).
+
+## Path proofs follow `match` (2026-12-25)
+
+- The contract verdict proves `ensures` clauses through `match` arms, guards
+  and variant constructors (#3013).
+
+## The contract verdict proves path by path (2026-12-25)
+
+- `ensures` clauses such as `result == left + right`, the bounds of a `clamp`
+  and clauses over record fields are proved as `body_paths` (#3013).
+
 
 ## Lists beside other values in a Web package (#3036, 2026-12-25)
 
@@ -281,6 +306,8 @@
   files with a class method, a record invariant or a law source. It now shows
   method calls, and a record as the caller of the functions in its invariant
   clauses. The `check --editor-project` report is unchanged.
+
+
 
 ## The contract verdict proves path by path (2026-12-25)
 

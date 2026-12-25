@@ -1,3 +1,18 @@
+## Flags that grant a single file a directory or a variable (2026-12-25)
+
+- `semaprax run <file>` takes `--allow-write <dir>`, `--allow-read <dir>` and
+  `--allow-env NAME`, on the interpreter and with `--native` (#3036). A single
+  file that permits `fs.write` writes whole files with `file_write_new` and
+  `file_write_atomic` below the named directory only; one that permits
+  `process.environment.read` sees the named variables only; `file_read_text`
+  and `file_status` also take a path that begins with a directory of
+  `--allow-read`. The module still declares the permit and a flag never adds
+  one. Without its flag such a file does not start, with one line that names
+  the flag and status 2; before, `run` refused it with `SPX-F102` or
+  `SPX-B103`. A program with these permits may print more than once.
+  `docs/TEXT-TOOLKIT-V1.md`, "Flags that grant", states what is confined and
+  what is not. Not built and not tested.
+
 ## The decoding grammar follows the parser and is measured in an engine (2026-12-25)
 
 - `scripts/grammar` reads `let Some(n) = v else { … };`, `for i, x in enumerate(v)`,

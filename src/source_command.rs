@@ -144,14 +144,31 @@ pub(crate) fn selects_resource_output(permits: &[String]) -> bool {
 /// hosted or native work: permits, per-function effects, and every reachable
 /// host operation.
 pub(crate) fn validate_authority(program: &ResolvedProgram) -> Result<(), Diagnostic> {
-    validate_authority_inner(program, selects(&program.permits), false, false)
+    validate_authority_inner(program, selects(&program.permits), false, false, false)
 }
 
 /// Authenticate a single-file program. Beyond [`validate_authority`], which
 /// Project v26 keeps, it admits files that only print, the status-bearing
 /// output appends that repeated writes become, and `stdin_read`.
 pub(crate) fn validate_single_file_authority(program: &ResolvedProgram) -> Result<(), Diagnostic> {
-    validate_authority_inner(program, runs_as_command(&program.permits), true, true)
+    validate_authority_inner(
+        program,
+        runs_as_command(&program.permits),
+        true,
+        true,
+        false,
+    )
+}
+
+/// Authenticate a single-file program of a run whose flags grant a directory
+/// or a variable (`source_grants`). Beyond [`validate_single_file_authority`]
+/// it admits the permits `fs.write` and `process.environment.read`, the two
+/// writes of a whole file and the three reads of the environment snapshot.
+/// The flags themselves are checked by `source_grants::refusal`.
+pub(crate) fn validate_granted_authority(program: &ResolvedProgram) -> Result<(), Diagnostic> {
+    let selected =
+        runs_as_command(&program.permits) || crate::source_grants::selects(&program.permits);
+    validate_authority_inner(program, selected, true, true, true)
 }
 
 /// Authenticate the additive Project-v28 source command. It retains v26's
@@ -166,6 +183,7 @@ pub(crate) fn validate_resource_output_authority(
         selects_resource_output(&program.permits),
         true,
         false,
+        false,
     )
 }
 
@@ -174,6 +192,7 @@ fn validate_authority_inner(
     selected: bool,
     appends: bool,
     stdin: bool,
+    granted: bool,
 ) -> Result<(), Diagnostic> {
     if !selected {
         return Err(authority_error(
@@ -223,7 +242,16 @@ fn validate_authority_inner(
                     )));
                 }
                 let snapshot = stdin && call.operation == ResolvedHostCommandOperation::StdinRead;
-                if !base && !append && !snapshot {
+                let grant = granted
+                    && matches!(
+                        call.operation,
+                        ResolvedHostCommandOperation::FileWriteNew
+                            | ResolvedHostCommandOperation::FileWriteAtomic
+                            | ResolvedHostCommandOperation::EnvLen
+                            | ResolvedHostCommandOperation::EnvNameUtf8
+                            | ResolvedHostCommandOperation::EnvValueUtf8
+                    );
+                if !base && !append && !snapshot && !grant {
                     let route = if matches!(
                         call.operation,
                         ResolvedHostCommandOperation::StdinStreamOpen

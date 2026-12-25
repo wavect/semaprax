@@ -265,7 +265,11 @@ pub(super) fn build_source(options: &cli::build::BuildOptions, input: &Path) -> 
         "native" => {
             let destination = cli::build::SourceNativeOutput::prepare(output)
                 .map_err(|error| report(&[error], options.json))?;
-            let c_source = if semaprax::source_command::runs_as_command(&program.permits) {
+            // A program that writes files or reads the environment takes
+            // `--allow-write`, `--allow-read` and `--allow-env` itself.
+            let c_source = if semaprax::source_grants::selects(&program.permits) {
+                codegen::emit_c_with_source_grants(&program)
+            } else if semaprax::source_command::runs_as_command(&program.permits) {
                 codegen::emit_c_with_source_command(&program)
             } else {
                 codegen::emit_c(&program)
@@ -433,7 +437,7 @@ pub(super) fn run_selected_input(options: &cli::execution::ExecutionOptions) -> 
             run_fused_source(path, options)
         }
         ExecutionInput::Source(path) if options.native => {
-            run_native_source(path, &options.arguments)
+            run_native_source(path, &options.arguments, &options.grants)
         }
         ExecutionInput::Source(path) => run_interpreted_source(path, options),
         ExecutionInput::Project(manifest_path) => {
@@ -450,24 +454,31 @@ pub(super) fn run_selected_input(options: &cli::execution::ExecutionOptions) -> 
     result
 }
 
-pub(super) fn run_native_source(path: &Path, arguments: &[String]) -> Result<(), u8> {
+pub(super) fn run_native_source(
+    path: &Path,
+    arguments: &[String],
+    grants: &semaprax::source_grants::Grants,
+) -> Result<(), u8> {
     // Source rejection cannot acquire scratch or cleanup authority.
     let (program, text) = checked_with_text(path, false)?;
-    if let Some(refusal) = unsupported_permit(&program.permits, "SPX-B103") {
-        return Err(report(&[refusal], false));
-    }
-    let command = semaprax::source_command::selects_single_file(&program.permits);
+    let granted = granted_run(&program.permits, grants)?;
+    let command = granted || semaprax::source_command::selects_single_file(&program.permits);
     if !command && !arguments.is_empty() {
         return Err(refuse_program_arguments());
     }
-    let c_source = if semaprax::source_command::runs_as_command(&program.permits) {
+    let c_source = if granted {
+        codegen::emit_c_with_source_grants(&program)
+    } else if semaprax::source_command::runs_as_command(&program.permits) {
         codegen::emit_c_with_source_command(&program)
     } else {
         codegen::emit_c(&program)
     }
     .map_err(|error| report(&[error], false))?;
     let scratch = compile_native(&c_source)?;
+    // The program takes its flags before its arguments, and opens the
+    // directories and reads the named variables itself.
     let status = Command::new(scratch.path())
+        .args(grants.arguments())
         .args(arguments)
         .status()
         .map_err(|error| {
@@ -516,9 +527,7 @@ pub(super) fn run_interpreted_source(
     // Preliminary loading and verification publish through the requested
     // diagnostic mode so that `run --json` never falls back to human text.
     let (program, text) = checked_with_text(path, options.json)?;
-    if let Some(refusal) = unsupported_permit(&program.permits, "SPX-F102") {
-        return Err(report(&[refusal], options.json));
-    }
+    let granted = granted_run(&program.permits, &options.grants)?;
     // Persistent identities survive renames; default execution follows the
     // verified declaration named main and then forwards its exact identity.
     let entry = program
@@ -526,7 +535,7 @@ pub(super) fn run_interpreted_source(
         .iter()
         .find(|function| function.name == "main")
         .map_or_else(|| "app.main".to_owned(), |main| main.stable_id.clone());
-    if semaprax::source_command::selects_single_file(&program.permits) {
+    if granted || semaprax::source_command::selects_single_file(&program.permits) {
         let resolved = hir::resolve(&program).map_err(|errors| report(&errors, options.json))?;
         return run_source_command(
             path,
@@ -656,37 +665,16 @@ fn snapshot_stdin(
     Ok(bytes)
 }
 
-/// A single file that permits writing files or reading the environment
-/// verifies, and neither engine runs it. The interpreter said to run it
-/// natively and the native route named a Project; with arguments both said to
-/// add a permit that was there. Say which permit it is and what works today.
-fn unsupported_permit(permits: &[String], code: &'static str) -> Option<Diagnostic> {
-    let (effect, way) = permits.iter().find_map(|effect| match effect.as_str() {
-        "fs.write" => Some((
-            effect,
-            "write the text with `println` and let the shell keep it, as in `semaprax run \
-             <file> > out.txt`; writing a file from the program needs a Project whose profile \
-             admits `fs.write`",
-        )),
-        "process.environment.read" => Some((
-            effect,
-            "pass the value as an argument, as in `semaprax run <file> -- \"$NAME\"`, read with \
-             `arg_utf8(0usize)` under `process.args.read`; `env_get_or` is answered by \
-             `semaprax test`, from `@given_env(\"NAME\", \"value\")`, and by a `--target web` \
-             package, from its option `env`",
-        )),
-        _ => None,
-    })?;
-    Some(
-        Diagnostic::io(
-            code,
-            format!(
-                "`semaprax run` does not run a single file that permits `{effect}`, on the \
-                 interpreter or with `--native`"
-            ),
-        )
-        .with_help(way),
-    )
+/// Whether this run of a single file has the flags that grant
+/// (`semaprax::source_grants`), after the refusals both engines share: a flag
+/// whose permit the module lacks, and a permit to write files or to read the
+/// environment without its flag. Each is one line and status 2.
+fn granted_run(permits: &[String], grants: &semaprax::source_grants::Grants) -> Result<bool, u8> {
+    if let Some(refusal) = semaprax::source_grants::refusal(permits, grants) {
+        eprintln!("{refusal}");
+        return Err(2);
+    }
+    Ok(!grants.is_empty() || semaprax::source_grants::selects(permits))
 }
 
 fn refuse_program_arguments() -> u8 {
@@ -713,7 +701,39 @@ fn run_source_command(
 
     let stdin = snapshot_stdin(program, &options.arguments)?;
     let clock_ms = hosted_interpreter::system_time_ms();
+    let grants = &options.grants;
+    let granted = !grants.is_empty() || semaprax::source_grants::selects(&program.permits);
+    let refuse = |refusal: String| {
+        eprintln!("{refusal}");
+        2
+    };
+    let environment =
+        semaprax::source_grants::environment(&program.permits, grants).map_err(refuse)?;
+    // Each directory opens before `main` starts, or the run does not start.
+    #[cfg(unix)]
+    if granted {
+        semaprax::source_grants::GrantedFiles::open(&program.permits, grants).map_err(refuse)?;
+    }
     let execute = |steps| {
+        #[cfg(unix)]
+        if granted {
+            let mut files =
+                semaprax::source_grants::GrantedFiles::open(&program.permits, grants).ok();
+            let directories = files.as_ref().map_or_else(Vec::new, |files| files.texts());
+            return hosted_interpreter::execute_granted_source_command(
+                program,
+                entry,
+                &options.arguments,
+                &stdin,
+                files
+                    .as_mut()
+                    .map(|files| files as &mut dyn semaprax::filesystem_provider::FileProvider),
+                directories,
+                environment.clone(),
+                clock_ms,
+                steps,
+            );
+        }
         #[cfg(unix)]
         let mut files = program
             .permits
@@ -748,9 +768,15 @@ fn run_source_command(
     // Without `--max-steps` the budget grows with what the program reads.
     let steps = CommandSteps::named(options.max_steps);
     let hosted = execute(steps).map_err(|errors| report(&errors, options.json))?;
-    let needed = command_needs(&hosted.evaluation, options.json, |steps| {
-        execute(CommandSteps::Exactly(steps))
-    });
+    // A second run only measures; one that writes files is not run twice.
+    let writes = (program.permits.iter()).any(|permit| permit == "fs.write");
+    let needed = (!writes)
+        .then(|| {
+            command_needs(&hosted.evaluation, options.json, |steps| {
+                execute(CommandSteps::Exactly(steps))
+            })
+        })
+        .flatten();
     let exit = match &hosted.evaluation.outcome {
         ResolvedEvaluationOutcome::ReturnedI64(value) => {
             if !semaprax::source_command::EXIT_STATUS_RANGE.contains(value) {

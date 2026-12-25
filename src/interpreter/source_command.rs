@@ -62,12 +62,37 @@ pub(super) fn steps_after_input(budget: usize, bytes: usize) -> usize {
         .min(MAX_STEPS_FOR_INPUT)
 }
 
+/// What the flags of one run grant (`source_grants`): the text of each
+/// directory, whose files the provider of the run answers, and the variables.
+pub(crate) struct Granted {
+    pub(crate) directories: Vec<Vec<u8>>,
+    pub(crate) environment: Option<crate::environment_snapshot::EnvironmentSnapshot>,
+}
+
 pub(crate) fn evaluate_resolved_source_command(
     program: &hir::ResolvedProgram,
     entry_id: &str,
     arguments: &[String],
     stdin: &[u8],
     files: Option<&mut dyn FileProvider>,
+    clock_ms: Option<i64>,
+    steps: CommandSteps,
+) -> Result<SourceCommandEvaluation, Vec<Diagnostic>> {
+    evaluate_granted_source_command(
+        program, entry_id, arguments, stdin, files, None, clock_ms, steps,
+    )
+}
+
+/// [`evaluate_resolved_source_command`], and with `granted` a run whose
+/// flags the caller has checked against the permits of the module.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn evaluate_granted_source_command(
+    program: &hir::ResolvedProgram,
+    entry_id: &str,
+    arguments: &[String],
+    stdin: &[u8],
+    files: Option<&mut dyn FileProvider>,
+    granted: Option<Granted>,
     clock_ms: Option<i64>,
     steps: CommandSteps,
 ) -> Result<SourceCommandEvaluation, Vec<Diagnostic>> {
@@ -111,8 +136,18 @@ pub(crate) fn evaluate_resolved_source_command(
                 .to_owned(),
         )]);
     }
-    crate::source_command::validate_single_file_authority(program)
-        .map_err(|diagnostic| vec![diagnostic])?;
+    let authority = if granted.is_some() {
+        crate::source_command::validate_granted_authority(program)
+    } else {
+        crate::source_command::validate_single_file_authority(program)
+    };
+    authority.map_err(|diagnostic| vec![diagnostic])?;
+    let (directories, environment) = match granted {
+        Some(granted) => (granted.directories, granted.environment),
+        None => (Vec::new(), None),
+    };
+    let granted_bytes = environment.as_ref().map_or(0, |entries| entries.byte_len());
+    let environment = environment.map(|entries| environment::EnvironmentState::new(Some(entries)));
     let clock_ms = crate::clock_ops::admit(&program.permits, clock_ms)
         .map_err(|message| vec![option_error(message)])?;
     if program.entrypoint.as_str() != entry_id {
@@ -126,10 +161,11 @@ pub(crate) fn evaluate_resolved_source_command(
         entry_id,
         arguments.iter().map(String::as_bytes),
         stdin,
-        None,
+        environment,
         files,
+        directories,
         clock_ms,
-        steps.at_start(input_bytes + stdin.len()),
+        steps.at_start(input_bytes + stdin.len() + granted_bytes),
         steps == CommandSteps::ForInput,
         true,
     )
@@ -163,6 +199,7 @@ pub(crate) fn evaluate_declared_inputs(
         stdin,
         Some(environment::EnvironmentState::new(environment)),
         Some(files),
+        Vec::new(),
         clock_ms,
         steps.at_start(input_bytes),
         steps == CommandSteps::ForInput,
@@ -180,6 +217,7 @@ fn evaluate_admitted<'a>(
     stdin: &[u8],
     environment: Option<environment::EnvironmentState>,
     files: Option<&mut dyn FileProvider>,
+    directories: Vec<Vec<u8>>,
     clock_ms: Option<i64>,
     max_steps: usize,
     grows_steps: bool,
@@ -215,6 +253,7 @@ fn evaluate_admitted<'a>(
         filesystem: files.map(|provider| {
             let mut state = filesystem::FileState::new(provider);
             state.grows_steps = grows_steps;
+            state.grants = directories;
             state
         }),
         environment,

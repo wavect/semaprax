@@ -509,3 +509,41 @@ pub fn execute_source_command_with_stdin(
         unpublished: settled.unpublished,
     })
 }
+
+/// [`execute_source_command_with_stdin`] for a run whose flags grant
+/// directories or variables (`source_grants`). `files` answers the paths in
+/// `directories`, the text each such path begins with; the caller has checked
+/// the flags against the permits with `source_grants::refusal`.
+#[allow(clippy::too_many_arguments)]
+pub fn execute_granted_source_command(
+    program: &ResolvedProgram,
+    entry_id: &str,
+    arguments: &[String],
+    stdin: &[u8],
+    files: Option<&mut dyn crate::filesystem_provider::FileProvider>,
+    directories: Vec<Vec<u8>>,
+    environment: Option<EnvironmentSnapshot>,
+    clock_ms: Option<i64>,
+    steps: CommandSteps,
+) -> Result<HostedSourceCommand, Vec<Diagnostic>> {
+    let granted = crate::interpreter::source_command::Granted {
+        directories,
+        environment,
+    };
+    let settled = crate::interpreter::source_command::evaluate_granted_source_command(
+        program,
+        entry_id,
+        arguments,
+        stdin,
+        files,
+        Some(granted),
+        clock_ms,
+        steps,
+    )?;
+    Ok(HostedSourceCommand {
+        evaluation: settled.evaluation,
+        stdout: settled.stdout,
+        stderr: settled.stderr,
+        unpublished: settled.unpublished,
+    })
+}

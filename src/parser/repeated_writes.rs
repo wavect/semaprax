@@ -209,9 +209,10 @@ impl Parser {
         let output = [STDOUT_WRITE_EFFECT, STDERR_WRITE_EFFECT];
         let permits = &program.permits;
         if !permits.iter().any(|name| output.contains(&name.as_str()))
-            || !permits
-                .iter()
-                .all(|name| crate::source_command::admits_single_file(name))
+            || !permits.iter().all(|name| {
+                crate::source_command::admits_single_file(name)
+                    || crate::source_grants::needs_flag(name)
+            })
         {
             return;
         }

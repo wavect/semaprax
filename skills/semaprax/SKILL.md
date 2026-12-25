@@ -49,7 +49,7 @@ A single file may leave out the `module` line, the `@id` of a function and the e
 - `Option` and `Result` hold scalars and `string`; such a parameter is `own Result<i64, string>`, read with `match own r { Ok(v) => …, Err(e) => e, }`. Use `?` before the function owns a `string`.
 - A `match` arm cannot yield or return a `Result` or `Option`: write `if let Some(n) = string_to_i64(text) { return Ok(n); }` and end the function with `Err("bad number")`. `let Some(n) = arg_i64(0) else { return 2; };` exits early.
 - Generic bodies only pass `T` on: no operator on `T`, no `Vec<T>` parameter; write `max_i64` instead.
-- A test is `fn test_<name>() -> i64` with `assert(c);`, ending in `0`: `semaprax test file.spx`. `@given_env("N", "v")` answers `env_get_or("N", "none")` in tests only.
+- A test is `fn test_<name>() -> i64` with `assert(c);`, ending in `0`: `semaprax test file.spx`. `@given_env("N", "v")` answers `env_get_or("N", "none")` in tests; `run f.spx --allow-env N` reads the real one.
 - There is no shadowing: every `let` of a function has its own name. `decreases n` after `requires` names what shrinks in a recursion.
 
 Native: `semaprax build <file> --target native -o <path>`. Project: `semaprax help new`. Unknown name: `semaprax help language find:<word>:0`. More: `semaprax help language topics`, `semaprax help library <name>`.

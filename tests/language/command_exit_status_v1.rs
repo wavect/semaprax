@@ -31,8 +31,20 @@ impl Program {
 
     /// Status, stdout and stderr of one run.
     fn run(&self, native: bool, arguments: &[&str], stdin: &[u8]) -> (i32, String, String) {
+        self.run_with(native, arguments, stdin, &[])
+    }
+
+    /// [`Program::run`] with these variables set for the run.
+    fn run_with(
+        &self,
+        native: bool,
+        arguments: &[&str],
+        stdin: &[u8],
+        variables: &[(&str, &str)],
+    ) -> (i32, String, String) {
         let mut command = Command::new(env!("CARGO_BIN_EXE_semaprax"));
         command.current_dir(&self.0).args(["run", "source.spx"]);
+        command.envs(variables.iter().copied());
         if native {
             command.arg("--native");
         }
@@ -180,35 +192,414 @@ fn the_value_of_main_follows_one_rule_on_every_engine() {
     }
 }
 
-/// A file that verifies and that no engine runs is told which permit it is
-/// and what works today, with or without arguments (#3036).
-#[test]
-fn a_permit_that_run_does_not_serve_is_named_on_every_engine() {
-    let program = Program::new(
-        "module e.env;\n\npermit { process.args.read, process.environment.read }\n\n@id(\"e.main\")\nfn main() -> i64\n    uses { process.args.read, process.environment.read }\n{\n    string_len(env_get_or(\"N\", \"x\")) + i64_from_usize(args_len())\n}\n",
+/// A program that writes a whole file, reads one or asks for one, by its
+/// arguments: `new|atomic <path> <text>`, `read <path>`, `status <path>`.
+#[cfg(unix)]
+const FILES: &str = r#"module g.files;
+
+permit { fs.read, fs.write, process.args.read, process.stdout.write }
+
+@id("g.main")
+fn main() -> i64
+    uses { fs.read, fs.write, process.args.read, process.stdout.write }
+{
+    let name = string_from_str(arg_utf8(1usize));
+    let view = string_as_str(name);
+    let mode = string_from_str(arg_utf8(0usize));
+    if mode == "read" {
+        println(file_read_text(view));
+        return 0;
+    }
+    if mode == "status" {
+        return file_status(view);
+    }
+    let text = string_from_str(arg_utf8(2usize));
+    let path = str_as_bytes(view);
+    let data = str_as_bytes(string_as_str(text));
+    let written = if mode == "new" {
+        file_write_new(path, byte_len(path), data, byte_len(data))
+    } else {
+        file_write_atomic(path, byte_len(path), data, byte_len(data))
+    };
+    println("{}", written);
+    0
+}
+"#;
+
+#[cfg(unix)]
+const VARIABLES: &str = "module g.env;\n\npermit { process.environment.read, process.stdout.write }\n\n@id(\"g.main\")\nfn main() -> i64\n    uses { process.environment.read, process.stdout.write }\n{\n    println(env_get_or(\"SPX_GRANTED\", \"none\") + \" \" + env_get_or(\"SPX_OTHER\", \"none\") + \" \" + string_from_i64(i64_from_usize(env_len())));\n    0\n}\n";
+
+/// A directory beside the one a program runs in, removed when dropped.
+#[cfg(unix)]
+struct Outside(PathBuf);
+
+#[cfg(unix)]
+impl Outside {
+    fn of(program: &Program) -> Self {
+        let root = PathBuf::from(format!("{}-outside", program.0.display()));
+        std::fs::create_dir_all(&root).unwrap();
+        Self(root)
+    }
+
+    fn path(&self, name: &str) -> String {
+        self.0.join(name).to_str().unwrap().to_owned()
+    }
+}
+
+#[cfg(unix)]
+impl Drop for Outside {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// A run that failed with this `semaprax.filesystem.v1` code and printed nothing.
+#[cfg(unix)]
+fn refused_with(found: &(i32, String, String), code: u32, what: &str) {
+    let (status, stdout, stderr) = found;
+    assert_eq!((*status, stdout.as_str()), (1, ""), "{what}: {stderr}");
+    assert!(
+        stderr.contains(&format!(
+            "\"domain_id\":\"semaprax.filesystem.v1\",\"code\":{code},"
+        )) || stderr.contains(&format!("semaprax.filesystem.v1/{code}")),
+        "{what}: expected code {code}: {stderr}"
     );
+}
+
+/// A run that did not start, with one line that holds `part`.
+#[cfg(unix)]
+fn not_started(found: &(i32, String, String), part: &str, what: &str) {
+    let (status, stdout, stderr) = found;
+    assert_eq!((*status, stdout.as_str()), (2, ""), "{what}: {stderr}");
+    assert!(
+        stderr.starts_with("SEMAPRAX single-file command: ") && stderr.contains(part),
+        "{what}: {stderr}"
+    );
+    assert_eq!(stderr.lines().count(), 1, "{what}: {stderr}");
+}
+
+/// `--allow-write <dir>`: a single file writes below that directory and
+/// nowhere else, on both engines with the same statuses (#3036).
+#[cfg(unix)]
+#[test]
+fn a_file_is_written_only_below_the_directory_of_its_flag() {
+    use std::os::unix::fs::symlink;
+
+    let program = Program::new(FILES);
+    let outside = Outside::of(&program);
+    let root = &program.0;
+    let read = |path: &Path| std::fs::read_to_string(path).unwrap();
     for &native in engines() {
-        for arguments in [&[][..], &["--", "a"][..]] {
-            let (status, stdout, stderr) = program.run(native, arguments, b"");
+        let what = format!("native={native}");
+        let out = root.join("out");
+        let _ = std::fs::remove_dir_all(&out);
+        std::fs::create_dir_all(out.join("sub")).unwrap();
+        std::fs::write(outside.0.join("kept.txt"), "keep").unwrap();
+        let _ = std::fs::remove_file(outside.0.join("y.txt"));
+        symlink(&outside.0, out.join("link")).unwrap();
+        symlink(outside.0.join("kept.txt"), out.join("file-link")).unwrap();
+        std::fs::hard_link(outside.0.join("kept.txt"), out.join("hard")).unwrap();
+        let run = |flags: &[&str], arguments: &[&str]| {
+            let all = [flags, &["--"], arguments].concat();
+            program.run(native, &all, b"")
+        };
+        let granted = &["--allow-write", "out"][..];
+
+        // Without the flag the run does not start, and the refusal names it.
+        not_started(
+            &run(&[], &["new", "out/a.txt", "hi"]),
+            "`--allow-write <dir>`",
+            &what,
+        );
+        assert!(!out.join("a.txt").exists(), "{what}");
+        not_started(
+            &run(&["--allow-write", "absent"], &["new", "absent/a.txt", "hi"]),
+            "cannot open the directory of `--allow-write absent`",
+            &what,
+        );
+
+        // Create-new, its refusal of a name that exists, and a replacement.
+        assert_eq!(
+            run(granted, &["new", "out/a.txt", "hi"]),
+            (0, "2\n".into(), String::new()),
+            "{what}"
+        );
+        assert_eq!(read(&out.join("a.txt")), "hi", "{what}");
+        refused_with(&run(granted, &["new", "out/a.txt", "other"]), 3, &what);
+        assert_eq!(read(&out.join("a.txt")), "hi", "{what}");
+        assert_eq!(
+            run(
+                &["--allow-write", "out/"],
+                &["atomic", "out/sub/b.txt", "second"]
+            ),
+            (0, "6\n".into(), String::new()),
+            "{what}"
+        );
+        assert_eq!(read(&out.join("sub/b.txt")), "second", "{what}");
+        assert_eq!(
+            run(granted, &["atomic", "out/a.txt", "third"]).0,
+            0,
+            "{what}"
+        );
+        assert_eq!(read(&out.join("a.txt")), "third", "{what}");
+
+        // Every way out of the directory, for both writes.
+        let absolute = outside.path("x.txt");
+        for mode in ["new", "atomic"] {
+            for (path, code) in [
+                ("out/../escape.txt", 1),
+                ("out/sub/../../escape.txt", 1),
+                ("out/./x.txt", 1),
+                ("out//x.txt", 1),
+                ("out/", 1),
+                ("out", 6),
+                ("../escape.txt", 1),
+                (absolute.as_str(), 1),
+                ("escape.txt", 6),
+                ("sub/x.txt", 6),
+                ("out/link/x.txt", 7),
+                ("out/absent/x.txt", 2),
+                ("out/a.txt/x.txt", 7),
+            ] {
+                refused_with(
+                    &run(granted, &[mode, path, "x"]),
+                    code,
+                    &format!("{what} {mode} {path}"),
+                );
+            }
+        }
+        for stray in [
+            root.join("escape.txt"),
+            root.join("out/x.txt"),
+            outside.0.join("x.txt"),
+        ] {
+            assert!(!stray.exists(), "{what}: {}", stray.display());
+        }
+        // A link to a file outside is not written through, by either write.
+        refused_with(&run(granted, &["new", "out/file-link", "x"]), 3, &what);
+        refused_with(&run(granted, &["atomic", "out/file-link", "x"]), 7, &what);
+        assert_eq!(read(&outside.0.join("kept.txt")), "keep", "{what}");
+        // A second name of a file outside: the name is replaced, the file is not.
+        refused_with(&run(granted, &["new", "out/hard", "x"]), 3, &what);
+        assert_eq!(run(granted, &["atomic", "out/hard", "mine"]).0, 0, "{what}");
+        assert_eq!(read(&out.join("hard")), "mine", "{what}");
+        assert_eq!(read(&outside.0.join("kept.txt")), "keep", "{what}");
+        // No temporary file of a replacement stays.
+        let left: Vec<_> = std::fs::read_dir(&out)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .filter(|name| name.starts_with(".semaprax-atomic-"))
+            .collect();
+        assert!(left.is_empty(), "{what}: {left:?}");
+
+        // The directory of a flag is the one its text names when the run
+        // starts, links included: naming a link is naming its directory.
+        assert_eq!(
+            run(
+                &["--allow-write", "out/link"],
+                &["new", "out/link/y.txt", "there"]
+            )
+            .0,
+            0,
+            "{what}"
+        );
+        assert_eq!(read(&outside.0.join("y.txt")), "there", "{what}");
+        // A directory to write in is not one to read outside the current one.
+        let kept = outside.path("kept.txt");
+        refused_with(
+            &run(
+                &["--allow-write", outside.0.to_str().unwrap()],
+                &["read", &kept],
+            ),
+            1,
+            &what,
+        );
+    }
+}
+
+/// `--allow-read <dir>`: a single file reads a path that begins with the
+/// directory as the flag writes it; below the current directory nothing
+/// changes, and the directory is not one to write in (#3036).
+#[cfg(unix)]
+#[test]
+fn a_file_outside_is_read_only_below_the_directory_of_its_flag() {
+    use std::os::unix::fs::symlink;
+
+    let program = Program::new(FILES);
+    let outside = Outside::of(&program);
+    let root = &program.0;
+    std::fs::create_dir_all(root.join("out")).unwrap();
+    std::fs::create_dir_all(outside.0.join("sub")).unwrap();
+    std::fs::write(root.join("local.txt"), "local").unwrap();
+    std::fs::write(root.join("secret.txt"), "secret").unwrap();
+    std::fs::write(outside.0.join("notes.txt"), "notes").unwrap();
+    std::fs::write(outside.0.join("sub/deep.txt"), "deep").unwrap();
+    symlink(root.join("secret.txt"), outside.0.join("link.txt")).unwrap();
+    symlink(root, outside.0.join("back")).unwrap();
+    std::fs::hard_link(root.join("secret.txt"), outside.0.join("hard.txt")).unwrap();
+    let directory = outside.0.to_str().unwrap();
+    let notes = outside.path("notes.txt");
+    for &native in engines() {
+        let what = format!("native={native}");
+        let run = |flags: &[&str], arguments: &[&str]| {
+            let all = [flags, &["--allow-write", "out", "--"], arguments].concat();
+            program.run(native, &all, b"")
+        };
+        let granted = &["--allow-read", directory][..];
+        let printed = |text: &str| (0, format!("{text}\n"), String::new());
+
+        refused_with(&run(&[], &["read", &notes]), 1, &what);
+        assert_eq!(run(&[], &["status", &notes]).0, 1, "{what}");
+        assert_eq!(run(granted, &["read", &notes]), printed("notes"), "{what}");
+        assert_eq!(run(granted, &["status", &notes]).0, 0, "{what}");
+        assert_eq!(
+            run(granted, &["read", &outside.path("sub/deep.txt")]),
+            printed("deep"),
+            "{what}"
+        );
+        assert_eq!(
+            run(granted, &["read", "local.txt"]),
+            printed("local"),
+            "{what}"
+        );
+        // The flag with a `/` at its end names the same directory.
+        let slashed = format!("{directory}/");
+        assert_eq!(
+            run(&["--allow-read", &slashed], &["read", &notes]),
+            printed("notes"),
+            "{what}"
+        );
+
+        for (path, code) in [
+            (
+                format!(
+                    "{directory}/../{}",
+                    root.file_name().unwrap().to_str().unwrap()
+                ),
+                1,
+            ),
+            (format!("{directory}/sub/../../x"), 1),
+            (format!("{directory}/./notes.txt"), 1),
+            (format!("{directory}//notes.txt"), 1),
+            (format!("{directory}/"), 1),
+            (directory.to_owned(), 1),
+            (format!("{directory}-other/notes.txt"), 1),
+            ("/etc/hosts".to_owned(), 1),
+            (outside.path("link.txt"), 7),
+            (outside.path("back/secret.txt"), 7),
+            (outside.path("absent.txt"), 2),
+            (outside.path("sub"), 7),
+        ] {
+            refused_with(
+                &run(granted, &["read", &path]),
+                code,
+                &format!("{what} {path}"),
+            );
             assert_eq!(
-                (status, stdout.as_str()),
-                (1, ""),
-                "native={native}: {stderr}"
-            );
-            assert!(
-                stderr
-                    .contains("does not run a single file that permits `process.environment.read`"),
-                "native={native}: {stderr}"
-            );
-            assert!(
-                stderr.contains("`arg_utf8(0usize)`"),
-                "native={native}: {stderr}"
-            );
-            assert!(
-                !stderr.contains("add `process.args.read`"),
-                "native={native}: {stderr}"
+                run(granted, &["status", &path]).0,
+                code as i32,
+                "{what} status {path}"
             );
         }
+        // A second name of a file elsewhere is a file of the directory: it is
+        // read. Whoever may write in the directory decides what it holds.
+        assert_eq!(
+            run(granted, &["read", &outside.path("hard.txt")]),
+            printed("secret"),
+            "{what}"
+        );
+        // The directory is one to read, not one to write in.
+        for mode in ["new", "atomic"] {
+            refused_with(
+                &run(granted, &[mode, &outside.path("w.txt"), "x"]),
+                1,
+                &what,
+            );
+            refused_with(&run(granted, &[mode, &notes, "x"]), 1, &what);
+        }
+        assert!(!outside.0.join("w.txt").exists(), "{what}");
+        assert_eq!(
+            std::fs::read_to_string(outside.0.join("notes.txt")).unwrap(),
+            "notes",
+            "{what}"
+        );
+    }
+}
+
+/// `--allow-env NAME`: the program sees that variable and no other, and a
+/// flag never adds a permit (#3036). Before the flags, `run` refused such a
+/// file with `SPX-F102` and `SPX-B103`.
+#[cfg(unix)]
+#[test]
+fn a_variable_is_read_only_when_its_flag_names_it() {
+    let program = Program::new(VARIABLES);
+    let files = Program::new(FILES);
+    std::fs::create_dir_all(files.0.join("out")).unwrap();
+    let variables = &[("SPX_GRANTED", "yes"), ("SPX_OTHER", "secret")][..];
+    for &native in engines() {
+        let what = format!("native={native}");
+        let run = |arguments: &[&str]| program.run_with(native, arguments, b"", variables);
+        let printed = |text: &str| (0, format!("{text}\n"), String::new());
+
+        not_started(&run(&[]), "`--allow-env NAME`", &what);
+        assert_eq!(
+            run(&["--allow-env", "SPX_GRANTED"]),
+            printed("yes none 1"),
+            "{what}"
+        );
+        assert_eq!(
+            run(&["--allow-env", "SPX_ABSENT"]),
+            printed("none none 0"),
+            "{what}"
+        );
+        assert_eq!(
+            run(&[
+                "--allow-env",
+                "SPX_OTHER",
+                "--allow-env",
+                "SPX_GRANTED",
+                "--allow-env",
+                "SPX_OTHER"
+            ]),
+            printed("yes secret 2"),
+            "{what}"
+        );
+        not_started(
+            &run(&["--allow-env", "SPX_GRANTED=x"]),
+            "does not name one variable",
+            &what,
+        );
+        // A flag whose permit the module lacks is refused: it never adds one.
+        not_started(
+            &run(&["--allow-env", "SPX_GRANTED", "--allow-write", "."]),
+            "`--allow-write` is given, and the module does not permit `fs.write`",
+            &what,
+        );
+        not_started(
+            &run(&["--allow-env", "SPX_GRANTED", "--allow-read", "."]),
+            "`--allow-read` is given, and the module does not permit `fs.read`",
+            &what,
+        );
+        not_started(
+            &files.run_with(
+                native,
+                &[
+                    "--allow-write",
+                    "out",
+                    "--allow-env",
+                    "HOME",
+                    "--",
+                    "new",
+                    "out/a",
+                    "x",
+                ],
+                b"",
+                variables,
+            ),
+            "`--allow-env` is given, and the module does not permit `process.environment.read`",
+            &what,
+        );
+        assert!(!files.0.join("out/a").exists(), "{what}");
     }
 }
 

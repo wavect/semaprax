@@ -12,6 +12,9 @@ pub(super) struct FileState<'a> {
     provider: &'a mut dyn FileProvider,
     operations: u64,
     reserved: u64,
+    /// The directories that the flags of a single-file run name, each as the
+    /// text a path in it begins with (`source_grants`).
+    pub(super) grants: Vec<Vec<u8>>,
     /// Whether a file that is read adds to the step budget (`CommandSteps`).
     pub(super) grows_steps: bool,
 }
@@ -21,6 +24,7 @@ impl<'a> FileState<'a> {
             provider,
             operations: 0,
             reserved: 0,
+            grants: Vec::new(),
             grows_steps: false,
         }
     }
@@ -40,6 +44,18 @@ impl<'a> FileState<'a> {
             return Err(failure(FileFailure::CapacityExceeded));
         }
         Ok(())
+    }
+    /// The path grammar, or a path in a directory that a flag names; the
+    /// provider of such a run checks what follows the directory.
+    fn admit(&self, path: &[u8]) -> Result<(), FileFailure> {
+        if self
+            .grants
+            .iter()
+            .any(|directory| crate::source_grants::below(directory, path).is_some())
+        {
+            return Ok(());
+        }
+        crate::filesystem_provider::validate_path(path)
     }
     /// Count a `file_status` call, which never fails. True while the read it
     /// stands before is still within the operations of the run.
@@ -189,9 +205,7 @@ impl Evaluator<'_> {
                 state.reserve(*data_length)?;
                 let path =
                     prefix(path.bytes(), *length).map_err(|_| failure(FileFailure::InvalidPath))?;
-                if !(path.is_empty() && ops::permits_root(call.operation)) {
-                    crate::filesystem_provider::validate_path(path).map_err(failure)?;
-                }
+                state.admit(path).map_err(failure)?;
                 if *data_length > ops::MAX_FILE_BYTES {
                     return Err(failure(FileFailure::CapacityExceeded));
                 }
@@ -253,7 +267,7 @@ impl Evaluator<'_> {
             .and_then(|input| input.filesystem.as_mut())
             .ok_or_else(|| failure(FileFailure::AuthorityDenied))?;
         state.reserve(0)?;
-        crate::filesystem_provider::validate_path(path).map_err(failure)?;
+        state.admit(path).map_err(failure)?;
         let bytes = state.provider.read(path, max as usize).map_err(failure)?;
         if bytes.len() as u64 > max {
             return Err(failure(FileFailure::CapacityExceeded));
@@ -285,7 +299,8 @@ impl Evaluator<'_> {
         if !state.counts_status() {
             return i64::from(FileFailure::CapacityExceeded.status_code());
         }
-        let found = crate::filesystem_provider::validate_path(path)
+        let found = state
+            .admit(path)
             .and_then(|()| state.provider.read(path, max as usize));
         match found {
             Ok(bytes) if bytes.len() as u64 > max => {

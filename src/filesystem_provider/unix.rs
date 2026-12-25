@@ -34,6 +34,15 @@ impl ScopedFileProvider {
         Ok(Self { root, access })
     }
 
+    /// The directory a person names on the command of a single-file run
+    /// (`source_grants`): its path is resolved once, as a shell resolves it,
+    /// links included, and the descriptor is the scope from then on.
+    pub fn open_named(root: &Path, access: FileAccess) -> Result<Self, FileFailure> {
+        let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC | OFlags::NONBLOCK;
+        let root = fs::open(root, flags, Mode::empty()).map_err(io_failure)?;
+        Ok(Self { root, access })
+    }
+
     /// A read-only root for an allowlist. Unlike `open` this admits `.`, which
     /// holds the working directory without resolving its pathname again.
     pub(super) fn open_read_root(root: &Path) -> Result<Self, FileFailure> {

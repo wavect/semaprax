@@ -49,6 +49,9 @@ pub(crate) struct ExecutionOptions {
     /// Program arguments after `--`, passed to a single-file command-line
     /// program (`docs/TEXT-TOOLKIT-V1.md`).
     pub(crate) arguments: Vec<String>,
+    /// What `--allow-read`, `--allow-write` and `--allow-env` grant a
+    /// single-file command-line program (`semaprax::source_grants`).
+    pub(crate) grants: semaprax::source_grants::Grants,
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -207,6 +210,7 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
     let mut native_timeout_ms = None;
     let mut native_max_output_bytes = None;
     let mut arguments = Vec::new();
+    let mut grants = semaprax::source_grants::Grants::default();
     let mut index = 0;
     while index < args.len() {
         let argument = args[index].as_str();
@@ -214,6 +218,15 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
             "--" if allow_source => {
                 arguments = args[index + 1..].to_vec();
                 break;
+            }
+            "--allow-read" | "--allow-write" | "--allow-env" if allow_source => {
+                let value = option_value(args, index, command, argument)?.to_owned();
+                match argument {
+                    "--allow-read" => grants.read.push(value),
+                    "--allow-write" => grants.write.push(value),
+                    _ => grants.env.push(value),
+                }
+                index += 2;
             }
             "--json" if !json => {
                 json = true;
@@ -644,6 +657,10 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
         eprintln!("test <file.spx> combines only with --json, --summary, --max-steps, and --target native or wasm with its limits");
         return Err(2);
     }
+    if !grants.is_empty() && (command != "run" || !matches!(input, ExecutionInput::Source(_))) {
+        eprintln!("`--allow-read`, `--allow-write` and `--allow-env` belong to `run <file.spx>`; a Project names its authority in its manifest, and a test declares its inputs");
+        return Err(2);
+    }
     Ok(ExecutionOptions {
         command_policy,
         test_selection,
@@ -659,6 +676,7 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
         partition_account,
         native_test,
         arguments,
+        grants,
     })
 }
 
@@ -739,6 +757,7 @@ mod tests {
                 native_test: None,
                 test_selection: None,
                 arguments: Vec::new(),
+                grants: Default::default(),
             }
         );
         assert_eq!(
@@ -758,6 +777,7 @@ mod tests {
                 native_test: None,
                 test_selection: None,
                 arguments: Vec::new(),
+                grants: Default::default(),
             }
         );
         assert_eq!(
@@ -788,6 +808,7 @@ mod tests {
                 native_test: None,
                 test_selection: None,
                 arguments: Vec::new(),
+                grants: Default::default(),
             }
         );
         assert_eq!(
@@ -815,6 +836,7 @@ mod tests {
                 native_test: None,
                 test_selection: None,
                 arguments: Vec::new(),
+                grants: Default::default(),
             }
         );
         assert!(parse_run(&strings(&["legacy.spx", "--native", "--json"])).is_err());
@@ -862,6 +884,7 @@ mod tests {
                 test_selection: None,
                 max_bytes: None,
                 arguments: Vec::new(),
+                grants: Default::default(),
             }
         );
         assert_eq!(

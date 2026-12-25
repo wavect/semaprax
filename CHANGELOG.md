@@ -1,3 +1,8 @@
+## A map made in a loop condition (#3031, 2026-12-25)
+
+- `while map_len(counts(i)) > 0usize { … }` runs: the map ends before each
+  outcome, as a text made there does. `check` refused it with `SPX-H006`.
+
 ## More ensures proved, and a warning through dependencies (2026-12-25)
 
 - `--contract-verdict` walks a function whose paths it had given up on once

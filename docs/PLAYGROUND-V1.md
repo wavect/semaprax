@@ -25,9 +25,13 @@ can build that library too:
 ```sh
 RUSTC_BOOTSTRAP=1 \
 CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_LINKER="$(brew --prefix llvm)/bin/wasm-ld" \
-PLAYGROUND_CARGO_ARGS="-Zbuild-std=std,panic_abort" \
+PLAYGROUND_CARGO_ARGS="--locked -Zbuild-std=std,panic_abort -Zbuild-std-features=" \
 scripts/build-playground.sh dist/playground
 ```
+
+The first build downloads crates that a build for the host never needs. Most
+of them are browser parts of `reqwest`, which the module leaves out but Cargo
+still fetches.
 
 The checks of the page and of the built module are:
 

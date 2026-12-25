@@ -233,6 +233,11 @@ fn preowned_setup_complete_old_public_conversions_and_compiled_report_attempt_re
     let compiled = include_str!("before_publication/report.rs")
         .replace("#[path = \"../report/stages.rs\"]\n", "")
         .replace("#[path = \"../report/tests.rs\"]\n", "");
+    // The historical report predates related diagnostic locations.
+    let old_report = old_report.replace(
+        "            help: Some(self.help),",
+        "            help: Some(self.help),\n            related: None,",
+    );
     assert_eq!(compiled, old_report);
     assert_eq!(
         include_str!("before_publication/attempt.rs"),

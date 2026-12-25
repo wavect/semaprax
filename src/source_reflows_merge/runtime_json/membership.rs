@@ -1185,17 +1185,27 @@ pub(super) fn compact_selected_edits(
             let before = edit[2].as_str().unwrap();
             let end = at + after.len();
             assert_eq!(&restored[at..end], after);
-            // A blank line alone is ambiguous. Include its following line
-            // unchanged on both sides so the compact replay stays unique.
-            let context = if after == "\n" {
-                restored[end..].lines().next().unwrap()
-            } else {
-                ""
-            };
-            let needle = format!("{after}{context}");
-            assert!(!needle.is_empty());
-            assert_eq!(restored.matches(&needle).count(), 1);
-            edits.push(serde_json::json!({(key): needle, "before": format!("{before}{context}")}));
+            // The compact wire selects by content. Grow unchanged context
+            // until it identifies exactly the authenticated byte range.
+            let (mut left, mut right) = (at, end);
+            while left == right || restored.matches(&restored[left..right]).count() != 1 {
+                if right < restored.len() {
+                    right += restored[right..]
+                        .split_inclusive('\n')
+                        .next()
+                        .unwrap()
+                        .len();
+                } else {
+                    assert!(left > 0);
+                    left = restored[..left]
+                        .trim_end_matches('\n')
+                        .rfind('\n')
+                        .map_or(0, |i| i + 1);
+                }
+            }
+            let needle = &restored[left..right];
+            let replacement = format!("{}{}{}", &restored[left..at], before, &restored[end..right]);
+            edits.push(serde_json::json!({(key): needle, "before": replacement}));
             restored.replace_range(at..end, before);
         }
         assert_eq!(restored, prior);

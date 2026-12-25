@@ -951,7 +951,12 @@ pub(super) fn compiled_entry(
     if source == "src/workspace_graph/diagnostics.rs" {
         super::main_e177_final_inputs::value_direct(source, current_sha, current)
     } else {
-        current.to_owned()
+        super::main_e177_final_inputs::declared_history_inputs::expected_value(
+            source,
+            current_sha,
+            current,
+        )
+        .unwrap_or_else(|| current.to_owned())
     }
 }
 

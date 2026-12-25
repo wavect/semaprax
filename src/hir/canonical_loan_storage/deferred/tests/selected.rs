@@ -4,6 +4,8 @@ use crate::hir::selected_fused_candidate::{validate_selected, Selected};
 use crate::test_allocation_observer::{current_metrics, Metrics};
 
 fn old(program: &ResolvedProgram, selected: Selected<'_>) -> Result<bool, Diagnostic> {
+    let _scope = crate::program_scope::enter(program);
+    crate::typed_holes::refuse_resolved(program)?;
     crate::hir::byte_partition::refuse_default(program)?;
     crate::hir::agent_validation::validate(program)?;
     let output = crate::hir::inspection::validate_with_static_text(program, Some(selected))?;
@@ -15,6 +17,8 @@ fn old_stages(
     selected: Selected<'_>,
     stages: &mut [Metrics; 3],
 ) -> Result<bool, Diagnostic> {
+    let _scope = crate::program_scope::enter(program);
+    crate::typed_holes::refuse_resolved(program)?;
     crate::hir::byte_partition::refuse_default(program)?;
     crate::hir::agent_validation::validate(program)?;
     stages[0] = current_metrics();

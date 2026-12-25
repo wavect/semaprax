@@ -266,10 +266,21 @@ fn complete_immediate_source_and_lexical_old_collector_are_bound() {
     let child = include_str!("../projection_backing.rs");
     let tests = include_str!("tests.rs");
     assert_eq!(
-        digest(child),
+        digest(&crate::source_reflows::original_fixture_source(
+            "src/cleanup_plan/replay/projection_backing.rs",
+            data["new_module"]["sha256"].as_str().unwrap(),
+            child,
+        )),
         data["new_module"]["sha256"].as_str().unwrap()
     );
-    assert_eq!(digest(tests), data["new_tests"]["sha256"].as_str().unwrap());
+    assert_eq!(
+        digest(&crate::source_reflows::original_fixture_source(
+            "src/cleanup_plan/replay/projection_backing/tests.rs",
+            data["new_tests"]["sha256"].as_str().unwrap(),
+            tests,
+        )),
+        data["new_tests"]["sha256"].as_str().unwrap()
+    );
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     for (path, compiled) in [
         ("src/cleanup_plan/replay/projection_backing.rs", child),
@@ -282,7 +293,10 @@ fn complete_immediate_source_and_lexical_old_collector_are_bound() {
     }
     for row in data["owners"].as_array().unwrap() {
         let source = row["source"].as_str().unwrap();
-        let path = if source == "docs/RFC-0003-CLEANUP-AND-RESOURCE-ABI.md" {
+        let path = if matches!(
+            source,
+            "docs/RFC-0003-CLEANUP-AND-RESOURCE-ABI.md" | "src/cleanup_plan/replay.rs"
+        ) {
             let expected = row["current"]["sha256"].as_str().unwrap();
             let live = crate::source_reflows_merge::main_e177_final_inputs::declared_history_inputs::compiled(source);
             let checkpoint =

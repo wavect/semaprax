@@ -23,6 +23,12 @@
   that began as a literal, and the last arm of a `match` may leave out its `,`.
 - A list without a type also takes it from `if let Some(n) = string_to_i64(text)`.
 
+## A field store into a record that owns a value is refused plainly (#3036, 2026-12-25)
+
+- `row.n = 2` on a record that owns a `string` or `Bytes` ended in the internal
+  `SPX-H006`. It is now `SPX-U109` with the update to write,
+  `let next = row with { n: … };`.
+
 ## A single file's `main` and tests speak for its clauses (#3036, 2026-12-25)
 
 - `check <file> --contract-verdict` reported a clause that `main` or a `test_`

@@ -312,6 +312,8 @@ pub(super) struct LoopContext {
     pub(super) entry: FlowState,
     pub(super) after: BlockId,
     pub(super) true_match: Option<ExpressionId>,
+    /// A `break` that left the loop held its owned variants in another order.
+    pub(super) reordered: bool,
 }
 
 impl PlanBuilder<'_> {
@@ -353,9 +355,12 @@ impl PlanBuilder<'_> {
             (evaluated_condition.block, evaluated_condition.state) =
                 self.exit_scope(evaluated_condition.block, evaluated_condition.state, child)?;
         }
-        if evaluated_condition.state != state || evaluated_condition.owned_source.is_some() {
+        if !evaluated_condition.state.owns_same(&state)
+            || evaluated_condition.owned_source.is_some()
+        {
             return Err(plan_error("lexical loop condition changes entry ownership"));
         }
+        let state = evaluated_condition.state;
         let body_entry = self.new_block(region)?;
         let after = self.new_block(region)?;
         let yes = self.new_edge(
@@ -385,6 +390,7 @@ impl PlanBuilder<'_> {
                 after,
                 true_match: crate::hir::iterator_loop::true_body_match(condition, body, latch)
                     .map(|value| value.id.clone()),
+                reordered: false,
             });
         self.record_execution_boundary(
             super::super::ExecutionBoundaryKind::LoopIteration,
@@ -394,13 +400,15 @@ impl PlanBuilder<'_> {
             region,
         )?;
         let evaluated = self.lower_expr(body, body_entry, state.clone(), region)?;
-        self.lexical
+        let reordered = self
+            .lexical
             .as_mut()
             .expect("lexical profile retained")
             .active_loops
-            .pop();
+            .pop()
+            .is_some_and(|context| context.reordered);
         let iteration_end = if !self.flow_is_closed(evaluated.block) {
-            if evaluated.state != state || evaluated.owned_source.is_some() {
+            if !evaluated.state.owns_same(&state) || evaluated.owned_source.is_some() {
                 return Err(plan_error(
                     "lexical loop iteration does not restore exact entry ownership",
                 ));
@@ -433,6 +441,12 @@ impl PlanBuilder<'_> {
                 after,
                 entry_order: state.live_order.clone(),
             });
+        // The false condition and every `break` join after the loop.
+        let state = if reordered {
+            self.merge_states(&state, &state)?
+        } else {
+            state
+        };
         Ok(EvalResult {
             block: after,
             state,
@@ -493,10 +507,19 @@ impl PlanBuilder<'_> {
         };
         let (continuation, resume) = match kind {
             crate::ast::LexicalExitKind::Break => {
-                if !owned_break && state != context.entry {
+                if !owned_break && !state.owns_same(&context.entry) {
                     return Err(plan_error(
                         "loop break requires exact surrounding ownership state",
                     ));
+                }
+                if !owned_break && state != context.entry {
+                    if let Some(active) = self
+                        .lexical
+                        .as_mut()
+                        .and_then(|control| control.active_loops.last_mut())
+                    {
+                        active.reordered = true;
+                    }
                 }
                 let edge = self.new_edge(
                     block,
@@ -517,7 +540,7 @@ impl PlanBuilder<'_> {
                 } else {
                     self.lower_continue_advance(&context, &state)?
                 };
-                if !owned_continue && state != context.entry {
+                if !owned_continue && !state.owns_same(&context.entry) {
                     return Err(plan_error(
                         "loop continue does not restore exact entry ownership",
                     ));
@@ -702,7 +725,7 @@ impl PlanBuilder<'_> {
                     .expect("lexical profile retained")
                     .building_resume = false;
                 if self.flow_is_closed(evaluated.block)
-                    || evaluated.state != context.entry
+                    || !evaluated.state.owns_same(&context.entry)
                     || evaluated.owned_source.is_some()
                 {
                     return Err(plan_error(

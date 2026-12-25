@@ -300,3 +300,206 @@ fn an_outer_value_and_other_payloads_stay_refused_in_loops() {
         hir::validate(&hir::resolve(&parsed).unwrap()).unwrap();
     }
 }
+
+/// Two owned variants whose identities do not sort in the order in which they
+/// were made: one of the function, one of an outer loop. A join orders them by
+/// identity, which every loop form, guard and condition here has to allow.
+const ORDERS: &str = r#"module test.owned_prelude_orders;
+
+@id("text.make")
+fn make(value: i64) -> Result<i64, string>
+{
+    if value > 0 { Ok(value) } else { Err(string_concat("bad ", string_from_i64(value))) }
+}
+
+@id("text.find")
+fn find(value: i64) -> Option<string>
+{
+    if value % 2 == 0 { None } else { Some(string_concat("n", string_from_i64(value * 10))) }
+}
+
+@id("text.step")
+variant Step {
+    @id("text.step.say") Say { @id("text.step.say.text") text: string, },
+    @id("text.step.add") Add { @id("text.step.add.by") by: i64, },
+    @id("text.step.stop") Stop {},
+}
+
+@id("text.plan")
+fn plan(value: i64) -> Step
+{
+    if value == 0 { Step::Say { text: "hello" } } else if value == 3 { Step::Stop {} } else { Step::Add { by: value } }
+}
+
+@id("text.weigh")
+fn weigh(value: own Result<i64, string>) -> i64
+{
+    match own value { Ok(number) => number, Err(message) => string_len(message), }
+}
+
+@id("text.first-bad")
+fn first_bad(limit: i64) -> Result<i64, string>
+{
+    let mut total = 0;
+    for i in 0..limit {
+        let held = find(i);
+        if i == 3 { return Err("three"); }
+        match make(i + 1) { Ok(number) => { total += number; } Err(message) => { return Err(message); } }
+    }
+    Ok(total)
+}
+
+@id("text.half")
+fn half(value: i64) -> Option<i64>
+{
+    if value % 2 == 0 { Some(value / 2) } else { None }
+}
+
+@id("order.if")
+fn order_if() -> i64
+{
+    let outer = find(5);
+    let mut total = 0;
+    for q in 0..2 {
+        let row = make(q);
+        for i in 0..3 { if i > 1 { total += 1; } else { total += 10; } }
+        total += weigh(row);
+    }
+    total + match own outer { Some(text) => string_len(text), None => 0, }
+}
+
+@id("order.scalar")
+fn order_scalar() -> i64
+{
+    let outer = find(5);
+    let mut total = 0;
+    for q in 0..2 {
+        let row = make(q);
+        for i in 0..3 { total += match i { 0 => 1, k if k > 1 && total > 0 => 20, _ => 300, }; }
+        total += weigh(row);
+    }
+    total + match own outer { Some(text) => string_len(text), None => 0, }
+}
+
+@id("order.option")
+fn order_option() -> i64
+{
+    let outer = find(5);
+    let mut total = 0;
+    for q in 0..2 {
+        let row = make(q);
+        for i in 0..4 { total += match half(i) { Some(h) if h > 0 && total > 1 => h, Some(_) => 5, None => 7, }; }
+        total += weigh(row);
+    }
+    total + match own outer { Some(text) => string_len(text), None => 0, }
+}
+
+@id("order.condition")
+fn order_condition() -> i64
+{
+    let outer = find(5);
+    let mut total = 0;
+    for q in 0..2 {
+        let row = make(q);
+        let mut i = 0;
+        while i < 5 && total < 40 { i += 1; total += i; }
+        total += weigh(row);
+    }
+    total + match own outer { Some(text) => string_len(text), None => 0, }
+}
+
+@id("order.skip")
+fn order_skip() -> i64
+{
+    let outer = find(5);
+    let mut total = 0;
+    for q in 0..2 {
+        let row = make(q);
+        for i in 0..6 {
+            if i > 0 { total += 1; } else { total += 2; }
+            if i == 2 { continue; }
+            total += i * 10;
+        }
+        total += weigh(row);
+    }
+    total + match own outer { Some(text) => string_len(text), None => 0, }
+}
+
+@id("order.stop")
+fn order_stop() -> i64
+{
+    let outer = find(5);
+    let mut total = 0;
+    for q in 0..2 {
+        let row = make(q);
+        for i in 0..6 {
+            if i > 0 { total += 1; } else { total += 2; }
+            if i == 3 { break; }
+            total += i * 10;
+        }
+        total += weigh(row);
+    }
+    total + match own outer { Some(text) => string_len(text), None => 0, }
+}
+
+@id("order.leave")
+fn order_leave() -> i64
+{
+    let outer = find(5);
+    let mut total = 0;
+    for q in 0..2 {
+        let row = make(q);
+        for i in 0..6 {
+            if i > 0 { total += 1; } else { total += 2; }
+            if total > 90 { return total + weigh(row); }
+            total += i * 10;
+        }
+        total += weigh(row);
+    }
+    total + match own outer { Some(text) => string_len(text), None => 0, }
+}
+
+@id("order.fail")
+fn order_fail() -> i64
+{
+    let outer = find(5);
+    let mut total = 0;
+    for q in 0..2 {
+        let row = make(q);
+        for i in 0..3 { if i > 0 { total += 1; } else { total += 2; }
+            total += 6 / (2 - i); }
+        total += weigh(row);
+    }
+    total + match own outer { Some(text) => string_len(text), None => 0, }
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    order_if() + order_scalar() + order_option() + order_condition() + order_skip() + order_stop() + order_leave()
+}
+"#;
+
+/// The values are those of the same bodies with every owner one scope deeper,
+/// where the identities sort as they were made.
+const ORDER_CASES: &[(&str, &str)] = &[
+    ("order.if", "ok|51"),
+    ("order.scalar", "ok|651"),
+    ("order.option", "ok|49"),
+    ("order.condition", "ok|39"),
+    ("order.skip", "ok|283"),
+    ("order.stop", "ok|79"),
+    ("order.leave", "ok|112"),
+    ("order.fail", "semaprax.arithmetic.v1|4"),
+    ("app.main", "ok|1264"),
+];
+
+#[test]
+fn branches_beside_owned_variants_of_two_scopes_run_on_every_engine() {
+    interpreted(ORDERS, ORDER_CASES);
+    settled_native(ORDERS, ORDER_CASES);
+    settled_toolkit(ORDERS, ORDER_CASES);
+    if command_available("node") {
+        assert_eq!(settled_web_main(&program(ORDERS)), "ok|1264");
+    }
+}

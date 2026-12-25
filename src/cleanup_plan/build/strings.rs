@@ -301,7 +301,7 @@ impl PlanBuilder<'_> {
             completed.push(result);
         }
         let direct_single_catchall = arms.len() == 1 && arms[0].guard.is_none();
-        if !direct_single_catchall && merged_state != entry_state {
+        if !direct_single_catchall && !merged_state.owns_same(&entry_state) {
             return Err(plan_error(
                 "refutable match changes owned liveness, which the Refutable Match v1 \
                  admission profile forbids",

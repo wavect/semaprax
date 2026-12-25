@@ -310,7 +310,7 @@ impl PlanBuilder<'_> {
         )?;
         (advanced.block, advanced.state) =
             self.exit_scope(advanced.block, advanced.state, body_region)?;
-        if advanced.state != context.entry {
+        if !advanced.state.owns_same(&context.entry) {
             return Err(plan_error(
                 "owning continuation does not restore exact loop entry state",
             ));

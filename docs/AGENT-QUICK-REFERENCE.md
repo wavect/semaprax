@@ -848,7 +848,7 @@ numbers` on stderr, exit 1; two arguments: usage, exit 2.
   { args: ["a"], stdin: "text", files: { "a.txt": "text" }, env: { NAME: "value" }, clockMs: Date.now() })`.
 - Limits of one run: stdin and arguments 16 MiB together (exit 2); stdout and
   stderr 16 MiB together, also on the web; a file 1 MiB, its path relative and below
-  the current directory. A failed run writes nothing to stdout, names the
+  the current directory. A failed run keeps what it printed, names the
   reason on stderr and exits 1; a missing file is such a failure unless
   `file_status(path)` was asked first (2: no such file).
 - `run` neither writes files nor reads the environment: redirect stdout, pass

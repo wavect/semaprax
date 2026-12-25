@@ -184,7 +184,7 @@ fn layout<'t>(root: &Type, types: &TypeTable<'t>) -> Option<Option<&'t TypeDecla
             Frame::Leave(name) => {
                 active.remove(&name);
             }
-            Frame::Enter(_, _) => return false,
+            Frame::Enter(_, _) => return None,
         }
         if leaves > crate::cleanup::MAX_CLEANUP_OWNED_LEAVES {
             return None;

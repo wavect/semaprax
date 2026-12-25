@@ -49,12 +49,13 @@ pub(super) const RUNTIME: &str = include_str!("owned_vec_runtime.js");
 
 /// `(marker, replacement)` pairs; each marker occurs once in the runtime.
 ///
-/// A vector may hold 8,192 leaves, so the live-entry ceiling rises from the
-/// 16 (or 64) of a program without one to 65,536. A caller can still lower it.
+/// A vector may hold 1,048,576 texts, so the live-entry ceiling rises from the
+/// 16 (or 64) of a program without one to that and 65,536 more. The ceiling of
+/// their bytes stays, and a caller can still lower both.
 const EDITS: [(&str, &str); 3] = [
     (
         "    options.maxOwnedByteEntries === undefined && formatSelected ? 64 : options.maxOwnedByteEntries,\n    formatSelected ? 64 : 16, \"owned-byte-entry\");",
-        "    options.maxOwnedByteEntries, 65536, \"owned-byte-entry\");",
+        "    options.maxOwnedByteEntries, 1114112, \"owned-byte-entry\");",
     ),
     (
         "  const byteImports = Object.freeze({\n",

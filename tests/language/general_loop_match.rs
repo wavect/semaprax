@@ -526,6 +526,8 @@ permit { process.args.read }
         "fn main()->i64 uses { process.args.read }",
         "fn main()->i64",
     );
+    // Without a `permit`, the parser writes no `uses` for it.
+    let missing = missing.replace("permit { process.args.read }\n", "");
     let diagnostics =
         verify::verify(&parse(&missing, Path::new("guard-read-authority.spx")).unwrap());
     assert!(
@@ -533,12 +535,15 @@ permit { process.args.read }
         "{diagnostics:?}"
     );
     let write = source
-        .replace("process.args.read", "fs.write")
+        .replace("process.args.read", "process.stdout.write")
         .replace("args_len()==0usize", "true");
     // A guard may call a function that is declared to write (#2957).
     let admitted = parse(&write, Path::new("guard-write.spx")).unwrap();
     assert!(verify::verify(&admitted).is_empty());
     hir::validate(&hir::resolve(&admitted).unwrap()).unwrap();
+    let file_write = write.replace("process.stdout.write", "fs.write");
+    let denied = parse(&file_write, Path::new("guard-file-write.spx")).unwrap();
+    assert!(verify::verify(&denied).iter().any(|d| d.code == "SPX-T252"));
     // Reading standard input stays outside the loop call effects.
     let read = write.replace("process.stdout.write", "process.stdin.read");
     let diagnostics = verify::verify(&parse(&read, Path::new("guard-read-refusal.spx")).unwrap());

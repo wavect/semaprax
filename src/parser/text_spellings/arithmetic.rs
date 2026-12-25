@@ -1,5 +1,5 @@
-//! `f64_min`, `f64_max`, `i64_clamp`, `f64_clamp`, `i64_pow` and `f64_powi`,
-//! provided functions of `split` (`docs/NUMERIC-FUNCTIONS-V1.md`). `i64_min`,
+//! `f64_min`, `f64_max`, `i64_clamp`, `f64_clamp`, `i64_pow`, `f64_powi`,
+//! `i64_gcd` and `i64_lcm`, provided functions of `split` (`docs/NUMERIC-FUNCTIONS-V1.md`). `i64_min`,
 //! `i64_max`, `i64_abs` and `f64_abs` are compiler-owned.
 
 use super::split::Function;
@@ -84,12 +84,56 @@ fn f64_powi(base: f64, exponent: i64) -> f64
 }
 "#;
 
+/// Zero only for two zeros.
+const GCD_SOURCE: &str = r#"
+@id("MODULE.i64_gcd")
+fn i64_gcd(a: i64, b: i64) -> i64
+{
+    i64_gcd_part(a, b)
+}
+"#;
+
+/// The quotient is exact, so only a result outside `i64` overflows.
+const LCM_SOURCE: &str = r#"
+@id("MODULE.i64_lcm")
+fn i64_lcm(a: i64, b: i64) -> i64
+{
+    if a == 0 || b == 0 {
+        return 0;
+    }
+    i64_abs(a / i64_gcd_part(a, b) * b)
+}
+"#;
+
+/// Euclid over numbers that are not positive, which hold every `i64`. Only
+/// `2^63` overflows, the divisor of the smallest `i64` and itself or zero.
+const GCD_PART_SOURCE: &str = r#"
+@id("MODULE.i64_gcd_part")
+fn i64_gcd_part(a: i64, b: i64) -> i64
+{
+    let mut left = if a > 0 { -a } else { a };
+    let mut right = if b > 0 { -b } else { b };
+    while right != 0 {
+        if right == -1 {
+            return 1;
+        }
+        let rest = left % right;
+        left = right;
+        right = rest;
+    }
+    -left
+}
+"#;
+
 /// Name, the method that `method_calls` reads for it, and source.
-pub(super) const FUNCTIONS: [Function; 6] = [
+pub(super) const FUNCTIONS: [Function; 9] = [
     ("f64_min", "min", MIN_SOURCE),
     ("f64_max", "max", MAX_SOURCE),
     ("i64_clamp", "clamp", CLAMP_I64_SOURCE),
     ("f64_clamp", "clamp", CLAMP_F64_SOURCE),
     ("i64_pow", "pow", POW_SOURCE),
     ("f64_powi", "powi", POWI_SOURCE),
+    ("i64_gcd", "gcd", GCD_SOURCE),
+    ("i64_lcm", "lcm", LCM_SOURCE),
+    ("i64_gcd_part", "", GCD_PART_SOURCE),
 ];

@@ -3,7 +3,6 @@
 use super::owned_text_loop_exits::{
     assert_interpreter, assert_native_settlement, assert_roundtrip, program,
 };
-use super::payload_free_variants::run_wasm;
 use semaprax::hir::{self, ResolvedExprKind, ResolvedStatement, ResolvedType};
 
 const SOURCE: &str = r#"module test.generic_relays;
@@ -109,7 +108,48 @@ fn generic_relay_collections_native_settlement() {
 
 #[test]
 fn generic_relay_collections_core_wasm() {
-    if let Some(result) = run_wasm(SOURCE, "generic-relay-collections") {
+    // The main path relays three copies of "abc" and one scalar box.
+    // Keep ownership checks local to this fixture; scalar probes still trap
+    // on every byte operation.
+    let owners = r#"
+const owners = new Map(), boxes = new Map();
+let copies = 0, created = 0;
+const unexpected = () => { throw Error("unexpected relay read"); };
+const ownerImports = {
+  spx_bytes_as_slice: handle => {
+    if (!owners.has(handle)) throw Error("stale byte view");
+    return handle;
+  },
+  spx_bytes_copy: carrier => {
+    const bits = BigInt.asUintN(64, carrier);
+    const memory = instance.exports.__spx_byte_memory;
+    const value = (owners.get(carrier) ??
+        new Uint8Array(memory.buffer, Number(bits >> 32n), Number(bits & 0xffffffffn))).slice();
+    if (new TextDecoder().decode(value) !== "abc") throw Error("relay bytes");
+    const handle = BigInt.asIntN(64, ((0x80000000n | BigInt(++copies)) << 32n) | 3n);
+    owners.set(handle, value);
+    return handle;
+  },
+  spx_bytes_drop: handle => { if (!owners.delete(handle)) throw Error("byte drop"); },
+  spx_box_new: (tag, word) => {
+    if (word !== 120n) throw Error("boxed character");
+    const handle = BigInt(++created);
+    boxes.set(handle, { tag, word });
+    return handle;
+  },
+  spx_box_get: unexpected, spx_box_into_inner: unexpected,
+  spx_box_drop: handle => { if (!boxes.delete(handle)) throw Error("box drop"); },
+};
+const checkOwners = () => {
+  if (copies !== 6 || created !== 1 || owners.size || boxes.size) throw Error(`relay settlement ${copies} ${created} ${owners.size} ${boxes.size}`);
+};
+"#;
+    if let Some(result) = crate::probes::checked_wasm_with_owners(
+        SOURCE,
+        "generic-relay-collections",
+        "relay.spx",
+        owners,
+    ) {
         assert_eq!(result.trim().trim_end_matches('n'), "375");
     }
 }

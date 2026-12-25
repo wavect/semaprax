@@ -47,6 +47,7 @@ pub(crate) use replay::{
     SelectedReplayUnpaidReason,
 };
 mod unplanned_release;
+pub(crate) use unplanned_release::RefusalOrders;
 mod validate;
 pub(crate) mod work_limit;
 

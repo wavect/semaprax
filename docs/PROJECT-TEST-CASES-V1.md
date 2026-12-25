@@ -194,6 +194,12 @@ permit; a `source-command.v1` Project needs no native target for such a test.
 Projects with `--case`, `--affected-by`, `--coverage` or `--list`, and the
 larger source-command profiles, answer `SPX-F118`.
 
+Without `--max-steps`, a run on declared inputs has 1,000,000 steps and 200 more
+for each byte of the arguments, standard input, the environment and each file it
+reads, up to 50,000,000
+([Steps and input](TEXT-TOOLKIT-V1.md#steps-and-input)). Boundary answers and the
+comparison of two versions have the same budget. `--max-steps N` is exactly `N`.
+
 ### Several answers
 
 An input with more than one text has several answers, and the test runs once for
@@ -498,7 +504,8 @@ first version, every other one in the second.
 | A `main` without `@id`, as `main:<module name>` | yes |
 
 A name stands for an `@id` when exactly one function, record, class, variant, law
-or constant of that version declares it. The comparison reads tokens, not types:
+or constant of that version declares it. The local name of an import stands for
+the `@id` it imports. The comparison reads tokens, not types:
 two spellings of one meaning, such as `(a)` for `a`, differ. Format both versions
 with `semaprax fmt` first.
 
@@ -555,7 +562,9 @@ return is the failing check's code or count` and, when the module has no
 cases, continues `` , so give each check its own `fn test_<name>() -> i64` in
 the test module to have it reported by name ``.
 
-`semaprax run` keeps its lines `project execution failed with language status
+`semaprax run` puts one plain sentence first for a failed run, `error: <what
+failed>` with ` at <file>:<line>:<column>` where the place is retained, and
+keeps its lines `project execution failed with language status
 <status-json>`, `project execution exhausted its step budget of <n>; <what it
 needs>`, and `project execution exceeded the 256-frame call-depth limit`; the
 contract-failure lines follow the first of them when detail is retained.

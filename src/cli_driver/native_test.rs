@@ -246,10 +246,11 @@ fn stop(child: &mut Child) {
 /// Run a program that prints a report. The text says how the process ended.
 pub(super) fn run_report(
     command: Command,
+    stdin: Stdio,
     directory: &Path,
     limits: NativeTestLimits,
 ) -> (Vec<u8>, String) {
-    let case = run_command(command, directory, limits);
+    let case = run_command(command, stdin, directory, limits);
     let stderr = String::from_utf8_lossy(&case.stderr);
     let ending = match (&case.failure, &case.status) {
         (Some(failure), _) => failure.clone(),
@@ -267,10 +268,15 @@ pub(super) fn run_report(
 }
 
 fn run_case(executable: &Path, cwd: &Path, limits: NativeTestLimits) -> CaseResult {
-    run_command(Command::new(executable), cwd, limits)
+    run_command(Command::new(executable), Stdio::null(), cwd, limits)
 }
 
-fn run_command(mut command: Command, cwd: &Path, limits: NativeTestLimits) -> CaseResult {
+fn run_command(
+    mut command: Command,
+    stdin: Stdio,
+    cwd: &Path,
+    limits: NativeTestLimits,
+) -> CaseResult {
     let timing = limits.diagnostic_timing.then(timing::Timing::new);
     let mut case = CaseResult {
         stable_id: String::new(),
@@ -285,7 +291,7 @@ fn run_command(mut command: Command, cwd: &Path, limits: NativeTestLimits) -> Ca
     };
     let mut child = match command
         .current_dir(cwd)
-        .stdin(Stdio::null())
+        .stdin(stdin)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()

@@ -90,7 +90,42 @@ Indices enumerate ascending unsigned UTF-8 bytes for String keys, signed
 numeric order for `i64`, and `false` before `true` for Boolean keys. Replacing
 a value leaves its key position unchanged. Removing a missing key and inserting
 an existing set key are successful no-ops. Capacity counts live distinct keys;
-removal makes that space available again. Capacity is bounded at 65,536.
+removal makes that space available again.
+
+### How much a map holds
+
+This table owns the limits of maps and sets, the same on the interpreter,
+native C11 and the web.
+
+| Collection | Most entries | Named by |
+| --- | --- | --- |
+| `Map<string,i64>` | 1048576 | `MAX_MAP_CAPACITY` in `src/string_ops.rs` |
+| other `Map<K,V>`, `Set<K>` | 65536 | `MAX_CAPACITY` in `src/map_ops.rs` and the prelude contract (`capacity_max`) |
+
+A larger capacity is code 3. `map_new` names the capacity and nothing raises it
+later, so a program that cannot know the number of keys asks for the limit;
+storage grows with the entries. The prelude contract v13 is pinned by digest
+and names 65536 for the typed operations, so a larger limit for them needs a
+new contract version.
+
+A web module numbers entries with 16 bits. The host takes a map over with its
+65,537th entry. All texts in maps and sets of one run share 64 MiB there.
+
+The storage is a sorted sequence, not a hash table: there is no load factor and
+no probing. A lookup compares about 20 keys in a full map. An insertion in key
+order costs the same at every size; one at a random place also moves up to half
+of the order, so building a map from keys in random order is quadratic.
+The storage routines alone, with eight-byte text keys on one Apple laptop:
+
+| Entries | Native, random order | Node host, random order | Node host, key order |
+| ---: | ---: | ---: | ---: |
+| 65536 | 0.2 s | 0.2 s | 0.05 s |
+| 262144 | 6 s | 2.5 s | 0.2 s |
+| 1048576 | 95 s | 22 s | 0.6 s |
+
+A million lookups in the full map take 1.5 s natively and 5 to 7 s on Node.
+Native code is slower at insertion because it moves entries of 16 bytes where
+the host moves numbers of 4. Sort the keys first where the order is free.
 
 ## Ordered construction
 
@@ -111,7 +146,8 @@ A middle edit moves the shorter side. JavaScript uses dense appends until
 the first edit that needs separate rank storage. That transition initializes
 the rank array once in linear time. Inserting at rank `r` into `n` entries
 shifts `min(r, n - r)` ranks in addition to any growth. JavaScript
-keeps entries in stable slots and shifts only 16-bit slot IDs. Ranks always refer
+keeps entries in stable slots and shifts only slot IDs, of 16 bits up to
+65,536 entries and 32 bits above. Ranks always refer
 to logical order, including when storage wraps across slot zero. Reads by
 rank still locate the slot in constant time. String copying and comparison
 also depend on byte length. [Measurements](../benchmarks/cross-language-v1/ailangcore/SCALE.md)
@@ -126,7 +162,7 @@ Typed collections use `semaprax.map.v2`; the legacy String/i64 map uses
 | ---: | --- |
 | 1 | A new distinct key exceeds capacity |
 | 2 | An indexed read is outside the live entry count |
-| 3 | Requested capacity exceeds 65,536 |
+| 3 | Requested capacity exceeds the [limit](#how-much-a-map-holds) |
 | 4 | `map_add` would overflow `i64` |
 
 Failure is sticky. Arguments evaluate left to right, owned calls commit at

@@ -106,15 +106,10 @@ fn malformed_digits_name_the_separator_and_the_radix_digits() {
 }
 
 #[test]
-fn a_text_match_on_a_str_view_names_both_forms() {
-    let refused = "@id(\"test.f\")\nfn f(s: borrow str) -> i64 { match s { \"a\" => 1, _ => 3, } }";
+fn a_text_match_reads_a_str_view() {
+    let matched = "@id(\"test.f\")\nfn f(s: borrow str) -> i64 { match s { \"a\" => 1, _ => 3, } }";
     let body = "let t = \"a\"; f(string_as_str(t))";
-    let errors = semaprax::check(&program(refused, body), "help.spx").unwrap_err();
-    let help = errors[0].help.as_deref().unwrap();
-    assert!(
-        help.contains("s == str\"text\"") && help.contains("`s: string`"),
-        "{help}"
-    );
+    runs(&program(matched, body), "1");
     let view = "@id(\"test.f\")\nfn f(s: borrow str) -> i64 { if s == str\"a\" { 1 } else { 3 } }";
     runs(&program(view, body), "1");
     let owned = "@id(\"test.f\")\nfn f(s: string) -> i64 { match s { \"a\" => 1, _ => 3, } }";

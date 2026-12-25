@@ -1,0 +1,8 @@
+sarif-schema-2.1.0.json
+  Source: https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json (unchanged)
+  Version: SARIF 2.1.0, Errata 01, OASIS Standard schema
+  SHA-256: c3b4bb2d6093897483348925aaa73af03b3e3f4bd4ca38cef26dcb4212a2682e
+  Terms: the file itself states no copyright or licence. The specification that
+  publishes it (sarif-v2.1.0-errata01-os-complete.html, "Notices") reads
+  "Copyright (c) OASIS Open 2023. All Rights Reserved." and is governed by the
+  OASIS IPR Policy, https://www.oasis-open.org/policies-guidelines/ipr/

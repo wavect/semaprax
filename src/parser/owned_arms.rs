@@ -173,9 +173,9 @@ impl Parser {
             }
             match &mut value.kind {
                 ExprKind::Block { statements, tail } => {
-                    if Self::builds_owned_arms(&**tail, type_name, arguments) {
+                    if Self::builds_owned_arms(tail, type_name, arguments) {
                         // The bindings join the block the `match` ends.
-                        let (bindings, built) = self.owned_arm_choice(&mut **tail, arguments);
+                        let (bindings, built) = self.owned_arm_choice(tail, arguments);
                         statements.extend(bindings);
                         **tail = built;
                     } else {

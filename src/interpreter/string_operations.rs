@@ -60,13 +60,15 @@ impl Evaluator<'_> {
                 return Err(adapter_failure("semaprax.string-format.v1", 1));
             }
             self.charge_utf8_join(&result, &part)?;
-            result.reserve_exact(part.len());
+            result
+                .try_reserve_exact(part.len())
+                .map_err(|_| no_memory())?;
             result.push_str(&part);
         }
         Ok(Value::String(result))
     }
 
-    pub(super) fn charge_utf8_join(&mut self, left: &str, right: &str) -> Result<usize, Flow> {
+    pub(super) fn charge_utf8_join(&mut self, left: &str, right: &str) -> Result<(), Flow> {
         let length =
             left.len()
                 .checked_add(right.len())
@@ -80,8 +82,7 @@ impl Evaluator<'_> {
                 crate::string_ops::TEXT_LIMIT_CODE,
             ));
         }
-        self.charge_utf8_materialization(length)?;
-        Ok(length)
+        self.charge_utf8_materialization(length)
     }
 
     pub(super) fn evaluate_string_op(
@@ -175,11 +176,8 @@ impl Evaluator<'_> {
         let outcome = match op {
             crate::string_ops::StringOp::Concat => match (values.first(), values.get(1)) {
                 (Some(Value::String(left)), Some(Value::String(right))) => {
-                    let length = self.charge_utf8_join(left, right)?;
-                    let mut result = String::with_capacity(length);
-                    result.push_str(left);
-                    result.push_str(right);
-                    Ok(Value::String(result))
+                    self.charge_utf8_join(left, right)?;
+                    joined_text(&[left, right]).map(Value::String)
                 }
                 _ => Err(Flow::Guard("ill-typed string operation operand")),
             },
@@ -304,6 +302,7 @@ impl Evaluator<'_> {
                             return Err(map_failure(crate::string_ops::MAP_FULL_CODE));
                         }
                         let key = self.materialize_utf8_copy(key)?;
+                        map.entries.try_reserve(1).map_err(|_| no_memory())?;
                         map.entries.insert(index, (key, value));
                         map.next_probe =
                             super::map_collections::Probe::after_insert(index, map.entries.len());
@@ -339,9 +338,9 @@ impl Evaluator<'_> {
                 let key = usize::try_from(*index)
                     .ok()
                     .and_then(|index| map.entries.get(index))
-                    .map(|(key, _)| key.clone())
+                    .map(|(key, _)| key)
                     .ok_or_else(|| map_failure(crate::string_ops::MAP_INDEX_OUT_OF_RANGE_CODE))?;
-                Ok(Value::String(self.materialize_utf8_copy(&key)?))
+                Ok(Value::String(self.materialize_utf8_copy(key)?))
             }
             (StringOp::MapValueAt, [Value::Map(map), Value::Usize(index)]) => {
                 usize::try_from(*index)
@@ -507,6 +506,26 @@ fn text_fits(left: usize, right: usize) -> bool {
         .is_some_and(|length| length as u64 <= crate::string_ops::MAX_TEXT_BYTES)
 }
 
+/// The host has no memory for a value: the status that native code returns.
+pub(super) fn no_memory() -> Flow {
+    adapter_failure(crate::cleanup_plan::ALLOCATION_DOMAIN_V1, 1)
+}
+
+fn text_with_room(length: usize) -> Result<String, Flow> {
+    let mut text = String::new();
+    text.try_reserve_exact(length).map_err(|_| no_memory())?;
+    Ok(text)
+}
+
+/// The parts in one new text, or the status without memory for it.
+pub(super) fn joined_text(parts: &[&str]) -> Result<String, Flow> {
+    let mut text = text_with_room(parts.iter().map(|part| part.len()).sum())?;
+    for part in parts {
+        text.push_str(part);
+    }
+    Ok(text)
+}
+
 fn adapter_failure(domain: &str, code: u32) -> Flow {
     Flow::Failure(
         NormalizedStatus::try_new(
@@ -524,3 +543,21 @@ mod bulk_utf8_tests;
 
 #[cfg(test)]
 mod take_tests;
+
+#[cfg(test)]
+mod memory_tests {
+    use super::*;
+
+    #[test]
+    fn a_text_without_memory_is_the_status_of_native_code() {
+        let Err(Flow::Failure(status)) = text_with_room(usize::MAX) else {
+            panic!("no host has room for this text");
+        };
+        assert_eq!(status.domain_id(), "semaprax.allocation.v1");
+        assert_eq!(status.code(), 1);
+        let Ok(text) = joined_text(&["a", "", "bc"]) else {
+            panic!("three bytes fit");
+        };
+        assert_eq!((text.as_str(), text.capacity()), ("abc", 3));
+    }
+}

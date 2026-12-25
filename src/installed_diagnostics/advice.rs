@@ -75,10 +75,38 @@ fn from_source(code: &str, output: &mut String) {
         output.push_str("No message template could be taken from the source.\n");
     }
     for message in messages {
-        writeln!(output, "message: {}", text(message)).expect("write to a string");
+        writeln!(output, "message: {}", shown(text(message))).expect("write to a string");
     }
     if let Some(more) = row["more"].as_u64().filter(|more| *more > 0) {
         writeln!(output, "({more} more message templates)").expect("write to a string");
     }
-    output.push_str("Follow the emitted message and its `help:` line.\n");
+    output.push_str(
+        "Run `semaprax check <file>`: the message names the place and, where it has a `help:` \
+         line, the form to write.\n",
+    );
+}
+
+/// A message template as a reader meets it: `…` where the compiler puts a
+/// name or a value, and one brace where the template escapes one.
+fn shown(template: &str) -> String {
+    let mut output = String::new();
+    let mut rest = template.chars().peekable();
+    while let Some(next) = rest.next() {
+        match next {
+            '{' | '}' if rest.peek() == Some(&next) => {
+                rest.next();
+                output.push(next);
+            }
+            '{' => {
+                for inner in rest.by_ref() {
+                    if inner == '}' {
+                        break;
+                    }
+                }
+                output.push('…');
+            }
+            other => output.push(other),
+        }
+    }
+    output
 }

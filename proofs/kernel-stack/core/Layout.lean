@@ -9,14 +9,16 @@ inductive Layout (P : Program) (slots : Slots) : Context → Expr → Ty → Lis
   | flag {Γ} (b : Bool) : Layout P slots Γ (.boolLit b) .bool [.c32 (if b then 1 else 0)]
   | read {Γ : Context} {j i ty} (h : Γ[j]? = some (i, ty)) :
       Layout P slots Γ (.var j) ty [.get i]
-  | bin {Γ a b l r} (op : ArithOp)
+  | bin {Γ a b l r} (op : ArithOp) (way : Way)
+      (room : ∀ k, way = some k → Scratch slots Γ k)
       (x : Layout P slots Γ a .int l) (y : Layout P slots Γ b .int r) :
-      Layout P slots Γ (.arith op a b) .int (l ++ (r ++ [.call (binarySlot op)]))
+      Layout P slots Γ (.arith op a b) .int (l ++ (r ++ arithCode way op))
   | cmp {Γ a b ty l r} (op : CmpOp) (valid : ty = .bool → BoolEquality op)
       (x : Layout P slots Γ a ty l) (y : Layout P slots Γ b ty r) :
       Layout P slots Γ (.cmp op a b) .bool (l ++ (r ++ [.simple (cmpByte ty op)]))
-  | neg {Γ a l} (x : Layout P slots Γ a .int l) :
-      Layout P slots Γ (.neg a) .int (l ++ [.call 5])
+  | neg {Γ a l} (way : Way) (room : ∀ k, way = some k → Scratch slots Γ k)
+      (x : Layout P slots Γ a .int l) :
+      Layout P slots Γ (.neg a) .int (l ++ negCode way)
   | flip {Γ a l} (x : Layout P slots Γ a .bool l) :
       Layout P slots Γ (.not a) .bool (l ++ [.simple 69])
   | conj {Γ a b l r} (x : Layout P slots Γ a .bool l) (y : Layout P slots Γ b .bool r) :

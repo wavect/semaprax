@@ -351,9 +351,42 @@ fn a_loop_over_texts_refuses_a_change_of_its_vector() {
         }
     }
     // Another vector may grow, and the first one may change after the loop.
+    let body = "    let mut names: Vec<string> = [\"b\", \"a\"];\n    let mut more: Vec<string> = [];\n    for s in names { more.push(s + \"!\"); }\n    names.sort();\n    for s in names { println(s); }\n    for s in more { println(s); }\n    0";
+    let expected = "a\nb\nb!\na!\n";
+    // Sorting reacquires names after more, reversing the terminal order.
+    // Plain loops have no iteration certificate (LEXICAL-STRUCTURED-EXITS-V1).
+    let plain = printing(body);
+    let canonical = format::canonical(&parse(&plain, Path::new("loops.spx")).unwrap());
+    for source in [&plain, &canonical] {
+        assert_eq!(
+            run(source, false),
+            (Some(0), format!("{expected}0\n"), String::new())
+        );
+        let parsed = parse(source, Path::new("loops.spx")).unwrap();
+        assert_eq!(format::canonical(&parsed), canonical);
+        let refusal = semaprax::codegen::emit_c(&parsed).unwrap_err();
+        assert_eq!(refusal.code, "SPX-B104");
+        assert!(
+            refusal
+                .message
+                .contains("iteration execution-boundary certificate"),
+            "{refusal}"
+        );
+    }
+    if command_available("node") {
+        for outcome in main_calls(&plain) {
+            assert_eq!(outcome["value"], "0");
+            assert_eq!(outcome["stdout"], expected);
+        }
+    }
+    // A real lexical exit supplies the iteration certificate. Exercise the
+    // same mutation sequence and its exact output on all three engines.
     everywhere(
-        "    let mut names: Vec<string> = [\"b\", \"a\"];\n    let mut more: Vec<string> = [];\n    for s in names { more.push(s + \"!\"); }\n    names.sort();\n    for s in names { println(s); }\n    for s in more { println(s); }\n    0",
-        "a\nb\nb!\na!\n",
+        &body.replace(
+            "more.push",
+            "if str_len_bytes(s) == 0 { continue; } more.push",
+        ),
+        expected,
     );
 }
 

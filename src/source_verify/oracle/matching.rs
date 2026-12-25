@@ -257,6 +257,18 @@ pub(super) fn oracle_match(
                         guard.span,
                     ));
                 }
+                if !crate::source_verify::variant_guards::ownership_unchanged(&baseline, variables)
+                {
+                    diagnostics.push(
+                        error(
+                            program,
+                            "SPX-T254",
+                            "match guard changes surrounding ownership",
+                            guard.span,
+                        )
+                        .with_help(crate::source_verify::variant_guards::GUARD_HELP),
+                    );
+                }
             }
             let arm_value = check_expr(
                 program,
@@ -282,14 +294,20 @@ pub(super) fn oracle_match(
                         && arm_value.ty != Type::Never
                         && (expected.ty != arm_value.ty || expected.mode != arm_value.mode)
                     {
-                        diagnostics.push(error(
-                            program,
-                            "SPX-T259",
-                            format!(
-                                "match arms return incompatible values: {} and {}",
-                                expected.ty, arm_value.ty
+                        diagnostics.push(crate::source_verify::hints::with_optional_help(
+                            error(
+                                program,
+                                "SPX-T259",
+                                format!(
+                                    "match arms return incompatible values: {} and {}",
+                                    expected.ty, arm_value.ty
+                                ),
+                                arm.value.span,
                             ),
-                            arm.value.span,
+                            crate::source_verify::hints::text_values::branch_help(
+                                &expected.ty,
+                                &arm_value.ty,
+                            ),
                         ));
                     }
                 }

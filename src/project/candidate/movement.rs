@@ -7,7 +7,7 @@ use serde_json::Value;
 
 use crate::ast::{ExprKind, MatchMode, ModuleUse, ModuleUseKind, Program, Span, Statement};
 use crate::diagnostic::Diagnostic;
-use crate::project::{ProjectRevision, MAX_TOTAL_SOURCE_BYTES};
+use crate::project::ProjectRevision;
 
 use super::{intent, parse_revision};
 
@@ -205,21 +205,10 @@ pub(super) fn validate(
             "movement changed the fixed Project source or manifest inventory",
         ));
     }
-    let mut total = 0usize;
-    for (program, source) in expected.iter().zip(after.sources()) {
-        let (canonical, overflow) =
-            crate::bounded_output::with_limit(MAX_TOTAL_SOURCE_BYTES, || {
-                crate::format::canonical(program)
-            });
-        total = total.saturating_add(canonical.len());
-        if overflow || total > MAX_TOTAL_SOURCE_BYTES {
-            return Err(limit("movement source replay exceeds its bound"));
-        }
-        if program.path != source.path() || canonical != source.source() {
-            return Err(invalid(
-                "movement candidate differs from exact reconstructed sources",
-            ));
-        }
+    if !super::source_comments::reconstructs(before, &expected, after)? {
+        return Err(invalid(
+            "movement candidate differs from exact reconstructed sources",
+        ));
     }
     if call_inventory(before)? != call_inventory(after)? {
         return Err(invalid(

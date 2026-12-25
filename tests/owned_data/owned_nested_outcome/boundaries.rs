@@ -33,7 +33,7 @@ fn qualify(source: &str, label: &str) {
 
 #[test]
 fn nested_outcome_empty_and_full_scalar_vec_capacity_preserve_every_element_and_drop() {
-    // Scalar Vec's existing exact bound is 8192. Keep owning String/Bytes
+    // A bound that every Vec element admits is 8192. Keep owning String/Bytes
     // siblings while filling it, without exceeding String live-owner limits.
     for (capacity, count) in [(0, 0), (8192, 0), (8192, 8192)] {
         let main = format!(

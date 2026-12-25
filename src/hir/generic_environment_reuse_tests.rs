@@ -233,7 +233,7 @@ fn full_verdict(
 }
 #[test]
 fn current_byte_helper_body_proofs_keep_full_fresh_verdict_and_scalar_generic_reuse() {
-    const BYTES: &str = include_str!("../tests/owned_data/byte_helper_renewal.spx");
+    const BYTES: &str = include_str!("../../tests/owned_data/byte_helper_renewal.spx");
     let source = format!(
         "{BYTES}\n@id(\"reuse.scalar\") fn scalar<T>(value:T)->T {{value}}\n@id(\"reuse.extra\") fn extra()->i64 {{scalar<i64>(7)}}\n"
     );

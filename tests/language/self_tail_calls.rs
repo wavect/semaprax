@@ -124,7 +124,8 @@ fn deep_self_tail_calls_agree_on_every_engine() {
     if command_available("clang") {
         let source = DEEP.replace(r#"@id("main")"#, r#"@id("app.main")"#);
         let generated = codegen::emit_c(&program(&source)).unwrap();
-        let exit = expected().parse::<i64>().unwrap() & 0xff;
+        let result = expected().parse::<i64>().unwrap();
+        let exit = if cfg!(windows) { result } else { result & 0xff };
         assert_native_main_exit_at_o0_o2(&generated, "self-tail", exit as i32);
     }
     assert_web(DEEP, &expected());

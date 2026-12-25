@@ -1,10 +1,10 @@
 //! `check <project> --contract-verdict`: one report over the existing routes.
 //!
 //! The Project check proves types, effects and ownership. A clause counts as
-//! proved only when the caller says which reasoning decides that it holds for
-//! every value. Every other clause is reported as evaluated at run time (by a
-//! passing test or a property sample), as not evaluated, or as violated. The
-//! verdict is never positive when a part was skipped.
+//! proved, or as refuted, only when the caller says which reasoning decides
+//! it. Every other clause is reported as evaluated at run time (by a passing
+//! test or a property sample), as not evaluated, or as violated. The verdict
+//! is never positive when a part was skipped.
 
 use std::collections::BTreeMap;
 
@@ -18,9 +18,18 @@ use crate::interpreter::observation;
 
 pub const PROJECT_CONTRACT_VERDICT_SCHEMA: &str = "semaprax.project-contract-verdict.v1";
 
-/// The clauses that hold for every value, by source path and the first and last
-/// byte of the clause, each with the reasoning that decides it.
-pub type ProjectProvedClauses = BTreeMap<(String, usize, usize), &'static str>;
+/// How one clause was decided without running the Project.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ProjectDecidedClause {
+    pub reasoning: &'static str,
+    /// The interval of each value that the clause names, when the body decides.
+    pub derivation: Vec<(String, i64, i64)>,
+    /// Arguments that make the clause false; `None` for a proved clause.
+    pub witness: Option<String>,
+}
+
+/// Decided clauses, by source path and the first and last byte of the clause.
+pub type ProjectDecidedClauses = BTreeMap<(String, usize, usize), ProjectDecidedClause>;
 
 /// What `lock --verify` found for this revision.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -57,7 +66,7 @@ struct Clause {
     text: String,
     /// The source slice a contract failure reports.
     source: String,
-    reasoning: Option<&'static str>,
+    proof: Option<ProjectDecidedClause>,
     violated: Option<String>,
     evaluated: Vec<String>,
 }
@@ -66,7 +75,7 @@ impl Clause {
     fn status(&self) -> &'static str {
         if self.violated.is_some() {
             "counterexample"
-        } else if self.reasoning.is_some() {
+        } else if self.proof.is_some() {
             "proved_statically"
         } else if self.evaluated.is_empty() {
             "not_checked"
@@ -76,8 +85,18 @@ impl Clause {
     }
 
     fn evidence(&self) -> String {
-        if let (None, Some(reasoning)) = (&self.violated, self.reasoning) {
-            return format!("holds for every value ({reasoning}), so it says nothing");
+        if let (None, Some(proof)) = (&self.violated, &self.proof) {
+            let reasoning = proof.reasoning;
+            if reasoning != "body_interval" {
+                return format!("holds for every value ({reasoning}), so it says nothing");
+            }
+            let ranges: Vec<_> = proof
+                .derivation
+                .iter()
+                .map(|(name, low, high)| format!("{name} in [{low}, {high}]"))
+                .collect();
+            let ranges = ranges.join(", ");
+            return format!("holds whenever the body returns ({reasoning}): {ranges}");
         }
         match &self.violated {
             Some(violated) => violated.clone(),
@@ -90,7 +109,7 @@ impl Clause {
 /// The clauses of every declared source, in source order.
 fn clauses(
     revision: &ProjectRevision,
-    proved: &ProjectProvedClauses,
+    decided: &ProjectDecidedClauses,
 ) -> Result<Vec<Clause>, Vec<Diagnostic>> {
     let mut found = Vec::new();
     for source in revision.sources() {
@@ -101,6 +120,9 @@ fn clauses(
             .map_err(|error| vec![error])?;
         let mut add = |owner: &str, phase: &'static str, list: &[Expr]| {
             for (index, clause) in list.iter().enumerate() {
+                let place = (source.path().to_owned(), clause.span.start, clause.span.end);
+                let decision = decided.get(&place);
+                let refuted = decision.and_then(|decision| decision.witness.as_ref());
                 found.push(Clause {
                     owner: owner.to_owned(),
                     phase,
@@ -114,10 +136,10 @@ fn clauses(
                         .unwrap_or_default()
                         .trim()
                         .to_owned(),
-                    reasoning: proved
-                        .get(&(source.path().to_owned(), clause.span.start, clause.span.end))
-                        .copied(),
-                    violated: None,
+                    proof: decision
+                        .filter(|decision| decision.witness.is_none())
+                        .cloned(),
+                    violated: refuted.map(|witness| format!("refuted from the body: {witness}")),
                     evaluated: Vec::new(),
                 });
             }
@@ -261,7 +283,7 @@ fn sample(revision: &ProjectRevision, clauses: &mut [Clause]) -> Result<usize, V
                         .evaluated
                         .push(format!("held on {held} sampled inputs"));
                 }
-            } else if counterexample["index"] == clause.index {
+            } else if counterexample["index"] == clause.index && clause.violated.is_none() {
                 let arguments = counterexample["arguments"]
                     .as_array()
                     .into_iter()
@@ -306,10 +328,10 @@ impl ProjectRevision {
     pub fn contract_verdict(
         &self,
         lock: ProjectLockStatus,
-        proved: &ProjectProvedClauses,
+        decided: &ProjectDecidedClauses,
     ) -> Result<ProjectContractVerdict, Vec<Diagnostic>> {
         self.check()?;
-        let mut clauses = clauses(self, proved)?;
+        let mut clauses = clauses(self, decided)?;
         let tests = run_tests(self, &mut clauses);
         let sampled = sample(self, &mut clauses)?;
         let count = |status: &str| clauses.iter().filter(|c| c.status() == status).count();
@@ -339,7 +361,7 @@ impl ProjectRevision {
         let statically = if proved == 0 {
             "no contract clause is proved statically"
         } else {
-            "contract clauses that hold for every value"
+            "contract clauses as counted below"
         };
         let mut text = format!(
             "contract verdict: {verdict}\n\
@@ -380,7 +402,16 @@ impl ProjectRevision {
                     "function": clause.owner, "phase": clause.phase, "index": clause.index,
                     "path": clause.path, "line": clause.line, "text": clause.text,
                     "status": status, "evidence": clause.evidence(),
-                    "reasoning": clause.reasoning.filter(|_| status == "proved_statically"),
+                    "reasoning": clause.proof.as_ref().filter(|_| status == "proved_statically")
+                        .map(|proof| proof.reasoning),
+                    "derivation": clause.proof.as_ref().filter(|_| status == "proved_statically")
+                        .filter(|proof| !proof.derivation.is_empty())
+                        .map(|proof| {
+                            let ranges = proof.derivation.iter().map(|(name, low, high)| {
+                                (name.clone(), json!([low.to_string(), high.to_string()]))
+                            });
+                            Value::Object(ranges.collect())
+                        }),
                 })
             })
             .collect();

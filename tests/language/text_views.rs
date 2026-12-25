@@ -411,19 +411,16 @@ fn host_views_may_be_passed_directly() {
 /// at the argument and names the `let`.
 #[test]
 fn a_host_view_after_other_work_is_refused_at_the_argument() {
-    for (statements, code, at) in [
-        ("let t = \"ab\"; let v = string_as_str(t); size(zero(), arg_utf8(0usize)) + str_len_bytes(v)", "SPX-H006", "arg_utf8("),
-    ] {
-        let source = command(statements);
-        let program = program(&source);
-        let found = verify::verify(&program)
-            .into_iter()
-            .next()
-            .or_else(|| semaprax::hir::resolve(&program).err()?.into_iter().next())
-            .unwrap();
-        assert_eq!(found.code, code, "{found}");
-        let span = found.span.unwrap();
-        assert!(source[span.start..].starts_with(at), "{found}");
-        assert!(found.help.unwrap().contains("let"), "{statements}");
-    }
+    let statements = r#"let t = "ab"; let v = string_as_str(t); size(zero(), arg_utf8(0usize)) + str_len_bytes(v)"#;
+    let source = command(statements);
+    let program = program(&source);
+    let found = verify::verify(&program)
+        .into_iter()
+        .next()
+        .or_else(|| semaprax::hir::resolve(&program).err()?.into_iter().next())
+        .unwrap();
+    assert_eq!(found.code, "SPX-H006", "{found}");
+    let span = found.span.unwrap();
+    assert!(source[span.start..].starts_with("arg_utf8("), "{found}");
+    assert!(found.help.unwrap().contains("let"), "{statements}");
 }

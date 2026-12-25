@@ -17,7 +17,7 @@ impl Inventory {
     }
 }
 fn debit(work: &mut usize, n: usize) -> Result<(), Vec<Diagnostic>> {
-    *work = work.checked_sub(n).ok_or_else(fail)?;
+    *work = work.checked_sub(n).ok_or_else(exhausted)?;
     Ok(())
 }
 fn equal(work: &mut usize, a: &str, b: &str) -> Result<bool, Vec<Diagnostic>> {

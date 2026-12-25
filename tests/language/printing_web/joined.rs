@@ -39,7 +39,7 @@ fn join_and_ends_with_are_methods_where_the_source_spells_the_type() {
     for name in ["string_join", "string_ends_with"] {
         assert_eq!(text.matches(&format!("fn {name}(")).count(), 1, "{text}");
     }
-    assert!(text.contains("string_join(names, \"-\")"), "{text}");
+    assert!(text.contains("string_join(names, str\"-\")"), "{text}");
     for absent in ["string_repeat", "string_pad_left", "string_split"] {
         assert!(!text.contains(absent), "{text}");
     }
@@ -66,7 +66,10 @@ fn a_negative_count_and_an_empty_fill_are_contract_failures() {
         ));
         fails(
             &source,
-            ["semaprax.contract.v1/1", "contract failure"],
+            [
+                r#""domain_id":"semaprax.contract.v1","code":1,"class":"contract""#,
+                "contract failure",
+            ],
             "semaprax.contract.v1 1",
         );
     }

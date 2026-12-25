@@ -37,7 +37,23 @@ pub(crate) struct ElementLayout<'a> {
 }
 
 impl ElementLayout<'_> {
+    /// The elements one vector holds. A `Bytes` or a row keeps the bound that
+    /// the contract names.
     pub(crate) fn capacity(self) -> u64 {
+        let texts = self
+            .owned_fields
+            .iter()
+            .flatten()
+            .all(|field| field.kind == OwnedLeafKind::String);
+        if texts {
+            crate::vec_ops::element_limit(self.scalar_count as u64, self.owned_count as u64)
+        } else {
+            self.contract_capacity()
+        }
+    }
+
+    /// The bound that the layout identity and the contract name.
+    pub(crate) fn contract_capacity(self) -> u64 {
         // Preserve the existing independent scalar-storage and owned-carrier
         // envelopes. Payload contents retain their ordinary String/Bytes caps.
         let scalar = if self.scalar_count == 0 {

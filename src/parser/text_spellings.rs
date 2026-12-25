@@ -10,22 +10,15 @@
 //!                                  if code < 97 { code } else { if code > 122 { code } else { code - 32 } })));
 //!                          }
 //!                          string_concat(out, "") }
-//! string_from_f64(x)     { let value = x;
-//!                          let size = f64_abs(value);
-//!                          let whole = f64_floor(size);
-//!                          let scaled = f64_floor((size - whole) * 1000000.0 + 0.5);
-//!                          let carry = scaled >= 1000000.0;
-//!                          let units = i64_from_f64(if carry { whole + 1.0 } else { whole });
-//!                          let millionths = i64_from_f64(if carry { 0.0 } else { scaled });
-//!                          sign + string_from_i64(units) + point and zeros + string_from_i64(millionths) }
+//! string_from_f64(x)     f64_fixed_text(x, 1000000.0)
 //! ```
 //!
 //! The case functions change the letters `a` to `z` and `A` to `Z` only; every
-//! other scalar is copied. `string_from_f64` prints six decimals, rounded half
-//! up in `f64` arithmetic, so every backend prints the same bytes; NaN and a
-//! magnitude of 2^63 or more fail exactly as `i64_from_f64` does. A call is
-//! rewritten only where the source spells the type of its argument and the
-//! file introduces no such name.
+//! other scalar is copied. `string_from_f64` prints the nearest number of six
+//! decimals, a tie away from zero, by a function that the compiler provides as source
+//! (`decimals`), so every backend prints the same bytes. A call is rewritten
+//! only where the source spells the type of its argument and the file
+//! introduces no such name.
 
 use crate::ast::text_for::TextFor;
 use crate::ast::{BinaryOp, Expr, ExprKind, LetSyntax, Span, Statement, Type};
@@ -35,6 +28,9 @@ use super::{string_plus::Text, Parser};
 mod arithmetic;
 pub(super) mod char_classes;
 pub(super) mod characters;
+mod clash;
+mod command_line;
+mod decimals;
 mod grown;
 pub(super) mod joined;
 pub(super) mod left_out;
@@ -44,10 +40,16 @@ mod printed_fields;
 mod printed_lines;
 pub(super) mod replace;
 mod short_forms;
+mod roots;
 pub(super) mod split;
+pub(super) mod statistics;
 mod transcendental;
+mod trigonometric;
 
 const EPRINTLN: &str = "eprintln";
+/// A text without the newline of `println`, on either channel.
+const PRINT: &str = "print";
+const EPRINT: &str = "eprint";
 const UPPER: &str = "string_to_upper";
 const LOWER: &str = "string_to_lower";
 const FROM_F64: &str = "string_from_f64";
@@ -148,6 +150,8 @@ impl Parser {
         };
         match name {
             EPRINTLN => self.println(args, span, "stderr_write"),
+            PRINT => self.printed(args, span, super::println::STDOUT, false),
+            EPRINT => self.printed(args, span, "stderr_write", false),
             UPPER | LOWER => self.case_text(name == UPPER, argument, span),
             FROM_F64 => self.float_text(argument, span),
             _ => None,
@@ -246,71 +250,12 @@ impl Parser {
             .then(|| self.decimal_text(argument, DIGITS, span))
     }
 
-    /// An `f64` with `digits` decimals, at most nine, rounded half up in `f64`
-    /// arithmetic.
-    pub(super) fn decimal_text(&mut self, argument: &Expr, digits: u32, span: Span) -> Expr {
-        let scale = 10_i64.pow(digits) as f64;
+    /// An `f64` with `digits` decimals, at most 17: a call of the provided
+    /// function, which the file is parsed again with.
+    pub(super) fn decimal_text(&self, argument: &Expr, digits: u32, span: Span) -> Expr {
+        self.strings.text_methods.read(decimals::FIXED, span);
         let at = At(span);
-        let [value, size, whole, scaled, carry, units, fraction_units] =
-            std::array::from_fn(|_| self.discard_name());
-        let fraction = at.binary(BinaryOp::Sub, at.var(&size), at.var(&whole));
-        let rounded = at.binary(
-            BinaryOp::Add,
-            at.binary(BinaryOp::Mul, fraction, at.float(scale)),
-            at.float(0.5),
-        );
-        let next = at.binary(BinaryOp::Add, at.var(&whole), at.float(1.0));
-        let statements = vec![
-            at.bind(&value, false, argument.clone()),
-            at.bind(&size, false, at.call("f64_abs", vec![at.var(&value)])),
-            at.bind(&whole, false, at.call("f64_floor", vec![at.var(&size)])),
-            at.bind(&scaled, false, at.call("f64_floor", vec![rounded])),
-            at.bind(
-                &carry,
-                false,
-                at.binary(BinaryOp::Ge, at.var(&scaled), at.float(scale)),
-            ),
-            at.bind(
-                &units,
-                false,
-                at.call(
-                    "i64_from_f64",
-                    vec![at.choose(at.var(&carry), next, at.var(&whole))],
-                ),
-            ),
-            at.bind(
-                &fraction_units,
-                false,
-                at.call(
-                    "i64_from_f64",
-                    vec![at.choose(at.var(&carry), at.float(0.0), at.var(&scaled))],
-                ),
-            ),
-        ];
-        // A negative value that rounds to zero prints without a sign.
-        let printed = at.binary(BinaryOp::Add, at.var(&units), at.var(&fraction_units));
-        let sign = at.choose(
-            at.binary(BinaryOp::Lt, at.var(&value), at.float(0.0)),
-            at.choose(
-                at.binary(BinaryOp::Gt, printed, at.int(0)),
-                at.text("-"),
-                at.text(""),
-            ),
-            at.text(""),
-        );
-        // The point and the zeros before a fraction below each power of ten.
-        let pad = (1..digits).rev().fold(at.text("."), |wider, power| {
-            let limit = at.int(10_i64.pow(power));
-            let below = at.binary(BinaryOp::Lt, at.var(&fraction_units), limit);
-            let zeros = "0".repeat((digits - power) as usize);
-            at.choose(below, at.text(&format!(".{zeros}")), wider)
-        });
-        let concat = |left, right| at.call(super::string_plus::CONCAT, vec![left, right]);
-        let number = |name: &str| at.call("string_from_i64", vec![at.var(name)]);
-        let mut text = concat(sign, number(&units));
-        if digits > 0 {
-            text = concat(concat(text, pad), number(&fraction_units));
-        }
-        at.block(statements, text)
+        let scale = at.float(10_i64.pow(digits) as f64);
+        at.call(decimals::FIXED, vec![argument.clone(), scale])
     }
 }

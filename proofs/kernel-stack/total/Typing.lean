@@ -24,6 +24,10 @@ inductive Typed (targets : List Sig) (arity : Nat) (slots : List Nat) :
   | flip {s} : Typed targets arity slots [.simple 69] (127 :: s) (127 :: s)
   | cmp {s} (ty : Ty) (op : CmpOp) (valid : ty = .bool → BoolEquality op) :
       Typed targets arity slots [.simple (cmpByte ty op)] (tag ty :: tag ty :: s) (127 :: s)
+  | tee {s i t} (ok : arity < i) (atIndex : slots[i]? = some t) :
+      Typed targets arity slots [.tee i] (t :: s) (t :: s)
+  | code {s i args t} (known : inlineSig i = some (args, t)) :
+      Typed targets arity slots [.simple i] (args ++ s) (t :: s)
   | cond {s l r t} (a : Typed targets arity slots l [] [t]) (b : Typed targets arity slots r [] [t]) :
       Typed targets arity slots [.branch (some t) l r] (127 :: s) (t :: s)
 

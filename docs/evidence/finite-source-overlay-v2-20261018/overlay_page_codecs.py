@@ -1494,7 +1494,8 @@ V22_SCHEMA = 'semaprax.finite-source-overlay-page.v22'
 V23_SCHEMA = 'semaprax.finite-source-overlay-page.v23'
 V24_SCHEMA = 'semaprax.finite-source-overlay-page.v24'
 V25_SCHEMA = 'semaprax.finite-source-overlay-page.v25'
-COMPRESSED_SCHEMAS = (V21_SCHEMA,V22_SCHEMA,V23_SCHEMA,V24_SCHEMA,V25_SCHEMA)
+V26_SCHEMA = 'semaprax.finite-source-overlay-page.v26'
+COMPRESSED_SCHEMAS = (V21_SCHEMA,V22_SCHEMA,V23_SCHEMA,V24_SCHEMA,V25_SCHEMA,V26_SCHEMA)
 V21_OUTPUT_CAP = 524288
 
 # Encode thirteen bytes in sixteen JSON-safe ASCII digits. Each shorter group
@@ -1552,21 +1553,31 @@ def _expand_v24_digest_trailer(packed, length):
   raw.extend(chunk)
  return bytes(raw)
 
-def _expand_v25_references(packed, length):
+def _expand_v25_references(packed, length, filenames=False):
  skeleton, separator, trailer = packed.partition(b'\0')
  count = skeleton.count(b'\1')
  refs = skeleton.count(b'\2')
  assert separator and count and len(trailer) == count * 32, 'v25 digest trailer'
- assert refs and len(skeleton) + 44 * count + 59 * refs == length, 'v25 reconstructed length'
+ names = skeleton.count(b'\3')
+ assert names if filenames else refs and not names, 'digest reference kind'
+ assert len(skeleton) + 44 * count + 59 * refs + 38 * names == length, 'v25 reconstructed length'
  def expand(match):
   start = int(match[1], 16) * 32
   assert start < len(trailer), 'v25 digest index'
+  if match[0][0] == 3:
+   return base64.urlsafe_b64encode(trailer[start:start+32])[:-1]
   return trailer[start:start+32].hex().encode('ascii')
- restored, seen = re.subn(rb'\x02([0-9a-f]{4})', expand, skeleton)
- assert seen == refs, 'v25 digest reference'
+ restored, seen = re.subn(rb'[\x02\x03]([0-9a-f]{4})', expand, skeleton)
+ assert seen == refs + names, 'v25 digest reference'
  return _expand_v24_digest_trailer(restored + separator + trailer, length)
 
 def try_encode_v25(page, compress=None):
+ return _encode_references(page, compress, V25_SCHEMA)
+
+def try_encode_v26(page, compress=None):
+ return _encode_references(page, compress, V26_SCHEMA)
+
+def _encode_references(page, compress, schema):
  import zlib
  assert page.get('schema') == V20_SCHEMA, 'v25 complete v20 page'
  raw = canonical(page)
@@ -1585,7 +1596,17 @@ def try_encode_v25(page, compress=None):
    return match[0]
   return b'\2' + f'{index:04x}'.encode('ascii')
  skeleton = re.sub(rb'[0-9a-f]{64}', reference, skeleton)
- if b'\2' not in skeleton:
+ if schema == V26_SCHEMA:
+  def filename(match):
+   digest = base64.urlsafe_b64decode(match[0] + b'=')
+   index = indices.get(digest.hex().encode('ascii'))
+   if index is None or index > 65535:
+    return match[0]
+   return b'\3' + f'{index:04x}'.encode('ascii')
+  skeleton = re.sub(rb'[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048](?=\.txt)', filename, skeleton)
+  if b'\3' not in skeleton:
+   return None
+ elif b'\2' not in skeleton:
   return None
  if compress is None:
   writer = zlib.compressobj(9, zlib.DEFLATED, zlib.MAX_WBITS, 7)
@@ -1593,7 +1614,7 @@ def try_encode_v25(page, compress=None):
                 + writer.compress(trailer) + writer.flush())
  else:
   compressed = compress(skeleton + b'\0' + trailer)
- wire = dict(schema=V25_SCHEMA, length=len(raw), sha256=H(raw),
+ wire = dict(schema=schema, length=len(raw), sha256=H(raw),
              payload=encode_base92(compressed).decode('ascii'))
  if len(canonical(wire)) > PAGE_CAP:
   return None
@@ -1619,8 +1640,8 @@ def expand_compressed_page(page):
  stream=zlib.decompressobj()
  raw=stream.decompress(compressed,length+1)
  assert stream.eof and not stream.unused_data and not stream.unconsumed_tail, 'v21 complete single stream'
- if page['schema']==V25_SCHEMA:
-  raw=_expand_v25_references(raw,length)
+ if page['schema'] in (V25_SCHEMA,V26_SCHEMA):
+  raw=_expand_v25_references(raw,length,page['schema']==V26_SCHEMA)
  elif page['schema']==V24_SCHEMA:
   raw=_expand_v24_digest_trailer(raw,length)
  assert len(raw)==length and H(raw)==page['sha256'], 'v21 complete logical bytes'
@@ -1652,6 +1673,10 @@ def try_encode_v24(page):
 
 def encode_compressed_page(page,schema=V22_SCHEMA):
  import zlib
+ if schema==V26_SCHEMA:
+  result=try_encode_v26(page)
+  assert result is not None, 'v26 no filename references or exceeds the one-page cap'
+  return result
  if schema==V25_SCHEMA:
   result=try_encode_v25(page)
   assert result is not None, 'v25 no references or exceeds the one-page cap'

@@ -172,7 +172,8 @@ fn lint_flow_is_silent_for_checks_replaced_values_and_documented_gaps() {
 fn lint_flow_reaches_the_fatal_review_and_repair_routes() {
     let root = fixture();
     let source =
-        module("    let value = env_value_utf8(0usize);\n    stdout_write(str_as_bytes(value));");
+        module("    let value = env_value_utf8(0usize);\n    stdout_write(str_as_bytes(value));")
+            .replace(EFFECTS, "process.environment.read, process.stdout.write");
     fs::write(root.join("flow.spx"), &source).unwrap();
     let plain = cli(&root, &["flow.spx"]);
     assert!(plain.status.success() && plain.stderr.is_empty());
@@ -275,7 +276,8 @@ fn lint_flow_accepts_an_output_with_a_reason() {
             ""
         };
         let body = format!("    let value = env_value_utf8(0usize);{text}\n    {write}");
-        let plain = with_functions(helper, &body);
+        let plain = with_functions(helper, &body)
+            .replace(EFFECTS, "process.environment.read, process.stdout.write");
         assert_eq!(flows(&root, &plain).len(), 1, "{write}");
         let accepted = plain.replace(write, &format!("@audit(\"{reason}\") {write}"));
         assert_eq!(flows(&root, &accepted), [], "{accepted}");
@@ -360,8 +362,11 @@ fn lint_flow_acceptance_covers_one_call_and_grants_nothing() {
     let pure = "module app.pure;\n@id(\"app.one\") fn one() -> i64 { 1 }\n@id(\"app.main\") fn main() -> i64 { @audit(\"shown\") one(); 0 }\n";
     let wasm = |text: &str| semaprax::wasm::emit_module(&parsed(text)).unwrap();
     assert_eq!(wasm(pure), wasm(&pure.replace("@audit(\"shown\") ", "")));
-    // No permit comes from a reason.
-    let denied = two.replacen("process.stdout.write, ", "", 1);
+    // No permit comes from a reason. The permit taken away is not the one
+    // of the accepted write: the parser writes an output permit that a file
+    // leaves out (#3029), with or without a reason.
+    let denied = two.replacen("process.environment.read, ", "", 1);
+    assert_ne!(denied, two);
     let program = semaprax::parse(&denied, Path::new("denied.spx")).unwrap();
     assert!(semaprax::hir::resolve(&program).is_err());
     for (statement, message) in [

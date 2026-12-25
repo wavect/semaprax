@@ -91,6 +91,9 @@ pub(super) fn guard_shape(guard: &Expr, bindings: &HashMap<String, Binding>) -> 
     }
     true
 }
+/// Help of a scalar `match` guard that gives a binding away.
+pub(super) const GUARD_HELP: &str = "a guard that fails is followed by the next arm, which would use the binding again: bind the result before the `match`, as in `let found = f(text);`, and test `found` in the guard";
+
 pub(super) fn ownership_unchanged(
     before: &HashMap<String, Binding>,
     after: &HashMap<String, Binding>,

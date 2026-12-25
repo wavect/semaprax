@@ -45,6 +45,8 @@ solely by supplying the expected runtime output.
 - [Primitives](Primitives.lean) covers signed values that fit in 64 bits,
   comparison opcodes and Boolean words. It uses the checked import
   specification and propagates the actual arithmetic status.
+- [BlockRuns](BlockRuns.lean) does the same for the inline arithmetic of a
+  plain build. Its scratch locals are disjoint from the live bindings.
 - [Scope](Scope.lean) isolates conditional arms and proves that a
   write to a fresh slot preserves live outer bindings. The physical
   contents of a dead slot need not be restored.

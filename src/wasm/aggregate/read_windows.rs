@@ -46,7 +46,7 @@ const IMPORTS: (&str, &str) = (
 const LAYOUT: [(&str, &str); 2] = [
     (
         "            && candidate.buffer.byteLength !== OWNED_UTF8_MEMORY_BYTES)) {",
-        "            && candidate.buffer.byteLength !== OWNED_UTF8_MEMORY_BYTES\n            && !(candidate.buffer.byteLength > OWNED_UTF8_MEMORY_BYTES && candidate.buffer.byteLength <= 17367040))) {",
+        "            && candidate.buffer.byteLength !== OWNED_UTF8_MEMORY_BYTES\n            && !(candidate.buffer.byteLength > OWNED_UTF8_MEMORY_BYTES && candidate.buffer.byteLength <= 555417600))) {",
     ),
     (
         "    return new Uint8Array(candidate.buffer);",

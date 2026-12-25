@@ -377,7 +377,7 @@ pub(crate) fn resolve(
     let capacity = if copy {
         crate::vec_ops::MAX_CAPACITY / fields.len() as u64
     } else {
-        owned?.capacity()
+        owned?.contract_capacity()
     };
     let element = element.identity_key();
     let layout = layout_key(

@@ -178,7 +178,10 @@ fn fmt_of_one_file_of_a_project_prints_the_text_the_project_admits() {
     let text = read(&root, "src/app.spx");
     assert_eq!(text.matches("fn string_split(").count(), 1, "{text}");
     let dir = root.to_str().unwrap();
-    for command in [&["fmt", app.to_str().unwrap(), "--check"][..], &["check", dir]] {
+    for command in [
+        &["fmt", app.to_str().unwrap(), "--check"][..],
+        &["check", dir],
+    ] {
         let (status, _, stderr) = cli(command);
         assert_eq!(status, 0, "{command:?}: {stderr}");
     }

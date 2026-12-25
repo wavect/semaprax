@@ -333,9 +333,9 @@ pub(crate) use type_reachability::{
     nominal_declarations, reachable_authored_types, reachable_authored_types_with_roots,
     reachable_scalar_authored_types, template_nominal_declarations, BorrowedTypeInventory,
 };
-pub(crate) use validation::{resolved_type_contains_owned_bytes, variant_owns_string};
 #[cfg(test)]
 use validation::HirValidator;
+pub(crate) use validation::{resolved_type_contains_owned_bytes, variant_owns_string};
 pub(crate) use workspace_link::{
     command_generic_instance_admitted, command_generic_template_admitted, copy_scalar_type,
     link_https_command_io_workspace, link_https_entry_workspace,

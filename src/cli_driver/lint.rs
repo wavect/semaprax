@@ -87,8 +87,8 @@ pub(super) fn file(
 
 pub(super) use project::{
     dependencies, file_clauses, file_refutations, fixes as project_fixes, manifest_of, observing,
-    project_refutations, proved_clauses, warnings as project_warnings, with_refutations, Chosen,
-    Observed,
+    project_refutations, prove_laws, prove_project_laws, proved_clauses,
+    warnings as project_warnings, with_refutations, Chosen, Observed,
 };
 pub(super) use repair::{file_fixes, Fix};
 

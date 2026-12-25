@@ -139,7 +139,9 @@ fn properties_reports_the_proposition() {
 #[test]
 fn test_samples_the_laws_of_a_file() {
     let path = file(&[HOLDS]);
-    let held = "law laws.add.commutes held on 64 samples, not proved\n";
+    // The guard names -1000 and 1000: four of the six values beside them meet
+    // it, for `a`, for `b` and for both.
+    let held = "law laws.add.commutes proved (body_paths): it holds wherever it returns a value; held on 64 samples and 12 inputs at its constants\n";
     assert_eq!(
         test_file(&path, &[]),
         (Some(0), held.to_owned(), String::new())
@@ -171,4 +173,174 @@ fn test_samples_the_laws_of_a_file() {
     assert_eq!(report["laws"][0]["held"], 64);
     assert_eq!(report["laws"][1]["passed"], false);
     assert_eq!(report["laws"][2]["filtered"], 64);
+}
+
+/// #3072: the law of the issue. The wrong branch holds ten values of `i64`.
+const SHOP: &str = r#"module shop;
+
+@id("shop.discount")
+fn discount(total: i64) -> i64
+{
+    if total >= 5000 && total < 5010 {
+        total + 1
+    } else {
+        if total > 100 {
+            total - 10
+        } else {
+            total
+        }
+    }
+}
+
+@id("shop.fair")
+fn fair(total: i64) -> i64
+{
+    if total > 100 {
+        total - 10
+    } else {
+        total
+    }
+}
+
+@id("shop.twice")
+fn twice(n: i64) -> i64
+{
+    n * 2
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    0
+}
+"#;
+
+const DISCOUNT: &str = r#"
+@id("shop.law.discount")
+law discount_never_adds(total: i64)
+    requires total >= 0 && total <= 1000000
+{
+    discount(total) <= total
+}
+"#;
+
+const FAIR: &str = r#"
+@id("shop.law.fair")
+law fair_never_adds(total: i64)
+    requires total >= 0 && total <= 1000000
+{
+    fair(total) <= total
+}
+"#;
+
+const GROWS: &str = r#"
+@id("shop.law.grows")
+law grows(n: i64)
+    requires 0 <= n && n < 5
+{
+    twice(n) >= n
+}
+"#;
+
+fn shop(laws: &[&str]) -> temp_source::TempSource {
+    temp_source::write_temp(&format!("{SHOP}{}", laws.concat()))
+}
+
+#[test]
+fn a_law_that_is_false_in_a_short_range_fails() {
+    let path = shop(&[DISCOUNT]);
+    let (code, stdout, stderr) = test_file(&path, &[]);
+    assert_eq!(code, Some(1), "{stdout}{stderr}");
+    let failure = "failed shop.law.discount: `discount(total) <= total` is false for total = ";
+    let witness = stderr
+        .split(failure)
+        .nth(1)
+        .unwrap_or_else(|| panic!("{stderr}"));
+    let total: i64 = witness.lines().next().unwrap().parse().unwrap();
+    assert!((5000..5010).contains(&total), "{stderr}");
+
+    let (code, stdout, _) = test_file(&path, &["--json"]);
+    assert_eq!(code, Some(1));
+    let report: Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(report["laws"][0]["decision"], "refuted");
+    // The seeded samples are the 64 they were and none of them is false.
+    assert_eq!(report["laws"][0]["held"], 64);
+
+    let report = generate_value(&path, &PropertyTestOptions::default());
+    let entry = function_entry(&report, "discount_never_adds");
+    assert_eq!(entry["cases_attempted"], 64);
+    assert_eq!(entry["discharged_cases"], 64);
+    assert!(!entry["counterexample"].is_null(), "{entry}");
+}
+
+#[test]
+fn a_law_is_proved_refuted_or_undecided_by_name() {
+    let path = shop(&[FAIR, GROWS]);
+    let (code, stdout, stderr) = test_file(&path, &[]);
+    assert_eq!(code, Some(0), "{stderr}");
+    let lines: Vec<_> = stdout.lines().collect();
+    assert!(
+        lines[0].starts_with(
+            "law shop.law.fair proved (body_paths): it holds wherever it returns a value; held on 64 samples and "
+        ),
+        "{stdout}"
+    );
+    // Of -1, 0, 1, 4, 5 and 6 the guard lets three through.
+    assert_eq!(
+        lines[1],
+        "law shop.law.grows held on 64 samples and 3 inputs at its constants, not proved"
+    );
+
+    let (_, stdout, _) = test_file(&path, &["--json"]);
+    let report: Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(report["laws"][0]["decision"], "proved");
+    assert_eq!(report["laws"][0]["proof"], "body_paths");
+    assert_eq!(report["laws"][1]["decision"], "undecided");
+    assert!(report["laws"][1]["proof"].is_null());
+    assert_eq!(report["laws"][1]["held_at_constants"], 3);
+
+    // The flag fails the undecided law and leaves the proved one.
+    let (code, stdout, stderr) = test_file(&path, &["--fail-undecided"]);
+    assert_eq!(code, Some(1), "{stdout}{stderr}");
+    assert!(stdout.starts_with("law shop.law.fair proved"), "{stdout}");
+    assert!(
+        stderr.contains("failed shop.law.grows: `twice(n) >= n` is undecided: it held on 64 samples and 3 inputs at its constants"),
+        "{stderr}"
+    );
+    assert!(stderr.ends_with("laws failed: 1 of 2\n"), "{stderr}");
+    let (code, _, stderr) = test_file(&shop(&[FAIR]), &["--fail-undecided"]);
+    assert_eq!(code, Some(0), "{stderr}");
+    let (code, _, stderr) = test_file(&path, &["--fail-undecided", "--target", "native"]);
+    assert_eq!(code, Some(2));
+    assert!(
+        stderr.contains("--fail-undecided judges the laws"),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn the_verdict_says_what_the_requires_of_a_law_did() {
+    let path = shop(&[FAIR, GROWS]);
+    let source: &Path = &path;
+    let output = Command::new(env!("CARGO_BIN_EXE_semaprax"))
+        .arg("check")
+        .arg(source)
+        .arg("--contract-verdict")
+        .output()
+        .unwrap();
+    let text = String::from_utf8(output.stdout).unwrap() + &String::from_utf8_lossy(&output.stderr);
+    assert!(!text.contains("no test or sample evaluated it"), "{text}");
+    assert!(
+        text.contains("shop.law.grows requires[0]")
+            && text.contains("the `requires` of this law let "),
+        "{text}"
+    );
+    assert!(
+        text.contains("`twice(n) >= n`: held on 64 sampled inputs and 3 inputs at its constants"),
+        "{text}"
+    );
+    assert!(
+        text.contains("`fair(total) <= total`: holds whenever the body returns (body_paths)"),
+        "{text}"
+    );
 }

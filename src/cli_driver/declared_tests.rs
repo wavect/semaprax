@@ -202,6 +202,11 @@ pub(super) fn run_source(path: &Path, options: &ExecutionOptions) -> Result<(), 
         return Err(1);
     }
     let resolved = hir::resolve(&program).map_err(|errors| report(&errors, options.json))?;
+    lint::prove_laws(
+        vec![semaprax::project::CheckedModule::from(&resolved)],
+        &mut laws,
+    );
+    require_decisions(&mut laws, options);
     let directory = match path.parent() {
         Some(parent) if !parent.as_os_str().is_empty() => parent,
         _ => Path::new("."),
@@ -217,6 +222,13 @@ pub(super) fn run_source(path: &Path, options: &ExecutionOptions) -> Result<(), 
     )
     .map_err(|errors| report(&errors, options.json))?;
     publish(&finished, &laws, options)
+}
+
+/// `--fail-undecided`: a law that is neither proved nor refuted fails.
+pub(crate) fn require_decisions(laws: &mut [LawSample], options: &ExecutionOptions) {
+    if options.fail_undecided {
+        laws.iter_mut().for_each(LawSample::require_decision);
+    }
 }
 
 /// Print what the laws showed and return the command's status. With `--json`

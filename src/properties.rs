@@ -1,4 +1,5 @@
 //! Deterministic, read-only Property-Test Generation v1.
+mod boundaries;
 mod carrier;
 mod data;
 mod laws;
@@ -1080,18 +1081,34 @@ impl<'a> Analyzer<'a> {
         let mut counterexample: Option<String> = None;
         let mut measure_json = String::new();
 
-        for case_index in 0..options.max_cases {
+        // A law is sampled at its constants too, after the seeded cases.
+        let extra = boundaries::cases(self.program, function);
+        let mut boundary_held = 0usize;
+        for case_index in 0..options.max_cases + extra.len() {
+            let fixed = case_index
+                .checked_sub(options.max_cases)
+                .map(|at| &extra[at]);
             if self.steps >= self.limit {
+                // The seeded cases stand when the added ones find no room.
+                if fixed.is_some() {
+                    break;
+                }
                 return FunctionOutcome::Exhausted;
             }
-            cases_attempted += 1;
-            let environment: Environment = streams
+            cases_attempted += usize::from(fixed.is_none());
+            let mut environment: Environment = streams
                 .iter_mut()
                 .enumerate()
                 .map(|(position, stream)| data::input(function, position, stream, case_index))
                 .collect();
+            for (position, value) in fixed.into_iter().flatten() {
+                environment[*position].1 = value.clone();
+            }
 
             match self.classify(function, environment.clone()) {
+                Case::Passed if fixed.is_some() => boundary_held += 1,
+                Case::Filtered | Case::Runtime(_) if fixed.is_some() => self.measure_failure = None,
+                Case::Exhausted if fixed.is_some() => break,
                 Case::Filtered => filtered_cases += 1,
                 Case::Passed => discharged_cases += 1,
                 Case::Failed(clause_index, result_value) => {
@@ -1131,7 +1148,7 @@ impl<'a> Analyzer<'a> {
 \"signature\":{{\"params\":[{}],\"result\":\"{}\"}},\
 \"requires\":[{}],\"ensures\":[{}],\
 \"cases_attempted\":{},\"filtered_cases\":{},\"runtime_failures\":{},\
-\"runtime_reasons\":[{}],\"discharged_cases\":{},\"counterexample\":{}{}}}",
+\"runtime_reasons\":[{}],\"discharged_cases\":{},\"counterexample\":{}{}{}}}",
             quote_json(&function.stable_id),
             quote_json(&function.name),
             function
@@ -1156,6 +1173,7 @@ impl<'a> Analyzer<'a> {
             discharged_cases,
             counterexample_json,
             measure_json,
+            boundaries::json(extra.len(), boundary_held),
         );
         FunctionOutcome::Analyzed(AnalyzedEntry {
             json,

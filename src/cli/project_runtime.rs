@@ -68,6 +68,8 @@ pub(crate) fn execute_held(
     let completed = project::with_authenticated_project(manifest_path, |snapshot| {
         if command == "test" && !options.coverage {
             laws = snapshot.sample_laws()?;
+            super::super::lint::prove_project_laws(&snapshot.retain_revision(), &mut laws);
+            declared_tests::require_decisions(&mut laws, options);
             if let Some(tests) = snapshot.declared_tests()? {
                 declared = declared_tests::run(
                     snapshot.test_program(),
@@ -250,7 +252,9 @@ fn execute_affected(
         let affected = revision.affected_test_cases(&selection.affected_by)?;
         if let Some(reason) = affected.whole_suite {
             eprintln!("affected: the whole suite runs and 0 test cases are left out: {reason}");
-            let laws = snapshot.sample_laws()?;
+            let mut laws = snapshot.sample_laws()?;
+            super::super::lint::prove_project_laws(&revision, &mut laws);
+            declared_tests::require_decisions(&mut laws, options);
             let execution = snapshot.execute_test(execution_options)?;
             return Ok(Err((execution, laws)));
         }

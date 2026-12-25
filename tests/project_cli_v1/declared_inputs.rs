@@ -1136,7 +1136,7 @@ fn a_project_samples_its_laws() {
         (
             "add(a, b) == add(b, a)",
             0,
-            "law laws.tests.law held on 64 samples, not proved\n",
+            "law laws.tests.law proved (body_paths): it holds wherever it returns a value; held on 64 samples and 12 inputs at its constants\n",
         ),
         (
             "add(a, b) == a",

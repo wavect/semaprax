@@ -561,6 +561,8 @@ struct Machine<'c, 'a> {
     depth: usize,
     /// The operation at which the run failed, when one did.
     fault: Option<sites::Fault>,
+    /// A statement that prints is stepped over after its operands (`sites`).
+    prints: bool,
 }
 
 /// The value of one run of an expression.
@@ -630,6 +632,9 @@ fn run(
         }
         E::Block { statements, tail } => {
             for statement in statements {
+                if machine.prints && sites::printed(statement, env, machine)? {
+                    continue;
+                }
                 match statement {
                     S::Let { binding, value, .. }
                     | S::Assign {
@@ -778,6 +783,7 @@ fn attempt(
         steps: STEPS,
         depth: 0,
         fault: None,
+        prints: false,
     };
     let admitted = function
         .requires
@@ -809,6 +815,7 @@ fn violates(
         steps: STEPS,
         depth: 0,
         fault: None,
+        prints: false,
     };
     matches!(run(clause, &mut env, &mut machine), Ok(0)).then_some(result)
 }

@@ -689,3 +689,44 @@ fn main() -> i64
     }
     fs::remove_dir_all(root).unwrap();
 }
+
+/// #3071: a `main` that prints is run too, with the prints stepped over
+/// after their operands, also when a line was printed before the stop. One
+/// that ends normally gets no warning.
+#[test]
+fn a_main_that_prints_is_told_of_a_certain_stop() {
+    const HEAD: &str = "module p.stops;\n\npermit { process.stdout.write }\n\n\
+        @id(\"avg\") fn avg(total: i64, count: i64) -> i64 { total / count }\n";
+    let root = fixture();
+    let warnings = |main: &str| {
+        fs::write(root.join("lint.spx"), format!("{HEAD}{main}\n")).unwrap();
+        let result = cli(&root, &["lint.spx", "--json"]);
+        assert!(result.status.success(), "{result:?}");
+        let text = String::from_utf8(result.stdout).unwrap();
+        let found: Vec<serde_json::Value> = text
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .filter(|row: &serde_json::Value| row["code"] == "SPX-S114")
+            .collect();
+        found
+    };
+    let found = warnings("@id(\"app.main\") fn main() -> i64 { println(avg(10, 0)); 0 }");
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(
+        found[0]["message"],
+        "this operation stops the program: every run of `main` stops here in the call \
+         `avg(10, 0)`: `10 / 0` divides by zero"
+    );
+    // The stop comes after a line was printed: the run still reaches it.
+    let found = warnings(
+        "@id(\"app.main\") fn main() -> i64 { println(\"start\"); let n = avg(10, 0); println(n); 0 }",
+    );
+    assert_eq!(found.len(), 1, "{found:?}");
+
+    // A printing `main` that ends normally.
+    let found = warnings(
+        "@id(\"app.main\") fn main() -> i64 { println(avg(10, 2)); println(\"done\"); 0 }",
+    );
+    assert!(found.is_empty(), "{found:?}");
+    fs::remove_dir_all(root).unwrap();
+}

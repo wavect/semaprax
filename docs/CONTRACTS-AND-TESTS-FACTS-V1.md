@@ -377,7 +377,12 @@ runs as an `SPX-S114` warning at the operation, with the call and the values:
 `this operation stops the program: every run of `main` stops here in the call
 `avg(10, 0)`: `10 / 0` divides by zero`. One run of `main` decides it, in a
 file with or without contracts; in a Project it is looked for where the
-refutations are. A `main` with effects is outside the class and gets none.
+refutations are. A `main` that prints is run as well: `println(avg(10, 0));`
+gets the warning. Printing changes no value and skips no stop, so the run
+evaluates the numbers that a print formats, in order, and steps over the
+write; nothing is written. A `main` with any other effect (arguments, input,
+files, the network), one that formats a text that a call gives, and one that
+uses the count that a write returns are outside the class and get none.
 
 ## Contract certificates
 

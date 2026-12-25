@@ -58,7 +58,10 @@
   warning under plain `check` and `--lint`: `this operation stops the
   program: every run of `main` stops here in the call `avg(10, 0)`: `10 / 0`
   divides by zero`. Before: `verified` and 0 warnings. An ordinary program
-  gets no warning.
+  gets no warning. A `main` that prints gets it too, `fn main() {
+  println(avg(10, 0)); }`: the run evaluates what a print formats and steps
+  over the write. Before, the effect of printing put nearly every `main`
+  outside the class.
 - `properties --strict` exits 1 when a sampled input that meets `requires`
   stops a function at a division by zero or an index outside its list. An
   integer overflow is counted in the report and does not fail `--strict`.

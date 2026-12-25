@@ -16,16 +16,104 @@
 
 use super::{
     call_of, entry, eval, named, run, table, tuples, written, Callees, Machine, Place, Range, Stop,
-    Summaries, B, CHECK_STEPS, E, STEPS,
+    Summaries, B, CHECK_STEPS, E, S, STEPS,
 };
 use semaprax::ast::{Span, UnaryOp};
-use semaprax::hir::{ResolvedExpr, ResolvedFunction, ValueId};
+use semaprax::hir::{ResolvedExpr, ResolvedFunction, ResolvedHostCommandOperation as H, ValueId};
 use semaprax::project::ProjectDecidedClause;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Whether each site that the intervals reached cannot fail, by its place in
 /// the source of its function. A site that is read twice must be safe twice.
 pub(super) type Facts = BTreeMap<(usize, usize), bool>;
+
+/// The effects of a `main` that only prints, and the calls that write.
+const PRINTS: [&str; 2] = ["process.stdout.write", "process.stderr.write"];
+const WRITES: [&str; 2] = ["core.host.stdout-write", "core.host.stderr-write"];
+const APPENDS: [H; 3] = [H::StderrWrite, H::StdoutAppend, H::StderrAppend];
+const CONCAT: &str = "core.string.concat";
+
+/// Whether `value` is a write to a stream, also at the end of a block.
+fn writes(value: &ResolvedExpr) -> bool {
+    match &value.kind {
+        E::Call { callee, .. } => WRITES.contains(&callee.as_str()),
+        E::HostCommandCall(call) => APPENDS.contains(&call.operation),
+        E::Block { tail, .. } => writes(tail),
+        _ => false,
+    }
+}
+
+/// A statement that only prints: the numbers that it formats are evaluated,
+/// in order, so a stop among them is found, and nothing is written. The count
+/// that a write gives is bound to no name, so a run that reads it leaves the
+/// class. Anything but a literal, a name, a format of numbers and a
+/// concatenation of those leaves the class as well.
+pub(super) fn printed(
+    statement: &S,
+    env: &mut BTreeMap<ValueId, i128>,
+    machine: &mut Machine,
+) -> Result<bool, Stop> {
+    let (S::Let { value, .. } | S::CopyDiscard { value, .. }) = statement else {
+        return Ok(false);
+    };
+    if !writes(value) {
+        return Ok(false);
+    }
+    text(value, env, machine)?;
+    Ok(true)
+}
+
+/// One operand of a text: a number is evaluated, a text is read for its own.
+fn part(
+    expr: &ResolvedExpr,
+    env: &mut BTreeMap<ValueId, i128>,
+    machine: &mut Machine,
+) -> Result<(), Stop> {
+    if Range::of(&expr.ty).is_some() && !writes(expr) {
+        return run(expr, env, machine).map(|_| ());
+    }
+    text(expr, env, machine)
+}
+
+fn text(
+    expr: &ResolvedExpr,
+    env: &mut BTreeMap<ValueId, i128>,
+    machine: &mut Machine,
+) -> Result<(), Stop> {
+    machine.steps = machine.steps.checked_sub(1).ok_or(Stop::Fails)?;
+    match &expr.kind {
+        E::String(_) | E::BorrowedUtf8Literal(_) | E::Place(_) | E::BorrowPlace { .. } => Ok(()),
+        E::LiteralFormat { args, .. } => args.iter().try_for_each(|arg| part(arg, env, machine)),
+        E::Call {
+            callee,
+            type_arguments,
+            instance: None,
+            args,
+        } if type_arguments.is_empty()
+            && (callee.as_str() == CONCAT || WRITES.contains(&callee.as_str())) =>
+        {
+            args.iter().try_for_each(|arg| part(arg, env, machine))
+        }
+        E::HostCommandCall(call) if APPENDS.contains(&call.operation) => {
+            call.args.iter().try_for_each(|arg| part(arg, env, machine))
+        }
+        E::Block { statements, tail } => {
+            for statement in statements {
+                let S::Let { binding, value, .. } = statement else {
+                    return Err(Stop::Fails);
+                };
+                if Range::of(&value.ty).is_some() && !writes(value) {
+                    let value = run(value, env, machine)?;
+                    env.insert(binding.id.clone(), value);
+                } else {
+                    text(value, env, machine)?;
+                }
+            }
+            part(tail, env, machine)
+        }
+        _ => Err(Stop::Fails),
+    }
+}
 
 /// The provided calls that read one element and stop outside the list.
 const INDEX: [&str; 4] = ["vec_get", "vec_str_at", "vec_field", "byte_get"];
@@ -160,6 +248,7 @@ fn fault(
     env: &BTreeMap<ValueId, i128>,
     callees: &Callees,
     left: &mut usize,
+    prints: bool,
 ) -> Option<Fault> {
     if *left == 0 {
         return None;
@@ -169,6 +258,7 @@ fn fault(
         steps: STEPS,
         depth: 0,
         fault: None,
+        prints,
     };
     let admitted = function
         .requires
@@ -318,7 +408,7 @@ pub(super) fn judge(
     }
     let certain = function.params.is_empty();
     for (env, _) in tuples(function, &entry) {
-        let Some(fault) = fault(function, &env, callees, left) else {
+        let Some(fault) = fault(function, &env, callees, left, false) else {
             continue;
         };
         let Some((place, kind, text)) = located(path, function, &env, &fault, callees) else {
@@ -349,11 +439,20 @@ pub(in super::super) fn certain<'a>(
     let mut found = Vec::new();
     for &(path, function) in functions {
         let entered = function.name == "main" && function.params.is_empty() && listed(path);
-        if !entered || entry(function).is_none() {
+        // Printing changes no value and skips no stop, so a `main` whose only
+        // effects are writes to the two streams is run with them stepped over.
+        let prints = function.yields.is_none()
+            && Range::of(&function.return_type).is_some()
+            && !function.effects.is_empty()
+            && function
+                .effects
+                .iter()
+                .all(|effect| PRINTS.contains(&effect.as_str()));
+        if !entered || !(prints || entry(function).is_some()) {
             continue;
         }
         let env = BTreeMap::new();
-        let Some(fault) = fault(function, &env, &callees, &mut left) else {
+        let Some(fault) = fault(function, &env, &callees, &mut left, prints) else {
             continue;
         };
         if let Some((place, _, text)) = located(path, function, &env, &fault, &callees) {

@@ -1,3 +1,12 @@
+## An empty map where its type stands (2026-12-25)
+
+- `Store { items: [], index: {} }`, `size({})`, `return {};` and `{ {} }` as the
+  body of a function that returns a map are `map_new()` with the types of the
+  field, the parameter or the result. Before, `SPX-P203`.
+- `size({"a": 1})` and `size({})` lend the map to a `borrow` parameter.
+- `org.teams[i].members[j].rank -= 1;` and `= x;` run. Before, `SPX-P106`. Not
+  built and not tested.
+
 ## Lists beside maps, and lists of records in rows (2026-12-25)
 
 - `record Store { items: Vec<Item>, index: Map<string, i64>, name: string }`: a

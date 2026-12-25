@@ -260,7 +260,11 @@ fn fresh(value: &Expr) -> bool {
         | ExprKind::ConstructVariant { .. } => true,
         ExprKind::Try { operand } => fresh(operand),
         ExprKind::Block { statements, tail } => match (&tail.kind, statements.last()) {
-            (ExprKind::Var(_), _) => false,
+            // `{"a": 1}`: the map leaves the block that builds it.
+            (ExprKind::Var(built), _) => statements.iter().any(|statement| {
+                matches!(statement, Statement::Let { name, value, .. } if name == built
+                    && matches!(&value.kind, ExprKind::Call { name, .. } if name == "map_new"))
+            }),
             // `teams[i].scores`: the vector leaves the copied row.
             (ExprKind::Project { base, .. }, Some(Statement::Let { name, .. })) => {
                 matches!(&base.kind, ExprKind::Var(base) if base == name)
@@ -526,7 +530,7 @@ impl Pass<'_> {
             let params = known.params.iter();
             return params
                 .map(|(mode, ty)| {
-                    let owner = matches!(ty, Type::Named { .. } | Type::Bytes);
+                    let owner = matches!(ty, Type::Named { .. } | Type::Bytes | Type::StringMap);
                     (*mode == ParamMode::Borrow && owner).then(|| ty.clone())
                 })
                 .collect();

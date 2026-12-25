@@ -12,6 +12,9 @@
 //! `grid[i].push(x);` on a `Vec<Vec<T>>` is the same without a record: a copy of
 //! the row, its change, and `vec_replace<Vec<T>>(grid, _i, _list)`.
 //!
+//! `teams[i].members[j].rank = x;`, one field of a record of Copy scalars there,
+//! changes `_list` as `points[j].rank = x;` does (`row_writes.rs`).
+//!
 //! No operation writes into a row in place, so the row is copied once, as for
 //! `grid[row][column] = x;`. `push` (which makes room), `pop`, `clear`, `sort`
 //! and an element take this form.
@@ -211,12 +214,13 @@ impl Parser {
         let until = self.strings.closing(self.cursor);
         self.strings
             .learn(&vector, self.cursor, until, list.clone());
-        let change = if self.at(&TokenKind::LBracket) {
-            self.index_assignment(vector.clone(), span)?
-        } else {
-            self.row_vector_method(&vector, &scalar, span)?
-        };
-        statements.push(change);
+        if !self.at(&TokenKind::LBracket) {
+            let change = self.row_vector_method(&vector, &scalar, span)?;
+            statements.push(change);
+        } else if !self.row_field_change(statements, &vector, span, &scalar)? {
+            let change = self.index_assignment(vector.clone(), span)?;
+            statements.push(change);
+        }
         let next = match record {
             None => var(&vector),
             Some(record) => {

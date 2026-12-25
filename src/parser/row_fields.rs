@@ -87,15 +87,29 @@ impl Parser {
         ty
     }
 
-    /// [`Self::list_field`] of a record without type parameters.
-    pub(super) fn plain_list_field(&mut self, name: &str, field: &str) -> Option<Type> {
-        let plain = match self.record_opens(name) {
+    /// Whether the record `name` has no type parameters.
+    fn plain_record(&self, name: &str) -> bool {
+        match self.record_opens(name) {
             Some(open) => open
                 .checked_sub(1)
                 .is_some_and(|before| self.ident_at(before) == Some(name)),
             None => true,
-        };
-        plain.then(|| self.list_field(name, field)).flatten()
+        }
+    }
+
+    /// [`Self::list_field`] of a record without type parameters.
+    pub(super) fn plain_list_field(&mut self, name: &str, field: &str) -> Option<Type> {
+        (self.plain_record(name))
+            .then(|| self.list_field(name, field))
+            .flatten()
+    }
+
+    /// The type of the `Map` in `field` of the record `name` of this file,
+    /// which has no type parameters.
+    pub(super) fn plain_map_field(&mut self, name: &str, field: &str) -> Option<Type> {
+        (self.plain_record(name))
+            .then(|| self.held_field(name, field, &["Map"]))
+            .flatten()
     }
 
     /// Whether a field of the record `name` is a `Vec`, which the record owns.

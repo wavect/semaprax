@@ -231,7 +231,8 @@ source does not show the type of the rows, the loop is `SPX-T284` and its help i
 A vector of scalars also changes in its row, where this file declares the record:
 `teams[i].scores.push(x);`, `.pop();`, `.clear();`, `.sort();`, `teams[i].scores[j] = x;`
 and `teams[i].scores[j] += x;`. No operation writes into a row in place, so each of them
-copies the row once, as a [cell](NESTED-VEC-V1.md) does:
+copies the row once, as a [cell](NESTED-VEC-V1.md) does. A vector of records of Copy
+scalars changes in the same way, also in one field: `teams[i].members[j].rank -= 1;`.
 
 ```
 let row: Team = vec_clone_at<Team>(teams, i);

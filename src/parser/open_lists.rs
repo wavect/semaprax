@@ -342,7 +342,8 @@ impl Parser {
         }
     }
 
-    /// `f([])`: the parameter of a function of this file shows the element.
+    /// `f([])` and `f(map_new())`: the parameter of a function of this file
+    /// shows the element, or the key and the value.
     pub(super) fn list_argument(
         &mut self,
         name: &str,
@@ -352,6 +353,14 @@ impl Parser {
         if matches!(&argument.kind, ExprKind::ArrayU8(bytes) if bytes.is_empty()) {
             let expected = self.parameter_type(name, ordinal);
             self.empty_list_as(&mut argument, expected.as_ref())?;
+        }
+        let map = matches!(&argument.kind, ExprKind::Call { name, type_arguments, .. }
+            if name == "map_new" && type_arguments.is_empty());
+        if map && !self.introduces("map_new") {
+            let expected = self.parameter_type(name, ordinal);
+            if let Some(expected) = expected.filter(|ty| entry(ty).is_some()) {
+                self.expect_constructors(&mut argument, &expected)?;
+            }
         }
         Ok(argument)
     }

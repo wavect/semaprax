@@ -1370,7 +1370,7 @@ fn emit_byte_exports_profile(
     let process_io = command_io.is_some_and(super::command_io::CommandPlan::is_process_command);
     target_gates::reject_unsupported_profiles(program)?;
     if command_io.is_none() {
-        target_gates::reject_host_commands(program, false)?;
+        target_gates::reject_host_commands(program, web_input::Needs::default())?;
     }
     let variant_layouts = VariantLayoutCache::build(program, VariantTarget::Wasm32)?;
     let record_layouts = AggregateLayoutCache::build(program, AggregateTarget::Wasm32)?;

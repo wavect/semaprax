@@ -1,3 +1,14 @@
+## Project references with classes, invariants and laws (#3034, 2026-12-25)
+
+- `query <project> references` refused every Project with a class method, a
+  record invariant or a law source. A method is now a target with its
+  declaration and its calls, `super` calls included; each call names the method
+  that the receiver type selects. Calls in an invariant clause have the record
+  as `caller`, and a law contract is a `law_subject` site of its function.
+- An invariant clause that binds names of its own next to a function name still
+  refuses the query, and the editor indexes keep to calls between free
+  functions.
+
 ## A skipped helper capture is named as a limit (#3034, 2026-12-24)
 
 - A module with a text literal and an early `return` needs the captured facts

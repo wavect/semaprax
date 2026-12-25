@@ -347,6 +347,166 @@ fn a_project_with_a_dependency_or_an_agent_has_its_references() {
         .any(|(kind, path, _)| *kind == "agent_id" && *path == "src/agent.spx"));
 }
 
+const SHAPES: &str = r#"module calculator.shapes;
+use function @id("calculator.add") from calculator.core as add;
+
+@id("shapes.base")
+class Base {
+    @id("shapes.base.v")
+    v: i64,
+
+    @id("shapes.base.get")
+    fn get(self: Base) -> i64
+{
+        add(self.v, 1)
+    }
+
+    @id("shapes.base.more")
+    fn more(self: Base, n: i64) -> i64
+        requires n < add(n, 1)
+{
+        self.get() + n
+    }
+}
+
+@id("shapes.derived")
+class Derived : Base {
+    @id("shapes.derived.w")
+    w: i64,
+
+    @id("shapes.derived.get")
+    fn get(self: Derived) -> i64
+{
+        super.get() + self.w
+    }
+}
+
+@id("shapes.seats")
+record Seats {
+    @id("shapes.seats.limit")
+    limit: i64,
+}
+    requires low(limit)
+    requires add(limit, 1) > 1
+
+@id("shapes.low")
+fn low(limit: i64) -> bool
+{
+    limit < 100
+}
+
+@id("shapes.total")
+fn total(n: i64) -> i64
+    requires low(n)
+    requires n > 0
+{
+    let base = Base { v: n };
+    let derived = Derived { v: n, w: 2 };
+    let seats = Seats { limit: n };
+    base.get() + derived.get() + derived.more(base.more(1)) + seats.limit
+}
+"#;
+
+/// Class methods and invariant clauses join the functions of the Project.
+#[test]
+fn methods_and_invariants_have_their_calls() {
+    let root = crate::calculator_project::calculator("symbol-members");
+    let manifest = root.join("semaprax.toml");
+    let text = std::fs::read_to_string(&manifest).unwrap().replace(
+        "\"src/tests.spx\"]",
+        "\"src/shapes.spx\", \"src/tests.spx\"]",
+    );
+    std::fs::write(&manifest, text).unwrap();
+    std::fs::write(root.join("src/shapes.spx"), SHAPES).unwrap();
+    let calls = |id: &str| {
+        let result = page(&root, &["--id", id, "--max-bytes", "65536"]);
+        let rows = result["sites"].as_array().unwrap().iter();
+        rows.filter(|row| row["kind"] == "call" && row["path"] == "src/shapes.spx")
+            .map(|row| {
+                let text = |key: &str| row[key].as_str().unwrap().to_owned();
+                (text("text"), text("caller"), text("context"))
+            })
+            .collect::<Vec<_>>()
+    };
+    let row = |text: &str, caller: &str, context: &str| {
+        (text.to_owned(), caller.to_owned(), context.to_owned())
+    };
+    assert_eq!(
+        calls("shapes.base.get"),
+        [
+            row("get", "shapes.base.more", "body"),
+            row("get", "shapes.derived.get", "body"),
+            row("get", "shapes.total", "body"),
+        ]
+    );
+    // The receiver type selects the override, or the inherited method.
+    assert_eq!(
+        calls("shapes.derived.get"),
+        [row("get", "shapes.total", "body")]
+    );
+    assert_eq!(
+        calls("shapes.base.more"),
+        [
+            row("more", "shapes.total", "body"),
+            row("more", "shapes.total", "body"),
+        ]
+    );
+    assert_eq!(
+        calls("shapes.low"),
+        [
+            row("low", "shapes.seats", "requires"),
+            row("low", "shapes.total", "requires"),
+        ]
+    );
+    assert_eq!(
+        calls("calculator.add"),
+        [
+            row("add", "shapes.base.get", "body"),
+            row("add", "shapes.base.more", "requires"),
+            row("add", "shapes.seats", "requires"),
+        ]
+    );
+    // The name in the text selects the method, the receiver does not.
+    let at = |offset: usize| offset.to_string();
+    let call = SHAPES.find("base.get()").unwrap();
+    let method = at(call + "base.".len());
+    let found = page(&root, &["--at", "src/shapes.spx", &method]);
+    assert_eq!(found["target"], "shapes.base.get");
+    refused(&root, &["--at", "src/shapes.spx", &at(call)], 1);
+
+    // Editor rows are calls between free functions.
+    let index = with_authenticated_project(&manifest, |snapshot| {
+        Ok(semaprax::project::references::editor_index(
+            &snapshot.retain_revision(),
+        ))
+    });
+    assert!(index.unwrap().is_none());
+
+    // A clause that binds names is not read by name.
+    let bound = SHAPES.replace(
+        "    requires low(limit)\n    requires add",
+        "    requires match limit { n => low(n), }\n    requires add",
+    );
+    assert_ne!(bound, SHAPES);
+    std::fs::write(root.join("src/shapes.spx"), bound).unwrap();
+    refused(&root, &["--id", "shapes.low"], 1);
+}
+
+#[test]
+fn a_law_contract_names_its_function() {
+    let laws = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/native-law-project");
+    let result = page(&laws, &["--id", "native-law.add", "--max-bytes", "65536"]);
+    let rows = result["sites"].as_array().unwrap();
+    let subjects = rows.iter().filter(|row| row["kind"] == "law_subject");
+    let subjects = subjects.collect::<Vec<_>>();
+    assert_eq!(subjects.len(), 1);
+    assert_eq!(subjects[0]["path"], "src/LAWS.spx");
+    assert_eq!(subjects[0]["text"], "\"native-law.add\"");
+    assert_eq!(subjects[0]["owner"], "native-law.add.right-nonnegative");
+    let declarations = rows.iter().filter(|row| row["kind"] == "declaration");
+    assert_eq!(declarations.count(), 1);
+}
+
 #[test]
 fn source_position_resolves_only_checked_half_open_identifier_ranges() {
     let root = crate::calculator_project::calculator("symbol-point");

@@ -208,7 +208,7 @@ function.
 | --- | --- |
 | `string_to_upper(text)` | a new `string` with `a` to `z` as `A` to `Z` |
 | `string_to_lower(text)` | a new `string` with `A` to `Z` as `a` to `z` |
-| `string_from_f64(x)` | the decimal text of an `f64` with six decimals |
+| `string_from_f64(x)` | the shortest decimal text of an `f64` that reads back as the same value |
 
 - The case calls change ASCII letters only. Every other scalar, `é` included,
   is copied. The argument is what `for ch in text` reads: a literal, a compiler
@@ -216,23 +216,30 @@ function.
   declared as `string` or `str`. It is read, not consumed. The block is a
   [text `for`](TEXT-FOR-V1.md) that appends
   `string_from_char(char_from_i64(…))` of each `i64_from_char(ch)`.
-- `string_from_f64(7.5)` is `7.500000`, like `%f` in C. It is
-  `f64_fixed_text(x, 1000000.0)`, a
+- `string_from_f64(x)` prints what Python's `repr` prints, `NaN` excepted: the
+  fewest digits that no other `f64` is nearer to, with an exponent below `0.0001`
+  and from `1e16` on. `2.0` is `2.0`, `7.5` is `7.5`, `0.1 + 0.2` is
+  `0.30000000000000004`, `1.0e20` is `1e+20` and `0.00001` is `1e-05`.
+  `{:.6}` prints six decimals, `7.500000`, which this call printed before 2026-12-25.
+- It is `f64_shortest_text(x)`, a
   [provided function](TEXT-TOOLKIT-V1.md#split-and-lines): a file that prints an
   `f64` gets its source, `fmt` leaves it out again, and a Project keeps it in
-  each module that prints an `f64` (about 7.2 KB). Its second argument is the
-  power of ten of the decimals. The argument is an `f64` whose type the source
-  spells, as for a [cast](CASTS-V1.md).
-- Every `f64` has a text. A finite value prints all digits before the point,
-  so `1.0e20` is `100000000000000000000.000000` and the largest `f64` has 309
-  of them. NaN is `NaN` and the infinities are `inf` and `-inf`, without
-  decimals. No value fails.
-- The text is the decimal number nearest to the exact value of the `f64`, and of
-  two that are as near the one whose last digit is even.
+  each module that prints an `f64`. The argument is an `f64` whose type the source
+  spells, as for a [cast](CASTS-V1.md); `x.to_string()` is the same call.
+  `scripts/check_f64_text.py` compares the function with `repr` on random bit
+  patterns, a million by default.
+- A field with decimals is `f64_fixed_text(x, 100.0)`; its second argument is the
+  power of ten of the decimals.
+- Every `f64` has a text. With decimals a finite value prints all digits before
+  the point, so `1.0e20` with `{:.2}` is `100000000000000000000.00` and the largest
+  `f64` has 309 of them. NaN is `NaN` and the infinities are `inf` and `-inf`,
+  without decimals. No value fails.
+- The text with decimals is the decimal number nearest to the exact value of the
+  `f64`, and of two that are as near the one whose last digit is even.
   [`f64_round_to`](NUMERIC-FUNCTIONS-V1.md) has the same rule, in the same
   function `f64_scaled_round`. A negative value that
-  rounds to zero prints `-0.000000`, and so does `-0.0`, as in those languages. From 2^53 on an `f64` has no
-  fraction, and every decimal is `0`.
+  rounds to zero prints `-0.00`, and `-0.0` is `-0.0` or `-0.00`, as in C and Python.
+  From 2^53 on an `f64` has no fraction, and every decimal is `0`.
 - An `f64` value of `string_format` is printed the same way:
   `string_format("mean={}", mean)` is
   `string_format("mean={}", string_from_f64(mean))`.
@@ -253,8 +260,7 @@ function.
   | `{:>8.2}`, `{:<8.2}`, `{:08.2}` | both |
 
   A longer text stays whole, and a width applies to `NaN` and `inf` as to digits.
-  The rounding is that of `string_from_f64` with 10^N in place of 1000000.0: a
-  tie goes to the even digit, as in Python, C, Rust and Go, so `2.5` with `{:.0}` is `2`,
+  A tie goes to the even digit, as in Python, C, Rust and Go, so `2.5` with `{:.0}` is `2`,
   `3.5` is `4` and `0.125` with `{:.2}` is `0.12`. Only an exact tie does:
   `2.675` is `2.67`, `0.615` is `0.61` and `1.005` is `1.00`, because the `f64`
   that each of them names is a little smaller. A negative value keeps

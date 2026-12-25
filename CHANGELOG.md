@@ -1,3 +1,14 @@
+## An `f64` prints its shortest text (#3032, 2026-12-25)
+
+- **Changed output:** `string_from_f64(x)` and an `f64` in a `{}` without decimals print
+  the fewest digits that read back as the same value, as Python's `repr` does:
+  `0.1 + 0.2` is `0.30000000000000004`, `2.0` is `2.0`, `1.0e20` is `1e+20`. They printed
+  six decimals. Write `{:.6}` for `0.300000` as before. `NaN`, `inf` and `-inf` stay.
+- `x.to_string()` and `str(x)` of an `f64` are `string_from_f64(x)`. They were `SPX-T203`.
+- The function is SEMAPRAX source, so the interpreter, native code and the web print the
+  same bytes. `scripts/check_f64_text.py` compares it with `repr` on random bit patterns.
+  See [String Plus](docs/STRING-PLUS-V1.md).
+
 ## Counting by a row's text in one operation (#3036, 2026-12-25)
 
 - `totals = map_add(totals, row.name, row.amount);`, `totals[row.name] = row.amount;`

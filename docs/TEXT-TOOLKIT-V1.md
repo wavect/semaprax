@@ -236,9 +236,12 @@ module name adds its length once.
   `v.sort();` is there. They take a borrowed vector, except the two that
   reverse. The numeric ones are in
   [Numeric Functions](NUMERIC-FUNCTIONS-V1.md#provided-functions).
-- `f64_fixed_text(value, scale)` is what `string_from_f64(x)` and a field such as
-  `{:.2}` mean ([case and float text](STRING-PLUS-V1.md#case-and-float-text)); a
-  file that prints an `f64` gets it with `f64_large_text`, `f64_point_text`,
+- `f64_shortest_text(value)` is what `string_from_f64(x)` and an `f64` in a `{}`
+  mean ([case and float text](STRING-PLUS-V1.md#case-and-float-text)); a file that
+  prints one so gets it with `f64_exact_text`, `f64_limb_order`, `f64_placed_text`
+  and the functions behind `f64_fixed_text`.
+- `f64_fixed_text(value, scale)` is what a field such as `{:.2}` means; a
+  file that prints an `f64` so gets it with `f64_large_text`, `f64_point_text`,
   `f64_whole_text`, `f64_limb_text`, `f64_scaled_round` and `f64_product_error`.
   A file that declares `f64_fixed_text` keeps its own meaning, and its float texts
   then call that function; one that declares another of these names with another

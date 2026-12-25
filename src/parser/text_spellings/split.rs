@@ -210,6 +210,7 @@ pub(super) fn functions() -> impl Iterator<Item = Function> {
         .chain(super::filled::FUNCTIONS)
         .chain(super::arithmetic::FUNCTIONS)
         .chain(super::statistics::FUNCTIONS)
+        .chain(super::shortest::FUNCTIONS)
         .chain(super::decimals::FUNCTIONS)
         .chain(super::roots::FUNCTIONS)
         .chain(super::trigonometric::FUNCTIONS)
@@ -334,6 +335,8 @@ impl Provided {
                     || super::super::method_calls::free::WORDS.contains(&name)
             }) && opens_call(&tokens, index)
         });
+        // `x.to_string()` means one where `x` is an `f64`.
+        open |= calls(&["to_string"]);
         // `[0; n]` and `let (a, b) = parts;` mean one where the value is a list.
         open |= super::super::repeated_lists::stands_in(&tokens[..own])
             || (1..own).any(|index| {

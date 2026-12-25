@@ -181,8 +181,8 @@ fn main() -> i64
 `n: usize` needs `n < 5usize` (`SPX-T208`). Join strings with `+`. Casts such as
 `x as i64` (truncates) are checked, never wrap and need a declared operand type
 ([Casts](CASTS-V1.md)). `c as i64` is `i64_from_char(c)`, the scalar value.
-`string_from_f64(x)` prints six decimals (`7.500000`); `string_format` takes an
-`f64` the same way, of any size, NaN as `NaN` and infinities as `inf`, `-inf`.
+`string_from_f64(x)`, `x.to_string()` and `{}` print the shortest text that reads
+back, as Python's `repr` (`7.5`, `1e+20`); `{:.6}` prints `7.500000`. NaN is `NaN`.
 `string_to_upper(text)` and `string_to_lower(text)` change
 ASCII letters only ([case and float text](STRING-PLUS-V1.md#case-and-float-text)).
 `eprintln` is `println` on stderr; `print`/`eprint` add no newline.

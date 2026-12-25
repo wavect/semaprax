@@ -1316,3 +1316,11 @@ Programs without that authenticated provenance retain their previous graph
 schema and bytes, including Graph v17 for existing portable byte-data views
 and Graph v70 for same-owner byte-buffer renewal. Consumers must bind caches
 and negotiation to the exact graph schema and reject v71 as an older version.
+
+## Six decimals to the shortest text of an `f64`
+
+`string_from_f64(x)` and an `f64` in a `{}` of `string_format` or `println` printed six
+decimals, `7.500000`. They print the shortest text that reads back as the same value,
+`7.5`, `0.30000000000000004`, `1e+20`. Write `{:.6}` where a consumer reads six decimals.
+`string_to_f64` reads no exponent, so a value below `0.0001` or from `1e16` on needs a
+field with decimals to be read back by it.

@@ -43,14 +43,15 @@ impl Parser {
         }
     }
 
-    /// An integer or a `char` whose type the source shows, as its text. The
-    /// digits of an `f64` differ between languages, so `x.to_string()` of one
-    /// stays refused and names `string_format("{:.2}", x)`.
+    /// A number or a `char` whose type the source shows, as its text.
     pub(in crate::parser) fn shown_scalar(&self, value: &Expr, span: Span) -> Option<Expr> {
         let name = match self.scalar_type(value)? {
             Type::I64 => "string_from_i64",
             Type::Usize => "string_from_usize",
             Type::Char => "string_from_char",
+            Type::F64 if !self.introduces("string_from_f64") => {
+                return self.float_text(value, span);
+            }
             _ => return None,
         };
         (!self.introduces(name)).then(|| call(name, Vec::new(), vec![value.clone()], span))

@@ -78,7 +78,7 @@ fn vectors_sort_reverse_search_and_sum() {
         assert_eq!(text.matches(one).count(), 1, "{one}\n{text}");
     }
     assert!(!text.contains("fn f64_min("), "{text}");
-    everywhere(&source, "1 7 2 -1\n14 4.500000 2\n,Z,b,b,é\n7 1 é,b,b,Z,\n");
+    everywhere(&source, "1 7 2 -1\n14 4.5 2\n,Z,b,b,é\n7 1 é,b,b,Z,\n");
 }
 
 #[test]
@@ -94,7 +94,7 @@ fn numbers_have_their_methods_where_the_type_is_shown() {
     );
     everywhere(
         &source,
-        "3 -3 2 0\n-27 -9223372036854775808 1\n1.500000 2.000000 1.000000\n3.375000 0.250000 1.000000\n",
+        "3 -3 2 0\n-27 -9223372036854775808 1\n1.5 2.0 1.0\n3.375 0.25 1.0\n",
     );
 }
 

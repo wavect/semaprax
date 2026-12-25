@@ -518,7 +518,7 @@ fn fmt_keeps_format_fields() {
 }
 
 /// A width with a precision, and a field without either, are kept as written.
-/// A value whose type the source does not spell needs the precision of six.
+/// Six decimals are written as such: a field without them prints the shortest text.
 #[test]
 fn fmt_keeps_a_width_with_a_precision() {
     let path = Path::new("printing.spx");

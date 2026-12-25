@@ -306,7 +306,7 @@ fn a_template_brings_in_what_its_fields_mean() {
     for (call, value, expected) in [
         ("println", "\"[{:.2}]\", x / 3.0", "[-0.42]\n"),
         ("println", "\"[{:.0}]\", x", "[-1]\n"),
-        ("println", "\"[{}]\", x", "[-1.250000]\n"),
+        ("println", "\"[{}]\", x", "[-1.25]\n"),
         ("println", "\"[{:>6}]\", n", "[    42]\n"),
         ("println", "\"[{:<6}]\", word", "[ab    ]\n"),
         ("println", "\"[{:<8.1}]\", y", "[2.5     ]\n"),

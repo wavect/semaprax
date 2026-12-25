@@ -75,7 +75,7 @@ fn shortest(short: String, fits: &impl Fn(&str) -> bool) -> String {
     // The loops and map reads first, as a line may print one. Then the lines,
     // with `println(name)` for a copied name before the copy spelled.
     // Before both, the fields of `string_format`: a text with them written
-    // back, six decimals without a precision and then with one, then the text
+    // back, the shortest text of an `f64` as `{}` and then as its call, then the text
     // as it is. Each with growing pushes and loop bodies without a value first
     // (`grown`).
     let fields = [true, false].map(|implied| super::printed_fields::spelled(&short, implied));

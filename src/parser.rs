@@ -1610,7 +1610,7 @@ impl Parser {
         }
         self.settle_none_arms(&mut arms);
         let end = self.current().span;
-        if mode == MatchMode::Value {
+        if mode == crate::ast::MatchMode::Value {
             if let Some(value) = self.popped_match(&scrutinee, &mut arms, start.merge(end)) {
                 self.bump();
                 return Ok(value);

@@ -3,7 +3,7 @@
 use super::*;
 
 impl<'a, O: COutput> CEmitter<'a, O> {
-    pub(super) fn emit_place(&mut self, place: &hir::Place) -> Result<CValue, Diagnostic> {
+    pub(in crate::codegen::native_emit) fn emit_place(&mut self, place: &hir::Place) -> Result<CValue, Diagnostic> {
         if let Some(index) = self.lent_parameter(&place.root) {
             return self.emit_row_loan_field_read(index, place);
         }

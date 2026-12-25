@@ -1,3 +1,12 @@
+## Functions of scalars run from registers in the interpreter (2026-12-25)
+
+- `run` lowers a function whose values are all scalar once to instructions over
+  registers. In a prototype, loops of a million iterations took 6 to 12 ms where
+  the walk over the resolved source took 600 to 1,000 ms.
+- Values, `steps_used` and stage work are those of the source. A call that fails
+  or passes a limit runs its source, so statuses and positions are unchanged
+  ([Interpreter](docs/INTERPRETER-V1.md#scalar-functions)).
+
 ## Provided text functions run as one operation in the interpreter (2026-12-25)
 
 - `run` answers a call of `string_split`, `string_lines`, `string_words`,

@@ -254,7 +254,7 @@ impl<'a, O: COutput> CEmitter<'a, O> {
     fn emit_joined_format(
         &mut self,
         expression: &ResolvedExpr,
-        pieces: Vec<crate::literal_format::Piece>,
+        pieces: Vec<crate::literal_format::Piece<'_>>,
         args: &[ResolvedExpr],
     ) -> Result<CValue, Diagnostic> {
         let mut fields = Vec::with_capacity(args.len());

@@ -830,3 +830,49 @@ fn a_program_calls_bundled_packages_on_both_engines() {
         "{report}"
     );
 }
+
+/// Generic carriers cross the private module boundary in both directions.
+/// Only the scalar entry is exported to Web (#3050).
+#[test]
+fn an_imported_generic_function_returns_its_vector() {
+    let app = r#"module shop.app;
+use function @id("shop.append") from shop.core as add;
+use function @id("shop.first") from shop.core as read_first;
+
+@id("shop.main")
+fn main() -> i64 {
+    let start = vec_push<i64>(vec_with_capacity<i64>(2usize), 4);
+    let values = add<i64>(start, 2);
+    read_first<i64>(values) * 10 + vec_get<i64>(values, 1usize)
+}
+"#;
+    let core = r#"module shop.core;
+
+@id("shop.append")
+fn append<T>(items: own Vec<T>, value: T) -> Vec<T> {
+    vec_push<T>(items, value)
+}
+
+@id("shop.first")
+fn first<T>(items: borrow Vec<T>) -> T {
+    vec_get<T>(items, 0usize)
+}
+"#;
+    let fixture = project("program-generic-vector", app, core);
+    let root = fixture.root.path();
+    let formatted = cli(root, &["fmt", "."]);
+    assert!(formatted.status.success(), "{}", stderr(&formatted));
+    for args in [&["run", "."][..], &["run", ".", "--native"][..]] {
+        let run = cli(root, args);
+        assert!(run.status.success(), "{args:?}: {}", stderr(&run));
+        assert_eq!(stdout(&run), "42\n");
+    }
+    let built = cli(root, &["build", "--target", "web"]);
+    assert!(built.status.success(), "{}", stderr(&built));
+    let script = r#"import { readFileSync } from "node:fs";
+import { instantiateBytes } from "./shop-web/semaprax.js";
+const { instance } = await instantiateBytes(readFileSync("shop-web/app.wasm"));
+console.log(String(instance.exports.semaprax_main()));
+"#;
+    assert_eq!(node(root, script), "42\n");
+}

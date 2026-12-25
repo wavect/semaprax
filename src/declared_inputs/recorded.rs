@@ -7,6 +7,7 @@ use std::path::Path;
 use super::{interpret, select, ARGUMENTS, STDERR, STDIN, STDOUT};
 use crate::ast::{Function, TestInput, TestInputKind, Type};
 use crate::diagnostic::Diagnostic;
+use crate::interpreter::source_command::CommandSteps;
 
 /// What a recorded run took from its host, wrote and returned.
 #[derive(Clone, Debug, Default)]
@@ -77,7 +78,7 @@ pub fn case_from_recording(
         .iter()
         .find(|test| test.stable_id() == id)
         .ok_or_else(|| refused(format!("`{name}` is not a test name")))?;
-    let repeated = interpret(&resolved, test, max_steps)?;
+    let repeated = interpret(&resolved, test, CommandSteps::Exactly(max_steps))?;
     match test.failure(&repeated) {
         None => Ok(case),
         Some(failure) => Err(refused(format!(

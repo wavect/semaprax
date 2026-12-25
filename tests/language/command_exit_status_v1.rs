@@ -233,8 +233,19 @@ fn provided_command_line_functions_run_on_every_engine() {
             );
         }
     }
-    // Nothing is implied: without the lines, each refusal names the whole
-    // set to write, so one edit of `uses` and one of `permit` settle both.
+    // The `permit` alone is enough: the parser writes the `uses` line.
+    let short = HEAD.replace("    uses { process.args.read, process.stdin.read }\n", "");
+    assert_ne!(short, HEAD);
+    let program = Program::new(&short);
+    for &native in engines() {
+        assert_eq!(
+            program.run(native, &["--", "1"], b"a\nb\n"),
+            (0, "a\n".to_owned(), String::new()),
+            "native={native}"
+        );
+    }
+    // Without both lines, each refusal names the whole set to write, so one
+    // edit of `uses` and one of `permit` settle both.
     let bare = HEAD
         .replace("permit { process.args.read, process.stdin.read }\n\n", "")
         .replace("    uses { process.args.read, process.stdin.read }\n", "");
@@ -273,12 +284,17 @@ fn a_single_file_reads_standard_input_on_every_engine() {
             (0, "65536\n".to_owned(), String::new()),
             "native={native}"
         );
+        let refusal = if native {
+            refusal.to_owned()
+        } else {
+            format!("{refusal}hint: run `semaprax run --help` for usage\n")
+        };
         // Arguments and standard input share the 65,536 bytes.
         let over = [&full[..], &b"y"[..]].concat();
         for (arguments, bytes) in [(&["--", "a"][..], &full[..]), (&[][..], &over[..])] {
             assert_eq!(
                 program.run(native, arguments, bytes),
-                (2, String::new(), refusal.to_owned()),
+                (2, String::new(), refusal.clone()),
                 "native={native}"
             );
         }
@@ -296,6 +312,45 @@ fn a_single_file_reads_standard_input_on_every_engine() {
             "native={native}"
         );
     }
+}
+
+const UPPER: &str = "module repro.upper;\n\npermit { process.stdin.read, process.stdout.write }\n\n@id(\"repro.main\")\nfn main() -> i64\n    uses { process.stdin.read, process.stdout.write }\n{\n    let input = stdin_read();\n    let text: string = string_from_utf8(bytes_as_slice(input));\n    println(string_to_upper(text));\n    0\n}\n";
+
+/// Work on every character of a text needs more steps for a longer one: the
+/// default budget grows with what the program reads (#3036). A budget the
+/// caller names does not, and the refusal says how many steps the run needs.
+#[test]
+fn the_default_step_budget_grows_with_the_input() {
+    let text = "aZ-".repeat(10_000);
+    let printed = (0, format!("{}\n", text.to_uppercase()), String::new());
+    let piped = Program::new(UPPER);
+    let file = Program::new(
+        &UPPER
+            .replace("process.stdin.read", "fs.read")
+            .replace("let input = stdin_read();", "let path = \"text.txt\";")
+            .replace(
+                "string_from_utf8(bytes_as_slice(input))",
+                "file_read_text(string_as_str(path))",
+            ),
+    );
+    std::fs::write(file.0.join("text.txt"), &text).unwrap();
+    for &native in engines() {
+        assert_eq!(piped.run(native, &[], text.as_bytes()), printed);
+        #[cfg(unix)]
+        assert_eq!(file.run(native, &[], b""), printed);
+    }
+    let named = ["--max-steps", "1000000"];
+    let (status, stdout, stderr) = piped.run(false, &named, text.as_bytes());
+    assert_eq!((status, stdout.as_str()), (1, ""));
+    let needed = stderr
+        .strip_prefix("single-file execution exhausted its step budget of 1000000; it needs ")
+        .and_then(|rest| rest.split_once(", so run it with `--max-steps "))
+        .unwrap_or_else(|| panic!("{stderr}"))
+        .0;
+    assert_eq!(
+        piped.run(false, &["--max-steps", needed], text.as_bytes()),
+        printed
+    );
 }
 
 /// A program that reads standard input prints as often as one that does not:

@@ -169,17 +169,29 @@ fn exits_beside_methods_contracts_records_and_loops_run_on_every_engine() {
     on_every_engine(&fixture, 13_454, calls);
 }
 
-/// The Project form follows the single file: no arm may return before more code.
+/// Exactly one arm supplies the binding. All other arms leave the function.
 #[test]
-fn a_return_from_an_arm_before_more_code_stays_refused() {
+fn a_return_from_an_arm_preserves_only_the_continuing_path() {
     let main = replace_exactly_once(
         MAIN,
         "    let least = half(4);\n",
         "    let least = match count { 3 => { return 1; }, _ => 2, };\n",
     );
     let fixture = project_with_tests("match-returns-before", PARTS, &main, TESTS, EXPORTS);
+    on_every_engine(
+        &fixture,
+        11_211_204,
+        &format!("{CALLS}same(\"shop.guarded\", [3n], 1n);\n"),
+    );
+
+    let ambiguous = replace_exactly_once(
+        &main,
+        "3 => { return 1; }, _ => 2,",
+        "3 => { return 1; }, 4 => 2, _ => 3,",
+    );
+    let fixture = project_with_tests("match-returns-ambiguous", PARTS, &ambiguous, TESTS, EXPORTS);
     let checked = crate::cli_fixture::cli(fixture.root.path(), &["check"]);
     assert!(!checked.status.success());
     let report = stderr(&checked);
-    assert!(report.contains("SPX-T312"), "{report}");
+    assert!(report.contains("SPX-P106"), "{report}");
 }

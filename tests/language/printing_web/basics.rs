@@ -98,6 +98,28 @@ fn numbers_have_their_methods_where_the_type_is_shown() {
     );
 }
 
+/// Trimming looks at the ends only, a whole character at a time.
+#[test]
+fn trimming_takes_characters_of_every_length() {
+    let rows = [
+        ("", "a", "||"),
+        ("a", "", "a|a|a"),
+        ("ééé", "é", "||"),
+        ("é😀a€é", "€é😀", "a|a€é|é😀a"),
+        ("a é b", "ab ", "é|é b|a é"),
+        ("--a-b--", "-", "a-b|a-b--|--a-b"),
+    ];
+    let mut body = String::new();
+    let mut stdout = String::new();
+    for (text, set, trimmed) in rows {
+        body += &format!(
+            "    println(string_trim_chars(\"{text}\", \"{set}\") + \"|\" + string_trim_start(\"{text}\", \"{set}\") + \"|\" + string_trim_end(\"{text}\", \"{set}\"));\n"
+        );
+        stdout += &format!("{trimmed}\n");
+    }
+    everywhere(&printing(&format!("{body}    0")), &stdout);
+}
+
 #[test]
 fn characters_are_trimmed_collected_and_visited() {
     let source = printing(

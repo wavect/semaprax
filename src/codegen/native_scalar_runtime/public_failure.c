@@ -11,9 +11,13 @@ static __attribute__((unused)) const char *spx_failure_meaning(
         uint32_t code;
         const char *meaning;
     } rows[] = {
-        {"semaprax.vec.v1", UINT32_C(1), "vec_push beyond capacity; reserve more"},
+        {"semaprax.vec.v1", UINT32_C(1), "vec_push beyond capacity: the vector is full; `vec_reserve_exact` or a larger `vec_with_capacity` makes room, and `v.push(x)` on a `let mut v` makes it itself up to 16777216 scalars or 1048576 texts"},
         {"semaprax.vec.v1", UINT32_C(2), "vector index out of bounds"},
-        {"semaprax.vec.v1", UINT32_C(3), "vector allocation failure"},
+        {"semaprax.vec.v1", UINT32_C(3), "vector allocation failure: no memory, or a capacity over the limit of 16777216 scalars, 1048576 texts or 8192 byte strings or rows"},
+        {"semaprax.map.v1", UINT32_C(1), "a new key in a map or set that is full; create it with a larger capacity"},
+        {"semaprax.map.v1", UINT32_C(3), "a `Map<string, i64>` holds at most 1048576 entries"},
+        {"semaprax.map.v2", UINT32_C(1), "a new key in a map or set that is full; create it with a larger capacity"},
+        {"semaprax.map.v2", UINT32_C(3), "a set, or a map other than `Map<string, i64>`, holds at most 65536 entries"},
         {"semaprax.box.v1", UINT32_C(1), "box allocation failure"},
         {"semaprax.allocation.v1", UINT32_C(1), "the host has no memory for a string"},
         {"semaprax.runtime.v1", UINT32_C(2), "a List holds at most 8192 items"},

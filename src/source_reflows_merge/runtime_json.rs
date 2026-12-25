@@ -475,8 +475,8 @@ fn main043_before_successors(
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let data = main043_raw_file(
         &root.join("docs/evidence/source-coverage-254-20261024/latest-to-successors.json"),
-        2268895,
-        "82484d9adc544ee6593afe586632ca25e950feca3d2f3823d39c88c3346f258e",
+        2472674,
+        "6682066499c3ed2d1a38f1407b3451574490d39a1588023f292f24cb27ea86b1",
     )
     .unwrap();
     assert_eq!(
@@ -1388,15 +1388,18 @@ pub(crate) fn receiver_fixture_source_before(source: &str, current: &str) -> Str
 // compiled consumer before reconstructing its complete runtime-source stage;
 // every original transport inverse and historical assertion still follows.
 fn embedded_acquisition_source_before(source: &str, current: &str) -> Option<String> {
-    let declared = (source == "src/diagnostic/writer/tests.rs")
-        .then(|| {
-            super::main_e177_final_inputs::declared_history_inputs::expected_value(
-                source,
-                "9bb4d37ef018992338459d905c75581f7e42148750880dfc8bf686f3fb6764f0",
-                current,
-            )
-        })
-        .flatten();
+    let expected = match source {
+        "src/diagnostic/writer/tests.rs" => {
+            Some("9bb4d37ef018992338459d905c75581f7e42148750880dfc8bf686f3fb6764f0")
+        }
+        "src/workspace_graph/expected_projection/type_rewrite/receiving.rs" => {
+            Some("16dd6b53cb80342cdca1dc0b703d0eaf000abfed612f0898bbc8fe37cf8c1d47")
+        }
+        _ => None,
+    };
+    let declared = expected.and_then(|sha| {
+        super::main_e177_final_inputs::declared_history_inputs::expected_value(source, sha, current)
+    });
     let current = declared.as_deref().unwrap_or(current);
     let (length, sha, old_length, old_sha, embedded, runtime): (
         usize,

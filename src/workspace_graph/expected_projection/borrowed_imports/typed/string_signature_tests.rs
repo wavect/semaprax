@@ -348,6 +348,12 @@ fn owned_string_parameter_keeps_full_owning_fallback_and_pre_string_oracles_are_
     });
     assert!(!refused && first.is_none());
     let old = include_str!("before_string_signature.rs");
+    let annex = "Option<Box<crate::ast::FunctionAnnex>>";
+    assert_eq!(old.matches(annex).count(), 1);
+    let old = old.replace(
+        annex,
+        "Option<Box<crate::ast::SessionProtocolFollowsClause>>",
+    );
     assert_eq!(
         old.matches("ScalarSignature::checked_before_string(")
             .count(),

@@ -15,6 +15,7 @@ the explicit form.
 | `v[i]` | `vec_get<T>(v, i)` |
 | `v[i]` with `v: Vec<string>` | `vec_str_at(v, i)`, a borrowed `str` |
 | `v[i] = x;` | `v = vec_set<T>(v, i, x);` |
+| `rows[i].n` where the record `Sale` owns a text or bytes | `vec_field<Sale>(rows, i, "n")` ([Fields of a row](#fields-of-a-row)) |
 | `grid[r][c]` with `grid: Vec<Vec<T>>` | `vec_cell<Vec<T>>(grid, r, c)` ([Nested Vec](NESTED-VEC-V1.md)) |
 
 ```semaprax
@@ -45,12 +46,32 @@ A list literal takes its type from the first rule that applies:
 1. its place declares `Vec<T>`: `let v: Vec<T> = […]`, a function result or its
    `return`, including the branch values of an `if` in that place;
 2. its first element is an integer literal without a suffix, which is always
-   `i64`.
+   `i64`;
+3. every element is certainly a `string` or a `str`, as in `["a", "b"]` and
+   `[w, "x"]`: the list is a `Vec<string>`, and a `str` is
+   [copied](STRING-PLUS-V1.md#a-view-where-a-string-is-declared).
 
 An indexed name must be a parameter or local whose vector type is spelled: a
 declared `Vec<T>`, a list literal, a `vec_*<T>` call that returns the vector, a
 call to a function of the same file that declares a `Vec<T>` result, or another
 such name. Parameters are also indexable in contracts.
+
+## Fields of a row
+
+Where `rows` is a `Vec` of a record that this file declares with a `string` or
+`Bytes` field, `rows[i].field` reads that field in place, as
+[`vec_field`](SCOPED-VEC-FIELD-READS-V1.md) does:
+
+| Field | `rows[i].field` is |
+| --- | --- |
+| a Copy scalar | the value |
+| `string` | a `str`, copied where a `string` is declared: `let name: string = rows[i].name;` |
+| `Bytes` | a `borrow Slice<u8>` |
+
+The read lends `rows` while the index runs, and a view lends it for as long as
+it is used, so taking or changing the rows there is refused (`SPX-T265`, `SPX-H006`). A
+record of Copy scalars keeps `vec_get<Sale>(rows, i).n`. For a record that another module
+declares, write `vec_field` or `for borrow row in rows`.
 
 ## Byte arrays
 
@@ -95,11 +116,14 @@ results already did.
 
 | Written | Code | Write |
 | --- | --- | --- |
-| `[x, y]`, `[1.5]`, `["a"]` without a declared type | `SPX-T262` | `let v: Vec<T> = […];` or `vec_of<T>(…)` |
+| `[x, y]`, `[1.5]`, `["a", x]` without a declared type | `SPX-T262` | `let v: Vec<T> = […];` or `vec_of<T>(…)` |
 | a list literal in a contract | `SPX-T262` | contracts do not allocate |
 | `n[i]` on any other name, `f(x)[i]`, `r.items[i]` | `SPX-P106` | bind it: `let v: Vec<T> = …;` |
 | `v[i]` read on `Vec<Bytes>` | `SPX-P106` | `vec_clone_at<Bytes>(v, i)` |
 | `v[i] += x` | `SPX-P106` | `let next = v[i] + x; v[i] = next;` |
 | `v[i] = x` on `Vec<string>` or `Vec<Bytes>` | `SPX-P106` | `v = vec_replace<string>(v, i, x);` |
+
+| `rows[i]` whole, or an unknown field of it, where the row owns a text or bytes | `SPX-T281` | `rows[i].field`, or `vec_clone_at<Sale>(rows, i)` |
+| `rows[i].n = x`, `rows[i].n += x` | `SPX-P106` | `rows = vec_update_field<Sale>(rows, i, x, "n");`, or `vec_replace` for the row |
 
 The owning gate is `language::list_syntax`.

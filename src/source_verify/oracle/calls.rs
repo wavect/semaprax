@@ -92,6 +92,7 @@ pub(super) fn oracle_call(
                 None => diagnostic,
             });
         }
+        let mut views = Vec::new();
         for (index, argument) in args.iter().enumerate() {
             if let Some(actual) = check_expr(
                 program,
@@ -116,8 +117,18 @@ pub(super) fn oracle_call(
                         hints::view_argument_help(name, &actual.ty),
                     ));
                 }
+                if index + 1 < args.len() {
+                    views.extend(crate::source_verify::loans::hold_argument_view(
+                        program,
+                        argument,
+                        Some(&actual),
+                        variables,
+                        types,
+                    ));
+                }
             }
         }
+        release_borrowed_bytes_call_loans(variables, &views);
         return Some(CheckedValue::returned(op.ast_return_type(), false));
     }
     if crate::stdin_stream_ops::pure_by_name(name).is_some()
@@ -316,7 +327,7 @@ pub(super) fn oracle_call(
             ));
         }
         if op.capacity_argument().is_some_and(|index| {
-            matches!(args.get(index).map(|arg| &arg.kind), Some(crate::ast::ExprKind::Usize(value)) if *value > crate::vec_ops::MAX_CAPACITY)
+            matches!(args.get(index).map(|arg| &arg.kind), Some(crate::ast::ExprKind::Usize(value)) if *value > crate::vec_ops::literal_limit(type_arguments.first()))
         })
         {
             diagnostics.push(error(
@@ -324,7 +335,7 @@ pub(super) fn oracle_call(
                 "SPX-T282",
                 format!(
                     "`{name}` literal capacity must be no greater than {}",
-                    crate::vec_ops::MAX_CAPACITY
+                    crate::vec_ops::literal_limit(type_arguments.first())
                 ),
                 expr.span,
             ));

@@ -17,7 +17,7 @@ const FOR_NEW: &str =
     "`for` runs over a vector, a text or a map that a name holds, or over a range `a..b`";
 /// What a file has in place of the `sys`, `os` or `process` of other languages.
 const HOST_OBJECT: &str = "there is no such object; the host is reached through functions, each \
-    under its effect in `permit` and `uses`: `stdin_text()` under `process.stdin.read`, \
+    under its effect in the `permit` of the file: `stdin_text()` under `process.stdin.read`, \
     `args_len()`, `arg_utf8(i)` and `arg_i64(i)` under `process.args.read`, \
     `file_read_text(path)` under `fs.read`, and `println` and `eprintln` with no effect line";
 /// The effects that the parser writes where a file leaves them out

@@ -76,14 +76,7 @@ pub(in crate::wasm) fn web_admits(program: &ResolvedProgram, owned_exports: bool
 pub(in crate::wasm) fn emit_web(program: &ResolvedProgram) -> Result<Vec<u8>, Diagnostic> {
     conversions::validate_public_profile(program, false)?;
     let static_utf8 = crate::hir::validate_with_static_text(program)?;
-    emit_profile_with_scalar_exports(
-        program,
-        false,
-        false,
-        writes(program),
-        &[],
-        Some(static_utf8),
-    )
+    emit_profile_with_scalar_exports(program, false, false, true, &[], Some(static_utf8))
 }
 
 /// Packages without a staging runtime refuse a program that writes output and

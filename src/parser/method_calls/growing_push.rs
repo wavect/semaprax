@@ -13,7 +13,7 @@
 //! let d = {
 //!     let full = if vec_len<T>(v) == vec_capacity<T>(v) {
 //!         let n = vec_len<T>(v);
-//!         v = vec_reserve_exact<T>(v, if n < 4096usize { n + 1usize } else { 8192usize - n });
+//!         v = vec_reserve_exact<T>(v, if n < HALFusize { n + 1usize } else { LIMITusize - n });
 //!         0
 //!     } else {
 //!         0
@@ -23,9 +23,11 @@
 //! };
 //! ```
 //!
-//! A full vector of `n` elements gets room for `2n + 1`, so `k` pushes copy
-//! fewer than `2k` elements in all. From 4096 elements on the room is the
-//! limit of 8192 itself, and the push after the 8192nd element fails with
+//! `LIMIT` is what a vector of the element holds (`vec_ops::element_limit`,
+//! 16777216 scalars or 1048576 texts over all fields) and `HALF` half of it. A
+//! full vector of `n` elements gets room for `2n + 1`, so `k` pushes copy fewer
+//! than `2k` elements in all. From `HALF` elements on the room is the limit
+//! itself, and the push after the last element that fits fails with
 //! `semaprax.vec.v1` code 1 as `vec_push` always did. Any other element (a
 //! nested vector, `Bytes`, a record of another file) has no reserve that every
 //! place admits, so such a vector keeps the plain `v = vec_push<T>(v, x);`.
@@ -33,7 +35,7 @@
 use crate::ast::{BinaryOp, Expr, ExprKind, LetSyntax, Statement, Type};
 use crate::lexer::{Token, TokenKind};
 use crate::vec_ops::{
-    CAPACITY_NAME, LEN_NAME, MAX_CAPACITY, RESERVE_EXACT_NAME, RESERVE_OWNED_NAME,
+    element_limit, CAPACITY_NAME, LEN_NAME, RESERVE_EXACT_NAME, RESERVE_OWNED_NAME,
 };
 
 use super::super::{casts, lazy_run::pair, Parser};
@@ -46,15 +48,29 @@ fn word(tokens: &[Token], index: usize) -> Option<&str> {
     }
 }
 
+/// How a vector makes room: the reserve of its element, and the most elements
+/// it can have room for.
+#[derive(Clone, Copy)]
+pub(in crate::parser) struct Reserve {
+    pub(in crate::parser) name: &'static str,
+    pub(in crate::parser) limit: u64,
+}
+
 impl Parser {
     /// The reserve of a vector of `element`, where it has one: of a Copy
     /// scalar, a `string`, or a record of this file whose every field is one
     /// of the two.
-    pub(in crate::parser) fn reserve_of(&self, element: &Type) -> Option<&'static str> {
+    pub(in crate::parser) fn reserve_of(&self, element: &Type) -> Option<Reserve> {
         match element {
-            Type::String => Some(RESERVE_OWNED_NAME),
+            Type::String => Some(Reserve {
+                name: RESERVE_OWNED_NAME,
+                limit: element_limit(0, 1),
+            }),
             Type::Named { name, arguments } if arguments.is_empty() => self.record_reserve(name),
-            scalar => casts::is_scalar(scalar).then_some(RESERVE_EXACT_NAME),
+            scalar => casts::is_scalar(scalar).then_some(Reserve {
+                name: RESERVE_EXACT_NAME,
+                limit: element_limit(1, 0),
+            }),
         }
     }
 
@@ -74,28 +90,36 @@ impl Parser {
     /// The reserve of a vector of the record `name` of this file. Every `:`
     /// of its body is followed by a scalar word or `string` and then by `,`
     /// or `}`; one `string` makes the record an owned element.
-    fn record_reserve(&self, name: &str) -> Option<&'static str> {
+    fn record_reserve(&self, name: &str) -> Option<Reserve> {
         let word = |index: usize| word(&self.tokens, index);
         let open = (2..self.tokens.len()).find(|index| {
             self.tokens[*index].kind == TokenKind::LBrace
                 && word(index - 1) == Some(name)
                 && word(index - 2) == Some("record")
         })?;
-        let (mut fields, mut reserve) = (0usize, RESERVE_EXACT_NAME);
+        let (mut scalars, mut texts) = (0u64, 0u64);
         for index in open + 1..self.tokens.len() {
             match self.tokens[index].kind {
-                TokenKind::RBrace => return (fields > 0).then_some(reserve),
+                TokenKind::RBrace => {
+                    return (scalars + texts > 0).then_some(Reserve {
+                        name: if texts > 0 {
+                            RESERVE_OWNED_NAME
+                        } else {
+                            RESERVE_EXACT_NAME
+                        },
+                        limit: element_limit(scalars, texts),
+                    })
+                }
                 TokenKind::Colon => {
                     let ends = matches!(
                         self.tokens.get(index + 2).map(|token| &token.kind),
                         Some(TokenKind::Comma | TokenKind::RBrace)
                     );
                     match word(index + 1) {
-                        Some("string") if ends => reserve = RESERVE_OWNED_NAME,
-                        Some(ty) if ends && casts::scalar_word(ty).is_some() => {}
+                        Some("string") if ends => texts += 1,
+                        Some(ty) if ends && casts::scalar_word(ty).is_some() => scalars += 1,
                         _ => return None,
                     }
-                    fields += 1;
                 }
                 TokenKind::LBrace | TokenKind::Eof => return None,
                 _ => {}
@@ -111,7 +135,7 @@ impl Parser {
         target: &str,
         receiver: &Expr,
         element: &Type,
-        reserve: &str,
+        reserve: Reserve,
         push: Statement,
     ) -> Statement {
         let span = receiver.span;
@@ -150,18 +174,18 @@ impl Parser {
             self.discard_name(),
         );
         let additional = choose(
-            pair(name(&length), BinaryOp::Lt, count(MAX_CAPACITY / 2)),
+            pair(name(&length), BinaryOp::Lt, count(reserve.limit / 2)),
             block(Vec::new(), pair(name(&length), BinaryOp::Add, count(1))),
             block(
                 Vec::new(),
-                pair(count(MAX_CAPACITY), BinaryOp::Sub, name(&length)),
+                pair(count(reserve.limit), BinaryOp::Sub, name(&length)),
             ),
         );
         let grow = Statement::Assign {
             name: target.to_owned(),
             name_span: span,
             field: None,
-            value: vector(reserve, vec![additional]),
+            value: vector(reserve.name, vec![additional]),
             span,
         };
         let room = choose(

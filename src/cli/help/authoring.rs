@@ -174,7 +174,7 @@ pub(super) fn lookup(query: &str) -> Result<String, String> {
         "author:copy-record-vec" => Ok(concat!(
             "Flat Copy-record Vec source implementation; cross-engine and application qualification pending.\n",
             "R is an explicit monomorphic record with 1..8 direct Copy-scalar fields. Vec<R> uses typed vec_*<R> operations; get copies R, mutations transfer the Vec owner.\n",
-            "Capacity is bounded by 8192 scalar words divided by R's field count. Private pure helpers may borrow Vec<R> and pass R by value; generic wrappers and nested records remain closed; scoped record traversal uses author:record-traversal.\n",
+            "Capacity is bounded by 16777216 scalar words divided by R's field count. Private pure helpers may borrow Vec<R> and pass R by value; generic wrappers and nested records remain closed; scoped record traversal uses author:record-traversal.\n",
             "Core interpreter/native/Wasm contracts and exact status: docs/COPY-RECORD-COLLECTIONS-V1.md. Native v29 private command transport: help language author:stream-data-v2.\n"
         ).to_owned()),
         "author:byte-traversal" => Ok(concat!(

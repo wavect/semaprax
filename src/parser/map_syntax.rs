@@ -192,7 +192,7 @@ impl Parser {
             )
             .at_path(&self.path)
             .with_help(
-                "pass the largest number of keys, at most 65536: \
+                "pass the largest number of keys, at most 65536 (1048576 in a `Map<string, i64>`): \
                  `let mut counts = map_new<string, i64>(256usize);`",
             ));
         }

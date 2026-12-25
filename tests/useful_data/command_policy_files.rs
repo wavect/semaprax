@@ -1,6 +1,7 @@
 //! File reads under `run --caps --policy`: the directory allowlist and every
 //! way out of it. The program prints the file that its first argument names.
 use crate::{piped_command, temp_dir::TempDir};
+#[cfg(unix)]
 use semaprax::filesystem_provider::{FileFailure, FileProvider, FileReadAllowlist, FileReadDenial};
 use serde_json::{json, Value};
 use std::path::Path;
@@ -26,6 +27,7 @@ fn run() -> bool uses { fs.read, process.args.read, process.stdout.write } {
 "#;
 const CAPS: &str = "process.args.read,process.stdout.write,fs.read";
 const SECRET: &str = "outside secret";
+#[cfg(unix)]
 const FAILED: &[u8] =
     b"SEMAPRAX language command failed\n  denied fs.read: outside the allowed directories\n";
 
@@ -66,6 +68,7 @@ fn run(dir: &Path, policy: &Value, caps: &str, flags: &[&str], args: &[&str]) ->
     piped_command::run(&mut command, b"").0
 }
 
+#[cfg(unix)]
 fn receipt(dir: &Path, policy: &Value, args: &[&str]) -> Value {
     let out = run(dir, policy, CAPS, &["--json"], args);
     assert!(out.stderr.is_empty(), "{out:?}");
@@ -73,6 +76,7 @@ fn receipt(dir: &Path, policy: &Value, args: &[&str]) -> Value {
 }
 
 /// The complete visible result of a refusal, which must not vary.
+#[cfg(unix)]
 fn assert_out_of_scope(dir: &Path, path: &str) {
     let out = run(dir, &policy(), CAPS, &[], &[path]);
     assert_eq!(out.status.code(), Some(2), "{path}: {out:?}");

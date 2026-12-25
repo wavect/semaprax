@@ -319,7 +319,7 @@ fn emit_native_prelude_inner(
         // Gate portable u64 usize helpers so programs without usize retain exact bytes.
         output.push_str(NATIVE_USIZE_RUNTIME_C);
     }
-    if owned_carrier::needs_string_runtime(program, strings.include_instances) {
+    if owned_carrier::needs_string_runtime(program, strings) {
         if strings.selected_final_utf8 {
             output.push_str(NATIVE_LENGTH_DELIMITED_STRING_RUNTIME_C);
             output.push_str(super::selected_final_utf8::STRING_RUNTIME);

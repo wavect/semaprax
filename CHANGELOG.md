@@ -1,3 +1,9 @@
+## `file_status` in a program without texts builds natively (2026-12-25)
+
+- `match file_status(path) { 0 => 1, code => code, }` with a lent literal path ran
+  on the interpreter, and the native build stopped with `SPX-B102`: the generated
+  C called a text helper that it left out when no function makes a `string`.
+
 ## Guide for a repository that candidate publication admits (#3034, 2026-12-25)
 
 - The guide of `project-candidate-git-publish` names the source of the approved

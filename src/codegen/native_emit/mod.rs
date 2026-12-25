@@ -115,8 +115,10 @@ pub(in crate::codegen) fn emit_partition_iterator_bindings(output: &mut impl COu
 }
 
 mod owned_carrier;
-use owned_carrier::is_direct_plan_owned;
+mod sealed_outcome;
 pub(in crate::codegen) use owned_carrier::is_native_owned_vec_type;
+use owned_carrier::{is_direct_plan_owned, is_field_leaf};
+pub(in crate::codegen) use sealed_outcome::outcome_drop;
 #[path = "../../native_scratch.rs"]
 mod native_scratch;
 #[cfg(all(test, any(unix, windows)))]
@@ -864,9 +866,11 @@ fn emit_record_declaration(
     let layout = layouts.0.layout(instance)?.clone();
     layout.validate(program)?;
     for field in &layout.fields {
-        let carrier = (field.value_kind
-            == crate::aggregate_layout::AggregateFieldValueKind::Aggregate
-            && variant_declaration_id(program, &field.ty)?.is_some()
+        let carrier = (matches!(
+            field.value_kind,
+            crate::aggregate_layout::AggregateFieldValueKind::Aggregate
+                | crate::aggregate_layout::AggregateFieldValueKind::OwnedOutcome
+        ) && variant_declaration_id(program, &field.ty)?.is_some()
             && !emitted.contains(&field.ty))
         .then(|| layouts.1.layout(&field.ty))
         .transpose()?;
@@ -1062,7 +1066,10 @@ pub(super) fn emit_function_prototypes(
             )
         }))
     {
-        let bytes_plan = native_bytes::NativeBytesPlan::build(function)?;
+        let bytes_plan = native_bytes::NativeBytesPlan::build_in(
+            function,
+            Some((&program.declarations, &variant_layouts)),
+        )?;
         let metadata = functions
             .get(&execution)
             .ok_or_else(|| backend_error(format!("function `{}` is not indexed", function.id)))?;
@@ -1707,8 +1714,11 @@ fn emit_function_with_limits(
     let owned = |ty: &ResolvedType| is_direct_plan_owned(program, ty);
     let has_try = expression_has_try(&function.body);
     let semantic_ordinal = emission.semantic.and_then(|meter| meter.ordinal(execution));
-    let bytes_plan = native_bytes::NativeBytesPlan::build(function)?
-        .map(|plan| plan.with_semantic_function(semantic_ordinal));
+    let bytes_plan = native_bytes::NativeBytesPlan::build_in(
+        function,
+        Some((&program.declarations, emission.variant_layouts)),
+    )?
+    .map(|plan| plan.with_semantic_function(semantic_ordinal));
     let metadata = functions
         .get(execution)
         .ok_or_else(|| backend_error(format!("function `{}` is not indexed", function.id)))?;

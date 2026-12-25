@@ -54,6 +54,8 @@ pub(crate) enum AggregateFieldValueKind {
     OwnedString,
     OwnedCollection,
     OwnedVec,
+    /// An owning `Option` or `Result`: one owner that its tag describes.
+    OwnedOutcome,
     Resource,
     Aggregate,
 }
@@ -240,6 +242,7 @@ struct ValueLayout {
 enum ValueLayoutKind {
     Scalar,
     Variant,
+    OwnedOutcome,
     OwnedBytes,
     OwnedString,
     OwnedCollection,
@@ -256,6 +259,7 @@ impl ValueLayoutKind {
             Self::OwnedString => AggregateFieldValueKind::OwnedString,
             Self::OwnedCollection => AggregateFieldValueKind::OwnedCollection,
             Self::OwnedVec => AggregateFieldValueKind::OwnedVec,
+            Self::OwnedOutcome => AggregateFieldValueKind::OwnedOutcome,
             Self::Resource => AggregateFieldValueKind::Resource,
             Self::Record { .. } | Self::Variant => AggregateFieldValueKind::Aggregate,
         }
@@ -468,23 +472,30 @@ fn layout_nominal(
             visiting.remove(&instance_key);
             result
         }
-        ResolvedTypeDeclarationKind::Variant { .. }
-            if crate::hir::generic_result::copy_carrier(&program.declarations, &ResolvedType::Nominal {
-                declaration: declaration.clone(), arguments: arguments.to_vec(),
-            }) =>
-        {
+        ResolvedTypeDeclarationKind::Variant { .. } => {
             let instance = ResolvedType::Nominal {
-                declaration: declaration.clone(), arguments: arguments.to_vec(),
+                declaration: declaration.clone(),
+                arguments: arguments.to_vec(),
             };
-            let layout = crate::variant_layout::VariantLayout::for_type(program, target, &instance)?;
+            let kind = if crate::hir::generic_result::copy_carrier(&program.declarations, &instance)
+            {
+                ValueLayoutKind::Variant
+            } else if crate::cleanup::sealed_outcome_lifecycle(&instance).is_some() {
+                ValueLayoutKind::OwnedOutcome
+            } else {
+                return Err(layout_error(format!(
+                    "variant `{declaration}` requires the variant-layout profile; record fields admit only variants whose payloads are Copy and an owning `Option` or `Result`"
+                )));
+            };
+            let layout =
+                crate::variant_layout::VariantLayout::for_type(program, target, &instance)?;
             Ok(ValueLayout {
-                size: layout.size, align: layout.align, digest: layout.digest(),
-                kind: ValueLayoutKind::Variant,
+                size: layout.size,
+                align: layout.align,
+                digest: layout.digest(),
+                kind,
             })
         }
-        ResolvedTypeDeclarationKind::Variant { .. } => Err(layout_error(format!(
-            "variant `{declaration}` requires the variant-layout profile; record fields admit only variants whose payloads are Copy"
-        ))),
     }
 }
 
@@ -599,7 +610,9 @@ fn bounded_layout_instance_is_admitted(
             }
             Frame::Type(ty, _)
                 if owned_text
-                    && (ty == ResolvedType::String || crate::map_ops::is_collection(&ty)) =>
+                    && (ty == ResolvedType::String
+                        || crate::map_ops::is_collection(&ty)
+                        || crate::cleanup::sealed_outcome_lifecycle(&ty).is_some()) =>
             {
                 owned_leaves += 1;
                 if owned_leaves > crate::cleanup::MAX_CLEANUP_OWNED_LEAVES {

@@ -10,6 +10,7 @@ pub(super) fn needs_string_runtime(
     strings: super::output_profile::StringRuntimeSelection,
 ) -> bool {
     super::program_uses_strings(program, strings.include_instances)
+        || super::sealed_outcome::program_seals(program, &ResolvedType::String)
         || crate::codegen::native_vec::program_uses_owned_leaf(program)
         || (strings.length_delimited
             && super::program_uses_string_ops(program, strings.include_instances))
@@ -36,6 +37,7 @@ pub(super) fn outcome_owns_text(program: &ResolvedProgram, function: &ResolvedFu
 
 pub(super) fn uses_bytes(program: &ResolvedProgram) -> bool {
     super::program_uses_byte_data(program)
+        || super::sealed_outcome::program_seals(program, &ResolvedType::Bytes)
         || crate::codegen::native_vec::program_uses_owned_leaf(program)
 }
 
@@ -56,6 +58,15 @@ pub(in crate::codegen) fn is_native_owned_vec_type(
         || crate::hir::owned_leaf_collection::is_vec(&program.declarations, ty)
         || crate::hir::copy_record_collection::is_vec(&program.declarations, ty)
         || crate::hir::owned_record_collection::is_owned_record_vec_type(&program.declarations, ty)
+}
+
+/// Whether the cleanup plan owns a record field of type `ty` as one leaf, so
+/// that the field of the C struct is no owner.
+pub(super) fn is_field_leaf(program: &ResolvedProgram, ty: &ResolvedType) -> bool {
+    matches!(ty, ResolvedType::Bytes | ResolvedType::String)
+        || crate::map_ops::is_collection(ty)
+        || crate::hir::owned_collection_record::vector(&program.declarations, ty)
+        || super::sealed_outcome::is_sealed(ty)
 }
 
 /// `true` when the canonical cleanup plan owns `ty` directly, as one leaf,

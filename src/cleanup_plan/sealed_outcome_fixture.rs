@@ -38,18 +38,18 @@ const MOVES: &str = r#"
 }
 "#;
 
-pub(super) fn nominal(id: &str, arguments: Vec<ResolvedType>) -> ResolvedType {
+pub(crate) fn nominal(id: &str, arguments: Vec<ResolvedType>) -> ResolvedType {
     ResolvedType::Nominal {
         declaration: DeclarationId::new(id),
         arguments,
     }
 }
 
-pub(super) fn option(payload: ResolvedType) -> ResolvedType {
+pub(crate) fn option(payload: ResolvedType) -> ResolvedType {
     nominal(crate::prelude::OPTION_ID, vec![payload])
 }
 
-pub(super) fn result(value: ResolvedType, error: ResolvedType) -> ResolvedType {
+pub(crate) fn result(value: ResolvedType, error: ResolvedType) -> ResolvedType {
     nominal(crate::prelude::RESULT_ID, vec![value, error])
 }
 
@@ -58,7 +58,7 @@ fn resolve(source: &str) -> ResolvedProgram {
 }
 
 /// Declares `row.note` with another type and leaves every plan as it was.
-pub(super) fn declare_note(program: &mut ResolvedProgram, note: &ResolvedType) {
+pub(crate) fn declare_note(program: &mut ResolvedProgram, note: &ResolvedType) {
     let record = DeclarationId::new("row");
     let row = program
         .types
@@ -78,7 +78,7 @@ pub(super) fn declare_note(program: &mut ResolvedProgram, note: &ResolvedType) {
 }
 
 /// Derives the inventory and the plan of every function again.
-pub(super) fn attach(program: &mut ResolvedProgram) {
+pub(crate) fn attach(program: &mut ResolvedProgram) {
     let inventories = program
         .functions
         .iter()
@@ -90,7 +90,7 @@ pub(super) fn attach(program: &mut ResolvedProgram) {
     attach_program_plans(program).unwrap();
 }
 
-pub(super) fn function<'a>(program: &'a ResolvedProgram, id: &str) -> &'a ResolvedFunction {
+pub(crate) fn function<'a>(program: &'a ResolvedProgram, id: &str) -> &'a ResolvedFunction {
     program
         .functions
         .iter()
@@ -98,7 +98,7 @@ pub(super) fn function<'a>(program: &'a ResolvedProgram, id: &str) -> &'a Resolv
         .unwrap()
 }
 
-pub(super) fn function_mut<'a>(
+pub(crate) fn function_mut<'a>(
     program: &'a mut ResolvedProgram,
     id: &str,
 ) -> &'a mut ResolvedFunction {
@@ -169,7 +169,7 @@ fn retype_expression(expression: &mut ResolvedExpr, note: &ResolvedType) {
 }
 
 /// `MOVES` with every `Bytes` value as `note`.
-pub(super) fn moves(note: &ResolvedType) -> ResolvedProgram {
+pub(crate) fn moves(note: &ResolvedType) -> ResolvedProgram {
     let mut program = resolve(&[TYPES, MOVES].concat());
     declare_note(&mut program, note);
     for function in &mut program.functions {
@@ -184,7 +184,7 @@ pub(super) fn moves(note: &ResolvedType) -> ResolvedProgram {
 
 /// `built`: a record whose field is constructed in place by `expression`, which
 /// is written over `first: own Bytes`.
-pub(super) fn constructed(expression: &str, note: &ResolvedType) -> ResolvedProgram {
+pub(crate) fn constructed(expression: &str, note: &ResolvedType) -> ResolvedProgram {
     let mut program = resolve(&format!(
         "{TYPES}@id(\"built\") fn built(name: string, first: own Bytes, second: own Bytes) -> Row {{\n\
          let made = {expression};\n Row {{ name: name, note: second, count: 1 }}\n}}\n"

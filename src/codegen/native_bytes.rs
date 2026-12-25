@@ -12,7 +12,7 @@ use crate::diagnostic::Diagnostic;
 use crate::hir::{DeclarationId, ExpressionId, ResolvedFunction};
 use crate::variant_layout::VariantLayout;
 
-use super::native_emit::c_case_symbol;
+use super::native_emit::{c_case_symbol, c_variant_symbol};
 
 mod nested_owned;
 mod origin;
@@ -26,10 +26,12 @@ mod projected_vec_tests;
 mod replacement;
 mod scalar_match_scope;
 mod scoped_vec_field;
+mod sealed_outcome;
 mod semantic_work;
 mod string_slots;
 use owned_leaf::{emit_transfer, ByteSlot, OwnedLeafKind};
 use scalar_match_scope::ScopeExit;
+pub(super) use sealed_outcome::OutcomeLayouts;
 mod lexical_exit;
 mod terminal_exits;
 pub(super) use terminal_exits::{nonlexical_failure_exit, nonlexical_success_exit};
@@ -52,10 +54,21 @@ pub(super) struct NativeBytesPlan {
     semantic_function: Option<u32>,
     /// The values that replace a whole live vector.
     replaced_vectors: BTreeSet<ExpressionId>,
+    /// The layout of every owning outcome in a record field.
+    outcomes: BTreeMap<CleanupPlace, VariantLayout>,
 }
 
 impl NativeBytesPlan {
+    #[cfg(test)]
     pub(super) fn build(function: &ResolvedFunction) -> Result<Option<Self>, Diagnostic> {
+        Self::build_in(function, None)
+    }
+
+    pub(super) fn build_in(
+        function: &ResolvedFunction,
+        layouts: Option<OutcomeLayouts<'_>>,
+    ) -> Result<Option<Self>, Diagnostic> {
+        let mut outcomes = BTreeMap::new();
         let mut slots = BTreeMap::new();
         let mut storage_leaves = BTreeMap::<StorageId, Vec<CleanupPlace>>::new();
         let mut variant_domains = BTreeMap::<StorageId, BTreeSet<DeclarationId>>::new();
@@ -89,9 +102,10 @@ impl NativeBytesPlan {
                             OwnedLeafKind::Box
                         }
                         crate::cleanup::VARIANT_DROP_LIFECYCLE_ID => {
-                            return Err(error(
-                                "an owning outcome in a record field has no native cleanup",
-                            ));
+                            let layout = sealed_outcome::layout(layouts, &slot.ty, &place)?;
+                            let symbol = c_variant_symbol(&layout.instance);
+                            outcomes.insert(place.clone(), layout);
+                            OwnedLeafKind::Outcome(symbol)
                         }
                         _ => {
                             // User-resource lifecycles remain under native resource cleanup.
@@ -193,7 +207,8 @@ impl NativeBytesPlan {
         let finalizers = terminal.shared;
         let scope_exits =
             scalar_match_scope::build_scope_exits(function, &storage_leaves, &by_flag)?;
-        let reachable_cases = reachable_variant_cases(function, &variant_domains, &transitions);
+        let reachable_cases =
+            reachable_variant_cases(function, &variant_domains, &transitions, &outcomes);
         let variant_storage = variant_domains.keys().cloned().collect();
         let inactive_places = storage_leaves
             .iter()
@@ -259,10 +274,10 @@ impl NativeBytesPlan {
                         .into_iter()
                         .chain(leaves_under_map(&storage_leaves, destination))
                     {
-                        if place
-                            .projections
-                            .first()
-                            .is_none_or(|case| reachable.is_none_or(|cases| cases.contains(case)))
+                        if outcomes.contains_key(&place)
+                            || place.projections.first().is_none_or(|case| {
+                                reachable.is_none_or(|cases| cases.contains(case))
+                            })
                         {
                             referenced_places.insert(place);
                         }
@@ -344,6 +359,7 @@ impl NativeBytesPlan {
                 .filter(|(_, binding)| binding.ty != crate::hir::ResolvedType::String)
                 .map(|(at, _)| at)
                 .collect(),
+            outcomes,
         }))
     }
     pub(super) fn declarations(
@@ -752,6 +768,9 @@ impl NativeBytesPlan {
         carrier: &str,
         layout: &VariantLayout,
     ) -> Result<String, Diagnostic> {
+        if let Some(moved) = self.sealed_transfer(source, destination, carrier, layout)? {
+            return Ok(moved);
+        }
         let mut output = format!(
             "if (({carrier}).spx_tag >= UINT32_C({})) spx_runtime_invariant_failure(\"invalid dynamic variant transfer tag\");\n",
             layout.cases.len()
@@ -797,6 +816,7 @@ fn reachable_variant_cases(
     function: &ResolvedFunction,
     domains: &BTreeMap<StorageId, BTreeSet<DeclarationId>>,
     transitions: &origin::Index<ExpressionId>,
+    outcomes: &BTreeMap<CleanupPlace, VariantLayout>,
 ) -> BTreeMap<StorageId, BTreeSet<DeclarationId>> {
     let mut reachable = BTreeMap::<StorageId, BTreeSet<DeclarationId>>::new();
     let mut pending = function
@@ -829,6 +849,23 @@ fn reachable_variant_cases(
     let mut transfer_destinations = BTreeSet::new();
     for transition in transitions.all() {
         match transition {
+            // A sealed field does not say which case it holds.
+            CleanupTransition::TransferVariant {
+                source: opened,
+                destination,
+                ..
+            } if outcomes.contains_key(opened) => {
+                if let Some(domain) = domains.get(&destination.storage) {
+                    reachable
+                        .entry(destination.storage.clone())
+                        .or_default()
+                        .extend(domain.iter().cloned());
+                }
+            }
+            CleanupTransition::TransferVariant {
+                destination: sealed,
+                ..
+            } if outcomes.contains_key(sealed) => {}
             CleanupTransition::InitializeVariant { destination, .. } => {
                 if let Some(domain) = domains.get(&destination.storage) {
                     reachable

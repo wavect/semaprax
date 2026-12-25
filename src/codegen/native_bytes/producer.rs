@@ -72,12 +72,15 @@ pub(in crate::codegen) trait NativeBytesProducer: Sized {
         }
         Ok(output)
     }
-    fn apply_variant_case_at(
+    /// A constructor may put its value straight into a record field.
+    fn apply_constructed_variant_at(
         &self,
         at: &ExpressionId,
         case: &DeclarationId,
+        carrier: &str,
+        layout: &VariantLayout,
     ) -> Result<String, Diagnostic> {
-        self.apply_variant_case_at_inner(at, case, true)
+        nested_owned::apply_variant_case_at(self, at, case, true, None, Some((carrier, layout)))
     }
     fn apply_try_variant_case_at(
         &self,
@@ -93,7 +96,7 @@ pub(in crate::codegen) trait NativeBytesProducer: Sized {
         case: &DeclarationId,
         include_variant_transfer: bool,
     ) -> Result<String, Diagnostic> {
-        nested_owned::apply_variant_case_at(self, at, case, include_variant_transfer, None)
+        nested_owned::apply_variant_case_at(self, at, case, include_variant_transfer, None, None)
     }
     fn authenticate_variant_case_at(
         &self,
@@ -472,7 +475,7 @@ pub(in crate::codegen) trait NativeBytesProducer: Sized {
         // transfer of the match result into a payload field is a continuation
         // too, also when that field belongs to the same case.
         let result = StorageId::Temporary(expression.clone());
-        nested_owned::apply_variant_case_at(self, expression, case, false, Some(&result))
+        nested_owned::apply_variant_case_at(self, expression, case, false, Some(&result), None)
     }
 
     fn apply_variant_join_continuation(
@@ -621,9 +624,19 @@ pub(in crate::codegen) trait NativeBytesProducer: Sized {
         if authenticate_only {
             return nested_owned::authenticate_transfers_at(self, at, Some((bindings, entering)));
         }
-        self.apply_transitions(self.transitions().get(at).into_iter().flatten().filter(
-            |transition| nested_owned::record_match_entry(transition, bindings) == entering,
-        ))
+        let phase = || {
+            self.transitions()
+                .get(at)
+                .into_iter()
+                .flatten()
+                .filter(move |row| nested_owned::record_match_entry(row, bindings) == entering)
+        };
+        let opened = if entering {
+            self.base().open_all(phase())?
+        } else {
+            String::new()
+        };
+        Ok(opened + &self.apply_transitions(phase())?)
     }
     /// Where the last transfer after the arm of a record match put its result.
     fn record_match_consumer_at(
@@ -670,34 +683,8 @@ pub(in crate::codegen) trait NativeBytesProducer: Sized {
         if destinations.next().is_some() {
             return Err(error("owned variant result initialization is ambiguous"));
         }
-        let mut output = format!(
-            "if (({carrier}).spx_tag >= UINT32_C({})) spx_runtime_invariant_failure(\"invalid owned variant result tag\");\n",
-            layout.cases.len()
-        );
-        for place in self.base().leaves_under(destination)? {
-            let [case_id, field_id, ..] = place.projections.as_slice() else {
-                return Err(error(
-                    "owned variant result Bytes leaf is not case-qualified",
-                ));
-            };
-            let case = layout
-                .case(case_id)
-                .ok_or_else(|| error("owned variant result case disagrees with layout"))?;
-            if case.field(field_id).is_none() {
-                return Err(error("owned variant result field disagrees with layout"));
-            }
-            let slot = &self.base().slots[place];
-            output.push_str(&format!(
-                "if (({carrier}).spx_tag == UINT32_C({})) {{\n    if ({}) spx_runtime_invariant_failure(\"owned variant result leaf already live\");\n    {} = {};\n    {} = true;\n}} else if ({}) spx_runtime_invariant_failure(\"inactive owned variant result leaf is live\");\n",
-                case.tag,
-                slot.flag,
-                slot.value,
-                slot.kind.move_call(&format!("(({carrier}).spx_payload.{}.{})",c_case_symbol(case_id),nested_owned::variant_field_path(case, &place.projections[1..])?)),
-                slot.flag,
-                slot.flag,
-            ));
-        }
-        Ok(output)
+        self.base()
+            .initialize_variant_leaves(destination, carrier, layout)
     }
 }
 pub(super) fn result_at<'a>(

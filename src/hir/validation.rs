@@ -500,8 +500,11 @@ impl<'a> HirValidator<'a> {
                     template.id
                 )));
             }
-            let substitutions =
-                generic_template::substitutions(self.program, template, transparent_owned_wrapper);
+            let substitutions = generic_template::proved_substitutions(
+                self.program,
+                template,
+                transparent_owned_wrapper,
+            )?;
             for arguments in substitutions {
                 let materialized = materialize_function_template(template, &arguments)?;
                 let saved_expression_ids = self.expression_ids.clone();

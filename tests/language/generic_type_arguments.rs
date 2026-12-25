@@ -324,8 +324,163 @@ fn a_let_type_may_touch_its_equals_sign() {
     }
 }
 
-/// An operator on `T` is refused in the body with the scalar types that lack
-/// it and the form to write; `==` on `T` stays admitted.
+/// Operators on `T`: each body is valid for the types that calls use.
+const OPERATORS: &str = r#"module test.generic_operators;
+
+@id("op.largest") fn largest<T>(a: T, b: T) -> T { if a > b { a } else { b } }
+@id("op.total") fn total<T>(a: T, b: T, c: T) -> T { let mut sum = a + b; sum = sum + c; sum }
+@id("op.rest") fn rest<T>(a: T, b: T) -> T { a % b }
+@id("op.minus") fn minus<T>(a: T) -> T { -a }
+@id("op.spread") fn spread<T>(a: T, b: T) -> T { if a <= b { b - a } else { a - b } }
+@id("op.relay") fn relay<T>(a: T, b: T) -> T { largest<T>(a, b) }
+@id("op.unused") fn unused<T>(a: T, b: T) -> T { a * b / a }
+@id("op.sum") fn sum_of<T>(items: own Vec<T>, zero: T) -> T
+{
+    let mut sum = zero;
+    for item in items { sum = sum + item; }
+    sum
+}
+
+@id("run.integers") fn run_integers() -> i64
+{
+    let items: Vec<i64> = [5, 6, 7];
+    largest<i64>(3, 9) * 1000 + total<i64>(1, 2, 3) * 100 + rest<i64>(17, 5) * 10
+        + minus<i64>(-4) + sum_of<i64>(items, 0)
+}
+@id("run.floats") fn run_floats() -> i64
+{
+    let mut good = 0;
+    if largest<f64>(1.5, 2.5) == 2.5 { good += 1; }
+    if total<f64>(0.5, 0.25, 0.25) == 1.0 { good += 1; }
+    if minus<f64>(1.5) == -1.5 { good += 1; }
+    if spread<f64>(1.0, 3.5) == 2.5 { good += 1; }
+    let items: Vec<f64> = [0.5, 1.5];
+    if sum_of<f64>(items, 0.0) == 2.0 { good += 1; }
+    good
+}
+@id("run.others") fn run_others() -> i64
+{
+    let mut good = 0;
+    if relay<char>('a', 'c') == 'c' { good += 1; }
+    if largest<u8>(7u8, 200u8) == 200u8 { good += 1; }
+    if spread<i32>(9i32, 4i32) == 5i32 { good += 1; }
+    if rest<usize>(9usize, 4usize) == 1usize { good += 1; }
+    good
+}
+@id("run.overflow") fn run_overflow() -> i64 { total<i64>(9223372036854775807, 1, 0) }
+"#;
+
+const OPERATORS_MAIN: &str = r#"
+@id("app.main") fn main() -> i64 { run_integers() * 100 + run_floats() * 10 + run_others() }
+"#;
+
+const OPERATOR_CASES: &[(&str, &str, bool)] = &[
+    ("run.integers", "ok|9642", false),
+    ("run.floats", "ok|5", false),
+    ("run.others", "ok|4", false),
+    ("run.overflow", "semaprax.arithmetic.v1|1", false),
+];
+
+#[test]
+fn generic_operators_interpreter() {
+    assert_roundtrip(OPERATORS);
+    assert_interpreter(OPERATORS, OPERATOR_CASES);
+}
+
+#[test]
+fn generic_operators_native() {
+    assert_native_settlement(OPERATORS, OPERATOR_CASES);
+}
+
+#[test]
+fn generic_operators_core_wasm() {
+    if let Some(result) = run_wasm(&[OPERATORS, OPERATORS_MAIN].concat(), "generic-operators") {
+        assert_eq!(result.trim().trim_end_matches('n'), "964254");
+    }
+}
+
+/// The type that lacks the operator is refused at the operator, whichever
+/// generic function passes it on, and the help names the call.
+#[test]
+fn generic_operators_refuse_the_types_without_them() {
+    let refused = |main: &str| {
+        let source = format!("{OPERATORS}\n@id(\"main\") fn main() -> i64 {{ {main} }}\n");
+        semaprax::check(&source, "refused.spx").unwrap_err()
+    };
+    for (main, code, call) in [
+        (
+            "if largest<bool>(true, false) { 1 } else { 0 }",
+            "SPX-T208",
+            "`largest<bool>`",
+        ),
+        (
+            "if relay<bool>(true, false) { 1 } else { 0 }",
+            "SPX-T208",
+            "`largest<bool>`",
+        ),
+        (
+            "if total<char>('a', 'b', 'c') == 'a' { 1 } else { 0 }",
+            "SPX-T208",
+            "`total<char>`",
+        ),
+        (
+            "if rest<f64>(1.5, 1.0) == 0.5 { 1 } else { 0 }",
+            "SPX-T208",
+            "`rest<f64>`",
+        ),
+        (
+            "if minus<u8>(1u8) == 1u8 { 1 } else { 0 }",
+            "SPX-T206",
+            "`minus<u8>`",
+        ),
+    ] {
+        let rows = refused(main);
+        assert!(!rows.is_empty(), "{main}");
+        for row in &rows {
+            assert_eq!(row.code, code, "{main}: {rows:?}");
+            assert!(
+                row.help.as_deref().unwrap().contains(call),
+                "{main}: {rows:?}"
+            );
+        }
+    }
+}
+
+/// The HIR validator leaves out only the types that no instance has: an
+/// instance for `bool` that nothing checked is refused.
+#[test]
+fn a_forged_instance_without_the_operator_is_refused() {
+    let source = "module test.forged;\n@id(\"f\") fn f<T>(a: T, b: T) -> bool { a > b }\n@id(\"g\") fn g<T>(a: T, b: T) -> bool { a == b }\n@id(\"main\") fn main() -> i64 { if f<i64>(1, 2) || g<bool>(true, false) { 1 } else { 0 } }\n";
+    let resolved = hir::resolve(&program(source)).unwrap();
+    hir::validate(&resolved).unwrap();
+    let mut hostile = resolved.clone();
+    let instance = hostile
+        .function_instances
+        .iter_mut()
+        .find(|instance| instance.type_arguments == [ResolvedType::I64])
+        .unwrap();
+    instance.type_arguments = vec![ResolvedType::Bool];
+    assert_eq!(hir::validate(&hostile).unwrap_err().code, "SPX-H006");
+    // The body of an instance that is valid for `bool` in place of one that is not.
+    let mut hostile = resolved.clone();
+    let template = hostile
+        .function_instances
+        .iter()
+        .find(|instance| instance.type_arguments == [ResolvedType::I64])
+        .unwrap()
+        .template
+        .clone();
+    let instance = hostile
+        .function_instances
+        .iter_mut()
+        .find(|instance| instance.type_arguments == [ResolvedType::Bool])
+        .unwrap();
+    instance.template = template;
+    assert_eq!(hir::validate(&hostile).unwrap_err().code, "SPX-H006");
+}
+
+/// Both operands have the type `T`: a literal on one side is refused whatever
+/// the calls use, with the form to write.
 #[test]
 fn generic_type_arguments_operator_help() {
     let source = |body: &str| {
@@ -335,36 +490,17 @@ fn generic_type_arguments_operator_help() {
         )
     };
     semaprax::check(&source("if a == b { a } else { b }"), "ok.spx").unwrap();
-    for (body, operator, lacking, example) in [
-        (
-            "if a > b { a } else { b }",
-            ">",
-            "`bool` has",
-            "fn larger(a: i64, b: i64) -> i64 { if a > b { a } else { b } }",
-        ),
-        (
-            "a + b",
-            "+",
-            "`bool` and `char` have",
-            "fn combine(a: i64, b: i64) -> i64 { a + b }",
-        ),
-        (
-            "a % b",
-            "%",
-            "`bool`, `char`, `f32` and `f64` have",
-            "fn combine(a: i64, b: i64) -> i64 { a % b }",
-        ),
-    ] {
+    semaprax::check(&source("if a > b { a } else { a % b }"), "ok.spx").unwrap();
+    for (body, operator) in [("if a > 0 { a } else { b }", ">"), ("a + 1", "+")] {
         let refused = semaprax::check(&source(body), "refused.spx").unwrap_err();
-        assert_eq!(refused.len(), 1, "{refused:?}");
         assert_eq!(refused[0].code, "SPX-T208", "{refused:?}");
         assert_eq!(
             refused[0].help.as_deref(),
             Some(
                 format!(
-                    "`a` has the generic type `T`, and this body is checked for every scalar \
-                     type, of which {lacking} no `{operator}`: `==` and `!=` work on `T`; for \
-                     `{operator}` write the function once per type, as in `{example}`"
+                    "`a` has the generic type `T`, and `{operator}` needs a `T` on both sides: a \
+                     literal or an `i64` is not one, so take the other value as a parameter, as in \
+                     `fn above<T>(value: T, limit: T)`"
                 )
                 .as_str()
             )

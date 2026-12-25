@@ -1709,10 +1709,45 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                                         (
                                             hir::ResolvedMatchMode::Borrow,
                                             hir::OwnershipMode::Borrow,
-                                        ) if matches!(field.ty, ResolvedType::String) => format!(
-                                            "({staged}).spx_payload.{case_symbol}.{}",
-                                            c_field_symbol(&field.field)
-                                        ),
+                                        ) if matches!(field.ty, ResolvedType::String) => {
+                                            // The text of a payload lives in its plan
+                                            // slot or behind the alias of a borrowed
+                                            // parameter. A constructor leaves the inline
+                                            // field empty, so that field is read only
+                                            // when neither exists.
+                                            source_storage
+                                                .as_ref()
+                                                .and_then(|storage| {
+                                                    self.bytes_plan.and_then(|plan| {
+                                                        plan.variant_value_if_present(
+                                                            storage,
+                                                            case,
+                                                            &field.field,
+                                                        )
+                                                    })
+                                                })
+                                                .map(str::to_owned)
+                                                .or_else(|| {
+                                                    let crate::cleanup_plan::StorageId::Value(
+                                                        root,
+                                                    ) = source_storage.as_ref()?
+                                                    else {
+                                                        return None;
+                                                    };
+                                                    self.borrowed_aggregate_bytes
+                                                        .get(&(
+                                                            root.clone(),
+                                                            vec![case.clone(), field.field.clone()],
+                                                        ))
+                                                        .cloned()
+                                                })
+                                                .unwrap_or_else(|| {
+                                                    format!(
+                                                        "({staged}).spx_payload.{case_symbol}.{}",
+                                                        c_field_symbol(&field.field)
+                                                    )
+                                                })
+                                        }
                                         (
                                             hir::ResolvedMatchMode::Borrow,
                                             hir::OwnershipMode::Borrow,

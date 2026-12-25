@@ -315,7 +315,10 @@ Lengths of byte views and vectors are followed through `bytes_zeroed`,
 `byte_get` and `vec_get` give an unknown element. A function left open is
 walked once more: after each statement, the paths that bind the same values
 are taken together, and the one path keeps only what all of them say (several
-arms of a `match` that give the same `bool`). More than 64 paths, field
+arms of a `match` that give the same `bool`). That walk also reads the body of
+a callee that states no `ensures`, such as a predicate or a named constant, or
+that is one conversion, in place of its call, two deep; a clause may call such a one if it states no
+`requires` either. More than 64 paths, field
 assignment, other vector and byte operations, `for` over values, `?`,
 recursion and effects decide nothing.
 

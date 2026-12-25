@@ -244,3 +244,64 @@ fn include_dependencies_proves_a_clause_of_a_function_that_nothing_calls() {
     );
     fs::remove_dir_all(root).unwrap();
 }
+
+/// A predicate or a named constant says what it does in its body.
+#[test]
+fn a_callee_without_ensures_is_walked_in_place_of_its_call() {
+    let root = fixture();
+    let source = r#"module p.inline;
+
+@id("p.inline.valid")
+fn valid(state: usize) -> bool
+{
+    state <= 5usize
+}
+
+@id("p.inline.depth")
+fn max_depth() -> i64
+{
+    64
+}
+
+@id("p.inline.next")
+fn next(state: usize) -> usize
+    ensures result <= 5usize
+{
+    if valid(state) { state } else { 2usize }
+}
+
+@id("p.inline.admit")
+fn admit(depth: i64) -> i64
+    requires depth >= 0
+    requires depth <= max_depth()
+    ensures result >= 0 && result <= max_depth()
+{
+    if depth < max_depth() { depth + 1 } else { depth }
+}
+
+@id("p.inline.wide")
+fn wide(byte: u8) -> i64
+    ensures result >= 0 && result <= 255
+{
+    i64_from_u8(byte)
+}
+
+@id("p.inline.digit")
+fn digit(byte: u8) -> i64
+    ensures result >= -1 && result <= 9
+{
+    if byte >= 48u8 && byte <= 57u8 { wide(byte) - 48 } else { -1 }
+}
+
+@id("p.inline.main")
+fn main() -> i64
+{
+    0
+}
+"#;
+    fs::write(root.join("inline.spx"), source).unwrap();
+    let result = cli(&root, &["inline.spx", "--contract-verdict"]);
+    let text = String::from_utf8(result.stdout).unwrap();
+    assert!(text.contains("4 proved statically"), "{text}");
+    fs::remove_dir_all(root).unwrap();
+}

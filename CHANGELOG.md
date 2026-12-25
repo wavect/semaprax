@@ -3,6 +3,10 @@
 - `--contract-verdict` walks a function whose paths it had given up on once
   more, taking together those that bind the same values, so that a long
   `match` into a `bool` no longer leaves a later `ensures` open.
+- The same second walk reads a callee without `ensures` in place of its call,
+  so `if valid(state) { state } else { 2usize }` and a bound written as
+  `max_depth()` are followed. So is a callee that is one conversion, and then
+  `byte_value(byte) - 48` keeps what is known of `byte`.
 - `--include-dependencies` judges the dependency functions that the Project
   never calls too. Before, their clauses were listed as not checked.
 - A Project without a contract is warned (`SPX-S114`) when its calls break a

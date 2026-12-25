@@ -14,9 +14,10 @@
 //! `break`, `continue` and `return`.
 //! More than
 //! `PATHS` paths, or anything outside the class, decides nothing. A function
-//! that this leaves open is walked once more with the paths that bind the same
-//! values taken together after each statement, keeping only what all of them
-//! say.
+//! that this leaves open is walked once more: the paths that bind the same
+//! values are taken together after each statement, keeping only what all of
+//! them say, and a callee that states no `ensures`, such as a predicate or a
+//! named constant, or that only converts, is walked in place of its call.
 use super::{apply, conversion, literal, Callees, Range};
 use semaprax::ast::{BinaryOp as B, LexicalExitKind, UnaryOp};
 use semaprax::hir::{
@@ -104,8 +105,10 @@ struct Walk<'c, 'a> {
     exits: Vec<(ExpressionId, LexicalExitKind, Path)>,
     /// The paths that reached `return`, with what they return.
     returns: Paths,
-    /// Take the paths that bind the same values together.
-    join: bool,
+    /// The second walk: join alike paths and walk callees without `ensures`.
+    again: bool,
+    /// The callees that are being walked in place of a call.
+    depth: usize,
 }
 
 type Paths = Vec<(Path, Value)>;
@@ -473,7 +476,11 @@ fn eval(walk: &mut Walk, expr: &ResolvedExpr, path: Path, clause: bool) -> Optio
                         return None;
                     }
                 }
-                open = if walk.join { joined(walk, next)? } else { next };
+                open = if walk.again {
+                    joined(walk, next)?
+                } else {
+                    next
+                };
             }
             let mut found = Vec::new();
             for path in open {
@@ -535,10 +542,18 @@ fn eval(walk: &mut Walk, expr: &ResolvedExpr, path: Path, clause: bool) -> Optio
                     if walk.feasible(&path) {
                         found.push((path, value));
                     }
-                } else if clause {
-                    return None;
                 } else {
-                    found.extend(returned(walk, path, callee.as_str(), values, every)?);
+                    let walked = walk
+                        .again
+                        .then(|| inlined(walk, path.clone(), callee.as_str(), &values, clause))
+                        .flatten();
+                    match walked {
+                        Some(paths) => found.extend(paths),
+                        None if clause => return None,
+                        None => {
+                            found.extend(returned(walk, path, callee.as_str(), values, every)?);
+                        }
+                    }
                     if found.len() > PATHS {
                         return None;
                     }
@@ -579,6 +594,57 @@ fn joined(walk: &Walk, paths: Vec<Path>) -> Option<Vec<Path>> {
             .retain(|ruled| path.ruled_out.contains(ruled));
     }
     Some(found)
+}
+
+/// Whether `body` is one conversion, which says more than bounds on it can.
+fn only_converts(body: &ResolvedExpr) -> bool {
+    match &body.kind {
+        E::Block { statements, tail } => statements.is_empty() && only_converts(tail),
+        E::Call { callee, .. } => conversion(callee.as_str()),
+        _ => false,
+    }
+}
+
+/// The paths through the body of a callee that states no `ensures`, or only
+/// converts, in place of its call. A clause may call only one without `requires` too, so that no
+/// contract can fail inside it.
+fn inlined(
+    walk: &mut Walk,
+    mut path: Path,
+    callee: &str,
+    args: &[Value],
+    clause: bool,
+) -> Option<Paths> {
+    let callees = walk.callees;
+    let function = callees.get(callee)?.function;
+    let shared = |param: &ResolvedParam| param.ownership == OwnershipMode::Shared;
+    if walk.depth >= 2
+        || (!function.ensures.is_empty() && (clause || !only_converts(&function.body)))
+        || (clause && !function.requires.is_empty())
+        || !function.effects.is_empty()
+        || function.yields.is_some()
+        || function.params.iter().any(shared)
+        || function.params.len() != args.len()
+    {
+        return None;
+    }
+    let caller = path.env.clone();
+    for (param, value) in function.params.iter().zip(args) {
+        path.env.insert(param.id.clone(), *value);
+    }
+    let returns = std::mem::take(&mut walk.returns);
+    let exits = walk.exits.len();
+    walk.depth += 1;
+    let ended = eval(walk, &function.body, path, clause);
+    walk.depth -= 1;
+    walk.exits.truncate(exits);
+    let returned = std::mem::replace(&mut walk.returns, returns);
+    let mut found = ended?;
+    found.extend(returned);
+    for (path, _) in &mut found {
+        path.env = caller.clone();
+    }
+    (found.len() <= PATHS).then_some(found)
 }
 
 type Parts = Vec<(Path, Vec<(DeclarationId, Value)>)>;
@@ -752,11 +818,22 @@ pub(super) fn prove(
 ) -> Vec<(usize, usize)> {
     let allowed = (*file).min(FUNCTION_WORK);
     let work = Cell::new(allowed);
-    // What the first walk decides is kept as it is.
-    let found = proved(function, callees, &work, false)
-        .or_else(|| proved(function, callees, &work, true))
-        .unwrap_or_default();
+    let found = proved(function, callees, &work, false);
     *file -= allowed - work.get();
+    let settled = found
+        .as_ref()
+        .is_some_and(|found| found.len() == function.ensures.len());
+    let mut found = found.unwrap_or_default();
+    // The second walk only adds. Its work is bounded for each function and
+    // not taken from the file, so it takes nothing from a later first walk.
+    if !settled {
+        let more = Cell::new((*file).min(FUNCTION_WORK / 8));
+        for at in proved(function, callees, &more, true).unwrap_or_default() {
+            if !found.contains(&at) {
+                found.push(at);
+            }
+        }
+    }
     found
 }
 
@@ -764,7 +841,7 @@ fn proved(
     function: &ResolvedFunction,
     callees: &Callees,
     work: &Cell<u64>,
-    join: bool,
+    again: bool,
 ) -> Option<Vec<(usize, usize)>> {
     // Parameters and results of any type: a value is read only by its fields.
     if !function.effects.is_empty() || function.yields.is_some() || function.ensures.is_empty() {
@@ -778,7 +855,8 @@ fn proved(
         types: BTreeMap::new(),
         exits: Vec::new(),
         returns: Vec::new(),
-        join,
+        again,
+        depth: 0,
     };
     let mut entry = Path {
         env: BTreeMap::new(),

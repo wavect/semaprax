@@ -95,6 +95,17 @@
   liveness`, or failed to build with `SPX-B104` as a call argument; the
   interpreter ran it. The native `if` now hands the selected branch to its
   own slot for these two owners as it does for a `Vec` (#3019).
+## A built variant lends its text payload natively (2026-12-25)
+
+- `let o: Result<i64, string> = Err("abc"); match borrow o { Ok(k) => k,
+  Err(e) => string_len(e), }` verified, gave 3 on the interpreter and as
+  Wasm, and the native program stopped with SIGSEGV. The same held for
+  `Option<string>`, a declared variant, a variant built by an `if`, and a
+  built variant passed to a `borrow` parameter. The native borrowing match
+  read a text payload from the inline field of the variant, which only a
+  call result fills; it now reads the plan slot of the payload, or the
+  alias of a borrowed parameter, as it already did for a bytes payload.
+
 ## Map equality and a second name of a borrowed aggregate are refused (2026-12-25)
 
 - `a == b` on two `Map<string, i64>` verified. The interpreter stopped with

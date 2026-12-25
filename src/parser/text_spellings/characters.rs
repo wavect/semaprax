@@ -101,23 +101,20 @@ fn string_to_i64_radix(text: borrow str, radix: i64) -> Option<i64>
     requires radix >= 2 && radix <= 36
 {
     let least = -9223372036854775807 - 1;
-    let near = least / radix;
-    let mut negative = false;
-    let mut digits = false;
-    let mut valid = true;
+    let negative = string_starts_with(string_from_str(text), "-");
+    let mut valid = str_len_bytes(text) > if negative { 1 } else { 0 };
+    let mut first = true;
     let mut made = 0;
     for c in text {
         let code = i64_from_char(c);
-        if code == 45 && !digits && !negative {
-            negative = true;
-        } else {
-            let digit = if code >= 48 && code <= 57 { code - 48 } else if code >= 65 && code <= 90 { code - 55 } else if code >= 97 && code <= 122 { code - 87 } else { 36 };
-            digits = true;
-            valid = valid && digit < radix && (made > near || made >= (least + digit) / radix);
+        let digit = if code >= 48 && code <= 57 { code - 48 } else if code >= 65 && code <= 90 { code - 55 } else if code >= 97 && code <= 122 { code - 87 } else { 36 };
+        if !(first && negative) {
+            valid = valid && digit < radix && made >= (least + digit) / radix;
             made = if valid { made * radix - digit } else { made };
         }
+        first = false;
     }
-    if !digits || !valid || made == least && !negative { None } else { Some(if negative { made } else { -made }) }
+    if !valid || made == least && !negative { None } else { Some(if negative { made } else { -made }) }
 }
 "#;
 

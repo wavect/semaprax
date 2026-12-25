@@ -40,6 +40,7 @@ pub(super) fn emit_source_command_runtime(output: &mut impl COutput) {
 pub(super) fn emit_reporting_source_command_runtime(output: &mut impl COutput) {
     emit_language_command_runtime(output);
     output.push_str(&unpublished_report());
+    output.push_str(HELP_C);
     output.push_str(&SOURCE_WRITE_RUNTIME_C.replacen(
         "        exit(1);\n",
         "        spx_source_command_unpublished_v1(\n            (const struct spx_command_output_staging_v1 *)spx_ctx->target_state);\n        spx_source_command_help_v1();\n        exit(1);\n",
@@ -70,7 +71,10 @@ static __attribute__((unused)) void spx_source_command_unpublished_v1(const stru
         (unsigned long long)bytes, bytes == UINT64_C(1) ? "" : "s");
 }
 
-static __attribute__((unused)) void spx_source_command_help_v1(void) {
+"#;
+
+/// Apart from [`unpublished_report`], whose whole text streaming replaces.
+const HELP_C: &str = r#"static __attribute__((unused)) void spx_source_command_help_v1(void) {
 #ifdef SPX_FAILURE_HELP
     fputs(SPX_FAILURE_HELP, stderr);
 #endif

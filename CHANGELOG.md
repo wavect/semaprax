@@ -18,6 +18,14 @@
   over a scalar with literals, or-patterns and guards. An `Iter`, which takes
   two words, moves through the storage of the match.
 
+## `f64_round_to` keeps the sign of a zero (2026-12-25)
+
+- `f64_round_to(-0.0, 2)` is `-0.0` on every engine, as `f64_round_to(-0.004, 2)`
+  is and as Python rounds it. It was `0.0`, which only a division or a printed
+  sign tells apart.
+- The documents say that `string_lines` leaves out a `\r` at the end of the text.
+  The function has always done so.
+
 ## Closures that take turns keep their own body (#3030, 2026-12-25)
 
 - On the interpreter, a closure that runs often could give the value of another

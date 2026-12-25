@@ -88,7 +88,8 @@ let rows = text.lines();
   one. The separator is any text of one byte or more.
 - `string_lines` gives every line without its `\n` or `\r\n`. A final line
   needs no terminator and a terminator at the end opens no further line:
-  `"a\nb\n"` has two lines and `""` has none.
+  `"a\nb\n"` has two lines and `""` has none. A `\r` at the end of the text is
+  left out as before a `\n`; any other `\r` stays in its line.
 - Both take `borrow str` values. A `string` name or literal is lent, so the
   call consumes nothing.
 

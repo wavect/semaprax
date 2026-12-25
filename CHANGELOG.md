@@ -13,6 +13,8 @@
 - `SPX-S114` also reports an `ensures` that only a property sample breaks,
   such as `result > x` of a function that returns `x`, as
   `--contract-verdict` already did.
+- The laws of a Project compare `decreases` measures, as those of a single file
+  do (#3013).
 - A path knows that a remainder is smaller than its divisor and that a
   product with a constant is divisible by it, so `result < upper` of
   `value % upper` is proved.

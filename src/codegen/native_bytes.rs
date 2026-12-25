@@ -88,6 +88,11 @@ impl NativeBytesPlan {
                         crate::cleanup::BOX_DROP_LIFECYCLE_ID if place.projections.is_empty() => {
                             OwnedLeafKind::Box
                         }
+                        crate::cleanup::VARIANT_DROP_LIFECYCLE_ID => {
+                            return Err(error(
+                                "an owning outcome in a record field has no native cleanup",
+                            ));
+                        }
                         _ => {
                             // User-resource lifecycles remain under native resource cleanup.
                             return Ok(());

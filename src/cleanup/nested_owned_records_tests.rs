@@ -128,3 +128,54 @@ fn declaration_order_and_full_stable_path_mutations_never_compare_equal() {
     fields[0].field = DeclarationId::new("inner.mutated");
     assert!(!field_liveness_shapes_equal(&renamed, &canonical).unwrap());
 }
+
+#[test]
+fn a_sealed_outcome_is_an_admitted_option_or_result_with_an_owner() {
+    use crate::hir::ResolvedType as T;
+    let nominal = |name: &str, arguments: Vec<T>| T::Nominal {
+        declaration: DeclarationId::new(name),
+        arguments,
+    };
+    let option = |argument| nominal(crate::prelude::OPTION_ID, vec![argument]);
+    let result = |ok, err| nominal(crate::prelude::RESULT_ID, vec![ok, err]);
+    let sealed = |ty: &T| {
+        super::sealed_outcome_lifecycle(ty).map(|tag| DeclarationId::compiler(tag).to_string())
+    };
+    for ty in [
+        option(T::String),
+        option(T::Bytes),
+        result(T::String, T::String),
+        result(T::String, T::U8),
+        result(T::Bool, T::String),
+        result(T::Bytes, T::Bytes),
+        result(T::Bytes, T::I64),
+        result(T::F64, T::Bytes),
+    ] {
+        assert_eq!(
+            sealed(&ty).as_deref(),
+            Some(super::VARIANT_DROP_LIFECYCLE_ID),
+            "{}",
+            ty.identity_key()
+        );
+        // The same type as a standalone value has no lifecycle of its own.
+        assert_eq!(super::primitive_leaf_lifecycle(&ty), None);
+    }
+    for ty in [
+        T::String,
+        T::Bytes,
+        T::I64,
+        option(T::I64),
+        option(T::Str),
+        option(option(T::String)),
+        option(nominal(crate::prelude::VEC_ID, vec![T::I64])),
+        result(T::I64, T::Bool),
+        result(T::String, T::Bytes),
+        result(T::String, option(T::I64)),
+        nominal(crate::prelude::OPTION_ID, vec![T::String, T::String]),
+        nominal(crate::prelude::RESULT_ID, vec![T::String]),
+        nominal(crate::prelude::VEC_ID, vec![T::String]),
+        nominal("authored.option", vec![T::String]),
+    ] {
+        assert_eq!(sealed(&ty), None, "{}", ty.identity_key());
+    }
+}

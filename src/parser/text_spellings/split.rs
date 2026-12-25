@@ -10,10 +10,13 @@
 //!
 //! The function spelling brings its function in from the tokens. The method
 //! spelling does so only where `method_calls` knows the type of the receiver,
-//! which the parse decides: such a file is parsed again with the function, and
-//! once more for each function that a typed result then brings in. Every token
+//! which the parse decides, and so does the text of an `f64` (`decimals`): such
+//! a file is parsed again with the function, and once more for each function that a typed result then brings in. Every token
 //! of a provided function has the span of the call that brought it in, so a
 //! failure inside it points at that call.
+//!
+//! A file that declares one of them itself keeps its own for its own calls. A
+//! provided function never calls that one: `clash` refuses the file instead.
 //!
 //! The functions stand in the order of [`functions`], whichever parse brought
 //! them in. The text that `fmt` prints calls each by its name, so parsing it
@@ -21,8 +24,11 @@
 
 use std::sync::{Arc, Mutex};
 
-use crate::ast::Span;
+use crate::ast::{Program, Span};
+use crate::diagnostic::Diagnostic;
 use crate::lexer::{self, Token, TokenKind};
+
+use super::clash::{Callers, Clash};
 
 pub(in crate::parser) const SPLIT: &str = "string_split";
 pub(in crate::parser) const LINES: &str = "string_lines";
@@ -96,7 +102,24 @@ fn opens_call(tokens: &[Token], index: usize) -> bool {
     matches!(
         tokens.get(index + 1).map(|token| &token.kind),
         Some(TokenKind::LParen)
-    )
+    ) || (word(tokens, index) == Some(super::lists::REVERSE)
+        // The canonical form of values.reverse() spells its scalar type.
+        && matches!(tokens.get(index + 1..index + 5), Some([
+            Token { kind: TokenKind::Lt, .. },
+            Token { kind: TokenKind::Ident(_), .. },
+            Token { kind: TokenKind::Gt, .. },
+            Token { kind: TokenKind::LParen, .. },
+        ])))
+}
+
+/// The name in the declaration or the import of a function `name`.
+fn definition(tokens: &[Token], name: &str) -> Option<Span> {
+    (1..tokens.len())
+        .find(|index| {
+            word(tokens, *index) == Some(name)
+                && matches!(word(tokens, index - 1), Some("fn" | "as"))
+        })
+        .map(|index| tokens[index].span)
 }
 
 /// Whether the file declares a function `name` or names it otherwise, as an
@@ -172,7 +195,7 @@ const OWN: [Function; 2] = [
 ];
 
 /// Every provided function, in the order a file gets them.
-fn functions() -> impl Iterator<Item = Function> {
+pub(super) fn functions() -> impl Iterator<Item = Function> {
     OWN.into_iter()
         .chain(super::joined::FUNCTIONS)
         .chain(super::replace::FUNCTIONS)
@@ -182,7 +205,11 @@ fn functions() -> impl Iterator<Item = Function> {
         .chain(super::lists::FUNCTIONS)
         .chain(super::arithmetic::FUNCTIONS)
         .chain(super::statistics::FUNCTIONS)
+        .chain(super::decimals::FUNCTIONS)
+        .chain(super::roots::FUNCTIONS)
+        .chain(super::trigonometric::FUNCTIONS)
         .chain(super::transcendental::FUNCTIONS)
+        .chain(super::command_line::FUNCTIONS)
 }
 
 /// Whether the compiler provides a function `name`.
@@ -220,9 +247,11 @@ pub(in crate::parser) struct Provided {
     /// The provided functions that methods asked for, with the first call.
     read: Vec<(&'static str, Span)>,
     /// The call of each provided function, and whether a token of the file
-    /// has that very span: the name of a function call has, a method call
-    /// spans several tokens.
+    /// has that very span: the name of a function call has, and so may an
+    /// `f64` value of `string_format`; a method call spans several tokens.
     calls: Vec<(Span, bool)>,
+    /// The functions of the file that a provided one would call.
+    clashes: Vec<Clash>,
 }
 
 /// The tokens of the file followed by the functions that it calls by name and
@@ -238,18 +267,46 @@ impl Provided {
     /// or that a method in `read` means, in the order of [`functions`].
     fn fill(&mut self, mut tokens: Vec<Token>, path: &str) -> Vec<Token> {
         let own = tokens.len();
-        let mut open = false;
+        // An `f64` in one of these calls means a provided function too.
+        let mut open = (0..own).any(|index| {
+            word(&tokens, index).is_some_and(|name| super::decimals::WRITTEN.contains(&name))
+        });
         self.calls.clear();
+        self.clashes.clear();
+        let mut callers = Callers::default();
         for (name, methods, source) in functions() {
-            if declares(&tokens, name) {
+            // The rows of one function with several methods bring it in once.
+            if declares(&tokens[own.saturating_sub(1)..], name) {
                 continue;
+            }
+            let file = &tokens[..own.saturating_sub(1)];
+            let inner = callers.of(name);
+            if declares(file, name) {
+                // A name that no function has, such as a local one, leaves the
+                // provided caller its function.
+                let Some((root, call)) = inner else {
+                    continue;
+                };
+                if let Some(declared) = definition(file, name) {
+                    callers.add(source, root, call);
+                    self.clashes.push(Clash {
+                        name,
+                        root,
+                        source,
+                        declared,
+                    });
+                    continue;
+                }
             }
             let by_name = function_call(&tokens, name);
             let read = self.read.iter().find(|(read, _)| *read == name);
             match by_name.or(read.map(|(_, call)| *call)) {
                 Some(call) => {
+                    let in_file = tokens[..own].iter().any(|token| token.span == call);
+                    let root = inner.map_or(name, |(root, _)| root);
+                    callers.add(source, root, call);
                     if append(&mut tokens, source, path, call) {
-                        self.calls.push((call, by_name.is_some()));
+                        self.calls.push((call, in_file));
                     }
                 }
                 None => open |= !methods.is_empty() && method_call(&tokens, methods),
@@ -284,6 +341,13 @@ impl Provided {
             }
         }
         (self.read.len() > known).then(|| self.fill(file, path))
+    }
+
+    /// Refuse a file whose own function a provided one would call.
+    pub(in crate::parser) fn check(&self, program: &Program, path: &str) -> Result<(), Diagnostic> {
+        self.clashes
+            .iter()
+            .try_for_each(|clash| clash.check(program, path))
     }
 
     /// Leave the file's own tokens: editor tools search them by source offset.

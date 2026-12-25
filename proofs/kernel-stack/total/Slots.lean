@@ -7,35 +7,59 @@ theorem Above.append {arity l r} :
   | nil => simp [Above]
   | cons op l ih => cases op <;> simp only [List.cons_append, Above, ih, and_assoc]
 
+theorem aboveArith {arity : Nat} (way : Way) (op : ArithOp)
+    (room : ∀ k, way = some k → arity < k) : Above arity (arithCode way op) := by
+  cases way with
+  | none => simp [arithCode, Above]
+  | some k =>
+    have a := room k rfl
+    have b : arity < k + 1 := by omega
+    have c : arity < k + 2 := by omega
+    cases op <;> simp [arithCode, binaryCode, blockCode, blockCode.divideTest, storeCode, signCode,
+      smallCode, nearZeroCode, hostIf, Above, a, b, c]
+
+theorem aboveNeg {arity : Nat} (way : Way)
+    (room : ∀ k, way = some k → arity < k) : Above arity (negCode way) := by
+  cases way with
+  | none => simp [negCode, Above]
+  | some k => simp [negCode, negateCode, negateTest, Above, room k rfl]
+
 -- The cursor starts beyond the reserved result. A let stores only at the
 -- next free slot, after allocating the slots for its initializer.
 mutual
-theorem aboveLower (P : Program) (Γ : Context) (arity n : Nat) (e : Expr)
-    (h : arity < n) : Above arity (lower P Γ n e).ops := by
+theorem aboveLower (way : Way) (P : Program) (Γ : Context) (arity n : Nat) (e : Expr)
+    (h : arity < n) (room : ∀ k, way = some k → arity < k) : Above arity (lower way P Γ n e).ops := by
   cases e with
   | intLit | boolLit | var => simp [lower, Above]
-  | neg a | not a =>
-    simpa only [lower, Above.append, Above, and_true] using aboveLower P Γ arity n a h
-  | arith _ a b | cmp _ a b | and a b | or a b =>
+  | neg a =>
+    simp only [lower, Above.append]
+    exact ⟨aboveLower way P Γ arity n a h room, aboveNeg way room⟩
+  | not a =>
+    simpa only [lower, Above.append, Above, and_true] using aboveLower way P Γ arity n a h room
+  | arith op a b =>
+    simp only [lower, Above.append]
+    exact ⟨aboveLower way P Γ arity n a h room, aboveLower way P Γ arity _ b (by omega) room,
+      aboveArith way op room⟩
+  | cmp _ a b | and a b | or a b =>
     simp only [lower, Above.append, Above, and_true, true_and]
-    exact ⟨aboveLower P Γ arity n a h, aboveLower P Γ arity _ b (by omega)⟩
+    exact ⟨aboveLower way P Γ arity n a h room, aboveLower way P Γ arity _ b (by omega) room⟩
   | ite c a b =>
     simp only [lower, Above.append, Above, and_true]
-    exact ⟨aboveLower P Γ arity n c h, aboveLower P Γ arity _ a (by omega),
-      aboveLower P Γ arity _ b (by omega)⟩
+    exact ⟨aboveLower way P Γ arity n c h room, aboveLower way P Γ arity _ a (by omega) room,
+      aboveLower way P Γ arity _ b (by omega) room⟩
   | letIn a b =>
     simp only [lower, Above.append, Above]
-    exact ⟨aboveLower P Γ arity n a h, by omega, aboveLower P _ arity _ b (by omega)⟩
+    exact ⟨aboveLower way P Γ arity n a h room, by omega, aboveLower way P _ arity _ b (by omega) room⟩
   | call _ args =>
-    simpa only [lower, Above.append, Above, and_true] using aboveArgs P Γ arity n args h
+    simpa only [lower, Above.append, Above, and_true] using aboveArgs way P Γ arity n args h room
 
-theorem aboveArgs (P : Program) (Γ : Context) (arity n : Nat) (args : List Expr)
-    (h : arity < n) : Above arity (lowerArgs P Γ n args).ops := by
+theorem aboveArgs (way : Way) (P : Program) (Γ : Context) (arity n : Nat) (args : List Expr)
+    (h : arity < n) (room : ∀ k, way = some k → arity < k) : Above arity (lowerArgs way P Γ n args).ops := by
   cases args with
   | nil => simp [lowerArgs, Above]
   | cons a rest =>
     simp only [lowerArgs, Above.append]
-    exact ⟨aboveLower P Γ arity n a h, aboveArgs P Γ arity _ rest (by omega)⟩
+    exact ⟨aboveLower way P Γ arity n a h room, aboveArgs way P Γ arity _ rest (by omega) room⟩
 end
 
 def Access (arity : Nat) (slots : List Nat) (Γ : Context) : Prop :=

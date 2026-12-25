@@ -10,6 +10,8 @@ mod capture_directory;
 #[cfg(test)]
 mod checked_tests;
 #[cfg(test)]
+mod exhaustion_tests;
+#[cfg(test)]
 mod legacy;
 const DEPTH: usize = 514;
 const WORK: usize = 1_048_576;
@@ -33,7 +35,7 @@ pub(in crate::workspace_graph) struct Parameter {
     pub(in crate::workspace_graph) ownership: OwnershipMode,
 }
 fn debit(work: &mut usize, units: usize) -> Result<(), Vec<Diagnostic>> {
-    *work = work.checked_sub(units).ok_or_else(fail)?;
+    *work = work.checked_sub(units).ok_or_else(exhausted)?;
     Ok(())
 }
 fn pay_source_revision_work(
@@ -335,7 +337,31 @@ fn capture_digest(
     }
 }
 
-pub(in crate::workspace_graph) fn capture(
+#[cfg(test)]
+fn capture(
+    program: &Program,
+    resolved: &hir::ResolvedProgram,
+    programs: &[Program],
+    authored: &BTreeMap<&str, AuthoredDeclaration<'_>>,
+    sources: Option<&[WorkspaceSource]>,
+) -> Result<Option<Box<Inventory>>, Vec<Diagnostic>> {
+    capture_or_decline(program, resolved, programs, authored, sources).map(|(facts, _)| facts)
+}
+/// The inventory is optional: capture work that runs out declines it at every
+/// step, and the second value says so.
+pub(in crate::workspace_graph) fn capture_or_decline(
+    program: &Program,
+    resolved: &hir::ResolvedProgram,
+    programs: &[Program],
+    authored: &BTreeMap<&str, AuthoredDeclaration<'_>>,
+    sources: Option<&[WorkspaceSource]>,
+) -> Result<(Option<Box<Inventory>>, bool), Vec<Diagnostic>> {
+    match capture_within(program, resolved, programs, authored, sources) {
+        Err(errors) if is_exhausted(&errors) => Ok((None, true)),
+        captured => captured.map(|facts| (facts, false)),
+    }
+}
+fn capture_within(
     program: &Program,
     resolved: &hir::ResolvedProgram,
     programs: &[Program],
@@ -391,7 +417,7 @@ pub(in crate::workspace_graph) fn capture(
     // proof. A selected receiver still requires and independently replays the
     // complete inventory. Decline before allocating scratch or hashing bytes.
     if !pay_source_revision_work(&program.path, &program.module, &source.source, &mut work)? {
-        return Ok(None);
+        return Err(exhausted());
     }
     reserve_builder_structure(
         body_digest::scratch_bytes()
@@ -543,7 +569,7 @@ pub(in crate::workspace_graph) fn capture(
         // new callee and both caller receivers before forming the invocation.
         reserve_builder_structure(DIGEST_RECEIVER_BYTES)?;
         let Some(digest) = capture_digest(function, &revision, &mut work)? else {
-            return Ok(None);
+            return Err(exhausted());
         };
         functions.push(Function {
             id: function.id.clone(),

@@ -229,3 +229,13 @@ Each reference adds 59 bytes. Each SOH adds another 44 bytes. The existing
 single-stream, physical and decoded limits, complete V20 hash, canonical
 JSON and composition checks still apply. The writer also compares the
 entire decoded value against its input. Earlier versions remain readable.
+
+## V26 archive filename references
+
+V26 also recognizes an unpadded base64url digest before the literal
+`.txt` suffix. ETX (0x03) and four lowercase hexadecimal digits select
+a binary trailer entry as in V25. The reader restores its 43 base64url
+characters, adding 38 bytes. The suffix stays in the skeleton. At least
+one filename reference is required. V25 hexadecimal references remain
+available in the same page. Both readers verify the complete length and
+digest of the original V20 document under the existing limits.

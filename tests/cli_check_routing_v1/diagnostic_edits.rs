@@ -112,15 +112,27 @@ fn diagnostic_edits_follow_effects_and_hold_back_permits() {
     const PERMIT: &str = "permit { clock.read }\n\n";
     const USES: &str = "\n    uses { clock.read }\n";
     let root = fixture();
-    // The caller of the repaired function needs the effect too.
-    let before = clock(PERMIT, " ", " ");
+    // The parser writes the `uses` lines that the permit covers (#3036).
+    let found = rows(&root, &clock(PERMIT, " ", " "));
+    assert!(
+        found.iter().all(|row| row["severity"] != "error"),
+        "{found:?}"
+    );
+
+    // A `uses` written by hand is not widened by the parser, so the edit is the
+    // way to declare the effect. The caller of the repaired function needs it
+    // too, and one edit reaches both, without a review.
+    let both = "permit { clock.read, demo.other }\n\n";
+    let narrow = "\n    uses { demo.other }\n";
+    let wide = "\n    uses { demo.other, clock.read }\n";
+    let before = clock(both, narrow, narrow);
+    let after = clock(both, wide, wide);
     let found = rows(&root, &before);
     assert_eq!(found[0]["code"], "SPX-E102");
     assert_eq!(found[0]["fix"]["review"], Value::Null);
-    assert_eq!(
-        rebuild(&before, &found[0]["fix"]),
-        clock(PERMIT, USES, USES)
-    );
+    assert_eq!(rebuild(&before, &found[0]["fix"]), after);
+    assert!(fix(&root, &[&digest(&before)]).status.success());
+    assert_eq!(fs::read_to_string(root.join("app.spx")).unwrap(), after);
 
     // An existing set is extended in place.
     let other = "permit { clock.read, demo.other }\n\n";
@@ -156,7 +168,13 @@ fn diagnostic_edits_follow_effects_and_hold_back_permits() {
     // The first row is `clock`, which declares the effect itself.
     assert_eq!(found[1]["code"], "SPX-E102");
     assert_eq!(found[1]["fix"]["review"], "permit");
+    // Without a permit the parser writes no `uses`: the edit inserts the line
+    // in `tick` and in its caller.
     assert_eq!(rebuild(&before, &found[1]["fix"]), after);
+    assert!(fix(&root, &[&digest(&before), "--accept", "permit"])
+        .status
+        .success());
+    assert_eq!(fs::read_to_string(root.join("app.spx")).unwrap(), after);
 }
 
 #[test]
@@ -189,14 +207,19 @@ fn diagnostic_edits_are_withheld_when_not_certain() {
         main_with("    let row1 = 1;\n    row2\n"),
         // The near name has the wrong type, so the edit adds an error.
         main_with("    let flag = true;\n    flga + 1\n"),
-        // A parameter has no `let` to change.
+        // Assignment to a parameter now verifies without any diagnostic edit.
         main_with("    add(1, 2)\n").replace("    count + step", "    count = 1;\n    count + step"),
         // The exit fix exposes an unrelated type error.
         main_with("    let mut i = 0;\n    while i < 9 {\n        i = i + 1;\n        if i > 3 { break }\n    }\n    true\n"),
     ] {
         for row in rows(&root, &before) {
             assert!(row.get("fix").is_none(), "{before}\n{row}");
-            assert_eq!(keys(&row), 6);
+            if row["status"] == "verified" {
+                assert!(before.contains("count = 1;"));
+                assert_eq!(keys(&row), 3);
+            } else {
+                assert_eq!(keys(&row), 6);
+            }
         }
         let output = fix(&root, &[&digest(&before)]);
         assert!(output.status.success());

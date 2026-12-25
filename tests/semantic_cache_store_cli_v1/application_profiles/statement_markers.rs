@@ -257,7 +257,8 @@ fn terminated_guard_marker_persisted_reuse_keeps_lexical_shape_and_storage_guard
         &source(&body.replace("total+i", "total+i+1")),
         6,
     );
-    refused(&fixture, &digest, &source("let mut i=0; while i<3 { i=i+1; let guard=if i==2 {continue;} else {0}; i=i+guard; 0 } i"), "SPX-T312");
+    stale(&fixture, &digest, &source("let mut i=0; while i<3 { i=i+1; let guard=if i==2 {continue;} else {0}; i=i+guard; 0 } i"), 3);
+    refused(&fixture, &digest, &source("let mut i=0; while i<3 { i=i+1; let guard=1+if i==2 {continue;} else {0}; i=i+guard; 0 } i"), "SPX-T312");
     refused(
         &fixture,
         &digest,

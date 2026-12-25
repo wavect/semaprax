@@ -21,11 +21,8 @@ fn copy_carrier<'a>(ty: &'a ResolvedType, id: &str) -> Option<&'a [ResolvedType]
     else {
         return None;
     };
-    (declaration.as_str() == id
-        && arguments
-            .iter()
-            .all(|argument| hir::is_scalar_resolved_type(argument)))
-    .then_some(arguments)
+    (declaration.as_str() == id && arguments.iter().all(hir::is_scalar_resolved_type))
+        .then_some(arguments)
 }
 
 /// Re-derive the verifier's Copy profile from the resolved node alone.

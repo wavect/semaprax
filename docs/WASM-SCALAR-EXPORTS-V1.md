@@ -230,7 +230,7 @@ build derives both numbers:
 | more maps and sets | the derived number, at most 65,536, and 1,048,576 entries together |
 
 A program that fits 16 or 64 keeps the unchanged loader. Text inside maps and
-sets has its own bound of 8 MiB in every package.
+sets has its own bound of 64 MiB in every package.
 
 The derived number adds the owners of every function on the longest call path,
 or takes 256 times the widest function when functions call each other in a

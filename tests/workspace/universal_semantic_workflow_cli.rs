@@ -336,9 +336,8 @@ fn change_preview_result_and_evidence_equal_direct_transaction_and_reject_bad_ta
         "calculator.add",
         "sum",
     ]);
-    assert_eq!(output.status.code(), Some(1));
-    assert!(output.stdout.is_empty());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("SPX-G525"));
+    assert_success(&output);
+    assert!(String::from_utf8_lossy(&output.stdout).contains("// retained human note"));
     assert_eq!(commented.0.inventory(), commented_before);
 }
 

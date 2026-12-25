@@ -106,7 +106,8 @@ does that itself.
 Entries come in the order of the map: ascending UTF-8 bytes for `string` keys,
 numeric order for `i64`, and `false` before `true`. The loop does not consume
 the map. `key` and `value` are copies, so the body may consume them. `_` skips
-one of them.
+one of them. A key or value of text is a `string`, not the `str` of a loop over a
+vector; [what a loop yields](RANGE-FOR-V1.md#what-a-loop-yields) lists each form.
 
 The body cannot assign the map it visits (`SPX-T284`), and it cannot move it
 (`SPX-T252`). Every other value and every other map can change. A failure in

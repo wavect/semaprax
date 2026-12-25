@@ -20,7 +20,10 @@ use super::Parser;
 const RETURN_MESSAGE: &str =
     "`return` is not admitted in this context; a block's value is its final expression";
 const RETURN_HELP: &str =
-    "delete `return` and the trailing `;` so the value is the block's last expression";
+    "delete `return` and the trailing `;` so the value is the block's last expression; to leave \
+     the function from inside a value that is assigned or passed, bind the value with `let` \
+     first, where an arm may leave: `let parsed = match text_number { Some(n) => n, None => { \
+     return 2; }, };` then `limit = parsed;`";
 const LOOP_MESSAGE: &str = "only `while` loops are admitted";
 const LOOP_HELP: &str =
     "write `while <condition> { <statements>; <tail> }`; the condition controls repetition and \

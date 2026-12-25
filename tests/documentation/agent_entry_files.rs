@@ -144,15 +144,12 @@ Run `semaprax run <file>`, fix the first diagnostic and follow its `help:` line.
 ## A complete file\n\
 \n\
 ```semaprax\n\
-module app.report;\n\
-\n\
 @id(\"app.report.label\")\n\
 fn label(score: i64) -> string\n\
 {\n\
     match score { 0 => \"none\", n if n < 50 => \"low\", _ => \"high\", }\n\
 }\n\
 \n\
-@id(\"app.report.main\")\n\
 fn main() -> i64\n\
 {\n\
     let mut scores: Vec<i64> = [];\n\
@@ -171,15 +168,15 @@ fn main() -> i64\n\
 }\n\
 ```\n\
 \n\
-Every declaration has an `@id`. In a single file `println` and `eprintln` need no effect lines. Nothing else is implied: arguments, files, standard input and the clock need `permit { process.args.read }` once in the file and `uses { process.args.read }` under the signature of every function that reaches them. `run` prints the value of `main` as a last line and exits 0 only in a file whose one effect is `println`; with `eprintln` or any declared effect the value is the exit status and is not printed.\n\
+A single file may leave out the `module` line, the `@id` of a function and the effect lines of `println` and `eprintln`; `fmt` writes the header, the `@id` of `main` and the effects. A record in a `Vec` and a text field read in place need an `@id`; a project needs every one. Arguments, files, standard input and the clock need `permit { process.args.read }` once in the file; `fmt` writes the `uses` lines. `run` prints the value of `main` as a last line and exits 0 only in a file whose one effect is `println`; with `eprintln` or any declared effect the value is the exit status and is not printed.\n\
 \n\
 ## First hour\n\
 \n\
-- Spell the type of a `let` that holds text, a float or a list: `let text: string = …;`, `let words: Vec<string> = [\"a\"];`. Loops, methods and `println` need it.\n\
-- Lists: `let mut v: Vec<i64> = [];`, `v.push(x);` grows it up to 8,192 elements, `v.len()`, `v[i]` with a `usize` index. `Vec<Vec<i64>>`: `vec_cell<Vec<i64>>(grid, r, c)`, `vec_row_len<Vec<i64>>(grid, r)`; a row is no value. Sort: `vec_sort_by<Row>(rows, \"price:asc\")`.\n\
+- A `let` takes the type of its value: `let words = text.split(\",\");`, `let names = [\"a\", \"b\"];`. Spell it for `[]` and other lists: `let mut v: Vec<i64> = [];`, `let w: Vec<f64> = [1.5];`.\n\
+- Lists: `v.push(x);` grows it up to 8,192 elements, `v.len()`, `v[i]` by `usize` or `i64`. `Vec<Vec<i64>>`: `vec_cell<Vec<i64>>(grid, r, c)`, `vec_row_len<Vec<i64>>(grid, r)`; a row is no value. Sort: `vec_sort_by<Row>(rows, \"price:asc\")`.\n\
 - Maps: `let mut m: Map<string, i64> = map_new<string, i64>(16usize);`, `m.insert(k, 1);`, `m = map_add(m, k, 1);`, `m.get_or(k, 0)`, `m.len()`, `for (k, n) in m { … }` in key order. Values are scalars or `string`, never records.\n\
-- `semaprax run file.spx -- in.txt` passes arguments: `args_len()` and `arg_utf8(0usize)`, a `str`, under `process.args.read`; `file_read_text(str\"in.txt\")` under `fs.read`; stdin: `string_from_utf8(bytes_as_slice(input))` after `let input = stdin_read();`.\n\
-- A `str` is not a `string`: `arg_utf8(0usize)`, `row.name` and an element of a `Vec<string>` (`for w in words`, `words[i]`) are `str`. Write `string_from_str(w)` where a `string` is needed: in `string_format`, a record field, `let copy: string = …`.\n\
+- `semaprax run file.spx -- in.txt` passes arguments: `args_len()`, `arg_utf8(0usize)`, a `str`, and `arg_i64(0usize)`, an `Option<i64>`, under `process.args.read`; `file_read_text(str\"in.txt\")` under `fs.read`; `stdin_text()` under `process.stdin.read`.\n\
+- A `str` is copied where a `let`, field, parameter or `string_format` takes a `string`; elsewhere: `string_from_str(s)`.\n\
 - `for borrow row in rows` visits records; pass fields, not the row.\n\
 - A record or list parameter says `own` or `borrow`: `fn show(user: borrow User)`; copy its text with `string_from_str(string_as_str(user.name))`.\n\
 - A call that takes `string` consumes it: declare `text: borrow str` and pass `string_as_str(text)` to keep it.\n\

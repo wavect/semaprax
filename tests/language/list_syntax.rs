@@ -237,7 +237,7 @@ fn undeclared_element_types_are_refused_with_the_fix() {
             "vec_of<f64>",
         ),
         (
-            "    let v = [\"a\"];\n    0",
+            "    let v = [\"a\", 1];\n    0",
             "SPX-T262",
             "a declared element type",
         ),
@@ -282,6 +282,34 @@ fn undeclared_element_types_are_refused_with_the_fix() {
     assert_eq!(contract.code, "SPX-T262");
 }
 
+/// Elements that are all texts make a `Vec<string>`; a view is copied.
+#[test]
+fn a_list_of_texts_needs_no_declared_type() {
+    let source = body(
+        "    let words = [\"tea\", \"of\"];\n    let w = words[1];\n    let more = [w, \"xyz\", words[0], string_from_i64(12)];\n    let mut size = 0;\n    for one in more { size += string_len(one); }\n    size",
+    );
+    assert_explicit(
+        &source,
+        &[
+            "vec_of<string>(\"tea\", \"of\")",
+            "vec_of<string>(string_from_str(w), \"xyz\", string_from_str(vec_str_at(words, 0usize)), string_from_i64(12))",
+        ],
+    );
+    assert_eq!(run(&source, "lists-text", false), (true, "10".to_owned()));
+}
+
+/// A map call without type arguments reads a `Map<string, i64>`, also where the
+/// map has no name that declares it, so a `usize` beside the value is widened.
+#[test]
+fn a_value_of_an_unnamed_map_compares_with_a_usize() {
+    let source = "module test.held;\n@id(\"t.held\")\nrecord Held { @id(\"t.held.counts\") counts: Map<string, i64>, }\n@id(\"main\")\nfn main() -> i64\n{\n    let m: Map<string, i64> = map_new<string, i64>(4usize);\n    let h = Held { counts: map_set<string, i64>(m, \"a\", 3) };\n    let n: usize = 3usize;\n    if map_value_at(h.counts, 0usize) == n { 7 } else { 0 }\n}\n";
+    assert_explicit(
+        source,
+        &["map_value_at(h.counts, 0usize) == i64_from_usize(n)"],
+    );
+    assert_eq!(run(source, "lists-held", false), (true, "7".to_owned()));
+}
+
 /// The annotation a literal relies on admits every Copy scalar.
 #[test]
 fn a_declared_list_takes_every_scalar_element() {
@@ -310,14 +338,93 @@ fn a_declared_list_takes_every_scalar_element() {
     assert_eq!(array.code, "SPX-T262");
 }
 
+/// An index computed in `i64` is converted by the checked function: a value
+/// below zero is its failure, and one past the end is the failure of the read.
+#[test]
+fn an_i64_index_is_converted_and_checked() {
+    let source = body(
+        "    let mut v: Vec<i64> = [3, 1, 2];
+    let grid: Vec<Vec<i64>> = [[1, 2], [3, 4]];
+    let names: Vec<string> = [\"ab\", \"cde\"];
+    let n = i64_from_usize(vec_len<i64>(v));
+    for i in 0..n {
+        for j in 0..n - 1 - i {
+            if v[j] > v[j + 1] {
+                let kept = v[j];
+                v[j] = v[j + 1];
+                v[j + 1] = kept;
+            }
+        }
+    }
+    let mut at = 0;
+    while at < v.len() { at += 1; }
+    let one = 1;
+    let half = 1usize;
+    v[at - 1] * 1000 + grid[one][one - 1] * 100 + str_len_bytes(names[one]) * 10 + v[half + one - 1]",
+    );
+    assert_explicit(
+        &source,
+        &[
+            "vec_get<i64>(v, usize_from_i64(j + 1))",
+            "usize_from_i64(j)",
+            "vec_get<i64>(v, usize_from_i64(at - 1))",
+            "vec_cell<Vec<i64>>(grid, usize_from_i64(one), usize_from_i64(one - 1))",
+            "vec_str_at(names, usize_from_i64(one))",
+            "vec_get<i64>(v, usize_from_i64(i64_from_usize(half) + one - 1))",
+        ],
+    );
+    for native in [false, true] {
+        if native && !command_available("clang") {
+            continue;
+        }
+        assert_eq!(run(&source, "lists-i64", native), (true, "3332".to_owned()));
+        for (index, domain) in [
+            ("i - 3", "semaprax.convert.v1"),
+            ("i + 3", "semaprax.vec.v1"),
+        ] {
+            for write in [format!("v[{index}]"), format!("v[{index}] = 1; 0")] {
+                let failing = body(&format!(
+                    "    let mut v: Vec<i64> = [3, 1];\n    let i = 1;\n    {write}"
+                ));
+                let (passed, error) = run(&failing, "lists-i64-fails", native);
+                assert!(!passed && error.contains(domain), "{write}: {error}");
+            }
+        }
+    }
+    // The value of a map has the type its map declares.
+    let map = |value: &str, one: &str| {
+        body(&format!(
+            "    let mut m: Map<string, {value}> = map_new<string, {value}>(4usize);\n    m.insert(\"a\", {one});\n    let v: Vec<i64> = [3, 7];\n    let n = map_get_or(m, \"a\", {one});\n    let mut t = v[n];\n    for (k, at) in m {{\n        t += v[at];\n    }}\n    t"
+        ))
+    };
+    let counted = map("usize", "1usize");
+    assert_explicit(&counted, &["vec_get<i64>(v, n)", "vec_get<i64>(v, at)"]);
+    assert_eq!(
+        run(&counted, "lists-usize-map", false),
+        (true, "14".to_owned())
+    );
+    let summed = map("i64", "1");
+    assert_explicit(&summed, &["usize_from_i64(n)", "usize_from_i64(at)"]);
+    assert_eq!(
+        run(&summed, "lists-i64-map", false),
+        (true, "14".to_owned())
+    );
+    // Only an index is converted: a declared `usize` asks for the conversion.
+    for (statements, code) in [
+        ("    let i = 1;\n    let k: usize = i;\n    0", "SPX-T232"),
+        ("    let v = [1];\n    let i = 1i32;\n    v[i]", "SPX-T205"),
+    ] {
+        let found = refusal(&body(statements));
+        assert_eq!(found.code, code, "{found}");
+    }
+    let found = refusal(&body("    let i = 1;\n    let k: usize = i;\n    0"));
+    assert!(found.help.unwrap().contains("`usize_from_i64(i)`"));
+}
+
 /// The normalized form keeps every type and ownership rule of the functions.
 #[test]
 fn the_functions_rules_still_apply() {
     for (short, explicit) in [
-        (
-            "    let v = [1, 2];\n    let i = 1;\n    v[i]",
-            "    let v = vec_of<i64>(1, 2);\n    let i = 1;\n    vec_get<i64>(v, i)",
-        ),
         (
             "    let v = [1, 2];\n    v[-1]",
             "    let v = vec_of<i64>(1, 2);\n    vec_get<i64>(v, -1)",
@@ -343,5 +450,127 @@ fn the_functions_rules_still_apply() {
         let explicit = refusal(&body(explicit));
         assert_eq!(short.code, explicit.code, "{short}\n{explicit}");
         assert_eq!(short.message, explicit.message);
+    }
+}
+
+const ROWS: &str = r#"module test.rows;
+
+@id("rows.sale")
+record Sale { name: string, raw: Bytes, n: i64, w: f64 }
+
+@id("rows.first")
+fn first(rows: borrow Vec<Sale>) -> i64
+    requires rows[0].n > 0
+{
+    rows[0].n
+}
+
+@id("main")
+fn main() -> i64
+{
+    let mut rows: Vec<Sale> = vec_with_capacity<Sale>(4usize);
+    rows.push(Sale { name: "ab", raw: bytes_zeroed(3usize), n: 3, w: 1.5 });
+    rows.push(Sale { name: "cde", raw: bytes_zeroed(5usize), n: 4, w: 2.5 });
+    let mut total = 0;
+    for i in 0..2 {
+        total += rows[i].n;
+        if rows[i].name == "cde" {
+            total += 10;
+        }
+    }
+    let kept: string = rows[1].name;
+    let view = rows[0].name;
+    let joined = view + "-" + kept;
+    let raw = rows[1].raw;
+    println(rows[1].name);
+    println(string_format("{} {} {:.1}", rows[0].name, rows[1].n, rows[1].w));
+    total + first(rows) + string_len(joined) + rows[1].name.len() + i64_from_usize(byte_len(raw))
+}
+"#;
+
+/// `rows[i].field` is the read of one field that `vec_field` spells.
+#[test]
+fn a_field_of_an_indexed_row_is_the_explicit_read() {
+    assert_explicit(
+        ROWS,
+        &[
+            "vec_field<Sale>(rows, 0usize, \"n\") > 0",
+            "vec_field<Sale>(rows, usize_from_i64(i), \"n\")",
+            "vec_field<Sale>(rows, usize_from_i64(i), \"name\") == str\"cde\"",
+            "let kept: string = string_from_str(vec_field<Sale>(rows, 1usize, \"name\"));",
+            "let view = vec_field<Sale>(rows, 0usize, \"name\");",
+            "let raw = vec_field<Sale>(rows, 1usize, \"raw\");",
+        ],
+    );
+    // 3 + 4 + 10, first 3, "ab-cde" 6, "cde" 3, five bytes.
+    let printed = "cde\nab 4 2.5\n34";
+    assert_eq!(run(ROWS, "rows", false), (true, printed.to_owned()));
+    if command_available("clang") {
+        assert_eq!(run(ROWS, "rows", true), (true, printed.to_owned()));
+    }
+    // A record of Copy scalars is read as before.
+    let copied = ROWS.replace("name: string, raw: Bytes, ", "");
+    let copied = &copied[..copied.find("@id(\"main\")").unwrap()];
+    let copied = format!("{copied}@id(\"main\")\nfn main() -> i64\n{{\n    0\n}}\n");
+    assert_explicit(&copied, &["vec_get<Sale>(rows, 0usize).n"]);
+}
+
+/// The read lends the rows: nothing takes or changes them while the index runs
+/// or while a view of a text is used.
+#[test]
+fn a_field_of_an_indexed_row_lends_the_rows() {
+    let source = |statements: &str| {
+        format!(
+            "module test.lent;\n@id(\"sale\")\nrecord Sale {{ name: string, n: i64 }}\n\
+             @id(\"take\")\nfn take(rows: own Vec<Sale>) -> usize\n{{\n    0usize\n}}\n\
+             @id(\"main\")\nfn main() -> i64\n{{\n    \
+             let mut rows: Vec<Sale> = vec_with_capacity<Sale>(4usize);\n    \
+             rows.push(Sale {{ name: \"a\", n: 1 }});\n    \
+             let words: Vec<string> = [\"a\"];\n    {statements}\n}}\n"
+        )
+    };
+    for (written, explicit) in [
+        (
+            "rows[take(rows)].n",
+            "vec_field<Sale>(rows, take(rows), \"n\")",
+        ),
+        (
+            "if rows[0].name == words[take(rows)] { 1 } else { 0 }",
+            "if vec_field<Sale>(rows, 0usize, \"name\") == vec_str_at(words, take(rows)) { 1 } else { 0 }",
+        ),
+        (
+            "let view = rows[0].name; let gone = take(rows); string_len(view)",
+            "let view = vec_field<Sale>(rows, 0usize, \"name\"); let gone = take(rows); str_len_bytes(view)",
+        ),
+        (
+            "let view = rows[0].name; rows.push(Sale { name: \"b\", n: 2 }); string_len(view)",
+            "let view = vec_field<Sale>(rows, 0usize, \"name\"); rows.push(Sale { name: \"b\", n: 2 }); str_len_bytes(view)",
+        ),
+    ] {
+        let (short, long) = (refusal(&source(written)), refusal(&source(explicit)));
+        assert!(
+            matches!(short.code, "SPX-T265" | "SPX-H006"),
+            "{written}: {short}"
+        );
+        assert_eq!((short.code, short.message), (long.code, long.message));
+    }
+    for (statements, code, fix) in [
+        ("let row = rows[0]; 0", "SPX-T281", "`items[index].name`"),
+        ("rows[0].count", "SPX-T281", "the fields name, n"),
+        (
+            "rows[0].n = 5; 0",
+            "SPX-P106",
+            "`rows = vec_update_field<Sale>(rows, index, value, \"n\");`",
+        ),
+        ("rows[0].n += 5; 0", "SPX-P106", "vec_update_field<Sale>"),
+        (
+            "rows[0].name = \"b\"; 0",
+            "SPX-P106",
+            "`rows = vec_replace<Sale>(rows, index, Sale { … });`",
+        ),
+    ] {
+        let found = refusal(&source(statements));
+        assert_eq!(found.code, code, "{statements}: {found}");
+        assert!(found.help.unwrap_or_default().contains(fix), "{statements}");
     }
 }

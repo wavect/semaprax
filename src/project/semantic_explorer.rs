@@ -373,24 +373,27 @@ fn overview(subject: &ExplorerSubject<'_>) -> Result<Value> {
         json!({"modules":modules,"declarations":declarations,"relations":relations,"frontier":[],"truncation":{"truncated":false,"reason":null},"coverage":{"owner":"workspace_graph","complete_within_retained_graph":true}}),
     )
 }
-fn analysis_artifact(_subject: &ExplorerSubject<'_>, report: String, kind: &str) -> Result<Value> {
+fn analysis_artifact(subject: &ExplorerSubject<'_>, report: String, kind: &str) -> Result<Value> {
     let value: Value =
         serde_json::from_str(&report).map_err(|_| invalid("held analysis report is invalid"))?;
-    let declarations = value["nodes"]
-        .as_array()
-        .or_else(|| value["affected"].as_array())
-        .cloned()
-        .unwrap_or_default()
-        .into_iter()
-        .map(|v| declaration_row(_subject, &v))
+    // Each report names its own inventories. An absent one is an invalid report,
+    // never an empty inventory.
+    let (nodes, edges) = match kind {
+        "impact" => ("affected", "dependency_edges"),
+        _ => ("nodes", "edges"),
+    };
+    let rows = |field: &str| {
+        value[field]
+            .as_array()
+            .ok_or_else(|| invalid("held analysis report lacks an inventory"))
+    };
+    let declarations = rows(nodes)?
+        .iter()
+        .map(|row| declaration_row(subject, row))
         .collect::<Result<Vec<_>>>()?;
-    let relations = value["path_edges"]
-        .as_array()
-        .or_else(|| value["dependency_edges"].as_array())
-        .cloned()
-        .unwrap_or_default()
-        .into_iter()
-        .map(|v| relation_row(_subject, &v))
+    let relations = rows(edges)?
+        .iter()
+        .map(|row| relation_row(subject, row))
         .collect::<Result<Vec<_>>>()?;
     Ok(
         json!({"modules":[],"declarations":declarations,"relations":relations,"frontier":value["frontier"].clone(),"truncation":value["truncation"].clone(),"coverage":{"owner":"workspace_analysis","mode":kind,"complete_within_query":value["truncation"]["truncated"].as_bool().map(|v|!v)}}),

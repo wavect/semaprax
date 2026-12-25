@@ -66,7 +66,7 @@ or earlier program's projection changes.
 - `string_compare` is `-1`, `0`, or `1` by unsigned byte order, a proper
   prefix ordering first. Equality agrees with `==` on strings.
 - `map_new` creates an empty map that holds at most `capacity` entries;
-  `capacity` may be at most 65,536. Storage grows with the entries, so a large
+  `capacity` may be at most 1,048,576. Storage grows with the entries, so a large
   capacity costs nothing until it is used.
 - `map_add` inserts `key` with `delta`, or adds `delta` to its value with
   checked `i64` arithmetic. `map_set` inserts or replaces.
@@ -83,7 +83,7 @@ or earlier program's projection changes.
 | ---: | --- |
 | 1 | a new key does not fit: the map already holds `capacity` entries |
 | 2 | `map_key_at` / `map_value_at` index is not below `map_len` |
-| 3 | `map_new` capacity is above 65,536 |
+| 3 | `map_new` capacity is above 1,048,576 |
 | 4 | `map_add` would overflow the entry's `i64` value |
 
 A failure is the ordinary checked language status: it is sticky, cleanup

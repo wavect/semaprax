@@ -313,7 +313,7 @@ struct FunctionPlan {
     literal_format_args: HashMap<ExpressionId, Vec<Option<u32>>>,
     range_scratch: Option<RangeScratch>,
     range_reentry: Option<range_activation::Parameters>,
-    copy_record_scratch: Option<[u32; 14]>,
+    copy_record_scratch: Option<[u32; 15]>,
     owned_leaf_scratch: HashMap<ExpressionId, u32>,
     row_loans: row_loan::Plan,
     cleanup_flags: std::collections::BTreeMap<crate::cleanup::LivenessFlagId, u32>,
@@ -471,7 +471,7 @@ impl FunctionPlan {
             .transpose()?;
         let copy_record_scratch = crate::hir::copy_record_collection::program_uses(program)
             .then(|| {
-                let mut locals = [0; 14];
+                let mut locals = [0; 15];
                 for local in &mut locals {
                     *local = add_local(I64)?;
                 }
@@ -2194,7 +2194,7 @@ fn emit_profile_with_scalar_exports(
     program: &ResolvedProgram,
     test_exports: bool,
     host_output: bool,
-    web_output: bool,
+    web_package: bool,
     scalar_exports: &[super::scalar_exports::ScalarExportPlan],
     checked_static_utf8: Option<bool>,
 ) -> Result<Vec<u8>, Diagnostic> {
@@ -2323,8 +2323,16 @@ fn emit_profile_with_scalar_exports(
         owned_buffer::import_types(uses_owned_buffer, &mut types, &mut type_indexes);
     let owners = vec_imports::OwnerImports::select(program, &mut types, &mut type_indexes);
 
-    let text_memory =
-        text_memory::TextMemory::select(program, host_output, &mut types, &mut type_indexes);
+    let web_output = web_package && text_output::writes(program);
+    // Only the Web and scalar package runtimes install the matching arena
+    // and read windows. Standalone modules use fixed memory and host handles.
+    let package_memory = web_package || !scalar_exports.is_empty();
+    let text_memory = text_memory::TextMemory::select(
+        program,
+        host_output || !package_memory,
+        &mut types,
+        &mut type_indexes,
+    );
 
     let function_value_plan = function_value::table_plan(program)?;
     let mut executable_functions = executable_functions(program);
@@ -2575,7 +2583,7 @@ fn emit_profile_with_scalar_exports(
     let windows = read_windows::Windows::select(
         program,
         byte_get.zip(byte_unary).map(|(get, view)| [get, view]),
-        host_output || uses_list,
+        host_output || uses_list || !package_memory,
     );
     let memory_types = windows
         .iter()
@@ -3142,7 +3150,7 @@ fn emit_function_profile(
         string_condition_reads: crate::string_ops::conditions::function_reads(function),
         string_owner_moves: None,
         unplanned_failure: false,
-        shared_release_order: None,
+        refusal_orders: None,
     };
     frame.enter(emitter.output);
     saved_ranges.enter(emitter.output);
@@ -3375,8 +3383,8 @@ struct Emitter<'a> {
     string_owner_moves: Option<std::collections::BTreeSet<ExpressionId>>,
     /// The frame has a failure without an exit in its cleanup plan.
     unplanned_failure: bool,
-    /// Whether the plan admits one release order for those, once asked.
-    shared_release_order: Option<bool>,
+    /// The release orders for those, once asked.
+    refusal_orders: Option<std::rc::Rc<crate::cleanup_plan::RefusalOrders>>,
 }
 
 impl Emitter<'_> {

@@ -242,8 +242,6 @@ fn a_value_still_needs_its_result_type() {
         "if a < 0 { let b = a; } else { a }",
         "if a < 0 { if a < 5 { a } }",
         "if a < 0 { return; } if a > 5 { 1 } else { 2 }",
-        "match a { 0 => 1, _ => 2, }",
-        "match match a { 0 => 1, _ => 2, } { 1 => 3, _ => 4, }",
         "if let Some(v) = o { v } else { 2 }",
         "if let Some(v) = o { v }",
         "if let Some(v) = o { let b = v; } else if a > 1 { 1 } else { 2 }",
@@ -255,6 +253,8 @@ fn a_value_still_needs_its_result_type() {
         assert!(diagnostic.help.is_some(), "{value}: {diagnostic}");
     }
     for discarded in [
+        "match a { 0 => 1, _ => 2, }",
+        "match match a { 0 => 1, _ => 2, } { 1 => 3, _ => 4, }",
         "if a < 0 { 0 - a } else { a };",
         "if a < 0 { 0 - a };",
         "match a { 0 => 1, _ => 2, };",

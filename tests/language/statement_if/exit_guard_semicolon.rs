@@ -300,12 +300,13 @@ fn value_boundaries_and_outside_loop_rules_stay_closed() {
             "module exit.guard.closed; permit {{ unsafe }} @id(\"exit.guard.id\") fn id(v:i64)->i64 {{v}} @id(\"exit.guard.pair\") record Pair {{ @id(\"exit.guard.pair.a\") a:i64, }} @id(\"main\") fn main()->i64 {{ let mut i=0; while i<2 {{ i=i+1; {item} }} i }}"
         )
     };
+    assert!(check(&in_loop("let g=if i==1 {continue;} else {0}; 0"), PATH).is_ok());
     for item in [
-        // Condition, initializer, argument, aggregate, return operand,
+        // Condition, nested initializer, argument, aggregate, return operand,
         // closure and unsafe evaluation remain value boundaries.
         "if if i==1 {continue;} else {true} {0} else {0}; i=i+0; 0",
         "if if i==1 {continue;} else {true} {0} else {0} i=i+0; 0",
-        "let g=if i==1 {continue;} else {0}; 0",
+        "let g=1+if i==1 {continue;} else {0}; 0",
         "id(if i==1 {continue;} else {0}); 0",
         "let p=Pair{a:if i==1 {continue;} else {0}}; 0",
         "return if i==1 {continue;} else {0};",
@@ -456,14 +457,26 @@ fn forged_or_stripped_markers_never_select_the_exit_route() {
     }
     // A structurally shaped forged marker on an authored initializer whose
     // binding is read gains no authority: HIR authenticates the guard itself.
-    let ast::Statement::Let { syntax: marker, .. } = guard(&mut original.clone()).clone() else {
+    let ast::Statement::Let {
+        syntax: marker,
+        value: choice,
+        ..
+    } = guard(&mut original.clone()).clone()
+    else {
         panic!("statement marker")
     };
     let mut reader = parse(
-        "module exit.guard.forged; @id(\"main\") fn main()->i64 { let mut i=0; while i<3 { i=i+1; let g=if i==2 {continue;} else {0}; i=i+g; 0 } i }",
+        "module exit.guard.forged; @id(\"main\") fn main()->i64 { let mut i=0; while i<3 { i=i+1; let g=0; i=i+g; 0 } i }",
         PATH,
     )
     .unwrap();
+    assert!(verify::verify(&reader).is_empty());
+    // Source let-exits lower to a choice around the continuation. Construct
+    // the unlowered hostile initializer directly so it still reads g.
+    let ast::Statement::Let { value, .. } = guard(&mut reader) else {
+        panic!("authored initializer")
+    };
+    *value = choice;
     assert!(verify::verify(&reader).iter().any(|d| d.code == "SPX-T312"));
     if let ast::Statement::Let { syntax, .. } = guard(&mut reader) {
         *syntax = marker;

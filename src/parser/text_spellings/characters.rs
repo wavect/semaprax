@@ -13,16 +13,25 @@ fn string_trim_chars(text: borrow str, set: borrow str) -> string
 {
     let whole = string_from_str(text);
     let drop = string_from_str(set);
-    let mut at = 0;
     let mut start = 0;
-    let mut end = 0;
-    for c in text {
-        let next = at + string_len(string_from_char(c));
-        if !string_contains(drop, string_from_char(c)) {
-            start = if end == 0 { at } else { start };
-            end = next;
+    let mut end = string_len(whole);
+    let mut open = true;
+    while open && start < end {
+        let mut next = start + 1;
+        while next < end && string_byte_at(whole, next) >= 128 && string_byte_at(whole, next) < 192 {
+            next = next + 1;
         }
-        at = next;
+        open = string_contains(drop, string_slice(whole, start, next));
+        start = if open { next } else { start };
+    }
+    open = true;
+    while open && start < end {
+        let mut last = end - 1;
+        while string_byte_at(whole, last) >= 128 && string_byte_at(whole, last) < 192 {
+            last = last - 1;
+        }
+        open = string_contains(drop, string_slice(whole, last, end));
+        end = if open { last } else { end };
     }
     string_slice(whole, start, end)
 }
@@ -36,12 +45,17 @@ fn string_trim_start(text: borrow str, set: borrow str) -> string
     let whole = string_from_str(text);
     let drop = string_from_str(set);
     let mut start = 0;
+    let end = string_len(whole);
     let mut open = true;
-    for c in text {
-        open = open && string_contains(drop, string_from_char(c));
-        start = if open { start + string_len(string_from_char(c)) } else { start };
+    while open && start < end {
+        let mut next = start + 1;
+        while next < end && string_byte_at(whole, next) >= 128 && string_byte_at(whole, next) < 192 {
+            next = next + 1;
+        }
+        open = string_contains(drop, string_slice(whole, start, next));
+        start = if open { next } else { start };
     }
-    string_slice(whole, start, string_len(whole))
+    string_slice(whole, start, end)
 }
 "#;
 
@@ -52,11 +66,15 @@ fn string_trim_end(text: borrow str, set: borrow str) -> string
 {
     let whole = string_from_str(text);
     let drop = string_from_str(set);
-    let mut at = 0;
-    let mut end = 0;
-    for c in text {
-        at = at + string_len(string_from_char(c));
-        end = if string_contains(drop, string_from_char(c)) { end } else { at };
+    let mut end = string_len(whole);
+    let mut open = true;
+    while open && 0 < end {
+        let mut last = end - 1;
+        while string_byte_at(whole, last) >= 128 && string_byte_at(whole, last) < 192 {
+            last = last - 1;
+        }
+        open = string_contains(drop, string_slice(whole, last, end));
+        end = if open { last } else { end };
     }
     string_slice(whole, 0, end)
 }

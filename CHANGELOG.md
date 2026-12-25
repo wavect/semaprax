@@ -15,6 +15,9 @@
   `--contract-verdict` already did.
 - The laws of a Project compare `decreases` measures, as those of a single file
   do (#3013).
+- Sums, differences and products with a constant are compared term by term,
+  so `result == value * 2` of `value + value` under a bounded `requires` is
+  proved (#3017).
 - A path knows that a remainder is smaller than its divisor and that a
   product with a constant is divisible by it, so `result < upper` of
   `value % upper` is proved.

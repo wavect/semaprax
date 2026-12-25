@@ -308,6 +308,8 @@ returns can make it false or fail while evaluating it. A path knows what its
 own conditions, completed operations, types and proved callee clauses say, as
 differences between values, so `clamp` bounds and `result == left + right`
 are decided, and `high - low` is positive where the path has `low < high`.
+Sums, differences and products with a constant are compared as sums of
+terms, so `value + value` is `value * 2` where neither can overflow.
 A remainder is smaller than its divisor, and a product with a constant is
 divisible by it.
 Fields of record parameters, constructed records and record

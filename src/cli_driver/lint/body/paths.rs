@@ -76,6 +76,10 @@ enum Term {
     /// What a vector or byte operation gave for these arguments.
     Made(String, Vec<Value>),
     Length(Value),
+    /// Names, each times a number that is not zero, ordered by name and more
+    /// than one name once. Sums, differences and products with a constant that
+    /// a path completed are exact, so equal sums are one name.
+    Sum(Vec<(usize, i128)>),
     /// An assigned name at the head of the loop in this run of it. A callee
     /// read in place of its call may run one loop twice on a path, with other
     /// values, so the run is part of the name.
@@ -207,12 +211,50 @@ impl Walk<'_, '_> {
             if *op == B::Rem as u8 && *by == divisor)
     }
 
-    /// Whether `value` is a product with a constant that `of` divides. A path
-    /// that names a product completed it, so it is exact.
+    /// Whether `of` divides every term of the sum that `value` names.
     fn multiple(&self, value: Value, of: i128) -> bool {
-        let divided = |side: &Value| side.name == 0 && side.offset.checked_rem(of) == Some(0);
-        matches!(self.term(value), Some(Term::Binary(op, a, b))
-            if *op == B::Mul as u8 && (divided(a) || divided(b)))
+        let divided = |number: i128| number.checked_rem(of) == Some(0);
+        let at = value.name.checked_sub(1);
+        matches!(at.and_then(|at| self.terms.get(at)), Some(Term::Sum(parts))
+            if divided(value.offset) && parts.iter().all(|&(_, times)| divided(times)))
+    }
+
+    /// `value` as names times numbers, and a number.
+    fn parts(&self, value: Value) -> (Vec<(usize, i128)>, i128) {
+        let parts = match value.name.checked_sub(1).map(|at| &self.terms[at]) {
+            None => Vec::new(),
+            Some(Term::Sum(parts)) => parts.clone(),
+            Some(_) => vec![(value.name, 1)],
+        };
+        (parts, value.offset)
+    }
+
+    /// The value of `a op b` as a sum, `None` for a product of two names and
+    /// for numbers past `i128`.
+    fn linear(&mut self, op: B, a: Value, b: Value) -> Option<Value> {
+        let (of_a, of_b) = (self.parts(a), self.parts(b));
+        let ((mut parts, offset), (more, added), times) = match op {
+            B::Add => (of_a, of_b, 1),
+            B::Sub => (of_a, of_b, -1),
+            B::Mul if of_b.0.is_empty() => ((Vec::new(), 0), of_a, of_b.1),
+            B::Mul if of_a.0.is_empty() => ((Vec::new(), 0), of_b, of_a.1),
+            _ => return None,
+        };
+        let offset = offset.checked_add(added.checked_mul(times)?)?;
+        for (name, number) in more {
+            let number = number.checked_mul(times)?;
+            match parts.binary_search_by_key(&name, |part| part.0) {
+                Ok(at) => parts[at].1 = parts[at].1.checked_add(number)?,
+                Err(at) => parts.insert(at, (name, number)),
+            }
+        }
+        parts.retain(|&(_, number)| number != 0);
+        let name = match parts[..] {
+            [] => 0,
+            [(name, 1)] => name,
+            _ => self.name(Term::Sum(parts)).name,
+        };
+        Some(Value { name, offset })
     }
 
     /// The interval of `value` on this path, `None` on a contradiction.
@@ -784,22 +826,14 @@ fn operate(
     if divides && right == Range::point(0) {
         return Some(Vec::new());
     }
+    let summed = walk.linear(op, a, b);
     let result = match op {
-        B::Add if b.name == 0 => Value {
-            name: a.name,
-            offset: a.offset.saturating_add(b.offset),
-        },
-        B::Add if a.name == 0 => Value {
-            name: b.name,
-            offset: b.offset.saturating_add(a.offset),
-        },
-        B::Sub if b.name == 0 => Value {
-            name: a.name,
-            offset: a.offset.saturating_sub(b.offset),
-        },
         B::Rem if b.name == 0 && walk.multiple(a, b.offset) => constant(0),
         _ => {
-            let result = walk.name(Term::Binary(key.0, key.1, key.2));
+            let result = match summed {
+                Some(sum) => sum,
+                None => walk.name(Term::Binary(key.0, key.1, key.2)),
+            };
             match op {
                 // Below a positive divisor, and no more than a dividend that
                 // is not negative.
@@ -809,6 +843,9 @@ fn operate(
                         fact(&mut path, result, a, 0);
                     }
                 }
+                // The offset says it all.
+                B::Add if a.name == 0 || b.name == 0 => {}
+                B::Sub if b.name == 0 => {}
                 // `result - a` is `b`, and `result - b` is `a`.
                 B::Add => {
                     fact(&mut path, result, a, right.high);

@@ -1,3 +1,9 @@
+## Text vectors in Web modules without text operations (2026-12-25)
+
+- `vec_push<string>(names, "a")` in a program that has no other text operation
+  left the text behind in WebAssembly at every release of the vector, until
+  "owned Bytes live entry limit exceeded". The host keeps such vectors again.
+
 ## A lent Box or iterator needs a name (2026-12-25)
 
 - `read(if p { a } else { b })` with a borrowed `Box<T>` or `Iter<T>` parameter, and

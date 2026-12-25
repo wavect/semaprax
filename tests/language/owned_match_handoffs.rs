@@ -407,3 +407,27 @@ fn a_lent_box_or_iterator_needs_a_name() {
         }
     }
 }
+
+/// Without a text operation the Web module has no functions that end the texts
+/// of a vector, so the host keeps such a vector. The probes repeat the call.
+#[test]
+fn text_vector_without_a_text_operation() {
+    let source = r#"module test.literal_texts;
+
+@id("h.case")
+fn case(n: i64) -> i64 {
+    let names = vec_push<string>(vec_push<string>(vec_with_capacity<string>(2usize), "a"), "bc");
+    vec_len<string>(names) as i64 + n
+}
+
+@id("h.failure")
+fn failure() -> i64 {
+    let zero = 0;
+    case(2) / zero
+}
+
+@id("app.main")
+fn main() -> i64 { case(1) * 10 + case(2) }
+"#;
+    agrees(source, "h", 34);
+}

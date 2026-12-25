@@ -35,8 +35,9 @@ const RUNTIME: &str = include_str!("text_memory.js");
 pub(super) const RUNTIME_START: &str = "function createTextMemory(";
 /// The base in [`RUNTIME`], for a module without read windows.
 const RUNTIME_BASE: &str = "  const BASE = 262144;\n";
-/// The same for the size of the table of texts.
-const RUNTIME_ENTRIES: &str = "  const ENTRY_COUNT = 2048;\n";
+/// The same for the size of the table of texts, and for whether the module has
+/// the functions of [`LEAVES`].
+const RUNTIME_ENTRIES: &str = "  const ENTRY_COUNT = 2048, KEEPS_LEAVES = true;\n";
 /// Most memory pages of a module with texts, as in [`RUNTIME`]: 16 MiB for texts
 /// and maps, 512 MiB for vectors, and the tables. The option `maxMemoryBytes` of
 /// `instantiateBytes` lowers it. A page that nothing reached takes no memory.
@@ -222,7 +223,11 @@ pub(super) fn splice(runtime: String, program: &ResolvedProgram) -> String {
     text.push_str(RUNTIME);
     let base = format!("  const BASE = {};\n", base(program));
     replace(&mut text, RUNTIME_BASE, &base);
-    let entries = format!("  const ENTRY_COUNT = {};\n", entry_count(program));
+    let entries = format!(
+        "  const ENTRY_COUNT = {}, KEEPS_LEAVES = {};\n",
+        entry_count(program),
+        holds_leaves(program)
+    );
     replace(&mut text, RUNTIME_ENTRIES, &entries);
     text
 }

@@ -8,8 +8,7 @@ fn take_child() -> Bytes
     let whole = bytes_copy(input);
     let children = bytes_partition(whole, 3usize, 2usize);
     for own item in vec_into_iter<Bytes>(children) {
-        if true { return item; };
-        0
+        if true { return item; }
     }
     bytes_zeroed(0usize)
 }
@@ -25,15 +24,15 @@ fn main() -> i64
     let copy = bytes_as_slice(copied);
     let mutated = match byte_get(original, 1usize) {
         Option::Some { value } => value == 77u8,
-        Option::None {} => false,
+        None => false,
     };
     let isolated = match byte_get(copy, 1usize) {
         Option::Some { value } => value == 255u8,
-        Option::None {} => false,
+        None => false,
     };
     let nul = match byte_get(copy, 0usize) {
         Option::Some { value } => value == 0u8,
-        Option::None {} => false,
+        None => false,
     };
     if mutated && isolated && nul { 1 } else { 0 }
 }

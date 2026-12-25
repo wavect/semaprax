@@ -3,6 +3,12 @@
 - A variant value takes the field shorthand of a record: `Tree::Node { left:
   insert(left, k), key, right }`. Before: `SPX-P106`. `fmt` prints `key: key`.
   Not built and not tested.
+- A list without a name has the methods of a named one: `[3, 1].contains(3)`
+  on a list written in place, `row.scores.sum()` on a list in a field, and
+  `v.iter().sum()`, `v.iter().count()` behind `iter()`. `v.iter().max()` and
+  `.min()` are an `Option`, `None` for an empty list, so
+  `[3, 1].iter().max().unwrap_or(0)` reads it; `v.max()` still requires an
+  element. Before: `SPX-T203`. Not built and not tested.
 
 ## Lists of cases at their ends, in tuples and in arms (#3055, 2026-12-25)
 

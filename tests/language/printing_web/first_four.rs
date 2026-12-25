@@ -38,3 +38,23 @@ fn a_variant_value_takes_the_field_shorthand() {
         "4 1\n",
     );
 }
+
+/// `[3, 1].contains(3)`, `row.scores.sum()` and `v.iter().max()`: a method of
+/// a list written in place, of a list in a field and of a list behind
+/// `iter()`, where the largest element is an `Option`.
+#[test]
+fn methods_read_a_list_that_has_no_name() {
+    runs(
+        "fn main() { let c = 'a'; println(c.to_uppercase()); println('Q'.to_lowercase()); println([1.5]); let s = \"a b\"; println(s.split(\" \")); println([3, 1].contains(3)); println([3, 1].iter().max().unwrap_or(0)); }\n",
+        "A\nq\n[1.5]\n[\"a\", \"b\"]\ntrue\n3\n",
+    );
+    runs(
+        "record Team { name: string, scores: Vec<i64> }\n\
+         fn main() {\n    let t = Team { name: \"a\", scores: [4, 9, 2] };\n    let v = [2.5, 1.5];\n    let e: Vec<i64> = [];\n    \
+         println(t.scores.contains(9));\n    println(t.scores.sum());\n    println(t.scores.max());\n    println(t.scores.iter().min().unwrap_or(0));\n    \
+         println(v.iter().count());\n    println(e.iter().max().unwrap_or(-1));\n    println(e.iter().max().is_none());\n    \
+         println([\"a\", \"b\"].contains(\"b\"));\n    println([4, 5].len());\n    println([4, 5].iter().sum());\n    \
+         let m = v.iter().max();\n    let top: f64 = m.unwrap_or(0.0);\n    println(top);\n    println(t.name);\n}\n",
+        "true\n15\n9\n2\n2\n-1\ntrue\ntrue\n2\n9\n2.5\na\n",
+    );
+}

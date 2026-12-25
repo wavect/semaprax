@@ -68,6 +68,12 @@ does not. Otherwise report the exact source, compiler revision and complete
 diagnostic. Requested/remaining bytes identify the first refusal, not the total
 needed.
 
+`?name` in place of an expression is a hole: `check`
+reports its expected type and the bindings and functions that fit as `SPX-T235`,
+and nothing runs until it is filled ([Typed Holes](TYPED-HOLES-V1.md)).
+`check <file> --type-detail` adds, under a type mismatch, the steps that set the
+expected type and what fits it ([Type Detail](TYPE-DETAIL-V1.md)).
+
 ## A complete file
 
 ```semaprax
@@ -179,16 +185,6 @@ fn main() -> i64
 `n: usize` needs `n < 5usize` (`SPX-T208`). Join strings with `+`. Casts such as
 `x as i64` (truncates) are checked, never wrap and need a declared operand type
 ([Casts](CASTS-V1.md)). `c as i64` is `i64_from_char(c)`, the scalar value.
-`string_from_f64(x)` prints six decimals (`7.500000`); `string_format` takes an
-`f64` the same way. `string_to_upper(text)` and `string_to_lower(text)` change
-ASCII letters only ([case and float text](STRING-PLUS-V1.md#case-and-float-text)).
-`eprintln(text)` is `println` to standard error under `process.stderr.write`.
-`grid[r][c]` reads a cell of a declared `Vec<Vec<T>>`.
-`?name` in place of an expression is a hole: `check`
-reports its expected type and the bindings and functions that fit as `SPX-T235`,
-and nothing runs until it is filled ([Typed Holes](TYPED-HOLES-V1.md)).
-`check <file> --type-detail` adds, under a type mismatch, the steps that set the
-expected type and what fits it ([Type Detail](TYPE-DETAIL-V1.md)).
 
 ## Control flow, mutation, contracts, effects
 
@@ -768,6 +764,10 @@ Conditions admit String owners, temporaries and checked
 [borrowed predicates](BORROWED-STRING-PREDICATE-CONDITIONS-V1.md); a loop
 appends with `out += piece;`, and consuming the enclosing owner is `SPX-T252`.
 
+`string_from_f64(x)` prints six decimals (`7.500000`); `string_format` takes an
+`f64` the same way. `string_to_upper(text)` and `string_to_lower(text)` change
+ASCII letters only ([case and float text](STRING-PLUS-V1.md#case-and-float-text)).
+
 ## Command-line programs
 
 Permits: `fs.read`, `process.args.read`, `process.stderr.write`; optional
@@ -874,6 +874,8 @@ with literals first). `@audit("reason")` before a one-call statement accepts it.
 no args: stderr usage, exit 2. `arg_utf8(i)` may be passed directly; copy with
 `string_from_str` for flags. Loop `string_to_i64` cases:
 `Option::Some { value }`/`Option::None {}`. `string_byte_at(s, i) == 32`: a space, no allocation.
+
+`eprintln(text)` is `println` to standard error under `process.stderr.write`.
 
 ## String-keyed maps
 
@@ -1039,6 +1041,8 @@ return iterators and steps, with one scoped generic `T` and scalar callbacks
 public iterator signatures are separate work. For `for own`, see
 [Owning Iterator Loops v1](OWNING-ITERATOR-LOOPS-V1.md),
 [Owning Iterators v1](OWNING-ITERATORS-V1.md) and [closures](CLOSURES-V2.md).
+
+`grid[r][c]` reads a cell of a declared `Vec<Vec<T>>`.
 
 ## Habits from other languages: diagnostic examples
 

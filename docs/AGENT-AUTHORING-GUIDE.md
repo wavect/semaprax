@@ -1,6 +1,7 @@
 # SEMAPRAX authoring guide
 
 Status: executable qualification pending.
+Audience: developers and agents writing SEMAPRAX programs.
 
 ## Source
 

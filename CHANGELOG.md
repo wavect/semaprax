@@ -2,8 +2,10 @@
 
 - A `match` over texts with an arm that leaves, `"stop" => { break; }`, is the statement
   `if` that its text with everything is read as, where an item or the end of a loop body
-  follows it. It was `SPX-T312`, and `fmt` needed two runs to settle such a file. As the
-  last item of an `if` branch it is still refused.
+  follows it. It was `SPX-T312`, and `fmt` needed two runs to settle such a file.
+- The same `match` as the last item of an `if` branch, and on a value that is not a name,
+  `match next() { "stop" => { break; } _ => { … } }`, is accepted as well. `SPX-T312` keeps
+  an exit out of a value that is being built; here every other arm ends as a statement.
 - `fmt` tries every small form, template line and line of a block with one parse before it
   searches, and the parser reads a file for its records and for its own `println` once
   instead of at every list, `push` and template.

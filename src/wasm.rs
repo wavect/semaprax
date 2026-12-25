@@ -57,7 +57,7 @@ mod owned_data_exports;
 mod owned_data_public;
 mod owned_vec_web;
 pub(crate) mod partition_package;
-mod print_calls;
+pub(crate) mod print_calls;
 mod printing_web;
 pub(crate) mod process_io;
 mod public_generic_provider;

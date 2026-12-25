@@ -30,11 +30,19 @@ pub(crate) fn execute_held(
             return execute_affected(manifest_path, selection, options, &execution_options);
         }
         let selected = project::with_authenticated_project(manifest_path, |snapshot| {
-            let (mut output, passed) = snapshot.select_test_cases(
-                &selection.cases,
-                selection.revision.as_deref(),
-                &execution_options,
-            )?;
+            // A selected law gets the decision that the whole suite gives it.
+            let proofs = if selection.cases.is_empty() {
+                Default::default()
+            } else {
+                super::super::lint::project_law_proofs(&snapshot.retain_revision())
+            };
+            let (mut output, passed) = semaprax::properties::with_law_proofs(proofs, || {
+                snapshot.select_test_cases(
+                    &selection.cases,
+                    selection.revision.as_deref(),
+                    &execution_options,
+                )
+            })?;
             if selection.brief || selection.lines || options.summary {
                 output = project_selection(
                     &output,

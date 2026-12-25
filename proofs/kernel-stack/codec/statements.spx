@@ -1,0 +1,56 @@
+module test.statements;
+
+// Its runs end, since the number of rounds is known before the first.
+@id("app.power")
+fn power(base: i64, n: i64) -> i64
+    requires n >= 0
+{
+    let mut total = 1;
+    for i in 0..n {
+        total *= base;
+    }
+    total
+}
+
+@id("app.first")
+fn first(limit: i64, square: i64) -> i64
+{
+    for i in 0..limit {
+        // The least one.
+        if i * i > square { return i; }
+    }
+    limit
+}
+
+// Nothing proves that its runs end.
+@id("app.gcd")
+fn gcd(a: i64, b: i64) -> i64
+{
+    let mut x = a;
+    let mut y = b;
+    while y != 0 {
+        let rest = x % y;
+        x = y;
+        y = rest;
+    }
+    x
+}
+
+// It can reach the limit for nested calls.
+@id("app.fib")
+fn fib(n: i64) -> i64
+{
+    if n < 2 { n } else { fib(n - 1) + fib(n - 2) }
+}
+
+@id("app.larger")
+fn larger(a: i64, b: i64) -> i64
+{
+    if a > b { a } else { b }
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    larger(power(2, 5), gcd(12, 18))
+}

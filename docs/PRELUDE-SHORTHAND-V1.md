@@ -144,10 +144,12 @@ r.is_ok()                match r.ok { true => true, _ => false, }
   leaves, and `?`, is therefore an `if` before its statement, where the
   `match` or the `?` is the whole value of a `let`, of an assignment, of a
   statement or of the last expression of a block. The same holds for
-  `Some(n) => n, None => { return Err(…); }` on an `Option` of a scalar, on
-  `string_to_i64(text)` and on a `Result` of a scalar and a `string`, in a
-  function that returns such a record. Anywhere else, as in an argument, such
-  an arm keeps `SPX-T258`.
+  `Some(n) => n, None => { return Err(…); }` on an `Option` of a scalar and on
+  `string_to_i64(text)`, in a function that returns such a record. Anywhere
+  else, as in an argument, such an arm keeps `SPX-T258`. A `Result` of a
+  scalar and a `string` is not such a record: its `?` and its arm that leaves
+  keep the refusals they have in any function (`SPX-T218`, `SPX-T258`), and
+  `Ok([a, b])` needs a local with the type of the list (`SPX-T262`).
 - A statement has a name that no text spells. After an `if` that the rewrite
   builds, every statement takes the name that it has in the printed text, so
   the graph of the source is the graph of what `fmt` prints.

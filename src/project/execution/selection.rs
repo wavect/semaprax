@@ -19,10 +19,13 @@ pub(super) fn refusal(text: &str) -> Vec<Diagnostic> {
 /// The row of one law, with what its samples showed when it ran. No fuel is
 /// reported: samples have the bounds of `semaprax properties`.
 pub(super) fn law_row(stable_id: &str, name: &str, sample: Option<&LawSample>) -> String {
-    let outcome = match sample.map(|sample| (sample.failure(), sample.held())) {
+    let outcome = match sample.map(|sample| (sample.failure(), sample)) {
         None => String::new(),
-        Some((None, held)) => budgeted_format(format_args!(
-            ",\"outcome\":{{\"kind\":\"law_held\",\"held\":{held}}}"
+        Some((None, sample)) => budgeted_format(format_args!(
+            ",\"outcome\":{{\"kind\":\"law_held\",\"held\":{},\"held_at_constants\":{},\"decision\":\"{}\"}}",
+            sample.held(),
+            sample.held_at_constants(),
+            sample.decision()
         )),
         Some((Some(reason), _)) => budgeted_format(format_args!(
             ",\"outcome\":{{\"kind\":\"law_failed\",\"reason\":{}}}",

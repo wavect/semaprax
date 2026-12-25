@@ -110,42 +110,60 @@ pub(in super::super) fn proved_clauses(
     Ok(decided_clauses(checked.modules(), chosen))
 }
 
-/// Record on each sampled law the proof that the bodies give (#3072): its
-/// proposition holds on every path through the law and the functions that it
-/// calls. Nothing is refuted here: only an input that the interpreter
-/// evaluated refutes a law, and the samples hold those.
-pub(in super::super) fn prove_laws(modules: Vec<CheckedModule<'_>>, laws: &mut [LawSample]) {
-    if laws.is_empty() {
-        return;
-    }
-    let mut places = std::collections::BTreeMap::new();
+/// The proofs that the bodies give (#3072), by the stable identity of a
+/// function with one `ensures` clause, as a law is: the clause holds on every
+/// path through the function and those that it calls. Nothing is refuted
+/// here: only an input that the interpreter evaluated refutes a law.
+pub(in super::super) fn law_proofs(
+    modules: Vec<CheckedModule<'_>>,
+) -> std::collections::BTreeMap<String, &'static str> {
+    let mut places = Vec::new();
     for module in &modules {
         for function in &module.functions {
-            // A law has one clause, its proposition.
             if let [clause] = function.ensures.as_slice() {
                 let place = (module.path.to_owned(), clause.span.start, clause.span.end);
-                places.insert(function.id.as_str().to_owned(), place);
+                places.push((function.id.as_str().to_owned(), place));
             }
         }
     }
     let decided = decided_clauses(modules, |_| true);
-    for law in laws {
-        let decision = places
-            .get(law.stable_id())
-            .and_then(|place| decided.get(place));
-        let proof = decision.filter(|decision| {
+    let proved = places.into_iter().filter_map(|(id, place)| {
+        let proof = decided.get(&place).filter(|decision| {
             decision.witness.is_none()
                 && decision.rests_on.is_empty()
                 && decision.reasoning.starts_with("body_")
-        });
-        if let Some(proof) = proof {
-            law.prove(proof.reasoning);
+        })?;
+        Some((id, proof.reasoning))
+    });
+    proved.collect()
+}
+
+/// Record on each sampled law the proof that [`law_proofs`] has for it.
+pub(in super::super) fn prove_laws(modules: Vec<CheckedModule<'_>>, laws: &mut [LawSample]) {
+    if laws.is_empty() {
+        return;
+    }
+    let proofs = law_proofs(modules);
+    for law in laws {
+        if let Some(reasoning) = proofs.get(law.stable_id()) {
+            law.prove(*reasoning);
         }
     }
 }
 
-/// [`prove_laws`] for the laws of a Project. Where its modules cannot be
-/// read again, every law stays undecided.
+/// [`law_proofs`] for a Project. Where its modules cannot be read again,
+/// every law stays undecided.
+pub(in super::super) fn project_law_proofs(
+    revision: &ProjectRevision,
+) -> std::collections::BTreeMap<String, &'static str> {
+    let checked = revision.checked_modules();
+    checked.map_or_else(
+        |_| Default::default(),
+        |checked| law_proofs(checked.modules()),
+    )
+}
+
+/// [`prove_laws`] for the laws of a Project.
 pub(in super::super) fn prove_project_laws(revision: &ProjectRevision, laws: &mut [LawSample]) {
     if laws.is_empty() {
         return;
@@ -224,6 +242,32 @@ fn refutation_warnings(
         .collect()
 }
 
+/// The stops that are certain when `main` runs (#3071), as warnings: a
+/// division by zero or a result that does not fit, at the operation.
+fn certain_stops(modules: &[CheckedModule<'_>], chosen: impl Fn(&str) -> bool) -> Vec<Diagnostic> {
+    let functions: Vec<_> = modules
+        .iter()
+        .flat_map(|module| {
+            let path = module.path;
+            module
+                .functions
+                .iter()
+                .map(move |function| (path, *function))
+        })
+        .collect();
+    let stops = body::certain(&functions, chosen);
+    stops
+        .into_iter()
+        .map(|(path, span, failure)| {
+            let message = format!("this operation stops the program: {failure}");
+            let help = "pass a value for which the operation is defined, or state the \
+                        condition in `requires` and handle the other case before the call";
+            let warning = Diagnostic::warning("SPX-S114", message, span).with_help(help);
+            warning.at_path(&path)
+        })
+        .collect()
+}
+
 /// Whether the source may state a `requires` or `ensures` clause. Without one
 /// there is nothing to refute, so nothing is judged or run.
 fn states_contracts(source: &str) -> bool {
@@ -256,14 +300,16 @@ pub(in super::super) fn file_refutations(
     source: &str,
     program: &hir::ResolvedProgram,
 ) -> Vec<Diagnostic> {
-    if !states_contracts(source) {
-        return Vec::new();
-    }
     let mut module = CheckedModule::from(program);
     module.path = path;
-    let mut budget = SAMPLE_STEPS;
-    let sampled = samples(path, source, &mut budget).collect();
-    refutation_warnings(&[module], |_| true, sampled)
+    let modules = [module];
+    let mut found = certain_stops(&modules, |_| true);
+    if states_contracts(source) {
+        let mut budget = SAMPLE_STEPS;
+        let sampled = samples(path, source, &mut budget).collect();
+        found.extend(refutation_warnings(&modules, |_| true, sampled));
+    }
+    found
 }
 
 /// Every function of a source, methods included.
@@ -358,7 +404,9 @@ fn listed_refutations(
             sampled.extend(samples(path, text, &mut budget));
         }
     }
-    refutation_warnings(modules, chosen, sampled)
+    let mut found = certain_stops(modules, chosen);
+    found.extend(refutation_warnings(modules, chosen, sampled));
+    found
 }
 
 /// [`refutation_warnings`] of the sources of a checked Project. A Project in

@@ -18,6 +18,9 @@
 //! violated only after its caller was run into the violation.
 #[path = "body/paths.rs"]
 mod paths;
+#[path = "body/sites.rs"]
+mod sites;
+pub(super) use sites::certain;
 
 use super::vacuous;
 use semaprax::ast::{BinaryOp as B, UnaryOp};
@@ -65,6 +68,8 @@ struct Summaries<'c, 'a> {
     assume: bool,
     /// The unproved clauses that narrowed something.
     rests: BTreeSet<String>,
+    /// What the intervals show of each arithmetic site, when that is asked.
+    sites: Option<sites::Facts>,
 }
 
 impl Range {
@@ -223,6 +228,9 @@ fn eval(expr: &ResolvedExpr, env: &mut Env, calls: &mut Summaries) -> Option<Ran
         E::Place(place) if place.projections.is_empty() => *env.get(&place.root)?,
         E::Unary { op, value } => {
             let value = eval(value, env, calls)?;
+            if *op == UnaryOp::Neg {
+                sites::note_negation(calls, expr, value, every);
+            }
             match op {
                 UnaryOp::Neg => negate(value, every),
                 UnaryOp::Not => Range {
@@ -258,6 +266,7 @@ fn eval(expr: &ResolvedExpr, env: &mut Env, calls: &mut Summaries) -> Option<Ran
         E::Binary { op, left, right } => {
             let left = eval(left, env, calls)?;
             let right = eval(right, env, calls)?;
+            sites::note(calls, expr, *op, left, right, every);
             apply(*op, left, right, every).meet(every)?
         }
         E::If {
@@ -550,6 +559,8 @@ struct Machine<'c, 'a> {
     callees: &'c Callees<'a>,
     steps: usize,
     depth: usize,
+    /// The operation at which the run failed, when one did.
+    fault: Option<sites::Fault>,
 }
 
 /// The value of one run of an expression.
@@ -586,19 +597,23 @@ fn run(
             let b = run(right, env, machine)?;
             // The remainder of the least signed value by -1 fails too.
             let overflows = every.low < 0 && a == every.low && b == -1;
-            match op {
-                B::Add => fitting(a.checked_add(b))?,
-                B::Sub => fitting(a.checked_sub(b))?,
-                B::Mul => fitting(a.checked_mul(b))?,
-                B::Div => fitting(a.checked_div(b))?,
-                B::Rem => fitting(a.checked_rem(b).filter(|_| !overflows))?,
-                B::Eq => i128::from(a == b),
-                B::Ne => i128::from(a != b),
-                B::Lt => i128::from(a < b),
-                B::Le => i128::from(a <= b),
-                B::Gt => i128::from(a > b),
-                B::Ge => i128::from(a >= b),
+            let value = match op {
+                B::Add => a.checked_add(b),
+                B::Sub => a.checked_sub(b),
+                B::Mul => a.checked_mul(b),
+                B::Div => a.checked_div(b),
+                B::Rem => a.checked_rem(b).filter(|_| !overflows),
+                B::Eq => Some(i128::from(a == b)),
+                B::Ne => Some(i128::from(a != b)),
+                B::Lt => Some(i128::from(a < b)),
+                B::Le => Some(i128::from(a <= b)),
+                B::Gt => Some(i128::from(a > b)),
+                B::Ge => Some(i128::from(a >= b)),
                 B::And | B::Or => return Err(Stop::Fails),
+            };
+            match fitting(value) {
+                Ok(value) => value,
+                Err(stop) => return Err(machine.failed(expr, *op, a, b, stop)),
             }
         }
         E::If {
@@ -655,6 +670,14 @@ fn run(
 
 /// One call with its contract checks, in the order a run makes them.
 fn call(callee: &str, args: &[i128], machine: &mut Machine) -> Result<i128, Stop> {
+    let result = checked_call(callee, args, machine);
+    if result.is_err() {
+        machine.left(callee, args);
+    }
+    result
+}
+
+fn checked_call(callee: &str, args: &[i128], machine: &mut Machine) -> Result<i128, Stop> {
     let callees = machine.callees;
     let function = callees.get(callee).ok_or(Stop::Fails)?.function;
     if !judged(function) || function.params.len() != args.len() || machine.depth == CALLS {
@@ -754,6 +777,7 @@ fn attempt(
         callees,
         steps: STEPS,
         depth: 0,
+        fault: None,
     };
     let admitted = function
         .requires
@@ -784,6 +808,7 @@ fn violates(
         callees,
         steps: STEPS,
         depth: 0,
+        fault: None,
     };
     matches!(run(clause, &mut env, &mut machine), Ok(0)).then_some(result)
 }
@@ -1017,6 +1042,11 @@ pub(super) fn decide<'a>(
     let mut found = Vec::new();
     let mut left = usize::MAX;
     let mut work: BTreeMap<&str, u64> = BTreeMap::new();
+    // Every site is guarded until a turn below says more (#3071).
+    for callee in callees.values().filter(|callee| listed(callee.path)) {
+        found.extend(sites::guarded(callee.path, callee.function));
+    }
+    let mut settled = BTreeSet::new();
     for (id, calls) in order {
         let (path, function) = (callees[id].path, callees[id].function);
         let mut decisions = judge(function, &callees, &mut left);
@@ -1056,6 +1086,13 @@ pub(super) fn decide<'a>(
         if calls {
             found.extend(refused(function, &callees, &mut left));
         }
+        found.extend(sites::judge(
+            path,
+            function,
+            &callees,
+            &mut left,
+            &mut settled,
+        ));
     }
     found
 }
@@ -1161,6 +1198,7 @@ fn pass(
         callees,
         assume,
         rests: BTreeSet::new(),
+        sites: None,
     };
     let result = eval(&function.body, &mut entry.clone(), &mut summaries)?;
     let rests: Vec<String> = summaries.rests.iter().cloned().collect();

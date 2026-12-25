@@ -6,6 +6,13 @@
   `loop` takes `invariant` and `decreases` too.
   See [invariants](docs/WHILE-LOOPS-V1.md#invariants).
 
+## A field changed in a branch of a value (2026-12-25)
+
+- `f(if c { shop.n += 1; 1 } else { 2 }, shop.n)` as the last use of `shop` read
+  the `shop.n` of before the change, without an error, on every engine; so did an
+  arm of a `match` there. The later value reads the change now.
+  Not built and not tested.
+
 ## Changed records and classes in native code (#3068, 2026-12-25)
 
 - `fn show(shop: own Shop) { shop.n += 3; shop.items.push(4); … }` builds natively:
@@ -39,6 +46,26 @@
 - A later use of an argument that the function changed (`SPX-O101`), and `&mut`
   (`SPX-P002`), show the form that gives the value back.
 
+## Divisions, indexes and overflows in the verdict (#3071, 2026-12-25)
+
+- `check --contract-verdict` counts every division, index and integer
+  arithmetic site as proved never to stop, refuted by a run, or guarded at
+  run time, in one line; `--json` lists them in `sites.rows`. `requires
+  count > 0` proves `total / count`. Proofs are the intervals of the existing
+  body reading and refutations are runs of its runner; an index, a recursive
+  function and anything outside that class stay guarded.
+- `fn main() -> i64 { let args = 0; avg(10, args) }` gets an `SPX-S114`
+  warning under plain `check` and `--lint`: `this operation stops the
+  program: every run of `main` stops here in the call `avg(10, 0)`: `10 / 0`
+  divides by zero`. Before: `verified` and 0 warnings. An ordinary program
+  gets no warning.
+- `properties --strict` exits 1 when a sampled input that meets `requires`
+  stops a function at a division, an index or an overflow. A file whose
+  functions add or multiply unbounded `i64` parameters therefore fails
+  `--strict` until it states their bounds.
+- `test --case <law-id>` gives a law the decision of the whole suite (#3072).
+- Not built and not tested.
+
 ## A false law fails (#3072, 2026-12-25)
 
 - A law is also evaluated at every integer literal that it and the functions
@@ -60,8 +87,35 @@
 - Not built and not tested. The pinned law lines of three tests are written
   from the rules, not from a run.
 
+## Certificates for loops, assignments, prints and recursion (#3067, 2026-12-25)
+
+- `certificate.py` certifies exports with `let mut`, assignments, `while`, `loop`,
+  `for`, `break`, `continue`, `return`, prints and recursion. Each certified row says
+  `ends: proved` or `ends: not claimed`: without recursion, `while` and `loop` the run
+  is proved to end, and otherwise the theorem is about each run that ends in the
+  source. `depth_limit` says whether the limit for nested calls can be reached. Before:
+  `uncertified`. The report is `semaprax.wasm-kernel-verification.v4`.
+- The receipt holds the source as `semaprax fmt` prints it, with its comments. Before,
+  it had `total = total + i;` for `total += i;`, so `--source` refused such a file.
+- A function whose source text the model does not read is `uncertified` with that
+  reason, and the other exports keep their proof.
+- A function that ends in a call of itself stays outside.
+- `semaprax certificate export-checker DIR` writes the scripts and Lean files of the
+  checker to a new directory, with their SHA-256 digests.
+
 ## Lists, maps and texts in an `Option` or a `Result` (#3068, 2026-12-25)
 
+- `fmt` prints the short text of a file with `?` or an arm that leaves on such
+  a result, and that text is the same program. Before, the statements that
+  the rewrite builds were numbered in the order they were built and not in
+  the order of the text: the first `fmt` printed every provided call in
+  full, and the graphs of a file and of its printed text named hidden
+  statements apart. The names, with their reads, are now those of the
+  printed text. The `SPX-T268` help shows `one.name` (it still showed
+  `one_2.name`: `one` itself is bound no longer after a field changed). `?`
+  on a `Result<i64, string>` in a function that returns a list result keeps
+  `SPX-T218`; before it was `SPX-O111` on a hidden name. Not built and not
+  tested.
 - The help of `one with { scores: … }` on a record that holds a vector names
   the record as the source does. Before it printed `one_2.name` after a field
   of `one` had changed. Not built and not tested.

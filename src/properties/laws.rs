@@ -19,6 +19,23 @@ pub struct LawSample {
     entry: Result<serde_json::Value, String>,
 }
 
+thread_local! {
+    /// The proofs that the caller of [`with_law_proofs`] holds, by law.
+    static PROOFS: std::cell::RefCell<BTreeMap<String, &'static str>> =
+        const { std::cell::RefCell::new(BTreeMap::new()) };
+}
+
+/// Run `sample` with `proofs`: every law that it samples on this thread and
+/// that `proofs` names by stable identity is recorded as proved, with the
+/// reasoning given. For a caller that reaches the samples only through
+/// another call, such as a selection of test cases.
+pub fn with_law_proofs<T>(proofs: BTreeMap<String, &'static str>, sample: impl FnOnce() -> T) -> T {
+    let before = PROOFS.with(|held| held.replace(proofs));
+    let result = sample();
+    PROOFS.with(|held| held.replace(before));
+    result
+}
+
 /// Sample every law of `program` with the inputs that `properties` uses by
 /// default. `linked` are the programs of a Project that resolve its imports;
 /// the first one that holds a law evaluates its calls into other modules.
@@ -62,7 +79,7 @@ pub(crate) fn sample_selected_laws(
             FunctionOutcome::Exhausted => Err(REASON_EVALUATION_STEP_BUDGET_EXHAUSTED.to_owned()),
         };
         samples.push(LawSample {
-            proof: None,
+            proof: PROOFS.with(|held| held.borrow().get(&law.stable_id).copied()),
             decided_only: false,
             stable_id: law.stable_id.clone(),
             name: law.name.clone(),

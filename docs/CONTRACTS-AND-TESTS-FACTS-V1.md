@@ -348,6 +348,37 @@ carried: at most 40,000,000 for a function and 200,000,000 for all functions of
 a file, taken callees first. A clause past either stays undecided, the same way
 on every machine.
 
+### Divisions, indexes and arithmetic
+
+The verdict also counts the operations that can stop a run: a division or a
+remainder, an index (`vec_get`, `vec_str_at`, `vec_field`, `byte_get`), and an
+integer `+`, `-`, `*` or negation. Each is one of three:
+
+| Status | Meaning |
+| --- | --- |
+| `proved` | the intervals of the body reading show that no value of its operands fails, for every call that meets `requires` |
+| `refuted` | a run of the function on arguments that meet `requires` stopped there; `evidence` has the arguments and the call |
+| `guarded` | the check at run time stands, and nothing more is known |
+
+`requires count > 0` proves `total / count`. An index is always guarded, and so
+is every site of a function outside the class of the body reading, of a
+recursive function and of a contract clause. Nothing is `proved` without the
+intervals, and nothing is `refuted` without a run.
+
+The text has one line, `run-time checks: N division, index and arithmetic
+sites: P proved never to stop, R refuted by a run, G guarded at run time`, and
+one line `always stops: <path>:<line> …` for a refutation that is certain: a
+run of a function without parameters. `--json` lists every site in
+`sites.rows` with `path`, `line`, `text`, `kind`, `status`, `certain` and
+`evidence`. The sites do not change the verdict word or the exit status.
+
+Plain `check` and `check --lint` report a stop that is certain when `main`
+runs as an `SPX-S114` warning at the operation, with the call and the values:
+`this operation stops the program: every run of `main` stops here in the call
+`avg(10, 0)`: `10 / 0` divides by zero`. One run of `main` decides it, in a
+file with or without contracts; in a Project it is looked for where the
+refutations are. A `main` with effects is outside the class and gets none.
+
 ## Contract certificates
 
 `semaprax check <file|project> --emit-certificate` writes one

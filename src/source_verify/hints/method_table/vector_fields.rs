@@ -267,6 +267,9 @@ fn written(program: &dyn ProgramSource, span: Span, path: &str) -> String {
     // Both names are in scope, and no type sets them apart.
     let same = match (bound(base), bound(root)) {
         (Some(first), Some(second)) => first.is_none() || second.is_none() || first == second,
+        // The parts of the source's `one` are `one_1`, `one_2`, …, and `one`
+        // itself is bound no longer.
+        (None, Some(_)) => number != "1" && bound(&format!("{base}_1")).is_some(),
         _ => false,
     };
     match (same, rest) {

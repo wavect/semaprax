@@ -89,8 +89,10 @@ run: the only refutation is an input that the interpreter evaluated.
 
 `test --fail-undecided` makes an undecided law fail with exit status 1. It
 applies to a whole suite on the interpreter and does not combine with
-`--target`, `--list`, `--case` or `--coverage`. `--case <law-id>`,
-`properties` and the MCP tool sample a law and do not try the proof.
+`--target`, `--list`, `--case` or `--coverage`. `--case <law-id>` gives the
+same decision, in `decision` of its `law_held` outcome beside `held` and
+`held_at_constants`. `properties` and the MCP tool sample a law and do not try
+the proof.
 
 It fails, with exit status 1, when
 

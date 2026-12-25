@@ -268,7 +268,7 @@ pub(super) fn build_source(options: &cli::build::BuildOptions, input: &Path) -> 
         report_source_build_success(options, "native byte partition executable", output, None);
         return Ok(());
     }
-    let program = checked_for_output(input, options.json)?;
+    let (program, text) = checked_with_text(input, options.json)?;
     let refused = |error: Diagnostic| report(&in_file(&program, error), options.json);
     match options.target.as_str() {
         "native" => {
@@ -291,7 +291,8 @@ pub(super) fn build_source(options: &cli::build::BuildOptions, input: &Path) -> 
             }
             .map_err(refused)?;
             if options.certify {
-                write_receipt(&program, output).map_err(|errors| report(&errors, options.json))?;
+                write_receipt(&text, input, output)
+                    .map_err(|errors| report(&errors, options.json))?;
             }
             report_source_build_success(options, "web package", output, None);
         }
@@ -380,8 +381,8 @@ fn native_source_of(program: &semaprax::ast::Program) -> Result<String, Diagnost
     }
 }
 
-/// Write the Kernel-0 receipt of the published module beside it.
-fn write_receipt(program: &semaprax::ast::Program, output: &Path) -> Result<(), Vec<Diagnostic>> {
+/// Write the Kernel-0 receipt of the module published for `source` beside it.
+fn write_receipt(source: &str, input: &Path, output: &Path) -> Result<(), Vec<Diagnostic>> {
     let failed = |error: std::io::Error| {
         vec![Diagnostic::io(
             "SPX-I305",
@@ -389,7 +390,7 @@ fn write_receipt(program: &semaprax::ast::Program, output: &Path) -> Result<(), 
         )]
     };
     let module = std::fs::read(output.join("app.wasm")).map_err(failed)?;
-    let receipt = semaprax::wasm_receipt::render(program, &module)?;
+    let receipt = semaprax::wasm_receipt::render(source, input, &module)?;
     std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)

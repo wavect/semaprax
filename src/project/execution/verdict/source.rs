@@ -60,7 +60,8 @@ pub fn source_contract_verdict(
     let tests = run_declared(program, resolved, &mut clauses);
     let sampled = sample_source(source, path, &mut clauses);
     sampled_laws(crate::properties::sample_laws(program, &[]), &mut clauses);
-    render(&clauses, &tests, sampled, None, ("source_path", path))
+    let verdict = render(&clauses, &tests, sampled, None, ("source_path", path));
+    super::sites::add(verdict, decided, &[(path, source)])
 }
 
 /// Let a `main` without effects speak for the clauses it reaches. It is not a

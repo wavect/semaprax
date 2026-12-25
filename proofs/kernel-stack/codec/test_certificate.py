@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -16,6 +17,39 @@ import certificate as c  # noqa: E402
 
 SOURCE = (HERE / "difference.spx").read_text()
 MODULES = (HERE / "modules.spx").read_text()
+STATEMENTS = (HERE / "statements.spx").read_text()
+PRINTS = """module test.prints;
+
+permit { process.stdout.write, process.stderr.write }
+
+@id("app.steps")
+fn steps(n: i64) -> i64
+{
+    let mut now = n;
+    let mut count = 0;
+    while now != 1 {
+        if now % 2 == 0 { now /= 2; } else { now = 3 * now + 1; }
+        count += 1;
+    }
+    count
+}
+
+@id("app.half")
+fn half(n: f64) -> f64
+{
+    n / 2.0
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    for i in 1..=3 {
+        println("{i}: {} steps", steps(i));
+        if i == 2 { eprintln("two"); }
+    }
+    0
+}
+"""
 
 
 class Case(unittest.TestCase):
@@ -43,6 +77,16 @@ class Case(unittest.TestCase):
         self.assertEqual((result.returncode, result.stdout), (1, b""))
         self.assertIn(reason, result.stderr)
 
+    def uncertified(self, reason):
+        """No export has a proof, each for this reason."""
+        result = self.check()
+        self.assertEqual(result.returncode, c.UNCERTIFIED, result.stderr[-500:])
+        report = json.loads(result.stdout)
+        self.assertEqual((report["claim"], report["lean"]), (None, None))
+        for row in report["exports"]:
+            self.assertEqual(row["status"], "uncertified")
+            self.assertIn(reason, row["reason"])
+
     def rewrite(self, **fields):
         data = json.loads(self.receipt.read_text())
         self.receipt.write_text(json.dumps(data | fields))
@@ -59,7 +103,7 @@ class Certificate(Case):
         result = self.check()
         self.assertEqual(result.returncode, 0, result.stderr[-500:])
         report = json.loads(result.stdout)
-        entry = [dict(name="semaprax_main", status="certified")]
+        entry = [dict(name="semaprax_main", status="certified", ends="proved")]
         self.assertEqual(report["exports"], entry)
 
         raw = self.module.read_bytes()
@@ -73,7 +117,7 @@ class Certificate(Case):
     def test_source_that_is_not_the_program_is_refused(self):
         self.build(SOURCE)
         self.rewrite(source=SOURCE.replace("193", "192"))
-        self.refused(b"lean failed")
+        self.uncertified("has another source text than the model gives to it")
 
     def test_the_report_states_the_claim_and_compares_a_source(self):
         self.build(SOURCE)
@@ -132,18 +176,16 @@ class Certificate(Case):
         result = self.check()
         self.assertEqual(result.returncode, 0, result.stderr[-500:])
         [row] = json.loads(result.stdout)["exports"]
-        self.assertEqual(row, dict(name="semaprax_main", status="certified"))
+        self.assertEqual(
+            row, dict(name="semaprax_main", status="certified", ends="proved")
+        )
 
     def test_exports_outside_the_profile(self):
         self.build(SOURCE.replace("{ -delta }", "{ distance(b, a) }"))
-        result = self.check()
-        self.assertEqual(result.returncode, c.UNCERTIFIED, result.stderr)
-        [row] = json.loads(result.stdout)["exports"]
-        self.assertEqual(row["status"], "uncertified")
-        self.assertIn("is recursive", row["reason"])
+        self.uncertified("ends in a call of itself")
         # A receipt cannot claim its way into the profile.
         self.rewrite(exports=[dict(name="semaprax_main", status="claimed")])
-        self.assertEqual(self.check().returncode, c.UNCERTIFIED)
+        self.uncertified("ends in a call of itself")
 
     def test_the_entry_of_a_module_with_another_function(self):
         """The function outside the profile and a comment do not reach `main`."""
@@ -190,11 +232,13 @@ class Entries(Case):
         """Lean alone decides: what the script would refuse is switched off."""
         data = json.loads(self.receipt.read_text())
         with mock.patch.multiple(c.entries, **patches):
-            _, chunk, theorems = c.entries.plan(data, raw, c.exports(raw))
+            plan = c.entries.plan(data, raw, c.exports(raw))
+        self.assertFalse(plan.wide)
         args = Namespace(lean=Path(os.environ["LEAN"]), scratch=self.work, replay=None)
         parts = [*c.PARTS, c.entries.PART]
         with self.assertRaisesRegex(ValueError, "lean failed.*is false"):
-            c.prove(args, chunk, parts, [c.entries.THEOREM], theorems)
+            lean = c.Lean(args, self.work, parts)
+            lean.prove(plan.chunk, [c.entries.THEOREM], plan.theorems)
 
     def test_two_of_three_exports_are_certified(self):
         report = self.certified()
@@ -254,7 +298,7 @@ class Entries(Case):
 
         near = [row for row in c.exports(self.raw) if row[0] == symbol("app.near")]
         with mock.patch.object(c, "exports", lambda raw: near):
-            self.forced(self.raw, closure=without, layout=lambda *_: None)
+            self.forced(self.raw, closure=without, layout=lambda *_: 7)
 
     def test_a_module_with_a_start_function(self):
         reader = c.r.artifacts.Reader(self.raw)
@@ -269,16 +313,145 @@ class Entries(Case):
         self.assertEqual(result.returncode, c.UNCERTIFIED)
         for row in json.loads(result.stdout)["exports"]:
             self.assertEqual(row["status"], "uncertified")
-        self.forced(raw, layout=lambda *_: None)
+        self.forced(raw, layout=lambda *_: 7)
 
     def test_a_source_that_is_not_the_program_is_refused(self):
+        # `near` has another text, and the proof for `distance` holds.
         self.rewrite(source=MODULES.replace("gap < 193", "gap < 192"))
-        self.refused(b"lean failed")
+        result = self.check()
+        self.assertEqual(result.returncode, c.UNCERTIFIED, result.stderr[-500:])
+        distance, mean, near = json.loads(result.stdout)["exports"]
+        self.assertEqual(distance["status"], "certified")
+        self.assertEqual((mean["status"], near["status"]), ("uncertified",) * 2)
+        self.assertIn("another source text", near["reason"])
         # Another text of an uncertified function is another source, not another proof.
         self.rewrite(source=MODULES.replace("total += i", "total += 1"))
         mine = self.work / "mine.spx"
         mine.write_text(MODULES)
         self.refused(b"another source", "--source", mine)
+
+
+class Statements(Case):
+    """Assignments, loops, early exits, prints and recursion."""
+
+    OTHER = b"the file does not have the code of the source"
+
+    def module_of_exports(self, *names):
+        self.build(STATEMENTS, *(x for name in names for x in ("--export", name)))
+        self.raw = self.module.read_bytes()
+
+    def changed(self, old, new):
+        self.assertEqual((self.raw.count(old), len(new)), (1, len(old)))
+        self.replace(self.raw.replace(old, new))
+
+    def accepted(self, *extra):
+        result = self.check(*extra)
+        self.assertEqual(result.returncode, 0, result.stderr[-500:])
+        report = json.loads(result.stdout)
+        self.assertEqual(report["claim"], c.STATEMENTS_CLAIM)
+        self.assertLessEqual(
+            set(report["lean"]["axioms"]),
+            {"propext", "Classical.choice", "Quot.sound"},
+        )
+        return report["exports"]
+
+    def test_each_export_says_whether_its_runs_end(self):
+        names = [
+            "app.fib",
+            "app.first",
+            "app.gcd",
+            "app.larger",
+            "app.power",
+        ]
+        self.module_of_exports(*names)
+        mine = self.work / "mine.spx"
+        mine.write_text(STATEMENTS)
+        rows = self.accepted("--source", mine)
+        found = {row["function"]: (row["ends"], row["depth_limit"]) for row in rows}
+        self.assertEqual(
+            found,
+            {
+                "app.fib": ("not claimed", "can be reached"),
+                "app.first": ("proved", "not reached"),
+                "app.gcd": ("not claimed", "not reached"),
+                "app.larger": ("proved", "not reached"),
+                "app.power": ("proved", "not reached"),
+            },
+        )
+
+    def test_a_changed_byte_in_a_loop(self):
+        self.module_of_exports("app.power")
+        # The import of the multiplication becomes the one of the addition.
+        self.assertEqual(self.raw.count(b"\x10\x02\x21"), 1)
+        self.changed(b"\x10\x02\x21", b"\x10\x00\x21")
+        self.refused(self.OTHER)
+        # Without the first computation the proof fails too.
+        with mock.patch.object(c.Lean, "judge", lambda self, text: [True] * 2):
+            args = [self.module, self.receipt, None, None]
+            names = ("module", "receipt", "source", "replay")
+            args = Namespace(**dict(zip(names, args)), scratch=self.work)
+            args.lean = Path(os.environ["LEAN"])
+            with self.assertRaisesRegex(ValueError, "lean failed.*covers.*is false"):
+                c.verify(args)
+
+    def test_a_changed_byte_in_a_recursive_function(self):
+        self.module_of_exports("app.fib")
+        # `n < 2` becomes `n < 3`.
+        self.changed(b"\x42\x02\x53", b"\x42\x03\x53")
+        self.refused(self.OTHER)
+
+    def test_a_loop_cannot_claim_that_it_ends(self):
+        self.module_of_exports("app.gcd")
+        data = json.loads(self.receipt.read_text())
+        with mock.patch.object(c.statements, "steady", lambda tree: True):
+            plan = c.entries.plan(data, self.raw, c.exports(self.raw))
+        self.assertEqual([row["ends"] for row in plan.rows], ["proved"])
+        args = Namespace(lean=Path(os.environ["LEAN"]), scratch=self.work, replay=None)
+        parts = [*c.PARTS, c.entries.PART, *c.statements.PARTS]
+        with self.assertRaisesRegex(ValueError, "lean failed.*steady.*is false"):
+            lean = c.Lean(args, self.work, parts)
+            lean.prove(plan.chunk, c.statements.THEOREMS, plan.theorems)
+
+    def test_prints_beside_a_function_outside_the_profile(self):
+        self.build(PRINTS)
+        self.raw = self.module.read_bytes()
+        [row] = self.accepted()
+        self.assertEqual((row["ends"], row["calls"]), ("not claimed", ["app.steps"]))
+        self.assertIn("spx_print_literal_v1", row["host"])
+        # The text "two" becomes "twp".
+        self.changed(b"\x42" + number(b"two\n"), b"\x42" + number(b"twp\n"))
+        self.refused(self.OTHER)
+
+    @unittest.skipUnless("LEANCHECKER" in os.environ, "needs LEANCHECKER")
+    def test_the_proof_is_replayed(self):
+        self.build(PRINTS)
+        self.accepted("--replay", os.environ["LEANCHECKER"])
+
+
+class Shipped(unittest.TestCase):
+    def test_the_compiler_has_the_files_of_this_checker(self):
+        """`semaprax certificate export-checker` writes all that a check loads."""
+        proofs = HERE.parents[1]
+        parts = [*c.PARTS, c.entries.PART, *c.statements.PARTS]
+        loaded = [getattr(m, "__file__", None) for m in sys.modules.values()]
+        paths = [Path(name).resolve() for name in [*parts, *filter(None, loaded)]]
+        needed = {
+            str(path.relative_to(proofs))
+            for path in paths
+            if path.is_relative_to(proofs) and path != Path(__file__).resolve()
+        }
+        table = proofs.parent / "src/cli/certificate/checker.rs"
+        shipped = re.findall(r'^    "(kernel.*|wasm.*)"$', table.read_text(), re.M)
+        self.assertEqual(shipped, sorted(needed))
+
+
+def number(text):
+    """The signed LEB128 of the word that holds the bytes of `text`."""
+    value, found = int.from_bytes(text, "little"), []
+    while value > 63:
+        found.append(value & 127 | 128)
+        value >>= 7
+    return bytes([*found, value])
 
 
 if __name__ == "__main__":

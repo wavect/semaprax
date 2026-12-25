@@ -52,6 +52,20 @@ pub(super) fn settle(program: &mut Program) {
     });
 }
 
+/// Give every name of `names` its new one, wherever it is bound or read.
+pub(super) fn rename(program: &mut Program, names: &BTreeMap<String, String>) {
+    in_program(program, &mut |name, _| {
+        if let Some(new) = names.get(name.as_str()) {
+            *name = new.clone();
+        }
+    });
+}
+
+/// Whether the parser made this name.
+pub(super) fn made(name: &str) -> bool {
+    number(name).is_some()
+}
+
 /// The number of a name that the parser made.
 fn number(name: &str) -> Option<usize> {
     let digits = name.strip_prefix("_if")?;

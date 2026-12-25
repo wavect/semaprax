@@ -26,7 +26,11 @@ semaprax properties <file> [--max-cases N] [--max-functions N] [--max-bytes N] [
 - `--seed` (default 11400714819323198485 = `0x9e3779b97f4a7c15`): decimal seed
   for the deterministic per-parameter sampling streams.
 - `--strict`: after the report is printed, exit with status 1 when a function
-  is `deferred` or a case ended with `call_depth_exceeded`. Standard error
+  is `deferred`, a case ended with `call_depth_exceeded`, or a sampled input
+  that meets `requires` stopped the function at a division, an index or an
+  overflow (`division_by_zero`, `remainder_by_zero`, `arithmetic_overflow`,
+  `negation_overflow`): that input is a witness of an operation that nothing
+  guards. Without such an input nothing is claimed. Standard error
   names each one. Without it the command exits 0 for any report.
 
 ## Admission and evaluation model

@@ -372,11 +372,12 @@ fn a_text_method_with_another_meaning_names_the_function() {
     }
 }
 
-/// `Result` of a list names the outcome that holds a list (#3055).
+/// `Result` of a list of lists names the outcome that holds one (#3055). A
+/// list of scalars, texts, records or variants is a result since #3068.
 #[test]
 fn a_result_of_a_list_names_the_outcome_that_holds_one() {
     let refused = diagnostics(
-        "variant Step { Add { n: i64 }, Stop }\n\nfn build(count: i64) -> Result<Vec<Step>, i64> {\n    if count < 0 {\n        return Err(7);\n    }\n    Ok([Step::Stop])\n}\n\nfn main() -> i64 {\n    0\n}\n",
+        "fn build(count: i64) -> Result<Vec<Vec<i64>>, i64> {\n    if count < 0 {\n        return Err(7);\n    }\n    let rows: Vec<Vec<i64>> = [];\n    Ok(rows)\n}\n\nfn main() -> i64 {\n    0\n}\n",
     );
     let first = refused
         .iter()
@@ -384,7 +385,7 @@ fn a_result_of_a_list_names_the_outcome_that_holds_one() {
         .unwrap_or_else(|| panic!("{refused:?}"));
     assert_eq!(
         help(first),
-        "`Result` carries Copy scalars, not the list `Vec<Step>`; declare a variant with an identity and a case per outcome, `@id(\"app.made\") variant Made { Built { value: Vec<Step> }, Refused { code: i64 } }`, return `Made::Built { value: … }`, and read it with `match own made { Made::Built { value: list } => …, Made::Refused { code: code } => … }`"
+        "`Result` carries Copy scalars, not the list `Vec<Vec<i64>>`; declare a variant with an identity and a case per outcome, `@id(\"app.made\") variant Made { Built { value: Vec<Vec<i64>> }, Refused { code: i64 } }`, return `Made::Built { value: … }`, and read it with `match own made { Made::Built { value: list } => …, Made::Refused { code: code } => … }`"
     );
 }
 

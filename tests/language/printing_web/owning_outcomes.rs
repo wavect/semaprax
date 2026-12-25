@@ -118,28 +118,29 @@ fn a_local_is_tested_and_unwrapped() {
 }
 
 /// An arm that leaves is an `if` before its statement, also in a loop: the
-/// `Option` of `string_to_i64`, and the `Result` of a function with a text.
+/// `Option` of `string_to_i64`. `?` passes the text of a list result on. On a
+/// `Result<i64, string>` in such a function `?` stays refused, as it is in
+/// any function.
 #[test]
 fn an_arm_and_a_question_mark_leave_a_loop_with_the_error() {
     runs(
-        "fn number(text: string) -> Result<i64, string> {\n    \
-         match string_to_i64(text) { Some(n) => Ok(n), None => Err(\"bad \" + text), }\n}\n\
-         fn numbers(line: string) -> Result<Vec<i64>, string> {\n    \
+        "fn numbers(line: string) -> Result<Vec<i64>, string> {\n    \
          let mut out: Vec<i64> = [];\n    \
          for part in line.split(\",\") {\n        \
          let n = match string_to_i64(part) { Some(n) => n, None => { return Err(\"no number\"); } };\n        \
          out.push(n);\n    }\n    \
          Ok(out)\n}\n\
-         fn ports(first: string, second: string) -> Result<Vec<i64>, string> {\n    \
-         let a = number(first)?;\n    \
-         let b = number(second)?;\n    \
-         Ok([a, b])\n}\n\
+         fn ports(line: string) -> Result<Vec<i64>, string> {\n    \
+         let read = numbers(line)?;\n    \
+         let mut out: Vec<i64> = [];\n    \
+         for n in read { out.push(n + 8000); }\n    \
+         Ok(out)\n}\n\
          fn main() {\n    \
          match numbers(\"1,2,3\") { Ok(v) => println(v), Err(e) => println(e), }\n    \
          match numbers(\"1,x\") { Ok(v) => println(v), Err(e) => println(e), }\n    \
-         match ports(\"5\", \"6\") { Ok(v) => println(v), Err(e) => println(e), }\n    \
-         match ports(\"5\", \"q\") { Ok(v) => println(v), Err(e) => println(e), }\n}\n",
-        "[1, 2, 3]\nno number\n[5, 6]\nbad q\n",
+         match ports(\"5,6\") { Ok(v) => println(v), Err(e) => println(e), }\n    \
+         match ports(\"5,q\") { Ok(v) => println(v), Err(e) => println(e), }\n}\n",
+        "[1, 2, 3]\nno number\n[8005, 8006]\nno number\n",
     );
 }
 

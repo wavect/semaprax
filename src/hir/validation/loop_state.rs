@@ -21,7 +21,7 @@ pub(super) fn preserved(entry: &dyn ScopeRead, after: &dyn ScopeRead) -> bool {
         })
 }
 
-fn implied(from: &ValidationBinding, by: &ValidationBinding) -> bool {
+pub(super) fn implied(from: &ValidationBinding, by: &ValidationBinding) -> bool {
     from.definitely_partial.iter().all(|path| {
         by.definitely_partial
             .iter()

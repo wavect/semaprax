@@ -31,7 +31,7 @@ const WEB: &[&str] = &["--target", "web"];
 const YIELDS: &str = r#"@id("app.ask") fn ask(value: i64) -> i64 yields i64 -> i64 {
     yield value
 }
-@id("app.main") fn main() -> i64 { 0 }
+@id("app.main") fn main() -> i64 { ask(1) }
 "#;
 const RESOURCE: &str = r#"@id("app.token") resource Token { @id("app.token.drop") drop trivial; }
 @id("app.pass") fn pass(token: own Token) -> Token {
@@ -44,7 +44,7 @@ const RUST_IMPORT: &str = r#"@id("app.host") interface Host permits {} {
     @id("app.host.invert")
     import rust fn invert(value: bool) -> bool effects {} failure infallible;
 }
-@id("app.main") fn main() -> i64 { 0 }
+@id("app.main") fn main() -> i64 { if invert(true) { 1 } else { 0 } }
 "#;
 
 const REFUSALS: &[Refusal] = &[
@@ -89,7 +89,7 @@ const REFUSALS: &[Refusal] = &[
         code: "SPX-B116",
         line: 3,
         message: "a native build cannot compile `yield`",
-        help: "take the functions with `yields` out of the file",
+        help: "`main` or an exported function calls it",
     },
     Refusal {
         source: YIELDS,
@@ -97,7 +97,7 @@ const REFUSALS: &[Refusal] = &[
         code: "SPX-W126",
         line: 3,
         message: "a Web build cannot compile `yield`",
-        help: "take the functions with `yields` out of the file",
+        help: "`main` or an exported function calls it",
     },
     Refusal {
         source: RESOURCE,

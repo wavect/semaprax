@@ -141,3 +141,73 @@ fn same_everywhere(source: &str, value: &str) {
 fn an_owned_loop_with_continue_and_no_path_to_its_end_runs_everywhere() {
     same_everywhere(LOOPS, "2423280");
 }
+
+/// Functions that `main` does not reach, in forms that no build lowers.
+const UNREACHED: &str = r#"module app.unused;
+@id("app.host") interface Host permits {} {
+    @id("app.host.invert")
+    import rust fn invert(value: bool) -> bool effects {} failure infallible;
+}
+@id("app.ask") fn ask(value: i64) -> i64 yields i64 -> i64 {
+    yield value
+}
+@id("app.flip") fn flip(value: bool) -> bool { invert(value) }
+@id("app.twice") fn twice(value: i64) -> i64 { value * 2 }
+@id("app.main") fn main() -> i64 { twice(21) }
+"#;
+
+const READER: &str = r#"module app.reader;
+permit { process.stdin.read }
+@id("app.count") fn count(reader: borrow StdinReader) -> usize { byte_len(stdin_stream_chunk(reader)) }
+@id("app.main") fn main() -> i64 { 0 }
+"#;
+
+fn build(input: &Path, output: &Path, arguments: &[&str]) -> Output {
+    let mut all = vec!["build", input.to_str().unwrap()];
+    all.extend(["-o", output.to_str().unwrap()]);
+    all.extend(arguments);
+    cli(&all)
+}
+
+#[test]
+fn what_main_does_not_reach_is_left_out_of_a_build() {
+    same_everywhere(UNREACHED, "42");
+
+    let root = temporary();
+    let input = root.join("input.spx");
+    fs::write(&input, READER).unwrap();
+    let native = root.join("native");
+    accepted(&build(&input, &native, &["--target", "native"]), "native");
+    assert!(Command::new(&native).status().unwrap().success());
+    let web = root.join("web");
+    accepted(&build(&input, &web, &["--target", "web"]), "web");
+
+    // The package names the whole file.
+    fs::write(&input, UNREACHED).unwrap();
+    let whole = semaprax::check(UNREACHED, input.to_str().unwrap()).unwrap();
+    let web = root.join("exports");
+    let twice = build(&input, &web, &["--target", "web", "--export", "app.twice"]);
+    accepted(&twice, "--export app.twice");
+    let manifest = fs::read_to_string(web.join("semaprax.scalar-exports.json")).unwrap();
+    assert!(manifest.contains(&semaprax::graph::revision(&whole)));
+    fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn an_exported_function_is_never_left_out() {
+    let root = temporary();
+    let input = root.join("input.spx");
+    fs::write(&input, UNREACHED).unwrap();
+    let output = root.join("web");
+    for export in ["app.ask", "app.flip"] {
+        let refused = build(&input, &output, &["--target", "web", "--export", export]);
+        assert_eq!(refused.status.code(), Some(1), "{export}: {refused:?}");
+        assert!(!output.exists(), "{export}");
+    }
+    // A mistake in a function that would be left out still refuses the file.
+    let wrong = UNREACHED.replace("{ invert(value) }", "{ missing(value) }");
+    fs::write(&input, wrong).unwrap();
+    let refused = build(&input, &output, &["--target", "web"]);
+    assert_eq!(refused.status.code(), Some(1), "{refused:?}");
+    fs::remove_dir_all(&root).unwrap();
+}

@@ -2,6 +2,10 @@
 
 - A Web build takes a `for own` loop whose body has a `continue` and no path to
   its end: `if a { continue; } ..; break;`. Before: `SPX-W110`.
+- A file with a `yields` function, a Rust import or a `StdinReader` function that
+  neither `main` nor an exported function reaches builds for native and Web, and
+  a Project with such a `yields` function too. Before: `SPX-B116`, `SPX-W126`,
+  `SPX-B103`, `SPX-W114`. The whole file is still verified.
   Not built and not tested.
 
 ## Lists beside maps, and lists of records in rows (2026-12-25)

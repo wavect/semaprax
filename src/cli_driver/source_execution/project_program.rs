@@ -218,6 +218,29 @@ fn test_selected(
     }
 }
 
+/// Whether `errors` of an ordinary Project build are ones after which the
+/// Project may build as one program. A `yield` stops a build also where neither
+/// `main` nor an export reaches it, and only the joined program can leave it out.
+pub(in super::super) fn may_join(errors: &[Diagnostic]) -> bool {
+    ProjectProgram::may_follow(errors)
+        || matches!(errors, [error] if matches!(error.code, "SPX-B116" | "SPX-W126"))
+}
+
+/// The Project as one program after the ordinary build gave `errors`.
+fn joined(manifest: &Path, errors: Vec<Diagnostic>) -> Result<ProjectProgram, Vec<Diagnostic>> {
+    if ProjectProgram::may_follow(&errors) {
+        return ProjectProgram::after_refusal(manifest, errors);
+    }
+    let Ok(linked) = ProjectProgram::load(manifest) else {
+        return Err(errors);
+    };
+    let exports = linked.web_exports().map_or(&[][..], |(_, ids)| ids);
+    if project::without_unreached(linked.program(), exports).is_none() {
+        return Err(errors);
+    }
+    Ok(linked)
+}
+
 /// `build --target native` after the ordinary link gave `errors`. The output
 /// has the name and the place of any other native Project output.
 pub(in super::super) fn build_native_after_refusal(
@@ -226,8 +249,7 @@ pub(in super::super) fn build_native_after_refusal(
     options: &cli::build::BuildOptions,
 ) -> Result<(), u8> {
     let refused = |error: Diagnostic| report(&[error], options.json);
-    let linked = ProjectProgram::after_refusal(manifest, errors)
-        .map_err(|errors| report(&errors, options.json))?;
+    let linked = joined(manifest, errors).map_err(|errors| report(&errors, options.json))?;
     let c_source = native_source(linked.program())
         .map(|c_source| linked.authored_c(&c_source))
         .map_err(|error| report(&linked.locate(vec![error]), options.json))?;
@@ -268,8 +290,7 @@ pub(in super::super) fn build_web_after_refusal(
     options: &cli::build::BuildOptions,
 ) -> Result<(), u8> {
     let refused = |error: Diagnostic| report(&[error], options.json);
-    let linked = ProjectProgram::after_refusal(manifest, errors)
-        .map_err(|errors| report(&errors, options.json))?;
+    let linked = joined(manifest, errors).map_err(|errors| report(&errors, options.json))?;
     let output = options
         .output
         .clone()
@@ -282,8 +303,8 @@ pub(in super::super) fn build_web_after_refusal(
         .map_err(refused)?;
     let exports = linked.web_exports();
     let built = match &exports {
-        None => wasm::build_web(linked.program(), &output),
-        Some((reached, ids)) => wasm::build_web_with_scalar_exports(reached, &output, ids),
+        None => web_package(linked.program(), &output, &[]),
+        Some((reached, ids)) => web_package(reached, &output, ids),
     };
     built.map_err(|error| {
         let error = explain_web(error, exports.is_some());

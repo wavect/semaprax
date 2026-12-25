@@ -598,3 +598,18 @@ fn a_nested_list_prints_as_its_literal() {
     canonical(&source);
     default_prints(&source, 0, "[[1, 2], [3]]\n[[], [1.5]]\n");
 }
+
+/// A pattern of a declared variant shows the types of the names it binds.
+#[test]
+fn a_payload_of_a_declared_case_has_its_type() {
+    let source = main_with(
+        "process.stdout.write",
+        "@id(\"p.S\")\nvariant S { @id(\"p.S.A\") A { @id(\"p.S.A.r\") r: f64, @id(\"p.S.A.c\") c: char }, \
+         @id(\"p.S.B\") B { @id(\"p.S.B.n\") n: usize } }\n\
+         @id(\"p.f\")\nfn f(s: S) -> i64\n{\n    match s {\n        \
+         S::A { r, c } => r as i64 + c as i64,\n        S::B { n: size } => size as i64,\n    }\n}\n",
+        "    println(f(S::A { r: 2.5, c: 'a' }));\n    println(f(S::B { n: 7 }));\n    0",
+    );
+    canonical(&source);
+    default_prints(&source, 0, "99\n7\n");
+}

@@ -36,6 +36,11 @@ impl Parser {
             let texts = self.node_texts(&pattern);
             let from = self.cursor;
             self.strings.lend(&texts, from);
+            let scalars = self.case_scalars(&pattern);
+            let until = self.strings.closing(from);
+            for (name, ty) in &scalars {
+                self.strings.learn(name, from, until, ty.clone());
+            }
             let (pattern, range) = self.range_pattern(pattern)?;
             // Refutable Match v1: `pattern if guard => value`. The guard
             // expression ends at `=>` because no operator consumes FatArrow.
@@ -55,7 +60,7 @@ impl Parser {
             self.expect(&TokenKind::FatArrow, "`=>` after match pattern")?;
             self.declare_popped(&pattern, &scrutinee);
             let value = arm_value(self).map_err(Self::match_arm_help)?;
-            for text in &texts {
+            for text in texts.iter().chain(scalars.iter().map(|(name, _)| name)) {
                 self.strings.end_scope(text, from, self.cursor);
             }
             let pattern_end = guard

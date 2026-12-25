@@ -210,6 +210,45 @@ impl Parser {
         })
     }
 
+    /// The names that a pattern of a variant of this file gives to scalar
+    /// payloads, with their types: `Shape::Circle { r } => r as i64`.
+    pub(super) fn case_scalars(&self, pattern: &MatchPattern) -> Vec<(String, Type)> {
+        let MatchPattern::Variant {
+            type_name,
+            case_name,
+            fields,
+            ..
+        } = pattern
+        else {
+            return Vec::new();
+        };
+        let word = |at: usize| match self.tokens.get(at).map(|token| &token.kind) {
+            Some(TokenKind::Ident(word)) => Some(word.as_str()),
+            _ => None,
+        };
+        let opens =
+            |at: usize| self.tokens.get(at).map(|token| &token.kind) == Some(&TokenKind::LBrace);
+        let body = |open: usize| open + 1..self.strings.closing(open).min(self.tokens.len());
+        let Some(owner) = (1..self.tokens.len()).find(|at| {
+            word(*at) == Some(type_name) && word(at - 1) == Some("variant") && opens(at + 1)
+        }) else {
+            return Vec::new();
+        };
+        let Some(case) = body(owner + 1).find(|at| word(*at) == Some(case_name) && opens(at + 1))
+        else {
+            return Vec::new();
+        };
+        body(case + 1)
+            .filter(|at| self.tokens[*at].kind == TokenKind::Colon)
+            .filter_map(|at| {
+                let name = word(at - 1)?;
+                let field = fields.iter().find(|field| field.name == name)?;
+                let ty = super::casts::scalar_word(word(at + 1)?)?;
+                (field.binding != "_").then(|| (field.binding.clone(), ty))
+            })
+            .collect()
+    }
+
     /// `City("Graz", 292)`: a call of a record of this file, one argument for
     /// each field in the order of the declaration.
     pub(super) fn positional_record(

@@ -494,9 +494,9 @@ fn scalar_c_output_matches_the_committed_pre_resource_template_baseline() {
     );
     assert_eq!(
         digest,
-        // Hosted producer 37955738301: reversing only the two result-initializer
-        // moves restores prior SHA-256 ad313242ea1e297cd802e47812285f886fbc3528b903e9210d24fa4d27d35bb3.
-        "496140f513b84aab2a5518cb2d33438c419312c58bea026ad42798cb45fabf32"
+        // Reverting just the call-depth help in public_failure.c restores
+        // 496140f513b84aab2a5518cb2d33438c419312c58bea026ad42798cb45fabf32.
+        "f78fea3bb811be251870ea0d7ef36a7eb838b0d47196e30d32eb52b0cde285d1"
     );
 }
 

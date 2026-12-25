@@ -148,7 +148,11 @@ fn cross_check(program: &dyn crate::cleanup::ReplayContext, function: &ResolvedF
         );
     }
     {
-        let mut current = include_str!("../../nested_shape/paid.rs").to_owned();
+        let mut current = crate::source_reflows::original_fixture_source(
+            "src/cleanup_plan/replay/nested_shape/paid.rs",
+            "c79c9817c8994df0e2e020d2bbba660df9d5fda0149b38b04adc39757f8c715e",
+            include_str!("../../nested_shape/paid.rs"),
+        );
         undo(
             &mut current,
             r#"    }

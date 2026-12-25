@@ -97,7 +97,11 @@ pub(in crate::cleanup_plan::build) fn published() {
 
 /// Exact whole-current source projection; only the enumerated hooks may differ.
 pub(super) fn project_original_helper(current: &str) -> String {
-    let mut projected = current.to_owned();
+    let mut projected = crate::source_reflows::original_fixture_source(
+        "src/cleanup_plan/build/helper_index.rs",
+        "bc24cea055827f125c3355353971c5bab336c9b47014e2dc8e1509ba7ad304ff",
+        current,
+    );
     assert_eq!(projected.matches("    #[cfg(test)]\n    capacity_observation::actual_attribution::index_start();\n    let index = ModuleIndex::new(program)?;").count(), 1);
     projected = projected.replace("    #[cfg(test)]\n    capacity_observation::actual_attribution::index_start();\n    let index = ModuleIndex::new(program)?;", "    let index = ModuleIndex::new(program)?;");
     assert_eq!(projected.matches("    #[cfg(test)]\n    capacity_observation::actual_attribution::index_end();\n    let count = program\n").count(), 1);

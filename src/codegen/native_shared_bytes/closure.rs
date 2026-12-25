@@ -265,6 +265,7 @@ pub(crate) const CARRIER_SITES: &[(&str, &[Consumer])] = &[
         &[Consumer::CleanupFinalizer],
     ),
     ("src/codegen/native_command_io.rs", &[Consumer::HostIo]),
+    ("src/codegen/native_declared_inputs.rs", &[Consumer::HostIo]),
     (
         "src/codegen/native_emit/expression/nested_owned.rs",
         &[Consumer::NestedOwnedRecord],
@@ -324,6 +325,14 @@ pub(crate) const CARRIER_SITES: &[(&str, &[Consumer])] = &[
     ("src/codegen/native_resource.rs", &[Consumer::Resource]),
     (
         "src/codegen/native_vec/owned_leaf.c",
+        &[Consumer::OwnedLeafVec],
+    ),
+    (
+        "src/codegen/native_vec/owned_leaf.rs",
+        &[Consumer::OwnedLeafVec],
+    ),
+    (
+        "src/codegen/native_vec/row_storage.c",
         &[Consumer::OwnedLeafVec],
     ),
     (

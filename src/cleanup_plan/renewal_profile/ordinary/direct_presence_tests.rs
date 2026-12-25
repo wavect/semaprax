@@ -192,6 +192,12 @@ pub(super) fn previous(path: &str, current: &str) -> String {
         .get(path)
         .filter(|row| row.get("physical_sha256").is_some())
     {
+        let checkpoint = crate::source_reflows::declared_history_inputs::expected_value(
+            path,
+            row["physical_sha256"].as_str().unwrap(),
+            current,
+        );
+        let current = checkpoint.as_deref().unwrap_or(current);
         assert_eq!(digest(current), row["physical_sha256"].as_str().unwrap());
         let mut restored = current.to_owned();
         for edit in row["physical_edits"].as_array().unwrap() {

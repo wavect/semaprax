@@ -50,6 +50,9 @@ fn nested_byte_lowering_gate_scans_complete_inner_subtrees_and_keeps_old_priorit
     let bindings = scope();
     for source in [
         "for item in view { 0 } 0",
+        // An unknown method is resolved later. Its arguments still undergo
+        // the complete loop admission scan below.
+        "for item in view { value.method() } 0",
         "while true { for item in view { 0 } 0 } 0",
     ] {
         let ast = program(source);
@@ -69,7 +72,7 @@ fn nested_byte_lowering_gate_scans_complete_inner_subtrees_and_keeps_old_priorit
         "[1u8,2u8]",
         "bytes_copy(view)",
         "unknown<i64>(1)",
-        "value.method()",
+        "value.method([1u8,2u8])",
     ] {
         let ast = program(&format!("for item in view {{ {inner} }} 0"));
         let resolver = resolver(&ast);

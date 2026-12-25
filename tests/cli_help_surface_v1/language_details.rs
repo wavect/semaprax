@@ -14,6 +14,12 @@ const ORIGINAL: &[(&str, &str)] = &[
     ),
     ("imports", include_str!("language_details/imports.md")),
     ("loops", include_str!("language_details/loops.md")),
+    ("numeric", include_str!("language_details/numeric.md")),
+    ("commands", include_str!("language_details/commands.md")),
+    (
+        "test-inputs",
+        include_str!("language_details/test-inputs.md"),
+    ),
 ];
 #[test]
 fn exact_language_details_preserve_all_complete_original_cli_sections() {
@@ -44,7 +50,8 @@ fn bounded_topics_name_exact_single_detail_queries_and_keep_full_reference() {
         ("control-flow", &["loops"][..]),
         ("records", &["records", "imports"][..]),
         ("strings", &["io"][..]),
-        ("builtins", &["boxes"][..]),
+        ("builtins", &["boxes", "numeric"][..]),
+        ("cli", &["commands", "test-inputs"][..]),
         ("lists", &["record-traversal"][..]),
         ("projects", &["field-views"][..]),
     ] {

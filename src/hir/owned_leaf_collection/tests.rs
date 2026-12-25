@@ -49,6 +49,16 @@ fn owned_leaf_source_hir_graph_cache_and_interpreter_agree() {
 }
 
 #[test]
+fn automatic_field_identity_matches_its_record_and_name() {
+    let source = SOURCE.replace(r#"@id("owned.leaf.payload") "#, "");
+    let program = checked(&source);
+    let id = DeclarationId::new("auto:field:owned.leaf.entry.payload");
+    let declared = program.declarations.declaration(&id).unwrap();
+    assert_eq!(declared.identity_origin, IdentityOrigin::Automatic);
+    assert!(layout(&program.declarations, &entry()).is_some());
+}
+
+#[test]
 fn owned_leaf_metadata_and_source_drift_cannot_forge_admission() {
     let program = checked(SOURCE);
     let shape = layout(&program.declarations, &entry()).unwrap();

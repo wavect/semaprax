@@ -152,7 +152,9 @@ fn uri(path: &Path) -> String {
     let slash = if text.starts_with('/') { "" } else { "/" };
     format!(
         "file://{slash}{}",
-        text.replace('%', "%25").replace(' ', "%20")
+        text.replace('%', "%25")
+            .replace(' ', "%20")
+            .replace(':', "%3A")
     )
 }
 

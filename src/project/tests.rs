@@ -757,7 +757,7 @@ fn project_execution_distinguishes_language_fuel_depth_and_test_failure() {
     let depth_root = fixture();
     std::fs::write(
         depth_root.join("z/app.spx"),
-        "module calculator.app;\nuse function @id(\"calculator.add\") from calculator.core as add;\n\n@id(\"calculator.app.main\")\nfn main() -> i64\n{\n    main()\n}\n",
+        "module calculator.app;\nuse function @id(\"calculator.add\") from calculator.core as add;\n\n@id(\"calculator.app.main\")\nfn main() -> i64\n{\n    main() + 1\n}\n",
     )
     .unwrap();
     let depth = with_authenticated_project(&depth_root.join(MANIFEST_FILE), |snapshot| {

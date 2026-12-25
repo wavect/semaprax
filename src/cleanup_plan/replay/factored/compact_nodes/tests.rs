@@ -133,94 +133,106 @@ fn complete_builder_and_comparison_receivers_keep_work_and_later_semantic_diagno
         current::lexical_plan_tests::GENERATED,
     ] {
         let (program, function) = current::lexical_plan_tests::fixture(source);
-        // Direct historical control is outside physical owner windows. Keep
-        // the full original transition producer on the old 232-byte enum and
-        // compare every field of every original corpus transition losslessly.
-        for block in &function.cleanup_plan.blocks {
-            for transition in &block.transitions {
-                let mut historical = ReplayBudget::unobserved();
-                let mut common = ReplayBudget::unobserved();
-                let expected =
-                    transition_observation_historical(&function, &mut historical, transition);
-                let actual = transition_observation(&function, &mut common, transition);
-                match (&actual, &expected) {
-                    (Ok(None), Ok(None)) => {}
-                    (Ok(Some(actual)), Ok(Some(expected))) => assert!(
-                        crate::cleanup_plan::replay::compact_stage::observations_match(
-                            actual, expected,
-                        )
-                    ),
-                    (Err(actual), Err(expected)) => assert_eq!(actual, expected),
-                    _ => panic!("complete historical transition mismatch: {actual:?} {expected:?}"),
+        // The unmetered builder can probe flat unions, charging extra shape
+        // work even on fallback. Check its verdict independently, then compare
+        // both node layouts at every cut on the common bounded schedule.
+        assert_eq!(
+            current::compare(&program, &function, &mut ReplayBudget::unobserved()),
+            Ok(Some(true))
+        );
+        let ((), refused, _) = crate::bounded_output::with_limit_usage(usize::MAX, || {
+            // Direct historical control is outside physical owner windows. Keep
+            // the full original transition producer on the old 232-byte enum and
+            // compare every field of every original corpus transition losslessly.
+            for block in &function.cleanup_plan.blocks {
+                for transition in &block.transitions {
+                    let mut historical = ReplayBudget::unobserved();
+                    let mut common = ReplayBudget::unobserved();
+                    let expected =
+                        transition_observation_historical(&function, &mut historical, transition);
+                    let actual = transition_observation(&function, &mut common, transition);
+                    match (&actual, &expected) {
+                        (Ok(None), Ok(None)) => {}
+                        (Ok(Some(actual)), Ok(Some(expected))) => assert!(
+                            crate::cleanup_plan::replay::compact_stage::observations_match(
+                                actual, expected,
+                            )
+                        ),
+                        (Err(actual), Err(expected)) => assert_eq!(actual, expected),
+                        _ => panic!(
+                            "complete historical transition mismatch: {actual:?} {expected:?}"
+                        ),
+                    }
+                    assert_eq!(common.remaining, historical.remaining);
+                    assert_eq!(common.skeleton_spent, historical.skeleton_spent);
+                    drop((actual, expected, common, historical));
                 }
-                assert_eq!(common.remaining, historical.remaining);
-                assert_eq!(common.skeleton_spent, historical.skeleton_spent);
-                drop((actual, expected, common, historical));
             }
-        }
-        let mut a = ReplayBudget::unobserved();
-        let mut b = ReplayBudget::unobserved();
-        let old = build_comparison(&program, &function, &mut a, None, None).unwrap();
-        let new = current::build_comparison(&program, &function, &mut b, None, None).unwrap();
-        assert_eq!(
-            (old.sink, old.hir_root, old.plan_root),
-            (new.sink, new.hir_root, new.plan_root)
-        );
-        assert_eq!(old.automaton.nodes.len(), new.automaton.nodes.len());
-        for (a, b) in old.automaton.nodes.iter().zip(&new.automaton.nodes) {
-            assert_eq!(a.epsilon.as_slice(), b.epsilon());
-            assert_eq!(format!("{:?}", a.moves), format!("{:?}", b.moves()));
-        }
-        assert_eq!(a.remaining, b.remaining);
-        assert_eq!(a.skeleton_spent, b.skeleton_spent);
-        let mut malformed = function.clone();
-        let edge = malformed
-            .cleanup_plan
-            .edges
-            .iter_mut()
-            .find(|edge| matches!(edge.condition, EdgeCondition::BooleanResult(_, _)))
-            .expect("Boolean fixture edge");
-        edge.condition = EdgeCondition::Always;
-        let mut a = ReplayBudget::unobserved();
-        let mut b = ReplayBudget::unobserved();
-        let old_error = compare(&program, &malformed, &mut a);
-        assert_eq!(old_error, current::compare(&program, &malformed, &mut b));
-        assert!(old_error.is_err());
-        assert_eq!(a.remaining, b.remaining);
-        let mut full = ReplayBudget::unobserved();
-        let start = full.remaining;
-        let expected = compare(&program, &function, &mut full);
-        assert_eq!(expected, Ok(Some(true)));
-        let mut shipping = ReplayBudget::unobserved();
-        assert_eq!(
-            current::compare(&program, &function, &mut shipping),
-            expected
-        );
-        // Compare the two node layouts at the same work schedule. The
-        // later PLAN partition proof has its own every-cut shipping tests.
-        let compact_before_partition = |budget: &mut ReplayBudget| {
-            current::hir_memo_release_tests::compare_before_memo_release(
-                &program, &function, budget, None, None,
-            )
-        };
-        let mut compact = ReplayBudget::unobserved();
-        assert_eq!(compact_before_partition(&mut compact), expected);
-        assert_eq!(compact.remaining, full.remaining);
-        assert_eq!(compact.skeleton_spent, full.skeleton_spent);
-        let spent = start - full.remaining;
-        for units in 0..=spent {
             let mut a = ReplayBudget::unobserved();
-            a.remaining = units;
             let mut b = ReplayBudget::unobserved();
-            b.remaining = units;
-            // Result equality includes every Diagnostic field at every work frontier.
+            let old = build_comparison(&program, &function, &mut a, None, None).unwrap();
+            let new = current::build_comparison(&program, &function, &mut b, None, None).unwrap();
             assert_eq!(
-                compare(&program, &function, &mut a),
-                compact_before_partition(&mut b)
+                (old.sink, old.hir_root, old.plan_root),
+                (new.sink, new.hir_root, new.plan_root)
             );
+            assert_eq!(old.automaton.nodes.len(), new.automaton.nodes.len());
+            for (a, b) in old.automaton.nodes.iter().zip(&new.automaton.nodes) {
+                assert_eq!(a.epsilon.as_slice(), b.epsilon());
+                assert_eq!(format!("{:?}", a.moves), format!("{:?}", b.moves()));
+            }
             assert_eq!(a.remaining, b.remaining);
             assert_eq!(a.skeleton_spent, b.skeleton_spent);
-        }
+            let mut malformed = function.clone();
+            let edge = malformed
+                .cleanup_plan
+                .edges
+                .iter_mut()
+                .find(|edge| matches!(edge.condition, EdgeCondition::BooleanResult(_, _)))
+                .expect("Boolean fixture edge");
+            edge.condition = EdgeCondition::Always;
+            let mut a = ReplayBudget::unobserved();
+            let mut b = ReplayBudget::unobserved();
+            let old_error = compare(&program, &malformed, &mut a);
+            assert_eq!(old_error, current::compare(&program, &malformed, &mut b));
+            assert!(old_error.is_err());
+            assert_eq!(a.remaining, b.remaining);
+            let mut full = ReplayBudget::unobserved();
+            let start = full.remaining;
+            let expected = compare(&program, &function, &mut full);
+            assert_eq!(expected, Ok(Some(true)));
+            let mut shipping = ReplayBudget::unobserved();
+            assert_eq!(
+                current::compare(&program, &function, &mut shipping),
+                expected
+            );
+            // Compare the two node layouts at the same work schedule. The
+            // later PLAN partition proof has its own every-cut shipping tests.
+            let compact_before_partition = |budget: &mut ReplayBudget| {
+                current::hir_memo_release_tests::compare_before_memo_release(
+                    &program, &function, budget, None, None,
+                )
+            };
+            let mut compact = ReplayBudget::unobserved();
+            assert_eq!(compact_before_partition(&mut compact), expected);
+            assert_eq!(compact.remaining, full.remaining);
+            assert_eq!(compact.skeleton_spent, full.skeleton_spent);
+            let spent = start - full.remaining;
+            for units in 0..=spent {
+                let mut a = ReplayBudget::unobserved();
+                a.remaining = units;
+                let mut b = ReplayBudget::unobserved();
+                b.remaining = units;
+                // Result equality includes every Diagnostic field at every work frontier.
+                assert_eq!(
+                    compare(&program, &function, &mut a),
+                    compact_before_partition(&mut b)
+                );
+                assert_eq!(a.remaining, b.remaining);
+                assert_eq!(a.skeleton_spent, b.skeleton_spent);
+            }
+        });
+        assert!(!refused);
     }
 }
 

@@ -681,8 +681,10 @@ fn names_provider(method: &Function, class: &str) -> bool {
     if !method.requires.is_empty() || !method.ensures.is_empty() {
         return true;
     }
-    let mut pending = vec![&method.body];
-    while let Some(expression) = pending.pop() {
+    // Keep the next child inline. A linear body needs no traversal backing.
+    let mut pending = Vec::new();
+    let mut next = Some(&method.body);
+    while let Some(expression) = next.take().or_else(|| pending.pop()) {
         let names = match &expression.kind {
             ExprKind::Call { .. }
             | ExprKind::MethodCall { .. }
@@ -704,7 +706,11 @@ fn names_provider(method: &Function, class: &str) -> bool {
         if names {
             return true;
         }
-        pending.extend(expression.children());
+        for child in expression.children() {
+            if let Some(sibling) = next.replace(child) {
+                pending.push(sibling);
+            }
+        }
     }
     false
 }

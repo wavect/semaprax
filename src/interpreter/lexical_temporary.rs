@@ -289,7 +289,7 @@ mod tests {
         let source = r#"module completed.string;
 @id("run") fn run()->i64 ensures result==29 {
  let text="body";let mut index=0;
- while index<1 {index=index+1;if index==1 {return string_len(text)+25;}else{0}0}
+ while index<1 {index=index+1;if index==1 {return string_len(string_concat(text,""))+25;}else{0}0}
  29
 }
 @id("main") fn main()->i64 {0}

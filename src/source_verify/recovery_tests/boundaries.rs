@@ -6,7 +6,7 @@ use std::path::Path;
 fn full(source: &str, old: bool) -> Vec<Diagnostic> {
     let program = crate::parse(source, Path::new("recovery-boundary.spx")).unwrap();
     if old {
-        crate::source_verify::declaration::old::verify(&program)
+        super::historical_diagnostics(&program)
     } else {
         crate::source_verify::verify(&program)
     }
@@ -248,7 +248,7 @@ fn overlapping_signature_spans_cannot_poison_a_different_known_binding() {
     use crate::source_verify::binding::{Availability, Binding};
     use crate::source_verify::recovery::Recovery;
     use std::collections::{BTreeSet, HashMap, HashSet};
-    let mut program = crate::parse("module test.signature_spans; @id(\"probe\") fn probe(bad: int, good: bool) -> i64 { 0 } @id(\"app.main\") fn main() -> i64 { 0 }", Path::new("overlapping-recovery.spx")).unwrap();
+    let mut program = crate::parse("module test.signature_spans; @id(\"probe\") fn probe(bad: MissingType, good: bool) -> i64 { 0 } @id(\"app.main\") fn main() -> i64 { 0 }", Path::new("overlapping-recovery.spx")).unwrap();
     let current = &mut program.functions[0];
     current.params[1].span = current.params[0].span;
     let current = &program.functions[0];

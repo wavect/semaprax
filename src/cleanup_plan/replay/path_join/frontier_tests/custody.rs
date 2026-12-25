@@ -27,6 +27,9 @@ fn complete_immediate_old_driver_and_each_helper_restore_their_whole_preimages()
         let path = row["compiled"].as_str().unwrap();
         let physical = std::fs::read_to_string(root.join(path)).unwrap();
         let expected = match path {
+            "src/cleanup_plan/replay/path_join/before_frontier/transition.rs" => {
+                Some("628c1c134e179b8e8ca0db4646b6219e4c3a939968598ac2935ac500de996616")
+            }
             "src/cleanup_plan/replay/path_join/before_frontier/boxed_states.rs" => {
                 Some("59e698eea731be50e9d9ecd35a5d817ec1be5aaa482444b6df38aa2ee70f18b3")
             }

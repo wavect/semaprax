@@ -241,3 +241,19 @@ console.log(String(result));
     );
     Some(String::from_utf8_lossy(&output.stdout).trim().to_owned())
 }
+
+pub(super) fn assert_scalar_view(path: &Path, code: &str, value: &str, domain: &str, id: &str) {
+    let host =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/owned_data/owned_leaf_vec/host.js");
+    let output = Command::new("node")
+        .arg(host)
+        .arg(path)
+        .args([code, value, "scalar-view", domain])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{id}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}

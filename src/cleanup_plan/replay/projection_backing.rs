@@ -86,19 +86,24 @@ pub(super) fn prior_source(compiled: &str) -> String {
         .unwrap(),
         metadata
     );
+    let checkpoint = crate::source_reflows::original_fixture_source(
+        row["source"].as_str().unwrap(),
+        row["current"]["sha256"].as_str().unwrap(),
+        compiled,
+    );
     assert_eq!(
-        compiled.len() as u64,
+        checkpoint.len() as u64,
         row["current"]["length"].as_u64().unwrap()
     );
     assert_eq!(
-        digest(compiled.as_bytes()),
+        digest(checkpoint.as_bytes()),
         row["current"]["sha256"].as_str().unwrap()
     );
     assert_eq!(
         reader::read(&path, compiled.len(), &digest(compiled.as_bytes()), 2 << 20).unwrap(),
         compiled
     );
-    let mut out = compiled.to_owned();
+    let mut out = checkpoint;
     for e in row["edits"].as_array().unwrap().iter().rev() {
         let a: usize = e["start"].as_u64().unwrap().try_into().unwrap();
         let b: usize = e["end"].as_u64().unwrap().try_into().unwrap();

@@ -458,6 +458,10 @@ fn static_identity_predecessor(source: &str, current: &str) -> String {
             None,
             Some("e96a33ef703f09e0fe61b952af784314e403b55745c80b2c67e413d848c785fc"),
         ),
+        "tests/owned_data/owned_leaf_vec/host.js" => (
+            Some("5f655c20e244ed0c14a267bb15dd4725072db15ed208fd421f422e937d02d1d2"),
+            None,
+        ),
         _ => return current.to_owned(),
     };
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -482,6 +486,7 @@ fn static_identity_predecessor(source: &str, current: &str) -> String {
         // A source can move between history parts. Select by its exact
         // predecessor and check uniqueness across the whole fixture set.
         let rows = [
+            history!("docs/evidence/declared-history-inputs-20261105/part-30.json"),
             history!("docs/evidence/declared-history-inputs-20261105/part-37.json"),
             history!("docs/evidence/declared-history-inputs-20261105/part-44.json"),
         ]
@@ -598,6 +603,10 @@ fn static_identity_history_keeps_complete_predecessors_and_refuses_stale_or_muta
         (
             "tests/support/record_copy_field_update.rs",
             include_str!("record_copy_field_update.rs"),
+        ),
+        (
+            "tests/owned_data/owned_leaf_vec/host.js",
+            include_str!("../../tests/owned_data/owned_leaf_vec/host.js"),
         ),
     ] {
         let before = static_identity_predecessor(source, current);

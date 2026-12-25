@@ -23,6 +23,14 @@ pub(super) fn project_entry(source: &str, expected: &str, current: &str) -> Stri
 // consumer and its immutable tables run before this adapter. Both the producer
 // output and the fresh physical/compiled/archive source channels stay bound.
 pub(super) fn after(domain: &str, source: &str, current: &str, projected: String) -> String {
+    if domain == "decl825" && source == "src/workspace_graph/generic_type_import.rs" {
+        assert_eq!(projected, current);
+        return receiver_value(
+            source,
+            "e4aaa275d0b6d79539a30b496844388ba9fc3b4b793499b907b803f759ee8dc9",
+            current,
+        );
+    }
     if domain == "signature825"
         && source == "src/workspace_graph/expected_projection/type_rewrite.rs"
     {
@@ -1079,6 +1087,18 @@ fn report947_checkpoint(source: &str, compiled: &str) -> Option<String> {
         "src/project/mod.rs" => "a06b82a45a0e566c7e4cb2dc0c4cfd08112b5c28a2b0719a9102ee60776fb088",
         "src/workspace_graph.rs" => {
             "0480c7daf6ec44e25f637158d4c213c7bc9d8ac8e39bf64e67b44abdc03db070"
+        }
+        "src/source_reflows_merge/constructor_stage.rs" => {
+            "95d8a11bbc04004287eb9228fe7b8fc36c542bc5b8187f00a5d280082be5cd71"
+        }
+        "src/workspace_graph/constructor_failure/report.rs" => {
+            "91554c22474e35bd3d90f7451b14d323f45c145e3cb92722eb4a2329f3d3dd80"
+        }
+        "src/project/snapshot_building.rs" => {
+            "40078f7307749ac373dbec636f88502f0568666ed8afca06cee92ed7694eb99f"
+        }
+        "src/diagnostic/writer.rs" => {
+            "770465cacca954b87fd68c540f923007b7b4a1ec2967e76c8b0ded1667d3c59a"
         }
         _ => return None,
     };

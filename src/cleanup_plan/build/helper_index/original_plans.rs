@@ -14,6 +14,7 @@ pub(crate) fn build_program_plans(
     // Delayed publication keeps the old attached inventories alive while every
     // replacement is staged. Charge this additional overlap before any new
     // index/staging/builder allocation. Attached metadata grants no authority.
+    let _scope = crate::program_scope::enter(program);
     let attached = attached_capacity::program(program)?;
     #[cfg(test)]
     capacity_observation::attached(attached);

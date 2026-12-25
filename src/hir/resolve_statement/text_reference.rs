@@ -214,7 +214,12 @@ pub(in crate::hir) fn assert_canonical_iterator_reference_source() {
             crate::digest_hex::LowerHex(<sha2::Sha256 as sha2::Digest>::digest(source.as_bytes()))
         )
     }
-    let original = include_str!("../resolve_box_call/iterator.rs");
+    let original = crate::source_reflows::original_fixture_source(
+        "src/hir/resolve_box_call/iterator.rs",
+        "baae64178a8d976efc9b4878012de2ddb3b21156d85cfcb481bab4188e5c03c6",
+        include_str!("../resolve_box_call/iterator.rs"),
+    );
+    let original = original.as_str();
     assert_eq!(
         sha(original),
         "baae64178a8d976efc9b4878012de2ddb3b21156d85cfcb481bab4188e5c03c6"
@@ -223,6 +228,11 @@ pub(in crate::hir) fn assert_canonical_iterator_reference_source() {
     let original_source = crate::source_reflows::original_fixture_source(
         "src/hir/resolve_statement/text_reference.rs",
         "9eef6265718e00c99a7f879513752d1a492b860f619645d511b229957efb9702",
+        source,
+    );
+    let source = crate::source_reflows::original_fixture_source(
+        "src/hir/resolve_statement/text_reference.rs",
+        "4957dfda9d7c821a293800cc21ac3b1b2f5599be43610c9ceebc0e9c7c6e4855",
         source,
     );
     let prefix = original_source
@@ -298,7 +308,11 @@ pub(in crate::hir) fn assert_canonical_iterator_reference_source() {
         current_element.replacen("fn canonical_iterator_element", "fn resolve_element", 1),
         original_element
     );
-    let dispatch = include_str!("../resolve_box_call.rs");
+    let dispatch = crate::source_reflows::original_fixture_source(
+        "src/hir/resolve_box_call.rs",
+        "1dfaa40d3abaebd06c73e929f1991cf6c0cca532a95b5af97a9124ec8739ef4d",
+        include_str!("../resolve_box_call.rs"),
+    );
     const CORRECTED: &str = r#"            Self::Iterator(op) => {
                 if super::resolve_statement::text_reference::canonical_iterator_path_active() {
                     super::resolve_statement::text_reference::canonical_iterator_reference(

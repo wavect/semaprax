@@ -76,7 +76,12 @@ pub(in crate::hir::validation::scope_checkpoint::merge) fn historical_merge(
     assert_eq!(current, include_str!("../../merge.rs").as_bytes());
     let inverse: Vec<(usize, String, String)> =
         serde_json::from_str(include_str!("inverse.json")).unwrap();
-    let mut restored = current.to_vec();
+    let mut restored = crate::source_reflows::original_fixture_source(
+        "src/hir/validation/scope_checkpoint/merge.rs",
+        "171ffddc11e91c767df8b0d066184df4f4bba5f1a23b4c48e5f1f08f361b2807",
+        std::str::from_utf8(current).unwrap(),
+    )
+    .into_bytes();
     let mut last = restored.len();
     for (start, after, before) in inverse.into_iter().rev() {
         let end = start.checked_add(after.len()).unwrap();

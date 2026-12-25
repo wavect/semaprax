@@ -44,6 +44,9 @@ fn exact_source_native_receiver_uses_checked_helpers_and_closed_default_routes()
 #[test]
 fn generated_native_null_sweep_settles_committed_inputs_and_reenters_at_o0_o2() {
     run_native(SOURCE, 3, 3, false);
+    // Keep a fourth refusal point with a real materialization.
+    let trimmed = SOURCE.replace("string_len(text)", "string_len(string_trim(text))");
+    run_native(&trimmed, 4, 3, false);
 }
 
 #[test]

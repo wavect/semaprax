@@ -318,7 +318,11 @@ fn complete_original_source_and_declared_storage_change_are_bound() {
         digest(original),
         "cefdc29bb8580857812046848522f3644eb4f132ab4f0c799045076d65f7cf18"
     );
-    let current = include_str!("../expression_statement.rs");
+    let current = crate::source_reflows::original_fixture_source(
+        "src/ast/expression_statement.rs",
+        "eb58cb1f4c2294220542cf2d225a6477984c8f69d7b019414a4b85be75ee64a1",
+        include_str!("../expression_statement.rs"),
+    );
     let start = current.find("// Grow only physical scratch;").unwrap();
     let end = current.find("fn pattern_names").unwrap();
     assert_eq!(

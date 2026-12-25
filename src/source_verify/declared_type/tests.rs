@@ -154,7 +154,7 @@ fn type_argument_arity_and_element_admission_have_separate_codes() {
     // different repair from an arity mistake.
     assert_eq!(
         declared_type_codes(&named("Option", vec![Type::Never]), &[]),
-        ["SPX-T223"]
+        ["SPX-T223", "SPX-T312"]
     );
     assert_eq!(
         declared_type_codes(&named("Cell", vec![Type::String]), &[]),

@@ -154,7 +154,7 @@ fn authored(code: &'static str, message: &str, span: Span, help: Option<&str>) -
 fn full(source: &str, old: bool) -> Vec<Diagnostic> {
     let program = crate::parse(source, Path::new(PATH)).unwrap();
     if old {
-        crate::source_verify::declaration::old::verify(&program)
+        super::historical_diagnostics(&program)
     } else {
         crate::source_verify::verify(&program)
     }

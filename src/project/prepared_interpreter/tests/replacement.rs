@@ -498,7 +498,11 @@ fn untraced_replacement_keeps_language_failure_and_call_depth_outcomes() {
                 ),
             ),
         ),
-        ("main()", ProjectPreparedExecutionOutcome::CallDepthExceeded),
+        ("main()", ProjectPreparedExecutionOutcome::FuelExhausted),
+        (
+            "main() + 1",
+            ProjectPreparedExecutionOutcome::CallDepthExceeded,
+        ),
     ] {
         let source = format!(
             "module calculator.app;\n@id(\"calculator.app.main\")\nfn main() -> i64 {{ {body} }}\n"

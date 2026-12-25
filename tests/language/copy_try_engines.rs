@@ -263,6 +263,14 @@ fn agree(expression: &str, expected: i64) {
 
 /// Interpreter, native and Wasm all return `expected` from `app.main`.
 pub(super) fn engines_return(source: &str, expression: &str, expected: i64) {
+    interpreter_and_native_return(source, expression, expected);
+    let expected = expected.to_string();
+    if let Some(stdout) = checked_scalar_wasm(source, expression, "copy-try.spx") {
+        assert_eq!(stdout, expected, "{expression}");
+    }
+}
+
+pub(super) fn interpreter_and_native_return(source: &str, expression: &str, expected: i64) {
     let expected = expected.to_string();
     let outcome = interpret_main(source, expression)["payload"]["outcome"].clone();
     assert_eq!(outcome["kind"], "returned", "{expression}: {outcome}");
@@ -270,9 +278,6 @@ pub(super) fn engines_return(source: &str, expression: &str, expected: i64) {
     if command_available("clang") {
         let (success, stdout, stderr) = native_cli(source, expression);
         assert!(success, "{expression}: {stderr}");
-        assert_eq!(stdout, expected, "{expression}");
-    }
-    if let Some(stdout) = checked_scalar_wasm(source, expression, "copy-try.spx") {
         assert_eq!(stdout, expected, "{expression}");
     }
 }

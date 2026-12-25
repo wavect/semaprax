@@ -116,15 +116,24 @@ impl RuntimeFaultDetail {
         let span = self.span?;
         let text = source.get(span.start..span.end)?;
         // An operator spans its operands, not the parentheses around them.
-        let count = |bracket: char| text.matches(bracket).count();
+        // An unmatched close on the left cannot cancel an open on the right.
+        let (mut opens, mut closes) = (0, 0);
+        for byte in text.bytes() {
+            match byte {
+                b'(' => opens += 1,
+                b')' if opens > 0 => opens -= 1,
+                b')' => closes += 1,
+                _ => {}
+            }
+        }
         let (mut start, mut end) = (span.start, span.end);
-        for _ in count(')')..count('(') {
+        for _ in 0..opens {
             match source[end..].trim_start().strip_prefix(')') {
                 Some(rest) => end = source.len() - rest.len(),
                 None => break,
             }
         }
-        for _ in count('(')..count(')') {
+        for _ in 0..closes {
             match source[..start].trim_end().strip_suffix('(') {
                 Some(rest) => start = rest.len(),
                 None => break,
@@ -279,7 +288,14 @@ impl Evaluator<'_> {
     #[cold]
     pub(super) fn note_operands(&mut self, operands: String) {
         self.failure_detail = Some(FailureDetail::Fault(RuntimeFaultDetail {
-            operands: Some(operands),
+            // Projected scalars carry no provenance through arithmetic or
+            // helper calls. Suppress values across the whole evaluation.
+            operands: (self.declarations.type_id("Secret").is_none()
+                && !self
+                    .declarations
+                    .declarations()
+                    .any(|decl| decl.id.as_str() == "std.auth.secret"))
+            .then_some(operands),
             ..RuntimeFaultDetail::default()
         }));
     }

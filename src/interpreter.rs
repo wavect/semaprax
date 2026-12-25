@@ -5517,7 +5517,7 @@ fn main() -> i64 { 0 }
         assert_eq!(fuel.steps_used, 1);
 
         let depth = resolved(
-            "module test.resolved_depth;\n\n@id(\"test.recurse\")\nfn recurse() -> i64 { recurse() }\n\n@id(\"app.main\")\nfn main() -> i64 { recurse() }\n",
+            "module test.resolved_depth;\n\n@id(\"test.recurse\")\nfn recurse() -> i64 { recurse() + 1 }\n\n@id(\"app.main\")\nfn main() -> i64 { recurse() }\n",
         );
         let depth = evaluate_resolved_zero_arg_i64(&depth, "app.main", MAX_STEPS_LIMIT).unwrap();
         assert_eq!(depth.outcome, ResolvedEvaluationOutcome::CallDepthExceeded);

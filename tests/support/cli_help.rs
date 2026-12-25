@@ -87,6 +87,9 @@ pub(super) const DIAGNOSTIC_T208: &str = concat!(
     "SPX-T208\n",
     "wrote: index + 1 when index: usize\n",
     "fix: Default i64; index + 1usize\n",
+    "\n",
+    "wrote: a > b on T in a generic body\n",
+    "fix: No operator on T: write the function per type, max_i64(a, b)\n",
 );
 pub(super) const DIAGNOSTIC_G171: &str = concat!(
     "SPX-G171\n",

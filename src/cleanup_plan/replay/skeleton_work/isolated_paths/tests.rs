@@ -253,6 +253,11 @@ fn all_other_merge_modes_and_unbounded_spare_capacity_keep_the_original_route() 
         for _ in 0..32 {
             paths.push(empty_expr_path());
         }
+        // Normal lexical paths join even outside a copy region (#2978).
+        assert!(!can_reuse(&work, &paths));
+        for path in &mut paths {
+            path.failed = true;
+        }
         assert!(can_reuse(&work, &paths));
         work.active_copy_region = Some(function.body.id.clone());
         assert!(!can_reuse(&work, &paths));

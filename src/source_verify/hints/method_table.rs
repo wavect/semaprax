@@ -725,6 +725,22 @@ pub(in crate::source_verify) fn settle(
             .any(|(start, end)| span.start <= *start && *end <= span.end)
     });
     generic_operator_rows(program, diagnostics);
+    attach_row_help(program, diagnostics);
+    generic_vector_help(program, diagnostics);
+    carriers::settle(program, diagnostics);
+    for row in diagnostics.iter_mut() {
+        if row.message.starts_with("resource parameter `") {
+            if let Some(help) = parameter_mode_help(program, row) {
+                row.help = Some(help);
+            }
+        }
+    }
+}
+
+pub(in crate::source_verify) fn attach_row_help(
+    program: &dyn crate::ast::program_source::ProgramSource,
+    diagnostics: &mut [crate::diagnostic::Diagnostic],
+) {
     for row in diagnostics.iter_mut() {
         if row.code == "SPX-T204" && row.help.is_none() {
             row.help = if row.message == FIELD_REFUSAL {
@@ -738,15 +754,6 @@ pub(in crate::source_verify) fn settle(
         }
         if row.help.is_none() {
             row.help = ownership_help(&row.message);
-        }
-    }
-    generic_vector_help(program, diagnostics);
-    carriers::settle(program, diagnostics);
-    for row in diagnostics.iter_mut() {
-        if row.message.starts_with("resource parameter `") {
-            if let Some(help) = parameter_mode_help(program, row) {
-                row.help = Some(help);
-            }
         }
     }
 }
@@ -1084,10 +1091,12 @@ fn drop_cascades(
     use crate::ast::{Expr, ExprKind, LetSyntax, Statement, TypeDeclarationKind};
     let errors: Vec<(usize, usize)> = diagnostics
         .iter()
-        .filter(|row| row.severity.is_error())
+        // A refused annotation still has a typed initializer. Its later
+        // reads can have independent type, ownership and interop errors.
+        .filter(|row| row.severity.is_error() && !matches!(row.code, "SPX-T232" | "SPX-T262"))
         .filter_map(|row| row.span.map(|span| (span.start, span.end)))
         .collect();
-    if errors.len() < 2 {
+    if errors.is_empty() || diagnostics.len() < 2 {
         return;
     }
     // The reads of a refused binding, the calls that read one, and the loops
@@ -1194,6 +1203,9 @@ fn drop_cascades(
         let Some(span) = row.span.filter(|_| row.severity.is_error()) else {
             return true;
         };
+        if row.code.starts_with("SPX-O") || row.code == "SPX-B107" {
+            return true;
+        }
         if read_at.contains(&(span.start, span.end))
             || (row.code == "SPX-T203" && calls.contains(&(span.start, span.end)))
         {

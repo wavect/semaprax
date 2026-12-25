@@ -308,9 +308,19 @@ fn whole_caller_physical_observers_include_results_receivers_and_complete_drop()
     let (programs, modules) = declarations();
     for caller in [ordinary as Caller, compact as Caller] {
         assert!(caller(false, &programs, &modules).is_ok());
-        let observe = |current| {
+        let observe = |current: bool| {
             with_limit_usage_refusal(MAX_BUILDER_BYTES, || {
                 measure(|| {
+                    // Both current callers also verify invariant functions and
+                    // class shapes. Include that same work in the saved caller
+                    // measurement to isolate the identity storage change.
+                    if !current {
+                        for (name, resolved) in &modules {
+                            let source = programs.iter().find(|p| p.module == *name).unwrap();
+                            invariant_functions::verify(source, resolved).unwrap();
+                            class_shapes::verify(source, &programs, resolved).unwrap();
+                        }
+                    }
                     let result = caller(current, &programs, &modules);
                     let ok = result.is_ok();
                     drop(result);

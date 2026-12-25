@@ -44,8 +44,8 @@ fn actual_lines_reader_body_preserves_ordinary_while_and_exact_option_eliminatio
     );
     let selected = provider(&before, "std.io.lines", "std.io.lines.line-end");
     let program = pure(&selected);
-    let function = &program.functions[0];
-    assert!(!hir::lexical_exit::requires(function).unwrap());
+    let reader = &program.functions[0];
+    assert!(!hir::lexical_exit::requires(reader).unwrap());
     let local = format!(
         "{selected}\n@id(\"app.main\") fn main()->i64{{let text=str\"a\\n\\u{{0}}é\";let end=line_end(str_as_bytes(text),0usize);if end==1usize{{42}}else{{0}}}}"
     );
@@ -60,9 +60,10 @@ fn actual_lines_reader_body_preserves_ordinary_while_and_exact_option_eliminatio
     // loop-free return would normalize into an ordinary tail import.
     let caller_source = r#"module scalar.app;use function @id("std.io.lines.line-end") from std.io.lines as line_end;
 @id("app.main") fn main()->i64 {let text=str"a\né";let end=line_end(str_as_bytes(text),0usize);let mut tick=0usize;while tick<1usize {tick=tick+1usize;return if end==1usize {42}else{0};} 0}"#;
-    // Independent shape support grants no production Option receiving lease:
-    // the reader retains no provider fact, so the selected entry refuses.
-    let build = build_sources(&[("caller.spx", caller_source), ("lines.spx", &selected)]).unwrap();
+    // The closed reader still lacks a provider fact. The linked program
+    // can answer only while the retained provider agrees with it.
+    let mut build =
+        build_sources(&[("caller.spx", caller_source), ("lines.spx", &selected)]).unwrap();
     assert_selected_borrowed_inventory(&build);
     assert!(build
         .hir
@@ -72,9 +73,23 @@ fn actual_lines_reader_body_preserves_ordinary_while_and_exact_option_eliminatio
         .unwrap()
         .scalar_helpers
         .is_none());
+    use crate::workspace_graph::source_schema::static_text;
+    let refused = static_text::replay_lexical_paid(
+        caller(&build),
+        &build.hir.modules,
+        &build.hir.declarations,
+        static_text::REPORT,
+    )
+    .expect_err("Option receiving route remains closed");
+    assert!(crate::workspace_graph::ViewRefusal::Replay(refused)
+        .into_legacy()
+        .iter()
+        .any(|d| d.code == "SPX-G410"));
+    assert_eq!(schema(&build).unwrap(), "semaprax.graph.v77");
+    function(&mut build, "std.io.lines", "std.io.lines.line-end").return_type =
+        hir::ResolvedType::Bool;
     assert!(schema(&build)
-        .err()
-        .unwrap_or_else(|| panic!("Option receiving route remains closed"))
+        .unwrap_err()
         .iter()
         .any(|d| d.code == "SPX-G410"));
 }

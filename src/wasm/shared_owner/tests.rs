@@ -136,6 +136,8 @@ const ORDINARY_IMPORTS: &[&str] = &[
     "spx_collection_drop_v2",
     "spx_command_arg_utf8_v1",
     "spx_command_args_len_v1",
+    "spx_command_clock_read_v1",
+    "spx_output_write_v1",
     "spx_command_owned_bytes_validate_v1",
     "spx_command_stdin_read_v1",
     "spx_environment_len_v1",
@@ -232,6 +234,8 @@ const ORDINARY_IMPORTS: &[&str] = &[
     "spx_vec_leaf_iter_drop_v1",
     "spx_vec_leaf_iter_next_v1",
     "spx_vec_leaf_new_v1",
+    "spx_vec_leaf_row_len_v1",
+    "spx_vec_leaf_cell_v1",
     "spx_vec_leaf_push_v1",
     "spx_vec_leaf_replace_v1",
     "spx_vec_leaf_reserve_v1",
@@ -259,6 +263,7 @@ const ORDINARY_IMPORTS: &[&str] = &[
 /// never imports.
 const EMITTER_EXPORT_NAMES: &[&str] = &[
     "spx_call_depth_exceeded",
+    "spx_declared_test_v1",
     "spx_owned_v1_",
     "spx_text_",
     "spx_scalar_",
@@ -314,7 +319,17 @@ fn emitter_literals(directory: &Path, found: &mut BTreeSet<String>) {
         if path.is_dir() {
             emitter_literals(&path, found);
         } else if name.ends_with(".rs") {
-            found.extend(quoted_names(&std::fs::read_to_string(&path).unwrap()));
+            let mut body = std::fs::read_to_string(&path).unwrap();
+            if name == "web_import_inventory.rs" {
+                // Remove only the three diagnostic prefix checks. An exact
+                // import literal elsewhere in this file must still be audited.
+                for prefix in ["spx_box_", "spx_iter_record_", "spx_iter_bytes_"] {
+                    let check = format!("name.starts_with(\"{prefix}\")");
+                    assert_eq!(body.matches(&check).count(), 1);
+                    body = body.replacen(&check, "", 1);
+                }
+            }
+            found.extend(quoted_names(&body));
         }
     }
 }
@@ -388,6 +403,10 @@ fn every_ordinary_import_is_classified_without_an_unknown_default() {
             ("spx_pg_v1_value_release", Crossing::Provider),
             ("spx_filesystem_write_new_v1", Crossing::Provider),
             ("spx_file_read_text_v2", Crossing::Provider),
+            ("spx_output_write_v1", Crossing::Provider),
+            ("spx_command_clock_read_v1", Crossing::Provider),
+            ("spx_vec_leaf_row_len_v1", Crossing::LegacyVec),
+            ("spx_vec_leaf_cell_v1", Crossing::LegacyVec),
             ("spx_collection_checked_v2", Crossing::Collection),
             ("spx_format_step_v1", Crossing::Format),
             ("spx_string_slice_v2", Crossing::StringToolkit),

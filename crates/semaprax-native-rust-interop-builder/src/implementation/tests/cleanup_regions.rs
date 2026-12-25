@@ -871,7 +871,7 @@ fn inventory_and_cleanup_hostile_envelopes_bind_the_shared_fixture() {
             peaks[4],
             capacity.retained_upper.checked_add(peaks[4]).unwrap(),
         ],
-        [3_041_128, 34_392, 3_075_520, 278_936, 3_320_064],
+        [2_984_120, 34_392, 3_018_512, 278_936, 3_263_056],
         "retained/inventory/cleanup envelope terms drifted"
     );
     let complete = capacity.complete().unwrap();

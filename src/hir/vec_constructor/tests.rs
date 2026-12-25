@@ -191,6 +191,11 @@ fn explicit_chain_does_not_gain_constructor_profile_and_old_array_diagnostic_rem
         "module constructor; @id(\"main\") fn main()->i64 {let x=[1,2];42}",
         "array.spx"
     )
+    .is_ok());
+    assert!(crate::check(
+        "module constructor; @id(\"main\") fn main()->i64 {let x:[u8; 3]=[1u8,2u8];42}",
+        "array.spx"
+    )
     .unwrap_err()
     .iter()
     .any(|d| d.code == "SPX-T262"));

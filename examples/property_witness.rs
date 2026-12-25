@@ -260,7 +260,7 @@ mod tests {
                 4,
             ),
             ("(x:i64) -> i64 ensures result == result { 1 / x }", 4),
-            ("(x:usize) -> usize ensures result == x { x }", 4),
+            ("(x:usize) -> usize ensures result == x { x }", 0),
         ] {
             let src=format!("module probe;\n@id(\"probe.id\") fn identity{decl}\n@id(\"app.main\") fn main()->i64 {{ 0 }}\n");
             std::fs::write(&path, src).unwrap();

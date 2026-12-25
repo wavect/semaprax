@@ -189,9 +189,21 @@ fn a_return_from_an_arm_preserves_only_the_continuing_path() {
         "3 => { return 1; }, _ => 2,",
         "3 => { return 1; }, 4 => 2, _ => 3,",
     );
-    let fixture = project_with_tests("match-returns-ambiguous", PARTS, &ambiguous, TESTS, EXPORTS);
-    let checked = crate::cli_fixture::cli(fixture.root.path(), &["check"]);
-    assert!(!checked.status.success());
-    let report = stderr(&checked);
-    assert!(report.contains("SPX-P106"), "{report}");
+    // A returning tail match enables lexical exits, but they still cannot
+    // cross the initializer. With a plain tail the parser rejects the exit.
+    let plain = replace_exactly_once(
+        &ambiguous,
+        MAIN.lines()
+            .find(|line| line.starts_with("    match count "))
+            .unwrap(),
+        "    least",
+    );
+    // Write directly because project_with_tests parses before writing.
+    for (source, code) in [(&ambiguous, "SPX-T312"), (&plain, "SPX-P106")] {
+        std::fs::write(fixture.root.join("src/main.spx"), source).unwrap();
+        let checked = crate::cli_fixture::cli(fixture.root.path(), &["check"]);
+        assert!(!checked.status.success());
+        let report = stderr(&checked);
+        assert!(report.contains(code), "{report}");
+    }
 }

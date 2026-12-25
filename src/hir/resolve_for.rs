@@ -299,7 +299,16 @@ fn reject_changed_source(
     values: &crate::ast::Expr,
     body: &crate::ast::Expr,
 ) -> Result<(), crate::diagnostic::Diagnostic> {
-    if source.mutable && (bytes::admits(source) || crate::loop_calls::body_assigns(body, name)) {
+    // bytes::admits already requires immutability. Classify the view by
+    // type first so a mutable view keeps its original diagnostic.
+    if source.mutable && source.ty == ResolvedType::SliceU8 {
+        return Err(resolver.error(
+            "SPX-H006",
+            "for traversal source must be immutable",
+            values.span,
+        ));
+    }
+    if source.mutable && crate::loop_calls::body_assigns(body, name) {
         return Err(resolver.error(
             "SPX-H006",
             "for traversal source must not change during the loop",

@@ -67,7 +67,16 @@ fn failing_counter() -> String {
     let counter = COUNTER
         .replace(
             start,
-            "atexit(spx_test_report); const char *at = getenv(\"SPX_TEST_FAIL\"); if (at) spx_test_left = atol(at);",
+            r#"atexit(spx_test_report);
+#ifdef _MSC_VER
+char at[32];
+size_t length = 0;
+if (getenv_s(&length, at, sizeof at, "SPX_TEST_FAIL") == 0 && length) spx_test_left = atol(at);
+#else
+const char *at = getenv("SPX_TEST_FAIL");
+if (at) spx_test_left = atol(at);
+#endif
+"#,
         )
         .replace(
             allocate,

@@ -543,12 +543,12 @@ fn editor_buffer_suggest_preserves_original_offsets_and_checked_graph() {
 #[test]
 fn editor_buffer_suggest_groups_literals_and_rechecks_warnings() {
     let original="module demo;\nfn helper() -> i64 { 7 }\n@id(\"app.main\") fn main() -> i64 { let a: u8 = 255; let b: usize = 0; let c: i32 = 2147483647; 42 }\n";
+    // The annotated usize binding already accepts the bare zero.
     let expected = original
         .replace("255;", "255u8;")
-        .replace("0;", "0usize;")
         .replace("2147483647;", "2147483647i32;");
     let report = assert_checked_suggestion(original, &expected);
-    assert_eq!(report["edits"].as_array().unwrap().len(), 3);
+    assert_eq!(report["edits"].as_array().unwrap().len(), 2);
     assert_eq!(report["rounds"], 1);
     assert!(report["candidate_warnings"].as_u64().unwrap() > 0);
     let original =

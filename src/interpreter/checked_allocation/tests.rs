@@ -105,8 +105,14 @@ fn ordinary(
 }
 
 #[test]
-fn actual_interpreter_provider_refusal_sweep_preserves_default_clone_and_whole_drop() {
-    let source = crate::parse(SOURCE, "checked-interpreter.spx").unwrap();
+fn actual_interpreter_provider_refusal_sweep_preserves_borrow_and_whole_drop() {
+    refusal_sweep(SOURCE, &["a", "β", "aβ"]);
+    let trimmed = SOURCE.replace("string_len(text)", "string_len(string_trim(text))");
+    refusal_sweep(&trimmed, &["a", "β", "aβ", "aβ"]);
+}
+
+fn refusal_sweep(source: &str, pieces: &[&str]) {
+    let source = crate::parse(source, "checked-interpreter.spx").unwrap();
     let owner = received(&source, false);
     let projection = Projection::receive(&owner).unwrap();
     // Saved ordinary execution independently uses System String and the same
@@ -116,14 +122,12 @@ fn actual_interpreter_provider_refusal_sweep_preserves_default_clone_and_whole_d
             .unwrap_err();
     assert!(legacy[0].message.contains("unsupported_callee"));
     assert!(matches!(ordinary(&owner, 1000), Ok(Value::Int(3))));
-    for refused in 0..=3 {
+    for refused in 0..=pieces.len() {
         for _ in 0..3 {
             let ((), observed) = crate::test_allocation_observer::measure(|| {
-                // Two literals and the concat. `string_len` reads the named
-                // text in place (#2995), so no request follows for a clone.
-                let provider = Inventory::acquire(&["a", "β", "aβ"], refused);
+                let provider = Inventory::acquire(pieces, refused);
                 let outcome = projection.run(provider.clone(), 1000);
-                if refused == 3 {
+                if refused == pieces.len() {
                     assert!(matches!(outcome, Ok(Value::Int(3))));
                 } else {
                     let Err(Flow::Failure(status)) = &outcome else {
@@ -137,7 +141,7 @@ fn actual_interpreter_provider_refusal_sweep_preserves_default_clone_and_whole_d
                 }
                 assert_eq!(
                     provider.requests.load(Ordering::SeqCst),
-                    if refused == 3 { 3 } else { refused + 1 }
+                    (refused + 1).min(pieces.len())
                 );
                 drop(outcome);
                 drop(provider);
@@ -281,7 +285,7 @@ fn checked_interpreter_fuel_and_late_argument_failure_preserve_original_order_an
     for fuel in 0..64 {
         let old = ordinary(&owner, fuel);
         let ((), observed) = crate::test_allocation_observer::measure(|| {
-            let provider = Inventory::acquire(&["a", "β", "aβ", "aβ"], usize::MAX);
+            let provider = Inventory::acquire(&["a", "β", "aβ"], usize::MAX);
             let outcome = projection.run(provider.clone(), fuel);
             match old {
                 Ok(Value::Int(3)) => {
@@ -294,7 +298,7 @@ fn checked_interpreter_fuel_and_late_argument_failure_preserve_original_order_an
                 }
                 _ => panic!("saved ordinary fuel oracle did not follow its original contract"),
             }
-            assert!(provider.requests.load(Ordering::SeqCst) <= 4);
+            assert!(provider.requests.load(Ordering::SeqCst) <= 3);
             drop(outcome);
             drop(provider);
         });

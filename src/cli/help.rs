@@ -1352,7 +1352,7 @@ mod tests {
 
         let codes = diagnostic_entry("codes").unwrap();
         assert!(
-            codes.starts_with("Common diagnostic codes:\n  SPX-P106 SPX-H006 SPX-T203 SPX-T252 ")
+            codes.starts_with("Common diagnostic codes:\n  SPX-P106 SPX-T203 SPX-H006 SPX-T252 ")
         );
         assert!(codes.ends_with("All: semaprax help language mistakes-index\n"));
         assert_eq!(codes.lines().count(), 4);
@@ -1374,9 +1374,8 @@ mod tests {
         assert_eq!(
             t208,
             concat!(
-                "SPX-T208\n",
-                "wrote: index + 1 when index: usize\n",
-                "fix: Default i64; index + 1usize\n",
+                "SPX-T208\nwrote: index + 1 when index: usize\nfix: Default i64; index + 1usize\n\n",
+                "wrote: a > b on T in a generic body\nfix: No operator on T: write the function per type, max_i64(a, b)\n",
             )
         );
         assert!(t208.len() <= 256);
@@ -1413,7 +1412,7 @@ mod tests {
                 "fix: `f<i64>(x)` with a Copy-scalar signature, or vec_len<T> [While](WHILE-LOOPS-V1.md)\n",
                 "\n",
                 "wrote: rejected while helper\n",
-                "fix: Borrow compiler Copy-scalar Vec<T>; return scalar/flat Copy variant/string\n",
+                "fix: Borrow compiler Copy-scalar Vec<T>; return scalar/flat Copy variant/string/Vec<string>\n",
                 "\n",
                 "wrote: outer owner changes in while\n",
                 "fix: Keep outer ownership\n",
@@ -1468,8 +1467,8 @@ mod tests {
         );
 
         let p106 = diagnostic_entry("SPX-P106").unwrap();
-        assert_eq!(p106.matches("\nwrote: ").count(), 9);
-        assert!(p106.contains("Declare a record"));
+        assert_eq!(p106.matches("\nwrote: ").count(), 8);
+        assert!(p106.contains("nested or 5+: declare a record"));
         assert_eq!(
             diagnostic_entry("spx-t208").unwrap_err(),
             "diagnostic help has no exact match for `spx-t208`"

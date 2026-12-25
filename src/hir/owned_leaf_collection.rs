@@ -2,7 +2,6 @@
 //!
 //! This descriptor does not widen the frozen two-Bytes record predicate or
 //! primitive `Vec<Bytes>` operation set. Call sites choose admission separately.
-use super::projected_string_view::authored;
 use super::{
     DeclarationIndex, DeclarationKind, IdentityOrigin, ResolvedFieldDeclaration, ResolvedType,
 };
@@ -133,6 +132,31 @@ fn vector_fields_named(index: &DeclarationIndex, fields: &[ResolvedFieldDeclarat
     })
 }
 
+// A parsed automatic field ID includes the complete record ID and field
+// name. A forged origin on an unrelated explicit ID must not grant admission.
+fn valid_field_identity(
+    record: &super::DeclarationId,
+    field: &ResolvedFieldDeclaration,
+    declared: &super::Declaration,
+) -> bool {
+    if declared.kind != DeclarationKind::Field {
+        return false;
+    }
+    match declared.identity_origin {
+        IdentityOrigin::Explicit => true,
+        IdentityOrigin::Automatic => {
+            field
+                .id
+                .as_str()
+                .strip_prefix("auto:field:")
+                .and_then(|id| id.strip_prefix(record.as_str()))
+                .and_then(|suffix| suffix.strip_prefix('.'))
+                == Some(field.name.as_str())
+        }
+        IdentityOrigin::CompilerOwned => false,
+    }
+}
+
 pub(super) fn record_layout<'a>(
     index: &'a DeclarationIndex,
     declaration: &super::DeclarationId,
@@ -153,7 +177,7 @@ pub(super) fn record_layout<'a>(
     let mut scalar_count = 0;
     for (position, field) in fields.iter().enumerate() {
         let declared_field = index.declaration(&field.id)?;
-        if declared_field.kind != DeclarationKind::Field || !authored(declared_field) {
+        if !valid_field_identity(declaration, field, declared_field) {
             return None;
         }
         let kind = match field.ty {
@@ -226,7 +250,10 @@ pub(crate) fn layout_with_work<'a>(
         let Some(declared_field) = index.declaration(&field.id, work)? else {
             return Ok(None);
         };
-        if declared_field.kind != DeclarationKind::Field || !authored(declared_field) {
+        if declared_field.identity_origin == IdentityOrigin::Automatic {
+            super::renewal_probes::units(work, field.id.as_str().len())?;
+        }
+        if !valid_field_identity(declaration, field, declared_field) {
             return Ok(None);
         }
         let kind = match field.ty {

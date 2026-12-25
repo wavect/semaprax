@@ -225,6 +225,17 @@ impl Parser {
         };
         let mut values = vec![(**receiver).clone()];
         values.extend_from_slice(args);
+        // `rows.sort_by("n")` sorts upwards, as `"n:asc"` does.
+        if let (true, Some(ExprKind::String(keys))) = (
+            function == crate::vec_ops::sort_keys::NAME,
+            values.get_mut(1).map(|keys| &mut keys.kind),
+        ) {
+            let one = |key: &str| {
+                let up = !key.is_empty() && !key.contains(':');
+                format!("{key}{}", if up { ":asc" } else { "" })
+            };
+            *keys = keys.split(',').map(one).collect::<Vec<_>>().join(",");
+        }
         // `rows.push([]);` adds an empty row.
         if let ("push", Some(row)) = (method.as_str(), values.get_mut(1)) {
             if self.empty_list_as(row, Some(&element)).is_err() {

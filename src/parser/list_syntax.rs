@@ -10,7 +10,7 @@
 //! `u8` literal stays the byte array it always was, and an empty `[]` stays one
 //! unless its place declares a `Vec<T>`.
 
-use crate::ast::{Expr, ExprKind, Span, Statement, Type, UnaryOp};
+use crate::ast::{BinaryOp, Expr, ExprKind, Span, Statement, Type, UnaryOp};
 use crate::diagnostic::Diagnostic;
 use crate::lexer::TokenKind;
 use crate::vec_ops::nested::ROW_LEN_NAME;

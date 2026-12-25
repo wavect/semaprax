@@ -986,3 +986,64 @@ fn a_text_of_a_vector_in_a_field_is_a_copy() {
         .unwrap()
         .contains("`let mut hours: Vec<T> = …;`"));
 }
+
+const SORTED_TEXTS: &str = r#"module test.sorted_texts;
+
+@id("app.main")
+fn main() -> i64
+{
+    let names: Vec<string> = ["pear", "fig", "apple"];
+    let sorted = vec_sort<string>(names);
+    let more: Vec<string> = ["b", "a"];
+    let other = vec_sort(more);
+    let first = sorted[0];
+    let last = sorted[2];
+    let least = other[0];
+    string_len(first) * 100 + string_len(last) * 10 + if least == "a" { 1 } else { 0 }
+}
+"#;
+
+/// `vec_sort<string>(names)` was `SPX-T281` without a help, while
+/// `names.sort();` sorted the same list: the call is now the same sort.
+#[test]
+fn vec_sort_takes_a_list_of_texts_on_every_engine() {
+    let parsed = program(SORTED_TEXTS);
+    assert!(
+        verify::verify(&parsed).is_empty(),
+        "{:?}",
+        verify::verify(&parsed)
+    );
+    let canonical = format::canonical(&parsed);
+    assert!(
+        canonical.contains("vec_sort_owned<string>(names)"),
+        "{canonical}"
+    );
+    assert!(
+        canonical.contains("vec_sort_owned<string>(more)"),
+        "{canonical}"
+    );
+    let again = parse(&canonical, Path::new("sorted.spx")).unwrap();
+    assert_eq!(format::canonical(&again), canonical);
+    let value = "541";
+    assert_eq!(
+        run(SORTED_TEXTS, "sorted-texts", false),
+        (true, value.to_owned())
+    );
+    if command_available("clang") {
+        assert_eq!(
+            run(SORTED_TEXTS, "sorted-texts", true),
+            (true, value.to_owned())
+        );
+    }
+    if command_available("node") {
+        let web = crate::probes::verify_web(&program(SORTED_TEXTS), &[value]);
+        assert!(
+            web.status.success(),
+            "{}",
+            String::from_utf8_lossy(&web.stderr)
+        );
+    }
+    // A list of numbers keeps its own sort.
+    let numbers = program("module test.sorted_numbers;\n\n@id(\"app.main\")\nfn main() -> i64\n{\n    let v: Vec<i64> = [3, 1];\n    let w = vec_sort<i64>(v);\n    w[0]\n}\n");
+    assert!(format::canonical(&numbers).contains("vec_sort<i64>(v)"));
+}

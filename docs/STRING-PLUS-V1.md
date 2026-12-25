@@ -40,8 +40,50 @@ prints the bindings:
 | --- | --- |
 | `s += s.to_string();` | `let _if1 = string_from_str(string_as_str(s)); s = string_concat(s, _if1);` |
 
-`s += s;` stays `SPX-O101`: it needs a copy, so write `s += s.to_string();`. The help
-names the copy as the function call, `string_from_str(string_as_str(s))`.
+`s += s;` is `s = string_concat(string_from_str(string_as_str(s)), s);` by the
+rule of the next section.
+
+## A text that is given away and read again
+
+A `string` has one owner. Where a name gives its text away and the same name
+is read later, the parser passes a copy at the earlier use, and canonical text
+prints it:
+
+| Written | Normalized to |
+| --- | --- |
+| `greet(name)` and later `greet(name)` | `greet(string_from_str(string_as_str(name)))`, then `greet(name)` |
+| `let tmp = a; a = b; b = tmp;` | `let tmp = string_from_str(string_as_str(a)); a = string_from_str(string_as_str(b)); b = tmp;` |
+| `while … { out = out + sep; }` | `out = string_concat(out, string_from_str(string_as_str(sep)));` |
+
+The rule is narrow on purpose:
+
+- The name is bound once in its function and the source spells it as
+  `string`: a `string` parameter, a `let` with that type, with a string
+  literal, or with a call of a function of the file that returns `string`,
+  with a sum of texts, with `string_from_str(…)` or with
+  `string_format(…)`.
+- The use gives the text away: the whole argument for a `string` parameter of
+  a function of the file, an operand of `string_concat` (so of `+`), the value
+  of `vec_push`, a record field (so a tuple element), a variant payload
+  (`Some(name)`), a value of `string_format` (so a name in its template,
+  `string_format("<{name}>")`), or the value of a `let` or of an assignment.
+- The name is read later on some path, or a later statement replaces it.
+  `println(name)` and `println("{name}")` are such reads: a line that prints
+  copies its values itself. The last use gives the text itself. `text = text + "x";` gives and replaces in
+  one statement and is left as written.
+- In a loop, `while` and every `for` form alike, a use of a name bound
+  outside the loop is followed by itself: each pass passes a copy.
+  `return`, `break` and `continue` end what follows.
+- Never for another type, in a closure, for a method or an imported function,
+  or for a view such as `items[0]` or a field: those keep `SPX-O101`,
+  `SPX-T252` and their help.
+
+`fmt` writes the copy as `greet(string_from_str(name))`, the short spelling
+that is read back as the same program, and a second `fmt` leaves it.
+
+Every program that gains a copy was refused before, so no accepted program
+changes. `check --lint` reports each copy as `SPX-LINT022` and names
+`borrow str` on the called function as the form without a copy.
 Numbers need an explicit conversion such as `string_from_i64(n)`.
 
 A `str` operand is only lent, so the parser copies it into the `string` that

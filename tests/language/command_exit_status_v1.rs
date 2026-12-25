@@ -758,6 +758,57 @@ fn a_variable_is_read_only_when_its_flag_names_it() {
     }
 }
 
+/// Arguments stay available beside both grants. Flag-shaped arguments after
+/// the separator must never add a variable to the snapshot (#3036).
+#[cfg(unix)]
+#[test]
+fn arguments_and_grants_stay_separate_in_a_single_command() {
+    let source = r#"module g.report;
+
+permit { fs.write, process.args.read, process.environment.read, process.stdout.write }
+
+@id("g.main")
+fn main() -> i64 {
+    let name = string_from_str(arg_utf8(0usize));
+    let text = env_get_or("SPX_GRANTED", "none");
+    let path = str_as_bytes(string_as_str(name));
+    let data = str_as_bytes(string_as_str(text));
+    let written = file_write_new(path, byte_len(path), data, byte_len(data));
+    println("{}", written);
+    println(env_get_or("SPX_OTHER", "none"));
+    0
+}
+"#;
+    for &native in engines() {
+        let program = Program::new(source);
+        std::fs::create_dir(program.0.join("out")).unwrap();
+        let file = program.0.join("out/report");
+        let what = format!("native={native}");
+        let run = |flags: &[&str]| {
+            let args = [flags, &["--", "out/report", "--allow-env", "SPX_OTHER"]].concat();
+            program.run_with(
+                native,
+                &args,
+                b"",
+                &[("SPX_GRANTED", "yes"), ("SPX_OTHER", "hidden")],
+            )
+        };
+        not_started(&run(&["--allow-write", "out"]), "`--allow-env NAME`", &what);
+        not_started(
+            &run(&["--allow-env", "SPX_GRANTED"]),
+            "`--allow-write <dir>`",
+            &what,
+        );
+        assert!(!file.exists(), "{what}");
+        assert_eq!(
+            run(&["--allow-write", "out", "--allow-env", "SPX_GRANTED"]),
+            (0, "3\nnone\n".into(), String::new()),
+            "{what}"
+        );
+        assert_eq!(std::fs::read_to_string(file).unwrap(), "yes", "{what}");
+    }
+}
+
 /// `stdin_text()` and `arg_i64(i)` are provided as source: the file writes
 /// the permit and the caller the `uses` line, and both engines agree (#3036).
 const HEAD: &str = "module e.head;\n\npermit { process.args.read, process.stdin.read }\n\n@id(\"e.main\")\nfn main() -> i64\n    uses { process.args.read, process.stdin.read }\n{\n    let limit = match arg_i64(0usize) {\n        Some(n) => n,\n        None => {\n            eprintln(\"usage: head <count>\");\n            return 2;\n        },\n    };\n    let lines: Vec<string> = string_lines(stdin_text());\n    let mut shown = 0;\n    for line in lines {\n        if shown < limit {\n            println(line);\n            shown += 1;\n        }\n    }\n    0\n}\n";
@@ -1069,9 +1120,11 @@ const UPPER: &str = "module repro.upper;\n\npermit { process.stdin.read, process
 /// caller names does not, and the refusal says how many steps the run needs.
 #[test]
 fn the_default_step_budget_grows_with_the_input() {
-    let text = "aZ-".repeat(10_000);
+    let text = "aZ-9".repeat(10_000);
     let printed = (0, format!("{}\n", text.to_uppercase()), String::new());
     let piped = Program::new(UPPER);
+    let lower = Program::new(&UPPER.replace("string_to_upper", "string_to_lower"));
+    let lowercase = (0, format!("{}\n", text.to_ascii_lowercase()), String::new());
     let file = Program::new(
         &UPPER
             .replace("process.stdin.read", "fs.read")
@@ -1084,6 +1137,7 @@ fn the_default_step_budget_grows_with_the_input() {
     std::fs::write(file.0.join("text.txt"), &text).unwrap();
     for &native in engines() {
         assert_eq!(piped.run(native, &[], text.as_bytes()), printed);
+        assert_eq!(lower.run(native, &[], text.as_bytes()), lowercase);
         #[cfg(unix)]
         assert_eq!(file.run(native, &[], b""), printed);
     }

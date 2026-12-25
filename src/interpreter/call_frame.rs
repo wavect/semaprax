@@ -21,6 +21,8 @@ pub(super) struct FrameFactCache {
     pub(super) field_reads: HashMap<usize, Arc<vec_field::FieldRead>>,
     /// The rows that a push admits, by the address of its element type.
     pub(super) row_shapes: HashMap<usize, vec_field::RowShape>,
+    /// The last owned reads of texts in the functions above, by address.
+    pub(super) last_text_reads: std::collections::HashSet<usize>,
     /// Vector operations that the declarations admit for an element, by the
     /// address of the element.
     pub(super) vec_operations: HashMap<usize, (crate::vec_ops::VecOp, ResolvedType)>,
@@ -68,10 +70,16 @@ impl Evaluator<'_> {
 
     pub(super) fn frame_facts(&mut self, function: &ResolvedFunction) -> FrameFacts {
         let declarations = self.declarations;
+        let last_text_reads = &mut self.frame_facts.last_text_reads;
         self.frame_facts
             .known
             .entry(function as *const ResolvedFunction as usize)
             .or_insert_with(|| {
+                last_text_reads.extend(
+                    hir::last_text_read::sites(function)
+                        .into_iter()
+                        .map(|site| site as *const ResolvedExpr as usize),
+                );
                 let sites = hir::self_tail::sites(function);
                 let sites = (!sites.is_empty()).then(|| {
                     sites

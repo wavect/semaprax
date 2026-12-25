@@ -114,6 +114,33 @@ The source verifier checks each `while` body as an ordinary block and refuses
 ownership drift before HIR resolution. HIR validation independently requires
 body-exit liveness to equal loop-entry liveness.
 
+## The last read of a text
+
+The clone of an owning read is unobservable when no path reads the name again
+before it gets a new value. The interpreter and native C11 then hand over the
+text itself:
+
+```semaprax
+fn emit(out: string, n: i64) -> string { out + "item " + string_from_i64(n) + "\n" }
+// …
+out = emit(out, i);
+```
+
+Neither the call nor the join in `emit` copies `out`, so the loop takes time in
+proportion to the text it builds. One classification
+(`src/hir/last_text_read.rs`) serves both engines. It covers the parameters and
+variables of type `string`, across branches, loops and early exits. A name keeps
+its clone where a view that outlives a call, a closure, a second operand of the
+same operation or a field access can still reach it, and in a function with a
+postcondition or a `yield`. The semantic graph, the cleanup plan and the step
+counts keep the clone; its slot takes the text and that of the name is empty.
+Evaluations that count allocations, trace or can be cancelled make the clone.
+Core Wasm clones as before.
+
+A join that starts with such a read of a parameter or a changing variable, or
+with the result of a function, leaves room for the next one, as the same-owner
+append does.
+
 ## Backends
 
 | Backend | Behavior |

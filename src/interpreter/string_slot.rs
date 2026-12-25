@@ -88,6 +88,8 @@ impl Evaluator<'_> {
         if moves_storage {
             self.release_dead_slot_views(expression, place, environment)?;
             take_owned_place(environment, place).ok_or(Flow::Guard("use of moved owned storage"))
+        } else if let Some(text) = self.take_last_text(expression, place, environment) {
+            Ok(text)
         } else {
             self.lookup_place(environment, place)?
                 .ok_or(Flow::Guard("unresolved scalar place"))

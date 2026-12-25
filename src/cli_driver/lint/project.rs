@@ -134,17 +134,27 @@ fn refutation_warnings(
             let message = format!("a run refutes this contract clause: {witness}");
             let help = "fix the body, the clause or the `requires`; a test that makes \
                         the call in the message fails";
-            let warning = Diagnostic::warning("SPX-W132", message, span).with_help(help);
+            let warning = Diagnostic::warning("SPX-S114", message, span).with_help(help);
             Some(warning.at_path(&place.0))
         })
         .collect()
 }
 
-/// [`refutation_warnings`] of one checked file.
+/// Whether the source may state a `requires` or `ensures` clause. Without one
+/// there is nothing to refute, so nothing is judged or run.
+fn states_contracts(source: &str) -> bool {
+    source.contains("requires") || source.contains("ensures")
+}
+
+/// [`refutation_warnings`] of one checked file with the text `source`.
 pub(in super::super) fn file_refutations(
     path: &str,
+    source: &str,
     program: &hir::ResolvedProgram,
 ) -> Vec<Diagnostic> {
+    if !states_contracts(source) {
+        return Vec::new();
+    }
     let mut module = CheckedModule::from(program);
     module.path = path;
     refutation_warnings(vec![module], |_| true)
@@ -156,8 +166,7 @@ pub(in super::super) fn project_refutations(
     revision: &ProjectRevision,
 ) -> Result<Vec<Diagnostic>, Vec<Diagnostic>> {
     let stated = revision.sources().iter().any(|source| {
-        listed(revision.manifest(), source.path())
-            && (source.source().contains("ensures") || source.source().contains("requires"))
+        listed(revision.manifest(), source.path()) && states_contracts(source.source())
     });
     if !stated {
         return Ok(Vec::new());

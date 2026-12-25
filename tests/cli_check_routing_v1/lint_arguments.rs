@@ -29,7 +29,7 @@ fn lint_reports_only_arguments_that_a_contract_refuses() {
 /// `verified` must not stand alone beside a clause that a run refutes.
 #[test]
 fn check_and_lint_warn_of_a_clause_that_a_run_refutes() {
-    const REFUTED: &str = r#"module p.w132;
+    const REFUTED: &str = r#"module p.s114;
 @id("zero") fn zero(n: i64) -> i64 requires n >= 0 && n <= 10 ensures result > 100 { n + 1 }
 @id("y") fn y() -> i64 { zero(0 - 1) }
 @id("app.main") fn main() -> i64 { 0 }
@@ -46,7 +46,7 @@ fn check_and_lint_warn_of_a_clause_that_a_run_refutes() {
         let found: Vec<serde_json::Value> = text
             .lines()
             .map(|line| serde_json::from_str(line).unwrap())
-            .filter(|row: &serde_json::Value| row["code"] == "SPX-W132")
+            .filter(|row: &serde_json::Value| row["code"] == "SPX-S114")
             .collect();
         assert_eq!(found.len(), 2, "{text}");
         assert_eq!(found[0]["severity"], "warning");
@@ -67,7 +67,7 @@ fn check_and_lint_warn_of_a_clause_that_a_run_refutes() {
 /// A refuting argument is the smallest found, not the end of its type.
 #[test]
 fn a_refuting_argument_is_moved_toward_zero() {
-    const REFUTED: &str = r#"module p.w132;
+    const REFUTED: &str = r#"module p.s114;
 @id("low") fn low(n: i64) -> i64 requires n >= 0 { n }
 @id("y") fn y(a: i64, b: i64) -> i64 { low(a) }
 @id("app.main") fn main() -> i64 { 0 }

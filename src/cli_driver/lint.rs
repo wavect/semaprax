@@ -161,7 +161,7 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
     let shown = warnings.len();
     let omitted = total - shown;
     let unfollowed = flow::alone((&resolved).into()).ends.len();
-    let refuted = file_refutations(&program.path, &resolved);
+    let refuted = file_refutations(&program.path, &source, &resolved);
     report_all(&refuted, json);
     report_all(&warnings, json);
     let revision = graph::revision(&program);

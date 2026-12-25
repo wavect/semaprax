@@ -239,7 +239,7 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
             } else {
                 // `verified` alone would read as if no clause were known false.
                 if let Some(resolved) = &analysis.resolved {
-                    report_all(&lint::file_refutations(&program.path, resolved), json);
+                    report_all(&lint::file_refutations(&program.path, &source, resolved), json);
                 }
                 if json {
                     println!(

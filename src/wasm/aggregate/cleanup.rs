@@ -202,13 +202,17 @@ impl Emitter<'_> {
         self.emit_guard_region_cleanup(guard, owners)
     }
 
-    /// The condition of a loop has a region of its own only for a `string`
-    /// temporary, so only such a temporary may anchor its exit.
+    /// The condition of a loop has a region of its own only when it makes a
+    /// text or a map. Without one there is no exit to replay here.
     pub(super) fn emit_loop_condition_cleanup(
         &mut self,
         condition: &ResolvedExpr,
     ) -> Result<(), Diagnostic> {
-        let owners = self.string_temporary_owner_regions(condition, "guard")?;
+        if !crate::string_ops::conditions::needs_cleanup(condition) {
+            return Ok(());
+        }
+        let mut owners = self.string_temporary_owner_regions(condition, "guard")?;
+        owners.extend(self.temporary_owner_regions(condition, "guard")?);
         self.emit_guard_region_cleanup(condition, owners)
     }
 

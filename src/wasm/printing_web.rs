@@ -89,7 +89,7 @@ pub(super) fn page(html: &str) -> String {
     replace(
         &mut text,
         "const { instance } = await instantiate();\n",
-        "const { instance, output } = await instantiate();\n      const value = instance.exports.semaprax_main().toString();\n      const { stdout, stderr } = output();\n      const text = bytes => new TextDecoder(\"utf-8\", { ignoreBOM: true }).decode(bytes);\n",
+        "const { instance, output } = await instantiate();\n        const value = instance.exports.semaprax_main().toString();\n        const { stdout, stderr } = output();\n        const text = bytes => new TextDecoder(\"utf-8\", { ignoreBOM: true }).decode(bytes);\n",
     );
     replace(
         &mut text,

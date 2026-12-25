@@ -35,14 +35,15 @@ pub(super) enum ProvidedText {
     Reverse,
     SumI64,
     SumF64,
+    ToF64,
 }
 
 use ProvidedText::{
     Chars, Count, EndsWith, IndexOf, Join, Lines, PadLeft, PadRight, Repeat, Replace, Reverse,
-    Split, SumF64, SumI64, TrimChars, TrimEnd, TrimStart, Words,
+    Split, SumF64, SumI64, ToF64, TrimChars, TrimEnd, TrimStart, Words,
 };
 
-const NAMES: [(&str, ProvidedText); 18] = [
+const NAMES: [(&str, ProvidedText); 19] = [
     ("string_split", Split),
     ("string_lines", Lines),
     ("string_words", Words),
@@ -61,6 +62,7 @@ const NAMES: [(&str, ProvidedText); 18] = [
     ("vec_reverse_string", Reverse),
     ("vec_sum_i64", SumI64),
     ("vec_sum_f64", SumF64),
+    ("string_to_f64", ToF64),
 ];
 
 /// What the source would have used.
@@ -224,6 +226,99 @@ fn trimmed_end(text: &str, set: &str) -> Trimmed {
         trimmed.bytes += letter.len_utf8();
     }
     trimmed
+}
+
+/// The number that `string_to_f64` reads, and what its source takes for it.
+/// This is the arithmetic of that source: whole numbers up to the last step.
+fn decimal(text: &str, room: u64) -> Option<(Option<f64>, Work)> {
+    const PART: i64 = 1_000_000_000_000_000_000;
+    let bytes = text.as_bytes();
+    let size = bytes.len();
+    let first = usize::from(text.starts_with('-'));
+    let count = |branch: bool, steps: i64| i64::from(branch) * steps;
+    let mut steps = 71 + first as i64;
+    let mut units = 1u64;
+    let mut point = size;
+    let mut valid = size > first;
+    for at in first..size {
+        // More steps than the source has left are not worth counting.
+        if steps as u64 > room {
+            return None;
+        }
+        units += 1;
+        steps += 31;
+        if bytes[at] == b'.' {
+            steps += 3 + count(point == size, 3) + count(point == size && at > first, 5);
+            if point == size && at > first && at + 1 < size {
+                point = at;
+                steps -= 8;
+                continue;
+            }
+        }
+        match bytes[at] {
+            b'0'..=b'9' => {}
+            low => {
+                valid = false;
+                steps += if low < b'0' { -2 } else { 1 };
+            }
+        }
+    }
+    steps += count(valid, 5);
+    let (mut bits, mut high, mut middle, mut low) = (-1i64, 0i64, 0i64, 0i64);
+    if valid && size - point <= 55 {
+        // The digits from `start`, with zeros behind the last one.
+        let digits = |start: usize| {
+            (start..start + 18).fold(0i64, |part, at| {
+                let digit = bytes.get(at).map_or(0, |digit| i64::from(digit - b'0'));
+                part * 10 + digit
+            })
+        };
+        let whole = bytes[first..point].iter().try_fold(0i64, |whole, digit| {
+            whole.checked_mul(10)?.checked_add(i64::from(digit - b'0'))
+        });
+        steps += count(whole.is_none(), 53);
+        bits = whole.unwrap_or(-1);
+        high = digits(point + 1);
+        middle = digits(point + 19);
+        low = digits(point + 37);
+    }
+    let known = bits >= 0;
+    let mut scale = 1.0;
+    while known && bits < 1 << 53 {
+        steps += 61 + count(high == 0, 3) + count(high == 0 && middle == 0, 3);
+        if high == 0 && middle == 0 && low == 0 {
+            break;
+        }
+        units += 1;
+        steps -= 11;
+        low *= 2;
+        middle = middle * 2 + low / PART;
+        high = high * 2 + middle / PART;
+        bits = bits * 2 + high / PART;
+        (low, middle, high) = (low % PART, middle % PART, high % PART);
+        scale *= 0.5;
+    }
+    let mut rest = high > 0 || middle > 0 || low > 0;
+    steps += count(high == 0, 3) + count(high == 0 && middle == 0, 3);
+    while bits >= 1 << 54 {
+        units += 1;
+        steps += 14 + count(!rest, 5);
+        rest = rest || bits % 2 == 1;
+        bits /= 2;
+        scale *= 2.0;
+    }
+    if bits >= 1 << 53 {
+        let odd = bits % 2 == 1;
+        bits /= 2;
+        let up = odd && (rest || bits % 2 == 1);
+        steps += 72 + count(odd, 2) + count(odd && !rest, 5) + count(up, 2);
+        bits += i64::from(up);
+        scale *= 2.0;
+    }
+    let magnitude = bits as f64 * scale;
+    let value = if first == 1 { -magnitude } else { magnitude };
+    let steps = u64::try_from(steps).ok()?;
+    (steps <= room).then_some((known.then_some(value), Work { steps, units }))
 }
 
 impl ProvidedText {
@@ -483,6 +578,17 @@ impl ProvidedText {
                 let count = values.len();
                 (Value::Float64(total), work(count, 13, &[(count, 18)])?)
             }
+            (ToF64, [whole]) => {
+                let (number, work) = decimal(text(whole)?, room)?;
+                let number = copy_try::option(
+                    ResolvedType::Nominal {
+                        declaration: hir::DeclarationId::new(crate::prelude::OPTION_ID),
+                        arguments: vec![ResolvedType::F64],
+                    },
+                    number.map(Value::Float64),
+                );
+                (number, work)
+            }
             _ => return None,
         })
     }
@@ -556,6 +662,15 @@ impl ProvidedText {
                 ResolvedType::F64,
                 vec![Value::Float64(0.5), Value::Float64(4.0)],
             )]],
+            // One doubling; a halving that rounds up; a tie; no number, by its
+            // letters and by its size.
+            ToF64 => vec![
+                vec![view(0, "-1.5")?],
+                vec![view(0, "36028797018963971.5")?],
+                vec![view(0, "9007199254740995")?],
+                vec![view(0, "1..a+")?],
+                vec![view(0, "9223372036854775808")?],
+            ],
         };
         probes
             .iter()
@@ -573,13 +688,7 @@ impl Evaluator<'_> {
         values: &[(ValueId, Value)],
         depth: usize,
     ) -> Option<Value> {
-        if depth == 0
-            || !self.runs_unwatched()
-            || !matches!(
-                self.utf8_materialization_budget,
-                Utf8MaterializationBudget::UnlimitedLegacy
-            )
-        {
+        if depth == 0 || self.is_watched() {
             return None;
         }
         if !agrees {
@@ -603,6 +712,23 @@ impl Evaluator<'_> {
         #[cfg(test)]
         tests::TAKEN.with(|taken| taken.set(taken.get() + 1));
         Some(value)
+    }
+
+    /// Whether something counts or records more of the run than its steps, so
+    /// that the source has to run node by node.
+    pub(super) fn is_watched(&self) -> bool {
+        self.trace_limit != 0
+            || self.observer.is_some()
+            || self.checked_allocation.is_some()
+            || self.partition.is_some()
+            || !self.fused.is_idle()
+            || !matches!(self.cancellation, PreparedCancellation::Never)
+            || !matches!(
+                self.utf8_materialization_budget,
+                Utf8MaterializationBudget::UnlimitedLegacy
+            )
+            || !matches!(self.resumption, resumable::Resumption::Refused)
+            || super::contract_trace::is_active()
     }
 
     /// Run the source once beside the operation, outside every count.

@@ -22,6 +22,9 @@ fn main() -> i64
 | --- | --- |
 | `v.pop();` | `v = vec_pop<T>(v);` |
 | `let x = v.pop();`, `x = v.pop();` | the read of the last element, then `v = vec_pop<T>(v);` |
+| `v.pop()` where any other value stands | `{ let _p = …; v = vec_pop<T>(v); _p }` with the read of the last element |
+| `v.pop().unwrap()` | `v.pop()` |
+| `match v.pop() { Some(x) => a, None => b }`, `if let`, `while let`, `let … else`, `v.pop().unwrap_or(b)` | `if vec_len<T>(v) != 0usize { let x = …; v = vec_pop<T>(v); a } else { b }` |
 | `v.last()` | `vec_get<T>(v, vec_len<T>(v) - 1usize)`; for a text the view `vec_str_at(v, …)` |
 
 The read of `let x = v.pop();` is `vec_get<T>` for Copy scalars and Copy
@@ -43,8 +46,12 @@ element together.
   `semaprax.arithmetic.v1` code 2. The codes are the same on the interpreter,
   native C11 and Core Wasm. Compare `v.len()` with `0usize` first.
 - It is admitted in a loop, on the vector that the loop does not traverse.
-- `v.pop()` is a statement or the whole value of a `let` or an assignment.
-  Anywhere else it is `SPX-T203`.
+- `v.pop()` is the element. Only beside `Some` and `None`, and with `unwrap_or`,
+  does an empty vector mean `None`; no `Option` is built. `unwrap_or` takes a
+  literal, or for a scalar a name.
+- Operands pop from left to right, and the right side of `&&` pops only when it
+  runs. `w.push(v.pop());`, `w[i] = v.pop();` and `s += v.pop();` pop before the
+  call that takes `w` or `s`.
 - `fmt` prints the explicit form.
 
 Programs that use `vec_pop` select prelude contract `semaprax.prelude.v21`. Core

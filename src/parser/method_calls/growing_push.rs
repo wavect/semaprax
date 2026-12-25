@@ -56,6 +56,18 @@ pub(in crate::parser) struct Reserve {
     pub(in crate::parser) limit: u64,
 }
 
+/// The reserve of rows with so many scalar and text fields.
+fn record_room(scalars: u64, texts: u64) -> Reserve {
+    Reserve {
+        name: if texts > 0 {
+            RESERVE_OWNED_NAME
+        } else {
+            RESERVE_EXACT_NAME
+        },
+        limit: element_limit(scalars, texts),
+    }
+}
+
 impl Parser {
     /// The reserve of a vector of `element`, where it has one: of a Copy
     /// scalar, a `string`, or a record of this file whose every field is one
@@ -74,23 +86,74 @@ impl Parser {
         }
     }
 
-    /// Whether the nearest `let` of `name` before the cursor is a `let mut`.
-    /// A push onto any other name is refused once, as the plain assignment.
+    /// Whether the nearest `let` of `name` before the cursor is a `let mut`, or
+    /// `name` is an `own` parameter, whose mutable copy the body assigns
+    /// (`inferred::Pass::parameter_copies`). A push onto any other name is
+    /// refused once, as the plain assignment.
     pub(in crate::parser) fn is_mutable_local(&self, name: &str) -> bool {
         let word = |index: usize| word(&self.tokens, index);
+        let owned = |index: usize| {
+            self.tokens.get(index + 1).map(|token| &token.kind) == Some(&TokenKind::Colon)
+                && word(index + 2) == Some("own")
+        };
         (2..self.cursor.min(self.tokens.len()))
             .rev()
             .find(|index| {
                 word(*index) == Some(name)
-                    && (word(index - 1) == Some("let") || word(index - 1) == Some("mut"))
+                    && (matches!(word(index - 1), Some("let" | "mut")) || owned(*index))
             })
-            .is_some_and(|index| word(index - 1) == Some("mut") && word(index - 2) == Some("let"))
+            .is_some_and(|index| {
+                owned(index) || (word(index - 1) == Some("mut") && word(index - 2) == Some("let"))
+            })
     }
 
-    /// The reserve of a vector of the record `name` of this file. Every `:`
+    /// Whether a push onto the rows `name` may make room: always, but for a
+    /// tuple only where the list was a literal and no call reserves for that
+    /// tuple. Every other push of a tuple was accepted without room of its own.
+    pub(in crate::parser) fn room_is_open(&self, name: &str, element: &Type) -> bool {
+        let Type::Named { name: row, .. } = element else {
+            return true;
+        };
+        // A file in canonical text declares the record of a tuple.
+        if !super::super::tuples::is_name(row) || self.record_opens(row).is_some() {
+            return true;
+        }
+        let word = |index: usize| word(&self.tokens, index);
+        let reserves = (2..self.tokens.len()).any(|index| {
+            word(index) == Some(row.as_str())
+                && matches!(
+                    word(index - 2),
+                    Some(RESERVE_EXACT_NAME | RESERVE_OWNED_NAME)
+                )
+        });
+        let bound = (2..self.cursor.min(self.tokens.len()))
+            .rev()
+            .find(|index| word(*index) == Some(name) && word(index - 1) == Some("mut"));
+        let literal = bound.is_some_and(|bound| {
+            let equals = (bound..self.tokens.len()).find(|index| {
+                matches!(
+                    self.tokens[*index].kind,
+                    TokenKind::Eq | TokenKind::Semicolon
+                )
+            });
+            equals.is_some_and(|at| {
+                self.tokens[at].kind == TokenKind::Eq
+                    && self.tokens.get(at + 1).map(|token| &token.kind)
+                        == Some(&TokenKind::LBracket)
+            })
+        });
+        literal && !reserves
+    }
+
+    /// The reserve of a vector of the tuple or record `name` of this file. Every `:`
     /// of its body is followed by a scalar word or `string` and then by `,`
     /// or `}`; one `string` makes the record an owned element.
     fn record_reserve(&self, name: &str) -> Option<Reserve> {
+        if let Some(parts) = super::super::tuples::parts(name) {
+            let texts = parts.iter().filter(|(_, ty)| *ty == Type::String).count() as u64;
+            let scalars = parts.iter().filter(|(_, ty)| casts::is_scalar(ty)).count() as u64;
+            return (scalars + texts == parts.len() as u64).then(|| record_room(scalars, texts));
+        }
         let word = |index: usize| word(&self.tokens, index);
         let open = (2..self.tokens.len()).find(|index| {
             self.tokens[*index].kind == TokenKind::LBrace
@@ -101,14 +164,7 @@ impl Parser {
         for index in open + 1..self.tokens.len() {
             match self.tokens[index].kind {
                 TokenKind::RBrace => {
-                    return (scalars + texts > 0).then_some(Reserve {
-                        name: if texts > 0 {
-                            RESERVE_OWNED_NAME
-                        } else {
-                            RESERVE_EXACT_NAME
-                        },
-                        limit: element_limit(scalars, texts),
-                    })
+                    return (scalars + texts > 0).then(|| record_room(scalars, texts))
                 }
                 TokenKind::Colon => {
                     let ends = matches!(

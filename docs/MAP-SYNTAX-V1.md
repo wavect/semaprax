@@ -23,6 +23,7 @@ arguments for such a map and gets the declared `<K, V>` for every other one.
 | `map_contains(m, key)`, `map_contains_key(m, key)` | `map_has(m, key)` |
 | `map_len(m)` and every other `map_*` call without type arguments | the same call |
 | `let m: Map<K, V> = map_new(n);` | `map_new(n)` |
+| `map_new()` | `map_new(65536usize)`; storage grows with the entries, so the room costs nothing |
 | `let mut m = map_new(n);` and then `m.insert(7, "x");` | `let mut m: Map<i64, string> = map_new(n);` ([rule](LIST-SYNTAX-V1.md#an-empty-list)) |
 | `map_set(m, key, value);`, `map_insert(m, key, value);` | `m = map_set(m, key, value);` |
 | `map_remove(m, key);` | `m = map_remove(m, key);` |
@@ -92,7 +93,13 @@ map first, so when an operand reads the same map the parser binds the operands
 to fresh names before the call. This admits `m[key] = m[key] + 1;`.
 
 Where a map takes a `string`, a `str` view is copied with `string_from_str`.
-This applies to keys and values in all of the forms above and in `map_*` calls.
+A `char` there becomes the text of that one character, `string_from_char(c)`, so
+`counts[c] = counts.get_or(c, 0) + 1;` counts the characters of a text in a
+`Map<string, i64>`. It was `SPX-T205`. The keys then come in the order of the
+characters, each as a `string`. This applies to keys and values in all of the
+forms above and in `map_*` calls, not to `set_*` calls. `Map<char, V>` stays
+`SPX-T274`: the prelude contract v13 names the key types, and its help names
+`Map<string, V>`.
 
 ## Update statements
 
@@ -121,7 +128,6 @@ the body releases the key, the value and all maps.
 | `m[key] += n;` and other compound assignments | `SPX-P106` | `m = map_add(m, key, n);` inserts a missing key; `m[key] = m[key] + n;` needs it |
 | `f(x)[key]`, `r.map[key]`, `for (k, v) in f(x)` | `SPX-P106`, `SPX-T284` | bind it: `let m: Map<K, V> = …;` |
 | `m[key]` in a contract | `SPX-P106` | `map_has(m, key)` and `map_get_or(m, key, default)` |
-| `map_new<K, V>()` | `SPX-T204` | pass the capacity: `map_new<K, V>(64usize)` |
 
 A compound assignment is refused because other languages disagree about a
 missing key: some insert it and some fail.

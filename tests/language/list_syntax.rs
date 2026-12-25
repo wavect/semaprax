@@ -241,7 +241,7 @@ fn undeclared_element_types_are_refused_with_the_fix() {
             "SPX-T262",
             "a declared element type",
         ),
-        ("    let v = [1; 3];\n    0", "SPX-T262", "`Vec`"),
+        ("    let v = [(1, 2); 3];\n    0", "SPX-T262", "Vec<Row>"),
         (
             "    let n = 1;\n    n[0]",
             "SPX-P106",
@@ -906,6 +906,25 @@ fn a_field_of_a_row_is_written_by_the_explicit_update() {
 }
 
 /// `names[i] = x;` and `names[i] += x;` replace a text of a `Vec<string>`.
+/// `rows[i] = rows[j];` takes the vector after its element is read, as the same
+/// write of a scalar element does.
+#[test]
+fn a_copy_row_written_by_index_may_read_its_vector() {
+    let source = "module test.rows;\n@id(\"pt\")\nrecord Pt { @id(\"pt.x\") x: i64, @id(\"pt.y\") y: i64, }\n@id(\"main\")\nfn main() -> i64\n{\n    let mut v = [Pt { x: 1, y: 2 }, Pt { x: 3, y: 4 }];\n    v[0] = v[1];\n    for at in 0..2 { v[at] = Pt { x: v[1 - at].y, y: v[at].x + at }; }\n    v[0].x * 1000 + v[0].y * 100 + v[1].x * 10 + v[1].y\n}\n";
+    assert_eq!(run(source, "copy-rows", false), (true, "4334".to_owned()));
+    if command_available("clang") {
+        assert_eq!(run(source, "copy-rows", true), (true, "4334".to_owned()));
+    }
+    if command_available("node") {
+        let web = crate::probes::verify_web(&program(source), &["4334"]);
+        assert!(
+            web.status.success(),
+            "{}",
+            String::from_utf8_lossy(&web.stderr)
+        );
+    }
+}
+
 #[test]
 fn a_text_of_a_vector_is_replaced_by_index() {
     let source = body(

@@ -31,6 +31,12 @@ pub fn emit_c_with_source_command(program: &Program) -> Result<String, Diagnosti
     super::native_clock::attach(&resolved, source)
 }
 
+/// What the shared failure table prints for `semaprax.command-output.v1/1`. A
+/// profile with an output limit of its own replaces the first occurrence, which
+/// is the table's: the table comes before every definition of the program.
+pub(super) const SHARED_MEANING: &str =
+    "\"one run may write at most 65536 bytes to stdout and stderr together\"";
+
 /// Give one emitted single-file program the profile's own input and output
 /// limits (`source_command::INPUT_BYTES` and `OUTPUT_BYTES`). The runtime and
 /// the adapter are those of the Project source command, which keeps the shared
@@ -46,8 +52,6 @@ pub fn emit_c_with_source_command(program: &Program) -> Result<String, Diagnosti
 fn single_file_limits(source: String) -> Result<String, Diagnostic> {
     const SHARED_INPUT: &str = "#define SPX_COMMAND_INPUT_CAPACITY_V1 UINT64_C(65536)\n";
     const SHARED_OUTPUT: &str = "#define SPX_COMMAND_OUTPUT_CAPACITY_V1 UINT64_C(65536)\n";
-    const SHARED_MEANING: &str =
-        "\"one run may write at most 65536 bytes to stdout and stderr together\"";
     const SHARED_ARGUMENTS: &str =
         "\"SEMAPRAX single-file command arguments must be UTF-8 and at most 65536 bytes\\n\"";
     let missing =
@@ -107,7 +111,7 @@ fn single_file_limits(source: String) -> Result<String, Diagnostic> {
 
 /// Emit the argument, two-channel output, and file-text runtime.
 pub(super) fn emit_runtime(output: &mut impl COutput, program: &crate::hir::ResolvedProgram) {
-    super::native_host_output::emit_source_command_runtime(output);
+    super::native_host_output::emit_reporting_source_command_runtime(output);
     if appends_output(program) {
         super::native_host_output::emit_command_append_runtime(output);
     }
@@ -187,6 +191,7 @@ int main(void) {{
     spx_status_token status = {root_symbol}(&spx_ctx, &result);
     if (status != SPX_STATUS_SUCCESS) {{
         (void)spx_public_failure(&spx_ctx, status);
+        spx_source_command_unpublished_v1(&state.command.output);
         return 1;
     }}
 #if defined(_WIN32)
@@ -539,10 +544,12 @@ int main(int argc, char **argv) {{
 #endif
     if (status != SPX_STATUS_SUCCESS) {{
         (void)spx_public_failure(&spx_ctx, status);
+        spx_source_command_unpublished_v1(&state.command.output);
         return 1;
     }}
     if (result < INT64_C(0) || result > INT64_C(255)) {{
         fprintf(stderr, "SEMAPRAX single-file command: main returned %lld, outside the exit status range 0..=255{main_at}\n", (long long)result);
+        spx_source_command_unpublished_v1(&state.command.output);
         return 1;
     }}
     if (!spx_source_command_flush_v1(stderr, state.command.output.stderr_bytes, state.command.output.stderr_length) ||

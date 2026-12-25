@@ -15,7 +15,12 @@ impl Evaluator<'_> {
             ResolvedExprKind::Binary {
                 op, left, right, ..
             } => {
-                let lhs = self.evaluate(left, environment, depth)?;
+                // The text of a row that is compared stays in the row.
+                let lhs = if vec_field::is_text(left) {
+                    self.evaluate_view(left, std::slice::from_ref(&**right), environment, depth)?
+                } else {
+                    self.evaluate(left, environment, depth)?
+                };
                 match op {
                     BinaryOp::And => match lhs {
                         Value::Bool(false) => Ok(Value::Bool(false)),
@@ -40,7 +45,11 @@ impl Evaluator<'_> {
                         _ => Err(Flow::Guard("ill-typed disjunction operand")),
                     },
                     _ => {
-                        let rhs = self.evaluate(right, environment, depth)?;
+                        let rhs = if vec_field::is_text(right) {
+                            self.evaluate_view(right, &[], environment, depth)?
+                        } else {
+                            self.evaluate(right, environment, depth)?
+                        };
                         test_decision::compared(expression, *op, &lhs, &rhs, depth);
                         self.combine_completed(expression, lhs, rhs, environment)
                     }
@@ -112,8 +121,9 @@ impl Evaluator<'_> {
                 if let Some(CallOperation::Str(op)) = operation {
                     self.charge()?;
                     let mut values = Vec::with_capacity(args.len());
-                    for argument in args {
-                        values.push(self.evaluate(argument, environment, depth)?);
+                    for (index, argument) in args.iter().enumerate() {
+                        let later = &args[index + 1..];
+                        values.push(self.evaluate_view(argument, later, environment, depth)?);
                     }
                     return match op {
                         crate::str_ops::StrOp::ByteAt => match values.as_slice() {
@@ -237,12 +247,12 @@ impl Evaluator<'_> {
                             let (case, fields) = match decoded {
                                 Some(value) => (
                                     Id::OptionSome,
-                                    BTreeMap::from([(
+                                    FieldMap::from([(
                                         DeclarationId::compiler(Id::OptionSomeValue),
                                         Value::Usize(value),
                                     )]),
                                 ),
-                                None => (Id::OptionNone, BTreeMap::new()),
+                                None => (Id::OptionNone, FieldMap::new()),
                             };
                             Ok(Value::Variant(Arc::new(OwnedVariantValue {
                                 ty: expression.ty.clone(),
@@ -389,12 +399,30 @@ impl Evaluator<'_> {
                 let base = environment.len();
                 let temporary_base = lexical_temporary::checkpoint(environment);
                 let mut interrupted = None;
-                'statements: for statement in statements {
+                let mut resume = 0;
+                let mut untested = None;
+                'statements: for (index, statement) in statements.iter().enumerate() {
+                    if index < resume {
+                        continue;
+                    }
+                    if untested.is_some() {
+                        self.settle_map_update(&mut untested, index, environment);
+                    }
+                    if map_update::starts(statements, index) {
+                        if let Some(next) =
+                            self.update_map(statements, tail, index, &mut untested, environment)
+                        {
+                            resume = next;
+                            continue;
+                        }
+                    }
                     match statement {
                         ResolvedStatement::Let { binding, value, .. } => {
                             match self.resolve_let_value(&binding.id, value, environment, depth) {
                                 Ok(bound) => {
-                                    if let Err(flow) = measures::check(value.span, &bound) {
+                                    if let Err(flow) =
+                                        measures::check(&binding.id, value.span, &bound)
+                                    {
                                         interrupted = Some(flow);
                                         break;
                                     }
@@ -473,6 +501,9 @@ impl Evaluator<'_> {
                             }
                         }
                     }
+                }
+                if interrupted.is_none() && untested.is_some() {
+                    self.settle_map_update(&mut untested, statements.len(), environment);
                 }
                 let outcome = match interrupted {
                     Some(flow) => Err(flow),

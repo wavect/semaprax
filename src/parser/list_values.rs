@@ -4,22 +4,105 @@
 //! ```text
 //! let v = [1.5, 2.5];              let v = vec_of<f64>(1.5, 2.5);
 //! City("Graz", 292)                City { name: "Graz", people: 292 }
+//! a == b, a != b                   vec_equal_i64(a, b), !vec_equal_i64(a, b)
 //! string_to_i64(t).unwrap_or(0)    match string_to_i64(t) { Some(n) => n, None => 0, }
 //! ```
 
 use crate::ast::{
-    Expr, ExprKind, FieldInitializer, MatchArm, MatchMode, MatchPattern, MatchPatternField, Span,
-    Type, UnaryOp,
+    BinaryOp, Expr, ExprKind, FieldInitializer, MatchArm, MatchMode, MatchPattern,
+    MatchPatternField, Span, Type, UnaryOp,
 };
 use crate::diagnostic::Diagnostic;
 use crate::lexer::TokenKind;
 
 use super::casts::is_scalar;
+use super::list_syntax::vec_element;
 use super::string_plus::word_type;
+use super::text_spellings::lists;
 use super::tuples::is_name;
 use super::Parser;
 
+fn call(name: &str, type_arguments: Vec<Type>, args: Vec<Expr>, span: Span) -> Expr {
+    Expr {
+        kind: ExprKind::Call {
+            name: name.to_owned(),
+            type_arguments,
+            args,
+        },
+        span,
+    }
+}
+
+fn is_empty_list(value: &Expr) -> bool {
+    matches!(&value.kind, ExprKind::ArrayU8(values) if values.is_empty())
+}
+
+fn length_is_zero(list: &Expr, element: Type, span: Span) -> Expr {
+    let length = call(
+        crate::vec_ops::LEN_NAME,
+        vec![element],
+        vec![list.clone()],
+        span,
+    );
+    let zero = Expr {
+        kind: ExprKind::Usize(0),
+        span,
+    };
+    super::lazy_run::pair(length, BinaryOp::Eq, zero)
+}
+
 impl Parser {
+    /// `a == b` and `a != b` of two vectors whose element type the source spells:
+    /// a call of the function that compares them. A list literal stands
+    /// where the other side declares its element type. `None` keeps the comparison.
+    pub(super) fn compared_lists(
+        &mut self,
+        left: &mut Expr,
+        op: BinaryOp,
+        right: &mut Expr,
+    ) -> Option<Expr> {
+        if !matches!(op, BinaryOp::Eq | BinaryOp::Ne) || !self.in_function_body {
+            return None;
+        }
+        let span = left.span.merge(right.span);
+        let (first, second) = (self.compared_element(left), self.compared_element(right));
+        let equal = match (first, second) {
+            // `[]` is written like an empty byte array.
+            (Some(element), None) if is_empty_list(right) => length_is_zero(left, element, span),
+            (None, Some(element)) if is_empty_list(left) => length_is_zero(right, element, span),
+            (Some(first), Some(second)) => {
+                let element = if matches!(left.kind, ExprKind::VecConstructor { .. }) {
+                    second
+                } else {
+                    first
+                };
+                let name = lists::equal(&element)?;
+                self.expect_list(left, &element).ok()?;
+                self.expect_list(right, &element).ok()?;
+                self.strings.text_methods.read(name, span);
+                call(name, Vec::new(), vec![left.clone(), right.clone()], span)
+            }
+            _ => return None,
+        };
+        if op == BinaryOp::Eq {
+            return Some(equal);
+        }
+        Some(Expr {
+            kind: ExprKind::Unary {
+                op: UnaryOp::Not,
+                value: Box::new(equal),
+            },
+            span,
+        })
+    }
+
+    fn compared_element(&mut self, value: &Expr) -> Option<Type> {
+        match self.list_element(value) {
+            None => vec_element(&self.field_type(value)?).cloned(),
+            element => element,
+        }
+    }
+
     /// The type that every element of a list literal shows: a scalar, a record
     /// or a vector of those. Elements of two types have none.
     pub(super) fn shown_element(&self, items: &[Expr]) -> Option<Type> {

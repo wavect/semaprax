@@ -7,29 +7,29 @@ pub(super) fn emit_runtime(output: &mut impl super::super::COutput, keys: bool) 
     }
 }
 const RUNTIME: &str = r#"
-static __attribute__((unused)) struct spx_vec_authority_entry *spx_copy_vec_check(struct spx_context *c, const spx_vec_v1 *s, uint64_t width) {
+static __attribute__((unused, always_inline)) inline struct spx_vec_authority_entry *spx_copy_vec_check(struct spx_context *c, const spx_vec_v1 *s, uint64_t width) {
     struct spx_vec_authority_entry *e = spx_vec_require_valid(c,s,UINT32_C(1));
     if(width==UINT64_C(0)||width>UINT64_C(8)||s->len%width||s->capacity%width)spx_runtime_invariant_failure("invalid Copy record Vec stride");
     return e;
 }
-static __attribute__((unused)) void spx_copy_vec_commit(struct spx_context *c, spx_vec_v1 *s, struct spx_vec_authority_entry *e, spx_vec_v1 *r) {
+static __attribute__((unused, always_inline)) inline void spx_copy_vec_commit(struct spx_context *c, spx_vec_v1 *s, struct spx_vec_authority_entry *e, spx_vec_v1 *r) {
     if(r==NULL||r==s)spx_runtime_invariant_failure("invalid Copy record Vec result");
     s->generation=spx_vec_next_generation(c);e->generation=s->generation;e->len=s->len;
-    *r=*s;*s=(spx_vec_v1){0};
+    r->ptr=s->ptr;r->len=s->len;r->capacity=s->capacity;r->generation=s->generation;r->type_tag=s->type_tag;r->authority=s->authority;*s=(spx_vec_v1){0};
 }
 static __attribute__((unused)) spx_status_token spx_copy_vec_new(struct spx_context*c,uint64_t width,uint64_t n,spx_vec_v1*r) {
     if(width==UINT64_C(0)||width>UINT64_C(8))spx_runtime_invariant_failure("invalid Copy record Vec width");
     if(n>SPX_VEC_MAX_CAPACITY/width)return spx_vec_failure(c,UINT32_C(3));
     return spx_vec_with_capacity(c,UINT32_C(1),n*width,r);
 }
-static __attribute__((unused)) spx_status_token spx_copy_vec_push(struct spx_context*c,spx_vec_v1*s,uint64_t width,const uint64_t*words,spx_vec_v1*r) {
+static __attribute__((unused, always_inline)) inline spx_status_token spx_copy_vec_push(struct spx_context*c,spx_vec_v1*s,uint64_t width,const uint64_t*words,spx_vec_v1*r) {
     struct spx_vec_authority_entry*e=spx_copy_vec_check(c,s,width);
     if(s->len==s->capacity)return spx_vec_failure(c,UINT32_C(1));
     uint64_t*v=(uint64_t*)(void*)s->ptr;
     for(uint64_t k=0;k<width;++k)v[s->len+k]=words[k];
     s->len+=width;spx_copy_vec_commit(c,s,e,r);return SPX_STATUS_SUCCESS;
 }
-static __attribute__((unused)) spx_status_token spx_copy_vec_set(struct spx_context*c,spx_vec_v1*s,uint64_t width,uint64_t i,const uint64_t*words,spx_vec_v1*r) {
+static __attribute__((unused, always_inline)) inline spx_status_token spx_copy_vec_set(struct spx_context*c,spx_vec_v1*s,uint64_t width,uint64_t i,const uint64_t*words,spx_vec_v1*r) {
     struct spx_vec_authority_entry*e=spx_copy_vec_check(c,s,width);
     if(i>=s->len/width)return spx_vec_failure(c,UINT32_C(2));
     uint64_t*v=(uint64_t*)(void*)s->ptr;

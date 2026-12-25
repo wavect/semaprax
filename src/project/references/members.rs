@@ -1,7 +1,7 @@
 //! The functions and uses that a source has beside its free functions: class
-//! methods, the invariant clauses of records, and law contracts.
-use super::{ident, literal};
-use crate::ast::{Expr, ExprKind, Function, Program, Span, TypeDeclaration, TypeDeclarationKind};
+//! methods and law contracts.
+use super::literal;
+use crate::ast::{Expr, ExprKind, Function, Program, Span, TypeDeclarationKind};
 use crate::lexer::{Token, TokenKind};
 use crate::native_law_source::{NativeLawModule, NativeLawSubject};
 use std::collections::BTreeMap;
@@ -45,55 +45,6 @@ pub(super) fn method_calls(program: &Program) -> BTreeMap<(usize, usize), Span> 
         );
     }
     calls
-}
-
-/// Each use of a function in the invariant clauses of `record`: its identity,
-/// the kind of the site and the position of the name. `names` holds every name
-/// that stands for a function in this source. A clause sees the fields as
-/// local values. One that can bind other names, or calls a field, is `None`
-/// where a function name occurs in it, so no site is guessed.
-pub(super) fn invariant_uses<'a>(
-    record: &TypeDeclaration,
-    names: &BTreeMap<&str, &'a str>,
-    tokens: &[Token],
-) -> Option<Vec<(&'a str, &'static str, Span)>> {
-    let TypeDeclarationKind::Record { fields } = &record.kind else {
-        return record.invariants().is_empty().then(Vec::new);
-    };
-    let is_field = |name: &str| fields.iter().any(|field| field.name == name);
-    let mut uses = Vec::new();
-    for clause in record.invariants() {
-        let (mut found, mut binds, mut exact) = (Vec::new(), false, true);
-        walk([clause], |expression| match &expression.kind {
-            ExprKind::Closure { .. } | ExprKind::Match { .. } => binds = true,
-            ExprKind::Block { statements, .. } => binds |= !statements.is_empty(),
-            ExprKind::Call { name, .. } => {
-                if let Some(id) = names.get(name.as_str()) {
-                    exact &= !is_field(name);
-                    found.push((*id, name.as_str(), "call", expression.span));
-                }
-            }
-            ExprKind::Var(name) if !is_field(name) => {
-                if let Some(id) = names.get(name.as_str()) {
-                    found.push((*id, name.as_str(), "value", expression.span));
-                }
-            }
-            _ => {}
-        });
-        if !exact || binds && !found.is_empty() {
-            return None;
-        }
-        for (id, name, kind, span) in found {
-            let at = tokens
-                .binary_search_by_key(&span.start, |token| token.span.start)
-                .ok()?;
-            if !ident(&tokens[at], name) {
-                return None;
-            }
-            uses.push((id, kind, tokens[at].span));
-        }
-    }
-    Some(uses)
 }
 
 /// The subject literal of each law contract with the identity of its law.

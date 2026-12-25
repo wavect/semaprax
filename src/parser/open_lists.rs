@@ -145,6 +145,12 @@ impl Parser {
         names.push(open);
     }
 
+    /// Whether a list before the cursor has no type yet.
+    pub(super) fn awaits_element(&self) -> bool {
+        let mut names = self.lists.open.names.iter();
+        names.any(|open| !open.map && !open.known && self.cursor <= open.until)
+    }
+
     fn open_name(&self, value: &Expr) -> Option<usize> {
         let ExprKind::Var(name) = &value.kind else {
             return None;
@@ -245,7 +251,7 @@ impl Parser {
     }
 
     /// `map` takes `value` for `key`. A `usize` is widened into the `i64` that
-    /// a map without a written type holds.
+    /// a map without a written type holds, and a `char` key is its text.
     pub(super) fn fill_map(&mut self, map: &Expr, key: &Expr, value: &Expr) {
         let Some(at) = self
             .open_name(map)
@@ -257,7 +263,12 @@ impl Parser {
         let (Some(key), Some(value)) = (self.shown_value(key), self.shown_value(value)) else {
             return;
         };
-        let (key, value) = (counted(key), counted(value));
+        let key = if key == Type::Char {
+            Type::String
+        } else {
+            counted(key)
+        };
+        let value = counted(value);
         if (&key, &value) == (&Type::String, &Type::I64) {
             self.lists.open.names[at].known = true;
             return;

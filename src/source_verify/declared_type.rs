@@ -482,7 +482,25 @@ pub(super) fn generic_function_has_owned_record_composition(
             .all(|parameter| generic_function_owned_record_slot(function, &parameter.ty, types))
 }
 
+/// An admitted scalar instance is noted for every profile, so that a call that
+/// it makes to a body with an operator on `T` is checked for the same scalar.
 pub(super) fn generic_function_arguments_are_admitted(
+    function: &Function,
+    arguments: &[Type],
+    types: &TypeTable<'_>,
+) -> bool {
+    let admitted = generic_function_arguments_fit(function, arguments, types);
+    if admitted
+        && arguments
+            .iter()
+            .all(crate::vec_ops::ast_element_is_admitted)
+    {
+        types.instances.request(function, arguments);
+    }
+    admitted
+}
+
+fn generic_function_arguments_fit(
     function: &Function,
     arguments: &[Type],
     types: &TypeTable<'_>,

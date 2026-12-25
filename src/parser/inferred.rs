@@ -12,6 +12,7 @@
 //! v[i] = v[j];             let _v = v[j]; v = vec_set<i64>(v, i, _v);
 //! fn f(n: i64) { n += 1; } let mut _n = n; _n = _n + 1;
 //! let s: string = v[0];    let s: string = string_from_str(vec_str_at(v, 0usize));
+//! f(Some(4))               f(Option<i64>::Some { value: 4 })
 //! v[i - 1]       (i64 i)   vec_get<i64>(v, usize_from_i64(i - 1))
 //! ```
 //!
@@ -22,8 +23,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::ast::{
-    BinaryOp, Expr, ExprKind, Function, LetSyntax, LexicalExitKind, ParamMode, Program, Span,
-    Statement, Type, TypeDeclarationKind, UnaryOp,
+    BinaryOp, Expr, ExprKind, Function, LetSyntax, LexicalExitKind, Param, ParamMode, Program,
+    Span, Statement, Type, TypeDeclarationKind, UnaryOp,
 };
 
 use super::{casts::is_scalar, lazy_run, list_syntax::vec_element, Parser};
@@ -37,10 +38,17 @@ mod cases;
 mod choices;
 #[path = "inferred/indexes.rs"]
 mod indexes;
+#[path = "inferred/outcomes.rs"]
+mod outcomes;
 #[path = "inferred/record_arms.rs"]
 mod record_arms;
+#[path = "inferred/record_outcomes.rs"]
+pub(super) mod record_outcomes;
 #[path = "inferred/text_copies.rs"]
 mod text_copies;
+
+/// Host reads whose one argument is the `str` of a path.
+const HOST_PATHS: [&str; 2] = ["file_read_text", "file_status"];
 
 /// Calls whose result borrows an argument, so an owner for that argument has to
 /// enclose the call around them.
@@ -77,6 +85,8 @@ struct Signature {
 struct Scope {
     names: Vec<(String, Option<Type>)>,
     result: Option<Type>,
+    /// The parameters that the function borrows.
+    borrowed: BTreeSet<String>,
     /// The body, not a contract clause, is being read.
     body: bool,
 }
@@ -99,12 +109,14 @@ struct Pass<'a> {
     payloads: choices::Payloads,
     texts: text_copies::TextFields,
     stored: text_copies::StoredFields,
+    outcomes: text_copies::StoredFields,
     cases: cases::Cases,
     scope: Scope,
 }
 
 impl Parser {
     pub(super) fn inferred_spellings(&mut self, program: &mut Program) {
+        self.record_outcomes(program);
         let mut functions: BTreeMap<String, Option<Signature>> = BTreeMap::new();
         for function in &program.functions {
             let signature = Signature {
@@ -132,6 +144,7 @@ impl Parser {
             payloads: choices::payloads(program),
             texts: text_copies::text_fields(program),
             stored: text_copies::stored_fields(program),
+            outcomes: outcomes::outcome_fields(program),
             cases: cases::cases(program),
             scope: Scope::default(),
         };
@@ -145,6 +158,17 @@ impl Parser {
                 }
             }
         }
+    }
+}
+
+/// Whether a body may assign `param`: the types whose name takes a whole new
+/// value after `let mut`.
+fn assignable(param: &Param) -> bool {
+    match param.mode {
+        ParamMode::Value => param.ty == Type::String || is_scalar(&param.ty),
+        ParamMode::Own => matches!(&param.ty, Type::Named { name, arguments }
+            if !arguments.is_empty() && ["Vec", "Map", "Set"].contains(&name.as_str())),
+        _ => false,
     }
 }
 
@@ -170,7 +194,7 @@ pub(super) fn count(value: &mut Expr) {
     }
 }
 
-fn take(value: &mut Expr) -> Expr {
+pub(super) fn take(value: &mut Expr) -> Expr {
     Expr {
         span: value.span,
         kind: std::mem::replace(&mut value.kind, ExprKind::Bool(false)),
@@ -196,13 +220,18 @@ fn widen(value: &mut Expr) {
     }
     if matches!(
         value.kind,
-        ExprKind::Var(_) | ExprKind::Call { .. } | ExprKind::Project { .. }
+        ExprKind::Var(_) | ExprKind::Call { .. } | ExprKind::Project { .. } | ExprKind::If { .. }
     ) {
         *value = call("i64_from_usize", take(value));
     }
 }
 
-fn binding(name: String, mutable: bool, declared: Option<Type>, value: Expr) -> Statement {
+pub(super) fn binding(
+    name: String,
+    mutable: bool,
+    declared: Option<Type>,
+    value: Expr,
+) -> Statement {
     let span = value.span;
     Statement::Let {
         syntax: LetSyntax::Authored,
@@ -215,7 +244,7 @@ fn binding(name: String, mutable: bool, declared: Option<Type>, value: Expr) -> 
     }
 }
 
-fn variable(name: &str, span: Span) -> Expr {
+pub(super) fn variable(name: &str, span: Span) -> Expr {
     Expr {
         kind: ExprKind::Var(name.to_owned()),
         span,
@@ -269,6 +298,25 @@ fn assigns(value: &Expr) -> bool {
     found
 }
 
+/// Whether `value` assigns a name that it does not bind itself, as the block of
+/// `string_to_lower(text)` binds its result.
+fn assigns_outside(value: &Expr) -> bool {
+    let mut own = BTreeSet::new();
+    let mut assigned = BTreeSet::new();
+    value.visit_all_nodes(&mut |node| {
+        if let ExprKind::Block { statements, .. } = &node.kind {
+            for statement in statements {
+                match statement {
+                    Statement::Let { name, .. } => own.insert(name.clone()),
+                    Statement::Assign { name, .. } => assigned.insert(name.clone()),
+                    _ => false,
+                };
+            }
+        }
+    });
+    assigned.iter().any(|name| !own.contains(name))
+}
+
 /// The computed owner of `string_as_str(owner)`, also inside `str_as_bytes`.
 fn viewed(value: &mut Expr) -> Option<&mut Expr> {
     let ExprKind::Call { name, args, .. } = &mut value.kind else {
@@ -319,6 +367,9 @@ impl Pass<'_> {
             self.scope
                 .names
                 .push((param.name.clone(), Some(param.ty.clone())));
+            if param.mode == ParamMode::Borrow {
+                self.scope.borrowed.insert(param.name.clone());
+            }
         }
         self.scope.result = Some(function.return_type.clone());
         for clause in &mut function.requires {
@@ -337,7 +388,8 @@ impl Pass<'_> {
         self.value(&mut function.body, Some(&result));
     }
 
-    /// `let mut _n = n;` for each scalar parameter the body assigns. Contracts
+    /// `let mut _n = n;` for each parameter the body assigns that is a scalar, a
+    /// `string` or an `own` vector, map or set, which the copy takes. Contracts
     /// keep reading the parameter, which holds the argument.
     fn parameter_copies(&mut self, function: &mut Function) {
         let mut assigned = BTreeSet::new();
@@ -356,8 +408,7 @@ impl Pass<'_> {
         let mut copies = Vec::new();
         for param in &function.params {
             if !assigned.contains(&param.name)
-                || param.mode != ParamMode::Value
-                || !is_scalar(&param.ty)
+                || !assignable(param)
                 || !matches!(function.body.kind, ExprKind::Block { .. })
             {
                 continue;
@@ -439,6 +490,13 @@ impl Pass<'_> {
             "vec_cell" => vec![None, Some(Type::Usize), Some(Type::Usize)],
             "vec_push" => vec![None, element],
             "vec_with_capacity" | "map_new" => vec![Some(Type::Usize)],
+            // Without type arguments the map holds `i64` under texts.
+            "map_set" | "map_get_or" | "map_has" | "map_remove" if types.len() == 2 => {
+                let held = types.iter().map(|ty| Some(ty).filter(|ty| is_scalar(ty)));
+                std::iter::once(None)
+                    .chain(held.map(Option::<&Type>::cloned))
+                    .collect()
+            }
             _ => crate::string_ops::by_name(name).map_or_else(
                 || callees::sizes(name, types),
                 |op| {
@@ -498,9 +556,14 @@ impl Pass<'_> {
             return;
         }
         let lent = self.lent(name, type_arguments);
-        let params: Vec<_> = self
+        let mut params: Vec<_> = self
             .signature(name)
             .map_or_else(Vec::new, |known| known.params.clone());
+        // The path of a host read is a view as well, where no function of
+        // the file has that name: `file_read_text("data.txt")`.
+        if HOST_PATHS.contains(&name.as_str()) && !self.functions.contains_key(name.as_str()) {
+            params = vec![(ParamMode::Borrow, Type::Str)];
+        }
         let owners: Vec<Option<Owner>> = args
             .iter_mut()
             .enumerate()
@@ -524,7 +587,7 @@ impl Pass<'_> {
         let Some(last) = owners.iter().rposition(Option::is_some) else {
             return;
         };
-        let moved = args[..=last].iter().any(assigns);
+        let moved = args[..=last].iter().any(assigns_outside);
         if moved {
             return;
         }
@@ -665,7 +728,8 @@ impl Pass<'_> {
         if callee != "vec_set"
             || !self.builtin("vec_set")
             || !matches!(&vector.kind, ExprKind::Var(taken) if taken == name)
-            || !is_scalar(element)
+            || !(is_scalar(element)
+                || matches!(element, Type::Named { arguments, .. } if arguments.is_empty()))
         {
             return first;
         }
@@ -686,6 +750,40 @@ impl Pass<'_> {
             bind(self.parser, written, Some(element.clone()));
         }
         first
+    }
+
+    /// `v = vec_push<T>(v, w.pop());` takes `v` first, and a call that holds a
+    /// vector cannot run the assignment to another one inside: every argument
+    /// up to the last such one is computed before the call.
+    fn taken_first(&mut self, statement: &mut Statement, first: &mut Vec<Statement>) {
+        let Statement::Assign {
+            name,
+            field: None,
+            value,
+            ..
+        } = statement
+        else {
+            return;
+        };
+        let ExprKind::Call { args, .. } = &mut value.kind else {
+            return;
+        };
+        if !matches!(args.first(), Some(Expr { kind: ExprKind::Var(held), .. }) if held == name) {
+            return;
+        }
+        let takes = super::method_calls::taken::takes;
+        let Some(last) = args.iter().rposition(|argument| takes(argument)) else {
+            return;
+        };
+        for argument in &mut args[1..=last] {
+            let fixed = !matches!(argument.kind, ExprKind::Var(_)) && settled(argument);
+            if !fixed {
+                let copy = self.parser.discard_name();
+                let place = variable(&copy, argument.span);
+                let value = std::mem::replace(argument, place);
+                first.push(binding(copy, false, None, value));
+            }
+        }
     }
 
     /// The type `value` certainly has from the declarations in scope.
@@ -725,7 +823,14 @@ impl Pass<'_> {
                 }
                 _ => Type::Bool,
             },
-            ExprKind::Block { tail, .. } => return self.certain(tail),
+            ExprKind::Block { tail, .. } => {
+                return match super::method_calls::taken::taken(value) {
+                    Some((_, element)) => Some(element.clone()),
+                    None => self.certain(tail),
+                }
+            }
+            // `m[key]` is a test for the key around the read.
+            ExprKind::If { .. } => return super::map_syntax::read_type(value).cloned(),
             ExprKind::VecConstructor { element, .. } => vector(element.clone()),
             ExprKind::ConstructRecord {
                 type_name,
@@ -752,6 +857,7 @@ impl Pass<'_> {
     /// Rewrite `value` where source declares it to be `expected`.
     fn value(&mut self, value: &mut Expr, expected: Option<&Type>) {
         self.bare_case(value);
+        self.short_outcome(value, expected);
         self.record_arms(value);
         self.children(value, expected);
         self.computed_length(value);
@@ -809,10 +915,11 @@ impl Pass<'_> {
             } => {
                 let params = self.expected(name, type_arguments);
                 let format = *name == crate::literal_format::NAME && self.builtin(name);
+                let joins = *name == super::string_plus::CONCAT && self.builtin(name);
                 for (index, argument) in args.iter_mut().enumerate() {
                     // A field of a template takes a text of its own, also as
-                    // the value of each branch.
-                    let declared = if format && index > 0 {
+                    // the value of each branch, and so does a join.
+                    let declared = if joins || format && index > 0 {
                         Some(&Type::String)
                     } else {
                         params.get(index).and_then(Option::as_ref)
@@ -829,7 +936,8 @@ impl Pass<'_> {
                 let mut next = 0;
                 while next < statements.len() {
                     self.statement(&mut statements[next]);
-                    let first = self.element_write(&mut statements[next]);
+                    let mut first = self.element_write(&mut statements[next]);
+                    self.taken_first(&mut statements[next], &mut first);
                     let added = first.len();
                     statements.splice(next..next, first);
                     next += added + 1;
@@ -961,8 +1069,33 @@ impl Pass<'_> {
     }
 }
 
+/// Every expression of `statement`, in source order.
+pub(super) fn each_statement_child(statement: &mut Statement, visit: &mut dyn FnMut(&mut Expr)) {
+    match statement {
+        Statement::Let { value, .. } | Statement::Assign { value, .. } => visit(value),
+        Statement::Unsafe { body, .. } => visit(body),
+        Statement::While {
+            condition: head,
+            body,
+            ..
+        }
+        | Statement::For {
+            values: head, body, ..
+        }
+        | Statement::ForBorrow {
+            values: head, body, ..
+        }
+        | Statement::ForOwn {
+            values: head, body, ..
+        } => {
+            visit(head);
+            visit(body);
+        }
+    }
+}
+
 /// Every child expression of `value`, in source order.
-fn each_child(value: &mut Expr, visit: &mut dyn FnMut(&mut Expr)) {
+pub(super) fn each_child(value: &mut Expr, visit: &mut dyn FnMut(&mut Expr)) {
     match &mut value.kind {
         ExprKind::Call { args, .. } | ExprKind::SuperMethod { args, .. } => {
             args.iter_mut().for_each(visit);
@@ -973,27 +1106,7 @@ fn each_child(value: &mut Expr, visit: &mut dyn FnMut(&mut Expr)) {
         }
         ExprKind::Block { statements, tail } => {
             for statement in statements {
-                match statement {
-                    Statement::Let { value, .. } | Statement::Assign { value, .. } => visit(value),
-                    Statement::Unsafe { body, .. } => visit(body),
-                    Statement::While {
-                        condition: head,
-                        body,
-                        ..
-                    }
-                    | Statement::For {
-                        values: head, body, ..
-                    }
-                    | Statement::ForBorrow {
-                        values: head, body, ..
-                    }
-                    | Statement::ForOwn {
-                        values: head, body, ..
-                    } => {
-                        visit(head);
-                        visit(body);
-                    }
-                }
+                each_statement_child(statement, visit);
             }
             visit(tail);
         }

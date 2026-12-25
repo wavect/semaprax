@@ -552,7 +552,7 @@ fn normalize(path: &Path) -> String {
         .join("/")
 }
 
-fn read_bounded(path: &Path) -> Option<String> {
+pub(super) fn read_bounded(path: &Path) -> Option<String> {
     read_limited(path, MAX_HINT_FILE_BYTES)
 }
 

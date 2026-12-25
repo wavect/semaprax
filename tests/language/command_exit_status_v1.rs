@@ -318,6 +318,40 @@ fn a_file_that_cannot_be_read_is_a_value_on_every_engine() {
     );
 }
 
+/// A program that only lends literal paths makes no text of its own; the native
+/// build still needs the text runtime that the file helpers call. NOT RUN.
+#[test]
+fn a_file_status_without_any_owned_text_runs_on_every_engine() {
+    let program = Program::new(
+        r#"module repro.status;
+
+permit { fs.read }
+
+@id("repro.status.state")
+fn state(path: borrow str) -> i64
+    uses { fs.read }
+{
+    match file_status(path) { 0 => 1, 2 => 20, code => code + 100, }
+}
+
+@id("repro.status.main")
+fn main() -> i64
+    uses { fs.read }
+{
+    state(str"present.txt") + state(str"absent.txt")
+}
+"#,
+    );
+    std::fs::write(program.0.join("present.txt"), "hello\n").unwrap();
+    for &native in engines() {
+        assert_eq!(
+            program.run(native, &[], b""),
+            (21, String::new(), String::new()),
+            "native={native}"
+        );
+    }
+}
+
 /// A result of `string_lines` or `string_split` past the list limit names
 /// that limit on both engines, at the call (#3036). The words are those of
 /// `semaprax.vec.v1/3` after the list limit was raised to 1,048,576 texts;
@@ -583,5 +617,32 @@ fn a_single_file_that_streams_standard_input_is_told_of_stdin_read() {
             "native={native}: {stderr}"
         );
         assert!(!stderr.contains("file_read_text"), "{stderr}");
+    }
+}
+
+const LITERAL_PATHS: &str = r#"permit { fs.read }
+
+fn main() -> i64
+{
+    let name = "present.txt";
+    let text = file_read_text("present.txt") + file_read_text(name);
+    print(text);
+    file_status("absent.txt") + file_status(name)
+}
+"#;
+
+/// A path written as a literal, or held in a `string`, is lent to the host
+/// reads as it is to a function of the file (#3036). NOT RUN where it was
+/// written.
+#[test]
+fn a_literal_path_is_read_on_every_engine() {
+    let program = Program::new(LITERAL_PATHS);
+    std::fs::write(program.0.join("present.txt"), "hello\n").unwrap();
+    for &native in engines() {
+        assert_eq!(
+            program.run(native, &[], b""),
+            (2, "hello\nhello\n".to_owned(), String::new()),
+            "native={native}"
+        );
     }
 }

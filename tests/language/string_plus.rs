@@ -235,3 +235,33 @@ fn a_value_named_loop_is_indexed_only_when_declared() {
     assert!(codes(&source).is_empty());
     assert!(format::canonical(&program(&source)).contains("while true"));
 }
+
+const JOINS: &str = r#"module test.joins;
+
+@id("main")
+fn main() -> i64
+{
+    let mut line = "";
+    for i in 0..ROUNDS {
+        line = line + "ab" + string_from_i64(i % 10) + "cd";
+    }
+    string_len(line)
+}
+"#;
+
+#[test]
+fn several_joins_in_one_assignment_extend_the_text_on_every_engine() {
+    for native in [false, true] {
+        if native && !command_available("clang") {
+            continue;
+        }
+        let source = JOINS.replace("ROUNDS", "300");
+        let output = crate::probes::run_cli(&source, "joins", native);
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout).trim(),
+            "1500",
+            "native={native}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+}

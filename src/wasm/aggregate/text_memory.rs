@@ -39,28 +39,24 @@ const RUNTIME: &str = include_str!("text_memory.js");
 pub(super) const RUNTIME_START: &str = "function createTextMemory(";
 /// The base in [`RUNTIME`], for a module without read windows.
 const RUNTIME_BASE: &str = "  const BASE = 262144;\n";
-/// The same for the sizes of the tables of texts and of vectors, and for whether
-/// the module has the functions of [`LEAVES`].
-const RUNTIME_ENTRIES: &str =
-    "  const ENTRY_COUNT = 2048, VEC_COUNT = 4096, KEEPS_LEAVES = true;\n";
+/// The same for the size of the table of vectors, and for whether the module has
+/// the functions of [`LEAVES`].
+const RUNTIME_ENTRIES: &str = "  const VEC_COUNT = 4096, KEEPS_LEAVES = true;\n";
 /// Most memory pages of a module with texts, as in [`RUNTIME`]: 16 MiB for texts
 /// and maps, 512 MiB for vectors, and the tables. The option `maxMemoryBytes` of
 /// `instantiateBytes` lowers it. A page that nothing reached takes no memory.
 pub(super) const MAX_PAGES: u32 = 8475;
 /// Bytes from the base to the table of vectors: the counts, the free lists, the
-/// table of maps, one map entry, and the descriptors for sorting. The table of
-/// texts follows.
-const TABLES: u32 = 192 + 256 * 16 + 32 + 384;
+/// table of maps, one map entry, the descriptors for sorting, and where the table of
+/// texts is. The first table of texts follows that of vectors.
+const TABLES: u32 = 192 + 256 * 16 + 32 + 384 + 16;
 /// Vectors that a module keeps, as in [`VECTORS`].
 const VEC_COUNT: u32 = 4096;
 /// The same with vectors of vectors, each of up to 8,192.
 const ROW_VEC_COUNT: u32 = 16_384;
-/// Table entries of a module without vectors of texts, as in [`SOURCE`]. Three in
-/// four are used at once.
+/// Entries of the first table of texts, as in [`SOURCE`]. The module makes a larger
+/// one when it needs that.
 const ENTRY_COUNT: u32 = 2048;
-/// The same with such vectors: 16 MiB, of which a page that nothing reached takes no
-/// memory. The host keeps the texts beyond them.
-const LEAF_ENTRY_COUNT: u32 = 1_048_576;
 
 /// `(marker, replacement)` pairs; each marker occurs once in the runtime after
 /// `live_entries` bounded the payload.
@@ -202,17 +198,14 @@ pub(super) fn holds_vectors(program: &ResolvedProgram) -> bool {
     selected(program) && super::super::program_uses_vec(program)
 }
 
+/// Whether bytes that `program` reads one by one may live in module memory.
+pub(super) fn holds_byte_views(program: &ResolvedProgram) -> bool {
+    selected(program) && uses_texts(program) && read_windows::reads_bytes(program)
+}
+
 /// Whether the module keeps vectors whose elements hold texts or are vectors.
 fn holds_leaves(program: &ResolvedProgram) -> bool {
     super::super::vec_ops::program_uses_owned_leaf_vec(program)
-}
-
-fn entry_count(program: &ResolvedProgram) -> u32 {
-    if holds_leaves(program) && makes_texts(program) {
-        LEAF_ENTRY_COUNT
-    } else {
-        ENTRY_COUNT
-    }
 }
 
 fn vec_count(program: &ResolvedProgram) -> u32 {
@@ -262,8 +255,7 @@ pub(super) fn splice(runtime: String, program: &ResolvedProgram) -> String {
     let base = format!("  const BASE = {};\n", base(program));
     replace(&mut text, RUNTIME_BASE, &base);
     let entries = format!(
-        "  const ENTRY_COUNT = {}, VEC_COUNT = {}, KEEPS_LEAVES = {};\n",
-        entry_count(program),
+        "  const VEC_COUNT = {}, KEEPS_LEAVES = {};\n",
         vec_count(program),
         holds_leaves(program)
     );
@@ -299,20 +291,23 @@ fn replaces(name: &str) -> Option<FunctionExecutionId> {
         }
         "view" => return Some(compiler_function(read_windows::BYTE_VIEW)),
         "byte" => return Some(compiler_function(read_windows::BYTE_GET)),
+        "byte_span" => return Some(module_function_id("core.bytes.wasm.span.v1")),
+        "join" => return Some(module_function_id("core.string.wasm.join.v1")),
+        "vec_row" => return Some(module_function_id("core.vec.wasm.row.v1")),
         "map_checked" => return Some(map_collections::CHECKED_ID),
         "map_drop" => return Some(map_collections::DROP_ID),
         "list_cons" => return Some(FunctionExecutionId::Monomorphic(list_ops::cell_id())),
         "list_reset" => return Some(FunctionExecutionId::Monomorphic(list_ops::reset_id())),
         "output_write" => return Some(text_output::import_id()),
         "vec_drop" => return Some(compiler_function(CompilerDeclaration::VecDrop)),
-        "vec_view" => {
-            return Some(FunctionExecutionId::Monomorphic(DeclarationId::new(
-                "core.vec.wasm.view.v1",
-            )))
-        }
+        "vec_view" => return Some(module_function_id("core.vec.wasm.view.v1")),
         _ => text_operation(name)?,
     };
     Some(FunctionExecutionId::Monomorphic(operation.resolved_id()))
+}
+
+fn module_function_id(id: &str) -> FunctionExecutionId {
+    FunctionExecutionId::Monomorphic(DeclarationId::new(id))
 }
 
 fn vec_function_id(operation: VecOp) -> FunctionExecutionId {
@@ -466,6 +461,11 @@ impl TextMemory {
         let texts = string_runtime::program_uses_runtime(program);
         let orders = texts && string_runtime::program_uses_ordering(program);
         functions.retain(|function| {
+            match function.name {
+                "join" => return texts,
+                "byte_span" => return read_windows::reads_bytes(program),
+                _ => {}
+            }
             text_operation(function.name).is_none_or(|operation| {
                 if text_toolkit::admitted(operation) {
                     toolkit.contains(&operation)
@@ -479,7 +479,7 @@ impl TextMemory {
         // Without any of these the functions for texts have no use, and without
         // byte data no imports either.
         if !uses_texts(program) && !web_output {
-            functions.retain(|function| matches!(function.name, "block" | "release"));
+            functions.retain(|function| matches!(function.name, "room" | "block" | "release"));
         }
         if holds_lists(program) {
             let (lists, more) = parse(LISTS, base);
@@ -494,6 +494,7 @@ impl TextMemory {
             functions.extend(vectors.into_iter().filter(|function| match function.name {
                 "vec_reserve" | "vec_set" | "vec_clear" => extended,
                 "vec_pop" => pops,
+                "vec_row" => crate::hir::copy_record_collection::program_uses(program),
                 _ => true,
             }));
             constants.extend(more);
@@ -542,10 +543,6 @@ impl TextMemory {
                 }
             }
         }
-        let entries = entry_count(program);
-        constants.insert("ENTRY_COUNT", i64::from(entries));
-        constants.insert("ENTRY_MASK", i64::from(entries) - 1);
-        constants.insert("ENTRY_LIMIT", i64::from(entries / 4 * 3));
         let vectors = vec_count(program);
         for (name, value) in [
             ("VEC_BYTES", vectors * 16),
@@ -554,10 +551,8 @@ impl TextMemory {
         ] {
             constants.insert(name, i64::from(value));
         }
-        for name in ["TABLE", "TABLE_BLOCK", "TABLE_ADDRESS"] {
-            *constants.get_mut(name).expect("text memory table address") +=
-                i64::from((vectors - VEC_COUNT) * 16);
-        }
+        let table = constants.get_mut("TABLE").expect("text memory table");
+        *table += i64::from((vectors - VEC_COUNT) * 16);
         let types = functions
             .iter()
             .map(|function| intern_type(function.signature.clone(), types, indexes))
@@ -568,7 +563,7 @@ impl TextMemory {
             types,
             vec_base: vec_import_base(program),
             leaf_imports,
-            pages: (base + TABLES + (vectors + entries) * 16).div_ceil(65_536),
+            pages: (base + TABLES + (vectors + ENTRY_COUNT) * 16).div_ceil(65_536),
         })
     }
 
@@ -831,6 +826,7 @@ fn instruction(name: &str) -> (&'static [u8], Immediate) {
         "i32.rem_u" => (&[0x70], NONE),
         "i32.and" => (&[0x71], NONE),
         "i32.or" => (&[0x72], NONE),
+        "i32.xor" => (&[0x73], NONE),
         "i32.shr_u" => (&[0x76], NONE),
         "i32.shl" => (&[0x74], NONE),
         "i64.add" => (&[0x7c], NONE),
@@ -880,6 +876,21 @@ impl Emitter<'_> {
     /// Where a loop finds the elements of a vector, if the module keeps any.
     pub(super) fn vec_view_function(&self) -> Option<u32> {
         self.replaced("vec_view")
+    }
+
+    /// Where a row of a vector of copied records is, if the module keeps any.
+    pub(super) fn vec_row_function(&self) -> Option<u32> {
+        self.replaced("vec_row")
+    }
+
+    /// Where the bytes of a view are and how many, if the module keeps any.
+    pub(super) fn byte_span_function(&self) -> Option<u32> {
+        self.replaced("byte_span")
+    }
+
+    /// Joins two texts and ends both, if the module keeps any.
+    pub(super) fn text_join_function(&self) -> Option<u32> {
+        self.replaced("join")
     }
 
     pub(super) fn vec_drop_function(&self) -> u32 {

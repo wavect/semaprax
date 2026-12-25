@@ -117,13 +117,23 @@ fn callables(module: &WorkspaceGraphProjectionModule) -> impl Iterator<Item = Ca
     functions.chain(module.function_templates().iter().map(template))
 }
 
+/// The invariant clauses of each record, with the record as the caller.
+fn clauses(module: &WorkspaceGraphProjectionModule) -> impl Iterator<Item = Callable<'_>> {
+    let records = module.record_invariants();
+    records.map(|(id, clauses)| Callable {
+        id,
+        ..callable(clauses)
+    })
+}
+
 impl ProjectRevision {
     /// Caller and callee of every resolved call and function reference in the
-    /// bodies and contracts of the checked modules, each pair once.
+    /// bodies and contracts of the checked modules, each pair once. The caller
+    /// of a call in an invariant clause is the record.
     pub(crate) fn checked_calls(&self) -> BTreeSet<(&str, &str)> {
         let mut calls = BTreeSet::new();
         for module in self.semantic.image_modules() {
-            for f in callables(module) {
+            for f in callables(module).chain(clauses(module)) {
                 let caller = f.id;
                 for root in f
                     .requires
@@ -344,32 +354,12 @@ fn inventory(revision: &ProjectRevision) -> Option<Inventory<'_>> {
             push(id, "import_id", id_token.span, None)?;
             push(id, "alias", alias.span, None)?;
         }
-        let mut names = aliases
-            .iter()
-            .map(|(id, alias)| (*alias, *id))
-            .collect::<BTreeMap<_, _>>();
-        let functions = program.functions.iter();
-        names.extend(functions.map(|f| (f.name.as_str(), f.stable_id.as_str())));
-        for record in &program.types {
-            let uses = members::invariant_uses(record, &names, &tokens)?;
-            if let (false, Some(clause)) = (uses.is_empty(), record.invariants().last()) {
-                callers.push(Record {
-                    source,
-                    id: record.stable_id.clone(),
-                    name: record.name_span,
-                    whole: record.span.merge(clause.span),
-                });
-            }
-            for (id, kind, span) in uses {
-                let caller = record.stable_id.as_str();
-                push(id, kind, span, Some((caller, "requires")))?;
-            }
-        }
         let methods = members::methods(&program)
             .map(|method| method.stable_id.as_str())
             .collect::<BTreeSet<_>>();
         let method_calls = members::method_calls(&program);
-        for f in callables(module) {
+        let mut records = BTreeSet::new();
+        for f in callables(module).chain(clauses(module)) {
             let roots = std::iter::once((f.body, "body"))
                 .chain(f.requires.iter().map(|e| (e, "requires")))
                 .chain(f.ensures.iter().map(|e| (e, "ensures")));
@@ -406,6 +396,9 @@ fn inventory(revision: &ProjectRevision) -> Option<Inventory<'_>> {
                                 return None;
                             }
                             push(callee.as_str(), kind, token.span, Some((f.id, context)))?;
+                            if !owners.contains_key(f.id) {
+                                records.insert(f.id);
+                            }
                         }
                         // The children of a closure are its captures only.
                         ResolvedExprKind::Closure { body, .. } => pending.push(body),
@@ -413,6 +406,19 @@ fn inventory(revision: &ProjectRevision) -> Option<Inventory<'_>> {
                     }
                     hir::push_resolved_expression_children_in_authored_order(expr, &mut pending);
                 }
+            }
+        }
+        for record in &program.types {
+            if let (true, Some(clause)) = (
+                records.contains(record.stable_id.as_str()),
+                record.invariants().last(),
+            ) {
+                callers.push(Record {
+                    source,
+                    id: record.stable_id.clone(),
+                    name: record.name_span,
+                    whole: record.span.merge(clause.span),
+                });
             }
         }
     }

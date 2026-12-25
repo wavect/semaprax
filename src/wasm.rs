@@ -61,6 +61,7 @@ mod print_calls;
 mod printing_web;
 pub(crate) mod process_io;
 mod public_generic_provider;
+mod ranges;
 #[cfg(any(test, feature = "unstable-wit-component-harness"))]
 mod record_pattern_component_v8;
 #[cfg(any(test, feature = "unstable-wit-component-harness"))]
@@ -4092,9 +4093,17 @@ fn browser_html() -> &'static str {
       <output id="result" aria-live="polite">Loading…</output>
     </main>
     <script type="module">
-      import { instantiate } from "./semaprax.js";
-      const { instance } = await instantiate();
-      document.querySelector("#result").value = instance.exports.semaprax_main().toString();
+      import { instantiate, semanticStatus } from "./semaprax.js";
+      const result = document.querySelector("#result");
+      try {
+        const { instance } = await instantiate();
+        result.value = instance.exports.semaprax_main().toString();
+      } catch (error) {
+        console.error(error);
+        const status = semanticStatus(error);
+        const code = status === null ? "" : ` (${status.domain_id} code ${status.code})`;
+        result.value = `Failed: ${error.message}${code}`;
+      }
     </script>
   </body>
 </html>

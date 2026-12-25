@@ -141,7 +141,7 @@ impl<'a, O: COutput> CEmitter<'a, O> {
     }
 
     /// The condition of a loop has a region of its own only when it makes a
-    /// `string` temporary. Without one there is no exit to replay here.
+    /// text or a map. Without one there is no exit to replay here.
     fn emit_loop_condition_scope_exit(
         &mut self,
         condition: &ResolvedExpr,
@@ -580,8 +580,7 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                             crate::cleanup_plan::AllocationOperation::StringClone,
                             &format!("spx_checked_string_adapter_clone_v1(spx_checked_native_adapter_v1(spx_ctx), {}, &{temporary})", value.code), false)?;
                     } else {
-                        self.line(&format!("{temporary} = spx_string_clone({});", value.code));
-                        self.emit_text_allocation_check(&temporary)?;
+                        self.emit_owned_text_read(&expr.id, &temporary, &value.code)?;
                     }
                     self.apply_owned_plan_at_value(
                         &expr.id,
@@ -863,7 +862,8 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                         if !self.output_profile.supports_stdout_transcript() {
                             return Err(backend_error(
                                 "host stdout write requires the native stdout-transcript profile",
-                            ));
+                            )
+                            .with_help(crate::source_command::PROFILE_HELP));
                         }
                         if args.len() != 1 {
                             return Err(backend_error(

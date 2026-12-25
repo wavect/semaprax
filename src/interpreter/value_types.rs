@@ -41,13 +41,11 @@ impl Evaluator<'_> {
                     && carrier.capacity
                         <= hir::owned_leaf_collection::capacity(self.declarations, &carrier.element)
                             as usize
-                    && carrier.values.iter().all(|value| {
-                        owned_vec::element_value_matches_type(
-                            self.declarations,
-                            value,
-                            &carrier.element,
-                        )
-                    })
+                    && owned_vec::elements_match_type(
+                        self.declarations,
+                        &carrier.values,
+                        &carrier.element,
+                    )
             }
             (Value::Collection(carrier), expected) => {
                 crate::map_ops::is_collection(expected) && &carrier.ty == expected

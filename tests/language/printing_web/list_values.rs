@@ -122,6 +122,18 @@ fn only_a_file_without_identities_gets_them() {
     let (code, text) = refused(&source("record P { x: i64, y: i64 }", "let p = P(1); p.x;"));
     assert_eq!(code, "SPX-P106");
     assert!(text.contains("`P(x, y)`"), "{text}");
+    // A record with an identity and none on its fields gives them theirs where a
+    // call names one; a field that writes its own says so for every other.
+    let sorted = "let v = [P(4, 5)];\n    let w = vec_sort_by(v, \"x:desc\"); w[0].y;";
+    let text = canonical(&source("@id(\"m.q\")\nrecord P { x: i64, y: i64 }", sorted));
+    assert!(
+        text.contains("@id(\"m.q.x\")") && text.contains("@id(\"m.q.y\")"),
+        "{text}"
+    );
+    let some = "@id(\"m.q\")\nrecord P { @id(\"m.q.x\") x: i64, y: i64 }";
+    assert!(refused(&source(some, sorted)).0.starts_with("SPX-T"));
+    let listed = canonical(&source("@id(\"m.q\")\nrecord P { x: i64 }", row));
+    assert!(!listed.contains("@id(\"m.q.x\")"), "{listed}");
     // A function of that name is what the call means.
     let own = source("record P { x: i64 }\nfn P(x: i64) -> i64 { x }", "P(3);");
     assert!(parse(&own, Path::new("rows.spx")).map_or(true, |program| {
@@ -203,7 +215,11 @@ fn arms_build_a_record_that_owns_a_text() {
     assert!(!text.contains("=> TupleStringI64"), "{text}");
     assert_eq!(text.matches("match n * 2").count(), 0, "{text}");
     assert_eq!(text.matches(" = n * 2;").count(), 1, "{text}");
-    default_prints(ARMS, 0, "red 3 a 1\ngreen 2 b 2\ndim 7 b 2\nzero go\nn4 number 12 text 0\n");
+    default_prints(
+        ARMS,
+        0,
+        "red 3 a 1\ngreen 2 b 2\ndim 7 b 2\nzero go\nn4 number 12 text 0\n",
+    );
     for arms in [
         "0 if n > 1 => (\"a\", 1), _ => (\"b\", 2)",
         "0 => { println(\"x\"); (\"a\", 1) }, _ => (\"b\", 2)",
@@ -214,4 +230,56 @@ fn arms_build_a_record_that_owns_a_text() {
         );
         assert_eq!(refused(&source).0, "SPX-T258", "{arms}");
     }
+}
+
+const VARIANTS: &str = r##"module app.next;
+
+variant Light { Red, Green, Dim { level: i64 } }
+
+record State { light: Light, left: i64 }
+
+fn next(light: Light) -> (Light, i64)
+{
+    match light {
+        Red => (Green, 2),
+        Green => (Light::Dim { level: 5 }, 1),
+        Light::Dim { level: n } => (Red, n),
+    }
+}
+
+fn name(light: Light) -> string
+{
+    match light { Red => "red", Green => "green", Light::Dim { level: n } => string_format("dim {n}"), }
+}
+
+@id("app.next.main")
+fn main() -> i64
+{
+    let mut light = Red;
+    let mut state = State { light: Red, left: 0 };
+    for i in 0..4 {
+        let (after, left) = next(light);
+        light = after;
+        state = State { light: after, left: left + i };
+        println("{} {}", name(state.light), state.left);
+    }
+    let pair = (Light::Green, "last");
+    println("{} {}", name(pair.0), pair.1);
+    0
+}
+"##;
+
+/// A variant is an element of a tuple and a field of a record that a loop
+/// builds, reads and replaces.
+#[test]
+fn a_tuple_holds_a_variant() {
+    let text = canonical(VARIANTS);
+    for form in [
+        "record TupleOfLight_I64 {",
+        "first: Light,",
+        "record TupleOfLight_String {",
+    ] {
+        assert!(text.contains(form), "{form}\n{text}");
+    }
+    default_prints(&text, 0, "green 2\ndim 5 2\nred 7\ngreen 5\ngreen last\n");
 }

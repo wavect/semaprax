@@ -130,6 +130,11 @@ static __attribute__((unused)) void spx_str_require_valid(spx_str_v1 value) {
         value.len > (uint64_t)INT64_MAX)
         spx_runtime_invariant_failure("borrowed str length exceeds native profile");
     uint64_t offset = UINT64_C(0);
+    /* Eight ASCII bytes at a time from the start; the rest byte by byte. */
+    for (uint64_t word; value.len - offset >= sizeof(word); offset += sizeof(word)) {
+        memcpy(&word, value.data + offset, sizeof(word));
+        if ((word & UINT64_C(0x8080808080808080)) != UINT64_C(0)) break;
+    }
     while (offset < value.len) {
         const uint8_t first = value.data[offset];
         uint64_t width = UINT64_C(0);

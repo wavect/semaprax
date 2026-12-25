@@ -1167,6 +1167,24 @@ fn a_project_samples_its_laws() {
     }
 }
 
+/// The measure of a function in another source than the law is compared.
+#[test]
+fn a_project_law_fails_on_a_measure_of_another_source() {
+    let manifest = "schema = \"semaprax.project.v1\"\nname = \"laws\"\nentry = \"laws.app\"\nsources = [\"app.spx\", \"core.spx\", \"tests.spx\"]\nweb_exports = [\"laws.core.spin\"]\ntests = [\"laws.tests\"]\n";
+    let app = "module laws.app;\nuse function @id(\"laws.core.spin\") from laws.core as spin;\n@id(\"laws.app.main\") fn main() -> i64 { spin(0) }\n";
+    let core = "module laws.core;\n\n@id(\"laws.core.spin\")\nfn spin(n: i64) -> i64\n    requires 0 <= n && n <= 9\n    decreases n\n{\n    if n == 0 { 0 } else { spin(n + 0 * n + 1 - 1) }\n}\n";
+    let tests = "module laws.tests;\nuse function @id(\"laws.core.spin\") from laws.core as spin;\n@id(\"laws.tests.law\") law stops(a: i64) requires 1 <= a && a <= 9 { spin(a) == 0 }\n@id(\"laws.tests.main\") fn main() -> i64 { 0 }\n";
+    let fixture = NativeFixture::with_project("laws", manifest, app, tests);
+    std::fs::write(fixture.root.join("core.spx"), core).unwrap();
+    let output = fixture.cli(&["test", "semaprax.toml"]);
+    let shown = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{shown}");
+    assert!(
+        shown.contains("measure below `spin(a) == 0` did not decrease"),
+        "{shown}"
+    );
+}
+
 /// `env_get_or` reads one variable by its name, or takes the fallback.
 #[test]
 fn a_test_reads_one_environment_variable_by_name() {

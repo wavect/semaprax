@@ -1,0 +1,422 @@
+"""Check single programs with statements: loops, early exits and prints.
+
+Lean compares the source text, the results and streams of both sides and the bytes
+of the module. Node runs the package. This theorem is about one file at a time. For
+a file without assignments, loops, early exits and recursion Lean also computes the
+module from the program, and the theorem about every such program applies.
+"""
+
+import argparse
+from graphlib import CycleError, TopologicalSorter
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+import artifacts  # noqa: E402
+from core import trace  # noqa: E402
+from reify import EFFECTS, reify  # noqa: E402
+import replay as scalar  # noqa: E402
+from replay import array, need, observation, read, run, sha, spelling, term  # noqa: E402
+
+SCALAR = "Eval Bindings Source Lower Check Encoding Module Execute Render Agreement"
+CORE = (
+    "Wire Numeric Inline Machine Depth Decode Raw Fuel Joint Relation Blocks Layout "
+    "Compose Primitives Scope BlockRuns Call Simulation"
+)
+PARTS = [
+    HERE.parents[1] / "kernel0-lean/Kernel0.lean",
+    HERE.parents[1] / "wasm-arithmetic/Host.lean",
+    *(HERE.parent / (n + ".lean") for n in SCALAR.split()),
+    *(HERE.parent / "core" / (n + ".lean") for n in CORE.split()),
+    *(HERE / (n + ".lean") for n in "Say Page Heard Speak Follow Every".split()),
+]
+STATEMENTS = set(
+    "done close leave give fork bind act set print when loop count".split()
+)
+TAILS = ("ite", "letIn", "and", "or")
+COMMON = "PrintCommon"
+SCRIPT = HERE / "run.mjs"
+CASES = "pieces streams nested fault broken twice loops exits tail".split()
+# `semaprax.js` of a package with these two imports, with `@` for the module digest.
+RUNTIME_SHA256 = "253392b942ba8f9e37353d91e36d265ca05f5d74c5caa6ad30244d6c041ddcf2"
+# Each turn of a loop takes one, and so does each nested construct.
+FUEL = 4096
+THEOREMS = [
+    "KernelStack.quiet_eval",
+    "KernelStack.say_more",
+    "CoreBytes.perform_more",
+    "CoreBytes.perform_reset",
+    "CoreBytes.hear",
+    "Bridge.Speak.image_says",
+    "Bridge.Speak.image_settles",
+    "Bridge.Speak.every_program",
+    "Bridge.Speak.every_finite",
+]
+# The theorem, the statement, and whether calls have ranks.
+GENERAL = {
+    "every": ("every_program", "Same", "true"),
+    "finite": ("every_finite", "SameOrDeep", "false"),
+}
+DAMAGED = "altered countless drift".split()
+
+
+def message(m):
+    if m[0] == "text":
+        return f"(.text {array(m[1])})"
+    if m[0] == "number":
+        return f"(.number {term(m[1])})"
+    if m[0] == "join":
+        return f"(.join {message(m[1])} {message(m[2])})"
+    parts = (
+        f".inl {array(p)}" if kind == "text" else f".inr {term(p)}" for kind, p in m[1]
+    )
+    return f"(.format {array(parts)})"
+
+
+def talk(t):
+    if t[0] == "print":
+        flags = " ".join(str(flag).lower() for flag in t[1:3])
+        return f"(.print {flags} {message(t[3])} {talk(t[4])})"
+    if t[0] == "leave":
+        return f"(.leave {str(t[1]).lower()})"
+    if t[0] == "set":
+        return f"(.set {t[1]} {term(t[2])} {talk(t[3])})"
+    # The first parts are expressions and the others are statements.
+    expressions = {"close": 0, "count": 2}.get(t[0], 1)
+    parts = [term(x) for x in t[1 : expressions + 1]]
+    parts += [talk(x) for x in t[expressions + 1 :]]
+    return f"(.{' '.join([t[0], *parts])})"
+
+
+def straight(t):
+    """Whether a body has no assignment, loop or early exit."""
+    if t[0] in ("set", "loop", "count", "leave", "give"):
+        return False
+    return all(straight(x) for x in t[2:] if type(x) is tuple and x[0] in STATEMENTS)
+
+
+def callees(tree):
+    """The functions that a body or an expression calls."""
+    if type(tree) not in (tuple, list):
+        return set()
+    here = {tree[1]} if tree and tree[0] == "call" else set()
+    return here.union(*map(callees, tree))
+
+
+def ends_in(tree, index):
+    """Whether the last action of a body can be a call of this function."""
+    if tree[0] == "call":
+        return tree[1] == index
+    last = {"fork": 2, "ite": 2}.get(tree[0], 1)
+    if tree[0] in ("done", "fork", "bind", "act", "print", "when") + TAILS:
+        return any(ends_in(x, index) for x in tree[-last:])
+    return False
+
+
+def general(program):
+    """Which theorem about every program is for this one. The module of a function
+    that ends in a call of itself has a loop, and so has none of them."""
+    if not all(straight(f["body"]) for f in program):
+        return None
+    calls = {
+        i: callees([f["body"], *f["requires"], *f["ensures"]])
+        for i, f in enumerate(program)
+    }
+    try:
+        list(TopologicalSorter(calls).static_order())
+        return "every"
+    except CycleError:
+        looped = any(ends_in(f["body"], i) for i, f in enumerate(program))
+        return None if looped else "finite"
+
+
+def function(fn):
+    # Only the body differs from the functions of the other certifier.
+    ty = {"i64": ".int", "bool": ".bool"}
+    clauses = [array(map(term, fn[k])) for k in ("requires", "ensures")]
+    params = array(ty[t] for t in fn["params"])
+    return "⟨" + ",".join([params, ty[fn["ret"]], talk(fn["body"]), *clauses]) + "⟩"
+
+
+def effects(items):
+    need(set(items) <= EFFECTS, "effects")
+    return array(map(spelling, items))
+
+
+def label(fn):
+    names = [spelling(fn["id"]), spelling(fn["name"]), effects(fn["effects"])]
+    return "⟨" + ",".join(names) + "⟩"
+
+
+def observe(node, work, module):
+    raw = read(module)
+    runtime = read(module.with_name("semaprax.js"))
+    if b"spx_print_literal_v1" in raw:
+        digest = sha(raw).encode()
+        need(
+            runtime.count(digest) == 1
+            and sha(runtime.replace(digest, b"@")) == RUNTIME_SHA256,
+            "emitted runtime drift",
+        )
+    else:
+        need(artifacts.runtime_bytes(module, raw) == runtime, "emitted runtime drift")
+    with tempfile.TemporaryDirectory(dir=work) as scratch:
+        directory = Path(scratch)
+        for name, data in {
+            "app.wasm": raw,
+            "exposed.wasm": trace.with_depth(raw),
+            "semaprax.mjs": runtime,
+            SCRIPT.name: SCRIPT.read_bytes(),
+        }.items():
+            (directory / name).write_bytes(data)
+        row = json.loads(run(directory, node, SCRIPT.name))
+    artifacts.outcome(json.dumps(row["outcome"], separators=(",", ":")).encode())
+    for event in row["events"]:
+        event[1] = [trace.signed(arg) for arg in event[1]]
+        if event[2] is not None:
+            event[2] = trace.signed(event[2])
+    return row
+
+
+def result(row):
+    out = row["outcome"]
+    if "value" in out:
+        return f".ok (.i ({int(out['value'])}))"
+    status = out["status"]
+    kind = {
+        "semaprax.arithmetic.v1": "arithmetic",
+        "semaprax.contract.v1": "contract",
+    }.get(status["domain_id"])
+    need(kind, "outside the fault model")
+    return f".error (.{kind} {int(status['code'])})"
+
+
+def literal(raw, events):
+    """The offsets of the word and of the count of the first literal print."""
+    word, count = next(args for slot, args, _ in events if slot == 7)
+    code = b"\x42" + artifacts.leb(word, True) + bytes([0x41, count, 0x10, 7])
+    need(raw.count(code) == 1, "one literal print")
+    start = raw.index(code) + 1
+    return start, start + len(code) - 4
+
+
+def module_def(name, raw, row):
+    return f"""
+def {name} : CoreBytes.Bytes := {array(raw)}
+def {name}Report : Observation := {observation(row)}"""
+
+
+def damaged(raw, row, spelled):
+    """That the claims are not empty: three changes that Lean has to notice."""
+    word, count = literal(raw, row["events"])
+    return f"""{module_def("file", raw, row)}
+-- Another character in a literal changes what the module writes.
+theorem altered : (performFile (file.set {word} {raw[word] ^ 1}) {FUEL} 0).map (heard ·.events) ≠
+    some (heard fileReport.events) := by decide +kernel
+theorem countless : (performFile (file.set {count} 0) {FUEL} 0).isNone = true := by decide +kernel
+theorem drift : {spelled} (source ++ [59]) = false := by decide +kernel
+#print axioms altered
+#print axioms countless
+#print axioms drift
+"""
+
+
+def proof(i, program, main, source, graph, builds, damage, unrun=False):
+    """The files for Lean, and the theorems of each. A process for each module
+    keeps the memory of a long run bounded."""
+    labels = array(label(f) for f in graph["nodes"] if f["kind"] == "function")
+    module, permits = spelling(graph["module"]), effects(graph["permits"])
+    row = builds[0][1]
+    spelled = f"spells {FUEL} {module} {permits} labels program"
+    kernel = all(straight(f["body"]) for f in program)
+    output = f"⟨{array(row['stdout'])},{array(row['stderr'])}⟩"
+    start = f"""import {COMMON}
+namespace PrintCase{i}
+open Kernel0 KernelStack CoreBytes
+set_option maxRecDepth 8192
+set_option maxHeartbeats 5000000
+def program : List TalkFun := {array(map(function, program))}
+def labels : List Label := {labels}
+def source : CoreBytes.Bytes := {array(source)}
+"""
+    end = f"\nend PrintCase{i}\n"
+
+    def heard(name, raw, row):
+        return f"""{module_def("file", raw, row)}
+def answered : Result := {result(row)}
+def output : Output := {output}
+def written : Written := match say program {FUEL} [] (.call {main} []) with
+  | some (_, w) => w
+  | none => []
+theorem {name} : Heard program {main} {FUEL} {module} {permits} labels source file answered output :=
+  hear (by decide +kernel : {spelled} source = true) (by decide)
+    (by decide +kernel : say program {FUEL} [] (.call {main} []) = some (answered, written))
+    (by decide +kernel : performFile file {FUEL} 0 = some fileReport)
+    (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+#print axioms {name}
+"""
+
+    checks = f"""
+-- Whether the program without its output is one of Kernel-0.
+theorem kernel : (quiet program).isSome = {str(kernel).lower()} := by decide +kernel
+#print axioms kernel
+{damaged(*builds[0], spelled) if damage else ""}"""
+    files = []
+    if not unrun:
+        files = [
+            (heard("certified", *builds[0]), ["certified"]),
+            (heard("plainCertified", *builds[1]), ["plainCertified"]),
+            (checks, ["kernel", *DAMAGED * damage]),
+        ]
+    if general(program):
+        files.append(image(program, main, builds, damage, spelled))
+    need(files, "no theorem about every such program")
+    return [
+        ((start + text + end).encode(), [f"PrintCase{i}.{n}" for n in names])
+        for text, names in files
+    ]
+
+
+def image(program, main, builds, damage, spelled):
+    """That both modules are the ones that Lean computes from the program."""
+    (raw, row), (plain, _) = builds
+    kind = general(program)
+    theorem, statement, ranked = GENERAL[kind]
+    names = [kind, "plain" + kind.title(), "text"]
+    text = f"""
+open Bridge.Speak
+def file : CoreBytes.Bytes := {array(raw)}
+def plain : CoreBytes.Bytes := {array(plain)}
+theorem {names[0]} : {statement} program {main} file :=
+  {theorem} (by decide +kernel : isImage program {main} false {ranked} file = true)
+theorem {names[1]} : {statement} program {main} plain :=
+  {theorem} (by decide +kernel : isImage program {main} true {ranked} plain = true)
+theorem text : {spelled} source = true := by decide +kernel
+"""
+    if damage and any(event[0] == 7 for event in row["events"]):
+        word, _ = literal(raw, row["events"])
+        names.append("another")
+        text += f"""
+theorem another : isImage program {main} false {ranked} (file.set {word} {raw[word] ^ 1}) = false := by
+  decide +kernel
+"""
+    return text + "".join(f"#print axioms {name}\n" for name in names), names
+
+
+def build(args, root, i, source):
+    work = root / str(i)
+    work.mkdir()
+    path = work / "case.spx"
+    path.write_bytes(source)
+    graph = json.loads(
+        run(work, args.compiler, "graph", path.name),
+        object_pairs_hook=scalar.unique,
+    )
+    program = reify(graph, statements=True)
+    main = [f["id"] for f in program].index(graph["entrypoint"])
+    builds = []
+    for out, extra in (("web", ["--certify"]), ("plain", [])):
+        target = ("--target", "wasm", *extra, "-o", out)
+        run(work, args.compiler, "build", path.name, *target)
+        module = work / out / "app.wasm"
+        builds.append((read(module), observe(args.node, work, module)))
+    (raw, row), (plain, plain_row) = builds
+    need(
+        all(row[k] == plain_row[k] for k in ("outcome", "stdout", "stderr")),
+        "plain and certified builds disagree",
+    )
+    files = proof(i, program, main, source, graph, builds, not args.source, args.unrun)
+    need(read(path) == source, "build drift")
+    return files, dict(source=sha(source), module=sha(raw), plain=sha(plain), **row)
+
+
+def check(lean, work, name, content, wanted, *options):
+    """Run Lean on one file and return the axioms of its theorems."""
+    (work / f"{name}.lean").write_bytes(content)
+    p = subprocess.run(
+        [lean, "-j1", *options, f"{name}.lean"],
+        cwd=work,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        timeout=420,
+        env=dict(HOME=str(work), PATH="/usr/bin:/bin", LC_ALL="C", LEAN_PATH=str(work)),
+    )
+    output = p.stdout.decode()
+    if p.returncode or p.stderr:
+        i = max(output.find("error") - 60, 0)
+        raise ValueError(f"Lean refused {name}: {output[i : i + 600]!r}")
+    inventory = {}
+    for line in output.splitlines():
+        m = re.fullmatch(
+            r"'([.\w]+)' (?:does not depend on any axioms|depends on axioms: \[([^\]]+)\])",
+            line,
+        )
+        need(m and m[1] not in inventory, "unexpected Lean output: " + line[:120])
+        axioms = m[2].split(", ") if m[2] else []
+        need(
+            set(axioms) <= {"propext", "Classical.choice", "Quot.sound"},
+            "unapproved axiom",
+        )
+        inventory[m[1]] = axioms
+    need([k for k in inventory if k in wanted] == wanted, "proof inventory")
+    return inventory
+
+
+def replay(args):
+    tools = [args.compiler, args.lean, args.node]
+    need(
+        all(f.is_absolute() and f.is_file() for f in tools)
+        and args.scratch.is_absolute()
+        and args.scratch.is_dir(),
+        "absolute tools and scratch",
+    )
+    sources = args.source or [HERE / "cases" / (name + ".spx") for name in CASES]
+    common = b"\n".join(map(read, PARTS))
+    rows = []
+    with tempfile.TemporaryDirectory(dir=args.scratch) as root:
+        work = Path(root)
+        shared = check(
+            args.lean, work, COMMON, common, THEOREMS, "-o", f"{COMMON}.olean"
+        )
+        for i, path in enumerate(sources):
+            files, row = build(args, work, i, read(path, 65536))
+            axioms = {}
+            for k, (content, wanted) in enumerate(files):
+                axioms |= check(args.lean, work, f"Print{i}_{k}", content, wanted)
+            rows.append(dict(row, axioms=axioms))
+    evidence = dict(
+        schema="semaprax.kernel-print.v1",
+        runtime=RUNTIME_SHA256,
+        axioms=shared,
+        cases=rows,
+    )
+    return (json.dumps(evidence, sort_keys=True, separators=(",", ":")) + "\n").encode()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    for name in ("compiler", "lean", "node", "scratch"):
+        parser.add_argument("--" + name, type=Path, required=True)
+    parser.add_argument("--source", type=Path, action="append")
+    parser.add_argument(
+        "--unrun",
+        action="store_true",
+        help="apply only the theorems about every program, without a run in Lean",
+    )
+    try:
+        sys.stdout.buffer.write(replay(parser.parse_args()))
+    except (
+        OSError,
+        ValueError,
+        KeyError,
+        TypeError,
+        IndexError,
+        RecursionError,
+        subprocess.TimeoutExpired,
+    ) as exc:
+        sys.exit(f"refused: {exc}")

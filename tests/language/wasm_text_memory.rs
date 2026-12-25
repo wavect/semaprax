@@ -727,6 +727,7 @@ fn a_loop_reads_bytes_without_a_call() {
     let web = fixture.root.join("web");
     wasm::build_web(&program, &web).unwrap();
     let bytes = std::fs::read(web.join("app.wasm")).unwrap();
+    std::fs::remove_dir_all(&web).unwrap();
     fixture.cleanup();
     let mut reads = 0;
     for payload in wasmparser::Parser::new(0).parse_all(&bytes) {

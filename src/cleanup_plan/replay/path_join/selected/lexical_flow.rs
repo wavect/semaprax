@@ -31,8 +31,21 @@ macro_rules! restores {
             "selected path loop restore query",
         )?;
         $budget.charge($function, 3, "selected path loop restore query")?;
+        let ordered = $entry.conditional_variants == $state.conditional_variants;
+        if !ordered {
+            // Every entered variant is looked up among the variants held now.
+            let visits = $entry
+                .conditional_variants
+                .len()
+                .saturating_mul($state.conditional_variants.len());
+            $budget.charge($function, visits, "selected path loop restore query")?;
+        }
         $entry.live_order == $state.live_order
-            && $entry.conditional_variants == $state.conditional_variants
+            && (ordered
+                || crate::cleanup_plan::replay::lexical_flow::same_variants(
+                    &$entry.conditional_variants,
+                    &$state.conditional_variants,
+                ))
             && $entry.renewals == $state.renewals
     }};
 }

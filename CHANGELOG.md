@@ -25,6 +25,10 @@
   } else { Err("unknown " + name) }` on a tree with a text runs. Before:
   `SPX-T258`. `Ok(v) => println(v)` prints an `f64` that the result of a
   function of the file holds (before: `SPX-T205`). Not built and not tested.
+- `Map<string, Vec<i64>>` stays refused (`SPX-T274`); its help now shows the
+  rows form, `rows[m[key]].push(2);`. A test runs the forms that this help,
+  the help of a map of records and the help of `items: Vec<Json>` in the
+  variant `Json` show. Not built and not tested.
 
 ## Lists of cases at their ends, in tuples and in arms (#3055, 2026-12-25)
 

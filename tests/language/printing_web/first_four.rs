@@ -132,3 +132,58 @@ fn arms_build_a_result_of_a_float_from_a_tree_with_a_text() {
         "{printed}"
     );
 }
+
+/// The help of a refusal shows a form, and that form runs: a list of the
+/// variant itself as a payload is a chain of a second variant, and a map of
+/// records or of lists is a vector with the places in a map.
+#[test]
+fn the_forms_that_two_refusals_show_run() {
+    let help = |source: &str, code: &str| {
+        let found = match semaprax::check(source, "refused.spx") {
+            Ok(_) => panic!("accepted\n{source}"),
+            Err(found) => found,
+        };
+        let refusal = found
+            .iter()
+            .find(|item| item.code == code)
+            .unwrap_or_else(|| panic!("{found:?}"));
+        refusal.help.clone().unwrap_or_default()
+    };
+    let chained = help(
+        "variant Json { Null, Num { n: f64 }, Text { s: string }, List { items: Vec<Json> } }\nfn main() -> i64 { 0 }\n",
+        "SPX-T268",
+    );
+    assert!(
+        chained.contains("`variant JsonList { End, Item { first: Json, rest: JsonList } }`"),
+        "{chained}"
+    );
+    runs(
+        "variant Json { Null, Num { n: f64 }, Text { s: string }, List { items: JsonList } }\n\
+         variant JsonList { End, Item { first: Json, rest: JsonList } }\n\
+         fn show(j: Json) -> string { match j { Json::Null => \"null\", Json::Num { n } => n.to_string(), Json::Text { s } => \"\\\"\" + s + \"\\\"\", Json::List { items } => \"[\" + show_items(items, true) + \"]\" } }\n\
+         fn show_items(l: JsonList, first: bool) -> string { match l { JsonList::End => \"\", JsonList::Item { first: head, rest } => { let lead = if first { \"\" } else { \",\" }; lead + show(head) + show_items(rest, false) } } }\n\
+         fn main() { println(show(Json::List { items: JsonList::Item { first: Json::Num { n: 1.0 }, rest: JsonList::Item { first: Json::Text { s: \"a\" }, rest: JsonList::Item { first: Json::Null, rest: JsonList::End } } } })); }\n",
+        "[1.0,\"a\",null]\n",
+    );
+    let records = help(
+        "record Team { name: string, points: i64 }\nfn main() -> i64 { let mut m: Map<string, Team> = {}; 0 }\n",
+        "SPX-T274",
+    );
+    assert!(
+        records.contains("`m[key] = v.len() as i64; v.push(value);`"),
+        "{records}"
+    );
+    let lists = help(
+        "fn main() -> i64 { let mut g: Map<string, Vec<i64>> = {}; 0 }\n",
+        "SPX-T274",
+    );
+    assert!(
+        lists.contains("`rows[m[key]].push(2);` and `rows[m[key]].len()`"),
+        "{lists}"
+    );
+    runs(
+        "record Team { name: string, points: i64 }\n\
+         fn main() { let mut m: Map<string, i64> = {}; let mut v: Vec<Team> = []; m[\"a\"] = v.len() as i64; v.push(Team { name: \"ann\", points: 3 }); v[m[\"a\"]].points += 2; println(v[m[\"a\"]].points); let mut g: Map<string, i64> = {}; let mut rows: Vec<Vec<i64>> = []; g[\"x\"] = rows.len() as i64; rows.push([1]); rows[g[\"x\"]].push(2); println(rows[g[\"x\"]].len()); }\n",
+        "5\n2\n",
+    );
+}

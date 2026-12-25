@@ -200,16 +200,22 @@ impl Parser {
                     let scalar = |index: usize| {
                         word(index).is_some_and(|ty| casts::scalar_word(ty).is_some())
                     };
-                    // A vector of a record of this file with scalar fields only.
+                    // A vector of texts, or of a record of this file with scalar
+                    // fields only or with texts beside them.
                     let copied = |index: usize| {
-                        crate::hir::owned_leaf_collection::RECORD_ROWS
-                            && word(index).is_some_and(|row| {
-                                row != name
-                                    && self.element_owns(&Type::Named {
-                                        name: row.to_owned(),
-                                        arguments: Vec::new(),
-                                    }) == Some(false)
-                            })
+                        word(index).is_some_and(|row| {
+                            let row = match row {
+                                "string" => Type::String,
+                                row if row == name => return false,
+                                row => Type::Named {
+                                    name: row.to_owned(),
+                                    arguments: Vec::new(),
+                                },
+                            };
+                            self.text_row(&row)
+                                || crate::hir::owned_leaf_collection::RECORD_ROWS
+                                    && self.element_owns(&row) == Some(false)
+                        })
                     };
                     match word(index + 1) {
                         Some("string") if ends(index + 2) => texts += 1,

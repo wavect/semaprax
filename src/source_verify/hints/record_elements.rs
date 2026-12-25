@@ -1,6 +1,7 @@
 //! Why a record cannot be a `Vec` element here, or how to read one that is.
-use super::super::declared_type::copy_record_collection::source_admitted;
-use super::super::declared_type::owned_leaf_collection::{is_vector, program_admitted};
+use super::super::declared_type::owned_leaf_collection::{
+    is_vector, program_admitted, program_rows,
+};
 use super::super::declared_type::sealed_outcome;
 use crate::ast::program_source::ProgramSource;
 use crate::ast::{Type, TypeDeclarationKind};
@@ -126,23 +127,23 @@ pub(in crate::source_verify) fn help(
     } else {
         format!(
             "a vector stores a record of 1 to 8 fields that are each a Copy scalar, \
-             `string` or `Bytes`, or a `Vec` of a Copy scalar or of a \
-             record of Copy scalars; `{name}` is outside that shape{}",
+             `string` or `Bytes`, or a `Vec` of a Copy scalar, of `string` or of a \
+             record of these two; `{name}` is outside that shape{}",
             rows_beside(program, name, fields)
         )
     })
 }
 
-/// Whether `ty` is a vector that a stored record may own: of a Copy scalar, or of
-/// a record of them.
+/// Whether `ty` is a vector that a stored record may own: of a Copy scalar, of a
+/// record of them, or of what `owner_rows` admits.
 pub(super) fn flat_rows(program: &dyn ProgramSource, ty: &Type) -> bool {
     crate::vec_ops::ast_copy_vec(ty)
         || crate::hir::owned_leaf_collection::RECORD_ROWS
             && matches!(ty, Type::Named { name, arguments } if name == "Vec"
-                && matches!(arguments.as_slice(), [row] if source_admitted(program, row)))
+                && matches!(arguments.as_slice(), [row] if program_rows(program, row)))
 }
 
-/// The form for a record that holds a vector of texts, records or vectors: the
+/// The form for a record that holds a vector of vectors or of owning records: the
 /// rows of all of them in one vector, each with the position of its owner.
 fn rows_beside(
     program: &dyn ProgramSource,
@@ -172,7 +173,7 @@ fn rows_beside(
         ),
     };
     format!(
-        ", as `{}` holds more than scalars. Keep the rows of every `{name}` in one vector, each \
+        ", as `{}` holds more than scalars and texts. Keep the rows of every `{name}` in one vector, each \
          with the position of its `{name}`: {form}",
         field.name
     )

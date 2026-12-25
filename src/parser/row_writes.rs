@@ -94,20 +94,43 @@ impl Parser {
                 return self.element_assignment(statements, &element).map(|()| true);
             }
         }
-        let (Some(TokenKind::Dot), Some(TokenKind::Ident(field))) =
-            (kind(behind), kind(behind + 1))
-        else {
-            return Ok(false);
-        };
-        let field = field.clone();
         let Some(element) = self.strings.element(name, self.cursor).cloned() else {
             return Ok(false);
         };
-        let Some(owned) = self.updates_field(&element, &field) else {
+        if self.updated_field(self.cursor + 1, &element).is_none() {
             return Ok(false);
-        };
+        }
         let (name, name_span) = self.ident("assignable binding name")?;
         self.refuse_traversed(&name, name_span)?;
+        self.row_field_change(statements, &name, name_span, &element)
+    }
+
+    /// The field that the statement whose `[` is at `open` assigns in a row of
+    /// a `Vec` of `element`, and what [`Self::updates_field`] says of it.
+    fn updated_field(&self, open: usize, element: &Type) -> Option<(String, bool)> {
+        let behind = self.assigned_index(open)?;
+        if self.tokens.get(behind)?.kind != TokenKind::Dot {
+            return None;
+        }
+        let TokenKind::Ident(field) = &self.tokens.get(behind + 1)?.kind else {
+            return None;
+        };
+        Some((field.clone(), self.updates_field(element, field)?))
+    }
+
+    /// `[index].field = value;` or the same with an operator, at the cursor,
+    /// behind the vector `name` of `element`. Any other statement is left.
+    pub(super) fn row_field_change(
+        &mut self,
+        statements: &mut Vec<Statement>,
+        name: &str,
+        name_span: Span,
+        element: &Type,
+    ) -> Result<bool, Diagnostic> {
+        let Some((field, owned)) = self.updated_field(self.cursor, element) else {
+            return Ok(false);
+        };
+        let (name, element) = (name.to_owned(), element.clone());
         let rows = Expr {
             kind: ExprKind::Var(name.clone()),
             span: name_span,
@@ -193,9 +216,20 @@ impl Parser {
         statements: &mut Vec<Statement>,
         element: &Type,
     ) -> Result<(), Diagnostic> {
-        let text = *element == Type::String;
         let (name, name_span) = self.ident("assignable binding name")?;
         self.refuse_traversed(&name, name_span)?;
+        self.element_change(statements, name, name_span, element)
+    }
+
+    /// The same with the cursor at the `[` behind the vector `name`.
+    pub(super) fn element_change(
+        &mut self,
+        statements: &mut Vec<Statement>,
+        name: String,
+        name_span: Span,
+        element: &Type,
+    ) -> Result<(), Diagnostic> {
+        let text = *element == Type::String;
         let names = Expr {
             kind: ExprKind::Var(name.clone()),
             span: name_span,

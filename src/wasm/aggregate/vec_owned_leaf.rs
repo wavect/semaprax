@@ -37,17 +37,20 @@ fn owns(ty: &ResolvedType) -> bool {
     matches!(ty, ResolvedType::Bytes | ResolvedType::String) || holds_words(ty)
 }
 
-/// The field of an admitted [`Descriptor`] that is a vector: of a scalar, or of
-/// records of scalars.
+/// The field of an admitted [`Descriptor`] that is a vector: of a scalar, of a
+/// text, or of records of those.
 fn holds_words(ty: &ResolvedType) -> bool {
     matches!(ty, ResolvedType::Nominal { declaration, .. }
         if declaration.as_str() == crate::prelude::VEC_ID)
 }
 
-/// The tag of the words of such a vector. Those of a record are kept as `i64`.
-fn words_tag(ty: &ResolvedType) -> Result<i32, Diagnostic> {
+/// The tag of the words of such a vector. Those of a record of scalars are kept
+/// as `i64`, and elements with texts as a leaf vector.
+fn words_tag(program: &ResolvedProgram, ty: &ResolvedType) -> Result<i32, Diagnostic> {
     if is_row(ty) {
         vec_element_tag(&crate::vec_ops::nested::resolved_cell(ty))
+    } else if crate::hir::owned_leaf_collection::owner_rows(&program.declarations, ty).is_some() {
+        Ok(NEW_TAG as i32)
     } else {
         Ok(1)
     }
@@ -55,8 +58,8 @@ fn words_tag(ty: &ResolvedType) -> Result<i32, Diagnostic> {
 
 /// Each field byte is `(type_tag << 4) | physical_slot`. Type tags 1..8
 /// match scalar Vec, 9 is Bytes and 10 is String. A scalar Vec in a field is
-/// 11 with the tag of its scalar in the low four bits, and its slot is its
-/// position; a whole row is 11 with slot 0. Zero bytes terminate a
+/// 11 with the tag of its scalar, or 11 for elements with texts, in the low
+/// four bits, and its slot is its position; a whole row is 11 with slot 0. Zero bytes terminate a
 /// descriptor shorter than eight fields. The separate identity is a digest
 /// of the authored declaration and ordered field identities and types.
 pub(super) struct Descriptor {
@@ -117,7 +120,7 @@ pub(super) fn descriptor(
             position
         };
         let low = if id.is_some() && holds_words(ty) {
-            usize::try_from(words_tag(ty)?).map_err(|_| error("invalid Vec field tag"))?
+            usize::try_from(words_tag(program, ty)?).map_err(|_| error("invalid Vec field tag"))?
         } else {
             slot
         };
@@ -477,7 +480,7 @@ impl Emitter<'_> {
                 self.emit_pointer(pointer);
                 self.load_scalar(&ResolvedType::I64);
                 self.output.push(0x41);
-                write_i64(self.output, i64::from(words_tag(ty)?));
+                write_i64(self.output, i64::from(words_tag(self.program, ty)?));
                 let length = self.vec_function(crate::vec_ops::VecOp::Len);
                 self.output.push(0x10);
                 write_u32(self.output, length);

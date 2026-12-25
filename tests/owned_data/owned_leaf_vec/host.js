@@ -163,7 +163,7 @@ const fields = shape => {
     // its position.
     const code = byte >> 4, tag = byte & 15, slot = code === 11 ? i : tag;
     if (code < 1 || code > 11 || slot >= 8 || result.some(field => field.slot === slot)
-        || (code === 11 && (tag < 1 || tag > 8)))
+        || (code === 11 && (tag < 1 || tag > 8 && tag !== 11)))
       throw Error('invalid shape field');
     result.push(code === 11 ? {code, slot, tag} : {code, slot});
   }
@@ -207,9 +207,15 @@ const rowFromDeclared = (shape, values) => {
   if (values.slice(spec.length).some(word => word !== 0n)) throw Error('nonzero spare word');
   return row;
 };
+// A vector in a field: the texts of its elements end with it.
+const endVector = (handle, tag) => {
+  const {values, shape} = vec(handle, tag);
+  if (tag === 11) for (const row of values) dropRow(row, shape);
+  releaseVector(handle);
+};
 const dropRow = (row, shape) => {
   for (const field of fields(shape))
-    if (field.code === 11) { vec(row[field.slot], field.tag); releaseVector(row[field.slot]); }
+    if (field.code === 11) endVector(row[field.slot], field.tag);
     else if (field.code >= 9) drop(row[field.slot]);
 };
 const vectorValue = handle => {
@@ -589,9 +595,24 @@ const env = {
           if(field.code===11){
             const source=vec(word,field.tag);
             if(refusal==='row-clone-allocation')throw new RangeError('injected Vec clone allocation');
-            word=mint({tag:source.tag,capacity:source.capacity,values:[...source.values]});
+            if(field.tag===11){
+              const made=[];
+              try{
+                const values=source.values.map(row=>{
+                  const copy=[...row];
+                  for(const part of fields(source.shape)){
+                    if(part.code<9||row[part.slot]===0n)continue;
+                    if(refusal==='inner-clone'&&made.length===1)
+                      throw new RangeError('injected inner clone allocation');
+                    made.push(copy[part.slot]=alloc(row[part.slot]));
+                  }
+                  return copy;
+                });
+                word=mint({tag:11,capacity:source.capacity,values,identity:source.identity,shape:source.shape});
+              }catch(error){for(const text of made)drop(text);throw error}
+            }else word=mint({tag:source.tag,capacity:source.capacity,values:[...source.values]});
           }else word=alloc(word);
-          clones[cloneCount++]={word,code:field.code};
+          clones[cloneCount++]={word,code:field.code,tag:field.tag};
         }
         words.push(word);
       }
@@ -599,8 +620,8 @@ const env = {
       value.identity=identity;value.shape=shape;
       return 0;
     } catch(error) {
-      for(const {word,code} of clones){
-        if(code===11)releaseVector(word);else drop(word);
+      for(const {word,code,tag} of clones){
+        if(code===11)endVector(word,tag);else drop(word);
       }
       if(error instanceof RangeError)return 1;
       throw error;

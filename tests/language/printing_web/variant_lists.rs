@@ -51,7 +51,7 @@ fn a_list_of_cases_is_a_result_and_keeps_every_scalar_on_every_engine() {
     default_prints(
         "variant Cell { Flag { on: bool }, Count { n: i64, small: i32 }, Ratio { x: f64 }, Empty { pad: u8 } }\n\n\
          fn cells() -> Vec<Cell> {\n    let mut cells = [Cell::Flag { on: true }];\n    cells.push(Cell::Count { n: 0 - 7, small: 3i32 });\n    cells.push(Cell::Ratio { x: 0.25 });\n    cells.push(Cell::Empty { pad: 200u8 });\n    cells\n}\n\n\
-         fn main() -> i64 {\n    let cells = cells();\n    for cell in cells {\n        match cell {\n            Cell::Flag { on } => println(\"flag {}\", on),\n            Cell::Count { n, small } => println(\"count {} {}\", n, small),\n            Cell::Ratio { x } => println(\"ratio {}\", x),\n            Cell::Empty { pad } => println(\"empty {}\", pad),\n        }\n    }\n    0\n}\n",
+         fn main() -> i64 {\n    let cells = cells();\n    for cell in cells {\n        match cell {\n            Cell::Flag { on } => println(\"flag {}\", on),\n            Cell::Count { n, small } => println(\"count {} {}\", n, small as i64),\n            Cell::Ratio { x } => println(\"ratio {}\", x),\n            Cell::Empty { pad } => println(\"empty {}\", pad),\n        }\n    }\n    0\n}\n",
         0,
         "flag true\ncount -7 3\nratio 0.25\nempty 200\n",
     );

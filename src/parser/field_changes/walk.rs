@@ -31,13 +31,14 @@ struct Walk<'f, 'a> {
     output: Vec<Token>,
 }
 
+/// The name that the record has at first, and the statements.
 pub(super) fn rewrite(
     file: &File<'_>,
     binding: &Binding<'_>,
     uses: BTreeMap<usize, Use>,
     taken: &mut BTreeSet<String>,
     path: &str,
-) -> Result<Vec<Token>, Diagnostic> {
+) -> Result<(String, Vec<Token>), Diagnostic> {
     let changed = uses.values().filter_map(|found| match found {
         Use::Change(field, _) => Some(*field),
         _ => None,
@@ -53,9 +54,17 @@ pub(super) fn rewrite(
         taken,
         output: Vec::new(),
     };
-    let state = State::Whole(binding.name.to_owned());
+    // The old value has a name of its own, so that no use of it is missed.
+    let owner = walk.fresh(&format!("{}_1", binding.name));
+    if binding.at.is_none() {
+        let span = before(file.tokens[binding.from].span);
+        walk.bind(&owner, false, &[], span);
+        walk.ident(binding.name, span);
+        walk.push(TokenKind::Semicolon, span);
+    }
+    let state = State::Whole(owner.clone());
     walk.block(binding.from, binding.until, state)?;
-    Ok(walk.output)
+    Ok((owner, walk.output))
 }
 
 /// Whether the block at `open` is an operand, an argument or a condition.

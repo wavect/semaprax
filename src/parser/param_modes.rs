@@ -383,7 +383,11 @@ impl Walk<'_> {
                 let place = self.place(value);
                 match &place {
                     // A name the parser made only stands for the place.
-                    Some(place) if place.whole && !name.starts_with('_') => {
+                    Some(place)
+                        if place.whole
+                            && !name.starts_with('_')
+                            && value.span.start < value.span.end =>
+                    {
                         self.give(place, value.span, &format!("binds it to `{name}`"));
                     }
                     Some(_) => {}

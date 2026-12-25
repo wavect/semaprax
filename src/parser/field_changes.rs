@@ -4,9 +4,9 @@
 //! rewritten in the token stream before parsing.
 //!
 //! ```text
-//! let mut shop = made();       let shop = made();
-//! shop.items.push(x);          let shop_name: string = shop.name;
-//!                              let mut shop_items: Vec<Item> = shop.items;
+//! let mut shop = made();       let shop_1 = made();
+//! shop.items.push(x);          let shop_name: string = shop_1.name;
+//!                              let mut shop_items: Vec<Item> = shop_1.items;
 //!                              shop_items.push(x);
 //! print(shop);                 let shop_2 = Shop { name: shop_name, items: shop_items };
 //!                              print(shop_2);
@@ -17,6 +17,9 @@
 //! own before the first change, and the record is built from them again before
 //! the next use of it as a whole. Each of these is a move: no list is copied. A
 //! field that is read meanwhile is read under its name.
+//!
+//! Nothing keeps the name `shop`: a use that this does not see is one of an
+//! unknown name, or of a parameter that was moved, and never the old value.
 //!
 //! A loop, or a branch that goes on, leaves the record in the form it had
 //! before, so it cannot both change a field and use the record whole. That is
@@ -63,6 +66,8 @@ struct File<'a> {
 struct Binding<'a> {
     name: &'a str,
     record: &'a str,
+    /// The name in its `let`; `None` for a parameter.
+    at: Option<usize>,
     /// The `mut` of its `let`.
     mutable: Option<usize>,
     /// Whether the name may change: `let mut`, or an `own` parameter.
@@ -103,7 +108,7 @@ fn round(tokens: &[Token], path: &str) -> Result<Option<Vec<Token>>, Diagnostic>
     let mut output = Vec::new();
     let mut copied = 0usize;
     for binding in bindings {
-        let start = binding.mutable.unwrap_or(binding.from);
+        let start = binding.mutable.or(binding.at).unwrap_or(binding.from);
         if start < copied {
             continue;
         }
@@ -119,14 +124,18 @@ fn round(tokens: &[Token], path: &str) -> Result<Option<Vec<Token>>, Diagnostic>
         let changes = found
             .values()
             .any(|found| matches!(found, uses::Use::Change(..)));
-        let body = match walk::rewrite(&file, &binding, found, taken, path) {
-            Ok(body) => body,
+        let (owner, body) = match walk::rewrite(&file, &binding, found, taken, path) {
+            Ok(rewritten) => rewritten,
             Err(error) if changes => return Err(error),
             Err(_) => continue,
         };
         output.extend_from_slice(&tokens[copied..start]);
-        if binding.mutable.is_some() {
-            output.extend_from_slice(&tokens[start + 1..binding.from]);
+        if let Some(at) = binding.at {
+            output.push(Token {
+                kind: TokenKind::Ident(owner),
+                span: tokens[at].span,
+            });
+            output.extend_from_slice(&tokens[at + 1..binding.from]);
         }
         output.extend(body);
         copied = binding.until;
@@ -448,6 +457,7 @@ impl<'a> File<'a> {
         Some(Binding {
             name: word,
             record: self.owning(ty)?,
+            at: Some(name),
             mutable,
             changes: mutable.is_some(),
             from: self.semicolon(name)? + 1,
@@ -498,6 +508,7 @@ impl<'a> File<'a> {
                 found.push(Binding {
                     name,
                     record,
+                    at: None,
                     mutable: None,
                     changes: true,
                     from: body + 1,

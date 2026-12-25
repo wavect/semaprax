@@ -6,7 +6,7 @@ final depth and every observed arithmetic import in invocation order.
 An event is `[slot, arguments, result]`. The signed integer values are
 lossless. A null result marks the throwing import. Slots 0 through 5
 are add, subtract, multiply, divide, remainder and negate. Slot 6 takes
-the depth failure tag 18.
+18 for the depth limit, 1 for a false `requires` and 2 for a false `ensures`.
 
 The [source compiler](Build.lean) also constructs a complete instruction
 image without consulting those events. Every file must decode to its

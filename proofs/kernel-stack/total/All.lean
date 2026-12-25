@@ -20,7 +20,7 @@ private theorem sequence {targets : List Sig} {fs : List Func} {last : Func}
     rw [show i+1+fs.length = i+(fs.length+1) by omega] at later
     rw [later]
 
-theorem targets (P : Program) (main : Nat) :
+theorem targets (P : Prog) (main : Nat) :
     hostSigs ++ ((image P main inline).funcs.map sigOf).dropLast = calls P := by
   simp [image, calls, List.map_map]
   exact fun _ _ => rfl

@@ -10,7 +10,9 @@ pub(super) fn unsupported_profile(
     let refusal = super::package_error(format!(
         "a Project with profile `{name}` has no Web, WebAssembly or npm package yet"
     ));
-    if manifest.project_profile().is_filesystem() {
+    if manifest.project_profile().is_filesystem()
+        && manifest.project_profile() != crate::project::ProjectProfile::FilesystemIoV3
+    {
         return refusal;
     }
     refusal.with_help("build it with `--target native`")

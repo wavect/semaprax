@@ -111,7 +111,6 @@ mod source_command;
 use snapshot_building::load_snapshot_building;
 mod source_hint;
 pub(crate) mod standard_dependencies;
-pub mod type_detail;
 mod std_collections;
 mod std_mem;
 mod target_cache;
@@ -119,6 +118,7 @@ mod target_cache;
 mod test_fixture;
 #[cfg(test)]
 mod tests;
+pub mod type_detail;
 mod v8_promotion;
 mod workspace_execution;
 
@@ -1134,7 +1134,9 @@ impl ProjectSnapshot {
                 "public-generic-wasm-provider.v1 does not admit native executable publication",
             )]);
         }
-        if self.manifest.project_profile().is_filesystem() {
+        if self.manifest.project_profile().is_filesystem()
+            && (cfg!(windows) || self.manifest.project_profile() != ProjectProfile::FilesystemIoV3)
+        {
             return Err(vec![Diagnostic::io(
                 "SPX-I308",
                 "filesystem execution requires an explicitly injected provider",
@@ -1227,6 +1229,12 @@ impl ProjectSnapshot {
             ProjectProfile::UsefulDataCommandV1 => {
                 crate::hir::LinkedCommandGenerics::native_main(&self.entry_program)
                     .and_then(|main| crate::codegen::emit_hir_c(&main))
+            }
+            ProjectProfile::FilesystemIoV3 => {
+                crate::codegen::emit_hir_c_with_filesystem_process_v3(
+                    &self.public_api_program,
+                    self.manifest.command().unwrap_or(""),
+                )
             }
             _ => crate::codegen::emit_hir_c(&self.entry_program),
         }

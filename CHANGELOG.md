@@ -1,3 +1,15 @@
+## Certificates for single exports of a module (#3065, #3066, 2026-12-25)
+
+- [certificate.py](proofs/kernel-stack/codec/README.md#check-a-module-without-the-compiler)
+  certifies each export whose function and callees are in the profile, for every
+  argument list, in a module that has other functions as well. The others get a
+  reason. Before, one of them or one `--export` left every export `uncertified`.
+- `--certify` lists such an export as `claimed`, and a reason names the function that
+  causes it. A receipt of a module without `--export` whose functions are all in the
+  profile keeps its bytes. Compiler side not built and not tested.
+- `--replay` works, and [Wasm Kernel Receipt v1](docs/WASM-KERNEL-RECEIPT-V1.md) states
+  the formats, what is proved and the trusted base. The report is now `v3`.
+
 ## Texts in a list of a row (2026-12-25)
 
 - `Vec<Team>` where `Team` owns `Vec<string>`, or `Vec<Member>` and `Member` holds

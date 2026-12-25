@@ -21,7 +21,10 @@ these fields. A duplicate, missing or additional field is refused.
 | `graph` | The semantic graph of that source |
 
 A row is `{"name", "status": "claimed"}` or `{"name", "status": "uncertified",
-"reason"}`. The build runs no proof, so it never writes `certified`.
+"reason"}`. The build runs no proof, so it never writes `certified`. The checker
+decides for itself: it can certify a row that the compiler left `uncertified`, and the
+reverse. `semaprax_main` is the function `main`. `spx_scalar_` and hexadecimal digits
+name the function whose identity has these UTF-8 bytes.
 
 The receipt holds data only. The checker writes the Lean text. Names must match
 `[a-zA-Z0-9_.-]+` before they reach it, all other values become numbers, and Lean
@@ -30,7 +33,7 @@ compares the functions read from the graph with the source text and the file.
 ## Report
 
 One JSON object on one line on standard output, schema
-`semaprax.wasm-kernel-verification.v2`.
+`semaprax.wasm-kernel-verification.v3`.
 
 | Field | Content |
 | --- | --- |
@@ -40,6 +43,10 @@ One JSON object on one line on standard output, schema
 | `lean` | `version`; `library`, the SHA-256 of the Lean library in use; `axioms`; `replayed`; or `null` |
 | `exports` | `{"name", "status": "certified"}`, or `uncertified` with a `reason` |
 
+If the proof is about single exports, a certified row has three more fields:
+`function`, the identity; `calls`, the identities of all functions that it can reach;
+and `host`, the host functions that these can call.
+
 | Exit | Meaning |
 | ---: | --- |
 | 0 | Every export is `certified` |
@@ -48,8 +55,10 @@ One JSON object on one line on standard output, schema
 
 ## What `certified` proves
 
-For a file whose one export is the entry, Lean checks these theorems about the
-literal bytes of the file and of the source:
+### The whole file
+
+If the entry is the only export and every function is in the profile, Lean checks
+these theorems about the literal bytes of the file and of the source:
 
 | Theorem | Statement |
 | --- | --- |
@@ -60,6 +69,36 @@ literal bytes of the file and of the source:
 Failure codes are those of checked arithmetic (overflow, division and remainder by
 zero) and of a false `requires` or `ensures` clause. A function has `i64` and `bool`
 values, no effects, no recursion and at most 255 nested calls.
+
+### Single exports
+
+Any other file has a theorem for each export whose function, and all that it calls,
+are in the profile ([Entries.lean](../proofs/kernel-stack/codec/Entries.lean)):
+
+| Theorem | Statement |
+| --- | --- |
+| `functions` | The code of each certified function in the file is what the function compiles to, and it calls certified functions and host imports only, also in a branch that is not taken |
+| `printed` | The declaration of each certified function stands in the source text of the receipt as whole lines, and no other line declares a function of that name |
+| `exported0`, `exported1`, … | `Computes`, for each certified export |
+
+`Computes` says, for every list of machine words of the parameter types: the call of
+that export ends, at every incoming call depth, and from each sufficient fuel on. If
+each word for a `bool` is 0 or 1, it ends with the value or failure code of the source
+call with these arguments. Otherwise it ends with a trap.
+
+What this needs from the rest of the file, and where it comes from:
+
+| Needed | Status |
+| --- | --- |
+| No uncertified function is reached | Proved (`functions`). A body that the decoder does not read also has no outcome in the model, so a run that reached one would contradict `Computes` |
+| Nothing runs before the call, and there is no memory, table or additional global to change | Proved: a file with a start function, memory, table, element, data or custom section, other imports or other globals is refused |
+| The call depth that other code left behind | Proved: the export resets it, and the theorem holds for every depth |
+| The engine accepts the file | Assumed. The types inside uncertified functions are not checked |
+| No host function calls an export before it returns | Assumed |
+
+The other source text is not proved to be a valid program. A changed byte in an
+uncertified function is refused by the digest. With a receipt for the changed module,
+the certified exports are certified again, because nothing is said about that function.
 
 ## Trusted base
 
@@ -73,7 +112,9 @@ values, no effects, no recursion and at most 255 nested calls.
   [source semantics](../proofs/kernel0-lean/Kernel0.lean), the
   [renderer](../proofs/kernel-stack/Render.lean), the
   [decoder](../proofs/kernel-stack/core/Decode.lean) and the
-  [machine](../proofs/kernel-stack/core/Machine.lean).
+  [machine](../proofs/kernel-stack/core/Machine.lean). For single exports also `scan`,
+  `callExport`, `Computes` and `excerpt` in
+  [Entries.lean](../proofs/kernel-stack/codec/Entries.lean).
 - The host: its seven imports do what the
   [host model](../proofs/wasm-arithmetic/Host.lean) says, and the engine runs the file
   as the machine model says, with enough memory and stack.

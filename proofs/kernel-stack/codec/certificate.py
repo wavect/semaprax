@@ -11,15 +11,16 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import codec_replay as codec  # noqa: E402
+import entries  # noqa: E402
 
 r, need = codec.r, codec.need
 SCHEMA = "semaprax.wasm-kernel-receipt.v1"
-REPORT = "semaprax.wasm-kernel-verification.v2"
-ENTRY = "semaprax_main"
+REPORT = "semaprax.wasm-kernel-verification.v3"
+ENTRY = entries.ENTRY
 KINDS = ("function", "table", "memory", "global", "tag")
 PARTS = [*r.PARTS, *codec.PARTS]
 CASE = ["codec", "exactFile", "automatic", "printed"]
-# The receipt is right, but at least one export has no proof.
+# The receipt fits the module, but at least one export has no proof.
 UNCERTIFIED = 3
 # What `certified` says, beside the theorem names that carry each part.
 CLAIM = dict(
@@ -38,6 +39,20 @@ CLAIM = dict(
         "the Lean kernel, SHA-256 and this script are right",
     ],
     excluded="that the source in the receipt is the one you mean: compare it with --source",
+)
+# The same for a module with exports or functions outside the profile.
+ENTRIES_CLAIM = dict(
+    CLAIM,
+    meaning="the declarations of the certified functions in the source text of this receipt: "
+    "they stand in it (printed), and their code in the file is what they compile to (functions)",
+    scope="each certified export, for every argument list of its types, at every incoming "
+    "call depth (exported)",
+    ends="the run ends, with a value or with a failure code, or with a trap if a word for a "
+    "bool is neither 0 nor 1 (exported)",
+    assumes=CLAIM["assumes"] + entries.REST["assumed"],
+    rest=entries.REST["proved"],
+    excluded=CLAIM["excluded"]
+    + "; anything about an uncertified export; that the other text is a valid program",
 )
 
 # leanchecker 4.34.0 replays a mutual block from the member that it meets first. It
@@ -112,6 +127,8 @@ def claim(data, raw):
     """The theorem that the bytes are the file of the source, or the reason why
     the module is outside the profile. The graph is only a hint: Lean checks the
     functions read from it against the source text and against the bytes."""
+    need([name for name, _ in exports(raw)] == [ENTRY], "the module has other exports")
+    need("//" not in data["source"], "the source has comments")
     program = r.reify(data["graph"])
     functions, main = r.artifacts.parse(raw)
     need(
@@ -143,8 +160,8 @@ end StackCase0
     )
 
 
-def prove(args, chunk):
-    library = b"\n".join(map(r.read, PARTS))
+def prove(args, chunk, parts, general, theorems):
+    library = b"\n".join(map(r.read, parts))
     if args.replay:
         chunk += ORDER
     with tempfile.TemporaryDirectory(dir=args.scratch) as root:
@@ -171,8 +188,8 @@ def prove(args, chunk):
     found = codec.declarations(output)
     need(
         [name for name in found if name.startswith("StackCase")]
-        == ["StackCase0." + name for name in CASE]
-        and set(codec.GENERAL) <= found.keys(),
+        == ["StackCase0." + name for name in theorems]
+        and set(general) <= found.keys(),
         "proof inventory",
     )
     axioms = sorted({axiom for name in found for axiom in found[name]})
@@ -204,18 +221,27 @@ def verify(args):
             "the receipt has another source than --source; "
             "compare the canonical text that `semaprax fmt` writes",
         )
+    stated, lean = None, None
     try:
         chunk = claim(data, raw)
-    except ValueError as exc:
-        rows = [
-            dict(name=name, status="uncertified", reason=reason or str(exc))
-            for name, reason in reasons.items()
-        ]
-        lean = None
+    except ValueError:
+        # Not the whole file. Its exports can still be certified one by one.
+        try:
+            rows, chunk, theorems = entries.plan(data, raw, exports(raw))
+        except ValueError as exc:
+            rows = [
+                dict(name=name, status="uncertified", reason=reason or str(exc))
+                for name, reason in reasons.items()
+            ]
+        else:
+            if chunk:
+                stated = ENTRIES_CLAIM
+                parts = [*PARTS, entries.PART]
+                general = [*codec.GENERAL, entries.THEOREM]
+                lean = prove(args, chunk, parts, general, theorems)
     else:
-        # The profile has exactly one export, the entry.
-        need(list(reasons) == [ENTRY], "entry export")
-        lean = prove(args, chunk)
+        stated = CLAIM
+        lean = prove(args, chunk, PARTS, codec.GENERAL, CASE)
         rows = [dict(name=ENTRY, status="certified")]
     report = dict(
         schema=REPORT,
@@ -224,12 +250,12 @@ def verify(args):
             sha256=r.sha(data["source"].encode()),
             compared="matches" if args.source else "not compared",
         ),
-        claim=CLAIM if lean else None,
+        claim=stated,
         lean=lean,
         exports=rows,
     )
     wire = json.dumps(report, sort_keys=True, separators=(",", ":")) + "\n"
-    return wire, 0 if lean else UNCERTIFIED
+    return wire, 0 if all(row["status"] == "certified" for row in rows) else UNCERTIFIED
 
 
 if __name__ == "__main__":

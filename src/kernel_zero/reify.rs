@@ -131,20 +131,29 @@ fn translate_checked(
 ) -> Result<KernelProgram, Refusal> {
     // Check bounded structure before calling recursive HIR replay or allocating
     // terms. Memoization visits a shared callee once; the grey set detects cycles.
-    admit(program, entry, false)?;
+    admit(program, entry, false).map_err(|(refusal, _)| refusal)?;
     Ok(translate_admitted(program, entry))
 }
 
-fn admit(program: &ResolvedProgram, entry: &DeclarationId, contracts: bool) -> Result<(), Refusal> {
+/// A refusal has the function that causes it, which `entry` can call.
+fn admit(
+    program: &ResolvedProgram,
+    entry: &DeclarationId,
+    contracts: bool,
+) -> Result<(), (Refusal, DeclarationId)> {
     let mut admission = Admission {
         program,
         contracts,
         visiting: HashSet::new(),
+        path: Vec::new(),
         done: HashSet::new(),
         nodes: 0,
     };
-    admission.function(entry, 0)?;
-    crate::hir::validate(program).map_err(|_| Refusal::InvalidHir)
+    if let Err(refusal) = admission.function(entry, 0) {
+        let cause = admission.path.pop().unwrap_or_else(|| entry.clone());
+        return Err((refusal, cause));
+    }
+    crate::hir::validate(program).map_err(|_| (Refusal::InvalidHir, entry.clone()))
 }
 
 struct Admission<'a> {
@@ -152,6 +161,8 @@ struct Admission<'a> {
     /// The Wasm proofs cover contracts. The term translation has none.
     contracts: bool,
     visiting: HashSet<DeclarationId>,
+    /// The same functions as `visiting`, in the order of the calls.
+    path: Vec<DeclarationId>,
     done: HashSet<DeclarationId>,
     nodes: usize,
 }
@@ -176,6 +187,7 @@ impl Admission<'_> {
             .iter()
             .find(|f| &f.id == id)
             .ok_or(Refusal::MissingFunction)?;
+        self.path.push(id.clone());
         if !function.effects.is_empty() || function.yields.is_some() {
             return Err(Refusal::Effects);
         }
@@ -198,6 +210,7 @@ impl Admission<'_> {
         }
         self.expression(&function.body, depth)?;
         self.visiting.remove(id);
+        self.path.pop();
         self.done.insert(id.clone());
         Ok(())
     }
@@ -288,9 +301,12 @@ pub(crate) fn translate_program(
     translate_checked(program, entry).ok()
 }
 
-/// Why the Wasm proofs do not cover `entry`, if they do not. Unlike
-/// [`translate_program`], they cover contracts.
-pub(crate) fn proof_refusal(program: &ResolvedProgram, entry: &DeclarationId) -> Option<Refusal> {
+/// Why the Wasm proofs do not cover `entry`, if they do not, and the function that
+/// causes it. Unlike [`translate_program`], they cover contracts.
+pub(crate) fn proof_refusal(
+    program: &ResolvedProgram,
+    entry: &DeclarationId,
+) -> Option<(Refusal, DeclarationId)> {
     admit(program, entry, true).err()
 }
 
@@ -749,6 +765,7 @@ fn main() -> i64 { let answer = subtract(50, 8); if answer == 42 { answer } else
             program: &program,
             contracts: false,
             visiting: HashSet::new(),
+            path: Vec::new(),
             done: HashSet::new(),
             nodes: 0,
         };

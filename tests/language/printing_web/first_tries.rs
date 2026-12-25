@@ -431,8 +431,10 @@ fn fmt_gives_back_what_a_first_try_wrote() {
     );
     let explicit = canonical(&source);
     assert!(explicit.contains("vec_set<i64>(counts, "), "{explicit}");
-    assert_eq!(semaprax::formatted(&source, path).unwrap(), source);
-    assert_eq!(semaprax::formatted(&explicit, path).unwrap(), source);
+    // `fmt` leaves the derived `uses` out.
+    let short = source.replace("    uses { process.stdout.write }\n", "");
+    assert_eq!(semaprax::formatted(&source, path).unwrap(), short);
+    assert_eq!(semaprax::formatted(&explicit, path).unwrap(), short);
 }
 
 /// A constant and an `else if`: `fmt` writes both back, the constant with
@@ -526,6 +528,8 @@ fn fmt_writes_back_tuples() {
         explicit.contains("TupleI64I64 { first: 2, second: 1 }"),
         "{explicit}"
     );
-    assert_eq!(semaprax::formatted(source, path).unwrap(), source);
-    assert_eq!(semaprax::formatted(&explicit, path).unwrap(), source);
+    // `fmt` leaves the derived `uses` out.
+    let short = source.replace("    uses { process.stdout.write }\n", "");
+    assert_eq!(semaprax::formatted(source, path).unwrap(), short);
+    assert_eq!(semaprax::formatted(&explicit, path).unwrap(), short);
 }

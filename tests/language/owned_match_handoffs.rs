@@ -348,6 +348,18 @@ fn map_temporary_beside_an_early_exit() {
 }
 
 #[test]
+fn map_temporary_in_a_loop_condition() {
+    case(
+        "",
+        r#"let mut i = 0;
+    while map_len(map_of(i)) > 0usize && i < n { i = i + 1; }
+    while map_len(map_of(i)) as i64 + string_len(text_of(i)) > i { i = i + 1; }
+    i"#,
+        160,
+    );
+}
+
+#[test]
 fn branch_values_that_are_boxes() {
     case(
         r#"

@@ -39,7 +39,7 @@ pub(crate) fn needs_cleanup_funded<E>(
     let reads = expression_reads_funded(condition, reserve)?;
     let mut pending = funded::singleton(condition, reserve)?;
     while let Some(expression) = pending.pop() {
-        if expression.ty == ResolvedType::String && !reads.contains(&expression.id) {
+        if leaves_temporary(expression, &reads) {
             return Ok(true);
         }
         funded::push_children(expression, &mut pending, reserve)?;

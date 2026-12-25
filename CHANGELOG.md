@@ -15,6 +15,35 @@
   `items[i]` on a vector of records ask the declarations once for each place in the
   program. Values, steps and failures are unchanged.
 
+## Native map keys without a copy (#3036, 2026-12-25)
+
+- `m = map_add(m, string_from_str(word), 1)` copied the word before the map looked it
+  up. Native maps and sets now read such a key, a literal, a slice or a number's
+  digits where it is. Adding to a `Map<string, i64>` takes about 51 ns, down from 88.
+- `Map<string, string>` and `Set<string>` also keep the first eight bytes of a key
+  beside its entry.
+
+## Native `string_format` with one allocation (#3036, 2026-12-25)
+
+- A native `string_format` made a text for each piece and joined them one by one. It
+  now writes all pieces into one text and reads views, slices and numbers where they
+  are. `string_format("{} {}", i, name)` takes about 33 ns, down from 170.
+
+## Faster native maps (#3036, 2026-12-25)
+
+- An insert into a native map searches once and moves entries of a shorter chunk.
+  A `Map<i64, i64>` with 1,000 scattered keys takes about 50 ns for each insert, down
+  from 70, and a lookup takes 26 ns, down from 38. A `Map<string, i64>` keeps the
+  first eight bytes of each key beside its entry, which takes about 15% off a
+  `map_add` and 30% off a lookup.
+
+## Native `text += a + b` without a text for `a + b` (#3036, 2026-12-25)
+
+- `out += string_from_i64(n) + ","` built the joined piece, copied it into `out` and
+  released it, with up to four allocations. Native programs now write the pieces into
+  `out` directly. See
+  [appending in place](docs/NATIVE-STRING-CONTENTS-V1.md#appending-in-place).
+
 ## Reads of a record's field in a vector (#3036, 2026-12-25)
 
 - The interpreter looked the record up in the declarations at every `row.field` of

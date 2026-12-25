@@ -45,8 +45,9 @@ fn checked_literal_format_round_trips_and_projects_raw_template() {
     graph::verify_json(&program, &graph).unwrap();
     let c = codegen::emit_c(&program).unwrap();
     assert!(c.contains("#include <inttypes.h>\n#define SPX_FORMAT_STATUS_DOMAIN_V1"));
-    assert!(c.contains("spx_format_join_v1"));
-    assert!(c.contains("spx_fmt_"));
+    // One request for the whole result, and no text for a piece.
+    assert_eq!(c.matches("spx_status = spx_format_pieces_v1(").count(), 2);
+    assert!(!c.contains("spx_format_join_v1"));
 }
 
 #[test]
@@ -202,13 +203,13 @@ fn checked_literal_format_native_join_failure_is_sticky_after_commit() {
     let marker = "#define SPX_FORMAT_STATUS_DOMAIN_V1";
     let (before, after) = emitted.split_once(marker).expect("format worker runtime");
     let old = "struct spx_string_v10 *value = (struct spx_string_v10 *)malloc(";
-    assert!(after.matches(old).count() >= 2);
+    assert!(after.contains(old));
     let after = after.replacen(
         old,
         "struct spx_string_v10 *value = (struct spx_string_v10 *)spx_test_malloc(",
-        2,
+        1,
     );
-    let injected = format!("{before}static unsigned spx_test_malloc_count;\nstatic void *spx_test_malloc(size_t bytes) {{ if (++spx_test_malloc_count == 2) return NULL; return malloc(bytes); }}\n{marker}{after}");
+    let injected = format!("{before}static unsigned spx_test_malloc_count;\nstatic void *spx_test_malloc(size_t bytes) {{ if (++spx_test_malloc_count == 1) return NULL; return malloc(bytes); }}\n{marker}{after}");
     let mut fixture = Fixture::new(source);
     let c = fixture.write("format-failure.c", injected);
     let binary = fixture
@@ -401,13 +402,13 @@ fn precommit() -> i64 {{
         .split_once(marker)
         .expect("same checked format worker");
     let allocation = "struct spx_string_v10 *value = (struct spx_string_v10 *)malloc(";
-    assert!(after.matches(allocation).count() >= 2);
+    assert!(after.contains(allocation));
     // Exactly the original helper-failure injection boundary, now observed
     // through both optimized C11 executions and the complete allocator inventory.
     let worker = after.replacen(
         allocation,
         "struct spx_string_v10 *value = (struct spx_string_v10 *)format_pair_malloc(",
-        2,
+        1,
     );
     let tracked = format!("{before}{marker}{worker}").replace("realloc(", "format_pair_realloc(");
     let mut probe = String::from(include_str!("../support/native_fixture_stdio.c"));
@@ -447,7 +448,7 @@ int main(void) {
             int64_t result=INT64_MIN;
             format_pair_requests=0;
             format_pair_realloc_requests=0;
-            format_pair_refuse_at=scenario==0 ? 0 : 2;
+            format_pair_refuse_at=scenario==0 ? 0 : 1;
             spx_status_token token=scenario==0 ? PAIR_SUCCESS(&context,&result)
                 : scenario==1 ? PAIR_PRECOMMIT(&context,&result)
                 : PAIR_POSTCOMMIT(&context,&result);
@@ -458,7 +459,7 @@ int main(void) {
                 const struct spx_normalized_status *status=spx_status_resolve(&context,token);
                 REQUIRE(status!=NULL && status->code==1);
                 REQUIRE(strcmp(status->domain_id,scenario==1 ? "semaprax.contract.v1" : "semaprax.string-format.v1")==0);
-                REQUIRE(format_pair_requests==(scenario==1 ? 0u : 2u));
+                REQUIRE(format_pair_requests==(scenario==1 ? 0u : 1u));
             }
             REQUIRE(format_pair_realloc_requests==0);
             REQUIRE(fixture_live==0 && fixture_allocations==fixture_frees);

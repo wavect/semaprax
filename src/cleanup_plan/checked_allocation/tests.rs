@@ -169,15 +169,15 @@ fn independent_allocation_status_replay_rejects_missing_swapped_and_invented_row
 }
 
 #[test]
-fn independent_allocation_status_replay_keeps_take_total_and_implicit_reads_cloning() {
+fn independent_allocation_status_replay_keeps_take_total_and_length_borrowed() {
     use crate::cleanup_plan::{AllocationOperation, StatusProducer};
     let source = crate::parse(
         r#"module checked.read;
 @id("checked.read.main") fn main() -> i64 {
     let text = "abc";
-    let copied_length = string_len(text);
+    let length = string_len(text);
     let moved = string_take(text);
-    copied_length + str_len_bytes(string_as_str(moved))
+    length + str_len_bytes(string_as_str(moved))
 }
 "#,
         "checked-read.spx",
@@ -206,11 +206,8 @@ fn independent_allocation_status_replay_keeps_take_total_and_implicit_reads_clon
                     .collect();
                 assert_eq!(
                     operations,
-                    vec![
-                        AllocationOperation::StringLiteral,
-                        AllocationOperation::StringClone
-                    ],
-                    "take forwards the original carrier; an ordinary owning read still clones"
+                    vec![AllocationOperation::StringLiteral],
+                    "length borrows the carrier and take forwards it without another allocation"
                 );
             },
         )

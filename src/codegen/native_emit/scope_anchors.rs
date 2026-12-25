@@ -202,10 +202,10 @@ mod tests {
         let ast = crate::parse(
             r#"module test.direct_if;
 @id("app.main") fn main() -> i64 {
-    let text = "ab";
     let mut i = 0;
-    while i < 3 {
-        let size = if i == 0 { string_len(text) } else { string_len("c") };
+    let limit = 3;
+    while i < limit {
+        let size = if i == 0 { string_len("ab") } else { string_len("c") };
         i = i + size;
         0
     }

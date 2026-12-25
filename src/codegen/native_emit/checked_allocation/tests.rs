@@ -43,7 +43,10 @@ fn exact_source_native_receiver_uses_checked_helpers_and_closed_default_routes()
 
 #[test]
 fn generated_native_null_sweep_settles_committed_inputs_and_reenters_at_o0_o2() {
-    run_native(SOURCE, 4, 3, false);
+    run_native(SOURCE, 3, 3, false);
+    // Keep a fourth refusal point with a real materialization.
+    let trimmed = SOURCE.replace("string_len(text)", "string_len(string_trim(text))");
+    run_native(&trimmed, 4, 3, false);
 }
 
 #[test]
@@ -72,8 +75,8 @@ fn generated_native_string_bytes_refusals_keep_empty_owners_and_utf8_precedence(
     string_len(text)
 }
 "#;
-    run_native(BYTES, 3, 2, false);
-    run_native(EMPTY, 2, 0, false);
+    run_native(BYTES, 2, 2, false);
+    run_native(EMPTY, 1, 0, false);
     run_native(INVALID, 1, 0, true);
 }
 
@@ -123,10 +126,10 @@ fn generated_native_format_null_sweep_settles_all_committed_fields_and_prefixes(
     string_len(text)
 }
 "#;
-    // Two field literals, empty accumulator, two joins, tail owning-read clone.
-    run_native(FORMAT, 6, 3, false);
-    // Empty accumulator, literal empty part, join, tail owning-read clone.
-    run_native(EMPTY, 4, 0, false);
+    // Two field literals, empty accumulator, two joins. Length borrows.
+    run_native(FORMAT, 5, 3, false);
+    // Empty accumulator, literal empty part, join.
+    run_native(EMPTY, 3, 0, false);
 }
 
 #[test]
@@ -194,8 +197,7 @@ fn run_native(source: &str, allocations: usize, result: i64, semantic_failure: b
     .unwrap()
     .receive()
     .unwrap();
-    // The unchanged default owning read at main's tail clones text. This
-    // request is distinct from the callee/conversion result construction.
+    // Measuring a local string must not introduce a fallible clone.
     let main = owner
         .program()
         .functions
@@ -214,7 +216,7 @@ fn run_native(source: &str, allocations: usize, result: i64, semantic_failure: b
                 }
             ))
             .count(),
-        1
+        0
     );
     let emitted = Projection::receive(&owner).unwrap().emit().unwrap();
     let probe = format!("#define CHECKED_EXPECT_ALLOCATIONS {allocations}u\n#define CHECKED_EXPECT_RESULT INT64_C({result})\n#define CHECKED_EXPECT_SEMANTIC {}\n{}", usize::from(semantic_failure), include_str!("probe.c"));

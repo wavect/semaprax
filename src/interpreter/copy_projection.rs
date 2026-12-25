@@ -123,15 +123,6 @@ impl Evaluator<'_> {
             .ok_or(Flow::Guard("Copy upcast ancestor"))?;
         let mut fields = FieldMap::with_capacity(members.len());
         for member in members {
-            // A constructor produces a fresh carrier. Move its selected value,
-            // dropping the remaining strings without charging for a second copy.
-            if base.ownership == OwnershipMode::Own {
-                return Arc::try_unwrap(record)
-                    .map_err(|_| Flow::Guard("shared temporary record"))?
-                    .fields
-                    .remove(field)
-                    .ok_or(Flow::Guard("missing temporary field"));
-            }
             let value = record
                 .fields
                 .get(&member.id)

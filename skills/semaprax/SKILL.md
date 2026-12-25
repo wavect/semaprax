@@ -38,7 +38,7 @@ A single file may leave out the `module` line, the `@id` of a function and the e
 ## First hour
 
 - A `let` takes the type of its value: `let words = text.split(",");`, `let names = ["a", "b"];`. Spell it for `[]` and other lists: `let mut v: Vec<i64> = [];`, `let w: Vec<f64> = [1.5];`.
-- Lists: `v.push(x);` grows it up to 8,192 elements, `v.len()`, `v[i]` by `usize` or `i64`. `Vec<Vec<i64>>`: `vec_cell<Vec<i64>>(grid, r, c)`, `vec_row_len<Vec<i64>>(grid, r)`; a row is no value. Sort: `vec_sort_by<Row>(rows, "price:asc")`.
+- Lists: `v.push(x);` grows it up to 8,192 elements, `v.len()`, `v[i]` by `usize` or `i64`; `n as usize` and `v.len() as i64` convert. `Vec<Vec<i64>>`: `vec_cell<Vec<i64>>(grid, r, c)`, `vec_row_len<Vec<i64>>(grid, r)`; a row is no value. Sort: `vec_sort_by<Row>(rows, "price:asc")`.
 - Maps: `let mut m: Map<string, i64> = map_new<string, i64>(16usize);`, `m.insert(k, 1);`, `m = map_add(m, k, 1);`, `m.get_or(k, 0)`, `m.len()`, `for (k, n) in m { … }` in key order. Values are scalars or `string`, never records.
 - `semaprax run file.spx -- in.txt` passes arguments: `args_len()`, `arg_utf8(0)`, a `str`, and `arg_i64(0)`, an `Option<i64>`, under `process.args.read`; `file_read_text(str"in.txt")` under `fs.read`; `stdin_text()` under `process.stdin.read`.
 - A `str` is copied where a `let`, field, parameter or `string_format` takes a `string`; elsewhere: `string_from_str(s)`.

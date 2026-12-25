@@ -1,3 +1,13 @@
+## A JSON value in one file (#3075, 2026-12-25)
+
+- `json_parse(text)` gives `Result<Json, string>`; an error names the byte, the line
+  and the column. `v["user"]["name"].as_string()`, `v["items"][0]`, `v.get(key)`,
+  `v.len()`, `v.keys()` and `for x in v["items"]` read it, `println(v)` writes it.
+- `let mut v: Json = {"n": 1, "list": []};`, `v["n"] = 2;` and `v["list"].push("a");`
+  build one. The functions are provided as source, so every engine writes the same
+  bytes; `fmt` leaves them out. A text has at most 4 MiB and 128 levels.
+  See [JSON Value v1](docs/JSON-VALUE-V1.md).
+
 ## Loop invariants (#3073, 2026-12-25)
 
 - `while i < n invariant s >= 0 decreases n - i { … }`: an `invariant` is checked in

@@ -44,6 +44,7 @@ mod implied_output;
 mod inferred;
 mod int_alias;
 mod interface;
+mod json_values;
 mod known_forms;
 mod law;
 mod lazy_run;

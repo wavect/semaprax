@@ -54,6 +54,8 @@ parser to compiler-owned functions. Canonical text prints the function.
 | `x.hypot(y)`, `x.cbrt()`, `x.round_to(k)`, `x.to_degrees()`, `x.to_radians()` | `f64_hypot(x, y)`, `f64_degrees(x)` and so on, see [Constants, roots and rounding](NUMERIC-FUNCTIONS-V1.md#constants-roots-and-rounding) |
 | `n.gcd(k)`, `n.lcm(k)` | `i64_gcd(n, k)`, `i64_lcm(n, k)` |
 
+The methods of a `Json` are in [JSON Value v1](JSON-VALUE-V1.md).
+
 Here `s` is a `string`, `t` a `str`, `v` a `Vec<T>`, `m` a `Map<K, V>`, `n` an
 `i64` and `x` an `f64` whose type the source shows. The functions of numbers are
 in [Numeric Functions](NUMERIC-FUNCTIONS-V1.md).

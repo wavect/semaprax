@@ -1,10 +1,12 @@
 //! The instructions of a scalar form and the loop that runs them.
 
+use super::loops::Carriers;
+
 /// Registers of one frame. A `u8` names each, so no access needs a check.
 pub(super) const REGISTERS: usize = 256;
 const WORDS: usize = (super::MAX_CALL_DEPTH + 1) * REGISTERS;
 
-/// One function. Its registers are its parameters, then its literals, then what
+/// One function or loop. Its registers are its parameters, then its literals, then what
 /// it binds and computes.
 #[derive(Debug)]
 pub(in crate::interpreter) struct Form {
@@ -92,6 +94,14 @@ macro_rules! instructions {
             /// A self tail call: the frame starts again.
             Restart { first: u8, steps: u32 },
             Return { value: u8, steps: u32 },
+            /// The end of a loop that is a form by itself.
+            End { exit: u32, steps: u32 },
+            /// Reads of the vectors around a loop.
+            Length { to: u8, vector: u8 },
+            Element { to: u8, vector: u8, index: u8 },
+            RowLength { to: u8, vector: u8, index: u8 },
+            Cell { to: u8, vector: u8, index: u8, column: u8 },
+            Field { to: u8, vector: u8, index: u8, field: u8 },
             /// The source fails here.
             GiveUp,
         }
@@ -145,6 +155,7 @@ macro_rules! instructions {
                 forms: &[Form],
                 entry: usize,
                 arguments: &[u64],
+                carriers: Carriers<'_>,
                 limits: Limits,
             ) -> Option<Ran> {
                 self.words.resize(WORDS, 0);
@@ -241,6 +252,45 @@ macro_rules! instructions {
                             (next, base) = (back.next, back.base);
                             frame = window(words, base)?;
                         }
+                        Op::End { exit, steps: more } => {
+                            steps += u64::from(more);
+                            if steps > limits.steps {
+                                return None;
+                            }
+                            return Some(Ran {
+                                value: u64::from(exit),
+                                steps,
+                                units,
+                            });
+                        }
+                        Op::Length { to, vector } => {
+                            frame[to as usize] = carriers.length(vector)?;
+                        }
+                        Op::Element { to, vector, index } => {
+                            frame[to as usize] = carriers.element(vector, frame[index as usize])?;
+                        }
+                        Op::RowLength { to, vector, index } => {
+                            frame[to as usize] =
+                                carriers.row_length(vector, frame[index as usize])?;
+                        }
+                        Op::Cell {
+                            to,
+                            vector,
+                            index,
+                            column,
+                        } => {
+                            let (row, column) = (frame[index as usize], frame[column as usize]);
+                            frame[to as usize] = carriers.cell(vector, row, column)?;
+                        }
+                        Op::Field {
+                            to,
+                            vector,
+                            index,
+                            field,
+                        } => {
+                            frame[to as usize] =
+                                carriers.field(vector, frame[index as usize], field)?;
+                        }
                         Op::GiveUp => return None,
                     }
                 }
@@ -251,6 +301,13 @@ macro_rules! instructions {
 
 fn window(words: &mut [u64], base: usize) -> Option<&mut [u64; REGISTERS]> {
     words.get_mut(base..base + REGISTERS)?.try_into().ok()
+}
+
+impl Machine {
+    /// The registers of the first frame, after a run.
+    pub(super) fn registers(&self) -> &[u64] {
+        &self.words[..REGISTERS]
+    }
 }
 
 impl Form {

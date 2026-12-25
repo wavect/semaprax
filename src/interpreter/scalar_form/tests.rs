@@ -4,11 +4,17 @@ use super::*;
 use std::cell::Cell;
 use std::fmt::Write as _;
 
+mod loops;
+
 thread_local! {
     /// Keep every function on its source.
     pub(super) static SOURCE_ONLY: Cell<bool> = const { Cell::new(false) };
     /// Calls that a form answered.
     pub(super) static ANSWERED: Cell<usize> = const { Cell::new(0) };
+    /// Iterations of a loop before it gets its form.
+    pub(super) static ITERATIONS: Cell<u8> = const { Cell::new(super::loops::ITERATIONS_BEFORE_FORM) };
+    /// Loops that ended as a form, in functions without one.
+    pub(super) static LOOPS: Cell<usize> = const { Cell::new(0) };
 }
 
 #[derive(Debug, PartialEq)]
@@ -74,6 +80,7 @@ impl Program {
     fn agree(&self, budget: usize) -> (Outcome, usize) {
         let source = self.run(budget, true);
         ANSWERED.with(|answered| answered.set(0));
+        LOOPS.with(|loops| loops.set(0));
         let form = self.run(budget, false);
         assert_eq!(form, source, "budget {budget}\n{}", self.text);
         (form, ANSWERED.with(Cell::get))
@@ -152,13 +159,14 @@ fn faults_false_clauses_and_deep_calls_come_from_the_source() {
 }
 
 /// A function of scalars runs as a form below one that is none, and one that
-/// repeats nothing only after a number of calls.
+/// repeats nothing only after a number of calls. The text keeps the loop itself
+/// from being a form.
 #[test]
 fn a_form_answers_calls_from_a_function_without_one() {
     on_evaluation_stack(|| {
         let text = format!(
             "{}\n@id(\"f\")\nfn f(n: i64) -> i64 {{ n * 2 }}\n",
-            main_of("    let mut v: Vec<i64> = [1];\n    let mut t = 0;\n    for i in 0..20 { t = t + f(i); }\n    t + v[0]")
+            main_of("    let mut v: Vec<i64> = [1];\n    let mut t = 0;\n    for i in 0..20 { let text = \"a\"; t = t + f(i); }\n    t + v[0]")
                 .replace("let mut v", "let v")
         );
         let (outcome, answered) = Program::new(text).agree(100_000);
@@ -206,9 +214,30 @@ struct Generator {
     random: Random,
     names: usize,
     functions: Vec<(String, Vec<&'static str>, &'static str)>,
+    /// The code reads the vectors of [`loops::VECTORS`].
+    vectors: bool,
 }
 
 impl Generator {
+    /// A read of a vector, sometimes outside its bounds.
+    fn element(&mut self, ty: &str, scope: &[Name]) -> Option<String> {
+        let index = match self.random.below(8) {
+            0 => self.expression("usize", scope, 0),
+            1 => format!("({} % 3usize)", self.expression("usize", scope, 1)),
+            _ => self.random.one(&["0usize", "1usize", "2usize"]).to_owned(),
+        };
+        Some(match (ty, self.random.below(3)) {
+            ("i64", 0) => format!("xs[{index}]"),
+            ("i64", 1) => format!("rows[{index}].count"),
+            ("i64", _) => format!("grid[{index}][{}]", self.random.one(&["0usize", "1usize"])),
+            ("f64", _) => format!("rows[{index}].price"),
+            ("usize", 0) => format!("vec_row_len(grid, {index})"),
+            ("usize", 1) => "vec_len(rows)".to_owned(),
+            ("usize", _) => "vec_len(xs)".to_owned(),
+            _ => return None,
+        })
+    }
+
     fn name(&mut self) -> String {
         self.names += 1;
         format!("v{}", self.names)
@@ -245,6 +274,11 @@ impl Generator {
             };
         }
         let depth = depth - 1;
+        if self.vectors && self.random.below(4) == 0 {
+            if let Some(read) = self.element(ty, scope) {
+                return read;
+            }
+        }
         match self.random.below(12) {
             0 => {
                 let condition = self.expression("bool", scope, depth);
@@ -379,9 +413,14 @@ impl Generator {
                 let name = self.name();
                 let mut inner = scope.clone();
                 inner.push((name.clone(), "i64", false));
-                let end = self.random.one(&["0", "3", "6"]);
+                let vector = self.vectors && self.random.below(2) == 0;
+                let values = if vector {
+                    "xs"
+                } else {
+                    self.random.one(&["0..0", "0..3", "0..6"])
+                };
                 let body = self.block(&inner, depth - 1, true, returns).0;
-                writeln!(text, "for {name} in 0..{end} {{\n{body}}}").unwrap();
+                writeln!(text, "for {name} in {values} {{\n{body}}}").unwrap();
             }
             9 if depth > 0 => {
                 let name = self.name();
@@ -406,6 +445,7 @@ impl Generator {
     }
 
     fn program(&mut self) -> String {
+        let vectors = std::mem::take(&mut self.vectors);
         let mut text = "module test.generated;\n".to_owned();
         for index in 0..self.random.below(4) {
             let params: Vec<_> = (0..self.random.below(4))
@@ -453,11 +493,14 @@ impl Generator {
             .unwrap();
             self.functions.push((format!("f{index}"), params, returns));
         }
+        self.vectors = vectors;
+        let (records, setup) = if vectors { loops::VECTORS } else { ("", "") };
+        text.push_str(records);
         let (body, inner) = self.block(&[], 3, false, "i64");
         let value = self.expression("i64", &inner, 3);
         writeln!(
             text,
-            "\n@id(\"main\")\nfn main() -> i64\n{{\n{body}{value}\n}}"
+            "\n@id(\"main\")\nfn main() -> i64\n{{\n{setup}{body}{value}\n}}"
         )
         .unwrap();
         text
@@ -471,6 +514,7 @@ fn generated_programs_run_alike_as_forms_and_from_their_source() {
             random: Random(3032),
             names: 0,
             functions: Vec::new(),
+            vectors: false,
         };
         let (mut returned, mut failed) = (0, 0);
         for _ in 0..300 {

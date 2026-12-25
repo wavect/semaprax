@@ -15,21 +15,23 @@ use super::split::Function;
 pub(super) const FIXED: &str = "f64_fixed_text";
 
 /// `value` with the decimals of `scale`, a power of ten up to 10^17: the decimal
-/// number nearest to the exact value, and of two as near the one away from zero.
-/// `f64_scaled_round` (`roots`) decides, as for `f64_round_to`. Its product is
-/// below 2^53; a larger one is whole, and what it lost is a multiple of 2^-39
-/// and below 9, so the sum with the half is exact. A value that rounds to zero
-/// has no sign. From 2^53 on an `f64` has no fraction.
+/// number nearest to the exact value, and of two as near the one whose last digit
+/// is even. `f64_scaled_round` (`roots`) decides, as for `f64_round_to`. Without
+/// decimals the last digit is in the whole part, so that is what it rounds. Its
+/// product is below 2^53; a larger one is whole and even, and what it lost is a
+/// multiple of 2^-39 and below 9, so the sum with 16 is exact, positive and as
+/// even. A value that rounds to zero has no sign. From 2^53 on an `f64` has no
+/// fraction.
 const FIXED_SOURCE: &str = r#"
 @id("MODULE.f64_fixed_text")
 fn f64_fixed_text(value: f64, scale: f64) -> string
 {
     let size = f64_abs(value);
     if size < 9007199254740992.0 {
-        let floor = f64_floor(size);
-        let rest = size - floor;
+        let floor = if scale > 1.0 { f64_floor(size) } else { f64_scaled_round(size, 1.0) };
+        let rest = if scale > 1.0 { size - floor } else { 0.0 };
         let tail = rest * scale;
-        let scaled = if tail < 9007199254740992.0 { i64_from_f64(f64_scaled_round(rest, scale)) } else { i64_from_f64(tail) + i64_from_f64(f64_floor(f64_product_error(rest, scale) + 0.5)) };
+        let scaled = if tail < 9007199254740992.0 { i64_from_f64(f64_scaled_round(rest, scale)) } else { i64_from_f64(tail) + i64_from_f64(f64_scaled_round(f64_product_error(rest, scale) + 16.0, 1.0)) - 16 };
         let carry = scaled >= i64_from_f64(scale);
         let whole = i64_from_f64(if carry { floor + 1.0 } else { floor });
         let part = if carry { 0 } else { scaled };

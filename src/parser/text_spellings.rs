@@ -15,7 +15,7 @@
 //!
 //! The case functions change the letters `a` to `z` and `A` to `Z` only; every
 //! other scalar is copied. `string_from_f64` prints the nearest number of six
-//! decimals, a tie away from zero, by a function that the compiler provides as source
+//! decimals, a tie to the even digit, by a function that the compiler provides as source
 //! (`decimals`), so every backend prints the same bytes. A call is rewritten
 //! only where the source spells the type of its argument and the file
 //! introduces no such name.

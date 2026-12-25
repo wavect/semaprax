@@ -100,6 +100,24 @@ fn a_command_with_an_imported_generic_function_answers_alike_as_wasm_and_nativel
     answers_alike_as_wasm_and_natively(ACROSS);
 }
 
+// A concurrent fork can briefly inherit a writer for a newly linked
+// executable. Retry only a refused spawn, never a started program.
+fn spawn_native(command: &mut Command) -> std::process::Child {
+    let mut retries = 0;
+    loop {
+        match command.spawn() {
+            Ok(child) => return child,
+            Err(error)
+                if error.kind() == std::io::ErrorKind::ExecutableFileBusy && retries < 20 =>
+            {
+                retries += 1;
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            Err(error) => panic!("launch {command:?}: {error}"),
+        }
+    }
+}
+
 fn answers_alike_as_wasm_and_natively(app: &str) {
     let input = b"hello\0world\xff";
     if crate::backend_tools::command_available("node") {
@@ -133,13 +151,13 @@ fn answers_alike_as_wasm_and_natively(app: &str) {
             &[("", 0, b"")]
         };
         for (needle, code, stdout) in cases {
-            let mut child = Command::new(&program)
-                .args(command.then_some(needle))
-                .stdin(Stdio::piped())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::piped())
-                .spawn()
-                .unwrap();
+            let mut child = spawn_native(
+                Command::new(&program)
+                    .args(command.then_some(needle))
+                    .stdin(Stdio::piped())
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::piped()),
+            );
             // The v4 executable reads no input and may already have exited.
             let written = child.stdin.take().unwrap().write_all(input);
             assert!(written.is_ok() || !command);
@@ -221,7 +239,13 @@ fn a_scalar_project_shares_a_generic_function_between_modules() {
         assert_eq!(instances(revision.test_program()), [number]);
         let program = root.join(format!("program{}", std::env::consts::EXE_SUFFIX));
         snapshot.build_native(&program)?;
-        assert_eq!(Command::new(&program).status().unwrap().code(), Some(0));
+        assert_eq!(
+            spawn_native(&mut Command::new(&program))
+                .wait()
+                .unwrap()
+                .code(),
+            Some(0)
+        );
         Ok(())
     })
     .unwrap();

@@ -21,7 +21,7 @@ of at most 128 bytes and must differ from the current display name. Only an
 explicit record, variant or class is admitted by the nominal route. The additive
 [Member Rename v1](PROJECT-MEMBER-RENAME-V1.md) route selects explicit source
 fields and cases through the same adapter and planner. Fields and methods of a
-class are not renamed. Compiler prelude identities, resources, protocols and implicit declarations remain
+class follow the same [member rename](PROJECT-MEMBER-RENAME-V1.md). Compiler prelude identities, resources, protocols and implicit declarations remain
 unsupported. Existing function rename behavior is unchanged.
 
 This route does not impose a new Copy-only or monomorphic type restriction.

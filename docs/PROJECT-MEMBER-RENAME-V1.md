@@ -7,7 +7,8 @@ General semantic migration and product completion remain separate.
 Audience: compiler contributors, agent builders and semantic tool authors.
 
 The existing `rename_declaration` intention selects source record fields,
-variant cases and variant payload fields by stable identity. The compiler finds their defining tokens and references, including cross-file
+variant cases, variant payload fields, and the fields and methods of classes by
+stable identity. The compiler finds their defining tokens and references, including cross-file
 consumers, then returns canonical source through the ordinary immutable
 candidate route. No source syntax, public graph schema, request fields or
 authority are added.
@@ -18,10 +19,10 @@ authority are added.
 
 ## Selection and preservation
 
-The selected member and its owning record or variant must have explicit source
+The selected member and its owning record, variant or class must have explicit source
 identities. A payload field additionally requires an explicit parent case.
-Compiler-owned prelude members, implicit identities and members of classes,
-resources or protocols are not admitted. The ordinary identifier grammar and
+Compiler-owned prelude members, implicit identities and members of resources
+or protocols are not admitted. The ordinary identifier grammar and
 128-byte name limit apply; the new spelling must differ from the old one.
 Sibling names must remain unique in the selected record, variant or case.
 An unrelated owner may retain a member with the same name.
@@ -29,14 +30,18 @@ An unrelated owner may retain a member with the same name.
 There is no additional Copy-only or monomorphic restriction. Existing Project
 admission and the authenticated AST/HIR collector determine admissible source
 forms. Missing or ambiguous reference joins reject the whole operation.
-The collector still excludes class/method, upcast, native-import and
-command-expression joins. Their presence elsewhere in the source set can also
+The collector still excludes native-import and command-expression joins. Their presence elsewhere in the source set can also
 cause a member rename to be rejected.
 
 Record field renames update their declaration, constructor and update labels,
 projections and record-pattern labels. Variant case renames update case
 declarations, constructors and case-pattern labels. Payload field renames
-update their declaration and authenticated constructor/pattern labels. The
+update their declaration and authenticated constructor/pattern labels.
+Class field renames update constructions and projections, also those of a
+subclass, and method renames update method and `super` calls. An override is
+joined to the method it replaces by its name only. A method rename is therefore
+refused while an ancestor or a descendant of its class declares a method of the
+old or the new name. The
 selected identity, parent identities, member order, field types and every
 unselected declaration identity remain unchanged. Same-spelling local values,
 pattern binders and unrelated members are not renamed by spelling.

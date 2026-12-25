@@ -573,7 +573,13 @@ fn existing_v5_catalog_apply_and_static_test_plan_support_members_without_wideni
     assert_eq!(rename_schema["additionalProperties"], false);
     assert_eq!(
         rename_schema["properties"]["member_kind"]["enum"],
-        json!(["record_field", "variant_case", "variant_field"])
+        json!([
+            "record_field",
+            "variant_case",
+            "variant_field",
+            "class_field",
+            "method"
+        ])
     );
     assert!(!rename_schema["required"]
         .as_array()

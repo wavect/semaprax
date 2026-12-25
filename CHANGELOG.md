@@ -1,3 +1,10 @@
+## Rename the fields and methods of classes (#3034, 2026-12-25)
+
+- `rename_declaration` now selects a field or a method of a class and updates
+  every use, also through subclasses and `super`. `member_kind` in the change
+  catalog adds `class_field` and `method`. A method that overrides or is
+  overridden is refused, because only its name joins the two.
+
 ## Call hierarchy with methods, invariants and laws (#3034, 2026-12-25)
 
 - The call hierarchy of `semaprax lsp` was empty in every Project of several

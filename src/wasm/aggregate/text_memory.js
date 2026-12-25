@@ -78,7 +78,10 @@ function createTextMemory() {
   // The fields of an element of a vector that holds texts: the place of each with
   // the host, in the order of the module.
   const LEAF_TAG = 11;
+  // A row is one word, whatever its scalars are.
+  const isTable = shape => (shape & 0xf0n) === 0xb0n;
   const places = shape => {
+    if (isTable(shape)) return [0];
     const list = [];
     for (let raw = BigInt.asUintN(64, shape); raw !== 0n; raw >>= 8n) list.push(Number(raw & 15n));
     return list;
@@ -230,7 +233,7 @@ function createTextMemory() {
     },
     // Makes a module vector and gives its handle, or 0 if there is no room.
     putVector({ tag, capacity, values, copyShape, copyIdentity, identity, shape }) {
-      if (memory === null || tag > 8 && (tag !== LEAF_TAG || (shape & 0xf0n) === 0xb0n)) return 0n;
+      if (memory === null || tag > 8 && (tag !== LEAF_TAG || isTable(shape))) return 0n;
       const order = tag === LEAF_TAG ? places(shape) : null;
       const size = order === null ? Number(capacity) * 8 : 16 + Number(capacity) * order.length * 8;
       const known = load(VEC_FREE), used = load(VEC_USED), at = known === 0 ? VEC_TABLE + used : known;

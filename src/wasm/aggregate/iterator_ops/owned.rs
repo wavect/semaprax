@@ -157,12 +157,7 @@ impl Emitter<'_> {
         write_i64(self.output, 1);
         self.output.push(0x56); // tag > Yield
         self.trap_if();
-        self.emit_pointer(result_pointer);
-        self.output.push(0x41);
-        write_i64(self.output, 0);
-        self.output.push(0x41);
-        write_i64(self.output, i64::from(variant.size));
-        self.output.extend([0xfc, 0x0b, 0x00]);
+        self.fill(result_pointer, 0, variant.size);
         self.emit_pointer(scratch);
         self.load_scalar(&ResolvedType::I64);
         self.output.push(0x50); // Done?
@@ -348,7 +343,7 @@ impl Emitter<'_> {
             .payload_offset
             .checked_add(rest.offset)
             .ok_or_else(|| error("record iterator rest offset overflows"))?;
-        self.poison_frame(result_pointer, i64::from(variant.size));
+        self.poison_frame(result_pointer, variant.size);
         self.emit_pointer(Pointer {
             offset: source.offset + ITER_HANDLE_OFFSET,
             ..source
@@ -486,13 +481,8 @@ impl Emitter<'_> {
         self.poison_frame(pointer, 32);
     }
 
-    fn poison_frame(&mut self, pointer: Pointer, size: i64) {
-        self.emit_pointer(pointer);
-        self.output.push(0x41);
-        write_i64(self.output, 0xa5);
-        self.output.push(0x41);
-        write_i64(self.output, size);
-        self.output.extend([0xfc, 0x0b, 0x00]); // memory.fill
+    fn poison_frame(&mut self, pointer: Pointer, size: u32) {
+        self.fill(pointer, 0xa5, size);
     }
 
     fn trap_if_i64_nonzero_at(&mut self, pointer: Pointer) {
@@ -603,8 +593,9 @@ impl Emitter<'_> {
         self.trap_if();
         self.emit_pointer(item);
         self.load_scalar(&ResolvedType::Bytes);
+        let view = self.byte_view_function();
         self.output.push(0x10);
-        write_u32(self.output, BYTE_AS_SLICE_IMPORT);
+        write_u32(self.output, view);
         self.output.push(0x1a); // authenticate even an owned empty carrier
         self.emit_pointer(item);
         self.load_scalar(&ResolvedType::Bytes);
@@ -663,8 +654,9 @@ impl Emitter<'_> {
             self.trap_if();
             self.emit_pointer(item);
             self.load_scalar(&ResolvedType::Bytes);
+            let view = self.byte_view_function();
             self.output.push(0x10);
-            write_u32(self.output, BYTE_AS_SLICE_IMPORT);
+            write_u32(self.output, view);
             self.output.push(0x1a);
             self.output.push(0x0b);
         }

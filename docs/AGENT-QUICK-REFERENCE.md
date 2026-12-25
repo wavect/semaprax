@@ -271,7 +271,8 @@ fn main() -> i64
   ([Text For](TEXT-FOR-V1.md)).
 - `loop { … break; }`, `if let Some(v) = o { … } else { … }`, patterns `0..=9` (own arm, no `|`)
   and literals `0xff`, `1_000` work. `if let` mixes with `else if` and admits
-  exits; for `while let` write `loop { if let Some(v) = o { … } else { break; } }`
+  exits; for `while let` write `loop { if let Some(v) = o { … } else { break; } }`.
+  `let Some(n) = arg_i64(0) else { return 2; };` goes on with `n`, also with `Ok`
   ([Pattern Sugar](PATTERN-SUGAR-V1.md)). `const LIMIT: i64 = 10;` is a module
   constant without calls ([Declaration Sugar](DECLARATION-SUGAR-V1.md)). `match name
   { "a" | "b" => 1, _ => 0, }` matches text, `apply(|x| x * 3, 5)` takes its

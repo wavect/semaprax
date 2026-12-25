@@ -266,3 +266,113 @@ fn comments_of_the_moved_code_are_kept() {
         assert_eq!(text.matches(comment).count(), 1, "{text}");
     }
 }
+
+/// `let Some(n) = value else { … };` is the `let` with a `match` (#3036).
+const LET_ELSE: &str = r#"module test.letelse;
+
+@id("find")
+fn find(c: i64) -> Option<i64> {
+    if c > 3 { Some(c) } else { None }
+}
+
+@id("low")
+fn low(c: i64) -> Result<i64, string> {
+    if c > 3 { Ok(c) } else { Err("low") }
+}
+
+@id("both")
+fn both(c: i64) -> i64 {
+    let Some(n) = find(c) else { return 1; };
+    let Ok(m) = low(n - 1) else {
+        if n == 4 { return 2; }
+        return 3;
+    };
+    n * 10 + m
+}
+
+@id("loops")
+fn loops() -> i64 {
+    let mut total = 0;
+    for c in 0..9 {
+        let Some(n) = find(c) else { continue; };
+        let Some(_kept) = find(n - 1) else { continue; };
+        total += n;
+    }
+    total
+}
+
+@id("app.main")
+fn main() -> i64 {
+    both(0) + both(4) * 10 + both(5) * 100 + loops() * 10000
+}
+"#;
+
+#[test]
+fn a_let_with_else_goes_on_with_the_payload() {
+    let written = LET_ELSE
+        .replace(
+            "let Some(n) = find(c) else { return 1; };",
+            "let n = match find(c) { Some(n) => n, None => { return 1; }, };",
+        )
+        .replace(
+            "let Ok(m) = low(n - 1) else {",
+            "let m = match low(n - 1) { Ok(m) => m, Err(_) => {",
+        )
+        .replace("return 3;\n    };", "return 3;\n    }, };")
+        .replace(
+            "let Some(n) = find(c) else { continue; };",
+            "let n = match find(c) { Some(n) => n, None => { continue; }, };",
+        )
+        .replace(
+            "let Some(_kept) = find(n - 1) else { continue; };",
+            "let _kept = match find(n - 1) { Some(_kept) => _kept, None => { continue; }, };",
+        );
+    assert!(!written.contains(") else {\n"), "{written}");
+    let text = canonical(LET_ELSE);
+    assert_eq!(text, canonical(&written));
+    assert_eq!(text, canonical(&text));
+    // 1 + 2 * 10 + 54 * 100 + (5 + 6 + 7 + 8) * 10000
+    super::owned_record_outcomes::agrees(LET_ELSE, "let-else", 265_421);
+}
+
+#[test]
+fn a_let_with_else_that_goes_on_is_refused_with_the_form() {
+    for (body, message, help) in [
+        (
+            "let Some(n) = o else { 1 }; n",
+            "has to leave",
+            "return value;",
+        ),
+        (
+            "let Some(n) = o else { }; n",
+            "has to leave",
+            "return value;",
+        ),
+        (
+            "let Some(n) = o; n",
+            "needs an `else` block",
+            "else { return 2; }",
+        ),
+        (
+            "let Some(n) = if c > 1 { o } else { o }; n",
+            "needs an `else` block",
+            "bind a `match` or an `if` to a name first",
+        ),
+        (
+            "let Some(_) = o else { return 1; }; 0",
+            "binds one name",
+            "take it apart",
+        ),
+        (
+            "let Some(n) = o else { return 1; } n",
+            "expected `;`",
+            "else { return 2; };",
+        ),
+    ] {
+        let error = parse(&function(body), Path::new("refused.spx")).unwrap_err();
+        assert_eq!(error.code, "SPX-P106", "{body}: {error}");
+        assert!(error.message.contains(message), "{body}: {error}");
+        let shown = error.help.as_deref().unwrap_or_default();
+        assert!(shown.contains(help), "{body}: {error}");
+    }
+}

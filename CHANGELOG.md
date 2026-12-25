@@ -33,6 +33,10 @@
   and `fmt` prints the lines. A `uses` written by hand is not widened, and
   nothing is permitted that the file does not name
   ([rule](docs/PRINTLN-V1.md#a-permit-once)).
+- `let Some(n) = value else { return 2; };`, also with `Ok`, `break` and
+  `continue`, goes on with the payload. It is the `let` with a `match` whose
+  other arm leaves; a block that does not leave is refused with the form to write
+  ([rule](docs/PATTERN-SUGAR-V1.md)).
 - The value that a `match` arm binds, and a `let` whose value is a `match` or an
   `if`, have the type that the file declares for them. After `let field = match
   arg_i64(0usize) { Some(n) => n, None => { return 2; }, };` the test

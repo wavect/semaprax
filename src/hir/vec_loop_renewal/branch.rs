@@ -183,6 +183,15 @@ fn keeps_text(expression: &ResolvedExpr) -> bool {
     }
 }
 
+/// Whether `operand` is an owner of its own that waits for the operands behind
+/// it: a new value, or the copy that reading a `string` makes.
+fn staged(operand: &ResolvedExpr) -> bool {
+    operand.ownership == OwnershipMode::Own
+        && always_owns(&operand.ty)
+        && (operand.ty == ResolvedType::String
+            || !matches!(operand.kind, ResolvedExprKind::Place(_)))
+}
+
 /// What the earlier plans count: `reads_owned_text`, or an owned result of
 /// which one field was read.
 fn leaves_text(expression: &ResolvedExpr) -> bool {
@@ -243,7 +252,8 @@ fn later_owner<'a, E>(
                 if std::ptr::eq(earlier, child) {
                     break;
                 }
-                let text = leaves_owner(&mut scratch, earlier, charge, keeps_text)?;
+                let text =
+                    staged(earlier) || leaves_owner(&mut scratch, earlier, charge, keeps_text)?;
                 let last = (text || after.is_some())
                     && !passes(&mut scratch, earlier, charge, |frames, _| {
                         puts_last(frames, binding)
@@ -330,7 +340,10 @@ fn later_owner<'a, E>(
                                 &mut scratch,
                                 &site.function.body,
                                 charge,
-                                |frames, child| moves(frames, child, owner),
+                                |frames, child| {
+                                    moves(frames, child, owner)
+                                        && !(current.is_some() && in_tail(frames, parent))
+                                },
                             )?;
                             if gone.is_none() {
                                 after = Some(After {
@@ -532,6 +545,14 @@ fn moves(
         },
     };
     moved && !(1..=frames.len()).any(|len| assignment(&frames[..len], owner).is_some())
+}
+
+/// Whether the path `frames` leads through the value of `block`, which runs
+/// behind every branch that its statements join.
+fn in_tail(frames: &[Option<ChildCursor<'_>>], block: &ResolvedExpr) -> bool {
+    frames.iter().flatten().any(|cursor| {
+        std::ptr::eq(cursor.expression(), block) && cursor.last_statement_child().is_none()
+    })
 }
 
 /// Whether `parent` is a vector, map or set operation that only reads

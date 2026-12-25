@@ -362,6 +362,28 @@ fn a_list_grows_on_one_path_behind_every_live_owner_everywhere() {
         ),
         "21",
     );
+    // A value that waits for the operand that changes the list, and a list
+    // literal whose element changes another list twice (#3081).
+    same_everywhere(
+        &program(
+            r#"    let mut v: Vec<i64> = [1, 2];
+    let text = f"{vec_text_i64(v)} {if v[1] != 1 { v[0] = v[0] * 2; 1 } else { 1 }}";
+    string_len(text) * 10 + v[0]"#,
+        ),
+        "82",
+    );
+    same_everywhere(
+        &program(
+            r#"    let mut v: Vec<i64> = [1, 2, 3];
+    let c: Option<i64> = Some(4);
+    let w: Vec<i64> = [3, match c {
+        Some(n) => { v[2] = 5; if v[0] != 1 { 0 } else { v[1] = 6; n } },
+        None => 1,
+    }];
+    w[1] * 100 + v[1] * 10 + v[2]"#,
+        ),
+        "465",
+    );
     same_everywhere(
         r#"module app.fields;
 @id("app.state")

@@ -131,6 +131,10 @@ keeps the theorem above if the module has no prints.
 | `proved` | Functions without `while`, `loop` and recursion, with at most 255 nested calls. A `for` evaluates its range once, and its body cannot assign the counter |
 | `not claimed` | The others. The checker does not search for a proof that they end. A source run without an end has no statement |
 
+A function with a [large frame](SELF-TAIL-CALLS-V1.md#functions-with-a-large-frame)
+counts as several nested calls. The model counts one for each call, so such a function
+and its callers are `uncertified`, and Lean refuses their code.
+
 Recursion can reach the limit of 256 nested calls. The source model has no limit, so
 the theorem says that the run agrees or is refused with that failure, and the row has
 `depth_limit: can be reached`.

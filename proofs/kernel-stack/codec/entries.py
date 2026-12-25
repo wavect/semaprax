@@ -90,6 +90,25 @@ def layout(raw, declared):
     return IMPORTS[parts[2]]
 
 
+def frames(raw):
+    """How many of the 256 nested calls each function counts for, from its first
+    instructions. The model has one, and Lean refuses the code of another number."""
+    reader, found = r.artifacts.Reader(raw), []
+    reader.take(8)
+    while reader.byte() != 10:
+        reader.vector()
+    code = r.artifacts.Reader(reader.vector())
+    for _ in range(code.integer()):
+        body = r.artifacts.Reader(code.vector())
+        for _ in range(body.integer()):
+            body.integer()
+            body.byte()
+        # `global.get 0; i32.const N`
+        guarded = body.take(3) == b"\x23\0\x41"
+        found.append(body.integer(signed=True) if guarded else 1)
+    return found
+
+
 def nested(term, chain):
     """Whether a binding is outside the first statements of a body."""
     if term[0] == "letIn" and chain:
@@ -136,7 +155,7 @@ def declaration(source, node, comments=False):
     return starts[0], end + 3
 
 
-def functions(graph, source, wide=False, unread=frozenset()):
+def functions(graph, source, wide=False, unread=frozenset(), counts=()):
     """Each function of the source in the order of the module: the term, its place
     in the text and the rank, or the reason why it is outside the profile. With `wide`
     it can have the forms of statements.py, and it has no rank if it calls itself."""
@@ -160,6 +179,9 @@ def functions(graph, source, wide=False, unread=frozenset()):
         i = len(signatures)
         signatures[node["id"]] = (i, *kernel.signature(node, entry, module, wide))
 
+    for i, units in enumerate(counts[: len(nodes)]):
+        if units != 1:
+            reasons[i] = f"has a large frame and counts as {units} nested calls"
     for i in range(len(nodes)):
         before = len(signatures)
         attempt(i, head, "is outside the profile ({})")
@@ -266,8 +288,9 @@ def plan(data, raw, exports, unread=frozenset()):
     try:
         need(type(graph) is dict, "the graph is malformed")
         r.spelling(graph["module"])
-        nodes, found, reasons = functions(graph, source, unread=unread)
-        _, wide, others = functions(graph, source, True, unread)
+        counts = frames(raw)
+        nodes, found, reasons = functions(graph, source, False, unread, counts)
+        _, wide, others = functions(graph, source, True, unread, counts)
         prints = layout(raw, len(nodes) + len(exports)) != 7
         line = b"module " + graph["module"].encode() + b";\n"
         starts = [

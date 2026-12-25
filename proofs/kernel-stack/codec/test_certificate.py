@@ -181,7 +181,9 @@ class Certificate(Case):
         )
 
     def test_exports_outside_the_profile(self):
-        self.build(SOURCE.replace("{ -delta }", "{ if 0.5 < 1.0 { delta } else { 0 } }"))
+        self.build(
+            SOURCE.replace("{ -delta }", "{ if 0.5 < 1.0 { delta } else { 0 } }")
+        )
         self.uncertified("is outside the profile (")
         # A receipt cannot claim its way into the profile.
         self.rewrite(exports=[dict(name="semaprax_main", status="claimed")])
@@ -407,6 +409,32 @@ class Statements(Case):
         # The two arguments go to each other's parameter.
         self.changed(b"\x21\x01\x21\x00\x0c\x01", b"\x21\x00\x21\x01\x0c\x01")
         self.refused(self.OTHER)
+
+    def test_a_large_frame_counts_as_two_calls(self):
+        """The model counts one, so its depth limit would not be that of the module."""
+        sums = f"    t = {' + '.join(['n'] * 97)};\n" * 16
+        body = f"{{\n    let mut t = 0;\n{sums}    1 + large(n - t)\n}}\n"
+        source = STATEMENTS.replace(
+            '@id("app.larger")',
+            f'@id("app.large")\nfn large(n: i64) -> i64\n{body}\n@id("app.larger")',
+        )
+        self.build(source, "--export", "app.large", "--export", "app.gcd")
+        self.raw = self.module.read_bytes()
+        self.assertEqual(c.entries.frames(self.raw).count(2), 1)
+        result = self.check()
+        self.assertEqual(result.returncode, c.UNCERTIFIED, result.stderr[-500:])
+        rows = json.loads(result.stdout)["exports"]
+        found = {row["name"]: row.get("reason") for row in rows}
+        reason = "`app.large` has a large frame and counts as 2 nested calls"
+        self.assertEqual(sorted(found.values(), key=str), [None, reason])
+        # Lean does not depend on this reading of the module.
+        with mock.patch.object(c.entries, "frames", lambda raw: []):
+            args = [self.module, self.receipt, None, None]
+            names = ("module", "receipt", "source", "replay")
+            args = Namespace(**dict(zip(names, args)), scratch=self.work)
+            args.lean = Path(os.environ["LEAN"])
+            with self.assertRaisesRegex(ValueError, self.OTHER.decode()):
+                c.verify(args)
 
     def test_a_loop_cannot_claim_that_it_ends(self):
         self.module_of_exports("app.gcd")

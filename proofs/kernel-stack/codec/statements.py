@@ -24,6 +24,8 @@ THEOREMS = [
     "Bridge.Statements.agrees",
     "Bridge.Statements.ends",
 ]
+# Lean reads a list of more than about 8,000 bytes only with these.
+LIMITS = "set_option maxRecDepth 1000000\nset_option maxHeartbeats 5000000"
 PRINTS = (b"print_literal_v1", b"print_i64_v1")
 # The same number as in print/replay.py. It bounds the nesting of an expression.
 FUEL = words.FUEL
@@ -106,6 +108,7 @@ def host(functions):
 def shared(raw, source):
     return f"""
 namespace StackFile
+{LIMITS}
 def file : CoreBytes.Bytes := {r.array(raw)}
 def source : CoreBytes.Bytes := {r.array(source)}
 end StackFile
@@ -134,8 +137,7 @@ def proof(case, source, start, line, module, nodes, found, members, picked, ends
     given = f"""
 namespace {name}
 open Kernel0 KernelStack StackFile
-set_option maxRecDepth 8192
-set_option maxHeartbeats 5000000
+{LIMITS}
 def program : List TalkFun := {r.array(map(words.function, program))}
 def labels : List Label := {r.array(labels)}
 """

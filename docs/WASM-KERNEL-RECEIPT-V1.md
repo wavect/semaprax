@@ -20,7 +20,7 @@ these fields. A duplicate, missing or additional field is refused.
 | `schema` | `semaprax.wasm-kernel-receipt.v1` |
 | `module` | `sha256` (64 hexadecimal digits) and `bytes` (length) of the Wasm file |
 | `exports` | One row for each export, in the order of the export section |
-| `source` | The canonical source text, as `semaprax fmt` writes it |
+| `source` | The source text, with its comments, as `semaprax fmt` writes it |
 | `graph` | The semantic graph of that source |
 
 A row is `{"name", "status": "claimed"}` or `{"name", "status": "uncertified",
@@ -36,7 +36,7 @@ compares the functions read from the graph with the source text and the file.
 ## Report
 
 One JSON object on one line on standard output, schema
-`semaprax.wasm-kernel-verification.v3`.
+`semaprax.wasm-kernel-verification.v4`.
 
 | Field | Content |
 | --- | --- |
@@ -44,11 +44,14 @@ One JSON object on one line on standard output, schema
 | `source` | `sha256` of the source text; `compared` is `matches` with `--source`, else `not compared` |
 | `claim` | What is proved and assumed, in words, or `null` if no proof ran |
 | `lean` | `version`; `library`, the SHA-256 of the Lean library in use; `axioms`; `replayed`; or `null` |
-| `exports` | `{"name", "status": "certified"}`, or `uncertified` with a `reason` |
+| `exports` | `{"name", "status": "certified", "ends"}`, or `uncertified` with a `reason` |
 
-If the proof is about single exports, a certified row has three more fields:
-`function`, the identity; `calls`, the identities of all functions that it can reach;
-and `host`, the host functions that these can call.
+`ends` is `proved` if the theorem says that the run ends for every argument list, and
+`not claimed` if it is about each run whose source run ends. If the proof is about
+single exports, a certified row has four more fields: `function`, the identity;
+`calls`, the identities of all functions that it can reach; `host`, the host functions
+that these can call; and `depth_limit`, `can be reached` if the run can also end with
+the failure for a call more than 256 deep, else `not reached`.
 
 | Exit | Meaning |
 | ---: | --- |
@@ -71,7 +74,8 @@ these theorems about the literal bytes of the file and of the source:
 
 Failure codes are those of checked arithmetic (overflow, division and remainder by
 zero) and of a false `requires` or `ensures` clause. A function has `i64` and `bool`
-values, no effects, no recursion and at most 255 nested calls.
+values, no effects, no recursion and at most 255 nested calls. The source has no
+comments. A file with one goes the next way.
 
 ### Single exports
 
@@ -103,6 +107,43 @@ The other source text is not proved to be a valid program. A changed byte in an
 uncertified function is refused by the digest. With a receipt for the changed module,
 the certified exports are certified again, because nothing is said about that function.
 
+### Assignments, loops, early exits, prints and recursion
+
+A function outside that profile can still be in the one of
+[Say.lean](../proofs/kernel-stack/print/Say.lean): `let mut`, assignments, `while`,
+`loop`, `for` over a range, `break`, `continue`, `return`, prints of literals and
+`i64` values, and calls that can form a cycle. Its export has weaker theorems
+([Statements.lean](../proofs/kernel-stack/codec/Statements.lean)). A Kernel-0 function
+keeps the theorem above if the module has no prints.
+
+| Theorem | Statement |
+| --- | --- |
+| `functions` | As above, for the compiler of these forms |
+| `printed` | The tokens of each certified declaration in the source text of the receipt spell the function. A comment or another line break in it does not count |
+| `exported0`, … | `Agrees`: for every list of machine words, if the source call with these arguments ends, then the call of the export ends with the same value or failure code, and has written the same bytes to each stream. A word for a `bool` other than 0 or 1 gives a trap |
+| `ends0`, … | `Ends`: the source call ends for every argument list. Only with `ends: proved` |
+
+| `ends` | For |
+| --- | --- |
+| `proved` | Functions without `while`, `loop` and recursion, with at most 255 nested calls. A `for` evaluates its range once, and its body cannot assign the counter |
+| `not claimed` | The others. The checker does not search for a proof that they end. A source run without an end has no statement |
+
+Recursion can reach the limit of 256 nested calls. The source model has no limit, so
+the theorem says that the run agrees or is refused with that failure, and the row has
+`depth_limit: can be reached`.
+
+Outside are a call of the function itself as its last step, for which the compiler
+makes a loop ([self tail calls](SELF-TAIL-CALLS-V1.md)), and a `let` inside an
+expression. Such an export is `uncertified` with this reason, and so is one whose
+source text the model does not read as the function of the graph.
+
+If a certified function prints, the module has two more imports, and this is assumed:
+
+- they write the digits or the bytes that they are given, in this order, and do
+  nothing else, up to 16,777,216 bytes in one call. No statement covers more output;
+- the generated JavaScript publishes these bytes after a return, and none after a
+  failure.
+
 ## Trusted base
 
 - The Lean 4.34.0 kernel, with at most the axioms `propext`, `Classical.choice` and
@@ -117,7 +158,12 @@ the certified exports are certified again, because nothing is said about that fu
   [decoder](../proofs/kernel-stack/core/Decode.lean) and the
   [machine](../proofs/kernel-stack/core/Machine.lean). For single exports also `scan`,
   `callExport`, `Computes` and `excerpt` in
-  [Entries.lean](../proofs/kernel-stack/codec/Entries.lean).
+  [Entries.lean](../proofs/kernel-stack/codec/Entries.lean). For the exports with
+  statements also `say` in [Say.lean](../proofs/kernel-stack/print/Say.lean), the token
+  reader in [Page.lean](../proofs/kernel-stack/print/Page.lean), the reader of the
+  events in [Heard.lean](../proofs/kernel-stack/print/Heard.lean), and `callsExport`,
+  `Agrees`, `Ends` and `quotes` in
+  [Statements.lean](../proofs/kernel-stack/codec/Statements.lean).
 - The host: its seven imports do what the
   [host model](../proofs/wasm-arithmetic/Host.lean) says, and the engine runs the file
   as the machine model says, with enough memory and stack.

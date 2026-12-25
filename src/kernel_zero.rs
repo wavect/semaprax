@@ -117,12 +117,13 @@ pub(crate) fn refusal(
     let (refusal, cause) = reify::proof_refusal(program, id)?;
     let reason = match refusal {
         R::Capacity => "is larger than the profile admits",
-        R::Effects => "declares effects",
+        R::Effects => "declares effects other than prints",
         R::Contracts => "has a contract",
         R::NonScalar => "uses a type other than `i64` and `bool`",
         R::Ownership => "owns or borrows a value",
         R::Recursion => "is recursive",
-        R::UnsupportedControlFlow => "uses an expression that Kernel-0 does not have",
+        R::SelfTailCall => "ends in a call of itself",
+        R::UnsupportedControlFlow => "uses an expression that the proofs do not cover",
         R::GenericCall => "calls a generic function",
         R::InvalidSource | R::InvalidHir | R::MissingFunction | R::BindingMismatch => {
             "has no Kernel-0 translation"

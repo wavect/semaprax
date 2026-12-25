@@ -1,3 +1,17 @@
+## Certificates for loops, assignments, prints and recursion (#3067, 2026-12-25)
+
+- `certificate.py` certifies exports with `let mut`, assignments, `while`, `loop`,
+  `for`, `break`, `continue`, `return`, prints and recursion. Each certified row says
+  `ends: proved` or `ends: not claimed`: without recursion, `while` and `loop` the run
+  is proved to end, and otherwise the theorem is about each run that ends in the
+  source. `depth_limit` says whether the limit for nested calls can be reached. Before:
+  `uncertified`. The report is `semaprax.wasm-kernel-verification.v4`.
+- The receipt holds the source as `semaprax fmt` prints it, with its comments. Before,
+  it had `total = total + i;` for `total += i;`, so `--source` refused such a file.
+- A function whose source text the model does not read is `uncertified` with that
+  reason, and the other exports keep their proof.
+- A function that ends in a call of itself stays outside.
+
 ## Lists, maps and texts in an `Option` or a `Result` (#3068, 2026-12-25)
 
 - The help of `one with { scores: … }` on a record that holds a vector names

@@ -5,10 +5,12 @@ functions and explains why the others stay out. Lean then checks every pick, so 
 wrong one is refused.
 """
 
+from collections import namedtuple
 import re
 
 import codec_replay as codec
 import reify as kernel
+import statements
 
 r, need = codec.r, codec.need
 PART = codec.HERE / "Entries.lean"
@@ -16,10 +18,20 @@ THEOREM = "Bridge.Entries.computes"
 ENTRY = "semaprax_main"
 PREFIX = "spx_scalar_"
 SECTIONS = [1, 2, 3, 6, 7, 10]
-IMPORTS = b"\x07" + b"".join(
-    b"\x03env" + bytes([len(name) + 4]) + b"spx_" + name + bytes([0, ty])
-    for name, ty in zip(r.artifacts.IMPORTS, (0, 0, 0, 0, 0, 1, 2), strict=True)
-)
+
+
+def imports(names, types):
+    return bytes([len(names)]) + b"".join(
+        b"\x03env" + bytes([len(name) + 4]) + b"spx_" + name + bytes([0, ty])
+        for name, ty in zip(names, types, strict=True)
+    )
+
+
+# With prints the module has two more.
+IMPORTS = {
+    imports(r.artifacts.IMPORTS, (0, 0, 0, 0, 0, 1, 2)): 7,
+    imports((*r.artifacts.IMPORTS, *statements.PRINTS), (0, 0, 0, 0, 0, 1, 2, 3, 3)): 9,
+}
 HOST = dict(add="spx_add", sub="spx_sub", mul="spx_mul", div="spx_div", mod="spx_rem")
 WORD = re.compile(r"[A-Za-z][A-Za-z0-9_]*")
 RESERVED = set(
@@ -49,8 +61,14 @@ REST = dict(
 )
 
 
+# `asked` are the functions of the questions in `judge`, whether the text spells them,
+# or `CODE`, whether the file has the code of a group.
+CODE = None
+Plan = namedtuple("Plan", "rows chunk theorems wide judge asked")
+
+
 def layout(raw, declared):
-    """The code of each defined function, or why the file has another layout."""
+    """The number of imports, or why the file has another layout."""
     reader = r.artifacts.Reader(raw)
     need(reader.take(8) == b"\0asm\1\0\0\0", "Wasm header")
     sections = []
@@ -62,13 +80,14 @@ def layout(raw, declared):
     )
     parts = dict(sections)
     need(
-        parts[2] == IMPORTS and parts[6] == bytes.fromhex("01 7f 01 41 00 0b"),
+        parts[2] in IMPORTS and parts[6] == bytes.fromhex("01 7f 01 41 00 0b"),
         "the module has other imports or globals",
     )
     need(
         r.artifacts.Reader(parts[3]).integer() == declared,
         "the module has other functions than the source",
     )
+    return IMPORTS[parts[2]]
 
 
 def nested(term, chain):
@@ -102,7 +121,7 @@ def spelled(node, fn):
     )
 
 
-def declaration(source, node):
+def declaration(source, node, comments=False):
     """Where the source text declares this function."""
     head = f"fn {node['name']}(".encode()
     if node["identity_origin"] == "explicit":
@@ -113,13 +132,14 @@ def declaration(source, node):
     need(len(starts) == 1, "is not declared once in the source text")
     end = source.find(b"\n}\n", starts[0])
     need(end >= 0, "has no end in the source text")
-    need(b"//" not in source[starts[0] : end], "has a comment inside")
+    need(comments or b"//" not in source[starts[0] : end], "has a comment inside")
     return starts[0], end + 3
 
 
-def functions(graph, source):
+def functions(graph, source, wide=False, unread=frozenset()):
     """Each function of the source in the order of the module: the term, its place
-    in the text and the rank, or the reason why it is outside the profile."""
+    in the text and the rank, or the reason why it is outside the profile. With `wide`
+    it can have the forms of statements.py, and it has no rank if it calls itself."""
     nodes = [
         n
         for n in graph["nodes"]
@@ -138,7 +158,7 @@ def functions(graph, source):
 
     def head(node):
         i = len(signatures)
-        signatures[node["id"]] = (i, *kernel.signature(node, entry, module))
+        signatures[node["id"]] = (i, *kernel.signature(node, entry, module, wide))
 
     for i in range(len(nodes)):
         before = len(signatures)
@@ -147,13 +167,25 @@ def functions(graph, source):
             signatures[nodes[i]["id"]] = (i, None, None)
 
     def body(node):
-        fn = kernel.body(node, signatures, {"i64", "bool"})
+        fn = kernel.body(node, signatures, {"i64", "bool"}, wide)
         found[signatures[node["id"]][0]] = fn
 
     def text(node):
         fn = found[signatures[node["id"]][0]]
-        spelled(node, fn)
-        fn["place"] = declaration(source, node)
+        if wide:
+            statements.spelled(node, fn)
+            for word in [node["name"], *statements.names(node)]:
+                need(
+                    WORD.fullmatch(word) and word not in RESERVED,
+                    f"has the name `{word}`, which the source model does not have",
+                )
+        else:
+            spelled(node, fn)
+        fn["place"] = declaration(source, node, wide)
+        need(
+            (wide, node["id"]) not in unread,
+            "has another source text than the model gives to it",
+        )
 
     for i, node in enumerate(nodes):
         if i in reasons:
@@ -169,37 +201,47 @@ def functions(graph, source):
             attempt(i, text)
             if i in reasons:
                 found.pop(i)
-    # Only a function whose callees are all in the profile joins them, so a cycle
-    # never does.
-    ranks, waiting = {}, dict(found)
+    if wide:
+        for i, fn in found.items():
+            if statements.tail_call(nodes[i], fn, i):
+                reasons[i] = "ends in a call of itself"
+    # Only a function whose callees are all in the profile stays.
+    for i in list(found):
+        for j in sorted(closure(found, i, strict=True)):
+            if i not in reasons and j in reasons:
+                reasons[i] = f"calls `{nodes[j]['id']}`, which {reasons[j]}"
+    found = {i: fn for i, fn in found.items() if i not in reasons}
+    ranks, waiting = {}, set(found)
     while True:
-        ready = {}
-        for i, fn in waiting.items():
-            calls = r.ranks.callees(fn, len(nodes))
-            if calls <= ranks.keys():
-                ready[i] = max((1 + ranks[j] for j in calls), default=0)
+        ready = {
+            i: max((1 + ranks[j] for j in calls(found[i])), default=0)
+            for i in waiting
+            if calls(found[i]) <= ranks.keys()
+        }
         if not ready:
             break
         ranks |= ready
-        waiting = {i: fn for i, fn in waiting.items() if i not in ready}
-    late = {}
-    for i in waiting:
-        reached = closure(waiting, i, strict=True)
-        if i in reached:
-            late[i] = "is recursive"
-    for i in waiting.keys() - late.keys():
-        roots = closure(waiting, i, strict=True) & (reasons.keys() | late.keys())
-        root = min(roots)
-        why = (late | reasons)[root]
-        reasons[i] = f"calls `{nodes[root]['id']}`, which {why}"
-    reasons |= late
-    for i in waiting:
-        found.pop(i)
-    for i, rank in ranks.items():
-        found[i]["rank"] = rank
-        if rank >= 256:
-            reasons[i] = "has a call chain above 255"
+        waiting -= ready.keys()
+    for i, fn in found.items():
+        fn["rank"] = ranks.get(i, 0)
+        # Calls can form a cycle, or nest too deeply for another reason.
+        fn["deep"] = i in waiting or ranks[i] >= 256
+        if fn["deep"] and not wide:
+            cycle = [
+                j for j in closure(found, i) if j in closure(found, j, strict=True)
+            ]
+            reasons[i] = (
+                "is recursive"
+                if i in cycle
+                else f"calls `{nodes[min(cycle)]['id']}`, which is recursive"
+                if cycle
+                else "has a call chain above 255"
+            )
     return nodes, found, reasons
+
+
+def calls(fn):
+    return statements.words.callees([fn["body"], *fn["requires"], *fn["ensures"]])
 
 
 def closure(found, i, strict=False):
@@ -208,36 +250,22 @@ def closure(found, i, strict=False):
     while pending:
         j = pending.pop()
         if j in found:
-            new = r.ranks.callees(found[j], 1 << 32) - seen
+            new = calls(found[j]) - seen
             seen |= new
             pending += new
     return seen
 
 
-def host(terms):
-    """The host functions in these terms. Each function reports a depth limit."""
-    used, pending = {"spx_contract_fail"}, list(terms)
-    while pending:
-        term = pending.pop()
-        if term[0] == "arith":
-            used.add(HOST[term[1]])
-        if term[0] == "neg":
-            used.add("spx_neg")
-        for part in term[1:]:
-            pending += [
-                c for c in (part if type(part) is list else [part]) if type(c) is tuple
-            ]
-    return sorted(used)
-
-
-def plan(data, raw, exports):
-    """A row for each export, the proof for the certified ones, and its theorems."""
+def plan(data, raw, exports, unread=frozenset()):
+    """A row for each export, and the proof for the certified ones: the text, its
+    theorems, and whether it needs `Statements.lean`."""
     graph, source = data["graph"], data["source"].encode()
     try:
         need(type(graph) is dict, "the graph is malformed")
         r.spelling(graph["module"])
-        nodes, found, reasons = functions(graph, source)
-        layout(raw, len(nodes) + len(exports))
+        nodes, found, reasons = functions(graph, source, unread=unread)
+        _, wide, others = functions(graph, source, True, unread)
+        prints = layout(raw, len(nodes) + len(exports)) != 7
         line = b"module " + graph["module"].encode() + b";\n"
         starts = [
             m.start()
@@ -247,7 +275,8 @@ def plan(data, raw, exports):
     except (KeyError, TypeError, AttributeError) as exc:
         raise ValueError("the graph is malformed") from exc
     ids = {n["id"]: i for i, n in enumerate(nodes)}
-    rows, picked = [], []
+    # The first group has the theorem of this file, the others that of statements.py.
+    rows, groups = [], {}
     for name, kind in exports:
         stable = None
         if name == ENTRY:
@@ -255,50 +284,54 @@ def plan(data, raw, exports):
         elif re.fullmatch(PREFIX + "([0-9a-f]{2})+", name):
             stable = bytes.fromhex(name[len(PREFIX) :]).decode("utf-8", "replace")
         i = ids.get(stable)
+        reason = None
         if kind != "function" or i is None:
-            rows.append((name, stable, "the export is no function of the source"))
-        elif i in reasons:
-            rows.append((name, stable, f"`{stable}` {reasons[i]}"))
+            reason = "the export is no function of the source"
+        elif i in found and i not in reasons and not prints:
+            group, ends, deep, table = 0, True, False, found
+        elif i not in others:
+            table, reached = wide, closure(wide, i)
+            deep = any(wide[j]["deep"] for j in reached)
+            ends = not deep and all(statements.steady(wide[j]["body"]) for j in reached)
+            group = 1 if ends else 3 if deep else 2
         else:
-            rows.append((name, stable, None))
-            picked.append((name, i))
-    members = sorted(set().union(*(closure(found, i) for _, i in picked)))
-    table = [
-        dict(
-            name=name,
-            status="certified",
-            function=stable,
-            calls=[
-                nodes[j]["id"] for j in sorted(closure(found, ids[stable], strict=True))
-            ],
-            host=host(
-                term
-                for j in closure(found, ids[stable])
-                for term in (
-                    found[j]["body"],
-                    *found[j]["requires"],
-                    *found[j]["ensures"],
-                )
-            ),
+            reason = f"`{stable}` {others[i]}"
+        if reason:
+            rows.append(dict(name=name, status="uncertified", reason=reason))
+            continue
+        groups.setdefault(group, []).append((name, i))
+        reached = closure(table, i)
+        rows.append(
+            dict(
+                name=name,
+                status="certified",
+                function=stable,
+                ends="proved" if ends else "not claimed",
+                depth_limit="can be reached" if deep else "not reached",
+                calls=[nodes[j]["id"] for j in sorted(closure(table, i, strict=True))],
+                host=statements.host(table[j] for j in reached),
+            )
         )
-        if reason is None
-        else dict(name=name, status="uncertified", reason=reason)
-        for name, stable, reason in rows
-    ]
-    if not picked:
-        return table, None, []
-    chunk, theorems = proof(
-        raw,
-        source,
-        starts[0],
-        len(line),
-        graph["module"],
-        nodes,
-        found,
-        members,
-        picked,
-    )
-    return table, chunk, theorems
+    wides = bool(groups.keys() - {0})
+    text = judge = statements.shared(raw, source) if wides else ""
+    theorems, asked = [], []
+    for group, picked in sorted(groups.items()):
+        table = found if group == 0 else wide
+        members = sorted(set().union(*(closure(table, i) for _, i in picked)))
+        place = source, starts[0], len(line), graph["module"], nodes, table
+        if group == 0:
+            part, names, ask = proof(raw, *place, members, picked)
+        else:
+            ends, deep = group == 1, group == 3
+            part, names, ask = statements.proof(
+                group, *place, members, picked, ends, deep
+            )
+        text += part
+        judge += ask
+        theorems += names
+        asked += [(group != 0, nodes[i]["id"]) for i in members]
+        asked += [CODE] if group else []
+    return Plan(rows, text if groups else "", theorems, wides, judge, asked)
 
 
 def proof(raw, source, start, line, module, nodes, found, members, picked):
@@ -315,14 +348,21 @@ def proof(raw, source, start, line, module, nodes, found, members, picked):
         at = last
     pieces.append(f".other {r.array(source[at:])}")
     theorems = ["functions", "printed"]
-    chunk = f"""
+    given = f"""
 namespace StackCase0
 open Kernel0 KernelStack
 set_option maxRecDepth 8192
 set_option maxHeartbeats 5000000
 def program : Prog := {r.array(map(r.function, program))}
-def file : Bytes := {r.array(raw)}
 def labels : List Names := {r.array(names)}
+"""
+    asks = [
+        f"(excerpt {r.FUEL} {r.spelling(module)} labels program [] [.declared {i}]).map "
+        f"(·.drop {line}) == some {r.array(source[slice(*found[i]['place'])])}"
+        for i in members
+    ]
+    judge = f"{given}#eval {r.array(asks)}\nend StackCase0\n"
+    chunk = f"""{given}def file : Bytes := {r.array(raw)}
 def source : Bytes := {r.array(source)}
 def ranks : List Nat := {ranks}
 def pieces : List Piece := {r.array(pieces)}
@@ -340,4 +380,5 @@ theorem exported{i} : Bridge.Entries.Computes file {r.array(name.encode())} prog
   Bridge.Entries.computes (ranks := ranks) functions (by decide) (by decide)
 #print axioms exported{i}
 """
-    return (chunk + "end StackCase0\n").encode(), theorems
+    names = ["StackCase0." + t for t in theorems]
+    return chunk + "end StackCase0\n", names, judge

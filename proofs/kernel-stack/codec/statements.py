@@ -1,0 +1,175 @@
+"""Proofs for exports with assignments, loops, early exits, prints or recursion.
+
+As in entries.py, everything here is a hint that Lean checks. An export is in one of three
+groups, because each group has its own program: runs that end, runs of which that is not
+claimed, and those that can also be refused at the call depth limit.
+"""
+
+import importlib.util
+import re
+import sys
+
+import codec_replay as codec
+
+r, need = codec.r, codec.need
+PRINT = codec.STACK / "print"
+_spec = importlib.util.spec_from_file_location("print_replay", PRINT / "replay.py")
+words = importlib.util.module_from_spec(_spec)
+sys.modules[_spec.name] = words
+_spec.loader.exec_module(words)
+PARTS = [PRINT / (n + ".lean") for n in "Say Page Heard Speak Follow Every".split()]
+PARTS.append(codec.HERE / "Statements.lean")
+THEOREMS = [
+    "KernelStack.quiet_eval",
+    "Bridge.Statements.agrees",
+    "Bridge.Statements.ends",
+]
+PRINTS = (b"print_literal_v1", b"print_i64_v1")
+# The same number as in print/replay.py. It bounds the nesting of an expression.
+FUEL = words.FUEL
+# What is assumed in addition when a certified function prints.
+ASSUMED = [
+    "the host functions for prints write the bytes of their arguments, keep the order and "
+    "do nothing else, up to 16,777,216 bytes in one call; a run with more is not covered",
+    "the generated JavaScript gives a reader exactly these bytes after a return, and none "
+    "after a failure",
+]
+
+
+def spelled(node, fn):
+    """Forms that `Page.lean` does not read in a source text."""
+    need(not lets(fn["body"]), "has a `let` inside an expression")
+    need(
+        not any(map(lets, fn["requires"] + fn["ensures"])),
+        "has a `let` inside an expression",
+    )
+
+
+def lets(tree):
+    return type(tree) in (tuple, list) and (
+        (len(tree) > 0 and tree[0] == "letIn") or any(map(lets, tree))
+    )
+
+
+def steady(tree):
+    """Whether a body has no `while` or `loop`. Lean checks this again."""
+    if type(tree) not in (tuple, list):
+        return True
+    return (not tree or tree[0] != "loop") and all(map(steady, tree))
+
+
+def tail_call(node, fn, i):
+    """Whether the compiler makes a loop of a call that ends the function."""
+    last = not node["effects"] and not fn["ensures"]
+    return last and words.ends_in(fn["body"], i)
+
+
+def host(functions):
+    """The host functions that these can call. Each reports a depth limit."""
+    from entries import HOST
+
+    used, pending = {"spx_contract_fail"}, []
+    for fn in functions:
+        pending += [fn["body"], *fn["requires"], *fn["ensures"]]
+    while pending:
+        tree = pending.pop()
+        if type(tree) is tuple and tree and type(tree[0]) is str:
+            kind = tree[0]
+            if kind == "arith":
+                used.add(HOST[tree[1]])
+            if kind == "neg":
+                used.add("spx_neg")
+            if kind == "count":
+                used.add("spx_add")
+            if kind in ("number", "num"):
+                used.add("spx_print_i64_v1")
+            if (kind == "text" and tree[1]) or (kind == "print" and tree[2]):
+                used.add("spx_print_literal_v1")
+        pending += [c for c in tree if type(c) in (tuple, list)]
+    return sorted(used)
+
+
+def shared(raw, source):
+    return f"""
+namespace StackFile
+def file : CoreBytes.Bytes := {r.array(raw)}
+def source : CoreBytes.Bytes := {r.array(source)}
+end StackFile
+"""
+
+
+def proof(case, source, start, line, module, nodes, found, members, picked, ends, deep):
+    """One group: `picked` are its exports and `members` all functions they reach."""
+    dummy = dict(params=[], ret="i64", body=("done", ("i", 0)), requires=[], ensures=[])
+    program = [found[i] if i in members else dummy for i in range(len(nodes))]
+    labels = [
+        words.label(n) if i in members else '⟨"","",[]⟩' for i, n in enumerate(nodes)
+    ]
+    ranks = [found[i]["rank"] if i in members else 0 for i in range(len(nodes))]
+    pieces, at = [], start + line
+    for (first, last), i in sorted((found[i]["place"], i) for i in members):
+        need(at <= first, "overlapping declarations")
+        pieces += [
+            f".other {r.array(source[at:first])}",
+            f".quoted {i} {r.array(source[first:last])}",
+        ]
+        at = last
+    pieces.append(f".other {r.array(source[at:])}")
+    name = f"StackCase{case}"
+    theorems = ["functions", "printed"]
+    given = f"""
+namespace {name}
+open Kernel0 KernelStack StackFile
+set_option maxRecDepth 8192
+set_option maxHeartbeats 5000000
+def program : List TalkFun := {r.array(map(words.function, program))}
+def labels : List Label := {r.array(labels)}
+"""
+    asks = [
+        f"(quotes {FUEL} {r.spelling(module)} labels program [] "
+        f"[.quoted {i} {r.array(source[slice(*found[i]['place'])])}]).isSome"
+        for i in members
+    ]
+    given += f"""def ranks : Option (List Nat) := {"none" if deep else f"some {ranks}"}
+"""
+    # Also what the theorem `functions` says: a proof of it that fails can need far more
+    # memory than one that holds.
+    asks.append(f"Bridge.Statements.covers file program ranks {members}")
+    judge = f"{given}#eval {r.array(asks)}\nend {name}\n"
+    text = f"""{given}def passages : List Passage := {r.array(pieces)}
+theorem functions : Bridge.Statements.covers file program ranks (quotedOnes passages) = true := by
+  decide +kernel
+theorem printed : quotes {FUEL} {r.spelling(module)} labels program
+    {r.array(source[:start])} passages = some source := by decide +kernel
+"""
+    if ends:
+        theorems.append("steady")
+        text += """theorem steady : program.all (Bridge.Statements.steady [] ·.body) = true := by
+  decide +kernel
+"""
+    for i, (symbol, j) in enumerate(picked):
+        theorems.append(f"exported{i}")
+        text += f"""theorem exported{i} : Bridge.Statements.Agrees file {r.array(symbol.encode())} program {j}
+    {str(deep).lower()} := Bridge.Statements.agrees (ranks := ranks) functions (by decide +kernel)
+"""
+        if ends:
+            theorems.append(f"ends{i}")
+            text += f"""theorem ends{i} : Bridge.Statements.Ends program {j} :=
+  Bridge.Statements.ends functions steady (by decide +kernel)
+"""
+    text += "".join(f"#print axioms {t}\n" for t in theorems)
+    return f"{text}end {name}\n", [f"{name}.{t}" for t in theorems], judge
+
+
+def names(node):
+    """The names that the source text gives to bindings of a function."""
+    found, pending = [p["name"] for p in node["params"]], [node["body"]]
+    while pending:
+        item = pending.pop()
+        if type(item) is dict:
+            if item.get("kind") == "let" and "binding" in item:
+                found.append(item["binding"]["name"])
+            pending += item.values()
+        elif type(item) is list:
+            pending += item
+    return [n for n in found if not re.fullmatch("_if[0-9]+", n)]

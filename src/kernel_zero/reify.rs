@@ -26,6 +26,8 @@ use crate::hir::{
 
 use super::term::{KernelFn, KernelProgram, KernelType, Term};
 
+mod statements;
+
 const MAX_SOURCE_BYTES: usize = 64 * 1024;
 const MAX_FUNCTIONS: usize = 64;
 const MAX_NODES: usize = 8192;
@@ -43,9 +45,22 @@ pub(crate) enum Refusal {
     NonScalar,
     Ownership,
     Recursion,
+    /// The compiler makes a loop of it (`docs/SELF-TAIL-CALLS-V1.md`).
+    SelfTailCall,
     UnsupportedControlFlow,
     GenericCall,
     BindingMismatch,
+}
+
+/// What a model of a program can have.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Model {
+    /// A Kernel-0 term, which has no contracts.
+    Term,
+    /// The Kernel-0 profile of the Wasm proofs.
+    Wasm,
+    /// Their profile with statements, prints and recursion.
+    Statements,
 }
 
 /// Private, authority-free evidence. Replay derives the entire term again from
@@ -131,7 +146,7 @@ fn translate_checked(
 ) -> Result<KernelProgram, Refusal> {
     // Check bounded structure before calling recursive HIR replay or allocating
     // terms. Memoization visits a shared callee once; the grey set detects cycles.
-    admit(program, entry, false).map_err(|(refusal, _)| refusal)?;
+    admit(program, entry, Model::Term).map_err(|(refusal, _)| refusal)?;
     Ok(translate_admitted(program, entry))
 }
 
@@ -139,11 +154,11 @@ fn translate_checked(
 fn admit(
     program: &ResolvedProgram,
     entry: &DeclarationId,
-    contracts: bool,
+    model: Model,
 ) -> Result<(), (Refusal, DeclarationId)> {
     let mut admission = Admission {
         program,
-        contracts,
+        model,
         visiting: HashSet::new(),
         path: Vec::new(),
         done: HashSet::new(),
@@ -158,8 +173,7 @@ fn admit(
 
 struct Admission<'a> {
     program: &'a ResolvedProgram,
-    /// The Wasm proofs cover contracts. The term translation has none.
-    contracts: bool,
+    model: Model,
     visiting: HashSet<DeclarationId>,
     /// The same functions as `visiting`, in the order of the calls.
     path: Vec<DeclarationId>,
@@ -172,8 +186,13 @@ impl Admission<'_> {
         if depth >= MAX_DEPTH {
             return Err(Refusal::Capacity);
         }
+        let statements = self.model == Model::Statements;
         if self.visiting.contains(id) {
-            return Err(Refusal::Recursion);
+            return if statements {
+                Ok(())
+            } else {
+                Err(Refusal::Recursion)
+            };
         }
         if self.done.contains(id) {
             return Ok(());
@@ -188,10 +207,16 @@ impl Admission<'_> {
             .find(|f| &f.id == id)
             .ok_or(Refusal::MissingFunction)?;
         self.path.push(id.clone());
-        if !function.effects.is_empty() || function.yields.is_some() {
+        let effects = function.effects.is_empty() || statements && statements::effects(function);
+        if !effects || function.yields.is_some() {
             return Err(Refusal::Effects);
         }
-        if !self.contracts && !(function.requires.is_empty() && function.ensures.is_empty()) {
+        if statements && !crate::hir::self_tail::sites(function).is_empty() {
+            return Err(Refusal::SelfTailCall);
+        }
+        if self.model == Model::Term
+            && !(function.requires.is_empty() && function.ensures.is_empty())
+        {
             return Err(Refusal::Contracts);
         }
         if !scalar(&function.return_type) || function.params.iter().any(|p| !scalar(&p.ty)) {
@@ -208,7 +233,11 @@ impl Admission<'_> {
         for clause in function.requires.iter().chain(&function.ensures) {
             self.expression(clause, depth)?;
         }
-        self.expression(&function.body, depth)?;
+        if statements {
+            self.body(&function.body, depth)?;
+        } else {
+            self.expression(&function.body, depth)?;
+        }
         self.visiting.remove(id);
         self.path.pop();
         self.done.insert(id.clone());
@@ -259,6 +288,10 @@ impl Admission<'_> {
                     else {
                         return Err(Refusal::UnsupportedControlFlow);
                     };
+                    // There a `let` is a statement of a body.
+                    if self.model == Model::Statements {
+                        return Err(Refusal::UnsupportedControlFlow);
+                    }
                     // Each lowered let adds a term node and a nesting level.
                     if self.nodes >= MAX_NODES {
                         return Err(Refusal::Capacity);
@@ -302,12 +335,14 @@ pub(crate) fn translate_program(
 }
 
 /// Why the Wasm proofs do not cover `entry`, if they do not, and the function that
-/// causes it. Unlike [`translate_program`], they cover contracts.
+/// causes it. Unlike [`translate_program`], they cover contracts, and with a weaker
+/// theorem also statements, prints and recursion.
 pub(crate) fn proof_refusal(
     program: &ResolvedProgram,
     entry: &DeclarationId,
 ) -> Option<(Refusal, DeclarationId)> {
-    admit(program, entry, true).err()
+    admit(program, entry, Model::Wasm).err()?;
+    admit(program, entry, Model::Statements).err()
 }
 
 fn translate_admitted(program: &ResolvedProgram, entry: &DeclarationId) -> KernelProgram {
@@ -763,7 +798,7 @@ fn main() -> i64 { let answer = subtract(50, 8); if answer == 42 { answer } else
         };
         let mut admission = Admission {
             program: &program,
-            contracts: false,
+            model: super::Model::Term,
             visiting: HashSet::new(),
             path: Vec::new(),
             done: HashSet::new(),

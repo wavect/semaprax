@@ -389,7 +389,7 @@ impl Rewriter<'_> {
 /// The stream and the text when `value` is what the compiler makes of a print:
 /// a text, a view of it, the bytes of the view, and one write of them. In a loop
 /// the bytes have a name of their own.
-fn printed(value: &ResolvedExpr) -> Option<(bool, ResolvedExpr)> {
+pub(crate) fn printed(value: &ResolvedExpr) -> Option<(bool, ResolvedExpr)> {
     let ResolvedExprKind::Block { statements, tail } = &value.kind else {
         return None;
     };

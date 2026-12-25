@@ -63,7 +63,7 @@ bring Lean code: names must match a fixed pattern before they reach the proof fi
 | 3 | The receipt fits the module, but an export is `uncertified`, with a reason. The others are `certified`. |
 | 1 | Refused: another module, a changed receipt, or a proof that fails. Nothing is on standard output. |
 
-The profile has `i64` and `bool`, no effects, loops or recursion. Functions can have
+The first profile has `i64` and `bool`, no effects, loops or recursion. Functions can have
 [contracts](../README.md#contracts). If the entry is the only export and the whole file
 is in the profile, the proof covers the complete file. Otherwise
 [Entries.lean](Entries.lean) has a theorem for each export whose function and callees
@@ -74,12 +74,27 @@ semaprax build modules.spx --target wasm --certify -o web \
   --export app.distance --export app.mean --export app.near
 ```
 
-[modules.spx](modules.spx) has a loop in `sum`, so `mean`, which calls it, is
+[modules.spx](modules.spx) has an `f64` in `sum`, so `mean`, which calls it, is
 `uncertified`. The other two are `certified`. A module with a memory, for example for a
 text or an `Option`, has no certified export. The document lists
 [what the theorem needs from the other functions](../../../docs/WASM-KERNEL-RECEIPT-V1.md#single-exports).
 A compiler that lists such an export as `uncertified` is too careful: the check decides
 for itself.
+
+[statements.spx](statements.spx) has the forms of the second profile: assignments,
+loops, early exits and recursion. Prints belong to it as well. Its theorem in
+[Statements.lean](Statements.lean) is about each run that ends in the source. The report
+says for each export whether the end is proved:
+
+```sh
+semaprax build statements.spx --target wasm --certify -o web \
+  --export app.power --export app.gcd --export app.fib
+```
+
+`app.power` has a `for`, so its row has `"ends":"proved"`. For the `while` in `app.gcd`
+and the recursion in `app.fib` it is `"not claimed"`, and `app.fib` has
+`"depth_limit":"can be reached"`. The document has
+[the exact statements](../../../docs/WASM-KERNEL-RECEIPT-V1.md#assignments-loops-early-exits-prints-and-recursion).
 
 A plain build computes `i64` arithmetic inside the module (#2996). `--certify`
 emits every operation as a call of its host import instead. The checked source

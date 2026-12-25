@@ -334,8 +334,8 @@ fn emit_native_prelude_inner(
             } else {
                 output.push_str(NATIVE_STRING_RUNTIME_C);
             }
-            text_allocation::emit_runtime(output, strings);
         }
+        text_allocation::emit_runtime(output, strings);
     }
     string_ordering::emit_runtime(output, program, strings);
     if program_uses_string_ops(program, strings.include_instances) {

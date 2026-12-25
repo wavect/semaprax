@@ -37,7 +37,9 @@ pub(super) const REQUIRED_C: &str = r#"static __attribute__((unused)) char *spx_
 
 /// The part of the runtime that the constructors do not contain.
 pub(super) fn emit_runtime(output: &mut impl COutput, strings: StringRuntimeSelection) {
-    if strings.allocation_status {
+    // Selected UTF-8 keeps the root's own constructor and release path,
+    // but its ordinary helper functions emit legacy allocation exits.
+    if strings.allocation_status || strings.selected_final_utf8 {
         output.push_str(RUNTIME_C);
     }
 }

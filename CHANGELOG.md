@@ -1,4 +1,14 @@
 ## Types of empty lists, bare case names and braces in a line (#3036, 2026-12-25)
+## Many texts in a Web package (#3036, 2026-12-25)
+
+- A Web package keeps up to 786,432 texts of vectors in its own memory, up from
+  65,536. Splitting a text into 196,608 fields and joining them takes 19 ms of CPU
+  time in Node.js instead of 8.6 s, and counting 294,912 words 33 ms instead of 5.3 s.
+- With nearly 65,536 texts alive, each new one searched the whole table for an
+  unused entry. A module now fills three quarters of its table and then uses the
+  loader.
+- Such a module starts with 266 pages of memory instead of 26.
+
 
 - `let mut out = [];` and `let mut m = map_new(8);` take their type from the first
   later use that shows one: a push or an insert, a function of the file that takes

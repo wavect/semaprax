@@ -80,6 +80,21 @@ impl Parser {
         if !self.in_function_body {
             return None;
         }
+        if let [Expr {
+            kind: ExprKind::String(text),
+            span,
+        }] = args
+        {
+            if text.contains('{') {
+                let call = match (write == STDOUT, newline) {
+                    (true, true) => NAME,
+                    (true, false) => "print",
+                    (false, true) => "eprintln",
+                    (false, false) => "eprint",
+                };
+                self.strings.lines.insert(span.start, call);
+            }
+        }
         let line = self.template_line(args, span);
         let argument = match (&line, args) {
             (Some(line), _) => line,

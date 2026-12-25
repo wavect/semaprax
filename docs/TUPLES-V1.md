@@ -15,6 +15,7 @@ canonical text prints that record.
 | `t.0`, `t.1`, `t.2`, `t.3` | `t.first`, `t.second`, `t.third`, `t.fourth` |
 | `let (a, b) = pair();` | one hidden `let`, then `let a = ….first;` and `let b = ….second;` |
 | `(a, b) = (b, a);` | one hidden `let` per element, then the assignments |
+| `for (a, b) in pairs { … }` with `pairs: Vec<(string, i64)>` | `for borrow _if1 in pairs { let a = _if1.first; let b = _if1.second; … }` |
 
 Elements are `i64`, `i32`, `u8`, `usize`, `char`, `f32`, `f64`, `bool` and
 `string`. `(x)` stays a parenthesized expression and `()` keeps its meaning.
@@ -56,6 +57,11 @@ refused with `SPX-P106`; write `let t: (i64, i64) = (…);`.
 Destructuring names every element, and `_` skips one. It also needs a visible
 type, because a wrong count must not drop a value silently:
 `let (a, b): (i64, i64) = value;` supplies it.
+
+A loop over a vector of tuples names two to four elements. Each row is lent, so a
+`string` element is a `str`. `let (a, b) = pairs[i];` reads one row of Copy scalars.
+`pairs[i].0` reads one element of any row, a `string` as a `str`, as
+[fields of a row](LIST-SYNTAX-V1.md#fields-of-a-row) do.
 
 `return (a, b);` returns a tuple, and `return (x);` returns `x`. Only a file that
 introduces the name `return` itself keeps reading this as a call.

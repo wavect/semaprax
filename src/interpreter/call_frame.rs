@@ -1,10 +1,13 @@
 //! Function result staging and the single postcondition/publication epilogue.
+use super::provided_text::ProvidedText;
 use super::*;
 
 /// Addresses of the running function's self tail calls, when it has any.
 pub(super) type SelfTailSites = Option<Arc<[usize]>>;
-/// How many frames one activation takes, and its self tail calls.
-type FrameFacts = (u32, SelfTailSites);
+/// How many frames one activation takes, its self tail calls, and the operation
+/// of a function that the compiler provides, with whether it was compared with
+/// the source.
+type FrameFacts = (u32, SelfTailSites, Option<(ProvidedText, bool)>);
 
 #[derive(Default)]
 pub(super) struct FrameFactCache {
@@ -15,18 +18,33 @@ pub(super) struct FrameFactCache {
 }
 
 impl Evaluator<'_> {
+    pub(super) fn call_frame_inner(
+        &mut self,
+        function: &ResolvedFunction,
+        values: Vec<(ValueId, Value)>,
+        depth: usize,
+    ) -> Result<Value, Flow> {
+        let (_, sites, provided) = self.frame_facts(function);
+        if let Some(provided) = provided {
+            if let Some(value) = self.provided_text(provided, function, &values, depth) {
+                return Ok(value);
+            }
+        }
+        self.source_frames(function, values, depth, &sites)
+    }
+
     /// Runs one frame. A self tail call restarts it with new parameters, so it
     /// takes no further call depth but repeats every charge and precondition.
-    pub(super) fn call_frame_inner(
+    pub(super) fn source_frames(
         &mut self,
         function: &ResolvedFunction,
         mut values: Vec<(ValueId, Value)>,
         depth: usize,
+        sites: &SelfTailSites,
     ) -> Result<Value, Flow> {
-        let sites = self.frame_facts(function).1;
         let mut entry = depth == 0;
         loop {
-            match self.call_frame_iteration(function, values, depth, entry, &sites) {
+            match self.call_frame_iteration(function, values, depth, entry, sites) {
                 Err(Flow::Lexical(lexical_control::ExitFlow::SelfTail(next))) => {
                     values = next;
                     entry = false;
@@ -49,9 +67,23 @@ impl Evaluator<'_> {
                         .map(|site| site as *const ResolvedExpr as usize)
                         .collect()
                 });
-                (hir::call_units::call_units(declarations, function), sites)
+                (
+                    hir::call_units::call_units(declarations, function),
+                    sites,
+                    ProvidedText::of(function).map(|operation| (operation, false)),
+                )
             })
             .clone()
+    }
+
+    /// Keep the operation of `function` when it agrees with the source.
+    pub(super) fn settle_provided_text(&mut self, function: &ResolvedFunction, agrees: bool) {
+        let address = function as *const ResolvedFunction as usize;
+        if let Some((_, _, provided)) = self.frame_facts.known.get_mut(&address) {
+            *provided = provided
+                .filter(|_| agrees)
+                .map(|(operation, _)| (operation, true));
+        }
     }
 
     fn call_frame_iteration(

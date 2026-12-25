@@ -84,6 +84,20 @@ pub(super) fn is_name(name: &str) -> bool {
     elements(name).is_some()
 }
 
+/// The fields of the tuple record `name` and their types.
+pub(super) fn parts(name: &str) -> Option<Vec<(&'static str, Type)>> {
+    let shape = elements(name)?;
+    let types = shape.into_iter().map(|(_, _, ty)| ty.clone());
+    Some(FIELDS.into_iter().zip(types).collect())
+}
+
+/// The fields of the tuple record `name` and the word of each type.
+pub(super) fn words(name: &str) -> Vec<(&'static str, &'static str)> {
+    let shape = elements(name).unwrap_or_default();
+    let words = shape.into_iter().map(|(word, _, _)| *word);
+    FIELDS.into_iter().zip(words).collect()
+}
+
 /// Spell tuple types and positions as the names they mean, so every later
 /// token scan and type parser sees ordinary identifiers.
 pub(super) fn normalize(tokens: Vec<Token>) -> (Vec<Token>, Tuples) {
@@ -541,6 +555,15 @@ impl Parser {
                 } if type_arguments.is_empty() => match self.known_call(name) {
                     Some(word) => return Some(word),
                     None => continue,
+                },
+                // `pairs[i]` of a `Vec<(i64, i64)>`.
+                ExprKind::Call {
+                    name,
+                    type_arguments,
+                    ..
+                } if name == crate::vec_ops::GET_NAME => match type_arguments.as_slice() {
+                    [Type::Named { name, .. }] if is_name(name) => name.as_str(),
+                    _ => continue,
                 },
                 ExprKind::Block { tail, .. } => {
                     pending.push(tail);

@@ -297,6 +297,73 @@ impl Parser {
         }
     }
 
+    /// `for (a, b) in pairs { … }` over the vector of tuples `list`, with the
+    /// cursor at the `{` of its body: each row is lent, and the names are its
+    /// fields, a text as a `str`.
+    pub(super) fn tuple_rows(
+        &mut self,
+        statements: &mut Vec<Statement>,
+        start: Span,
+        items: &[Item],
+        list: &Expr,
+    ) -> Result<bool, Diagnostic> {
+        if !matches!(list.kind, ExprKind::Var(_)) {
+            return Ok(false);
+        }
+        let Some(Type::Named { name, arguments }) = self.list_element(list) else {
+            return Ok(false);
+        };
+        let parts = super::super::tuples::parts(&name).filter(|_| arguments.is_empty());
+        let Some(parts) = parts.filter(|parts| parts.len() == items.len()) else {
+            return Ok(false);
+        };
+        let row = self.discard_name();
+        let shown: Vec<Type> = parts
+            .iter()
+            .map(|(_, ty)| match ty {
+                Type::String => Type::Str,
+                ty => ty.clone(),
+            })
+            .collect();
+        let named = items.iter().zip(&shown);
+        self.declare_parameters(named.map(|(item, ty)| (item.0.as_str(), ty)));
+        let mut body = self.loop_body("`for` body")?;
+        let named = items.iter().zip(&parts).filter(|(item, _)| item.0 != "_");
+        let bound = named.map(|(item, (field, _))| Statement::Let {
+            syntax: LetSyntax::Authored,
+            name: item.0.clone(),
+            name_span: item.1,
+            mutable: false,
+            declared: None,
+            value: Expr {
+                kind: ExprKind::Project {
+                    base: Box::new(Expr {
+                        kind: ExprKind::Var(row.clone()),
+                        span: item.1,
+                    }),
+                    field: (*field).to_owned(),
+                    field_span: item.1,
+                },
+                span: item.1,
+            },
+            span: item.1,
+        });
+        let bound: Vec<Statement> = bound.collect();
+        if let ExprKind::Block { statements, .. } = &mut body.kind {
+            statements.splice(0..0, bound);
+        }
+        let span = start.merge(body.span);
+        statements.push(Statement::ForBorrow {
+            item: row,
+            item_span: start,
+            index: None,
+            values: Box::new(list.clone()),
+            body: Box::new(body),
+            span,
+        });
+        Ok(true)
+    }
+
     /// Whether the cursor is at `range(…)`, `reversed(range(…))`, or `(a..b)`
     /// with or without a method.
     fn at_ranged_call(&self) -> bool {

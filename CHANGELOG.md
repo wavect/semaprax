@@ -1,3 +1,82 @@
+## Types of empty lists, bare case names and braces in a line (#3036, 2026-12-25)
+
+- `let mut out = [];` and `let mut m = map_new(8);` take their type from the first
+  later use that shows one: a push or an insert, a function of the file that takes
+  the name, or the result. See [an empty list](docs/LIST-SYNTAX-V1.md#an-empty-list).
+- `match light { Red => 3, … }` and `let light = Red;` name a case of a variant
+  without the variant. See [pattern sugar](docs/PATTERN-SUGAR-V1.md#rules).
+- **Now refused:** `println("{name}")` with `name` in scope printed the braces and
+  the name. It is `SPX-T204` with the call to write, `println("{}", name)`. No
+  committed source had such a line. See [println](docs/PRINTLN-V1.md).
+
+## Lists of rows without identities and types (#3036, 2026-12-25)
+
+- A file that writes no `@id` on a type keeps its records in a `Vec` without one:
+  the parser gives `module.Record` and `module.Record.field`, and `fmt` prints them.
+  Such a file was `SPX-T281`, `SPX-T223`, `SPX-T311` or `SPX-T320`. A file with some
+  identities is still told which are missing. See
+  [records without `@id`](docs/LIST-SYNTAX-V1.md#records-without-id).
+- `City("Graz", 292)` builds a record from one value for each field.
+- `[1.5, 2.5]`, `[true]`, `['a']`, and lists of records, tuples and vectors need no
+  declared type where every element shows the same one.
+- `vec_sort_by(rows, "n:desc")` and the other `vec_*` functions take the type
+  argument from their vector.
+- `for (name, n) in pairs { … }` reads a `Vec` of tuples of two to four elements.
+- `string_to_i64(word).unwrap_or(0)`. See
+  [an `Option` with a fallback](docs/PRELUDE-SHORTHAND-V1.md#an-option-with-a-fallback).
+
+## Web build of a sort over rows with text (#3036, 2026-12-25)
+
+- `build --target web` of a program with `vec_sort_by` over a record that owns a
+  text or bytes ended in an internal error (`text memory number BOUND`).
+## Provided text functions run as one operation in the interpreter (2026-12-25)
+
+- `run` answers a call of `string_split`, `string_lines`, `string_words`,
+  `string_join`, `string_replace`, the trims and pads and nine more provided
+  functions at once, where it walked their source expression by expression. The
+  steps charged are exactly those of the source.
+- A call that fails, or that the step budget does not cover, runs the source, so
+  statuses, positions and `steps_used` are the same. Each function is compared
+  with its source once in an evaluation and keeps the source when they differ
+  ([Interpreter](docs/INTERPRETER-V1.md#provided-text-functions)).
+
+## Scalar variables and literals are read directly in the interpreter (2026-12-25)
+
+- `run` answers a whole scalar variable, or an integer or boolean literal, before
+  the general dispatch over the remaining expression forms. Steps, traces and
+  results are the same.
+
+## Less work per call and per record row in the interpreter (2026-12-25)
+
+- `run` decides which compiler-owned operation a call names from its identity's
+  family, where it asked up to nine tables one after the other. A call of a
+  program's own function asks none.
+- A record whose every field is a scalar is classified without the general walk,
+  and `row with { … }` classifies its base once. Steps, statuses and results are
+  the same.
+
+## `v.pop()` and `v.last()` (2026-12-25)
+
+- `vec_pop<T>(v)` returns a vector without its last element, on the interpreter,
+  native C11 and Core Wasm, and is admitted in loops. An empty vector fails with
+  `semaprax.vec.v1` code 2 ([Vec Pop](docs/VEC-POP-V1.md)).
+- `v.pop();`, `let x = v.pop();` and `x = v.pop();` are statements over it, and
+  `v.last()` reads the last element. A list could not become shorter by one, so a
+  stack was a vector and an index.
+
+## Rows and texts written and read by index (2026-12-25)
+
+- `rows[i].n = x;` and `rows[i].n += x;` change one scalar field of a row, and
+  `v[i] += x;` one scalar element. They are `vec_update_field`, `vec_set` with
+  `with` for Copy rows, and `vec_set`; they were `SPX-P106`
+  ([rule](docs/LIST-SYNTAX-V1.md#changing-a-row-or-an-element)).
+- `names[i] = x;` and `names[i] += "!";` on a `Vec<string>` are `vec_replace`;
+  they were `SPX-P106`.
+- `day.names[i]` reads a text of a `Vec<string>` in a record field as a copy,
+  through the provided function `vec_string_at`.
+- The help for an index of a `Vec<Bytes>` named `vec_clone_at<Bytes>` and
+  `vec_replace<Bytes>`, which are refused. It names a record around the bytes.
+- `SPX-T320` says that the record and its fields need an `@id`.
 
 ## Lists beside other values in a Web package (#3036, 2026-12-25)
 
@@ -206,6 +285,7 @@
   comparisons with `!`, `&&` and `||` (#3013).
 
 ## Guide for a repository that candidate publication admits (#3034, 2026-12-25)
+
 ## A native block no longer releases a borrowed text it names (2026-12-25)
 
 - `let name = r.name;` for a borrowed record, and `let text = if first {

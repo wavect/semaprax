@@ -539,7 +539,7 @@ fn operators_and_statements_from_other_languages_name_the_admitted_form() {
             "SPX-P201",
             "`fn(x: i64) -> i64 { x + 1 }`",
         ),
-        ("    let a = [1.5, 2.5];\n    0", "SPX-T262", "`Vec`"),
+        ("    let a = [1.5, 2];\n    0", "SPX-T262", "`Vec`"),
         (
             "    let s = format!(\"{}\", 1);\n    0",
             "SPX-P106",

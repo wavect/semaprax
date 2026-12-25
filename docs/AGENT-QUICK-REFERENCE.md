@@ -1005,6 +1005,10 @@ Borrowing needs a named carrier: `let values = make();` then
 (`vec_reserve_exact<T>(v, n)` grows). Move the finished vector into an
 immutable binding before traversing it.
 
+A stack: `v.push(x);`, `let x = v.pop();` or `v.pop();`, and `v.last()`.
+`v.pop()` is a statement or the whole value of a `let`, not part of a larger
+expression. On an empty vector they fail ([Vec Pop](VEC-POP-V1.md)).
+
 `vec_sort<T>(values)` consumes and returns a Copy-scalar vector in ascending
 order, floats by IEEE total order; owned payloads such as Bytes are rejected
 ([Copy Scalar Sort v1](COPY-SCALAR-SORT-V1.md)).

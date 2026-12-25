@@ -103,6 +103,7 @@ impl Parser {
             match self.tokens.get(index + 2).map(|token| &token.kind) {
                 Some(TokenKind::Eq) => return true,
                 Some(TokenKind::Dot) => index += 2,
+                Some(TokenKind::LBracket) => return self.assigned_index(index + 2).is_some(),
                 _ => return self.compound_operator(index + 2).is_some(),
             }
         }

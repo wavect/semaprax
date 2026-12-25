@@ -67,6 +67,9 @@ pub(super) struct Strings {
     /// calls on text that may bring one in.
     pub(super) provided: super::text_spellings::split::Provided,
     pub(super) text_methods: super::text_spellings::split::Methods,
+    /// The lines that are one literal with a `{`, by its source offset, and the
+    /// name of the call.
+    pub(super) lines: BTreeMap<usize, &'static str>,
 }
 
 fn word(tokens: &[Token], index: usize) -> Option<&str> {
@@ -138,6 +141,7 @@ impl Strings {
             printed: Default::default(),
             provided: Default::default(),
             text_methods: Default::default(),
+            lines: BTreeMap::new(),
         }
     }
 
@@ -149,6 +153,17 @@ impl Strings {
             at -= 1;
         }
         scopes.insert(at, scope);
+    }
+
+    /// A name of the body is `ty` from the token `from` to `until`.
+    pub(super) fn learn(&mut self, name: &str, from: usize, until: usize, ty: Type) {
+        let scope = Scope {
+            from,
+            until,
+            ty,
+            owned: true,
+        };
+        self.declare(name, scope);
     }
 
     /// The token closing the block that `open` opens.
@@ -171,6 +186,11 @@ impl Strings {
     /// The token after `fn name` in the only declaration of `name`.
     pub(super) fn declaration(&self, name: &str) -> Option<usize> {
         *self.functions.get(name)?
+    }
+
+    /// Whether the file has a function `name`, declared once or more.
+    pub(super) fn declares_function(&self, name: &str) -> bool {
+        self.functions.contains_key(name)
     }
 
     /// The innermost declaration of `name` that covers `cursor`.

@@ -1,3 +1,13 @@
+## Lists beside maps, and lists of records in rows (2026-12-25)
+
+- `record Store { items: Vec<Item>, index: Map<string, i64>, name: string }`: a
+  record owns vectors, maps, sets and texts together, and each changes where it
+  stands. Before, this was `SPX-T281`.
+- `Vec<Team>` where `Team` owns `Vec<Member>` and `Member` holds Copy scalars:
+  `org.teams[i].members.push(m)`, `org.teams[i].members[0].rank -= 1`. A vector of
+  texts, or of records with texts, in such a row is still refused, with the form to
+  write. Not built and not tested.
+
 ## Collections as other languages begin them (#3056, 2026-12-25)
 
 - `let mut m: Map<string, i64> = {};`, `{"a": 1, "b": 2}`, `Map::new()`,

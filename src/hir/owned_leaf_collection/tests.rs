@@ -390,3 +390,33 @@ fn owned_leaf_loop_helpers_and_field_views_replay_ordinary_loans() {
         observed.outcome
     );
 }
+
+/// A vector of flat Copy records owns nothing but its block, as one of scalars
+/// does. What owns more inside has no storage in a row.
+#[test]
+fn a_vector_of_copy_records_is_an_owned_field() {
+    let source = |row: &str| {
+        format!(
+            "module t;@id(\"m\") record M{{@id(\"m.a\") a:i64,@id(\"m.b\") b:bool,}}@id(\"n\") record N{{@id(\"n.a\") a:string,}}@id(\"r\") record R{{@id(\"r.a\") a:string,@id(\"r.c\") c:Vec<{row}>,}}@id(\"main\") fn main()->i64{{let v=vec_with_capacity<R>(0usize);0}}"
+        )
+    };
+    let program = checked(&source("M"));
+    let element = ResolvedType::Nominal {
+        declaration: DeclarationId::new("r"),
+        arguments: Vec::new(),
+    };
+    let found = layout(&program.declarations, &element).unwrap();
+    assert_eq!((found.scalar_count, found.owned_count), (0, 2));
+    assert_eq!(
+        found.owned_fields[1],
+        Some(OwnedField {
+            index: 1,
+            kind: OwnedLeafKind::ScalarVec
+        })
+    );
+    assert!(found.holds_rows());
+    for row in ["string", "N", "Vec<i64>"] {
+        let errors = crate::check(&source(row), "owning-rows.spx").unwrap_err();
+        assert!(errors.iter().any(|d| d.code == "SPX-T281"), "{errors:?}");
+    }
+}

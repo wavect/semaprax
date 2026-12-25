@@ -21,6 +21,11 @@ later admitted a flat record whose fields are Copy scalars, `string`, `Bytes` an
 `Vec` of a Copy scalar as an element (#3043). `Vec<T>` of such a record is therefore
 also an admitted field here. It still counts as one owning carrier leaf.
 
+Since 2026-12-25 a `Map` or a `Set` may stand beside the vector:
+`record Store { items: Vec<Item>, index: Map<string, i64>, name: string }`. It is one
+owning leaf, settled in the same order. The closed Project selectors of vector records
+still refuse a map.
+
 A useful independent application shape is a report containing `Vec<Item>` and
 a nested metrics record. Item can contain an owning String and scalar fields;
 the metrics record can contain only Copy fields. Neither names, wire names,
@@ -37,7 +42,7 @@ field identity, owner, order, declared type, and concrete Vec element identity.
 Attached Copy/layout facts, cache origin and descriptors grant no authority.
 
 Classes, generic record wrappers, recursive types, stored borrows, resources,
-maps, callables, iterators, Option, arbitrary variants and invariants remain
+callables, iterators, Option, arbitrary variants and invariants remain
 outside this slice. A typed result whose success case wraps the whole record
 is a separate follow-on: the existing direct collection-outcome contract is
 unchanged.

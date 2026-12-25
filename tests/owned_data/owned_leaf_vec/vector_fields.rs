@@ -329,3 +329,121 @@ fn refusals_name_a_form_that_runs() {
         );
     }
 }
+
+const TEAMS: &str = r#"module app.teams;
+
+@id("t.member") record Member { @id("t.member.rank") rank: i64, @id("t.member.paid") paid: bool }
+@id("t.team") record Team {
+    @id("t.team.name") name: string,
+    @id("t.team.members") members: Vec<Member>,
+    @id("t.team.scores") scores: Vec<i64>,
+}
+@id("t.team.of") fn team(name: string, a: i64, b: i64) -> Team {
+    let one = vec_push<Member>(vec_with_capacity<Member>(2usize), Member { rank: a, paid: true });
+    let members = vec_push<Member>(one, Member { rank: b, paid: false });
+    let scores = vec_of<i64>(a);
+    Team { name: name, members: members, scores: scores }
+}
+@id("t.ranks") fn ranks(members: borrow Vec<Member>) -> i64 {
+    let mut total = 0;
+    for member in members { total += member.rank; }
+    total
+}
+@id("t.total") fn total(teams: borrow Vec<Team>) -> i64 {
+    let mut total = 0;
+    for i in 0usize..vec_len<Team>(teams) {
+        let one = vec_clone_at<Team>(teams, i);
+        total += ranks(one.members) + vec_get<i64>(one.scores, 0usize) + string_len(one.name);
+    }
+    total
+}
+@id("t.teams") fn teams() -> Vec<Team> {
+    let mut rows: Vec<Team> = vec_with_capacity<Team>(2usize);
+    rows = vec_push<Team>(rows, team("ann", 1, 2));
+    rows = vec_push<Team>(rows, team("", 5, 4));
+    rows
+}
+"#;
+
+fn teams(body: &str) -> String {
+    format!("{TEAMS}@id(\"app.main\") fn main() -> i64 {{\n{body}\n}}\n")
+}
+
+/// `total(teams())` is (3 + 1 + 3) + (9 + 5 + 0).
+#[test]
+fn rows_with_vectors_of_records_agree_and_settle_on_every_engine() {
+    for body in [
+        "    let rows = teams();\n    total(rows) + 21",
+        // A copy is independent of its row, and a replaced row ends.
+        "    let mut rows = teams();
+    let copy = vec_clone_at<Team>(rows, 0usize);
+    rows = vec_replace<Team>(rows, 0usize, team(\"zoe\", 100, 200));
+    ranks(copy.members) + total(rows) - 378",
+        // The copy keeps the capacity, and its vector is sorted by a field.
+        "    let rows = teams();
+    let copy = vec_clone_at<Team>(rows, 1usize);
+    let members = match own copy { Team { name, members, scores } => members };
+    let room = i64_from_usize(vec_capacity<Member>(members));
+    let sorted = vec_sort_by<Member>(members, \"rank:asc\");
+    vec_get<Member>(sorted, 0usize).rank * 10 + room",
+        // So is one that moved through a row twice.
+        "    let mut rows = teams();
+    let copy = vec_clone_at<Team>(rows, 1usize);
+    rows = vec_replace<Team>(rows, 0usize, copy);
+    let again = vec_clone_at<Team>(rows, 0usize);
+    let members = match own again { Team { name, members, scores } => members };
+    let sorted = vec_sort_by<Member>(members, \"rank:desc\");
+    vec_get<Member>(sorted, 0usize).rank + total(rows) + 9",
+        // The last row ends with its vectors, and then all of them.
+        "    let mut rows = teams();
+    rows = vec_pop<Team>(rows);
+    let one = total(rows);
+    rows = vec_clear<Team>(rows);
+    one + total(rows) + 35",
+    ] {
+        run(&teams(body), None);
+    }
+}
+
+#[test]
+fn failures_settle_every_vector_of_records() {
+    for (body, code, status) in [
+        ("    let rows = teams();\n    let copy = vec_clone_at<Team>(rows, 2usize);\n    ranks(copy.members)", 2, "14"),
+        ("    let rows = vec_replace<Team>(teams(), 2usize, team(\"x\", 1, 2));\n    total(rows)", 2, "14"),
+        ("    let rows = vec_push<Team>(teams(), team(\"x\", 1, 2));\n    total(rows)", 1, "13"),
+        ("    let rows = teams();\n    let copy = vec_clone_at<Team>(rows, 0usize);\n    vec_get<Member>(copy.members, 2usize).rank", 2, "14"),
+    ] {
+        run(&teams(body), Some((code, status)));
+    }
+    let copied = teams(
+        "    let rows = teams();\n    let copy = vec_clone_at<Team>(rows, 0usize);\n    ranks(copy.members)",
+    );
+    let program = semaprax::check(&copied, "half-way.spx").unwrap();
+    for mode in ["row-clone-allocation", "second-clone"] {
+        super::run_host(&wasm::emit_module(&program).unwrap(), 15, 0, mode, None);
+    }
+    crate::settlement::check(
+        &codegen::emit_c(&program).unwrap(),
+        crate::settlement::Carrier::Vec,
+        "semaprax.vec.v1",
+        3,
+        0,
+        "spx_leaf_payload_copy",
+    );
+}
+
+/// The rows, the vector of records and the copy of it.
+#[test]
+fn a_row_of_records_allocates_only_its_vectors() {
+    let source = r#"module app.club;
+@id("c.member") record Member { @id("c.member.a") a: i64, @id("c.member.b") b: i64 }
+@id("c.club") record Club { @id("c.club.members") members: Vec<Member> }
+@id("app.main") fn main() -> i64 {
+    let members = vec_push<Member>(vec_with_capacity<Member>(1usize), Member { a: 40, b: 2 });
+    let rows = vec_push<Club>(vec_with_capacity<Club>(1usize), Club { members: members });
+    let copy = vec_clone_at<Club>(rows, 0usize);
+    vec_get<Member>(copy.members, 0usize).a + vec_get<Member>(copy.members, 0usize).b
+}
+"#;
+    run_counted(source, None, "none", Some(3));
+}

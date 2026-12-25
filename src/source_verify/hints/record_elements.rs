@@ -121,7 +121,8 @@ pub(in crate::source_verify) fn help(
     } else {
         format!(
             "a vector stores a record of 1 to 8 fields that are each a Copy scalar, \
-             `string` or `Bytes`, or a `Vec` of a Copy scalar; `{name}` is outside that shape{}",
+             `string` or `Bytes`, or a `Vec` of a Copy scalar or of a \
+             record of Copy scalars; `{name}` is outside that shape{}",
             rows_beside(program, name, fields)
         )
     })

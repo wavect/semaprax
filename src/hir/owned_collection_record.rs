@@ -19,7 +19,7 @@ pub(crate) fn vector(index: &DeclarationIndex, ty: &ResolvedType) -> bool {
 
 /// Whether a record that owns a vector may own a map or a set beside it. Every
 /// engine keeps both as leaves of one record; the walks below ask only here.
-pub(crate) const MAPS_BESIDE_VECTORS: bool = false;
+pub(crate) const MAPS_BESIDE_VECTORS: bool = true;
 
 /// A field that a record with a vector owns as one leaf. Every admission walk
 /// of the profile asks this one predicate: `admitted`, its funded twins in

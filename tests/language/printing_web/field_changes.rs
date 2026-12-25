@@ -275,17 +275,118 @@ fn what_has_no_form_is_refused_with_one() {
         "`shop.names.push(x);` changes the vector where it stands",
     );
     refused(
-        "record Mix { v: Vec<i64>, m: Map<string, i64> }\n",
-        "    let m: Map<string, i64> = map_new<string, i64>(8usize);\n    \
-         let mix = Mix { v: [1], m: m };\n    println(\"{}\", mix.v.len());",
-        "SPX-T281",
-        "a record holds vectors or maps, not both",
-    );
-    refused(
         "record Item { name: string }\nrecord Team { name: string, items: Vec<Item> }\n\
          record Org { teams: Vec<Team> }\n",
         "    let org = Org { teams: [] };\n    println(\"{}\", org.teams.len());",
         "SPX-T223",
         "`team: usize` in `record Item`",
+    );
+}
+
+const STORE: &str = r#"@id("i") record Item { @id("i.name") name: string, @id("i.qty") qty: i64 }
+@id("s") record Store {
+    @id("s.items") items: Vec<Item>,
+    @id("s.index") index: Map<string, i64>,
+    @id("s.name") name: string,
+}
+@id("made") fn made() -> Store
+{
+    let mut index: Map<string, i64> = map_new<string, i64>(8usize);
+    index["a"] = 7;
+    Store { items: [Item { name: "k", qty: 2 }], index: index, name: "s" }
+}
+@id("size") fn size(index: borrow Map<string, i64>) -> i64 { i64_from_usize(index.len()) }
+@id("total") fn total(store: borrow Store) -> i64
+{
+    let mut sum = 0;
+    for item in store.items { sum += item.qty; }
+    sum + store.index["a"] + size(store.index)
+}
+@id("grown") fn grown(store: own Store, x: i64) -> Store
+{
+    store.items.push(Item { name: "g", qty: x });
+    if x > 5 { return store; }
+    store.index["b"] = x;
+    store
+}
+@id("ended") fn ended(store: own Store) -> i64
+{
+    match own store {
+        Store { items, index, name } =>
+            i64_from_usize(vec_len<Item>(items)) + size(index) + string_len(name),
+    }
+}
+"#;
+
+/// The state of a program: a list, an index of it and a text in one record.
+#[test]
+fn a_record_owns_a_list_beside_a_map() {
+    prints(
+        STORE,
+        r#"    let mut store = made();
+    println("{} {}", total(store), size(store.index));
+    for i in 0..3 {
+        store.items.push(Item { name: "x", qty: i });
+        store.index["a"] = i;
+        store.name += "!";
+    }
+    store.items[0].qty += 1;
+    println("{} {} {}", total(store), store.items.len(), store.index.len());
+    store = grown(store, 9);
+    println("{}", total(store));
+    store = grown(store, 1);
+    for (k, v) in store.index { println("{k} {v}"); }
+    println("{} {}", store.name, total(store));
+    println("{}", ended(store));"#,
+        "10 1\n9 4 1\n18\na 2\nb 1\ns!!! 20\n12\n",
+    );
+    // A set beside a list, in a record of a record, dropped whole.
+    prints(
+        r#"@id("a") record Inner { @id("a.seen") seen: Set<i64>, @id("a.list") list: Vec<string> }
+@id("b") record Outer { @id("b.inner") inner: Inner, @id("b.n") n: i64 }
+@id("count") fn count(outer: borrow Outer) -> i64
+{
+    i64_from_usize(outer.inner.seen.len()) + i64_from_usize(outer.inner.list.len()) + outer.n
+}
+"#,
+        r#"    let mut seen: Set<i64> = set_new<i64>(4usize);
+    seen.add(3);
+    seen.add(3);
+    let outer = Outer { inner: Inner { seen: seen, list: ["a", "b"] }, n: 4 };
+    println("{}", count(outer));"#,
+        "7\n",
+    );
+}
+
+/// The members of each team are records of scalars; a vector of texts in a row
+/// has no storage yet.
+#[test]
+fn a_list_of_records_changes_in_its_row() {
+    let org = "record Member { rank: i64, paid: bool }\n\
+               record Team { name: string, members: Vec<Member> }\n\
+               record Org { teams: Vec<Team>, index: Map<string, i64> }\n";
+    prints(
+        org,
+        r#"    let mut index: Map<string, i64> = map_new<string, i64>(8usize);
+    index["a"] = 0;
+    let mut org = Org { teams: [], index: index };
+    for i in 0..3 { org.teams.push(Team { name: "t", members: [] }); }
+    let at = 1;
+    org.teams[at].members.push(Member { rank: 5, paid: false });
+    for i in 0..4 { org.teams[at].members.push(Member { rank: i, paid: true }); }
+    org.teams[at].members[0].rank -= 1;
+    org.teams[0].members.push(Member { rank: 8, paid: false });
+    org.teams[at].members.pop();
+    let mut sum = 0;
+    for team in org.teams { for m in team.members { if m.paid { sum += 10; } sum += m.rank; } }
+    println("{} {} {}", sum, org.teams[at].members.len(), org.teams.len());
+    println("{}", org.index["a"]);"#,
+        "45 4 3\n0\n",
+    );
+    refused(
+        "record Member { tags: Vec<string>, rank: i64 }\n",
+        "    let team: Vec<Member> = [];\n    println(\"{}\", team.len());",
+        "SPX-T281",
+        "record MemberRow { member: usize, value: string }",
     );
 }

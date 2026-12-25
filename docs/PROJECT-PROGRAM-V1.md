@@ -1,7 +1,7 @@
 # Project Program v1
 
-Status: implemented for `check`, `run`, `run --native`, `test` and
-`build --target native`. The gates are `project::program_link::tests` and
+Status: implemented for `check`, `run`, `run --native`, `test`,
+`build --target native` and `build --target web`. The gates are `project::program_link::tests` and
 `tests/project.rs::program_main`.
 
 Audience: people and agents who write a program in several files, and compiler
@@ -27,8 +27,8 @@ permit { process.args.read, process.stdout.write }
 A Project that the scalar contract links, and each Project with a `profile`,
 keeps its graph, its artifacts and its output byte for byte. An error with any
 other code is reported as before; nothing is joined to avoid it. The joined
-program passes the same verifier, interpreter and native backend as a single
-file, with the same step budget and limits
+program passes the same verifier, interpreter and backends as a single file,
+with the same step budget and limits
 ([Text Toolkit v1](TEXT-TOOLKIT-V1.md)).
 
 ## Rules
@@ -97,12 +97,42 @@ its report and these differences:
 `--affected-by` checks its identities and runs the whole suite, since nothing
 tracks what a change can reach here. `--coverage` is refused with `SPX-F118`.
 
+## Web package
+
+`semaprax build --target web` writes `<name>-web`, or the directory of `-o`,
+which must not exist. The manifest says which package it is:
+
+- `web` names only the `main` of the entry module: the page of the whole program,
+  as `--target web` builds it from a single file (`semaprax.web.v3`). `index.html`
+  shows the output and the value of `main`. In Node.js `instantiateBytes(bytes,
+  { args: ["a"] })` of `semaprax.js` gives `instance.exports.semaprax_main()` and
+  `output()`. The modules may permit `clock.read`, `fs.read`,
+  `process.args.read`, `process.environment.read`, `process.stderr.write`,
+  `process.stdin.read` and `process.stdout.write`.
+- `web` names another function: typed bindings of the functions that it names
+  (`semaprax.web.v4`), as `--export` builds them from a single file. The package
+  holds only the functions and types that those reach, and `graph_revision`
+  is that of this part. They take no effects and no texts, whatever `main`
+  does.
+
+## Texts for an imported function
+
+`replace_all("a-b", "-", "+")` lends its texts where a parameter is a
+`borrow str`, as in one file. A Project admits explicit text only, so
+`semaprax fmt` of the Project prints `replace_all(str"a-b", str"-", str"+")`, and
+`string_as_str(name)` for a name of a `string`. It knows the functions of the
+Project and of `std.*`, with or without a `profile`. Before that `fmt`, and for a
+function of another package, the argument is `SPX-T205`, whose help shows the
+literal form.
+
 ## Refused
 
 | Form | Diagnostic | What works |
 | --- | --- | --- |
 | an effect that no single file has, such as `network.connect` | `SPX-G172` | a `profile` |
-| `build` for another target than `native` | the scalar refusal | the commands that its help names |
+| `build --target web` of a program that uses `fs.write` | `SPX-W114`, `SPX-W116` | `run`, `build --target native` |
+| a function under `web`, not `main`, that reaches an effect or a record with a text | `SPX-W115`, `SPX-W116` | only `main` under `web` |
+| `build --target npm`, `oci` or `rust` | the scalar refusal | `build --target web`; or modules within the scalar contract or a `profile` |
 | an `interface`, an `agent`, native law sources, modules that import each other | the ordinary refusal | separate files or a `profile` |
 
 The editor, the semantic workspace and the Project graph commands still show

@@ -4,7 +4,8 @@
 //! `semaprax fmt` prints, and that command has every source, so it lends the
 //! fields of the records that a file imports with `use type`. They decide
 //! which explicit form a spelling such as `rows[i].name` prints; the printed
-//! form needs no other file (`docs/LIST-SYNTAX-V1.md`).
+//! form needs no other file (`docs/LIST-SYNTAX-V1.md`). In the same way a file
+//! knows which parameters of an imported function are a `str` (`views`).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -33,6 +34,8 @@ pub struct ProjectRecords(
     BTreeMap<String, Vec<(String, FieldType)>>,
     /// The declared types that own data.
     BTreeSet<String>,
+    /// The functions that take a text by view.
+    views::Views,
 );
 
 /// The records of other files that one file imports, by their name there.
@@ -41,12 +44,19 @@ pub(super) struct Imported {
     words: BTreeMap<String, Vec<(String, String)>>,
     lists: BTreeMap<String, Vec<(String, Type)>>,
     owning: BTreeSet<String>,
+    views: views::Views,
 }
 
 impl Imported {
     /// Whether a value of the imported type `name` owns data.
     pub(super) fn owns(&self, name: &str) -> bool {
         self.owning.contains(name)
+    }
+
+    /// For each parameter of the imported function `name` whether it is a
+    /// `str`. Empty where none is.
+    pub(super) fn views(&self, name: &str) -> &[bool] {
+        self.views.get(name).map(Vec::as_slice).unwrap_or_default()
     }
 
     /// The fields of `record` that one word types.
@@ -95,10 +105,14 @@ fn identity(tokens: &[Token], index: usize) -> Option<&str> {
     }
 }
 
-/// The name and identity of each `use type @id("…") from module as Name;`.
-fn imports(tokens: &[Token]) -> impl Iterator<Item = (&str, &str)> {
+/// The name and identity of each `use type @id("…") from module as Name;`, or
+/// of each `use function`.
+fn imports<'a>(
+    tokens: &'a [Token],
+    kind: &'static str,
+) -> impl Iterator<Item = (&'a str, &'a str)> {
     (0..tokens.len()).filter_map(move |index| {
-        if word(tokens, index) != Some("use") || word(tokens, index + 1) != Some("type") {
+        if word(tokens, index) != Some("use") || word(tokens, index + 1) != Some(kind) {
             return None;
         }
         let id = identity(tokens, index + 2)?;
@@ -124,12 +138,16 @@ impl ProjectRecords {
     pub fn of<'a>(sources: impl IntoIterator<Item = &'a str>) -> Self {
         let mut records = BTreeMap::new();
         let mut mentions = BTreeMap::new();
+        let mut texts = views::Views::new();
+        let mut wanted = BTreeSet::new();
         for source in sources {
             let Ok(tokens) = crate::lexer::lex(source, "") else {
                 continue;
             };
             let tokens = super::int_alias::normalize(tokens);
-            let mut names: BTreeMap<&str, &str> = imports(&tokens).collect();
+            views::declared(&tokens, &mut texts);
+            views::wanted(&tokens, &mut wanted);
+            let mut names: BTreeMap<&str, &str> = imports(&tokens, "type").collect();
             names.extend(declared(&tokens).map(|(name, id, _)| (name, id)));
             names.extend(owners::declared(&tokens).map(|(name, id, _)| (name, id)));
             for (name, id, open) in owners::declared(&tokens) {
@@ -139,13 +157,14 @@ impl ProjectRecords {
                 records.insert(id.to_owned(), fields(&tokens, open, &names));
             }
         }
-        Self(records, owners::owning(&mentions))
+        views::bundled(&wanted, &mut texts);
+        Self(records, owners::owning(&mentions), texts)
     }
 
     /// Those that the file of `tokens` imports. A field of a record type is
     /// known where the file has a name of its own for that record.
     pub(super) fn imported(&self, tokens: &[Token]) -> Imported {
-        let names: Vec<(&str, &str)> = imports(tokens).collect();
+        let names: Vec<(&str, &str)> = imports(tokens, "type").collect();
         let here = |ty: &Named| match &ty.id {
             Some(id) => names
                 .iter()
@@ -173,6 +192,11 @@ impl ProjectRecords {
             }
             imported.words.insert((*name).to_owned(), words);
             imported.lists.insert((*name).to_owned(), lists);
+        }
+        for (name, id) in imports(tokens, "function") {
+            if let Some(views) = self.2.get(id) {
+                imported.views.insert(name.to_owned(), views.clone());
+            }
         }
         imported
     }
@@ -228,6 +252,7 @@ fn fields(tokens: &[Token], open: usize, names: &BTreeMap<&str, &str>) -> Vec<(S
 }
 
 mod owners;
+mod views;
 
 #[cfg(test)]
 #[path = "project_records/tests.rs"]

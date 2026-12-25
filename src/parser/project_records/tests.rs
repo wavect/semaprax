@@ -51,3 +51,23 @@ fn a_file_knows_the_records_it_imports() {
     assert_eq!(day.words("Day").count(), 0);
     assert!(day.list("Day", "hours").is_some());
 }
+
+/// A file knows which parameters of an imported function are a `str`, also of
+/// one that the compiler bundles.
+#[test]
+fn a_file_knows_the_texts_that_an_imported_function_reads() {
+    let core = "module shop.core; @id(\"shop.row\") record Row { @id(\"shop.row.n\") n: i64, } \
+        @id(\"shop.pad\") fn pad<T>(f: fn(i64) -> i64, v: borrow Vec<T>, text: borrow str, n: i64) -> i64 { n } \
+        @id(\"shop.plain\") fn plain(text: string) -> i64 { 0 } \
+        fn local(text: borrow str) -> i64 { 0 }";
+    let app = "module shop.app; use function @id(\"shop.pad\") from shop.core as filled; \
+        use function @id(\"shop.plain\") from shop.core as plain; \
+        use function @id(\"std.text.ops.replace_all\") from std.text.ops as replace_all;";
+    let records = ProjectRecords::of([core, app]);
+    let imported = records.imported(&crate::lexer::lex(app, "").unwrap());
+    assert_eq!(imported.views("filled"), [false, false, true, false]);
+    assert_eq!(imported.views("replace_all"), [true, true, true]);
+    for name in ["pad", "plain", "local"] {
+        assert!(imported.views(name).is_empty(), "{name}");
+    }
+}

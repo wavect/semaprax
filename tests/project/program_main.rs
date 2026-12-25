@@ -431,14 +431,167 @@ fn make(n: i64) -> Row
 fn a_command_that_takes_no_program_names_those_that_do() {
     let fixture = project("program-main-commands", APP, CORE);
     let root = fixture.root.path();
+    for target in ["npm", "oci"] {
+        let refused = cli(root, &["build", "--target", target]);
+        assert_eq!(refused.status.code(), Some(1), "{target}");
+        let report = stderr(&refused);
+        for text in [
+            "this Project runs as one program: `semaprax check`",
+            "`semaprax build --target web` accept it",
+        ] {
+            assert!(report.contains(text), "{target}: {report}");
+        }
+        assert!(!root.join(format!("shop-{target}")).exists());
+    }
+}
+
+/// Runs `script`, an ES module, next to the Web package of the Project.
+fn node(root: &std::path::Path, script: &str) -> String {
+    fs::write(root.join("probe.mjs"), script).unwrap();
+    let output = std::process::Command::new("node")
+        .arg("probe.mjs")
+        .current_dir(root)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{}", stderr(&output));
+    stdout(&output)
+}
+
+/// The program prints and reads an argument in Node.js as it does elsewhere.
+#[test]
+fn a_web_package_is_the_page_of_the_program() {
+    let fixture = project("program-main-web", APP, CORE);
+    let root = fixture.root.path();
+    let build = cli(root, &["build", "--target", "web"]);
+    assert!(build.status.success(), "{}", stderr(&build));
+    assert!(stdout(&build).starts_with("built project web package "));
+    let page = r#"import { readFileSync } from "node:fs";
+import { instantiateBytes, semanticStatus } from "./shop-web/semaprax.js";
+const bytes = readFileSync("shop-web/app.wasm");
+const { instance, output } = await instantiateBytes(bytes, { args: ["a", "b"] });
+const value = instance.exports.semaprax_main();
+console.log(`${new TextDecoder().decode(output().stdout)}${value}`);
+const none = await instantiateBytes(bytes);
+try {
+  none.instance.exports.semaprax_main();
+} catch (error) {
+  console.log(semanticStatus(error).domain_id);
+}
+"#;
+    assert_eq!(node(root, page), "3 150 3\n7\nsemaprax.contract.v1\n");
+    // A second build does not replace the first one.
+    let again = cli(root, &["build", "--target", "web"]);
+    assert_eq!(again.status.code(), Some(1));
+}
+
+/// `web` names a function of another module. What only `main` needs, a record
+/// with a text and two effects, is no part of that package.
+#[test]
+fn a_web_package_offers_the_functions_that_the_manifest_names() {
+    let fixture = project("program-main-web-exports", APP, CORE);
+    let root = fixture.root.path();
+    let named =
+        |id: &str| replace_exactly_once(MANIFEST, "[\"shop.main\"]", &format!("[\"{id}\"]"));
+    fs::write(root.join("semaprax.toml"), named("shop.core.note")).unwrap();
+    let output = root.join("out");
+    let arguments = ["build", ".", "--target", "web", "-o", "out"];
+    let build = cli(root, &arguments);
+    assert!(build.status.success(), "{}", stderr(&build));
+    let call = r#"import { readFileSync } from "node:fs";
+import { exportIds, instantiateBytes } from "./out/semaprax.bindings.js";
+const functions = await instantiateBytes(readFileSync("out/app.wasm"));
+console.log(exportIds.join(), String(functions.call("shop.core.note", 3n).value));
+"#;
+    assert_eq!(node(root, call), "shop.core.note 300\n");
+
+    // This one reaches the record.
+    fs::remove_dir_all(&output).unwrap();
+    let sold = "\n@id(\"shop.sold\")\nfn sold(n: i64) -> i64\n{\n    let row = make(\"tea\", n);\n    row.n\n}\n";
+    fs::write(root.join("src/core.spx"), format!("{CORE}{sold}")).unwrap();
+    fs::write(root.join("semaprax.toml"), named("shop.sold")).unwrap();
+    let refused = cli(root, &arguments);
+    assert_eq!(refused.status.code(), Some(1));
+    let report = stderr(&refused);
+    assert!(report.contains("SPX-W115"), "{report}");
+    assert!(
+        report.contains("with only the identity of `main` there, the web package runs the whole"),
+        "{report}"
+    );
+    assert!(!output.exists());
+}
+
+#[test]
+fn a_web_package_refuses_an_effect_that_a_page_has_not() {
+    let app = r#"module shop.app;
+
+permit { fs.write }
+
+@id("shop.main")
+fn main() -> i64
+    uses { fs.write }
+{
+    let name = "a.txt";
+    let view = string_as_str(name);
+    let path = str_as_bytes(view);
+    let done = file_write_atomic(path, byte_len(path), path, byte_len(path));
+    0
+}
+"#;
+    let fixture = project("program-main-web-effect", app, &quiet_core());
+    let root = fixture.root.path();
     let refused = cli(root, &["build", "--target", "web"]);
     assert_eq!(refused.status.code(), Some(1));
     let report = stderr(&refused);
+    assert!(report.contains("SPX-W114"), "{report}");
     assert!(
-        report.contains("this Project runs as one program: `semaprax check`"),
+        report.contains("with another effect use `semaprax run`"),
         "{report}"
     );
     assert!(!root.join("shop-web").exists());
+}
+
+/// `fmt` knows from the other file, and from the compiler for `std.*`, that a
+/// parameter is a `str`, so a text is written as in one file.
+#[test]
+fn a_text_is_lent_to_an_imported_function() {
+    let core = "module shop.core;\n\n@id(\"shop.size\")\nfn size(n: i64, text: borrow str) -> i64\n{\n    n * str_len_bytes(text)\n}\n";
+    let app = r#"module shop.app;
+use function @id("shop.size") from shop.core as size;
+use function @id("std.text.ops.replace_all") from std.text.ops as replace_all;
+
+@id("shop.main")
+fn main() -> i64
+{
+    let name = "coffee";
+    let dashed: string = replace_all("a-b", "-", "+++");
+    size(1, "tea") * 100 + size(1, name) * 10 + size(1, dashed)
+}
+"#;
+    let fixture = project("program-main-lent", app, core);
+    let root = fixture.root.path();
+    let manifest = format!("{MANIFEST}\n[dependencies]\nstd.text.ops = \"=0.1.0\"\n");
+    fs::write(root.join("semaprax.toml"), manifest).unwrap();
+    let refused = cli(root, &["check"]);
+    assert_eq!(refused.status.code(), Some(1));
+    let report = stderr(&refused);
+    assert!(
+        report.contains("write a literal as a view, `size(str\"…\")`"),
+        "{report}"
+    );
+    let formatted = cli(root, &["fmt", "."]);
+    assert!(formatted.status.success(), "{}", stderr(&formatted));
+    let text = fs::read_to_string(root.join("src/app.spx")).unwrap();
+    for call in [
+        "replace_all(str\"a-b\", str\"-\", str\"+++\")",
+        "size(1, str\"tea\")",
+        "size(1, string_as_str(name))",
+        "size(1, string_as_str(dashed))",
+    ] {
+        assert!(text.contains(call), "{call}: {text}");
+    }
+    let run = cli(root, &["run"]);
+    assert!(run.status.success(), "{}", stderr(&run));
+    assert_eq!(stdout(&run).trim_end(), "365");
 }
 
 /// The scalar profile links this Project, and its run is the one it had.

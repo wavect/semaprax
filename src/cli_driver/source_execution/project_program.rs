@@ -1,5 +1,5 @@
-//! `check`, `run`, `test` and `build --target native` for a Project whose `main` is
-//! an ordinary program (`docs/PROJECT-PROGRAM-V1.md`). `ProjectProgram` joins and
+//! `check`, `run`, `test` and `build --target native` or `web` for a Project whose
+//! `main` is an ordinary program (`docs/PROJECT-PROGRAM-V1.md`). `ProjectProgram` joins and
 //! verifies the modules; from there on this is the pipeline of a single file.
 
 use super::*;
@@ -8,7 +8,17 @@ use semaprax::project::ProjectProgram;
 
 /// The commands that take such a Project, for a command that does not.
 const ACCEPTED: &str = "this Project runs as one program: `semaprax check`, `semaprax run`, \
-     `semaprax run --native`, `semaprax test` and `semaprax build --target native` accept it";
+     `semaprax run --native`, `semaprax test`, `semaprax build --target native` and \
+     `semaprax build --target web` accept it; the web package is a directory that a browser and \
+     Node.js load, and another package format takes only modules that the scalar contract links \
+     or a `profile` admits";
+
+/// What the page of a program can give it.
+const PAGE_EFFECTS: &str = "the web package of a program has its output, arguments, standard \
+     input, environment, files to read and time: the modules may permit `clock.read`, `fs.read`, \
+     `process.args.read`, `process.environment.read`, `process.stderr.write`, \
+     `process.stdin.read` and `process.stdout.write`; with another effect use `semaprax run` or \
+     `semaprax build --target native`";
 
 /// `check` after the ordinary link gave `errors`.
 pub(super) fn check(manifest: &Path, errors: Vec<Diagnostic>, json: bool) -> Result<(), u8> {
@@ -247,6 +257,68 @@ pub(in super::super) fn build_native_after_refusal(
         options.json,
     );
     Ok(())
+}
+
+/// `build --target web` after the ordinary link gave `errors`. The package is
+/// that of a single file: the page of the program where the manifest exports only
+/// `main`, or else the bindings of the functions that it names under `web`.
+pub(in super::super) fn build_web_after_refusal(
+    manifest: &Path,
+    errors: Vec<Diagnostic>,
+    options: &cli::build::BuildOptions,
+) -> Result<(), u8> {
+    let refused = |error: Diagnostic| report(&[error], options.json);
+    let linked = ProjectProgram::after_refusal(manifest, errors)
+        .map_err(|errors| report(&errors, options.json))?;
+    let output = options
+        .output
+        .clone()
+        .unwrap_or_else(|| linked.root().join(format!("{}-web", linked.name())));
+    let mut parent = options
+        .output
+        .as_ref()
+        .map(|_| cli::build::ProjectOutputParent::prepare(&output))
+        .transpose()
+        .map_err(refused)?;
+    let exports = linked.web_exports();
+    let built = match &exports {
+        None => wasm::build_web(linked.program(), &output),
+        Some((reached, ids)) => wasm::build_web_with_scalar_exports(reached, &output, ids),
+    };
+    built.map_err(|error| {
+        let error = explain_web(error, exports.is_some());
+        report(&linked.locate(vec![error]), options.json)
+    })?;
+    if let Some(parent) = &mut parent {
+        parent.retain().map_err(refused)?;
+    }
+    cli::project_runtime::report_build_success(
+        &options.target,
+        project::ProjectProfile::ScalarV1,
+        &output,
+        options.json,
+    );
+    Ok(())
+}
+
+/// `error` of a Web builder with a help for a Project. The help of a refused
+/// effect names options that only a file has.
+fn explain_web(mut error: Diagnostic, exports: bool) -> Diagnostic {
+    let effect = matches!(error.code, "SPX-W114" | "SPX-W116")
+        && error.message.starts_with("this WebAssembly package ");
+    if effect && !exports {
+        return error.with_help(PAGE_EFFECTS);
+    }
+    if !exports || !effect && error.code != "SPX-W115" {
+        return error;
+    }
+    let page = "a function under `web` and what it calls take no effects and no texts; with \
+         only the identity of `main` there, the web package runs the whole program";
+    let help = match error.help.take() {
+        Some(help) if !effect => format!("{help}; {page}"),
+        _ => page.to_owned(),
+    };
+    error.with_help(help)
 }
 
 /// `errors` of a command that takes no such Project. Where the modules do join

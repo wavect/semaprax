@@ -686,10 +686,11 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
                         }
                         Ok((output, snapshot.manifest().project_profile()))
                     };
+                    let joins = matches!(options.target.as_str(), "native" | "web" | "wasm");
                     let hints = |errors| {
                         let errors =
                             cli::manifest_hint::hint_missing_manifest(errors, manifest_path);
-                        if options.target == "native" {
+                        if joins {
                             errors
                         } else {
                             project_program::explain_refusal(manifest_path, errors)
@@ -706,16 +707,17 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
                     let output = match output {
                         Ok(output) => output,
                         Err(failure)
-                            if options.target == "native"
+                            if joins
                                 && failure
                                     .reported()
                                     .is_some_and(project::ProjectProgram::may_follow) =>
                         {
-                            return project_program::build_native_after_refusal(
-                                manifest_path,
-                                failure.into_legacy_unfunded(),
-                                &options,
-                            );
+                            let build = if options.target == "native" {
+                                project_program::build_native_after_refusal
+                            } else {
+                                project_program::build_web_after_refusal
+                            };
+                            return build(manifest_path, failure.into_legacy_unfunded(), &options);
                         }
                         Err(failure) => return Err(report_workspace(&failure, options.json)),
                     };

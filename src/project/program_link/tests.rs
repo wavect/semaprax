@@ -282,3 +282,27 @@ fn the_c_text_of_a_contract_has_the_authored_names() {
         format!("{}{other}", call.replace("shop_core_step", "step"))
     );
 }
+
+/// The package of `core.twice` holds what that function reaches. The `main` that
+/// it does not offer is empty there, so its effect needs no permit.
+#[test]
+fn a_web_export_takes_what_it_reaches() {
+    let app = "module shop.app;\nuse function @id(\"core.twice\") from shop.core as twice;\n\npermit { process.stdout.write }\n\n@id(\"app.note\")\nrecord Note {\n    @id(\"app.note.text\")\n    text: string,\n}\n\n@id(\"app.main\")\nfn main() -> i64\n    uses { process.stdout.write }\n{\n    let note = Note { text: \"a\" };\n    twice(4)\n}\n";
+    let mut linked = linked(app, CORE, &[]).unwrap();
+    linked.web_exports = vec!["core.twice".to_owned()];
+    let (program, exports) = linked.web_exports().unwrap();
+    assert_eq!(exports, ["core.twice"]);
+    let mut ids: Vec<&str> = program
+        .functions
+        .iter()
+        .map(|function| function.stable_id.as_str())
+        .collect();
+    ids.sort_unstable();
+    assert_eq!(ids, ["app.main", "core.step", "core.twice"]);
+    assert!(program.types.is_empty() && program.permits.is_empty());
+    let main = program.functions.iter().find(|item| item.name == "main");
+    assert!(main.unwrap().effects.is_empty());
+
+    linked.web_exports = vec!["app.main".to_owned()];
+    assert!(linked.web_exports().is_none());
+}

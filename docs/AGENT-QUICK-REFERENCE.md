@@ -1416,9 +1416,9 @@ After `module`, no blank line: `use function @id("calculator.add") from calculat
 Noncanonical source: SPX-G170; `semaprax fmt <dir>`.
 `entry`: main module. V1: Copy scalars; profiles add carriers. SPX-G174:
 Unsupported aggregates stay local or need an admitting profile.
-But without a `profile`, `check`, `run [--native] [-- <arg>...]`, `test` and
-native builds take effects, every type and generics between modules, also of
-`std.*`; `permit` in the entry module covers all
+But without a `profile`, `check`, `run [--native] [-- <arg>...]`, `test`,
+native and web builds take effects, every type and generics between modules,
+also of `std.*`; `permit` in the entry module covers all
 ([rules](PROJECT-PROGRAM-V1.md)).
 
 Test `main`: 0 succeeds; each `@id` fn test_<name>() -> i64 runs separately.

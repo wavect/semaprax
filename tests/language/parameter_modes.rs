@@ -250,3 +250,29 @@ fn main() -> i64 { 0 }
         "{printed}"
     );
 }
+
+/// A call of an imported function that replaces the text it reads names the
+/// result first, as a call in one file does.
+#[test]
+fn a_text_that_an_imported_function_reads_is_replaced() {
+    let core = r#"module app.core;
+@id("app.core.pad") fn pad(text: borrow str, by: borrow str) -> string { string_from_str(text) }
+"#;
+    let main = r#"module app.main;
+use function @id("app.core.pad") from app.core as pad;
+
+@id("app.main.main")
+fn main() -> i64 {
+    let mut text = "a";
+    text = pad(text, "-");
+    0
+}
+"#;
+    let records = semaprax::ProjectRecords::of([core, main]);
+    let printed = semaprax::formatted_among(main, "main.spx", &records).unwrap();
+    assert!(
+        printed.contains("= pad(string_as_str(text), str\"-\");"),
+        "{printed}"
+    );
+    assert!(!printed.contains("text = pad("), "{printed}");
+}

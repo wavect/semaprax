@@ -625,7 +625,7 @@ pub(super) fn argument_view_help(name: &str, expected: &Type, actual: &Type) -> 
         }
         (Type::Str, Type::String) => format!(
             "`{name}` takes a `str` view; borrow the owned string first: \
-             `{name}(string_as_str(binding))`, binding a literal with `let` before that"
+             `{name}(string_as_str(binding))`; write a literal as a view, `{name}(str\"…\")`"
         ),
         (Type::SliceU8, Type::String) => format!(
             "`{name}` takes `borrow Slice<u8>`; bind a literal first, then both views: \

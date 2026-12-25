@@ -252,7 +252,7 @@ assert.deepEqual(runtime.call("shop.records", 101n), returned(0n));
 }
 
 /// What stays outside: an owned member, a type parameter, and a record whose
-/// invariant only its own module can check. A Web package needs the scalar
+/// invariant only its own module can check. An npm package needs the scalar
 /// profile; `check` accepts such a Project, which runs as one program.
 #[test]
 fn other_imported_types_are_refused_with_a_rewrite() {
@@ -286,7 +286,7 @@ fn other_imported_types_are_refused_with_a_rewrite() {
         let fixture = project(&format!("type-imports-{label}"), &shapes, &app);
         let checked = crate::cli_fixture::cli(fixture.root.path(), &["check"]);
         assert!(checked.status.success(), "{label}: {}", stderr(&checked));
-        let built = crate::cli_fixture::cli(fixture.root.path(), &["build", "--target", "web"]);
+        let built = crate::cli_fixture::cli(fixture.root.path(), &["build", "--target", "npm"]);
         assert!(!built.status.success(), "{label}");
         let report = stderr(&built);
         assert!(report.contains("SPX-G172"), "{label}: {report}");

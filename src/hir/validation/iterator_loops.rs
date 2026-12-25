@@ -797,10 +797,11 @@ impl HirValidator<'_> {
                 } => {
                     let owned_record = *mode == ResolvedMatchMode::Own
                         && self.is_owned_iterator_record_item(scrutinee, owned_item);
+                    // An owned variant with a text belongs to the iteration:
                     // `match own` moves the payload of the active case into
-                    // the arm region, which releases it in this iteration.
-                    let owned_text = *mode == ResolvedMatchMode::Own
-                        && scrutinee.ownership == OwnershipMode::Own
+                    // the arm region, which releases it; a borrowing match
+                    // leaves the value to the end of the body.
+                    let owned_text = *mode != ResolvedMatchMode::Value
                         && crate::loop_calls::resolved_text_variant(
                             &self.program.declarations,
                             &scrutinee.ty,

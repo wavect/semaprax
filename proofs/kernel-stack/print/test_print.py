@@ -46,6 +46,26 @@ class Pure(unittest.TestCase):
             "(.done (.intLit (0)))))",
         )
 
+    def test_programs_of_the_general_theorem(self):
+        def fn(body, requires=()):
+            return dict(body=body, requires=requires, ensures=())
+
+        end = ("done", ("i", 0))
+        call = ("done", ("arith", "add", ("i", 1), ("call", 1, [("i", 2)])))
+        spoken = ("print", False, True, ("number", ("call", 1, [])), end)
+        self.assertEqual(printing.callees([call, spoken]), {1})
+        self.assertEqual("every", printing.general([fn(call), fn(end)]))
+        self.assertEqual("every", printing.general([fn(spoken), fn(end)]))
+        # A cycle, also through a contract. The last call of a body becomes a loop.
+        self.assertEqual("finite", printing.general([fn(end), fn(call)]))
+        clause = [("call", 1, [])]
+        self.assertEqual("finite", printing.general([fn(end), fn(end, clause)]))
+        test = ("b", True)
+        again = ("done", ("ite", test, ("i", 0), ("call", 0, [])))
+        self.assertIsNone(printing.general([fn(again)]))
+        self.assertIsNone(printing.general([fn(("fork", test, end, again))]))
+        self.assertIsNone(printing.general([fn(("loop", test, end, end))]))
+
 
 @unittest.skipUnless(os.getenv("SPX"), "set SPX to the semaprax executable")
 class Graph(unittest.TestCase):
@@ -160,12 +180,26 @@ class Live(unittest.TestCase):
             lean=Path(os.environ["LEAN"]),
             scratch=self.work,
             source=[HERE / "cases/streams.spx"],
+            unrun=False,
         )
 
     def test_one_file(self):
         (row,) = json.loads(printing.replay(self.args))["cases"]
+        self.assertTrue(
+            {"PrintCase0.every", "PrintCase0.plainEvery"} <= set(row["axioms"])
+        )
         self.assertEqual(bytes(row["stdout"]), b"out\n\n12")
         self.assertEqual(bytes(row["stderr"]), b"err\n\nsixteen letters.")
+
+    def test_without_a_run(self):
+        self.args.unrun = True
+        self.args.source = [HERE / "cases/twice.spx"]
+        (row,) = json.loads(printing.replay(self.args))["cases"]
+        names = {"PrintCase0." + n for n in ("finite", "plainFinite", "text")}
+        self.assertEqual(set(row["axioms"]), names)
+        self.args.source = [HERE / "cases/loops.spx"]
+        with self.assertRaises(ValueError):
+            printing.replay(self.args)
 
     def test_a_text_value_is_refused(self):
         path = self.work / "text.spx"

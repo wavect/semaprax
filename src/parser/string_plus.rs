@@ -499,7 +499,10 @@ impl Parser {
     }
 
     /// `left op right`, with string `+` spelled as the call it means.
-    pub(super) fn operation(&mut self, left: Expr, op: BinaryOp, right: Expr) -> Expr {
+    pub(super) fn operation(&mut self, mut left: Expr, op: BinaryOp, mut right: Expr) -> Expr {
+        if let Some(compared) = self.compared_lists(&mut left, op, &mut right) {
+            return compared;
+        }
         let (left, right) = self.compared(left, op, right);
         let (left, right) = self.joined_char(left, op, right);
         let joins = op == BinaryOp::Add

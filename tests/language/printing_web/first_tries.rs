@@ -555,3 +555,244 @@ fn a_list_is_copied_and_a_macro_is_a_list() {
     assert!(text.contains("vec_copied_i64(v)"), "{text}");
     assert!(text.contains("vec_copied_string(names)"), "{text}");
 }
+
+/// `fmt` writes these forms back as they were written: no generated name, no
+/// provided function and no `0` at the end of a loop body is left.
+#[test]
+fn fmt_keeps_the_forms_of_a_first_try() {
+    let path = Path::new("first.spx");
+    let lines = [
+        "    let mut items = [];",
+        "    for line in data.split(\"\\n\") {",
+        "        let (name, c) = line.split(\",\");",
+        "        items.push(name + \":\" + c);",
+        "    let mut g = [[0; 3]; 2];",
+        "    g[1][2] = 7;",
+        "    g[0][1] += g[1][2];",
+        "    let flags = [false; 4];",
+        "    for (i, (x, y)) in a.zip(b).enumerate() {",
+        "    for (x, y) in a.zip(b) {",
+        "    for (i, x) in a.enumerate() {",
+        "    s += max(3, 9) + min(s, 2) + abs(0 - 4) + i64(\"5\");",
+    ];
+    let body = format!(
+        "    let data = \"tea,3\\nmilk,2\";\n{}\n{}\n{}\n    }}\n{}\n{}\n{}\n{}\n    \
+         let a = [1, 2, 3];\n    let b = [10, 20, 30];\n    let mut s = 0;\n{}\n        \
+         s += i * (x + y);\n    }}\n{}\n        s += x + y;\n    }}\n{}\n        s += i * x;\n    }}\n{}\n    \
+         println(\"{{s}} {{}} {{}} {{}}\", g[0][1], flags.len(), items.len());",
+        lines[0], lines[1], lines[2..4].join("\n"), lines[4], lines[5], lines[6], lines[7],
+        lines[8], lines[9], lines[10], lines[11]
+    );
+    let source = program(&body);
+    let explicit = canonical(&source);
+    assert!(explicit.contains("list_fits_names("), "{explicit}");
+    let short = semaprax::formatted(&source, path).unwrap();
+    // The empty list keeps the type that `fmt` found for it.
+    for line in &lines[1..] {
+        assert!(short.contains(&format!("{line}\n")), "{line}\n{short}");
+    }
+    assert!(!short.contains("_if"), "{short}");
+    assert!(
+        !short.contains("\nfn vec_filled") && !short.contains("\n        0\n"),
+        "{short}"
+    );
+    assert_eq!(semaprax::formatted(&short, path).unwrap(), short);
+    assert_eq!(semaprax::formatted(&explicit, path).unwrap(), short);
+    assert_eq!(format::canonical(&parse(&short, path).unwrap()), explicit);
+}
+
+/// Element writes, casts, a method on a text literal, an empty list, a plain
+/// loop and plain sizes: `fmt` gives back the text that was written.
+#[test]
+fn fmt_gives_back_what_a_first_try_wrote() {
+    let path = Path::new("first.spx");
+    let source = program(
+        "    let mut counts = [0; 6];\n    let seed = 14;\n    counts[seed % 6] += 1;\n    \
+         counts[2] = 9;\n    let c = 'a';\n    let code = c as i64;\n    \
+         let next = (code + 1) as char;\n    let bar = \"#\".repeat(3);\n    \
+         let mut seen = [];\n    for i in 0..counts.len() {\n        seen.push(counts[i]);\n    }\n    \
+         for value in seen {\n        println(\"{value}\");\n    }\n    \
+         println(\"{code} {next} {bar}\");",
+    );
+    let explicit = canonical(&source);
+    assert!(explicit.contains("vec_set<i64>(counts, "), "{explicit}");
+    assert_eq!(semaprax::formatted(&source, path).unwrap(), source);
+    assert_eq!(semaprax::formatted(&explicit, path).unwrap(), source);
+}
+
+/// A constant and an `else if`: `fmt` writes both back, the constant with
+/// every use of it.
+#[test]
+fn fmt_writes_back_a_constant_and_an_else_if() {
+    let path = Path::new("first.spx");
+    let source = "module m;\n\npermit { process.stdout.write }\n\nconst LIMIT: i64 = 5;\n\n\
+        fn grade(n: i64) -> i64\n{\n    \
+        if n > LIMIT { 2 } else if n == LIMIT { 1 } else { 0 }\n}\n\n\
+        @id(\"m.main\")\nfn main() -> i64\n    uses { process.stdout.write }\n{\n    \
+        println(\"{}\", grade(7) + LIMIT);\n    0\n}\n";
+    let explicit = canonical(source);
+    assert!(
+        explicit.contains("fn LIMIT() -> i64\n{\n    5\n}"),
+        "{explicit}"
+    );
+    assert!(
+        explicit.contains("} else { if n == LIMIT() {"),
+        "{explicit}"
+    );
+    let short = semaprax::formatted(source, path).unwrap();
+    assert!(short.contains("const LIMIT: i64 = 5;"), "{short}");
+    assert!(
+        short.contains("if n > LIMIT { 2 } else if n == LIMIT { 1 } else { 0 }"),
+        "{short}"
+    );
+    assert!(short.contains("grade(7) + LIMIT)"), "{short}");
+    assert_eq!(semaprax::formatted(&explicit, path).unwrap(), short);
+    assert_eq!(semaprax::formatted(&short, path).unwrap(), short);
+}
+
+/// A field of an element, a `pop` as a value and under `if let`, and what
+/// stands after a `pop`: `fmt` writes them back.
+#[test]
+fn fmt_writes_back_fields_of_elements_and_pops() {
+    let path = Path::new("first.spx");
+    let lines = [
+        "    let mut teams: Vec<Team> = [];",
+        "    teams.push(Team { name: \"red\", points: 1 });",
+        "    teams.push(Team { name: \"blue\", points: 2 });",
+        "    for i in 0..2 {",
+        "        teams[i].points += i + 3;",
+        "    }",
+        "    println(\"{} {}\", teams[0].name, teams[1].points);",
+        "    let mut stack = [7, 8];",
+        "    let top = stack.pop().unwrap_or(0);",
+        "    if let Some(next) = stack.pop() {",
+        "        println(\"{next}\");",
+        "    }",
+        "    let c = 'x';",
+        "    println(\"{c} {top} {}\", stack.len() as i64 - 1);",
+    ];
+    let source = format!(
+        "module m;\n\npermit {{ process.stdout.write }}\n\nrecord Team {{\n    name: string,\n    \
+         points: i64,\n}}\n\n@id(\"m.main\")\nfn main() -> i64\n    \
+         uses {{ process.stdout.write }}\n{{\n{}\n    0\n}}\n",
+        lines.join("\n")
+    );
+    let explicit = canonical(&source);
+    assert!(
+        explicit.contains("vec_field<Team>(teams, 0usize, \"name\")"),
+        "{explicit}"
+    );
+    assert!(
+        explicit.contains("stack = vec_pop<i64>(stack); _if"),
+        "{explicit}"
+    );
+    let short = semaprax::formatted(&source, path).unwrap();
+    for line in [lines[4], lines[6], lines[8], lines[9], lines[10], lines[13]] {
+        assert!(short.contains(&format!("\n{line}\n")), "{line}\n{short}");
+    }
+    assert_eq!(semaprax::formatted(&explicit, path).unwrap(), short);
+    assert_eq!(semaprax::formatted(&short, path).unwrap(), short);
+}
+
+#[test]
+fn two_lists_are_equal_by_their_elements() {
+    let text = prints(
+        r#"    let a = [1, 2, 3];
+    let mut b = vec![1, 2, 3];
+    println("{} {}", a == b, a != b);
+    b.push(4);
+    println("{} {} {}", a == b, a == [1, 2, 3], [1, 2, 4] == a);
+    let sizes: Vec<usize> = [1usize, 2usize];
+    let halves: Vec<f64> = [0.5, 1.5];
+    println("{} {}", sizes == [1usize, 2usize], halves != [0.5, 1.5]);
+    let line = "x,y";
+    let names = ["x", "y"];
+    let mut hits = 0;
+    for i in 0..3 {
+        if names == line.split(",") && a == [i, 2, 3] { hits += 1; }
+    }
+    let empty: Vec<i64> = [];
+    println("{} {} {} {}", hits, empty == [], a != [], names.len());"#,
+        "true false\nfalse true false\ntrue false\n1 true true 2\n",
+    );
+    assert!(text.contains("vec_equal_i64(a, b)"), "{text}");
+    assert!(text.contains("!vec_equal_i64(a, b)"), "{text}");
+}
+
+#[test]
+fn a_test_compares_two_lists() {
+    let source = "module m;\n\n@id(\"m.twice\")\nfn twice(n: i64) -> Vec<i64> { [n, n] }\n\n\
+                  @id(\"m.test_twice\")\nfn test_twice() -> i64 { assert_eq(twice(2), [2, 2]); \
+                  assert(twice(1) != twice(2)); 0 }\n\n@id(\"m.main\")\nfn main() -> i64 { test_twice() }\n";
+    let text = canonical(source);
+    assert!(text.contains("vec_equal_i64("), "{text}");
+    default_prints(source, 0, "");
+}
+
+#[test]
+fn lists_of_other_elements_stay_refused() {
+    let lists = "in a function body `a == b` compares two lists of";
+    refusals(&[
+        (
+            "    let a: Vec<Vec<i64>> = [[1]];\n    let b: Vec<Vec<i64>> = [[1]];\n    if a == b { println(\"x\"); }",
+            "SPX-T207",
+            lists,
+        ),
+        (
+            "    let a = [(1, 2)];\n    let b = [(1, 2)];\n    if a == b { println(\"x\"); }",
+            "SPX-T207",
+            lists,
+        ),
+    ]);
+}
+
+#[test]
+fn a_field_stands_in_the_middle_or_is_filled() {
+    let body = r#"    let name = "é";
+    let n = -42;
+    let x = 2.5;
+    println("[{:^4}] [{:^5}] [{:^2}] [{:^9.2}]", name, n, 12345, x);
+    println("[{name:*^4}] [{:-^30}]", " Report ");
+    println("[{:.<8}] [{:0>5}] [{:=>6.1}]", "Total", 7, x);"#;
+    let text = prints(
+        body,
+        "[ é  ] [ -42 ] [12345] [  2.50   ]\n[*é**] [----------- Report -----------]\n\
+         [Total...] [00007] [===2.5]\n",
+    );
+    assert!(!text.contains("{:"), "{text}");
+    let path = Path::new("first.spx");
+    let short = semaprax::formatted(&program(body), path).unwrap();
+    for kept in ["{:^4}", ":*^4}", "{:-^30}", "{:.<8}", "{:0>5}", "{:=>6.1}"] {
+        let named = kept.replace("{:", ":");
+        assert!(
+            short.contains(kept) || short.contains(&named),
+            "{kept}\n{short}"
+        );
+    }
+    assert_eq!(semaprax::formatted(&text, path).unwrap(), short);
+    refusals(&[
+        ("    println(\"{:8}\", 1);", "SPX-T204", "`{:^8}`"),
+        ("    println(\"{:é^8}\", 1);", "SPX-T204", "`{:-^8}`"),
+    ]);
+}
+
+/// Tuples: `fmt` writes back the values and the types, and no declaration of
+/// the record that stands for them.
+#[test]
+fn fmt_writes_back_tuples() {
+    let path = Path::new("first.spx");
+    let source = "module m;\n\npermit { process.stdout.write }\n\n\
+        fn low_high(a: i64, b: i64) -> (i64, i64)\n{\n    \
+        if a < b { (a, b) } else { (b, a) }\n}\n\n\
+        @id(\"m.main\")\nfn main() -> i64\n    uses { process.stdout.write }\n{\n    \
+        let scores = [(2, 1), (0, 3)];\n    let (a, b) = scores[1];\n    \
+        let (low, high) = low_high(a, b);\n    println(\"{low} {high}\");\n    0\n}\n";
+    let explicit = canonical(source);
+    assert!(explicit.contains("record TupleI64I64 {"), "{explicit}");
+    assert!(
+        explicit.contains("TupleI64I64 { first: 2, second: 1 }"),
+        "{explicit}"
+    );
+    assert_eq!(semaprax::formatted(source, path).unwrap(), source);
+    assert_eq!(semaprax::formatted(&explicit, path).unwrap(), source);
+}

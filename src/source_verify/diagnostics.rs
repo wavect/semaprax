@@ -127,19 +127,10 @@ pub(super) fn reject_loop_record_update(
     None
 }
 
-/// A loop body may consume a variant that owns a `string`. `SPX-O111` refuses a
-/// plain match of an owned value with its rewrite, so only a borrow is left to
-/// [`reject_loop_match_scrutinee`].
-pub(super) fn consumes_text_variant(
-    program: &dyn ProgramSource,
-    mode: crate::ast::MatchMode,
-    value: &CheckedValue,
-) -> bool {
-    value.mode == ParamMode::Own
-        && mode != crate::ast::MatchMode::Borrow
-        && crate::loop_calls::ast_text_variant(program, &value.ty)
-}
-
+/// A loop body may match a variant that owns a `string`
+/// ([`crate::loop_calls::ast_text_variant`]): `match own` consumes it and a
+/// borrowing match reads it. `SPX-O111` refuses a plain match of an owned
+/// value with its rewrite.
 pub(super) fn reject_loop_match_scrutinee(
     program: &dyn ProgramSource,
     types: &TypeTable<'_>,
@@ -147,7 +138,10 @@ pub(super) fn reject_loop_match_scrutinee(
     value: &CheckedValue,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
-    if value.native_unit || is_scalar_source_type(&value.ty) {
+    if value.native_unit
+        || is_scalar_source_type(&value.ty)
+        || crate::loop_calls::ast_text_variant(program, &value.ty)
+    {
         return;
     }
     if let (Type::Named { name, arguments }, Some(cases)) =
@@ -259,6 +253,12 @@ pub(super) fn reject_aggregate_equality(
             | Type::ArrayU8(_)
             | Type::Bytes
     ) {
+        let list = matches!(&value.ty, Type::Named { name, .. } if name == "Vec");
+        let help = if list {
+            "in a function body `a == b` compares two lists of i64, usize, u8, f64, bool, char or string whose types the source spells; compare any other lists by `len()` and element by element in a loop"
+        } else {
+            "compare the relevant scalar fields or match the aggregate case explicitly"
+        };
         diagnostics.push(
             error(
                 program,
@@ -266,7 +266,7 @@ pub(super) fn reject_aggregate_equality(
                 "aggregate equality is outside the executable comparison profile",
                 expression.span,
             )
-            .with_help("compare the relevant scalar fields or match the aggregate case explicitly"),
+            .with_help(help),
         );
     }
 }

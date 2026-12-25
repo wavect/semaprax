@@ -371,7 +371,7 @@ fn scalar_literal(value: &Value) -> Option<String> {
 /// `{ name: value }` in declaration order, when every field is a scalar.
 fn fields_literal(
     declared: &[ResolvedFieldDeclaration],
-    values: &BTreeMap<DeclarationId, Value>,
+    values: &super::field_map::FieldMap,
 ) -> Option<String> {
     let fields: Option<Vec<_>> = declared
         .iter()

@@ -1,10 +1,13 @@
 """Check single programs with statements: loops, early exits and prints.
 
 Lean compares the source text, the results and streams of both sides and the bytes
-of the module. Node runs the package. The theorem is about one file at a time.
+of the module. Node runs the package. This theorem is about one file at a time. For
+a file without assignments, loops, early exits and recursion Lean also computes the
+module from the program, and the theorem about every such program applies.
 """
 
 import argparse
+from graphlib import CycleError, TopologicalSorter
 import json
 from pathlib import Path
 import re
@@ -20,22 +23,25 @@ from reify import EFFECTS, reify  # noqa: E402
 import replay as scalar  # noqa: E402
 from replay import array, need, observation, read, run, sha, spelling, term  # noqa: E402
 
+SCALAR = "Eval Bindings Source Lower Check Encoding Module Execute Render Agreement"
+CORE = (
+    "Wire Numeric Inline Machine Depth Decode Raw Fuel Joint Relation Blocks Layout "
+    "Compose Primitives Scope BlockRuns Call Simulation"
+)
 PARTS = [
     HERE.parents[1] / "kernel0-lean/Kernel0.lean",
     HERE.parents[1] / "wasm-arithmetic/Host.lean",
-    *(HERE.parent / (n + ".lean") for n in "Eval Bindings Source Render".split()),
-    *(
-        HERE.parent / "core" / (n + ".lean")
-        for n in "Wire Numeric Machine Depth Decode Raw Fuel".split()
-    ),
-    *(HERE / (n + ".lean") for n in "Say Page Heard".split()),
+    *(HERE.parent / (n + ".lean") for n in SCALAR.split()),
+    *(HERE.parent / "core" / (n + ".lean") for n in CORE.split()),
+    *(HERE / (n + ".lean") for n in "Say Page Heard Speak Follow Every".split()),
 ]
 STATEMENTS = set(
     "done close leave give fork bind act set print when loop count".split()
 )
+TAILS = ("ite", "letIn", "and", "or")
 COMMON = "PrintCommon"
 SCRIPT = HERE / "run.mjs"
-CASES = "pieces streams nested fault broken loops exits tail".split()
+CASES = "pieces streams nested fault broken twice loops exits tail".split()
 # `semaprax.js` of a package with these two imports, with `@` for the module digest.
 RUNTIME_SHA256 = "253392b942ba8f9e37353d91e36d265ca05f5d74c5caa6ad30244d6c041ddcf2"
 # Each turn of a loop takes one, and so does each nested construct.
@@ -46,8 +52,16 @@ THEOREMS = [
     "CoreBytes.perform_more",
     "CoreBytes.perform_reset",
     "CoreBytes.hear",
+    "Bridge.Speak.image_says",
+    "Bridge.Speak.image_settles",
+    "Bridge.Speak.every_program",
+    "Bridge.Speak.every_finite",
 ]
-PROVED = "certified plainCertified kernel".split()
+# The theorem, the statement, and whether calls have ranks.
+GENERAL = {
+    "every": ("every_program", "Same", "true"),
+    "finite": ("every_finite", "SameOrDeep", "false"),
+}
 DAMAGED = "altered countless drift".split()
 
 
@@ -84,6 +98,41 @@ def straight(t):
     if t[0] in ("set", "loop", "count", "leave", "give"):
         return False
     return all(straight(x) for x in t[2:] if type(x) is tuple and x[0] in STATEMENTS)
+
+
+def callees(tree):
+    """The functions that a body or an expression calls."""
+    if type(tree) not in (tuple, list):
+        return set()
+    here = {tree[1]} if tree and tree[0] == "call" else set()
+    return here.union(*map(callees, tree))
+
+
+def ends_in(tree, index):
+    """Whether the last action of a body can be a call of this function."""
+    if tree[0] == "call":
+        return tree[1] == index
+    last = {"fork": 2, "ite": 2}.get(tree[0], 1)
+    if tree[0] in ("done", "fork", "bind", "act", "print", "when") + TAILS:
+        return any(ends_in(x, index) for x in tree[-last:])
+    return False
+
+
+def general(program):
+    """Which theorem about every program is for this one. The module of a function
+    that ends in a call of itself has a loop, and so has none of them."""
+    if not all(straight(f["body"]) for f in program):
+        return None
+    calls = {
+        i: callees([f["body"], *f["requires"], *f["ensures"]])
+        for i, f in enumerate(program)
+    }
+    try:
+        list(TopologicalSorter(calls).static_order())
+        return "every"
+    except CycleError:
+        looped = any(ends_in(f["body"], i) for i, f in enumerate(program))
+        return None if looped else "finite"
 
 
 def function(fn):
@@ -158,7 +207,7 @@ def literal(raw, events):
 
 def module_def(name, raw, row):
     return f"""
-def {name} : Bytes := {array(raw)}
+def {name} : CoreBytes.Bytes := {array(raw)}
 def {name}Report : Observation := {observation(row)}"""
 
 
@@ -177,7 +226,7 @@ theorem drift : {spelled} (source ++ [59]) = false := by decide +kernel
 """
 
 
-def proof(i, program, main, source, graph, builds, damage):
+def proof(i, program, main, source, graph, builds, damage, unrun=False):
     """The files for Lean, and the theorems of each. A process for each module
     keeps the memory of a long run bounded."""
     labels = array(label(f) for f in graph["nodes"] if f["kind"] == "function")
@@ -193,7 +242,7 @@ set_option maxRecDepth 8192
 set_option maxHeartbeats 5000000
 def program : List TalkFun := {array(map(function, program))}
 def labels : List Label := {labels}
-def source : Bytes := {array(source)}
+def source : CoreBytes.Bytes := {array(source)}
 """
     end = f"\nend PrintCase{i}\n"
 
@@ -217,15 +266,46 @@ theorem {name} : Heard program {main} {FUEL} {module} {permits} labels source fi
 theorem kernel : (quiet program).isSome = {str(kernel).lower()} := by decide +kernel
 #print axioms kernel
 {damaged(*builds[0], spelled) if damage else ""}"""
-    files = [
-        (heard("certified", *builds[0]), ["certified"]),
-        (heard("plainCertified", *builds[1]), ["plainCertified"]),
-        (checks, ["kernel", *DAMAGED * damage]),
-    ]
+    files = []
+    if not unrun:
+        files = [
+            (heard("certified", *builds[0]), ["certified"]),
+            (heard("plainCertified", *builds[1]), ["plainCertified"]),
+            (checks, ["kernel", *DAMAGED * damage]),
+        ]
+    if general(program):
+        files.append(image(program, main, builds, damage, spelled))
+    need(files, "no theorem about every such program")
     return [
         ((start + text + end).encode(), [f"PrintCase{i}.{n}" for n in names])
         for text, names in files
     ]
+
+
+def image(program, main, builds, damage, spelled):
+    """That both modules are the ones that Lean computes from the program."""
+    (raw, row), (plain, _) = builds
+    kind = general(program)
+    theorem, statement, ranked = GENERAL[kind]
+    names = [kind, "plain" + kind.title(), "text"]
+    text = f"""
+open Bridge.Speak
+def file : CoreBytes.Bytes := {array(raw)}
+def plain : CoreBytes.Bytes := {array(plain)}
+theorem {names[0]} : {statement} program {main} file :=
+  {theorem} (by decide +kernel : isImage program {main} false {ranked} file = true)
+theorem {names[1]} : {statement} program {main} plain :=
+  {theorem} (by decide +kernel : isImage program {main} true {ranked} plain = true)
+theorem text : {spelled} source = true := by decide +kernel
+"""
+    if damage and any(event[0] == 7 for event in row["events"]):
+        word, _ = literal(raw, row["events"])
+        names.append("another")
+        text += f"""
+theorem another : isImage program {main} false {ranked} (file.set {word} {raw[word] ^ 1}) = false := by
+  decide +kernel
+"""
+    return text + "".join(f"#print axioms {name}\n" for name in names), names
 
 
 def build(args, root, i, source):
@@ -250,7 +330,7 @@ def build(args, root, i, source):
         all(row[k] == plain_row[k] for k in ("outcome", "stdout", "stderr")),
         "plain and certified builds disagree",
     )
-    files = proof(i, program, main, source, graph, builds, not args.source)
+    files = proof(i, program, main, source, graph, builds, not args.source, args.unrun)
     need(read(path) == source, "build drift")
     return files, dict(source=sha(source), module=sha(raw), plain=sha(plain), **row)
 
@@ -323,6 +403,11 @@ if __name__ == "__main__":
     for name in ("compiler", "lean", "node", "scratch"):
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--source", type=Path, action="append")
+    parser.add_argument(
+        "--unrun",
+        action="store_true",
+        help="apply only the theorems about every program, without a run in Lean",
+    )
     try:
         sys.stdout.buffer.write(replay(parser.parse_args()))
     except (

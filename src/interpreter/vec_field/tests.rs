@@ -152,7 +152,7 @@ fn a_forged_row_is_refused_by_both_checks() {
     .unwrap();
     let genuine = || OwnedRecordValue {
         record: item.clone(),
-        fields: BTreeMap::from([
+        fields: FieldMap::from([
             (id("rows.item.name"), Value::String("a".to_owned())),
             (id("rows.item.count"), Value::Int(1)),
             (id("rows.item.price"), Value::Int(2)),

@@ -9,6 +9,7 @@
 //! let _if1 = f(x); let _if2 = match _if1 { Some(n) => 0, _ => 1, };      if let Some(n) = f(x) { Ok(n) } else { Err("bad") }
 //!     if _if2 == 0 { Ok(match _if1 { Some(n) => n, _ => 0, }) } else { Err("bad") }
 //! { let mut _if1 = "world"; let _if2 = env_len(); … string_concat(_if1, "") }   env_get_or("NAME", "world")
+//! let _if1: Vec<string> = string_words(text); for word in _if1 {          for word in string_words(text) {
 //! ```
 //!
 //! These are kinds of `small_forms`, which holds the rule: a kind names
@@ -234,6 +235,43 @@ pub(super) fn valued_if_lets(text: &str) -> Vec<Edit> {
 }
 
 /// `env_get_or("NAME", default)` for the loop over the environment.
+/// `let _if1: Vec<string> = string_words(text);` with `for word in _if1 {` on
+/// the next line is `for word in string_words(text) {`: the loop over a value
+/// that is not a name.
+pub(super) fn loop_values(text: &str) -> Vec<Edit> {
+    let mut found = Vec::new();
+    let mut at = 0;
+    for line in text.split_inclusive('\n') {
+        let start = at;
+        at += line.len();
+        let code = line.trim_start_matches(' ');
+        let indent = line.len() - code.len();
+        let read = (|| {
+            let rest = code.strip_prefix("let _if")?.strip_suffix(";\n")?;
+            // The other kinds come first, so the type may be gone.
+            let (name, value) = rest.split_once(" = ")?;
+            let number = name.split_once(": ").map_or(name, |(number, _)| number);
+            if number.is_empty() || !number.bytes().all(|byte| byte.is_ascii_digit()) {
+                return None;
+            }
+            let next = &text[at..];
+            let next = &next[..next.find('\n')?];
+            let head = next.trim_start_matches(' ');
+            if next.len() - head.len() != indent {
+                return None;
+            }
+            let item = head
+                .strip_prefix("for ")?
+                .strip_suffix(&format!(" in _if{number} {{"))?;
+            Some((at + next.len() - 2, format!("for {item} in {value}")))
+        })();
+        if let Some((to, written)) = read {
+            found.push(edit(start + indent, to, written));
+        }
+    }
+    found
+}
+
 pub(super) fn environment(text: &str) -> Vec<Edit> {
     scan(text, "{ let mut _if", false, |text, start| {
         let mut cursor = Cursor { text, at: start };

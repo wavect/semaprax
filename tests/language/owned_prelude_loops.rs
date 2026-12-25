@@ -267,8 +267,7 @@ fn an_outer_value_and_other_payloads_stay_refused_in_loops() {
         ("let held = make(1); for i in 0..2 { total += match own held { Ok(n) => n, Err(e) => 1, }; }", "SPX-T252"),
         ("let held = make(1); for i in 0..2 { let moved = held; }", "SPX-T252"),
         ("let held = make(1); while match own held { Ok(n) => n > 0, Err(e) => false, } { total += 1; }", "SPX-T252"),
-        // A borrowed payload, a `Bytes` payload, replacement and `?`.
-        ("let held = make(1); for i in 0..2 { total += match borrow held { Ok(n) => n, Err(e) => 1, }; }", "SPX-T252"),
+        // A `Bytes` payload and replacement.
         ("for i in 0..2 { let none = Option<Bytes>::None {}; }", "SPX-T252"),
         ("let mut held = make(1); for i in 0..2 { held = make(i); }", "SPX-U105"),
     ] {
@@ -282,5 +281,22 @@ fn an_outer_value_and_other_payloads_stay_refused_in_loops() {
             "{code}: {body}\n{errors:?}"
         );
         assert!(hir::resolve(&parsed).is_err(), "{body}");
+    }
+    // A borrowing match reads a value of before the loop, of the prelude and
+    // declared, and gives nothing away. NOT RUN where it was written.
+    for body in [
+        "let held = make(1); for i in 0..2 { total += match borrow held { Ok(n) => n, Err(e) => 1, }; }",
+        "let held = plan(1); for i in 0..2 { total += match borrow held { Step::Say { text } => 5, Step::Add { by } => by, Step::Stop {} => 0, }; }",
+    ] {
+        let source = format!(
+            "{helpers}@id(\"app.main\")\nfn main() -> i64 {{ let mut total = 0; {body} total }}\n"
+        );
+        let parsed = program(&source);
+        let errors = verify::verify(&parsed);
+        assert!(
+            errors.iter().all(|error| !error.severity.is_error()),
+            "{body}\n{errors:?}"
+        );
+        hir::validate(&hir::resolve(&parsed).unwrap()).unwrap();
     }
 }

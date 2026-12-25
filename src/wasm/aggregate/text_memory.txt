@@ -295,6 +295,13 @@ fn byte carrier:i64 index:i64 = i32 | slot:i32
     else i32.const -1 end
   else local.get carrier local.get index call next.byte end
 
+;; For a loop that only reads a view: where its bytes start, and in the high word how
+;; many there are, or 0 for bytes of the host.
+fn byte_span carrier:i64 = i64 | at:i32
+  local.get carrier call address local.tee at
+  if i64 local.get carrier i64.const 32 i64.shl local.get at i64.extend_i32_u i64.or
+  else i64.const 0 end
+
 ;; The decimal text of `magnitude`, after a minus sign if `sign` is 1, or 0.
 fn decimal magnitude:i64 sign:i32 = i64 | rest:i64 length:i32 at:i32 made:i64
   local.get magnitude local.set rest
@@ -383,6 +390,43 @@ fn concat left:i64 right:i64 = i64 | a:i32 b:i32 n:i32 m:i32 place:i32 made:i64
   if - local.get left local.get right call host.concat return end
   i32.const MADE i32.load 0 local.tee place local.get a local.get n memory.copy
   local.get place local.get n i32.add local.get b local.get m memory.copy
+  local.get made
+
+;; Joins two texts and ends both. A right operand may be a literal that no text was
+;; made for. A text that ends where its block does keeps its entry and gets a longer
+;; carrier. No carrier is used twice: with one token, lengths only grow.
+fn join left:i64 right:i64 = i64 | slot:i32 other:i32 from:i32 length:i32 end:i32 place:i32 made:i64
+  local.get right i32.wrap_i64 local.set length
+  local.get left call entry local.set slot
+  local.get right call entry local.tee other
+  if i32 local.get other i32.load 12 else local.get right call literal end
+  local.set from
+  block -
+    local.get slot i32.eqz local.get from i32.eqz i32.or local.get length i32.eqz i32.or br_if 0
+    local.get slot i32.load 12 local.get left i32.wrap_i64 i32.add local.tee end
+    local.get slot i32.load 8 local.tee place i32.const 16 i32.add
+    local.get place i32.load 8 i32.add i32.ne br_if 0
+    local.get end local.get length i32.add
+    local.get place i32.const 1 local.get place i32.load 0 i32.shl i32.add i32.gt_u br_if 0
+    local.get left i32.wrap_i64 local.get length i32.add i32.const MAX_TEXT i32.gt_u br_if 0
+    ;; The limits that `claim` has for a new text beside the two operands.
+    i32.const ENTRIES i32.load 0 i32.const HOST_ENTRIES i32.load 0 i32.add
+    i32.const MAX_ENTRIES i32.load 0 i32.ge_u br_if 0
+    i32.const BYTES i32.load 0 i32.const HOST_BYTES i32.load 0 i32.add
+    local.get left i32.wrap_i64 i32.add local.get length i32.add
+    i32.const MAX_BYTES i32.load 0 i32.gt_u br_if 0
+    local.get end local.get from local.get length memory.copy
+    local.get place local.get place i32.load 8 local.get length i32.add i32.store 8
+    local.get slot local.get left local.get length i64.extend_i32_u i64.add local.tee made i64.store 0
+    i32.const BYTES i32.const BYTES i32.load 0 local.get length i32.add i32.store 0
+    local.get other if - local.get right call drop end
+    local.get made return
+  end
+  local.get other i32.eqz local.get from i32.const 0 i32.ne i32.and
+  if - local.get right call copy local.set right end
+  local.get left local.get right call concat local.set made
+  local.get left i64.eqz i32.eqz if - local.get left call drop end
+  local.get right i64.eqz i32.eqz if - local.get right call drop end
   local.get made
 
 ;; Whether a text may be cut before byte `index`.

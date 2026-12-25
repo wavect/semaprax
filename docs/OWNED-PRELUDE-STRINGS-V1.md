@@ -65,7 +65,10 @@ other generic type gains a `string` argument.
   (`SPX-T218`).
 - An unused value is dropped at the end of its scope.
 - [Loop bodies](OWNED-STRING-LOOPS-V2.md#variants-that-own-a-string) may construct,
-  receive and consume them.
+  receive and consume them, and a declared variant that owns a `string` as
+  well. The value belongs to the iteration, which releases what no arm took at
+  its end and at `continue`, `break` and `return`. `match borrow` may also
+  read a value made before the loop.
 
 ## Cleanup
 
@@ -81,11 +84,11 @@ builder's classifier.
 
 | Shape | Refusal |
 | --- | --- |
-| Records, nested `Option`/`Result` or `Bytes` beside `string` as an argument | `SPX-T223`, `SPX-T268` |
+| Records outside [Prelude Shorthand](PRELUDE-SHORTHAND-V1.md#a-record-in-an-option-or-a-result), nested `Option`/`Result` or `Bytes` beside `string` as an argument | `SPX-T223`, `SPX-T268` |
 | Generic functions over `Result<T, string>` | `SPX-T224` |
 | Fields of records, classes and variants | `SPX-T223`, `SPX-T234`, `SPX-T215` |
 | `Vec`, `Box` and map elements | the collection's own code |
-| `match borrow` and `?` inside loop bodies, and a value from before the loop consumed there | `SPX-T252` |
+| `?` inside loop bodies, and an own match in a loop body of a value made before the loop | `SPX-T252` |
 | Replacing a `let mut` value | `SPX-U105` |
 | `_` arms and guards in `match own` or `match borrow` | `SPX-O117`, `SPX-T254` |
 | `?` on `Option<string>` | `SPX-T218` |

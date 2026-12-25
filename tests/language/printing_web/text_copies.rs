@@ -251,13 +251,10 @@ fn a_refused_view_or_value_names_the_fix() {
         &format!("{sale}@id(\"t.show\")\nfn show(row: borrow Sale) -> string\n{{\n    string_format(\"{{}}\", row.item)\n}}\n"),
         "    println(\"\");\n    0",
     );
+    // Nothing can move out of a borrowed record, so its text is copied here
+    // (`remainders.rs` runs it).
     let found = errors(&borrowed);
-    assert_eq!(found[0].code, "SPX-O108", "{found:?}");
-    let help = found[0].help.as_deref().unwrap();
-    assert!(
-        help.contains("`string_from_str(string_as_str(row.item))`"),
-        "{help}"
-    );
+    assert!(found.is_empty(), "{found:?}");
 }
 
 const PLACES: &str = r#"@id("t.sale")

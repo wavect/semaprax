@@ -110,13 +110,20 @@ that assign, and imported functions keep their refusal.
 
 ## Assigning to a parameter
 
-A function that assigns a by-value scalar parameter gets a mutable copy at the
-start of its body, and its body reads and writes the copy. Contracts keep reading
+A function that assigns a by-value scalar or `string` parameter, or an `own`
+parameter of a `Vec`, `Map` or `Set` type, gets a mutable copy at the
+start of its body, and its body reads and writes the copy. The copy takes an
+owned value, as `let mut` does. `v.push(x);`, `v.sort();`, `v[i] = x;` and
+`m[k] = x;` assign their name. Contracts keep reading
 the parameter, which holds the argument:
 
 ```text
 fn up(n: i64) -> i64 { n += 1; n }
 fn up(n: i64) -> i64 { let mut _n = n; _n = _n + 1; _n }
+fn add(v: own Vec<i64>, x: i64) -> Vec<i64> { v.push(x); v }
+fn add(v: own Vec<i64>, x: i64) -> Vec<i64> { let mut _v = v; _v.push(x); _v }
 ```
+
+A `borrow` parameter and a record are not copied: they keep `SPX-U101`.
 
 The owning gate is `language::inferred_spellings`.

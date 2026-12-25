@@ -9,8 +9,8 @@ use crate::source_verify::declared_type::{
     check_record_pattern, generic_function_has_owned_record_composition,
 };
 use crate::source_verify::diagnostics::{
-    consumes_text_variant, error, reject_aggregate_match_result, reject_loop_match_scrutinee,
-    reject_native_unit_value, source_identifier,
+    error, reject_aggregate_match_result, reject_loop_match_scrutinee, reject_native_unit_value,
+    source_identifier,
 };
 use crate::source_verify::loans::{activate_match_loan, mark_value_sources_moved, merge_moved};
 use crate::source_verify::oracle::check_expr;
@@ -98,7 +98,6 @@ pub(super) fn oracle_match(
                 if is_owned_iterator_item(name, &value.ty));
         if LOOP_DEPTH.with(std::cell::Cell::get) != 0
             && !exact_owned_record_item
-            && !consumes_text_variant(program, *mode, value)
             && !crate::finite_owned_record_loop::source_permits(current, expr)
         {
             reject_loop_match_scrutinee(program, types, scrutinee, value, diagnostics);

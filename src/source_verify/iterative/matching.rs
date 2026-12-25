@@ -5,7 +5,7 @@ use crate::ast::{Expr, ExprKind, MatchMode, MatchPattern, ParamMode, Type};
 use crate::diagnostic::Diagnostic;
 use crate::source_verify::declared_type::check_record_pattern;
 use crate::source_verify::diagnostics::{
-    consumes_text_variant, error, reject_loop_match_scrutinee, reject_native_unit_value,
+    error, reject_loop_match_scrutinee, reject_native_unit_value,
 };
 use crate::source_verify::loans::{activate_match_loan, mark_value_sources_moved};
 use crate::source_verify::place::source_place;
@@ -63,7 +63,6 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                     if self.owned_iterator_items.last().is_some_and(|item| item == name));
             if self.loop_depth != 0
                 && !exact_owned_record_item
-                && !consumes_text_variant(self.program, match_mode, value)
                 && !crate::finite_owned_record_loop::source_permits(
                     self.current.payload(),
                     expression,

@@ -411,19 +411,24 @@ pub(crate) fn resolved_match_scrutinee_admitted(
 /// `Option<string>` or a declared one. An iteration owns such a value like a
 /// `string`: `match own` moves the payload of the active case into the arm,
 /// which releases it, and the body region releases the active case of a value
-/// that nothing consumed. A value of an outer binding still changes ownership
+/// that nothing consumed, also after a borrowing match. One predicate for the
+/// production verifier, the oracle and the HIR validator; it is apart from the
+/// Copy classifier above, which also selects lowerings in the engines. A value
+/// of an outer binding that `match own` consumes still changes ownership
 /// liveness and keeps that diagnostic. `Bytes` payloads allocate and stay out.
 pub(crate) fn ast_text_variant(program: &dyn ProgramSource, ty: &Type) -> bool {
     let Type::Named { name, arguments } = ty else {
         return false;
     };
-    if matches!(name.as_str(), "Option" | "Result") {
+    let types = program.types();
+    // A declared type of the same name is not the prelude's.
+    if matches!(name.as_str(), "Option" | "Result") && !types.iter().any(|item| item.name == *name)
+    {
         return crate::source_verify::text_outcome_admitted(name, arguments);
     }
     if !arguments.is_empty() {
         return false;
     }
-    let types = program.types();
     let Some(TypeDeclarationKind::Variant { cases }) = types
         .iter()
         .find(|item| item.name == *name && item.type_parameters.is_empty())
@@ -451,7 +456,7 @@ pub(crate) fn resolved_text_variant(
 /// The `SPX-T252` refusal for a loop-body `match` over any other scrutinee.
 pub(crate) fn match_scrutinee_refusal(ty: &str) -> String {
     format!(
-        "a match in a loop body needs a Copy scalar, a variant with only Copy scalar payloads, or `match own` on a variant of Copy scalars and `string`; this one matches `{ty}`, so match it before the loop"
+        "a match in a loop body needs a Copy scalar, a variant with only Copy scalar payloads, or a variant of Copy scalars and `string` such as `Option<string>` or `Result<T, string>`; this one matches `{ty}`, so match it before the loop"
     )
 }
 

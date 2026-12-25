@@ -7,7 +7,7 @@ pub(super) struct Invocation<'a> {
     prepared: &'a PreparedRetainedCall,
     pub(super) values: Vec<(hir::ValueId, Value)>,
     staging: ByteStaging,
-    closure_functions: BTreeMap<hir::ExpressionId, ResolvedFunction>,
+    closure_functions: super::super::closures::CheckedFunctions,
 }
 
 pub(super) fn prepare<'a>(

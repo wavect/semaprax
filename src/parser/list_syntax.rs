@@ -103,6 +103,12 @@ impl Parser {
                 break;
             }
         }
+        if self.at_keyword("for") {
+            // `[x * 2 for x in v]`.
+            return Err(self
+                .error_here("SPX-P106", "expected `]` after list literal")
+                .with_help(hints::STAGE_HELP));
+        }
         let end = self
             .expect(&TokenKind::RBracket, "`]` after list literal")?
             .span;

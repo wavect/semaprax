@@ -630,7 +630,7 @@ fn shapes_outside_the_profile_stay_refused() {
     for (declarations, body, code) in [
         ("@id(\"r\") fn r() -> Option<Option<string>> { Option<Option<string>>::None {} }", "0", "SPX-T223"),
         ("@id(\"r\") fn r() -> Result<Option<i64>, string> { Err(\"x\") }", "0", "SPX-T223"),
-        ("@id(\"p\") record P { @id(\"p.x\") x: i64, } @id(\"r\") fn r() -> Result<P, string> { Err(\"x\") }", "0", "SPX-T223"),
+        ("@id(\"p\") record Q { @id(\"p.x\") x: i64, } @id(\"q\") record P { @id(\"q.x\") x: Q, } @id(\"r\") fn r() -> Result<P, string> { Err(\"x\") }", "0", "SPX-T223"),
         ("@id(\"r\") fn r<T>(v: own Result<T, string>) -> Result<T, string> { v }", "0", "SPX-T224"),
         ("@id(\"r\") fn r() -> Result<Bytes, string> { Err(\"x\") }", "0", "SPX-T268"),
         ("@id(\"p\") record P { @id(\"p.x\") x: Option<string>, }", "0", "SPX-T223"),
@@ -642,7 +642,8 @@ fn shapes_outside_the_profile_stay_refused() {
         ("", "match own make(0) { Ok(v) => v, _ => 0, }", "SPX-O117"),
         ("", "let r = make(0); let a = match own r { Ok(v) => v, Err(e) => 0, }; a + match own r { Ok(v) => v, Err(e) => 0, }", "SPX-O101"),
         ("", "let mut r = make(0); r = make(1); 0", "SPX-U105"),
-        ("", "let r = make(0); let mut n = 0; while n < 2 { n = n + match own r { Ok(v) => v, Err(e) => 1, }; 0 } n", "SPX-T252"),
+        // A value of before the loop would be consumed on the first iteration.
+        ("", "let mut n = 0; let r = make(0); while n < 2 { n = n + 1 + match own r { Ok(v) => v, Err(e) => 1, }; 0 } n", "SPX-T252"),
         ("@id(\"r\") fn r(v: borrow Result<i64, string>) -> string { match borrow v { Ok(n) => \"ok\", Err(e) => e, } }", "0", "SPX-T216"),
         ("@id(\"r\") fn r(n: i64) -> Result<i64, i64> { let v = make(n)?; Ok(v) }", "0", "SPX-T219"),
         ("@id(\"r\") fn r(n: i64) -> Result<i64, string> { let held = \"x\"; let v = make(n)?; Ok(v + string_len(held)) }", "0", "SPX-T218"),
@@ -839,6 +840,148 @@ fn a_built_variant_lends_its_text_payload_on_every_engine() {
     }
     if command_available("node") {
         let web = crate::probes::verify_web(&checked, &["22"]);
+        assert!(
+            web.status.success(),
+            "{}",
+            String::from_utf8_lossy(&web.stderr)
+        );
+    }
+}
+
+const LOOP_OUTCOMES: &str = r#"module test.loop_outcomes;
+
+@id("o.find")
+fn find(i: i64) -> Option<string>
+{
+    if i % 2 == 0 { Some(string_concat("n", string_from_i64(i))) } else { None }
+}
+
+@id("o.parse")
+fn parse(i: i64) -> Result<i64, string>
+{
+    if i < 3 { Ok(i * 2) } else { Err(string_concat("bad ", string_from_i64(i))) }
+}
+
+@id("o.calls")
+fn calls() -> i64
+{
+    let mut total = 0;
+    for i in 0..5 {
+        match find(i) {
+            Some(text) => { total += string_len(text); },
+            None => { total += 100; },
+        }
+        let got = match parse(i) {
+            Ok(n) => n,
+            Err(message) => string_len(message) * 1000,
+        };
+        total += got;
+    }
+    total
+}
+
+@id("o.named")
+fn named() -> i64
+{
+    let mut total = 0;
+    let mut i = 0;
+    while i < 6 {
+        i += 1;
+        let found = find(i);
+        let unused = parse(i);
+        if i == 3 { continue; }
+        let size = match borrow found {
+            Some(text) => string_len(text),
+            None => 7,
+        };
+        if i == 5 { break; }
+        total += size;
+    }
+    total
+}
+
+@id("o.built")
+fn built() -> i64
+{
+    let mut total = 0;
+    for i in 0..3 {
+        let made: Option<string> = Some(string_from_i64(i * 100));
+        let failed: Result<i64, string> = Err("no");
+        total += match made {
+            Some(text) => string_len(text),
+            None => 0,
+        };
+        total += match failed {
+            Ok(n) => n,
+            Err(message) => string_len(message) * 10,
+        };
+    }
+    total
+}
+
+@id("o.stops")
+fn stops() -> i64
+{
+    let mut total = 0;
+    for i in 0..6 {
+        let found = find(i + 1);
+        match borrow found {
+            Some(text) => {
+                if i == 3 { break; }
+                total += string_len(text);
+            },
+            None => { continue; },
+        }
+        total += 1;
+    }
+    total
+}
+
+@id("o.leaves")
+fn leaves(limit: i64) -> i64
+{
+    let mut total = 0;
+    for i in 0..limit {
+        match parse(i) {
+            Ok(n) => { total += n; },
+            Err(message) => { return string_len(message) * 10; },
+        }
+    }
+    total
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    calls() + named() * 100000 + built() * 10000000 + stops() * 1000000000 + leaves(5) * 10000000000 + leaves(2) * 1000000000000
+}
+"#;
+
+/// A loop body may build an `Option<string>` or a `Result<T, string>`, take
+/// one from a call, name it and match it, by value and with `match borrow`.
+/// The value belongs to the iteration: an arm that takes the text releases it
+/// at its end, and the end of the body, `continue`, `break` and `return`
+/// release what is left. Until now each of these was `SPX-T252` and the body
+/// had to move into a helper function.
+#[test]
+fn a_loop_body_holds_a_text_outcome_on_every_engine() {
+    // calls 10212, named 11, built 67, stops 3, leaves 50 and 2.
+    let value = "2503671110212";
+    let interpreted = crate::probes::run_cli(LOOP_OUTCOMES, "loop-outcomes", false);
+    assert_eq!(
+        String::from_utf8_lossy(&interpreted.stdout).trim(),
+        value,
+        "{}",
+        String::from_utf8_lossy(&interpreted.stderr)
+    );
+    let checked = program(LOOP_OUTCOMES);
+    if command_available("clang") {
+        let native = crate::probes::run_native(&checked);
+        assert!(native.status.success(), "{native:?}");
+        assert_eq!(String::from_utf8_lossy(&native.stdout).trim(), value);
+    }
+    if command_available("node") {
+        let web = crate::probes::verify_web(&checked, &[value]);
         assert!(
             web.status.success(),
             "{}",

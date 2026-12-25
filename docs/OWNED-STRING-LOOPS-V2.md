@@ -81,8 +81,9 @@ conditional-case transitions and finalizers of straight-line code; no plan
 schema, transition or runtime function is added. The loop-entry ownership rule
 does not change: consuming a value from before the loop is `SPX-T252`.
 
-`Bytes` payloads allocate and stay refused in loops, as do `match borrow` on such
-a variant, postfix `?`, and replacing a `let mut` variant (`SPX-U105`).
+`match borrow` reads such a value and leaves it to the end of the body; it may
+also read one from before the loop. `Bytes` payloads allocate and stay refused
+in loops, as do postfix `?` and replacing a `let mut` variant (`SPX-U105`).
 
 ## Matches in loop bodies
 
@@ -120,8 +121,8 @@ blocks and guarded wildcards/or-patterns are authored by
 [General Loop Match v1](GENERAL-LOOP-MATCH-V1.md), including private Copy
 variant helper parameters/results and Copy variant arm results. Owned payload
 guards retain `SPX-T254`. `match own` consumes a
-[variant that owns a string](#variants-that-own-a-string); `match borrow` and other
-owned scrutinees remain `SPX-T252`. [Loop Copy Variant Construction v1](LOOP-COPY-VARIANT-CONSTRUCTION-V1.md)
+[variant that owns a string](#variants-that-own-a-string), which `match borrow`
+may read; other owned scrutinees remain `SPX-T252`. [Loop Copy Variant Construction v1](LOOP-COPY-VARIANT-CONSTRUCTION-V1.md)
 adds direct concrete Copy-scalar variant construction in bodies and otherwise
 admitted conditions. Other variant construction, records outside the
 [Copy Record Collections v1](COPY-RECORD-COLLECTIONS-V1.md) and owned-leaf

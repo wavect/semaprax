@@ -27,6 +27,7 @@ type Head = BTreeMap<Vec<i128>, Bounds>;
 
 /// What the loop assigns, and the unchanged values it is compared with.
 struct Shape {
+    /// The number of this run.
     site: usize,
     flags: Vec<ValueId>,
     /// An assigned number, or a vector whose length is bounded.
@@ -193,7 +194,8 @@ pub(super) fn run(
     body: &ResolvedExpr,
     entry: Path,
 ) -> Option<Vec<Path>> {
-    let site = std::ptr::from_ref(condition) as usize;
+    walk.loops += 1;
+    let site = walk.loops;
     let mut changed = BTreeSet::new();
     let before = walk.returns.len();
     'assigned: loop {

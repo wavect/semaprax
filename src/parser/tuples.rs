@@ -60,6 +60,8 @@ const VARIANT: &str = "Of";
 /// `Vec<Option<i64>>`. No other part starts with `In`.
 const GENERIC: &str = "In";
 const GENERICS: [&str; 4] = ["Vec", "Map", "Set", "Option"];
+/// Maximum number of nested literal groups below the outer pattern.
+const PATTERN_DEPTH: usize = 3;
 /// How deep the type arguments of an element may go.
 const DEPTH: usize = 3;
 
@@ -340,6 +342,12 @@ fn tuple_type(
     }
 }
 
+/// Nested groups are syntax for matching literal lists, never value types.
+enum Pattern {
+    Name(Target),
+    Group(Vec<Pattern>),
+}
+
 /// One name of a destructuring list.
 struct Target {
     name: String,
@@ -488,7 +496,7 @@ impl Parser {
             self.bump();
         }
         let listed = binds && self.at(&TokenKind::LBracket);
-        let targets = self.tuple_targets(binds, listed)?;
+        let pattern = self.tuple_targets(binds, listed, 0)?;
         let declared = if binds && self.take(&TokenKind::Colon) {
             Some(self.ty()?)
         } else {
@@ -500,6 +508,22 @@ impl Parser {
         if let Some(declared) = &declared {
             self.expect_constructors(&mut value, declared)?;
         }
+        if pattern.iter().any(|part| matches!(part, Pattern::Group(_))) {
+            if declared.is_some() {
+                return Err(self
+                    .error_previous("SPX-P105", "expected a flat pattern for a typed tuple")
+                    .with_help(PATTERN_HELP));
+            }
+            self.expect(&TokenKind::Semicolon, "`;` after tuple value")?;
+            return self.bind_nested(pattern, value, statements);
+        }
+        let targets: Vec<_> = pattern
+            .into_iter()
+            .map(|part| match part {
+                Pattern::Name(target) => target,
+                Pattern::Group(_) => unreachable!("nested pattern handled above"),
+            })
+            .collect();
         let names_free = !self.tokens[from..self.cursor].iter().any(|token| {
             matches!(&token.kind, TokenKind::Ident(word)
                 if targets.iter().any(|target| target.name == *word))
@@ -690,7 +714,85 @@ impl Parser {
         name
     }
 
-    fn tuple_targets(&mut self, binds: bool, listed: bool) -> Result<Vec<Target>, Diagnostic> {
+    /// Consume paired groups without building a nested record. Stage every leaf
+    /// (even `_`) before publishing names, preserving order and lexical scope.
+    fn bind_nested(
+        &mut self,
+        pattern: Vec<Pattern>,
+        value: Expr,
+        statements: &mut Vec<Statement>,
+    ) -> Result<(), Diagnostic> {
+        let mut pending = vec![(Pattern::Group(pattern), value)];
+        let mut bindings = Vec::new();
+        while let Some((part, value)) = pending.pop() {
+            match part {
+                Pattern::Name(target) => {
+                    let span = value.span;
+                    let known = self.element_type(&value);
+                    let name = self.tuple_temporary(statements, span, None, value);
+                    if target.name != "_" {
+                        bindings.push((target, known, variable(name, span)));
+                    }
+                }
+                Pattern::Group(parts) => {
+                    let mismatch = || {
+                        Diagnostic::error(
+                            "SPX-P105",
+                            "nested names need a matching tuple literal",
+                            value.span,
+                        )
+                        .at_path(&self.path)
+                        .with_help(PATTERN_HELP)
+                    };
+                    let ExprKind::ConstructRecord { fields, .. } = value.kind else {
+                        return Err(mismatch());
+                    };
+                    if self.tuples.literals.remove(&value.span.start).is_none() {
+                        return Err(mismatch());
+                    }
+                    if parts.len() != fields.len() {
+                        return Err(Diagnostic::error(
+                            "SPX-P106",
+                            format!(
+                                "{} names for a tuple of {} elements",
+                                parts.len(),
+                                fields.len()
+                            ),
+                            value.span,
+                        )
+                        .at_path(&self.path)
+                        .with_help("name every element; `_` skips one"));
+                    }
+                    pending.extend(
+                        parts
+                            .into_iter()
+                            .zip(fields.into_iter().map(|field| field.value))
+                            .rev(),
+                    );
+                }
+            }
+        }
+        for (target, known, value) in bindings {
+            self.declare_type(&target.name, known);
+            statements.push(Statement::Let {
+                syntax: LetSyntax::Authored,
+                name: target.name,
+                name_span: target.span,
+                mutable: target.mutable,
+                declared: None,
+                value,
+                span: target.span,
+            });
+        }
+        Ok(())
+    }
+
+    fn tuple_targets(
+        &mut self,
+        binds: bool,
+        listed: bool,
+        depth: usize,
+    ) -> Result<Vec<Pattern>, Diagnostic> {
         let close = if listed {
             self.bump();
             TokenKind::RBracket
@@ -700,18 +802,26 @@ impl Parser {
         };
         let mut targets = Vec::new();
         loop {
-            let mutable = binds && self.at_keyword("mut");
-            if mutable {
-                self.bump();
+            if binds && !listed && depth < PATTERN_DEPTH && self.at(&TokenKind::LParen) {
+                targets.push(Pattern::Group(self.tuple_targets(
+                    true,
+                    false,
+                    depth + 1,
+                )?));
+            } else {
+                let mutable = binds && self.at_keyword("mut");
+                if mutable {
+                    self.bump();
+                }
+                let (name, span) = self
+                    .ident("tuple element name")
+                    .map_err(|diagnostic| diagnostic.with_help(PATTERN_HELP))?;
+                targets.push(Pattern::Name(Target {
+                    name,
+                    span,
+                    mutable,
+                }));
             }
-            let (name, span) = self
-                .ident("tuple element name")
-                .map_err(|diagnostic| diagnostic.with_help(PATTERN_HELP))?;
-            targets.push(Target {
-                name,
-                span,
-                mutable,
-            });
             if !self.take(&TokenKind::Comma) || self.at(&close) {
                 break;
             }

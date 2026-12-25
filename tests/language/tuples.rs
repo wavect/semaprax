@@ -250,6 +250,71 @@ fn refused(declarations: &str, statements: &str) -> semaprax::diagnostic::Diagno
 }
 
 #[test]
+fn nested_literal_names_stage_each_leaf_before_binding() {
+    let source = r#"module test.nested;
+
+permit { process.stdout.write }
+
+@id("app.mark")
+fn mark(n: i64) -> i64
+    uses { process.stdout.write }
+{
+    println(n);
+    n
+}
+
+@id("app.main")
+fn main() -> i64
+    uses { process.stdout.write }
+{
+    let (a, (b, c)) = (1, (2, 3));
+    let ((x, _), (mut y, t)) = ((mark(a), mark(b)), (mark(c), "ok"));
+    y += x;
+    println("{} {}", t, y);
+    a * 100 + b * 10 + c
+}
+"#;
+    let text = canonical(source);
+    assert!(!text.contains("record Tuple"), "{text}");
+    super::printing_web::default_prints(source, 123, "1\n2\n3\nok 4\n");
+    for (body, code) in [
+        ("let (a, (b, c)) = (1, (2, 3, 4)); a", "SPX-P106"),
+        ("let (a, (b, c)) = (1, 2); a", "SPX-P105"),
+        ("let (a, (b, c)) = (1, (a, 3)); b", "SPX-T202"),
+    ] {
+        assert_eq!(refused("", body).code, code, "{body}");
+    }
+}
+
+#[test]
+fn a_fresh_tuple_or_record_gives_up_its_text_once() {
+    let source = r#"module test.fresh;
+
+permit { process.stdout.write }
+
+@id("app.note")
+record Note {
+    @id("app.note.n")
+    n: i64,
+    @id("app.note.text")
+    text: string,
+}
+
+@id("app.main")
+fn main() -> i64
+    uses { process.stdout.write }
+{
+    println((2, "a").1);
+    println(Note { n: 3, text: "b" }.text);
+    println(("unused", "c").1);
+    Note { n: 4, text: "unused" }.n
+}
+"#;
+    canonical(source);
+    super::printing_web::default_prints(source, 4, "a\nb\nc\n");
+}
+
+#[test]
 fn other_tuple_shapes_are_refused() {
     for (declarations, statements, code, help) in [
         // Element counts and element types.

@@ -358,8 +358,13 @@ work. Supported uses include construction, named field reads, direct scalar
 field stores and immutable `with` updates. Internal calls can pass Copy
 records under their own signature checks. The selected entry remains scalar.
 
-Scalar field reads on temporary values, including function and method results
-such as `f(p).x`, require a flat Copy record or class, with or without `@id`.
+A direct constructor of a flat record with one to eight scalar or `string`
+fields can also project a field when the record owns text. This includes
+`(2, "a").1`. The interpreter evaluates every initializer in order, moves the
+selected value out of the fresh record and drops its siblings.
+
+Other temporary reads, including function and method results such as
+`f(p).x`, require a flat Copy record or class, with or without `@id`.
 The interpreter checks no generic parameters or arguments, one through eight direct scalar fields, and
 by-value ownership of the base and result. The selected field identity
 and type must match the declaration. Even one nested sibling excludes the

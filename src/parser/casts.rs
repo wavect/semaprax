@@ -225,15 +225,29 @@ impl Parser {
                 }
                 return self.scalar_result(name, type_arguments).or_else(|| {
                     // `pick(2.5, 1.5, true)` is what its first `T` argument is.
-                    let at = type_arguments
+                    let (at, listed) = type_arguments
                         .is_empty()
                         .then(|| self.strings.generic_result_argument(&self.tokens, name))
                         .flatten()?;
-                    self.scalar_type(args.get(at)?)
+                    let argument = args.get(at)?;
+                    if listed {
+                        return self.listed_scalar(argument);
+                    }
+                    self.scalar_type(argument)
                 });
             }
             _ => return None,
         })
+    }
+
+    /// The scalar elements of a list that the source shows: `largest([1.5])`.
+    fn listed_scalar(&self, list: &Expr) -> Option<Type> {
+        let element = match &list.kind {
+            ExprKind::VecConstructor { element, .. } => element,
+            ExprKind::Var(name) => self.strings.element(name, self.cursor)?,
+            _ => return None,
+        };
+        is_scalar(element).then(|| element.clone())
     }
 
     /// The scalar type of a value that a pattern or the arms of a `match` or an

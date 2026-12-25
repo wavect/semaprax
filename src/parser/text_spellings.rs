@@ -52,11 +52,11 @@ mod short_forms;
 mod shortest;
 mod small_forms;
 pub(super) mod split;
-mod uses_lines;
 pub(super) mod statistics;
 mod text_forms;
 mod transcendental;
 mod trigonometric;
+mod uses_lines;
 pub(super) mod words;
 
 const EPRINTLN: &str = "eprintln";
@@ -187,6 +187,22 @@ impl Parser {
             return;
         }
         self.format_fields(args);
+        // A list is written as its literal: `[1, 2]`.
+        for argument in args.iter_mut().skip(1) {
+            let span = argument.span;
+            let name = self
+                .list_element(argument)
+                .and_then(|element| lists::text(&element));
+            if let Some(name) = name.filter(|name| !self.introduces(name)) {
+                let list = std::mem::replace(argument, At(span).int(0));
+                *argument = At(span).at(ExprKind::Call {
+                    name: name.to_owned(),
+                    type_arguments: Vec::new(),
+                    args: vec![list],
+                });
+                self.strings.text_methods.read(name, span);
+            }
+        }
         if self.introduces(FROM_F64) {
             return;
         }

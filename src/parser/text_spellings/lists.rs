@@ -61,6 +61,19 @@ pub(in crate::parser) fn equal(element: &Type) -> Option<&'static str> {
     })
 }
 
+/// The function that writes a vector of `element` as `[1, 2]`.
+pub(in crate::parser) fn text(element: &Type) -> Option<&'static str> {
+    Some(match element {
+        Type::I64 => "vec_text_i64",
+        Type::Usize => "vec_text_usize",
+        Type::F64 => "vec_text_f64",
+        Type::Bool => "vec_text_bool",
+        Type::Char => "vec_text_char",
+        Type::String => "vec_text_string",
+        _ => return None,
+    })
+}
+
 /// The elements in the other order, in the same storage.
 const REVERSE_SOURCE: &str = r#"
 @id("MODULE.vec_reverse")
@@ -159,6 +172,51 @@ macro_rules! equal_source {
     };
 }
 
+/// `[1, 2, 3]`: each element as a line prints it.
+macro_rules! text_source {
+    ($element:literal) => {
+        concat!(
+            "\n@id(\"MODULE.vec_text_",
+            $element,
+            "\")\nfn vec_text_",
+            $element,
+            "(values: borrow Vec<",
+            $element,
+            ">) -> string\n{\n    let mut text = \"[\";\n    for value in values {\n        \
+             if string_len(text) > 1 {\n            text = text + \", \";\n        }\n        \
+             text = text + string_format(\"{}\", value);\n    }\n    text + \"]\"\n}\n"
+        )
+    };
+}
+
+/// `["a", "b"]`: a text stands in quotes, as in a literal, so that `["a, b"]`
+/// is one element.
+const TEXT_STRING_SOURCE: &str = r#"
+@id("MODULE.vec_text_string")
+fn vec_text_string(values: borrow Vec<string>) -> string
+{
+    let mut text = "[";
+    for value in values {
+        if string_len(text) > 1 {
+            text = text + ", ";
+        }
+        text = text + "\"";
+        for c in value {
+            if c == '"' || c == '\\' {
+                text = text + "\\";
+            }
+            if c == '\n' {
+                text = text + "\\n";
+            } else {
+                text = text + string_from_char(c);
+            }
+        }
+        text = text + "\"";
+    }
+    text + "]"
+}
+"#;
+
 /// The first index that holds `wanted`, or `-1` as `string_find` answers.
 macro_rules! index_of_source {
     ($element:literal) => {
@@ -240,7 +298,7 @@ fn vec_string_at(values: borrow Vec<string>, index: usize) -> string
 "#;
 
 /// Name, the methods that `method_calls` reads for it, and source.
-pub(super) const FUNCTIONS: [Function; 21] = [
+pub(super) const FUNCTIONS: [Function; 27] = [
     (REVERSE, "reverse", REVERSE_SOURCE),
     (REVERSE_STRING, "reverse", REVERSE_STRING_SOURCE),
     ("vec_index_of_i64", FIND, index_of_source!("i64")),
@@ -270,6 +328,12 @@ pub(super) const FUNCTIONS: [Function; 21] = [
         "",
         equal_source!("string", "vec_str_at"),
     ),
+    ("vec_text_i64", "", text_source!("i64")),
+    ("vec_text_usize", "", text_source!("usize")),
+    ("vec_text_f64", "", text_source!("f64")),
+    ("vec_text_bool", "", text_source!("bool")),
+    ("vec_text_char", "", text_source!("char")),
+    ("vec_text_string", "", TEXT_STRING_SOURCE),
 ];
 
 const FIND: &str = "index_of|contains";

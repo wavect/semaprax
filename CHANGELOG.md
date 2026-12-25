@@ -1,3 +1,11 @@
+## First attempts that ran into a refusal (#3054, 2026-12-25)
+
+- A list of scalars or texts prints as its literal: `println([1, 2])`,
+  `"{names}"` gives `["a", "b"]`. Before: `SPX-T205`.
+- `[Shape::Circle { r: 1.0 }]` shows its element type; before: `SPX-T262`.
+- `println(largest([1.5, 0.5]))` prints the `f64` of a generic function.
+- `c.to_uppercase()` and `c.to_lowercase()` on a `char`, for ASCII letters.
+
 ## One line for names without an identity (2026-12-25)
 
 - The readable output of `check` and `run` counts the warnings for automatic

@@ -325,9 +325,14 @@ impl Strings {
     }
 
     /// The first parameter of that function whose type is the bare type
-    /// parameter it returns, counted from zero: its argument spells the result
-    /// of a call without type arguments.
-    pub(super) fn generic_result_argument(&self, tokens: &[Token], name: &str) -> Option<usize> {
+    /// parameter it returns, or a `Vec` of it, counted from zero, and whether it
+    /// is the `Vec`: its argument spells the result of a call without type
+    /// arguments.
+    pub(super) fn generic_result_argument(
+        &self,
+        tokens: &[Token],
+        name: &str,
+    ) -> Option<(usize, bool)> {
         let index = self.generic_result(tokens, name)?;
         let open = self.declaration(name)?;
         let parameter = word(tokens, open + 1 + 2 * index)?;
@@ -353,7 +358,20 @@ impl Strings {
                             Some(TokenKind::Comma | TokenKind::RParen)
                         ) =>
                 {
-                    return Some(ordinal);
+                    return Some((ordinal, false));
+                }
+                TokenKind::Colon if depth == 1 && angle == 0 => {
+                    // `own Vec<T>` or `borrow Vec<T>`.
+                    let mode = matches!(word(tokens, at + 1), Some("own" | "borrow"));
+                    let vector = at + 1 + usize::from(mode);
+                    let kind = |at: usize| tokens.get(at).map(|token| &token.kind);
+                    if word(tokens, vector) == Some("Vec")
+                        && kind(vector + 1) == Some(&TokenKind::Lt)
+                        && word(tokens, vector + 2) == Some(parameter)
+                        && kind(vector + 3) == Some(&TokenKind::Gt)
+                    {
+                        return Some((ordinal, true));
+                    }
                 }
                 TokenKind::LBrace | TokenKind::Eof => return None,
                 _ => {}

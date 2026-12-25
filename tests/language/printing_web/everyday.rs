@@ -515,3 +515,38 @@ fn a_sort_key_without_an_order_sorts_upwards() {
     assert!(canonical(&source).contains("\"n:desc,name:asc\""));
     prints(&source, 0, "a\n2\n");
 }
+
+/// A list prints as its literal, whatever its elements are.
+#[test]
+fn a_list_prints_as_its_literal() {
+    let source = printing(
+        "    let names = [\"a\", \"b, \\\"c\\\"\"];\n    println([1, 2, -3]);\n    println(names);\n    \
+         let half = [0.5, 2.0];\n    println(\"{half} {[true]} {half.len()}\");\n    \
+         let none: Vec<i64> = [];\n    println(f\"{none}\");\n    println(['x', 'é']);\n    0",
+    );
+    canonical(&source);
+    prints(
+        &source,
+        0,
+        "[1, 2, -3]\n[\"a\", \"b, \\\"c\\\"\"]\n[0.5, 2.0] [true] 2\n[]\n[x, é]\n",
+    );
+}
+
+/// A list literal of variant cases shows its element, a generic result the type
+/// of the list it came from, and a character changes its case.
+#[test]
+fn a_literal_and_a_call_show_their_types() {
+    let source = main_with(
+        "process.stdout.write",
+        "@id(\"p.Shape\")\nvariant Shape { Circle { r: f64 }, Square { side: f64 } }\n@id(\"p.area\")\n\
+         fn area(shape: Shape) -> f64\n{\n    match shape {\n        \
+         Shape::Circle { r } => 3.0 * r * r,\n        Shape::Square { side } => side * side,\n    }\n}\n\
+         @id(\"p.last\")\nfn last<T>(items: borrow Vec<T>) -> T\n{\n    items[items.len() - 1]\n}\n",
+        "    let shapes = [Shape::Circle { r: 1.0 }, Shape::Square { side: 2.5 }];\n    \
+         for shape in shapes { println(area(shape)); }\n    println(last([1.5, 0.5]));\n    \
+         let word = \"aZé1\";\n    for c in word { print(c.to_uppercase()); }\n    \
+         for c in word { print(c.to_lowercase()); }\n    println(\"\");\n    0",
+    );
+    canonical(&source);
+    prints(&source, 0, "3.0\n6.25\n0.5\nAZé1azé1\n");
+}

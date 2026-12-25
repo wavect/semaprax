@@ -188,8 +188,26 @@ impl Parser {
             {
                 Some(word_type(type_name))
             }
+            // `[Shape::Circle { r: 1.0 }]` of a variant of this file.
+            ExprKind::ConstructVariant {
+                type_name,
+                type_arguments,
+                ..
+            } if type_arguments.is_empty() && self.declares_variant(type_name) => {
+                Some(word_type(type_name))
+            }
             _ => self.scalar_type(item).filter(is_scalar),
         }
+    }
+
+    /// Whether this file has `variant name { … }`, without type parameters.
+    fn declares_variant(&self, name: &str) -> bool {
+        let word = |at: usize, name: &str| matches!(self.tokens.get(at).map(|token| &token.kind), Some(TokenKind::Ident(word)) if word == name);
+        (1..self.tokens.len()).any(|at| {
+            word(at, name)
+                && word(at - 1, "variant")
+                && self.tokens.get(at + 1).map(|token| &token.kind) == Some(&TokenKind::LBrace)
+        })
     }
 
     /// `City("Graz", 292)`: a call of a record of this file, one argument for

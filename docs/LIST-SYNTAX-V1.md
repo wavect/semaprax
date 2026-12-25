@@ -134,7 +134,25 @@ replace the row with `vec_replace`. As the only statement of a match arm,
 
 `[1u8, 2u8]` and `[0u8; 4]` are byte arrays everywhere, also beside a declared
 `Vec<u8>`; write `vec_of<u8>(…)` there. An empty `[]` is a byte array unless
-its place declares a `Vec<T>`.
+its place declares a `Vec<T>` or a later use shows one.
+
+## An empty list
+
+`let mut out = [];` takes the type of the first later use that shows one, and
+`fmt` writes it: `let mut out: Vec<i64> = …;`. Such a use is
+
+- `out.push(x)` or `vec_push(out, x)` where the source shows the type of `x`: a
+  scalar, a text, a record, a tuple, a vector, a name or a field declared as one,
+  or an `if` of these;
+- a call of a function of the file that takes `out`;
+- `out` as the result of the function.
+
+`let mut names = map_new(16);` does the same for `names.insert(key, value)`,
+`names[key] = value`, `map_set` and `map_add`; without such a use it stays a
+`Map<string, i64>`. The scope of the name bounds the search, and a use after a
+second binding of the name is not read. Where a method needs the type and no use
+shows it, the list is refused (`SPX-T262`) with the declaration to write. Every
+such program was refused before.
 
 ## Rules of the functions
 

@@ -56,7 +56,13 @@ With a template and values, `println("{} of {}", n, name)` is
 `println(string_format("{} of {}", n, name))`, with the fields, precision and
 width of [`string_format`](STRING-PLUS-V1.md). A `string` name and the text field
 of a record are copied here too. The template is a literal that holds a field:
-one argument alone is printed as it is, braces included.
+one argument alone is printed as it is, braces included. A line such as
+`println("{name}")`, one literal with a field that names a value in scope, is
+`SPX-T204`, because other languages print the value there: write
+`println("{}", name)`, or `println("{}", "{name}")` for the text with its braces.
+The rule covers `{name}`, `{name.field}`, `{name[…]}` and `{name:.2}`, also in
+`print`, `eprintln` and `eprint`; `{name: 1}`, `{{name}}` and a name that is not
+in scope stay text.
 
 Any other argument keeps `SPX-T203`, and the help names `let text: string = …;`
 `string_from_i64(n)` and a template. A file that declares its own `println` keeps its

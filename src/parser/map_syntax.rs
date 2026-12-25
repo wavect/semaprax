@@ -310,6 +310,11 @@ impl Parser {
         self.expect(&TokenKind::Eq, "`=` in assignment")?;
         let second = self.cursor;
         let mut value = self.expression(0)?;
+        let map = Expr {
+            kind: ExprKind::Var(name.clone()),
+            span: name_span,
+        };
+        self.fill_map(&map, &key, &value);
         self.own_entry(&mut value, &entry[1]);
         let value_reads = self.uses(second, &name, false);
         let end = self
@@ -336,10 +341,6 @@ impl Parser {
             value = self.bind(value, statements);
         }
         let span = name_span.merge(end);
-        let map = Expr {
-            kind: ExprKind::Var(name.clone()),
-            span: name_span,
-        };
         statements.push(Statement::Assign {
             value: call(MapOp::Set, &entry, vec![map, key, value], span),
             name,

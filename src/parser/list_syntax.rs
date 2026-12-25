@@ -45,6 +45,16 @@ pub(super) struct Lists {
     expected: Option<Type>,
     /// Maps that the `for` loops around the cursor visit.
     pub(super) traversed: Vec<String>,
+    pub(super) open: super::open_lists::OpenLists,
+}
+
+impl Lists {
+    pub(super) fn with_open(open: super::open_lists::OpenLists) -> Self {
+        Self {
+            open,
+            ..Self::default()
+        }
+    }
 }
 
 /// The element type of `Vec<T>`.

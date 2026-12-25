@@ -48,6 +48,7 @@ mod map_syntax;
 mod member_sugar;
 mod method_calls;
 mod no_result;
+mod open_lists;
 mod owned_arms;
 mod owned_match;
 mod pattern_sugar;
@@ -206,7 +207,7 @@ impl Parser {
         })?;
         implied_output::declare(&mut program);
         self.repeated_writes(&mut program);
-        self.inferred_spellings(&mut program);
+        self.inferred_spellings(&mut program)?;
         record_identities::write(&mut program);
         // The rewrites nest, so the depth limit is applied to their result.
         let program = depth::validate_program(program)?;
@@ -897,6 +898,7 @@ impl Parser {
         self.return_type = Some(return_type.clone());
         self.expect_list_type(Some(&return_type));
         let mut body = self.function_return_body()?;
+        self.settle_open_lists(&body, &return_type)?;
         self.return_type = None;
         self.expect_constructors(&mut body, &return_type)?;
         self.settle_lists()?;
@@ -1188,6 +1190,7 @@ impl Parser {
                     expression = record;
                     continue;
                 }
+                self.open_call(&name, &type_arguments, &args, span);
                 self.vec_call(&name, &mut type_arguments, &args);
                 self.map_call(&mut name, &mut type_arguments, &mut args, span)?;
                 self.float_values(&name, &mut args);
@@ -1349,6 +1352,9 @@ impl Parser {
             .expect(&TokenKind::Semicolon, "`;` after local binding")?
             .span;
         self.declare_local(&name, declared.as_ref(), &value);
+        if declared.is_none() {
+            self.open_list(&name, name_span, &value);
+        }
         Ok(Statement::Let {
             syntax: crate::ast::LetSyntax::Authored,
             name,

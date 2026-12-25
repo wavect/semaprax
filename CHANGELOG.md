@@ -1,3 +1,14 @@
+## Types of empty lists, bare case names and braces in a line (#3036, 2026-12-25)
+
+- `let mut out = [];` and `let mut m = map_new(8);` take their type from the first
+  later use that shows one: a push or an insert, a function of the file that takes
+  the name, or the result. See [an empty list](docs/LIST-SYNTAX-V1.md#an-empty-list).
+- `match light { Red => 3, … }` and `let light = Red;` name a case of a variant
+  without the variant. See [pattern sugar](docs/PATTERN-SUGAR-V1.md#rules).
+- **Now refused:** `println("{name}")` with `name` in scope printed the braces and
+  the name. It is `SPX-T204` with the call to write, `println("{}", name)`. No
+  committed source had such a line. See [println](docs/PRINTLN-V1.md).
+
 ## Lists of rows without identities and types (#3036, 2026-12-25)
 
 - A file that writes no `@id` on a type keeps its records in a `Vec` without one:

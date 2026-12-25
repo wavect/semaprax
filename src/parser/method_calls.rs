@@ -49,6 +49,7 @@ impl Parser {
         args: &[Expr],
         span: Span,
     ) -> Option<Expr> {
+        self.open_method(receiver, method, args, span);
         if let ("unwrap_or", [fallback]) = (method, args) {
             if let Some(value) = self.unwrapped_or(receiver, fallback, span) {
                 return Some(value);

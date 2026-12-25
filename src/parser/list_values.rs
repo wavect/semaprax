@@ -31,6 +31,48 @@ impl Parser {
             .then_some(element)
     }
 
+    /// The type of a value that a list or map without a written type takes.
+    pub(super) fn shown_value(&mut self, value: &Expr) -> Option<Type> {
+        if self.is_string_text(value) || self.is_str_text(value) {
+            return Some(Type::String);
+        }
+        if let Some(ty) = self.shown_type(value) {
+            return Some(ty);
+        }
+        match &value.kind {
+            ExprKind::Var(name) => self
+                .strings
+                .declared(name, self.cursor)
+                .filter(|ty| matches!(ty, Type::Named { .. }))
+                .cloned(),
+            ExprKind::Call { name, .. } => {
+                if let Some(element) = self.list_element(value) {
+                    return Some(Type::Named {
+                        name: "Vec".to_owned(),
+                        arguments: vec![element],
+                    });
+                }
+                // The result of a generic function is a name of its own.
+                let at = self.strings.declaration(name)?;
+                let plain = self.tokens.get(at)?.kind == TokenKind::LParen;
+                self.known_call(name)
+                    .filter(|_| plain)
+                    .map(|word| word_type(&word))
+            }
+            ExprKind::Block { tail, .. } => self.shown_value(tail),
+            ExprKind::If {
+                then_branch,
+                else_branch,
+                ..
+            } => {
+                let ty = self.shown_value(then_branch)?;
+                (self.shown_value(else_branch)? == ty).then_some(ty)
+            }
+            ExprKind::Project { .. } => self.field_type(value),
+            _ => None,
+        }
+    }
+
     fn shown_type(&self, item: &Expr) -> Option<Type> {
         match &item.kind {
             ExprKind::VecConstructor { element, .. } => Some(Type::Named {

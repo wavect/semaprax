@@ -434,6 +434,10 @@ contract, 71 for arithmetic and 73 for any other failure. One built from a
 printing or command-line program follows the table.
 [Tests](../tests/language/command_exit_status_v1.rs) compare the engines.
 
+The same holds for a Project whose manifest selects no command profile:
+`semaprax run <dir>` ends a failure with status 1, and the executable that
+`build <dir> --target native` makes ends the same failure with 70, 71 or 73.
+
 ### Read standard input
 
 `stdin_read() -> own Bytes` (`core.host.stdin-read`) returns the bytes of

@@ -336,3 +336,71 @@ fn a_use_without_a_form_names_one() {
         assert!(found.contains(help), "{body}: {found}");
     }
 }
+
+/// Grow through multiple reserves, replace a case, then move the last row
+/// into a hole. Both the moved row and the replacement keep their payloads.
+#[test]
+fn a_map_of_cases_grows_and_matches_on_every_engine() {
+    let source = r#"module app.shapes;
+permit { process.stdout.write }
+variant Shape { Circle { r: f64 }, Rect { w: f64, h: f64 } }
+fn build(n: i64) -> Map<i64, Shape> {
+    let mut shapes: Map<i64, Shape> = Map::new();
+    for i in 0..n { shapes[i] = Shape::Circle { r: 1.25 }; }
+    shapes.insert(1, Shape::Rect { w: 2.0, h: 3.5 });
+    shapes.remove(2);
+    shapes
+}
+fn total(shapes: Map<i64, Shape>) -> f64 {
+    let mut sum = 0.0;
+    for (key, shape) in shapes {
+        sum += match shape {
+            Shape::Circle { r } => r,
+            Shape::Rect { w, h } => w * h,
+        };
+    }
+    sum
+}
+fn main() -> i64 {
+    let shapes = build(40);
+    let last = match shapes[39] {
+        Shape::Circle { r } => r,
+        Shape::Rect { w, h } => w + h,
+    };
+    println("{} {} {}", shapes.len(), last, total(shapes));
+    0
+}
+"#;
+    let text = canonical(source);
+    for part in ["_rows: Vec<Shape>", "record MapOfI64ToShape"] {
+        assert!(text.contains(part), "{part}\n{text}");
+    }
+    default_prints(source, 0, "39 1.25 54.5\n");
+}
+
+/// A recursive payload occupies one word in a vector and in a map row.
+#[test]
+fn a_record_holds_a_map_of_trees_on_every_engine() {
+    let source = r#"module app.trees;
+variant Tree { Leaf { value: i64 }, Node { left: Tree, right: Tree } }
+record Forest { @id("app.forest.trees") trees: Map<string, Tree> }
+fn sum(t: Tree) -> i64 {
+    match t {
+        Tree::Leaf { value } => value,
+        Tree::Node { left, right } => sum(left) + sum(right),
+    }
+}
+fn main() -> i64 {
+    let mut trees: Map<string, Tree> = {};
+    trees["a"] = Tree::Leaf { value: 5 };
+    let first = trees["a"];
+    trees["b"] = Tree::Node { left: first, right: first };
+    let forest = Forest { trees: trees };
+    sum(forest.trees["b"])
+}
+"#;
+    let text = canonical(source);
+    assert!(text.contains("app.forest.trees.rows"), "{text}");
+    assert!(text.contains("_rows: Vec<Tree>"), "{text}");
+    default_prints(source, 10, "");
+}

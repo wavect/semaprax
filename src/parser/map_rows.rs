@@ -1,4 +1,4 @@
-//! `Map<K, Row>`: a map whose values are records or lists
+//! `Map<K, Row>`: a map whose values are records, cases or lists
 //! (`docs/MAP-SYNTAX-V1.md`, maps of records and lists), rewritten in the token
 //! stream before parsing.
 //!
@@ -41,7 +41,7 @@ mod uses;
 
 /// The three parts of a map, as names end and as the generated record has them.
 const PARTS: [&str; 3] = ["at", "keys", "rows"];
-const FORMS: &str = "a map of records or lists has `m[k] = v;`, a change behind `m[k]`, `m[k]`, \
+const FORMS: &str = "a map of rows has `m[k] = v;`, a change behind `m[k]`, `m[k]`, \
                      `m.len()`, `m.contains_key(k)`, `m.remove(k);`, `match m.get(k) { Some(v) => \
                      …, None => … }`, `for (k, v) in m`, and it is an argument, a field, the value \
                      of a `let` and the result of a function";
@@ -100,6 +100,7 @@ struct Rewrite<'a> {
     layout: Layout,
     path: &'a str,
     records: BTreeSet<String>,
+    variants: BTreeSet<String>,
     /// `None` for a function name that the file declares more than once.
     functions: BTreeMap<String, Option<Signature>>,
     /// The fields of map type by name; `None` where two records of the file
@@ -150,6 +151,7 @@ fn rewritten(tokens: &[Token], path: &str) -> Read<Option<Vec<Token>>> {
         layout,
         path,
         records: BTreeSet::new(),
+        variants: BTreeSet::new(),
         functions: BTreeMap::new(),
         fields: BTreeMap::new(),
         taken: BTreeSet::new(),
@@ -162,7 +164,7 @@ fn rewritten(tokens: &[Token], path: &str) -> Read<Option<Vec<Token>>> {
         output: Vec::new(),
         anchor: Span::default(),
     };
-    rewrite.records();
+    rewrite.declarations();
     if !(0..tokens.len()).any(|at| rewrite.rows_at(at).is_some()) {
         return Ok(None);
     }
@@ -294,7 +296,7 @@ impl<'a> Rewrite<'a> {
             return None;
         }
         let row = self.word(at + 4)?;
-        let (row, end) = if self.records.contains(row) {
+        let (row, end) = if self.records.contains(row) || self.variants.contains(row) {
             (vec![row.to_owned()], at + 5)
         } else {
             let element = self.word(at + 6)?;
@@ -567,7 +569,7 @@ impl<'a> Rewrite<'a> {
         if self.rows_at(at).is_some() {
             return self.refuse(
                 at,
-                "a map of records or lists has no form in this type",
+                "a map of records, cases or lists has no form in this type",
                 "it is the type of a `let`, of a parameter or a result of a function, and of a \
                  field of a record",
             );

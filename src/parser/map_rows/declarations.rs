@@ -2,14 +2,24 @@
 use super::*;
 
 impl Rewrite<'_> {
-    pub(super) fn records(&mut self) {
+    pub(super) fn declarations(&mut self) {
         for at in 0..self.tokens.len() {
             let Some(name) = self.word(at) else {
                 continue;
             };
             self.taken.insert(name.to_owned());
-            if name == "record" && self.is(at + 2, &TokenKind::LBrace) {
-                self.records.extend(self.word(at + 1).map(str::to_owned));
+            if !self.is(at + 2, &TokenKind::LBrace) {
+                continue;
+            }
+            let Some(ty) = self.word(at + 1) else {
+                continue;
+            };
+            if name == "record" {
+                self.records.insert(ty.to_owned());
+            } else if name == "variant"
+                && super::super::case_values::vector_words(self.tokens, at + 2, ty).is_some()
+            {
+                self.variants.insert(ty.to_owned());
             }
         }
     }
@@ -267,7 +277,7 @@ impl Rewrite<'_> {
     fn unknown_value<T>(&self, at: usize) -> Read<T> {
         self.refuse(
             at,
-            "this value of a map of records or lists has no form",
+            "this value of a map of records, cases or lists has no form",
             "write `{}`, `{\"a\": value}`, the name of a map, or a call of a function of this \
              file that returns one; in a branch, declare the map first and fill it there",
         )

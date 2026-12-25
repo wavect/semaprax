@@ -243,45 +243,14 @@ impl Parser {
     /// all payloads are at most 8 words, the row that
     /// `hir::copy_record_collection::variant_cases` admits.
     fn variant_reserve(&self, name: &str) -> Option<Reserve> {
-        if !crate::hir::copy_record_collection::VARIANT_ROWS {
-            return None;
-        }
         let word = |index: usize| word(&self.tokens, index);
         let open = (2..self.tokens.len()).find(|index| {
             self.tokens[*index].kind == TokenKind::LBrace
                 && word(index - 1) == Some(name)
                 && word(index - 2) == Some("variant")
         })?;
-        let (mut depth, mut scalars) = (1usize, 0u64);
-        for index in open + 1..self.tokens.len() {
-            match self.tokens[index].kind {
-                TokenKind::LBrace => depth += 1,
-                TokenKind::RBrace => {
-                    depth -= 1;
-                    if depth == 0 {
-                        let words = scalars + 1;
-                        return (words <= crate::hir::copy_record_collection::MAX_FIELDS as u64)
-                            .then(|| record_room(words, 0));
-                    }
-                }
-                TokenKind::Colon => {
-                    let ends = matches!(
-                        self.tokens.get(index + 2).map(|token| &token.kind),
-                        Some(TokenKind::Comma | TokenKind::RBrace)
-                    );
-                    match word(index + 1) {
-                        // A scalar, or a node of the variant itself.
-                        Some(ty) if ends && (casts::scalar_word(ty).is_some() || ty == name) => {
-                            scalars += 1
-                        }
-                        _ => return None,
-                    }
-                }
-                TokenKind::Eof => return None,
-                _ => {}
-            }
-        }
-        None
+        super::super::case_values::vector_words(&self.tokens, open, name)
+            .map(|words| record_room(words, 0))
     }
 
     /// The statement of the module comment around `push`, which is

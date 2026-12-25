@@ -17,6 +17,44 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::assertions::{is, word};
 use crate::lexer::{Token, TokenKind};
 
+/// The tag and payload words of a local variant, starting at its opening
+/// brace. Map rows and growing vectors must agree with HIR's `variant_cases`.
+pub(super) fn vector_words(tokens: &[Token], open: usize, name: &str) -> Option<u64> {
+    if !crate::hir::copy_record_collection::VARIANT_ROWS {
+        return None;
+    }
+    let (mut depth, mut scalars) = (1usize, 0u64);
+    for index in open + 1..tokens.len() {
+        match tokens[index].kind {
+            TokenKind::LBrace => depth += 1,
+            TokenKind::RBrace => {
+                depth -= 1;
+                if depth == 0 {
+                    let words = scalars + 1;
+                    return (words <= crate::hir::copy_record_collection::MAX_FIELDS as u64)
+                        .then_some(words);
+                }
+            }
+            TokenKind::Colon => {
+                let ends = matches!(
+                    tokens.get(index + 2).map(|token| &token.kind),
+                    Some(TokenKind::Comma | TokenKind::RBrace)
+                );
+                match word(tokens, index + 1) {
+                    // A scalar, or a node of the variant itself.
+                    Some(ty) if ends && (super::casts::scalar_word(ty).is_some() || ty == name) => {
+                        scalars += 1
+                    }
+                    _ => return None,
+                }
+            }
+            TokenKind::Eof => return None,
+            _ => {}
+        }
+    }
+    None
+}
+
 /// The field of a case with one value.
 const ONE: [&str; 1] = ["value"];
 /// The fields of a case with more, as in a tuple.

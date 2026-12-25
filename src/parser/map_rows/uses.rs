@@ -175,7 +175,7 @@ impl Rewrite<'_> {
         if !self.simple(key) {
             return self.refuse(
                 key.0,
-                "the key of a map of records or lists is computed where it is read twice",
+                "the key of a map of records, cases or lists is computed where it is read twice",
                 "give the key a name first: `let key = …;`, then `m.get(key)`",
             );
         }
@@ -412,7 +412,7 @@ impl Rewrite<'_> {
         self.refuse(
             at,
             &format!(
-                "this use of `{}`, a map of records or lists, has no form",
+                "this use of `{}`, a map of records, cases or lists, has no form",
                 place.name
             ),
             FORMS,

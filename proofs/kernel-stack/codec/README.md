@@ -107,6 +107,34 @@ and the recursion in `app.fib` it is `"not claimed"`, and `app.fib` has
 runs as a loop: `"not claimed"` and `"not reached"`. The document has
 [the exact statements](../../../docs/WASM-KERNEL-RECEIPT-V1.md#assignments-loops-early-exits-prints-and-recursion).
 
+### A loop that must leave on its first turn
+
+[one-turn.spx](one-turn.spx) is a focused candidate for [#3067](https://github.com/wavect/semaprax/issues/3067).
+Proof checking and module replay are pending.
+
+```sh
+semaprax build one-turn.spx --target wasm --certify -o web \
+  --export app.bump --export app.early
+python3 -I -B certificate.py --module web/app.wasm \
+  --receipt web/app.wasm.receipt.json --source one-turn.spx \
+  --lean "$LEAN" --scratch "$SCRATCH"
+```
+
+The proposed `ends` proof covers a false guard, a fault in either the guard
+or the body, and a body that succeeds with a break or return. In
+[Statements.lean](Statements.lean), `oneTurnStops` checks the last case
+against the source evaluator for every fuel value. `talkEnds` uses that
+fact to eliminate the two back edges, fallthrough and continue. A break
+resumes with the updated outer bindings and a return propagates its value.
+The existing agreement theorem still compares outputs and failure codes.
+
+`Statements.test_while_exits_on_the_first_turn` requests both proofs, then
+changes the constant in `answer < 61` to 60, updates the receipt digest and
+requires refusal. The checker prints and checks the axioms of
+`Bridge.Statements.ends` and the generated per-export theorems.
+`Statements.test_a_loop_cannot_claim_that_it_ends` still forces a dishonest
+claim about `gcd` and requires Lean to reject it.
+
 A plain build computes `i64` arithmetic inside the module (#2996). `--certify`
 emits every operation as a call of its host import instead. The checked source
 model has that form only, so the receipt and the checks below need `--certify`.

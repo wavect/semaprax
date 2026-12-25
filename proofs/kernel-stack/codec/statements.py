@@ -58,11 +58,25 @@ def buried(tree, value=False, block=False):
     return any(buried(x, i == at) for i, x in enumerate(tree))
 
 
+def one_turn(body):
+    """Every successful path must break or return, never fall through or continue."""
+    kind = body[0]
+    if kind == "leave":
+        return body[1] is False
+    if kind in ("bind", "act", "set", "print"):
+        return one_turn(body[-1])
+    if kind == "fork":
+        return one_turn(body[2]) and one_turn(body[3])
+    return kind == "give"
+
+
 def steady(tree):
-    """Whether a body has no `while` or `loop`. Lean checks this again."""
+    """Propose a termination proof. Lean also checks assignments to held slots."""
     if type(tree) not in (tuple, list):
         return True
-    return (not tree or tree[0] != "loop") and all(map(steady, tree))
+    if tree and tree[0] == "loop" and not one_turn(tree[2]):
+        return False
+    return all(map(steady, tree))
 
 
 def restarts(node, fn, i):

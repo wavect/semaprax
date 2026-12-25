@@ -443,8 +443,80 @@ theorem agrees {raw : CoreBytes.Bytes} {P : List TalkFun} {S tails : List Nat}
     rw [Speak.sides, empty, empty]
     decide
 
-/-- No `while` or `loop`, and no assignment to the bindings `held`, which the body of a
-    `for` has for its limit and its next number. -/
+/-- Each successful path through this body must leave the loop. A failed
+    expression already stops execution. In particular a continue is no exit. -/
+private def oneTurn : Talk → Bool
+  | .leave again => !again
+  | .give _ => true
+  | .bind _ rest | .act _ rest | .set _ _ rest | .print _ _ _ rest => oneTurn rest
+  | .fork _ a b => oneTurn a && oneTurn b
+  | _ => false
+
+private def Stops : End → Prop
+  | .leave false _ | .give _ => True
+  | _ => False
+
+private theorem nextOk {x : Said α} {f : α → Said β} {v w}
+    (h : andThen x f = some (.ok v, w)) : ∃ a u, f a = some (.ok v, u) := by
+  rcases KernelStack.split h with ⟨_, _, _, bad⟩ | ⟨a, _, u, _, ok⟩
+  · contradiction
+  · exact ⟨a, u, ok⟩
+
+/-- An independent fact about the source evaluator, with arbitrary fuel,
+    environment, program and output. It does not assume the loop terminates. -/
+private theorem oneTurnStops {P : List TalkFun} {n ρ body e w}
+    (bound : oneTurn body = true) (run : sayBody P n ρ body = some (.ok e, w)) :
+    Stops e := by
+  induction n generalizing ρ body w with
+  | zero => simp [sayBody] at run
+  | succ n ih =>
+    cases body <;> simp [oneTurn] at bound
+    case leave again =>
+      subst again
+      simp only [sayBody, tell] at run
+      cases run
+      exact True.intro
+    case give =>
+      simp only [sayBody] at run
+      obtain ⟨v, _, h⟩ := nextOk run
+      cases h
+      exact True.intro
+    case fork =>
+      simp only [sayBody] at run
+      obtain ⟨v, _, h⟩ := nextOk run
+      rcases KernelStack.chose h with ⟨_, yes⟩ | ⟨_, no⟩
+      · exact ih (ρ := _) (body := _) (w := _) bound.1 yes
+      · exact ih (ρ := _) (body := _) (w := _) bound.2 no
+    case bind =>
+      simp only [sayBody] at run
+      obtain ⟨_, _, h⟩ := nextOk run
+      exact ih (ρ := _) (body := _) (w := _) bound h
+    case act =>
+      simp only [sayBody] at run
+      obtain ⟨_, _, h⟩ := nextOk run
+      exact ih (ρ := _) (body := _) (w := _) bound h
+    case set =>
+      simp only [sayBody] at run
+      obtain ⟨_, _, h⟩ := nextOk run
+      split at h
+      · exact ih (ρ := _) (body := _) (w := _) bound h
+      · contradiction
+    case print =>
+      simp only [sayBody] at run
+      obtain ⟨_, _, h⟩ := nextOk run
+      obtain ⟨_, _, h⟩ := nextOk h
+      exact ih (ρ := _) (body := _) (w := _) bound h
+
+private theorem stopSettles {P : List TalkFun} {ρ body T}
+    (bound : oneTurn body = true) (runs : Settles (fun n => sayBody P n ρ body) T) :
+    Settles (fun n => sayBody P n ρ body) (fun e => T e ∧ Stops e) := by
+  obtain ⟨r, w, good, k, run⟩ := runs
+  refine ⟨r, w, ?_, k, run⟩
+  rintro e rfl
+  exact ⟨good e rfl, oneTurnStops bound (run k (Nat.le_refl _))⟩
+
+/-- Only one-turn uncounted loops, and no assignment to the bindings `held`,
+    which the body of a `for` has for its limit and its next number. -/
 def steady (held : List Nat) : Talk → Bool
   | .done _ | .close | .leave _ | .give _ => true
   | .fork _ a b => steady held a && steady held b
@@ -453,7 +525,8 @@ def steady (held : List Nat) : Talk → Bool
   | .when _ a b rest => steady held a && steady held b && steady (held.map (· + 1)) rest
   | .count _ _ body rest =>
     steady (1 :: 2 :: held.map (· + 3)) body && steady (held.map (· + 2)) rest
-  | .loop .. | .turn .. => false
+  | .loop _ body rest => oneTurn body && steady held body && steady held rest
+  | .turn .. => false
 
 /-- The bindings of a block after some statements: new values of the same types, and
     those of `held` are the old ones. -/
@@ -721,7 +794,31 @@ private theorem talkEnds {W : World} {S : Site} (ranked : W.ranks ≠ none) (bel
     exact turnEnds (fun t => talkEnds ranked below body (L := L.inside)
         (Labels.deeper_plain once 2) mz side.2.2.2.2.2.2.2.2 calm.1 (fun _ => rfl) t)
       (fun t => talkEnds ranked below rest once mu ends calm.2 loop t) _ p q ρ (Nat.le_refl _) hp hq typed
-  | .loop .., _, _, _, _, _, _, _, _, _, _, _, calm, _, _
+  | .loop c body rest, value, inside, L, Γ, ρ, i, x, held, once, made, ends, calm, loop, typed => by
+    refine .later ?_
+    simp only [sayBody]
+    simp only [talk, Option.bind_eq_some_iff] at made
+    obtain ⟨g, mg, x, mx, y, my, made⟩ := made
+    split at made
+    case isFalse => contradiction
+    rename_i side
+    cases made
+    simp only [steady, Bool.and_eq_true] at calm
+    simp only [endsWith] at ends
+    refine .next (exprSettles ranked below c mg typed) fun v good => ?_
+    refine .test (side.2.1 ▸ good) ?_ (talkEnds ranked below rest once my ends calm.2 loop typed)
+    refine .next (stopSettles calm.1.1 (talkEnds ranked below body (L := L.inside) (inside := true)
+      (Labels.deeper_plain once 2) mx side.2.2 calm.1.2 (fun _ => rfl) typed)) fun e result => ?_
+    obtain ⟨ended, stops⟩ := result
+    match e, ended, stops with
+    | .give _, good, _ => exact .value good
+    | .leave false ρ', ⟨_, moved⟩, _ =>
+      obtain ⟨more, σ, rfl, typed', same⟩ := moved
+      have long : ρ.length = σ.length := (lengths typed).symm.trans (lengths typed')
+      simp only [turned, long, same_outer]
+      exact (talkEnds ranked below rest once my ends calm.2 loop typed').weaken fun _ h =>
+        h.maps fun _ => Moved.from same
+    | .value _, _, h | .past _, _, h | .leave true _, _, h => exact False.elim h
   | .turn .., _, _, _, _, _, _, _, _, _, _, _, calm, _, _ => by simp [steady] at calm
 
 private theorem steadyBelow {W : World} {M : CoreBytes.Program} {free : Prop}
@@ -822,6 +919,12 @@ example : steady [] (.count (.intLit 0) (.var 1) (.set 3 (.var 0)
     (.when (.boolLit true) (.leave false) .close .close)) (.done (.var 0))) = true := by decide
 example : steady [] (.count (.intLit 0) (.var 1) (.set 1 (.var 0) .close) (.done (.var 0))) = false := by
   decide
+example : steady [] (.loop (.var 0) (.set 1 (.intLit 9) (.leave false)) (.done (.var 1))) = true := by decide
+example : steady [] (.loop (.var 0) (.fork (.var 0) (.give (.intLit 1)) (.leave false))
+    (.done (.intLit 2))) = true := by decide
+example : steady [] (.loop (.var 0) (.fork (.var 0) (.give (.intLit 1)) (.leave true))
+    (.done (.intLit 2))) = false := by decide
+example : steady [1] (.loop (.var 0) (.set 1 (.intLit 9) (.leave false)) .close) = false := by decide
 example : steady [] (.loop (.boolLit false) .close (.done (.var 0))) = false := by decide
 end Bridge.Statements
 

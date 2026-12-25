@@ -403,17 +403,83 @@ fn class_rename_updates_subclasses_methods_and_conversions() {
     assert!(!source(&candidate, "core").contains("Derived"));
     replay(&candidate);
 
-    // A name in use, a method and a field of a class are no class renames.
+    // A field follows its uses in the class, a subclass and a construction.
+    let candidate = apply(&base, rename("rename.base.v", "value")).unwrap();
+    let expected = before
+        .replace("    v: i64,", "    value: i64,")
+        .replace("self.v\n", "self.value\n")
+        .replace("v: n", "value: n");
+    assert_eq!(source(&candidate, "core"), expected);
+    replay(&candidate);
+    let candidate = apply(&base, rename("rename.derived.other", "sum")).unwrap();
+    let expected = before.replace("fn other(self", "fn sum(self");
+    assert_eq!(source(&candidate, "core"), expected);
+    replay(&candidate);
+
+    // A name in use, and one of two methods that an override joins.
     for request in [
         rename("rename.base", "Derived"),
         rename("rename.base", "Pair"),
+        rename("rename.base.v", "w"),
         rename("rename.base.get", "read"),
-        rename("rename.base.v", "value"),
+        rename("rename.derived.get", "read"),
+        rename("rename.derived.other", "get"),
     ] {
         assert!(apply(&base, request).is_err());
     }
     assert_eq!(fixture.bytes(), disk);
 }
+
+/// The calls of a method follow it: on the class, on a subclass and by `super`.
+#[test]
+fn method_rename_updates_calls_through_subclasses() {
+    let fixture = Fixture::new();
+    fixture.append(METHODS);
+    let base = fixture.candidate();
+    let before = source(&base, "core");
+    let candidate = apply(&base, rename("rename.meter.read", "level")).unwrap();
+    let expected = before
+        .replace("fn read(self", "fn level(self")
+        .replace(".read()", ".level()");
+    assert_eq!(expected.matches("read").count(), 3);
+    assert_eq!(source(&candidate, "core"), expected);
+    preserved(&base, &candidate);
+    replay(&candidate);
+    // A subclass has a method of the new name.
+    assert!(apply(&base, rename("rename.meter.read", "twice")).is_err());
+}
+
+const METHODS: &str = r#"
+@id("rename.meter")
+class Meter {
+    @id("rename.meter.v")
+    v: i64,
+
+    @id("rename.meter.read")
+    fn read(self: Meter) -> i64
+{
+        self.v
+    }
+}
+
+@id("rename.gauge")
+class Gauge : Meter {
+    @id("rename.gauge.twice")
+    fn twice(self: Gauge) -> i64
+{
+        self.read() * 2
+    }
+}
+
+@id("rename.meter-use")
+fn meter_use(read: i64) -> i64
+{
+    let meter = Meter { v: read };
+    let gauge = Gauge { v: 1 };
+    let other = Gauge { v: 2 };
+    meter.read() + gauge.read() + other.twice()
+}
+"#;
 
 #[test]
 fn collisions_nonowners_and_implicit_identity_reject_without_changing_sources() {

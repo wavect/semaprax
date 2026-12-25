@@ -58,9 +58,8 @@ such name. Parameters are also indexable in contracts.
 
 ## Fields of a row
 
-Where `rows` is a `Vec` of a record that this file declares with a `string` or
-`Bytes` field, `rows[i].field` reads that field in place, as
-[`vec_field`](SCOPED-VEC-FIELD-READS-V1.md) does:
+Where `rows` is a `Vec` of a record with a `string` or `Bytes` field,
+`rows[i].field` reads that field in place, as [`vec_field`](SCOPED-VEC-FIELD-READS-V1.md) does:
 
 | Field | `rows[i].field` is |
 | --- | --- |
@@ -70,8 +69,23 @@ Where `rows` is a `Vec` of a record that this file declares with a `string` or
 
 The read lends `rows` while the index runs, and a view lends it for as long as
 it is used, so taking or changing the rows there is refused (`SPX-T265`, `SPX-H006`). A
-record of Copy scalars keeps `vec_get<Sale>(rows, i).n`. For a record that another module
-declares, write `vec_field` or `for borrow row in rows`.
+record of Copy scalars keeps `vec_get<Sale>(rows, i).n`.
+
+The fields come from the file that declares the record. In a Project that may be
+another file: `semaprax fmt` of the Project, or of one of its files, reads the
+records that the file imports with `use type` and prints the explicit read,
+which is what a Project admits. Every other command sees one file at a time and
+refuses the short spelling of an imported row as not canonical (`SPX-G170`).
+
+## A vector in a field
+
+A vector that a record holds is indexed by its path: `day.hours[i]`,
+`day.sales[i].name`, `week.first.sales[i].n`. The name must be declared with the
+record type, and each field on the way by the record it belongs to, in this file
+or an imported one. `vec_str_at` and `vec_clone_at` read a vector only by its own
+name, so a `Vec<string>` or `Vec<Bytes>` in a field is not indexed; pass it to a
+function with a `borrow Vec<string>` parameter. An element of a field is not
+assigned by index.
 
 ## Byte arrays
 
@@ -106,8 +120,9 @@ brackets mean. A negative literal and an index of another type stay `SPX-T205`.
 are named first, the index before the element, and `fmt` prints those names.
 Other element types still bind the read first.
 
-A `while` or `for` body cannot build a list (`SPX-T283`), exactly as with
-`vec_of`; reading and replacing elements there is admitted.
+A `while` or `for` body may build a list, as with `vec_of` and
+`vec_with_capacity`: `let row: Vec<i64> = [i, i + 1];`. The iteration owns it
+and settles it at its end and at `continue`, `break` and `return`.
 
 A `let` annotation accepts `Vec<T>` for every Copy scalar `T`, as parameters and
 results already did.

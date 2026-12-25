@@ -1,10 +1,11 @@
-//! The fields of a record of this file, where a loop lends its rows, a line
-//! prints one (`docs/STRING-PLUS-V1.md`) or an index names a row
-//! (`docs/LIST-SYNTAX-V1.md`).
+//! The fields of a record that this file declares, or imports from its Project:
+//! where a loop lends its rows, a line prints one (`docs/STRING-PLUS-V1.md`) or
+//! an index names a row (`docs/LIST-SYNTAX-V1.md`).
 //!
 //! ```text
 //! rows[i].count          vec_field<Sale>(rows, i, "count")
 //! rows[i].item           vec_field<Sale>(rows, i, "item")     a `str`
+//! day.rows[i].count      vec_field<Sale>(day.rows, i, "count")
 //! for borrow row in rows { println(row.item); }    row.item is a `str`
 //! println(sale.item);                              println(string_as_str(sale.item));
 //! ```
@@ -37,16 +38,20 @@ impl Parser {
         }
     }
 
-    /// The fields that `record name { … }` of this file declares with one word
-    /// as their type, and that word.
-    fn record_fields(&self, name: &str) -> Vec<(&str, &str)> {
-        let open = (2..self.tokens.len()).find(|index| {
+    /// The `{` of `record name { … }` in this file.
+    fn record_opens(&self, name: &str) -> Option<usize> {
+        (2..self.tokens.len()).find(|index| {
             self.tokens[*index].kind == TokenKind::LBrace
                 && self.ident_at(index - 1) == Some(name)
                 && self.ident_at(index - 2) == Some("record")
-        });
-        let Some(open) = open else {
-            return Vec::new();
+        })
+    }
+
+    /// The fields that the record `name` of this file, or one it imports from
+    /// its Project, declares with one word as their type, and that word.
+    fn record_fields(&self, name: &str) -> Vec<(&str, &str)> {
+        let Some(open) = self.record_opens(name) else {
+            return self.strings.imported.words(name).collect();
         };
         let body = open + 1..self.strings.closing(open).min(self.tokens.len());
         body.filter(|index| {
@@ -60,7 +65,55 @@ impl Parser {
         .collect()
     }
 
-    /// The fields that `record name { … }` of this file declares as `string`.
+    /// The type of the `Vec` in `field` of the record `name`.
+    fn list_field(&mut self, name: &str, field: &str) -> Option<Type> {
+        let Some(open) = self.record_opens(name) else {
+            return self.strings.imported.list(name, field).cloned();
+        };
+        let mut body = open + 1..self.strings.closing(open).min(self.tokens.len());
+        let at = body.find(|index| {
+            self.tokens[*index].kind == TokenKind::Colon
+                && self.ident_at(index - 1) == Some(field)
+                && self.ident_at(index + 1) == Some("Vec")
+        })?;
+        let cursor = std::mem::replace(&mut self.cursor, at + 1);
+        let ty = self.ty().ok();
+        self.cursor = cursor;
+        ty
+    }
+
+    /// The name of the record that a name or a path of record fields holds.
+    fn path_record(&self, value: &Expr) -> Option<String> {
+        match &value.kind {
+            ExprKind::Var(name) => match self.strings.declared(name, self.cursor)? {
+                Type::Named { name, arguments } if arguments.is_empty() => Some(name.clone()),
+                _ => None,
+            },
+            ExprKind::Project { base, field, .. } => {
+                let record = self.path_record(base)?;
+                let fields = self.record_fields(&record).into_iter();
+                let mut named = fields.filter(|(name, _)| name == field);
+                named.next().map(|(_, word)| word.to_owned())
+            }
+            _ => None,
+        }
+    }
+
+    /// The element type of the vector in `name.field` or a longer path of
+    /// record fields. The functions read a `Vec<string>` or `Vec<Bytes>` only
+    /// by its own name.
+    pub(super) fn path_element(&mut self, value: &Expr) -> Option<Type> {
+        let ExprKind::Project { base, field, .. } = &value.kind else {
+            return None;
+        };
+        let record = self.path_record(base)?;
+        let list = self.list_field(&record, field)?;
+        super::list_syntax::vec_element(&list)
+            .filter(|element| !matches!(element, Type::String | Type::Bytes))
+            .cloned()
+    }
+
+    /// The fields that the record `name` declares as `string`.
     fn record_texts(&self, name: &str) -> Vec<&str> {
         let fields = self.record_fields(name).into_iter();
         fields
@@ -129,8 +182,8 @@ impl Parser {
         }
     }
 
-    /// What `vec_field<Sale>(rows, i, "item")` gives, when this file declares
-    /// `Sale`: the scalar, or a `str`. A `Bytes` field is a slice, which no
+    /// What `vec_field<Sale>(rows, i, "item")` gives, when the fields of `Sale`
+    /// are known: the scalar, or a `str`. A `Bytes` field is a slice, which no
     /// spelling asks for.
     pub(super) fn row_field_type(&self, value: &Expr) -> Option<Type> {
         let ExprKind::Call {

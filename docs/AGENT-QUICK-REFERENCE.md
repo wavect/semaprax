@@ -855,7 +855,7 @@ numbers` on stderr, exit 1; two arguments: usage, exit 2.
 - A flag: `let arg: string = arg_utf8(i);` then `arg == "--upper"`,
   `arg.starts_with("--")`.
 - Limits of one run: stdin and arguments 16 MiB together (exit 2); stdout and
-  stderr 16 MiB together (65,536 bytes on the web); a file 1 MiB, its path relative and below
+  stderr 16 MiB together, also on the web; a file 1 MiB, its path relative and below
   the current directory. A failed run writes nothing to stdout, names the
   reason on stderr and exits 1; a missing file is such a failure unless
   `file_status(path)` was asked first (2: no such file).

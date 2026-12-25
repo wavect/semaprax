@@ -1,0 +1,24 @@
+module fees;
+
+@id("f.pos")
+fn pos(n: i64) -> bool
+{
+    n > 0
+}
+
+@id("f.fee")
+fn fee(a: i64) -> i64
+    requires pos(a)
+    requires a * 3 > a
+    ensures result < a
+    ensures pos(a - result)
+{
+    a * 3 / 100
+}
+
+@id("f.run")
+fn main() -> i64
+    ensures result == 6
+{
+    fee(200)
+}

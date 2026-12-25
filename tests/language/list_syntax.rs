@@ -574,3 +574,270 @@ fn a_field_of_an_indexed_row_lends_the_rows() {
         assert!(found.help.unwrap_or_default().contains(fix), "{statements}");
     }
 }
+
+const LOOP_LISTS: &str = r#"module test.loop_lists;
+
+@id("l.pairs")
+fn pairs(limit: i64) -> i64
+{
+    let mut total = 0;
+    for i in 0..5 {
+        let v: Vec<i64> = [i, i + 1];
+        if i == 1 { continue; }
+        if i == limit { break; }
+        total += v[0] + v[1] + i64_from_usize(vec_len<i64>(v));
+    }
+    total
+}
+
+@id("l.early")
+fn early(limit: i64) -> i64
+{
+    let mut i = 0;
+    while i < 5 {
+        let names: Vec<string> = ["a", string_from_i64(i)];
+        if i == limit { return i64_from_usize(vec_len<string>(names)) + i; }
+        i += 1;
+    }
+    0 - 1
+}
+
+@id("l.filled")
+fn filled() -> i64
+{
+    let mut total = 0;
+    for i in 0..3 {
+        let mut row: Vec<i64> = [];
+        row.push(i);
+        row.push(i * 2);
+        total += row[1] + i64_from_usize(vec_len<i64>(row));
+    }
+    total
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    pairs(3) * 10000 + early(2) * 100 + filled() + early(9)
+}
+"#;
+
+/// A loop body may build a list. Each iteration owns its list and settles it at
+/// the end of the iteration and at `continue`, `break` and `return`, exactly as
+/// it settles a list that a called function returned there. Until now the
+/// literal was `SPX-T283` and a program had to move it into a helper.
+#[test]
+fn a_loop_body_builds_a_list_on_every_engine() {
+    // pairs 3 + 7, early 2 + 2, filled 2 + 4 + 6, early without a hit -1.
+    assert_eq!(
+        run(LOOP_LISTS, "loop-lists", false),
+        (true, "100411".to_owned())
+    );
+    if command_available("clang") {
+        assert_eq!(
+            run(LOOP_LISTS, "loop-lists", true),
+            (true, "100411".to_owned())
+        );
+    }
+    if command_available("node") {
+        let web = crate::probes::verify_web(&program(LOOP_LISTS), &["100411"]);
+        assert!(
+            web.status.success(),
+            "{}",
+            String::from_utf8_lossy(&web.stderr)
+        );
+    }
+}
+
+const EXIT_PUSHES: &str = r#"module test.exit_pushes;
+
+@id("e.pick")
+fn pick(i: i64) -> Option<i64>
+{
+    if i == 3 { None } else { Some(i + 1) }
+}
+
+@id("e.skips")
+fn skips() -> i64
+{
+    let mut s: Vec<i64> = [0];
+    let w = "xy";
+    let mut count = 0;
+    for i in 0..6 {
+        let n = match pick(i) { Some(n) => n, None => { continue; }, };
+        s.push(n);
+        count += 1;
+    }
+    s[count] * 10 + count + string_len(w)
+}
+
+@id("e.stops")
+fn stops() -> i64
+{
+    let mut s: Vec<i64> = [0];
+    let w = "xy";
+    let mut count = 0;
+    for i in 0..6 {
+        let n = match pick(i) { Some(n) => n, None => { break; }, };
+        s.push(n);
+        count += 1;
+    }
+    s[count] * 10 + count + string_len(w)
+}
+
+@id("e.leaves")
+fn leaves(text: string) -> i64
+{
+    let mut s: Vec<i64> = [0];
+    let words = text.split(" ");
+    for word in words {
+        let n = match string_to_i64(word) { Some(n) => n, None => { return 500 + s[0]; }, };
+        s[0] = s[0] + n;
+    }
+    s[0]
+}
+
+@id("e.reads")
+fn reads() -> i64
+{
+    let mut s: Vec<i64> = [0];
+    let mut i = 0;
+    while i < 3 {
+        i += 1;
+        match string_to_i64("4") { Some(n) => { s.push(n + i); }, None => { return 9; }, }
+    }
+    s[1] + s[3]
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    skips() + stops() * 100 + leaves("3 4") * 10000 + leaves("3 x 4") * 100000 + reads() * 100000000
+}
+"#;
+
+/// `let n = match … { Some(n) => n, None => { continue; }, };` moves the rest
+/// of the block into the arm that goes on, as a discarded `match`. The plan's
+/// list of vector updates skipped that statement, so `s.push(n)` behind it
+/// was planned as a new owner behind every later one and resolution stopped
+/// with `SPX-H006`.
+#[test]
+fn a_list_grows_behind_a_leaving_match_arm_on_every_engine() {
+    // skips 67, stops 35, leaves 7 and 503, reads 12.
+    let value = "1250373567";
+    assert_eq!(
+        run(EXIT_PUSHES, "exit-pushes", false),
+        (true, value.to_owned())
+    );
+    if command_available("clang") {
+        assert_eq!(
+            run(EXIT_PUSHES, "exit-pushes", true),
+            (true, value.to_owned())
+        );
+    }
+    if command_available("node") {
+        let web = crate::probes::verify_web(&program(EXIT_PUSHES), &[value]);
+        assert!(
+            web.status.success(),
+            "{}",
+            String::from_utf8_lossy(&web.stderr)
+
+const DAYS: &str = r#"module test.days;
+
+permit { process.stdout.write }
+
+@id("days.sale")
+record Sale { @id("days.sale.name") name: string, @id("days.sale.n") n: i64 }
+
+@id("days.day")
+record Day { @id("days.day.sales") sales: Vec<Sale>, @id("days.day.hours") hours: Vec<i64> }
+
+@id("days.week")
+record Week { @id("days.week.first") first: Day }
+
+@id("days.opened")
+fn opened(day: borrow Day) -> i64
+    requires vec_len<i64>(day.hours) > 0usize && day.hours[0] > 0
+{
+    day.hours[0]
+}
+
+@id("main")
+fn main() -> i64
+    uses { process.stdout.write }
+{
+    let mut rows: Vec<Sale> = vec_with_capacity<Sale>(4usize);
+    rows.push(Sale { name: "pear", n: 3 });
+    rows.push(Sale { name: "fig", n: 4 });
+    let day = Day { sales: rows, hours: [8, 9] };
+    let mut total = opened(day);
+    for i in 0..2 {
+        total += day.sales[i].n;
+        if day.sales[i].name == "fig" {
+            total += day.hours[i];
+        }
+    }
+    println(day.sales[0].name);
+    let week = Week { first: day };
+    total + week.first.sales[1].n
+}
+"#;
+
+/// A vector in a field is indexed as a named one is.
+#[test]
+fn a_vector_in_a_record_field_is_indexed() {
+    assert_explicit(
+        DAYS,
+        &[
+            "vec_get<i64>(day.hours, 0usize) > 0",
+            "vec_field<Sale>(day.sales, usize_from_i64(i), \"n\")",
+            "vec_field<Sale>(day.sales, usize_from_i64(i), \"name\") == str\"fig\"",
+            "vec_get<i64>(day.hours, usize_from_i64(i))",
+            "vec_field<Sale>(week.first.sales, 1usize, \"n\")",
+        ],
+    );
+    // 8 opened, 3 + 4, 9 hours, 4.
+    let printed = "pear\n28";
+    assert_eq!(run(DAYS, "days", false), (true, printed.to_owned()));
+    if command_available("clang") {
+        assert_eq!(run(DAYS, "days", true), (true, printed.to_owned()));
+    }
+}
+
+/// `fmt` of a Project knows the records of its other files: the short spelling
+/// prints the committed explicit reads, which need no other file.
+#[test]
+fn a_row_of_an_imported_record_prints_the_explicit_read() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples");
+    for (project, file, explicit, short) in [
+        (
+            "shiftsim-typed-record-successor",
+            "schedule",
+            "vec_field<Worker>(workers, index, \"free_at\")",
+            "workers[index].free_at",
+        ),
+        (
+            "catalog-scoped-record-successor",
+            "order",
+            "vec_field<InputItem>(items, index - 1usize, \"id\")",
+            "items[index - 1usize].id",
+        ),
+    ] {
+        let source = |name: &str| {
+            std::fs::read_to_string(root.join(project).join(format!("src/{name}.spx"))).unwrap()
+        };
+        let (model, request, committed) = (source("model"), source("request"), source(file));
+        let written = committed.replace(explicit, short);
+        assert_ne!(written, committed);
+        let records = semaprax::ProjectRecords::of([model.as_str(), &request, &written]);
+        assert_eq!(
+            semaprax::formatted_among(&written, "row.spx", &records).unwrap(),
+            committed
+        );
+        // Alone, the file does not say that the rows own a text.
+        assert_ne!(
+            semaprax::formatted_in_project(&written, "row.spx").unwrap(),
+            committed
+        );
+    }
+}

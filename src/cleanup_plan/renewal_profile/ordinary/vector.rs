@@ -222,9 +222,11 @@ pub(super) fn collect<'a>(
                         pending.push((body, Scope::body(ordinary)), admission)?;
                         pending.push((condition, Scope::Straight), admission)?;
                     }
-                    S::Let { value, .. } | S::Assign { value, .. } => {
-                        pending.push((value, scope), admission)?
-                    }
+                    // A discarded `match` with a leaving arm holds the code
+                    // that followed a `let` with that arm.
+                    S::Let { value, .. }
+                    | S::Assign { value, .. }
+                    | S::CopyDiscard { value, .. } => pending.push((value, scope), admission)?,
                     _ => {}
                 }
             }

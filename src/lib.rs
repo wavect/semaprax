@@ -581,6 +581,7 @@ thread_local! {
 }
 
 pub use parser::file_defaults::{missing_module_header, write_main_identity};
+pub use parser::project_records::ProjectRecords;
 
 #[cfg_attr(test, track_caller)]
 pub fn parse(source: &str, path: impl AsRef<Path>) -> Result<Program, Diagnostic> {
@@ -636,9 +637,9 @@ pub fn parse_canonical(
 /// `main` that leaves it out, and without the functions that the parser
 /// provides again (`docs/TEXT-TOOLKIT-V1.md`).
 pub fn formatted(source: &str, path: impl AsRef<Path>) -> Result<String, Diagnostic> {
-    let path = path.as_ref();
-    let (program, comments, full) = written(source, path)?;
-    let again = |text: &str| written(text, path).ok().map(|(_, _, full)| full);
+    let (path, alone) = (path.as_ref(), ProjectRecords::default());
+    let (program, comments, full) = written(source, path, &alone)?;
+    let again = |text: &str| written(text, path, &alone).ok().map(|(_, _, full)| full);
     Ok(parser::file_defaults::left_out(
         &program, &comments, full, again,
     ))
@@ -648,12 +649,28 @@ pub fn formatted(source: &str, path: impl AsRef<Path>) -> Result<String, Diagnos
 /// with every write and every provided function in it, the text that a Project
 /// admits as canonical (`SPX-G170`).
 pub fn formatted_in_project(source: &str, path: impl AsRef<Path>) -> Result<String, Diagnostic> {
-    written(source, path.as_ref()).map(|(_, _, full)| full)
+    formatted_among(source, path, &ProjectRecords::default())
+}
+
+/// [`formatted_in_project`] with the records that the sources of the Project
+/// declare, so `rows[i].name` prints its explicit form for an imported record.
+pub fn formatted_among(
+    source: &str,
+    path: impl AsRef<Path>,
+    records: &ProjectRecords,
+) -> Result<String, Diagnostic> {
+    written(source, path.as_ref(), records).map(|(_, _, full)| full)
 }
 
 /// [`formatted`] with every function of the program in the text.
-fn written(source: &str, path: &Path) -> Result<(Program, lexer::Comments, String), Diagnostic> {
-    let (mut program, comments) = parse_with_comments(source, path)?;
+fn written(
+    source: &str,
+    path: &Path,
+    records: &ProjectRecords,
+) -> Result<(Program, lexer::Comments, String), Diagnostic> {
+    #[cfg(feature = "unstable-workflow-profiling")]
+    let _workflow_span = crate::workflow_profile::span(crate::workflow_profile::Stage::Parse);
+    let (mut program, comments) = parser::Parser::parse_among(source, path, records)?;
     write_main_identity(&mut program);
     let full = format::comments::canonical_with_comments(&program, &comments);
     Ok((program, comments, full))

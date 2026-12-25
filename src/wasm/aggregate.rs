@@ -12,7 +12,7 @@ mod collect_expression;
 mod expressions;
 mod function_value;
 pub(super) mod semantic_work;
-mod target_gates;
+pub(super) mod target_gates;
 #[cfg(test)]
 use function_value::hex_identity;
 pub(in crate::wasm) use function_value::{
@@ -4606,7 +4606,8 @@ impl Emitter<'_> {
                     .as_deref_mut()
                     .filter(|table| table.static_pool)
                     .ok_or_else(|| {
-                        error("static borrowed UTF-8 lacks an authenticated literal pool")
+                        error("WebAssembly has no `str` literal in a generic function")
+                            .with_help("write the literal in the caller and pass it as a `borrow str` argument")
                     })?;
                 let (offset, length) = literals.intern(value.as_str())?;
                 let destination = self.plan.expr_scalar(expr)?;

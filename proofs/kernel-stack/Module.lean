@@ -21,7 +21,7 @@ private def framed (b : Body) : Bytes :=
   let decls := count b.locals.length ++ b.locals.flatMap (fun t => [1, lane t])
   let enter := [35,0,65,1,106,36,0,35,0,65,128,2,75,4,64,65,18,16,6,0,11]
   let slot := count b.params.length
-  let leave := [33] ++ slot ++ [35,0,65,1,107,36,0,32] ++ slot ++ [11]
+  let leave := [33] ++ slot ++ b.checks ++ [35,0,65,1,107,36,0,32] ++ slot ++ [11]
   vec (decls ++ enter ++ b.code ++ leave)
 
 private def bounded (raw : Bytes) : Option Bytes :=
@@ -43,23 +43,23 @@ def assemble (main : Nat) (bodies : List Body) : Option Bytes := do
     ++ frameSection 10 code
   bounded raw
 
-def moduleBytes (P : Program) (main fuel : Nat) (table : Table) : Option Bytes :=
+def moduleBytes (P : Prog) (main fuel : Nat) (table : Table) : Option Bytes :=
   (emit fuel P table).bind (assemble main)
 
 -- A calculable equality test without deriving equality for proof objects.
-def observed : Result → Sum Nat Val
+def observed : Result → Sum Fault Val
   | .error c => .inl c
   | .ok v => .inr v
 
-def evaluateMain (P : Program) (main fuel : Nat) : Option (Sum Nat Val) :=
+def evaluateMain (P : Prog) (main fuel : Nat) : Option (Sum Fault Val) :=
   (check P fuel [] (.call main [])).map (fun d => observed d.val)
 
-def Corresponds (P : Program) (main fuel : Nat) (file : Bytes) (out : Sum Nat Val) : Prop :=
+def Corresponds (P : Prog) (main fuel : Nat) (file : Bytes) (out : Sum Fault Val) : Prop :=
   moduleBytes P main fuel (compileProgram P) = some file ∧
   ∃ r, observed r = out ∧ Eval P [] (.call main []) r ∧ Reaches P (.call main []) r ∧
     ∀ s, Run (compileProgram P) [] (compile (.call main [])) s (place r s)
 
-theorem validated {P : Program} {main fuel : Nat} {file : Bytes} {out : Sum Nat Val}
+theorem validated {P : Prog} {main fuel : Nat} {file : Bytes} {out : Sum Fault Val}
     (bytes : moduleBytes P main fuel (compileProgram P) = some file)
     (result : evaluateMain P main fuel = some out) :
     Corresponds P main fuel file out := by

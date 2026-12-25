@@ -282,7 +282,6 @@ fn kinds() -> i64
     flag + part + i64_from_usize(vec_len<Vec<i64>>(cleared)) * 100 + i64_from_usize(vec_capacity<Vec<i64>>(cleared)) * 1000
 }
 
-// The module has room for 4096 vectors, so the host holds the later rows.
 @id("table.large")
 fn large() -> i64
 {
@@ -290,6 +289,16 @@ fn large() -> i64
     let last = vec_clone_at<Vec<i64>>(table, 4199usize);
     table = vec_replace<Vec<i64>>(table, 7usize, last);
     sum(table)
+}
+
+// The module has room for 16,384 vectors, so the host holds the later rows.
+@id("table.crowded")
+fn crowded() -> i64
+{
+    let first = make(6000, 6000usize);
+    let second = make(6000, 6000usize);
+    let third = make(4600, 4600usize);
+    (sum(first) * 7 + sum(second)) * 7 + sum(third)
 }
 
 @id("table.full")
@@ -320,7 +329,8 @@ const TABLE_CASES: &[(&str, &str, u32)] = &[
     ("edited", "ok|73799732", 0),
     ("taken", "ok|640623", 0),
     ("kinds", "ok|9011", 0),
-    ("large", "ok|833146", 1_000),
+    ("large", "ok|833146", 0),
+    ("crowded", "ok|26973221", 5_000),
     ("full", "semaprax.vec.v1|1", 0),
     ("outside", "semaprax.vec.v1|2", 0),
     ("column", "semaprax.vec.v1|2", 0),

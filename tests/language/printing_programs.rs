@@ -266,11 +266,77 @@ fn fmt_keeps_the_small_forms() {
     );
     let laid = semaprax::formatted(&long, path).unwrap();
     assert!(laid.lines().all(|line| line.len() <= 100), "{laid}");
-    assert!(laid.contains("\n    match own r {\n        Ok(a) => {\n"), "{laid}");
+    assert!(
+        laid.contains("\n    match own r {\n        Ok(a) => {\n"),
+        "{laid}"
+    );
     assert_eq!(semaprax::formatted(&laid, path).unwrap(), laid);
     let plain = printing("    let mut n = 1;\n    n = n + 2 + 3;\n    n = 4 + n;\n    n");
     let kept = semaprax::formatted(&plain, path).unwrap();
-    assert!(kept.contains("    n = n + 2 + 3;\n    n = 4 + n;\n"), "{kept}");
+    assert!(
+        kept.contains("    n = n + 2 + 3;\n    n = 4 + n;\n"),
+        "{kept}"
+    );
+}
+
+/// `fmt` keeps a method, `a..=b`, a `match` arm without a value and an early
+/// `return`.
+#[test]
+fn fmt_keeps_methods_ranges_and_returns() {
+    let path = Path::new("printing.spx");
+    let source = printing(
+        "    let text = \"a,b,c\";\n    let parts: Vec<string> = text.split(\",\");\n    \
+         let root = f64_sqrt(16.0);\n    let wide = 2.0;\n    let mut total = 0;\n    \
+         let last = i64_from_usize(parts.len());\n    for n in 1..=last { total += n; }\n    \
+         for n in 0..3 { total += n; }\n    let found: Option<i64> = Some(4);\n    \
+         match found { Some(n) => { total += n; }, None => { total -= 1; }, }\n    \
+         if text.starts_with(\"a\") && wide.sqrt() < root { println(parts.join(\"-\")); }\n    \
+         total",
+    );
+    let explicit = round_trips(&source);
+    for spelled in [
+        "string_split(string_as_str(text), str\",\")",
+        "for n in 1..last + 1 {",
+        "Option::Some { value: n } => { total = total + n; 0 },",
+        "string_starts_with(text, \"a\") && f64_sqrt(wide) < root",
+    ] {
+        assert!(explicit.contains(spelled), "{spelled}\n{explicit}");
+    }
+    let short = semaprax::formatted(&source, path).unwrap();
+    // A method stands behind a name alone, and `0..3` has no other spelling.
+    let body = "{\n    let text = \"a,b,c\";\n    let parts: Vec<string> = text.split(\",\");\n    \
+        let root = f64_sqrt(16.0);\n    let wide = 2.0;\n    let mut total = 0;\n    \
+        let last = i64_from_usize(parts.len());\n    for n in 1..=last {\n        total += n;\n    }\n    \
+        for n in 0..3 {\n        total += n;\n    }\n    let found: Option<i64> = Some(4);\n    \
+        match found { Some(n) => { total += n; }, None => { total -= 1; }, };\n    \
+        if text.starts_with(\"a\") && wide.sqrt() < root { println(parts.join(\"-\")); }\n    \
+        total\n}\n";
+    assert!(short.ends_with(body), "{short}");
+    assert_eq!(semaprax::formatted(&short, path).unwrap(), short);
+    assert_eq!(semaprax::formatted(&explicit, path).unwrap(), short);
+    assert_eq!(format::canonical(&parse(&short, path).unwrap()), explicit);
+    // The `if` that holds the rest of a function goes back to `return`; the
+    // `if` with two values stays.
+    let early = printing(
+        "    let n = 3;\n    if n == 0 { println(\"none\"); return 2; }\n    \
+         let mut total = 0;\n    for k in 0..n { total += k; }\n    \
+         if total > 9 { return 1; }\n    println(string_format(\"{}\", total));\n    \
+         if total == 3 { 0 } else { 5 }",
+    );
+    let nested = round_trips(&early);
+    assert!(nested.contains("if n == 0 { "), "{nested}");
+    assert!(
+        nested.contains("; 2 } else { let mut total = 0; for k in 0..n {"),
+        "{nested}"
+    );
+    let written = semaprax::formatted(&early, path).unwrap();
+    let body = "{\n    let n = 3;\n    if n == 0 { println(\"none\"); return 2; }\n    \
+        let mut total = 0;\n    for k in 0..n {\n        total += k;\n    }\n    \
+        if total > 9 { return 1; }\n    println(string_format(\"{}\", total));\n    \
+        if total == 3 { 0 } else { 5 }\n}\n";
+    assert!(written.ends_with(body), "{written}");
+    assert_eq!(semaprax::formatted(&written, path).unwrap(), written);
+    assert_eq!(semaprax::formatted(&nested, path).unwrap(), written);
 }
 
 /// `fmt` keeps the fields of `string_format` and `string_from_f64`.
@@ -563,16 +629,22 @@ fn one_text_over_the_budget_is_the_same_failure() {
     assert!(round_trips(&exact).contains("stdout_write("));
     prints(&exact, 0, &format!("{}0\n", "x".repeat(65_536)));
     // A text holds at most the 16 MiB that one run may write, so one text is
-    // over the budget only by the newline of `println` (#3036).
+    // over the budget only after another byte (#3036).
     fails(
-        &printing(&format!("{}    println(text);\n    0", text(16_384))),
+        &printing(&format!(
+            "{}    print(\"y\");\n    print(text);\n    0",
+            text(16_384)
+        )),
         OVER_BUDGET,
         OVER_BUDGET,
     );
     let command = main_with(
         "process.args.read, process.stderr.write",
         "",
-        &format!("{}    eprintln(text);\n    0", text(16_384)),
+        &format!(
+            "{}    eprint(\"y\");\n    eprint(text);\n    0",
+            text(16_384)
+        ),
     );
     for native in engines() {
         let (code, stdout, stderr) = run(&command, native);

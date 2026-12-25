@@ -19,6 +19,9 @@ pub(crate) const UNCONS_ID: &str = "core.list.uncons";
 /// Makes the node that a field of a recursive variant refers to. Only the
 /// resolver writes this call; no source name selects it.
 pub(crate) const NODE_ID: &str = "core.list.node";
+/// Copies the `string` of a text field of such a variant into the node store.
+/// Only the resolver writes this call; no source name selects it.
+pub(crate) const TEXT_ID: &str = "core.list.text";
 
 /// A list over its length limit, or without memory for a cell.
 pub(crate) const STATUS_DOMAIN: &str = "semaprax.runtime.v1";
@@ -31,6 +34,8 @@ pub(crate) enum ListOp {
     Uncons,
     /// `recursive_variants`: one type argument, which is also its result.
     Node,
+    /// `recursive_variants`: reads a `string` and gives a `str` of the store.
+    Text,
 }
 
 /// The operations that a program can name.
@@ -43,6 +48,7 @@ impl ListOp {
             Self::Cons => "list_cons",
             Self::Uncons => "list_uncons",
             Self::Node => "recursive variant node",
+            Self::Text => "recursive variant text",
         }
     }
 
@@ -52,6 +58,7 @@ impl ListOp {
             Self::Cons => CONS_ID,
             Self::Uncons => UNCONS_ID,
             Self::Node => NODE_ID,
+            Self::Text => TEXT_ID,
         }
     }
 
@@ -59,7 +66,7 @@ impl ListOp {
         match self {
             Self::Nil => 0,
             Self::Cons => 2,
-            Self::Uncons | Self::Node => 1,
+            Self::Uncons | Self::Node | Self::Text => 1,
         }
     }
 
@@ -72,7 +79,7 @@ impl ListOp {
             span: Span::default(),
         };
         match self {
-            Self::Nil | Self::Node => vec![],
+            Self::Nil | Self::Node | Self::Text => vec![],
             Self::Cons => vec![
                 make("head", ParamMode::Value, Type::I64),
                 make("tail", ParamMode::Value, list),
@@ -115,6 +122,16 @@ impl ListOp {
                 }],
                 node.clone(),
             )),
+            (Self::Text, []) => Some((
+                vec![ResolvedParam {
+                    id: ValueId::intrinsic_parameter(self.id(), 0),
+                    name: "text".into(),
+                    ownership: OwnershipMode::Borrow,
+                    ty: ResolvedType::String,
+                    span: Span::default(),
+                }],
+                ResolvedType::Str,
+            )),
             (Self::Node, _) | (_, [_, ..]) => None,
             (_, []) => Some((self.resolved_params(), self.resolved_return_type())),
         }
@@ -146,7 +163,7 @@ pub(crate) fn by_id(id: &str) -> Option<ListOp> {
         return None;
     }
     ALL.into_iter()
-        .chain([ListOp::Node])
+        .chain([ListOp::Node, ListOp::Text])
         .find(|op| op.id() == id)
 }
 
@@ -353,7 +370,8 @@ pub(crate) fn resolved_program_uses_list(program: &crate::hir::ResolvedProgram) 
                         callee,
                         type_arguments,
                         ..
-                    } if by_id(callee.as_str()).is_some_and(|op| op != ListOp::Node)
+                    } if by_id(callee.as_str())
+                        .is_some_and(|op| !matches!(op, ListOp::Node | ListOp::Text))
                         || type_arguments.iter().any(type_uses) =>
                     {
                         return true;

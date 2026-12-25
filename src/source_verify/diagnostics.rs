@@ -170,7 +170,7 @@ pub(super) fn reject_loop_match_scrutinee(
                     .is_some_and(|ty| {
                         is_scalar_source_type(&ty)
                             || super::declared_type::copy_record_collection::admitted(types, &ty)
-                            || types.is_recursive_variant(&ty)
+                            || types.refers_to_node_store(&ty)
                     })
             })
         }) {

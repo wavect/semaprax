@@ -74,6 +74,40 @@ is a node as well.
 - The nodes are released block by block, without recursion: a chain of a million
   nodes needs no stack.
 
+## Texts
+
+Status: in preparation. Until every engine has it, `string` in a recursive
+variant is refused as the last table says.
+
+A case field of a recursive variant may be a `string`: a name in an expression
+tree, a key in a table, a text in a JSON value.
+
+- **Owner.** The node store owns the bytes. `Expr::Name { text: name }` reads
+  `name` and copies its bytes into the store. `name` stays with its owner and is
+  released as after any other call that reads it. No text of a node can change.
+- **`match`.** An arm gets a borrowed `str`: `Expr::Name { text } => …`. The view
+  is valid until the call of the host returns. Where a `string` is needed, the
+  compiler writes the visible copy `string_from_str(text)`, as for a parameter.
+- **Sharing.** A field that is given such a name, `Table::Entry { key: key, value:
+  2, rest: rest }`, copies no byte: both nodes refer to one text. A `str` that is
+  not such a name, as a parameter, is copied through a `string`.
+- **Cost of a copy.** A value holds the address and the length of a text: 16
+  bytes in native C11, 8 in a Web module. Copying a value or making a node from
+  it copies these and no text. The variant stays Copy.
+- **Release.** With the nodes, block by block, when the call returns. A text needs
+  no cleanup of its own, and no release follows a chain.
+- **Limits.** The texts of one call by the host hold at most **67,108,864 bytes**
+  together, beside the 1,048,576 nodes. The next one ends the run with
+  `semaprax.runtime.v1` code 4, on every engine.
+
+The parser reads the field type as `str`. The resolver wraps the initializer in
+one call of `core.list.text(text: borrow string) -> str`, which no source can
+name, or leaves the name of an arm as it is. HIR validation refuses, and forged
+tests show, a text field with any other initializer (a parameter, a local, a
+literal, a node call), such a call in another field or with an argument that is
+no `string`, a `str` field in a variant that is not recursive, in a record or in
+a class, and an arm that takes a text by value or by move.
+
 A function that walks the data by calling itself keeps the
 [limit of 256 frames](SELF-TAIL-CALLS-V1.md). A `let mut` and a `while` with
 `match` follow a chain of any length. A Web module keeps the values of all

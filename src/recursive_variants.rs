@@ -6,21 +6,30 @@
 //! the value into the node store of the running program. No source names that
 //! call. A recursive variant is Copy, and no value of it needs a cleanup: the
 //! store is released with the call that the host started.
+//!
+//! A `string` field of such a variant is a *text* field: the parser reads it as
+//! `str`, a view of a text that the same store owns. The resolver wraps its
+//! initializer in one `core.list.text` call, which copies the bytes, unless the
+//! initializer is a text that an arm of a `match` took from another node; the
+//! two nodes then share it. No other declared field is a `str`.
 use crate::ast::program_source::ProgramSource;
 use crate::ast::{Type, TypeDeclaration, TypeDeclarationKind};
 use crate::hir::{
     CompilerDeclaration, DeclarationId, DeclarationIndex, DeclarationKind, ExpressionId,
     IdentityOrigin, OwnershipMode, ResolvedExpr, ResolvedExprKind, ResolvedProgram, ResolvedType,
+    ValueId,
 };
 use std::collections::BTreeSet;
 
 /// Nodes that one call of the host may make.
 pub(crate) const MAX_NODES: u32 = 1_048_576;
-/// Over [`MAX_NODES`], or without memory for a node, in the status domain
-/// `list_ops::STATUS_DOMAIN`.
+/// UTF-8 bytes that the texts of these nodes may hold together.
+pub(crate) const MAX_TEXT_BYTES: u32 = 67_108_864;
+/// Over [`MAX_NODES`] or [`MAX_TEXT_BYTES`], or without memory for a node or a
+/// text, in the status domain `list_ops::STATUS_DOMAIN`.
 pub(crate) const LIMIT_CODE: u32 = 4;
 
-/// A field that refers to a node has the facts of a Copy scalar. This also ends
+/// A field that refers to a node or a text has the facts of a Copy scalar. This also ends
 /// every walk over the types of a recursive variant.
 const HANDLE: &ResolvedType = &ResolvedType::Usize;
 
@@ -98,9 +107,14 @@ pub(crate) fn reachable(index: &DeclarationIndex, root: &ResolvedType) -> Vec<Re
     found
 }
 
+/// A case field that refers to a node or to a text of the node store.
+pub(crate) fn refers(index: &DeclarationIndex, field: &ResolvedType) -> bool {
+    *field == ResolvedType::Str || is_recursive(index, field)
+}
+
 /// The type whose facts a case field adds to its variant.
 pub(crate) fn fact_type<'a>(index: &DeclarationIndex, field: &'a ResolvedType) -> &'a ResolvedType {
-    if is_recursive(index, field) {
+    if refers(index, field) {
         HANDLE
     } else {
         field
@@ -145,18 +159,94 @@ pub(crate) fn node_value(expression: &ResolvedExpr) -> Option<&ResolvedExpr> {
     }
 }
 
-/// The initializer as the source wrote it.
-pub(crate) fn authored(expression: &ResolvedExpr) -> &ResolvedExpr {
-    node_value(expression).unwrap_or(expression)
+/// The call that makes the text of one field from its `string`, which it reads.
+pub(crate) fn text_call(id: ExpressionId, value: ResolvedExpr) -> ResolvedExpr {
+    ResolvedExpr {
+        id,
+        ty: ResolvedType::Str,
+        ownership: OwnershipMode::Borrow,
+        span: value.span,
+        kind: ResolvedExprKind::Call {
+            callee: DeclarationId::compiler(CompilerDeclaration::ListOperation(
+                crate::list_ops::ListOp::Text,
+            )),
+            type_arguments: Vec::new(),
+            instance: None,
+            args: vec![value],
+        },
+    }
 }
 
-/// A node field holds exactly one node call, and no other field holds one.
+/// The value of a field that refers to a node or a text, from the value that the
+/// source gives it. A `str` stays as it is: the field shares that text.
+pub(crate) fn field_call(id: ExpressionId, ty: &ResolvedType, value: ResolvedExpr) -> ResolvedExpr {
+    match (ty, &value.ty) {
+        (ResolvedType::Str, ResolvedType::Str) => value,
+        (ResolvedType::Str, _) => text_call(id, value),
+        _ => node_call(id, ty, value),
+    }
+}
+
+/// The `string` of a text field, when this expression is the call that copies it.
+pub(crate) fn text_value(expression: &ResolvedExpr) -> Option<&ResolvedExpr> {
+    match &expression.kind {
+        ResolvedExprKind::Call {
+            callee,
+            instance: None,
+            type_arguments,
+            args,
+        } if callee.as_str() == crate::list_ops::TEXT_ID
+            && type_arguments.is_empty()
+            && expression.ty == ResolvedType::Str =>
+        {
+            match args.as_slice() {
+                [value] if value.ty == ResolvedType::String => Some(value),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
+/// Whether `id` is a name that an arm of a `match` binds to a payload field.
+/// The validator authenticates each of these ids at its arm, and a payload is a
+/// `str` only in a node, so a `str` under such a name is a text of the store.
+fn arm_binding(id: &ValueId) -> bool {
+    let mut path = id.as_str().rsplit('.');
+    let number =
+        |part: Option<&str>| part.is_some_and(|part| part.bytes().all(|b| b.is_ascii_digit()));
+    number(path.next())
+        && path.next() == Some("binding")
+        && number(path.next())
+        && path.next() == Some("arm")
+}
+
+/// Whether this expression is a text of another node, which a new node shares.
+pub(crate) fn shared_text(expression: &ResolvedExpr) -> bool {
+    expression.ty == ResolvedType::Str
+        && expression.ownership == OwnershipMode::Borrow
+        && matches!(&expression.kind, ResolvedExprKind::Place(place)
+            if place.projections.is_empty() && arm_binding(&place.root))
+}
+
+/// The initializer as the source wrote it.
+pub(crate) fn authored(expression: &ResolvedExpr) -> &ResolvedExpr {
+    node_value(expression)
+        .or_else(|| text_value(expression))
+        .unwrap_or(expression)
+}
+
+/// A node field holds exactly one node call, a text field one text call or a
+/// shared text, and no other field holds such a call.
 pub(crate) fn initializer_agrees(
     index: &DeclarationIndex,
     field: &ResolvedType,
     value: &ResolvedExpr,
 ) -> bool {
-    is_recursive(index, field) == node_value(value).is_some()
+    if *field == ResolvedType::Str {
+        return text_value(value).is_some() || shared_text(value);
+    }
+    text_value(value).is_none() && is_recursive(index, field) == node_value(value).is_some()
 }
 
 /// Whether the program makes a node, so that an engine carries the store.
@@ -223,6 +313,11 @@ pub(crate) fn ast_is_recursive<'a>(
         }
     }
     false
+}
+
+/// The source twin of [`refers`].
+pub(crate) fn ast_program_refers(program: &dyn ProgramSource, ty: &Type) -> bool {
+    *ty == Type::Str || ast_program_is_recursive(program, ty)
 }
 
 /// Whether the first case of this variant names no type. An importing module

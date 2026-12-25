@@ -1042,6 +1042,7 @@ impl<'a> HirValidator<'a> {
                             ) || matches!(field.ty, ResolvedType::TypeParameter { .. })
                                 || (owned_byte_variant && field.ty == ResolvedType::Bytes)
                                 || (owned_string_variant && field.ty == ResolvedType::String)
+                                || self.holds_node_text(&declaration.id, &field.ty)
                                 || (collection_outcome && (super::collection_outcome::field_admitted(&self.program.declarations,&field.ty) || super::collection_outcome::nested::record_payload_admitted(&self.program.declarations, &field.ty)))
                                 || (declaration.type_parameters.is_empty()
                                     && super::type_reachability::is_admitted_copy_aggregate_variant_field(
@@ -1084,6 +1085,7 @@ impl<'a> HirValidator<'a> {
                         if owned_byte_variant
                             || collection_outcome
                             || owned_string_variant
+                            || self.holds_node_text(&declaration.id, &field.ty)
                             || crate::iterator_ops::is_step_rest_field(
                                 &declaration.id,
                                 &case.id,
@@ -2405,7 +2407,8 @@ impl<'a> HirValidator<'a> {
                     let return_ownership = if matches!(
                         callee.as_str(),
                         crate::vec_ops::string_slot::ID | crate::vec_ops::string_slot::BYTES_ID
-                    ) {
+                    ) || *return_type == ResolvedType::Str
+                    {
                         OwnershipMode::Borrow
                     } else {
                         validator.expected_ownership(&return_type, OwnershipMode::Own)?
@@ -4208,7 +4211,7 @@ impl<'a> HirValidator<'a> {
                             "a node field holds a value that no node call makes",
                         ));
                     }
-                    let ownership = validator.expected_ownership(&field_ty, OwnershipMode::Own)?;
+                    let ownership = validator.payload_ownership(&field_ty)?;
                     if initializer.value.ownership != ownership {
                         return Err(scope_checkpoint::paths::diagnostic(format_args!(
                             "variant payload field `{}` has incompatible ownership",
@@ -4893,7 +4896,9 @@ impl<'a> HirValidator<'a> {
                                         OwnershipMode::Value
                                     } else if *mode == ResolvedMatchMode::Own {
                                         OwnershipMode::Own
-                                    } else if *mode == ResolvedMatchMode::Borrow {
+                                    } else if *mode == ResolvedMatchMode::Borrow
+                                        || binding_ty == ResolvedType::Str
+                                    {
                                         OwnershipMode::Borrow
                                     } else {
                                         return Err(hir_error(
@@ -4923,6 +4928,7 @@ impl<'a> HirValidator<'a> {
                                             "resolved match pattern binding shadows an existing value",
                                         ));
                                     }
+                                    validator.borrow_node_text(&field.binding);
                                     scope_checkpoint::charge::clone_type(&field.binding.ty)?;
                                     arm_scope.insert(
                                         field.binding.id.clone(),
@@ -6408,7 +6414,8 @@ impl<'a> HirValidator<'a> {
                 let ownership = if matches!(
                     callee.as_str(),
                     crate::vec_ops::string_slot::ID | crate::vec_ops::string_slot::BYTES_ID
-                ) {
+                ) || return_type == ResolvedType::Str
+                {
                     OwnershipMode::Borrow
                 } else {
                     self.expected_ownership(&return_type, OwnershipMode::Own)?
@@ -7211,7 +7218,7 @@ impl<'a> HirValidator<'a> {
                             "a node field holds a value that no node call makes",
                         ));
                     }
-                    let ownership = self.expected_ownership(&field_ty, OwnershipMode::Own)?;
+                    let ownership = self.payload_ownership(&field_ty)?;
                     if initializer.value.ownership != ownership {
                         return Err(hir_error(format!(
                             "variant payload field `{}` has incompatible ownership",
@@ -7702,7 +7709,9 @@ impl<'a> HirValidator<'a> {
                                     OwnershipMode::Value
                                 } else if *mode == ResolvedMatchMode::Own {
                                     OwnershipMode::Own
-                                } else if *mode == ResolvedMatchMode::Borrow {
+                                } else if *mode == ResolvedMatchMode::Borrow
+                                    || binding_ty == ResolvedType::Str
+                                {
                                     OwnershipMode::Borrow
                                 } else {
                                     return Err(hir_error(
@@ -7731,6 +7740,7 @@ impl<'a> HirValidator<'a> {
                                         "resolved match pattern binding shadows an existing value",
                                     ));
                                 }
+                                self.borrow_node_text(&pattern_field.binding);
                                 arm_scope.insert(
                                     pattern_field.binding.id.clone(),
                                     ValidationBinding {

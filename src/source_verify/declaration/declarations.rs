@@ -646,6 +646,7 @@ pub(super) fn check_declared_fields<'p>(
                         && !is_parameter
                         && !is_unknown_parameter
                         && !is_copy_aggregate
+                        && !types.holds_node_text(declaration, &field.ty)
                     {
                         diagnostics.push(explained(error(
                             program,

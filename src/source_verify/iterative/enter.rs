@@ -223,7 +223,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                             expression.span,
                         ));
                     }
-                    CheckedValue { ty: binding.ty.clone(), mode: binding.mode, native_unit: binding.native_unit_discard }
+                    CheckedValue { ty: binding.ty.clone(), mode: binding.read_mode(), native_unit: binding.native_unit_discard }
                 });
                 let value = value.or_else(|| {
                     self.functions

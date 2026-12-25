@@ -49,6 +49,8 @@ pub(crate) enum VariantFieldValueKind {
     OwnedVec,
     /// The address of an immutable node (`recursive_variants`).
     Node,
+    /// The view of a text that the store of these nodes owns.
+    Text,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -477,6 +479,13 @@ fn layout_case(
                 VariantTarget::Wasm32 => 4,
             };
             (size, size, VariantFieldValueKind::Node)
+        } else if field.ty == ResolvedType::Str {
+            // The address and the length of a text of the node store.
+            let size = match target {
+                VariantTarget::Native64 => 16,
+                VariantTarget::Wasm32 => 8,
+            };
+            (size, 8, VariantFieldValueKind::Text)
         } else if matches!(concrete_ty, ResolvedType::Nominal { ref arguments, .. } if arguments.is_empty())
             && crate::hir::is_admitted_copy_aggregate_variant_field(
                 &program.declarations,

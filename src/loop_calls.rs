@@ -440,7 +440,7 @@ pub(crate) fn resolved_match_scrutinee_admitted(
             other => {
                 crate::hir::is_scalar_resolved_type(other)
                     || crate::hir::copy_record_collection::admitted(declarations, other)
-                    || crate::recursive_variants::is_recursive(declarations, other)
+                    || crate::recursive_variants::refers(declarations, other)
             }
         })
     })
@@ -549,7 +549,7 @@ fn ast_scalar_variant(program: &dyn ProgramSource, ty: &Type) -> bool {
             && matches!(&item.kind, TypeDeclarationKind::Variant { cases }
                 if cases.iter().flat_map(|case| &case.fields)
                     .all(|field| is_scalar_source_type(&field.ty)
-                        || crate::recursive_variants::ast_program_is_recursive(program, &field.ty)))))
+                        || crate::recursive_variants::ast_program_refers(program, &field.ty)))))
 }
 
 /// Exact source twin of the flat concrete Copy-payload variant classifier.
@@ -576,7 +576,7 @@ pub(crate) fn ast_copy_variant(program: &dyn ProgramSource, ty: &Type) -> bool {
         case.fields.iter().all(|field| {
             if is_scalar_source_type(&field.ty)
                 || crate::source_verify::copy_record_source_admitted(program, &field.ty)
-                || crate::recursive_variants::ast_program_is_recursive(program, &field.ty)
+                || crate::recursive_variants::ast_program_refers(program, &field.ty)
             {
                 return true;
             }

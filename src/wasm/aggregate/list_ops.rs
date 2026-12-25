@@ -158,7 +158,9 @@ impl Emitter<'_> {
             "immutable List result",
         )?;
         match op {
-            ListOp::Node => Err(error("recursive variant node has invalid resolved shape")),
+            ListOp::Node | ListOp::Text => {
+                Err(error("recursive variant node has invalid resolved shape"))
+            }
             ListOp::Nil => {
                 let local = self.plan.expr_scalar(expr)?;
                 self.output.extend([0x41, 0x00, 0x21]);

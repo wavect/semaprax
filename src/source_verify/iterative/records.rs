@@ -363,10 +363,18 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                     self.diagnostics,
                 )
                 .is_some();
-            if !refused_field
-                && actual.ty != expected
-                && !self.recovery.explains(&field.value, &expected)
-            {
+            let agrees = if self.types.holds_node_text(declaration, &expected) {
+                hints::text_values::fills_node_text(
+                    &actual.ty,
+                    &field.value,
+                    &self.scopes[scope].bindings,
+                )
+            } else {
+                actual.ty == expected
+            };
+            if !refused_field && !agrees && !self.recovery.explains(&field.value, &expected) {
+                let expected =
+                    hints::text_values::written_field(self.types, declaration, &expected);
                 self.diagnostics.push(hints::with_optional_help(
                     error(
                         self.program,

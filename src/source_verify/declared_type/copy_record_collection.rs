@@ -101,7 +101,7 @@ pub(in crate::source_verify) fn reassignable(types: &TypeTable<'_>, ty: &Type) -
         TypeDeclarationKind::Variant { cases } => cases
             .iter()
             .flat_map(|case| &case.fields)
-            .all(|field| scalar(field) || types.is_recursive_variant(&field.ty)),
+            .all(|field| scalar(field) || types.refers_to_node_store(&field.ty)),
         TypeDeclarationKind::Class { .. } => copy_class(types, ty),
         TypeDeclarationKind::Resource { .. } => false,
     }
@@ -114,7 +114,7 @@ fn scalar_variant(types: &TypeTable<'_>, ty: &Type) -> bool {
             && matches!(&item.kind, TypeDeclarationKind::Variant { cases }
                 if cases.iter().flat_map(|case| &case.fields)
                     .all(|field| crate::source_verify::is_scalar_source_type(&field.ty)
-                        || types.is_recursive_variant(&field.ty)))))
+                        || types.refers_to_node_store(&field.ty)))))
 }
 
 /// Records a loop body may build or replace: owned-leaf and explicit Copy

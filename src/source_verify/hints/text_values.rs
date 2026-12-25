@@ -1,11 +1,13 @@
 //! What the refusal of a `str` where a `string` is stored, or of a value that
 //! `string_format` does not write, says about the value.
 
+use super::super::binding::Binding;
 use super::super::private_names::type_name;
 use super::{error, TypeTable};
 use crate::ast::program_source::ProgramSource;
-use crate::ast::{Expr, ExprKind, Type};
+use crate::ast::{Expr, ExprKind, Type, TypeDeclaration};
 use crate::diagnostic::Diagnostic;
+use std::collections::HashMap;
 
 /// The source text of a view that a message can repeat.
 fn written(value: &Expr) -> String {
@@ -41,6 +43,35 @@ pub(in crate::source_verify) fn copy_help(
             written(value)
         )
     })
+}
+
+/// Whether a value fills a text field of a recursive variant: a `string`, which
+/// is read and copied into the node store, or the name that an arm of a `match`
+/// gives to such a text, which the new node shares.
+pub(in crate::source_verify) fn fills_node_text(
+    actual: &Type,
+    value: &Expr,
+    bindings: &HashMap<String, Binding>,
+) -> bool {
+    match actual {
+        Type::String => true,
+        Type::Str => matches!(&value.kind, ExprKind::Var(name)
+            if bindings.get(name).is_some_and(Binding::is_node_text)),
+        _ => false,
+    }
+}
+
+/// The type of a case field as the source spells it: `string` for a text field.
+pub(in crate::source_verify) fn written_field(
+    types: &TypeTable<'_>,
+    declaration: &TypeDeclaration,
+    ty: &Type,
+) -> Type {
+    if types.holds_node_text(declaration, ty) {
+        Type::String
+    } else {
+        ty.clone()
+    }
 }
 
 /// Branches or arms of which one yields a `string` and another a `str`.

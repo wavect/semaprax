@@ -29,7 +29,7 @@ impl<'a, O: COutput> CEmitter<'a, O> {
             "immutable List result",
         )?;
         match op {
-            ListOp::Node => Err(backend_error(
+            ListOp::Node | ListOp::Text => Err(backend_error(
                 "recursive variant node has invalid resolved shape",
             )),
             ListOp::Nil => Ok(CValue {

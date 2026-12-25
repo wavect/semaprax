@@ -72,7 +72,7 @@ impl Evaluator<'_> {
             return Err(Flow::Guard("invalid immutable list operation shape"));
         }
         match op {
-            ListOp::Node => Err(Flow::Guard("invalid immutable list operation shape")),
+            ListOp::Node | ListOp::Text => Err(Flow::Guard("invalid immutable list operation shape")),
             ListOp::Nil => Ok(Value::List(ImmutableList::nil())),
             ListOp::Cons => {
                 // Both arguments are immutable values. The source remains live

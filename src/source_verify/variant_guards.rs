@@ -13,7 +13,7 @@ pub(super) fn copy_variant(types: &TypeTable<'_>, ty: &Type) -> bool {
     cases.iter().all(|case| {
         case.fields.iter().all(|field| {
             TypeTable::substitute_variant_type(declaration, arguments, &field.ty)
-                .is_some_and(|ty| is_scalar_source_type(&ty) || types.is_recursive_variant(&ty))
+                .is_some_and(|ty| is_scalar_source_type(&ty) || types.refers_to_node_store(&ty))
         })
     })
 }

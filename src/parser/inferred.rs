@@ -47,6 +47,9 @@ pub(super) mod record_outcomes;
 #[path = "inferred/text_copies.rs"]
 mod text_copies;
 
+/// Host reads whose one argument is the `str` of a path.
+const HOST_PATHS: [&str; 2] = ["file_read_text", "file_status"];
+
 /// Calls whose result borrows an argument, so an owner for that argument has to
 /// enclose the call around them.
 const VIEWS: [&str; 5] = [
@@ -553,9 +556,14 @@ impl Pass<'_> {
             return;
         }
         let lent = self.lent(name, type_arguments);
-        let params: Vec<_> = self
+        let mut params: Vec<_> = self
             .signature(name)
             .map_or_else(Vec::new, |known| known.params.clone());
+        // The path of a host read is a view as well, where no function of
+        // the file has that name: `file_read_text("data.txt")`.
+        if HOST_PATHS.contains(&name.as_str()) && !self.functions.contains_key(name.as_str()) {
+            params = vec![(ParamMode::Borrow, Type::Str)];
+        }
         let owners: Vec<Option<Owner>> = args
             .iter_mut()
             .enumerate()

@@ -20,8 +20,10 @@ INVALID = {
 }
 
 
-# Type names and callable forms, which the grammar reads as paths.
-PATHS = {"FnMutI64", "FnOnce", "FnOnceI64", "FnOnceI64Pair", "bool", "i64"}
+# Type names and callable forms, which the grammar reads as paths; `range` and
+# `reversed` in a loop header, which it reads as calls; and `of`, which the
+# parser looks for only to refuse it.
+PATHS = {"FnMutI64", "FnOnce", "FnOnceI64", "FnOnceI64Pair", "bool", "i64", "of", "range", "reversed"}
 
 
 def admitted():

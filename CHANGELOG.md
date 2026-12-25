@@ -278,6 +278,28 @@
   from the body carries its suffix.
 
 
+## The decoding grammar follows the parser and is measured in an engine (2026-12-25)
+
+- `scripts/grammar` reads `let Some(n) = v else { … };`, `for i, x in enumerate(v)`,
+  `for (i, (x, y)) in a.zip(b).enumerate()`, `(a..b).rev()` and `.step_by(n)`, and a text
+  over several lines. It admits only the escapes of the lexer, a block that stands for a
+  value only with a value or a leaving statement at its end, a value `if` only with `else`,
+  and a function with a result only with such a body. 1,504 committed sources and 286 others
+  that the parser reads are admitted; of 347 sources broken by one deleted or swapped token,
+  340 are refused (#3009).
+- `scripts/grammar/decode.py` loads the grammar into llama.cpp and writes each task free and
+  under the grammar. With `qwen2.5:0.5b` on 8 tasks, 120 tokens each: free, the parser reads
+  0 of 8 outputs; under the grammar 3 of 8, and 1 passes `check`. Three outputs did not
+  close a `main` within the limit, and one output cost over 150 seconds.
+
+## A literal path for the file reads; the use before a moved value (2026-12-25)
+
+- `file_read_text("data.txt")` and `file_status("data.txt")` take a literal or a named
+  `string` as their path, as `file_read_text_or` did. Both were refused with `SPX-T205`
+  (#3036).
+- `SPX-O101` shows the use of the name before the refused one as a related location: the
+  statement that took the value (#3036).
+
 ## `fmt` writes no text that is not read back (2026-12-25)
 
 - `fmt` replaced a file with text that does not parse where a `let Some(b) = v.pop() else
@@ -289,6 +311,8 @@
 
 ## `fmt` keeps the forms of a first try (2026-12-25)
 
+- Also tuples: `(a, b)` for the record value, `(i64, i64)` for the record name and no
+  declaration of the record. 1,386 bytes in 6 of 286 files.
 - Also `v[i].f`, `v[i].f += x`, `if let Some(x) = v.pop()`, `v.pop().unwrap_or(d)`,
   `v[i] = w`, `v.len() as i64`, `match f(x)`, `|x| e` and a character in a format. After
   a `pop`, no `println` and no size of that file was written back: the parser takes names

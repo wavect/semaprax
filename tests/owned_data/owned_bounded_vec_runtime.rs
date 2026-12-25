@@ -641,6 +641,88 @@ int main(int argc, char **argv) {
     }
 }
 
+/// The known gap of issue 3041, "Native carrier checks: a copy of a Vec or Box
+/// carrier taken before a move is not detected". A move does not renew the
+/// generation, so until the owner changes, the copy is a second name for it. The
+/// probe prints each step that ran. If a copy starts to stop at once, that issue
+/// is resolved and this test should say so.
+#[test]
+fn a_vec_carrier_copied_before_a_move_is_not_detected_while_the_owner_lives() {
+    assert!(crate::backend_tools::command_available("clang"));
+    let ast = parse(SOURCE, "owned-vec-native-copied-carrier.spx").unwrap();
+    let generated = codegen::emit_c(&ast).unwrap();
+    let probe = r#"
+#undef main
+#define STEP(name) do { (void)fputs(name " ", stdout); (void)fflush(stdout); } while (0)
+int main(int argc, char **argv) {
+    struct spx_status_entry entries[UINT32_C(4)]; struct spx_context ctx = {0};
+    if (argc != 2 || !spx_context_init(&ctx, UINT64_C(77), entries, UINT32_C(4), NULL, NULL, NULL)) return 2;
+    spx_vec_v1 empty = {0}, value = {0}, next = {0}; uint64_t seen = UINT64_C(0);
+    if (spx_vec_with_capacity(&ctx, UINT32_C(1), UINT64_C(2), &empty) != SPX_STATUS_SUCCESS) return 3;
+    if (spx_vec_push(&ctx, UINT32_C(1), &empty, UINT64_C(41), &value) != SPX_STATUS_SUCCESS) return 3;
+    spx_vec_v1 copy = value, owner = spx_vec_move(&ctx, &value);
+    if (strcmp(argv[1], "read") == 0) {
+        if (spx_vec_get(&ctx, &copy, UINT32_C(1), UINT64_C(0), &seen) != SPX_STATUS_SUCCESS || seen != UINT64_C(41)) return 5;
+        STEP("copy-read");
+    } else if (strcmp(argv[1], "drop") == 0) {
+        spx_vec_drop(&ctx, &copy); STEP("copy-dropped");
+    } else if (strcmp(argv[1], "push") == 0) {
+        if (spx_vec_push(&ctx, UINT32_C(1), &copy, UINT64_C(42), &next) != SPX_STATUS_SUCCESS) return 5;
+        STEP("copy-pushed");
+    } else if (strcmp(argv[1], "read-after-drop") == 0) {
+        spx_vec_drop(&ctx, &owner); STEP("owner-dropped");
+        (void)spx_vec_get(&ctx, &copy, UINT32_C(1), UINT64_C(0), &seen); STEP("copy-read");
+    } else if (strcmp(argv[1], "drop-after-drop") == 0) {
+        spx_vec_drop(&ctx, &owner); STEP("owner-dropped");
+        spx_vec_drop(&ctx, &copy); STEP("copy-dropped");
+    } else return 4;
+    if (spx_vec_get(&ctx, &owner, UINT32_C(1), UINT64_C(0), &seen) != SPX_STATUS_SUCCESS || seen != UINT64_C(41)) return 6;
+    STEP("owner-read"); spx_vec_drop(&ctx, &owner); STEP("owner-dropped"); return 0;
+}
+"#;
+    let root = crate::temp_dir::TempDir::new("owned-vec-copied-carrier");
+    let c_path = root.join("probe.c");
+    std::fs::write(
+        &c_path,
+        format!("#define main spx_generated_main\n{generated}\n{probe}"),
+    )
+    .unwrap();
+    for optimization in ["-O0", "-O2"] {
+        let binary = root.join(format!("probe-{optimization}"));
+        let compiled = Command::new("clang")
+            .args(["-std=c11", "-Wall", "-Wextra", "-Werror", optimization])
+            .arg(&c_path)
+            .arg("-o")
+            .arg(&binary)
+            .output()
+            .unwrap();
+        assert!(
+            compiled.status.success(),
+            "{optimization}: {}",
+            String::from_utf8_lossy(&compiled.stderr)
+        );
+        for (case, steps, stops) in [
+            ("read", "copy-read owner-read owner-dropped ", false),
+            ("drop", "copy-dropped ", true),
+            ("push", "copy-pushed ", true),
+            ("read-after-drop", "owner-dropped ", true),
+            ("drop-after-drop", "owner-dropped ", true),
+        ] {
+            let ran = Command::new(&binary).arg(case).output().unwrap();
+            assert_eq!(
+                String::from_utf8_lossy(&ran.stdout),
+                steps,
+                "{optimization}/{case}"
+            );
+            let stopped = String::from_utf8_lossy(&ran.stderr).contains(
+                "SEMAPRAX native runtime invariant failure: stale or forged owned bounded Vec carrier",
+            );
+            assert_eq!(stopped, stops, "{optimization}/{case}: {}", ran.status);
+            assert_eq!(ran.status.success(), !stops, "{optimization}/{case}");
+        }
+    }
+}
+
 #[test]
 fn reserve_exact_native_realloc_failure_preserves_owner_until_single_settlement() {
     assert!(crate::backend_tools::command_available("clang"));

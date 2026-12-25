@@ -139,8 +139,9 @@ This applies to both map profiles and typed sets. Sorted builds require
 one key comparison per insertion after the first.
 
 The sorted sequence is divided into chunks: at most 512 entries in the
-interpreter and in native code, 4,096 in the JavaScript hosts. A smaller map is
-one chunk. A full chunk splits in half, except at either end of the map, where
+interpreter and 4,096 in the JavaScript hosts. In native code a map of up to 256
+entries is one chunk, and a larger one has chunks of at most 64 entries, or up to
+512 as their number grows. Elsewhere a map that fits is one chunk. A full chunk splits in half, except at either end of the map, where
 a new chunk begins, so sorted input fills its chunks. After a removal two
 neighbours that fill half a chunk or less together become one. How the entries
 are divided is not observable. Without memory for a chunk nothing changes.

@@ -322,3 +322,60 @@ fn what_main_or_a_test_reaches_is_refused_on_every_engine() {
     }
     fs::remove_dir_all(&root).unwrap();
 }
+
+/// Lists that grow on one path behind an owner that stays live: the key that a
+/// map read, a list declared later, and a text behind a list that was replaced
+/// (#3069). Each was refused with `SPX-H006`.
+#[test]
+fn a_list_grows_on_one_path_behind_every_live_owner_everywhere() {
+    let program = |body: &str| {
+        format!("module app.grows;\n@id(\"app.main\")\nfn main() -> i64\n{{\n{body}\n}}\n")
+    };
+    same_everywhere(
+        &program(
+            r#"    let a: Map<string, i64> = {"q": 4};
+    let mut x: Vec<i64> = [];
+    let mut y: Vec<i64> = [];
+    let w = a["q"];
+    if w > 1 { x.push(1); y.push(w); y.push(a["q"] + 1); }
+    if w > 9 { y.push(7); }
+    x[0] * 100 + y[0] * 10 + y[1]"#,
+        ),
+        "145",
+    );
+    same_everywhere(
+        &program(
+            r#"    let mut y: Vec<i64> = [];
+    let z: Vec<i64> = [5];
+    if y.len() == 0 { y.push(1); y.push(2); }
+    y[0] * 100 + y[1] * 10 + z[0]"#,
+        ),
+        "125",
+    );
+    same_everywhere(
+        &program(
+            r#"    let mut keys: Vec<string> = ["a", "b"];
+    let key: string = "a";
+    keys = keys.filter(|k| k != key);
+    keys.push(key);
+    i64_from_usize(keys.len()) * 10 + string_len(keys[1])"#,
+        ),
+        "21",
+    );
+    same_everywhere(
+        r#"module app.fields;
+@id("app.state")
+record State { @id("app.state.keys") keys: Vec<string>, @id("app.state.last") last: string, }
+@id("app.main")
+fn main() -> i64
+{
+    let mut s = State { keys: ["a", "b"], last: "a" };
+    let key: string = "a";
+    s.keys = s.keys.filter(|k| k != key);
+    s.keys.push(key);
+    i64_from_usize(s.keys.len()) * 10 + string_len(s.last)
+}
+"#,
+        "21",
+    );
+}

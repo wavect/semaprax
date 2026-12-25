@@ -621,16 +621,20 @@ impl Rewrite<'_> {
             let Some(new) = self.word(index).and_then(|word| names.get(word)) else {
                 continue;
             };
-            let labels = [
-                TokenKind::Colon,
-                TokenKind::ColonColon,
-                TokenKind::LParen,
-                TokenKind::LBrace,
-            ];
-            if self.before(index, &[TokenKind::Dot, TokenKind::ColonColon])
+            // What keeps its name must be no use of the binding: one that is
+            // missed would read an outer value of the same name.
+            let labels = [TokenKind::ColonColon, TokenKind::LParen];
+            if super::list_chains::field(self.tokens, index)
+                || self.before(index, &[TokenKind::ColonColon])
                 || labels.iter().any(|kind| self.is(index + 1, kind))
             {
                 continue;
+            }
+            if self.is(index + 1, &TokenKind::Colon) {
+                if self.label(index) {
+                    continue;
+                }
+                return None;
             }
             // `{ value }` may be a block or a record that names a field.
             let listed = self.before(index, &[TokenKind::LBrace, TokenKind::Comma])
@@ -654,6 +658,20 @@ impl Rewrite<'_> {
             renamed.push((index, rename));
         }
         Some((binds, renamed))
+    }
+
+    /// Whether the word at `index` names a field of a value, `Point { x: 1 }`.
+    fn label(&self, index: usize) -> bool {
+        let before = self.layout.enclosing[index]
+            .filter(|open| self.is(*open, &TokenKind::LBrace))
+            .and_then(|open| open.checked_sub(1));
+        self.before(index, &[TokenKind::LBrace, TokenKind::Comma])
+            && before.is_some_and(|before| {
+                self.is(before, &TokenKind::Gt)
+                    || self.word(before).is_some_and(|word| {
+                        word == "with" || word.starts_with(|first: char| first.is_uppercase())
+                    })
+            })
     }
 
     fn fresh_name(&mut self, name: &str) -> String {

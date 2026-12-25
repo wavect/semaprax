@@ -7,6 +7,8 @@ use std::path::Path;
 use std::process::{Command, Output};
 
 const PROVED: &str = include_str!("../../proofs/kernel-stack/codec/difference.spx");
+/// Lean accepts two of three exports of this module. `sum` is outside the profile.
+const MODULES: &str = include_str!("../../proofs/kernel-stack/codec/modules.spx");
 /// The module that Lean accepted for `PROVED`.
 const PROVED_MODULE: &str = "d97f8dac2a7bdbd43fdcd948ca53035d8779d700bfecf0f98a5b03bd50a8e1d7";
 
@@ -78,15 +80,50 @@ fn an_export_outside_the_profile_is_uncertified_with_a_reason() {
         assert_eq!(receipt["exports"], exports, "{function}");
     }
     let (receipt, module) = certified(PROVED, &["--export", "app.distance"]);
-    let exports = receipt["exports"].as_array().unwrap();
-    assert!(!exports.is_empty());
-    for export in exports {
-        assert_eq!(export["status"], "uncertified");
-        assert!(export["reason"].is_string());
-    }
+    let distance = "spx_scalar_6170702e64697374616e6365";
+    assert_eq!(
+        receipt["exports"],
+        json!([{"name": distance, "status": "claimed"}])
+    );
     // Three i64 locals per function hold the operands of inline arithmetic.
     let inline_locals = [1, 0x7e, 1, 0x7e, 1, 0x7e];
     assert!(!module.windows(6).any(|bytes| bytes == inline_locals));
+}
+
+#[test]
+fn each_export_has_its_own_claim() {
+    let selected = ["app.distance", "app.mean", "app.near"];
+    let arguments: Vec<_> = selected.iter().flat_map(|id| ["--export", id]).collect();
+    let (receipt, _) = certified(MODULES, &arguments);
+    let reason = "`app.sum` uses an expression that Kernel-0 does not have";
+    assert_eq!(
+        receipt["exports"],
+        json!([
+            {"name": "spx_scalar_6170702e64697374616e6365", "status": "claimed"},
+            {"name": "spx_scalar_6170702e6d65616e", "status": "uncertified", "reason": reason},
+            {"name": "spx_scalar_6170702e6e656172", "status": "claimed"},
+        ])
+    );
+    // `main` calls `sum`, until it does not.
+    let entry = |source: &str| certified(source, &[]).0["exports"][0]["status"].clone();
+    assert_eq!(entry(MODULES), "uncertified");
+    assert_eq!(entry(&MODULES.replace("sum(0, 4), 3", "4, 3")), "claimed");
+}
+
+#[test]
+fn a_module_with_a_memory_has_no_claim() {
+    let source = format!(
+        "{PROVED}\n@id(\"app.first\")\nfn first(n: i64) -> Option<i64>\n{{\n    \
+         if n > 0 {{ Option::Some {{ value: n }} }} else {{ Option::None {{}} }}\n}}\n"
+    );
+    let (receipt, _) = certified(&source, &[]);
+    assert_eq!(
+        receipt["exports"],
+        json!([{
+            "name": "semaprax_main", "status": "uncertified",
+            "reason": "the module has a memory, a table or a start function"
+        }])
+    );
 }
 
 #[test]

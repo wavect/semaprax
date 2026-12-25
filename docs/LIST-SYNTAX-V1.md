@@ -153,10 +153,10 @@ The fields move to names of their own before the first change, and the record is
 built again before the next use of it as a whole. `fmt` prints that:
 
 ```
-let shop = Shop { name: "corner", items: [], n: 0 };
-let shop_name: string = shop.name;
-let mut shop_items: Vec<Item> = shop.items;
-let mut shop_n: i64 = shop.n;
+let shop_1 = Shop { name: "corner", items: [], n: 0 };
+let shop_name: string = shop_1.name;
+let mut shop_items: Vec<Item> = shop_1.items;
+let mut shop_n: i64 = shop_1.n;
 shop_items.push(Item { name: "pear", qty: 2 });
 shop_items[0].qty -= 1;
 shop_n += 1;
@@ -165,7 +165,8 @@ show(shop_2);
 ```
 
 (with the statements on `shop_items` in their explicit form). Each step is a move,
-so a push copies no list. A name that the file has already gets a number.
+so a push copies no list. A name that the file has already gets a number. Nothing
+keeps the name `shop`, so no use of it can read a value of before the change.
 
 | Written | Changes |
 | --- | --- |

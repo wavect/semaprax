@@ -86,6 +86,13 @@ seen=set_insert<string>(seen,saved);
 let unique=set_len<string>(seen);
 ```
 
+Where the source spells the type of a set, as in `let mut seen: Set<string> =
+set_new<string>(8usize);`, a parameter or a field of a record, `seen.add(key);`
+and `seen.insert(key);` are `seen=set_insert<string>(seen,key);`, and
+`seen.remove(key);` is the assignment of `set_remove`. `seen.contains(key)`,
+`seen.has(key)`, `seen.len()` and `seen.is_empty()` read it. `fmt` prints the
+calls.
+
 Indices enumerate ascending unsigned UTF-8 bytes for String keys, signed
 numeric order for `i64`, and `false` before `true` for Boolean keys. Replacing
 a value leaves its key position unchanged. Removing a missing key and inserting

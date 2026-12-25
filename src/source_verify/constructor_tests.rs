@@ -13,6 +13,7 @@ fn verify(program: &dyn ProgramSource) -> Vec<Diagnostic> {
     let mut old = declaration::old::verify(program);
     // Compare the same presentation without applying cascade filtering to
     // the saved verifier. Every original row must still be present in order.
+    crate::name_suggestions::complete(program, &mut old);
     super::hints::method_table::attach_row_help(program, &mut old);
     assert_eq!(json(&current), json(&old));
     assert_eq!(

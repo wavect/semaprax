@@ -371,11 +371,8 @@ impl Parser {
             ("Result", "Ok" | "Err") => {
                 let declared = match &scrutinee.kind {
                     ExprKind::Var(name) => self.strings.declared(name, self.cursor).cloned(),
-                    // Also the text beside a list: `Result<Vec<i64>, string>`.
-                    _ => match self.prelude_result(scrutinee) {
-                        Some(owned) => Some(owned),
-                        None => self.outcome_result(scrutinee),
-                    },
+                    // Also of two scalars: `Ok(c)` of a `Result<char, i64>`.
+                    _ => self.outcome_result(scrutinee),
                 };
                 let Some(Type::Named { name, arguments }) = declared else {
                     return None;

@@ -111,7 +111,7 @@ fn a_list_in_a_record_changes_where_it_stands() {
     );
     // The list moves out of the record and back: nothing copies it.
     assert!(
-        text.contains("let mut shop_items: Vec<Item> = shop.items;"),
+        text.contains("let mut shop_items: Vec<Item> = shop_1.items;"),
         "{text}"
     );
     assert!(!text.contains("vec_clone_at<Item>(shop_items"), "{text}");
@@ -481,4 +481,21 @@ fn an_empty_map_takes_the_type_of_its_place() {
         "7 3 3 1\n0 1 3\n0 0 1\n",
     );
     assert!(text.contains("map_new<i64, bool>("), "{text}");
+}
+
+/// `0..shop.n` reads the field that changed, not the one of before.
+#[test]
+fn a_range_ends_at_the_changed_field() {
+    let text = prints(
+        SHOP,
+        "    let mut shop = made();
+    shop.n += 4;
+    shop.names.push(\"r\");
+    let mut seen = 0;
+    for i in 0..shop.n { seen += 1; }
+    for i in shop.n..7 { seen += 10; }
+    println(seen);",
+        "25\n",
+    );
+    assert!(text.contains("shop_n"), "{text}");
 }

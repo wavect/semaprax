@@ -31,13 +31,14 @@ struct Walk<'f, 'a> {
     output: Vec<Token>,
 }
 
+/// The name that the record has at first, and the statements.
 pub(super) fn rewrite(
     file: &File<'_>,
     binding: &Binding<'_>,
     uses: BTreeMap<usize, Use>,
     taken: &mut BTreeSet<String>,
     path: &str,
-) -> Result<Vec<Token>, Diagnostic> {
+) -> Result<(String, Vec<Token>), Diagnostic> {
     let changed = uses.values().filter_map(|found| match found {
         Use::Change(field, _) => Some(*field),
         _ => None,
@@ -53,9 +54,43 @@ pub(super) fn rewrite(
         taken,
         output: Vec::new(),
     };
-    let state = State::Whole(binding.name.to_owned());
+    // The old value has a name of its own, so that no use of it is missed.
+    let owner = walk.fresh(&format!("{}_1", binding.name));
+    if binding.at.is_none() {
+        let span = before(file.tokens[binding.from].span);
+        walk.bind(&owner, false, &[], span);
+        walk.ident(binding.name, span);
+        walk.push(TokenKind::Semicolon, span);
+    }
+    let state = State::Whole(owner.clone());
     walk.block(binding.from, binding.until, state)?;
-    Ok(walk.output)
+    Ok((owner, walk.output))
+}
+
+/// Whether the block at `open` is an operand, an argument or a condition.
+fn value(file: &File<'_>, open: usize) -> bool {
+    let Some(before) = open.checked_sub(1) else {
+        return false;
+    };
+    !file.starts(open)
+        && match &file.tokens[before].kind {
+            TokenKind::Ident(word) => {
+                matches!(word.as_str(), "if" | "while" | "match" | "in" | "return")
+            }
+            TokenKind::RParen
+            | TokenKind::RBracket
+            | TokenKind::RBrace
+            | TokenKind::Gt
+            | TokenKind::Pipe
+            | TokenKind::OrOr
+            | TokenKind::Question
+            | TokenKind::Int(_)
+            | TokenKind::Usize(_)
+            | TokenKind::Float(_)
+            | TokenKind::Char(_)
+            | TokenKind::String(_) => false,
+            _ => true,
+        }
 }
 
 impl Walk<'_, '_> {
@@ -249,7 +284,9 @@ impl Walk<'_, '_> {
                     at = close + 1;
                     continue;
                 }
-                if last || file.leaves(at, close) {
+                // The next value of the same statement sees what this one changed.
+                let goes_on = value(file, at) && self.uses.range(close..end).next().is_some();
+                if last && !goes_on || file.leaves(at, close) {
                     found.push((at, close));
                     at = close + 1;
                     continue;

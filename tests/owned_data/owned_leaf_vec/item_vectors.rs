@@ -222,7 +222,7 @@ fn refusals_name_the_missing_identity_the_shape_or_the_reading_form() {
                 "name: string, price: i64, a: Vec<string>",
             ),
             "SPX-T281",
-            "each a Copy scalar, `string` or `Bytes`",
+            "a record that holds a vector has an `@id`, and so does each of its fields",
         ),
         (
             base.replace(

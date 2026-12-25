@@ -392,11 +392,6 @@ fn map_syntax_refusals_name_the_fix() {
         ("let n = 3; for (k, v) in n { } 0", "SPX-T284", "Map<K, V>"),
         ("let n = 3; n[1]", "SPX-P106", "Map<K, V>"),
         (
-            "let n = map_new<i64, i64>(); 0",
-            "SPX-T204",
-            "at most 65536",
-        ),
-        (
             "m = map_put(m, 1, 2); 0",
             "SPX-T203",
             "`map_set(map, key, value)`",
@@ -416,6 +411,8 @@ fn map_syntax_refusals_name_the_fix() {
     for (statements, code) in [
         ("for k in m { map_remove(m, k); } 0", "SPX-T284"),
         ("m[\"a\"]", "SPX-T205"),
+        // Without a capacity the map holds as many keys as a map can.
+        ("let n = map_new<i64, i64>(1usize, 2usize); 0", "SPX-T204"),
         ("m[1] = true; 0", "SPX-T205"),
         ("let other = m; m[1]", "SPX-O101"),
         ("for k in m { let other = m; } 0", "SPX-T252"),
@@ -423,6 +420,11 @@ fn map_syntax_refusals_name_the_fix() {
         let diagnostic = refusal(&body(&format!("{map} {statements}")));
         assert_eq!(diagnostic.code, code, "{statements}: {diagnostic}");
     }
+    let open = program(&body(&format!(
+        "{map} let n = map_new<i64, i64>(); m[1] * 10 + i64_from_usize(n.len())"
+    )));
+    assert!(verify::verify(&open).is_empty());
+    assert!(format::canonical(&open).contains("let n = map_new<i64, i64>(65536usize);"));
     let contract = refusal(
         "module test.m;\n@id(\"f\")\nfn f(m: borrow Map<i64, i64>) -> i64\n    requires m[1] > 0\n{\n    0\n}\n",
     );

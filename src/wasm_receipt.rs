@@ -3,10 +3,11 @@
 //! A receipt is a claim, not a proof. It carries what
 //! `proofs/kernel-stack/codec/certificate.py` needs besides the module: the
 //! canonical source and its graph. That verifier trusts neither. Lean checks
-//! that the functions read from the graph render to the source and compile to
-//! exactly the bytes of the module.
+//! that the certified functions read from the graph render to their text in the
+//! source and compile to exactly their bytes in the module.
 use crate::ast::Program;
 use crate::diagnostic::{quote_json, Diagnostic};
+use crate::digest_hex::encode_prefixed_bytes;
 use crate::hir::{self, ResolvedProgram};
 use crate::kernel_zero;
 use sha2::{Digest, Sha256};
@@ -15,29 +16,30 @@ use wasmparser::{Parser, Payload};
 pub const SCHEMA: &str = "semaprax.wasm-kernel-receipt.v1";
 /// The file name of the receipt beside `app.wasm`.
 pub const FILE_NAME: &str = "app.wasm.receipt.json";
-/// The one export of a module in the profile.
+/// The export of `main` in a module without `--export`.
 const ENTRY: &str = "semaprax_main";
+/// The name of a selected export before the hexadecimal digits of its identity.
+const SCALAR_EXPORT: &str = "spx_scalar_";
+/// Six operations and the report of a false clause.
+const HOST_IMPORTS: u32 = 7;
 
 /// The receipt for `module`, the Wasm file that `program` was built to.
 pub fn render(program: &Program, module: &[u8]) -> Result<String, Vec<Diagnostic>> {
     let resolved = hir::resolve(program)?;
     let graph = crate::graph::to_json(program)?;
-    let names = exports(module).map_err(|error| {
+    let layout = Layout::read(module).map_err(|error| {
         vec![Diagnostic::io(
             "SPX-W100",
             format!("cannot read the exports of the built module: {error}"),
         )]
     })?;
-    let outside = outside(program, &resolved);
-    let rows: Vec<_> = names
+    let rows: Vec<_> = layout
+        .exports
         .iter()
         .map(|name| {
-            let reason = if name != ENTRY {
-                Some("only the entry of a module without other exports is in the profile".into())
-            } else if names.len() != 1 {
-                Some("the module has other exports".into())
-            } else {
-                outside.clone()
+            let reason = match layout.outside {
+                Some(reason) => Some(reason.to_owned()),
+                None => outside(program, &resolved, name),
             };
             let name = quote_json(name);
             match reason {
@@ -59,34 +61,74 @@ pub fn render(program: &Program, module: &[u8]) -> Result<String, Vec<Diagnostic
     ))
 }
 
-fn exports(module: &[u8]) -> Result<Vec<String>, wasmparser::BinaryReaderError> {
-    let mut names = Vec::new();
-    for payload in Parser::new(0).parse_all(module) {
-        if let Payload::ExportSection(section) = payload? {
-            for export in section {
-                names.push(export?.name.to_owned());
-            }
-        }
-    }
-    Ok(names)
+/// The exports of the built module, and why no proof covers its layout. The proofs
+/// need a module whose functions share nothing but the call depth, one global.
+struct Layout {
+    exports: Vec<String>,
+    outside: Option<&'static str>,
 }
 
-/// The first reason why the whole module is outside the profile. The proof
-/// covers complete files, so one such function leaves no export certified.
-fn outside(program: &Program, resolved: &ResolvedProgram) -> Option<String> {
+impl Layout {
+    fn read(module: &[u8]) -> Result<Self, wasmparser::BinaryReaderError> {
+        let mut layout = Layout {
+            exports: Vec::new(),
+            outside: None,
+        };
+        for payload in Parser::new(0).parse_all(module) {
+            match payload? {
+                Payload::ExportSection(section) => {
+                    for export in section {
+                        layout.exports.push(export?.name.to_owned());
+                    }
+                }
+                Payload::MemorySection(_)
+                | Payload::TableSection(_)
+                | Payload::ElementSection(_)
+                | Payload::DataSection(_)
+                | Payload::DataCountSection { .. }
+                | Payload::StartSection { .. }
+                | Payload::CustomSection(_) => {
+                    layout
+                        .outside
+                        .get_or_insert("the module has a memory, a table or a start function");
+                }
+                Payload::ImportSection(section) if section.count() != HOST_IMPORTS => {
+                    layout.outside.get_or_insert("the module has other imports");
+                }
+                Payload::GlobalSection(section) if section.count() != 1 => {
+                    layout.outside.get_or_insert("the module has other globals");
+                }
+                _ => {}
+            }
+        }
+        Ok(layout)
+    }
+}
+
+/// The first reason why the export `name` is outside the profile. Only the function
+/// behind it and those that it can call count.
+fn outside(program: &Program, resolved: &ResolvedProgram, name: &str) -> Option<String> {
+    let function = resolved.functions.iter().find(|function| {
+        if name == ENTRY {
+            function.name == "main"
+        } else {
+            encode_prefixed_bytes(SCALAR_EXPORT, function.id.as_str().as_bytes()) == name
+        }
+    });
+    let Some(function) = function else {
+        return Some("the export is no function of the source".into());
+    };
+    // These can add functions to the module that the source does not list as such.
     if !(program.module_uses.is_empty()
-        && program.permits.is_empty()
-        && program.types.is_empty()
         && program.interfaces.is_empty()
         && program.protocols.is_empty()
         && program.implementations.is_empty()
         && program.session_protocols.is_empty()
-        && program.agents.is_empty())
+        && program.agents.is_empty()
+        && resolved.function_templates.is_empty())
     {
-        return Some("the module has declarations other than functions".into());
+        return Some("the module has declarations other than functions and types".into());
     }
-    resolved.functions.iter().find_map(|function| {
-        let reason = kernel_zero::refusal(resolved, &function.id)?;
-        Some(format!("`{}` {reason}", function.id.as_str()))
-    })
+    let (cause, reason) = kernel_zero::refusal(resolved, &function.id)?;
+    Some(format!("`{}` {reason}", cause.as_str()))
 }

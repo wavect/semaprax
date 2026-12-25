@@ -27,6 +27,7 @@ pub(crate) enum CommandId {
     NativeAuthorityCheck,
     Skills,
     Explain,
+    Certificate,
     Fix,
     Query,
     Change,
@@ -185,6 +186,7 @@ static COMMANDS: &[CommandSpec] = &[
     CommandSpec { id: CommandId::NativeAuthorityCheck, canonical: "native-authority-check", aliases: &[], availability: Availability::Private, global: true, usages: &["semaprax-full native-authority-check <plan-file> <crate-file> <cargo> <rustc> <target> <strict|sandbox|trusted> <opaque|audited-assertion> <build|dispatch> [--effect name]... [--grant name]... [--require name]... [--json]"] },
     CommandSpec { id: CommandId::Skills, canonical: "skills", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax skills get <agent|language|graph|stdlib|packages|effects>", "semaprax skills get language --text", "semaprax skills install [<dir>]"] },
     CommandSpec { id: CommandId::Explain, canonical: "explain", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax explain <SPX-CODE> [--json]"] },
+    CommandSpec { id: CommandId::Certificate, canonical: "certificate", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax certificate explain <app.wasm>", "semaprax certificate verify <app.wasm> --checker <certificate.py> --lean <lean> --scratch <directory> [--source <file>] [--replay <leanchecker>]"] },
     CommandSpec { id: CommandId::Fix, canonical: "fix", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax fix --plan", "semaprax fix <file> assign-function-id <automatic-function-id> --plan", "semaprax fix <file> --apply <source-sha256> [--accept <identity|permit>]"] },
     CommandSpec { id: CommandId::Query, canonical: "query", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax query --capabilities", "semaprax query <file|project> [--kind <kind>[,<kind>]] [--name <text>] [--id <prefix>] [--effect <effect>] [--calls <stable-id>] [--called-by <stable-id>] [--json]", "semaprax query <project> --inspect-project [--kind <kind>[,<kind>]] [--name <text>] [--id <prefix>] [--effect <effect>] [--calls <stable-id>] [--called-by <stable-id>] [--json]", "semaprax query <project> declarations [--kind <kind>[,<kind>]] [--name <text>] [--id <prefix>] [--effect <effect>] [--calls <stable-id>] [--called-by <stable-id>] [--offset N] [--limit N] [--revision digest]", "semaprax query <project> symbol <stable-id> [--revision digest]", "semaprax query <project> references (--id <stable-id>|--at <source-path> <byte-offset>) [--max-bytes N] [--after <cursor>] [--json]", "semaprax query <project> context <declaration|capability> <target> [--direction forward|reverse|both] [--depth N] [--max-bytes N] [--max-nodes N] [--revision digest]", "semaprax query <project> impact <declaration|capability> <target> [--depth N] [--max-bytes N] [--max-nodes N] [--revision digest]", "semaprax query <project> available-operations <stable-id> [--revision digest]"] },
     CommandSpec { id: CommandId::Change, canonical: "change", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax change preview <project> rename-display-name <stable-id> <new-name> [--revision digest] [--evidence|--structural-diff]", "semaprax change preview <project> replace-expression <stable-id> <expression-id> <replacement-json> [--revision digest] [--evidence|--structural-diff]", "semaprax change preview <project> add-contract <stable-id> <requires|ensures> <predicate-json> [--revision digest] [--evidence|--structural-diff]", "semaprax change preview <project> add-declaration <anchor-stable-id> <declaration-json> [--revision digest] [--evidence|--structural-diff]", "semaprax change rebase <base-project> rename-display-name <stable-id> <new-name> --onto <onto-project> [--revision digest] [--onto-revision digest]", "semaprax change merge <project> rename-display-name <left-id> <left-new-name> --with rename-display-name <right-id> <right-new-name> [--revision digest] --order <left-then-right|right-then-left>"] },
@@ -962,6 +964,7 @@ mod tests {
         "harness",
         "skills",
         "explain",
+        "certificate",
         "fix",
         "query",
         "change",
@@ -1108,7 +1111,6 @@ mod tests {
         assert_eq!(catalog, dispatcher);
         assert!(ids.into_iter().all(|present| present));
     }
-
     #[test]
     fn source_live_is_visible_only_with_the_private_host() {
         assert!(parse("source-live", false).is_none());
@@ -1124,7 +1126,6 @@ mod tests {
         }
         assert!(catalog(true).contains("semaprax-full source-live"));
     }
-
     #[test]
     fn harness_is_visible_only_with_the_private_host() {
         assert!(parse("harness", false).is_none());
@@ -1134,7 +1135,6 @@ mod tests {
         assert!(scoped("harness", true).unwrap().contains("harness <verb>"));
         assert!(catalog(true).contains("semaprax-full harness"));
     }
-
     #[test]
     fn guide_names_only_catalog_commands_and_stays_one_screen() {
         for group in GUIDE {

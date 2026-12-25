@@ -37,6 +37,8 @@ mod callees;
 mod cases;
 #[path = "inferred/choices.rs"]
 mod choices;
+#[path = "inferred/discard_order.rs"]
+mod discard_order;
 #[path = "inferred/ignored.rs"]
 mod ignored;
 #[path = "inferred/indexes.rs"]
@@ -176,6 +178,7 @@ impl Parser {
         }
         drop(pass);
         self.ignored_names(program);
+        discard_order::settle(program);
         Ok(())
     }
 }
@@ -185,8 +188,11 @@ impl Parser {
 fn assignable(param: &Param) -> bool {
     match param.mode {
         ParamMode::Value => param.ty == Type::String || is_scalar(&param.ty),
-        ParamMode::Own => matches!(&param.ty, Type::Named { name, arguments }
-            if !arguments.is_empty() && ["Vec", "Map", "Set"].contains(&name.as_str())),
+        ParamMode::Own => {
+            matches!(&param.ty, Type::Named { name, arguments }
+            if !arguments.is_empty() && ["Vec", "Map", "Set"].contains(&name.as_str()))
+                || param.ty == Type::StringMap
+        }
         _ => false,
     }
 }
@@ -391,7 +397,7 @@ enum Owner {
 
 impl Pass<'_> {
     fn function(&mut self, function: &mut Function) {
-        self.parameter_copies(function);
+        let copies = self.parameter_copies(function);
         self.scope = Scope::default();
         for param in &function.params {
             self.scope
@@ -419,12 +425,28 @@ impl Pass<'_> {
         let result = function.return_type.clone();
         self.scope.body = true;
         self.value(&mut function.body, Some(&result));
+        // A read that a rewrite made since is one of the copy, not of the
+        // argument.
+        for (param, copy) in copies {
+            rename(&mut function.body, &param, &copy);
+            let ExprKind::Block { statements, .. } = &mut function.body.kind else {
+                continue;
+            };
+            let taken = statements.iter_mut().find_map(|statement| match statement {
+                Statement::Let { name, value, .. } if *name == copy => Some(value),
+                _ => None,
+            });
+            if let Some(value) = taken {
+                rename(value, &copy, &param);
+            }
+        }
     }
 
     /// `let mut _n = n;` for each parameter the body assigns that is a scalar, a
     /// `string` or an `own` vector, map or set, which the copy takes. Contracts
-    /// keep reading the parameter, which holds the argument.
-    fn parameter_copies(&mut self, function: &mut Function) {
+    /// keep reading the parameter, which holds the argument. The names of each
+    /// parameter and its copy.
+    fn parameter_copies(&mut self, function: &mut Function) -> Vec<(String, String)> {
         let mut assigned = BTreeSet::new();
         function.body.visit_all_nodes(&mut |node| {
             if let ExprKind::Block { statements, .. } = &node.kind {
@@ -439,6 +461,7 @@ impl Pass<'_> {
             }
         });
         let mut copies = Vec::new();
+        let mut names = Vec::new();
         for param in &function.params {
             if !assigned.contains(&param.name)
                 || !assignable(param)
@@ -449,11 +472,13 @@ impl Pass<'_> {
             let copy = self.parser.discard_name();
             rename(&mut function.body, &param.name, &copy);
             let value = variable(&param.name, param.span);
+            names.push((param.name.clone(), copy.clone()));
             copies.push(binding(copy, true, None, value));
         }
         if let ExprKind::Block { statements, .. } = &mut function.body.kind {
             statements.splice(0..0, copies);
         }
+        names
     }
 
     /// The function `name` of this file, if it has no type parameters.

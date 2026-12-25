@@ -394,8 +394,9 @@ fn visible(tokens: &[Token], at: usize) -> BTreeSet<String> {
     found
 }
 
-/// Whether the word at `index` is behind the dot of a field or a method.
-fn field(tokens: &[Token], index: usize) -> bool {
+/// Whether the word at `index` is behind the dot of a field or a method, not
+/// behind the two of a range, `0..count`.
+pub(super) fn field(tokens: &[Token], index: usize) -> bool {
     index > 0
         && is(tokens, index - 1, &TokenKind::Dot)
         && !(index > 1 && is(tokens, index - 2, &TokenKind::Dot))

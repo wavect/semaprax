@@ -588,9 +588,17 @@ fn before_setup825(source: &str, current: &str) -> String {
 }
 // Preserve the complete immutable typed825 runtime manifest's own exact domain.
 pub(crate) fn setup_typed_input(source: &str, current: &str) -> String {
-    constructor_stage::report947_run(source, current, |current| {
+    let checkpoint = constructor_stage::report947_run(source, current, |current| {
         setup_typed_input_pre947(source, current)
-    })
+    });
+    if source == "src/workspace_graph/expected_projection/defaults.rs" {
+        return crate::source_reflows::original_fixture_source(
+            source,
+            "2485211074d2424a39b29dcf1ffaee1c48807c7a0368a211395c367162b8cedb",
+            &checkpoint,
+        );
+    }
+    checkpoint
 }
 fn setup_typed_input_pre947(source: &str, current: &str) -> String {
     let typed_entry = match source {

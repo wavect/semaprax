@@ -22,6 +22,49 @@
   builds the record or the variant again. `Result<Config, string>` keeps the
   variant it had, with `SPX-T218` for `?` beside a text. Not built and not
   tested; the explicit forms ran by hand on the interpreter and native C11.
+## No use reads the value of before a change (#3068, 2026-12-25)
+
+- A record that owns data and changes keeps no name that could still show its old
+  fields: `shop` is printed as `shop_1`, then as its fields. A use that the
+  rewrite misses is refused. The same holds for a parameter that the body changes.
+- `let v = match c { Some(n) => if 5 < n { … } … };` beside an outer `n` reads the
+  `n` of the arm in front of a `{` (`if`, `while`, `for`, `match`). Before: a
+  silent wrong value, the outer `n`.
+
+## The end of a range that is a changed field (#3068, 2026-12-25)
+
+- `for i in 0..shop.n` after `shop.n += 4;`, where `shop` owns data, runs to the
+  changed field. Before: a silent wrong value, the field of before the change.
+
+## Older tests of the run on e0b6e4363 (#3054, 2026-12-25)
+
+- `c[key] = value;` and `c = map_set(c, key, value);` change an
+  `own Map<string, i64>` parameter, as every other map. Before: `SPX-U101`.
+- The names that no text shows (that of an `if` statement) are numbered without
+  gaps, so a file and its canonical text have one graph.
+
+## Methods of a set, and repairs of a test run (2026-12-25)
+
+- `seen.add(k)`, `insert`, `remove`, `contains`, `has`, `len` and `is_empty` on a
+  `Set<K>` of a declared type, also the reads in a field. Before, `SPX-T203`.
+- A loop body makes and moves a list of records of scalars: `teams.push(Team { members: [] })`.
+  Before, `SPX-T252`.
+- `match mark(n) { Ok(x) => println("{}", x), … }` prints a `char` or an `f64` of a
+  `Result` of two scalars. Before, `SPX-T205`.
+- `fmt` keeps `let names = names();` beside a local `names` in that function, and
+  the names it gives after `let last = list.pop().unwrap();`.
+  Not built and not tested.
+
+## Maps of records and of lists (#3043, #3058, 2026-12-25)
+
+- `Map<string, Team>` and `Map<string, Vec<i64>>`, also of texts and of records in
+  the list, with `string`, `i64` and `bool` keys. Before, `SPX-T274`. `m["a"] = row`,
+  `m["a"].points += 2`, `g["x"].push(2)`, `m.get(k)`, `for (k, v) in m` and
+  `m.remove(k)` run, in locals, parameters, fields and results.
+- The parser writes a `Map<K, i64>` of places, a list of keys and a list of rows in
+  its place, so no runtime changed. `fmt` prints the three
+  ([maps of records and of lists](docs/MAP-SYNTAX-V1.md#maps-of-records-and-of-lists)).
+  Not built and not tested.
 
 ## Forms of other languages in a first try (#3054, 2026-12-25)
 
@@ -33,6 +76,21 @@
 - `hi = mid;` and `Some(mid)` convert an `i64` to the `usize` of the place, as an
   index is converted: a negative value stops the program. Before: `SPX-U102`,
   `SPX-T215`. An argument and a declared `usize` keep their refusal.
+
+## Certificates for single exports of a module (#3065, #3066, 2026-12-25)
+
+- [certificate.py](proofs/kernel-stack/codec/README.md#check-a-module-without-the-compiler)
+  certifies each export whose function and callees are in the profile, for every
+  argument list, in a module that has other functions as well. The others get a
+  reason. Before, one of them or one `--export` left every export `uncertified`.
+- `--certify` lists such an export as `claimed`, and a reason names the function that
+  causes it. A receipt of a module without `--export` whose functions are all in the
+  profile keeps its bytes. Compiler side not built and not tested.
+- `--replay` works, and [Wasm Kernel Receipt v1](docs/WASM-KERNEL-RECEIPT-V1.md) states
+  the formats, what is proved and the trusted base. The report is now `v3`.
+- `semaprax certificate explain app.wasm` shows the claim of the receipt, and
+  `semaprax certificate verify app.wasm --checker certificate.py …` starts the
+  separate checker. Not built and not tested.
 
 ## Texts in a list of a row (2026-12-25)
 

@@ -952,7 +952,9 @@ fn main() -> i64
 - `Set<K>` uses `set_new<K>(capacity)`, `set_insert<K>(set,key)`,
   `set_remove<K>(set,key)`, `set_has<K>(set,key)`, `set_len<K>(set)`,
   `set_key_at<K>(set,index)`. Mutations consume and return the collection;
-  reads borrow it. Missing removal and repeated set insertion succeed.
+  reads borrow it. Missing removal and repeated set insertion succeed. On a
+  set of a declared type, `s.add(key);`, `s.remove(key);`, `s.contains(key)`,
+  `s.len()` and `s.is_empty()` are these calls.
 - Key order is unsigned UTF-8 bytes, signed `i64`, or `false` before `true`.
   String keys/values are copied on insertion; String read results are fresh
   owners. Other typed maps/sets use `semaprax.map.v2` with the same codes.
@@ -994,8 +996,9 @@ fn main() -> i64
 ```
 
 A list of Copy scalars is a `Vec<T>`, and every `vec_*` call spells `T`.
-Borrowing needs a named carrier: `let values = make();` then
-`vec_len<T>(values)`, not `vec_len<T>(make())` (`SPX-O118`). `v.push(x);` on a
+For `vec_len<T>(make())`, the parser [names the returned vector](DECLARATION-SUGAR-V1.md)
+for the duration of the call. Bind a conditional result to a local before
+borrowing it (`SPX-O118`). `v.push(x);` on a
 `let mut v` makes room, up to 16777216 scalars or 1048576 texts; `vec_push<T>`,
 `vec_set<T>` and `vec_clear<T>` return the next vector, and `vec_push<T>` beyond capacity fails
 (`vec_reserve_exact<T>(v, n)` grows). Move the finished vector into an
@@ -1282,7 +1285,7 @@ edit is certain; `fix <file> --apply <source-sha256>` applies them.
 | {:x}, {0}, {:?}, {:8.3} in string_format|SPX-T204|{}, {:.2}, {:>6}, {:<4}, {:05}: string_format("{:.2} {:>6} {:<4}{:05}", 19.987, 42, 7, 7)|
 | a > b on T in a generic body|SPX-T208|No operator on T: write the function per type, max_i64(a, b)|
 | fn first<T>(items: Vec<T>)|SPX-T224|Generic parameters are scalars by value: per type, items: borrow Vec<i64>|
-| Map<string, Item> of records|SPX-T274|Values are scalars or string: one Map per field, or a Vec<Item>|
+| Map<K, V> with V a variant, an Option or a record of another module|SPX-T274|V is a scalar, string, a record of the file or a Vec of those; others: Vec<V> and a Map<K, i64> of places|
 | grid[r][c] on Vec<Vec<i64>>|SPX-T281|vec_cell<Vec<i64>>(grid, r, c); vec_row_len<Vec<i64>>(grid, r)|
 | payload/generic ==|SPX-T207|Match; == only payload-free/nongeneric variants|
 | invalid/duplicate pattern binding|SPX-M104|Fresh unique local; result is reserved; record/variant payloads: field: fresh_alias; keep field names unchanged|

@@ -175,6 +175,25 @@ impl VecOp {
         )
     }
 
+    /// The operations on a vector of a variant (#3055): it is made, grown,
+    /// read and written as a vector of flat Copy records is. A variant has no
+    /// order and no field to choose by, so it is not sorted, made unique or
+    /// updated in one field.
+    pub(crate) const fn admits_variant_row(self) -> bool {
+        matches!(
+            self,
+            Self::WithCapacity
+                | Self::Push
+                | Self::Pop
+                | Self::Len
+                | Self::Capacity
+                | Self::Get
+                | Self::ReserveExact
+                | Self::Set
+                | Self::Clear
+        )
+    }
+
     /// Whether an owned-leaf operation applies to an element that is itself a
     /// vector row (`row == true`) or to every other owned leaf.
     pub(crate) const fn admits_row(self, row: bool) -> bool {
@@ -653,7 +672,7 @@ pub(crate) fn resolved_params_in(
     element: &ResolvedType,
 ) -> Vec<ResolvedParam> {
     let mut params = resolved_params(op, element);
-    if crate::hir::copy_record_collection::admitted(declarations, element) {
+    if crate::hir::copy_record_collection::element(declarations, element) {
         for (index, parameter) in params.iter_mut().enumerate() {
             parameter.ownership = op.param_ownership(index);
         }
@@ -804,10 +823,7 @@ pub(crate) fn is_same_owner_reassignment_hir(
                 .and_then(|template| hir_wrapper_in_program(program, template))
         },
         |argument| {
-            crate::hir::owned_leaf_collection::copy_or_leaf_admitted(
-                &program.declarations,
-                argument,
-            )
+            crate::hir::owned_leaf_collection::vec_element_admitted(&program.declarations, argument)
         },
     )
 }
@@ -828,7 +844,7 @@ pub(crate) fn is_same_owner_reassignment_hir_source(
                 .and_then(|function| source_wrapper(program, function))
         },
         |argument| {
-            crate::source_verify::copy_record_resolved_source_admitted(program, argument)
+            crate::source_verify::copy_record_resolved_source_element(program, argument)
                 || crate::source_verify::owned_leaf_resolved_source_admitted(program, argument)
         },
     )

@@ -193,7 +193,7 @@ impl PlanBuilder<'_> {
             } if declaration.as_str() == crate::prelude::VEC_ID => {
                 matches!(arguments.as_slice(), [element]
                 if crate::vec_ops::resolved_vec_element_is_admitted(element)
-                    || crate::hir::owned_leaf_collection::copy_or_leaf_admitted(
+                    || crate::hir::owned_leaf_collection::vec_element_admitted(
                         declarations, element,
                     )
                     || crate::hir::owned_leaf_collection::runtime_element(

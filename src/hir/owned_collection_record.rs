@@ -13,7 +13,7 @@ pub(crate) fn vector(index: &DeclarationIndex, ty: &ResolvedType) -> bool {
             d.kind == DeclarationKind::Record && d.identity_origin == IdentityOrigin::CompilerOwned)
         && matches!(arguments.as_slice(), [element]
             if crate::vec_ops::resolved_vec_element_is_admitted(element)
-                || super::copy_record_collection::admitted(index, element)
+                || super::copy_record_collection::element(index, element)
                 || super::owned_leaf_collection::runtime_element(index, element)))
 }
 

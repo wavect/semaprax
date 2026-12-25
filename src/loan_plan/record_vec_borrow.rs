@@ -32,7 +32,7 @@ pub(super) fn argument(
         _ => return false,
     };
     position == 0
-        && (crate::hir::copy_record_collection::admitted(program.declarations(), element)
+        && (crate::hir::copy_record_collection::element(program.declarations(), element)
             || (matches!(
                 op,
                 crate::vec_ops::VecOp::Len

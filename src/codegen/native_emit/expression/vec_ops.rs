@@ -10,6 +10,7 @@ mod plan_infallible;
 mod record_payload;
 mod sort_keys;
 mod string_slot;
+mod variant_row;
 
 use crate::codegen::native_bytes::NativeBytesProducer as _;
 use crate::diagnostic::Diagnostic;
@@ -41,7 +42,7 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                 "bounded Vec operation has incorrect type arity",
             ));
         };
-        if crate::hir::copy_record_collection::admitted(&self.program.declarations, element) {
+        if crate::hir::copy_record_collection::element(&self.program.declarations, element) {
             return self.emit_copy_record_vec(expr, op, element, args);
         }
         if crate::hir::owned_leaf_collection::admits_operation(

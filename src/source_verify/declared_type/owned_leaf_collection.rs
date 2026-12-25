@@ -72,6 +72,15 @@ pub(in crate::source_verify) fn copy_or_leaf_admitted(
     super::copy_record_collection::admitted(types, element) || admitted(types, element)
 }
 
+/// The source twin of `hir::owned_leaf_collection::vec_element_admitted`.
+pub(in crate::source_verify) fn vec_element_admitted(
+    types: &TypeTable<'_>,
+    element: &Type,
+) -> bool {
+    copy_or_leaf_admitted(types, element)
+        || super::copy_record_collection::variant_element(types, element)
+}
+
 pub(in crate::source_verify) fn vec_operation_admitted(
     types: &TypeTable<'_>,
     op: crate::vec_ops::VecOp,
@@ -82,6 +91,8 @@ pub(in crate::source_verify) fn vec_operation_admitted(
     }
     crate::vec_ops::ast_operation_element_is_admitted(op, element)
         || (!op.owned_leaf_only() && super::copy_record_collection::admitted(types, element))
+        || (op.admits_variant_row()
+            && super::copy_record_collection::variant_element(types, element))
         || super::owned_record_collection::admits_vec_operation_element(types, op, element)
         || admits_operation(types, op, element)
 }

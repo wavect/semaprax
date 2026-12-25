@@ -413,7 +413,7 @@ impl HirValidator<'_> {
                         if !operation.admitted_in_while()
                             || type_arguments.len() != 1
                             || !(crate::vec_ops::resolved_element_is_admitted(&type_arguments[0])
-                                || crate::hir::owned_leaf_collection::copy_or_leaf_admitted(
+                                || crate::hir::owned_leaf_collection::vec_element_admitted(
                                     &self.program.declarations,
                                     &type_arguments[0],
                                 ))

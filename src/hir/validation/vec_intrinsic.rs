@@ -70,7 +70,7 @@ pub(super) fn is_type(
     declaration.as_str() == crate::prelude::VEC_ID
         && arguments.len() == 1
         && (crate::vec_ops::resolved_vec_element_is_admitted(&arguments[0])
-            || crate::hir::copy_record_collection::admitted(declarations, &arguments[0])
+            || crate::hir::copy_record_collection::element(declarations, &arguments[0])
             || crate::hir::owned_leaf_collection::layout(declarations, &arguments[0]).is_some()
             || crate::hir::owned_record_collection::is_admitted_owned_record_collection_element(
                 declarations,

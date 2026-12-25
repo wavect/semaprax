@@ -31,10 +31,9 @@ pub(in crate::cleanup_plan::replay::paid_type_facts) fn vector(
                     .is_some(),
             )
         } else {
-            Ok(
-                crate::hir::copy_record_collection::fields_with_work(&probes, element, work)?
-                    .is_some(),
-            )
+            Ok(crate::hir::copy_record_collection::element_with_work(
+                &probes, element, work,
+            )?)
         }
     })
 }

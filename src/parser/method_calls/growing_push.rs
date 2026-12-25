@@ -155,6 +155,9 @@ impl Parser {
             return (scalars + texts == parts.len() as u64).then(|| record_room(scalars, texts));
         }
         let word = |index: usize| word(&self.tokens, index);
+        if let Some(room) = self.variant_reserve(name) {
+            return Some(room);
+        }
         let open = (2..self.tokens.len()).find(|index| {
             self.tokens[*index].kind == TokenKind::LBrace
                 && word(index - 1) == Some(name)
@@ -178,6 +181,49 @@ impl Parser {
                     }
                 }
                 TokenKind::LBrace | TokenKind::Eof => return None,
+                _ => {}
+            }
+        }
+        None
+    }
+
+    /// The reserve of a vector of the variant `name` of this file (#3055):
+    /// every payload is a scalar word followed by `,` or `}`, and the case and
+    /// all payloads are at most 8 words, the row that
+    /// `hir::copy_record_collection::variant_cases` admits.
+    fn variant_reserve(&self, name: &str) -> Option<Reserve> {
+        if !crate::hir::copy_record_collection::VARIANT_ROWS {
+            return None;
+        }
+        let word = |index: usize| word(&self.tokens, index);
+        let open = (2..self.tokens.len()).find(|index| {
+            self.tokens[*index].kind == TokenKind::LBrace
+                && word(index - 1) == Some(name)
+                && word(index - 2) == Some("variant")
+        })?;
+        let (mut depth, mut scalars) = (1usize, 0u64);
+        for index in open + 1..self.tokens.len() {
+            match self.tokens[index].kind {
+                TokenKind::LBrace => depth += 1,
+                TokenKind::RBrace => {
+                    depth -= 1;
+                    if depth == 0 {
+                        let words = scalars + 1;
+                        return (words <= crate::hir::copy_record_collection::MAX_FIELDS as u64)
+                            .then(|| record_room(words, 0));
+                    }
+                }
+                TokenKind::Colon => {
+                    let ends = matches!(
+                        self.tokens.get(index + 2).map(|token| &token.kind),
+                        Some(TokenKind::Comma | TokenKind::RBrace)
+                    );
+                    match word(index + 1) {
+                        Some(ty) if ends && casts::scalar_word(ty).is_some() => scalars += 1,
+                        _ => return None,
+                    }
+                }
+                TokenKind::Eof => return None,
                 _ => {}
             }
         }

@@ -292,7 +292,7 @@ pub(super) fn check_declared_type(
             || name == "Vec"
                 && arguments.len() == 1
                 && (crate::vec_ops::ast_vec_element_is_admitted(&arguments[0])
-                    || crate::source_verify::declared_type::owned_leaf_collection::copy_or_leaf_admitted(
+                    || crate::source_verify::declared_type::owned_leaf_collection::vec_element_admitted(
                         types,
                         &arguments[0],
                     )

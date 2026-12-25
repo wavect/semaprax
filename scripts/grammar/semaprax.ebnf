@@ -2,13 +2,15 @@
 # every program the parser admits, and more: names, types and ownership are the
 # checker's work. `check.py` recognizes with it and writes `semaprax.gbnf`.
 
-program: ('module' path ';'?)? use* ('permit' effects ';'?)? decl*
+program: ('module' path ';'?)? use* ('permit' effects ';'?)? decl* | 'module' path ';' nativelaw nativelaw*
+nativelaw: id 'law' ('contract' STRING ('requires' | 'ensures') | 'relational') '(' lawbinder (',' lawbinder)* ')' expr 'evidence' @EVIDENCE ';'
+lawbinder: IDENT ':' @LAW_TYPES
 path: IDENT ('.' IDENT)*
 use: 'use' ('function' | 'type' | 'protocol') '@' IDENT '(' STRING ')' 'from' path 'as' IDENT ';'
 effects: '{' (path (',' path)* ','?)? '}'
 id: '@' 'id' '(' STRING ')'
 audit: '@' 'audit' '(' STRING ')'
-testattr: '@' @TESTINPUTS '(' (STRING (',' STRING)* ','?)? ')'
+testattr: '@' @TEST_INPUTS '(' (STRING (',' STRING)* ','?)? ')'
 
 decl: id? testattr* 'pub'? item
 item: function | law | record | variant | class | resource | const | interface | protocol | session | impl | agent | alias
@@ -33,7 +35,7 @@ case: id? IDENT ('{' fields '}' | '(' types? ')')?
 class: 'class' IDENT typarams? (':' type)? '{' member* '}'
 member: id? 'pub'? (function | IDENT ':' type ',')
 const: 'const' IDENT ':' type '=' expr ';'
-alias: ('type' | 'typedef') IDENT '=' type ';'
+alias: ('type' | 'typedef') IDENT '=' type ';' | 'type' IDENT '=' @REFINEMENT_BASES 'where' expr ';'
 
 resource: 'resource' IDENT typarams? (';' | '{' (id? 'drop' ('trivial' | 'import' STRING) ';')* '}')
 protocol: 'protocol' IDENT '{' (id? 'fn' IDENT '(' mparams? ')' '->' type ';')* '}'
@@ -95,7 +97,8 @@ fpat: IDENT (':' pattern)? | '.' '.'
 expr: operand (binop operand)*
 binop: @BINOP
 operand: ('-' | '!' | '~')* primary postfix* ('as' type postfix*)*
-primary: literal | IDENT | '(' (expr (',' expr)* ','?)? ')' | '[' (expr (',' expr)* ','? | expr ';' expr)? ']' | valblock | valif | match | closure | '?' IDENT? | 'break' | 'continue' | 'return' expr? | 'yield' expr
+quantified: @QUANTIFIERS IDENT (':' IDENT)? 'in' (IDENT | expr '.' '.' '='? expr) (':' | '=>') expr
+primary: quantified | literal | IDENT | '(' (expr (',' expr)* ','?)? ')' | '[' (expr (',' expr)* ','? | expr ';' expr)? ']' | valblock | valif | match | closure | '?' IDENT? | 'break' | 'continue' | 'return' expr? | 'yield' expr
 literal: INT | FLOAT | STRING | CHAR | 'true' | 'false' | 'b' CHAR | 'str' STRING
 closure: ('|' (cparam (',' cparam)* ','?)? '|' | '||') ('->' type)? (expr | block)
   | ('own' | 'mut')? 'fn' '(' (cparam (',' cparam)* ','?)? ')' ('->' type)? block

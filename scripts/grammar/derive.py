@@ -38,7 +38,16 @@ def tables():
         for name in re.findall(r'Self::\w+ => "@(\w+)\(', text)
     ]
     attributes = sorted({*re.findall(r'attribute != "(\w+)"', parser), *inputs})
+    # These forms are recognized before ordinary expression/declaration parsing.
+    quantifiers = re.search(r'const WORDS: [^=]+?= \[(.*?)\];', read("ast/quantifiers.rs"), re.S)
+    bases = re.search(r'let Some\(base @ \((.*?)\)\)', read("parser/refinements.rs"), re.S)
+    laws = read("native_law_source.rs")
+    law_types = laws.split("impl ScalarType {", 1)[1].split("pub(crate) fn source", 1)[0]
     return {
+        "quantifiers": re.findall(r'"(\w+)"', quantifiers[1]),
+        "refinement_bases": re.findall(r'"(\w+)"', bases[1]),
+        "law_types": re.findall(r'"(\w+)" => Self::', law_types),
+        "evidence": re.findall(r'"(\w+)" => EvidenceRequirement::', laws),
         "punctuation": sorted(punct.values()),
         "binary": list(dict.fromkeys([punct[n] for n in binary + single] + [punct[n] * 2 for n in shifts])),
         "attributes": attributes,

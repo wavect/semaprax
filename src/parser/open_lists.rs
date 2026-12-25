@@ -290,7 +290,7 @@ impl Parser {
         match (method, args) {
             ("push", [value]) => self.fill_list(receiver, Some(value), span),
             ("insert" | "set" | "put", [key, value]) => self.fill_map(receiver, key, value),
-            ("len" | "is_empty" | "pop" | "last", []) => self.fill_list(receiver, None, span),
+            ("len" | "is_empty" | "pop" | "last" | "first", []) => self.fill_list(receiver, None, span),
             _ => {}
         }
     }

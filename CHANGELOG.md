@@ -1,3 +1,11 @@
+## Lists of cases at their ends, in tuples and in arms (#3055, 2026-12-25)
+
+- `stack.pop()` where a value stands, `let t = stack.pop();`,
+  `stack.pop().unwrap_or(d)`, `if let` and `while let Some(t) = stack.pop()`,
+  and `stack.last()` read a list of a variant, of a recursive variant and of
+  `Option<S>`. Before: `SPX-T203`. `v.first()` is new for every list and is
+  `v[0]`. Not built and not tested.
+
 ## Lists beside maps, and lists of records in rows (2026-12-25)
 
 - `record Store { items: Vec<Item>, index: Map<string, i64>, name: string }`: a

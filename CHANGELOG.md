@@ -1,3 +1,12 @@
+## A part of a list, `v.remove(i)` and quotes in a template (#3068, 2026-12-25)
+
+- `v[a..b]`, `v[a..=b]`, `v[..n]` and `v[n..]` are a new list. A place outside the
+  list fails as `v[i]` does.
+- `let x = v.remove(i);` takes the element at `i` out of a list of scalars, texts or
+  rows and keeps the order of the others.
+- `f"{ages["ann"]} {names.join(", ")}"`: a text in a field needs no `\`.
+- `let mut bags = [Bag::new()];` shows the class of its rows, so `bags[0].put(1);` runs.
+
 ## A changed parameter, and how the caller gets it back (#3068, 2026-12-25)
 
 - `fn f(s: Shop) { s.items.push(x); … }`: a change of a list or a map in a field makes

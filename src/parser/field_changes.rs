@@ -35,6 +35,7 @@ use crate::diagnostic::Diagnostic;
 use crate::lexer::{Token, TokenKind};
 
 pub(super) mod methods;
+pub(super) mod parts;
 mod uses;
 mod walk;
 

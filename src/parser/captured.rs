@@ -28,6 +28,8 @@ use crate::ast::Span;
 use crate::diagnostic::Diagnostic;
 use crate::lexer::{self, Token, TokenKind};
 
+mod quoted;
+
 const LINES: [&str; 4] = ["println", "print", "eprintln", "eprint"];
 
 /// A text in braces, without them: the value and the specification with its
@@ -123,6 +125,18 @@ fn names(tokens: &[Token]) -> Option<Names> {
                 }
                 open.pop();
                 operand = false;
+            }
+            // `v[a..b]`, `v[..n]` and `v[n..]`.
+            TokenKind::Dot
+                if kind(at + 1) == Some(&TokenKind::Dot)
+                    && open.last() == Some(&false)
+                    && (!operand || kind(at - 1) == Some(&TokenKind::LBracket)) =>
+            {
+                at += 1;
+                if kind(at + 1) == Some(&TokenKind::Eq) {
+                    at += 1;
+                }
+                operand = kind(at + 1) != Some(&TokenKind::RBracket);
             }
             TokenKind::Dot if !operand => {
                 at += 1;
@@ -477,7 +491,7 @@ pub(super) fn normalize(
     path: &str,
 ) -> Result<(Vec<Token>, Written), Diagnostic> {
     let mut written = Written::default();
-    let tokens = prefixed(tokens, &mut written);
+    let tokens = prefixed(quoted::joined(tokens, source), &mut written);
     // A file is read for a name once, however many templates go to it.
     let found: Vec<usize> = {
         let mut owned: std::collections::BTreeMap<&str, bool> = Default::default();

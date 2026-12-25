@@ -380,6 +380,19 @@ and settles it at its end and at `continue`, `break` and `return`.
 A `let` annotation accepts `Vec<T>` for every Copy scalar `T`, as parameters and
 results already did.
 
+## A part of a list
+
+| Written | Means |
+| --- | --- |
+| `v[a..b]`, `v[a..=b]`, `v[..n]`, `v[n..]`, `v[..]` | `(a..b).map(\|i\| v[i])`, a new list with copies |
+| `let x = v.remove(i);`, `v.remove(i);` | takes the element at `i` out of `v`; the others keep their order |
+
+Both read each element as `v[i]` does, so a place outside the list fails there. A
+range whose end is before its start is empty. `v` is a name with its fields and rows;
+of a text write `string_slice(s, a, b)`. `v.remove(i)` needs a `let mut` name whose
+list the source shows, by its type, a literal, a call or `split`, and moves the later
+elements down one by one. A map has a [`remove`](MAP-SYNTAX-V1.md) by key.
+
 ## `map`, `filter`, `fold`, `any` and `all`
 
 ```text

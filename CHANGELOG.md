@@ -12,6 +12,10 @@
 - `grid[i].len()` and `grid[i].is_empty()` read the length without a copy.
 - `for row in grid`, `grid.enumerate()` and `grid.rev()` visit the rows, each a
   copy that the iteration owns.
+- `teams[i].scores`, `teams[i].scores[j]`, `teams[i].scores.len()` and
+  `people[i] with { … }` stand in any value, and `rows[i] = row;` replaces a row
+  that owns data.
+- `rows.sort_by("n")` sorts upwards; `"n:asc"` keeps its meaning.
 - `grid[i].push(x);`, `.pop();`, `.clear();` and `.sort();` change a row.
 
 ## Four first-hour faults (#2934, 2026-12-25)

@@ -121,6 +121,8 @@ A field also stands where a name of a vector could:
 | `Day { hours: [] }`, `Day { hours: [1, 2] }` | the list with the element type of the field |
 | `let row = grid[i];`, `total(grid[i])`, `grid[i] == [1]`, `let p = people[i];` where the row owns data | `vec_clone_at<Vec<i64>>(grid, i)`, a copy; a field `people[i].name` and a cell `grid[i][j]` are read in place |
 | `for row in grid { … }`, `for (i, row) in grid.enumerate()`, `for row in grid.rev()` | the loop over the positions, with `let row: Vec<i64> = vec_clone_at<Vec<i64>>(grid, i);` |
+| `teams[i].scores`, `teams[i].scores[j]`, `teams[i].scores.len()`, `people[i] with { n: 7 }` | a block that copies the row to a name and reads that |
+| `rows[i] = row;` where the row owns data | `rows = vec_replace<R>(rows, i, row);` |
 | `grid[i].len()`, `grid[i].is_empty()` | `vec_row_len<Vec<i64>>(grid, i)`, and that compared with `0usize`; no copy |
 | `grid[i].push(x);`, `.pop();`, `.clear();`, `.sort();` | a copy of the row, its change, and `vec_replace<Vec<i64>>(grid, i, row)` |
 | `[[], [2, 3]]` where `Vec<Vec<i64>>` is declared, `total([])`, `rows.push([])` | `vec_of<i64>()` for each `[]`, with the element type of the row, of the parameter of a function of this file, or of the rows |

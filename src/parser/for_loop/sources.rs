@@ -123,7 +123,13 @@ impl Parser {
                 });
                 vector.or_else(|| self.map_type(value))
             }
-            ExprKind::Block { tail, .. } => self.computed_type(tail),
+            ExprKind::Block { tail, .. } => match self.row_vector_element(value) {
+                Some(element) => Some(Type::Named {
+                    name: "Vec".to_owned(),
+                    arguments: vec![element],
+                }),
+                None => self.computed_type(tail),
+            },
             ExprKind::If {
                 then_branch,
                 else_branch,

@@ -7,6 +7,7 @@
 //! rows are Copy       let _if1 = vec_get<Point>(points, i) with { x: value };
 //!                     points = vec_set<Point>(points, i, _if1);
 //! names[i] = value;   names = vec_replace<string>(names, i, value);
+//! rows[i] = row;      rows = vec_replace<Sale>(rows, i, row);     rows own data
 //! names[i] += "!";    let _if1 = names[i] + "!";
 //!                     names = vec_replace<string>(names, i, _if1);
 //! ```
@@ -86,10 +87,12 @@ impl Parser {
         let Some(behind) = self.assigned_index(self.cursor + 1) else {
             return Ok(false);
         };
-        if self.strings.element(name, self.cursor) == Some(&Type::String)
-            && kind(behind) != Some(&TokenKind::Dot)
-        {
-            return self.text_assignment(statements).map(|()| true);
+        if matches!(kind(behind), Some(TokenKind::Eq | TokenKind::Plus)) {
+            let element = self.strings.element(name, self.cursor).cloned();
+            let owns = |element: &Type| self.element_owns(element) == Some(true);
+            if let Some(element) = element.filter(owns) {
+                return self.element_assignment(statements, &element).map(|()| true);
+            }
         }
         let (Some(TokenKind::Dot), Some(TokenKind::Ident(field))) =
             (kind(behind), kind(behind + 1))
@@ -182,9 +185,15 @@ impl Parser {
         Ok(true)
     }
 
-    /// `names[index] = value;` and `names[index] += value;` on a `Vec<string>`.
-    /// The text that stood there is dropped by `vec_replace`.
-    fn text_assignment(&mut self, statements: &mut Vec<Statement>) -> Result<(), Diagnostic> {
+    /// `names[index] = value;` and `names[index] += value;` on a `Vec<string>`,
+    /// and `rows[index] = value;` where a row owns data. What stood there is
+    /// dropped by `vec_replace`.
+    fn element_assignment(
+        &mut self,
+        statements: &mut Vec<Statement>,
+        element: &Type,
+    ) -> Result<(), Diagnostic> {
+        let text = *element == Type::String;
         let (name, name_span) = self.ident("assignable binding name")?;
         self.refuse_traversed(&name, name_span)?;
         let names = Expr {
@@ -199,9 +208,19 @@ impl Parser {
             None => {
                 self.expect(&TokenKind::Eq, "`=` in assignment")?;
             }
-            Some(Compound::Plain(BinaryOp::Add)) => {
+            Some(Compound::Plain(BinaryOp::Add)) if text => {
                 self.bump();
                 self.bump();
+            }
+            Some(_) if !text => {
+                return Err(self
+                    .error_here(
+                        "SPX-P106",
+                        "a row that owns data has no compound assignment",
+                    )
+                    .with_help(format!(
+                        "assign the row, `{name}[index] = value;`, or one field of a record"
+                    )));
             }
             Some(_) => {
                 return Err(self
@@ -211,6 +230,7 @@ impl Parser {
         }
         let second = self.cursor;
         let mut value = self.expression(0)?;
+        self.empty_list_as(&mut value, Some(element))?;
         let binds = compound.is_some() || self.uses(second, &name, false);
         let end = self.assignment_end()?;
         let changes = (second..self.cursor).any(|at| self.tokens[at].kind == TokenKind::Eq);
@@ -228,13 +248,15 @@ impl Parser {
             };
             value = self.operation(read, BinaryOp::Add, value);
         }
-        self.own_text(&mut value);
+        if text {
+            self.own_text(&mut value);
+        }
         if binds {
             value = self.bind(value, statements);
         }
         let span = name_span.merge(end);
         statements.push(Statement::Assign {
-            value: call(REPLACE_NAME, &Type::String, vec![names, index, value], span),
+            value: call(REPLACE_NAME, element, vec![names, index, value], span),
             name,
             name_span,
             field: None,

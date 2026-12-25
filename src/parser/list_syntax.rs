@@ -293,6 +293,7 @@ impl Parser {
     /// The element type of a value whose vector type the source spells.
     pub(super) fn list_element(&mut self, value: &Expr) -> Option<Type> {
         match &value.kind {
+            ExprKind::Block { .. } => self.row_vector_element(value),
             ExprKind::VecConstructor { element, .. } => Some(element.clone()),
             ExprKind::Var(name) => self.strings.element(name, self.cursor).cloned(),
             ExprKind::Call {
@@ -379,6 +380,9 @@ impl Parser {
         }
         let span = base.span.merge(end);
         if !cell {
+            if let Some(read) = self.row_vector_read(&element, &args, span)? {
+                return Ok(Some(read));
+            }
             if let Some(row) = self.whole_row(&element, &args, span) {
                 return Ok(Some(row));
             }

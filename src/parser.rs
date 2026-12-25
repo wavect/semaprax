@@ -68,6 +68,7 @@ mod repeated_lists;
 mod repeated_writes;
 mod return_flow;
 mod row_fields;
+mod row_vector_reads;
 mod row_vector_writes;
 mod row_vectors;
 mod row_writes;
@@ -1104,6 +1105,7 @@ impl Parser {
             if self.at_keyword("with") {
                 let start = expression.span;
                 self.bump();
+                let row = self.named_row(&mut expression);
                 self.expect(&TokenKind::LBrace, "`{` after `with`")?;
                 let mut fields = Vec::new();
                 while !self.at(&TokenKind::RBrace) {
@@ -1134,6 +1136,7 @@ impl Parser {
                     },
                     span: start.merge(end),
                 };
+                expression = row_vector_reads::block(row, expression);
                 continue;
             }
 

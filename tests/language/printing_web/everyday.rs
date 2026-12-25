@@ -482,3 +482,36 @@ fn a_loop_visits_the_rows_of_a_nested_list() {
     assert!(text.contains("= vec_clone_at<Vec<i64>>(grid, "), "{text}");
     prints(&source, 0, "7\n0: 2\n1: 0\n2: 2\n9\n3\n");
 }
+
+/// A vector in a row of a list is read where it stands in a larger value.
+#[test]
+fn a_vector_in_a_row_of_a_list_is_read_in_a_value() {
+    let source = main_with(
+        "process.stdout.write",
+        "@id(\"p.T\")\nrecord T { name: string, points: Vec<i64> }\n@id(\"p.sum\")\n\
+         fn sum(items: borrow Vec<i64>) -> i64\n{\n    let mut all = 0;\n    \
+         for item in items { all += item; }\n    all\n}\n",
+        "    let mut ts: Vec<T> = [T { name: \"a\", points: [1, 2] }, T { name: \"b\", points: [] }];\n    \
+         println(\"{ts[0].points[1]} {ts[0].points.len()} {ts[1].points.is_empty()}\");\n    \
+         let kept = ts[0].points;\n    ts[1].points.push(7);\n    ts[0] = T { name: \"c\", points: [5] };\n    \
+         println(\"{sum(kept)} {ts[0].name} {sum(ts[1].points)}\");\n    \
+         for item in ts[0].points { println(item); }\n    let mut grid = [[1], [2]];\n    \
+         grid[1] = grid[0];\n    grid[0] = [];\n    println(\"{grid[0].len()} {grid[1][0]}\");\n    0",
+    );
+    canonical(&source);
+    prints(&source, 0, "2 2 true\n3 c 7\n5\n0 1\n");
+}
+
+/// `rows.sort_by("n")` sorts upwards.
+#[test]
+fn a_sort_key_without_an_order_sorts_upwards() {
+    let source = main_with(
+        "process.stdout.write",
+        "@id(\"p.Q\")\nrecord Q { name: string, n: i64 }\n",
+        "    let mut qs: Vec<Q> = [Q { name: \"b\", n: 1 }, Q { name: \"a\", n: 2 }];\n    \
+         qs.sort_by(\"name\");\n    println(qs[0].name);\n    qs.sort_by(\"n:desc,name\");\n    \
+         println(qs[0].n);\n    0",
+    );
+    assert!(canonical(&source).contains("\"n:desc,name:asc\""));
+    prints(&source, 0, "a\n2\n");
+}

@@ -80,6 +80,26 @@
   function, or a function on one line. They now hold the text that `fmt` prints.
 - The field rename in an invariant expected a changed `@id`; a rename keeps it.
 
+## A text that was given away can be assigned again (2026-12-25)
+
+- `let shown = string_len(string_format("{}", previous)); previous = line;`
+  was `SPX-O101` "String replacement starts with an unavailable owner" for a
+  text of a built-in call. The earlier use now passes a copy, as it does for
+  a text the source spells as `string`, so the assignment has a text to
+  release.
+- A function of the file that has the name of a local of a provided function
+  keeps its result: `first("ab").unwrap_or(-1)` beside a call of
+  `string_to_f64` was `SPX-T203`.
+- `fmt` writes `println("{row.item}")` back as written; it had printed
+  `println("{}", { let _if7 = string_as_str(row.item); _if7 });`.
+- The text an arm takes out of an `Option<string>` is lent as a view:
+  `match name(true) { Some(text) => width(text), None => 0, }` and a `let`
+  from such a `match` were `SPX-T205` for a `width(text: borrow str)`.
+- `None => [],` in a `match` that is the result of a function returning a
+  `Vec<T>` is the empty vector; it was `SPX-T211`.
+- `fmt` writes the copy of a text that is given away and read again,
+  `take(string_from_str(name))`; it had printed `take(name)`.
+
 ## A printed `f64` reads back, and both cost few steps (#3032, 2026-12-25)
 
 - `string_to_f64(text)`, `f64(text)` and `float(text)` read an exponent: `1e+16`,

@@ -98,10 +98,17 @@ fn word(tokens: &[Token], index: usize) -> Option<&str> {
 }
 
 impl Strings {
-    pub(super) fn inventory(tokens: &[Token]) -> Self {
+    pub(super) fn inventory(
+        tokens: &[Token],
+        provided: &super::text_spellings::split::Provided,
+    ) -> Self {
         let mut results: BTreeMap<String, Option<usize>> = BTreeMap::new();
         let mut functions = BTreeMap::new();
         let mut bound = BTreeSet::new();
+        // The names that the source itself binds. A local of a provided
+        // function, such as `first` in `string_to_f64`, hides no function of
+        // the file: `first("ab").unwrap_or(-1)` keeps its result.
+        let mut written = BTreeSet::new();
         let mut declares_println = false;
         let mut records = BTreeMap::new();
         for index in 0..tokens.len() {
@@ -140,12 +147,15 @@ impl Strings {
                     .is_some_and(|token| token.kind == TokenKind::Colon)
             {
                 bound.insert(name.to_owned());
+                if !provided.brought(tokens[index].span) {
+                    written.insert(name.to_owned());
+                }
             }
         }
         let mut introduced = bound.clone();
         introduced.extend(results.keys().cloned());
         declares_println |= bound.contains(super::println::NAME);
-        results.retain(|name, _| !bound.contains(name));
+        results.retain(|name, _| !written.contains(name));
         let mut closes = vec![tokens.len(); tokens.len()];
         let mut open = vec![tokens.len()];
         for (index, token) in tokens.iter().enumerate().rev() {

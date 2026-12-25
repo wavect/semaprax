@@ -41,7 +41,9 @@ fn value(argument: &str) -> &str {
     field_copy(argument).unwrap_or(argument)
 }
 
-/// The field in `{ let _if1 = string_as_str(p.x); string_from_str(_if1) }`.
+/// The field in `{ let _if1 = string_as_str(p.x); string_from_str(_if1) }`,
+/// also where the small forms before this one left `_if1` for the copy: a
+/// line copies the view it is given.
 fn field_copy(argument: &str) -> Option<&str> {
     let mut cursor = Cursor {
         text: argument,
@@ -52,8 +54,11 @@ fn field_copy(argument: &str) -> Option<&str> {
     cursor.eat(" = string_as_str(")?;
     let rest = &argument[cursor.at..];
     let field = &rest[..rest.find(')')?];
-    let end = format!("); string_from_str({name}) }}");
-    (is_path(field) && rest[field.len()..] == end).then_some(field)
+    let ends = [
+        format!("); string_from_str({name}) }}"),
+        format!("); {name} }}"),
+    ];
+    (is_path(field) && ends.iter().any(|end| rest[field.len()..] == *end)).then_some(field)
 }
 
 pub(super) fn lines(text: &str) -> Vec<Edit> {
@@ -100,6 +105,10 @@ mod tests {
     #[test]
     fn a_line_takes_its_values_and_its_names() {
         for (text, expected) in [
+            (
+                "println(string_format(\"{}\", { let _if7 = string_as_str(row.item); _if7 }));",
+                "println(\"{row.item}\");",
+            ),
             (
                 "println(string_format(\"{} \\\"{{{:.2}}}\\\" {}\", n, p.x, f(a, 1)));",
                 "println(\"{n} \\\"{{{p.x:.2}}}\\\" {}\", f(a, 1));",

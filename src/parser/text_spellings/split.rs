@@ -383,6 +383,12 @@ impl Provided {
         (self.read.len() > known).then(|| self.fill(file, path))
     }
 
+    /// Whether a token at `span` may belong to a provided function: each of
+    /// its tokens has the span of the call that brought it in.
+    pub(in crate::parser) fn brought(&self, span: Span) -> bool {
+        self.calls.iter().any(|(call, _)| *call == span)
+    }
+
     /// Refuse a file whose own function a provided one would call.
     pub(in crate::parser) fn check(&self, program: &Program, path: &str) -> Result<(), Diagnostic> {
         self.clashes

@@ -479,15 +479,20 @@ pub(super) fn copy_reused_texts(program: &mut crate::ast::Program) {
             records.insert(declaration.name.clone(), texts);
         }
     }
+    let own: BTreeSet<String> = declared.keys().map(|name| (*name).to_owned()).collect();
     for function in &mut program.functions {
-        let (texts, fields) = reused_text_names(function, &returns, &records);
-        if texts.is_empty() && fields.is_empty() {
+        // A text of any other built-in, such as `string_from_i64(n)`.
+        let built =
+            |callee: &str| !own.contains(callee) && super::string_plus::returns_string(callee);
+        let (texts, fields, renewed) = reused_text_names(function, &returns, &records, &built);
+        if texts.is_empty() && fields.is_empty() && renewed.is_empty() {
             continue;
         }
         let mut copies = Copies {
             takes: &takes,
             texts,
             fields,
+            renewed,
             live: BTreeSet::new(),
             replaced: BTreeSet::new(),
             frozen: false,
@@ -526,10 +531,18 @@ fn reused_text_names(
     function: &crate::ast::Function,
     returns: &std::collections::BTreeSet<String>,
     records: &TextFields,
-) -> (std::collections::BTreeSet<String>, TextFields) {
+    built: &dyn Fn(&str) -> bool,
+) -> (
+    std::collections::BTreeSet<String>,
+    TextFields,
+    std::collections::BTreeSet<String>,
+) {
     use std::collections::{BTreeMap, BTreeSet};
     let mut bound: BTreeMap<String, usize> = BTreeMap::new();
     let mut texts = BTreeSet::new();
+    // Bound to the text of another built-in: copied only before a later
+    // assignment of the name (`Copies::renewed`).
+    let mut renewed = BTreeSet::new();
     let mut owners: BTreeMap<String, String> = BTreeMap::new();
     for param in &function.params {
         *bound.entry(param.name.clone()).or_default() += 1;
@@ -569,6 +582,10 @@ fn reused_text_names(
                             };
                         if spelled {
                             texts.insert(name.clone());
+                        } else if matches!(&value.kind, ExprKind::Call { name: callee, type_arguments, .. }
+                            if declared.is_none() && type_arguments.is_empty() && built(callee.as_str()))
+                        {
+                            renewed.insert(name.clone());
                         }
                         let record = match (declared, &value.kind) {
                             (Some(declared), _) => text_record(declared, records),
@@ -625,7 +642,8 @@ fn reused_text_names(
         .filter(|(name, _)| bound.get(name) == Some(&1))
         .map(|(name, record)| (name, records[&record].clone()))
         .collect();
-    (texts, fields)
+    renewed.retain(|name| bound.get(name) == Some(&1));
+    (texts, fields, renewed)
 }
 
 fn pattern_names(pattern: &crate::ast::MatchPattern, names: &mut Vec<String>) {
@@ -666,6 +684,11 @@ struct Copies<'a> {
     /// name: `owner.field` stands in `live` as that path, and `owner` alone
     /// for a use of the whole record.
     fields: TextFields,
+    /// Texts of other built-ins (`let mut previous = string_from_i64(0);`).
+    /// Such a name is copied only where a later statement assigns it before
+    /// any read: the assignment releases the text it replaces, so the name
+    /// has to own one. A later read keeps its refusal.
+    renewed: std::collections::BTreeSet<String>,
     live: std::collections::BTreeSet<String>,
     replaced: std::collections::BTreeSet<String>,
     /// Inside a closure nothing is rewritten.
@@ -758,6 +781,8 @@ impl Copies<'_> {
         } else if self.fields.contains_key(name) {
             // The whole record: each of its fields is read with it.
             self.live.insert(name.to_owned());
+        } else if self.renewed.contains(name) {
+            self.replaced.remove(name);
         }
     }
 
@@ -786,11 +811,9 @@ impl Copies<'_> {
     fn value(&mut self, value: &mut Expr, taken: bool) {
         if let ExprKind::Var(name) = &value.kind {
             let name = name.clone();
-            if taken
-                && !self.frozen
-                && self.texts.contains(&name)
-                && (self.live.contains(&name) || self.replaced.contains(&name))
-            {
+            let later = self.live.contains(&name) || self.replaced.contains(&name);
+            let renewed = self.renewed.contains(&name) && self.replaced.contains(&name);
+            if taken && !self.frozen && ((self.texts.contains(&name) && later) || renewed) {
                 *value = text_copy(&name, value.span);
             }
             self.read(&name);
@@ -957,7 +980,8 @@ impl Copies<'_> {
                 self.value(value, true);
                 // `text = text + "x";` gives the text away and replaces it in
                 // one statement, which is admitted as written.
-                if self.texts.contains(name.as_str()) && !self.live.contains(name.as_str()) {
+                let text = self.texts.contains(name.as_str()) && !self.live.contains(name.as_str());
+                if text || self.renewed.contains(name.as_str()) {
                     self.replaced.insert(name.clone());
                 }
             }

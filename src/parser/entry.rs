@@ -35,7 +35,7 @@ impl Parser {
         let mut generic_closes = super::lookahead::generic_closes(&tokens);
         reject_token_nesting(&tokens, &mut generic_closes, &path)?;
         let own_short_names = super::prelude_constructor::own_names(&tokens);
-        let mut strings = super::string_plus::Strings::inventory(&tokens);
+        let mut strings = super::string_plus::Strings::inventory(&tokens, &provided);
         strings.provided = provided;
         Ok(Self {
             tokens,

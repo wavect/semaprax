@@ -65,9 +65,25 @@ fn unwrapped(text: &str, call: &str) -> Vec<Edit> {
     })
 }
 
-/// `line` for `string_from_str(line)`.
+/// `line` for `string_from_str(line)`. The copy of a `string` name,
+/// `string_from_str(string_as_str(name))`, keeps its call: a name that is
+/// given away and read again is read back as that copy
+/// (`docs/STRING-PLUS-V1.md`), and `fmt` writes the copy where one is made.
+/// This kind stands before `views` for that, which then leaves
+/// `string_from_str(name)`.
 pub(super) fn owned_texts(text: &str) -> Vec<Edit> {
-    unwrapped(text, "string_from_str(")
+    const CALL: &str = "string_from_str(";
+    scan(text, CALL, true, |text, start| {
+        let (given, end) = arguments(text, start + CALL.len())?;
+        let [one] = given[..] else {
+            return None;
+        };
+        let copied = one
+            .strip_prefix("string_as_str(")
+            .and_then(|rest| rest.strip_suffix(')'))
+            .is_some_and(is_name);
+        (!one.is_empty() && !copied).then(|| (end, one.to_owned()))
+    })
 }
 
 /// `v.len()` for `i64_from_usize(v.len())`.

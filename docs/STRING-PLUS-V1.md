@@ -85,6 +85,12 @@ The rule is narrow on purpose:
   `println(name)` and `println("{name}")` are such reads: a line that prints
   copies its values itself. The last use gives the text itself. `text = text + "x";` gives and replaces in
   one statement and is left as written.
+- A name bound to the text of another built-in (`let mut previous =
+  string_from_i64(0);`) is copied for one case only: a later statement
+  assigns the name before any read. The assignment releases the text it
+  replaces, so the name must still own one; this was `SPX-O101` "String
+  replacement starts with an unavailable owner". A later read of such a name
+  keeps `SPX-O101`.
 - The text field of a record counts as such a name, `p.name`, where `p` is
   bound once and the source spells its record: an `own` parameter, a `let`
   with that type or with a record literal. A later use of `p.name` or of `p`

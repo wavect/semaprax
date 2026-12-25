@@ -209,6 +209,11 @@ second binding of the name is not read. Where a method needs the type and no use
 shows it, the list is refused (`SPX-T262`) with the declaration to write. Every
 such program was refused before.
 
+An empty list that is the whole value of an arm takes the declared type of its
+place as one that ends a branch does: `match found(n) { None => [], Some(c) =>
+{ … }, }` as the result of a `fn list(n: i64) -> Vec<char>`. It was `SPX-T211`
+"`if` branches return different types: Vec<char> and [u8; 0]".
+
 `let mut rows: Vec<Vec<i64>> = [];` with a later `rows.push(row)` begins with room
 for the 8,192 rows that a vector of vectors may have, because no reserve makes room
 in one: it is `vec_with_capacity<Vec<i64>>(8192usize)`. The push was `SPX-T281`.

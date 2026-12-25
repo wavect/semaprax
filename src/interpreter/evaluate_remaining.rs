@@ -550,6 +550,10 @@ impl Evaluator<'_> {
                                 fields,
                                 &mut bindings,
                             )?;
+                            // The names hold what the arm reads. An exit from
+                            // the arm finalizes the owner, which no staged
+                            // alias may share then.
+                            drop(record);
                         }
                         hir::ResolvedMatchMode::Value => {
                             nested_owned::bind_copy_record_pattern(
@@ -698,6 +702,9 @@ impl Evaluator<'_> {
                                 }
                                 bindings.push((field.binding.id.clone(), self.clone_value(value)?));
                             }
+                            // As for a record: an exit from the arm finalizes
+                            // the owner itself.
+                            drop(variant);
                         }
                         hir::ResolvedMatchMode::Value if agg => {
                             bindings = nested_owned::bc_bind_fields(

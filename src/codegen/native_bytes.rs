@@ -50,6 +50,8 @@ pub(super) struct NativeBytesPlan {
     inactive_places: BTreeSet<CleanupPlace>,
     variant_storage: BTreeSet<StorageId>,
     semantic_function: Option<u32>,
+    /// The values that replace a whole live vector.
+    replaced_vectors: BTreeSet<ExpressionId>,
 }
 
 impl NativeBytesPlan {
@@ -332,6 +334,11 @@ impl NativeBytesPlan {
             inactive_places,
             variant_storage,
             semantic_function: None,
+            replaced_vectors: crate::string_ops::replacement::bindings(function)
+                .into_iter()
+                .filter(|(_, binding)| binding.ty != crate::hir::ResolvedType::String)
+                .map(|(at, _)| at)
+                .collect(),
         }))
     }
     pub(super) fn declarations(
@@ -1014,6 +1021,7 @@ mod tests {
                 inactive_places: BTreeSet::new(),
                 variant_storage: BTreeSet::new(),
                 semantic_function: None,
+                replaced_vectors: BTreeSet::new(),
             },
             source_storage,
             destination_storage,

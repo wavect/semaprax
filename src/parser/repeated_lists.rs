@@ -41,7 +41,8 @@ pub(super) fn stands_in(tokens: &[Token]) -> bool {
 impl Parser {
     /// The value of `let mut rows: Vec<Vec<S>> = [];`, whose `]` was consumed,
     /// where the file pushes onto `rows`: no reserve makes room for a list of
-    /// lists, so it has the room of the largest one from the start.
+    /// lists, so it has the room of the largest one from the start. The same
+    /// holds for `rows = [];`, which starts the list again.
     pub(super) fn roomy_rows(&self, element: &Type, span: Span) -> Option<Expr> {
         if !crate::vec_ops::ast_copy_vec(element) {
             return None;
@@ -54,12 +55,21 @@ impl Parser {
         if self.tokens[equals].kind != TokenKind::Eq {
             return None;
         }
-        let start = (1..equals)
-            .rev()
-            .take_while(|index| self.tokens[*index].kind != TokenKind::Semicolon)
-            .find(|index| word(*index) == Some("mut") && word(index - 1) == Some("let"))?;
-        let name = word(start + 1)?;
-        let pushed = (self.cursor..self.tokens.len()).any(|index| {
+        let assigned = equals >= 2
+            && matches!(
+                self.tokens[equals - 2].kind,
+                TokenKind::Semicolon | TokenKind::LBrace | TokenKind::RBrace
+            );
+        let (name, from) = if assigned {
+            (word(equals - 1)?, 0)
+        } else {
+            let start = (1..equals)
+                .rev()
+                .take_while(|index| self.tokens[*index].kind != TokenKind::Semicolon)
+                .find(|index| word(*index) == Some("mut") && word(index - 1) == Some("let"))?;
+            (word(start + 1)?, self.cursor)
+        };
+        let pushed = (from..self.tokens.len()).any(|index| {
             word(index) == Some(name)
                 && self.tokens.get(index + 1).map(|token| &token.kind) == Some(&TokenKind::Dot)
                 && word(index + 2) == Some("push")

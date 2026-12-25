@@ -423,6 +423,13 @@
 - A `match` on a `Result` that owns data in a loop stays refused, and the help writes the
   function to move it into.
 
+## A `let mut` vector is replaced whole (#3036, 2026-12-25)
+
+- `grid = step(grid);`, `row = [];`, `row = [1, 2];` and `row = next;` are accepted, in
+  loops and branches too. They were `SPX-U105`. The old vector is released once, when
+  the new one exists, by the plan that already replaces a `string`. See
+  [replacement](docs/STRING-REPLACEMENT-V1.md#an-owned-vector).
+
 ## Two lists that both grow, and rows copied by index (2026-12-25)
 
 - `let mut a = []; let mut b = []; a.push(1); b.push(2);` works. The push onto the

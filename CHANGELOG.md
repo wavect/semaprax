@@ -54,6 +54,17 @@
 
 ## Lists, maps and texts in an `Option` or a `Result` (#3068, 2026-12-25)
 
+- `fmt` prints the short text of a file with `?` or an arm that leaves on such
+  a result, and that text is the same program. Before, the statements that
+  the rewrite builds were numbered in the order they were built and not in
+  the order of the text: the first `fmt` printed every provided call in
+  full, and the graphs of a file and of its printed text named hidden
+  statements apart. The names, with their reads, are now those of the
+  printed text. The `SPX-T268` help shows `one.name` (it still showed
+  `one_2.name`: `one` itself is bound no longer after a field changed). `?`
+  on a `Result<i64, string>` in a function that returns a list result keeps
+  `SPX-T218`; before it was `SPX-O111` on a hidden name. Not built and not
+  tested.
 - The help of `one with { scores: … }` on a record that holds a vector names
   the record as the source does. Before it printed `one_2.name` after a field
   of `one` had changed. Not built and not tested.

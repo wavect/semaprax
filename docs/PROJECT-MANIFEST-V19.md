@@ -69,6 +69,33 @@ including cleanup failure after that success. These outcomes make no
 filesystem durability claim. The authoritative rename contract is the
 [POSIX `rename()` specification](https://pubs.opengroup.org/onlinepubs/9799919799/functions/rename.html).
 
+## Native executable
+
+`semaprax build --target native` builds the command as an executable on Unix.
+The executable takes exactly one argument: the directory it may use.
+
+```sh
+semaprax build --manifest-path std/fs/semaprax.toml --target native -o roundtrip
+mkdir scratch
+./roundtrip scratch
+```
+
+It opens that directory once and resolves every path below it, without
+following symbolic links; the directory itself must not be a symbolic link
+either. The operations and their status codes are those of the Unix
+`ScopedFileProvider`, and an effect the manifest does not declare has no
+operation behind it. Without the argument the executable does nothing: it has
+no default directory.
+
+| Exit status | Meaning |
+| --- | --- |
+| 0 | the command returned `true` |
+| 1 | the command returned `false` |
+| 2 | wrong arguments, a directory that cannot be opened, or a failed command; stderr says which |
+
+Earlier filesystem profiles, and v3 on Windows, still refuse with `SPX-I308`.
+`semaprax run` has no directory to give, so it does not run the command.
+
 ## Non-claims and acceptance
 
 This document does not claim hosted-green or public filesystem-provider support.

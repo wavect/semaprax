@@ -1131,7 +1131,9 @@ impl ProjectSnapshot {
                 "public-generic-wasm-provider.v1 does not admit native executable publication",
             )]);
         }
-        if self.manifest.project_profile().is_filesystem() {
+        if self.manifest.project_profile().is_filesystem()
+            && (cfg!(windows) || self.manifest.project_profile() != ProjectProfile::FilesystemIoV3)
+        {
             return Err(vec![Diagnostic::io(
                 "SPX-I308",
                 "filesystem execution requires an explicitly injected provider",
@@ -1221,6 +1223,12 @@ impl ProjectSnapshot {
                 &self.public_api_program,
                 self.manifest.command().unwrap_or(""),
             ),
+            ProjectProfile::FilesystemIoV3 => {
+                crate::codegen::emit_hir_c_with_filesystem_process_v3(
+                    &self.public_api_program,
+                    self.manifest.command().unwrap_or(""),
+                )
+            }
             _ => crate::codegen::emit_hir_c(&self.entry_program),
         }
         .map_err(|error| vec![error])?;

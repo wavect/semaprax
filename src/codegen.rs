@@ -116,6 +116,7 @@ pub(crate) use native_emit::public_generic_bridge::{
     emit_public_generic_moves_bridge, emit_public_generic_nested_moves_bridge,
 };
 
+pub(crate) use native_emit::emit_hir_c_with_filesystem_process_v3;
 #[cfg(test)]
 use native_emit::{
     c_function_symbol, c_record_symbol, c_string, emit_function_prototypes, emit_native_prelude,

@@ -21,6 +21,13 @@
 - An arm may be a statement `if` or a `match` without a value, without a block around it:
   `'F' => match facing { North => y += 1, … },`.
 
+## A `let mut` vector is replaced whole (#3036, 2026-12-25)
+
+- `grid = step(grid);`, `row = [];`, `row = [1, 2];` and `row = next;` are accepted, in
+  loops and branches too. They were `SPX-U105`. The old vector is released once, when
+  the new one exists, by the plan that already replaces a `string`. See
+  [replacement](docs/STRING-REPLACEMENT-V1.md#an-owned-vector).
+
 ## `file_status` in a program without texts builds natively (2026-12-25)
 
 - `match file_status(path) { 0 => 1, code => code, }` with a lent literal path ran

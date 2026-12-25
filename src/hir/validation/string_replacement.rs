@@ -1,4 +1,4 @@
-//! Whole String publication after a fully checked owning RHS.
+//! Whole String or Vec publication after a fully checked owning RHS.
 use super::*;
 
 /// A named view keeps its owner borrowed until its block ends, even after the
@@ -9,7 +9,8 @@ pub(super) fn reopen(scope: &mut dyn ScopeWrite, id: &ValueId) -> Result<(), Dia
     let target = scope
         .get_mut(id)?
         .ok_or_else(|| hir_error("String replacement target is absent"))?;
-    if target.ty != ResolvedType::String
+    if (target.ty != ResolvedType::String
+        && !crate::string_ops::replacement::vectors::is_concrete(&target.ty))
         || target.ownership != OwnershipMode::Own
         || !target.active_loans.is_empty()
     {

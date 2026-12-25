@@ -1,4 +1,4 @@
-//! General whole String replacement sites, derived from typed HIR rather than plans.
+//! General whole String and Vec replacement sites, derived from typed HIR rather than plans.
 use crate::hir::{
     ExpressionId, OwnershipMode, ResolvedBinding, ResolvedExpr, ResolvedExprKind, ResolvedFunction,
     ResolvedStatement, ResolvedType,
@@ -6,10 +6,11 @@ use crate::hir::{
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(crate) fn admitted(binding: &ResolvedBinding, value: &ResolvedExpr) -> bool {
-    binding.ty == ResolvedType::String
+    (binding.ty == ResolvedType::String
         && binding.ownership == OwnershipMode::Own
         && value.ty == ResolvedType::String
-        && value.ownership == OwnershipMode::Own
+        && value.ownership == OwnershipMode::Own)
+        || vectors::admitted(binding, value)
 }
 pub(crate) fn bindings(function: &ResolvedFunction) -> BTreeMap<ExpressionId, &ResolvedBinding> {
     let mut mutable = BTreeSet::new();
@@ -63,4 +64,5 @@ pub(crate) fn requires(function: &ResolvedFunction) -> bool {
 }
 
 mod funded;
+pub(crate) mod vectors;
 pub(crate) use funded::bindings_funded;

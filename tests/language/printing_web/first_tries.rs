@@ -338,6 +338,35 @@ fn a_cell_of_a_grid_is_written() {
 }
 
 #[test]
+fn a_whole_vector_is_replaced() {
+    let step = "@id(\"m.step\")\nfn step(grid: borrow Vec<i64>) -> Vec<i64>\n{\n    let mut out: Vec<i64> = [];\n    \
+                for x in grid { out.push(x * 2); }\n    out\n}\n";
+    let body = r#"    let mut grid = [1, 2, 3];
+    for _ in 0..3 { grid = step(grid); }
+    let mut names = ["a"];
+    names = "b c".split(" ");
+    let mut row: Vec<i64> = [];
+    for i in 0..5 {
+        row.push(i);
+        if row.len() == 2 { println("{} {}", row[0], row[1]); row = []; }
+    }
+    let mut rows: Vec<Vec<i64>> = [];
+    rows.push([7]);
+    rows = [];
+    rows.push([8, 9]);
+    println("{} {} {} {}", grid[2], names[1], row.len(), rows[0][1]);"#;
+    let source = program(body) + "\n" + step;
+    let text = canonical(&source);
+    default_prints(&source, 0, "0 1\n2 3\n24 c 1 9\n");
+    default_prints(&text, 0, "0 1\n2 3\n24 c 1 9\n");
+    // The call only borrows the vector, so its result is bound first.
+    assert!(
+        text.contains(" = step(grid);") && !text.contains("grid = step(grid);"),
+        "{text}"
+    );
+}
+
+#[test]
 fn a_cell_outside_the_grid_fails() {
     let source = program("    let mut g = [[0; 2]; 2];\n    g[1][2] = 1;");
     canonical(&source);

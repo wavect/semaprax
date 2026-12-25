@@ -128,6 +128,38 @@ fn failed() -> i64
     total
 }
 
+@id("condition.match")
+fn matched_condition() -> i64
+{
+    let mut i = 0;
+    while match own make(3 - i) { Ok(number) => number > 0, Err(message) => string_len(message) > 90, } {
+        i += 1;
+    }
+    i
+}
+
+@id("condition.text")
+fn text_condition() -> i64
+{
+    let held = find(1);
+    let mut i = 0;
+    while i < 9 && match own find(i) { Some(text) => string_len(string_concat(text, "!")) < 5, None => i < 4, } {
+        i += 1;
+    }
+    i
+}
+
+@id("condition.fail")
+fn failed_condition() -> i64
+{
+    let held = find(1);
+    let mut i = 0;
+    while match own make(1 - i) { Ok(number) => number > 0, Err(message) => 1 / (string_len(message) - 5) > 0, } {
+        i += 1;
+    }
+    i
+}
+
 @id("exit.leave")
 fn leave() -> i64
 {
@@ -151,7 +183,7 @@ fn skip() -> i64
 @id("app.main")
 fn main() -> i64
 {
-    matched() + bound() + declared() + built() + nested() + leave() + skip()
+    matched() + bound() + declared() + built() + nested() + matched_condition() + text_condition() + leave() + skip()
 }
 "#;
 
@@ -165,10 +197,15 @@ const CASES: &[(&str, &str)] = &[
     ("loop.nested", "ok|320"),
     // The second iteration fails while it owns another value.
     ("loop.fail", "semaprax.arithmetic.v1|4"),
+    // A condition releases its value before it decides, also in a lazy
+    // operand and when an arm makes a `string` of its own.
+    ("condition.match", "ok|3"),
+    ("condition.text", "ok|4"),
+    ("condition.fail", "semaprax.arithmetic.v1|4"),
     // `return`, `continue` and `break` leave with values of the iteration live.
     ("exit.leave", "ok|605"),
     ("exit.skip", "ok|6"),
-    ("app.main", "ok|2391"),
+    ("app.main", "ok|2398"),
 ];
 
 fn program(source: &str) -> semaprax::ast::Program {
@@ -211,12 +248,15 @@ fn default_web_package_settles_the_active_case_of_every_iteration() {
         return;
     }
     let (head, main) = SOURCE.split_once("@id(\"app.main\")").unwrap();
-    assert_eq!(settled_web_main(&program(SOURCE)), "ok|2391", "{main}");
-    let failing = format!("{head}@id(\"app.main\")\nfn main() -> i64 {{ failed() }}\n");
-    assert_eq!(
-        settled_web_main(&program(&failing)),
-        "semaprax.arithmetic.v1|4"
-    );
+    assert_eq!(settled_web_main(&program(SOURCE)), "ok|2398", "{main}");
+    for function in ["failed", "failed_condition"] {
+        let failing = format!("{head}@id(\"app.main\")\nfn main() -> i64 {{ {function}() }}\n");
+        assert_eq!(
+            settled_web_main(&program(&failing)),
+            "semaprax.arithmetic.v1|4",
+            "{function}"
+        );
+    }
 }
 
 #[test]
@@ -226,6 +266,7 @@ fn an_outer_value_and_other_payloads_stay_refused_in_loops() {
         // The first iteration would give the value away.
         ("let held = make(1); for i in 0..2 { total += match own held { Ok(n) => n, Err(e) => 1, }; }", "SPX-T252"),
         ("let held = make(1); for i in 0..2 { let moved = held; }", "SPX-T252"),
+        ("let held = make(1); while match own held { Ok(n) => n > 0, Err(e) => false, } { total += 1; }", "SPX-T252"),
         // A borrowed payload, a `Bytes` payload, replacement and `?`.
         ("let held = make(1); for i in 0..2 { total += match borrow held { Ok(n) => n, Err(e) => 1, }; }", "SPX-T252"),
         ("for i in 0..2 { let none = Option<Bytes>::None {}; }", "SPX-T252"),

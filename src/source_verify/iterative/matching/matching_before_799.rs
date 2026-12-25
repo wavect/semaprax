@@ -48,7 +48,6 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                     self.program,
                     self.types,
                     scrutinee,
-                    match_mode,
                     value,
                     self.diagnostics,
                 );

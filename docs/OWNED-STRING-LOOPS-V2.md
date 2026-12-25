@@ -75,7 +75,8 @@ for i in 0..3 {
 The value belongs to the iteration. `match own` moves the payload of the active
 case into the arm, and the arm releases it. A value that nothing consumed is
 released with the body region, guarded by its active case. `break`, `continue`,
-`return` and a failure release what is live where they stand. These are the
+`return` and a failure release what is live where they stand. A `while` condition
+may consume such a value too, and releases it before the loop decides. These are the
 conditional-case transitions and finalizers of straight-line code; no plan
 schema, transition or runtime function is added. The loop-entry ownership rule
 does not change: consuming a value from before the loop is `SPX-T252`.

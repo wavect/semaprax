@@ -948,7 +948,7 @@ fn select_contract(
     target: &str,
 ) -> Result<ContractSelection, Vec<Diagnostic>> {
     let mut selected = None;
-    for source in revision.sources() {
+    for source in canonical_sources::program_sources(revision) {
         let program =
             crate::parse(source.source(), Path::new(source.path())).map_err(|error| vec![error])?;
         for function in &program.functions {
@@ -1111,7 +1111,7 @@ fn select_block(
     target: &str,
 ) -> Result<BlockSelection, Vec<Diagnostic>> {
     let mut selected = None;
-    for source in revision.sources() {
+    for source in canonical_sources::program_sources(revision) {
         let program =
             crate::parse(source.source(), Path::new(source.path())).map_err(|error| vec![error])?;
         for function in &program.functions {
@@ -1310,7 +1310,7 @@ pub(super) fn rename_display_name_eligibility(
     let mut monomorphic = false;
     let mut non_main = false;
     let mut owner = None;
-    for source in revision.sources() {
+    for source in canonical_sources::program_sources(revision) {
         let program =
             crate::parse(source.source(), Path::new(source.path())).map_err(|error| vec![error])?;
         for function in &program.functions {
@@ -1345,7 +1345,7 @@ pub(super) fn replace_block_eligibility(
     let mut monomorphic = false;
     let mut non_main = false;
     let mut owner = None;
-    for source in revision.sources() {
+    for source in canonical_sources::program_sources(revision) {
         let program =
             crate::parse(source.source(), Path::new(source.path())).map_err(|error| vec![error])?;
         for function in &program.functions {
@@ -1387,7 +1387,7 @@ pub(super) fn add_contract_eligibility(
     let mut non_main = false;
     let mut inventory_below_capacity = false;
     let mut owner = None;
-    for source in revision.sources() {
+    for source in canonical_sources::program_sources(revision) {
         let program =
             crate::parse(source.source(), Path::new(source.path())).map_err(|error| vec![error])?;
         for function in &program.functions {

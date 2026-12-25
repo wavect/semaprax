@@ -1,3 +1,11 @@
+## Renames in Projects with laws (#3034, 2026-12-25)
+
+- `change preview` and the semantic transactions refused every Project with a
+  law source, because they read it as a program. They now leave it as it is, and
+  so does a rename of a type or a member.
+- The occurrence proof of type references and renames now reads `yield` and the
+  types of a `yields` clause.
+
 ## Consuming loops and function values in type renames (#3034, 2026-12-25)
 
 - A `for own` loop, a closure, a function named as a value or a call of a

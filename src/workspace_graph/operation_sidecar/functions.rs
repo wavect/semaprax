@@ -1,5 +1,5 @@
 //! Types without a name of their own, and function values: a function that is
-//! named as a value, a closure, and a call through a local name.
+//! named as a value, a closure, and a call through a local name. Also `yield`.
 use super::*;
 use hir::{ResolvedExprKind as R, ResolvedType};
 
@@ -71,7 +71,7 @@ pub(super) fn collect_type(
         })
 }
 
-/// A function value or its call. Each other pair is `None`.
+/// A function value or its call, or a `yield`. Each other pair is `None`.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn collect(
     program: &Program,
@@ -102,6 +102,49 @@ pub(super) fn collect(
                 },
             ),
         ),
+        // A function that yields does it once, so its clause is read here too.
+        (ExprKind::Yield { request }, R::Yield { request: checked }) => {
+            let mut functions = program.functions.iter().chain(classes::methods(program));
+            let Some((clause, end)) = functions
+                .find(|function| function.stable_id == owner)
+                .and_then(|function| Some((function.yields.as_ref()?, function.body.span.start)))
+            else {
+                return Some(Err(operation_sidecar_disagreement()));
+            };
+            let mut cursor = clause.span.start;
+            let types = [
+                (&clause.request_type, &checked.ty),
+                (&clause.response_type, &resolved.ty),
+            ];
+            let types = types.into_iter().try_for_each(|(ty, resolved_ty)| {
+                collect_operation_type_occurrences(
+                    program,
+                    ty,
+                    resolved_ty,
+                    tokens,
+                    &mut cursor,
+                    end,
+                    Some(owner),
+                    declaration_index,
+                    import_index,
+                    declarations,
+                    imports,
+                )
+            });
+            Some(types.and_then(|()| {
+                collect_operation_expr_occurrences(
+                    program,
+                    request,
+                    checked,
+                    tokens,
+                    owner,
+                    declaration_index,
+                    import_index,
+                    declarations,
+                    imports,
+                )
+            }))
+        }
         // The callee is a local name, which has no declaration to follow.
         (
             ExprKind::Call {

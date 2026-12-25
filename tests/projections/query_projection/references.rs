@@ -641,6 +641,31 @@ web = ["calculator.add"]
     assert_eq!(found["target"], "rows.item.count");
 }
 
+/// A `yields` clause names its two types.
+#[test]
+fn a_type_has_its_uses_in_a_yields_clause() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let root = root.join("examples/offline-repair-model-wait-project");
+    let source = std::fs::read_to_string(root.join("src/app.spx")).unwrap();
+    let uses = |id: &str| {
+        let result = page(&root, &["--id", id, "--max-bytes", "65536"]);
+        let rows = result["sites"].as_array().unwrap().iter();
+        rows.filter(|row| row["kind"] == "use")
+            .map(|row| {
+                let start = row["start"].as_u64().unwrap() as usize;
+                let before = source[..start].trim_end();
+                let word = before.rsplit([' ', '(', '\n']).next();
+                word.unwrap().to_owned()
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        uses("fixture.agent.type.observation"),
+        ["->", "{", "observation:", "yields"]
+    );
+    assert_eq!(uses("fixture.agent.type.proposal"), ["->", "->"]);
+}
+
 #[test]
 fn a_law_contract_names_its_function() {
     let laws = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/native-law-project");

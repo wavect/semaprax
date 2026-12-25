@@ -2,6 +2,7 @@
 //! Operations occurrence planner. No second index or publication route.
 use crate::ast::{ModuleUseKind, Program, Type, TypeDeclarationKind};
 use crate::diagnostic::Diagnostic;
+use crate::project::canonical_sources::program_sources;
 use crate::project::ProjectRevision;
 use crate::semantic_workspace::SemanticWorkspaceSource;
 use serde_json::Value;
@@ -233,9 +234,7 @@ pub(super) fn apply(
         method_stands_alone(programs, target, name)?;
     }
     let sources = crate::semantic_workspace_operations::derive_nominal_rename(
-        revision
-            .sources()
-            .iter()
+        program_sources(revision)
             .map(|source| SemanticWorkspaceSource {
                 path: source.path().to_owned(),
                 source: source.source().to_owned(),
@@ -272,11 +271,11 @@ pub(super) fn apply(
 }
 
 pub(super) fn validate(after: &ProjectRevision, rename: &NominalRename) -> Result<()> {
-    if rename.sources.len() != after.sources().len()
+    if rename.sources.len() != program_sources(after).count()
         || rename
             .sources
             .iter()
-            .zip(after.sources())
+            .zip(program_sources(after))
             .any(|(expected, actual)| {
                 expected.path != actual.path() || expected.source != actual.source()
             })

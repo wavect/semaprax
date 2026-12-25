@@ -1,3 +1,21 @@
+## A field changed in a branch of a value (2026-12-25)
+
+- `f(if c { shop.n += 1; 1 } else { 2 }, shop.n)` as the last use of `shop` read
+  the `shop.n` of before the change, without an error, on every engine; so did an
+  arm of a `match` there. The later value reads the change now.
+  Not built and not tested.
+
+## Changed records and classes in native code (#3068, 2026-12-25)
+
+- `fn show(shop: own Shop) { shop.n += 3; shop.items.push(4); … }` builds natively:
+  the fields that change stand behind the others.
+- `while let Some(x) = stack.pop() { … }`, `if let` and `match` take the value of a
+  method that changes its object, and `total *= parser.next().size();` runs.
+- `Cache { cap: 2, n: v.len() }` reads a number for a `usize` or `i64` field as `let`
+  does. An object may change through a method with an empty list any number of times.
+- A method that is called is written at its calls only. `s.len() as i64` of a text
+  names the two lengths.
+
 ## `out.push(row);` in a loop over records (#3068, 2026-12-25)
 
 - `for sale in sales { if sale.count > 2 { out.push(sale); } }` pushes a copy of the
@@ -43,6 +61,17 @@
 
 ## Lists, maps and texts in an `Option` or a `Result` (#3068, 2026-12-25)
 
+- `fmt` prints the short text of a file with `?` or an arm that leaves on such
+  a result, and that text is the same program. Before, the statements that
+  the rewrite builds were numbered in the order they were built and not in
+  the order of the text: the first `fmt` printed every provided call in
+  full, and the graphs of a file and of its printed text named hidden
+  statements apart. The names, with their reads, are now those of the
+  printed text. The `SPX-T268` help shows `one.name` (it still showed
+  `one_2.name`: `one` itself is bound no longer after a field changed). `?`
+  on a `Result<i64, string>` in a function that returns a list result keeps
+  `SPX-T218`; before it was `SPX-O111` on a hidden name. Not built and not
+  tested.
 - The help of `one with { scores: … }` on a record that holds a vector names
   the record as the source does. Before it printed `one_2.name` after a field
   of `one` had changed. Not built and not tested.

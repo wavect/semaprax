@@ -61,15 +61,15 @@ pub(super) fn find(file: &File<'_>, binding: &Binding<'_>) -> Option<BTreeMap<us
     for at in binding.from..binding.until {
         if file.word(at) != Some(binding.name)
             || crate::parser::list_chains::field(file.tokens, at)
-            || file.is(at - 1, &TokenKind::ColonColon)
+            || file.is_before(at, &TokenKind::ColonColon)
         {
             continue;
         }
         let bound = matches!(
-            file.word(at - 1),
+            file.word_before(at),
             Some("let" | "mut" | "for" | "own" | "borrow" | "fn")
         );
-        let closed = file.is(at - 1, &TokenKind::Pipe) || file.is(at + 1, &TokenKind::Pipe);
+        let closed = file.is_before(at, &TokenKind::Pipe) || file.is(at + 1, &TokenKind::Pipe);
         if bound || closed {
             return None;
         }
@@ -113,7 +113,7 @@ pub(super) fn find(file: &File<'_>, binding: &Binding<'_>) -> Option<BTreeMap<us
 
 /// Whether a loop visits what starts at `at`.
 fn visited(file: &File<'_>, at: usize) -> bool {
-    file.word(at - 1) == Some("in")
+    file.word_before(at) == Some("in")
         && (file.is(at + 3, &TokenKind::LBrace) || file.is(at + 3, &TokenKind::Dot))
 }
 

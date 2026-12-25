@@ -302,7 +302,7 @@ fn refused_with(found: &(i32, String, String), code: u32, what: &str) {
     );
 }
 
-/// A run that did not start, with one line that holds `part`.
+/// A run that did not start: one line that holds `part`, and the usage hint.
 #[cfg(unix)]
 fn not_started(found: &(i32, String, String), part: &str, what: &str) {
     let (status, stdout, stderr) = found;
@@ -311,7 +311,12 @@ fn not_started(found: &(i32, String, String), part: &str, what: &str) {
         stderr.starts_with("SEMAPRAX single-file command: ") && stderr.contains(part),
         "{what}: {stderr}"
     );
-    assert_eq!(stderr.lines().count(), 1, "{what}: {stderr}");
+    // The message, then the hint that every usage error ends with.
+    assert_eq!(
+        stderr.lines().skip(1).collect::<Vec<_>>(),
+        ["hint: run `semaprax run --help` for usage"],
+        "{what}: {stderr}"
+    );
 }
 
 /// `--allow-write <dir>`: a single file writes below that directory and

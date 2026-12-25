@@ -85,6 +85,41 @@ fn a_list_that_grew_is_read_after_the_change() {
     );
 }
 
+/// A branch or an arm of one value changes a field, and the next value of the
+/// same statement reads it. Nothing behind the statement uses the record.
+#[test]
+fn a_value_reads_what_a_branch_of_the_one_before_it_changed() {
+    let branch = "if shop.n > 1 { shop.n += 3; 1 } else { 2 }";
+    let arm = "match shop.items[0] { 1 => { shop.n += 3; 1 } _ => shop.n, }";
+    let last = "match shop.items[0] { 7 => shop.n, _ => { shop.n += 3; 1 }, }";
+    for first in [branch, arm, last] {
+        for (statement, printed) in [
+            (format!("println(\"{{}} {{}}\", {first}, shop.n);"), "1 5\n"),
+            (format!("println(second({first}, shop.n));"), "5\n"),
+            (
+                format!("println(field(Pair {{ n: {first}, k: shop.n }}));"),
+                "5\n",
+            ),
+            (
+                format!("let t = ({first}) * 10 + shop.n; println(t);"),
+                "15\n",
+            ),
+            (
+                format!("let t = if true {{ ({first}) + shop.n }} else {{ shop.n }}; println(t);"),
+                "6\n",
+            ),
+        ] {
+            let source = format!(
+                "{DECLARATIONS}fn second(a: i64, b: i64) -> i64 {{ b }}
+fn field(p: Pair) -> i64 {{ p.k }}
+fn show(shop: own Shop) {{ {statement} }}
+fn main() {{ show(made()); let mut shop = made(); {statement} }}\n"
+            );
+            default_prints(&source, 0, &printed.repeat(2));
+        }
+    }
+}
+
 /// The binding of an arm hides an outer value of its name, in the arm only.
 #[test]
 fn an_arm_reads_its_own_binding() {

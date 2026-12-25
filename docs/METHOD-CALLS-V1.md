@@ -268,7 +268,9 @@ Cache_size(cache.n)
 - `let b = a;` of an object that owns nothing copies it. One that owns data moves.
 - A method that changes `self` and returns it chains: `b.add(x).add(y);` changes
   `b`, and so does `b = b.add(x);`. `let c = b.add(x);` gives `b` away.
-- A method that changes `self` may give a value: `let x = stack.take();`.
+- A method that changes `self` may give a value: `let x = stack.take();`, and
+  `while let Some(x) = stack.pop() { … }`. Where it is called no function of it stays;
+  one that nothing calls is a function, so that its body is checked.
 
 Refused with `SPX-P106` and the form to write: a change of a value without a name,
 of a name without `mut`, of a row that a loop lends and of a parameter that is a

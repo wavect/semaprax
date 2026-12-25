@@ -231,6 +231,7 @@ impl Parser {
             functions,
         })?;
         implied_output::declare(&mut program);
+        self.discards.file_is_read();
         self.repeated_writes(&mut program);
         node_texts::declare(&mut program);
         self.inferred_spellings(&mut program)?;

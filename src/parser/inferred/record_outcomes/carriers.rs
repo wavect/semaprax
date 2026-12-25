@@ -43,17 +43,17 @@ use crate::parser::casts::is_scalar;
 use super::{
     binding, capital, each_child, field, pattern_field, take, variable, Lowering, MOST_FIELDS,
 };
+use crate::parser::inferred::discard_order;
 use crate::parser::Parser;
 
-/// The names of the statements that no text spells, in the order of one walk.
-fn unspelled(program: &mut Program, visit: &mut dyn FnMut(&mut String)) {
-    fn walk(value: &mut Expr, visit: &mut dyn FnMut(&mut String)) {
+/// The name of every `let`, in the order of one walk, and whether a text
+/// may leave the name out.
+fn bound(program: &mut Program, visit: &mut dyn FnMut(&mut String, bool)) {
+    fn walk(value: &mut Expr, visit: &mut dyn FnMut(&mut String, bool)) {
         if let ExprKind::Block { statements, .. } = &mut value.kind {
             for statement in statements.iter_mut() {
                 if let Statement::Let { syntax, name, .. } = statement {
-                    if *syntax != LetSyntax::Authored {
-                        visit(name);
-                    }
+                    visit(name, *syntax != LetSyntax::Authored);
                 }
             }
         }
@@ -76,26 +76,52 @@ impl Parser {
     /// rewrite built a statement after the file was read. A text that does
     /// not parse again, or has other statements, changes nothing.
     pub(in crate::parser) fn settle_statements(&mut self, program: &mut Program) {
-        if !self.discards.built_later() {
+        thread_local! {
+            static SETTLING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+        }
+        // The printed text is read once, whatever its own rewrites build.
+        if !self.discards.built_later() || SETTLING.get() {
             return;
         }
         let text = crate::format::canonical(program);
-        let Ok(mut printed) = crate::parse(&text, &program.path) else {
+        SETTLING.set(true);
+        let printed = crate::parse(&text, &program.path);
+        SETTLING.set(false);
+        let Ok(mut printed) = printed else {
             return;
         };
-        let mut names = Vec::new();
-        unspelled(&mut printed, &mut |name| names.push(std::mem::take(name)));
-        let mut count = 0usize;
-        unspelled(program, &mut |_| count += 1);
-        if count != names.len() {
+        // The printed text has the same statements. One that it spells has
+        // its name already; one that it leaves out is numbered as it is read,
+        // which is not the order in which a rewrite built it.
+        let mut theirs = Vec::new();
+        bound(&mut printed, &mut |name, _| {
+            theirs.push(std::mem::take(name))
+        });
+        let mut ours = Vec::new();
+        bound(program, &mut |name, hidden| {
+            ours.push((name.clone(), hidden))
+        });
+        if ours.len() != theirs.len() {
             return;
         }
-        let mut names = names.into_iter();
-        unspelled(program, &mut |name| {
-            if let Some(next) = names.next() {
-                *name = next;
+        let mut names: BTreeMap<String, String> = BTreeMap::new();
+        for ((old, hidden), new) in ours.into_iter().zip(theirs) {
+            if old == new {
+                continue;
             }
-        });
+            // Only a name that the parser made changes, to one such name.
+            let made = hidden && discard_order::made(&old) && discard_order::made(&new);
+            if !made || names.get(&old).is_some_and(|earlier| *earlier != new) {
+                return;
+            }
+            names.insert(old, new);
+        }
+        // Two names stay two names.
+        let targets: std::collections::BTreeSet<&String> = names.values().collect();
+        if names.is_empty() || targets.len() != names.len() {
+            return;
+        }
+        discard_order::rename(program, &names);
     }
 }
 
@@ -911,6 +937,11 @@ impl Lowering<'_> {
         else {
             return;
         };
+        // A plain outcome that holds a text is matched by `match own`, whose
+        // arm cannot leave: its `?` keeps the refusal it has anywhere.
+        if self.carrier(&from).is_none() && !read.iter().all(is_scalar) {
+            return;
+        }
         let owner = match (source.as_str(), target.as_str()) {
             ("Result", "Result") if read.get(1) == given.get(1) => "Result",
             ("Option", "Option") => "Option",

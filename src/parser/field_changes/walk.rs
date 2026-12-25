@@ -4,10 +4,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::uses::Use;
-use super::{before, Binding, Field, File};
+use super::{before, word, Binding, Field, File};
 use crate::ast::Span;
 use crate::diagnostic::Diagnostic;
 use crate::lexer::{Token, TokenKind};
+use crate::parser::casts::scalar_word;
 
 /// How the statements that follow hold the record.
 #[derive(Clone)]
@@ -67,32 +68,6 @@ pub(super) fn rewrite(
     Ok((owner, walk.output))
 }
 
-/// Whether the block at `open` is an operand, an argument or a condition.
-fn value(file: &File<'_>, open: usize) -> bool {
-    let Some(before) = open.checked_sub(1) else {
-        return false;
-    };
-    !file.starts(open)
-        && match &file.tokens[before].kind {
-            TokenKind::Ident(word) => {
-                matches!(word.as_str(), "if" | "while" | "match" | "in" | "return")
-            }
-            TokenKind::RParen
-            | TokenKind::RBracket
-            | TokenKind::RBrace
-            | TokenKind::Gt
-            | TokenKind::Pipe
-            | TokenKind::OrOr
-            | TokenKind::Question
-            | TokenKind::Int(_)
-            | TokenKind::Usize(_)
-            | TokenKind::Float(_)
-            | TokenKind::Char(_)
-            | TokenKind::String(_) => false,
-            _ => true,
-        }
-}
-
 impl Walk<'_, '_> {
     fn push(&mut self, kind: TokenKind, span: Span) {
         self.output.push(Token { kind, span });
@@ -133,6 +108,33 @@ impl Walk<'_, '_> {
         self.push(TokenKind::Eq, span);
     }
 
+    /// The fields in the order of their names. Native code releases what a
+    /// function owns in one order at every exit, the last made first, and a
+    /// change makes its field again: of the fields that own data, those that
+    /// change stand behind the others, the last one changed at the end.
+    fn order(&self) -> Vec<usize> {
+        let owns = |index: &usize| {
+            let ty = self.fields[*index].ty;
+            ty.len() != 1 || word(ty, 0).and_then(scalar_word).is_none()
+        };
+        let last = |index: &usize| {
+            self.uses
+                .iter()
+                .filter(|(_, found)| matches!(found, Use::Change(field, _) if field == index))
+                .map(|(at, _)| *at)
+                .next_back()
+        };
+        let mut owners: Vec<usize> = (0..self.fields.len()).filter(owns).collect();
+        owners.sort_by_key(last);
+        let mut owners = owners.into_iter();
+        (0..self.fields.len())
+            .map(|index| match owns(&index) {
+                true => owners.next().unwrap_or(index),
+                false => index,
+            })
+            .collect()
+    }
+
     /// Move the fields to names of their own.
     fn part(&mut self, state: &mut State, span: Span) {
         let State::Whole(owner) = state else {
@@ -140,15 +142,17 @@ impl Walk<'_, '_> {
         };
         let owner = std::mem::take(owner);
         let fields = self.fields;
-        let mut names = Vec::with_capacity(fields.len());
-        for (index, field) in fields.iter().enumerate() {
-            let name = self.fresh(&format!("{}_{}", self.name, field.name));
-            self.bind(&name, self.changed.contains(&index), field.ty, span);
+        let names: Vec<String> = fields
+            .iter()
+            .map(|field| self.fresh(&format!("{}_{}", self.name, field.name)))
+            .collect();
+        for index in self.order() {
+            let (field, name) = (&fields[index], &names[index]);
+            self.bind(name, self.changed.contains(&index), field.ty, span);
             self.ident(&owner, span);
             self.push(TokenKind::Dot, span);
             self.ident(field.name, span);
             self.push(TokenKind::Semicolon, span);
-            names.push(name);
         }
         *state = State::Parts(names);
     }
@@ -266,6 +270,47 @@ impl Walk<'_, '_> {
         self.tree(start, end, state, last)
     }
 
+    /// Whether the statement that ends at `end` uses the record behind the block
+    /// at `open`, as `f(if c { shop.n += 1; 1 } else { 2 }, shop.n)` does. A use
+    /// in another branch or another arm is not behind it.
+    fn follows(&self, mut open: usize, end: usize) -> bool {
+        let file = self.file;
+        let used = |from: usize, to: usize| from < to && self.uses.range(from..to).next().is_some();
+        while let Some(close) = file.layout.partner[open] {
+            let mut at = close + 1;
+            while at < end && file.word(at) == Some("else") {
+                at += 1;
+                while at < end && !(file.is(at, &TokenKind::LBrace) && file.block(at)) {
+                    at = file.next(at);
+                }
+                if at < end {
+                    at = file.next(at);
+                }
+            }
+            let outer = file.layout.enclosing[open];
+            let shut = outer.and_then(|outer| file.layout.partner[outer]);
+            let (Some(outer), Some(shut)) = (outer, shut.filter(|shut| *shut < end)) else {
+                return used(at, end);
+            };
+            let mut behind = shut;
+            if file.is(outer, &TokenKind::LBrace) && file.arms(outer, shut) {
+                // The arm ends with its block or at its `,`.
+                behind = at;
+                while !file.is(open - 1, &TokenKind::FatArrow)
+                    && behind < shut
+                    && !file.is(behind, &TokenKind::Comma)
+                {
+                    behind = file.next(behind);
+                }
+            }
+            if used(at, behind) {
+                return true;
+            }
+            open = outer;
+        }
+        false
+    }
+
     /// The outermost blocks in `start..end` that nothing follows on their path:
     /// each holds the record in a form of its own.
     fn apart(&self, start: usize, end: usize, last: bool) -> Vec<(usize, usize)> {
@@ -279,14 +324,12 @@ impl Walk<'_, '_> {
             if let Some(close) = close.filter(|_| file.block(at)) {
                 let closure = [TokenKind::Pipe, TokenKind::OrOr]
                     .iter()
-                    .any(|kind| file.is(at - 1, kind));
+                    .any(|kind| file.is_before(at, kind));
                 if std::mem::take(&mut looped) || closure {
                     at = close + 1;
                     continue;
                 }
-                // The next value of the same statement sees what this one changed.
-                let goes_on = value(file, at) && self.uses.range(close..end).next().is_some();
-                if last && !goes_on || file.leaves(at, close) {
+                if last && !self.follows(at, end) || file.leaves(at, close) {
                     found.push((at, close));
                     at = close + 1;
                     continue;
@@ -367,7 +410,8 @@ impl Walk<'_, '_> {
     fn shorthand(&self, at: usize) -> bool {
         let file = self.file;
         let near = |at: usize, kinds: [TokenKind; 2]| kinds.iter().any(|kind| file.is(at, kind));
-        near(at - 1, [TokenKind::LBrace, TokenKind::Comma])
+        at > 0
+            && near(at - 1, [TokenKind::LBrace, TokenKind::Comma])
             && near(at + 1, [TokenKind::RBrace, TokenKind::Comma])
             && file.layout.enclosing[at].is_some_and(|open| {
                 file.is(open, &TokenKind::LBrace)
@@ -419,7 +463,7 @@ impl Walk<'_, '_> {
         let runs = (start + 1..after).any(|at| {
             file.is(at, &TokenKind::LParen) || self.uses.get(&at).is_some_and(|used| used.whole())
         });
-        if runs || !file.is(end - 1, &TokenKind::Semicolon) {
+        if runs || !file.is_before(end, &TokenKind::Semicolon) {
             return Ok(false);
         }
         let (head, close, method) = match file.assigns(after) {

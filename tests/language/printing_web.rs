@@ -1098,6 +1098,8 @@ mod clash;
 mod class_members;
 #[path = "printing_web/classes.rs"]
 mod classes;
+#[path = "printing_web/everyday_classes.rs"]
+mod everyday_classes;
 #[path = "printing_web/everyday.rs"]
 mod everyday;
 #[path = "printing_web/exponential.rs"]

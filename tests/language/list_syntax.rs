@@ -74,15 +74,11 @@ fn body(statements: &str) -> String {
 fn refusal(source: &str) -> Diagnostic {
     match parse(source, Path::new("lists.spx")) {
         Err(diagnostic) => diagnostic,
-        // A loan of a row is one of the checks behind the verifier.
+        // A loan of a row is checked behind the source verifier, where every
+        // command resolves the program.
         Ok(program) => verify::verify(&program)
             .into_iter()
-            .chain(
-                semaprax::check(source, "lists.spx")
-                    .err()
-                    .into_iter()
-                    .flatten(),
-            )
+            .chain(semaprax::hir::resolve(&program).err().into_iter().flatten())
             .find(|item| item.severity.is_error())
             .unwrap_or_else(|| panic!("accepted:\n{source}")),
     }

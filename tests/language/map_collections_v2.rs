@@ -520,9 +520,10 @@ pub(super) fn native_balances_owners(source: &str, cases: &[(&str, &str)]) {
     }
     let program = parse(source, Path::new("map-native.spx")).unwrap();
     let generated = codegen::emit_c(&program).unwrap();
-    let mut probe = format!("{}\n{}\n{}\n{generated}\n#undef malloc\n#undef calloc\n#undef free\nint main(void) {{\nREQUIRE(fixture_binary_stdout());\nstruct spx_status_entry entries[32]; struct spx_context context={{0}}; REQUIRE(spx_context_init(&context,19,entries,32,NULL,NULL,NULL));\n",
+    let mut probe = format!("{}\n{}\n{}\n{}\n{generated}\n#undef malloc\n#undef calloc\n#undef free\nint main(void) {{\nREQUIRE(fixture_binary_stdout());\nstruct spx_status_entry entries[32]; struct spx_context context={{0}}; REQUIRE(spx_context_init(&context,19,entries,32,NULL,NULL,NULL));\n",
         include_str!("../support/native_fixture_stdio.c"),
-        include_str!("../native_owned_utf8_settlement_v1/allocations.c"), CALLOC_EVIDENCE_C);
+        include_str!("../native_owned_utf8_settlement_v1/allocations.c"), CALLOC_EVIDENCE_C,
+        super::owned_text_loop_exits::TRACKED_REALLOC);
     let mut expected = String::new();
     for _ in 0..4 {
         for (id, observation) in cases {

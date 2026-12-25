@@ -129,6 +129,7 @@ mod resumable_entry;
 pub mod retained_call;
 mod scalar_profile;
 mod semantic_work;
+mod sorted_rows;
 pub(crate) mod source_command;
 mod string_append;
 mod string_conditions;

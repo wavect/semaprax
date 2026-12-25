@@ -4,11 +4,11 @@ typedef struct spx_map_entry_v2 { spx_map_atom_v2 key, value; } spx_map_entry_v2
 typedef struct spx_map_v2 {
     uint64_t len, capacity;
     uint32_t key_tag, value_tag;
-    spx_map_ring ring;
+    spx_map_rows rows;
     int edge;
 } spx_map_v2;
 static spx_map_entry_v2 *spx_map_rank_v2(const spx_map_v2 *map, uint64_t rank) {
-    return (spx_map_entry_v2 *)map->ring.data + spx_ring_slot(&map->ring, rank);
+    return spx_rows_at(&map->rows, sizeof(spx_map_entry_v2), rank);
 }
 static __attribute__((unused)) spx_status_token spx_collection_failure_v2(struct spx_context *ctx, uint32_t code) {
     spx_status_token token=SPX_STATUS_SUCCESS;
@@ -28,23 +28,17 @@ static __attribute__((unused)) int spx_collection_order_v2(uint32_t tag, spx_map
     if (tag==3) return a.boolean==b.boolean?0:(a.boolean?1:-1);
     spx_runtime_invariant_failure("invalid collection key tag");return 0;
 }
+typedef struct spx_map_key_v2 { uint32_t tag; spx_map_atom_v2 atom; } spx_map_key_v2;
+static __attribute__((unused)) int spx_collection_entry_order_v2(const void *entry, const void *key) {
+    const spx_map_key_v2 *wanted = key;
+    return spx_collection_order_v2(wanted->tag, ((const spx_map_entry_v2 *)entry)->key, wanted->atom);
+}
 static __attribute__((unused)) bool spx_collection_search_v2(
     const spx_map_v2 *map, spx_map_atom_v2 key, uint64_t *out, bool updating
 ) {
-    uint64_t lo = 0, hi = map->len;
-    int edge = updating ? map->edge : 0;
-    while (lo < hi) {
-        uint64_t mid = edge < 0 ? lo : edge > 0 ? hi - 1 : lo + (hi - lo) / 2;
-        edge = 0;
-        int order = spx_collection_order_v2(map->key_tag, spx_map_rank_v2(map, mid)->key, key);
-        if (order == 0) {
-            if (out) *out = mid;
-            return true;
-        }
-        if (order < 0) lo = mid + 1; else hi = mid;
-    }
-    if (out) *out = lo;
-    return false;
+    const spx_map_key_v2 wanted = {map->key_tag, key};
+    return spx_rows_search(&map->rows, sizeof(spx_map_entry_v2), map->len, updating ? map->edge : 0,
+        spx_collection_entry_order_v2, &wanted, out);
 }
 static __attribute__((unused)) bool spx_collection_find_v2(
     const spx_map_v2 *map, spx_map_atom_v2 key, uint64_t *out
@@ -75,7 +69,7 @@ static __attribute__((unused)) spx_status_token spx_collection_put_v2(struct spx
         spx_map_atom_v2 value_copy = spx_collection_copy_v2(map->value_tag, value);
         if (!spx_collection_copied_v2(map->key_tag, key_copy) ||
             !spx_collection_copied_v2(map->value_tag, value_copy) ||
-            !spx_ring_insert(&map->ring, sizeof(spx_map_entry_v2), map->capacity, map->len, index)) {
+            !spx_rows_insert(&map->rows, sizeof(spx_map_entry_v2), map->capacity, map->len, index)) {
             spx_collection_atom_drop_v2(map->key_tag, key_copy);
             spx_collection_atom_drop_v2(map->value_tag, value_copy);
             return spx_string_memory_failure_v1(ctx);
@@ -96,7 +90,7 @@ static __attribute__((unused)) spx_map_v2 *spx_collection_remove_v2(spx_map_v2 *
     uint64_t i = 0;
     if (!spx_collection_find_v2(map, key, &i)) return map;
     spx_collection_drop_entry_v2(map, i);
-    spx_ring_erase(&map->ring, sizeof(spx_map_entry_v2), map->len, i);
+    spx_rows_erase(&map->rows, sizeof(spx_map_entry_v2), map->len, i);
     --map->len;
     return map;
 }
@@ -121,6 +115,6 @@ static __attribute__((unused)) spx_status_token spx_collection_at_v2(
 static __attribute__((unused)) void spx_map_drop_v2(spx_map_v2 *map) {
     if (!map) return;
     for (uint64_t i = 0; i < map->len; ++i) spx_collection_drop_entry_v2(map, i);
-    free(map->ring.data);
+    spx_rows_free(&map->rows);
     free(map);
 }

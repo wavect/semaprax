@@ -42,7 +42,7 @@ function createCollectionOperations({authenticate,mint,checkedMemory,requireActi
         if(collections.size>=maxOwners)return refuseCapacity("collection_owners");
         if(next>0xffffffffn)return refuseCapacity("collection_tokens");
         const handle=0x6000000000000000n|next++;
-        collections.set(handle,{keyTag,valueTag,legacy,capacity:Number(keyWord),entries:[],order:null,head:0,size:0,edge:0});out.setBigInt64(0,handle,true);return 0;
+        collections.set(handle,{keyTag,valueTag,legacy,capacity:Number(keyWord),entries:[],order:null,head:0,size:0,edge:0,chunks:null,starts:null});out.setBigInt64(0,handle,true);return 0;
       }
       const map=collections.get(token);
       if(map===undefined||map.keyTag!==keyTag||map.valueTag!==valueTag||map.legacy!==legacy)fail();
@@ -68,7 +68,7 @@ function createCollectionOperations({authenticate,mint,checkedMemory,requireActi
       // Authenticate and reserve before any payload copies or publication.
       if(liveBytes+delta>maxBytes)return refuseCapacity("collection_bytes");
       const entry=[position.found?old[0]:keyTag===1?snapshot(key):key,valueTag===1?snapshot(value):value];
-      if(position.found)map.entries[collectionSlot(map,position.index)]=entry;else collectionInsert(map,position.index,entry);
+      if(position.found)collectionReplace(map,position.index,entry);else collectionInsert(map,position.index,entry);
       liveBytes+=delta;out.setBigInt64(0,token,true);return 0;
     },
     spx_collection_drop_v2(token){

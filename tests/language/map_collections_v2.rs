@@ -622,3 +622,54 @@ static void *fixture_shift(void *dst, const void *src, size_t bytes) {{
     }
     fixture.cleanup();
 }
+
+/// 2,200 keys in a scattered order, removals that join chunks and a refill from
+/// the end. The value comes from an independent reference map.
+pub(super) const CHUNKS: &str = r#"module test.map_chunks;
+
+@id("app.main")
+fn main() -> i64 {
+    let mut m = map_new<i64, i64>(2200usize);
+    let mut i = 0;
+    while i < 2200 {
+        m = map_set<i64, i64>(m, (i * 1237) % 2200, i);
+        i = i + 1;
+        0
+    }
+    i = 0;
+    while i < 2200 {
+        if i % 5 != 0 || i < 700 { m = map_remove<i64, i64>(m, i); }
+        i = i + 1;
+        0
+    }
+    i = 2199;
+    while i >= 0 {
+        if i % 3 == 0 { m = map_add<i64, i64>(m, i, 1); }
+        i = i - 1;
+        0
+    }
+    let mut sum = 0;
+    let mut rank = 0usize;
+    while rank < map_len<i64, i64>(m) {
+        let key = map_key_at<i64, i64>(m, rank);
+        if map_get_or<i64, i64>(m, key, -1) != map_value_at<i64, i64>(m, rank) { return -1; }
+        sum = (sum * 31 + key * 7 + map_value_at<i64, i64>(m, rank)) % 1000000007;
+        rank = rank + 1usize;
+        0
+    }
+    sum
+}
+"#;
+pub(super) const CHUNKS_ANSWER: i64 = 448_961_184;
+
+#[test]
+fn map_chunks_split_and_join_the_same_on_the_interpreter_and_native() {
+    let result =
+        interpreter::interpret(CHUNKS, "app.main", &[], &InterpreterOptions::default()).unwrap();
+    let envelope: Value = serde_json::from_str(&result.envelope).unwrap();
+    let outcome = &envelope["payload"]["outcome"];
+    assert_eq!(outcome["kind"], "returned", "{}", result.envelope);
+    assert_eq!(outcome["value"], CHUNKS_ANSWER.to_string());
+    let expected = format!("ok|{CHUNKS_ANSWER}");
+    native_balances_owners(CHUNKS, &[("app.main", &expected)]);
+}

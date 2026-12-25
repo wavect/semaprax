@@ -466,7 +466,7 @@ impl Parser {
         } else {
             self.mark_statement_match();
             let value = self.expression(0)?;
-            match self.unit_match_statement(value, true)? {
+            match self.unit_match_statement(value, true, true)? {
                 Ok(statement) => statement,
                 Err(value) => self.discard(start, value, None, LetSyntax::ExpressionStatement),
             }

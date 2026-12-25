@@ -431,7 +431,7 @@ fn a_row_of_a_nested_list_is_an_ordinary_value() {
         text.contains("vec_row_len<Vec<i64>>(grid, 0usize)"),
         "{text}"
     );
-    default_prints(&source, 0, "2 false 4\n2 3 1 3\n9 0\ntrue\n1 3 5 \n");
+    default_prints(&source, 0, "2 true 4\n2 3 1 3\n9 0\ntrue\n1 3 5 \n");
 }
 
 /// The same for a row that is a record with a text.
@@ -440,7 +440,7 @@ fn a_record_of_a_list_is_an_ordinary_value() {
     let source = main_with(
         "process.stdout.write",
         "@id(\"p.P\")\nrecord P { name: string, n: i64 }\n@id(\"p.show\")\n\
-         fn show(p: borrow P) -> string\n{\n    \"{p.name}{p.n}\"\n}\n",
+         fn show(p: borrow P) -> string\n{\n    f\"{p.name}{p.n}\"\n}\n",
         "    let mut ps: Vec<P> = [P { name: \"a\", n: 1 }, P { name: \"b\", n: 2 }];\n    \
          let first = ps[0];\n    ps[0] = ps[1] with { n: 7 };\n    \
          println(\"{first.name} {show(ps[0])} {show(first)} {ps[1].n}\");\n    0",
@@ -522,14 +522,14 @@ fn a_sort_key_without_an_order_sorts_upwards() {
 fn a_list_prints_as_its_literal() {
     let source = printing(
         "    let names = [\"a\", \"b, \\\"c\\\"\"];\n    println([1, 2, -3]);\n    println(names);\n    \
-         let half = [0.5, 2.0];\n    println(\"{half} {[true]} {half.len()}\");\n    \
+         let half = [0.5, 2.0];\n    println(\"{half} {half.len()}\");\n    println([true]);\n    \
          let none: Vec<i64> = [];\n    println(f\"{none}\");\n    println(['x', 'é']);\n    0",
     );
     canonical(&source);
     default_prints(
         &source,
         0,
-        "[1, 2, -3]\n[\"a\", \"b, \\\"c\\\"\"]\n[0.5, 2.0] [true] 2\n[]\n[x, é]\n",
+        "[1, 2, -3]\n[\"a\", \"b, \\\"c\\\"\"]\n[0.5, 2.0] 2\n[true]\n[]\n[x, é]\n",
     );
 }
 

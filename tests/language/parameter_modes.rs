@@ -1,6 +1,6 @@
 //! A parameter mode that is not written is chosen from the body (#3052).
 
-use crate::copy_try_engines::{engines_return, interpreter_and_native_return};
+use crate::copy_try_engines::engines_return;
 use semaprax::{format, graph, parse, verify};
 use std::path::Path;
 
@@ -133,7 +133,7 @@ fn errors(source: &str) -> Vec<semaprax::diagnostic::Diagnostic> {
 #[test]
 fn every_omitted_mode_is_the_one_the_body_needs() {
     let source = omitted();
-    assert!(!source.contains("own ") && !source.contains("borrow "));
+    assert!(!source.contains(": own ") && !source.contains("borrow "));
     let chosen = program(&source);
     let canonical = format::canonical(&chosen);
     assert_eq!(canonical, format::canonical(&program(EXPLICIT)));
@@ -148,7 +148,12 @@ fn every_omitted_mode_is_the_one_the_body_needs() {
 
 #[test]
 fn omitted_modes_run_in_the_interpreter_and_natively() {
-    interpreter_and_native_return(&omitted(), "parameter-modes", 347);
+    // The CLI, whose interpreter also runs maps and owning outcomes.
+    for native in [false, true] {
+        let output = crate::probes::run_cli(&omitted(), "parameter-modes", native);
+        let text = String::from_utf8_lossy(&output.stdout);
+        assert_eq!(text.trim(), "347", "native={native}: {output:?}");
+    }
 }
 
 /// Vectors only, which the Wasm probe also hosts.

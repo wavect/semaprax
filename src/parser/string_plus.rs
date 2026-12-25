@@ -146,7 +146,13 @@ impl Strings {
                     .is_some_and(|token| token.kind == TokenKind::Colon)
             {
                 bound.insert(name.to_owned());
-                if !brought(tokens[index].span) {
+                // `let cells = cells();` calls the function that it hides.
+                let kind = |at: usize| tokens.get(at).map(|token| &token.kind);
+                let from_itself = matches!(before, Some("let" | "mut"))
+                    && kind(index + 1) == Some(&TokenKind::Eq)
+                    && word(tokens, index + 2) == Some(name)
+                    && kind(index + 3) == Some(&TokenKind::LParen);
+                if !brought(tokens[index].span) && !from_itself {
                     written.insert(name.to_owned());
                 }
             }

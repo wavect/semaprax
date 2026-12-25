@@ -168,7 +168,7 @@ fn a_plain_text_with_a_braced_name_warns_with_the_template() {
         "this text prints `{n}` as written, not the value of `n`"
     );
     assert!(
-        help(&found[0]).contains("write `string_format(\"… {n} …\")` for the value of `n`"),
+        help(&found[0]).contains("write `f\"… {n} …\"` for the value of `n`"),
         "{}",
         help(&found[0])
     );
@@ -229,12 +229,12 @@ fn a_for_over_a_value_without_a_name_names_the_form() {
 #[test]
 fn an_unknown_method_of_a_scalar_is_refused_once_by_its_name() {
     let source = main_of(
-        "    let two: f64 = 2.0;\n    let text = string_format(\"{:.1}\", two.cbrt());\n    \
+        "    let two: f64 = 2.0;\n    let text = string_format(\"{:.1}\", two.cuberoot());\n    \
          string_len(text)",
     );
     let found = diagnostics(&source);
     let method = only(&source, "SPX-T203");
-    assert_eq!(method.message, "`f64` has no method `cbrt`");
+    assert_eq!(method.message, "`f64` has no method `cuberoot`");
     assert!(
         !help(&method).contains("scalars have no methods"),
         "{method}"

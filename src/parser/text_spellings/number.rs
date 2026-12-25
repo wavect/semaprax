@@ -8,7 +8,7 @@
 
 use super::split::Function;
 
-pub(super) const TO_F64: &str = "string_to_f64";
+const TO_F64: &str = "string_to_f64";
 
 /// An optional `-`, digits, optionally a point with digits, and optionally an
 /// `e` or `E` with an optional sign and digits. Every other text is `None`.

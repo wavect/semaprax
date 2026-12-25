@@ -228,7 +228,7 @@ fn a_number_and_a_text_have_a_fixed_charge() {
         let read = numbers::number(text);
         let expected = Ok(Value::Int(if read.is_some() { 0 } else { -1 }));
         assert_eq!((&outcome, taken), (&expected, 1), "{text}");
-        let (source, source_steps, taken) = run_within(&body, 100_000, watched.clone());
+        let (source, source_steps, taken) = run_within(&body, 100_000, watched);
         assert_eq!((source, source_steps, taken), (outcome, steps, 0), "{text}");
         if read.is_some() {
             assert_eq!(steps, base - 1 + text.len(), "{text}");
@@ -246,7 +246,7 @@ fn a_number_and_a_text_have_a_fixed_charge() {
     for text in ["0.0", "123456789.0", "1.2345678901234567", "1.0e300"] {
         let (outcome, steps, taken) = run(&value(text), 100_000);
         assert_eq!((steps, taken), (base, 1), "{text}");
-        let source = run_within(&value(text), 100_000, watched.clone());
+        let source = run_within(&value(text), 100_000, watched);
         assert_eq!(source, (outcome, steps, 0), "{text}");
     }
 }
@@ -277,7 +277,7 @@ fn a_number_and_a_text_are_those_of_their_sources() {
              let got = match string_to_f64(string_as_str(a)) {{ Some(x) => f64_shortest_text(x), None => \"none\", }};\n    \
              if got == want {{ 1 }} else {{ 0 }}"
         );
-        for texts in [Utf8MaterializationBudget::UnlimitedLegacy, watched.clone()] {
+        for texts in [Utf8MaterializationBudget::UnlimitedLegacy, watched] {
             let (outcome, _, _) = run_within(&body, 100_000, texts);
             assert_eq!(outcome, Ok(Value::Int(1)), "{text} {written}");
         }

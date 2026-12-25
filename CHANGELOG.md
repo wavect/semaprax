@@ -11,6 +11,8 @@
 - A function whose source text the model does not read is `uncertified` with that
   reason, and the other exports keep their proof.
 - A function that ends in a call of itself stays outside.
+- `semaprax certificate export-checker DIR` writes the scripts and Lean files of the
+  checker to a new directory, with their SHA-256 digests.
 
 ## Lists, maps and texts in an `Option` or a `Result` (#3068, 2026-12-25)
 

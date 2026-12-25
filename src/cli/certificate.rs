@@ -3,6 +3,7 @@
 //! `explain` shows the claim and runs no proof. `verify` starts the separate checker,
 //! `proofs/kernel-stack/codec/certificate.py`, and adds nothing to its verdict: the
 //! caller names the checker, so this compiler does not vouch for its own output.
+//! `export-checker` writes the files of that checker.
 use semaprax::digest_hex::LowerHex;
 use semaprax::wasm_receipt::{FILE_NAME, SCHEMA};
 use serde_json::Value;
@@ -10,9 +11,12 @@ use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+mod checker;
+
 pub(crate) enum CertificateCommand {
     Explain(PathBuf),
     Verify(Vec<String>),
+    ExportChecker(PathBuf),
 }
 
 const OPTIONS: [&str; 5] = ["--checker", "--lean", "--scratch", "--replay", "--source"];
@@ -21,15 +25,23 @@ const OPTIONS: [&str; 5] = ["--checker", "--lean", "--scratch", "--replay", "--s
 pub(crate) fn parse(args: &[String]) -> Result<CertificateCommand, u8> {
     let (action, module, options) = match args {
         [action, module, options @ ..] if !module.starts_with('-') => (action, module, options),
-        _ => return usage("requires explain|verify and <app.wasm>"),
+        _ => {
+            return usage(
+                "requires explain|verify and <app.wasm>, or export-checker and <directory>",
+            )
+        }
     };
     match action.as_str() {
         "explain" if options.is_empty() => {
             return Ok(CertificateCommand::Explain(module.into()));
         }
         "explain" => return usage("explain takes only <app.wasm>"),
+        "export-checker" if options.is_empty() => {
+            return Ok(CertificateCommand::ExportChecker(module.into()));
+        }
+        "export-checker" => return usage("export-checker takes only <directory>"),
         "verify" => {}
-        _ => return usage("requires explain or verify"),
+        _ => return usage("requires explain, verify or export-checker"),
     }
     let mut values: [Option<&String>; OPTIONS.len()] = [None; OPTIONS.len()];
     for option in options.chunks(2) {
@@ -73,6 +85,13 @@ pub(crate) fn run(command: CertificateCommand) -> Result<(), u8> {
                 Err(reason) => refused(&reason),
             }
         }
+        CertificateCommand::ExportChecker(target) => match checker::export(&target) {
+            Ok(text) => {
+                print!("{text}");
+                Ok(())
+            }
+            Err(error) => refused(&format!("cannot write {}: {error}", target.display())),
+        },
         // The exit codes of the checker are 0, 3 for an uncertified export, and 1.
         CertificateCommand::Verify(python) => match Command::new("python3").args(python).status() {
             Ok(status) if status.success() => Ok(()),
@@ -192,6 +211,8 @@ mod tests {
             &["explain", "--json"][..],
             &["explain", "a.wasm", "extra"][..],
             &["prove", "a.wasm"][..],
+            &["export-checker"][..],
+            &["export-checker", "checker", "extra"][..],
             &["verify", "a.wasm"][..],
             &["verify", "a.wasm", "--checker", "c.py", "--lean", "lean"][..],
             &["verify", "a.wasm", "--checker"][..],

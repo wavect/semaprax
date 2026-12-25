@@ -8,7 +8,10 @@ successful check proves, and what the reader must trust. The
 has the commands. `semaprax certificate explain app.wasm` shows the claim beside a
 module without a proof, and `semaprax certificate verify app.wasm --checker
 certificate.py --lean LEAN --scratch DIR` starts that checker. The compiler adds
-nothing to its verdict.
+nothing to its verdict. `semaprax certificate export-checker DIR` writes the files of
+the checker to a new directory, with `SHA256SUMS`, and prints the digest of that list.
+They are those of the revision that this compiler was built from. A reader who does not
+trust the binary compares them with `proofs/` in the repository.
 
 ## Receipt
 

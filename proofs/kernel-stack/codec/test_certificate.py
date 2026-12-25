@@ -428,6 +428,23 @@ class Statements(Case):
         self.accepted("--replay", os.environ["LEANCHECKER"])
 
 
+class Shipped(unittest.TestCase):
+    def test_the_compiler_has_the_files_of_this_checker(self):
+        """`semaprax certificate export-checker` writes all that a check loads."""
+        proofs = HERE.parents[1]
+        parts = [*c.PARTS, c.entries.PART, *c.statements.PARTS]
+        loaded = [getattr(m, "__file__", None) for m in sys.modules.values()]
+        paths = [Path(name).resolve() for name in [*parts, *filter(None, loaded)]]
+        needed = {
+            str(path.relative_to(proofs))
+            for path in paths
+            if path.is_relative_to(proofs) and path != Path(__file__).resolve()
+        }
+        table = proofs.parent / "src/cli/certificate/checker.rs"
+        shipped = re.findall(r'^    "(kernel.*|wasm.*)"$', table.read_text(), re.M)
+        self.assertEqual(shipped, sorted(needed))
+
+
 def number(text):
     """The signed LEB128 of the word that holds the bytes of `text`."""
     value, found = int.from_bytes(text, "little"), []

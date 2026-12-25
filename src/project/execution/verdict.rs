@@ -118,7 +118,7 @@ impl Clause {
             return ran;
         };
         let reasoning = proof.reasoning;
-        if !reasoning.starts_with("body_interval") {
+        if !reasoning.starts_with("body_") {
             return format!("holds for every value ({reasoning}), so it says nothing");
         }
         let ranges: Vec<_> = proof
@@ -127,6 +127,9 @@ impl Clause {
             .map(|(name, low, high)| format!("{name} in [{low}, {high}]"))
             .collect();
         let ranges = ranges.join(", ");
+        if reasoning == "body_paths" {
+            return format!("holds whenever the body returns ({reasoning})");
+        }
         if proof.rests_on.is_empty() {
             return format!("holds whenever the body returns ({reasoning}): {ranges}");
         }

@@ -1,3 +1,8 @@
+## The contract verdict proves path by path (2026-12-25)
+
+- `ensures` clauses such as `result == left + right`, the bounds of a `clamp`
+  and clauses over record fields are proved as `body_paths` (#3013).
+
 ## The contract verdict takes a single file and dependencies (2026-12-25)
 
 - `check <file> --contract-verdict` judges a single file without a manifest.

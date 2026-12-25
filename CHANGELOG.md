@@ -1,3 +1,9 @@
+## Forms that a first try uses (#3036, 2026-12-25)
+
+- `let (a, b) = line.split(",");` and `let [a, b] = values;` name the elements of a
+  list. Another number of elements fails at run time with `semaprax.contract.v1` code 1,
+  and the message gives both numbers. See [Tuples](docs/TUPLES-V1.md#names-for-a-list).
+
 ## Popped values and numbers from texts (#3036, 2026-12-25)
 
 - `f64(text)` and `i64(text)` also work in a file with a cast such as `count as f64`.

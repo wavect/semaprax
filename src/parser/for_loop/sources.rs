@@ -187,7 +187,11 @@ impl Parser {
     /// name of its vector or map, bound in `statements`, where the source
     /// declares that type. A loop reads its source in place, so the value needs
     /// a name that outlives it.
-    pub(super) fn named_source(&mut self, statements: &mut Vec<Statement>, values: Expr) -> Expr {
+    pub(in crate::parser) fn named_source(
+        &mut self,
+        statements: &mut Vec<Statement>,
+        values: Expr,
+    ) -> Expr {
         let Some(ty) = self.computed_type(&values) else {
             return values;
         };

@@ -25,8 +25,12 @@ use crate::lexer::{Token, TokenKind};
 
 use super::Parser;
 
+mod list_names;
+
 const FIELDS: [&str; 4] = ["first", "second", "third", "fourth"];
 const PREFIX: &str = "Tuple";
+/// The most names that `let [a, b] = list;` gives.
+const MOST_NAMES: usize = 16;
 /// Not an identifier, so no source type can have this name.
 const UNTYPED: &str = "(tuple)";
 /// Each element type and its part of the record name; no part starts another.
@@ -324,11 +328,14 @@ impl Parser {
         }
     }
 
-    /// `let (a, b) = …` or `(a, b) = …` at the cursor.
+    /// `let (a, b) = …`, `let [a, b] = …` or `(a, b) = …` at the cursor.
     pub(super) fn at_tuple_statement(&self) -> bool {
         let kind = |index: usize| self.tokens.get(index).map(|token| &token.kind);
         if self.at_keyword("let") {
-            return kind(self.cursor + 1) == Some(&TokenKind::LParen);
+            return matches!(
+                kind(self.cursor + 1),
+                Some(TokenKind::LParen | TokenKind::LBracket)
+            );
         }
         if !self.at(&TokenKind::LParen) {
             return false;
@@ -358,7 +365,8 @@ impl Parser {
         if binds {
             self.bump();
         }
-        let targets = self.tuple_targets(binds)?;
+        let listed = binds && self.at(&TokenKind::LBracket);
+        let targets = self.tuple_targets(binds, listed)?;
         let declared = if binds && self.take(&TokenKind::Colon) {
             Some(self.ty()?)
         } else {
@@ -383,6 +391,19 @@ impl Parser {
             None => self.certain_type(&value).or_else(|| arm_tuple(&value)),
         };
         let shape = declared_name.as_deref().and_then(elements);
+        if binds && shape.is_none() {
+            let shown = declared.as_ref().and_then(super::list_syntax::vec_element);
+            let element = match shown {
+                Some(element) => Some(element.clone()),
+                None => self.list_element(&value),
+            };
+            if let Some(element) = element {
+                return self.name_elements(statements, span, value, &element, targets);
+            }
+        }
+        if listed {
+            return Err(self.names_without_list(&value));
+        }
         let written = match &value.kind {
             ExprKind::ConstructRecord { fields, .. }
                 if self.tuples.literals.contains_key(&value.span.start)
@@ -528,8 +549,14 @@ impl Parser {
         name
     }
 
-    fn tuple_targets(&mut self, binds: bool) -> Result<Vec<Target>, Diagnostic> {
-        self.expect(&TokenKind::LParen, "`(` before tuple names")?;
+    fn tuple_targets(&mut self, binds: bool, listed: bool) -> Result<Vec<Target>, Diagnostic> {
+        let close = if listed {
+            self.bump();
+            TokenKind::RBracket
+        } else {
+            self.expect(&TokenKind::LParen, "`(` before tuple names")?;
+            TokenKind::RParen
+        };
         let mut targets = Vec::new();
         loop {
             let mutable = binds && self.at_keyword("mut");
@@ -544,11 +571,20 @@ impl Parser {
                 span,
                 mutable,
             });
-            if !self.take(&TokenKind::Comma) || self.at(&TokenKind::RParen) {
+            if !self.take(&TokenKind::Comma) || self.at(&close) {
                 break;
             }
         }
-        self.expect(&TokenKind::RParen, "`)` after tuple names")?;
+        if listed {
+            self.expect(&close, "`]` after element names")?;
+            if targets.len() > MOST_NAMES {
+                return Err(self
+                    .error_previous("SPX-P106", "a list gives at most 16 names")
+                    .with_help("visit the list: `for item in items { … }`"));
+            }
+            return Ok(targets);
+        }
+        self.expect(&close, "`)` after tuple names")?;
         if !(2..=FIELDS.len()).contains(&targets.len()) {
             return Err(self
                 .error_previous("SPX-P106", "a tuple has 2 to 4 elements")

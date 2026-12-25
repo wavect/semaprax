@@ -32,6 +32,7 @@ pub(super) mod characters;
 mod clash;
 mod command_line;
 mod decimals;
+pub(super) mod filled;
 mod generated_names;
 mod grown;
 pub(super) mod joined;

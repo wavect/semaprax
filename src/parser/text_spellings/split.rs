@@ -207,6 +207,7 @@ pub(super) fn functions() -> impl Iterator<Item = Function> {
         .chain(super::number::FUNCTIONS)
         .chain(super::characters::FUNCTIONS)
         .chain(super::lists::FUNCTIONS)
+        .chain(super::filled::FUNCTIONS)
         .chain(super::arithmetic::FUNCTIONS)
         .chain(super::statistics::FUNCTIONS)
         .chain(super::decimals::FUNCTIONS)
@@ -330,6 +331,11 @@ impl Provided {
         open |= (0..own).any(|index| {
             word(&tokens, index).is_some_and(|name| super::read_numbers::WORDS.contains(&name))
                 && opens_call(&tokens, index)
+        });
+        // `let (a, b) = parts;` means one where the value is a list.
+        open |= (1..own).any(|index| {
+            word(&tokens, index - 1) == Some("let")
+                && matches!(tokens[index].kind, TokenKind::LParen | TokenKind::LBracket)
         });
         self.calls.clear();
         self.clashes.clear();

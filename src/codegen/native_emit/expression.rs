@@ -1800,6 +1800,14 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                                 {
                                     super::super::native_iter::item_read(&staged, &field.ty)
                                 } else if field.value_kind
+                                    == crate::variant_layout::VariantFieldValueKind::Text
+                                {
+                                    // The node store owns the bytes of this view.
+                                    format!(
+                                        "({staged}).spx_payload.{case_symbol}.{}",
+                                        c_field_symbol(&field.field)
+                                    )
+                                } else if field.value_kind
                                     == crate::variant_layout::VariantFieldValueKind::Node
                                 {
                                     // Nothing writes to a node: the binding reads it.

@@ -34,11 +34,22 @@ impl<O: COutput> CEmitter<'_, O> {
         place.projections.is_empty()
             && !self.mutable_bindings.contains(&place.root)
             && (self.resource_text_views.get(&place.root) == Some(&true)
+                // The copy of a text of a node was made from a checked string.
+                || self.names_node_text(&place.root)
                 || self
                     .function
                     .params
                     .iter()
                     .any(|param| param.id == place.root && param.ty == ResolvedType::Str))
+    }
+
+    /// The name that an arm of a `match` gives to a text of a node.
+    fn names_node_text(&self, name: &hir::ValueId) -> bool {
+        crate::recursive_variants::arm_binding(name)
+            && self
+                .variables
+                .get(name)
+                .is_some_and(|binding| binding.ty == ResolvedType::Str)
     }
 
     pub(super) fn str_operand_is_checked(&self, expression: &ResolvedExpr) -> bool {
@@ -94,7 +105,8 @@ impl<O: COutput> CEmitter<'_, O> {
             ResolvedExprKind::Place(place)
                 if place.projections.is_empty()
                     && matches!(expression.ty, ResolvedType::Str | ResolvedType::SliceU8)
-                    && self.resource_text_views.contains_key(&place.root) =>
+                    && (self.resource_text_views.contains_key(&place.root)
+                        || self.names_node_text(&place.root)) =>
             {
                 return true;
             }
@@ -107,7 +119,8 @@ impl<O: COutput> CEmitter<'_, O> {
             ResolvedExprKind::BorrowPlace { operation, place } => {
                 if operation.as_str() == crate::byte_ops::STR_AS_BYTES_ID
                     && place.projections.is_empty()
-                    && self.resource_text_views.contains_key(&place.root)
+                    && (self.resource_text_views.contains_key(&place.root)
+                        || self.names_node_text(&place.root))
                 {
                     return true;
                 }

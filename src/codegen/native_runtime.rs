@@ -177,16 +177,19 @@ const NODES: ContextExtension = ContextExtension {
     unsigned char *node_next;
     size_t node_room;
     uint32_t node_count;
+    uint32_t node_text_bytes;
 "#,
     zero_check: r#" &&
         context->node_blocks == NULL &&
         context->node_next == NULL &&
         context->node_room == 0 &&
-        context->node_count == UINT32_C(0)"#,
+        context->node_count == UINT32_C(0) &&
+        context->node_text_bytes == UINT32_C(0)"#,
     initialize: r#"    context->node_blocks = NULL;
     context->node_next = NULL;
     context->node_room = 0;
     context->node_count = UINT32_C(0);
+    context->node_text_bytes = UINT32_C(0);
 "#,
 };
 

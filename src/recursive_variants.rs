@@ -211,7 +211,7 @@ pub(crate) fn text_value(expression: &ResolvedExpr) -> Option<&ResolvedExpr> {
 /// Whether `id` is a name that an arm of a `match` binds to a payload field.
 /// The validator authenticates each of these ids at its arm, and a payload is a
 /// `str` only in a node, so a `str` under such a name is a text of the store.
-fn arm_binding(id: &ValueId) -> bool {
+pub(crate) fn arm_binding(id: &ValueId) -> bool {
     let mut path = id.as_str().rsplit('.');
     let number =
         |part: Option<&str>| part.is_some_and(|part| part.bytes().all(|b| b.is_ascii_digit()));
@@ -257,6 +257,19 @@ pub(crate) fn program_uses(program: &ResolvedProgram) -> bool {
             .iter()
             .any(|item| is_recursive(&program.declarations, &nominal(&item.id)))
     })
+}
+
+/// Whether a recursive variant of the program has a text field.
+pub(crate) fn program_holds_texts(program: &ResolvedProgram) -> bool {
+    let index = &program.declarations;
+    program_uses(program)
+        && program.types.iter().any(|item| {
+            let cases = index.variant_cases(&item.id).unwrap_or_default();
+            cases
+                .iter()
+                .flat_map(|case| &case.fields)
+                .any(|field| field.ty == ResolvedType::Str)
+        })
 }
 
 fn nominal(declaration: &DeclarationId) -> ResolvedType {

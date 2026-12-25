@@ -4,7 +4,7 @@
 //! and are released when the call returns that the host started, so a field that
 //! refers to a node cannot dangle and no value of a recursive variant needs a
 //! cleanup. The release follows the blocks, never the nodes: its stack does not
-//! grow with the depth of the data.
+//! grow with the depth of the data. The texts of nodes lie in the same blocks.
 
 use super::{c_variant_symbol, CEmitter, COutput, CValue};
 use crate::diagnostic::Diagnostic;
@@ -24,27 +24,59 @@ static __attribute__((unused)) spx_status_token spx_node_failure(
     return token;
 }
 
-static __attribute__((unused)) spx_status_token spx_node_new(
-    struct spx_context *ctx, const void *value, size_t size, void **out
+/* Room for size bytes, more than none, at a multiple of align, or NULL. */
+static __attribute__((unused)) unsigned char *spx_node_space(
+    struct spx_context *ctx, size_t size, size_t align
 ) {
-    if (ctx->node_count >= UINT32_C(@LIMIT@)) return spx_node_failure(ctx);
-    const size_t stored = (size + (size_t)7) & ~(size_t)7;
-    if (ctx->node_room < stored) {
+    size_t pad = (size_t)0 - (size_t)(uintptr_t)ctx->node_next;
+    pad &= align - (size_t)1;
+    if (ctx->node_room < pad || ctx->node_room - pad < size) {
         const size_t room =
-            stored > SPX_NODE_BLOCK_BYTES ? stored : SPX_NODE_BLOCK_BYTES;
+            size > SPX_NODE_BLOCK_BYTES ? size : SPX_NODE_BLOCK_BYTES;
         struct spx_node_block *block =
             (struct spx_node_block *)malloc(sizeof(*block) + room);
-        if (block == NULL) return spx_node_failure(ctx);
+        if (block == NULL) return NULL;
         block->next = ctx->node_blocks;
         ctx->node_blocks = block;
         ctx->node_next = (unsigned char *)(block + 1);
         ctx->node_room = room;
+        pad = (size_t)0;
     }
-    memcpy(ctx->node_next, value, size);
-    *out = ctx->node_next;
-    ctx->node_next += stored;
-    ctx->node_room -= stored;
+    unsigned char *place = ctx->node_next + pad;
+    ctx->node_next = place + size;
+    ctx->node_room -= pad + size;
+    return place;
+}
+
+static __attribute__((unused)) spx_status_token spx_node_new(
+    struct spx_context *ctx, const void *value, size_t size, void **out
+) {
+    if (ctx->node_count >= UINT32_C(@LIMIT@)) return spx_node_failure(ctx);
+    unsigned char *place = spx_node_space(ctx, size, (size_t)8);
+    if (place == NULL) return spx_node_failure(ctx);
+    memcpy(place, value, size);
+    *out = place;
     ++ctx->node_count;
+    return SPX_STATUS_SUCCESS;
+}
+
+/* A copy of a text that nodes share. An empty one needs no room. */
+static __attribute__((unused)) spx_status_token spx_node_text(
+    struct spx_context *ctx, const char *text, uint64_t length,
+    const uint8_t **data, uint64_t *len
+) {
+    static const uint8_t none[1] = {0};
+    *data = none;
+    *len = length;
+    if (length == UINT64_C(0)) return SPX_STATUS_SUCCESS;
+    if (length > (uint64_t)(UINT32_C(@TEXTS@) - ctx->node_text_bytes)) {
+        return spx_node_failure(ctx);
+    }
+    unsigned char *place = spx_node_space(ctx, (size_t)length, (size_t)1);
+    if (place == NULL) return spx_node_failure(ctx);
+    memcpy(place, text, (size_t)length);
+    *data = place;
+    ctx->node_text_bytes += (uint32_t)length;
     return SPX_STATUS_SUCCESS;
 }
 
@@ -54,6 +86,7 @@ static __attribute__((unused)) void spx_node_release(struct spx_context *ctx) {
     ctx->node_next = NULL;
     ctx->node_room = 0;
     ctx->node_count = UINT32_C(0);
+    ctx->node_text_bytes = UINT32_C(0);
     while (block != NULL) {
         struct spx_node_block *next = block->next;
         free(block);
@@ -67,7 +100,11 @@ pub(super) fn emit_runtime(output: &mut impl COutput, program: &ResolvedProgram)
         output.push_str(
             &RUNTIME_C
                 .replace("@CODE@", &crate::recursive_variants::LIMIT_CODE.to_string())
-                .replace("@LIMIT@", &crate::recursive_variants::MAX_NODES.to_string()),
+                .replace("@LIMIT@", &crate::recursive_variants::MAX_NODES.to_string())
+                .replace(
+                    "@TEXTS@",
+                    &crate::recursive_variants::MAX_TEXT_BYTES.to_string(),
+                ),
         );
     }
 }
@@ -98,6 +135,28 @@ impl<'a, O: COutput> CEmitter<'a, O> {
         self.emit_operation_failure_check()?;
         Ok(CValue {
             code: format!("(*({}){node})", field_c_type(&expr.ty)),
+            ty: expr.ty.clone(),
+        })
+    }
+
+    /// The text of one field: a view of the bytes that the store now holds. The
+    /// operand stays with its owner or in its planned temporary.
+    pub(super) fn emit_node_text(
+        &mut self,
+        expr: &ResolvedExpr,
+        value: &ResolvedExpr,
+    ) -> Result<CValue, Diagnostic> {
+        self.require_type(&expr.ty, &ResolvedType::Str, "recursive variant text")?;
+        let value = self.emit_expr(value)?;
+        self.require_type(&value.ty, &ResolvedType::String, "recursive variant text")?;
+        let view = self.temporary(&expr.ty)?;
+        let span = self.text_span(&value);
+        self.line(&format!(
+            "spx_status = spx_node_text(spx_ctx, {span}, &{view}.data, &{view}.len);"
+        ));
+        self.emit_operation_failure_check()?;
+        Ok(CValue {
+            code: view,
             ty: expr.ty.clone(),
         })
     }

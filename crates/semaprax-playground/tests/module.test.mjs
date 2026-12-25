@@ -1,0 +1,52 @@
+// PLAYGROUND=<built page> node --test crates/semaprax-playground/tests/module.test.mjs
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { test } from "node:test";
+import { ask } from "../web/compiler.js";
+import { EXAMPLES } from "../web/examples.js";
+
+const page = process.env.PLAYGROUND;
+assert.ok(page, "PLAYGROUND names the directory that scripts/build-playground.sh wrote");
+const module = await WebAssembly.compile(await readFile(join(page, "semaprax_playground.wasm")));
+const { exports } = await WebAssembly.instantiate(module, {});
+
+test("the module asks its host for nothing", () => {
+  assert.deepEqual(WebAssembly.Module.imports(module), []);
+});
+
+const EXPECTED = {
+  hello: { ok: true, stdout: "line 1: hello\nline 2: hello\nline 3: hello\n", value: "0" },
+  contracts: { ok: true, stdout: "", value: "75" },
+  "broken-contract": { ok: false, stdout: "", value: null },
+  shapes: { ok: true, stdout: "", value: "326" },
+  "matching-lines": { ok: true, stdout: "one apple\nan apple pie\n2 matching lines\n", exit: 0 },
+};
+
+for (const { file, arguments: list = [], stdin = "" } of EXAMPLES) {
+  test(`${file} runs`, async () => {
+    const source = await readFile(join(page, "examples", `${file}.spx`), "utf8");
+    assert.equal(ask(exports, { command: "check", source }).ok, true);
+    assert.equal(ask(exports, { command: "fmt", source }).source, source);
+    const answer = ask(exports, { command: "run", source, arguments: list, stdin });
+    for (const [key, value] of Object.entries(EXPECTED[file])) {
+      assert.deepEqual(answer[key], value, `${key}: ${JSON.stringify(answer)}`);
+    }
+  });
+}
+
+test("recursion ends with a refusal that names the depth", () => {
+  const source = `module app;
+
+@id("app.down")
+fn down(n: i64) -> i64 {
+    if n == 0 { 0 } else { 1 + down(n - 1) }
+}
+
+fn main() -> i64 {
+    down(100000)
+}
+`;
+  const answer = ask(exports, { command: "run", source });
+  assert.match(answer.failure, /call-depth limit|call depth/);
+});

@@ -27,6 +27,15 @@
 - A Project without a contract is warned (`SPX-S114`) when its calls break a
   `requires` of a dependency.
 
+## A playground that runs in the browser (#3010, 2026-12-25)
+
+- `scripts/build-playground.sh <directory>` builds a static page that checks,
+  formats and runs one file with the compiler itself, as a WebAssembly module
+  without imports. It has examples, arguments, standard input and links that
+  hold the program in the address (`docs/PLAYGROUND-V1.md`). No page is hosted.
+- The compiler library leaves out its TLS, password, job store and release
+  signature modules on `wasm32`, and starts no thread for a run there.
+
 ## Row checks ask the declarations once per vector (#3036, 2026-12-25)
 
 - Sorting, uniqueness, iteration, calls that pass a vector, `set`, copies of a row and

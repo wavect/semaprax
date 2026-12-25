@@ -337,7 +337,7 @@ const OPERATORS: &str = r#"module test.generic_operators;
 @id("op.sum") fn sum_of<T>(items: own Vec<T>, zero: T) -> T
 {
     let mut sum = zero;
-    for item in items { sum = sum + item; }
+    for i in 0..vec_len<T>(items) { sum = sum + items[i]; }
     sum
 }
 

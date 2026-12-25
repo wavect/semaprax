@@ -269,8 +269,11 @@ fn main() -> i64
 }
 "##;
 
-/// A variant is an element of a tuple and a field of a record that a loop
-/// builds, reads and replaces.
+/// A variant is an element of a tuple and a field of a record that the steps
+/// of a function build, read and replace. A loop that passes the variant of
+/// an outer name by value is still refused: the admission of loop bodies
+/// takes a place that is a scalar only ("while loop places must be Copy
+/// scalars"), so the loop is `SPX-T252` at `next(light)`.
 #[test]
 fn a_tuple_holds_a_variant() {
     let text = canonical(VARIANTS);
@@ -281,5 +284,26 @@ fn a_tuple_holds_a_variant() {
     ] {
         assert!(text.contains(form), "{form}\n{text}");
     }
-    default_prints(&text, 0, "green 2\ndim 5 2\nred 7\ngreen 5\ngreen last\n");
+    let (status, stdout, stderr) = super::run(VARIANTS, false);
+    assert_eq!((status, stdout.as_str()), (Some(1), ""), "{stderr}");
+    assert!(stderr.contains("error[SPX-T252]: a loop body cannot use a whole value"));
+    assert!(stderr.contains("main.spx:27:29"), "{stderr}");
+    // The same steps without the loop.
+    let from = VARIANTS.find("    for i in 0..4 {").unwrap();
+    let until = VARIANTS.find("    let pair = ").unwrap();
+    let steps = "    let (after, left) = next(light);\n    light = after;\n    \
+        state = State { light: after, left: left };\n    \
+        println(\"{} {}\", name(state.light), state.left);\n    \
+        let (then, more) = next(light);\n    \
+        state = State { light: then, left: more + 1 };\n    \
+        println(\"{} {}\", name(state.light), state.left);\n";
+    let unrolled = format!("{}{steps}{}", &VARIANTS[..from], &VARIANTS[until..]);
+    for native in super::engines() {
+        let shown = "green 2\ndim 5 2\ngreen last\n".to_owned();
+        assert_eq!(
+            super::run(&unrolled, native),
+            (Some(0), shown, String::new()),
+            "native={native}"
+        );
+    }
 }

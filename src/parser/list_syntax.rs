@@ -471,6 +471,7 @@ fn returns_the_vector(op: VecOp) -> bool {
             | VecOp::ReserveExact
             | VecOp::Set
             | VecOp::Clear
+            | VecOp::Pop
             | VecOp::Sort
             | VecOp::Replace
             | VecOp::ReserveOwned

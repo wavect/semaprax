@@ -399,7 +399,7 @@ impl Pass<'_> {
         }
         if matches!(
             name,
-            "vec_of" | "vec_new" | "vec_with_capacity" | "vec_push" | "vec_set"
+            "vec_of" | "vec_new" | "vec_with_capacity" | "vec_push" | "vec_set" | "vec_pop"
         ) {
             return types.first().cloned().map(vector);
         }

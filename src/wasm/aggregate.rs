@@ -6352,6 +6352,7 @@ impl Emitter<'_> {
             &self.program.declarations,
             element,
         ) && !op.owned_leaf_only()
+            && op != crate::vec_ops::VecOp::Pop
             && !vec_field::typed_legacy_constructor(self.program, op)
         {
             return self.emit_vec_record_payload(expr, op, element, args);
@@ -6543,7 +6544,9 @@ impl Emitter<'_> {
                 self.clear_scalar(&source)?;
                 Ok(result)
             }
-            crate::vec_ops::VecOp::Clear | crate::vec_ops::VecOp::Sort => {
+            crate::vec_ops::VecOp::Clear
+            | crate::vec_ops::VecOp::Pop
+            | crate::vec_ops::VecOp::Sort => {
                 let source_value = self.emit_expr(&args[0])?;
                 self.require_scalar(
                     &source_value,
@@ -6573,6 +6576,10 @@ impl Emitter<'_> {
                 self.get_scalar(&source);
                 self.output.push(0x41);
                 write_i64(self.output, i64::from(tag));
+                if op == crate::vec_ops::VecOp::Pop {
+                    self.output.push(0x42);
+                    write_i64(self.output, 1);
+                }
                 self.output.push(0x10);
                 let operation = if op == crate::vec_ops::VecOp::Sort {
                     let import = base + vec_imports::program_count(self.program) - 1;
@@ -6585,7 +6592,11 @@ impl Emitter<'_> {
                 write_u32(self.output, scalar_local(&result)?);
                 self.get_scalar(&result);
                 self.output.push(0x50);
-                self.trap_if();
+                if op == crate::vec_ops::VecOp::Pop {
+                    self.emit_vec_failure_if(expr, STATUS_VEC_GET_OUT_OF_BOUNDS)?;
+                } else {
+                    self.trap_if();
+                }
                 self.apply_call_commit(&expr.id)?;
                 self.clear_scalar(&source)?;
                 Ok(result)

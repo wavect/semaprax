@@ -11,6 +11,7 @@ mod by_id_metered;
 pub(crate) mod field_unique;
 pub(crate) mod field_update;
 pub(crate) mod nested;
+pub(crate) mod pop;
 mod sort;
 pub(crate) mod sort_keys;
 pub(crate) mod string_slot;
@@ -121,9 +122,11 @@ pub(crate) enum VecOp {
     UpdateField,
     Cell,
     RowLen,
+    /// The vector without its last element, which is dropped.
+    Pop,
 }
 
-pub(crate) const ALL: [VecOp; 19] = [
+pub(crate) const ALL: [VecOp; 20] = [
     VecOp::WithCapacity,
     VecOp::Push,
     VecOp::Len,
@@ -143,6 +146,7 @@ pub(crate) const ALL: [VecOp; 19] = [
     VecOp::UpdateField,
     VecOp::Cell,
     VecOp::RowLen,
+    VecOp::Pop,
 ];
 
 /// Runtime operands after literal selectors have been encoded in the callee.
@@ -185,7 +189,7 @@ impl VecOp {
     pub(crate) const fn admits_owned_leaf(self) -> bool {
         matches!(
             self,
-            Self::WithCapacity | Self::Push | Self::Len | Self::Capacity | Self::Clear
+            Self::WithCapacity | Self::Push | Self::Pop | Self::Len | Self::Capacity | Self::Clear
         ) || self.owned_leaf_only()
             || matches!(self, Self::SortBy | Self::UniqueBy)
     }
@@ -197,6 +201,7 @@ impl VecOp {
                 | Self::ReserveExact
                 | Self::Set
                 | Self::Clear
+                | Self::Pop
                 | Self::Sort
                 | Self::Replace
                 | Self::UpdateField
@@ -214,6 +219,7 @@ impl VecOp {
                 | Self::ReserveExact
                 | Self::Set
                 | Self::Clear
+                | Self::Pop
                 | Self::Sort
                 | Self::CloneAt
                 | Self::Replace
@@ -236,6 +242,7 @@ impl VecOp {
                 | Self::RowLen
                 | Self::Set
                 | Self::Clear
+                | Self::Pop
                 | Self::Sort
                 | Self::ReserveExact
                 | Self::CloneAt
@@ -275,6 +282,7 @@ impl VecOp {
             Self::UpdateField => field_update::NAME,
             Self::Cell => nested::CELL_NAME,
             Self::RowLen => nested::ROW_LEN_NAME,
+            Self::Pop => pop::NAME,
         }
     }
     pub(crate) const fn id(self) -> &'static str {
@@ -298,6 +306,7 @@ impl VecOp {
             Self::UpdateField => field_update::PREFIX,
             Self::Cell => nested::CELL_ID,
             Self::RowLen => nested::ROW_LEN_ID,
+            Self::Pop => pop::ID,
         }
     }
     const fn operands(self) -> &'static [Operand] {
@@ -309,6 +318,7 @@ impl VecOp {
             | Self::Capacity
             | Self::UniqueBy
             | Self::Clear
+            | Self::Pop
             | Self::Sort
             | Self::SortOwned
             | Self::SortBy => &[Vector],
@@ -378,6 +388,7 @@ impl VecOp {
             | Self::ReserveExact
             | Self::Set
             | Self::Clear
+            | Self::Pop
             | Self::Sort
             | Self::Replace
             | Self::UpdateField
@@ -398,6 +409,7 @@ impl VecOp {
             | Self::ReserveExact
             | Self::Set
             | Self::Clear
+            | Self::Pop
             | Self::Sort
             | Self::Replace
             | Self::UpdateField
@@ -458,6 +470,7 @@ pub(crate) fn by_name(name: &str) -> Option<VecOp> {
         field_update::NAME => Some(VecOp::UpdateField),
         nested::CELL_NAME => Some(VecOp::Cell),
         nested::ROW_LEN_NAME => Some(VecOp::RowLen),
+        pop::NAME => Some(VecOp::Pop),
         _ => None,
     }
 }
@@ -488,6 +501,7 @@ pub(crate) fn by_id(id: &str) -> Option<VecOp> {
         SORT_OWNED_ID => Some(VecOp::SortOwned),
         nested::CELL_ID => Some(VecOp::Cell),
         nested::ROW_LEN_ID => Some(VecOp::RowLen),
+        pop::ID => Some(VecOp::Pop),
         _ => None,
     }
 }
@@ -540,13 +554,13 @@ pub(crate) fn ast_operation_element_is_admitted(op: VecOp, ty: &Type) -> bool {
     !op.owned_leaf_only()
         && !matches!(op, VecOp::SortBy | VecOp::UniqueBy)
         && (ast_element_is_admitted(ty)
-            || (*ty == Type::Bytes && !matches!(op, VecOp::Get | VecOp::Sort)))
+            || (*ty == Type::Bytes && !matches!(op, VecOp::Get | VecOp::Sort | VecOp::Pop)))
 }
 pub(crate) fn resolved_operation_element_is_admitted(op: VecOp, ty: &ResolvedType) -> bool {
     !op.owned_leaf_only()
         && !matches!(op, VecOp::SortBy | VecOp::UniqueBy)
         && (resolved_element_is_admitted(ty)
-            || (*ty == ResolvedType::Bytes && !matches!(op, VecOp::Get | VecOp::Sort)))
+            || (*ty == ResolvedType::Bytes && !matches!(op, VecOp::Get | VecOp::Sort | VecOp::Pop)))
 }
 pub(crate) fn ast_vec(element: Type) -> Type {
     Type::Named {
@@ -688,7 +702,7 @@ pub(crate) fn program_uses_owned_payload(program: &dyn ProgramSource) -> bool {
     crate::prelude::owned_payload::VEC.source(
         program,
         || program.functions().profile_iter(),
-        |text| matches!(by_name(text), Some(op) if !matches!(op, VecOp::Get | VecOp::Sort)),
+        |text| matches!(by_name(text), Some(op) if !matches!(op, VecOp::Get | VecOp::Sort | VecOp::Pop)),
     )
 }
 
@@ -699,7 +713,7 @@ pub(crate) fn resolved_program_uses_owned_payload(program: &crate::hir::Resolved
 
     crate::prelude::owned_payload::VEC.resolved_functions(
         program,
-        |text| matches!(by_id(text), Some(op) if !matches!(op, VecOp::Get | VecOp::Sort)),
+        |text| matches!(by_id(text), Some(op) if !matches!(op, VecOp::Get | VecOp::Sort | VecOp::Pop)),
     ) || program
         .types
         .iter()

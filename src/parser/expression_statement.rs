@@ -262,7 +262,7 @@ impl Parser {
                 block.trailing_if = None;
                 continue;
             }
-            let statement = if self.at_keyword("let") {
+            let mut statement = if self.at_keyword("let") {
                 self.let_statement()?
             } else if self.at_assign_statement() {
                 let mut assign = self.assign_statement()?;
@@ -301,7 +301,9 @@ impl Parser {
                     }
                 }
             };
+            let popped = self.popped(&mut statement);
             block.statements.push(statement);
+            block.statements.extend(popped);
             block.trailing_if = None;
         }
         let statements = std::mem::take(&mut block.statements);

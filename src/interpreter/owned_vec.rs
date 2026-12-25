@@ -459,6 +459,31 @@ impl Evaluator<'_> {
                     .ok_or(Flow::Guard("bounded Vec generation overflowed"))?;
                 Ok(Value::Vec(Arc::new(vector)))
             }
+            crate::vec_ops::VecOp::Pop => {
+                let Some(Value::Vec(vector)) = values.into_iter().next() else {
+                    return Err(Flow::Guard(
+                        "ill-typed compiler-owned bounded Vec operation",
+                    ));
+                };
+                if vector.element != element {
+                    return Err(Flow::Guard("forged bounded Vec element type"));
+                }
+                if vector.values.is_empty() {
+                    return Err(self.index_failure(0, 0));
+                }
+                let mut vector = Arc::try_unwrap(vector)
+                    .map_err(|_| Flow::Guard("aliased owned bounded Vec carrier"))?;
+                if let Some(last) = vector.values.last_mut() {
+                    self.fused.preflight_value(last)?;
+                    self.fused.settle_value(last)?;
+                }
+                vector.values.pop();
+                vector.generation = vector
+                    .generation
+                    .checked_add(1)
+                    .ok_or(Flow::Guard("bounded Vec generation overflowed"))?;
+                Ok(Value::Vec(Arc::new(vector)))
+            }
             crate::vec_ops::VecOp::Len => match values.as_slice() {
                 [Value::Vec(vector)] if vector.element == element => {
                     Ok(Value::Usize(vector.values.len() as u64))

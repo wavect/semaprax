@@ -387,7 +387,7 @@ impl Lowering<'_> {
                 type_arguments,
                 args,
             } => {
-                let params = match self.functions.get(name) {
+                let params = match self.functions.get(name.as_str()) {
                     Some(Some((params, _))) => params.clone(),
                     _ => Vec::new(),
                 };
@@ -427,9 +427,9 @@ impl Lowering<'_> {
                 self.value(value);
                 match known {
                     Some(ty) => self.names.insert(name.clone(), ty),
-                    None => self.names.remove(name),
+                    None => self.names.remove(name.as_str()),
                 };
-                self.borrowed.remove(name);
+                self.borrowed.remove(name.as_str());
                 if let Some(ty) = declared {
                     self.lower(ty);
                 }
@@ -440,7 +440,7 @@ impl Lowering<'_> {
                 value,
                 ..
             } => {
-                let held = self.names.get(name).cloned();
+                let held = self.names.get(name.as_str()).cloned();
                 self.expect(value, held);
                 self.value(value);
             }

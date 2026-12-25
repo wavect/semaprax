@@ -146,7 +146,7 @@ fn validate_origin_spans(
                     "one prepared source-origin fact cannot fit the minimum trace envelope",
                 )]);
             }
-            expressions.extend(interpreter::trace_child_expressions(expression));
+            interpreter::push_trace_child_expressions(expression, &mut expressions);
         }
     }
     Ok(())

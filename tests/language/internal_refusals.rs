@@ -90,17 +90,97 @@ fn too_many_borrows_name_the_function_and_a_split_compiles() {
 }
 
 #[test]
-fn text_reads_in_loops_name_the_call_and_a_bound_view() {
+fn record_text_and_row_bytes_are_read_directly_in_loops() {
     // A literal is read directly.
     compiles("let mut t = 0; for i in 0..3 { t += str_len_bytes(str\"abc\"); } t");
-    advises(
-        &refused(
-            "let item = Item { name: \"a\" }; let mut t = 0; for i in 0..3 { let text = string_from_str(string_as_str(item.name)); t += string_len(text); } t",
-            "string_from_str(",
-        ),
+    for view in [
+        "let text = string_from_str(string_as_str(item.name));",
         "let view = string_as_str(item.name); let text = string_from_str(view);",
-        "let item = Item { name: \"a\" }; let mut t = 0; for i in 0..3 { let view = string_as_str(item.name); let text = string_from_str(view); t += string_len(text); } t",
+    ] {
+        compiles(&format!("let item = Item {{ name: \"a\" }}; let mut t = 0; for i in 0..3 {{ {view} t += string_len(text); }} t"));
+    }
+    super::text_contracts::assert_outcomes(
+        r#"module refusal.loops;
+
+@id("l.sale")
+record Sale { @id("l.sale.item") item: string, @id("l.sale.n") n: i64, }
+
+@id("l.raw")
+record Raw { @id("l.raw.data") data: Bytes, @id("l.raw.n") n: i64, }
+
+@id("l.rows")
+fn made() -> Vec<Raw>
+{
+    let first = vec_push<Raw>(vec_with_capacity<Raw>(2usize), Raw { data: bytes_zeroed(3usize), n: 1 });
+    vec_push<Raw>(first, Raw { data: bytes_zeroed(5usize), n: 2 })
+}
+
+@id("l.copy")
+fn copy() -> i64
+{
+    let sale = Sale { item: "abc", n: 2 };
+    let mut kept: string = "x";
+    let mut total = 0;
+    for round in 0..4 {
+        let item: string = string_as_str(sale.item);
+        kept = string_as_str(sale.item);
+        if round == 2 { break; }
+        total += string_len(item);
+    }
+    total * 10 + string_len(kept) + string_len(sale.item)
+}
+
+@id("l.bytes")
+fn sizes() -> i64
+{
+    let rows: Vec<Raw> = made();
+    let mut total = 0;
+    for at in 0..2 {
+        total = total * 10 + (byte_len(rows[usize_from_i64(at)].data) as i64);
+        match byte_get(rows[0usize].data, 1usize) { Some(byte) => { total += 1; }, None => { total += 5; }, }
+    }
+    let mut steps = 0;
+    while steps < (byte_len(rows[1usize].data) as i64) { steps += 1; }
+    total * 10 + steps
+}
+
+@id("l.end")
+fn past_the_end() -> i64
+{
+    let rows: Vec<Raw> = made();
+    let mut total = 0;
+    for at in 0..3 { total += byte_len(rows[usize_from_i64(at)].data) as i64; }
+    total
+}
+"#,
+        &[
+            ("l.copy", "copy", "66"),
+            ("l.bytes", "sizes", "465"),
+            ("l.end", "past_the_end", "semaprax.vec.v1 2"),
+        ],
     );
+}
+
+/// What loop admission still leaves out is a limit of the language: the code is
+/// the one of every other loop refusal, and the advised form compiles.
+#[test]
+fn a_list_of_owning_records_in_a_loop_is_refused_like_other_loop_limits() {
+    let body = "let mut t = 0; for i in 0..2 { let items: Vec<Item> = [Item { name: \"a\" }]; t += string_len(items[0].name); } t";
+    let source = source(body);
+    let program = parse(&source, Path::new("refusal.spx")).unwrap();
+    let refusal = hir::resolve(&program).unwrap_err().remove(0);
+    assert_eq!(refusal.code, "SPX-T252", "{refusal}");
+    assert!(
+        refusal
+            .message
+            .starts_with("a loop body cannot use a whole value"),
+        "{refusal}"
+    );
+    assert_eq!(refusal.path.as_deref(), Some("refusal.spx"), "{refusal}");
+    assert!(refusal.span.is_some(), "{refusal}");
+    let help = refusal.help.as_deref().unwrap_or_default();
+    assert!(help.contains("move this step into a function"), "{refusal}");
+    compiles("let mut t = 0; for i in 0..2 { t += step(i); } t\n}\n\n@id(\"refusal.step\")\nfn step(i: i64) -> i64\n{\n    let items: Vec<Item> = [Item { name: \"a\" }]; string_len(items[0].name)");
 }
 
 #[test]

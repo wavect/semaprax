@@ -55,6 +55,8 @@ pub(super) struct Strings {
     functions: BTreeMap<String, Option<usize>>,
     /// The token closing the innermost block around each token.
     closes: Vec<usize>,
+    /// The `{` of the first `record name {` of each record name.
+    records: BTreeMap<String, usize>,
     /// The scopes of each name in the current function, ordered by `from`.
     names: BTreeMap<String, Vec<Scope>>,
     /// The records of other files of the Project that this file imports.
@@ -84,11 +86,19 @@ impl Strings {
         let mut functions = BTreeMap::new();
         let mut bound = BTreeSet::new();
         let mut declares_println = false;
+        let mut records = BTreeMap::new();
         for index in 0..tokens.len() {
             let Some(name) = word(tokens, index) else {
                 continue;
             };
             let before = index.checked_sub(1).and_then(|before| word(tokens, before));
+            if before == Some("record")
+                && tokens
+                    .get(index + 1)
+                    .is_some_and(|token| token.kind == TokenKind::LBrace)
+            {
+                records.entry(name.to_owned()).or_insert(index + 1);
+            }
             declares_println |= name == super::println::NAME && before == Some("fn");
             if before == Some("fn") {
                 functions
@@ -106,7 +116,8 @@ impl Strings {
                         }
                     })
                     .or_insert(result);
-            } else if matches!(before, Some("let" | "mut" | "as"))
+            } else if matches!(before, Some("let" | "mut"))
+                || before == Some("as") && !is_cast(tokens, index)
                 || tokens
                     .get(index + 1)
                     .is_some_and(|token| token.kind == TokenKind::Colon)
@@ -134,6 +145,7 @@ impl Strings {
             introduced,
             functions,
             closes,
+            records,
             names: BTreeMap::new(),
             imported: Default::default(),
             declares_println,
@@ -163,6 +175,12 @@ impl Strings {
             owned: true,
         };
         self.declare(name, scope);
+    }
+
+    /// The `{` of `record name { … }` in this file. A name is asked for at
+    /// every list and every `push`, so the file is read for them once.
+    pub(super) fn record(&self, name: &str) -> Option<usize> {
+        self.records.get(name).copied()
     }
 
     /// The token closing the block that `open` opens.
@@ -462,6 +480,7 @@ impl Parser {
     /// `left op right`, with string `+` spelled as the call it means.
     pub(super) fn operation(&mut self, left: Expr, op: BinaryOp, right: Expr) -> Expr {
         let (left, right) = self.compared(left, op, right);
+        let (left, right) = self.joined_char(left, op, right);
         let joins = op == BinaryOp::Add
             && self.joins(&left, &right)
             && !certainly_scalar(&left)
@@ -477,6 +496,24 @@ impl Parser {
                 args: vec![self.owned_text(left), self.owned_text(right)],
             },
         }
+    }
+
+    /// `text + c` of a `char`: the `string` of that one character.
+    fn joined_char(&self, left: Expr, op: BinaryOp, right: Expr) -> (Expr, Expr) {
+        let text = |value: &Expr| self.certain_text(value).is_some();
+        let one = |value: &Expr| self.scalar_type(value) == Some(Type::Char);
+        if op != BinaryOp::Add || !self.in_function_body {
+            return (left, right);
+        }
+        if text(&left) && one(&right) {
+            let right = self.shown_scalar(&right, right.span).unwrap_or(right);
+            return (left, right);
+        }
+        if one(&left) && text(&right) {
+            let left = self.shown_scalar(&left, left.span).unwrap_or(left);
+            return (left, right);
+        }
+        (left, right)
     }
 
     pub(super) fn certainly_string(&self, value: &Expr) -> bool {
@@ -545,6 +582,27 @@ impl Parser {
                 .then_some(Text::Owned),
         }
     }
+}
+
+/// Whether the type word at `index`, after an `as`, is the target of a cast and
+/// not the local name of `use function … from module as name;`.
+fn is_cast(tokens: &[Token], index: usize) -> bool {
+    let word = |at: usize| match &tokens.get(at)?.kind {
+        TokenKind::Ident(word) => Some(word.as_str()),
+        _ => None,
+    };
+    let scalar = word(index).is_some_and(|name| {
+        matches!(name, "int" | "float") || super::casts::scalar_word(name).is_some()
+    });
+    if !scalar {
+        return false;
+    }
+    // `from a.b as name`: back over the module to its first name.
+    let mut first = index.saturating_sub(2);
+    while first >= 2 && tokens[first - 1].kind == TokenKind::Dot {
+        first -= 2;
+    }
+    first == 0 || word(first - 1) != Some("from")
 }
 
 /// The type one word spells.

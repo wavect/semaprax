@@ -353,7 +353,7 @@ fn fmt_keeps_read_texts_and_bound_matches() {
         if let Some(n) = string_to_i64(parts[0]) { total += n; }\n    }\n    \
         let mut names: Vec<string> = [\"b\", \"a\"];\n    names.sort();\n    \
         println(names[0]);\n    \
-        println(string_format(\"{:.1}\", total as f64 / names.len() as f64));\n    \
+        println(\"{:.1}\", total as f64 / names.len() as f64);\n    \
         total + longest\n}\n";
     let source = printing(
         body.strip_prefix("{\n")
@@ -396,7 +396,7 @@ fn fmt_keeps_read_texts_and_bound_matches() {
     let body = "{\n    let n = match string_to_i64(\"21\") { Some(n) => n, \
         None => { println(\"bad\"); return 2; }, };\n    \
         let m = match string_to_i64(\"2\") { Some(m) => m, None => { return 3; }, };\n    \
-        println(string_format(\"{}\", n * m));\n    0\n}\n";
+        println(\"{}\", n * m);\n    0\n}\n";
     assert!(written.ends_with(body), "{written}");
     assert_eq!(semaprax::formatted(&written, path).unwrap(), written);
     assert_eq!(semaprax::formatted(&nested, path).unwrap(), written);
@@ -448,6 +448,44 @@ fn fmt_keeps_matches_and_breaks_lists() {
     assert_eq!(semaprax::formatted(&short, path).unwrap(), short);
     assert_eq!(semaprax::formatted(&explicit, path).unwrap(), short);
     assert_eq!(format::canonical(&parse(&short, path).unwrap()), explicit);
+}
+
+/// A `match` over texts with an arm that leaves is the statement `if` that
+/// its text with everything is read as, so `fmt` settles in one run. The `;`
+/// after it, the end of a loop body and a later arm that leaves are the same.
+#[test]
+fn fmt_settles_a_text_match_that_leaves() {
+    let path = Path::new("printing.spx");
+    for (arms, end) in [
+        (
+            "\"stop\" => { break; }\n            \"go\" => { count += 1; }",
+            "",
+        ),
+        (
+            "\"go\" => { count += 1; }\n            \"stop\" => { continue; }",
+            ";",
+        ),
+        (
+            "\"stop\" => { return 3; }\n            \"go\" => { count += 1; }",
+            "\n        count += 2;",
+        ),
+    ] {
+        let source = printing(&format!(
+            "    let words: Vec<string> = [\"go\", \"stay\", \"stop\", \"after\"];\n    \
+             let mut count = 0;\n    for word in words {{\n        match word {{\n            \
+             {arms}\n            _ => {{ count += 10; }}\n        }}{end}\n    }}\n    \
+             println(\"{{count}}\");\n    count"
+        ));
+        assert!(errors(&source).is_empty(), "{source}");
+        let explicit = round_trips(&source);
+        assert!(explicit.contains("        if word == str\""), "{explicit}");
+        assert!(!explicit.contains("} };"), "{explicit}");
+        let short = semaprax::formatted(&source, path).unwrap();
+        assert!(short.contains("        if word == \""), "{short}");
+        assert_eq!(semaprax::formatted(&short, path).unwrap(), short);
+        assert_eq!(semaprax::formatted(&explicit, path).unwrap(), short);
+        assert_eq!(format::canonical(&parse(&short, path).unwrap()), explicit);
+    }
 }
 
 /// `fmt` keeps the fields of `string_format` and `string_from_f64`.

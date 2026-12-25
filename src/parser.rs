@@ -1,10 +1,10 @@
 use crate::ast::{
     BinaryOp, Expr, ExprKind, FieldDeclaration, FieldInitializer, FieldTarget, Function,
-    FunctionAnnex, ImportDeclaration, ImportFailure, ImportResult, InterfaceDeclaration, MatchArm,
-    ModuleUse, ModuleUseKind, Param, ParamMode, Program, ProtocolDeclaration,
-    ProtocolImplementation, ProtocolImplementationMember, ProtocolMethod,
-    ResourceLifecycleDeclaration, ResourceLifecycleKind, Span, Statement, TypeDeclaration,
-    TypeDeclarationKind, UnaryOp, VariantCaseDeclaration, YieldsClause,
+    FunctionAnnex, ImportDeclaration, ImportFailure, ImportResult, InterfaceDeclaration, ModuleUse,
+    ModuleUseKind, Param, ParamMode, Program, ProtocolDeclaration, ProtocolImplementation,
+    ProtocolImplementationMember, ProtocolMethod, ResourceLifecycleDeclaration,
+    ResourceLifecycleKind, Span, Statement, TypeDeclaration, TypeDeclarationKind, UnaryOp,
+    VariantCaseDeclaration, YieldsClause,
 };
 use crate::diagnostic::Diagnostic;
 use crate::lexer::{Token, TokenKind};
@@ -15,12 +15,14 @@ pub(crate) mod agent_embedded_tests;
 #[path = "parser/agent_tests.rs"]
 mod agent_tests;
 mod agents;
+mod ambiguous_forms;
 mod assertions;
 mod bit_operators;
 mod branch_texts;
 mod byte_array_literal;
 mod captured;
 mod casts;
+mod cell_writes;
 mod closures;
 mod declaration_sugar;
 mod depth;
@@ -46,6 +48,7 @@ mod list_syntax;
 mod list_values;
 mod lookahead;
 mod map_syntax;
+mod match_expression;
 mod member_sugar;
 mod method_calls;
 mod no_result;
@@ -59,6 +62,7 @@ mod prelude_constructor;
 mod println;
 pub(crate) mod project_records;
 mod record_identities;
+mod repeated_lists;
 mod repeated_writes;
 mod return_flow;
 mod row_fields;
@@ -973,6 +977,7 @@ impl Parser {
             let height = std::mem::take(&mut self.levels.height);
             let right =
                 self.expression_with_record_literals(precedence + 1, allow_record_literals)?;
+            self.chained_comparison(&left, op, &right)?;
             left = if matches!(op, BinaryOp::And | BinaryOp::Or) && self.binary_op() == Some(op) {
                 self.lazy_run((left, height), op, right, allow_record_literals)?
             } else {
@@ -1030,6 +1035,7 @@ impl Parser {
                     expression = read;
                     continue;
                 }
+                self.text_index(&expression)?;
             }
             let mut type_arguments = if self.at(&TokenKind::Lt)
                 && matches!(&expression.kind, ExprKind::Var(_))
@@ -1550,81 +1556,6 @@ impl Parser {
                 else_branch: Box::new(else_branch),
             },
             span,
-        })
-    }
-
-    fn match_expression(&mut self, start: Span) -> Result<Expr, Diagnostic> {
-        self.match_expression_with_arm(start, |parser| {
-            let value = parser.expression(0)?;
-            Ok(parser.popped_arm(value))
-        })
-    }
-
-    fn match_expression_with_arm(
-        &mut self,
-        start: Span,
-        mut arm_value: impl FnMut(&mut Self) -> Result<Expr, Diagnostic>,
-    ) -> Result<Expr, Diagnostic> {
-        let mode = self.contextual_match_mode()?;
-        let scrutinee = self.expression_with_record_literals(0, false)?;
-        self.expect(&TokenKind::LBrace, "`{` before match arms")?;
-        if self.at_text_arm() {
-            return self.text_match(start, mode, scrutinee, arm_value);
-        }
-        let mut arms = Vec::new();
-        while !self.at(&TokenKind::RBrace) {
-            if self.at(&TokenKind::Eof) {
-                return Err(self.error_here("SPX-P205", "expected `}` after match arms"));
-            }
-            let pattern = self.match_pattern()?;
-            let (pattern, range) = self.range_pattern(pattern)?;
-            // Refutable Match v1: `pattern if guard => value`. The guard
-            // expression ends at `=>` because no operator consumes FatArrow.
-            let guard = if self.at_keyword("if") {
-                self.bump();
-                let guard = self.expression(0)?;
-                Some(Box::new(match range {
-                    Some(range) => for_loop::binary(BinaryOp::And, range, guard),
-                    None => guard,
-                }))
-            } else {
-                range.map(Box::new)
-            };
-            if let Some(diagnostic) = self.call_pattern(&pattern) {
-                return Err(diagnostic);
-            }
-            self.expect(&TokenKind::FatArrow, "`=>` after match pattern")?;
-            self.declare_popped(&pattern, &scrutinee);
-            let value = arm_value(self).map_err(Self::match_arm_help)?;
-            let pattern_end = guard
-                .as_ref()
-                .map_or(pattern.span(), |guard| pattern.span().merge(guard.span));
-            let arm_span = pattern_end.merge(value.span);
-            arms.push(MatchArm {
-                pattern,
-                guard,
-                value,
-                span: arm_span,
-            });
-            self.arm_comma(arms.last().map(|arm| &arm.value))?;
-        }
-        self.settle_none_arms(&mut arms);
-        let end = self.current().span;
-        if mode == crate::ast::MatchMode::Value {
-            if let Some(value) = self.popped_match(&scrutinee, &mut arms, start.merge(end)) {
-                self.bump();
-                return Ok(value);
-            }
-        }
-        let mode = self.settle_match_mode(mode, &scrutinee, &mut arms);
-        self.expect(&TokenKind::RBrace, "`}` after match arms")?;
-        Ok(Expr {
-            kind: ExprKind::Match {
-                mode,
-                scrutinee: Box::new(scrutinee),
-                arms,
-            },
-            span: start.merge(end),
         })
     }
 

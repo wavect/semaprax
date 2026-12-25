@@ -3,9 +3,16 @@
 use super::*;
 use crate::hir::{ResolvedProgram, ResolvedType};
 
-pub(super) fn needs_string_runtime(program: &ResolvedProgram, include_instances: bool) -> bool {
-    super::program_uses_strings(program, include_instances)
+/// The helpers of the length-delimited text operations call the owner runtime,
+/// also in a program such as `file_status(path)` that makes no text itself.
+pub(super) fn needs_string_runtime(
+    program: &ResolvedProgram,
+    strings: super::output_profile::StringRuntimeSelection,
+) -> bool {
+    super::program_uses_strings(program, strings.include_instances)
         || crate::codegen::native_vec::program_uses_owned_leaf(program)
+        || (strings.length_delimited
+            && super::program_uses_string_ops(program, strings.include_instances))
 }
 
 pub(super) fn uses_bytes(program: &ResolvedProgram) -> bool {

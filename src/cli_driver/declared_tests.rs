@@ -347,6 +347,9 @@ pub(crate) fn publish(
                     eprintln!("  given: {}", given.join(" "));
                 }
                 eprint!("{}", item.detail);
+                if let Some(line) = &item.run.unpublished {
+                    eprintln!("{line}");
+                }
             }
         }
         for test in &incomplete {

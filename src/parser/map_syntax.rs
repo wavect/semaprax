@@ -130,7 +130,7 @@ fn is_place(value: &Expr) -> bool {
 }
 
 impl Parser {
-    fn entry_of(&self, name: &str) -> Option<[Type; 2]> {
+    pub(super) fn entry_of(&self, name: &str) -> Option<[Type; 2]> {
         entry(self.strings.declared(name, self.cursor)?)
     }
 

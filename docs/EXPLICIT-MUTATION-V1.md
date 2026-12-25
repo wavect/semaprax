@@ -70,7 +70,8 @@ at compile time, not given approximate semantics:
 
 A `let mut` local may also be replaced whole when its type is:
 
-- a record with at least one field, all of them Copy scalars; or
+- a record with at least one field, each a Copy scalar or a variant without
+  type parameters whose every payload field is a Copy scalar; or
 - a variant whose every payload field is a Copy scalar, including
   payload-free variants, `Option<i64>` and `Result<bool, i64>`.
 

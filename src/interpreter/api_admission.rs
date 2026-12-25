@@ -29,7 +29,7 @@ fn resolved_owned_utf8_body_is_import_and_generic_free(root: &ResolvedExpr) -> b
                 instance,
                 ..
             } if !type_arguments.is_empty() || instance.is_some() => return false,
-            _ => pending.extend(child_expressions(expression)),
+            _ => push_child_expressions(expression, &mut pending),
         }
     }
     true
@@ -288,7 +288,7 @@ pub(super) fn require_acyclic_public_api_closure(
                         visit(callee.as_str(), admitted, states)?;
                     }
                 }
-                pending.extend(child_expressions(expression));
+                push_child_expressions(expression, &mut pending);
             }
         }
         states.insert(id, 2);

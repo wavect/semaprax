@@ -17,6 +17,11 @@ pub(super) struct FrameFactCache {
     /// Frames the active calls take beyond one each.
     pub(super) extra: usize,
     pub(super) scalar: ScalarRuns,
+    /// By the address of the field that a vector read names.
+    pub(super) field_reads: HashMap<usize, Arc<vec_field::FieldRead>>,
+    /// Vector operations that the declarations admit for an element, by the
+    /// address of the element.
+    pub(super) vec_operations: HashMap<usize, (crate::vec_ops::VecOp, ResolvedType)>,
 }
 
 impl Evaluator<'_> {

@@ -1,5 +1,135 @@
+## Counting by a row's text in one operation (#3036, 2026-12-25)
+
+- `totals = map_add(totals, row.name, row.amount);`, `totals[row.name] = row.amount;`
+  and `totals[row.name] = totals.get_or(row.name, 0) + row.amount;` in a `for borrow`
+  loop run as one operation in the interpreter, as they already did for names and
+  literals. The text is copied only for a key that enters the map. Values, steps and
+  failures are unchanged. See [string collections](docs/STRING-COLLECTIONS-V1.md).
+
+## A row's text is read where it lies (#3036, 2026-12-25)
+
+- The interpreter copied the text of `row.name` at every read. It no longer does
+  where the text is only compared, looked up in a map or inspected:
+  `row.name == "x"`, `counts.contains_key(row.name)`, `row.name.starts_with("x")`.
+- A read checks its row in one walk over the fields, and `items.len()` and
+  `items[i]` on a vector of records ask the declarations once for each place in the
+  program. Values, steps and failures are unchanged.
+
+## Native map keys without a copy (#3036, 2026-12-25)
+
+- `m = map_add(m, string_from_str(word), 1)` copied the word before the map looked it
+  up. Native maps and sets now read such a key, a literal, a slice or a number's
+  digits where it is. Adding to a `Map<string, i64>` takes about 51 ns, down from 88.
+- `Map<string, string>` and `Set<string>` also keep the first eight bytes of a key
+  beside its entry.
+
+## Native `string_format` with one allocation (#3036, 2026-12-25)
+
+- A native `string_format` made a text for each piece and joined them one by one. It
+  now writes all pieces into one text and reads views, slices and numbers where they
+  are. `string_format("{} {}", i, name)` takes about 33 ns, down from 170.
+
+## Faster native maps (#3036, 2026-12-25)
+
+- An insert into a native map searches once and moves entries of a shorter chunk.
+  A `Map<i64, i64>` with 1,000 scattered keys takes about 50 ns for each insert, down
+  from 70, and a lookup takes 26 ns, down from 38. A `Map<string, i64>` keeps the
+  first eight bytes of each key beside its entry, which takes about 15% off a
+  `map_add` and 30% off a lookup.
+
+## Native `text += a + b` without a text for `a + b` (#3036, 2026-12-25)
+
+- `out += string_from_i64(n) + ","` built the joined piece, copied it into `out` and
+  released it, with up to four allocations. Native programs now write the pieces into
+  `out` directly. See
+  [appending in place](docs/NATIVE-STRING-CONTENTS-V1.md#appending-in-place).
+
+## Smaller counterexamples, with records (#3036, 2026-12-25)
+
+- Arguments that refute a clause from the body are moved toward zero while the
+  refutation holds.
+- A failed contract names a record or variant argument whose fields are all
+  scalars by its constructor, where it showed `<record>` or `<variant>`.
+
+## `check` warns of a clause known to be false (#3036, 2026-12-25)
+
+- `check` and `check --lint` report `SPX-S114`, with the call that reproduces it,
+  for a clause that a run of the body refutes. The exit status is unchanged
+  without `--fatal-warnings`.
+
+## A counterexample gives the call to paste (#3036, 2026-12-25)
+
+- The evidence of a `counterexample` in `check --contract-verdict` ends with
+  `to reproduce, call \`f(..)\``. A sampled float is written as a number where it
+  was the hex digits of its bits, and a `u8`, `i32` or `usize` argument found
+  from the body carries its suffix.
+
+## Reads of a record's field in a vector (#3036, 2026-12-25)
+
+- The interpreter looked the record up in the declarations at every `row.field` of
+  a `for borrow` loop and every `rows[i].field`. It does so once for each place in
+  the program, and then checks only the row. Values, steps and failures are
+  unchanged.
+
+## Forms that a first try uses (#3036, 2026-12-25)
+
+- `let (a, b) = line.split(",");` and `let [a, b] = values;` name the elements of a
+  list. Another number of elements fails at run time with `semaprax.contract.v1` code 1,
+  and the message gives both numbers. See [Tuples](docs/TUPLES-V1.md#names-for-a-list).
+- `[0; 25]`, `[""; n]` and `[[0; width]; height]` make a list of equal elements, and
+  `let mut rows: Vec<Vec<i64>> = [];` takes `rows.push(row)`. See
+  [lists](docs/LIST-SYNTAX-V1.md#a-list-of-equal-elements).
+- `max(a, b)`, `min(a, b)`, `abs(x)`, `sum(v)`, `len(v)` and `str(n)` are the methods of
+  these names; `"#".repeat(3)`, `n.to_string()`, `s.push(c);`, `s += c;`, `v.clear();` and
+  `v.sort_by("n:desc");` work, and so do methods on `string_to_lower(text)`. They were
+  `SPX-T203`, `SPX-T205` or `SPX-T250`. `len(text)` stays refused. See
+  [Method Calls](docs/METHOD-CALLS-V1.md#functions-of-other-languages).
+- `text[1]` stays refused, because it is a character in some languages and a byte in
+  others, and the help now writes both.
+- `0 <= r < 4` stays refused, and the help writes `0 <= r && r < 4`.
+- `for (i, (a, b)) in pairs.enumerate()`, `for (a, b) in v.zip(w)` and `zip(v, w)` are
+  loops. See [Range For](docs/RANGE-FOR-V1.md#positions-and-other-orders-of-a-vector).
+- `grid[r][c] = x;` and `grid[r][c] += x;` write a cell of a `Vec<Vec<T>>` by replacing
+  its row. See [Nested Vec](docs/NESTED-VEC-V1.md).
+- An arm may be a statement `if` or a `match` without a value, without a block around it:
+  `'F' => match facing { North => y += 1, … },`.
+
+## Two lists that both grow, and rows copied by index (2026-12-25)
+
+- `let mut a = []; let mut b = []; a.push(1); b.push(2);` works. The push onto the
+  list declared last was refused with the internal code `SPX-H006` ("branch join has
+  conflicting cleanup initialization histories") after a push onto an earlier one.
+- `points[i] = points[j];` and `points[i] = Point(points[j].x, 5);` work for rows of
+  plain values, as `numbers[i] = numbers[j];` did. They were refused with `SPX-O101`.
+
+## Loops read record texts and row bytes directly (2026-12-25)
+
+- `let c: string = string_as_str(sale.item);`, `byte_len(rows[i].data)` and
+  `byte_get(rows[i].data, at)` work in a loop body. They were refused with the
+  internal code `SPX-H006`, although the same read through a name was accepted.
+- What a loop body still leaves out, such as a new list of records that hold
+  texts, is refused with `SPX-T252` and names a form that compiles.
+
+## `file_status` in a program without texts builds natively (2026-12-25)
+
+- `match file_status(path) { 0 => 1, code => code, }` with a lent literal path ran
+  on the interpreter, and the native build stopped with `SPX-B102`: the generated
+  C called a text helper that it left out when no function makes a `string`.
+
+## A text `match` that leaves, and one parse for the small forms (2026-12-25)
+
+- A `match` over texts with an arm that leaves, `"stop" => { break; }`, is the statement
+  `if` that its text with everything is read as, where an item or the end of a loop body
+  follows it. It was `SPX-T312`, and `fmt` needed two runs to settle such a file. As the
+  last item of an `if` branch it is still refused.
+- `fmt` tries every small form, template line and line of a block with one parse before it
+  searches, and the parser reads a file for its records and for its own `println` once
+  instead of at every list, `push` and template.
+
 ## Popped values and numbers from texts (#3036, 2026-12-25)
 
+- `f64(text)` and `i64(text)` also work in a file with a cast such as `count as f64`.
+  The type after `as` was taken for a name of the file, and the call was `SPX-T203`.
 - `v.pop()` stands where any value does: `v.pop() + v.pop()`, `f(v.pop())`,
   `match v.pop() { Some(x) => …, None => … }`, `if let`, `while let Some(x) = v.pop()`
   and `v.pop().unwrap_or(0)`. It was `SPX-T203`. See [Vec Pop](docs/VEC-POP-V1.md).
@@ -36,28 +166,54 @@
   written in a list: its fields get `geo.city.name`, which `fmt` prints. It was
   `SPX-T311` or `SPX-T320`. A record that gives some of its fields an `@id` keeps that
   message. See [lists](docs/LIST-SYNTAX-V1.md#records-without-id).
-## Faster maps in a Web package (#3036, 2026-12-25)
+
 ## Faster maps and sorts in a Web package (#3036, 2026-12-25)
 
 - A map in a Web package finds its keys by a hash index instead of a search in key
-  order. 100,000 lookups among 20,000 integer keys take 6 to 7 ms of CPU time in Node.js
+  order. 100,000 lookups among 20,000 integer keys take 5 to 6 ms of CPU time in Node.js
   instead of 17, and text keys gain about as much. Keys that were chosen to collide
-  are searched as before. A map with room for at most 8 entries has no index; a loop
-  that makes many of these takes about a third longer.
+  are searched as before. A map with room for at most 8 entries has no index.
 - `vec_sort` counts the bytes of 128 numbers or more instead of comparing them. The
   sort benchmark takes 0.7 ms instead of 15.
+
+## The generated web page shows a failure (#3036, 2026-12-25)
+
+- The page of a `--target web` package shows `Failed:` with the message and the
+  status when the program fails or cannot start. It stayed on `Loading…` before.
+- The module, the loader and what the page shows after a success are unchanged.
+
+## A failed run says how much it did not print (#3036, 2026-12-25)
+
+- After a failure report, stderr has one line such as `not published: 2 lines
+  (13 bytes) of output; a failed run publishes no output`, when the run had
+  printed something. It holds for `semaprax run`, `run --native`, built
+  executables and `semaprax test`.
+- What is published, the exit statuses and `--json` reports are unchanged.
+
+## Validation without short-lived lists (#3036, 2026-12-25)
+
+- Validation asks a plain type such as `i64` about its parts without a list, and
+  walks the children of an expression without one list for each node. The checks,
+  their order and their diagnostics are unchanged.
+
+## Counting in a map in the interpreter (#3036, 2026-12-25)
+
+- `m[key] = m.get_or(key, 0) + 1;`, `m = map_add(m, key, n);` and `m = map_set(m, key, n);`
+  run as one operation in the interpreter and copy the key only when it is new.
+  `map_get_or` and `map_has` read a `str` key without a copy. Step counts, statuses
+  and `--max-bytes` are unchanged. See
+  [String Collections](docs/STRING-COLLECTIONS-V1.md#backends).
 
 ## Many texts in a Web package (#3036, 2026-12-25)
 
 - A Web package keeps up to 786,432 texts of vectors in its own memory, up from
-  65,536. Splitting a text into 196,608 fields and joining them takes 25 ms of CPU
-  time in Node.js instead of 8.6 s, and counting 294,912 words 38 ms instead of 5.3 s.
+  65,536. Splitting a text into 196,608 fields and joining them takes 17 ms of CPU
+  time in Node.js instead of 8.6 s, and counting 294,912 words 30 ms instead of 5.3 s.
 - With nearly 65,536 texts alive, each new one searched the whole table for an
   unused entry. A module now fills three quarters of its table and then makes a larger
   one, and uses the loader only past the largest.
 - Every module with texts can hold that many, and starts with 6 to 13 pages of memory
-  instead of up to 26. Splitting many short texts takes about a quarter longer than
-  with a table of fixed size.
+  instead of up to 26.
 
 ## Native appends without a text for the piece (#3036, 2026-12-25)
 
@@ -75,8 +231,6 @@
   109 kB went from 75 ms to 1.5 ms. The limit of 16 MiB stays. See
   [appending in place](docs/NATIVE-STRING-CONTENTS-V1.md#appending-in-place).
 
-## Types of empty lists, bare case names and braces in a line (#3036, 2026-12-25)
-
 ## Values in the fields of a line (#3036, 2026-12-25)
 
 - `println("{name} is {score:.1}")` prints the values of `name` and `score`, as
@@ -90,6 +244,9 @@
 
 ## Arms that build a record with a text (#3036, 2026-12-25)
 
+- A variant of the file is an element of a tuple, `fn next(l: Light) -> (Light, i64)`,
+  and a record of scalars and such variants may be built, read, returned and
+  assigned in a loop.
 - `match light { Red => ("red", 3), Green => ("green", 2), }` and arms that build a
   record with a `string` or a variant of scalars were `SPX-T258`. See
   [tuples](docs/TUPLES-V1.md#where-the-type-comes-from).
@@ -122,7 +279,6 @@
 
 - `build --target web` of a program with `vec_sort_by` over a record that owns a
   text or bytes ended in an internal error (`text memory number BOUND`).
-
 ## Functions of scalars run from registers in the interpreter (2026-12-25)
 
 - `run` lowers a function whose values are all scalar once to instructions over
@@ -779,6 +935,11 @@
   printed the `match` that writes `limit` in an arm, `None => bad += 1,` for
   `None => { bad += 1; },`, and no `;` behind a statement `match`. A long
   line without a block is broken at the elements of its list.
+- `fmt` of a large file takes fewer parses. Where the small forms of a file
+  do not all fit, the declarations are searched side by side, so one parse
+  answers for each of them, a kind tells its places apart in at most six
+  parses, and a file over 25,000 bytes takes fewer than 40 parses, down to 8,
+  so that about 1,000,000 bytes of candidates are parsed for one file at most.
 
 ## `fmt` keeps the small forms and lays out blocks (2026-12-24)
 

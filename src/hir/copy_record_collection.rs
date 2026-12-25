@@ -84,9 +84,12 @@ pub(crate) fn admitted(index: &DeclarationIndex, ty: &ResolvedType) -> bool {
 #[allow(dead_code)] // Issue #3018: joined by the fact walks, layouts and checks in later steps.
 pub(crate) fn flat_copy_record(index: &DeclarationIndex, ty: &ResolvedType) -> bool {
     matches!(ty, ResolvedType::Nominal { declaration, arguments }
-        if arguments.is_empty()
-            && index.declaration(declaration).map(|item| item.kind)
-                == Some(DeclarationKind::Record))
+    if arguments.is_empty()
+        && index.declaration(declaration).map(|item| item.kind)
+            == Some(DeclarationKind::Record)
+        && index.record_fields(declaration).is_some_and(|fields| {
+            fields.iter().all(|field| super::is_scalar_resolved_type(&field.ty))
+        }))
         && reassignable(index, ty)
 }
 
@@ -112,7 +115,8 @@ pub(crate) const REASSIGNMENT_REFUSAL: &str = "whole-value assignment supports o
 /// Copy Aggregate Reassignment (`docs/EXPLICIT-MUTATION-V1.md`): a record with
 /// at least one field, or a variant, whose every direct field is a Copy scalar
 /// after type substitution, or a class whose every field, inherited ones
-/// included, is a Copy scalar. Nested aggregates and the field-less
+/// included, is a Copy scalar. A field of a record may be a [`scalar_variant`]
+/// too. Other nested aggregates and the field-less
 /// compiler-owned carriers (`Vec`, `Box`, `Iter`, `List`) are not admitted.
 pub(crate) fn reassignable(index: &DeclarationIndex, ty: &ResolvedType) -> bool {
     let ResolvedType::Nominal {
@@ -129,9 +133,12 @@ pub(crate) fn reassignable(index: &DeclarationIndex, ty: &ResolvedType) -> bool 
         ty => super::is_scalar_resolved_type(ty),
     };
     match index.declaration(declaration).map(|item| item.kind) {
-        Some(DeclarationKind::Record) => index
-            .record_fields(declaration)
-            .is_some_and(|fields| !fields.is_empty() && fields.iter().all(scalar)),
+        Some(DeclarationKind::Record) => index.record_fields(declaration).is_some_and(|fields| {
+            !fields.is_empty()
+                && fields
+                    .iter()
+                    .all(|field| scalar(field) || scalar_variant(index, &field.ty))
+        }),
         Some(DeclarationKind::Variant) => index
             .variant_cases(declaration)
             .is_some_and(|cases| cases.iter().all(|case| case.fields.iter().all(scalar))),
@@ -144,6 +151,20 @@ pub(crate) fn reassignable(index: &DeclarationIndex, ty: &ResolvedType) -> bool 
         }
         _ => false,
     }
+}
+
+/// A variant without type arguments whose every payload is a Copy scalar.
+fn scalar_variant(index: &DeclarationIndex, ty: &ResolvedType) -> bool {
+    matches!(ty, ResolvedType::Nominal { declaration, arguments }
+    if arguments.is_empty()
+        && index.declaration(declaration).map(|item| item.kind)
+            == Some(DeclarationKind::Variant)
+        && index.variant_cases(declaration).is_some_and(|cases| {
+            cases
+                .iter()
+                .flat_map(|case| &case.fields)
+                .all(|field| super::is_scalar_resolved_type(&field.ty))
+        }))
 }
 
 pub(crate) fn is_vec(index: &DeclarationIndex, ty: &ResolvedType) -> bool {

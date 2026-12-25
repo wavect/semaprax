@@ -1,8 +1,8 @@
 //! Call and type hierarchies over checked source.
 //!
 //! Nothing is resolved here. Calls are the rows that the Python adapter reads:
-//! `check --editor-project` rows for a project, `editor-buffer symbols` rows for one
-//! file. Type relations are the `editor-buffer hierarchy` projection.
+//! `check --editor-project` rows for a project, with its methods and invariants,
+//! `editor-buffer symbols` rows for one file. Type relations are the `editor-buffer hierarchy` projection.
 use super::super::editor_buffer::hierarchy as neighborhood;
 use super::features::extent;
 use super::project::Project;
@@ -11,12 +11,13 @@ use semaprax::project::{references, ProjectFrontendCache};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// A declaration with the byte ranges of its name and of the whole text.
+/// A function, a method, or a record whose invariant calls one, with the byte
+/// ranges of its name and of the whole text.
 struct Function {
     file: usize,
     name: (usize, usize),
     whole: (usize, usize),
-    method: bool,
+    kind: u8,
 }
 
 struct Call {
@@ -45,7 +46,7 @@ impl Calls {
     pub(super) fn of_project(project: &Project, cache: &mut ProjectFrontendCache) -> Option<Self> {
         let build = project.build(cache).ok()?;
         let revision = build.revision();
-        if let Some(rows) = references::editor_snapshot_index(revision, true, false) {
+        if let Some(rows) = references::call_index(revision) {
             let mut paths: Vec<_> = revision.manifest().sources().iter().collect();
             paths.sort_unstable();
             let files = paths.iter().map(|path| {
@@ -81,7 +82,11 @@ impl Calls {
             true => Some(semaprax::parse(&calls.files.first()?.1, "editor.spx").ok()?),
             false => None,
         };
-        for row in rows["functions"].as_array()? {
+        let records = rows["records"].as_array().into_iter().flatten();
+        let records = records.map(|row| (row, 23));
+        let functions = rows["functions"].as_array()?.iter();
+        let functions = functions.map(|row| (row, if row["owner"].is_null() { 12 } else { 6 }));
+        for (row, kind) in functions.chain(records) {
             let (name, whole) = match &program {
                 Some(program) => {
                     let name = bytes(row, "start", "end")?;
@@ -93,13 +98,15 @@ impl Calls {
                 ),
             };
             let (id, file) = (id(row, "id")?, file(row)?);
-            calls.names.push((file, name, id.clone()));
-            let method = !row["owner"].is_null();
+            // A record is a caller only: its name starts no call hierarchy.
+            if kind != 23 {
+                calls.names.push((file, name, id.clone()));
+            }
             let function = Function {
                 file,
                 name,
                 whole,
-                method,
+                kind,
             };
             calls.functions.insert(id, function);
         }
@@ -121,14 +128,13 @@ impl Calls {
     fn item(&self, id: &str) -> Option<Value> {
         let function = self.functions.get(id)?;
         let (uri, source) = self.files.get(function.file)?;
-        let kind = if function.method { 6 } else { 12 };
         let name = source.get(function.name.0..function.name.1)?;
         Some(item(
             uri,
             source,
             id,
             name,
-            kind,
+            function.kind,
             function.whole,
             function.name,
         ))

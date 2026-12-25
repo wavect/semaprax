@@ -1,3 +1,10 @@
+## Call hierarchy with methods, invariants and laws (#3034, 2026-12-25)
+
+- The call hierarchy of `semaprax lsp` was empty in every Project of several
+  files with a class method, a record invariant or a law source. It now shows
+  method calls, and a record as the caller of the functions in its invariant
+  clauses. The `check --editor-project` report is unchanged.
+
 ## Guide for a repository that candidate publication admits (#3034, 2026-12-25)
 
 - The guide of `project-candidate-git-publish` names the source of the approved

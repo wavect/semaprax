@@ -1258,11 +1258,11 @@ mod tests {
         assert_eq!(descriptor.bytes.len(), 1_722);
         assert_eq!(
             hex(&Sha256::digest(&descriptor.bytes)),
-            "00c1d1e1723c24622aab26b01b8efdf52ce26a85b67f912f0e69a66a5ee65aeb"
+            "621e420a4a4d63c1254e25a78d579834f60e1642aa0ba211d356f1ab5a3f847e"
         );
         assert_eq!(
             hex(&descriptor.call_contract),
-            "bf92c389a45a5fccf9d0f14bf85e70b17b7c04842283f992fbf5a7abd3daa6bf"
+            "d6267247e7f35b9cfbcf328fa1bd8666e9cb692697fce599db161843415373d3"
         );
         let capacities = descriptor_capacities(&descriptor.bytes);
         let retained_per_frame = capacities[..6]
@@ -1341,7 +1341,7 @@ mod tests {
         assert_eq!(read_u32(graph, 0), GRAPH_VERSION);
         assert_eq!(
             hex(&Sha256::digest(graph)),
-            "0f4a80946093b88bfe63bc3bd78c62604b066c2def2d2a3ea44ae218eec661c2"
+            "b4815913b2c9e916e69d415866add1958c530987cc57a10493709c680514e5b7"
         );
         assert!(!graph
             .windows(descriptor.call_contract.len())

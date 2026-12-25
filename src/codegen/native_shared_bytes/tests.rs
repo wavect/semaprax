@@ -229,6 +229,8 @@ fn every_byte_and_bytes_vec_operation_is_classified() {
         }
     }
     let expected: BTreeSet<String> = [
+        "Cell",
+        "RowLen",
         "Sort",
         "Replace",
         "ReserveOwned",

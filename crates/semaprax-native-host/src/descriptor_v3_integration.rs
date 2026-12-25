@@ -119,7 +119,7 @@ fn compiler_v3_descriptor_is_accepted_with_exact_bound_metadata() {
         .any(|edge| matches!(&edge.action, Action::CertifyOutcome(_))));
     assert_eq!(
         hex(&Sha256::digest(encode_graph(&descriptor.graph).unwrap())),
-        "0f4a80946093b88bfe63bc3bd78c62604b066c2def2d2a3ea44ae218eec661c2"
+        "b4815913b2c9e916e69d415866add1958c530987cc57a10493709c680514e5b7"
     );
 }
 
@@ -226,11 +226,11 @@ fn exact_linux_compiler_descriptor_known_answer_is_stable() {
         assert_eq!(artifact.bytes().len(), 1_722);
         assert_eq!(
             hex(&Sha256::digest(artifact.bytes())),
-            "00c1d1e1723c24622aab26b01b8efdf52ce26a85b67f912f0e69a66a5ee65aeb"
+            "621e420a4a4d63c1254e25a78d579834f60e1642aa0ba211d356f1ab5a3f847e"
         );
         assert_eq!(
             hex(&artifact.call_contract()),
-            "bf92c389a45a5fccf9d0f14bf85e70b17b7c04842283f992fbf5a7abd3daa6bf"
+            "d6267247e7f35b9cfbcf328fa1bd8666e9cb692697fce599db161843415373d3"
         );
         assert!(Descriptor::parse(artifact.bytes()).is_ok());
     }

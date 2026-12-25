@@ -613,6 +613,7 @@ fn complete_receiver_followup_glue(source: &str, current: &str) -> String {
         "src/workspace_graph/expected_projection/private_layout/registry/scratch_tests.rs" => "a7e146f89c90b1cacb07a39971e7d51fe1eb32b8753305d092b6aee71627c890",
         "src/cleanup_plan/replay/lexical_replay/operand_tests/source.rs" => "8d7ce550bcd6f49d491d9a5ea286b209e71307f23bf558f77ec9120e43bdb16a",
         "src/workspace_graph/cold_canonical/tests.rs" => "9f86fbb6c40d5285d13ad2b90eb09860ecbb8292b94aa368a890b7c3e9d71cc6",
+        "src/workspace_graph/generic_type_import/borrowed_tests.rs" => "cabb935f95359605700f5909fd27f9e6db72be4fc37b0ca3060a59332647f72d",
         _ => "6722b6fe25b841006719f47afeb6610d1880fc5edd6f7a7237dfda7a3f16abb5",
     };
     let declared = super::super::main_e177_final_inputs::declared_history_inputs::expected_value(

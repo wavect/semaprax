@@ -1374,12 +1374,8 @@ mod tests {
         assert_eq!(
             t208,
             concat!(
-                "SPX-T208\n",
-                "wrote: index + 1 when index: usize\n",
-                "fix: Default i64; index + 1usize\n",
-                "\n",
-                "wrote: a > b on T in a generic body\n",
-                "fix: No operator on T: write the function per type, max_i64(a, b)\n",
+                "SPX-T208\nwrote: index + 1 when index: usize\nfix: Default i64; index + 1usize\n\n",
+                "wrote: a > b on T in a generic body\nfix: No operator on T: write the function per type, max_i64(a, b)\n",
             )
         );
         assert!(t208.len() <= 256);

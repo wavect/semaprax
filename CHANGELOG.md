@@ -53,6 +53,40 @@
   ([rule](docs/TEXT-TOOLKIT-V1.md#steps-and-input)).
 - A loop that never ends stops after about two seconds instead of half a second.
 
+## Text views and string maps in type renames (#3034, 2026-12-25)
+
+- `vec_str_at`, the bytes of a `string`, a `Map<string, i64>` type and
+  `stdin_stream_chunk` no longer make a Project refuse the references and the
+  renames of its types and members.
+
+## Renames in Projects with laws (#3034, 2026-12-25)
+
+- `change preview` and the semantic transactions refused every Project with a
+  law source, because they read it as a program. They now leave it as it is, and
+  so does a rename of a type or a member.
+- The occurrence proof of type references and renames now reads `yield` and the
+  types of a `yields` clause.
+
+## Consuming loops and function values in type renames (#3034, 2026-12-25)
+
+- A `for own` loop, a closure, a function named as a value or a call of a
+  function value no longer makes a Project refuse the references and the renames
+  of its types and members.
+
+## Rename the fields and methods of classes (#3034, 2026-12-25)
+
+- `rename_declaration` now selects a field or a method of a class and updates
+  every use, also through subclasses and `super`. `member_kind` in the change
+  catalog adds `class_field` and `method`. A method that overrides or is
+  overridden is refused, because only its name joins the two.
+
+## Call hierarchy with methods, invariants and laws (#3034, 2026-12-25)
+
+- The call hierarchy of `semaprax lsp` was empty in every Project of several
+  files with a class method, a record invariant or a law source. It now shows
+  method calls, and a record as the caller of the functions in its invariant
+  clauses. The `check --editor-project` report is unchanged.
+
 ## Guide for a repository that candidate publication admits (#3034, 2026-12-25)
 ## A list update behind a leaving `match` arm is planned (2026-12-25)
 

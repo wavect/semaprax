@@ -19,6 +19,29 @@
 - The table of `f64_round_to` in the tests follows the rule for exact halves
   that `f64_round_to(0.125, 2) == 0.12` has had since #3036.
 
+## A command Project names the function that its profile refuses (#2934, 2026-12-25)
+
+- A Project with one of the owned-data command profiles that has a function
+  such as `fn find(n: i64) -> Option<i64>` is refused with `SPX-G174` at that
+  function, and the help says what a signature may hold. Before, it was the
+  internal `SPX-H006` without a place.
+
+## `Some(x)` and `None` as arguments, fields and new values (#2934, 2026-12-25)
+
+- `find(Some(4))`, `User { age: 3, nick: None }` and `best = Some(n);` take the
+  type that the parameter, the field or the variable declares, as `let` and
+  results already did. The same holds for `Ok(v)` and `Err(e)`. Before, they
+  were an unknown function or value.
+
+## Operators on the type parameter of a generic function (#3000, 2026-12-25)
+
+- A generic function over values or vectors of `T` may use arithmetic,
+  ordering and negation on `T`, as in
+  `fn largest<T>(a: T, b: T) -> T { if a > b { a } else { b } }`. It is checked
+  for each type that a call uses: `largest<bool>` is refused (`SPX-T208`) at the
+  operator, and the help names the call. Both operands have the type `T`, so
+  `a > 0` stays refused.
+
 ## More ensures proved, and a warning through dependencies (2026-12-25)
 
 - `--contract-verdict` walks a function whose paths it had given up on once

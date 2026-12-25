@@ -823,6 +823,18 @@ fn generic_operator_help(
             .find(|parameter| Some(parameter.name.as_str()) == ty.as_deref())?;
         Some((name, &parameter.name))
     })?;
+    let whole = |name: &String| {
+        bindings
+            .iter()
+            .any(|(bound, ty, _)| bound == name && ty.as_deref() == Some(parameter.as_str()))
+    };
+    if read.len() < 2 || !read.iter().all(whole) {
+        return Some(format!(
+            "`{name}` has the generic type `{parameter}`, and `{operator}` needs a `{parameter}` on \
+             both sides: a literal or an `i64` is not one, so take the other value as a parameter, \
+             as in `fn above<{parameter}>(value: {parameter}, limit: {parameter})`"
+        ));
+    }
     let example = if lacking == "`bool` has" {
         format!("fn larger(a: i64, b: i64) -> i64 {{ if a {operator} b {{ a }} else {{ b }} }}")
     } else {

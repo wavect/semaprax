@@ -21,10 +21,12 @@ names other languages share.
 ## Where the type comes from
 
 Only a written type supplies arguments: the function result, for tail
-expressions and `return` operands, `let name: T = …`, and the parameter of a
-function of the file without type parameters: `f(Some(2))`. The rule reaches the
-final values of blocks, `if` branches and `match` arms. Values and later uses
-never supply a type. A constructor elsewhere keeps `SPX-T221`, and a short
+expressions and `return` operands, `let name: T = …`, the parameter of a function
+of the file that has no type parameters (`find(Some(4))`), the field of a record
+or class (`User { age: 3, nick: None }`, also in `with`), and the declared
+variable of an assignment (`best = Some(n);`). The rule reaches the
+final values of blocks, `if` branches and `match` arms. Values, calls and later
+uses never supply a type. A constructor elsewhere keeps `SPX-T221`, and a short
 name elsewhere keeps `SPX-T203` or `SPX-T202`.
 
 Short patterns take one binding. Nested and literal payload patterns stay

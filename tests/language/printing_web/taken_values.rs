@@ -220,7 +220,7 @@ fn only_the_last_arm_may_end_without_a_comma() {
 fn a_named_element_leaves_no_gap_in_the_generated_names() {
     let taken = |uses: &str| {
         format!(
-            "module app.names;\n\nfn taken() -> i64\n{{\n    let mut v = [3, 1, 2];\n    let mut n = 0;\n    {uses}\n    n\n}}\n\nfn later() -> i64\n{{\n    let q = [4, 5];\n    q[0]\n}}\n\n@id(\"app.names.main\")\nfn main() -> i64\n{{\n    taken() + later()\n}}\n"
+            "module app.names;\n\n@id(\"app.names.taken\")\nfn taken() -> i64\n{{\n    let mut v = [3, 1, 2];\n    let mut n = 0;\n    {uses}\n    n\n}}\n\n@id(\"app.names.later\")\nfn later() -> i64\n{{\n    let q = [4, 5];\n    q[0]\n}}\n\n@id(\"app.names.main\")\nfn main() -> i64\n{{\n    taken() + later()\n}}\n"
         )
     };
     for uses in [

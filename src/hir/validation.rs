@@ -8264,7 +8264,14 @@ impl<'a> HirValidator<'a> {
                     "field `{field}` does not belong to record `{declaration}`"
                 ))
             })?;
-        substitute_type(&template.ty, declaration, arguments)
+        let projected = substitute_type(&template.ty, declaration, arguments)?;
+        // The record owns such a field as one leaf that no engine reads in place.
+        if crate::cleanup::sealed_outcome_lifecycle(&projected).is_some() {
+            return Err(hir_error(format!(
+                "field `{field}` projects an owning outcome out of its record"
+            )));
+        }
+        Ok(projected)
     }
 
     #[cfg(test)]

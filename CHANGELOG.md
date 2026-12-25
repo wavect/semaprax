@@ -24,6 +24,18 @@
 - `left: Self` and `record Node { kids: Vec<Node> }` say which variant to write, and
   a vector of a variant is no longer told to reserve room.
 
+## `Option<string>` in a record (#2990, 2026-12-25)
+
+- `record Row { id: i64, note: Option<string> }` runs on every engine. A field
+  may be an `Option` or `Result` that owns a `string` or `Bytes`, beside texts,
+  bytes, lists, maps and other records. Before, it was refused with `SPX-T223`
+  or `SPX-T268`.
+- `match own row { Row { id, note } => … }` takes the value out and
+  `row with { note: … }` replaces it. `row.note` in place, a borrow of the field
+  and an arm that gives `note` itself are refused with the form to write.
+- A `Vec`, an `Option` or a case of a variant does not store such a record; the
+  help names the fields `note: string, has_note: bool`.
+
 ## `f"…"` (#3002, 2026-12-25)
 
 - `f"p{n}"` is another spelling of `string_format("p{n}")` wherever a text is

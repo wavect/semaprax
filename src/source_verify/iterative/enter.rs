@@ -1292,7 +1292,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                         expression.span,
                         self.diagnostics,
                     );
-                    self.publish_source_place(place, scope);
+                    self.publish_projected_place(expression, place, scope);
                 } else {
                     self.frames.push(VerifierFrame::ResumeProject {
                         expression,

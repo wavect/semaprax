@@ -13,6 +13,9 @@ HIR walks enforce the cleanup bounds: depth 64, 256 owned leaves, and 4096
 visited fields. Generic records, arrays, views, maps, callables, classes,
 variants and resources do not become part of this profile.
 
+A field may also be an `Option` or `Result` that owns text or bytes; see
+[Owning outcomes in a field](#owning-outcomes-in-a-field).
+
 A parameter is `own` or `borrow`; where the mode is not written, the body
 chooses it ([below](#a-mode-that-is-not-written)). Results own their leaves.
 Constructors stage fields in source order. Owned calls stage arguments left to
@@ -39,6 +42,47 @@ the existing ordered cleanup facts and loan origins, and an authority-free
 `semaprax.owned-text-record-loans.v1` selector. Frozen Graph v26–31 and the
 legacy/evidence renderers continue refusing non-projected-Bytes loan composition.
 Native-import composition gains no new admission through this profile.
+
+## Owning outcomes in a field
+
+```semaprax
+@id("row") record Row { @id("row.id") id: i64, @id("row.note") note: Option<string>, }
+
+@id("row.size") fn size(row: own Row) -> i64 {
+    match own row {
+        Row { id, note } => match own note { Some(x) => id + string_len(x), None => id, },
+    }
+}
+```
+
+A record without type parameters stores `Option<string>`, `Option<Bytes>` and
+each `Result` of [Owned Prelude Strings v1](OWNED-PRELUDE-STRINGS-V1.md) and of
+[Generic Owned Result v1](GENERIC-OWNED-RESULT-V1.md), beside the other fields of
+this profile and beside a `Vec` of
+[Nested Owned Collection Records v1](NESTED-OWNED-COLLECTION-RECORDS-V1.md).
+
+The record owns the field as one leaf with the lifecycle `core.variant.drop`,
+whichever case it holds. Scope exit, a failed argument and a replaced field
+release the live payload once. The value enters by construction or
+`row with { note: … }` and leaves by `match own row`; whole records move and are
+borrowed as before, and `row.id` reads the other fields.
+
+| Form | Diagnostic | What to write |
+| --- | --- | --- |
+| `row.note` | `SPX-O117` | `match own row { Row { id, note } => … }` |
+| `match borrow row { Row { id, note } => … }` | `SPX-O117` | the same with an owned `row` |
+| `row.note = …;` | `SPX-U109` | `let next = row with { note: … };` |
+| An arm of `match own row` that gives `note` itself | `SPX-T216` | use `note` inside the arm, or give the whole record |
+| `Vec<Row>`, `Option<Row>`, `Result<Row, E>` | `SPX-T223` | `note: string, has_note: bool` |
+| A case field of type `Row` or `Option<string>` | `SPX-T215`, `SPX-T268` | the fields in the case, with `note: string, has_note: bool` |
+| The field in a class, in a generic record or beside `[u8; N]` | `SPX-T234`, `SPX-T223`, `SPX-T268` | a record without type parameters |
+| `requires` on the record | `SPX-T309` | the rule on the functions that take the values |
+| `use type` of the record where modules are linked one by one | `SPX-G172` | `note: string, has_note: bool`, or a Project without a `profile` |
+
+The gates are `language::owning_record_outcomes` and
+`project::program_main::an_imported_record_owns_an_optional_text`.
+
+## Carrier and gates
 
 The physical private leaf carrier is eight bytes aligned to eight: a native
 String pointer or an aggregate Wasm owned UTF-8 token. Native owned shells keep

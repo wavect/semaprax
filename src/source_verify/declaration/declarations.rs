@@ -9,13 +9,14 @@ use crate::ast::{
 use crate::conformance::STATUS_DOMAIN_MAX_BYTES_V1;
 use crate::diagnostic::Diagnostic;
 use crate::source_verify::declared_type::{
-    check_declared_type, native_rust_status_domain, record_layout_is_recursive,
+    check_declared_type, native_rust_status_domain, record_layout_is_recursive, sealed_outcome,
+    string_record,
 };
 use crate::source_verify::diagnostics::error;
 use crate::source_verify::hints::{recursive, with_optional_help};
 use crate::source_verify::type_table::{
     classify_nested_owned_byte_record, owned_byte_record_copy_field_is_admitted,
-    NestedOwnedRecordAdmission, TypeTable,
+    owned_string_prelude_instance_is_admitted, NestedOwnedRecordAdmission, TypeTable,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -97,7 +98,8 @@ pub(super) fn check_byte_data_declarations<'p>(
                     let explained = |refusal| {
                         with_optional_help(
                             refusal,
-                            recursive::case_field(types, declaration, &field.ty),
+                            recursive::case_field(types, declaration, &field.ty)
+                                .or_else(|| sealed_outcome::case_help(types, field)),
                         )
                     };
                     if has_direct_bytes
@@ -115,7 +117,7 @@ pub(super) fn check_byte_data_declarations<'p>(
                         )));
                     } else if !has_direct_bytes && types.contains_owned_bytes(&field.ty)
                         && !super::super::declared_type::collection_outcome::runtime_declaration_admitted(types, declaration) {
-                        diagnostics.push(error(
+                        diagnostics.push(explained(error(
                             program,
                             "SPX-T268",
                             format!(
@@ -123,7 +125,7 @@ pub(super) fn check_byte_data_declarations<'p>(
                                 declaration.name
                             ),
                             field.span,
-                        ));
+                        )));
                     } else if has_direct_string
                         && !has_direct_bytes
                         && !types.is_admitted_owned_string_variant_field(&field.ty)
@@ -524,7 +526,7 @@ pub(super) fn check_declared_fields<'p>(
                         && !is_parameter
                         && !is_unknown_parameter
                     {
-                        diagnostics.push(error(
+                        let refusal = error(
                             program,
                             "SPX-T223",
                             format!(
@@ -532,13 +534,23 @@ pub(super) fn check_declared_fields<'p>(
                                 declaration.name, field.name
                             ),
                             field.span,
+                        );
+                        diagnostics.push(with_optional_help(
+                            refusal,
+                            sealed_outcome::sealed(&field.ty).then(|| {
+                                format!(
+                                    "a record without type parameters stores `{}`: declare `{}` once for each type that it is used with",
+                                    field.ty, declaration.name
+                                )
+                            }),
                         ));
                     }
                 } else if matches!(
                     &field.ty,
                     Type::Named { name, arguments }
-                        if super::super::type_table::owned_string_prelude_instance_is_admitted(name, arguments)
-                ) {
+                        if owned_string_prelude_instance_is_admitted(name, arguments)
+                ) && (is_class || !string_record::has_layout(declaration, types))
+                {
                     diagnostics.push(
                         error(
                             program,
@@ -550,7 +562,7 @@ pub(super) fn check_declared_fields<'p>(
                             field.span,
                         )
                         .with_help(
-                            "match the value first and store its Copy payload, or pass it as its own `own` parameter",
+                            "a record without type parameters stores it beside Copy scalars, `string`, `Bytes`, collections, other `Option` or `Result` values and records of these; elsewhere match the value first and store its Copy payload, or pass it as its own `own` parameter",
                         ),
                     );
                 } else if matches!(
@@ -631,7 +643,8 @@ pub(super) fn check_declared_fields<'p>(
                     let explained = |refusal| {
                         with_optional_help(
                             refusal,
-                            recursive::case_field(types, declaration, &field.ty),
+                            recursive::case_field(types, declaration, &field.ty)
+                                .or_else(|| sealed_outcome::case_help(types, field)),
                         )
                     };
                     let is_copy_aggregate = parameters.is_empty()

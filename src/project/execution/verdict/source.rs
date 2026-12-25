@@ -5,7 +5,7 @@
 use std::collections::BTreeSet;
 
 use super::{
-    clauses_of, render, sample_source, sampled_laws, Clause, ProjectContractVerdict,
+    clauses_of, render, reproduce, sample_source, sampled_laws, Clause, ProjectContractVerdict,
     ProjectDecidedClauses, Tests,
 };
 use crate::ast::Program;
@@ -127,12 +127,14 @@ fn violated(clauses: &mut [Clause], failure: &ContractFailureDetail, when: &str)
         .map(|argument| format!("{} = {}", argument.name, argument.value))
         .collect::<Vec<_>>()
         .join(", ");
+    let values: Vec<_> = failure.arguments.iter().map(|a| a.value.as_str()).collect();
     // A record invariant fails as a `requires` of its constructor, so the
     // clause is found by its place.
     for clause in clauses
         .iter_mut()
         .filter(|clause| clause.at == failure.clause_span.start)
     {
-        clause.violated = Some(format!("violated {when} with {arguments}"));
+        let call = reproduce(clause.call.as_deref(), &values);
+        clause.violated = Some(format!("violated {when} with {arguments}{call}"));
     }
 }

@@ -44,6 +44,26 @@
   `out` directly. See
   [appending in place](docs/NATIVE-STRING-CONTENTS-V1.md#appending-in-place).
 
+## Smaller counterexamples, with records (#3036, 2026-12-25)
+
+- Arguments that refute a clause from the body are moved toward zero while the
+  refutation holds.
+- A failed contract names a record or variant argument whose fields are all
+  scalars by its constructor, where it showed `<record>` or `<variant>`.
+
+## `check` warns of a clause known to be false (#3036, 2026-12-25)
+
+- `check` and `check --lint` report `SPX-S114`, with the call that reproduces it,
+  for a clause that a run of the body refutes. The exit status is unchanged
+  without `--fatal-warnings`.
+
+## A counterexample gives the call to paste (#3036, 2026-12-25)
+
+- The evidence of a `counterexample` in `check --contract-verdict` ends with
+  `to reproduce, call \`f(..)\``. A sampled float is written as a number where it
+  was the hex digits of its bits, and a `u8`, `i32` or `usize` argument found
+  from the body carries its suffix.
+
 ## Reads of a record's field in a vector (#3036, 2026-12-25)
 
 - The interpreter looked the record up in the declarations at every `row.field` of

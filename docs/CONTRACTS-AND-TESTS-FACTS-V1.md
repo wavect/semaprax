@@ -242,8 +242,26 @@ whenever the body returns; a body that fails returns nothing. It is refuted only
 when it holds for none of them and the function, run on the ends of the
 parameter intervals and on -1, 0 and 1, met `requires` and made it false. The
 row is then a `counterexample` whose evidence starts `refuted from the body:`
-and names the arguments. When `requires` admits no value here, nothing is
+and names the arguments, each
+moved toward zero and toward the integers written in the function while the
+refutation still holds. When `requires` admits no value here, nothing is
 claimed.
+
+The evidence of a counterexample ends with the call to paste into a test, as in
+`to reproduce, call \`average(-5, 2)\``. It is left out when an argument has no
+literal (a record or variant with a field that is not a scalar, a generic one, a
+view or an infinite float) and for a method, a
+law, a record invariant or a function with a type parameter or a borrowed
+parameter.
+
+Plain `check` and `check --lint` report the refutations from the body, and only
+those, as `SPX-S114` warnings on the clause beside `verified`; the exit status
+is unchanged without `--fatal-warnings`. No test or sample runs for this and no
+path is walked. Nothing runs for a file, or a Project's listed sources,
+without the word `requires` or `ensures`. The concrete runs of one file or Project stop after 2,000,000
+evaluated expressions, so a file without the warning may still have a clause
+that `--contract-verdict` refutes. A Project that states a contract is checked a
+second time to find them.
 
 A call is read through the contract of the callee, not its body. A callee
 checks its `ensures` when it returns, so the value of a call meets them. The

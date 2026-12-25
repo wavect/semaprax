@@ -33,6 +33,11 @@ const WITNESSES: usize = 256;
 /// Expressions evaluated, and calls nested, in one concrete run.
 const STEPS: usize = 10_000;
 const CALLS: usize = 64;
+/// Expressions that plain `check` and `lint` evaluate over all concrete runs
+/// of one program or Project.
+const CHECK_STEPS: usize = 2_000_000;
+/// Values from one function that a witness is moved to.
+const BOUNDARIES: usize = 48;
 
 /// Both ends included; `false` is 0 and `true` is 1.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -740,7 +745,11 @@ fn attempt(
     function: &ResolvedFunction,
     env: &BTreeMap<ValueId, i128>,
     callees: &Callees,
+    left: &mut usize,
 ) -> Option<Result<i128, Stop>> {
+    if *left == 0 {
+        return None;
+    }
     let mut machine = Machine {
         callees,
         steps: STEPS,
@@ -752,40 +761,139 @@ fn attempt(
         .all(|clause| matches!(run(clause, &mut env.clone(), &mut machine), Ok(1)));
     // `ensures` reads the arguments as they were on entry, so the body gets a
     // copy.
-    admitted.then(|| run(&function.body, &mut env.clone(), &mut machine))
+    let result = admitted.then(|| run(&function.body, &mut env.clone(), &mut machine));
+    *left = left.saturating_sub(STEPS - machine.steps);
+    result
+}
+
+/// The result of a run on `env` that meets `requires` and makes `clause`
+/// false.
+fn violates(
+    function: &ResolvedFunction,
+    env: &BTreeMap<ValueId, i128>,
+    clause: &ResolvedExpr,
+    callees: &Callees,
+    left: &mut usize,
+) -> Option<i128> {
+    let Some(Ok(result)) = attempt(function, env, callees, left) else {
+        return None;
+    };
+    let mut env = env.clone();
+    env.insert(function.result_id.clone(), result);
+    let mut machine = Machine {
+        callees,
+        steps: STEPS,
+        depth: 0,
+    };
+    matches!(run(clause, &mut env, &mut machine), Ok(0)).then_some(result)
+}
+
+/// The integer literals of `function` with their neighbours, where a
+/// comparison with them changes, and -1, 0 and 1.
+fn boundaries(function: &ResolvedFunction) -> BTreeSet<i128> {
+    let mut found = BTreeSet::from([-1, 0, 1]);
+    semaprax::hir::function_value::walk(function, |expr| {
+        if let Some(value) = literal(&expr.kind) {
+            if found.len() < BOUNDARIES {
+                found.extend([value - 1, value, value + 1]);
+            }
+        }
+    });
+    found
+}
+
+/// Move each argument toward zero, to a value of `near`, while `still` holds.
+fn shrink(
+    function: &ResolvedFunction,
+    entry: &Env,
+    env: &mut BTreeMap<ValueId, i128>,
+    near: &BTreeSet<i128>,
+    mut still: impl FnMut(&BTreeMap<ValueId, i128>) -> bool,
+) {
+    // The positive one of two values of one magnitude comes first.
+    let size = |value: i128| (value.unsigned_abs(), value < 0);
+    let mut near: Vec<_> = near.iter().copied().collect();
+    near.sort_unstable_by_key(|value| size(*value));
+    // A second pass takes what a later argument made possible.
+    for _ in 0..2 {
+        for param in &function.params {
+            let current = env[&param.id];
+            let smaller = near
+                .iter()
+                .take_while(|value| size(**value) < size(current));
+            for &value in smaller.filter(|value| entry[&param.id].has(**value)) {
+                let mut next = env.clone();
+                next.insert(param.id.clone(), value);
+                if still(&next) {
+                    *env = next;
+                    break;
+                }
+            }
+        }
+    }
+}
+
+/// `name = value` for every parameter.
+fn named(function: &ResolvedFunction, env: &BTreeMap<ValueId, i128>) -> String {
+    let named: Vec<_> = function
+        .params
+        .iter()
+        .filter_map(|param| {
+            let value = env.get(&param.id)?;
+            Some(format!("{} = {}", param.name, written(&param.ty, *value)))
+        })
+        .collect();
+    named.join(", ")
 }
 
 /// Arguments that meet `requires` and make `clause` false, found by running
-/// the function.
+/// the function, then moved toward zero.
 fn witness(
     function: &ResolvedFunction,
     entry: &Env,
     clause: &ResolvedExpr,
     callees: &Callees,
+    left: &mut usize,
 ) -> Option<String> {
-    for (mut env, shown) in tuples(function, entry) {
-        let Some(Ok(result)) = attempt(function, &env, callees) else {
+    for (mut env, _) in tuples(function, entry) {
+        let Some(mut result) = violates(function, &env, clause, callees, left) else {
             continue;
         };
-        env.insert(function.result_id.clone(), result);
-        let mut machine = Machine {
-            callees,
-            steps: STEPS,
-            depth: 0,
-        };
-        if matches!(run(clause, &mut env, &mut machine), Ok(0)) {
-            let result = written(&function.return_type, result);
-            return Some(format!("{shown} gives result = {result}"));
-        }
+        shrink(function, entry, &mut env, &boundaries(function), |env| {
+            let found = violates(function, env, clause, callees, left);
+            result = found.unwrap_or(result);
+            found.is_some()
+        });
+        let shown = named(function, &env);
+        let result = written(&function.return_type, result);
+        let call = call_of(function, &env);
+        return Some(format!("{shown} gives result = {result}{call}"));
     }
     None
 }
 
+/// The value as a literal of its type.
 fn written(ty: &T, value: i128) -> String {
     match ty {
         T::Bool => (value == 1).to_string(),
+        T::I32 => format!("{value}i32"),
+        T::U8 => format!("{value}u8"),
+        T::Usize => format!("{value}usize"),
         _ => value.to_string(),
     }
+}
+
+/// The call with these arguments, to paste into a test.
+fn call_of(function: &ResolvedFunction, env: &BTreeMap<ValueId, i128>) -> String {
+    let arguments: Option<Vec<_>> = function
+        .params
+        .iter()
+        .map(|param| env.get(&param.id).map(|value| written(&param.ty, *value)))
+        .collect();
+    arguments.map_or_else(String::new, |arguments| {
+        let arguments = arguments.join(", ");
+        format!("; to reproduce, call `{}({arguments})`", function.name)
+    })
 }
 
 /// The parameter intervals that `requires` leaves, `None` for a function
@@ -826,14 +934,8 @@ fn calls_of<'a>(function: &'a ResolvedFunction, callees: &Callees) -> BTreeSet<&
     found
 }
 
-/// The clauses that the bodies decide, of the functions for which `listed`
-/// holds, and the callee `requires` that one of them violates. `functions` are
-/// all functions of the Project with their source paths.
-pub(super) fn decide<'a>(
-    functions: &[(&'a str, &'a ResolvedFunction)],
-    listed: impl Fn(&str) -> bool,
-) -> Vec<(Place, ProjectDecidedClause)> {
-    let mut callees: Callees = functions
+fn table<'a>(functions: &[(&'a str, &'a ResolvedFunction)]) -> Callees<'a> {
+    functions
         .iter()
         .map(|&(path, function)| {
             let callee = Callee {
@@ -843,13 +945,15 @@ pub(super) fn decide<'a>(
             };
             (function.id.as_str(), callee)
         })
-        .collect();
+        .collect()
+}
 
-    // Callees before callers. A function that is recursive, or calls one that
-    // is, never gets a turn.
+/// Callees before callers, each with whether it calls. A function that is
+/// recursive, or calls one that is, never gets a turn.
+fn callees_first<'a>(callees: &Callees<'a>) -> Vec<(&'a str, bool)> {
     let mut waiting: Vec<_> = callees
         .iter()
-        .map(|(id, callee)| (*id, calls_of(callee.function, &callees)))
+        .map(|(id, callee)| (*id, calls_of(callee.function, callees)))
         .collect();
     let mut order = Vec::new();
     let mut done = BTreeSet::new();
@@ -864,15 +968,58 @@ pub(super) fn decide<'a>(
             !ready
         });
         if order.len() == before {
-            break;
+            return order;
         }
     }
+}
 
+/// The refutations of [`decide`] alone, for plain `check` and `lint`: each was
+/// run, nothing is sampled and no path is walked. By clause place, with what
+/// the run showed. Work is bounded by [`CHECK_STEPS`].
+pub(super) fn refutations<'a>(
+    functions: &[(&'a str, &'a ResolvedFunction)],
+    listed: impl Fn(&str) -> bool,
+) -> BTreeMap<(String, usize, usize), String> {
+    let callees = table(functions);
+    let mut left = CHECK_STEPS;
+    let mut found = BTreeMap::new();
+    for (id, calls) in callees_first(&callees) {
+        let (path, function) = (callees[id].path, callees[id].function);
+        if !listed(path) {
+            continue;
+        }
+        for ((start, end), decision) in judge(function, &callees, &mut left) {
+            if let Some(witness) = decision.witness {
+                found.insert((path.to_owned(), start, end), witness);
+            }
+        }
+        if !calls {
+            continue;
+        }
+        for (place, decision) in refused(function, &callees, &mut left) {
+            if let Some(witness) = decision.witness {
+                found.entry(place).or_insert(witness);
+            }
+        }
+    }
+    found
+}
+
+/// The clauses that the bodies decide, of the functions for which `listed`
+/// holds, and the callee `requires` that one of them violates. `functions` are
+/// all functions of the Project with their source paths.
+pub(super) fn decide<'a>(
+    functions: &[(&'a str, &'a ResolvedFunction)],
+    listed: impl Fn(&str) -> bool,
+) -> Vec<(Place, ProjectDecidedClause)> {
+    let mut callees = table(functions);
+    let order = callees_first(&callees);
     let mut found = Vec::new();
+    let mut left = usize::MAX;
     let mut work: BTreeMap<&str, u64> = BTreeMap::new();
     for (id, calls) in order {
         let (path, function) = (callees[id].path, callees[id].function);
-        let mut decisions = judge(function, &callees);
+        let mut decisions = judge(function, &callees, &mut left);
         // What the intervals leave open, or only conditionally, path by path.
         let file = work.entry(path).or_insert(paths::FILE_WORK);
         for at in paths::prove(function, &callees, file) {
@@ -907,24 +1054,28 @@ pub(super) fn decide<'a>(
             found.push(((path.to_owned(), start, end), decision));
         }
         if calls {
-            found.extend(refused(function, &callees));
+            found.extend(refused(function, &callees, &mut left));
         }
     }
     found
 }
 
 /// The callee `requires` clauses that a run of `function` violates.
-fn refused(function: &ResolvedFunction, callees: &Callees) -> Vec<(Place, ProjectDecidedClause)> {
-    let mut found = BTreeMap::new();
+fn refused(
+    function: &ResolvedFunction,
+    callees: &Callees,
+    left: &mut usize,
+) -> Vec<(Place, ProjectDecidedClause)> {
+    let mut found: BTreeMap<Place, ProjectDecidedClause> = BTreeMap::new();
     let Some(entry) = entry(function) else {
         return Vec::new();
     };
-    for (env, shown) in tuples(function, &entry) {
+    for (mut env, _) in tuples(function, &entry) {
         let Some(Err(Stop::Refused {
             callee,
             clause,
-            arguments,
-        })) = attempt(function, &env, callees)
+            mut arguments,
+        })) = attempt(function, &env, callees, left)
         else {
             continue;
         };
@@ -934,23 +1085,45 @@ fn refused(function: &ResolvedFunction, callees: &Callees) -> Vec<(Place, Projec
         let Some(refused) = callee_row.function.requires.get(clause) else {
             continue;
         };
+        let at = place(callee_row.path, refused);
+        if found.contains_key(&at) {
+            continue;
+        }
+        let mut near = boundaries(function);
+        near.extend(boundaries(callee_row.function));
+        shrink(function, &entry, &mut env, &near, |env| {
+            match attempt(function, env, callees, left) {
+                Some(Err(Stop::Refused {
+                    callee: again,
+                    clause: same,
+                    arguments: given,
+                })) if again == callee && same == clause => {
+                    arguments = given;
+                    true
+                }
+                _ => false,
+            }
+        });
+        let shown = named(function, &env);
         let given = if shown.is_empty() {
             String::new()
         } else {
             format!(" with {shown}")
         };
+        let call = call_of(function, &env);
         let witness = format!(
-            "`{}`{given} calls `{callee}` with {arguments}",
+            "`{}`{given} calls `{callee}` with {arguments}{call}",
             function.id.as_str()
         );
-        found
-            .entry(place(callee_row.path, refused))
-            .or_insert(ProjectDecidedClause {
+        found.insert(
+            at,
+            ProjectDecidedClause {
                 reasoning: "body_interval",
                 derivation: Vec::new(),
                 witness: Some(witness),
                 rests_on: Vec::new(),
-            });
+            },
+        );
     }
     found.into_iter().collect()
 }
@@ -960,11 +1133,12 @@ fn refused(function: &ResolvedFunction, callees: &Callees) -> Vec<(Place, Projec
 fn judge(
     function: &ResolvedFunction,
     callees: &Callees,
+    left: &mut usize,
 ) -> Vec<((usize, usize), ProjectDecidedClause)> {
     // First with what is proved about the callees, then with all they promise.
     let mut found: Vec<((usize, usize), ProjectDecidedClause)> = Vec::new();
     for assume in [false, true] {
-        for (at, decision) in pass(function, callees, assume).unwrap_or_default() {
+        for (at, decision) in pass(function, callees, assume, left).unwrap_or_default() {
             if found.iter().all(|(earlier, _)| *earlier != at) {
                 found.push((at, decision));
             }
@@ -977,6 +1151,7 @@ fn pass(
     function: &ResolvedFunction,
     callees: &Callees,
     assume: bool,
+    left: &mut usize,
 ) -> Option<Vec<((usize, usize), ProjectDecidedClause)>> {
     if function.ensures.is_empty() {
         return None;
@@ -1013,7 +1188,7 @@ fn pass(
         }
         let value = eval(clause, &mut at_end.clone(), &mut summaries)?;
         let witness = if value == Range::point(0) {
-            witness(function, &entry, clause, callees)
+            witness(function, &entry, clause, callees, left)
         } else {
             None
         };

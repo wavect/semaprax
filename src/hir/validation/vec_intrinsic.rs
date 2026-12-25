@@ -7,13 +7,13 @@ pub(super) fn reject_reserved_identities(program: &ResolvedProgram) -> Result<()
         reject_reserved_declaration(declaration)?;
     }
     for function in &program.functions {
-        reject_reserved_function(function)?;
+        reject_reserved_function(function, &program.functions)?;
     }
     for template in &program.function_templates {
         reject_reserved_template(template)?;
     }
     for instance in &program.function_instances {
-        reject_reserved_function(&instance.function)?;
+        reject_reserved_function(&instance.function, &program.functions)?;
     }
     Ok(())
 }
@@ -32,7 +32,10 @@ pub(super) fn reject_reserved_declaration(declaration: &Declaration) -> Result<(
     Ok(())
 }
 
-pub(super) fn reject_reserved_function(function: &ResolvedFunction) -> Result<(), Diagnostic> {
+pub(super) fn reject_reserved_function(
+    function: &ResolvedFunction,
+    functions: &[ResolvedFunction],
+) -> Result<(), Diagnostic> {
     if crate::vec_ops::by_id(function.id.as_str()).is_some()
         || function.id.as_str() == crate::vec_field::ID
         || function.name == crate::vec_field::NAME
@@ -43,7 +46,7 @@ pub(super) fn reject_reserved_function(function: &ResolvedFunction) -> Result<()
             function.id
         )));
     }
-    validate_result_uses(function)
+    validate_result_uses(function, functions)
 }
 
 pub(super) fn reject_reserved_template(
@@ -163,7 +166,10 @@ pub(super) fn signature(
 
 // Reject out-of-profile observations even when a forged operation has the
 // same signature and shared-loan plan as the admitted length read.
-fn validate_result_uses(function: &ResolvedFunction) -> Result<(), Diagnostic> {
+fn validate_result_uses(
+    function: &ResolvedFunction,
+    functions: &[ResolvedFunction],
+) -> Result<(), Diagnostic> {
     if function.ensures.is_empty() || !crate::vec_ops::resolved_copy_vec(&function.return_type) {
         return Ok(());
     }
@@ -196,11 +202,39 @@ fn validate_result_uses(function: &ResolvedFunction) -> Result<(), Diagnostic> {
         {
             admitted += 1;
         }
+        // A quantifier over the result (#3076): the result is lent, for the
+        // call, to a function without an effect that gives a `bool`, so it is
+        // read as `vec_len` reads it, and neither moved nor kept.
+        ResolvedExprKind::Call {
+            callee,
+            instance: None,
+            args,
+            ..
+        } if expression.ty == ResolvedType::Bool => {
+            let lent = functions.iter().find(|other| {
+                other.id == *callee
+                    && other.effects.is_empty()
+                    && other.return_type == ResolvedType::Bool
+                    && other.params.len() == args.len()
+                    && crate::ast::quantifiers::named(&other.name).is_some()
+            });
+            if let Some(lent) = lent {
+                admitted += (args.iter().zip(&lent.params))
+                    .filter(|(arg, param)| {
+                        param.ownership == OwnershipMode::Borrow
+                            && param.ty == function.return_type
+                            && matches!(&arg.kind, ResolvedExprKind::Place(place)
+                                if place.root == function.result_id
+                                    && place.projections.is_empty())
+                    })
+                    .count();
+            }
+        }
         _ => {}
     })?;
     if invalid_view || places != admitted {
         return Err(hir_error_static(
-            "a provisional Copy Vec result admits only direct vec_len in postconditions",
+            "a provisional Copy Vec result admits only direct vec_len and the check of a quantifier in postconditions",
         ));
     }
     Ok(())

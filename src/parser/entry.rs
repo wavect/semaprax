@@ -31,6 +31,7 @@ impl Parser {
         path: String,
         earlier: &super::text_spellings::split::Provided,
     ) -> Result<Self, Diagnostic> {
+        let tokens = super::quantifiers::normalize(tokens, &path)?;
         let tokens = super::loop_invariants::normalize(tokens);
         let tokens = super::result_names::normalize(super::known_forms::declarations(tokens));
         let file = tokens.clone();
@@ -92,7 +93,8 @@ impl Parser {
     /// each value in a template (`captured`).
     pub(crate) fn parse_with_tokens(mut self) -> Result<(Program, Vec<Token>), Diagnostic> {
         let written = std::mem::take(&mut self.strings.written);
-        let (program, mut tokens) = self.parse_with_modes()?;
+        let (mut program, mut tokens) = self.parse_with_modes()?;
+        crate::ast::quantifiers::identify(&mut program);
         written.restore(&mut tokens);
         Ok((program, tokens))
     }

@@ -48,6 +48,19 @@ pub(super) fn contract_labels(
             labels.insert(expression.id.clone(), text);
         }
     }
+    // A false `forall` is the false clause of its function for one index.
+    for each in &program.functions {
+        let text = |clause: &crate::ast::Expr| crate::format::expr(clause, 0);
+        let resolved = (resolved.functions.iter())
+            .find(|function| function.id.as_str() == each.stable_id)
+            .and_then(|function| function.requires.first());
+        if let (Some(expression), Some(text)) = (
+            resolved,
+            crate::ast::quantifiers::clause(program, each, text),
+        ) {
+            labels.insert(expression.id.clone(), text);
+        }
+    }
     // Record Invariants v1: the synthesized `Name#invariant` preconditions
     // are the record's own clauses, in declaration order.
     for declaration in &program.types {

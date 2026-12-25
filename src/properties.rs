@@ -337,7 +337,7 @@ fn build_report<'a>(
     let mut used_cases = 0usize;
     let mut step_stop = false;
 
-    let authored = |function: &Function| !crate::ast::loop_invariants::is_check(function);
+    let authored = |function: &Function| !crate::ast::quantifiers::is_minted(function);
     for (index, function) in program.functions.iter().enumerate() {
         if !authored(function) {
             continue;
@@ -1297,6 +1297,7 @@ impl InputKind {
     }
 }
 
+use data::{checked_int, checked_int32, checked_uint8};
 use sampler::{parameter_stream_seed, splitmix64};
 use scalar_types::{is_admitted_scalar, scalar_type_text};
 
@@ -1473,27 +1474,6 @@ fn float_ordered(op: BinaryOp, ordering: Option<std::cmp::Ordering>, equal: bool
         _ => return Outcome::Unsupported(REASON_ILL_TYPED_EXPRESSION),
     };
     Outcome::Value(Value::Bool(value))
-}
-
-fn checked_int(value: Option<i64>) -> Outcome {
-    match value {
-        Some(value) => Outcome::Value(Value::Int(value)),
-        None => Outcome::Runtime(RuntimeReason::ArithmeticOverflow),
-    }
-}
-
-fn checked_int32(value: Option<i32>) -> Outcome {
-    match value {
-        Some(value) => Outcome::Value(Value::Int32(value)),
-        None => Outcome::Runtime(RuntimeReason::ArithmeticOverflow),
-    }
-}
-
-fn checked_uint8(value: Option<u8>) -> Outcome {
-    match value {
-        Some(value) => Outcome::Value(Value::Uint8(value)),
-        None => Outcome::Runtime(RuntimeReason::ArithmeticOverflow),
-    }
 }
 
 #[cfg(test)]

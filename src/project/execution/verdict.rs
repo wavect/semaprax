@@ -207,8 +207,10 @@ fn clauses_of(
                     .unwrap_or_default()
                     .trim()
                     .to_owned(),
+                // A quantifier is run, and no reasoning here shows it (#3076).
                 proof: decision
                     .filter(|decision| decision.witness.is_none())
+                    .filter(|_| !crate::ast::quantifiers::reads(clause))
                     .cloned(),
                 violated: refuted.map(|witness| format!("refuted from the body: {witness}")),
                 evaluated: Vec::new(),
@@ -234,7 +236,7 @@ fn clauses_of(
         }
     }
     for function in &program.functions {
-        if crate::ast::loop_invariants::is_check(function) {
+        if crate::ast::quantifiers::is_minted(function) {
             continue;
         }
         // A generic call or a borrowed argument takes more than literals.

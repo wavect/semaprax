@@ -1,0 +1,561 @@
+//! `forall i in a..b: p` and `exists x in items: p`, rewritten in the token
+//! stream before parsing ([`crate::ast::quantifiers`] has the form).
+//!
+//! The clause becomes a call, and two functions go to the end of the file.
+//! Every name of the function around the clause that `p` or a bound reads is
+//! a parameter of both: a parameter of that function with its type, `result`
+//! with the type of the result, and a local whose `let` says its type or
+//! begins with a literal. Any other local is refused with the `let` to write,
+//! since nothing here infers a type.
+//!
+//! A `forall` that is a whole clause, or one side of its `&&`, fails at the
+//! index: the function for one index has `p` as its `requires`. Behind `||`
+//! or `!`, in parentheses and for `exists` the functions only give the value.
+//! `&&` and `||` are untouched, so a quantifier behind a false `n > 0 &&` does
+//! not run.
+
+use crate::ast::quantifiers::{AT, RESULT, WORDS};
+use crate::ast::Span;
+use crate::diagnostic::Diagnostic;
+use crate::lexer::{Token, TokenKind as K};
+
+use super::assertions::{is, word};
+
+/// The words that end a clause.
+const CLAUSES: [&str; 4] = ["requires", "ensures", "invariant", "decreases"];
+const SCALARS: [&str; 8] = ["i64", "i32", "u8", "usize", "f64", "f32", "char", "bool"];
+/// Words in an expression that are no names of values.
+const WORDS_OF_SYNTAX: [&str; 12] = [
+    "true", "false", "if", "else", "match", "as", "borrow", "own", "let", "mut", "in", "return",
+];
+const LOW: &str = "quantified_low";
+const HIGH: &str = "quantified_high";
+const INDEX: &str = "quantified_at";
+const HELD: &str = "quantified_held";
+/// A file has fewer quantifiers than this; one more is refused by the parser.
+const MOST: usize = 256;
+
+fn kind(text: &str) -> K {
+    match text {
+        "(" => K::LParen,
+        ")" => K::RParen,
+        "{" => K::LBrace,
+        "}" => K::RBrace,
+        "[" => K::LBracket,
+        "]" => K::RBracket,
+        ":" => K::Colon,
+        "." => K::Dot,
+        "," => K::Comma,
+        ";" => K::Semicolon,
+        "+" => K::Plus,
+        "!" => K::Bang,
+        "=" => K::Eq,
+        "<" => K::Lt,
+        "&&" => K::AndAnd,
+        "->" => K::Arrow,
+        "0" => K::Int(0),
+        "1" => K::Int(1),
+        name => K::Ident(name.to_owned()),
+    }
+}
+
+/// The words of `template`, with `$n` for the tokens of `given[n]`.
+fn code(template: &str, given: &[&[Token]], span: Span) -> Vec<Token> {
+    let span = Span {
+        end: span.start,
+        ..span
+    };
+    let mut tokens = Vec::new();
+    for text in template.split_whitespace() {
+        let index = text.strip_prefix('$');
+        match index.and_then(|index| index.parse::<usize>().ok()) {
+            Some(index) => tokens.extend_from_slice(given[index]),
+            None => tokens.push(Token {
+                kind: kind(text),
+                span,
+            }),
+        }
+    }
+    tokens
+}
+
+fn opens(kind: &K) -> bool {
+    matches!(kind, K::LParen | K::LBracket | K::LBrace)
+}
+
+fn closes(kind: &K) -> bool {
+    matches!(kind, K::RParen | K::RBracket | K::RBrace)
+}
+
+/// The parts of `tokens` between the commas outside every bracket, `<…>` of
+/// a type included.
+fn parts(tokens: &[Token]) -> Vec<&[Token]> {
+    let mut found = Vec::new();
+    let (mut depth, mut start) = (0usize, 0usize);
+    for (at, token) in tokens.iter().enumerate() {
+        match &token.kind {
+            kind if opens(kind) || *kind == K::Lt => depth += 1,
+            kind if closes(kind) || *kind == K::Gt => depth = depth.saturating_sub(1),
+            K::Comma if depth == 0 => {
+                found.push(&tokens[start..at]);
+                start = at + 1;
+            }
+            _ => {}
+        }
+    }
+    if start < tokens.len() {
+        found.push(&tokens[start..]);
+    }
+    found
+}
+
+/// The function around a quantifier.
+struct Around<'t> {
+    /// Each parameter with the tokens of its type, without its mode.
+    params: Vec<(&'t str, &'t [Token])>,
+    result: &'t [Token],
+    /// The `{` of the body.
+    body: usize,
+}
+
+fn around(tokens: &[Token], at: usize) -> Option<Around<'_>> {
+    let declared = |index: &usize| {
+        word(tokens, *index) == Some("fn")
+            && word(tokens, index + 1).is_some()
+            && is(tokens, index + 2, &K::LParen)
+    };
+    let start = (0..at).rev().find(declared)?;
+    let open = start + 2;
+    let mut depth = 0usize;
+    let close = (open..tokens.len()).find(|index| {
+        match &tokens[*index].kind {
+            K::LParen => depth += 1,
+            K::RParen => depth -= 1,
+            _ => {}
+        }
+        depth == 0
+    })?;
+    let mut params = Vec::new();
+    for part in parts(&tokens[open + 1..close]) {
+        let colon = part.iter().position(|token| token.kind == K::Colon)?;
+        let name = word(part, colon.checked_sub(1)?)?;
+        let mut ty = &part[colon + 1..];
+        while matches!(word(ty, 0), Some("borrow" | "own" | "mut")) {
+            ty = &ty[1..];
+        }
+        params.push((name, ty));
+    }
+    let mut depth = 0usize;
+    let body = (close + 1..tokens.len()).find(|index| {
+        let kind = &tokens[*index].kind;
+        if *kind == K::LBrace && depth == 0 {
+            return true;
+        }
+        if opens(kind) {
+            depth += 1;
+        } else if closes(kind) {
+            depth = depth.saturating_sub(1);
+        }
+        false
+    })?;
+    let result = if is(tokens, close + 1, &K::Arrow) {
+        let end = (close + 2..body)
+            .find(|index| word(tokens, *index).is_some_and(|word| CLAUSES.contains(&word)))
+            .unwrap_or(body);
+        &tokens[close + 2..end]
+    } else {
+        &tokens[close..close]
+    };
+    Some(Around {
+        params,
+        result,
+        body,
+    })
+}
+
+/// The type of the local `name` of the function whose body begins at `body`,
+/// as its `let` before `at` says it.
+fn local(tokens: &[Token], body: usize, at: usize, name: &str, span: Span) -> Option<Vec<Token>> {
+    let bound = (body..at).rev().find(|index| {
+        word(tokens, *index) == Some(name)
+            && (word(tokens, index - 1) == Some("let")
+                || word(tokens, index - 1) == Some("mut") && word(tokens, index - 2) == Some("let"))
+    })?;
+    if is(tokens, bound + 1, &K::Colon) {
+        let end = (bound + 2..at).find(|index| tokens[*index].kind == K::Eq)?;
+        return Some(tokens[bound + 2..end].to_vec());
+    }
+    if !is(tokens, bound + 1, &K::Eq) || !is(tokens, bound + 3, &K::Semicolon) {
+        return None;
+    }
+    let ty = match &tokens[bound + 2].kind {
+        K::Int(_) => "i64",
+        K::Usize(_) => "usize",
+        K::Float(_) => "f64",
+        K::String(_) => "string",
+        K::Ident(word) if word == "true" || word == "false" => "bool",
+        _ => return None,
+    };
+    Some(code(ty, &[], span))
+}
+
+fn refusal(message: String, help: &str, span: Span, path: &str) -> Diagnostic {
+    Diagnostic::error("SPX-P106", message, span)
+        .at_path(path)
+        .with_help(help)
+}
+
+/// Whether the quantifier at `at` is a whole clause or one side of its `&&`.
+fn conjunct(tokens: &[Token], at: usize) -> bool {
+    if at == 0 || tokens[at - 1].kind == K::Bang {
+        return false;
+    }
+    let mut depth = 0usize;
+    for index in (0..at).rev() {
+        let kind = &tokens[index].kind;
+        if closes(kind) {
+            depth += 1;
+        } else if opens(kind) {
+            if depth == 0 {
+                return false;
+            }
+            depth -= 1;
+        } else if depth == 0 {
+            match kind {
+                K::OrOr | K::FatArrow | K::Eq | K::Semicolon => return false,
+                K::Ident(word) if CLAUSES.contains(&word.as_str()) => return true,
+                _ => {}
+            }
+        }
+    }
+    false
+}
+
+/// Whether the tokens at `at` begin a quantifier: the word, a name, and `in`
+/// or the type of the name.
+fn begins(tokens: &[Token], at: usize) -> bool {
+    word(tokens, at).is_some_and(|word| WORDS.contains(&word))
+        && word(tokens, at + 1).is_some()
+        && (word(tokens, at + 2) == Some("in")
+            || is(tokens, at + 2, &K::Colon) && word(tokens, at + 4) == Some("in"))
+}
+
+pub(super) fn normalize(mut tokens: Vec<Token>, path: &str) -> Result<Vec<Token>, Diagnostic> {
+    let mut added: Vec<Token> = Vec::new();
+    for number in 1..=MOST {
+        // The last one first: a quantifier inside another is a call by then.
+        let Some(at) = (0..tokens.len()).rev().find(|at| begins(&tokens, *at)) else {
+            break;
+        };
+        let (call, end, functions) = one(&tokens, at, number, path)?;
+        tokens.splice(at..end, call);
+        added.extend(functions);
+    }
+    if !added.is_empty() {
+        let end = tokens.len().saturating_sub(1);
+        let at = if is(&tokens, end, &K::Eof) {
+            end
+        } else {
+            tokens.len()
+        };
+        tokens.splice(at..at, added);
+    }
+    Ok(tokens)
+}
+
+/// The call that stands for the quantifier at `at`, where the quantifier
+/// ends, and its two functions.
+fn one(
+    tokens: &[Token],
+    at: usize,
+    number: usize,
+    path: &str,
+) -> Result<(Vec<Token>, usize, Vec<Token>), Diagnostic> {
+    let span = tokens[at].span;
+    let quantifier = word(tokens, at).unwrap_or_default();
+    let variable = word(tokens, at + 1).unwrap_or_default().to_owned();
+    let stated = is(tokens, at + 2, &K::Colon).then(|| word(tokens, at + 3).unwrap_or_default());
+    let domain = at + if stated.is_some() { 5 } else { 3 };
+    let syntax = "write `forall i in 0..n: p` or `exists x in items: p`";
+    // The bounds, up to the `:` outside every bracket.
+    let mut depth = 0usize;
+    let colon = (domain..tokens.len()).find(|index| {
+        let kind = &tokens[*index].kind;
+        if opens(kind) {
+            depth += 1;
+        } else if closes(kind) {
+            depth = depth.saturating_sub(1);
+        }
+        depth == 0 && matches!(kind, K::Colon | K::FatArrow | K::Eof)
+    });
+    let Some(colon) = colon.filter(|colon| tokens[*colon].kind != K::Eof && *colon > domain) else {
+        let message = format!("`{quantifier}` needs a range or a list, then `:` and a condition");
+        return Err(refusal(message, syntax, span, path));
+    };
+    // The condition, up to the end of the clause.
+    let mut depth = 0usize;
+    let end = (colon + 1..tokens.len())
+        .find(|index| {
+            let kind = &tokens[*index].kind;
+            if depth == 0 {
+                let ends = match kind {
+                    K::RParen | K::RBracket | K::RBrace | K::LBrace => true,
+                    K::Comma | K::Semicolon | K::Eof => true,
+                    K::Ident(word) => CLAUSES.contains(&word.as_str()),
+                    _ => false,
+                };
+                if ends {
+                    return true;
+                }
+            }
+            if opens(kind) {
+                depth += 1;
+            } else if closes(kind) {
+                depth -= 1;
+            }
+            false
+        })
+        .unwrap_or(tokens.len());
+    if end == colon + 1 {
+        let message = format!("`{quantifier}` has no condition after `:`");
+        return Err(refusal(message, syntax, span, path));
+    }
+    let bounds = &tokens[domain..colon];
+    let range = (1..bounds.len().saturating_sub(1)).find(|index| {
+        let before = &bounds[..*index];
+        let nested = before.iter().filter(|token| opens(&token.kind)).count()
+            != before.iter().filter(|token| closes(&token.kind)).count();
+        !nested && bounds[*index].kind == K::Dot && bounds[index + 1].kind == K::Dot
+    });
+    let mut condition = tokens[colon + 1..end].to_vec();
+    let mut list = false;
+    let (index_name, low, high) = match (range, bounds) {
+        (Some(dots), _) => {
+            let inclusive = bounds
+                .get(dots + 2)
+                .is_some_and(|token| token.kind == K::Eq);
+            let rest = &bounds[dots + if inclusive { 3 } else { 2 }..];
+            let high = if inclusive {
+                code("( $0 ) + 1", &[rest], span)
+            } else {
+                rest.to_vec()
+            };
+            (variable.clone(), bounds[..dots].to_vec(), high)
+        }
+        (None, [items]) if matches!(items.kind, K::Ident(_)) => {
+            // Each element by its index, which a failure names.
+            list = true;
+            let index_name = format!("{variable}_index");
+            let element = code(&format!("$0 [ {index_name} ]"), &[bounds], span);
+            let mut read = Vec::with_capacity(condition.len());
+            for (place, token) in condition.iter().enumerate() {
+                let named = matches!(&token.kind, K::Ident(word) if *word == variable)
+                    && !place
+                        .checked_sub(1)
+                        .is_some_and(|before| condition[before].kind == K::Dot);
+                if named {
+                    // The text of the name is the text of the element.
+                    read.extend(element.iter().cloned().map(|part| Token {
+                        span: token.span,
+                        ..part
+                    }));
+                } else {
+                    read.push(token.clone());
+                }
+            }
+            condition = read;
+            let high = code("$0 . len ( )", &[bounds], span);
+            (index_name, code("0", &[], span), high)
+        }
+        _ => {
+            let message =
+                format!("`{quantifier}` runs over a range `a..b` or over a list by its name");
+            return Err(refusal(message, syntax, span, path));
+        }
+    };
+    let Some(function) = around(tokens, at) else {
+        let message = format!("`{quantifier}` stands in a clause or in the body of a function");
+        return Err(refusal(message, syntax, span, path));
+    };
+    let signature = at < function.body;
+    // Every name that is read, in the order of the text.
+    let mut captured: Vec<(String, Vec<Token>)> = Vec::new();
+    let read: Vec<&[Token]> = vec![&low, &high, &condition];
+    let mut renamed = false;
+    for part in &read {
+        for (place, token) in part.iter().enumerate() {
+            let K::Ident(name) = &token.kind else {
+                continue;
+            };
+            let before = place.checked_sub(1).map(|before| &part[before].kind);
+            let after = part.get(place + 1).map(|after| &after.kind);
+            let no_value = matches!(before, Some(K::Dot | K::ColonColon))
+                || matches!(after, Some(K::LParen | K::ColonColon | K::LBrace))
+                || WORDS_OF_SYNTAX.contains(&name.as_str())
+                || SCALARS.contains(&name.as_str())
+                || name.starts_with(|first: char| first.is_uppercase())
+                || *name == index_name
+                || captured.iter().any(|(known, _)| known == name);
+            if no_value {
+                continue;
+            }
+            let param = function
+                .params
+                .iter()
+                .find(|(param, _)| *param == name.as_str());
+            let ty = match param {
+                Some((_, ty)) => ty.to_vec(),
+                None if name == "result" && signature => {
+                    // A number, or a list of numbers, which a postcondition
+                    // lends to the check as it lends it to `len`.
+                    let number = |token: &Token| matches!(&token.kind, K::Ident(word) if SCALARS.contains(&word.as_str()));
+                    let admitted = match function.result {
+                        [one] => number(one),
+                        [list, open, one, close] => {
+                            list.kind == kind("Vec")
+                                && open.kind == K::Lt
+                                && number(one)
+                                && close.kind == K::Gt
+                        }
+                        _ => false,
+                    };
+                    if !admitted {
+                        let message = format!(
+                            "`{quantifier}` reads `result`, which is no number and no list of \
+                             numbers here: a clause cannot lend it to the check of the quantifier"
+                        );
+                        let help =
+                            "state it where the result has a name: in the caller or a test, \
+                                    `let rows: Vec<string> = made(); assert(forall i in \
+                                    0..rows.len(): rows[i] != \"\");`";
+                        return Err(refusal(message, help, token.span, path));
+                    }
+                    renamed = true;
+                    function.result.to_vec()
+                }
+                None => {
+                    let found = (!signature)
+                        .then(|| local(tokens, function.body, at, name, span))
+                        .flatten();
+                    let Some(ty) = found else {
+                        let message = format!(
+                            "`{quantifier}` reads `{name}`, whose type no `let` before it says"
+                        );
+                        let help = format!(
+                            "give `{name}` its type where it is bound, `let mut {name}: i64 = 0;`; \
+                             a quantifier is checked by a function that takes what it reads"
+                        );
+                        return Err(refusal(message, &help, token.span, path));
+                    };
+                    ty
+                }
+            };
+            captured.push((name.clone(), ty));
+        }
+    }
+    // The index is a `usize` where it reads a list.
+    let mut brackets = 0usize;
+    let indexes = condition.iter().any(|token| {
+        match &token.kind {
+            K::LBracket => brackets += 1,
+            K::RBracket => brackets = brackets.saturating_sub(1),
+            K::Ident(word) => return brackets > 0 && *word == index_name,
+            _ => {}
+        }
+        false
+    });
+    let counted = |part: &[Token]| {
+        part.iter().any(|token| match &token.kind {
+            K::Usize(_) => true,
+            K::Ident(word) => {
+                word == "len"
+                    || captured.iter().any(|(name, ty)| {
+                        name == word && matches!(ty.as_slice(), [one] if one.kind == kind("usize"))
+                    })
+            }
+            _ => false,
+        })
+    };
+    let index_type = match stated {
+        Some(stated) => stated,
+        None if list || indexes || counted(&low) || counted(&high) => "usize",
+        None => "i64",
+    };
+    // `result` under the name of its parameter.
+    if renamed {
+        for token in condition.iter_mut() {
+            if matches!(&token.kind, K::Ident(word) if word == "result") {
+                token.kind = kind(RESULT);
+            }
+        }
+    }
+    let mut declared = Vec::new();
+    let mut passed = Vec::new();
+    let mut given = Vec::new();
+    for (name, ty) in &captured {
+        let scalar = matches!(ty.as_slice(), [one]
+            if matches!(&one.kind, K::Ident(word) if SCALARS.contains(&word.as_str())));
+        let mode = if scalar { "" } else { "borrow" };
+        let inner = if name == "result" { RESULT } else { name };
+        declared.extend(code(&format!(", {inner} : {mode} $0"), &[ty], span));
+        passed.extend(code(&format!(", {inner}"), &[], span));
+        given.extend(code(&format!(", {name}"), &[], span));
+    }
+    // What a failure and a report quote is the quantifier as it is written:
+    // the condition begins where the quantifier does, and so does the call.
+    let written = |last: Span| Span {
+        end: last.end,
+        ..span
+    };
+    let last = tokens[end - 1].span;
+    if let Some(first) = condition.first_mut() {
+        first.span = written(first.span);
+    }
+    if let Some(close) = condition.last_mut() {
+        close.span.end = close.span.end.max(last.end);
+    }
+    let hard = quantifier == "forall" && conjunct(tokens, at);
+    let name = format!("{quantifier}_{number}");
+    let each = format!("{name}{AT}");
+    let head = format!("fn {each} ( {index_name} : {index_type} $0 ) -> bool");
+    let mut functions = if hard {
+        code(
+            &format!("{head} requires $1 {{ true }}"),
+            &[&declared, &condition],
+            span,
+        )
+    } else {
+        code(&format!("{head} {{ $1 }}"), &[&declared, &condition], span)
+    };
+    let start = format!(
+        "fn {name} ( {LOW} : {index_type} , {HIGH} : {index_type} $0 ) -> bool {{ \
+         let mut {INDEX} : {index_type} = {LOW} ;"
+    );
+    let step = format!("{INDEX} + = 1 ;");
+    let body = if hard {
+        format!(
+            "{start} while {INDEX} < {HIGH} {{ let {HELD} = {each} ( {INDEX} $1 ) ; {step} }} true }}"
+        )
+    } else if quantifier == "forall" {
+        format!(
+            "{start} let mut {HELD} = true ; while {INDEX} < {HIGH} && {HELD} {{ \
+             if ! {each} ( {INDEX} $1 ) {{ {HELD} = false ; }} {step} }} {HELD} }}"
+        )
+    } else {
+        format!(
+            "{start} let mut {HELD} = false ; while {INDEX} < {HIGH} && ! {HELD} {{ \
+             if {each} ( {INDEX} $1 ) {{ {HELD} = true ; }} {step} }} {HELD} }}"
+        )
+    };
+    functions.extend(code(&body, &[&declared, &passed], span));
+    let mut call = code(
+        &format!("{name} ( $0 , $1 $2 )"),
+        &[&low, &high, &given],
+        span,
+    );
+    call[0].span = tokens[at].span;
+    if let Some(close) = call.last_mut() {
+        close.span = last;
+    }
+    Ok((call, end, functions))
+}

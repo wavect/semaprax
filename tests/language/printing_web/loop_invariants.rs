@@ -222,3 +222,169 @@ fn a_property_report_lists_the_functions_of_the_author() {
         "loop_invariant_violated"
     );
 }
+
+const QUANTIFIED: &str = "fn pick(items: Vec<i64>, k: i64) -> i64\n    \
+     requires items.len() > 0 && (exists x in items: x == k) && forall x in items: x >= 0\n\
+     { items[0] }\n\
+     fn sum(n: i64) -> i64 {\n    \
+     let mut total: i64 = 0;\n    \
+     let mut i = 0;\n    \
+     while i < n invariant forall j in 0..i: j <= total + 1 { total += i; i += 1; }\n    \
+     total\n}\n\
+     fn empty(n: i64) -> i64 {\n    \
+     let all = forall i in 0..n: i > 5;\n    \
+     let any = exists i in 0..n: i > 5;\n    \
+     if all && !any { 1 } else { 0 }\n}\n\
+     fn main() {\n    \
+     let v: Vec<i64> = [4, 7];\n    \
+     println(pick(v, 7));\n    \
+     println(sum(4));\n    \
+     println(empty(0));\n    \
+     println(empty(9));\n}\n";
+
+/// #3076: `forall` and `exists` over a range and over a list, in `requires`,
+/// in an `invariant` and as a value; an empty range is true for `forall` and
+/// false for `exists`.
+#[test]
+fn quantifiers_run_on_every_engine() {
+    default_prints(QUANTIFIED, 0, "4\n6\n1\n0\n");
+}
+
+/// #3076: a false `forall` is the false clause of the function for one index,
+/// whose arguments name the index; behind a false `n > 0 &&` it does not run.
+#[test]
+fn a_false_forall_names_the_index() {
+    let source = "fn small(n: i64, k: i64) -> i64 requires forall i in 0..n: i * k < 10 { n }\n\
+                  fn main() { println(small(3, 2)); println(small(9, 2)); }\n";
+    let named = "  contract: requires forall i in 0..n: i * k < 10 in auto:main.small\n  \
+                 arguments: i = 5, k = 2\n";
+    default_fails(source, [named; 2], "semaprax.contract.v1 1");
+    // The division by zero at `i == 3` is not reached.
+    let guarded = "fn small(n: i64, k: i64) -> i64\n    \
+                   requires !(n > 0 && forall i in 0..5: 10 / (i - 3) < k)\n{ n }\n\
+                   fn main() { println(small(-1, 2)); }\n";
+    default_prints(guarded, 0, "-1\n");
+}
+
+/// #3076: `fmt` writes the clause, not the two functions that check it, and
+/// the text that it writes is the same program.
+#[test]
+fn canonical_text_keeps_a_quantifier() {
+    let printed = semaprax::formatted(QUANTIFIED, "main.spx").unwrap();
+    for clause in [
+        "(exists x_index in 0..items.len(): items[x_index] == k)",
+        "forall x_index in 0..items.len(): items[x_index] >= 0",
+        "invariant forall j in 0..i: j <= total + 1",
+        "let all = forall i in 0..n: i > 5;",
+    ] {
+        assert!(printed.contains(clause), "{clause}\n{printed}");
+    }
+    assert!(!printed.contains("fn forall_"), "{printed}");
+    assert!(!printed.contains("fn exists_"), "{printed}");
+    assert_eq!(semaprax::formatted(&printed, "main.spx").unwrap(), printed);
+    default_prints(&printed, 0, "4\n6\n1\n0\n");
+    // The report of the sampled functions lists those of the author.
+    let program = parse(QUANTIFIED, Path::new("main.spx")).unwrap();
+    assert_eq!(
+        program
+            .functions
+            .iter()
+            .filter(|f| semaprax::ast::quantifiers::is_check(f))
+            .count(),
+        10
+    );
+}
+
+/// #3076: a local without a type, and a list that is the result, are refused
+/// with what to write.
+#[test]
+fn a_quantifier_that_cannot_be_checked_is_refused() {
+    let path = Path::new("main.spx");
+    let untyped = "fn f(n: i64) -> i64 {\n    let limit = n * 2;\n    \
+                   let mut i = 0;\n    while i < n invariant forall j in 0..i: j < limit { i += 1; }\n    i\n}\n\
+                   fn main() { println(f(2)); }\n";
+    let refusal = parse(untyped, path).unwrap_err();
+    assert_eq!(refusal.code, "SPX-P106", "{refusal:?}");
+    assert!(refusal.message.contains("reads `limit`"), "{refusal:?}");
+    let help = refusal.help.clone().unwrap_or_default();
+    assert!(help.contains("let mut limit: i64 = 0;"), "{help}");
+
+    let listed = "fn two(a: string, b: string) -> Vec<string>\n    \
+                  ensures forall i in 0..result.len(): result[i] != \"\"\n\
+                  { [a, b] }\n\
+                  fn main() { println(two(\"a\", \"b\")); }\n";
+    let refusal = parse(listed, path).unwrap_err();
+    assert_eq!(refusal.code, "SPX-P106", "{refusal:?}");
+    assert!(refusal.message.contains("reads `result`"), "{refusal:?}");
+}
+
+/// #3076: a postcondition lends a list that is the result to the check of
+/// its quantifier, by its indexes and by its elements, and a false one names
+/// the clause, the function and the index.
+#[test]
+fn a_quantifier_reads_a_list_that_is_the_result() {
+    let program = |first: &str| {
+        format!(
+            "fn two(a: i64, b: i64) -> Vec<i64>\n    \
+             ensures forall i in 1..result.len(): result[i - 1] <= result[i]\n    \
+             ensures forall x in result: x >= 0\n\
+             {{ if a <= b {{ [a, b] }} else {{ [{first}, a] }} }}\n\
+             fn main() {{ println(two(1, 2)); println(two(4, 3)); }}\n"
+        )
+    };
+    default_prints(&program("b"), 0, "[1, 2]\n[3, 4]\n");
+    let printed = semaprax::formatted(&program("b"), "main.spx").unwrap();
+    for clause in [
+        "ensures forall i in 1..result.len(): result[i - 1] <= result[i]",
+        "ensures forall x_index in 0..result.len(): result[x_index] >= 0",
+    ] {
+        assert!(printed.contains(clause), "{clause}\n{printed}");
+    }
+    assert!(!printed.contains("quantifi"), "{printed}");
+    let unsorted = "  contract: ensures forall i in 1..result.len(): result[i - 1] <= result[i] \
+                    in auto:main.two\n  arguments: i = 1, ";
+    // The native text has the calls that `len` and an index are.
+    let native = " in auto:main.two\n  arguments: i = 1, ";
+    default_fails(&program("5"), [unsorted, native], "semaprax.contract.v1 1");
+}
+
+/// #3076: the functions of a quantifier are no functions of the author: they
+/// have identities of their own, so no report asks for one, and neither
+/// `doc` nor a report of the sampled functions lists them. A `forall` in the
+/// own `requires` that is false makes an input none of the function.
+#[test]
+fn the_functions_of_a_quantifier_are_not_reported() {
+    let source = "module demo.small;\n\n@id(\"demo.small\")\nfn small(n: i64, k: i64) -> i64\n    \
+                  requires n >= 0 && n < 8 && forall i in 0..n: i * k < 10\n    \
+                  ensures result == n\n{\n    n\n}\n";
+    let directory =
+        std::env::temp_dir().join(format!("semaprax-quantifiers-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let path = directory.join("small.spx");
+    std::fs::write(&path, source).unwrap();
+    let report = properties::generate(&path, &properties::PropertyTestOptions::default());
+    std::fs::remove_dir_all(&directory).unwrap();
+    let report = report.unwrap();
+    assert!(!report.contains("forall_1"), "{report}");
+    assert!(!report.contains("callee_requires_violated"), "{report}");
+
+    let program = parse(source, &path).unwrap();
+    let ids: Vec<&str> = (program.functions.iter())
+        .map(|function| function.stable_id.as_str())
+        .collect();
+    let made = [
+        "demo.small",
+        "quantifier:requires:demo.small#forall_1_at",
+        "quantifier:requires:demo.small#forall_1",
+    ];
+    assert_eq!(ids, made);
+    assert!(program
+        .functions
+        .iter()
+        .all(|function| function.explicit_id));
+    let comments = lexer::Comments::default();
+    let entries = doc::document(&program, &comments).entries;
+    assert!(entries
+        .iter()
+        .all(|entry| !entry.id.starts_with("quantifier:")));
+}

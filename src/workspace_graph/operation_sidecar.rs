@@ -12,8 +12,7 @@ use std::collections::BTreeMap;
 use tokens::{find_identifier_token, module_use_alias_span, source_text_token};
 
 use crate::ast::{
-    loop_invariants, Expr, ExprKind, Function, ModuleUseKind, Program, Span, Type,
-    TypeDeclarationKind,
+    Expr, ExprKind, Function, ModuleUseKind, Program, Span, Type, TypeDeclarationKind,
 };
 use crate::diagnostic::Diagnostic;
 use crate::hir;
@@ -194,7 +193,7 @@ fn build_sidecar(
                 interface.span,
             )?;
         }
-        let written = |function: &&Function| !loop_invariants::is_check(function);
+        let written = |function: &&Function| !crate::ast::quantifiers::is_minted(function);
         for function in program.functions.iter().filter(written) {
             push_operation_declaration(
                 &mut declarations,

@@ -331,3 +331,56 @@ loops over aggregates/resources or any non-Copy content inside loops, field
 mutation, cleanup-plan back-edges, generic-template loops, patch/evidence
 admission for while-bearing programs, property-test generation inside loops,
 or any hosted-CI promotion beyond the gates listed above.
+
+## Quantifiers
+
+`forall i in a..b: p` and `exists i in a..b: p` state a condition for every
+index of a range, or for one of them. They stand in `requires`, `ensures`,
+`invariant`, `assert(…)` and anywhere a `bool` is read:
+
+```text
+fn pick(items: Vec<i64>, k: i64) -> i64
+    requires items.len() > 0 && (exists x in items: x == k) && forall x in items: x >= 0
+{ items[0] }
+
+while i < n invariant forall j in 0..i: j <= total + 1 { … }
+```
+
+- The range is `a..b` or `a..=b`. `forall x in items: p` runs over a list by
+  its name; `fmt` writes it by its indexes, `forall x_index in
+  0..items.len(): items[x_index] >= 0`, which is how it is checked. `=>` may
+  stand for the `:`, and `forall i: usize in …` says the type of the index.
+  Without it the index is a `usize` where a bound is one, where a bound reads
+  `.len()` or where the condition indexes with it, and an `i64` otherwise.
+- The condition runs to the end of its clause. In front of `&&`, `||` or
+  another operator the quantifier stands in parentheses.
+- An empty range is true for `forall` and false for `exists`. `&&` and `||`
+  keep their order: behind a false `n > 0 &&` the quantifier does not run.
+- It is checked at run time on every engine and by `properties`, as a loop
+  with the step limit of a loop: the parser adds two functions for each,
+  `forall_1` with the loop and `forall_1_at` for one index, which `fmt`
+  leaves out again and `properties` does not list.
+- A `forall` that is a whole clause or one side of its `&&` names the clause,
+  the function and the index where it is false: `contract: requires forall i
+  in 0..n: i * k < 10 in app.small`, `arguments: i = 5, k = 2`. The first
+  argument is the index, the others are what the condition reads. The status
+  is that of a false `requires` in an `ensures` and an `invariant` too. Behind
+  `||` or `!`, in parentheses, and for `exists`, the clause that holds it is
+  false and no index is named.
+- The condition reads parameters, `result`, and locals whose `let` says the
+  type or begins with a literal. Any other local is refused (`SPX-P106`, with
+  the `let` to write). `result` is a number or a list of numbers: `ensures
+  forall i in 1..result.len(): result[i - 1] <= result[i]` and `ensures forall
+  x in result: x >= 0`. Any other result is refused with the same code; state
+  that where the value has a name.
+- `properties` takes a false `forall` in the `requires` of the sampled
+  function as an input that is none of the function. In its `ensures` the
+  case has the reason `quantified_ensures_violated`, in an invariant
+  `loop_invariant_violated`.
+- The two functions have identities of their own,
+  `quantifier:requires:app.small#forall_1_at`, so `check` asks for no `@id`,
+  and `doc` and `query` leave them out.
+- The condition has no effect: its function declares none, so a call that
+  prints or reads is refused there.
+- `check --contract-verdict` reports a clause with a quantifier as sampled,
+  never as proved.

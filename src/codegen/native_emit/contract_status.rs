@@ -24,9 +24,12 @@ pub(super) fn emit_contract_status<O: COutput>(
     let mut values = String::new();
     // The label of a loop check has the clause and the step.
     let check = crate::ast::loop_invariants::check(function.id.as_str());
-    let (phase, owner) = match check {
-        Some(check) => ("invariant", check.function),
-        None => (phase, function.id.as_str()),
+    // A false `forall` is a clause of the function that states it.
+    let quantified = crate::ast::quantifiers::check(function.id.as_str());
+    let (phase, owner) = match (check, quantified) {
+        (Some(check), _) => ("invariant", check.function),
+        (None, Some(quantified)) => (quantified.phase, quantified.function),
+        (None, None) => (phase, function.id.as_str()),
     };
     let shown = if check.is_some() {
         0

@@ -257,7 +257,6 @@ fn generate_with_hook(
             format!("property test hook failed: {error}"),
         )]
     })?;
-    let revision = graph::revision(&program);
     let report = build_report(snapshot.source(), source_path, &program, options);
     hook(HookPhase::BeforeFinalCheck, &canonical_source_path).map_err(|error| {
         vec![Diagnostic::io(
@@ -265,7 +264,7 @@ fn generate_with_hook(
             format!("property test final-check hook failed: {error}"),
         )]
     })?;
-    patch::validate_source_unchanged(&canonical_source_path, source_path, &snapshot, &revision)?;
+    patch::validate_source_unchanged(&canonical_source_path, &snapshot)?;
     Ok(report)
 }
 

@@ -2301,9 +2301,7 @@ fn interpret_source_on_current_thread(
         if let Some(held) = held {
             patch::validate_source_unchanged_bounded(
                 &held.canonical_path,
-                source_path,
                 &held.snapshot,
-                &revision,
                 failure_site::MAX_SOURCE,
             )?;
         }
@@ -2364,12 +2362,9 @@ fn interpret_source_on_current_thread(
     }
     match (profile, held) {
         (_, None) => {}
-        (SourceProfile::Legacy, Some(held)) => patch::validate_source_unchanged(
-            &held.canonical_path,
-            source_path,
-            &held.snapshot,
-            &revision,
-        )?,
+        (SourceProfile::Legacy, Some(held)) => {
+            patch::validate_source_unchanged(&held.canonical_path, &held.snapshot)?
+        }
         (SourceProfile::InternalStrings, Some(held)) => {
             // Preserve F104 for observable capacity growth. The subsequent
             // identity/revision recheck remains bounded and fail-closed if
@@ -2381,9 +2376,7 @@ fn interpret_source_on_current_thread(
             )?;
             patch::validate_source_unchanged_bounded(
                 &held.canonical_path,
-                source_path,
                 &held.snapshot,
-                &revision,
                 internal_strings::MAX_SOURCE_BYTES,
             )?;
         }

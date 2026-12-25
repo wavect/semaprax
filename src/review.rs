@@ -311,13 +311,7 @@ fn preview_with_hook(
             format!("semantic review final-check hook failed: {error}"),
         )]
     })?;
-    patch::validate_source_unchanged_bounded(
-        &canonical_source_path,
-        source_path,
-        &snapshot,
-        build.base_revision(),
-        MAX_SOURCE_BYTES,
-    )?;
+    patch::validate_source_unchanged_bounded(&canonical_source_path, &snapshot, MAX_SOURCE_BYTES)?;
     Ok(build.into_report())
 }
 

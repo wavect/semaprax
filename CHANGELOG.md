@@ -1,3 +1,11 @@
+## A source recheck without a second parse (2026-12-25)
+
+- `run`, `interpret`, the report commands and a patch commit read the file again
+  before they finish and refuse with `SPX-I207` when it changed. They compare its
+  identity and bytes and no longer parse it again to compare the revision, which
+  follows from the bytes. An allocation that failed in that parse ended the process
+  after the program had run.
+
 ## Fewer interpreter allocations that cannot report their failure (2026-12-25)
 
 - `string_from_i64`, `string_from_usize` and number fields of `string_format` write

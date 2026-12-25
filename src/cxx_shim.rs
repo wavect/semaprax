@@ -150,7 +150,6 @@ struct Generation {
     native_text: Option<String>,
     emitted: Vec<EmittedFunction>,
     excluded: usize,
-    revision: String,
     canonical_source: Option<String>,
     source_path: String,
 }
@@ -292,12 +291,7 @@ fn generate_internal_with_source_limit(
         options,
         max_source_bytes.is_some(),
     )?;
-    patch::validate_source_unchanged(
-        &canonical_source_path,
-        source_path,
-        &snapshot,
-        &generation.revision,
-    )?;
+    patch::validate_source_unchanged(&canonical_source_path, &snapshot)?;
     Ok(generation)
 }
 
@@ -390,7 +384,6 @@ fn generate_from_source(
         native_text,
         emitted,
         excluded: excluded.len(),
-        revision,
         canonical_source: capture_canonical_source.then(|| format::canonical(&program)),
         source_path: path_text,
     })

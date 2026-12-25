@@ -8,6 +8,7 @@
 //! string_format("{}", row.item)      string_format("{}", string_from_str(row.item))
 //! [w, "x"]          (a Vec<string>)  vec_of<string>(string_from_str(w), "x")
 //! string_from_str(s)     (a string)  string_from_str(string_as_str(s))
+//! take(user.name)     (user borrowed) take({ let _v = string_as_str(user.name); string_from_str(_v) })
 //! ```
 //!
 //! A `str` owns nothing, so the copy takes nothing from anybody: the owner of
@@ -78,6 +79,9 @@ impl Pass<'_> {
     /// Copy `value` when it certainly is a `str`. A block is not: its last
     /// value was copied where it stands.
     pub(super) fn copy_text(&mut self, value: &mut Expr) {
+        if self.scope.body && self.builtin(COPY) && self.borrowed_text(value) {
+            return self.copy_field(value);
+        }
         let direct = match &value.kind {
             ExprKind::BorrowedUtf8Literal(_) | ExprKind::Var(_) | ExprKind::Project { .. } => true,
             ExprKind::Call { name, .. } => {
@@ -98,6 +102,21 @@ impl Pass<'_> {
         } else {
             self.copy_through_a_name(value);
         }
+    }
+
+    /// The copy of the `string` field `value`. A loop copies the field of a
+    /// record through a name only.
+    fn copy_field(&mut self, value: &mut Expr) {
+        *value = call("string_as_str", take(value));
+        self.copy_through_a_name(value);
+    }
+
+    /// Whether `value` is a `string` field of a parameter that this body
+    /// borrows. Nothing moves out of it, so a use that takes a text copies it.
+    fn borrowed_text(&self, value: &Expr) -> bool {
+        matches!(&value.kind, ExprKind::Project { base, .. }
+            if matches!(&base.kind, ExprKind::Var(name) if self.scope.borrowed.contains(name)))
+            && self.owned_field(value)
     }
 
     /// `{ let _v = view; string_from_str(_v) }` for the view `value`.
@@ -127,10 +146,8 @@ impl Pass<'_> {
             return;
         }
         if self.owned_field(text) {
-            let field = take(text);
-            *value = call("string_as_str", field);
-            // A loop copies the field of a record through a name only.
-            return self.copy_through_a_name(value);
+            *value = take(text);
+            return self.copy_field(value);
         }
         if self.certain(text) != Some(Type::String) {
             return;
@@ -146,7 +163,7 @@ impl Pass<'_> {
     }
 
     /// Whether `value` is the `string` field of a record that a name holds.
-    fn owned_field(&self, value: &Expr) -> bool {
+    pub(super) fn owned_field(&self, value: &Expr) -> bool {
         let ExprKind::Project { base, field, .. } = &value.kind else {
             return false;
         };

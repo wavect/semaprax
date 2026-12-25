@@ -66,6 +66,37 @@
   literals. The text is copied only for a key that enters the map. Values, steps and
   failures are unchanged. See [string collections](docs/STRING-COLLECTIONS-V1.md).
 
+## Remainders of the first-hour probes (#3018, #3019, #3029, #3032, 2026-12-25)
+
+- The text of a borrowed record is copied where a `string` is taken:
+  `string_format("{} is {}", user.name, user.age)`, `"+" + user.name`,
+  `all.push(user.name)`, `User { name: user.name, … }`, `{ user.name }` as a result.
+  It was `SPX-O108` or `SPX-O104`. `let name: string = user.name;` ran on the
+  interpreter only and stopped a native build with `SPX-B104`; it now builds.
+- `size(user.name)` lends the field to a `borrow str` parameter, and the methods of a
+  text work on it: `user.name.contains("d")`, `.replace(…)`, `.split(…)`.
+- `println(e)` prints the text that `Err(e)`, `Ok(t)` or `Some(t)` binds. It was `SPX-T203`.
+- `f(Some(2))`, `f(None)`, `f(Ok(n))` and `f(Err("x"))` take the type of the parameter.
+- `v[m[key]]` converts the `i64` that a map holds, and `counts[k] < 5` compares its `usize`.
+  `sizes[k] = v.len();` stores a `usize` in a `Map<string, usize>`.
+- `Option<Point>`, `Result<Counter, i64>` and `Result<Item, string>` of a record or a class
+  whose fields are scalars and texts. They were `SPX-T223`; the file gets the variant with
+  those fields. `Some(p)`, `Ok(p)`, their patterns and `?` work on it, in loops where no
+  field is a text ([Prelude Shorthand](docs/PRELUDE-SHORTHAND-V1.md)).
+- `v.iter().map(|x| …)`, `v.filter(|x| …)` and `[x * 2 for x in v]` stay refused; the help
+  is now the loop that builds the list, not a closure with types.
+- `help language find:<word>:0` also names the compiler-owned functions.
+- The `SPX-T274` help for a map of records names a `Vec` and a `Map<string, i64>` of places.
+
+## A character as the key of a map (#3036, 2026-12-25)
+
+- `counts[c] = counts.get_or(c, 0) + 1;` counts the characters of a text in a
+  `Map<string, i64>`: a `char` where a map takes a `string` is
+  `string_from_char(c)`. It was `SPX-T205`. `let mut counts = map_new();` learns
+  that type from it. See [Map Syntax](docs/MAP-SYNTAX-V1.md).
+- `Map<char, V>` stays refused. Its help names `Map<string, V>`, and the one for
+  `usize`, `i32` and `u8` keys names `Map<i64, V>`.
+
 ## A row's text is read where it lies (#3036, 2026-12-25)
 
 - The interpreter copied the text of `row.name` at every read. It no longer does
@@ -213,6 +244,19 @@
   its row. See [Nested Vec](docs/NESTED-VEC-V1.md).
 - An arm may be a statement `if` or a `match` without a value, without a block around it:
   `'F' => match facing { North => y += 1, … },`.
+
+## A field stands in the middle or is filled (#3036, 2026-12-25)
+
+- `{:^20}` centres a text or a number, and `{:-^30}`, `{:.<20}` and `{:0>5}` fill with
+  the character in front of the side, also as `{name:*^9}`. They were `SPX-T204`. See
+  [String `+`](docs/STRING-PLUS-V1.md).
+
+## Two lists compare with `==` (#3036, 2026-12-25)
+
+- `a == b`, `a != [1, 2]`, `text.split(",") == ["a", "b"]` and `assert_eq(a, b)` compare
+  two lists of scalars or `string` by length and elements. Neither list is taken. They
+  were `SPX-T207`. Lists of records or of lists stay refused, and the help says so. See
+  [List Syntax](docs/LIST-SYNTAX-V1.md#equal-lists).
 
 ## A variant case may list its types (#3036, 2026-12-25)
 

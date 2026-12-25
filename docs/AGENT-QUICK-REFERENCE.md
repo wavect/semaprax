@@ -45,7 +45,8 @@ The installed compiler prints this page verbatim with
    <SPX-code>`, or `semaprax help shapes <kind|stable-id|path#stable-id>`.
    For libraries, start with `semaprax help library`, then request an exact
    module, name or stable ID, or search with `semaprax help language
-   find:<word>:0`; `author:find:<word>:0` searches authoring routes. Neither
+   find:<word>:0`, which also names the compiler-owned functions;
+   `author:find:<word>:0` searches authoring routes. Neither
    searches syntax: that is `help language <topic>`. Request
    the next page only when needed. Use `help all`,
    `help language all` or `help library all` for an explicit full export.
@@ -419,7 +420,8 @@ fn main() -> i64
   `value.method(args)`. `class Dog : Animal` inherits; `super.method()`
   dispatches to the parent. A class of Copy scalars
   is replaced whole like a Copy record: `c = c.bumped(1);`. `Option` and
-  `Result` carry no record or class (`SPX-T223`): declare a variant.
+  `Result` carry a record or class of scalars and texts; one with a text is
+  matched before a loop, and its arms yield `i64`, `bool` or nothing.
 
 ```semaprax
 module app.rules;
@@ -461,7 +463,8 @@ fn main() -> i64
 ```
 
 - `==` and `!=` compare one non-generic variant whose cases all lack payloads:
-  `status == Status::Done {}`; otherwise `SPX-T207`, so `match`. Parenthesize a
+  `status == Status::Done {}`; otherwise `SPX-T207`, so `match`. In a body `a == b`
+  also compares two lists of scalars or `string`. Parenthesize a
   condition or contract ending in `Type::Case {}`.
 - `requires` after a record declares effect-free `bool` field invariants,
   re-checked by literals, `with` and assignments (`SPX-C101`/`C102`). Generic
@@ -722,7 +725,7 @@ fn main() -> i64
 | `string_len`, `string_len_chars` | `(s: string) -> i64` bytes / scalars |
 | `string_is_empty` | `(s: string) -> bool` |
 | `string_concat` | `(a: string, b: string) -> string` consumes both |
-| `string_format` | `(literal, fields...) -> string`; literal-only template, up to 32 fields; `{}`, `{:.2}`, `{:>8}`, `{:<8}`, `{:08}` |
+| `string_format` | `(literal, fields...) -> string`; literal-only template, up to 32 fields; `{}`, `{:.2}`, `{:>8}`, `{:<8}`, `{:-^8}`, `{:08}` |
 | `string_starts_with`, `string_contains` | `(s: string, other: string) -> bool` |
 | `string_from_char` | `(c: char) -> string` |
 | `string_from_i64` | `(value: i64) -> string` canonical decimal |
@@ -953,7 +956,8 @@ fn main() -> i64
   `let mut m: Map<i64,string> = map_new(8usize);`. Other calls take them from a
   parameter or local declared as a map: `m = map_set(m,1,"one");`,
   `m = map_remove(m,1);`, `map_has(m,1)`. `fmt` prints the explicit calls.
-  `map_add` needs `i64` values and checks overflow.
+  `map_add` needs `i64` values and checks overflow. A `char` key or value is its
+  text in a map of `string`: `counts[c] = counts.get_or(c, 0) + 1;`.
 - `Set<K>` uses `set_new<K>(capacity)`, `set_insert<K>(set,key)`,
   `set_remove<K>(set,key)`, `set_has<K>(set,key)`, `set_len<K>(set)`,
   `set_key_at<K>(set,index)`. Mutations consume and return the collection;

@@ -408,8 +408,16 @@ fn search(query: &str, budget: usize) -> Result<String, String> {
         }
     }
     matches.sort_by(|left, right| left.0.cmp(right.0));
+    let owned = if start == 0 {
+        compiler_owned(word, budget / 3)
+    } else {
+        String::new()
+    };
+    if matches.is_empty() && !owned.is_empty() {
+        return Ok(owned);
+    }
     if matches.is_empty() {
-        return Err(format!("library search has no match for `{word}`; `find:` reads library declarations only: syntax is under `help language topics`, authoring routes under `help language author:find:{word}:0`"));
+        return Err(format!("library search has no match for `{word}`; `find:` reads library declarations and compiler-owned functions: syntax is under `help language topics`, authoring routes under `help language author:find:{word}:0`"));
     }
     if start >= matches.len() {
         return Err("library search offset is outside its matching inventory".to_owned());
@@ -418,6 +426,13 @@ fn search(query: &str, budget: usize) -> Result<String, String> {
         "Library matches: {}; start: {start}; budget: {budget} UTF-8 bytes\n",
         matches.len()
     );
+    // The functions that need no dependency come first, unless they leave no
+    // room for a library entry.
+    let first = output.len() + matches[start].1.len() + 1;
+    let first = first + footer(word, start + 1, matches.len()).len();
+    if !owned.is_empty() && owned.len() + 1 + first <= budget {
+        output = format!("{owned}\n{output}");
+    }
     let mut next = start;
     while next < matches.len() {
         let footer = footer(word, next + 1, matches.len());
@@ -437,6 +452,36 @@ fn search(query: &str, budget: usize) -> Result<String, String> {
     }
     output.push_str(&footer(word, next, matches.len()));
     Ok(output)
+}
+
+/// The rows of the compiler-owned functions in the quick reference that hold
+/// `word`, in at most `budget` bytes; empty where there is none.
+fn compiler_owned(word: &str, budget: usize) -> String {
+    const HEAD: &str = "Compiler-owned functions (no dependency):\n";
+    const MORE: &str = "More: semaprax help language builtins\n";
+    let Ok(table) = super::language_topic("builtins") else {
+        return String::new();
+    };
+    let mut output = HEAD.to_owned();
+    let mut left_out = false;
+    for row in table
+        .lines()
+        .filter(|line| line.starts_with("| `") && line.contains(word))
+    {
+        if output.len() + row.len() + 1 + MORE.len() > budget {
+            left_out = true;
+            continue;
+        }
+        output.push_str(row);
+        output.push('\n');
+    }
+    if left_out {
+        output.push_str(MORE);
+    }
+    if output.len() == HEAD.len() {
+        return String::new();
+    }
+    output
 }
 
 fn footer(word: &str, next: usize, total: usize) -> String {
@@ -1171,6 +1216,23 @@ mod tests {
             .map(|declaration| declaration["id"].as_str().unwrap().to_owned())
             .collect::<std::collections::BTreeSet<_>>();
         assert_eq!(ids, expected);
+    }
+
+    #[test]
+    fn a_search_names_the_compiler_owned_functions_first() {
+        let split = lookup("find:split:0").unwrap();
+        assert!(split.starts_with("Compiler-owned functions (no dependency):\n| `string_split"));
+        assert!(split.contains("std.text.ops.split"), "{split}");
+        let trim = lookup("find:string_trim:0").unwrap();
+        assert!(trim.contains("`(s: string) -> string` trims"), "{trim}");
+        let many = lookup("find:string:0").unwrap();
+        assert!(
+            many.contains("More: semaprax help language builtins\n"),
+            "{many}"
+        );
+        assert!(many.contains("Library matches: "), "{many}");
+        assert!(many.len() <= MAX_BYTES);
+        assert!(lookup("find:no_such_word:0").is_err());
     }
 
     #[test]

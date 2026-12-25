@@ -39,6 +39,8 @@ mod choices;
 mod indexes;
 #[path = "inferred/record_arms.rs"]
 mod record_arms;
+#[path = "inferred/record_outcomes.rs"]
+pub(super) mod record_outcomes;
 #[path = "inferred/text_copies.rs"]
 mod text_copies;
 
@@ -77,6 +79,8 @@ struct Signature {
 struct Scope {
     names: Vec<(String, Option<Type>)>,
     result: Option<Type>,
+    /// The parameters that the function borrows.
+    borrowed: BTreeSet<String>,
     /// The body, not a contract clause, is being read.
     body: bool,
 }
@@ -105,6 +109,7 @@ struct Pass<'a> {
 
 impl Parser {
     pub(super) fn inferred_spellings(&mut self, program: &mut Program) {
+        self.record_outcomes(program);
         let mut functions: BTreeMap<String, Option<Signature>> = BTreeMap::new();
         for function in &program.functions {
             let signature = Signature {
@@ -181,7 +186,7 @@ pub(super) fn count(value: &mut Expr) {
     }
 }
 
-fn take(value: &mut Expr) -> Expr {
+pub(super) fn take(value: &mut Expr) -> Expr {
     Expr {
         span: value.span,
         kind: std::mem::replace(&mut value.kind, ExprKind::Bool(false)),
@@ -207,13 +212,18 @@ fn widen(value: &mut Expr) {
     }
     if matches!(
         value.kind,
-        ExprKind::Var(_) | ExprKind::Call { .. } | ExprKind::Project { .. }
+        ExprKind::Var(_) | ExprKind::Call { .. } | ExprKind::Project { .. } | ExprKind::If { .. }
     ) {
         *value = call("i64_from_usize", take(value));
     }
 }
 
-fn binding(name: String, mutable: bool, declared: Option<Type>, value: Expr) -> Statement {
+pub(super) fn binding(
+    name: String,
+    mutable: bool,
+    declared: Option<Type>,
+    value: Expr,
+) -> Statement {
     let span = value.span;
     Statement::Let {
         syntax: LetSyntax::Authored,
@@ -226,7 +236,7 @@ fn binding(name: String, mutable: bool, declared: Option<Type>, value: Expr) -> 
     }
 }
 
-fn variable(name: &str, span: Span) -> Expr {
+pub(super) fn variable(name: &str, span: Span) -> Expr {
     Expr {
         kind: ExprKind::Var(name.to_owned()),
         span,
@@ -349,6 +359,9 @@ impl Pass<'_> {
             self.scope
                 .names
                 .push((param.name.clone(), Some(param.ty.clone())));
+            if param.mode == ParamMode::Borrow {
+                self.scope.borrowed.insert(param.name.clone());
+            }
         }
         self.scope.result = Some(function.return_type.clone());
         for clause in &mut function.requires {
@@ -469,6 +482,13 @@ impl Pass<'_> {
             "vec_cell" => vec![None, Some(Type::Usize), Some(Type::Usize)],
             "vec_push" => vec![None, element],
             "vec_with_capacity" | "map_new" => vec![Some(Type::Usize)],
+            // Without type arguments the map holds `i64` under texts.
+            "map_set" | "map_get_or" | "map_has" | "map_remove" if types.len() == 2 => {
+                let held = types.iter().map(|ty| Some(ty).filter(|ty| is_scalar(ty)));
+                std::iter::once(None)
+                    .chain(held.map(Option::<&Type>::cloned))
+                    .collect()
+            }
             _ => crate::string_ops::by_name(name).map_or_else(
                 || callees::sizes(name, types),
                 |op| {
@@ -796,6 +816,8 @@ impl Pass<'_> {
                     None => self.certain(tail),
                 }
             }
+            // `m[key]` is a test for the key around the read.
+            ExprKind::If { .. } => return super::map_syntax::read_type(value).cloned(),
             ExprKind::VecConstructor { element, .. } => vector(element.clone()),
             ExprKind::ConstructRecord {
                 type_name,
@@ -822,6 +844,7 @@ impl Pass<'_> {
     /// Rewrite `value` where source declares it to be `expected`.
     fn value(&mut self, value: &mut Expr, expected: Option<&Type>) {
         self.bare_case(value);
+        self.outcome(value, expected);
         self.record_arms(value);
         self.children(value, expected);
         self.computed_length(value);
@@ -830,6 +853,25 @@ impl Pass<'_> {
             Some(Type::I64) if self.certain(value) == Some(Type::Usize) => widen(value),
             Some(Type::String) => self.copy_text(value),
             _ => {}
+        }
+    }
+
+    /// `f(Some(2))` where `f` takes an `Option<i64>`: the declared type of a
+    /// place gives `Some`, `None`, `Ok` and `Err` theirs.
+    fn outcome(&mut self, value: &mut Expr, expected: Option<&Type>) {
+        let Some(ty @ Type::Named { name, .. }) = expected else {
+            return;
+        };
+        let short = match &value.kind {
+            ExprKind::Call { name, args, .. } => {
+                args.len() == 1 && matches!(name.as_str(), "Some" | "Ok" | "Err")
+            }
+            ExprKind::Var(name) => name == "None",
+            _ => false,
+        };
+        if short && self.scope.body && matches!(name.as_str(), "Option" | "Result") {
+            // Only a list or a tuple is refused there.
+            let _ = self.parser.expect_constructors(value, ty);
         }
     }
 
@@ -879,10 +921,11 @@ impl Pass<'_> {
             } => {
                 let params = self.expected(name, type_arguments);
                 let format = *name == crate::literal_format::NAME && self.builtin(name);
+                let joins = *name == super::string_plus::CONCAT && self.builtin(name);
                 for (index, argument) in args.iter_mut().enumerate() {
                     // A field of a template takes a text of its own, also as
-                    // the value of each branch.
-                    let declared = if format && index > 0 {
+                    // the value of each branch, and so does a join.
+                    let declared = if joins || format && index > 0 {
                         Some(&Type::String)
                     } else {
                         params.get(index).and_then(Option::as_ref)
@@ -1032,8 +1075,33 @@ impl Pass<'_> {
     }
 }
 
+/// Every expression of `statement`, in source order.
+pub(super) fn each_statement_child(statement: &mut Statement, visit: &mut dyn FnMut(&mut Expr)) {
+    match statement {
+        Statement::Let { value, .. } | Statement::Assign { value, .. } => visit(value),
+        Statement::Unsafe { body, .. } => visit(body),
+        Statement::While {
+            condition: head,
+            body,
+            ..
+        }
+        | Statement::For {
+            values: head, body, ..
+        }
+        | Statement::ForBorrow {
+            values: head, body, ..
+        }
+        | Statement::ForOwn {
+            values: head, body, ..
+        } => {
+            visit(head);
+            visit(body);
+        }
+    }
+}
+
 /// Every child expression of `value`, in source order.
-fn each_child(value: &mut Expr, visit: &mut dyn FnMut(&mut Expr)) {
+pub(super) fn each_child(value: &mut Expr, visit: &mut dyn FnMut(&mut Expr)) {
     match &mut value.kind {
         ExprKind::Call { args, .. } | ExprKind::SuperMethod { args, .. } => {
             args.iter_mut().for_each(visit);
@@ -1044,27 +1112,7 @@ fn each_child(value: &mut Expr, visit: &mut dyn FnMut(&mut Expr)) {
         }
         ExprKind::Block { statements, tail } => {
             for statement in statements {
-                match statement {
-                    Statement::Let { value, .. } | Statement::Assign { value, .. } => visit(value),
-                    Statement::Unsafe { body, .. } => visit(body),
-                    Statement::While {
-                        condition: head,
-                        body,
-                        ..
-                    }
-                    | Statement::For {
-                        values: head, body, ..
-                    }
-                    | Statement::ForBorrow {
-                        values: head, body, ..
-                    }
-                    | Statement::ForOwn {
-                        values: head, body, ..
-                    } => {
-                        visit(head);
-                        visit(body);
-                    }
-                }
+                each_statement_child(statement, visit);
             }
             visit(tail);
         }

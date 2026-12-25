@@ -93,7 +93,13 @@ map first, so when an operand reads the same map the parser binds the operands
 to fresh names before the call. This admits `m[key] = m[key] + 1;`.
 
 Where a map takes a `string`, a `str` view is copied with `string_from_str`.
-This applies to keys and values in all of the forms above and in `map_*` calls.
+A `char` there becomes the text of that one character, `string_from_char(c)`, so
+`counts[c] = counts.get_or(c, 0) + 1;` counts the characters of a text in a
+`Map<string, i64>`. It was `SPX-T205`. The keys then come in the order of the
+characters, each as a `string`. This applies to keys and values in all of the
+forms above and in `map_*` calls, not to `set_*` calls. `Map<char, V>` stays
+`SPX-T274`: the prelude contract v13 names the key types, and its help names
+`Map<string, V>`.
 
 ## Update statements
 

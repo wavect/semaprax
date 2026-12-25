@@ -77,6 +77,10 @@ pub(super) const SORT_HELP: &str = "a sort takes no comparison function, only th
     `v.sort_by(\"field:asc\");` on a `let mut` vector of a flat record, with `:desc` for the other \
     order and a comma without a space between keys, as in `\"price:desc,name:asc\"`; scalars and texts \
     sort with `v.sort();`";
+/// `v.iter().map(|x| …)`, `v.filter(|x| …)` and `[x * 2 for x in v]`.
+pub(super) const STAGE_HELP: &str = "a list has no `map`, `filter` or `fold`; a loop builds the list: \
+    `let mut out: Vec<i64> = []; for x in v { if x > 1 { out.push(x * 2); } }`, and a count or a sum is \
+    `total += x;` in one";
 const USE_HELP: &str = "`use` imports one declaration of a project module: `use function \
                         @id(\"stable.id\") from other.module as name;`; compiler-owned functions such \
                         as `string_concat` need no import";

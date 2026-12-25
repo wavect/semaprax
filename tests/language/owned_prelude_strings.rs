@@ -618,7 +618,7 @@ fn shapes_outside_the_profile_stay_refused() {
     for (declarations, body, code) in [
         ("@id(\"r\") fn r() -> Option<Option<string>> { Option<Option<string>>::None {} }", "0", "SPX-T223"),
         ("@id(\"r\") fn r() -> Result<Option<i64>, string> { Err(\"x\") }", "0", "SPX-T223"),
-        ("@id(\"p\") record P { @id(\"p.x\") x: i64, } @id(\"r\") fn r() -> Result<P, string> { Err(\"x\") }", "0", "SPX-T223"),
+        ("@id(\"p\") record Q { @id(\"p.x\") x: i64, } @id(\"q\") record P { @id(\"q.x\") x: Q, } @id(\"r\") fn r() -> Result<P, string> { Err(\"x\") }", "0", "SPX-T223"),
         ("@id(\"r\") fn r<T>(v: own Result<T, string>) -> Result<T, string> { v }", "0", "SPX-T224"),
         ("@id(\"r\") fn r() -> Result<Bytes, string> { Err(\"x\") }", "0", "SPX-T268"),
         ("@id(\"p\") record P { @id(\"p.x\") x: Option<string>, }", "0", "SPX-T223"),

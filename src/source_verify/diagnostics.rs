@@ -246,6 +246,12 @@ pub(super) fn reject_aggregate_equality(
             | Type::ArrayU8(_)
             | Type::Bytes
     ) {
+        let list = matches!(&value.ty, Type::Named { name, .. } if name == "Vec");
+        let help = if list {
+            "in a function body `a == b` compares two lists of i64, usize, u8, f64, bool, char or string whose types the source spells; compare any other lists by `len()` and element by element in a loop"
+        } else {
+            "compare the relevant scalar fields or match the aggregate case explicitly"
+        };
         diagnostics.push(
             error(
                 program,
@@ -253,7 +259,7 @@ pub(super) fn reject_aggregate_equality(
                 "aggregate equality is outside the executable comparison profile",
                 expression.span,
             )
-            .with_help("compare the relevant scalar fields or match the aggregate case explicitly"),
+            .with_help(help),
         );
     }
 }

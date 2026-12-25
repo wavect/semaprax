@@ -693,3 +693,85 @@ fn fmt_writes_back_fields_of_elements_and_pops() {
     assert_eq!(semaprax::formatted(&explicit, path).unwrap(), short);
     assert_eq!(semaprax::formatted(&short, path).unwrap(), short);
 }
+
+#[test]
+fn two_lists_are_equal_by_their_elements() {
+    let text = prints(
+        r#"    let a = [1, 2, 3];
+    let mut b = vec![1, 2, 3];
+    println("{} {}", a == b, a != b);
+    b.push(4);
+    println("{} {} {}", a == b, a == [1, 2, 3], [1, 2, 4] == a);
+    let sizes: Vec<usize> = [1usize, 2usize];
+    let halves: Vec<f64> = [0.5, 1.5];
+    println("{} {}", sizes == [1usize, 2usize], halves != [0.5, 1.5]);
+    let line = "x,y";
+    let names = ["x", "y"];
+    let mut hits = 0;
+    for i in 0..3 {
+        if names == line.split(",") && a == [i, 2, 3] { hits += 1; }
+    }
+    let empty: Vec<i64> = [];
+    println("{} {} {} {}", hits, empty == [], a != [], names.len());"#,
+        "true false\nfalse true false\ntrue false\n1 true true 2\n",
+    );
+    assert!(text.contains("vec_equal_i64(a, b)"), "{text}");
+    assert!(text.contains("!vec_equal_i64(a, b)"), "{text}");
+}
+
+#[test]
+fn a_test_compares_two_lists() {
+    let source = "module m;\n\n@id(\"m.twice\")\nfn twice(n: i64) -> Vec<i64> { [n, n] }\n\n\
+                  @id(\"m.test_twice\")\nfn test_twice() -> i64 { assert_eq(twice(2), [2, 2]); \
+                  assert(twice(1) != twice(2)); 0 }\n\n@id(\"m.main\")\nfn main() -> i64 { test_twice() }\n";
+    let text = canonical(source);
+    assert!(text.contains("vec_equal_i64("), "{text}");
+    default_prints(source, 0, "");
+}
+
+#[test]
+fn lists_of_other_elements_stay_refused() {
+    let lists = "in a function body `a == b` compares two lists of";
+    refusals(&[
+        (
+            "    let a: Vec<Vec<i64>> = [[1]];\n    let b: Vec<Vec<i64>> = [[1]];\n    if a == b { println(\"x\"); }",
+            "SPX-T207",
+            lists,
+        ),
+        (
+            "    let a = [(1, 2)];\n    let b = [(1, 2)];\n    if a == b { println(\"x\"); }",
+            "SPX-T207",
+            lists,
+        ),
+    ]);
+}
+
+#[test]
+fn a_field_stands_in_the_middle_or_is_filled() {
+    let body = r#"    let name = "é";
+    let n = -42;
+    let x = 2.5;
+    println("[{:^4}] [{:^5}] [{:^2}] [{:^9.2}]", name, n, 12345, x);
+    println("[{name:*^4}] [{:-^30}]", " Report ");
+    println("[{:.<8}] [{:0>5}] [{:=>6.1}]", "Total", 7, x);"#;
+    let text = prints(
+        body,
+        "[ é  ] [ -42 ] [12345] [  2.50   ]\n[*é**] [----------- Report -----------]\n\
+         [Total...] [00007] [===2.5]\n",
+    );
+    assert!(!text.contains("{:"), "{text}");
+    let path = Path::new("first.spx");
+    let short = semaprax::formatted(&program(body), path).unwrap();
+    for kept in ["{:^4}", ":*^4}", "{:-^30}", "{:.<8}", "{:0>5}", "{:=>6.1}"] {
+        let named = kept.replace("{:", ":");
+        assert!(
+            short.contains(kept) || short.contains(&named),
+            "{kept}\n{short}"
+        );
+    }
+    assert_eq!(semaprax::formatted(&text, path).unwrap(), short);
+    refusals(&[
+        ("    println(\"{:8}\", 1);", "SPX-T204", "`{:^8}`"),
+        ("    println(\"{:é^8}\", 1);", "SPX-T204", "`{:-^8}`"),
+    ]);
+}

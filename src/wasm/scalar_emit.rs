@@ -29,6 +29,11 @@ pub(super) fn emit_with_control(
     result: Option<(u32, &str)>,
     control: &mut super::scalar_control::Control<'_>,
 ) -> Result<(), Diagnostic> {
+    if let Some(prints) = layout.prints {
+        if prints.emit(output, expr, value_indexes)? {
+            return Ok(());
+        }
+    }
     match &expr.kind {
         ResolvedExprKind::LexicalExit {
             kind,

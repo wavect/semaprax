@@ -40,8 +40,8 @@ pub(in crate::source_verify) fn help(
         )
     } else {
         format!(
-            "a vector stores a record of 1 to 8 fields that are Copy scalars or `string` or \
-             `Bytes`, at most two of them `string` or `Bytes`; `{name}` is outside that shape"
+            "a vector stores a record of 1 to 8 fields that are each a Copy scalar, \
+             `string` or `Bytes`; `{name}` is outside that shape"
         )
     })
 }

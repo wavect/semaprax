@@ -15,7 +15,7 @@ runtime String, allocation, evaluated fourth operand or dynamic selector.
 
 `Row` is an explicitly identified, monomorphic, invariant-free flat record
 already admitted by [Owned Leaf Collections v1](OWNED-LEAF-COLLECTIONS-V1.md):
-one through eight explicitly identified fields, one or two direct String/Bytes
+one through eight explicitly identified fields, one or more direct String/Bytes
 leaves, all remaining fields from `i64`, `i32`, `u8`, `usize`, `char`, `f32`,
 `f64`, `bool`. The selected field must be one of those Copy scalars, and `value`
 must have its exact type; there is no coercion. `index` has type `usize`.

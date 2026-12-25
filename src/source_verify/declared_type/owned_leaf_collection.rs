@@ -12,15 +12,15 @@ pub(crate) fn declaration_admitted(declaration: &crate::ast::TypeDeclaration) ->
     {
         return false;
     }
-    let mut owned = 0;
+    let mut owned = false;
     for field in fields {
         match field.ty {
-            Type::String | Type::Bytes => owned += 1,
+            Type::String | Type::Bytes => owned = true,
             _ if crate::vec_ops::ast_element_is_admitted(&field.ty) => {}
             _ => return false,
         }
     }
-    (1..=2).contains(&owned)
+    owned
 }
 
 pub(in crate::source_verify) fn admitted(types: &TypeTable<'_>, element: &Type) -> bool {

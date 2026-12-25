@@ -96,6 +96,13 @@
 - An arm may be a statement `if` or a `match` without a value, without a block around it:
   `'F' => match facing { North => y += 1, … },`.
 
+## A vector stores records with more than two texts (#3036, 2026-12-25)
+
+- A record element of a `Vec` may own a `string` or `Bytes` in every one of its one to
+  eight fields. A third was `SPX-T281`. The room follows the number of owned fields:
+  349525 rows of three texts, 1024 rows of eight `Bytes`. See
+  [Owned leaf collections](docs/OWNED-LEAF-COLLECTIONS-V1.md#element-and-storage-boundary).
+
 ## A variant case may list its types (#3036, 2026-12-25)
 
 - `variant Token { Number(i64), Symbol(char) }`, `Token::Number(3)`,
@@ -119,6 +126,13 @@
   in the help; a later `parts[0]` was `SPX-P106` before it.
 - A `match` on a `Result` that owns data in a loop stays refused, and the help writes the
   function to move it into.
+
+## A vector stores records with more than two texts (#3036, 2026-12-25)
+
+- A record element of a `Vec` may own a `string` or `Bytes` in every one of its one to
+  eight fields. A third was `SPX-T281`. The room follows the number of owned fields:
+  349525 rows of three texts, 1024 rows of eight `Bytes`. See
+  [Owned leaf collections](docs/OWNED-LEAF-COLLECTIONS-V1.md#element-and-storage-boundary).
 
 ## Two lists that both grow, and rows copied by index (2026-12-25)
 

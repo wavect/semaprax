@@ -209,6 +209,10 @@ fn every_owned_position_and_mixed_kind_uses_independent_descriptor_charges() {
         vec![
             "bool", "string", "i32", "string", "u8", "usize", "f32", "f64",
         ],
+        vec!["string", "string", "string"],
+        vec![
+            "string", "Bytes", "string", "Bytes", "string", "Bytes", "string", "Bytes",
+        ],
     ] {
         let declarations = fields
             .iter()
@@ -254,11 +258,11 @@ fn every_owned_position_and_mixed_kind_uses_independent_descriptor_charges() {
 }
 
 #[test]
-fn new_operations_keep_three_owned_fields_and_automatic_records_refused() {
+fn new_operations_keep_vector_fields_and_automatic_records_refused() {
     for (identity, fields) in [
         (
             "@id(\"r\")",
-            "@id(\"r.a\") a:string,@id(\"r.b\") b:string,@id(\"r.c\") c:string,",
+            "@id(\"r.a\") a:string,@id(\"r.b\") b:string,@id(\"r.c\") c:Vec<i64>,",
         ),
         ("", "@id(\"r.a\") a:string,"),
     ] {

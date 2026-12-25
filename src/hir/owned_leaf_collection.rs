@@ -7,7 +7,8 @@ use super::{
 };
 
 pub(crate) const MAX_FIELDS: usize = 8;
-pub(crate) const MAX_OWNED_FIELDS: usize = 2;
+/// Every field may own its data.
+pub(crate) const MAX_OWNED_FIELDS: usize = MAX_FIELDS;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum OwnedLeafKind {
@@ -78,9 +79,11 @@ fn whole_leaf(element: &ResolvedType) -> Option<ElementLayout<'static>> {
     } else {
         return None;
     };
+    let mut owned_fields = [None; MAX_OWNED_FIELDS];
+    owned_fields[0] = Some(OwnedField { index: 0, kind });
     Some(ElementLayout {
         fields: None,
-        owned_fields: [Some(OwnedField { index: 0, kind }), None],
+        owned_fields,
         owned_count: 1,
         scalar_count: 0,
     })

@@ -59,7 +59,7 @@ function createOwnedVecImports({ decode, resolve, allocate, release, output, tex
       if (code >= 9) owned++;
       list.push({ code, slot });
     }
-    if (owned < 1 || owned > 2 || seen !== (1 << list.length) - 1) invariant("descriptor");
+    if (owned < 1 || seen !== (1 << list.length) - 1) invariant("descriptor");
     const scalars = list.length - owned;
     // The two-Bytes-and-one-scalar record keeps its older element tag.
     const tag = owned === 2 && scalars === 1

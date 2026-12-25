@@ -48,6 +48,10 @@ field key, `definition` asks the checked project, if it has no errors.
 A name from the standard library shows its library entry; its definition is its
 `use` in the same file, because the package has no file to open.
 
+With the initialization option `{"semaprax": {"typeDetail": true}}` a type
+mismatch also shows the steps that set the expected type, as
+[`check --type-detail`](TYPE-DETAIL-V1.md#the-detailed-mode) does.
+
 ## Hierarchies
 
 The hierarchies answer from checked source and give `null` while the program has

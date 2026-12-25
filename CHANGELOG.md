@@ -1,3 +1,12 @@
+## The detailed type mode for Projects, MCP and the editor (#3008, 2026-12-25)
+
+- `check <project> --type-detail` lists the steps that set an expected type,
+  through imported functions too.
+- The MCP tools `check_source` and `check_project` take `type_detail`, and the
+  language server takes the initialization option `semaprax.typeDetail`.
+- The mode stays opt-in. A count without a model is in
+  `docs/TYPE-DETAIL-V1.md`; whether it helps a repair is not measured.
+
 ## Definition of a row field and of a library name in the editor (#3034, 2026-12-25)
 
 - In `semaprax lsp`, `textDocument/definition` finds the field of a loop row and

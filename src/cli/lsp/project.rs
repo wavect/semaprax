@@ -197,6 +197,12 @@ impl Project {
         }
     }
 
+    /// The steps that set an expected type, under each type mismatch.
+    pub(super) fn explain(&self, errors: &mut [Diagnostic]) {
+        let text = |path: &str| self.source_named(path).map(|source| source.text.clone());
+        project::type_detail::explain(&self.manifest, text, errors);
+    }
+
     /// The checked edits for the lint findings in `range` of one source.
     pub(super) fn fixes(
         mut self,

@@ -499,3 +499,30 @@ std.text = "=0.1.0"
 [targets]
 matrix = ["native64"]
 "#;
+
+/// A client that asks for it gets the steps that set an expected type.
+#[test]
+fn language_server_explains_a_type_mismatch_on_request() {
+    let broken = APP.replace("price(sides, 0)", "price(sides, true)");
+    let single =
+        "module one;\n\n@id(\"one.main\")\nfn main() -> i64\n{\n    let n: i64 = true;\n    n\n}\n";
+    for asked in [false, true] {
+        let options = json!({"initializationOptions": {"semaprax": {"typeDetail": asked}}});
+        let mut shop = Shop::open(options);
+        let app = shop.uri("app");
+        for (rows, step) in [
+            (
+                shop.session.change(&app, 2, &broken),
+                "parameter `cost: i64` of `@id(\"shop.price\")`: expects `i64`",
+            ),
+            (
+                shop.session.open("untitled:one", single),
+                "1. initializer of `let n: i64` at 6:9: expects `i64`",
+            ),
+        ] {
+            let message = rows[0]["message"].as_str().unwrap();
+            assert_eq!(message.contains(step), asked, "{message}");
+        }
+        shop.session.stop();
+    }
+}

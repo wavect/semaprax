@@ -104,6 +104,8 @@ struct Server<W> {
     folders: Vec<PathBuf>,
     /// The client takes edits bound to document versions.
     versioned_edits: bool,
+    /// The client asked for the steps that set an expected type.
+    type_detail: bool,
     documents: BTreeMap<String, OpenDocument>,
     /// Documents whose diagnostics are out of date.
     stale: BTreeSet<String>,
@@ -119,6 +121,7 @@ impl<W: Write> Server<W> {
             phase: Phase::Started,
             folders: Vec::new(),
             versioned_edits: false,
+            type_detail: false,
             documents: BTreeMap::new(),
             stale: BTreeSet::new(),
             marked: BTreeSet::new(),
@@ -207,6 +210,8 @@ impl<W: Write> Server<W> {
                 self.folders = folders(params);
                 let edits = &params["capabilities"]["workspace"]["workspaceEdit"];
                 self.versioned_edits = edits["documentChanges"] == true;
+                let options = &params["initializationOptions"]["semaprax"];
+                self.type_detail = options["typeDetail"] == true;
                 return Ok(json!({
                     "capabilities": {
                         "positionEncoding": "utf-16",
@@ -570,7 +575,14 @@ impl<W: Write> Server<W> {
                         }
                         rows(&warnings, &text, locate)
                     }
-                    Err(errors) => rows(&errors, &text, locate),
+                    Err(mut errors) => {
+                        if self.type_detail {
+                            if let Ok(program) = semaprax::parse(&text, &label) {
+                                semaprax::typed_holes::explain_types(&program, &mut errors);
+                            }
+                        }
+                        rows(&errors, &text, locate)
+                    }
                 }
             }
         };
@@ -578,7 +590,10 @@ impl<W: Write> Server<W> {
     }
 
     fn check_project(&mut self, uri: &str, project: &Project) -> Vec<(String, Vec<Value>)> {
-        let errors = project.check(&mut self.checked, MAX_DIAGNOSTICS);
+        let mut errors = project.check(&mut self.checked, MAX_DIAGNOSTICS);
+        if self.type_detail {
+            project.explain(&mut errors);
+        }
         let mut reports = Vec::new();
         let mut placed = 0;
         for source in &project.sources {

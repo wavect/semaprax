@@ -102,14 +102,12 @@ impl Evaluator<'_> {
             return self.evaluate_string_op(legacy, args, environment, depth);
         }
         self.charge()?;
-        let (params, result) = op
-            .operand_signature(types)
-            .ok_or(Flow::Guard("invalid typed collection signature"))?;
-        let mut values = Vec::new();
-        for (index, arg) in args.iter().enumerate() {
-            if crate::map_ops::is_typed_collection(&arg.ty)
-                && params[index].ownership == hir::OwnershipMode::Borrow
-            {
+        let creates = matches!(op, MapOp::New | MapOp::SetNew);
+        // An update takes the collection it reopens; every other use borrows it.
+        let borrows = !creates && !op.reopens();
+        let mut values = Vec::with_capacity(args.len());
+        for arg in args {
+            if borrows && crate::map_ops::is_typed_collection(&arg.ty) {
                 if let ResolvedExprKind::Place(place) = &arg.kind {
                     values.push(
                         self.lookup_place(environment, place)?
@@ -120,7 +118,10 @@ impl Evaluator<'_> {
             }
             values.push(self.evaluate(arg, environment, depth)?);
         }
-        if matches!(op, MapOp::New | MapOp::SetNew) {
+        if creates {
+            let (_, result) = op
+                .operand_signature(types)
+                .ok_or(Flow::Guard("invalid typed collection signature"))?;
             let [Value::Usize(capacity)] = values.as_slice() else {
                 return Err(Flow::Guard("invalid collection capacity"));
             };
@@ -136,17 +137,18 @@ impl Evaluator<'_> {
         }
         if op.reopens() {
             let mut values = values.into_iter();
-            let Some(Value::Collection(map)) = values.next() else {
+            let Some(Value::Collection(mut owner)) = values.next() else {
                 return Err(Flow::Guard("missing owned collection"));
             };
             let key = values.next().ok_or(Flow::Guard("missing collection key"))?;
-            let mut map =
-                Arc::try_unwrap(map).map_err(|_| Flow::Guard("aliased owned collection"))?;
+            // The sole owner is updated in place, so an update has no carrier to
+            // allocate.
+            let map = Arc::get_mut(&mut owner).ok_or(Flow::Guard("aliased owned collection"))?;
             if matches!(op, MapOp::Remove | MapOp::SetRemove) {
                 if let Ok(i) = map.find(&key)? {
                     map.entries.remove(i);
                 }
-                return Ok(Value::Collection(Arc::new(map)));
+                return Ok(Value::Collection(owner));
             }
             let position = map
                 .next_probe
@@ -179,7 +181,7 @@ impl Evaluator<'_> {
                 map.entries.insert(i, (key, value));
                 map.next_probe = Probe::after_insert(i, map.entries.len());
             }
-            return Ok(Value::Collection(Arc::new(map)));
+            return Ok(Value::Collection(owner));
         }
         let Some(Value::Collection(map)) = values.first() else {
             return Err(Flow::Guard("missing borrowed collection"));

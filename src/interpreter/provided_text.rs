@@ -574,18 +574,11 @@ impl Evaluator<'_> {
         depth: usize,
     ) -> Option<Value> {
         if depth == 0
-            || self.trace_limit != 0
-            || self.observer.is_some()
-            || self.checked_allocation.is_some()
-            || self.partition.is_some()
-            || !self.fused.is_idle()
-            || !matches!(self.cancellation, PreparedCancellation::Never)
+            || !self.runs_unwatched()
             || !matches!(
                 self.utf8_materialization_budget,
                 Utf8MaterializationBudget::UnlimitedLegacy
             )
-            || !matches!(self.resumption, resumable::Resumption::Refused)
-            || super::contract_trace::is_active()
         {
             return None;
         }

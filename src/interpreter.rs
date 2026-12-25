@@ -121,6 +121,7 @@ pub(crate) mod property_case;
 mod provided_text;
 mod public_api_argument;
 mod row_loan;
+mod scalar_form;
 mod string_slot;
 mod vec_field;
 pub use public_api_argument::PublicApiArgument;

@@ -17,8 +17,9 @@
 //! whatever they hold. A line longer than [`WIDTH`] is broken at its outermost
 //! blocks: every statement and every arm takes a line, and each is laid out by
 //! the same rule, so what fits stays on one line and the text grows by the
-//! blanks of the broken lines alone. A block inside parentheses stays, and so
-//! does a line with a comment. Only blanks change, and what changes is a
+//! blanks of the broken lines alone. A long line without a block breaks at the
+//! elements of its list, each with a `,` behind it. A block inside parentheses
+//! stays, and so does a line with a comment. What changes is a
 //! function of the text alone; the caller still keeps the result only when a
 //! parse of it prints the text it was made from.
 
@@ -36,7 +37,7 @@ fn after_literal(bytes: &[u8], mut at: usize) -> usize {
 }
 
 /// The `}` of the `{` at `open`.
-fn close_of(text: &str, open: usize) -> Option<usize> {
+pub(super) fn close_of(text: &str, open: usize) -> Option<usize> {
     let bytes = text.as_bytes();
     let mut depth = 0usize;
     let mut at = open;
@@ -150,14 +151,101 @@ fn begins_statement(rest: &str) -> bool {
     begins && !goes_on
 }
 
+/// The bracket that closes the one at `open`.
+fn closing(bytes: &[u8], open: usize) -> Option<usize> {
+    let mut depth = 0usize;
+    let mut at = open;
+    while at < bytes.len() {
+        match bytes[at] {
+            b'"' | b'\'' => at = after_literal(bytes, at),
+            b'(' | b'[' | b'{' => depth += 1,
+            b')' | b']' | b'}' => {
+                depth = depth.checked_sub(1)?;
+                if depth == 0 {
+                    return Some(at);
+                }
+            }
+            _ => {}
+        }
+        at += 1;
+    }
+    None
+}
+
+/// The elements of a list, from what stands between its brackets.
+fn elements(content: &str) -> Vec<&str> {
+    let bytes = content.as_bytes();
+    let mut found = Vec::new();
+    let mut depth = 0i64;
+    let mut from = 0;
+    let mut at = 0;
+    while at < bytes.len() {
+        match bytes[at] {
+            b'"' | b'\'' => at = after_literal(bytes, at),
+            b'(' | b'[' | b'{' => depth += 1,
+            b')' | b']' | b'}' => depth -= 1,
+            b',' if depth == 0 => {
+                found.push(content[from..at].trim());
+                from = at + 1;
+            }
+            _ => {}
+        }
+        at += 1;
+    }
+    found.push(content[from..].trim());
+    found
+}
+
+/// The first list of `line` outside brackets, where it has two elements or
+/// more: the places of its brackets and the elements.
+fn list(line: &str) -> Option<(usize, usize, Vec<&str>)> {
+    let bytes = line.as_bytes();
+    let mut at = 0;
+    while at < bytes.len() {
+        match bytes[at] {
+            b'"' | b'\'' => at = after_literal(bytes, at),
+            b'(' | b'[' | b'{' => {
+                let close = closing(bytes, at)?;
+                // A `[` behind a name or a bracket reads an element.
+                let indexes = at.checked_sub(1).is_some_and(|before| {
+                    bytes[before].is_ascii_alphanumeric() || b"_)]".contains(&bytes[before])
+                });
+                if bytes[at] == b'[' && !indexes {
+                    let found = elements(&line[at + 1..close]);
+                    let listed = found.len() > 1 && found.iter().all(|element| !element.is_empty());
+                    return listed.then_some((at, close, found));
+                }
+                at = close;
+            }
+            _ => {}
+        }
+        at += 1;
+    }
+    None
+}
+
 /// The lines of `line`, which begins after `indent`.
 fn lay(line: &str, indent: &str, output: &mut Vec<String>) {
     let found = blocks(line);
-    if found.is_empty() || indent.len() + line.len() <= WIDTH {
+    if indent.len() + line.len() <= WIDTH {
         output.push(format!("{indent}{line}"));
         return;
     }
     let deeper = format!("{indent}    ");
+    if found.is_empty() {
+        // A line without a block breaks at the elements of its list.
+        match list(line) {
+            Some((open, close, elements)) => {
+                output.push(format!("{indent}{}", &line[..=open]));
+                for element in elements {
+                    lay(&format!("{element},"), &deeper, output);
+                }
+                output.push(format!("{indent}{}", &line[close..]));
+            }
+            None => output.push(format!("{indent}{line}")),
+        }
+        return;
+    }
     let mut at = 0;
     for (open, close) in found {
         output.push(format!("{indent}{}", line[at..=open].trim()));

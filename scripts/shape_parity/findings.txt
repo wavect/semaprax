@@ -55,7 +55,9 @@ Not a disagreement, but an internal message at check (131 programs;
 reproducers/try_owned.spx): `?` on a `Result<i64, i64>` in a function that
 returns `Result<string, i64>` or `Result<Bytes, i64>`:
        error[SPX-H006]: cleanup plan: postfix `?` has inconsistent source, value, residual, or function types
-   with no help line.
+   with no help line. Repaired on 2026-12-25 where the parser can write the two
+   arms (docs/PATTERN-SUGAR-V1.md); a `?` in an arm of a `match` on a scalar
+   literal, on a declared variant, with a guard or of `match own` is still refused.
 
 No disagreement was found for i64, bool, Copy record, Vec or Bytes results, in
 loop bodies, under guards, or on a faulting path (fault, operands and source

@@ -398,7 +398,8 @@ fn main() -> i64
   named value); parameters need `own` or `borrow`; `?` propagates the same error
   type, also inside `return Ok(f(n)?);`, but not in a loop. Not in fields or Project
   signatures, nor `?` while an owned `string` made earlier or passed in is live
-  (`SPX-T218`): apply `?` first, or take `borrow str`
+  (`SPX-T218`): apply `?` first, or take `borrow str`. In a function that returns
+  `Result<string, i64>`, `let v = f(n)?;` of a `Result<i64, i64>` has neither limit
   ([Owned Prelude Strings](OWNED-PRELUDE-STRINGS-V1.md)).
 - Generic functions take every scalar for `T`, and `string` and plain records
   when they only pass values on.

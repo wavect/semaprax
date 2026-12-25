@@ -32,6 +32,7 @@ use crate::ast::{
 
 use super::Parser;
 
+mod copy_try;
 mod paths;
 
 /// The payload type of a prelude case of `Option` or `Result`.
@@ -164,6 +165,7 @@ impl Parser {
         if !selects && !paths::owns(type_name, arguments) {
             return;
         }
+        let outcome = matches!(type_name, "Option" | "Result");
         let builds = |value: &Expr| selects && Self::builds_owned_arms(value, type_name, arguments);
         let mut pending = vec![root];
         while let Some(value) = pending.pop() {
@@ -173,7 +175,7 @@ impl Parser {
                 *value = block(statements, built, span);
                 continue;
             }
-            if let Some(statements) = self.choose_path(value) {
+            if let Some(statements) = self.choose_path(value, outcome) {
                 let span = value.span;
                 let built = std::mem::replace(&mut value.kind, ExprKind::Bool(false));
                 *value = block(statements, Expr { kind: built, span }, span);
@@ -186,7 +188,7 @@ impl Parser {
                         statements.extend(bindings);
                         **tail = built;
                     } else {
-                        if let Some(bindings) = self.choose_path(tail) {
+                        if let Some(bindings) = self.choose_path(tail, outcome) {
                             statements.extend(bindings);
                         }
                         pending.push(tail);

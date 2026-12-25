@@ -84,7 +84,7 @@ pub(super) fn payload_field(type_name: &str, case_name: &str) -> Option<&'static
 }
 
 impl Parser {
-    fn declares(&self, name: &str) -> bool {
+    pub(super) fn declares(&self, name: &str) -> bool {
         SHORT_NAMES
             .iter()
             .position(|short| *short == name)

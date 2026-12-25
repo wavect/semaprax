@@ -580,8 +580,7 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                             crate::cleanup_plan::AllocationOperation::StringClone,
                             &format!("spx_checked_string_adapter_clone_v1(spx_checked_native_adapter_v1(spx_ctx), {}, &{temporary})", value.code), false)?;
                     } else {
-                        self.line(&format!("{temporary} = spx_string_clone({});", value.code));
-                        self.emit_text_allocation_check(&temporary)?;
+                        self.emit_owned_text_read(&expr.id, &temporary, &value.code)?;
                     }
                     self.apply_owned_plan_at_value(
                         &expr.id,
@@ -1230,7 +1229,9 @@ impl<'a, O: COutput> CEmitter<'a, O> {
         }
         while let Some(block) = blocks.pop() {
             self.require_flow_type(&value.ty, &block.ty, "block result")?;
-            if is_direct_plan_owned(self.program, &value.ty) {
+            if self.selects_borrowed_owner(block) {
+                // `{ a }` over a borrowed owner yields that owner's carrier.
+            } else if is_direct_plan_owned(self.program, &value.ty) {
                 let plan = self.bytes_plan.ok_or_else(|| {
                     backend_error("owned Bytes block has no canonical cleanup plan")
                 })?;
@@ -1709,10 +1710,45 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                                         (
                                             hir::ResolvedMatchMode::Borrow,
                                             hir::OwnershipMode::Borrow,
-                                        ) if matches!(field.ty, ResolvedType::String) => format!(
-                                            "({staged}).spx_payload.{case_symbol}.{}",
-                                            c_field_symbol(&field.field)
-                                        ),
+                                        ) if matches!(field.ty, ResolvedType::String) => {
+                                            // The text of a payload lives in its plan
+                                            // slot or behind the alias of a borrowed
+                                            // parameter. A constructor leaves the inline
+                                            // field empty, so that field is read only
+                                            // when neither exists.
+                                            source_storage
+                                                .as_ref()
+                                                .and_then(|storage| {
+                                                    self.bytes_plan.and_then(|plan| {
+                                                        plan.variant_value_if_present(
+                                                            storage,
+                                                            case,
+                                                            &field.field,
+                                                        )
+                                                    })
+                                                })
+                                                .map(str::to_owned)
+                                                .or_else(|| {
+                                                    let crate::cleanup_plan::StorageId::Value(
+                                                        root,
+                                                    ) = source_storage.as_ref()?
+                                                    else {
+                                                        return None;
+                                                    };
+                                                    self.borrowed_aggregate_bytes
+                                                        .get(&(
+                                                            root.clone(),
+                                                            vec![case.clone(), field.field.clone()],
+                                                        ))
+                                                        .cloned()
+                                                })
+                                                .unwrap_or_else(|| {
+                                                    format!(
+                                                        "({staged}).spx_payload.{case_symbol}.{}",
+                                                        c_field_symbol(&field.field)
+                                                    )
+                                                })
+                                        }
                                         (
                                             hir::ResolvedMatchMode::Borrow,
                                             hir::OwnershipMode::Borrow,

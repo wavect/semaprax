@@ -10,8 +10,12 @@ Repository-wide qualification and matched agent trials remain pending.
 
 `string_as_str(value.inner.label)` may borrow an existing String leaf from a
 named, live owned or borrowed record root. Every projection is an ordinary
-record field; every traversed monomorphic, invariant-free record and field has
-an explicit stable identity. The complete root must already fit the ordinary
+record field; every traversed monomorphic, invariant-free record and field is a
+declaration of the source. Its identity is the written `@id` or, without one, the
+automatic identity that the source gives it (`auto:…`); a compiler-owned record
+has no such field. The view is not stored, so nothing keeps an automatic identity
+that a rename would change. A record that holds a `Vec` needs
+every identity written, as its runtime does. The complete root must already fit the ordinary
 String-record or nested collection-record runtime. Its current target and
 Project profile must independently admit the carrier. This adds no record
 shape, public ABI, capability, provider permission or generic-template shape.
@@ -22,7 +26,7 @@ composition `str_as_bytes(string_as_str(value.inner.label))` produces the
 existing read-only Slice view of the same field. Direct `str_as_bytes` on a
 String remains ill-typed. Named unprojected views keep their prior rules.
 Temporary constructors, ordinary call-result roots, variant projections,
-implicit or stale field identities, unavailable owners and wrong leaf types
+stale field identities, an origin that contradicts its identity, unavailable owners and wrong leaf types
 remain refused. There is no stored, returned, mutable or escaping borrow.
 
 The same rooted view may be formed inside a loop. This admission applies to
@@ -34,7 +38,7 @@ or ordinary String-copy expressions in loops. No other loop profile widens.
 Source verification derives the complete root and field-name path from the
 authored expression. Independent HIR verification resolves the actual live
 binding and authenticates each stable field ID, declaration owner, field
-position, declared type and explicit identity. A cached result type or path
+position, declared type and the origin of its identity. A cached result type or path
 cannot substitute for this proof. Source errors retain SPX-T266 for an invalid
 storage expression and SPX-T265 for a move overlapping a live view; malformed
 retained HIR fails with SPX-H006.

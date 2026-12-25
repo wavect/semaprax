@@ -435,6 +435,9 @@ impl Emitter<'_> {
         if conversions::admitted(operation) {
             return self.emit_scalar_conversion(expr, operation, args);
         }
+        if operation == StringOp::FileStatus && self.asks_file_status() {
+            return self.emit_web_file_status(expr, args);
+        }
         if operation.is_wasm_refused() && !matches!(operation, StringOp::Compare | StringOp::Take) {
             return Err(crate::string_ops::text_toolkit_wasm_refusal(operation));
         }

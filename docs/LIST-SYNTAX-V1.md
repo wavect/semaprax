@@ -49,18 +49,42 @@ A list literal takes its type from the first rule that applies:
    `i64`;
 3. every element is certainly a `string` or a `str`, as in `["a", "b"]` and
    `[w, "x"]`: the list is a `Vec<string>`, and a `str` is
-   [copied](STRING-PLUS-V1.md#a-view-where-a-string-is-declared).
+   [copied](STRING-PLUS-V1.md#a-view-where-a-string-is-declared);
+4. every element shows the same scalar, record, tuple or vector type, as in
+   `[1.5, 2.5]`, `[City("Graz", 292)]`, `[("a", 1), ("b", 2)]` and
+   `[[1.5], [2.5]]`. `[1.5, 2]` has two types and stays refused.
+
+A `vec_*` call takes its type argument from the vector it is given:
+`vec_sort_by(cities, "people:desc")` is `vec_sort_by<City>(cities, "people:desc")`.
+`vec_with_capacity<T>(n)` has no vector to take it from.
 
 An indexed name must be a parameter or local whose vector type is spelled: a
 declared `Vec<T>`, a list literal, a `vec_*<T>` call that returns the vector, a
 call to a function of the same file that declares a `Vec<T>` result, or another
 such name. Parameters are also indexable in contracts.
 
+## Records without `@id`
+
+A `Vec` keeps rows by the identity of their record. In a file that writes no
+`@id` on any type, field or case, the parser gives a record that a `Vec` holds,
+and a record that holds a `Vec`, the identities `module.Record` and
+`module.Record.field`. `fmt` prints them, and from then on a rename keeps them. A
+file that writes one of them says itself what has an identity: there a missing
+one is refused with the declaration it belongs to. One record is filled in: with an
+`@id("geo.city")` of its own and none on any field, its fields are `geo.city.name`
+where the file sorts its rows by a field (`vec_sort_by`) or writes a field of one
+(`vec_update_field`), which need them. A Project admits only the
+printed text, so its identities are always written.
+
+`City("Graz", 292)` builds a record of the file with one value for each field, in
+the order of the declaration. Canonical text names the fields:
+`City { name: "Graz", people: 292 }`. A file that has a function of that name
+calls the function, and another number of values is `SPX-P106`.
+
 ## Fields of a row
 
-Where `rows` is a `Vec` of a record that this file declares with a `string` or
-`Bytes` field, `rows[i].field` reads that field in place, as
-[`vec_field`](SCOPED-VEC-FIELD-READS-V1.md) does:
+Where `rows` is a `Vec` of a record with a `string` or `Bytes` field,
+`rows[i].field` reads that field in place, as [`vec_field`](SCOPED-VEC-FIELD-READS-V1.md) does:
 
 | Field | `rows[i].field` is |
 | --- | --- |
@@ -70,14 +94,68 @@ Where `rows` is a `Vec` of a record that this file declares with a `string` or
 
 The read lends `rows` while the index runs, and a view lends it for as long as
 it is used, so taking or changing the rows there is refused (`SPX-T265`, `SPX-H006`). A
-record of Copy scalars keeps `vec_get<Sale>(rows, i).n`. For a record that another module
-declares, write `vec_field` or `for borrow row in rows`.
+record of Copy scalars keeps `vec_get<Sale>(rows, i).n`.
+
+The fields come from the file that declares the record. In a Project that may be
+another file: `semaprax fmt` of the Project, or of one of its files, reads the
+records that the file imports with `use type` and prints the explicit read,
+which is what a Project admits. Every other command sees one file at a time and
+refuses the short spelling of an imported row as not canonical (`SPX-G170`).
+
+## A vector in a field
+
+A vector that a record holds is indexed by its path: `day.hours[i]`,
+`day.sales[i].name`, `week.first.sales[i].n`. The name must be declared with the
+record type, and each field on the way by the record it belongs to, in this file
+or an imported one. A view of a text lends a vector that a name holds, so
+`day.names[i]` of a `Vec<string>` is a copy, an owned `string`: the provided
+function `vec_string_at(day.names, i)`
+([provided functions](TEXT-TOOLKIT-V1.md#more-provided-functions)).
+
+`day.hours[i] = x` is refused: a record that owns a vector is assigned neither
+whole nor in that field (`SPX-U105`, `SPX-U109`). Keep the vector in a `let mut`
+name while it changes and build the record afterwards.
+
+## Changing a row or an element
+
+| Written | Read as |
+| --- | --- |
+| `rows[i].n = x;`, the row owns a text or bytes | `rows = vec_update_field<Sale>(rows, i, x, "n");` |
+| `points[i].x = x;`, a Copy row | `let next = vec_get<Point>(points, i) with { x: x }; points = vec_set<Point>(points, i, next);` |
+| `rows[i].n += x;`, `points[i].x -= x;` | the same with `rows[i].n + x` as the value |
+| `names[i] = x;` on a `Vec<string>` | `names = vec_replace<string>(names, i, x);` |
+| `names[i] += "!";` | the same with `names[i] + "!"` as the value |
+| `v[i] += x;` on a scalar element | `v = vec_set<i64>(v, i, vec_get<i64>(v, i) + x);` |
+
+A value that reads the vector is bound to a fresh name before the update. An index
+other than names, numbers and arithmetic is bound too, so it runs once; for
+`v[i] += x` it is refused. A `string` or `Bytes` field of a row is not assigned;
+replace the row with `vec_replace`. As the only statement of a match arm,
+`rows[i].n = x` and `names[i] = x` keep its refusal; put it in a block.
 
 ## Byte arrays
 
 `[1u8, 2u8]` and `[0u8; 4]` are byte arrays everywhere, also beside a declared
 `Vec<u8>`; write `vec_of<u8>(…)` there. An empty `[]` is a byte array unless
-its place declares a `Vec<T>`.
+its place declares a `Vec<T>` or a later use shows one.
+
+## An empty list
+
+`let mut out = [];` takes the type of the first later use that shows one, and
+`fmt` writes it: `let mut out: Vec<i64> = …;`. Such a use is
+
+- `out.push(x)` or `vec_push(out, x)` where the source shows the type of `x`: a
+  scalar, a text, a record, a tuple, a vector, a name or a field declared as one,
+  or an `if` of these;
+- a call of a function of the file that takes `out`;
+- `out` as the result of the function.
+
+`let mut names = map_new(16);` does the same for `names.insert(key, value)`,
+`names[key] = value`, `map_set` and `map_add`; without such a use it stays a
+`Map<string, i64>`. The scope of the name bounds the search, and a use after a
+second binding of the name is not read. Where a method needs the type and no use
+shows it, the list is refused (`SPX-T262`) with the declaration to write. Every
+such program was refused before.
 
 ## Rules of the functions
 
@@ -106,8 +184,9 @@ brackets mean. A negative literal and an index of another type stay `SPX-T205`.
 are named first, the index before the element, and `fmt` prints those names.
 Other element types still bind the read first.
 
-A `while` or `for` body cannot build a list (`SPX-T283`), exactly as with
-`vec_of`; reading and replacing elements there is admitted.
+A `while` or `for` body may build a list, as with `vec_of` and
+`vec_with_capacity`: `let row: Vec<i64> = [i, i + 1];`. The iteration owns it
+and settles it at its end and at `continue`, `break` and `return`.
 
 A `let` annotation accepts `Vec<T>` for every Copy scalar `T`, as parameters and
 results already did.
@@ -116,14 +195,14 @@ results already did.
 
 | Written | Code | Write |
 | --- | --- | --- |
-| `[x, y]`, `[1.5]`, `["a", x]` without a declared type | `SPX-T262` | `let v: Vec<T> = […];` or `vec_of<T>(…)` |
+| `[1.5, 2]`, `["a", 1]`, `[f(x)]` of an imported `f`, without a declared type | `SPX-T262` | `let v: Vec<T> = […];` or `vec_of<T>(…)` |
 | a list literal in a contract | `SPX-T262` | contracts do not allocate |
-| `n[i]` on any other name, `f(x)[i]`, `r.items[i]` | `SPX-P106` | bind it: `let v: Vec<T> = …;` |
-| `v[i]` read on `Vec<Bytes>` | `SPX-P106` | `vec_clone_at<Bytes>(v, i)` |
-| `v[i] += x` | `SPX-P106` | `let next = v[i] + x; v[i] = next;` |
-| `v[i] = x` on `Vec<string>` or `Vec<Bytes>` | `SPX-P106` | `v = vec_replace<string>(v, i, x);` |
-
+| `n[i]` on any other name, `f(x)[i]` | `SPX-P106` | bind it: `let v: Vec<T> = …;` |
+| `v[i]` and `v[i] = x` on `Vec<Bytes>` | `SPX-P106` | a record around the bytes: `chunks[i].data` |
+| `v[f(x)] += y` | `SPX-P106` | `let at = f(x); v[at] += y;` |
+| `v[i] = x` on `Vec<string>` as the only statement of a match arm | `SPX-P106` | put it in a block |
+| `r.items[i] = x` | `SPX-P106` | change the vector under its own name first |
 | `rows[i]` whole, or an unknown field of it, where the row owns a text or bytes | `SPX-T281` | `rows[i].field`, or `vec_clone_at<Sale>(rows, i)` |
-| `rows[i].n = x`, `rows[i].n += x` | `SPX-P106` | `rows = vec_update_field<Sale>(rows, i, x, "n");`, or `vec_replace` for the row |
+| `rows[i].name = x` for a `string` or `Bytes` field | `SPX-P106` | `rows = vec_replace<Sale>(rows, i, Sale { … });` |
 
 The owning gate is `language::list_syntax`.

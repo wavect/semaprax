@@ -24,10 +24,7 @@ impl Emitter<'_> {
                 crate::hir::CompilerDeclaration::OptionSomeValue,
             ))
             .ok_or_else(|| error("Option<u8> layout has no Some payload"))?;
-        self.emit_pointer(pointer);
-        self.output.extend([0x41, 0x00, 0x41]);
-        write_i64(self.output, i64::from(layout.size));
-        self.output.extend([0xfc, 0x0b, 0x00]);
+        self.fill(pointer, 0, layout.size);
         self.get_scalar(&values[0]);
         self.get_scalar(&values[1]);
         self.output.push(0x10);
@@ -254,10 +251,7 @@ impl Emitter<'_> {
             local: pointer.local,
             offset: pointer.offset + layout.payload_offset + field.offset,
         };
-        self.emit_pointer(pointer);
-        self.output.extend([0x41, 0x00, 0x41]);
-        write_i64(self.output, i64::from(layout.size));
-        self.output.extend([0xfc, 0x0b, 0x00]);
+        self.fill(pointer, 0, layout.size);
         self.emit_pointer(pointer);
         self.output.push(0x41);
         write_i64(self.output, i64::from(none.tag));

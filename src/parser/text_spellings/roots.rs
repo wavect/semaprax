@@ -158,10 +158,12 @@ fn f64_round_to(value: f64, decimals: i64) -> f64
 "#;
 
 /// The one rounding rule of decimals: the integer nearest to the exact product
-/// of `size` and `power`, both positive and the product below `2^53`, and a tie
-/// up. It has `f64_round_to` and the text of an `f64` (`decimals`). A product
-/// that is not half way between two integers after rounding was on the same
-/// side before, so only the others ask what the rounding lost.
+/// of `size` and `power`, both positive and the product below `2^53`, and of two
+/// as near the even one, as in Python, C, Rust and Go. It has `f64_round_to` and
+/// the text of an `f64` (`decimals`). A product that is not half way between two
+/// integers after rounding was on the same side before, so only the others ask
+/// what the rounding lost. From `2^52` on the product itself went to the even
+/// integer when it was half way.
 const SCALED_ROUND_SOURCE: &str = r#"
 @id("MODULE.f64_scaled_round")
 fn f64_scaled_round(size: f64, power: f64) -> f64
@@ -171,10 +173,10 @@ fn f64_scaled_round(size: f64, power: f64) -> f64
     let part = scaled - below;
     if part < 0.5 && scaled < 4503599627370496.0 {
         below
-    } else if part > 0.5 || part - 0.5 >= -f64_product_error(size, power) {
-        below + 1.0
     } else {
-        below
+        let lost = if part > 0.5 { 0.0 } else { f64_product_error(size, power) };
+        let over = part - 0.5 + lost;
+        if over > 0.0 || over == 0.0 && f64_floor(below * 0.5) * 2.0 != below { below + 1.0 } else { below }
     }
 }
 "#;

@@ -47,6 +47,7 @@ pub(crate) fn ast_param_admitted(program: &dyn ProgramSource, mode: ParamMode, t
                 || ast_copy_record(program, ty)
                 || is_scalar_source_type(ty)
                 || *ty == Type::String
+                || ast_scalar_function(ty)
         }
         ParamMode::Own => {
             *ty == Type::String
@@ -64,6 +65,21 @@ pub(crate) fn ast_param_admitted(program: &dyn ProgramSource, mode: ParamMode, t
         }
         ParamMode::Shared => false,
     }
+}
+
+/// `fn(i64) -> i64` and its kind: a function value over Copy scalars. A named
+/// function or a closure passed for it owns nothing, because a closure
+/// captures only Copy scalars, so the iteration has nothing to release.
+fn ast_scalar_function(ty: &Type) -> bool {
+    matches!(ty, Type::Function { parameters, result }
+        if parameters.iter().all(is_scalar_source_type) && is_scalar_source_type(result))
+}
+
+/// The resolved twin of [`ast_scalar_function`].
+pub(crate) fn resolved_scalar_function(ty: &ResolvedType) -> bool {
+    matches!(ty, ResolvedType::Function { parameters, result }
+        if parameters.iter().all(crate::hir::is_scalar_resolved_type)
+            && crate::hir::is_scalar_resolved_type(result))
 }
 
 /// `Vec<string>`: one owner whose elements and buffer settle together.
@@ -278,6 +294,7 @@ pub(crate) fn resolved_param_admitted(
                 || *ty == ResolvedType::String
                 || resolved_match_scrutinee_admitted(declarations, ty)
                 || crate::hir::copy_record_collection::reassignable(declarations, ty)
+                || resolved_scalar_function(ty)
         }
         OwnershipMode::Own => {
             *ty == ResolvedType::String

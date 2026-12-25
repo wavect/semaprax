@@ -57,6 +57,8 @@ pub(super) struct Strings {
     closes: Vec<usize>,
     /// The scopes of each name in the current function, ordered by `from`.
     names: BTreeMap<String, Vec<Scope>>,
+    /// The records of other files of the Project that this file imports.
+    pub(super) imported: super::project_records::Imported,
     /// The file declares its own `println`, which keeps its meaning.
     pub(super) declares_println: bool,
     /// The `println` calls this parse rewrote.
@@ -65,6 +67,8 @@ pub(super) struct Strings {
     /// calls on text that may bring one in.
     pub(super) provided: super::text_spellings::split::Provided,
     pub(super) text_methods: super::text_spellings::split::Methods,
+    /// The templates that held their values (`captured`).
+    pub(super) written: super::captured::Written,
 }
 
 fn word(tokens: &[Token], index: usize) -> Option<&str> {
@@ -131,10 +135,12 @@ impl Strings {
             functions,
             closes,
             names: BTreeMap::new(),
+            imported: Default::default(),
             declares_println,
             printed: Default::default(),
             provided: Default::default(),
             text_methods: Default::default(),
+            written: Default::default(),
         }
     }
 
@@ -146,6 +152,17 @@ impl Strings {
             at -= 1;
         }
         scopes.insert(at, scope);
+    }
+
+    /// A name of the body is `ty` from the token `from` to `until`.
+    pub(super) fn learn(&mut self, name: &str, from: usize, until: usize, ty: Type) {
+        let scope = Scope {
+            from,
+            until,
+            ty,
+            owned: true,
+        };
+        self.declare(name, scope);
     }
 
     /// The token closing the block that `open` opens.
@@ -168,6 +185,11 @@ impl Strings {
     /// The token after `fn name` in the only declaration of `name`.
     pub(super) fn declaration(&self, name: &str) -> Option<usize> {
         *self.functions.get(name)?
+    }
+
+    /// Whether the file has a function `name`, declared once or more.
+    pub(super) fn declares_function(&self, name: &str) -> bool {
+        self.functions.contains_key(name)
     }
 
     /// The innermost declaration of `name` that covers `cursor`.
@@ -372,6 +394,15 @@ impl Parser {
                 arguments: vec![element],
             });
             let known = list.or_else(|| self.map_type(value));
+            // `let sale = Sale { … };` is what `let sale: Sale = …;` declares.
+            let known = known.or_else(|| match &value.kind {
+                ExprKind::ConstructRecord {
+                    type_name,
+                    type_arguments,
+                    ..
+                } if type_arguments.is_empty() => Some(word_type(type_name)),
+                _ => None,
+            });
             // Text from a tuple counts too, so the `let` a destructuring prints
             // declares what the destructuring declared.
             known
@@ -386,7 +417,7 @@ impl Parser {
         self.declare_type(name, known.map(word_type));
     }
 
-    fn declare_type(&mut self, name: &str, ty: Option<Type>) {
+    pub(super) fn declare_type(&mut self, name: &str, ty: Option<Type>) {
         if let Some(ty) = ty {
             let scope = Scope {
                 from: self.cursor,
@@ -517,7 +548,7 @@ impl Parser {
 }
 
 /// The type one word spells.
-fn word_type(word: &str) -> Type {
+pub(super) fn word_type(word: &str) -> Type {
     super::casts::scalar_word(word).unwrap_or_else(|| match word {
         "string" => Type::String,
         _ => Type::Named {

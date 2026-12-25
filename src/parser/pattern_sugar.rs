@@ -11,6 +11,7 @@ use crate::lexer::TokenKind;
 use super::for_loop::binary;
 use super::Parser;
 
+pub(super) mod let_else;
 pub(super) mod while_let;
 
 const IF_LET_VALUE_HELP: &str =
@@ -228,6 +229,11 @@ impl Parser {
         if type_name != "Option" || case_name != "Some" {
             return;
         }
+        if let Some((_, element)) = super::method_calls::taken::taken(scrutinee) {
+            let element = element.clone();
+            self.declare_parameters(std::iter::once((field.binding.as_str(), &element)));
+            return;
+        }
         let payload = match &scrutinee.kind {
             ExprKind::Var(name) => match self.strings.declared(name, self.cursor) {
                 Some(Type::Named { name, arguments }) if name == "Option" => {
@@ -235,12 +241,28 @@ impl Parser {
                 }
                 _ => None,
             },
-            ExprKind::Call { name, .. } => self.option_result(name),
+            ExprKind::Call { name, .. } => self
+                .option_result(name)
+                .or_else(|| self.read_number(scrutinee)),
             _ => None,
         };
         if let Some(payload) = payload.filter(super::casts::is_scalar) {
             self.declare_parameters(std::iter::once((field.binding.as_str(), &payload)));
         }
+    }
+
+    /// The number that `string_to_i64(text)` reads, while a `let v = [];` waits
+    /// for the type that a push of it shows (`open_lists`).
+    pub(super) fn read_number(&self, scrutinee: &Expr) -> Option<Type> {
+        let ExprKind::Call { name, .. } = &scrutinee.kind else {
+            return None;
+        };
+        let ty = match name.as_str() {
+            "string_to_i64" => Type::I64,
+            "string_to_f64" => Type::F64,
+            _ => return None,
+        };
+        (self.awaits_element() && !self.introduces(name)).then_some(ty)
     }
 
     /// The payload of a function of this file declared `-> Option<scalar>`.
@@ -276,6 +298,9 @@ impl Parser {
             arm(self.bare_none(pattern), then_branch),
             arm(MatchPattern::Wildcard { span: end }, otherwise),
         ];
+        if let Some(value) = self.popped_match(&scrutinee, &mut arms, start.merge(end)) {
+            return value;
+        }
         let mode = self.settle_match_mode(MatchMode::Value, &scrutinee, &mut arms);
         Expr {
             span: start.merge(end),

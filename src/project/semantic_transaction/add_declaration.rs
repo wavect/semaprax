@@ -9,6 +9,7 @@ use sha2::{Digest, Sha256};
 use crate::ast::{Program, TypeDeclarationKind};
 use crate::diagnostic::Diagnostic;
 
+use super::canonical_sources::program_sources;
 use super::{invalid, stale, ProjectRevision};
 
 const SOURCE_DOMAIN: &[u8] = b"semaprax.semantic-transaction.module-source.digest.v1\0";
@@ -92,7 +93,7 @@ pub(in crate::project) fn add_declaration_eligibility(
     let mut monomorphic = false;
     let mut matches = 0usize;
     let mut owner = None;
-    for source in revision.sources() {
+    for source in program_sources(revision) {
         let program =
             crate::parse(source.source(), Path::new(source.path())).map_err(|error| vec![error])?;
         for function in &program.functions {
@@ -210,7 +211,7 @@ fn select_module<'a>(
     target: &str,
 ) -> Result<(String, &'a str, Program), Vec<Diagnostic>> {
     let mut selected = None;
-    for source in revision.sources() {
+    for source in program_sources(revision) {
         let program =
             crate::parse(source.source(), Path::new(source.path())).map_err(|error| vec![error])?;
         if program
@@ -363,7 +364,7 @@ fn project_identity_inventory(
     revision: &ProjectRevision,
 ) -> Result<BTreeSet<String>, Vec<Diagnostic>> {
     let mut identities = BTreeSet::new();
-    for source in revision.sources() {
+    for source in program_sources(revision) {
         let program =
             crate::parse(source.source(), Path::new(source.path())).map_err(|error| vec![error])?;
         identities.extend(declaration_identity_inventory(&program)?);

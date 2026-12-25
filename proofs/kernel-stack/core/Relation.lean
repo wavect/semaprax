@@ -1,5 +1,5 @@
 /- The layout proof runs on decoded instructions. Its only allowed early
-   exit beyond the source arithmetic status is the ABI depth guard. -/
+   exit beyond the source fault is the ABI depth guard. -/
 namespace Bridge
 open Kernel0 KernelStack CoreBytes
 
@@ -63,9 +63,9 @@ def Limit (o : Observation) : Prop :=
   o.status = .depthLimit ∧ o.depth = 257 ∧ o.events.getLast? = some ⟨6,[18],none⟩
 
 inductive Gives (m : Image) (ops : List Op) (s : State) (ok : α → State → Prop) :
-    Except Nat α → Prop where
+    Except Fault α → Prop where
   | done {v t} (run : Runs m ops s (.next t)) (post : ok v t) : Gives m ops s ok (.ok v)
-  | fail {c o} (run : Runs m ops s (.stop o)) (status : o.status = .arithmetic c) :
+  | fail {c o} (run : Runs m ops s (.stop o)) (status : o.status = stopped c) :
       Gives m ops s ok (.error c)
   | limit {r o} (run : Runs m ops s (.stop o)) (hit : Limit o) : Gives m ops s ok r
 
@@ -77,8 +77,17 @@ def Pushed (s : State) (ty : Ty) (v : Val) (t : State) : Prop :=
 
 def paramCtx (ts : List Ty) : Context := ts.zipIdx.map fun p => (p.2, p.1)
 
-def framedCode (arity : Nat) (ops : List Op) : List Op :=
-  enter ++ ops ++ [.setLocal arity] ++ leave ++ [.get arity]
+-- A false clause leaves the function through the failing import.
+def demandCode (clause : Nat) : List Op :=
+  [.simple 69, .branch none [.c32 clause, .call 6, .simple 0] []]
+
+-- The body ends at the write of the result slot. The clauses of `ensures`
+-- read that slot before the depth is restored.
+def enclosed (arity : Nat) (inner : List Op) : List Op :=
+  enter ++ inner ++ leave ++ [.get arity]
+
+def framedCode (arity : Nat) (ops checks : List Op) : List Op :=
+  enclosed arity (ops ++ (.setLocal arity :: checks))
 
 def cmpByte : Ty → CmpOp → Nat
   | .bool, .eq => 70

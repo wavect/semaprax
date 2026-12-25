@@ -11,6 +11,11 @@
 //! the block binds the text itself, a copy where it is a name. An `if` or
 //! `match` of texts is one text (`branch_texts`).
 //!
+//! `println("{} of {}", a, b)`, and so the other three, is the line
+//! `string_format("{} of {}", a, b)`. A template is a literal with a field and
+//! at least one value after it, so one argument alone keeps its text. A field
+//! that holds its value, `{a}`, has it after the template already (`captured`).
+//!
 //! The rewrite adds no authority: `stdout_write` keeps requiring the
 //! `process.stdout.write` effect and permit. A name is copied, not consumed.
 //! The value is the byte count of `stdout_write`, so discarding it hides
@@ -25,6 +30,7 @@ pub(super) const NAME: &str = "println";
 /// The write of `println`; `eprintln` is the same line through `stderr_write`
 /// (`text_spellings`).
 pub(super) const STDOUT: &str = "stdout_write";
+const FORMAT: &str = crate::literal_format::NAME;
 /// Compiler functions that return a `str`.
 pub(super) const STR_CALLS: [&str; 5] = [
     "arg_utf8",
@@ -72,12 +78,15 @@ impl Parser {
         write: &str,
         newline: bool,
     ) -> Option<Expr> {
-        let [argument] = args else {
-            return None;
-        };
         if !self.in_function_body {
             return None;
         }
+        let line = self.template_line(args, span);
+        let argument = match (&line, args) {
+            (Some(line), _) => line,
+            (None, [argument]) => argument,
+            _ => return None,
+        };
         // The text field of a record is read, not moved out.
         let field = self.text_field_view(argument);
         let branches = self.printed_branches(argument);
@@ -126,6 +135,53 @@ impl Parser {
                 tail: Box::new(write),
             },
         })
+    }
+
+    /// `string_format(template, values…)` for the arguments of a line with a
+    /// template.
+    fn template_line(&mut self, args: &[Expr], span: Span) -> Option<Expr> {
+        let [template, values @ ..] = args else {
+            return None;
+        };
+        let fields = matches!(&template.kind, ExprKind::String(text) if text.contains('{'));
+        if !fields || values.is_empty() || self.introduces(FORMAT) {
+            return None;
+        }
+        let mut args = vec![template.clone()];
+        for value in values {
+            let value = self.line_value(value);
+            args.push(value);
+        }
+        self.float_values(FORMAT, &mut args);
+        Some(self.name_views(Expr {
+            kind: ExprKind::Call {
+                name: FORMAT.to_owned(),
+                type_arguments: Vec::new(),
+                args,
+            },
+            span,
+        }))
+    }
+
+    /// A value of a template. A name and the text field of a record are copied,
+    /// as in a line of their own.
+    fn line_value(&mut self, value: &Expr) -> Expr {
+        if let Some(view) = self.text_field_view(value) {
+            let mut statements = Vec::new();
+            let view = self.bind(view, &mut statements);
+            return Expr {
+                span: value.span,
+                kind: ExprKind::Block {
+                    statements,
+                    tail: Box::new(call("string_from_str", view, None)),
+                },
+            };
+        }
+        if matches!(value.kind, ExprKind::Var(_)) && self.is_string_text(value) {
+            let view = call("string_as_str", value.clone(), None);
+            return call("string_from_str", view, None);
+        }
+        value.clone()
     }
 
     /// Bind `value` to a fresh name and return a use of that name.

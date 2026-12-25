@@ -102,6 +102,7 @@ pub(super) struct VecImports {
     scalar: Option<[u32; 5]>,
     record_push: Option<u32>,
     set: Option<u32>,
+    pop: bool,
     sort: bool,
 }
 
@@ -132,6 +133,7 @@ impl VecImports {
                 .then(|| intern(&[I64, I32, I64, I64, I64], &[I64])),
             set: super::super::vec_ops::program_uses_extended_vec(program)
                 .then(|| intern(&[I64, I32, I64, I64], &[I64])),
+            pop: crate::vec_ops::pop::resolved_uses(program),
             sort: crate::vec_ops::resolved_program_uses_sort(program),
         }
     }
@@ -141,6 +143,7 @@ impl VecImports {
             self.scalar.is_some(),
             self.set.is_some(),
             self.record_push.is_some(),
+            self.pop,
             self.sort,
         )
     }
@@ -162,17 +165,29 @@ impl VecImports {
         if let Some(push) = self.record_push {
             import(vec_record_payload::RECORD_PUSH_IMPORT, push);
         }
+        if self.pop {
+            import("spx_vec_pop_v1", get);
+        }
         if self.sort {
             import("spx_vec_sort_v3", read);
         }
     }
 }
 
-const fn count(scalar: bool, extended: bool, record: bool, sort: bool) -> u32 {
+const fn count(scalar: bool, extended: bool, record: bool, pop: bool, sort: bool) -> u32 {
     scalar as u32 * VEC_IMPORT_COUNT
         + extended as u32 * EXTENDED_VEC_IMPORT_COUNT
         + record as u32 * RECORD_VEC_IMPORT_COUNT
+        + pop as u32
         + sort as u32
+}
+
+/// Where the import of `vec_pop` is, after [`vec_import_base`]: only that of
+/// the sort comes later.
+///
+/// [`vec_import_base`]: super::vec_import_base
+pub(super) fn pop_offset(program: &ResolvedProgram) -> u32 {
+    program_count(program) - 1 - u32::from(crate::vec_ops::resolved_program_uses_sort(program))
 }
 
 /// How many `Vec` imports precede those of the iterators and `Box`.
@@ -181,6 +196,7 @@ pub(super) fn program_count(program: &ResolvedProgram) -> u32 {
         super::super::program_uses_vec(program),
         super::super::vec_ops::program_uses_extended_vec(program),
         super::super::vec_ops::program_uses_record_vec(program),
+        crate::vec_ops::pop::resolved_uses(program),
         crate::vec_ops::resolved_program_uses_sort(program),
     )
 }

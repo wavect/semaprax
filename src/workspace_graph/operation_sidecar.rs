@@ -1,8 +1,11 @@
 //! Bounded, authenticated AST/HIR rename/alias facts with no filesystem, locking,
 //! staging, publication, or runtime authority.
 
+mod classes;
 mod constructor;
+mod invariants;
 mod language;
+mod rows;
 mod tokens;
 pub(crate) use language::is_language_operation;
 use std::collections::BTreeMap;
@@ -21,6 +24,7 @@ use super::{
 
 #[path = "operation_sidecar/fingerprint.rs"]
 mod fingerprint;
+mod functions;
 
 pub(super) fn build_operation_sidecar(
     programs: &[Program],
@@ -56,6 +60,7 @@ pub(crate) fn project_operation_sidecar(
     programs: &[Program],
     sources: &[WorkspaceSource],
     modules: &[super::WorkspaceGraphProjectionModule],
+    fingerprints: bool,
 ) -> Result<WorkspaceOperationSidecar, Vec<Diagnostic>> {
     let authored = super::index_authored(programs)?;
     constructor::reserve_module_views(modules.len())?;
@@ -69,7 +74,7 @@ pub(crate) fn project_operation_sidecar(
             function_templates: module.function_templates(),
         })
         .collect::<Vec<_>>();
-    build_sidecar(programs, sources, &modules, &authored, false)
+    build_sidecar(programs, sources, &modules, &authored, fingerprints)
 }
 
 fn build_sidecar(
@@ -103,7 +108,8 @@ fn build_sidecar(
         for declaration in &program.types {
             let kind = match declaration.kind {
                 TypeDeclarationKind::Resource { .. } => "resource",
-                TypeDeclarationKind::Record { .. } | TypeDeclarationKind::Class { .. } => "record",
+                TypeDeclarationKind::Record { .. } => "record",
+                TypeDeclarationKind::Class { .. } => "class",
                 TypeDeclarationKind::Variant { .. } => "variant",
             };
             push_operation_declaration(
@@ -164,7 +170,12 @@ fn build_sidecar(
                         }
                     }
                 }
-                _ => {}
+                _ => classes::push_members(
+                    &mut declarations,
+                    &mut declaration_index,
+                    program,
+                    declaration,
+                )?,
             }
         }
         for interface in &program.interfaces {
@@ -486,6 +497,16 @@ fn collect_program_operation_occurrences(
                 if fields.len() != resolved_fields.len() {
                     return Err(operation_sidecar_disagreement());
                 }
+                invariants::collect(
+                    program,
+                    declaration,
+                    fields,
+                    tokens,
+                    declaration_index,
+                    import_index,
+                    declarations,
+                    imports,
+                )?;
                 for (field, resolved_field) in fields.iter().zip(resolved_fields) {
                     if field.stable_id != resolved_field.id.as_str()
                         || field.name != resolved_field.name
@@ -553,7 +574,16 @@ fn collect_program_operation_occurrences(
                 TypeDeclarationKind::Resource { .. },
                 hir::ResolvedTypeDeclarationKind::Resource { .. },
             ) => {}
-            _ => return Err(operation_sidecar_disagreement()),
+            _ => classes::collect_declaration(
+                program,
+                declaration,
+                resolved_declaration,
+                tokens,
+                declaration_index,
+                import_index,
+                declarations,
+                imports,
+            )?,
         }
     }
     for interface in &program.interfaces {
@@ -596,7 +626,7 @@ fn collect_program_operation_occurrences(
             }
         }
     }
-    for function in &program.functions {
+    for function in program.functions.iter().chain(classes::methods(program)) {
         let (resolved_params, resolved_return, requires, body, ensures) =
             if function.type_parameters.is_empty() {
                 let item = resolved
@@ -731,27 +761,19 @@ fn collect_operation_type_occurrences(
     imports: &mut [WorkspaceOperationImport],
 ) -> Result<(), Vec<Diagnostic>> {
     let Type::Named { name, arguments } = source else {
-        use hir::ResolvedType as R;
-        return if matches!(
-            (source, resolved),
-            (Type::I64, R::I64)
-                | (Type::I32, R::I32)
-                | (Type::Char, R::Char)
-                | (Type::U8, R::U8)
-                | (Type::Usize, R::Usize)
-                | (Type::F32, R::F32)
-                | (Type::F64, R::F64)
-                | (Type::Bool, R::Bool)
-                | (Type::String, R::String)
-                | (Type::Bytes, R::Bytes)
-                | (Type::Str, R::Str)
-                | (Type::SliceU8, R::SliceU8)
-        ) || matches!((source,resolved),(Type::ArrayU8(a),R::ArrayU8(b)) if a==b)
-        {
-            Ok(())
-        } else {
-            Err(operation_sidecar_disagreement())
-        };
+        return functions::collect_type(
+            program,
+            source,
+            resolved,
+            tokens,
+            cursor,
+            end,
+            owner,
+            declaration_index,
+            import_index,
+            declarations,
+            imports,
+        );
     };
     if matches!(resolved, hir::ResolvedType::TypeParameter { .. }) {
         if !arguments.is_empty() {
@@ -839,17 +861,11 @@ fn collect_operation_expr_occurrences(
             },
             R::BorrowPlace { operation, place },
         ) => {
-            if !type_arguments.is_empty()
-                || args.len() != 1
-                || crate::byte_ops::by_id(operation.as_str()).map(|op| op.name())
-                    != Some(name.as_str())
-                || !operation_source_place(&args[0], place)
-            {
-                return Err(operation_sidecar_disagreement());
-            }
+            let viewed = language::viewed(operation.as_str(), name, type_arguments, args)
+                .ok_or_else(operation_sidecar_disagreement)?;
             collect_operation_place_occurrences(
                 program,
-                &args[0],
+                viewed,
                 place,
                 tokens,
                 owner,
@@ -919,6 +935,16 @@ fn collect_operation_expr_occurrences(
                 declarations,
                 imports,
             )?;
+            let args = rows::evaluated_arguments(
+                program,
+                callee.as_str(),
+                args,
+                tokens,
+                owner,
+                declaration_index,
+                declarations,
+            )?;
+            let resolved_types = rows::written_types(callee.as_str(), resolved_types);
             if type_arguments.len() != resolved_types.len() || args.len() != resolved_args.len() {
                 return Err(operation_sidecar_disagreement());
             }
@@ -1085,38 +1111,9 @@ fn collect_operation_expr_occurrences(
                         imports,
                     )?;
                 }
-                let same_kind = matches!(
-                    (statement, resolved_statement),
-                    (
-                        crate::ast::Statement::Let { .. },
-                        hir::ResolvedStatement::Let { .. }
-                    ) | (
-                        crate::ast::Statement::Assign { .. },
-                        hir::ResolvedStatement::Assign { .. }
-                    ) | (
-                        crate::ast::Statement::Unsafe { .. },
-                        hir::ResolvedStatement::Unsafe { .. }
-                    ) | (
-                        crate::ast::Statement::While { .. },
-                        hir::ResolvedStatement::While { .. }
-                            | hir::ResolvedStatement::LexicalWhile { .. }
-                    )
-                );
-                let same_kind = same_kind
-                    || matches!(
-                        resolved_statement,
-                        hir::ResolvedStatement::CopyDiscard { .. }
-                    ) && crate::hir::copy_discard_source(statement);
-                if !same_kind || statement.child_count() != resolved_statement.child_count() {
-                    return Err(operation_sidecar_disagreement());
-                }
-                for index in 0..statement.child_count() {
-                    let value = statement
-                        .child(index)
-                        .ok_or_else(operation_sidecar_disagreement)?;
-                    let resolved_value = resolved_statement
-                        .child(index)
-                        .ok_or_else(operation_sidecar_disagreement)?;
+                for (value, resolved_value) in
+                    rows::statement_children(statement, resolved_statement)?
+                {
                     collect_operation_expr_occurrences(
                         program,
                         value,

@@ -1,7 +1,7 @@
 // The imports of `Box`, of consuming iterators over `Vec<Bytes>`, and of vectors
-// of records with two `Bytes` fields and one number. The Web package has none of
-// them; `src/wasm/declared_io.rs` adds them to `createOwnedVecImports`, whose
-// tables they share.
+// of records with two `Bytes` fields and one number. `src/wasm/declared_io.rs`
+// adds them to `createOwnedVecImports`, whose tables they share, and
+// `src/wasm/owned_vec_web.rs` does so for a Web package with such an iterator.
 function createOwnerImports({ payload, vectors, iterators, mint, renew, vector, bytesOf, release, output, invariant }) {
   const BYTES = 9, RECORD = 10;
   // The two `Bytes` in slots 0 and 1, the number in slot 2. Only the cleanup of

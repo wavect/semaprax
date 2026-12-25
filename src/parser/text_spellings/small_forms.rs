@@ -613,10 +613,11 @@ fn literals(text: &str) -> Vec<Edit> {
 /// A kind: the places of `text` where a shorter spelling may stand.
 type Kind = fn(&str) -> Vec<Edit>;
 
-const KINDS: [Kind; 37] = [
+const KINDS: [Kind; 38] = [
     super::generated_names::environment,
     super::generated_names::tuples,
     super::generated_names::map_writes,
+    super::generated_names::row_writes,
     super::generated_names::valued_if_lets,
     cases,
     arguments_owned,
@@ -853,10 +854,28 @@ pub(super) fn spelled(
     written: &dyn Fn(&str) -> Option<String>,
     explicit: &str,
 ) -> Option<String> {
-    let check = Check { written, explicit };
+    chosen(short, &KINDS, &Check { written, explicit })
+}
+
+/// `short` with every line of a template (`captured_fields`) that fits. A
+/// text that a template takes and a line would copy keeps its call, and does
+/// not cost the other forms their parses.
+pub(super) fn templates(
+    short: &str,
+    written: &dyn Fn(&str) -> Option<String>,
+    explicit: &str,
+) -> Option<String> {
+    chosen(
+        short,
+        &[super::captured_fields::lines],
+        &Check { written, explicit },
+    )
+}
+
+fn chosen(short: &str, kinds: &[Kind], check: &Check<'_>) -> Option<String> {
     let mut all = short.to_owned();
-    for kind in KINDS {
-        all = inner(&all, kind);
+    for kind in kinds {
+        all = inner(&all, *kind);
     }
     if all == short {
         return None;
@@ -866,6 +885,6 @@ pub(super) fn spelled(
     }
     let mut left = parses(short.len()) - 1;
     let mut text = short.to_owned();
-    grouped(&mut text, &KINDS, true, &mut left, &check);
+    grouped(&mut text, kinds, true, &mut left, check);
     (text != short).then_some(text)
 }

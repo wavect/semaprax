@@ -184,7 +184,8 @@ The methods `a.gcd(b)` and `a.lcm(b)` are the same calls. `i64_gcd` of the small
   above `1e-270`, and 0.81 for smaller ones, on 50,000 random arguments for each of
   nine ranges. The cubes of all whole numbers up to 20,000 have an exact root.
 - **`f64_round_to`** decides by the exact value of `x`, as `string_format("{:.2}", x)`
-  does, and a half goes away from zero: `f64_round_to(0.125, 2)` is `0.13`, but
+  does and as Python's `round` does. An exact half goes to the even digit:
+  `f64_round_to(0.125, 2)` is `0.12` and `f64_round_to(0.375, 2)` is `0.38`.
   `f64_round_to(2.675, 2)` is `2.67`, because the `f64` written `2.675` is a little
   less. The result is the nearest `f64` to the decimal number, so it may print more
   digits when it is added up; round again or print it with `{:.2}`.

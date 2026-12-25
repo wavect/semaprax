@@ -366,6 +366,7 @@ impl Emitter<'_> {
                 "discarding an owned string has no admitted WebAssembly lowering",
             ));
         }
+        let views = self.open_vec_views(condition)?;
         self.output.extend([0x02, 0x40]); // block (empty) $exit
         self.output.extend([0x03, 0x40]); // loop (empty) $top
         self.control_depth += 2;
@@ -401,6 +402,7 @@ impl Emitter<'_> {
         self.output.extend([0x0c, 0x00]); // br 0 -> $top
         self.output.push(0x0b); // end loop
         self.output.push(0x0b); // end block
+        self.close_vec_views(views);
         Ok(())
     }
 }

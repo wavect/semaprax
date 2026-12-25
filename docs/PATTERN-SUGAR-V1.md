@@ -13,11 +13,18 @@ admits. Canonical text prints the explicit form.
 | `if let P = v { a } else { b }` | `match v { P => { a }, _ => { b }, }` |
 | statement `match v { P => { a; }, Q => x += 1, R => (), }` | `match v { P => { a; 0 }, Q => { x = x + 1; 0 }, R => 0, };` |
 | `match v { P => Ok(a), _ => Err("no"), }` where `Result<i64, string>` is declared | a selecting `match` and a plain `if` that builds the value |
+| `Red` for a case without payload of a variant of the file | `Light::Red {}` |
 | pattern `a..=b`, `a..b` | a fresh binding guarded by both bounds |
 | `0xff`, `0o17`, `0b1010`, `1_000` | the decimal integer, with the same suffixes |
 
 ## Rules
 
+- `match light { Red => 3, Green => 2, }` names cases where the source shows that
+  the matched value has the type of that variant: a parameter, a typed or
+  constructed local, or a call. A match on any other value keeps `Red` as the
+  name of the whole value. As a value, `Red` is the case where nothing in scope
+  and no function has the name and one variant of the file has the case
+  (`SPX-T202` otherwise). Cases with a payload keep `Shape::Circle { r: 1 }`.
 - `loop` is a loop only before `{`. It has no value; `break` leaves it.
   A variable named `loop` keeps its other uses, such as `loop[2]`.
 - A statement `if let` may omit `else` and its branch values; a branch value of
@@ -35,7 +42,7 @@ admits. Canonical text prints the explicit form.
   that `match` followed by `;`: the arms are unchanged and agree on a type as
   before. A name, a keyword other than `as` and `with`, or a literal must
   follow; before an operator or the end of the block it stays a value.
-- An arm that is a block may leave out its `,`, also the last one:
+- The last arm may leave out its `,`, and so may an arm that is a block:
   `Some(n) => { total += n; }` and the next arm on the next line. The
   canonical text has the `,`, and every other arm needs it (`SPX-P106`).
 - A `match` that begins a statement may have arms without a value: a block
@@ -78,6 +85,12 @@ admits. Canonical text prints the explicit form.
   `loop { if let pattern = value { … } else { break; } }`, which is also its
   canonical text. The value is read again before each round. A value that starts
   with `if` or `match` is refused; bind it first.
+- `let Some(n) = value else { … };` is `let n = match value { Some(n) => n, None => { … }, };`,
+  and `let Ok(n) = value else { … };` the same with `Err(_)`. The rest of the block
+  then runs in the arm that goes on, which is the canonical text. The last
+  statement of the block after `else` is `return`, `break` or `continue`; any other
+  block, a pattern with more than one name and a value that starts with `if` or
+  `match` are refused with `SPX-P106` and the form to write.
 
 The owning gates are `language::pattern_sugar`, `language::owned_match` and,
 for the statement `match`, `language::statement_match`.

@@ -3,7 +3,7 @@ open Kernel0 KernelStack Bridge
 
 variable {inline : Bool}
 
-def compileFile (fuel : Nat) (P : Program) (main : Nat) (inline : Bool := false) :
+def compileFile (fuel : Nat) (P : Prog) (main : Nat) (inline : Bool := false) :
     Option Bytes :=
   (Build.buildImage P main inline).bind (encode fuel)
 
@@ -24,11 +24,11 @@ theorem compiled {P main fuel raw ranks} (h : compileFile fuel P main inline = s
   exact Build.totalFile ok budget decoded
 
 set_option maxRecDepth 8192 in
-example : (compileFile 32 [⟨[], .int, .intLit (-65)⟩] 0).isSome = true := by decide
-example : (compileFile 1 [⟨[], .int, .intLit (-65)⟩] 0).isNone = true := by decide
+example : (compileFile 32 [⟨[], .int, .intLit (-65), [], []⟩] 0).isSome = true := by decide
+example : (compileFile 1 [⟨[], .int, .intLit (-65), [], []⟩] 0).isNone = true := by decide
 example : (encode 32 ⟨[],7⟩).isNone = true := by decide
-example : (encode 32 { Build.image [⟨[], .int, .intLit 0⟩] 0 with entry := 7 }).isNone = true := by decide
-example : (encode 32 (Build.image [⟨[], .int, .intLit 0⟩] 1)).isNone = true := by decide
+example : (encode 32 { Build.image [⟨[], .int, .intLit 0, [], []⟩] 0 with entry := 7 }).isNone = true := by decide
+example : (encode 32 (Build.image [⟨[], .int, .intLit 0, [], []⟩] 1)).isNone = true := by decide
 
 #print axioms typeRead
 #print axioms importRead

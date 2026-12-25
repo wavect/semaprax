@@ -208,14 +208,16 @@ function.
   of them. NaN is `NaN` and the infinities are `inf` and `-inf`, without
   decimals. No value fails.
 - The text is the decimal number nearest to the exact value of the `f64`, and of
-  two that are as near the one away from zero.
+  two that are as near the one whose last digit is even.
   [`f64_round_to`](NUMERIC-FUNCTIONS-V1.md) has the same rule, in the same
   function `f64_scaled_round`. A negative value that
-  rounds to zero prints `0.000000`, without a sign. From 2^53 on an `f64` has no
+  rounds to zero prints `-0.000000`, and so does `-0.0`, as in those languages. From 2^53 on an `f64` has no
   fraction, and every decimal is `0`.
 - An `f64` value of `string_format` is printed the same way:
   `string_format("mean={}", mean)` is
   `string_format("mean={}", string_from_f64(mean))`.
+- A `char` value of `string_format` whose type the source spells is
+  `string_from_char(c)`.
 - A field of a `string_format` template in a function body may have a precision
   and a width. The parser replaces the field with `{}` and the value with the
   call or the block that prints it, so every engine prints the same bytes and
@@ -230,12 +232,15 @@ function.
 
   A longer text stays whole, and a width applies to `NaN` and `inf` as to digits.
   The rounding is that of `string_from_f64` with 10^N in place of 1000000.0: a
-  tie goes away from zero, so `2.5` with `{:.0}` is `3`. `0.125` with `{:.2}` is `0.13`, where C and
-  Rust round the exact tie to the even `0.12`. Only a tie differs from them:
+  tie goes to the even digit, as in Python, C, Rust and Go, so `2.5` with `{:.0}` is `2`,
+  `3.5` is `4` and `0.125` with `{:.2}` is `0.12`. Only an exact tie does:
   `2.675` is `2.67`, `0.615` is `0.61` and `1.005` is `1.00`, because the `f64`
-  that each of them names is a little smaller. A value that rounds to zero has no
-  sign. A precision on a value of another type is refused. Every other field,
-  such as `{:?}`, `{name}` or `{:8}`, is `SPX-T204`, whose help lists these.
+  that each of them names is a little smaller. A negative value keeps
+  its sign: `-0.004` with `{:.2}` is `-0.00`. A precision on a value of another type is refused. Every other field,
+  such as `{:?}`, `{0}` or `{:8}`, is `SPX-T204`, whose help lists these.
+- A field may [hold its value](PRINTLN-V1.md): `string_format("{n} {x:.2}")` is
+  `string_format("{} {:.2}", n, x)`. A `string` name is consumed as behind the
+  template; the calls that print copy it.
 - A file that introduces one of the names keeps its meaning. A call whose
   argument type the source does not spell keeps `SPX-T203`, and the help names
   the typed binding.

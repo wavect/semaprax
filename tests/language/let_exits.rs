@@ -222,7 +222,8 @@ fn other_forms_stay_refused() {
         "let v = match c { 0 => { return 5; }, 1 => 2, n => n, }; v",
         "let v = if c == 0 { return 5; } else if c == 1 { 2 } else { c }; v",
         "let v = 1 + match c { 0 => { return 5; }, n => n, }; v",
-        "let mut v = 0; v = match c { 0 => { return 5; }, n => n, }; v",
+        "let mut v = 0; v = match c { 0 => { return 5; }, 1 => 2, n => n, }; v",
+        "let mut v = 0; v = 1 + match c { 0 => { return 5; }, n => n, }; v",
     ] {
         let source = function(body);
         let errors = parse(&source, Path::new("refused.spx")).map(|program| {
@@ -266,3 +267,213 @@ fn comments_of_the_moved_code_are_kept() {
         assert_eq!(text.matches(comment).count(), 1, "{text}");
     }
 }
+
+/// `let Some(n) = value else { … };` is the `let` with a `match` (#3036).
+const LET_ELSE: &str = r#"module test.letelse;
+
+@id("find")
+fn find(c: i64) -> Option<i64> {
+    if c > 3 { Some(c) } else { None }
+}
+
+@id("low")
+fn low(c: i64) -> Result<i64, string> {
+    if c > 3 { Ok(c) } else { Err("low") }
+}
+
+@id("both")
+fn both(c: i64) -> i64 {
+    let Some(n) = find(c) else { return 1; };
+    let Ok(m) = low(n - 1) else {
+        if n == 4 { return 2; }
+        return 3;
+    };
+    n * 10 + m
+}
+
+@id("letelse.failure")
+fn failure() -> i64 {
+    let Some(n) = find(5) else { return 1; };
+    1 / (n - 5)
+}
+
+@id("loops")
+fn loops() -> i64 {
+    let mut total = 0;
+    for c in 0..9 {
+        let Some(n) = find(c) else { continue; };
+        let Some(_kept) = find(n - 1) else { continue; };
+        total += n;
+    }
+    total
+}
+
+@id("app.main")
+fn main() -> i64 {
+    both(0) + both(4) * 10 + both(5) * 100 + loops() * 10000
+}
+"#;
+
+#[test]
+fn a_let_with_else_goes_on_with_the_payload() {
+    let written = LET_ELSE
+        .replace(
+            "let Some(n) = find(c) else { return 1; };",
+            "let n = match find(c) { Some(n) => n, None => { return 1; }, };",
+        )
+        .replace(
+            "let Ok(m) = low(n - 1) else {",
+            "let m = match low(n - 1) { Ok(m) => m, Err(_) => {",
+        )
+        .replace("return 3;\n    };", "return 3;\n    }, };")
+        .replace(
+            "let Some(n) = find(5) else { return 1; };",
+            "let n = match find(5) { Some(n) => n, None => { return 1; }, };",
+        )
+        .replace(
+            "let Some(n) = find(c) else { continue; };",
+            "let n = match find(c) { Some(n) => n, None => { continue; }, };",
+        )
+        .replace(
+            "let Some(_kept) = find(n - 1) else { continue; };",
+            "let _kept = match find(n - 1) { Some(_kept) => _kept, None => { continue; }, };",
+        );
+    assert!(!written.contains(") else {\n"), "{written}");
+    let text = canonical(LET_ELSE);
+    assert_eq!(text, canonical(&written));
+    assert_eq!(text, canonical(&text));
+    // 1 + 2 * 10 + 54 * 100 + (5 + 6 + 7 + 8) * 10000
+    super::owned_record_outcomes::agrees(LET_ELSE, "letelse", 265_421);
+}
+
+#[test]
+fn a_let_with_else_that_goes_on_is_refused_with_the_form() {
+    for (body, message, help) in [
+        (
+            "let Some(n) = o else { 1 }; n",
+            "has to leave",
+            "return value;",
+        ),
+        (
+            "let Some(n) = o else { }; n",
+            "has to leave",
+            "return value;",
+        ),
+        (
+            "let Some(n) = o; n",
+            "needs an `else` block",
+            "else { return 2; }",
+        ),
+        (
+            "let Some(n) = if c > 1 { o } else { o }; n",
+            "needs an `else` block",
+            "bind a `match` or an `if` to a name first",
+        ),
+        (
+            "let Some(_) = o else { return 1; }; 0",
+            "binds one name",
+            "take it apart",
+        ),
+        (
+            "let Some(n) = o else { return 1; } n",
+            "expected `;`",
+            "else { return 2; };",
+        ),
+    ] {
+        let error = parse(&function(body), Path::new("refused.spx")).unwrap_err();
+        assert_eq!(error.code, "SPX-P106", "{body}: {error}");
+        assert!(error.message.contains(message), "{body}: {error}");
+        let shown = error.help.as_deref().unwrap_or_default();
+        assert!(shown.contains(help), "{body}: {error}");
+    }
+}
+
+/// An assignment takes the value that a `let` takes (#3036).
+#[test]
+fn an_assignment_with_leaving_arms_stands_in_the_arm_that_goes_on() {
+    for (written, explicit) in [
+        (
+            "let mut v = 0; v = match o { Some(n) => n, None => { return 1; }, }; v + c",
+            "let mut v = 0; match o { Some(n) => { v = n; v + c }, None => { return 1; }, }",
+        ),
+        (
+            "let mut v = 0; v += if c > 2 { return 7; } else { c }; v",
+            "let mut v = 0; if c > 2 { return 7; } else { v += c; v }",
+        ),
+        // The arm gives up a name that the code after it uses.
+        (
+            "let mut v = 0; v = match o { Some(n) => n, None => { return 1; }, }; let n = v; n",
+            "let mut v = 0; match o { Some(n_1) => { v = n_1; let n = v; n }, None => { return 1; }, }",
+        ),
+        (
+            "let mut v = 0; for i in 0..c { v += match o { Some(n) => n, None => { break; }, }; } v",
+            "let mut v = 0; for i in 0..c { match o { Some(n) => { v += n; }, None => { break; }, } } v",
+        ),
+        // Without a leaving arm it is the assignment it was.
+        (
+            "let mut v = 0; v = if c > 2 { 7 } else { c }; v",
+            "let mut v = 0; v = if c > 2 { 7 } else { c }; v",
+        ),
+    ] {
+        let text = canonical(&function(written));
+        assert_eq!(text, canonical(&function(explicit)), "{written}");
+        assert_eq!(text, canonical(&text));
+        let program = parse(&text, Path::new("assigned.spx")).unwrap();
+        assert!(
+            verify::verify(&program)
+                .iter()
+                .all(|d| !d.severity.is_error()),
+            "{text}"
+        );
+    }
+    super::owned_record_outcomes::agrees(ASSIGNED, "assigned", 1_088);
+}
+
+const ASSIGNED: &str = r#"module test.assigned;
+
+@id("pair")
+record Pair {
+    @id("pair.left")
+    left: i64,
+}
+
+@id("find")
+fn find(c: i64) -> Option<i64> {
+    if c < 4 { Some(c) } else { None }
+}
+
+@id("limit")
+fn limit(c: i64) -> i64 {
+    let mut limit = 10;
+    limit = match find(c) { Some(n) => n * 3, None => { return 1; }, };
+    limit
+}
+
+@id("field")
+fn field(c: i64) -> i64 {
+    let mut pair = Pair { left: 1 };
+    pair.left = if c > 5 { return 0; } else { c + 80 };
+    pair.left
+}
+
+@id("sum")
+fn sum() -> i64 {
+    let mut total = 0;
+    for i in 0..9 {
+        total += match find(i) { Some(n) => n, None => { break; }, };
+    }
+    total
+}
+
+@id("assigned.failure")
+fn failure() -> i64 {
+    let mut v = 0;
+    v = match find(2) { Some(n) => 1 / (n - 2), None => { return 1; }, };
+    v
+}
+
+@id("app.main")
+fn main() -> i64 {
+    limit(2) + limit(9) + field(1) + field(6) + sum() * 1000 / 6
+}
+"#;

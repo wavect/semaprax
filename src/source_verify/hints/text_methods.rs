@@ -51,7 +51,7 @@ pub(super) fn help(owned: bool, method: &str) -> String {
     let replacement = if owned {
         match method {
             "byte_len" => "string_len(s)",
-            "char_count" | "len_chars" | "count" => "string_len_chars(s)",
+            "char_count" | "len_chars" => "string_len_chars(s)",
             "is_empty" | "empty" => "string_is_empty(s)",
             "contains" | "includes" => "string_contains(s, needle)",
             "starts_with" | "startsWith" | "startswith" | "has_prefix" => {
@@ -103,6 +103,15 @@ pub(super) fn vector_help(element: &str, method: &str) -> String {
              items: Vec<{element}> = [];` then `items.push(x);`, which makes room as it goes; a \
              vector field of a record is built in such a name first and the record is \
              constructed from it, as in `Name {{ items: items }}`"
+        ),
+        "pop" | "pop_back" => format!(
+            "`v.pop();` drops the last element and `let x = v.pop();` takes it, each as a \
+             statement of its own on a `let mut` name whose type is spelled; `v.last()` reads it. \
+             An empty vector fails, so compare `vec_len<{element}>(v)` with `0usize` first"
+        ),
+        "last" => format!(
+            "write `v[v.len() - 1]` on a named vector whose type is spelled, or \
+             `vec_clone_at<{element}>(v, i)` for an element that owns a text"
         ),
         "get" | "at" | "nth" => format!(
             "write `v[i]` or `vec_get<{element}>(v, i)` for a Copy element; an index outside the \

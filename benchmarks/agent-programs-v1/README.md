@@ -255,13 +255,20 @@ What remains shows in other programs, here with their counts:
 
 | Still at the host | Host calls | In |
 | --- | --- | --- |
-| Vector of vectors | `vec_leaf_new` 1, `vec_leaf_push` 20, `vec_leaf_clone_at` 20, `vec_len` 40, `vec_capacity` 20, `vec_drop` 1 | A table of 20 rows, each copied out once |
-| Record with exactly two `Bytes` and a scalar in a vector | One for each operation | Not measured |
-| `Bytes` that the program makes or changes | `bytes_zeroed` 1, `bytes_set` 1, `bytes_get` 7, `bytes_as_slice` 2, `bytes_drop` 1 | One buffer |
-| Noting the fields of records of scalars that are sorted by a field | `vec_sort_by` 1 for each new vector | 210 for 210 vectors |
-| Looking whether a field is unique | `vec_unique_by` 1 for each look | 1 |
-| Printing | `output_write` 1 for each call | 12 for 12 lines |
+| Vectors beyond the first 4,096 alive, or 16,384 in a program with vectors of vectors | One for each operation | 1,977 for 16,600 rows |
+| `Vec<Bytes>`, but not the `Bytes` in it. A Web package can fill, count and drop one, but not read it | One for each operation | 7 for two elements, a reserve and a change |
+| Noting the fields of records of scalars that are sorted by a field | `vec_sort_by` 1 for each of the first 16 types, then 1 for each new vector | 1 for 210 vectors |
+| Printing | `output_write` 1 for each 4,080 bytes, and 1 for a longer text | 1,690 for a million lines |
 | A failed contract or operation | `contract_fail` 1, and the program ends | Every program that fails |
+
+A vector of records with exactly two `Bytes` and one scalar has no calls to count:
+Web packages refuse it with `SPX-W131`.
+
+The module gathers short writes in one block for each channel, and the host takes a
+block when it is full and when the call ends. A program that prints a million numbers,
+6.9 MB, takes 51 ms of CPU time with these functions added by hand; with a host call for
+each line it took 173 ms in the same process. The host hands out both channels after the
+call, and nothing after a failure.
 
 #### The whole set from a compiled package
 
@@ -339,11 +346,15 @@ three to four times as loaded. `text_index` takes about 3 ms natively, so its ra
 rough: 101 / 34 the second time. Nearly all the time is in the loops, and code that V8
 optimizes from the start is no faster:
 
-- `byte_scan` and `text_index` clear 8 bytes with `memory.fill` before each byte they
-  read. With one store in its place, put in by hand, the call of `main` goes from about
-  1,780 to 780 CPU ms and from about 61 to 23. The rest was not examined.
-- `vector_sum` calls two module functions for each element, one for the length and one
-  for the element, and each looks the vector up again.
+- `byte_scan` and `text_index` cleared 8 bytes with `memory.fill` before each byte they
+  read. The compiler now writes stores for up to 96 bytes, which V8 runs faster than its
+  `memory.fill` up to about 128. Put in by hand into packages built at `661305405`, the
+  call of `main` went from 1,854 to 798 CPU ms and from 65 to 24, least of five runs at a
+  load average between 20 and 28. The rest was not examined.
+- `vector_sum` called two module functions for each element, one for the length and one
+  for the element, and each looked the vector up again. A loop that only reads a vector
+  of scalars now looks it up once. Put in by hand into a package built at `661305405`,
+  the call of `main` went from 330 to 183 CPU ms, least of five runs.
 - `nested_loops` checks each addition, multiplication and remainder inline. Which check
   costs most was not measured.
 

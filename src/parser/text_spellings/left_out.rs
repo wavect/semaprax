@@ -17,7 +17,8 @@
 //! `string_format` (`printed_fields`), `v.push(x);` and loop bodies without a
 //! value (`grown`).
 //! Last come `x += 1`, `a + b`, `Some(x)`, `v.len()` and their kin
-//! (`small_forms`) and the lines of a line that is too long (`laid_out`).
+//! (`small_forms`), `println("{x}")` (`captured_fields`) and the lines of a
+//! line that is too long (`laid_out`).
 
 use crate::ast::Program;
 use crate::lexer::Comments;
@@ -33,9 +34,9 @@ use crate::lexer::Comments;
 ///
 /// The parses of one file are bounded: two and one for each provided function
 /// that the file writes (`without_provided`), 54 for the forms (`shortest`),
-/// `small_forms::PARSES` for the small forms, fewer in a large file, and one
-/// for the lines. A file
-/// whose forms all fit takes three.
+/// `small_forms::PARSES` for the small forms, fewer in a large file, as many
+/// for the lines with a template and one for the lines of the blocks. A file
+/// whose forms all fit takes four.
 pub(crate) fn left_out(
     program: &Program,
     comments: &Comments,
@@ -48,6 +49,7 @@ pub(crate) fn left_out(
     // Then the small forms, and last the lines of the blocks, with the `0`
     // that a loop body on lines of its own may leave out (`grown`).
     let short = super::small_forms::spelled(&short, &written, &explicit).unwrap_or(short);
+    let short = super::small_forms::templates(&short, &written, &explicit).unwrap_or(short);
     let laid =
         super::laid_out::spelled(&short).map(|laid| super::grown::spelled(&laid).unwrap_or(laid));
     match laid {

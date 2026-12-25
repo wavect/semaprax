@@ -22,7 +22,7 @@ pub(crate) struct SourceCommandEvaluation {
 pub enum CommandSteps {
     /// This many, whatever the program reads.
     Exactly(usize),
-    /// [`DEFAULT_MAX_STEPS`], and [`STEPS_FOR_AN_INPUT_BYTE`] more for each byte
+    /// [`RUN_MAX_STEPS`], and [`STEPS_FOR_AN_INPUT_BYTE`] more for each byte
     /// of the arguments, of standard input, of a declared environment and of
     /// each file when the program reads it, up to [`MAX_STEPS_FOR_INPUT`].
     ForInput,
@@ -38,7 +38,7 @@ impl CommandSteps {
     fn at_start(self, bytes: usize) -> usize {
         match self {
             Self::Exactly(steps) => steps,
-            Self::ForInput => steps_after_input(DEFAULT_MAX_STEPS, bytes),
+            Self::ForInput => steps_after_input(RUN_MAX_STEPS, bytes),
         }
     }
 
@@ -310,10 +310,10 @@ mod tests {
 
     #[test]
     fn a_budget_grows_with_the_input_and_stays_finite() {
-        assert_eq!(steps_after_input(DEFAULT_MAX_STEPS, 0), 1_000_000);
-        assert_eq!(steps_after_input(DEFAULT_MAX_STEPS, 65_536), 14_107_200);
-        assert_eq!(steps_after_input(14_107_200, 10), 14_109_200);
-        assert_eq!(steps_after_input(14_109_200, 1 << 20), MAX_STEPS_FOR_INPUT);
+        assert_eq!(steps_after_input(RUN_MAX_STEPS, 0), 10_000_000);
+        assert_eq!(steps_after_input(RUN_MAX_STEPS, 65_536), 23_107_200);
+        assert_eq!(steps_after_input(23_107_200, 10), 23_109_200);
+        assert_eq!(steps_after_input(23_109_200, 1 << 20), MAX_STEPS_FOR_INPUT);
         assert_eq!(steps_after_input(1, usize::MAX), MAX_STEPS_FOR_INPUT);
         assert!(MAX_STEPS_FOR_INPUT < MAX_STEPS_LIMIT);
     }

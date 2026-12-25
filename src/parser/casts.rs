@@ -4,7 +4,7 @@
 //! source certainly spells that type. Every conversion stays checked: a value
 //! that does not fit fails and never wraps.
 
-use crate::ast::{BinaryOp, Expr, ExprKind, Type, UnaryOp};
+use crate::ast::{BinaryOp, Expr, ExprKind, Span, Type, UnaryOp};
 use crate::diagnostic::Diagnostic;
 
 use super::{hints, list_syntax::vec_element, Parser};
@@ -76,6 +76,25 @@ fn compiler_result(name: &str, type_arguments: &[Type]) -> Option<Type> {
         _ => return None,
     };
     is_scalar(&ty).then_some(ty)
+}
+
+/// `value` of the type `from` as `to`, where there is a conversion.
+pub(super) fn converted(mut value: Expr, from: &Type, to: &Type, span: Span) -> Option<Expr> {
+    if from == to {
+        value.span = span;
+        return Some(value);
+    }
+    for function in conversion(from, to)? {
+        value = Expr {
+            span,
+            kind: ExprKind::Call {
+                name: (*function).to_owned(),
+                type_arguments: Vec::new(),
+                args: vec![value],
+            },
+        };
+    }
+    Some(value)
 }
 
 pub(super) fn is_scalar(ty: &Type) -> bool {
@@ -156,6 +175,9 @@ impl Parser {
     pub(super) fn scalar_type(&self, value: &Expr) -> Option<Type> {
         if let Some(ty) = super::map_syntax::read_type(value) {
             return Some(ty.clone()).filter(|ty| *ty != Type::String);
+        }
+        if let Some((_, element)) = super::method_calls::taken::taken(value) {
+            return Some(element.clone()).filter(is_scalar);
         }
         Some(match &value.kind {
             ExprKind::Int(_) => Type::I64,

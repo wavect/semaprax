@@ -13,9 +13,11 @@ private def staticBody (targets : List Sig) (wrapper : Bool) (f : Func) (size : 
     guard (7 ≤ dest && targets[dest]? == some mainSig)
   else
     guard (f.locals.head? == some f.ret)
-    let ops ← payload f.params.length f.code
-    let final ← stackTypes targets f.params.length (f.params ++ f.locals) size ops []
+    let (ops, checks) ← payload f.params.length f.code
+    let final ← stackTypes 1 targets f.params.length (f.params ++ f.locals) size ops []
     guard (final == [f.ret])
+    let after ← stackTypes 2 targets f.params.length (f.params ++ f.locals) size checks []
+    guard (after == [])
 
 -- Subtract exactly the encoded local vector. The remaining byte count
 -- includes the end marker and is the decoder's stack-checking fuel.
@@ -89,6 +91,13 @@ private def sampleFunc (body : List Op) (slot : Nat := 0) : Func :=
      .simple 75, .branch none [.c32 18, .call 6, .simple 0] []] ++ body ++
     [.setLocal slot, .globalGet, .c32 1, .simple 107, .globalSet, .get 0]⟩
 
+-- The clauses of `ensures` can read the result slot and report clause 2 only.
+private def sampleCheck (clause : Int) (body : List Op := [.c64 7]) : Func :=
+  let f := sampleFunc body
+  { f with code := f.code.take (f.code.length - 5) ++
+      [.get 0, .c64 7, .simple 81, .simple 69, .branch none [.c32 clause, .call 6, .simple 0] []] ++
+      f.code.drop (f.code.length - 5) }
+
 private def resetFunc (dest : Nat) : Func := ⟨[],126,[],[.c32 0, .globalSet, .call dest]⟩
 
 example : (typedBodies 22 (hostSigs ++ [mainSig]) 8
@@ -101,6 +110,12 @@ example : typedBodies 22 (hostSigs ++ [mainSig]) 8
     [sampleFunc [.get 0], resetFunc 7] = none := by decide
 example : typedBodies 22 (hostSigs ++ [mainSig]) 8
     [sampleFunc [.c64 7], resetFunc 8] = none := by decide
+example : (typedBodies 26 (hostSigs ++ [mainSig]) 8
+    [sampleCheck 2, resetFunc 7]).isSome = true := by decide
+example : typedBodies 26 (hostSigs ++ [mainSig]) 8
+    [sampleCheck 1, resetFunc 7] = none := by decide
+example : typedBodies 26 (hostSigs ++ [mainSig]) 8
+    [sampleCheck 18, resetFunc 7] = none := by decide
 -- Isolate the target lower bound from the target signature check.
 example : typedBodies 5 (List.replicate 7 mainSig) 7 [resetFunc 6] = none := by decide
 example : typedBodies 5 (hostSigs ++ [([126], some 126)]) 7 [resetFunc 7] = none := by decide

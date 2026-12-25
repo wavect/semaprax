@@ -203,3 +203,49 @@ fn a_provided_function_stands_at_the_call_that_brought_it_in() {
     assert_eq!(provided.name_span.line, line, "{source}");
     prints(&source, 0, "2\n");
 }
+
+/// Words and occurrences (#3036): `string_words` splits at runs of ASCII
+/// whitespace, `string_count` counts a text without overlap.
+#[test]
+fn words_and_occurrences_agree_on_every_engine() {
+    let source = printing(
+        "    let text = \" é one\\ttwo\\r\\n x \";\n    let words = text.split_whitespace();\n    \
+         let mut out = string_from_usize(string_words(\"\").len() + string_words(\" \\t\\n\").len());\n    \
+         for word in words {\n        out = out + \"[\" + word + \"]\";\n    }\n    println(out);\n    \
+         let joined = \"a, b,,\";\n    \
+         println(\"{} {} {} {}\", joined.words().len(), joined.count(\",\"), string_count(\"aaaa\", \"aa\"), string_count(\"\", \"a\"));\n    \
+         println(text);\n    0",
+    );
+    prints(
+        &source,
+        0,
+        "0[é][one][two][x]\n2 3 2 0\n é one\ttwo\r\n x \n",
+    );
+    let full = canonical(&source);
+    for name in ["string_words", "string_count"] {
+        assert_eq!(full.matches(&format!("fn {name}(")).count(), 1, "{full}");
+    }
+    let path = Path::new("split.spx");
+    let short = formatted(&source, path).unwrap();
+    assert!(!short.contains("fn string_"), "{short}");
+    assert_eq!(format::canonical(&parse(&short, path).unwrap()), full);
+}
+
+/// The byte before a line end may close a character of several bytes, and only
+/// a `\r` there is left out. Growing keeps every element in its place.
+#[test]
+fn lines_and_words_keep_characters_of_several_bytes() {
+    let source = printing(
+        "    let text = \"caf\\u{e9}\\n\\u{e9}\\r\\n\\r\\nx\\ry\\r\";\n    let mut out = \"\";\n    \
+         for line in string_lines(text) {\n        out = out + \"[\" + line + \"]\";\n    }\n    \
+         for word in \"a\\tb\\u{b}c\\u{c} d\\re  \\n\\u{e9}\\u{a0}x\".words() {\n        \
+         out = out + \"<\" + word + \">\";\n    }\n    println(out.replace(\"\\r\", \"~\"));\n    \
+         let many = string_repeat(\"ab c,d\\n\", 40);\n    let words = many.words();\n    \
+         println(\"{} {} {}\", many.lines().len(), words.len(), words[79]);\n    0",
+    );
+    prints(
+        &source,
+        0,
+        "[caf\u{e9}][\u{e9}][][x~y]<a><b><c><d><e><\u{e9}\u{a0}x>\n40 80 c,d\n",
+    );
+}

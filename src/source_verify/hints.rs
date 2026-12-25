@@ -881,12 +881,11 @@ pub(super) fn generic_scalar_argument_help(name: &str, arguments: &[Type]) -> Op
 
 /// A borrowed-view operation applied to something other than a plain binding.
 pub(super) fn view_place_help(operation: &str, argument: &Expr) -> String {
-    // Most often the field has no identity of its own.
     if let ("string_as_str", ExprKind::Project { field, .. }) = (operation, &argument.kind) {
         return format!(
-            "a text field is read in place only where its record and the field itself have an \
-             identity: write `@id(\"your.record.{field}\") {field}: string` in the record, \
-             and read it from a record that a `let` or a parameter names"
+            "a text field is read in place from a record that a `let` or a parameter names: \
+             `let row = …; string_as_str(row.{field})`. A record that holds a `Vec` needs \
+             an `@id`, and so does each of its fields"
         );
     }
     let (source, binding) = match (operation, &argument.kind) {

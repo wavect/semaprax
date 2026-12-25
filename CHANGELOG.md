@@ -1,3 +1,19 @@
+## Decimals round an exact half to the even digit (#3036, 2026-12-25)
+
+- **Changed output:** `{:.2}`, `{:>8.2}`, `string_from_f64` and `f64_round_to` give an exact
+  half to the even digit, as Python, C, Rust and Go print it:
+  `string_format("{:.2}", 34.625)` is `34.62`, it was `34.63`, and
+  `f64_round_to(2.5, 0)` is `2.0`, it was `3.0`. No other value changes. An `f64` such as
+  `2.675`, which is a little less than its text, was never a tie. See
+  [case and float text](docs/STRING-PLUS-V1.md#case-and-float-text).
+
+## Decimals in a print template (#3036, 2026-12-25)
+
+- `println("{:.2}", x)`, and any other `f64` in the template of `println`, `print`,
+  `eprintln` or `eprint`, brings in the function that writes it. A file without a
+  `string_format` of its own was refused with `SPX-T203`, unknown function
+  `f64_fixed_text`.
+
 ## Guide for a repository that candidate publication admits (#3034, 2026-12-25)
 ## A list update behind a leaving `match` arm is planned (2026-12-25)
 
@@ -300,6 +316,13 @@
   the parts between runs of whitespace, and `string_count(text, part)`, also
   `text.count(part)`, how often a part stands in a text
   ([rule](docs/TEXT-TOOLKIT-V1.md#words-and-occurrences)).
+- `string_lines` read a line that ends in a character of several bytes, such as
+  `"café\nb"`, as a failure "text slice bound splits a UTF-8 character". It gives
+  the line now, on every engine.
+- `println(sale.item)` and `string_as_str(sale.item)` read the text field of a
+  record without an `@id` on the record or the field. A record that holds a
+  `Vec` still needs them
+  ([rule](docs/PROJECTED-STRING-VIEWS-V1.md)).
 - `let sale = Sale { … };` declares its record type for the parser, so
   `println(sale.item)` needs no `let sale: Sale`.
 - A `char` is a value of `string_format` and of a `println` template.

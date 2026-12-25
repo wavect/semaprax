@@ -576,9 +576,9 @@ One pass that looks at every character costs this much:
 | `for c in text` | 21 for each byte of ASCII |
 | `string_to_upper`, `string_to_lower` | 39 for each byte of ASCII |
 | `string_chars` | 22 for each character |
-| `string_split`, `string_lines` | 47 for each field, 65 for each line |
+| `string_split`, `string_lines` | 47 for each field, 52 for each line |
 | `string_join`, `string_replace` | 29 for each part, 30 for each occurrence |
-| `string_words`, `string_count` | 60 for each byte, 16 for each occurrence |
+| `string_words`, `string_count` | 73 for each word, about 90 where tabs or returns separate, 16 for each occurrence |
 | `string_repeat`, `string_pad_left`, `string_pad_right` | 15 for each copy |
 | `string_trim_chars`, `string_trim_start`, `string_trim_end` | 35 for each byte removed, none for the others |
 | `string_trim`, `string_find`, `string_contains`, `string_len_chars`, `string_ends_with` | the same for every length |

@@ -16,6 +16,29 @@ pub(super) fn unsupported_profile(
     refusal.with_help("build it with `--target native`")
 }
 
+/// A Web or npm package is its exports; a library without any still builds
+/// natively and reaches the other targets inside the Project that uses it.
+pub(super) fn require_exports(
+    manifest: &crate::project::ProjectManifest,
+) -> Result<(), crate::diagnostic::Diagnostic> {
+    if !manifest.web_exports().is_empty()
+        || !matches!(
+            manifest.project_profile(),
+            crate::project::ProjectProfile::OwnedDataApiV1
+                | crate::project::ProjectProfile::UsefulDataV2
+        )
+    {
+        return Ok(());
+    }
+    Err(super::package_error(format!(
+        "library `{}` declares no public exports, so there is nothing to put in a Web or npm package",
+        manifest.name()
+    ))
+    .with_help(
+        "name the functions to publish in the manifest export list, build a Project that depends on this library, or run its entry `main` with `--target native`",
+    ))
+}
+
 pub(super) fn valid_package_name(value: &str) -> bool {
     (1..=64).contains(&value.len())
         && value.bytes().enumerate().all(|(index, byte)| {

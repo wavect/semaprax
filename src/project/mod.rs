@@ -1131,30 +1131,6 @@ impl ProjectSnapshot {
                 "public-generic-wasm-provider.v1 does not admit native executable publication",
             )]);
         }
-        if self.manifest.project_profile() == ProjectProfile::OwnedDataApiV1 {
-            return Err(vec![Diagnostic::io(
-                "SPX-I308",
-                "Project v8 owned-data-api.v1 does not admit native executable publication",
-            )]);
-        }
-        if self.manifest.project_profile() == ProjectProfile::FlatOwnedRecordApiV1 {
-            return Err(vec![Diagnostic::io(
-                "SPX-B104",
-                "Project v9 does not expose a native executable aggregate ABI",
-            )]);
-        }
-        if self.manifest.project_profile() == ProjectProfile::OwnedUtf8ApiV1 {
-            return Err(vec![Diagnostic::io(
-                "SPX-I308",
-                "Project v10 owned-utf8-api.v1 does not admit native executable publication",
-            )]);
-        }
-        if self.manifest.project_profile() == ProjectProfile::NestedOwnedRecordApiV1 {
-            return Err(vec![Diagnostic::io(
-                "SPX-B104",
-                "Project v11 does not expose a native executable aggregate ABI",
-            )]);
-        }
         if self.manifest.project_profile().is_filesystem() {
             return Err(vec![Diagnostic::io(
                 "SPX-I308",

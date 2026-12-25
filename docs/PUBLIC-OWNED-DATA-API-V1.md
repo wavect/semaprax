@@ -1247,6 +1247,7 @@ nested algebraic data, resources, owned inputs, borrowed outputs, owned UTF-8
 strings, mutable/shared values, multiple returns, general generics, lifetime
 inference, zero-copy transfer, allocator interoperability, callbacks, imports,
 effects, contracts, async, reentrancy, threads, shared memory, memory growth,
-WIT/Component Model support, C/C++/Swift/Kotlin bindings, native executable
-support for Project v8, package resolution, registry publication, signing,
-provenance, or general public aggregate ABI stability.
+WIT/Component Model support, C/C++/Swift/Kotlin bindings, a native ABI for the
+exports, package resolution, registry publication, signing, provenance, or
+general public aggregate ABI stability. `build --target native` publishes the
+entry `main` as an executable; it does not carry the exports.

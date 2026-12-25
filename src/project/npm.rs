@@ -197,6 +197,7 @@ pub(crate) fn prepare(
     max_bytes: usize,
 ) -> Result<ProjectNpmBuild, Diagnostic> {
     super::source_command::require_portable(manifest.project_profile())?;
+    validation::require_exports(manifest)?;
     if manifest.is_v13() {
         return https_command::prepare(
             manifest,

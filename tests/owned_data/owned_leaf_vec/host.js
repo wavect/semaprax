@@ -159,13 +159,15 @@ const fields = shape => {
       if ((raw >> BigInt(i * 8)) !== 0n) throw Error('noncanonical shape');
       break;
     }
-    const code = byte >> 4, slot = byte & 15;
-    if (code < 1 || code > 10 || slot >= 8 || result.some(field => field.slot === slot))
+    // A scalar Vec in a field: its tag takes the place of its slot, which is
+    // its position.
+    const code = byte >> 4, tag = byte & 15, slot = code === 11 ? i : tag;
+    if (code < 1 || code > 11 || slot >= 8 || result.some(field => field.slot === slot)
+        || (code === 11 && (tag < 1 || tag > 8)))
       throw Error('invalid shape field');
-    result.push({code, slot});
+    result.push(code === 11 ? {code, slot, tag} : {code, slot});
   }
   if (!result.length || !result.some(field => field.code >= 9) ||
-      result.filter(field => field.code >= 9).length > 2 ||
       result.some(field => field.slot >= result.length)) throw Error('invalid owned shape');
   return result;
 };
@@ -173,7 +175,7 @@ const limit = shape => {
   const list = fields(shape), owned = list.filter(field => field.code >= 9).length;
   const scalar = list.length - owned;
   // Bytes keep the bound of the contract; scalars and texts have the larger one.
-  const texts = list.every(field => field.code !== 9);
+  const texts = list.every(field => field.code !== 9 && field.code !== 11);
   const words = texts ? 16777216n : 8192n;
   return [words, scalar ? words / BigInt(scalar) : words,
     (texts ? 1048576n : 8192n) / BigInt(owned)].reduce((a, b) => a < b ? a : b);
@@ -323,7 +325,7 @@ const bindSort = (handle,identity,shape) => {
       else throw Error('legacy sort shape mismatch');
     }
   }
-  if(!count||owned<1||owned>2||seen!==((1<<count)-1))throw Error('invalid owned sort shape');
+  if(!count||owned<1||seen!==((1<<count)-1))throw Error('invalid owned sort shape');
   if(value.tag===10&&(count!==3||bytes!==2||scalars!==1))throw Error('legacy sort shape mismatch');
   if(value.shape!==undefined&&(value.shape!==shape||value.identity!==identity))
     throw Error('sort declaration identity or shape mismatch');
@@ -544,8 +546,8 @@ const env = {
   spx_vec_leaf_clone_at_v1:(handle,identity,shape,index,out)=>{
     const value=bind(handle,identity,shape),spec=fields(shape);
     if(index<0n||index>=BigInt(value.values.length))return 2;
-    const target=view(out,64),row=value.values[Number(index)],clones=[0n,0n];
-    if(spec[0].code===11){
+    const target=view(out,64),row=value.values[Number(index)],clones=[];
+    if((BigInt.asUintN(64,shape)&255n)===0xb0n){
       const source=vec(row[0],spec[0].tag);
       if(refusal==='row-clone-allocation')return 1;
       const copy=mint({tag:source.tag,capacity:source.capacity,values:[...source.values]});
@@ -564,7 +566,12 @@ const env = {
             throw new RangeError('injected Bytes clone allocation');
           if(refusal==='second-clone'&&cloneCount===1)
             throw new RangeError('injected second clone allocation');
-          word=alloc(word);clones[cloneCount++]=word;
+          if(field.code===11){
+            const source=vec(word,field.tag);
+            if(refusal==='row-clone-allocation')throw new RangeError('injected Vec clone allocation');
+            word=mint({tag:source.tag,capacity:source.capacity,values:[...source.values]});
+          }else word=alloc(word);
+          clones[cloneCount++]={word,code:field.code};
         }
         words.push(word);
       }
@@ -572,7 +579,9 @@ const env = {
       value.identity=identity;value.shape=shape;
       return 0;
     } catch(error) {
-      for(let i=0;i<cloneCount;i++)drop(clones[i]);
+      for(const {word,code} of clones){
+        if(code===11)releaseVector(word);else drop(word);
+      }
       if(error instanceof RangeError)return 1;
       throw error;
     }

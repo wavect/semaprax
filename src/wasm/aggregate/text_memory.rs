@@ -52,7 +52,7 @@ pub(super) const MAX_PAGES: u32 = 8475;
 const TABLES: u32 = 192 + 256 * 16 + 32 + 384 + 16;
 /// Vectors that a module keeps, as in [`VECTORS`].
 const VEC_COUNT: u32 = 4096;
-/// The same with vectors of vectors, each of up to 8,192.
+/// The same with vectors of vectors, or of records that own one, each of up to 8,192.
 const ROW_VEC_COUNT: u32 = 16_384;
 /// Entries of the first table of texts, as in [`SOURCE`]. The module makes a larger
 /// one when it needs that.
@@ -209,7 +209,9 @@ fn holds_leaves(program: &ResolvedProgram) -> bool {
 }
 
 fn vec_count(program: &ResolvedProgram) -> u32 {
-    if crate::vec_ops::nested::resolved_uses(program) {
+    if crate::vec_ops::nested::resolved_uses(program)
+        || crate::vec_ops::nested::resolved_uses_fields(program)
+    {
         ROW_VEC_COUNT
     } else {
         VEC_COUNT

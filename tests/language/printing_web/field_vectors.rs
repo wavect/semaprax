@@ -4,7 +4,7 @@
 
 use super::{command_available, engines, main_calls, main_with, run};
 use semaprax::diagnostic::Diagnostic;
-use semaprax::{format, hir, parse, verify};
+use semaprax::{format, parse, verify};
 use std::path::Path;
 
 const TEAM: &str = r#"@id("p") record Player { @id("p.name") name: string, @id("p.age") age: i64 }
@@ -178,32 +178,27 @@ fn each_refusal_names_a_form_that_runs() {
 /// The replay of the loop refused these as `SPX-H006`, after the verifier had
 /// accepted them.
 #[test]
-fn a_field_lent_in_a_loop_is_an_ordinary_refusal() {
-    for body in [
-        "for i in 0..2 { println(\"{}\", first(t.scores)); }",
-        "let mut i = 0; while i < first(t.scores) { i += 1; }",
-        "for n in \"ab\" { println(\"{}\", first(t.scores)); }",
+fn a_field_is_lent_in_a_loop() {
+    for (body, stdout) in [
+        (
+            "for i in 0..2 { println(\"{} {}\", i, first(t.scores)); }",
+            "0 3\n1 3\n",
+        ),
+        (
+            "let mut i = 0; while i < first(t.scores) { i += 1; } println(\"{i}\");",
+            "3\n",
+        ),
+        (
+            "for n in \"ab\" { println(\"{}\", first(t.scores)); }",
+            "3\n3\n",
+        ),
+        (
+            "let c = Club { team: t, players: [] }; for i in 0..2 { println(\"{}\", first(c.team.scores)); }",
+            "3\n3\n",
+        ),
     ] {
-        let source = source(&format!("{MADE}    {body}\n    0"));
-        let found = refusals(&source);
-        assert_eq!(found.len(), 1, "{found:?}\n{source}");
-        assert_eq!(found[0].code, "SPX-T252", "{found:?}");
-        assert!(found[0]
-            .help
-            .as_deref()
-            .unwrap()
-            .contains("let items: Vec<i64> = t.scores;"));
+        everywhere(&format!("{MADE}    {body}\n    0"), stdout);
     }
-    everywhere(
-        &format!("{MADE}    let once = first(t.scores);\n    let items: Vec<i64> = t.scores;\n    for i in 0..2 {{ println(\"{{}}\", once + first(items)); }}\n    0"),
-        "6\n6\n",
-    );
-    // A vector of texts or rows is lent in a loop, and any field outside one.
-    let lent = source(&format!(
-        "{MADE}    println(\"{{}}\", first(t.scores));\n    0"
-    ));
-    assert!(refusals(&lent).is_empty());
-    assert!(hir::resolve(&parse(&lent, Path::new("fields.spx")).unwrap()).is_ok());
 }
 
 #[test]

@@ -53,6 +53,9 @@ impl Parser {
     /// Whether the scalar `field` of the rows of a `Vec` of `element` has an
     /// update: `Some(true)` for rows that own a text or bytes.
     fn updates_field(&self, element: &Type, field: &str) -> Option<bool> {
+        if matches!(element, Type::Named { name, .. } if self.holds_list(name)) {
+            return None;
+        }
         if let Some(word) = self.owned_row_field(element, field) {
             return super::casts::scalar_word(word).map(|_| true);
         }

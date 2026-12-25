@@ -14,7 +14,8 @@ pub(crate) const MAX_OWNED_FIELDS: usize = MAX_FIELDS;
 pub(crate) enum OwnedLeafKind {
     String,
     Bytes,
-    /// A whole `Vec` of one Copy scalar: one row of a nested vector.
+    /// A whole `Vec` of one Copy scalar: one row of a nested vector, or one
+    /// field of a record.
     ScalarVec,
 }
 
@@ -27,6 +28,8 @@ pub(crate) struct OwnedField {
 /// Positions are declaration positions, never owner IDs or physical handles.
 /// The record declares its own `@id`; a field may keep its automatic identity,
 /// as in Copy-record collections, because no layout position depends on it.
+/// A record with a `ScalarVec` field needs an `@id` on every field instead:
+/// that is the rule of every record that owns a vector.
 /// `fields == None` denotes primitive String or a Copy-scalar Vec row; its
 /// sole leaf has position zero and `owned_fields[0]` names which one.
 #[derive(Clone, Copy)]
@@ -38,6 +41,16 @@ pub(crate) struct ElementLayout<'a> {
 }
 
 impl ElementLayout<'_> {
+    /// Whether a record element owns a vector in one of its fields.
+    pub(crate) fn holds_rows(self) -> bool {
+        self.fields.is_some()
+            && self
+                .owned_fields
+                .iter()
+                .flatten()
+                .any(|field| field.kind == OwnedLeafKind::ScalarVec)
+    }
+
     /// The elements one vector holds. A `Bytes` or a row keeps the bound that
     /// the contract names.
     pub(crate) fn capacity(self) -> u64 {
@@ -109,6 +122,15 @@ pub(crate) fn layout<'a>(
     record_layout(index, declaration)
 }
 
+/// Whether every field of a record that owns a vector declares its own `@id`.
+fn vector_fields_named(index: &DeclarationIndex, fields: &[ResolvedFieldDeclaration]) -> bool {
+    fields.iter().all(|field| {
+        index
+            .declaration(&field.id)
+            .is_some_and(|field| field.identity_origin == IdentityOrigin::Explicit)
+    })
+}
+
 pub(super) fn record_layout<'a>(
     index: &'a DeclarationIndex,
     declaration: &super::DeclarationId,
@@ -135,12 +157,16 @@ pub(super) fn record_layout<'a>(
         let kind = match field.ty {
             ResolvedType::String => Some(OwnedLeafKind::String),
             ResolvedType::Bytes => Some(OwnedLeafKind::Bytes),
+            _ if crate::vec_ops::resolved_copy_vec(&field.ty) => Some(OwnedLeafKind::ScalarVec),
             _ if crate::vec_ops::resolved_element_is_admitted(&field.ty) => {
                 scalar_count += 1;
                 None
             }
             _ => return None,
         };
+        if kind == Some(OwnedLeafKind::ScalarVec) && !vector_fields_named(index, fields) {
+            return None;
+        }
         if let Some(kind) = kind {
             *owned_fields.get_mut(owned_count)? = Some(OwnedField {
                 index: position,
@@ -204,12 +230,24 @@ pub(crate) fn layout_with_work<'a>(
         let kind = match field.ty {
             ResolvedType::String => Some(OwnedLeafKind::String),
             ResolvedType::Bytes => Some(OwnedLeafKind::Bytes),
+            _ if crate::vec_ops::resolved_copy_vec(&field.ty) => Some(OwnedLeafKind::ScalarVec),
             _ if crate::vec_ops::resolved_element_is_admitted(&field.ty) => {
                 scalar_count += 1;
                 None
             }
             _ => return Ok(None),
         };
+        if kind == Some(OwnedLeafKind::ScalarVec) {
+            for named in fields {
+                super::renewal_probes::units(work, 1)?;
+                if index
+                    .declaration(&named.id, work)?
+                    .is_none_or(|named| named.identity_origin != IdentityOrigin::Explicit)
+                {
+                    return Ok(None);
+                }
+            }
+        }
         if let Some(kind) = kind {
             let Some(slot) = owned_fields.get_mut(owned_count) else {
                 return Ok(None);
@@ -256,7 +294,8 @@ pub(crate) fn operation_with_work(
     }
     Ok(op.admits_owned_leaf()
         && op.admits_row(crate::vec_ops::resolved_copy_vec(element))
-        && layout_with_work(index, element, work)?.is_some())
+        && layout_with_work(index, element, work)?
+            .is_some_and(|layout| op.admits_row_fields(layout.holds_rows())))
 }
 pub(crate) fn runtime_with_work(
     index: &dyn super::renewal_probes::Index,
@@ -280,7 +319,7 @@ pub(crate) fn admits_operation(
 ) -> bool {
     op.admits_owned_leaf()
         && op.admits_row(crate::vec_ops::resolved_copy_vec(element))
-        && layout(index, element).is_some()
+        && layout(index, element).is_some_and(|layout| op.admits_row_fields(layout.holds_rows()))
 }
 
 pub(crate) fn copy_or_leaf_admitted(index: &DeclarationIndex, element: &ResolvedType) -> bool {
@@ -311,6 +350,13 @@ pub(crate) fn runtime_element(index: &DeclarationIndex, element: &ResolvedType) 
         || super::owned_record_collection::is_admitted_owned_record_collection_element(
             index, element,
         )
+}
+
+/// The elements that `Iter` hands out. A record that owns a vector is read by
+/// index: an iterator does not move one out yet.
+pub(crate) fn iterator_element(index: &DeclarationIndex, element: &ResolvedType) -> bool {
+    runtime_element(index, element)
+        && layout(index, element).is_none_or(|layout| !layout.holds_rows())
 }
 
 pub(crate) fn capacity(index: &DeclarationIndex, element: &ResolvedType) -> u64 {

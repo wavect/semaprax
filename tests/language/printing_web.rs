@@ -1098,6 +1098,8 @@ mod number;
 mod open_lists;
 #[path = "printing_web/remainders.rs"]
 mod remainders;
+#[path = "printing_web/row_vectors.rs"]
+mod row_vectors;
 #[path = "printing_web/split.rs"]
 mod split;
 #[path = "printing_web/statistics.rs"]

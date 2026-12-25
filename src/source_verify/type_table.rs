@@ -84,7 +84,7 @@ impl<'a> TypeTable<'a> {
             || matches!(ty, Type::Named { name, arguments }
             if matches!(name.as_str(), "Iter" | "IterStep")
             && matches!(arguments.as_slice(), [element]
-                if super::declared_type::owned_leaf_collection::runtime_element(self, element)))
+                if super::declared_type::owned_leaf_collection::iterator_element(self, element)))
     }
     pub(super) fn new(program: &'a dyn ProgramSource) -> Self {
         let declarations: HashMap<&'a str, &'a TypeDeclaration> = program

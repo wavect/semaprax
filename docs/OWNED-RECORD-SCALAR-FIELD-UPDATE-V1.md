@@ -20,7 +20,8 @@ leaves, all remaining fields from `i64`, `i32`, `u8`, `usize`, `char`, `f32`,
 `f64`, `bool`. The selected field must be one of those Copy scalars, and `value`
 must have its exact type; there is no coercion. `index` has type `usize`.
 Primitive, Copy-only, nested, recursive, generic, resource, class,
-borrowed-field and invariant-bearing records do not acquire this operation.
+borrowed-field and invariant-bearing records do not acquire this operation, and
+neither do records that own a vector (#3043).
 The legacy two-Bytes record may use its existing carrier when it independently
 meets this same predicate; its old operations and physical layout stay exact.
 

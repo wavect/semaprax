@@ -62,6 +62,35 @@ fn with_rows(runtime: &str) -> String {
     runtime
 }
 
+/// What a record that owns a vector adds to the runtime of [`with_rows`]: a
+/// wider row, and a copy of the bare payload of each such field.
+fn with_row_fields(mut runtime: String) -> String {
+    for (before, after) in [
+        ("d->stride > 128", "d->stride > 192"),
+        (
+            "static __attribute__((unused)) spx_status_token spx_leaf_clone(\n",
+            "/* Replaces a bare payload by a copy of the same length and capacity. */\nstatic __attribute__((unused)) bool spx_leaf_payload_copy(spx_leaf_row_v1 *row) {\n    if (!row->capacity) return true;\n    spx_bytes_v1 *copy = calloc((size_t)row->capacity, sizeof(uint64_t));\n    if (!copy) return false;\n    if (row->len) memcpy(copy, row->ptr, (size_t)row->len * sizeof(uint64_t));\n    row->ptr = copy;\n    return true;\n}\nstatic __attribute__((unused)) spx_status_token spx_leaf_clone(\n",
+        ),
+        (
+            "        } else {\n            spx_bytes_v1 value; memcpy(&value, from, sizeof(value)); spx_bytes_require_valid(value);\n            spx_bytes_v1 copy = {0};",
+            "        } else if (kind > 16) {\n            spx_leaf_row_v1 value; memcpy(&value, from, sizeof(value));\n            if (!spx_leaf_payload_copy(&value)) goto allocation_failure;\n            memcpy(to, &value, sizeof(value));\n        } else {\n            spx_bytes_v1 value; memcpy(&value, from, sizeof(value)); spx_bytes_require_valid(value);\n            spx_bytes_v1 copy = {0};",
+        ),
+        (
+            "            if (d->kinds[k] == 10) { spx_bytes_v1 value; memcpy(&value, p, sizeof(value)); spx_bytes_drop(&value); }\n        }\n        memset(out, 0, d->stride); return failure;",
+            "            if (d->kinds[k] == 10) { spx_bytes_v1 value; memcpy(&value, p, sizeof(value)); spx_bytes_drop(&value); }\n            if (d->kinds[k] > 16) { spx_leaf_row_v1 value; memcpy(&value, p, sizeof(value)); free(value.ptr); }\n        }\n        memset(out, 0, d->stride); return failure;",
+        ),
+    ] {
+        assert_eq!(
+            runtime.matches(before).count(),
+            1,
+            "Vec field runtime anchor changed"
+        );
+        runtime = runtime.replace(before, after);
+    }
+    runtime.push_str(include_str!("row_fields.c"));
+    runtime
+}
+
 pub(in crate::codegen) fn program_uses_field_reads(program: &ResolvedProgram) -> bool {
     if crate::vec_ops::field_update::uses(program)
         || crate::vec_ops::sort_keys::uses(program)
@@ -166,7 +195,10 @@ pub(in crate::codegen) fn layout(
 pub(super) fn emit_runtime(output: &mut impl super::super::COutput, program: &ResolvedProgram) {
     let field_reads = program_uses_field_reads(program);
     output.push_str(super::ROW_SORT);
-    let runtime = if crate::vec_ops::nested::resolved_uses(program) {
+    let row_fields = crate::vec_ops::nested::resolved_uses_fields(program);
+    let runtime = if row_fields {
+        with_row_fields(with_rows(include_str!("owned_leaf.c")))
+    } else if crate::vec_ops::nested::resolved_uses(program) {
         with_rows(include_str!("owned_leaf.c"))
     } else {
         include_str!("owned_leaf.c").to_owned()

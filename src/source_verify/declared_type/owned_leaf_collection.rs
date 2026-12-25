@@ -16,11 +16,34 @@ pub(crate) fn declaration_admitted(declaration: &crate::ast::TypeDeclaration) ->
     for field in fields {
         match field.ty {
             Type::String | Type::Bytes => owned = true,
+            // A record that owns a vector names every field.
+            _ if crate::vec_ops::ast_copy_vec(&field.ty) => {
+                if fields.iter().any(|field| !field.explicit_id) {
+                    return false;
+                }
+                owned = true;
+            }
             _ if crate::vec_ops::ast_element_is_admitted(&field.ty) => {}
             _ => return false,
         }
     }
     owned
+}
+
+/// Whether a record element owns a vector in one of its fields.
+fn holds_rows(declaration: &crate::ast::TypeDeclaration) -> bool {
+    matches!(&declaration.kind, TypeDeclarationKind::Record { fields }
+        if fields.iter().any(|field| crate::vec_ops::ast_copy_vec(&field.ty)))
+}
+
+fn element_holds_rows(types: &TypeTable<'_>, element: &Type) -> bool {
+    matches!(element, Type::Named { name, arguments }
+        if arguments.is_empty() && types.declaration(name).is_some_and(holds_rows))
+}
+
+/// The source twin of `hir::owned_leaf_collection::iterator_element`.
+pub(in crate::source_verify) fn iterator_element(types: &TypeTable<'_>, element: &Type) -> bool {
+    runtime_element(types, element) && !element_holds_rows(types, element)
 }
 
 pub(in crate::source_verify) fn admitted(types: &TypeTable<'_>, element: &Type) -> bool {
@@ -38,6 +61,7 @@ pub(in crate::source_verify) fn admits_operation(
 ) -> bool {
     op.admits_owned_leaf()
         && op.admits_row(crate::vec_ops::ast_copy_vec(element))
+        && op.admits_row_fields(element_holds_rows(types, element))
         && admitted(types, element)
 }
 

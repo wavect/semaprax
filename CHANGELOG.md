@@ -156,8 +156,6 @@
 - The refusals of `t.scores.sort()`, `t.scores = …`, `t with { scores: … }` and a loop
   over a field of records name the form to write. A missing `@id` on a record that
   holds a vector is named with the declaration to write.
-- `f(t.scores)` in a loop, where `f` borrows a vector of scalars, was accepted by the
-  verifier and then refused as `SPX-H006`. It is now `SPX-T252` with help.
 
 ## Out of room for records on the Web is a call-depth failure (2026-12-25)
 ## Counting by a row's text in one operation (#3036, 2026-12-25)
@@ -167,6 +165,19 @@
   loop run as one operation in the interpreter, as they already did for names and
   literals. The text is copied only for a key that enters the map. Values, steps and
   failures are unchanged. See [string collections](docs/STRING-COLLECTIONS-V1.md).
+
+## Records that own a vector are stored in a vector (#3043, 2026-12-25)
+
+- `Vec<Student>` is admitted for `record Student { name: string, scores: Vec<i64> }`
+  with an `@id` on the record and on every field. It was refused with `SPX-T281`.
+  Creating, pushing, replacing, reserving, clearing, popping and `vec_clone_at` work on
+  every engine; `for i in 0usize..vec_len<Student>(items)` with a copy of each row
+  reads them. A `Vec` of texts in a field stays refused, and so do sorting, a
+  uniqueness query, a field update and iterators over such rows. See
+  [owned leaf collections](docs/OWNED-LEAF-COLLECTIONS-V1.md#records-that-own-a-vector).
+- A copy that fails half-way releases what it had copied.
+- `average(student.scores)` in a loop, with a helper that borrows a vector of scalars,
+  is admitted. The checker accepted it and lowering failed with `SPX-H006`.
 
 ## Remainders of the first-hour probes (#3018, #3019, #3029, #3032, 2026-12-25)
 

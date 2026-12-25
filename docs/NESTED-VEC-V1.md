@@ -64,7 +64,8 @@ To build rows in a loop, return each row from a helper and push it:
 a vector of an admitted element type directly.
 
 A record field and a two-case outcome may hold a nested vector under the same
-rules as `Vec<string>`.
+rules as `Vec<string>`. A row that needs more than its cells is a record with a
+[vector in a field](OWNED-LEAF-COLLECTIONS-V1.md#records-that-own-a-vector).
 
 ## Rules
 

@@ -882,7 +882,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                     && matches!(arguments.as_slice(), [ty] if crate::vec_ops::ast_element_is_admitted(ty) && !borrowing
                         || (borrowing && crate::source_verify::record_traversal::admitted(self.types, ty))
                         || (consuming && (*ty == Type::Bytes
-                            || crate::source_verify::declared_type::owned_leaf_collection::runtime_element(self.types, ty)
+                            || crate::source_verify::declared_type::owned_leaf_collection::iterator_element(self.types, ty)
                             || crate::source_verify::declared_type::generic_collection::slot(self.current.payload(), &actual.ty))))
                     && (!consuming || actual.mode == ParamMode::Own) => Some(arguments[0].clone()),
             _ => None,

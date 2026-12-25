@@ -1124,6 +1124,8 @@ mod implied_output;
 mod joined;
 #[path = "printing_web/json_values.rs"]
 mod json_values;
+#[path = "printing_web/protocol_bounds.rs"]
+mod protocol_bounds;
 #[path = "printing_web/lent_rows.rs"]
 mod lent_rows;
 #[path = "printing_web/list_parts.rs"]

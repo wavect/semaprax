@@ -13,7 +13,7 @@ testattr: '@' @TESTINPUTS '(' (STRING (',' STRING)* ','?)? ')'
 decl: id? testattr* 'pub'? item
 item: function | law | record | variant | class | resource | const | interface | protocol | session | impl | agent | alias
 
-function: 'fn' IDENT typarams? '(' params? ')' (clause* decreases? body | '->' type clause* decreases? valbody)
+function: 'fn' IDENT typaramsfn? '(' params? ')' (clause* decreases? body | '->' type clause* decreases? valbody)
 decreases: 'decreases' expr clause*
 law: 'law' IDENT '(' mparams? ')' ('requires' expr)* block
 params: param (',' param)* ','?
@@ -103,3 +103,4 @@ cparam: IDENT (':' mode? type)?
 postfix: '[' expr ']' | '::' IDENT | typeargs | '(' (expr (',' expr)* ','?)? ')' | '.' (IDENT | INT) | '?' | 'with' '{' inits '}' | '{' inits '}'
 inits: (init (',' init)* ','?)?
 init: IDENT (':' expr)?
+typaramsfn: typarams | '<' IDENT ':' IDENT '>'

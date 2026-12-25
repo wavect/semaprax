@@ -261,6 +261,28 @@ impl Parser {
         }
     }
 
+    pub(super) fn function_type_parameters(
+        &mut self,
+    ) -> Result<(Vec<TypeParameterDeclaration>, Option<String>), Diagnostic> {
+        if !self.at(&TokenKind::Lt)
+            || !matches!(
+                self.tokens.get(self.cursor + 2).map(|t| &t.kind),
+                Some(TokenKind::Colon)
+            )
+        {
+            return self.type_parameters().map(|parameters| (parameters, None));
+        }
+        self.bump();
+        let (name, span) = self.ident("generic type parameter")?;
+        self.expect(&TokenKind::Colon, "`:` before protocol bound")?;
+        let (protocol, _) = self.ident("protocol name")?;
+        self.expect(&TokenKind::Gt, "`>` after protocol bound")?;
+        Ok((
+            vec![TypeParameterDeclaration { name, span }],
+            Some(protocol),
+        ))
+    }
+
     pub(super) fn type_parameters(&mut self) -> Result<Vec<TypeParameterDeclaration>, Diagnostic> {
         if !self.take(&TokenKind::Lt) {
             return Ok(Vec::new());

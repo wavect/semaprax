@@ -105,6 +105,58 @@ pub(crate) use declared_type::copy_record_collection::{
 };
 pub(crate) use declared_type::substitute_function_type;
 pub(crate) use diagnostics::is_scalar_source_type;
+
+/// A bounded template is replaced by private instances before the ordinary
+/// declaration pass. Its authored name still cannot shadow a built-in.
+pub(crate) fn check_bound_name(
+    program: &dyn ProgramSource,
+    function: &Function,
+) -> Result<(), Diagnostic> {
+    let name = &function.name;
+    if !diagnostics::source_identifier(name)
+        || function
+            .type_parameters
+            .iter()
+            .any(|p| !diagnostics::source_identifier(&p.name))
+    {
+        return Err(diagnostics::error(
+            program,
+            "SPX-S104",
+            "invalid bounded function or type parameter name",
+            function.name_span,
+        ));
+    }
+    if name == crate::literal_format::NAME
+        || crate::string_ops::reserves(function)
+        || crate::map_ops::by_name(name).is_some()
+        || crate::str_ops::by_name(name).is_some()
+        || crate::byte_ops::by_name(name).is_some()
+        || vec_field::reserved_function_ref(&FunctionRef::ordinary(function))
+        || crate::box_ops::by_name(name).is_some()
+        || crate::iterator_ops::by_name(name).is_some()
+        || crate::list_ops::by_name(name).is_some()
+        || crate::host_io_ops::by_name(name).is_some()
+        || crate::command_io_ops::by_name(name).is_some()
+        || crate::stdin_stream_ops::pure_by_name(name).is_some()
+    {
+        return Err(diagnostics::error(
+            program,
+            "SPX-S113",
+            format!("function name `{name}` is reserved"),
+            function.name_span,
+        ));
+    }
+    let mut errors = Vec::new();
+    diagnostics::reject_reserved_host_id(
+        program,
+        &function.stable_id,
+        "function",
+        function.span,
+        &mut errors,
+    );
+    errors.pop().map_or(Ok(()), Err)
+}
+
 pub(crate) use generic_inference::operation_result as inferred_operation_result;
 pub(crate) use record_traversal::row_loan::field_reader_proof as row_loan_field_reader_proof;
 

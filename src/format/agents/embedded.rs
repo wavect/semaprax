@@ -26,7 +26,14 @@ pub(in super::super) fn write_function(
     }
     let keyword = if function.is_law() { "law" } else { "fn" };
     write!(output, "{keyword} {}", function.name).unwrap();
-    write_type_parameters(output, &function.type_parameters);
+    if let (Some(bound), [parameter]) = (
+        function.protocol_bound(),
+        function.type_parameters.as_slice(),
+    ) {
+        write!(output, "<{}: {bound}>", parameter.name).unwrap();
+    } else {
+        write_type_parameters(output, &function.type_parameters);
+    }
     output.write_char('(').unwrap();
     for (index, param) in function.params.iter().enumerate() {
         if index > 0 {

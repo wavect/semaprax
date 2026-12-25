@@ -237,7 +237,7 @@ mod ast {
     });
     codec_struct!(TestInput { kind, values, span });
     codec_struct!(TestInputs { items });
-    codec_enum!(FunctionAnnex { 0 => Follows(clause), 1 => TestInputs(inputs), 2 => Law });
+    codec_enum!(FunctionAnnex { 0 => Follows(clause), 1 => TestInputs(inputs), 2 => Law, 3 => ProtocolBound(name) });
     codec_struct!(Param {
         name,
         mode,

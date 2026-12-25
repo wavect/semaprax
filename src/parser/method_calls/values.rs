@@ -204,7 +204,8 @@ impl Parser {
         // A push makes room first where the vector has a reserve (#3020).
         let reserve = self
             .reserve_of(&element)
-            .filter(|_| method == "push" && self.is_mutable_local(name));
+            .filter(|_| method == "push" && self.is_mutable_local(name))
+            .filter(|_| self.room_is_open(name, &element));
         Ok(match reserve {
             Some(reserve) => self.growing_push(name, receiver, &element, reserve, assign),
             None => assign,

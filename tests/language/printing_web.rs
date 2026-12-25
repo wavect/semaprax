@@ -1059,5 +1059,7 @@ mod open_lists;
 mod split;
 #[path = "printing_web/statistics.rs"]
 mod statistics;
+#[path = "printing_web/taken_values.rs"]
+mod taken_values;
 #[path = "printing_web/text_copies.rs"]
 mod text_copies;

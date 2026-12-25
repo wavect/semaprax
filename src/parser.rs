@@ -1554,7 +1554,10 @@ impl Parser {
     }
 
     fn match_expression(&mut self, start: Span) -> Result<Expr, Diagnostic> {
-        self.match_expression_with_arm(start, |parser| parser.expression(0))
+        self.match_expression_with_arm(start, |parser| {
+            let value = parser.expression(0)?;
+            Ok(parser.popped_arm(value))
+        })
     }
 
     fn match_expression_with_arm(
@@ -1591,6 +1594,7 @@ impl Parser {
                 return Err(diagnostic);
             }
             self.expect(&TokenKind::FatArrow, "`=>` after match pattern")?;
+            self.declare_popped(&pattern, &scrutinee);
             let value = arm_value(self).map_err(Self::match_arm_help)?;
             let pattern_end = guard
                 .as_ref()
@@ -1605,10 +1609,15 @@ impl Parser {
             self.arm_comma(arms.last().map(|arm| &arm.value))?;
         }
         self.settle_none_arms(&mut arms);
+        let end = self.current().span;
+        if mode == crate::ast::MatchMode::Value {
+            if let Some(value) = self.popped_match(&scrutinee, &mut arms, start.merge(end)) {
+                self.bump();
+                return Ok(value);
+            }
+        }
         let mode = self.settle_match_mode(mode, &scrutinee, &mut arms);
-        let end = self
-            .expect(&TokenKind::RBrace, "`}` after match arms")?
-            .span;
+        self.expect(&TokenKind::RBrace, "`}` after match arms")?;
         Ok(Expr {
             kind: ExprKind::Match {
                 mode,

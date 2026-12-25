@@ -1,12 +1,59 @@
+## Popped values and numbers from texts (#3036, 2026-12-25)
+
+- `v.pop()` stands where any value does: `v.pop() + v.pop()`, `f(v.pop())`,
+  `match v.pop() { Some(x) => …, None => … }`, `if let`, `while let Some(x) = v.pop()`
+  and `v.pop().unwrap_or(0)`. It was `SPX-T203`. See [Vec Pop](docs/VEC-POP-V1.md).
+- `i64(text)` and `f64(text)`, also `int` and `float`, read a number and fail with
+  `semaprax.contract.v1` code 1 where the text has none. See
+  [numbers](docs/TEXT-TOOLKIT-V1.md).
+- `map_new()` has room for 65,536 keys, `q.push((1, 2))` makes room on a list of tuples
+  that began as a literal, and the last arm of a `match` may leave out its `,`.
+- A list without a type also takes it from `if let Some(n) = string_to_i64(text)`.
+
+## Field identities from the record (#3036, 2026-12-25)
+
+- A record with `@id("geo.city")` and none on its fields may be sorted by a field and
+  written in a list: its fields get `geo.city.name`, which `fmt` prints. It was
+  `SPX-T311` or `SPX-T320`. A record that gives some of its fields an `@id` keeps that
+  message. See [lists](docs/LIST-SYNTAX-V1.md#records-without-id).
+## Faster maps in a Web package (#3036, 2026-12-25)
+## Faster maps and sorts in a Web package (#3036, 2026-12-25)
+
+- A map in a Web package finds its keys by a hash index instead of a search in key
+  order. 100,000 lookups among 20,000 integer keys take 6 to 7 ms of CPU time in Node.js
+  instead of 17, and text keys gain about as much. Keys that were chosen to collide
+  are searched as before. A map with room for at most 8 entries has no index; a loop
+  that makes many of these takes about a third longer.
+- `vec_sort` counts the bytes of 128 numbers or more instead of comparing them. The
+  sort benchmark takes 0.7 ms instead of 15.
+
 ## Many texts in a Web package (#3036, 2026-12-25)
 
 - A Web package keeps up to 786,432 texts of vectors in its own memory, up from
-  65,536. Splitting a text into 196,608 fields and joining them takes 19 ms of CPU
-  time in Node.js instead of 8.6 s, and counting 294,912 words 33 ms instead of 5.3 s.
+  65,536. Splitting a text into 196,608 fields and joining them takes 25 ms of CPU
+  time in Node.js instead of 8.6 s, and counting 294,912 words 38 ms instead of 5.3 s.
 - With nearly 65,536 texts alive, each new one searched the whole table for an
-  unused entry. A module now fills three quarters of its table and then uses the
-  loader.
-- Such a module starts with 266 pages of memory instead of 26.
+  unused entry. A module now fills three quarters of its table and then makes a larger
+  one, and uses the loader only past the largest.
+- Every module with texts can hold that many, and starts with 6 to 13 pages of memory
+  instead of up to 26. Splitting many short texts takes about a quarter longer than
+  with a table of fixed size.
+
+## Native appends without a text for the piece (#3036, 2026-12-25)
+
+- `out += "…"`, and the same with a named text, a view, a slice or a number, made a
+  text for the piece, copied it and released it. Native programs now write its bytes
+  straight into `out`. `string_replace` takes about a third of the time and
+  `string_join` half of it. See
+  [appending in place](docs/NATIVE-STRING-CONTENTS-V1.md#appending-in-place).
+
+## Native text grown by several pieces in a statement (#3036, 2026-12-25)
+
+- `text = text + a + b` copied all of `text` for each statement in native programs,
+  so a loop of them took time in the square of the length. It now appends to `text`
+  in place, as `text = text + a` and `text += a + b` already did: 20,000 steps to
+  109 kB went from 75 ms to 1.5 ms. The limit of 16 MiB stays. See
+  [appending in place](docs/NATIVE-STRING-CONTENTS-V1.md#appending-in-place).
 
 ## Types of empty lists, bare case names and braces in a line (#3036, 2026-12-25)
 

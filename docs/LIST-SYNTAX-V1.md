@@ -70,7 +70,10 @@ A `Vec` keeps rows by the identity of their record. In a file that writes no
 and a record that holds a `Vec`, the identities `module.Record` and
 `module.Record.field`. `fmt` prints them, and from then on a rename keeps them. A
 file that writes one of them says itself what has an identity: there a missing
-one is refused with the declaration it belongs to. A Project admits only the
+one is refused with the declaration it belongs to. One record is filled in: with an
+`@id("geo.city")` of its own and none on any field, its fields are `geo.city.name`
+where the file sorts its rows by a field (`vec_sort_by`) or writes a field of one
+(`vec_update_field`), which need them. A Project admits only the
 printed text, so its identities are always written.
 
 `City("Graz", 292)` builds a record of the file with one value for each field, in

@@ -92,7 +92,7 @@ fn both_channels_and_declared_sets_gain_the_missing_entry() {
     );
 }
 
-/// Only the two output effects are implied, a `permit` follows a `uses` that
+/// Only the two output effects need no `permit`, a `permit` follows a `uses` that
 /// was written here, and a file in the explicit form parses as it did.
 #[test]
 fn nothing_else_is_implied() {
@@ -126,6 +126,60 @@ fn nothing_else_is_implied() {
                  clock_read()\n}\n";
     assert_eq!(program(clock).permits, ["process.stdout.write"]);
     assert!(errors(clock).iter().any(|item| item.code == "SPX-E102"));
+}
+
+/// The file states an effect once, in its `permit`: a function without a
+/// `uses` of its own gains the permitted effects its calls need (#3036).
+#[test]
+fn a_permit_gives_each_function_the_uses_it_needs() {
+    let source = "module test.once;\n\npermit { clock.read, process.args.read }\n\n@id(\"t.count\")\nfn \
+                  count() -> i64\n{\n    i64_from_usize(args_len())\n}\n\n@id(\"t.twice\")\nfn twice() -> \
+                  i64\n{\n    count() * 2\n}\n\n@id(\"t.pure\")\nfn pure() -> i64\n{\n    1\n}\n\n\
+                  @id(\"main\")\nfn main() -> i64\n{\n    println(\"x\");\n    twice() + pure()\n}\n";
+    assert!(errors(source).is_empty(), "{:?}", errors(source));
+    assert_eq!(uses(source, "count"), ["process.args.read"]);
+    assert_eq!(uses(source, "twice"), ["process.args.read"]);
+    assert!(uses(source, "pure").is_empty());
+    assert_eq!(
+        uses(source, "main"),
+        ["process.args.read", "process.stdout.write"]
+    );
+    let written = format::canonical(&program(source));
+    assert_eq!(
+        format::canonical(&program(&written)),
+        written,
+        "a fixed point"
+    );
+    assert!(
+        written.contains("permit { clock.read, process.args.read, process.stdout.write }"),
+        "{written}"
+    );
+
+    // A `uses` written by hand is not widened, and the call beyond it is
+    // refused; the caller of that function gains what it declares.
+    let narrow = source.replace(
+        "fn count() -> i64\n",
+        "fn count() -> i64\n    uses { clock.read }\n",
+    );
+    assert_ne!(narrow, source);
+    assert_eq!(uses(&narrow, "count"), ["clock.read"]);
+    assert_eq!(uses(&narrow, "twice"), ["clock.read"]);
+    let found = errors(&narrow);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].code, "SPX-E102");
+    assert!(found[0].message.contains("add it to `count`"), "{found:?}");
+
+    // The `permit` is never widened by an input effect.
+    let other = source.replace(
+        "permit { clock.read, process.args.read }",
+        "permit { clock.read }",
+    );
+    assert_eq!(
+        program(&other).permits,
+        ["clock.read", "process.stdout.write"]
+    );
+    assert!(uses(&other, "count").is_empty());
+    assert!(errors(&other).iter().any(|item| item.code == "SPX-E102"));
 }
 
 /// The transcript of a function is not refused beside its missing effect.

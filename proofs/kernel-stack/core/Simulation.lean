@@ -39,15 +39,16 @@ theorem simulation {P : Program} {m : Image} {ρ : Env} {e : Expr} {r : Result}
   | bin op _ _ _ _ l r =>
     intro slots Γ ty ops layout s h
     cases layout with
-    | bin _ a b => exact two (l a s h) (r b) fun t gx gy => binary m t op _ _ gx gy
+    | bin _ _ room a b =>
+      exact pair (l a s h) (r b) fun _ fr gx gy => arithRun op _ _ gx gy fr room
   | binL _ _ _ l =>
     intro slots Γ ty ops layout s h
     cases layout with
-    | bin _ a _ => exact seqErr (l a s h)
+    | bin _ _ _ a _ => exact seqErr (l a s h)
   | binR _ _ _ l r =>
     intro slots Γ ty ops layout s h
     cases layout with
-    | bin _ a b => exact rightErr (l a s h) (r b)
+    | bin _ _ _ a b => exact rightErr (l a s h) (r b)
   | cmpI op _ _ l r =>
     intro slots Γ ty ops layout s h
     cases layout with
@@ -77,11 +78,11 @@ theorem simulation {P : Program} {m : Image} {ρ : Env} {e : Expr} {r : Result}
   | neg _ _ l =>
     intro slots Γ ty ops layout s h
     cases layout with
-    | neg a => exact one (l a s h) fun u fr gx => fromPush fr (unary m u _ gx)
+    | neg _ room a => exact one (l a s h) fun _ fr gx => negRun _ gx fr room
   | negErr _ l =>
     intro slots Γ ty ops layout s h
     cases layout with
-    | neg a => exact seqErr (l a s h)
+    | neg _ _ a => exact seqErr (l a s h)
   | flip _ l =>
     intro slots Γ ty ops layout s h
     cases layout with

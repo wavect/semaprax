@@ -107,6 +107,21 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
             ExprKind::Binary { left, .. } => left.as_ref(),
             _ => unreachable!(),
         };
+        // A view that is compared holds its owner while the right operand
+        // runs; the legacy right operand does not know the loan.
+        #[cfg(test)]
+        let held = !lazy && !self.recovery_legacy;
+        #[cfg(not(test))]
+        let held = !lazy;
+        if held {
+            crate::source_verify::loans::hold_compared_view(
+                self.program,
+                left,
+                left_value.as_ref(),
+                &mut self.scopes[scope].bindings,
+                self.types,
+            );
+        }
         self.frames.push(VerifierFrame::ResumeBinaryRight {
             expression,
             op,
@@ -178,6 +193,11 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                 &baseline_names,
             );
         }
+        crate::source_verify::loans::release_compared_view(
+            left,
+            left_value.as_ref(),
+            &mut self.scopes[scope].bindings,
+        );
         let operator_diagnostics = self.diagnostics.len();
         if let Some(value) = &left_value {
             reject_native_unit_value(self.program, left, value, self.diagnostics);
@@ -670,15 +690,18 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                         self.diagnostics,
                     );
                 } else if then_value.ty != else_value.ty {
-                    self.diagnostics.push(error(
-                        self.program,
-                        "SPX-T211",
-                        format!(
-                            "`if` branches return different types: {} and {}",
-                            type_name(self.program, self.types, &then_value.ty),
-                            type_name(self.program, self.types, &else_value.ty)
+                    self.diagnostics.push(hints::with_optional_help(
+                        error(
+                            self.program,
+                            "SPX-T211",
+                            format!(
+                                "`if` branches return different types: {} and {}",
+                                type_name(self.program, self.types, &then_value.ty),
+                                type_name(self.program, self.types, &else_value.ty)
+                            ),
+                            expression.span,
                         ),
-                        expression.span,
+                        hints::text_values::branch_help(&then_value.ty, &else_value.ty),
                     ));
                 }
                 if self.types.needs_drop(&then_value.ty) && then_value.mode != else_value.mode {

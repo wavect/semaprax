@@ -118,7 +118,7 @@ fn ordered() -> i64
     joined(all)
 }
 
-// The host sorts and iterates, so it takes the vector apart.
+// The host only looks whether a field is unique.
 @id("leaf.sorted")
 fn sorted() -> i64
 {
@@ -172,7 +172,7 @@ fn outside() -> i64
 fn beyond() -> i64
 {
     let mut all = words(3);
-    all = vec_reserve_owned<string>(all, 8190usize);
+    all = vec_reserve_owned<string>(all, 1048574usize);
     joined(all)
 }
 
@@ -182,10 +182,9 @@ fn beyond() -> i64
 const CASES: &[(&str, &str, u32)] = &[
     ("edited", "ok|881438", 0),
     ("records", "ok|995846", 0),
-    // The host sorts and gives the vector back.
-    ("ordered", "ok|462797", 1),
-    // It also hands out each element of a consuming loop.
-    ("sorted", "ok|1028431", 205),
+    ("ordered", "ok|462797", 0),
+    // The host looks whether the names are unique.
+    ("sorted", "ok|1028431", 1),
     ("large", "ok|2913315", 0),
     ("emptied", "ok|746416", 0),
     ("full", "semaprax.vec.v1|1", 0),

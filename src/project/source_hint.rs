@@ -107,10 +107,15 @@ fn hint_undeclared_output(errors: Vec<Diagnostic>, root: &Path) -> Vec<Diagnosti
 fn undeclared_output(source: &str, path: &str) -> Option<String> {
     let program = crate::parse(source, Path::new(path)).ok()?;
     let mut written = Vec::new();
-    for effect in [
+    let output = [
         crate::host_io_ops::STDOUT_WRITE_EFFECT,
         crate::command_io_ops::STDERR_WRITE_EFFECT,
-    ] {
+    ];
+    // The parser writes every other effect only where the module permits it.
+    let others = program.permits.iter().map(String::as_str);
+    let others = others.filter(|effect| !output.contains(effect));
+    let mut subject = "writes output without declaring the effect";
+    for effect in output.into_iter().chain(others) {
         let declared = |text: &str| text.contains(effect);
         let functions = (program.functions.iter())
             .filter(|function| function.effects.iter().any(|item| item == effect))
@@ -121,6 +126,9 @@ fn undeclared_output(source: &str, path: &str) -> Option<String> {
             .map(|function| format!("`{}`", function.name))
             .take(4)
             .collect::<Vec<_>>();
+        if !functions.is_empty() && !output.contains(&effect) {
+            subject = "leaves out the `uses` line of an effect";
+        }
         let carried = (program.functions.iter())
             .any(|function| function.effects.iter().any(|item| item == effect));
         let permitted =
@@ -139,12 +147,79 @@ fn undeclared_output(source: &str, path: &str) -> Option<String> {
     }
     (!written.is_empty()).then(|| {
         format!(
-            "`{path}` writes output without declaring the effect, and a Project admits only \
+            "`{path}` {subject}, and a Project admits only \
              the written form: run `semaprax fmt <project-directory-or-manifest>`, which adds \
              {}; then retry",
             written.join(", and ")
         )
     })
+}
+
+/// `SPX-E101` raised on an imported function: the module that imports it is
+/// verified with the import's signature, so the row names the import as if
+/// the module declared it, at the position the function has in its own file.
+/// Where another row of the same file already names the `permit` line, this
+/// one repeats it and is dropped; otherwise it is told as what it is, at the
+/// `use` line. The code and the help are unchanged.
+fn settle_imported_permit(errors: Vec<Diagnostic>, root: &Path) -> Vec<Diagnostic> {
+    let imported = |row: &Diagnostic| -> Option<(String, ModuleUse)> {
+        let rest = (row.code == "SPX-E101")
+            .then(|| row.message.strip_prefix("function `"))
+            .flatten()?;
+        let (name, rest) = rest.split_once("` uses `")?;
+        let (effect, _) = rest.split_once("` but module `")?;
+        let path = row.path.as_deref()?;
+        let program = crate::parse(&read_bounded(&root.join(path))?, Path::new(path)).ok()?;
+        if program
+            .functions
+            .iter()
+            .any(|function| function.name == name)
+        {
+            return None;
+        }
+        let import = (program.module_uses.iter())
+            .find(|item| item.kind == ModuleUseKind::Function && item.alias == name)?;
+        Some((effect.to_owned(), import.clone()))
+    };
+    let found: Vec<Option<(String, ModuleUse)>> = errors.iter().map(imported).collect();
+    let covered = |at: usize, effect: &str| {
+        let quoted = format!("`{effect}`");
+        errors.iter().enumerate().any(|(other, row)| {
+            other != at
+                && found[other].is_none()
+                && row.path == errors[at].path
+                && row.message.contains(&quoted)
+                && match row.code {
+                    "SPX-E101" => true,
+                    "SPX-E102" => {
+                        (row.help.as_deref()).is_some_and(|help| help.contains("`permit {"))
+                    }
+                    _ => false,
+                }
+        })
+    };
+    let keep: Vec<bool> = (0..errors.len())
+        .map(|at| !matches!(&found[at], Some((effect, _)) if covered(at, effect)))
+        .collect();
+    (errors.into_iter().zip(found).zip(keep))
+        .filter(|(_, keep)| *keep)
+        .map(|((mut row, found), _)| {
+            if let Some((effect, import)) = found {
+                let module = (row.message.rsplit_once("` but module `"))
+                    .and_then(|(_, rest)| rest.strip_suffix("` does not permit it"))
+                    .map(str::to_owned);
+                if let Some(module) = module {
+                    row.message = format!(
+                        "module `{module}` imports `{}` from `{}`, which uses `{effect}`, but does not permit it",
+                        import.alias, import.target_module
+                    )
+                    .into();
+                    row.span = Some(import.span);
+                }
+            }
+            row
+        })
+        .collect()
 }
 
 fn unresolved_use_help(
@@ -323,7 +398,7 @@ pub(super) fn hint_importable_function(
     declared_sources: &[String],
 ) -> Vec<Diagnostic> {
     let mut declarations: Option<Vec<Declared>> = None;
-    hint_missing_header(hint_undeclared_output(errors, root), root)
+    hint_missing_header(hint_undeclared_output(settle_imported_permit(errors, root), root), root)
         .into_iter()
         .map(|diagnostic| {
             let Some(name) = unknown_function_name(&diagnostic) else {
@@ -596,6 +671,60 @@ mod tests {
             hinted[0].help.as_deref(),
             Some("`src/half.spx` writes output without declaring the effect, and a Project admits only the written form: run `semaprax fmt <project-directory-or-manifest>`, which adds `permit { process.stderr.write }` at module level; then retry")
         );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A module that calls an imported printing function is told both lines
+    /// once, by `SPX-E102`; the `SPX-E101` raised on the import itself named
+    /// the import as the module's own function, at a position of the other
+    /// file.
+    #[test]
+    fn an_imported_function_is_not_refused_as_the_modules_own() {
+        let root =
+            std::env::temp_dir().join(format!("semaprax-import-permit-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        let app = "module demo.app;\nuse function @id(\"demo.score\") from demo.core as score;\n\n@id(\"demo.app.main\")\nfn main() -> i64\n{\n    score(4)\n}\n";
+        std::fs::write(root.join("src/app.spx"), app).unwrap();
+        let span = crate::ast::Span {
+            start: 77,
+            end: 81,
+            line: 6,
+            column: 1,
+        };
+        let own = Diagnostic::error(
+            "SPX-E102",
+            "call to `score` requires effect `process.stdout.write`; add it to `main`",
+            span,
+        )
+        .at_path("src/app.spx")
+        .with_help("add `uses { process.stdout.write }` on its own line between the signature and `{`, and add `permit { process.stdout.write }` at module level, below the `module` line");
+        let import = Diagnostic::error(
+            "SPX-E101",
+            "function `score` uses `process.stdout.write` but module `demo.app` does not permit it",
+            span,
+        )
+        .at_path("src/app.spx")
+        .with_help(
+            "add `permit { process.stdout.write }` at module level, below the `module` line",
+        );
+        let settled = settle_imported_permit(vec![own.clone(), import.clone()], &root);
+        assert_eq!(settled.len(), 1);
+        assert_eq!(settled[0].code, "SPX-E102");
+        // Alone, it names the import and its module, at the `use` line.
+        let settled = settle_imported_permit(vec![import.clone()], &root);
+        assert_eq!(
+            settled[0].message,
+            "module `demo.app` imports `score` from `demo.core`, which uses `process.stdout.write`, but does not permit it"
+        );
+        assert_eq!(settled[0].span.map(|span| span.line), Some(2));
+        assert_eq!(settled[0].help, import.help);
+        // A function that the module declares keeps its row.
+        let mut declared = import.clone();
+        declared.message = declared.message.replace("`score`", "`main`").into();
+        let settled = settle_imported_permit(vec![own, declared.clone()], &root);
+        assert_eq!(settled.len(), 2);
+        assert_eq!(settled[1].message, declared.message);
         let _ = std::fs::remove_dir_all(&root);
     }
 

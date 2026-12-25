@@ -191,3 +191,64 @@ fn a_missing_effect_beside_an_implied_one_names_the_set_to_write() {
     );
     assert!(!shown.contains("replace `"), "{refusal}");
 }
+
+/// An `i64` against a length or an index had no help; the conversions are
+/// named with the name that needs one. The parser converts a type it knows; the
+/// field of a record is not one.
+#[test]
+fn an_i64_against_a_usize_names_the_conversions() {
+    let program = |test: &str| {
+        main_of(&format!(
+            "    let cut = Cut {{ field: 2 }};\n    let field = cut.field;\n    \
+             let parts: Vec<string> = [\"a\"];\n    \
+             if {test} <= parts.len() {{ 1 }} else {{ 0 }}"
+        ))
+        .replace(
+            "@id(\"habit.mk\")",
+            "@id(\"habit.cut\")\nrecord Cut {\n    @id(\"habit.cut.field\")\n    field: i64,\n}\n\
+             @id(\"habit.mk\")",
+        )
+    };
+    let refusal = only(&program("field"), "SPX-T208");
+    let shown = help(&refusal);
+    assert!(shown.contains("`usize_from_i64(field)`"), "{refusal}");
+    assert!(shown.contains("`i64_from_usize("), "{refusal}");
+    // The form that the help names verifies.
+    let fixed = diagnostics(&program("usize_from_i64(field)"));
+    assert!(fixed.is_empty(), "{fixed:?}");
+}
+
+/// An exit inside an assigned value names the `let` that admits it, and the
+/// form verifies.
+#[test]
+fn an_exit_inside_an_assigned_value_names_the_let_form() {
+    let source = main_of(
+        "    let mut limit = 10;\n    let text = \"7\";\n    limit = match string_to_i64(text) \
+         { Some(n) => n, None => { eprintln(\"bad\"); return 2; }, };\n    limit",
+    );
+    let error = semaprax::parse(&source, std::path::Path::new("forms.spx")).unwrap_err();
+    assert_eq!(error.code, "SPX-P106");
+    let shown = error.help.as_deref().unwrap_or("");
+    assert!(shown.contains("`let parsed = match"), "{shown}");
+    let fixed = main_of(
+        "    let mut limit = 10;\n    let text = \"7\";\n    let parsed = match \
+         string_to_i64(text) { Some(n) => n, None => { eprintln(\"bad\"); return 2; }, };\n    \
+         limit = parsed;\n    limit",
+    );
+    assert!(diagnostics(&fixed).is_empty(), "{:?}", diagnostics(&fixed));
+}
+
+/// A text replaced after a call took it: the help names where it was passed.
+#[test]
+fn a_replaced_text_that_was_taken_names_where_it_was_passed() {
+    let source = main_of(
+        "    let mut previous: string = \"\";\n    let line: string = \"a\";\n    \
+         let shown = string_len(string_format(\"{}\", previous));\n    previous = line;\n    \
+         shown + string_len(previous)",
+    );
+    let refusal = only(&source, "SPX-O101");
+    assert!(
+        help(&refusal).contains("`previous` was last passed by value at line "),
+        "{refusal}"
+    );
+}

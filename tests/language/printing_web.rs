@@ -147,6 +147,18 @@ fn node(directory: &Path, script: &str, arguments: &[&str]) -> String {
     String::from_utf8(output.stdout).unwrap()
 }
 
+/// This source needs the default web package. Keep the narrower profile's
+/// refusal explicit, including when Node is unavailable.
+fn toolkit_refuses(source: &str) {
+    let fixture = Fixture::new(source);
+    let output = fixture.root.join("web");
+    let errors =
+        build_toolkit_web_from_source(&fixture.source, &output, &["main".to_owned()]).unwrap_err();
+    assert!(errors.iter().any(|d| d.code == "SPX-W111"), "{errors:?}");
+    assert!(!output.exists());
+    fixture.cleanup();
+}
+
 /// The outcomes of calling `ids` in order on one instance.
 fn calls(source: &str, exports: &[&str], ids: &[&str]) -> Vec<Value> {
     let lines = package(source, exports, |web| node(web, LOADER, ids));
@@ -922,12 +934,12 @@ mod basics;
 mod classes;
 #[path = "printing_web/everyday.rs"]
 mod everyday;
+#[path = "printing_web/exponential.rs"]
+mod exponential;
 #[path = "printing_web/growing_push.rs"]
 mod growing_push;
 #[path = "printing_web/implied_output.rs"]
 mod implied_output;
-#[path = "printing_web/exponential.rs"]
-mod exponential;
 #[path = "printing_web/joined.rs"]
 mod joined;
 #[path = "printing_web/loops.rs"]
@@ -936,6 +948,8 @@ mod loops;
 mod number;
 #[path = "printing_web/angles.rs"]
 mod angles;
+#[path = "printing_web/clash.rs"]
+mod clash;
 #[path = "printing_web/split.rs"]
 mod split;
 #[path = "printing_web/statistics.rs"]

@@ -71,7 +71,7 @@ pub(super) struct Flow {
 }
 
 impl Flow {
-    /// `paths` names the modules that [`collect`] was given.
+    /// `paths` names the modules in the order passed to [`collect_all`].
     pub(super) fn warning(&self, paths: &[&str]) -> Diagnostic {
         let position = |module: usize, line: usize, column: usize| {
             if module == self.module {

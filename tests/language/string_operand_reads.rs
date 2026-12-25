@@ -202,6 +202,65 @@ fn operand_reads_in_the_reference_interpreter() {
     fixture.cleanup();
 }
 
+/// An operand that a later operand takes or replaces is its own copy, taken
+/// before the later operand runs, in a comparison as in a call: issue 3033
+/// read these as use after move, and each is the value of the plain reading.
+/// A block that ends in an owner is a read of that owner too, so the owner
+/// is still there afterwards.
+#[test]
+fn an_operand_that_a_later_operand_takes_keeps_its_own_copy() {
+    for (body, expected) in [
+        ("    if s == show(s) { 1 } else { 2 }", "2"),
+        ("    if s < show(s) { 1 } else { 2 }", "1"),
+        ("    string_compare(s, show(s))", "-1"),
+        ("    string_find(s, show(s), 0) + string_len(r.name)", "2"),
+        (
+            "    if string_starts_with(s, show(s)) { 1 } else { 2 }",
+            "2",
+        ),
+        ("    if r.name == show(r.name) { 1 } else { 2 }", "2"),
+        (
+            "    let mut m: Map<string, i64> = map_new(8);\n    m[s] = eat(s);\n    map_len(m)",
+            "1",
+        ),
+        (
+            "    let a = { s } == \"x\";\n    eat(s) + if a { 1 } else { 0 }",
+            "9",
+        ),
+    ] {
+        let source = format!(
+            "module test.operand_copies;\n\n@id(\"h.rec\")\nrecord Rec {{ @id(\"h.rec.name\") name: string, @id(\"h.rec.n\") n: i64, }}\n\n@id(\"h.eat\")\nfn eat(text: string) -> i64\n{{\n    string_len(text)\n}}\n\n@id(\"h.show\")\nfn show(text: string) -> string\n{{\n    string_concat(text, \"!\")\n}}\n\n@id(\"h.run\")\nfn run() -> i64\n{{\n    let s = string_from_i64(123456789);\n    let r = Rec {{ name: \"abc\", n: 4 }};\n{body}\n}}\n\n@id(\"app.main\")\nfn main() -> i64\n{{\n    run()\n}}\n"
+        );
+        let ast = parse(&source, Path::new("operand-copies.spx")).unwrap();
+        let diagnostics = verify::verify(&ast);
+        assert!(
+            !diagnostics.iter().any(|item| item.severity.is_error()),
+            "{source}\n{diagnostics:?}"
+        );
+        hir::validate(&hir::resolve(&ast).unwrap()).unwrap();
+        let fixture = Fixture::new(&format::canonical(&ast));
+        let options = InterpreterOptions::default();
+        let result = interpreter::interpret(&fixture.source, "h.run", &[], &options)
+            .or_else(|_| {
+                interpreter::internal_strings::interpret(&fixture.source, "h.run", &[], &options)
+            })
+            .unwrap();
+        let envelope: Value = serde_json::from_str(&result.envelope).unwrap();
+        let outcome = &envelope["payload"]["outcome"];
+        assert_eq!(outcome["kind"], "returned", "{}", result.envelope);
+        assert_eq!(outcome["value"].as_str().unwrap(), expected, "{source}");
+        fixture.cleanup();
+    }
+    // The other order is a use after the move.
+    let source = "module test.operand_order;\n\n@id(\"h.show\")\nfn show(text: string) -> string\n{\n    string_concat(text, \"!\")\n}\n\n@id(\"app.main\")\nfn main() -> i64\n{\n    let s = string_from_i64(1);\n    if string_starts_with(show(s), s) { 1 } else { 2 }\n}\n";
+    let ast = parse(source, Path::new("operand-order.spx")).unwrap();
+    let diagnostics = verify::verify(&ast);
+    assert!(
+        diagnostics.iter().any(|item| item.code == "SPX-O101"),
+        "{diagnostics:?}"
+    );
+}
+
 #[test]
 fn operand_reads_settle_natively_with_exact_allocation_counts() {
     if !command_available("clang") {

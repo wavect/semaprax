@@ -27,7 +27,7 @@ theorem localRead {m slots Γ ρ s} {j i : Nat} {ty v}
   change s.locals[i]? = some (word v) at found
   simp [CoreBytes.execute, CoreBytes.advance, step, found]
 
-private theorem preserveBindings {Γ : Context} {ρ : Env} {ls : List Word} {i : Nat} (w : Word)
+theorem preserveBindings {Γ : Context} {ρ : Env} {ls : List Word} {i : Nat} (w : Word)
     (h : Aligned (fun (p : Nat × Ty) v => Good p.2 v ∧ ls[p.1]? = some (word v)) Γ ρ)
     (fresh : i ∉ Γ.map Prod.fst) :
     Aligned (fun (p : Nat × Ty) v => Good p.2 v ∧ (ls.set i w)[p.1]? = some (word v)) Γ ρ := by
@@ -83,12 +83,12 @@ private theorem stoppedArm {m} {s : State} {ty yes no o} (b : Bool)
   have chosen := steps n (by omega)
   cases b <;> simp [CoreBytes.execute, CoreBytes.advance, step, branch, word] at chosen ⊢ <;> simp [chosen]
 
-theorem selectArm {m slots Γ ρ s ty yes no r} (b : Bool) (h : Frame slots Γ ρ s)
-    (ih : ∀ t, Frame slots Γ ρ t →
-      Gives m (if b then yes else no) t (Post slots Γ ρ t ty) r) :
+theorem selectHere {m slots Γ ρ s ty yes no r} (b : Bool)
+    (arm : Gives m (if b then yes else no) {s with stack := []}
+      (Post slots Γ ρ {s with stack := []} ty) r) :
     Gives m [.branch (some (tag ty)) yes no] {s with stack := word (.b b) :: s.stack}
       (Post slots Γ ρ s ty) r := by
-  cases ih {s with stack := []} h with
+  cases arm with
   | fail run status => exact .fail (stoppedArm b run) status
   | limit run hit => exact .limit (stoppedArm b run) hit
   | @done v t run post =>
@@ -102,5 +102,12 @@ theorem selectArm {m slots Γ ρ s ty yes no r} (b : Bool) (h : Frame slots Γ �
     have chosen := steps n (by omega)
     cases b <;> simp [CoreBytes.execute, CoreBytes.advance, step, branch, word] at chosen ⊢ <;>
       simp [chosen, stack, goodLane ok] <;> rfl
+
+theorem selectArm {m slots Γ ρ s ty yes no r} (b : Bool) (h : Frame slots Γ ρ s)
+    (ih : ∀ t, Frame slots Γ ρ t →
+      Gives m (if b then yes else no) t (Post slots Γ ρ t ty) r) :
+    Gives m [.branch (some (tag ty)) yes no] {s with stack := word (.b b) :: s.stack}
+      (Post slots Γ ρ s ty) r :=
+  selectHere b (ih {s with stack := []} h)
 
 end Bridge

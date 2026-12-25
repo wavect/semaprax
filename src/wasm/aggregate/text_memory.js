@@ -9,6 +9,7 @@ function createTextMemory() {
   const BASE = 262144;
   const ENTRY_COUNT = 2048;
   const TOKEN_BIT = 0x40000000, ENTRY_MASK = ENTRY_COUNT - 1, MAX_PAGES = 8475;
+  const MOST_PAGES = BASE + 188;
   const FREE = BASE + 32, MAP_TABLE = BASE + 192, VEC_TABLE = MAP_TABLE + 256 * 16 + 32,
     TABLE = VEC_TABLE + 4096 * 16, ARENA = TABLE + ENTRY_COUNT * 16;
   const [MAX_ENTRIES, MAX_BYTES, HOST_ENTRIES, HOST_BYTES, ENTRIES, BYTES, , BUMP] =
@@ -20,7 +21,7 @@ function createTextMemory() {
   // What `spx_vec_sort_by_v1` bound to vectors of records; a block names one by its
   // number here, from 1 on.
   const descriptors = [];
-  let memory = null, view = null;
+  let memory = null, view = null, mostPages = 0;
   // The module grows its memory, and that detaches every earlier view.
   const words = () => {
     if (view.buffer !== memory.buffer) view = new DataView(memory.buffer);
@@ -55,7 +56,9 @@ function createTextMemory() {
   };
   // A block for `size` bytes, or 0, by the rule of `block` in the module.
   const claim = size => {
-    const log = Math.max(5, 32 - Math.clz32(size + 15)), first = FREE + log * 4, known = load(first);
+    const log = Math.max(5, 32 - Math.clz32(size + 15));
+    if (log > 24) return 0;
+    const first = FREE + log * 4, known = load(first);
     const block = known === 0 ? load(BUMP) : known, next = block + 2 ** log;
     expect(block >= ARENA && block % 16 === 0);
     const pages = memory.buffer.byteLength / 65536, more = Math.ceil(next / 65536) - pages;
@@ -64,8 +67,8 @@ function createTextMemory() {
       store(first, load(block + 8));
     } else {
       if (more > 0) {
-        if (pages + more > MAX_PAGES) return 0;
-        try { memory.grow(Math.min(Math.max(more, pages >>> 2), MAX_PAGES - pages)); } catch { return 0; }
+        if (pages + more > mostPages) return 0;
+        try { memory.grow(Math.min(Math.max(more, pages >>> 2), mostPages - pages)); } catch { return 0; }
       }
       store(BUMP, next);
     }
@@ -88,12 +91,16 @@ function createTextMemory() {
     return block === 0 || BigInt.asUintN(56, other) !== 0n || tag < 1 || tag > 8 && tag !== LEAF_TAG ? null : { at, block, tag };
   };
   return Object.freeze({
-    open(instance, maxEntries, maxBytes) {
+    // `maxMemoryBytes` is where the memory stops growing. The module and `claim`
+    // ask for no page above it, and the host holds what then has no room.
+    open(instance, maxEntries, maxBytes, maxMemoryBytes) {
       const found = instance.exports.__spx_byte_memory ?? instance.exports.__spx_read_window;
       if (!(found instanceof WebAssembly.Memory) || found.buffer.byteLength < ARENA) return;
       memory = found;
       view = new DataView(memory.buffer);
       if (load(BUMP) === 0) store(BUMP, ARENA);
+      mostPages = Math.max(memory.buffer.byteLength / 65536, Math.floor(maxMemoryBytes / 65536));
+      store(MOST_PAGES, mostPages);
       store(MAX_BYTES, maxBytes);
       store(MAX_ENTRIES, maxEntries);
       store(VEC_KNOWN, 1);
@@ -148,7 +155,7 @@ function createTextMemory() {
       whole(map, 44);
       const [kind, capacity, size, edge, order, length, head, entries, room, , used] =
         Array.from({ length: 11 }, (_, word) => words().getInt32(map + word * 4, true));
-      expect(capacity >= 0 && capacity <= 65536 && size >= 0 && size <= capacity);
+      expect(capacity >= 0 && capacity <= 1048576 && size >= 0 && size <= capacity);
       expect(size <= used && used <= room && room <= 65536);
       expect(head >= 0 && length >= 0 && length <= 262144 && head + size <= length);
       if (order !== 0 || size !== 0) whole(order, length * 2);
@@ -194,7 +201,7 @@ function createTextMemory() {
         const [identity, shape] = [16, 24].map(offset => words().getBigInt64(block + offset, true));
         const order = places(shape), stride = order.length * 8;
         expect(stride > 0 && new Set(order).size === order.length && order.every(place => place < order.length));
-        expect(length <= capacity && capacity <= 8192);
+        expect(length <= capacity && capacity <= 1048576);
         whole(block + 16, 16 + capacity * stride);
         const memoryWords = words(), rows = new Array(length);
         for (let index = 0, from = block + 32; index < length; index++, from += stride) {
@@ -204,7 +211,7 @@ function createTextMemory() {
         }
         return { tag, identity, shape, capacity: BigInt(capacity), values: rows };
       }
-      expect(length <= capacity && capacity <= 8192 && bound <= descriptors.length);
+      expect(length <= capacity && capacity <= 16777216 && bound <= descriptors.length);
       whole(block + 16, capacity * 8);
       const elements = words(), values = new Array(length);
       for (let index = 0; index < length; index++) values[index] = elements.getBigInt64(block + 16 + index * 8, true);

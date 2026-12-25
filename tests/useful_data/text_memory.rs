@@ -128,7 +128,10 @@ fn every_failed_allocation_is_reported(label: &str, source: &str) -> String {
             .output()
             .unwrap();
         let stderr = String::from_utf8_lossy(&out.stderr);
-        assert!(stderr.ends_with("live 0\n"), "{label} {at}: {out:?}");
+        assert!(
+            crate::long_writes::without_live_report(&stderr).is_some(),
+            "{label} {at}: {out:?}"
+        );
         if out.status.code() == Some(0) {
             break;
         }

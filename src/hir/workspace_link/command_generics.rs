@@ -79,3 +79,86 @@ impl LinkedCommandGenerics {
         Ok(())
     }
 }
+
+impl LinkedCommandGenerics {
+    /// Project v4 retains the stdout command alongside main for the package.
+    /// Its legacy native executable runs only main. Re-link that closure under
+    /// the pure profile, including calls inside contracts and generic bodies.
+    pub(crate) fn native_main(program: &ResolvedProgram) -> Result<ResolvedProgram, Diagnostic> {
+        validate(program)?;
+        let functions: BTreeMap<_, _> = program.functions.iter().map(|f| (&f.id, f)).collect();
+        let instances: BTreeMap<_, _> = program
+            .function_instances
+            .iter()
+            .map(|i| (&i.id, i))
+            .collect();
+        let mut ordinary = BTreeSet::from([&program.entrypoint]);
+        let mut specialized = BTreeSet::new();
+        let mut templates = BTreeSet::new();
+        let mut pending = vec![*functions
+            .get(&program.entrypoint)
+            .ok_or_else(|| link_error("missing native command entry"))?];
+        while let Some(function) = pending.pop() {
+            for expr in function
+                .requires
+                .iter()
+                .chain([&function.body])
+                .chain(&function.ensures)
+            {
+                crate::hir::visit_resolved_calls(expr, &mut |id, instance, _| {
+                    if let Some(key) = instance {
+                        if let Some(item) = instances.get(key) {
+                            if specialized.insert(key) {
+                                templates.insert(&item.template);
+                                pending.push(&item.function);
+                            }
+                        }
+                    } else if let Some(callee) = functions.get(id) {
+                        if ordinary.insert(id) {
+                            pending.push(*callee);
+                        }
+                    }
+                });
+            }
+        }
+        let origin = |id: &DeclarationId| {
+            program
+                .declarations
+                .declaration(id)
+                .map(|d| d.identity_origin)
+                .ok_or_else(|| link_error("missing native entry declaration"))
+        };
+        let linked = program
+            .functions
+            .iter()
+            .filter(|f| ordinary.contains(&f.id))
+            .map(|f| {
+                Ok(LinkedScalarFunction {
+                    function: f.clone(),
+                    origin: origin(&f.id)?,
+                })
+            })
+            .collect::<Result<Vec<_>, Diagnostic>>()?;
+        let generics = Self {
+            templates: program
+                .function_templates
+                .iter()
+                .filter(|t| templates.contains(&t.id))
+                .map(|t| Ok((t.clone(), origin(&t.id)?)))
+                .collect::<Result<_, Diagnostic>>()?,
+            instances: program
+                .function_instances
+                .iter()
+                .filter(|i| specialized.contains(&i.id))
+                .cloned()
+                .collect(),
+        };
+        link_useful_data_workspace_generics(
+            program.module.clone(),
+            program.entrypoint.clone(),
+            linked,
+            WorkspaceIoProfile::Pure,
+            generics,
+        )
+    }
+}

@@ -601,6 +601,7 @@ fn project_v8_is_activated_only_by_manifest_and_profile_admission() {
         include_str!("../../src/project/npm.rs"),
         include_str!("../../src/project/npm/carrier.rs"),
         include_str!("../../src/project/npm/command.rs"),
+        include_str!("../../src/project/npm/command_recipe.rs"),
         include_str!("../../src/project/npm/command_v2.rs"),
         include_str!("../../src/project/npm/command_v3.rs"),
         include_str!("../../src/project/npm/command_v4.rs"),

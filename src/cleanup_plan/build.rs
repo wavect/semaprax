@@ -55,6 +55,7 @@ mod lexical_status;
 mod live_flags;
 mod owned_try;
 mod record_destructure;
+pub(super) mod refusal_states;
 mod renewal;
 mod schema;
 mod string_replacement;
@@ -627,6 +628,7 @@ struct PlanBuilder<'a> {
     string_appends: BTreeMap<ExpressionId, ExpressionId>,
     string_owner_moves: BTreeSet<ExpressionId>,
     string_condition_reads: BTreeSet<ExpressionId>,
+    refusals: Option<&'a refusal_states::RefusalStates>,
 }
 
 impl<'a> PlanBuilder<'a> {

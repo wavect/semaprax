@@ -52,22 +52,29 @@ theorem one (arg : Gives m a s (Post slots Γ ρ s ty) (.ok x))
   rintro v z ⟨g, stk, dep, fr⟩
   exact ⟨g, stk, dep.trans d, fr⟩
 
-theorem two (left : Gives m a s (Post slots Γ ρ s ty) (.ok x))
+theorem pair (left : Gives m a s (Post slots Γ ρ s ty) (.ok x))
     (right : ∀ t, Frame slots Γ ρ t → Gives m b t (Post slots Γ ρ t ty) (.ok y))
-    (next : ∀ u, Good ty x → Good ty y →
-      Gives m c {u with stack := word y :: word x :: u.stack} (Pushed u ret) r) :
+    (next : ∀ u, Frame slots Γ ρ u → Good ty x → Good ty y →
+      Gives m c {u with stack := word y :: word x :: u.stack} (Post slots Γ ρ u ret) r) :
     Gives m (a ++ (b ++ c)) s (Post slots Γ ρ s ret) r := by
   refine one left ?_
   intro t frame gx
   refine seqOK (right {t with stack := word x :: t.stack} frame) ?_
   rintro z ⟨gy, st, d, fr⟩
-  have rest := fromPush (s := {z with stack := t.stack}) fr (next _ gx gy)
+  have rest := next {z with stack := t.stack} fr gx gy
   change z.stack = word y :: word x :: t.stack at st
   change Gives m c {z with stack := word y :: word x :: t.stack} _ _ at rest
   rw [← st] at rest
   refine maps rest ?_
   rintro v u ⟨g, stk, dep, f⟩
   exact ⟨g, stk, dep.trans d, f⟩
+
+theorem two (left : Gives m a s (Post slots Γ ρ s ty) (.ok x))
+    (right : ∀ t, Frame slots Γ ρ t → Gives m b t (Post slots Γ ρ t ty) (.ok y))
+    (next : ∀ u, Good ty x → Good ty y →
+      Gives m c {u with stack := word y :: word x :: u.stack} (Pushed u ret) r) :
+    Gives m (a ++ (b ++ c)) s (Post slots Γ ρ s ret) r :=
+  pair left right fun u frame gx gy => fromPush frame (next u gx gy)
 
 theorem rightErr {code : Nat} {ty' : Ty} {q : β → State → Prop}
     (left : Gives m a s (Post slots Γ ρ s ty) (.ok x))

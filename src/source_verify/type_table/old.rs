@@ -88,6 +88,7 @@ impl<'a> TypeTable<'a> {
             merged_class_fields,
             class_parents,
             private: None,
+            instances: Default::default(),
         }
     }
 

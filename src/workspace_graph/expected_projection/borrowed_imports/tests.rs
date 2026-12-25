@@ -384,7 +384,15 @@ fn plain_overlay_drop_requests_no_new_backing_and_full_route_keeps_old_verdicts(
                 assert!(input.owned().is_none());
                 input.into_checked_key()
             });
-    assert_eq!(before, after);
+    // The old signature-only route could not resolve T. A portable generic
+    // now crosses intact, with only its local binding renamed.
+    assert_eq!(before.unwrap_err()[0].code, "SPX-G173");
+    let mut expected = generic[0].clone();
+    expected.module_uses.clear();
+    let mut helper = generic[1].functions[0].clone();
+    helper.name = "increment".to_owned();
+    expected.functions.push(helper);
+    assert_eq!(after.unwrap(), expected);
     let invariant = sources(SCALAR_CALLER, "module imported.provider; @id(\"row\") record Row { @id(\"row.x\") x:i64, } requires x>=0 @id(\"helper\") fn helper(value:i64)->i64 {value}");
     let map = index_authored(&invariant).unwrap();
     assert!(eligible(&invariant[0], &map, &invariant));

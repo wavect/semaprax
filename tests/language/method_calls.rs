@@ -291,10 +291,7 @@ fn push_grows_and_the_function_keeps_the_capacity_failure() {
         if native && !command_available("clang") {
             continue;
         }
-        assert_eq!(
-            run(&source("v.push(3);"), native),
-            (true, "3".to_owned())
-        );
+        assert_eq!(run(&source("v.push(3);"), native), (true, "3".to_owned()));
         let explicit = run(&source("v = vec_push<i64>(v, 3);"), native);
         assert!(
             !explicit.0 && explicit.1.contains("semaprax.vec.v1"),
@@ -349,6 +346,10 @@ fn a_type_parameter_is_an_element_type() {
 #[test]
 fn unclear_methods_and_receivers_stay_refused_with_the_functions() {
     let text = "    let s = \"abc\";\n    let v = string_as_str(s);\n    let mut list = [1, 2];\n";
+    assert_explicit(
+        &body("    i64_from_usize(items().len())"),
+        &["= items(); vec_len<i64>("],
+    );
     for (statements, code, fixes) in [
         (
             "s.len()",
@@ -385,11 +386,6 @@ fn unclear_methods_and_receivers_stay_refused_with_the_functions() {
             "let more = list.push(3);\n    0",
             "SPX-T203",
             ["`items.push(x);`", "`let mut` name"],
-        ),
-        (
-            "i64_from_usize(items().len())",
-            "SPX-T203",
-            ["`vec_len<i64>(v)`", "named vector"],
         ),
         (
             "if make().contains(v) { 1 } else { 0 }",

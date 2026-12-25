@@ -4,7 +4,7 @@
 //! ```text
 //! let _if3 = { let _if2 = if vec_len<i64>(v) == vec_capacity<i64>(v) {     v.push(x);
 //!     let _if1 = vec_len<i64>(v);
-//!     v = vec_reserve_exact<i64>(v, if _if1 < 4096usize { … } else { … });
+//!     v = vec_reserve_exact<i64>(v, if _if1 < 8388608usize { … } else { … });
 //!     0 } else { 0 };
 //!     v = vec_push<i64>(v, x); 0 };
 //! while c {                                                                while c {
@@ -25,6 +25,27 @@ fn generated(name: &&str) -> bool {
     name.starts_with("_if")
 }
 
+/// Whether a vector of scalars, texts or records of them can hold `limit`
+/// elements and no more. A push that an earlier compiler wrote out has another
+/// number, and stays written out.
+fn is_limit(limit: u64) -> bool {
+    (0..=8).any(|scalars| {
+        (0..=2)
+            .filter(|texts| scalars + texts > 0)
+            .any(|texts| crate::vec_ops::element_limit(scalars, texts) == limit)
+    })
+}
+
+impl Cursor<'_> {
+    fn count(&mut self) -> Option<u64> {
+        let text = self.text;
+        let rest = &text[self.at..];
+        let digits = &rest[..rest.bytes().take_while(u8::is_ascii_digit).count()];
+        self.at += digits.len();
+        digits.parse().ok()
+    }
+}
+
 /// The `v.push(x);` that the statement at `start` spells, and where it ends.
 fn push_at(text: &str, start: usize) -> Option<(usize, String)> {
     let mut cursor = Cursor { text, at: start };
@@ -40,9 +61,7 @@ fn push_at(text: &str, start: usize) -> Option<(usize, String)> {
     }
     cursor.at += element.len() + 2;
     let list = cursor.name()?;
-    cursor.eat(&format!(
-        ") == vec_capacity<{element}>({list}) {{ let "
-    ))?;
+    cursor.eat(&format!(") == vec_capacity<{element}>({list}) {{ let "))?;
     let length = cursor.name().filter(generated)?;
     cursor.eat(&format!(
         " = vec_len<{element}>({list}); {list} = vec_reserve_"
@@ -50,8 +69,14 @@ fn push_at(text: &str, start: usize) -> Option<(usize, String)> {
     if cursor.eat("exact").is_none() {
         cursor.eat("owned")?;
     }
+    cursor.eat(&format!("<{element}>({list}, if {length} < "))?;
+    let half = cursor.count()?;
+    cursor.eat(&format!("usize {{ {length} + 1usize }} else {{ "))?;
+    let limit = cursor
+        .count()
+        .filter(|limit| limit / 2 == half && is_limit(*limit))?;
     cursor.eat(&format!(
-        "<{element}>({list}, if {length} < 4096usize {{ {length} + 1usize }} else {{ 8192usize - {length} }}); 0 }} else {{ 0 }}; {list} = vec_push<{element}>({list}, "
+        "usize - {length} }}); 0 }} else {{ 0 }}; {list} = vec_push<{element}>({list}, "
     ))?;
     let rest = &text[cursor.at..];
     let value = &rest[..balanced_end(rest)?];

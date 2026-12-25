@@ -12,10 +12,12 @@
 //! v[i] = v[j];             let _v = v[j]; v = vec_set<i64>(v, i, _v);
 //! fn f(n: i64) { n += 1; } let mut _n = n; _n = _n + 1;
 //! let s: string = v[0];    let s: string = string_from_str(vec_str_at(v, 0usize));
+//! v[i - 1]       (i64 i)   vec_get<i64>(v, usize_from_i64(i - 1))
 //! ```
 //!
-//! A conversion is added around a name, field or call only, so the arithmetic,
-//! range and overflow checks of the program are the ones its source shows.
+//! A `usize` is widened around a name, field or call only, so the arithmetic,
+//! range and overflow checks of the program are the ones its source shows. An
+//! index computed in `i64` is converted as a whole.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -27,15 +29,22 @@ use crate::ast::{
 use super::{casts::is_scalar, lazy_run, list_syntax::vec_element, Parser};
 
 // The parent names this file by a path, so its modules need one too.
+#[path = "inferred/callees.rs"]
+mod callees;
+#[path = "inferred/choices.rs"]
+mod choices;
+#[path = "inferred/indexes.rs"]
+mod indexes;
 #[path = "inferred/text_copies.rs"]
 mod text_copies;
 
 /// Calls whose result borrows an argument, so an owner for that argument has to
 /// enclose the call around them.
-const VIEWS: [&str; 4] = [
+const VIEWS: [&str; 5] = [
     "string_as_str",
     "str_as_bytes",
     "vec_str_at",
+    "vec_field",
     "bytes_as_slice",
 ];
 
@@ -55,6 +64,7 @@ const SIZES: [&str; 11] = [
 ];
 
 struct Signature {
+    type_parameters: Vec<String>,
     params: Vec<(ParamMode, Type)>,
     result: Type,
 }
@@ -78,9 +88,11 @@ impl Scope {
 
 struct Pass<'a> {
     parser: &'a mut Parser,
-    /// The functions of this file that one declaration without type
-    /// parameters describes; `None` for a name declared otherwise.
+    /// The functions of this file that one declaration describes; `None` for
+    /// a name declared more than once.
     functions: BTreeMap<String, Option<Signature>>,
+    classes: callees::Classes,
+    payloads: choices::Payloads,
     texts: text_copies::TextFields,
     scope: Scope,
 }
@@ -89,22 +101,29 @@ impl Parser {
     pub(super) fn inferred_spellings(&mut self, program: &mut Program) {
         let mut functions: BTreeMap<String, Option<Signature>> = BTreeMap::new();
         for function in &program.functions {
-            let signature = function.type_parameters.is_empty().then(|| Signature {
+            let signature = Signature {
+                type_parameters: function
+                    .type_parameters
+                    .iter()
+                    .map(|parameter| parameter.name.clone())
+                    .collect(),
                 params: function
                     .params
                     .iter()
                     .map(|param| (param.mode, param.ty.clone()))
                     .collect(),
                 result: function.return_type.clone(),
-            });
+            };
             functions
                 .entry(function.name.clone())
                 .and_modify(|known| *known = None)
-                .or_insert(signature);
+                .or_insert(Some(signature));
         }
         let mut pass = Pass {
             parser: self,
             functions,
+            classes: callees::classes(program),
+            payloads: choices::payloads(program),
             texts: text_copies::text_fields(program),
             scope: Scope::default(),
         };
@@ -345,10 +364,15 @@ impl Pass<'_> {
         }
     }
 
+    /// The function `name` of this file, if it has no type parameters.
     fn signature(&self, name: &str) -> Option<&Signature> {
         match self.scope.get(name) {
             Some(_) => None,
-            None => self.functions.get(name)?.as_ref(),
+            None => self
+                .functions
+                .get(name)?
+                .as_ref()
+                .filter(|known| known.type_parameters.is_empty()),
         }
     }
 
@@ -367,6 +391,9 @@ impl Pass<'_> {
         if name == "vec_get" {
             return types.first().cloned();
         }
+        if name == "vec_cell" {
+            return vec_element(types.first()?).cloned();
+        }
         if Self::returns_view(name) {
             return Some(Type::Str);
         }
@@ -384,17 +411,17 @@ impl Pass<'_> {
 
     /// The parameter types of a call, as far as they are declared.
     fn expected(&self, name: &str, types: &[Type]) -> Vec<Option<Type>> {
-        if let Some(known) = self.signature(name) {
-            let params = known.params.iter();
-            return params.map(|(_, ty)| Some(ty.clone())).collect();
+        if let Some(params) = self.parameters(name, types) {
+            return params;
         }
         if !self.builtin(name) {
             return Vec::new();
         }
         let element = types.first().cloned();
         match name {
-            "vec_get" | "vec_str_at" | "byte_get" => vec![None, Some(Type::Usize)],
+            "vec_get" | "vec_str_at" | "vec_field" | "byte_get" => vec![None, Some(Type::Usize)],
             "vec_set" => vec![None, Some(Type::Usize), element],
+            "vec_cell" => vec![None, Some(Type::Usize), Some(Type::Usize)],
             "vec_push" => vec![None, element],
             "vec_with_capacity" | "map_new" => vec![Some(Type::Usize)],
             _ => crate::string_ops::by_name(name).map_or_else(Vec::new, |op| {
@@ -473,23 +500,13 @@ impl Pass<'_> {
                 text.then_some(Owner::Text)
             })
             .collect();
-        // A literal is already a view, and a named `string` lends one.
         for (argument, (_, ty)) in args.iter_mut().zip(&params) {
-            if *ty != Type::Str {
-                continue;
-            }
-            if let ExprKind::String(text) = &mut argument.kind {
-                argument.kind = ExprKind::BorrowedUtf8Literal(std::mem::take(text));
-            } else if matches!(argument.kind, ExprKind::Var(_))
-                && self.certain(argument) == Some(Type::String)
-            {
-                *argument = call("string_as_str", take(argument));
-            }
+            self.lend_text(argument, ty);
         }
         let Some(last) = owners.iter().rposition(Option::is_some) else {
             return;
         };
-        let moved = args[..=last].iter().any(|argument| assigns(argument));
+        let moved = args[..=last].iter().any(assigns);
         if moved {
             return;
         }
@@ -671,7 +688,15 @@ impl Pass<'_> {
                 name,
                 type_arguments,
                 ..
-            } => return self.result_of(name, type_arguments),
+            } => {
+                if let Some(ty) = self.parser.row_field_type(value) {
+                    return Some(ty);
+                }
+                return match crate::map_ops::by_name(name).filter(|_| self.builtin(name)) {
+                    Some(op) => Self::map_result(op, type_arguments),
+                    None => self.result_of(name, type_arguments),
+                };
+            }
             ExprKind::Unary {
                 op: UnaryOp::Neg,
                 value,
@@ -727,7 +752,11 @@ impl Pass<'_> {
             op,
             BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Rem
         );
-        if arithmetic && expected == Some(&Type::Usize) {
+        if arithmetic
+            && expected == Some(&Type::Usize)
+            && !self.counts_in_i64(left)
+            && !self.counts_in_i64(right)
+        {
             count(left);
             count(right);
         }
@@ -752,11 +781,17 @@ impl Pass<'_> {
                 let params = self.expected(name, type_arguments);
                 let format = *name == crate::literal_format::NAME && self.builtin(name);
                 for (index, argument) in args.iter_mut().enumerate() {
-                    self.value(argument, params.get(index).and_then(Option::as_ref));
-                    if format && index > 0 {
-                        self.copy_text(argument);
-                    }
+                    // A field of a template takes a text of its own, also as
+                    // the value of each branch.
+                    let declared = if format && index > 0 {
+                        Some(&Type::String)
+                    } else {
+                        params.get(index).and_then(Option::as_ref)
+                    };
+                    self.value(argument, declared);
                 }
+                self.indexes(name, args);
+                self.own_copy(value);
                 self.owners(value);
             }
             ExprKind::Binary { op, left, right } => self.operands(*op, left, right, expected),
@@ -783,14 +818,21 @@ impl Pass<'_> {
                 self.value(else_branch, expected);
             }
             ExprKind::Match {
-                scrutinee, arms, ..
+                mode,
+                scrutinee,
+                arms,
             } => {
                 self.value(scrutinee, None);
+                let matched = self.certain(scrutinee);
                 for arm in arms {
+                    let outer = self.scope.names.len();
+                    let bound = self.bound(*mode, matched.as_ref(), &arm.pattern);
+                    self.scope.names.extend(bound);
                     if let Some(guard) = &mut arm.guard {
                         self.value(guard, Some(&Type::Bool));
                     }
                     self.value(&mut arm.value, expected);
+                    self.scope.names.truncate(outer);
                 }
             }
             ExprKind::LexicalExit { kind, value } => {
@@ -823,8 +865,8 @@ impl Pass<'_> {
                     self.value(value, passed);
                 }
             }
-            // A list literal keeps the typing rules of `vec_of`.
-            ExprKind::VecConstructor { .. } => {}
+            ExprKind::VecConstructor { .. } => self.listed(value),
+            ExprKind::MethodCall { .. } => self.method_call(value),
             ExprKind::ConstructRecord { .. }
             | ExprKind::ConstructVariant { .. }
             | ExprKind::UpdateRecord { .. } => self.constructed(value),
@@ -842,7 +884,7 @@ impl Pass<'_> {
                 ..
             } => {
                 self.value(value, declared.as_ref());
-                let ty = declared.clone().or_else(|| self.certain(value));
+                let ty = declared.clone().or_else(|| self.chosen(value));
                 self.scope.names.push((name.clone(), ty));
             }
             Statement::Assign {

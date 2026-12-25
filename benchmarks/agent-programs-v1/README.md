@@ -161,8 +161,8 @@ the run in one comparison. `string_building` never grows.
 #### Vectors in module memory
 
 Vectors of scalars, and of records of scalars, live there too. The windows for
-their elements are gone: the module reads the vector itself. The host still sorts,
-and gives the vector back. Same method, least of seven runs, load average between 28
+their elements are gone: the module reads the vector itself. In this table the host
+still sorts; a later section moves that too. Same method, least of seven runs, load average between 28
 and 40; `sorts` sorts 4,000 numbers and reads them back, 60 times:
 
 | Program | Before, CPU ms | Now, CPU ms | Host calls before | Now |
@@ -176,7 +176,9 @@ power of two: 128 KiB for the longest, 8,192 elements, of which only the pages t
 hold elements take real memory. The functions add about 0.8 to 1.1 KiB to a module.
 
 The memory may grow to 530 MiB, which is room for 4,096 of the longest vectors: 16 for
-each of the 256 calls that can be active. The host keeps any more. The first limit was
+each of the 256 calls that can be active. The host keeps any more, and an embedder can
+lower the limit with [`maxMemoryBytes`](../../docs/WASM-SCALAR-EXPORTS-V1.md#memory-of-the-module).
+The first limit was
 17 MiB, or about 130 long vectors, and past it every access was a host call. A recursion
 250 calls deep, with 300 elements in each vector of room 8,192; CPU ms after the first
 of four runs, and resident memory of the process after the last:
@@ -193,8 +195,8 @@ With 16 in each call the shadow stack of the module ends first, before and after
 
 Vectors of `string`, and of records with one or two texts and scalars, live there too:
 making, pushing, reading a field, replacing, copying out, reserving, clearing and
-dropping are module functions. Sorting is one host call, and a consuming loop
-(`for own`) is one for each element. Vectors of vectors stay with the host. A module
+dropping are module functions. Sorting and consuming loops (`for own`) followed, as the
+next section says; in this table they are host calls. Vectors of vectors stay with the host. A module
 with such vectors has a table for all 65,536 texts that the host admits, in place of
 2,048. Printing packages have the same memory as others and never had a fixed one.
 
@@ -212,6 +214,54 @@ average between 11 and 17:
 
 The third line was slower as compiled than with the host alone: the texts filled the
 table of 2,048, and each new text looked through all of it.
+
+#### Sorting and consuming loops in the module
+
+The module sorts its vectors itself, by one or more fields, and hands out the elements
+of a consuming loop. The sort is a stable merge sort, so equal elements keep their order
+as on the host and in the interpreter. It needs room for a second copy of the elements;
+without it, or with `Bytes` among them, the host sorts.
+
+Host-only package, package as compiled at `efbdfef35`, and the same with these functions
+added by hand; one Node process for each line, least CPU time of 5 to 9 runs, load
+average up to 32:
+
+| Program | Host, CPU ms | Compiled, CPU ms | By hand, CPU ms | Host calls at the end |
+| --- | ---: | ---: | ---: | ---: |
+| Sort 4,000 numbers and read them back, 60 times | 317 | 227 | 24 | 0 |
+| Sort and consume lists and records of texts | 7.6 | 3.1 | 0.7 | 1 |
+| Sort 210 short vectors of records by one or two fields | 22.0 | not measured | 1.3 | 210 |
+
+#### What the host still does
+
+No program of the set makes a host call any more. "Host only" is the same package with
+every text, map and vector at the host:
+
+| Program | Host only | Now |
+| --- | ---: | ---: |
+| `string_building` | 16,016,000 | 0 |
+| `map_counting` | 6,000,053 | 0 |
+| `word_counters` | 4,505,003 | 0 |
+| `text_append` | 2,400,002 | 0 |
+| `insertion_sort` | 2,256,555 | 0 |
+| `line_parse` | 2,211,370 | 0 |
+| `scale` | 500,015 | 0 |
+| `vector_sum` | 4,114 | 0 |
+| `byte_scan` | 2,021 | 0 |
+| `text_index` | 52 | 0 |
+| `nested_loops`, `path_count`, `recursion`, `sum` | 0 | 0 |
+
+What remains shows in other programs, here with their counts:
+
+| Still at the host | Host calls | In |
+| --- | --- | --- |
+| Vector of vectors | `vec_leaf_new` 1, `vec_leaf_push` 20, `vec_leaf_clone_at` 20, `vec_len` 40, `vec_capacity` 20, `vec_drop` 1 | A table of 20 rows, each copied out once |
+| Record with exactly two `Bytes` and a scalar in a vector | One for each operation | Not measured |
+| `Bytes` that the program makes or changes | `bytes_zeroed` 1, `bytes_set` 1, `bytes_get` 7, `bytes_as_slice` 2, `bytes_drop` 1 | One buffer |
+| Noting the fields of records of scalars that are sorted by a field | `vec_sort_by` 1 for each new vector | 210 for 210 vectors |
+| Looking whether a field is unique | `vec_unique_by` 1 for each look | 1 |
+| Printing | `output_write` 1 for each call | 12 for 12 lines |
+| A failed contract or operation | `contract_fail` 1, and the program ends | Every program that fails |
 
 #### The whole set from a compiled package
 
@@ -247,6 +297,55 @@ there. With that function in the module too it takes 3.0 ms in place of 8.0, and
 The same set with vectors as compiled at `efbdfef35`, on a busier machine, gave the
 same values, no host call, and times that agree: `insertion_sort` 13 ms against 678 at
 the host, `vector_sum` 412 against 391, `text_append` 14 against 690.
+
+#### Wasm against native code and the interpreter
+
+Compiled at `e03a1a988`, on 2026-12-24. Every figure is wall / CPU milliseconds of a
+whole process, least of five, one program at a time; other work kept the load average as
+shown. The ratio takes off an empty `main`: 90 / 87 ms on Wasm, nearly all of it Node
+start, and 4 / 3 ms natively. "Before" is the wall ratio of the table under issue 2996.
+All routes that finished printed the same answer, and no Wasm program called the host.
+
+| Program | Native | Wasm in Node | Interpreter | Wasm / native | Before | Load |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `text_index` | 7 / 5 | 135 / 134 | over the step limit | 15.0 / 21.1 | 37 | 22 to 30 |
+| `byte_scan` | 121 / 117 | 3,072 / 2,061 | over the step limit | 25.4 / 17.3 | 12 | 33 to 39 |
+| `vector_sum` | 92 / 87 | 1,041 / 566 | over the step limit | 10.8 / 5.7 | 5 | 28 to 33 |
+| `nested_loops` | 125 / 120 | 688 / 656 | over the step limit | 4.9 / 4.9 | 5 | 34 to 26 |
+| `map100000` | 10 / 8 | 104 / 111 | 1,639 / 1,144 | 2.6 / 4.4 | 41 | 34 to 34 |
+| `line_parse` | 16 / 13 | 116 / 118 | 3,816 / 2,028 | 2.2 / 3.1 | 56 | 41 to 40 |
+| `text_append` | 17 / 14 | 112 / 117 | 2,061 / 1,534 | 1.7 / 2.8 | 51 | 32 to 31 |
+| `insertion_sort` | 23 / 21 | 146 / 136 | 46,032 / 24,500 | 3.0 / 2.7 | 26 | 32 to 41 |
+| `recursion` | 352 / 327 | 644 / 588 | over the step limit | 1.6 / 1.5 | below 3 | 26 to 33 |
+| `map_counting` | 109 / 105 | 212 / 210 | 26,639 / 15,192 | 1.2 / 1.2 | 18 | 39 to 34 |
+| `string_building` | 88 / 86 | 199 / 186 | 20,539 / 16,490 | 1.3 / 1.2 | 58 | 33 to 22 |
+| `path_count` | 22 / 15 | 107 / 102 | 42,944 / 29,088 | 1.0 / 1.2 | below 3 | 41 to 32 |
+| `word_counters` | 87 / 85 | 169 / 159 | 10,709 / 7,567 | 1.0 / 0.9 | 27 | 30 to 34 |
+| `sum64` | 4 / 3 | 86 / 88 | 625 / 442 | none | none | 41 to 40 |
+
+The interpreter column is for this compiler build only: its empty program takes 650 / 434
+ms, against 73 ms of wall time for the release build of the first table. "Over the step
+limit" means more than 160,000,000 steps.
+
+Programs over the limit ran once. In wall time, the programs that write texts, maps and
+vectors went from 18 to 58 times native code to 1 to 3 times. In CPU time `map100000` (4.4)
+and `line_parse` (3.1) are above three, but take 10 to 16 ms natively, and part of the rest
+is V8 compiling. A second five runs gave `map100000` 1.9 / 2.3.
+
+Four loop programs stay above three times, and none of them calls the host. `vector_sum`,
+`byte_scan` and `nested_loops` did not improve; their second runs gave 7.5 / 6.0, 22 / 17
+and 5.8 / 5.2. `byte_scan` and `vector_sum` have higher ratios than before, on a machine
+three to four times as loaded. `text_index` takes about 3 ms natively, so its ratio is
+rough: 101 / 34 the second time. Nearly all the time is in the loops, and code that V8
+optimizes from the start is no faster:
+
+- `byte_scan` and `text_index` clear 8 bytes with `memory.fill` before each byte they
+  read. With one store in its place, put in by hand, the call of `main` goes from about
+  1,780 to 780 CPU ms and from about 61 to 23. The rest was not examined.
+- `vector_sum` calls two module functions for each element, one for the length and one
+  for the element, and each looks the vector up again.
+- `nested_loops` checks each addition, multiplication and remainder inline. Which check
+  costs most was not measured.
 
 ## Recorded competitor times
 

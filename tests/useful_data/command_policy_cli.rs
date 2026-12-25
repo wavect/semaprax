@@ -420,10 +420,12 @@ fn a_refused_argument_count_releases_every_native_owner() {
         let program = semaprax::hir::resolve(&program).unwrap();
         // The last call sits in a branch with an owner of its own.
         for (maximum, status) in [(needed, 0), (needed - 1, 2), (1, 2)] {
-            let mut limits = CommandEffectLimits::default();
-            limits.arguments_read = EffectLimit {
-                minimum: 0,
-                maximum: Some(maximum),
+            let limits = CommandEffectLimits {
+                arguments_read: EffectLimit {
+                    minimum: 0,
+                    maximum: Some(maximum),
+                },
+                ..CommandEffectLimits::default()
             };
             let c = semaprax::codegen::emit_hir_c_with_line_command_budget(
                 &program, "line.run", &limits,

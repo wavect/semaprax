@@ -38,7 +38,7 @@ impl WriteHook for BeforePublication {
 #[test]
 fn staging_collision_is_skipped_before_any_final_path_creation() {
     for uppercase in [false, true] {
-        for failure in [None, Some(0), Some(1), Some(3)] {
+        for failure in [None, Some(0), Some(1), Some(3), Some(7)] {
             let (root, _) = fixture(false);
             let leaf = format!(".semaprax-new-{}-7", std::process::id());
             let leaf = if uppercase {
@@ -75,7 +75,7 @@ fn staging_collision_is_skipped_before_any_final_path_creation() {
                 assert!(names(&root).is_empty());
             } else {
                 assert_eq!(result.unwrap(), destination);
-                assert_eq!(hook.writes.get(), 6);
+                assert_eq!(hook.writes.get(), 7);
                 assert_eq!(names(&root), [leaf]);
                 remove_project(&destination);
             }
@@ -146,7 +146,13 @@ fn remove_file(path: &Path, expected: &[u8]) {
 fn assert_project(path: &Path) {
     assert_eq!(
         names(path),
-        ["AGENTS.md", "README.md", "semaprax.toml", "src"]
+        [
+            ".gitignore",
+            "AGENTS.md",
+            "README.md",
+            "semaprax.toml",
+            "src"
+        ]
     );
     assert_eq!(
         names(&path.join("src")),

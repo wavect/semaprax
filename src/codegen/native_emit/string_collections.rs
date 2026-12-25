@@ -198,7 +198,7 @@ impl<O: COutput> CEmitter<'_, O> {
 
 /// String Collections v1 helpers over the length-delimited String header.
 pub(super) const RUNTIME_C: &str = r#"#define SPX_MAP_STATUS_DOMAIN_V1 "semaprax.map.v1"
-#define SPX_MAP_MAX_CAPACITY_V1 UINT64_C(65536)
+#define SPX_MAP_MAX_CAPACITY_V1 UINT64_C(1048576)
 typedef struct spx_map_entry_v1 { char *key; int64_t value; } spx_map_entry_v1;
 typedef struct spx_map_v1 {
     uint64_t len;

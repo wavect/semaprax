@@ -8,6 +8,7 @@
 //!
 //! [`MAPS`] does the same for maps and sets, [`VECTORS`] for vectors of scalars
 //! and [`LEAVES`] for vectors whose elements hold texts, in the same memory.
+//! [`SORT`] sorts both.
 //!
 //! No program with texts, maps or vectors is in the Kernel-0 profile, so none of
 //! this changes what a `--certify` receipt claims.
@@ -21,6 +22,14 @@ const SOURCE: &str = include_str!("text_memory.txt");
 const MAPS: &str = include_str!("map_memory.txt");
 const VECTORS: &str = include_str!("vec_memory.txt");
 const LEAVES: &str = include_str!("leaf_memory.txt");
+const SORT: &str = include_str!("sort_memory.txt");
+/// What [`SORT`] calls for texts, in a module whose vectors hold none.
+const SORT_WITHOUT_TEXTS: &str = "
+fn sort_texts p:i64 q:i64 = i32
+  i32.const 0
+fn sort_near at:i32 count:i32 shape:i64 = i32
+  i32.const 0
+";
 const RUNTIME: &str = include_str!("text_memory.js");
 /// What the runtime of a package with module texts contains.
 pub(super) const RUNTIME_START: &str = "function createTextMemory(";
@@ -28,19 +37,25 @@ pub(super) const RUNTIME_START: &str = "function createTextMemory(";
 const RUNTIME_BASE: &str = "  const BASE = 262144;\n";
 /// The same for the size of the table of texts.
 const RUNTIME_ENTRIES: &str = "  const ENTRY_COUNT = 2048;\n";
-/// Most memory pages of a module with texts, as in [`SOURCE`].
+/// Most memory pages of a module with texts, as in [`RUNTIME`]: 16 MiB for texts
+/// and maps, 512 MiB for vectors, and the tables. The option `maxMemoryBytes` of
+/// `instantiateBytes` lowers it. A page that nothing reached takes no memory.
 pub(super) const MAX_PAGES: u32 = 8475;
 /// Bytes from the base to the table of texts: the counts, the free lists, the
 /// table of maps, one map entry, and the table of vectors.
 const TABLES: u32 = 192 + 256 * 16 + 32 + 4096 * 16;
 /// Texts that a module without vectors of texts keeps, as in [`SOURCE`].
 const ENTRY_COUNT: u32 = 2048;
-/// As many as the host admits in a program with vectors.
+/// The same with such vectors. The host keeps the texts beyond them.
 const LEAF_ENTRY_COUNT: u32 = 65_536;
 
 /// `(marker, replacement)` pairs; each marker occurs once in the runtime after
 /// `live_entries` bounded the payload.
-const EDITS: [(&str, &str); 10] = [
+const EDITS: [(&str, &str); 11] = [
+    (
+        "  const encoder = new TextEncoder();\n",
+        "  const maxMemoryBytes = boundedLimit(options.maxMemoryBytes, 555417600, \"memory-byte\");\n  const encoder = new TextEncoder();\n",
+    ),
     (
         "  const decode = carrier => {\n    if (typeof carrier !== \"bigint\") throw new TypeError(\"SEMAPRAX byte carrier is not i64\");\n",
         "  const texts = createTextMemory();\n  const decode = carrier => {\n    if (typeof carrier !== \"bigint\") throw new TypeError(\"SEMAPRAX byte carrier is not i64\");\n",
@@ -79,7 +94,7 @@ const EDITS: [(&str, &str); 10] = [
     ),
     (
         "SEMAPRAX byte runtime already bound\");\n      instance = wasmInstance;\n",
-        "SEMAPRAX byte runtime already bound\");\n      instance = wasmInstance;\n      texts.open(wasmInstance, maxLiveEntries, maxLiveBytes);\n",
+        "SEMAPRAX byte runtime already bound\");\n      instance = wasmInstance;\n      texts.open(wasmInstance, maxLiveEntries, maxLiveBytes, maxMemoryBytes);\n",
     ),
 ];
 /// The same for maps and sets.
@@ -110,8 +125,8 @@ const MAP_EDITS: [(&str, &str); 6] = [
     ),
 ];
 const MAP_LIMITS: (&str, &str) = (
-    "      texts.open(wasmInstance, maxLiveEntries, maxLiveBytes);\n",
-    "      texts.open(wasmInstance, maxLiveEntries, maxLiveBytes);\n      texts.limitMaps(maxCollections, maxCollectionBytes, 0xffffffff);\n",
+    "      texts.open(wasmInstance, maxLiveEntries, maxLiveBytes, maxMemoryBytes);\n",
+    "      texts.open(wasmInstance, maxLiveEntries, maxLiveBytes, maxMemoryBytes);\n      texts.limitMaps(maxCollections, maxCollectionBytes, 0xffffffff);\n",
 );
 /// For a program whose number of map entries `live_entries` bounded.
 const MAP_ENTRY_EDITS: [(&str, &str); 4] = [
@@ -223,7 +238,7 @@ fn replaces(name: &str) -> Option<FunctionExecutionId> {
     if let Some(operation) = vec_operation(name) {
         return Some(vec_function_id(operation));
     }
-    if name.starts_with("leaf_") {
+    if name.starts_with("leaf_") || name == "sort_by" {
         return leaf_function_id(name);
     }
     let operation = match name {
@@ -247,8 +262,8 @@ fn vec_function_id(operation: VecOp) -> FunctionExecutionId {
     compiler_function(CompilerDeclaration::VecOperation(operation))
 }
 
-/// The functions of [`LEAVES`] that take the place of an import. The last two
-/// take that of the operations for every vector, which they call.
+/// The functions of [`LEAVES`] and [`SORT`] that take the place of an import. The
+/// last two take that of the operations for every vector, which they call.
 fn leaf_function_id(name: &str) -> Option<FunctionExecutionId> {
     let id = match name {
         "leaf_new" => "core.vec.wasm.leaf-new.v1",
@@ -258,6 +273,11 @@ fn leaf_function_id(name: &str) -> Option<FunctionExecutionId> {
         "leaf_reserve" => "core.vec.wasm.leaf-reserve.v1",
         "leaf_read" => "core.vec.wasm.leaf-read.v1",
         "leaf_update" => "core.vec.wasm.leaf-update.v1",
+        "leaf_sort" => "core.vec.wasm.leaf-sort.v1",
+        "leaf_into_iter" => "core.vec.wasm.leaf-into-iter.v1",
+        "leaf_iter_next" => "core.vec.wasm.leaf-iter-next.v1",
+        "leaf_iter_drop" => "core.vec.wasm.leaf-iter-drop.v1",
+        "sort_by" => "core.vec.wasm.sort-by.v1",
         "leaf_clear" => return Some(vec_function_id(VecOp::Clear)),
         "leaf_drop" => return Some(compiler_function(CompilerDeclaration::VecDrop)),
         _ => return None,
@@ -275,6 +295,7 @@ fn vec_operation(name: &str) -> Option<VecOp> {
         "vec_reserve" => VecOp::ReserveExact,
         "vec_set" => VecOp::Set,
         "vec_clear" => VecOp::Clear,
+        "vec_sort" => VecOp::Sort,
         _ => return None,
     })
 }
@@ -321,7 +342,7 @@ pub(super) struct TextMemory {
     constants: HashMap<&'static str, i64>,
     types: Vec<u32>,
     vec_base: u32,
-    /// The imports that the functions of [`LEAVES`] call, if there are any.
+    /// The imports that the functions of [`LEAVES`] and [`SORT`] call.
     leaf_imports: Vec<(&'static str, u32)>,
     /// Memory pages at the start: they hold the tables and some short texts.
     pub(super) pages: u32,
@@ -382,6 +403,29 @@ impl TextMemory {
                 }));
                 constants.extend(more);
                 leaf_imports = vec_owned_leaf::module_imports(program);
+            }
+            let sorts = crate::vec_ops::resolved_program_uses_sort(program);
+            let keys = vec_owned_leaf::binds_record_keys(program);
+            if sorts || keys || holds_leaves(program) {
+                functions.extend(parse(SORT, base).0.into_iter().filter(|function| {
+                    match function.name {
+                        "vec_sort" => sorts,
+                        "sort_by" => keys,
+                        _ => true,
+                    }
+                }));
+                if !holds_leaves(program) {
+                    functions.extend(parse(SORT_WITHOUT_TEXTS, base).0);
+                }
+                if sorts {
+                    // The last of the vector imports.
+                    let sort = vec_import_base(program) + vec_imports::program_count(program) - 1;
+                    leaf_imports.push(("host.vec_sort", sort));
+                }
+                if keys {
+                    let sort = vec_owned_leaf::sort_keys::import_index(program);
+                    leaf_imports.push(("host.sort_by", sort));
+                }
             }
         }
         let entries = entry_count(program);
@@ -643,6 +687,7 @@ fn instruction(name: &str) -> (&'static [u8], Immediate) {
         "i32.add" => (&[0x6a], NONE),
         "i32.sub" => (&[0x6b], NONE),
         "i32.mul" => (&[0x6c], NONE),
+        "i32.div_u" => (&[0x6e], NONE),
         "i32.and" => (&[0x71], NONE),
         "i32.or" => (&[0x72], NONE),
         "i32.shr_u" => (&[0x76], NONE),
@@ -655,6 +700,7 @@ fn instruction(name: &str) -> (&'static [u8], Immediate) {
         "i64.or" => (&[0x84], NONE),
         "i64.xor" => (&[0x85], NONE),
         "i64.shl" => (&[0x86], NONE),
+        "i64.shr_s" => (&[0x87], NONE),
         "i64.shr_u" => (&[0x88], NONE),
         "i32.wrap_i64" => (&[0xa7], NONE),
         "i64.extend_i32_u" => (&[0xad], NONE),
@@ -688,9 +734,8 @@ impl Emitter<'_> {
             .unwrap_or_else(|| vec_import_base(self.program) + 5)
     }
 
-    /// The function of [`LEAVES`] with this name, or `import` in a module that
-    /// has none.
-    pub(super) fn leaf_function(&self, name: &str, import: u32) -> u32 {
+    /// The function with this name, or `import` in a module that has none.
+    pub(super) fn module_function(&self, name: &str, import: u32) -> u32 {
         self.replaced(name).unwrap_or(import)
     }
 

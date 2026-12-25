@@ -85,6 +85,27 @@ class ArtifactTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     a.decode(MIXED.replace(old, bytes.fromhex(after), 1))
 
+    def test_inline_arithmetic_is_typed(self):
+        # A parameter (0), the result (1) and one scratch local (2).
+        def check(code):
+            a.validate_code(
+                bytes.fromhex(code), bytes([a.I64]), bytes([a.I64] * 2), a.I64, []
+            )
+
+        check("20 00 22 02 42 01 7c 42 00 7f")
+        check("20 00 50 20 00 42 01 58 71 04 7e 42 00 05 20 00 0b")
+        for code in (
+            "20 00 22 01",  # the result slot is reserved
+            "20 00 22 00",  # a parameter is read only
+            "20 00 50 22 02 1a",  # an i32 in an i64 local
+            "41 01 42 01 7c",  # an i32 operand
+            "20 00 42 01 58",  # a flag as the i64 result
+            "20 00 20 00 71",  # i64 operands of i32.and
+            "20 00 42 01 80",  # div_u is never emitted
+        ):
+            with self.subTest(code=code), self.assertRaises(ValueError):
+                check(code)
+
     def test_runtime_requires_exact_module_and_template(self):
         template = a.RUNTIME.read_bytes()
         runtime = a.expected_runtime(template, MIXED)

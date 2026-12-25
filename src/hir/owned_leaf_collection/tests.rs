@@ -240,12 +240,16 @@ fn every_owned_position_and_mixed_kind_uses_independent_descriptor_charges() {
                 }
             );
         }
-        assert!(
-            descriptor.capacity() * owned as u64 * 16 <= crate::vec_ops::MAX_OWNED_PAYLOAD_BYTES
-        );
-        assert!(
-            descriptor.capacity() * descriptor.scalar_count as u64 <= crate::vec_ops::MAX_CAPACITY
-        );
+        let contract = descriptor.contract_capacity();
+        assert!(contract * owned as u64 * 16 <= crate::vec_ops::MAX_OWNED_PAYLOAD_BYTES);
+        assert!(contract * descriptor.scalar_count as u64 <= crate::vec_ops::MAX_CAPACITY);
+        let limit = if fields.contains(&"Bytes") {
+            contract
+        } else {
+            crate::vec_ops::element_limit(descriptor.scalar_count as u64, owned as u64)
+        };
+        assert_eq!(descriptor.capacity(), limit);
+        assert!(limit >= contract);
     }
 }
 

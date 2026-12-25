@@ -159,12 +159,39 @@ leaves the function out, and every backend computes the same result.
 | `f64_min(a, b)` | `b` when it is smaller, else `a` |
 | `f64_max(a, b)` | `b` when it is larger, else `a` |
 | `i64_pow(base, exponent: i64)` | The power; `x^0` is `1`, a negative exponent is a contract failure, and a result outside `i64` is the overflow of `*` |
+| `i64_gcd(a, b)` | The greatest common divisor, never negative; `0` only for two zeros |
+| `i64_lcm(a, b)` | The least common multiple, never negative; `0` when either is zero, and a result outside `i64` fails as `*` does |
 | `f64_powi(base, exponent: i64)` | The power by repeated squaring, with the rounding of `*`; `1.0 / …` for a negative exponent |
 
 Every comparison with NaN is false. So `f64_min(a, b)` and `f64_max(a, b)` give
 `a` when either is NaN, and `f64_clamp` returns a NaN `value`. The two zeros are
 equal, so `f64_min(0.0, -0.0)` is `0.0`. `f64_powi` rounds at each step and can
 differ from an exactly rounded power in the last digits. `f64_pow` is closer.
+The methods `a.gcd(b)` and `a.lcm(b)` are the same calls. `i64_gcd` of the smallest
+`i64` and itself or zero is `2^63`, so it fails with the overflow status.
+
+### Constants, roots and rounding
+
+| Function | Method | Result |
+| --- | --- | --- |
+| `f64_pi()`, `f64_e()` | | The nearest `f64` to pi and to Euler's number |
+| `f64_degrees(x)`, `f64_radians(x)` | `x.to_degrees()`, `x.to_radians()` | The angle `x` in radians as degrees, and the way back |
+| `f64_hypot(x, y)` | `x.hypot(y)` | `sqrt(x^2 + y^2)` without overflow on the way |
+| `f64_cbrt(x)` | `x.cbrt()` | The cube root, also of a negative `x` |
+| `f64_round_to(x, decimals: i64)` | `x.round_to(decimals)` | `x` rounded to 0 to 22 decimals; another count is a contract failure |
+
+- **Error bound:** 1 unit in the last place. The largest found is 0.501 for results
+  above `1e-270`, and 0.81 for smaller ones, on 50,000 random arguments for each of
+  nine ranges. The cubes of all whole numbers up to 20,000 have an exact root.
+- **`f64_round_to`** decides by the exact value of `x`, as `string_format("{:.2}", x)`
+  does, and a half goes away from zero: `f64_round_to(0.125, 2)` is `0.13`, but
+  `f64_round_to(2.675, 2)` is `2.67`, because the `f64` written `2.675` is a little
+  less. The result is the nearest `f64` to the decimal number, so it may print more
+  digits when it is added up; round again or print it with `{:.2}`.
+- An infinity stays one, and NaN gives NaN, except that `f64_hypot` of an infinity
+  and NaN is infinity, as in C.
+- **Cost on the interpreter:** under 100 steps for the angles, 150 for
+  `f64_round_to(x, 2)`, 300 for `f64_hypot` and 500 for `f64_cbrt`.
 
 ### Exponential and logarithm
 
@@ -189,11 +216,13 @@ non-NaN result has the same bits on the interpreter, native C11 and Core Wasm.
 - **Cost on the interpreter:** about 160 steps for `f64_exp`, 740 for a logarithm
   and 1,000 for `f64_pow`.
 - The source also brings `f64_exp_sum`, `f64_log_scaled`, `f64_product_error` and
-  `f64_sum_error`, which are not meant to be called by name.
+  `f64_sum_error`, which are not meant to be called by name. A file that declares
+  one of these names itself and calls a function that needs it is
+  [refused](TEXT-TOOLKIT-V1.md#split-and-lines).
 
 ### Angles
 
-An angle is in radians: `degrees * 3.141592653589793 / 180.0`.
+An angle is in radians: `f64_sin(f64_radians(90.0))` is `1.0`.
 
 | Function | Method | Result | Error bound | Largest found |
 | --- | --- | --- | --- | --- |
@@ -216,7 +245,7 @@ are the same on every engine.
   `-0.8522008497671888`. The functions reduce the argument with as many digits of
   `2 / pi` as it needs. The `f64` itself may stand for a wide range of angles, which
   no function can repair.
-- `f64_sin(3.141592653589793)` is `1.2246467991473532e-16`, the right value for that
+- `f64_sin(f64_pi())` is `1.2246467991473532e-16`, the right value for that
   argument, which is not exactly `pi`.
 - **Cost on the interpreter:** about 190 steps for a sine up to `pi / 4`, 260 up to
   a million and 900 to 1,450 above; 470 for `f64_atan2`, 640 for `f64_asin`; 60 to

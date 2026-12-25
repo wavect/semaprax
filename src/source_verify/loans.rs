@@ -201,6 +201,81 @@ pub(super) fn local_borrow_origin(
     })
 }
 
+/// The borrower of the loan that a view operand of a comparison holds.
+const COMPARED_VIEW: &str = "compared view";
+
+fn is_view(value: Option<&super::binding::CheckedValue>) -> bool {
+    value.is_some_and(|value| matches!(value.ty, Type::Str | Type::SliceU8))
+}
+
+/// A view that is the left operand of a comparison is read after the right
+/// operand has run, so it holds its owner until then, as a view argument holds
+/// it for its call: `names[0] == others[take(names)]` compared freed bytes.
+pub(super) fn hold_compared_view(
+    program: &dyn ProgramSource,
+    operand: &Expr,
+    value: Option<&super::binding::CheckedValue>,
+    variables: &mut HashMap<String, Binding>,
+    types: &TypeTable<'_>,
+) {
+    if !is_view(value) {
+        return;
+    }
+    if let Some(origin) = local_borrow_origin(
+        program,
+        operand,
+        COMPARED_VIEW,
+        operand.span,
+        variables,
+        types,
+    ) {
+        activate_local_loan(variables, &origin);
+    }
+}
+
+/// A view argument of a byte operation holds its owner while the arguments
+/// after it run, as a view argument of every other call does. The loan is
+/// returned for `release_borrowed_bytes_call_loans`.
+pub(super) fn hold_argument_view(
+    program: &dyn ProgramSource,
+    argument: &Expr,
+    value: Option<&super::binding::CheckedValue>,
+    variables: &mut HashMap<String, Binding>,
+    types: &TypeTable<'_>,
+) -> Option<(String, SourceLoanId)> {
+    if !is_view(value) {
+        return None;
+    }
+    let origin = local_borrow_origin(
+        program,
+        argument,
+        "call view",
+        argument.span,
+        variables,
+        types,
+    )?;
+    activate_local_loan(variables, &origin);
+    Some((origin.root, origin.loan))
+}
+
+/// The end of the loan of [`hold_compared_view`], when the comparison is done.
+pub(super) fn release_compared_view(
+    operand: &Expr,
+    value: Option<&super::binding::CheckedValue>,
+    variables: &mut HashMap<String, Binding>,
+) {
+    if !is_view(value) {
+        return;
+    }
+    for binding in variables.values_mut() {
+        binding.active_loans.retain(|loan| {
+            loan.id.borrower != COMPARED_VIEW
+                || loan.id.start != operand.span.start
+                || loan.id.end != operand.span.end
+        });
+    }
+}
+
 pub(super) fn activate_local_loan(variables: &mut HashMap<String, Binding>, origin: &BorrowOrigin) {
     if let Some(owner) = variables.get_mut(&origin.root) {
         owner.active_loans.insert(SourceLoan {

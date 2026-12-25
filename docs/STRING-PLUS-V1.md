@@ -104,6 +104,10 @@ declares a `string`:
 | `w` or `return w;` in a function that returns `string` | `string_from_str(w)` |
 | `list.push(w);` on a `Vec<string>` | the push of `string_from_str(w)` |
 | `string_format("{}", w)` | `string_format("{}", string_from_str(w))` |
+| `string_format("{}", if b { w } else { "x" })`, also a `match` | the copy in each branch that yields a `str` |
+| `let v: Vec<string> = [w, "x"];`, `[Sale { item: w }]` | the list with `string_from_str(w)` |
+| `shop.sign(w)` for a method of a class of the file, inherited ones included | `shop.sign(string_from_str(w))` |
+| `tag<i64>(w, 3)`, `keep<string>(w)` for a generic function of the file | the call with `string_from_str(w)` where the parameter is a `string` for those type arguments |
 
 - A `str` here is a `str"…"` literal, a name declared `str` or bound to one, the
   item of `for w in words`, `words[i]`, `string_as_str(s)`, a view from the host
@@ -117,12 +121,38 @@ declares a `string`:
 - `check --lint` reports a copy of one text that a loop repeats, as above. A
   parameter `text: borrow str` copies nothing.
 
-Left as written, with a help that names the copy: a field or element inside a
-list literal, an argument of a method, of a generic or imported function and of
-a function value, an `if` or `match` that is itself a `string_format` value, and
-every contract. The text field of a record that a parameter borrows is a
-`string`, not a view, and moving it out stays `SPX-O108`; write
-`string_from_str(string_as_str(row.name))`.
+In a loop that lends the rows of a record vector, `row.name` is a `str` like any
+name: `println(row.name)`, `"- " + row.name`, `row.name == "tea"` and
+`row.name.contains("e")` work.
+
+A `let` without a type is a `string` where its value is an `if` or `match` whose
+every value is certainly a text and at least one is a `str`:
+`let c = if b { w } else { "x" };` is
+`let c: string = if b { string_from_str(w) } else { "x" };`. A name cannot hold a
+`str` that depends on a branch (`SPX-H006`, `SPX-T258`), so no accepted program
+has that form.
+
+Left as written, with a help that names the copy: an argument of an imported
+function, of `super.method` and of a function value, such an `if` or `match`
+where a value is a name that its own branch binds (`SPX-T211`, `SPX-T259`), and
+every contract. The text field of a record that a
+parameter borrows is a `string`, not a view, and moving it out stays `SPX-O108`;
+write `string_from_str(row.name)`.
+
+## A copy of a `string`
+
+`string_from_str(s)` of a value that certainly is a `string` is its copy, so one
+call copies both kinds of text. `s` keeps its text and can be moved later.
+
+| Written | Normalized to |
+| --- | --- |
+| `string_from_str(s)` for a named `string`, such as the key in `for (k, v) in m` | `string_from_str(string_as_str(s))` |
+| `string_from_str(sale.item)` for a `string` field of a named record | the same through a generated name for the view |
+| `string_from_str("a")` | `string_from_str(str"a")` |
+| `string_from_str(f(x))` for a call that returns a `string` | `f(x)`, which is new already |
+
+Each was `SPX-T205` before. An argument whose type the file does not show stays
+`SPX-T205`; the help says that the value is a `string` already.
 
 ## Views from the host
 
@@ -149,9 +179,10 @@ refused with `SPX-T266`, whose help also names the `let`.
 
 ## Case and float text
 
-Three calls are spellings of a block over functions that every backend already
-lowers, so the interpreter, native C11 and the Core Wasm web package give the
-same bytes. Canonical text prints the block.
+Two calls are spellings of a block over functions that every backend already
+lowers, and the third is a function in source, so the interpreter, native C11 and the Core Wasm web package give the
+same bytes. Canonical text prints the block and the
+function.
 
 | Written | Meaning |
 | --- | --- |
@@ -165,35 +196,44 @@ same bytes. Canonical text prints the block.
   declared as `string` or `str`. It is read, not consumed. The block is a
   [text `for`](TEXT-FOR-V1.md) that appends
   `string_from_char(char_from_i64(…))` of each `i64_from_char(ch)`.
-- `string_from_f64(7.5)` is `7.500000`, like `%f` in C. The sixth decimal is
-  rounded half up in `f64` arithmetic: the block computes
-  `f64_floor((size - f64_floor(size)) * 1000000.0 + 0.5)` on the magnitude and
-  prints both parts with `string_from_i64`. A negative value that rounds to
-  zero prints `0.000000`. NaN fails with `semaprax.convert.v1` code 2 and a
-  magnitude of 2^63 or more, infinity included, with code 1, exactly as
-  `i64_from_f64` does. The argument is an `f64` whose type the source spells,
-  as for a [cast](CASTS-V1.md).
+- `string_from_f64(7.5)` is `7.500000`, like `%f` in C. It is
+  `f64_fixed_text(x, 1000000.0)`, a
+  [provided function](TEXT-TOOLKIT-V1.md#split-and-lines): a file that prints an
+  `f64` gets its source, `fmt` leaves it out again, and a Project keeps it in
+  each module that prints an `f64` (about 7.2 KB). Its second argument is the
+  power of ten of the decimals. The argument is an `f64` whose type the source
+  spells, as for a [cast](CASTS-V1.md).
+- Every `f64` has a text. A finite value prints all digits before the point,
+  so `1.0e20` is `100000000000000000000.000000` and the largest `f64` has 309
+  of them. NaN is `NaN` and the infinities are `inf` and `-inf`, without
+  decimals. No value fails.
+- The text is the decimal number nearest to the exact value of the `f64`, and of
+  two that are as near the one away from zero.
+  [`f64_round_to`](NUMERIC-FUNCTIONS-V1.md) has the same rule, in the same
+  function `f64_scaled_round`. A negative value that
+  rounds to zero prints `0.000000`, without a sign. From 2^53 on an `f64` has no
+  fraction, and every decimal is `0`.
 - An `f64` value of `string_format` is printed the same way:
   `string_format("mean={}", mean)` is
   `string_format("mean={}", string_from_f64(mean))`.
 - A field of a `string_format` template in a function body may have a precision
-  and a width. The parser replaces the field with `{}` and the value with a
-  block over the same functions, so every engine prints the same bytes and
-  canonical text shows `{}`:
+  and a width. The parser replaces the field with `{}` and the value with the
+  call or the block that prints it, so every engine prints the same bytes and
+  canonical text shows `{}`; `fmt` keeps the field:
 
   | Field | Meaning |
   | --- | --- |
-  | `{:.2}` | an `f64` with 0 to 9 decimals; `{:.0}` has no point |
+  | `{:.2}` | an `f64` with 0 to 17 decimals; `{:.0}` has no point |
   | `{:>8}`, `{:<8}` | spaces in front of the text or behind it, up to 1 to 64 characters |
   | `{:08}` | zeros between the sign and the digits of a number whose type the source spells |
   | `{:>8.2}`, `{:<8.2}`, `{:08.2}` | both |
 
-  A longer text stays whole. The last decimal is rounded half up on the
-  magnitude, in `f64` arithmetic, by the computation of `string_from_f64` with
-  10^N in place of 1000000.0. So `0.125` with `{:.2}` is `0.13`, where C and
-  Rust round the exact tie to the even `0.12`; `2.675`, whose nearest `f64` is
-  smaller, is `2.67`; and `0.615` is `0.62`, because the product `0.615 * 100.0`
-  is the tie `61.5`, while C prints `0.61`. A value that rounds to zero has no
+  A longer text stays whole, and a width applies to `NaN` and `inf` as to digits.
+  The rounding is that of `string_from_f64` with 10^N in place of 1000000.0: a
+  tie goes away from zero, so `2.5` with `{:.0}` is `3`. `0.125` with `{:.2}` is `0.13`, where C and
+  Rust round the exact tie to the even `0.12`. Only a tie differs from them:
+  `2.675` is `2.67`, `0.615` is `0.61` and `1.005` is `1.00`, because the `f64`
+  that each of them names is a little smaller. A value that rounds to zero has no
   sign. A precision on a value of another type is refused. Every other field,
   such as `{:?}`, `{name}` or `{:8}`, is `SPX-T204`, whose help lists these.
 - A file that introduces one of the names keeps its meaning. A call whose

@@ -586,7 +586,7 @@
       "rows": [
         {
           "fix": "Reduce vec_with_capacity<T>; Vec cap [Vec](OWNED-BOUNDED-VEC-V1.md)",
-          "wrote": "Vec capacity >8192"
+          "wrote": "Vec capacity >16777216"
         }
       ]
     },

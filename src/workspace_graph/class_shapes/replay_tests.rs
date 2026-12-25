@@ -59,11 +59,13 @@ fn super_target(program: &mut ResolvedProgram) -> &mut DeclarationId {
     callee
 }
 
+type ProgramEdit = (&'static str, fn(&mut ResolvedProgram));
+
 #[test]
 fn an_altered_class_is_refused_without_the_derivation() {
     let (programs, resolved) = read(SOURCE);
     replay_inherited_classes(&programs[0], &programs, &resolved).unwrap();
-    let edits: [(&str, fn(&mut ResolvedProgram)); 9] = [
+    let edits: [ProgramEdit; 9] = [
         ("inherited member lost", |program| {
             members(program, |fields| {
                 fields.remove(0);

@@ -14,7 +14,7 @@
 
 use super::printed_fields::slots;
 use super::printed_lines::{end_of_literal, Cursor};
-use super::small_forms::{apart, arguments, edit, is_name, scan, Edit};
+use super::small_forms::{apart, arguments, is_name, scan, Edit};
 
 /// A name, or a field of one: `x`, `p.x`, `row.0`.
 fn is_path(text: &str) -> bool {

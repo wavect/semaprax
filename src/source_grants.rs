@@ -234,7 +234,10 @@ mod files {
     use std::os::unix::ffi::OsStrExt;
     use std::path::Path;
 
-    use super::{below, directory_text, permits, unopened, Grants, READ_FLAG, WRITE_FLAG};
+    use super::{
+        below, directory_text, permits, refused, unopened, withheld, Grants, READ_FLAG, WITHHELD,
+        WRITE_FLAG,
+    };
     use crate::filesystem_provider::{
         validate_path, FileAccess, FileFailure, FileProvider, ScopedFileProvider,
     };

@@ -565,6 +565,6 @@ pub fn execute_granted_source_command(
         evaluation: settled.evaluation,
         stdout: settled.stdout,
         stderr: settled.stderr,
-        unpublished: settled.unpublished,
+        output_note: settled.output_note,
     })
 }

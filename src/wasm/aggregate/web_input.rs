@@ -120,7 +120,7 @@ impl Needs {
     /// Refuses a program whose package does not supply its imports.
     pub(in crate::wasm) fn refusal(self) -> Diagnostic {
         if self.input || self.environment {
-            refusal()
+            target_gates::host_command_refusal()
         } else {
             crate::string_ops::text_toolkit_wasm_refusal(StringOp::FileStatus)
         }
@@ -183,17 +183,6 @@ pub(in crate::wasm) fn is_effect(effect: &str) -> bool {
         environment_ops::EFFECT,
     ]
     .contains(&effect)
-}
-
-/// Refuses host operations of a module that nobody supplies them to.
-pub(in crate::wasm) fn refusal() -> Diagnostic {
-    Diagnostic::io(
-        "SPX-W114",
-        "command I/O operations require the Language Command I/O v1 WebAssembly lane",
-    )
-    .with_help(
-        "a single file builds for `--target web` without `--export` if it permits only `fs.read`, `process.args.read`, `process.stdin.read`, `process.environment.read`, `process.stdout.write` and `process.stderr.write`; run any other with `semaprax run`",
-    )
 }
 
 fn import_id(declaration: &str) -> FunctionExecutionId {

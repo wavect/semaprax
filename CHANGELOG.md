@@ -1,3 +1,10 @@
+## `patch-receipt` checks its Project once before it asks (#3034, 2026-12-25)
+
+- The command opened a semantic service, which checks the Project a second time
+  to fill a cache that only a later refresh reads. It now asks a snapshot, as
+  `change`, `query` and `review` do. Receipts and diagnostics do not change. See
+  [patch receipts](docs/PROJECT-PATCH-RECEIPT-V1.md).
+
 ## `explore` reads the graph once for all its pages (#3034, 2026-12-25)
 
 - Every page read the retained graph again, and every row of a page digested the

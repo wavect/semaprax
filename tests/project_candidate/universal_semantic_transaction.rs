@@ -793,4 +793,16 @@ fn a_one_shot_snapshot_gives_the_artifacts_of_a_service() {
     let expected = service.validate_transaction(bytes.as_bytes()).unwrap();
     let artifacts = view.validate_transaction(bytes.as_bytes()).unwrap();
     assert_eq!(artifacts.evidence(), expected.evidence());
+
+    let digest = artifacts.candidate().candidate_digest();
+    let receipt = view.patch_receipt(bytes.as_bytes(), digest).unwrap();
+    let held = service.patch_receipt(bytes.as_bytes(), digest).unwrap();
+    assert_eq!(receipt, held);
+    assert_eq!(
+        view.verify_patch_receipt(bytes.as_bytes(), digest, receipt.as_bytes())
+            .unwrap(),
+        service
+            .verify_patch_receipt(bytes.as_bytes(), digest, receipt.as_bytes())
+            .unwrap()
+    );
 }

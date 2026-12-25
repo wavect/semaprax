@@ -7,6 +7,14 @@
   unchanged. [Owned String Loops](docs/OWNED-STRING-LOOPS-V1.md#the-last-read-of-a-text)
   states the rule.
 
+## The end of the step budget names what can help (#2997, 2026-12-25)
+
+- When 20,000,000 steps were not enough either, the message only named the
+  largest `--max-steps`. It now says that a larger budget helps a program that
+  ends, and names `semaprax run --native` beside it.
+- The `run_source` tool no longer names the largest `max_steps` to a run that
+  already had it.
+
 ## Output appears while the program runs (#3039, 2026-12-25)
 
 - `semaprax run`, `run --native` and the executable built from a single file

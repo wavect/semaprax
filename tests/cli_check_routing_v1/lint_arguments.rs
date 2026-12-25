@@ -534,3 +534,60 @@ fn main() -> i64
     );
     fs::remove_dir_all(root).unwrap();
 }
+
+/// Equal sums are one value; a sum that may overflow is still not proved.
+#[test]
+fn a_linear_clause_is_proved_whatever_the_order_of_its_terms() {
+    let root = fixture();
+    let source = r#"module p.linear;
+
+@id("p.linear.double")
+fn double(value: i64) -> i64
+    requires 0 <= value && value <= 1000
+    ensures result == value * 2
+{
+    value + value
+}
+
+@id("p.linear.cancel")
+fn cancel(a: i64, b: i64) -> i64
+    requires 0 <= a && a <= 1000 && 0 <= b && b <= 1000
+    ensures result == 3 * a + b
+{
+    a + b + a * 4 - 2 * a
+}
+
+@id("p.linear.unbounded")
+fn unbounded(value: i64) -> i64
+    ensures result == value * 2
+{
+    value + value
+}
+
+@id("p.linear.wrong")
+fn wrong(value: i64) -> i64
+    requires 0 <= value && value <= 1000
+    ensures result == value * 3
+{
+    value + value
+}
+
+@id("p.linear.main")
+fn main() -> i64
+{
+    0
+}
+"#;
+    fs::write(root.join("linear.spx"), source).unwrap();
+    let result = cli(&root, &["linear.spx", "--contract-verdict"]);
+    let text = String::from_utf8(result.stdout).unwrap();
+    for proved in ["double", "cancel"] {
+        let line = format!("proved statically: p.linear.{proved} ensures[0]");
+        assert!(text.contains(&line), "{text}");
+    }
+    for open in ["unbounded", "wrong"] {
+        let line = format!("proved statically: p.linear.{open}");
+        assert!(!text.contains(&line), "{text}");
+    }
+    fs::remove_dir_all(root).unwrap();
+}

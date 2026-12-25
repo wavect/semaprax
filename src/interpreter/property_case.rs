@@ -55,12 +55,12 @@ impl Cases {
             })
     }
 
-    /// The functions of a Project program, where imports are resolved. Its
-    /// places belong to several files, so no `decreases` measure is compared.
-    pub(crate) fn linked(program: &hir::ResolvedProgram) -> Self {
+    /// The functions of a Project program, where imports are resolved. The
+    /// `decreases` measures are those that `sources` declare.
+    pub(crate) fn linked(program: &hir::ResolvedProgram, sources: &[Program]) -> Self {
         Self {
             program: program.clone(),
-            measures: Sites::new(),
+            measures: measures::linked_sites(sources, program),
         }
     }
 

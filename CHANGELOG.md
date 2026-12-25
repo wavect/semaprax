@@ -34,6 +34,12 @@
 - `SPX-S114` also reports an `ensures` that only a property sample breaks,
   such as `result > x` of a function that returns `x`, as
   `--contract-verdict` already did.
+- The laws of a Project compare `decreases` measures, as those of a single file
+  do (#3013).
+- The text of `check --contract-verdict` states its `scope:` and `premises:`.
+- Sums, differences and products with a constant are compared term by term,
+  so `result == value * 2` of `value + value` under a bounded `requires` is
+  proved (#3017).
 - A path knows that a remainder is smaller than its divisor and that a
   product with a constant is divisible by it, so `result < upper` of
   `value % upper` is proved.

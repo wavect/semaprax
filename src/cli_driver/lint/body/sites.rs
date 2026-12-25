@@ -28,7 +28,20 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(super) type Facts = BTreeMap<(usize, usize), bool>;
 
 /// The provided calls that read one element and stop outside the list.
-const INDEX: [&str; 4] = ["vec_get", "vec_str_at", "vec_field", "byte_get"];
+/// A resolved call has the identity of the operation, not its name.
+const INDEX: [&str; 11] = [
+    "core.vec.get",
+    "core.vec.set",
+    "core.vec.str-at",
+    "core.vec.str-at-bytes",
+    "core.vec.clone-at",
+    "core.vec.replace",
+    "core.bytes.get",
+    "core.bytes.set",
+    "core.str.byte-at",
+    "core.str.char-at",
+    "core.string.byte_at",
+];
 
 /// Where a run stopped.
 pub(super) struct Fault {
@@ -209,6 +222,7 @@ fn kind(expr: &ResolvedExpr) -> Option<&'static str> {
             op: UnaryOp::Neg, ..
         } if integer => Some("arithmetic"),
         E::Call { callee, .. } if INDEX.contains(&callee.as_str()) => Some("index"),
+        E::VecFieldRead { .. } => Some("index"),
         _ => None,
     }
 }

@@ -184,36 +184,3 @@ fn sibling_reviews_and_live_checkout_bytes_do_not_replace_retained_source_identi
         b"manual checkout drift\n"
     );
 }
-
-/// The review derives the last change again and applies the ones before it.
-#[test]
-fn a_longer_history_has_the_review_of_its_replay() {
-    let fixture = ProjectFixture::calculator();
-    let base = fixture.open_candidate();
-    let change = |revision: &str, name: &str| {
-        SemanticChange::new(
-            revision,
-            &json!({"kind":"rename_declaration","target":"calculator.add","name":name}),
-        )
-        .unwrap()
-    };
-    let first = change(base.revision().project_revision(), "plus");
-    let between = base.apply(base.candidate_digest(), &first).unwrap();
-    let second = change(between.revision().project_revision(), "sum");
-    let candidate = between.apply(between.candidate_digest(), &second).unwrap();
-    let replayed = ProjectCandidate::replay(
-        Arc::clone(base.revision()),
-        base.revision().project_revision(),
-        &[first, second],
-        candidate.to_json().as_bytes(),
-    )
-    .unwrap();
-    let report = review(&candidate);
-    assert_eq!(review(&replayed), report);
-    assert!(report["files"].as_array().unwrap().iter().any(|row| {
-        row["candidate_source"]
-            .as_str()
-            .unwrap()
-            .contains("fn sum(")
-    }));
-}

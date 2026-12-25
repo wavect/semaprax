@@ -1,3 +1,17 @@
+## The decoding grammar follows the parser and is measured in an engine (2026-12-25)
+
+- `scripts/grammar` reads `let Some(n) = v else { … };`, `for i, x in enumerate(v)`,
+  `for (i, (x, y)) in a.zip(b).enumerate()`, `(a..b).rev()` and `.step_by(n)`, and a text
+  over several lines. It admits only the escapes of the lexer, a block that stands for a
+  value only with a value or a leaving statement at its end, a value `if` only with `else`,
+  and a function with a result only with such a body. 1,504 committed sources and 286 others
+  that the parser reads are admitted; of 347 sources broken by one deleted or swapped token,
+  340 are refused (#3009).
+- `scripts/grammar/decode.py` loads the grammar into llama.cpp and writes each task free and
+  under the grammar. With `qwen2.5:0.5b` on 8 tasks, 120 tokens each: free, the parser reads
+  0 of 8 outputs; under the grammar 3 of 8, and 1 passes `check`. Three outputs did not
+  close a `main` within the limit, and one output cost over 150 seconds.
+
 ## A literal path for the file reads; the use before a moved value (2026-12-25)
 
 - `file_read_text("data.txt")` and `file_status("data.txt")` take a literal or a named

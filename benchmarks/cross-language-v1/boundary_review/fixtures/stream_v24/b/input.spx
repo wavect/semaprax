@@ -12,6 +12,7 @@ fn read_stream() -> bool
         let chunk_size = { let chunk = stdin_stream_chunk(reader); byte_len(chunk) };
         if chunk_size > 0usize { saw_chunk = true; }
         reader = stdin_stream_next(reader);
+        0
     }
     saw_chunk
 }

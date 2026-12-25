@@ -42,6 +42,7 @@ underscore-prefixed local. Both are separate opt-in routes.
 | `SPX-LINT019` | A function or a `permit` declares an effect that nothing needs. | Remove the effect from `uses` or `permit`. See [unneeded effects](#an-effect-that-nothing-needs). |
 | `SPX-LINT020` | A `requires` clause of the called function refuses a literal argument. | Pass a value that meets the clause. See [refused arguments](#an-argument-that-a-contract-refuses). |
 | `SPX-LINT021` | A value is replaced before it is read, both branches of an `if` are equal, or an `else if` repeats an earlier condition. | Correct one of the two places. See [lost and repeated code](#code-that-is-lost-or-repeated). |
+| `SPX-LINT022` | The parser copied a text, because a name gives it away and is read again later. | Declare the parameter of the called function `borrow str`, or give the text away at its last use. See [String Plus v1](STRING-PLUS-V1.md#a-text-that-is-given-away-and-read-again). |
 
 The first rule checks parser-marked [scalar expression statements](SCALAR-EXPRESSION-STATEMENTS-V1.md)
 in function bodies. It recognizes scalar literals and plain scalar variable

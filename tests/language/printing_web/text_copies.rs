@@ -147,7 +147,9 @@ fn a_copy_hides_no_move() {
     };
     for (statements, code) in [
         (
-            "let s: string = \"a\"; let n = size(s); let m = size(s);",
+            // A text of a built-in call: a name spelled as `string` would be
+            // copied at the first call (`docs/STRING-PLUS-V1.md`).
+            "let s = string_from_i64(1); let n = size(s); let m = size(s);",
             "SPX-O101",
         ),
         ("let n = both(words, words[0usize]);", "SPX-O101"),

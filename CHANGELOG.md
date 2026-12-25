@@ -27,6 +27,26 @@
 - A Project without a contract is warned (`SPX-S114`) when its calls break a
   `requires` of a dependency.
 
+## A text that is given away and read again is copied (2026-12-25)
+
+- Where a name the source spells as `string` gives its text away (a `string`
+  parameter of a function of the file, `+`, `vec_push`, a record field, a
+  variant payload such as `Some(name)`, a value of `string_format`, a `let` or
+  an assignment) and is read or replaced later, the earlier use passes
+  `string_from_str(string_as_str(name))`. In a loop a use of a name of outside
+  is followed by itself.
+- A name bound to a sum of texts, to `string_from_str(…)` or to
+  `string_format(…)` counts as a text for this rule, beside a parameter, a
+  literal and a result of a function of the file.
+- `fmt` writes the copy as `string_from_str(name)`, and a second `fmt` leaves
+  that text unchanged.
+- Every such program was refused before (`SPX-O101`, `SPX-T252`); the last use
+  still gives the text itself, and accepted programs are unchanged. Nothing is
+  copied in a closure, for a name bound more than once, or for another type.
+- `check --lint` reports each copy as `SPX-LINT022`, and not the copy that a
+  line that prints makes of its own value.
+- `s += s;` and `let c = a + b;` followed by a read of `a` now verify.
+
 ## Row checks ask the declarations once per vector (#3036, 2026-12-25)
 
 - Sorting, uniqueness, iteration, calls that pass a vector, `set`, copies of a row and

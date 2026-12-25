@@ -242,7 +242,7 @@ fn an_exit_inside_an_assigned_value_names_the_let_form() {
 #[test]
 fn a_replaced_text_that_was_taken_names_where_it_was_passed() {
     let source = main_of(
-        "    let mut previous: string = \"\";\n    let line: string = \"a\";\n    \
+        "    let mut previous = string_from_i64(0);\n    let line: string = \"a\";\n    \
          let shown = string_len(string_format(\"{}\", previous));\n    previous = line;\n    \
          shown + string_len(previous)",
     );

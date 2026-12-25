@@ -120,7 +120,7 @@ fn old_owned_vector_operations_and_primitive_bytes_stay_closed() {
 
 #[test]
 fn owned_leaf_replacement_rejects_reusing_the_consumed_element() {
-    let source = "module t; @id(\"t.main\") fn main()->i64 {let v=vec_with_capacity<string>(1usize);let text=\"a\";let w=vec_push<string>(v,text);string_len(text)}";
+    let source = "module t; @id(\"t.main\") fn main()->i64 {let v=vec_with_capacity<string>(1usize);let text=string_from_i64(7);let w=vec_push<string>(v,text);string_len(text)}";
     let errors = crate::check(source, "moved-owned-leaf.spx").unwrap_err();
     assert!(errors.iter().any(|d| d.code == "SPX-O101"), "{errors:?}");
 }

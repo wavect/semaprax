@@ -256,6 +256,98 @@ fn beyond() -> i64
     mix(values)
 }
 
+@id("vec.kinds")
+fn kinds() -> i64
+{
+    let mut a = vec_with_capacity<i32>(9usize);
+    let mut b = vec_with_capacity<u8>(9usize);
+    let mut c = vec_with_capacity<bool>(9usize);
+    let mut d = vec_with_capacity<f64>(9usize);
+    let mut e = vec_with_capacity<usize>(9usize);
+    let mut f = vec_with_capacity<char>(9usize);
+    for i in 0..9 {
+        a = vec_push<i32>(a, if i % 2 == 0 { 0i32 - 7i32 } else { 2147483647i32 });
+        b = vec_push<u8>(b, if i % 3 == 0 { 255u8 } else { 7u8 });
+        c = vec_push<bool>(c, i % 4 == 1);
+        d = vec_push<f64>(d, if i % 2 == 0 { 0.5 } else { -3.25 });
+        e = vec_push<usize>(e, 18446744073709551615usize);
+        f = vec_push<char>(f, if i % 2 == 0 { 'x' } else { 'é' });
+        0
+    }
+    let mut total = 0;
+    let mut sum = 0.0;
+    let mut i = 0usize;
+    while i < vec_len<i32>(a) {
+        total = total * 3 % 1000003 + (if vec_get<i32>(a, i) < 0i32 { 1 } else { 2 });
+        total = total + i64_from_u8(vec_get<u8>(b, i)) + (if vec_get<bool>(c, i) { 11 } else { 0 });
+        sum = sum + vec_get<f64>(d, i);
+        total = total + (if vec_get<usize>(e, i) == 18446744073709551615usize { 5 } else { 0 });
+        total = total + (if vec_get<char>(f, i) == 'é' { 13 } else { 1 });
+        i = i + 1usize;
+        0
+    }
+    total + (if sum == -10.5 { 1000 } else { 0 })
+}
+
+// `left` changes in the outer loop and is only read in the inner ones.
+@id("vec.changing")
+fn changing() -> i64
+{
+    let mut left = vec_push<i64>(vec_with_capacity<i64>(9usize), 5);
+    let mut right = vec_push<i64>(vec_push<i64>(vec_with_capacity<i64>(4usize), 2), 3);
+    let mut total = 0;
+    for round in 0..6 {
+        let mut i = 0usize;
+        while i < vec_len<i64>(left) {
+            let mut j = 0usize;
+            while j < vec_len<i64>(right) {
+                total = (total * 31 + vec_get<i64>(left, i) * vec_get<i64>(right, j)) % 1000003;
+                j = j + 1usize;
+                0
+            }
+            i = i + 1usize;
+            0
+        }
+        left = vec_set<i64>(left, 0usize, total);
+        left = vec_push<i64>(left, round);
+        0
+    }
+    total
+}
+
+// Read and changed in one loop.
+@id("vec.both")
+fn both() -> i64
+{
+    let mut v = vec_with_capacity<i64>(40usize);
+    v = vec_push<i64>(v, 1);
+    let mut total = 0;
+    let mut i = 0usize;
+    while i < 30usize {
+        let next = vec_get<i64>(v, i) * 3 % 101;
+        v = vec_push<i64>(v, next);
+        total = (total * 3 + next) % 1000003;
+        i = i + 1usize;
+        0
+    }
+    total
+}
+
+@id("vec.past")
+fn past() -> i64
+{
+    let values = numbers(3, 1);
+    let text = string_from_i64(5);
+    let mut at = 0usize;
+    let mut total = 0;
+    while at < 4usize {
+        total = total + vec_get<i64>(values, at);
+        at = at + 1usize;
+        0
+    }
+    total + string_len(text)
+}
+
 "#;
 
 /// Function, observation, and the most host calls for vectors one call may make.
@@ -274,6 +366,10 @@ const CASES: &[(&str, &str, u32)] = &[
     ("full", "semaprax.vec.v1|1", 0),
     ("outside", "semaprax.vec.v1|2", 0),
     ("beyond", "semaprax.vec.v1|3", 0),
+    ("kinds", "ok|884729", 0),
+    ("changing", "ok|833626", 0),
+    ("both", "ok|973407", 0),
+    ("past", "semaprax.vec.v1|2", 0),
 ];
 
 #[test]
@@ -312,6 +408,42 @@ fn vector_storage_follows_the_runtime_for_the_same_program() {
 #[test]
 fn web_modules_keep_vectors_in_their_memory() {
     agree_on_the_web(SOURCE, CASES, "vec");
+}
+
+/// A loop that only reads a vector looks it up once: the read itself loads the
+/// element, and only a wrong index or a vector of the host asks for the length.
+#[test]
+fn a_loop_reads_elements_without_a_call() {
+    use super::owned_string_loops_v1::support::Fixture;
+    use wasmparser::{Operator, Parser, Payload};
+
+    let (source, program) = super::wasm_text_memory::program(SOURCE, "grown");
+    let fixture = Fixture::new(&source);
+    let web = fixture.root.join("web");
+    semaprax::wasm::build_web(&program, &web).unwrap();
+    let bytes = std::fs::read(web.join("app.wasm")).unwrap();
+    let mut reads = 0;
+    for payload in Parser::new(0).parse_all(&bytes) {
+        let Payload::CodeSectionEntry(body) = payload.unwrap() else {
+            continue;
+        };
+        let operators = body
+            .get_operators_reader()
+            .unwrap()
+            .into_iter()
+            .map(Result::unwrap)
+            .collect::<Vec<_>>();
+        reads += operators
+            .windows(7)
+            .filter(|window| {
+                matches!(&window[0], Operator::I64Load { memarg } if memarg.offset == 16)
+                    && matches!(window[1], Operator::Else)
+                    && matches!(window[5], Operator::Call { .. })
+                    && matches!(window[6], Operator::I64GeU)
+            })
+            .count();
+    }
+    assert!(reads > 0);
 }
 
 /// Whoever holds the exported memory can write it. The host follows no address

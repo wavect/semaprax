@@ -171,6 +171,11 @@ fn selected(program: &ResolvedProgram) -> bool {
         && !crate::list_ops::resolved_program_uses_list(program)
 }
 
+/// Whether vectors of `program` may live in module memory.
+pub(super) fn holds_vectors(program: &ResolvedProgram) -> bool {
+    selected(program) && super::super::program_uses_vec(program)
+}
+
 /// Whether the module keeps vectors whose elements hold texts.
 fn holds_leaves(program: &ResolvedProgram) -> bool {
     uses_texts(program) && super::super::vec_ops::program_uses_owned_leaf_vec(program)
@@ -253,6 +258,11 @@ fn replaces(name: &str) -> Option<FunctionExecutionId> {
         "map_checked" => return Some(map_collections::CHECKED_ID),
         "map_drop" => return Some(map_collections::DROP_ID),
         "vec_drop" => return Some(compiler_function(CompilerDeclaration::VecDrop)),
+        "vec_view" => {
+            return Some(FunctionExecutionId::Monomorphic(DeclarationId::new(
+                "core.vec.wasm.view.v1",
+            )))
+        }
         _ => text_operation(name)?,
     };
     Some(FunctionExecutionId::Monomorphic(operation.resolved_id()))
@@ -727,6 +737,11 @@ impl Emitter<'_> {
             .get(&vec_function_id(operation))
             .copied()
             .unwrap_or_else(|| vec_import_base(self.program) + vec_import_offset(operation))
+    }
+
+    /// Where a loop finds the elements of a vector, if the module keeps any.
+    pub(super) fn vec_view_function(&self) -> Option<u32> {
+        self.replaced("vec_view")
     }
 
     pub(super) fn vec_drop_function(&self) -> u32 {

@@ -344,8 +344,10 @@ optimizes from the start is no faster:
   `memory.fill` up to about 128. Put in by hand into packages built at `661305405`, the
   call of `main` went from 1,854 to 798 CPU ms and from 65 to 24, least of five runs at a
   load average between 20 and 28. The rest was not examined.
-- `vector_sum` calls two module functions for each element, one for the length and one
-  for the element, and each looks the vector up again.
+- `vector_sum` called two module functions for each element, one for the length and one
+  for the element, and each looked the vector up again. A loop that only reads a vector
+  of scalars now looks it up once. Put in by hand into a package built at `661305405`,
+  the call of `main` went from 330 to 183 CPU ms, least of five runs.
 - `nested_loops` checks each addition, multiplication and remainder inline. Which check
   costs most was not measured.
 

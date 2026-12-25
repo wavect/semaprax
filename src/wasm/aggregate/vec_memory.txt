@@ -104,6 +104,13 @@ fn vec_capacity handle:i64 tag:i32 = i64 | slot:i32
   if i64 local.get slot i32.load 8 i32.load 8 i64.extend_i32_u
   else local.get handle local.get tag call host.vec_capacity end
 
+;; For a loop that only reads the vector: its block, and in the high word its
+;; length, or 0 for a vector of the host.
+fn vec_view handle:i64 tag:i32 = i64 | slot:i32
+  local.get handle call vec_slot local.tee slot i64.load 0
+  local.get handle local.get tag call vec_key i64.eq
+  if i64 local.get slot i64.load 8 else i64.const 0 end
+
 ;; The caller checked the index, so the host answers a wrong one.
 fn vec_get handle:i64 tag:i32 index:i64 = i64 | slot:i32
   local.get handle call vec_slot local.tee slot i64.load 0

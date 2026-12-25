@@ -105,6 +105,7 @@ mod vec_imports;
 mod vec_owned_leaf;
 mod vec_owned_payload;
 mod vec_record_payload;
+mod vec_view;
 use crate::wasm::vec_ops::is_wasm_owned_vec_type as owned_vec;
 use scalar_shape::{scalar_local, scalar_size_align, scalar_wasm_type, vec_element_tag};
 
@@ -316,6 +317,7 @@ struct FunctionPlan {
     copy_record_scratch: Option<[u32; 15]>,
     owned_leaf_scratch: HashMap<ExpressionId, u32>,
     row_loans: row_loan::Plan,
+    vec_views: vec_view::Plan,
     cleanup_flags: std::collections::BTreeMap<crate::cleanup::LivenessFlagId, u32>,
     cleanup_place_flags: std::collections::BTreeMap<crate::cleanup_plan::CleanupPlace, u32>,
     runtime_cleanup_storage: std::collections::BTreeSet<crate::cleanup_plan::StorageId>,
@@ -600,6 +602,7 @@ impl FunctionPlan {
             copy_record_scratch,
             owned_leaf_scratch: HashMap::new(),
             row_loans: row_loan::Plan::default(),
+            vec_views: vec_view::Plan::default(),
             cleanup_flags,
             cleanup_place_flags,
             runtime_cleanup_storage: cleanup::runtime_storages(&function.cleanup_plan),
@@ -643,6 +646,7 @@ impl FunctionPlan {
             )?;
         }
         plan.collect_row_loans(program, function, &mut frame)?;
+        plan.collect_vec_views(program, function)?;
         plan.plan_range_reentry(program, function, &mut frame)?;
         plan.frame_size = frame.finish()?;
         Ok(plan)
@@ -3133,6 +3137,7 @@ fn emit_function_profile(
         call_argument_values: HashMap::new(),
         control_depth: 0,
         lexical_loops: Vec::new(),
+        vec_views: Vec::new(),
         lexical_resume: None,
         iterator_true_match: None,
         status_exit_extra_depth: 1,
@@ -3365,6 +3370,8 @@ struct Emitter<'a> {
     call_argument_values: HashMap<crate::cleanup_plan::StorageId, Value>,
     control_depth: u32,
     lexical_loops: Vec<lexical_control::LoopLabel<'a>>,
+    /// The vectors that the loops around this place have looked up.
+    vec_views: Vec<vec_view::View>,
     lexical_resume: Option<crate::cleanup_plan::BlockId>,
     iterator_true_match: Option<ExpressionId>,
     status_exit_extra_depth: u32,
@@ -6603,6 +6610,7 @@ impl Emitter<'_> {
                 let source = self.emit_vec_borrow_place(&args[0], element)?;
                 let index = self.emit_expr(&args[1])?;
                 self.require_scalar(&index, &ResolvedType::Usize, "Vec get index")?;
+                let viewed = self.begin_viewed_read(&args[0], &index);
                 self.get_scalar(&index);
                 self.get_scalar(&source);
                 self.output.push(0x41);
@@ -6623,6 +6631,9 @@ impl Emitter<'_> {
                 self.output.push(0x10);
                 let function = self.vec_function(op);
                 write_u32(self.output, function);
+                if viewed {
+                    self.end_viewed_read();
+                }
                 self.store_vec_element_bits(&result, element)?;
                 Ok(result)
             }

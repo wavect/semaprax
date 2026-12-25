@@ -1,6 +1,6 @@
 # AILANG XXI | Helper reads, conditional writes and policy widening
 
-Status: AILANG comparison for the workloads described below.
+Status: Historical comparison. The [series dates and engine change](AILANG-REVIEW.md#measurement-scope) apply to the pinned results below.
 
 Audience: Language designers and benchmark maintainers.
 

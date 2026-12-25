@@ -6,10 +6,12 @@ Audience: language, compiler and agent tooling contributors.
 
 23 December 2026 · [Source snapshot](https://github.com/FriendMachine/jacquard-lang/tree/cc754690be8820869bc491d5c47bc159e1b05445) · [Core 0.4.0](https://github.com/FriendMachine/jacquard-lang/releases/tag/jacquard-core-0.4.0) · [Aver review](AVER-REVIEW.md)
 
-**Update, 25 December 2026.** An input of a test now takes several answers, and
-the test runs once for each combination; `test --against` compares two
-versions. See [Project test cases](PROJECT-TEST-CASES-V1.md). The findings
-below describe the release they name.
+**Follow-up, 26 December 2026.** The [25 December survey](https://github.com/wavect/semaprax/issues/3079)
+at `00c562822` used help only for input combinations and call expectations.
+The earlier [#3016 report](https://github.com/wavect/semaprax/issues/3016) at
+`c66cba81f` records manual comparisons of unchanged and reordered stdout
+writes. It does not report a manual Project comparison. The observations
+below retain the original 0.13.0 results.
 
 Two versions of a thermostat step return the same kind of answer. One leaves
 the heater on after a lost sensor reading. Jacquard's `review branches`
@@ -107,6 +109,26 @@ Both have since changed (#3016): see
 - No MCP server was found in the file tree; a TextMate grammar is present.
 
 ## Gaps
+
+These requests record the gaps seen in SEMAPRAX 0.13.0.
+
+**26 December 2026, `00c562822` help and subsequent specification review.**
+The following changes supersede the original requests below. No new tests
+were run for these notes.
+
+* Items 1 and 3. `test --against` compares the ordered effect calls of two
+  versions over declared inputs. `--allow` scopes a reviewed difference to a
+  case, position, operation and kind of change.
+* Item 2. A test can give several answers for one input. The
+  [test specification](PROJECT-TEST-CASES-V1.md) caps the combinations at
+  64 runs per test and treats incomplete coverage as a failure.
+* Item 4. The interpreter checks `@expect_called`, `@expect_not_called`,
+  `@expect_call_count` and `@expect_followed_by`. The latter requires a later
+  second call for each first call. This alone cannot express every condition
+  about the result of the first call. Native and Wasm refuse call expectations
+  with `SPX-F118`.
+* Item 5. [`test --from-recording`](PROJECT-TEST-CASES-V1.md#a-test-from-a-recording)
+  converts supported recordings to a declared-input case.
 
 1. **[OPT] Compare two versions over declared inputs and report every condition where their effect calls differ**
    `--replay` compares one recording and stops at the first differing call.

@@ -1,6 +1,6 @@
 # AILANG review IX | The file is already here
 
-Status: Comparative review.
+Status: Historical comparison. The [series dates and engine change](AILANG-REVIEW.md#measurement-scope) apply to the pinned results below.
 
 Audience: language designers and benchmark maintainers.
 

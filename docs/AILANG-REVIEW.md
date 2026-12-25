@@ -1,15 +1,19 @@
 # AILANG review | What can an agent trust after one command?
 
-Status: Comparative review.
+Status: Historical comparison.
 
 Audience: language designers and benchmark maintainers.
 
 [Source snapshot](https://github.com/sunholo-data/ailang/tree/9fad89efdb6eb53162d8a55c8551a0a13762613b) · [Tested release](https://github.com/sunholo-data/ailang/releases/tag/v1.1.0) · [Local reproduction](../benchmarks/cross-language-v1/ailang/README.md) · [Draft PR](https://github.com/wavect/semaprax/pull/1022)
 
-**Historical, noted 25 December 2026.** This review and the ones that follow it
-used AILANG v1.1.0 to v1.3.0. According to its release notes AILANG has since
-made a bytecode VM its default engine (v1.6.4). No result here says anything
-about that engine, and issues cited as open may be closed.
+## Measurement scope
+
+**26 December 2026.** The 36 reviews in this series used releases from v1.1.0
+through v1.3.0 for their AILANG runs. Each review retains its own source and
+executable pins. By [v1.6.4](https://github.com/sunholo-data/ailang/blob/v1.6.4/changelogs/v0.32-current.md#L19-L29)
+the default engine was a bytecode VM. The v1.6.3 entry already describes that
+default and changes to map and set storage. The timings here cannot predict
+how the newer engine performs. Issue states reflect the dates of the reviews.
 
 We reviewed the development branch at `9fad89e` and ran the separately
 released v1.1.0 arm64 executable at `154bc3a`. Source observations below

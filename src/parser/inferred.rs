@@ -259,7 +259,14 @@ fn fresh(value: &Expr) -> bool {
         | ExprKind::ConstructRecord { .. }
         | ExprKind::ConstructVariant { .. } => true,
         ExprKind::Try { operand } => fresh(operand),
-        ExprKind::Block { tail, .. } => !matches!(tail.kind, ExprKind::Var(_)) && fresh(tail),
+        ExprKind::Block { statements, tail } => match (&tail.kind, statements.last()) {
+            (ExprKind::Var(_), _) => false,
+            // `teams[i].scores`: the vector leaves the copied row.
+            (ExprKind::Project { base, .. }, Some(Statement::Let { name, .. })) => {
+                matches!(&base.kind, ExprKind::Var(base) if base == name)
+            }
+            _ => fresh(tail),
+        },
         _ => false,
     }
 }

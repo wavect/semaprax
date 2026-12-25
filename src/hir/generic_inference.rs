@@ -228,9 +228,17 @@ impl Resolver<'_, '_> {
             return None;
         };
         let span = expression.span;
-        let target = self
+        let Some(target) = self
             .source_functions()
-            .find(|function| function.name() == name)?;
+            .find(|function| function.name() == name)
+        else {
+            return crate::source_verify::inferred_operation_result(
+                name,
+                type_arguments,
+                args.len(),
+            )
+            .and_then(|result| self.resolve_call_type_argument(caller, &result, span).ok());
+        };
         if args.len() != target.payload().params.len() {
             return None;
         }

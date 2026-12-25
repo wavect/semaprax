@@ -335,8 +335,9 @@ pub(crate) fn resolved_result_admitted(
 /// A call of a declared generic function repeats per iteration only when its
 /// type arguments and its instantiated by-value parameters and result are all
 /// Copy scalars and each other parameter borrows a vector of them. Nothing owned
-/// crosses the call, so the iteration needs no cleanup edge for it. Abstract type
-/// arguments stay refused.
+/// crosses the call, so the iteration needs no cleanup edge for it. Type arguments
+/// that name parameters of the caller have their own rule,
+/// [`ast_forwarded_generic_call_admitted`].
 pub(crate) fn ast_generic_call_admitted(
     function: &crate::ast::Function,
     type_arguments: &[Type],
@@ -365,22 +366,49 @@ pub(crate) fn ast_omitted_generic_call_admitted(function: &crate::ast::Function)
     ast_generic_call_admitted(function, &scalars)
 }
 
-/// The resolved twin of [`ast_generic_call_admitted`], over the instance.
+/// Whether a call that passes on type parameters of its caller, `same<T>(item)`, is
+/// repeatable for some of them. The template is scanned before `T` has a type; the
+/// source check of every instance and the replay of every proved substitution hold
+/// the concrete call to [`ast_generic_call_admitted`] and its resolved twin.
+pub(crate) fn ast_forwarded_generic_call_admitted(
+    function: &crate::ast::Function,
+    type_arguments: &[Type],
+    parameters: &[crate::ast::TypeParameterDeclaration],
+) -> bool {
+    let scalars: Vec<Type> = type_arguments
+        .iter()
+        .map(|argument| match argument {
+            Type::Named { name, arguments }
+                if arguments.is_empty()
+                    && parameters.iter().any(|parameter| parameter.name == *name) =>
+            {
+                Type::I64
+            }
+            _ => argument.clone(),
+        })
+        .collect();
+    ast_generic_call_admitted(function, &scalars)
+}
+
+/// The resolved twin of [`ast_generic_call_admitted`], over the instantiated
+/// parameters, result and effects of the callee.
 pub(crate) fn resolved_generic_call_admitted(
-    instance: &crate::hir::ResolvedFunction,
+    params: &[crate::hir::ResolvedParam],
+    return_type: &ResolvedType,
+    effects: &[String],
     type_arguments: &[ResolvedType],
 ) -> bool {
     !type_arguments.is_empty()
         && type_arguments
             .iter()
             .all(crate::hir::is_scalar_resolved_type)
-        && effects_admitted(&instance.effects)
-        && instance.params.iter().all(|param| match param.ownership {
+        && effects_admitted(effects)
+        && params.iter().all(|param| match param.ownership {
             OwnershipMode::Value => crate::hir::is_scalar_resolved_type(&param.ty),
             OwnershipMode::Borrow => crate::vec_ops::resolved_copy_vec(&param.ty),
             OwnershipMode::Own | OwnershipMode::Shared => false,
         })
-        && crate::hir::is_scalar_resolved_type(&instance.return_type)
+        && crate::hir::is_scalar_resolved_type(return_type)
 }
 
 /// Owned String Loops v2: a `match` in a loop body is cleanup-inert when its

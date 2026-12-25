@@ -8,6 +8,31 @@
   compiler made does not check for this, so the new loader refuses it and names the
   missing section `semaprax.host-memory.v1`. Build the package again.
 
+## Generic functions call each other in loops (#3000, 2026-12-25)
+
+- In a generic function a loop may call another generic function with the type
+  parameter, `best = larger<T>(best, item);`. It was `SPX-T252`. The call may omit
+  the type arguments, also for the row of `for item in items`.
+- `larger(items[0], items[1])`, `same(items.len())` and `same(string_len(text))`
+  need no type argument any more: the operation decides its type. It was `SPX-T225`.
+
+## A generic function reads a list that has no name (#3000, 2026-12-25)
+
+- `count<i64>([1, 2])`, `count([1, 2])` and `count(rest<i64>(items))` with a parameter
+  `borrow Vec<T>` were `SPX-O118` and needed a `let` before the call. The list now
+  lives until the call has read it, as for a parameter `borrow Vec<i64>`.
+
+## Refusals in generic functions name the type parameter (#3000, 2026-12-25)
+
+- `a > 0` for `a: T` was refused once per scalar type, and most rows said to write
+  `0i32` or `0u8`. One row now says that `>` expects `T` operands, with the form that
+  takes the other value as a parameter. An element `items[0]` of a `Vec<T>` counts too.
+- `item: borrow Box<T>` said that `Box` is not a type parameter in scope. It is now
+  `SPX-T224` with the two forms to write. A file that names `Box` and calls no box
+  operation is told when that type is known.
+- `let mut sum = a + b; sum = sum + c;` with a refused `a + b` no longer adds that
+  `sum` is unknown.
+
 ## `println(n)` prints a number (#3044, 2026-12-25)
 
 - `println`, `print`, `eprintln` and `eprint` take one value of any type that a

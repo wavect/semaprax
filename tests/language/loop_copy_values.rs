@@ -217,7 +217,7 @@ fn refused(body: &str) {
 }
 
 #[test]
-fn owned_values_and_abstract_instances_stay_refused() {
+fn owned_values_stay_refused_and_forwarded_instances_follow_their_types() {
     for body in [
         // Owned parameters or results of a generic call.
         "let mut n = 0; for i in 0..2 { let next = carry<i64>(Pair<Bytes, i64> { first: bytes_zeroed(1usize), second: i }); n = n + 1; } n",
@@ -231,13 +231,18 @@ fn owned_values_and_abstract_instances_stay_refused() {
     ] {
         refused(body);
     }
-    // Inside a template the type argument is abstract; the resolver refuses it.
-    let template = format!(
-        "{}\n@id(\"copy.walk\")\nfn walk<T>(value: T) -> T\n{{\n    let mut kept = value;\n    for i in 0..2 {{ let next = larger<T>(value, value, true); }}\n    kept\n}}\n",
-        program("walk<i64>(1)")
-    );
-    let parsed = parse(&template, Path::new("loop-copy.spx")).unwrap();
-    let report = hir::resolve(&parsed).unwrap_err();
+    // A template passes its type parameter on: right for scalars, not for a text.
+    let template = |body: &str| {
+        let source = format!(
+            "{}\n@id(\"copy.walk\")\nfn walk<T>(value: T) -> T\n{{\n    let mut kept = value;\n    for i in 0..2 {{ let next = larger<T>(value, value, true); kept = next; }}\n    kept\n}}\n",
+            program(body)
+        );
+        parse(&source, Path::new("loop-copy.spx")).unwrap()
+    };
+    let scalar = template("walk<i64>(1)");
+    assert!(verify::verify(&scalar).is_empty());
+    hir::validate(&hir::resolve(&scalar).unwrap()).unwrap();
+    let report = verify::verify(&template("let kept = walk<string>(\"a\"); 0"));
     assert!(
         report.iter().any(|item| item.code == "SPX-T252"),
         "{report:?}"

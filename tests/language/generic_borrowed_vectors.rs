@@ -170,18 +170,40 @@ const SOURCE: &str = r#"module test.generic_borrow;
     let items: Vec<i64> = [4, 1, 4, 7];
     let flags: Vec<bool> = [true, false, true];
     let rest = without<i64>(items, 4);
-    let none: Vec<char> = without<char>(['x'], 'x');
+    let one: Vec<char> = ['x'];
+    let none: Vec<char> = without<char>(one, 'x');
     let mut n = pairs<i64>(items) * 10 + pairs<bool>(flags) + pairs<char>(none);
     if last_at<bool>(flags, true) == 2usize { n += 100; }
     if last_at<i64>(items, 5) == 9usize { n += 1000; }
     if first_at<i64>(items, 4) == 1 { n += 10000; }
     n * 100 + passing<i64>(items, large) + spent<i64>(rest, 0)
 }
+
+@id("run.passes") fn run_passes() -> i64
+{
+    let mut n = size<i64>([4, 5]) + size([1.5, 2.5, 3.5]);
+    for i in 0..2 { n += size<i64>([i]) + at_or([7, 8], 1usize, i); }
+    n * 10 + count<char>("abca".chars(), 'a') + pairs<i64>(without<i64>([1, 2, 1], 2))
+}
+
+@id("bv.larger") fn larger<T>(left: T, right: T) -> T { if left > right { left } else { right } }
+@id("bv.peak") fn peak<T>(items: borrow Vec<T>, start: T) -> T
+{ let mut best = start; for item in items { best = larger(best, item); } best }
+@id("bv.hits") fn hits<T>(items: borrow Vec<T>, wanted: T) -> i64
+{ let mut n = 0; for i in 0..2 { n += count<T>(items, wanted) + count(items, wanted); } n }
+@id("run.nested") fn run_nested() -> i64
+{
+    let items: Vec<i64> = [4, 9, 2];
+    let marks: Vec<char> = ['a', 'b'];
+    let mut n = peak(items, 0) * 100 + hits(items, items[1]) * 10 + larger(items[0], items[2]);
+    if peak(marks, 'a') == 'b' { n += 1000; }
+    n
+}
 "#;
 
 const MAIN: &str = r#"
 @id("app.main") fn main() -> i64
-{ (run_keeps() * 100 + run_relays()) * 10 + run_copies() + run_through() + run_names() + run_loops() + run_omits() + run_visits() }
+{ (run_keeps() * 100 + run_relays()) * 10 + run_copies() + run_through() + run_names() + run_loops() + run_omits() + run_visits() + run_passes() + run_nested() }
 "#;
 
 const CASES: &[(&str, &str, bool)] = &[
@@ -193,24 +215,27 @@ const CASES: &[(&str, &str, bool)] = &[
     ("run.loops", "ok|45714", false),
     ("run.omits", "ok|71", false),
     ("run.visits", "ok|1116520", false),
+    ("run.passes", "ok|236", false),
+    ("run.nested", "ok|1944", false),
     ("run.traps", "semaprax.arithmetic.v1|1", false),
 ];
 
 #[test]
 fn generic_borrowed_vectors_interpreter() {
-    assert_roundtrip(SOURCE);
-    assert_interpreter(SOURCE, CASES);
+    let source = [SOURCE, MAIN].concat();
+    assert_roundtrip(&source);
+    assert_interpreter(&source, CASES);
 }
 
 #[test]
 fn generic_borrowed_vectors_native_settlement() {
-    assert_native_settlement(SOURCE, CASES);
+    assert_native_settlement(&[SOURCE, MAIN].concat(), CASES);
 }
 
 #[test]
 fn generic_borrowed_vectors_core_wasm() {
     if let Some(result) = run_wasm(&[SOURCE, MAIN].concat(), "generic-borrowed-vectors") {
-        assert_eq!(result.trim().trim_end_matches('n'), "6080784");
+        assert_eq!(result.trim().trim_end_matches('n'), "6082964");
     }
 }
 
@@ -284,6 +309,41 @@ fn a_borrowed_generic_vector_is_never_moved_or_changed() {
             rows.iter().any(|row| row.code == code),
             "{rest}: {code} is missing in {rows:?}"
         );
+    }
+}
+
+/// One row with the form to write, whether or not the file calls a box operation.
+/// An unknown `Box` elsewhere says when the type is known.
+#[test]
+fn a_borrowed_generic_box_names_the_admitted_forms() {
+    let row = |text: &str| {
+        let source =
+            format!("module test.boxes;\n{text}\n@id(\"main\") fn main() -> i64 {{ 1 }}\n");
+        let mut rows = semaprax::check(&source, "boxes.spx").unwrap_err();
+        assert_eq!(rows.len(), 1, "{text}: {rows:?}");
+        rows.remove(0)
+    };
+    let boxed = "@id(\"g\") fn g(x: i64) -> i64 { let item = box_new<i64>(x); box_get<i64>(item) }";
+    for more in ["", boxed] {
+        let refused = row(&format!(
+            "@id(\"f\") fn f<T>(item: borrow Box<T>) -> i64 {{ 1 }}\n{more}"
+        ));
+        assert_eq!(refused.code, "SPX-T224");
+        assert_eq!(
+            refused.help.as_deref(),
+            Some(
+                "a generic function borrows only a `Vec<T>`: write `item: own Box<T>` to take the \
+                 value, or write the function for one type, as in `item: borrow Box<i64>`"
+            )
+        );
+    }
+    for (text, code) in [
+        ("f<T>(item: own Box<T>)", "SPX-T220"),
+        ("f(item: borrow Box<i64>)", "SPX-T001"),
+    ] {
+        let refused = row(&format!("@id(\"f\") fn {text} -> i64 {{ 1 }}"));
+        assert_eq!(refused.code, code);
+        assert!(refused.message.contains("calls `box_new`"), "{refused:?}");
     }
 }
 

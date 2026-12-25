@@ -197,12 +197,12 @@ impl Resolver<'_, '_> {
         {
             return Ok(());
         }
-        let generic = execution
+        let owner = execution
             .and_then(FunctionExecutionId::monomorphic_declaration)
-            .and_then(|owner| self.source_functions_with_id(owner.as_str()).next())
-            .filter(|f| {
-                crate::source_verify::generic_body_takes_collections(self.program, f.payload())
-            });
+            .and_then(|owner| self.source_functions_with_id(owner.as_str()).next());
+        let generic = owner.filter(|f| {
+            crate::source_verify::generic_body_takes_collections(self.program, f.payload())
+        });
         enum Item<'a> {
             Expression(&'a Expr),
             Statement(&'a Statement),
@@ -367,7 +367,13 @@ impl Resolver<'_, '_> {
                                 crate::loop_calls::ast_generic_call_admitted(
                                     declared.payload(),
                                     type_arguments,
-                                )
+                                ) || owner.is_some_and(|owner| {
+                                    crate::loop_calls::ast_forwarded_generic_call_admitted(
+                                        declared.payload(),
+                                        type_arguments,
+                                        &owner.payload().type_parameters,
+                                    )
+                                })
                             })
                         {
                             pending.extend(args.iter().rev().map(Item::Expression));

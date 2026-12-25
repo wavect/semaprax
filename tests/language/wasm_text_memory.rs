@@ -262,6 +262,47 @@ fn characters() -> i64
     total * 10000000 + hash(string_as_str(text))
 }
 
+// Each pair differs at its start, past the first eight bytes, at its end or not.
+@id("text.reads")
+fn reads() -> i64
+{
+    let texts: Vec<string> = [
+        "", "a", "é€\u{1F600}", " \t\u{b}abcdefgh\n ", "abcdefgh", "abcdefghi", "abcdefgé",
+        "abcdefghabcdefghabcdefghi", "abcdefghabcdefghabcdefghj", "bcdefgh", " \r\n ",
+    ];
+    let mut check = 7;
+    for item in texts {
+        let left = string_from_str(item);
+        let trimmed = string_trim(left);
+        check = (check * 31 + string_len_chars(left) * 100 + string_len(trimmed)) % 1000003;
+        for at in 0..string_len(left) {
+            check = (check * 31 + string_byte_at(left, at)) % 1000003;
+        }
+        for other in texts {
+            let right = string_from_str(other);
+            let starts = if string_starts_with(left, right) { 1 } else { 0 };
+            let holds = if string_contains(left, right) { 2 } else { 0 };
+            let same = if left == right { 4 } else { 0 };
+            check = (check * 31 + starts + holds + same + 10 * string_compare(left, right)) % 1000003;
+        }
+    }
+    check
+}
+
+@id("text.past")
+fn past() -> i64
+{
+    let text = string_concat("abc", string_from_i64(1));
+    string_byte_at(text, 3) + string_byte_at(text, 4)
+}
+
+@id("text.before")
+fn before() -> i64
+{
+    let text = string_concat("abc", string_from_i64(1));
+    string_byte_at(text, string_find(text, "z", 0))
+}
+
 "#;
 
 /// Function, observation, and the most host calls for texts and maps one call may make.
@@ -282,6 +323,9 @@ const CASES: &[Case] = &[
     ("over", "semaprax.map.v1|4", 2),
     ("words", "ok|626734", 0),
     ("characters", "ok|8598070809801", 0),
+    ("reads", "ok|235303", 0),
+    ("past", "semaprax.text.v1|1", 0),
+    ("before", "semaprax.text.v1|1", 0),
 ];
 
 pub(super) fn program(source: &str, name: &str) -> (String, semaprax::ast::Program) {

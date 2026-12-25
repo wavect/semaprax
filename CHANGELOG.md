@@ -1,3 +1,14 @@
+## Character loops and text reads without copies (2026-12-25)
+
+- Native `out = string_concat(out, string_from_char(c))` writes the bytes of the
+  character into `out` and makes no text for it. `string_to_upper` takes about 5 ns
+  per byte instead of 20.
+- In a Web package `string_starts_with`, `string_contains`, `string_len_chars`,
+  `string_compare`, `==`, `<`, `string_byte_at` and `string_trim` read texts of the
+  module without a host call. One `string_byte_at` took about 420 ns and takes 3 ns.
+- `string_to_i64_radix` makes no copy of its text and divides only for a number
+  near the lowest `i64`.
+
 ## Character loops in Web packages (2026-12-25)
 
 - `string_from_char(c)` makes its text in module memory, so a loop that builds a

@@ -261,7 +261,7 @@ impl<O: COutput> CEmitter<'_, O> {
 
     /// `text = string_concat(text, string_from_char(character))` writes the bytes
     /// of the character into `text`. The slots that the plan holds for the text of
-    /// one character stay empty. Returns whether `args` have that form.
+    /// one character stay empty. Gives `None` for `args` of another form.
     pub(super) fn emit_character_append(
         &mut self,
         args: &[ResolvedExpr],

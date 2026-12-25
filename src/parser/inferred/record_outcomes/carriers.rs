@@ -46,6 +46,9 @@ use super::{
 use crate::parser::inferred::discard_order;
 use crate::parser::Parser;
 
+#[path = "scalar_texts.rs"]
+mod scalar_texts;
+
 /// The name of every `let`, in the order of one walk, and whether a text
 /// may leave the name out.
 fn bound(program: &mut Program, visit: &mut dyn FnMut(&mut String, bool)) {
@@ -856,6 +859,11 @@ impl Lowering<'_> {
     /// `x?` and a `match` with an arm that leaves, on a carrier or in a
     /// function that returns one.
     pub(super) fn hoisted(&mut self, value: &mut Expr) -> Vec<Statement> {
+        self.hoisted_at(value, false)
+    }
+
+    /// `tail`: `value` is the value of its block.
+    pub(super) fn hoisted_at(&mut self, value: &mut Expr, tail: bool) -> Vec<Statement> {
         self.asked(value);
         let ExprKind::Match {
             mode,
@@ -906,7 +914,11 @@ impl Lowering<'_> {
             };
             return before;
         }
-        self.prelude_left(value)
+        let before = self.prelude_left(value);
+        if !before.is_empty() || !tail {
+            return before;
+        }
+        self.text_paths(value)
     }
 
     /// `if condition { …; return … }` from an arm that leaves.
@@ -945,8 +957,11 @@ impl Lowering<'_> {
             return;
         };
         // A plain outcome that holds a text is matched by `match own`, whose
-        // arm cannot leave: its `?` keeps the refusal it has anywhere.
-        if self.carrier(&from).is_none() && !read.iter().all(is_scalar) {
+        // arm cannot leave: its `?` keeps the refusal it has anywhere, but
+        // for a number and a text whose text this function passes on
+        // (`scalar_texts`), which `prelude_left` reads before the statement.
+        let passes = self.scalar_text(&from).is_some() && self.passes_text();
+        if self.carrier(&from).is_none() && !read.iter().all(is_scalar) && !passes {
             return;
         }
         let owner = match (source.as_str(), target.as_str()) {
@@ -1113,7 +1128,7 @@ impl Lowering<'_> {
             };
             let (mut text, names) = both(
                 &mut *self.parser,
-                MatchMode::Value,
+                MatchMode::Own,
                 empty_text.clone(),
                 empty_text,
             );
@@ -1182,7 +1197,13 @@ impl Lowering<'_> {
     ) {
         let span = payload.span;
         match part {
-            Part::Plain(_) => {
+            Part::Plain(ty) => {
+                // `Ok([])`: the list of the result, with nothing in it.
+                let nothing = matches!(&payload.kind, ExprKind::ArrayU8(bytes) if bytes.is_empty());
+                let payload = match empty(ty, span) {
+                    Some(none) if nothing && collection(ty) => none,
+                    _ => payload,
+                };
                 given.insert(prefix.to_owned(), payload);
             }
             Part::Record(record, parts) => {

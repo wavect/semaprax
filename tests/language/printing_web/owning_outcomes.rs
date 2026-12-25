@@ -329,3 +329,87 @@ fn a_question_mark_passes_a_variant_with_a_text_on() {
         "c! 8\nbad x\nmissing\nw2\n",
     );
 }
+
+const NUMBER: &str = "fn number(text: string) -> Result<i64, string> {\n    \
+     match string_to_i64(text) { Some(n) => Ok(n), None => Err(\"bad \" + text), }\n}\n";
+
+/// #3082: `number(part)?` inside a call in a loop, as the value of a `let`
+/// and twice in one operator, in a function that returns a list or a text.
+#[test]
+fn a_question_mark_on_a_number_passes_its_text_on_into_a_list() {
+    runs(
+        &format!(
+            "{NUMBER}fn numbers(line: string) -> Result<Vec<i64>, string> {{\n    \
+             let mut out: Vec<i64> = [];\n    \
+             for part in line.split(\" \") {{ out.push(number(part)?); }}\n    \
+             Ok(out)\n}}\n\
+             fn pair(a: string, b: string) -> Result<Vec<i64>, string> {{\n    \
+             let first = number(a)?;\n    \
+             let sum = number(a)? + number(b)?;\n    \
+             let mut out: Vec<i64> = [];\n    \
+             out.push(first);\n    \
+             out.push(sum);\n    \
+             Ok(out)\n}}\n\
+             fn show(r: Result<Vec<i64>, string>) {{\n    \
+             match r {{ Ok(v) => println(v), Err(e) => println(e), }}\n}}\n\
+             fn main() {{\n    \
+             show(numbers(\"1 2 3\"));\n    \
+             show(numbers(\"1 x 3\"));\n    \
+             show(pair(\"4\", \"5\"));\n    \
+             show(pair(\"p\", \"5\"));\n    \
+             show(pair(\"4\", \"q\"));\n}}\n"
+        ),
+        "[1, 2, 3]\nbad x\n[4, 9]\nbad p\nbad q\n",
+    );
+}
+
+/// #3082: an arm that leaves and an arm that builds, on such a result at the
+/// end of a function, and `Ok([])`.
+#[test]
+fn an_arm_on_a_number_leaves_or_builds_the_list() {
+    runs(
+        &format!(
+            "{NUMBER}fn one(text: string) -> Result<Vec<i64>, string> {{\n    \
+             let n = match number(text) {{ Ok(n) => n, Err(e) => {{ return Err(\"one: \" + e); }} }};\n    \
+             let mut out: Vec<i64> = [];\n    \
+             out.push(n);\n    \
+             Ok(out)\n}}\n\
+             fn twice(text: string) -> Result<Vec<i64>, string> {{\n    \
+             match number(text) {{ Ok(n) => Ok([n, n]), Err(e) => Err(\"twice: \" + e), }}\n}}\n\
+             fn none(n: i64) -> Result<Vec<i64>, string> {{\n    \
+             if n < 0 {{ return Err(\"negative\"); }}\n    \
+             Ok([])\n}}\n\
+             fn show(r: Result<Vec<i64>, string>) {{\n    \
+             match r {{ Ok(v) => println(v), Err(e) => println(e), }}\n}}\n\
+             fn main() {{\n    \
+             show(one(\"7\"));\n    \
+             show(one(\"s\"));\n    \
+             show(twice(\"3\"));\n    \
+             show(twice(\"t\"));\n    \
+             show(none(1));\n    \
+             show(none(-1));\n}}\n"
+        ),
+        "[7]\none: bad s\n[3, 3]\ntwice: bad t\n[]\nnegative\n",
+    );
+}
+
+/// #3082: a `?` behind a call of its statement would run before that call,
+/// so it is refused with the `let` to write.
+#[test]
+fn a_question_mark_behind_a_call_is_refused() {
+    let source = format!(
+        "{NUMBER}fn noisy(n: i64) -> i64 {{ println(n); n }}\n\
+         fn sum(text: string) -> Result<Vec<i64>, string> {{\n    \
+         let total = noisy(1) + number(text)?;\n    \
+         Ok([total])\n}}\n\
+         fn main() {{\n    \
+         match sum(\"2\") {{ Ok(v) => println(v), Err(e) => println(e), }}\n}}\n"
+    );
+    let refusal = refused(&source, "SPX-P106");
+    assert!(
+        refusal.message.contains("this `?` comes after a call"),
+        "{refusal:?}"
+    );
+    let help = refusal.help.clone().unwrap_or_default();
+    assert!(help.contains("let n = number(text)?;"), "{help}");
+}

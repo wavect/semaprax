@@ -13,6 +13,23 @@
 - `properties` reports `loop_invariant_violated`, and the verdict lists an index as an
   index site.
 
+## `?` on a number passes its text on into a list (#3082, 2026-12-25)
+
+- `out.push(number(part)?);` in a function that returns `Result<Vec<i64>,
+  string>` runs, where `number` returns `Result<i64, string>` (or `f64`,
+  `bool`, `usize`); so do `let n = number(text)?;`, `number(a)? +
+  number(b)?`, an arm that leaves (`Err(e) => { return Err(e); }`) and a
+  `match` at the end of a function whose arms build the result. Before:
+  `SPX-T218`, `SPX-T252` or `SPX-T258`. The outcome is read before its
+  statement, the flag and the number by `match borrow` and the text by
+  `match own`, and an `if` leaves or chooses.
+- A `?` behind a call or an operator of its own statement, `noisy(1) +
+  number(text)?`, is refused with `SPX-P106` and the `let` to write: taking
+  it out would run it before that call.
+- `Ok([])` builds the empty list of the result. Before: `SPX-T215`.
+- `fmt`: a branch that the printed text ends in `return x;` and that is read
+  as the value `x` has that form in the program as well.
+
 ## A field changed in a branch of a value (2026-12-25)
 
 - `f(if c { shop.n += 1; 1 } else { 2 }, shop.n)` as the last use of `shop` read
@@ -65,7 +82,10 @@
   warning under plain `check` and `--lint`: `this operation stops the
   program: every run of `main` stops here in the call `avg(10, 0)`: `10 / 0`
   divides by zero`. Before: `verified` and 0 warnings. An ordinary program
-  gets no warning.
+  gets no warning. A `main` that prints gets it too, `fn main() {
+  println(avg(10, 0)); }`: the run evaluates what a print formats and steps
+  over the write. Before, the effect of printing put nearly every `main`
+  outside the class.
 - `properties --strict` exits 1 when a sampled input that meets `requires`
   stops a function at a division by zero or an index outside its list. An
   integer overflow is counted in the report and does not fail `--strict`.

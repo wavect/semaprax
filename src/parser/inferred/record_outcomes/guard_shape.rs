@@ -99,6 +99,18 @@ pub(super) fn follow(ours: &mut Expr, theirs: &Expr) {
                     span,
                 };
             }
+            // A branch that the text ends in `return x;` and that is read as
+            // the value `x`: the last branch of the value of a function.
+            if let ExprKind::LexicalExit {
+                kind: LexicalExitKind::Return,
+                value: Some(returned),
+            } = &mut tail.kind
+            {
+                if !matches!(end.kind, ExprKind::LexicalExit { .. }) {
+                    let returned = take(returned);
+                    **tail = returned;
+                }
+            }
             for (statement, other) in statements.iter_mut().zip(read) {
                 match (statement, other) {
                     (Statement::Let { value, .. }, Statement::Let { value: other, .. })

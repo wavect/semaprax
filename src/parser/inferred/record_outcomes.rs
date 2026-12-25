@@ -450,7 +450,9 @@ impl Lowering<'_> {
                     if let Statement::Let { value, .. } | Statement::Assign { value, .. } =
                         &mut statement
                     {
-                        for mut first in self.hoisted(value) {
+                        let mut before = self.questions(value);
+                        before.extend(self.hoisted(value));
+                        for mut first in before {
                             self.statement(&mut first);
                             done.push(first);
                         }
@@ -458,7 +460,9 @@ impl Lowering<'_> {
                     self.statement(&mut statement);
                     done.push(statement);
                 }
-                for mut first in self.hoisted(tail) {
+                let mut before = self.questions(tail);
+                before.extend(self.hoisted_at(tail, true));
+                for mut first in before {
                     self.statement(&mut first);
                     done.push(first);
                 }

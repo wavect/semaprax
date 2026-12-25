@@ -20,11 +20,12 @@ const REFUSED: [(&str, &str, &str, &str); 2] = [
 @id(\"web.box.main\")
 fn main() -> i64
 {
-    let value = box_new<i64>(7);
-    box_into_inner<i64>(value)
+    let value = box_new<Bytes>(bytes_zeroed(3usize));
+    let inner = box_into_inner<Bytes>(value);
+    i64_from_usize(byte_len(bytes_as_slice(inner)))
 }
 ",
-        "env.spx_box_new (function); a `Box<T>` value needs it",
+        "env.spx_box_new_v2 (function); a `Box<T>` that owns `Bytes` needs it",
         "instead of a `Box<T>`",
     ),
     (

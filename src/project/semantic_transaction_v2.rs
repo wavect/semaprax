@@ -963,7 +963,7 @@ fn require_function_target(
 ) -> Result<(), Vec<Diagnostic>> {
     let mut matches = 0usize;
     let mut admitted = false;
-    for source in revision.sources() {
+    for source in canonical_sources::program_sources(revision) {
         let program =
             crate::parse(source.source(), Path::new(source.path())).map_err(|error| vec![error])?;
         for function in &program.functions {

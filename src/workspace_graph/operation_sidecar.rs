@@ -24,6 +24,7 @@ use super::{
 
 #[path = "operation_sidecar/fingerprint.rs"]
 mod fingerprint;
+mod functions;
 
 pub(super) fn build_operation_sidecar(
     programs: &[Program],
@@ -759,27 +760,19 @@ fn collect_operation_type_occurrences(
     imports: &mut [WorkspaceOperationImport],
 ) -> Result<(), Vec<Diagnostic>> {
     let Type::Named { name, arguments } = source else {
-        use hir::ResolvedType as R;
-        return if matches!(
-            (source, resolved),
-            (Type::I64, R::I64)
-                | (Type::I32, R::I32)
-                | (Type::Char, R::Char)
-                | (Type::U8, R::U8)
-                | (Type::Usize, R::Usize)
-                | (Type::F32, R::F32)
-                | (Type::F64, R::F64)
-                | (Type::Bool, R::Bool)
-                | (Type::String, R::String)
-                | (Type::Bytes, R::Bytes)
-                | (Type::Str, R::Str)
-                | (Type::SliceU8, R::SliceU8)
-        ) || matches!((source,resolved),(Type::ArrayU8(a),R::ArrayU8(b)) if a==b)
-        {
-            Ok(())
-        } else {
-            Err(operation_sidecar_disagreement())
-        };
+        return functions::collect_type(
+            program,
+            source,
+            resolved,
+            tokens,
+            cursor,
+            end,
+            owner,
+            declaration_index,
+            import_index,
+            declarations,
+            imports,
+        );
     };
     if matches!(resolved, hir::ResolvedType::TypeParameter { .. }) {
         if !arguments.is_empty() {
@@ -867,17 +860,11 @@ fn collect_operation_expr_occurrences(
             },
             R::BorrowPlace { operation, place },
         ) => {
-            if !type_arguments.is_empty()
-                || args.len() != 1
-                || crate::byte_ops::by_id(operation.as_str()).map(|op| op.name())
-                    != Some(name.as_str())
-                || !operation_source_place(&args[0], place)
-            {
-                return Err(operation_sidecar_disagreement());
-            }
+            let viewed = language::viewed(operation.as_str(), name, type_arguments, args)
+                .ok_or_else(operation_sidecar_disagreement)?;
             collect_operation_place_occurrences(
                 program,
-                &args[0],
+                viewed,
                 place,
                 tokens,
                 owner,
@@ -956,6 +943,7 @@ fn collect_operation_expr_occurrences(
                 declaration_index,
                 declarations,
             )?;
+            let resolved_types = rows::written_types(callee.as_str(), resolved_types);
             if type_arguments.len() != resolved_types.len() || args.len() != resolved_args.len() {
                 return Err(operation_sidecar_disagreement());
             }

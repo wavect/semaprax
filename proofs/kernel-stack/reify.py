@@ -69,7 +69,7 @@ def binding(obj, expected_id):
     return obj["id"], scalar(obj, expected_id)
 
 
-def signature(fn):
+def signature(fn, entry):
     fields(
         fn,
         {
@@ -95,10 +95,7 @@ def signature(fn):
         fn["persistent"] is True and fn["identity_origin"] == "explicit",
         "unstable function",
     )
-    need(
-        all(fn[k] == [] for k in ("effects", "requires_graph", "ensures_graph")),
-        "effects or contracts",
-    )
+    need(fn["effects"] == [], "effects")
     cleanup = fn["cleanup"]
     need(
         cleanup["schema"] == "semaprax.cleanup-plan.v2"
@@ -118,8 +115,9 @@ def signature(fn):
         fn["result_id"] == fn["result"]["id"] and fn["return_type_id"] == ret,
         "result identity or type",
     )
-    if owner == "app.main":
-        need(fn["name"] == "main" and not params and ret == "i64", "entry signature")
+    need((owner == entry) == (fn["name"] == "main"), "entry name")
+    if owner == entry:
+        need(not params and ret == "i64", "entry signature")
     return env, ret
 
 
@@ -220,8 +218,29 @@ def body(fn, signatures, types):
     _, params, ret = signatures[owner]
     need(fn["body"]["kind"] == "block", "function body")
     tree, ty = visit(fn["body"], "body", params)
-    need(ty == ret and fn["calls"] == sorted(calls), "function type or call inventory")
-    return {"id": owner, "params": [t for _, t in params], "ret": ret, "body": tree}
+    need(ty == ret, "function type")
+
+    def clauses(phase, env):
+        found = []
+        for i, clause in enumerate(array(fn[phase + "_graph"])):
+            tree, kind = visit(clause, f"{phase}.{i}", env)
+            need(kind == "bool", "contract type")
+            found.append(tree)
+        return found
+
+    # A postcondition reads the result through index zero.
+    requires = clauses("requires", params)
+    result = (fn["result"]["id"], ret)
+    ensures = clauses("ensures", [result, *params])
+    need(fn["calls"] == sorted(calls), "call inventory")
+    return {
+        "id": owner,
+        "params": [t for _, t in params],
+        "ret": ret,
+        "body": tree,
+        "requires": requires,
+        "ensures": ensures,
+    }
 
 
 def reify(graph: dict) -> list[dict]:
@@ -245,7 +264,6 @@ def reify(graph: dict) -> list[dict]:
         need(
             graph["schema"] == "semaprax.graph.v10"
             and graph["view"] == {"kind": "module"}
-            and graph["entrypoint"] == "app.main"
             and graph["permits"] == [],
             "module profile",
         )
@@ -287,8 +305,14 @@ def reify(graph: dict) -> list[dict]:
             need(display not in names, "duplicate function name")
             names.add(display)
             functions.append(node)
-        need("app.main" in ids and PRELUDE.keys() <= ids, "missing declarations")
-        signatures = {fn["id"]: (i, *signature(fn)) for i, fn in enumerate(functions)}
+        entry = name(graph["entrypoint"])
+        need(
+            entry in ids and entry not in PRELUDE and PRELUDE.keys() <= ids,
+            "missing declarations",
+        )
+        signatures = {
+            fn["id"]: (i, *signature(fn, entry)) for i, fn in enumerate(functions)
+        }
         for _, params, ret in signatures.values():
             need(
                 ret in types and all(t in types for _, t in params),

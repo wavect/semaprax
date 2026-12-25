@@ -27,6 +27,32 @@ fn transaction(revision: &ProjectRevision) -> SemanticTransaction {
     .unwrap()
 }
 
+/// A law names the function by its ID, so its source keeps every byte.
+#[test]
+fn a_function_with_laws_can_be_renamed() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/native-law-project");
+    let revision =
+        semaprax::project::with_authenticated_project(&root.join("semaprax.toml"), |snapshot| {
+            Ok(snapshot.retain_revision())
+        })
+        .unwrap();
+    let workspace = revision.canonical_workspace_revision().unwrap();
+    let transaction = SemanticTransaction::rename_display_name(
+        workspace.workspace_revision(),
+        SemanticTransactionRenameDisplayName::new("native-law.add", "add", "plus"),
+    )
+    .unwrap();
+    let artifacts = transaction.validate(Arc::clone(&revision)).unwrap();
+    let after = artifacts.candidate().revision();
+    let text = |revision: &ProjectRevision, path: &str| {
+        let mut sources = revision.sources().iter();
+        let source = sources.find(|source| source.path() == path).unwrap();
+        source.source().to_owned()
+    };
+    assert_eq!(text(after, "src/LAWS.spx"), text(&revision, "src/LAWS.spx"));
+    assert!(text(after, "src/core.spx").contains("fn plus(left"));
+}
+
 #[test]
 fn rename_display_name_is_deterministic_authority_free_and_candidate_equivalent() {
     let fixture = calculator_fixture();

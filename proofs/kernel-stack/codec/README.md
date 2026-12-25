@@ -49,8 +49,10 @@ the engine. Compare the source in the receipt with your own.
 
 The proof covers complete files with one export, the entry. One function outside
 the profile, or one `--export`, therefore leaves every export uncertified. The
-profile has `i64` and `bool`, no contracts, effects, recursion or declarations
-other than functions.
+profile has `i64` and `bool`, no effects, recursion or declarations other than
+functions. Functions can have [contracts](../README.md#contracts). A compiler
+that lists such an export as `uncertified` is too careful: the check proves the
+file anyway.
 
 A plain build computes `i64` arithmetic inside the module (#2996). `--certify`
 emits every operation as a call of its host import instead. The checked source
@@ -156,9 +158,9 @@ SPX="$SPX" NODE="$NODE" LEAN="$LEAN" SCRATCH="$SCRATCH" python3 -I -B test_verif
 ```
 
 The [corpus receipt](receipt.json) binds the original [version 4
-trial](../receipt.json), its compiler, proof files and 18 rebuilt
+trial](../receipt.json), its compiler, proof files and 21 rebuilt
 modules. The replay checks every complete file and code section.
-It retains a separate proof for the 17 ranked entries. The recursive
+It retains a separate proof for the 20 ranked entries. The recursive
 `countdown` still requires its concrete evaluation. Node observations
 are recorded in the earlier trial. The pinned writer comparison does
 not rerun Node.

@@ -507,7 +507,7 @@ pub(super) fn run_interpreted_source(
     let defaults = interpreter::InterpreterOptions::default();
     let interpreter_options = interpreter::InterpreterOptions::new(
         options.max_bytes.unwrap_or(defaults.max_bytes),
-        options.max_steps.unwrap_or(defaults.max_steps),
+        options.max_steps.unwrap_or(interpreter::RUN_MAX_STEPS),
     )
     .map_err(|error| report(&[error], options.json))?;
 

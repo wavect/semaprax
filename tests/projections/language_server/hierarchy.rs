@@ -366,6 +366,121 @@ fn language_server_resolves_a_method_by_the_declared_type_of_its_receiver() {
     session.stop();
 }
 
+const KENNEL: &str = r#"module family.base;
+
+@id("family.dog")
+class Dog {
+    @id("family.dog.age")
+    age: i64,
+
+    @id("family.dog.years")
+    fn years(self: Dog) -> i64
+{
+        twice(self.age)
+    }
+}
+
+@id("family.puppy")
+class Puppy : Dog {
+    @id("family.puppy.years")
+    fn years(self: Puppy) -> i64
+{
+        super.years() + 1
+    }
+}
+
+@id("family.twice")
+fn twice(value: i64) -> i64
+{
+    value * 2
+}
+
+@id("family.small")
+fn small(value: i64) -> bool
+{
+    value < 100
+}
+
+@id("family.litter")
+record Litter {
+    @id("family.litter.size")
+    size: i64,
+}
+    requires small(size)
+
+@id("family.count")
+fn count() -> i64
+{
+    let litter = Litter { size: 3 };
+    let puppy = Puppy { age: litter.size };
+    puppy.years()
+}
+"#;
+
+/// Methods of classes and clauses of records in a project of several files.
+#[test]
+fn language_server_call_hierarchy_has_methods_and_invariants_of_a_project() {
+    let real = TempDir::new("language-server kennel");
+    std::fs::create_dir(real.join("src")).unwrap();
+    std::fs::write(real.join("semaprax.toml"), MANIFEST).unwrap();
+    let app = "module family.app;\nuse function @id(\"family.count\") from family.base as count;\n\n@id(\"family.main\")\nfn main() -> i64\n{\n    count()\n}\n";
+    let path = |name: &str| real.join(format!("src/{name}.spx"));
+    for (name, text) in [("app", app), ("base", KENNEL), ("tests", TESTS)] {
+        std::fs::write(path(name), text).unwrap();
+    }
+    let mut session = Session::start(Some(real.path()));
+    let base = uri(&path("base"));
+    assert_eq!(session.open(&base, KENNEL), json!([]));
+    let callers = |session: &mut Session, needle: &str| {
+        let item = session.on("prepareCallHierarchy", &base, KENNEL, needle)[0].clone();
+        let rows = session.of("callHierarchy/incomingCalls", &item);
+        (item, rows)
+    };
+    let (item, rows) = callers(&mut session, "years(self: Dog)");
+    assert_eq!(item["kind"], 6);
+    assert_eq!(ids(&rows, Some("from")), ["family.puppy.years"]);
+    // The name of a method call selects the method of the receiver type.
+    let (item, rows) = callers(&mut session, "years()\n");
+    assert_eq!(item["data"]["id"], "family.puppy.years");
+    assert_eq!(ids(&rows, Some("from")), ["family.count"]);
+    let (_, rows) = callers(&mut session, "twice(value");
+    assert_eq!(
+        ids(&rows, Some("from")),
+        ["family.dog.years", "family.tests.main"]
+    );
+    // The clause of a record calls the function for the record.
+    let (_, rows) = callers(&mut session, "small(value");
+    assert_eq!(ids(&rows, Some("from")), ["family.litter"]);
+    let record = &rows[0]["from"];
+    assert_eq!(
+        (&record["name"], &record["kind"]),
+        (&json!("Litter"), &json!(23))
+    );
+    let start = KENNEL.find("small(size)").unwrap();
+    let clause = json!({"start": position(KENNEL, start), "end": position(KENNEL, start + 5)});
+    assert_eq!(rows[0]["fromRanges"], json!([clause]));
+    let called = session.of("callHierarchy/outgoingCalls", record);
+    assert_eq!(ids(&called, Some("to")), ["family.small"]);
+    let none = session.of("callHierarchy/incomingCalls", record);
+    assert_eq!(none, json!([]));
+    session.stop();
+}
+
+/// The laws of a project do not hide its calls.
+#[test]
+fn language_server_call_hierarchy_answers_beside_laws() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/native-law-project");
+    let core = root.join("src/core.spx");
+    let text = std::fs::read_to_string(&core).unwrap();
+    let mut session = Session::start(Some(&root));
+    session.open(&uri(&core), &text);
+    let item = session.on("prepareCallHierarchy", &uri(&core), &text, "add(")[0].clone();
+    assert_eq!(item["data"]["id"], "native-law.add");
+    let callers = session.of("callHierarchy/incomingCalls", &item);
+    assert!(!callers.as_array().unwrap().is_empty());
+    session.stop();
+}
+
 const SHAPES: &str = r#"module shapes;
 @id("shapes.point") record Point { @id("shapes.point.a") a: i64, }
 @id("shapes.read") protocol Read {

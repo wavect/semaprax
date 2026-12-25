@@ -37,8 +37,9 @@ here for a `string` named `text`:
 
 A `string` field of a record that a name holds or borrows, as in
 `println(sale.item)`, is read through `string_as_str(sale.item)` and stays in
-the record. `let sale = Sale { … };` is such a name without a written type. The record and that field need an `@id`; without one the read is
-`SPX-T266`.
+the record. `let sale = Sale { … };` is such a name without a written type.
+Neither the record nor the field needs an `@id`, except where the record holds a
+`Vec`: such a read is `SPX-T266`.
 
 The argument is one `string` or `str` whose type the file spells: a literal, a
 call to a compiler-owned function or a function of the same file that returns

@@ -13,7 +13,7 @@ mod native_fault;
 
 #[path = "source_execution/status_meaning.rs"]
 mod status_meaning;
-use status_meaning::single_file_meaning;
+use status_meaning::{meaning_with, single_file_meaning};
 
 #[path = "source_execution/project_program.rs"]
 pub(super) mod project_program;
@@ -1274,7 +1274,7 @@ pub(crate) fn interpretation_text(
             let mut text = format!(
                 "{subject} execution failed with language status {}/{domain}/{code}{}\n{detail}",
                 status["schema"].as_str().unwrap_or("semaprax.status.v1"),
-                status_meaning(domain, code)
+                meaning_with(domain, code, detail)
             );
             // The caller ends the text with its own line break.
             text.truncate(text.trim_end_matches('\n').len());

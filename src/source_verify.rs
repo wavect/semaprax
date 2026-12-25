@@ -66,6 +66,7 @@ mod iterative;
 mod lexical_exit;
 pub(crate) use lexical_exit::guard_completion;
 mod loans;
+mod loop_invariants;
 mod mutable_closure;
 mod owned_buffer;
 mod owning_closure;

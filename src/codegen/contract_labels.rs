@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 
+use crate::ast::loop_invariants::{self, Step};
 use crate::ast::{Program, TypeDeclarationKind};
 use crate::hir::{ExpressionId, ResolvedProgram};
 
@@ -34,6 +35,17 @@ pub(super) fn contract_labels(
         }
         for (expression, source) in function.ensures.iter().zip(&source.ensures) {
             labels.insert(expression.id.clone(), crate::format::expr(source, 0));
+        }
+    }
+    // A loop check has the clause as its argument: `s >= 0 at entry`.
+    for (check, clause) in loop_invariants::clauses(program) {
+        let step = loop_invariants::check(&check.stable_id).map_or(Step::Pass, |check| check.step);
+        let resolved = (resolved.functions.iter())
+            .find(|function| function.id.as_str() == check.stable_id)
+            .and_then(|function| function.requires.first());
+        if let Some(expression) = resolved {
+            let text = format!("{} {}", crate::format::expr(clause, 0), step.text());
+            labels.insert(expression.id.clone(), text);
         }
     }
     // Record Invariants v1: the synthesized `Name#invariant` preconditions

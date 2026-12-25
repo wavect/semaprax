@@ -297,7 +297,7 @@ impl Parser {
         } else if self.at_unsafe_statement() {
             self.unsafe_statement()?
         } else if self.at_keyword("while") || self.at_loop() {
-            self.while_statement()?
+            self.while_statement(&mut block.statements)?
         } else if self.at_keyword("for") {
             for_loop::parse(self, &mut block.statements)?;
             block.trailing_if = None;

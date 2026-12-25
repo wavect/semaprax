@@ -40,7 +40,8 @@ mod session_protocol;
 mod statement_if;
 #[path = "format/vec_for.rs"]
 mod vec_for;
-use block_statement::write_block_items;
+use crate::ast::loop_invariants;
+use block_statement::{statement_span, write_block_items};
 use capacity::{
     legacy_canonical_temporary_bytes, legacy_expr_temporary_bytes, write_expr_measured,
 };
@@ -60,6 +61,7 @@ enum ExprFormatFrame<'a> {
     BlockNext(&'a [Statement], Option<&'a Expr>, usize),
     BlockNextAfterUnsafe(&'a [Statement], Option<&'a Expr>, usize),
     WhileBody(&'a Expr),
+    WhileClauses(&'a Expr, &'a Expr, usize),
     MeasuredBody(&'a Expr),
     RangeBody(&'a Expr),
     BlockNextAfterWhile(&'a [Statement], Option<&'a Expr>, usize),
@@ -591,7 +593,7 @@ pub(crate) fn write_canonical_commented(
     session_protocol::write_session_protocols(&program.session_protocols, placement, output);
     agents::write_agents(program, placement, output);
     for (index, function) in program.functions.iter().enumerate() {
-        if agents::is_embedded(program, index) {
+        if agents::is_embedded(program, index) || loop_invariants::is_check(function) {
             continue;
         }
         writeln!(output).unwrap();
@@ -994,6 +996,10 @@ fn write_format_frames(
             }
             Frame::Block(statements, tail, index) => {
                 if let Some(statement) = statements.get(index) {
+                    if loop_invariants::is_minted(statement) {
+                        frames.push(Frame::Block(statements, tail, index + 1));
+                        continue;
+                    }
                     if let Some(range) = range_for::prepare(&statements[index..]) {
                         write!(output, "for {} in ", range.item).unwrap();
                         let next = index + range.width;
@@ -1042,7 +1048,8 @@ fn write_format_frames(
                         } => {
                             write!(output, "while ").unwrap();
                             frames.push(Frame::BlockNextAfterWhile(statements, tail, index + 1));
-                            frames.push(Frame::WhileBody(body));
+                            frames.push(Frame::WhileClauses(condition, body, 0));
+                            let (_, condition) = loop_invariants::of_loop(condition, body);
                             frames.push(Frame::Expr(condition, 0));
                         }
                         Statement::For {
@@ -1086,6 +1093,10 @@ fn write_format_frames(
                     output.write_char(' ').unwrap();
                 }
                 frames.push(Frame::Block(statements, tail, index));
+            }
+            Frame::WhileClauses(condition, body, index) => {
+                let place = (body, index);
+                block_statement::write_while_clause(&mut output, &mut frames, condition, place);
             }
             Frame::WhileBody(body) => {
                 if let Some(measure) = crate::ast::measure::of(body) {
@@ -1481,17 +1492,5 @@ fn write_indented_function_body(
 fn write_indent(output: &mut impl std::fmt::Write, depth: usize) {
     for _ in 0..depth {
         output.write_str("    ").unwrap();
-    }
-}
-
-fn statement_span(statement: &Statement) -> crate::ast::Span {
-    match statement {
-        Statement::Let { span, .. }
-        | Statement::Assign { span, .. }
-        | Statement::Unsafe { span, .. }
-        | Statement::While { span, .. }
-        | Statement::For { span, .. }
-        | Statement::ForBorrow { span, .. }
-        | Statement::ForOwn { span, .. } => *span,
     }
 }

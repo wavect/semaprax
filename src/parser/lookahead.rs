@@ -46,10 +46,12 @@ pub(super) fn generic_closes(tokens: &[Token]) -> Vec<GenericClose> {
             // A type list cannot run from one contract clause into the
             // next: `requires a < b ensures c > (0)` compares twice.
             TokenKind::Ident(ref word)
-                if matches!(word.as_str(), "requires" | "ensures" | "decreases")
-                    && index
-                        .checked_sub(1)
-                        .is_some_and(|at| matches!(tokens[at].kind, TokenKind::Ident(_))) =>
+                if matches!(
+                    word.as_str(),
+                    "requires" | "ensures" | "decreases" | "invariant"
+                ) && index
+                    .checked_sub(1)
+                    .is_some_and(|at| matches!(tokens[at].kind, TokenKind::Ident(_))) =>
             {
                 available = 0;
             }

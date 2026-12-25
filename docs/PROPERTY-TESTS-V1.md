@@ -126,7 +126,8 @@ into an exact domain that it enumerates when it is small.
 
 A `decreases` clause names an `i64` that gets smaller with every repetition. A
 function has at most one, beside `requires` and `ensures`; a `while` has it after
-its condition. For a size write a conversion, such as `decreases n as i64`.
+its condition, beside its [invariants](WHILE-LOOPS-V1.md#invariants), and `loop`
+before its body. For a size write a conversion, such as `decreases n as i64`.
 
 ```semaprax
 module demo.measure;
@@ -171,7 +172,7 @@ for a loop. `--strict` fails such a report.
 - Sampled cases are not a proof of termination, and no solver discharges the
   clause. [`check --lint`](LINT-V1.md#a-loop-or-recursion-without-progress) finds
   a measure that stays the same or grows without running anything.
-- `loop` and `for` take no clause. Use `while`; a `for` always ends.
+- `for` takes no clause; it always ends.
 - A [`law`](FILE-LAWS-V1.md) takes no clause. A single file compares the measures of
   the functions a law calls, and one that does not decrease fails the law. The laws
   of a Project compare them too, also in the functions of other sources.

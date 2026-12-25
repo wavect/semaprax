@@ -1,3 +1,11 @@
+## Loop invariants (#3073, 2026-12-25)
+
+- `while i < n invariant s >= 0 decreases n - i { … }`: an `invariant` is checked in
+  front of the loop and after each pass on every engine. A false one names the clause
+  and the step, `invariant s >= 0 after a pass in app.sum`. Several are allowed, and
+  `loop` takes `invariant` and `decreases` too.
+  See [invariants](docs/WHILE-LOOPS-V1.md#invariants).
+
 ## Changed records and classes in native code (#3068, 2026-12-25)
 
 - `fn show(shop: own Shop) { shop.n += 3; shop.items.push(4); … }` builds natively:

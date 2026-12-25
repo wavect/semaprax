@@ -228,6 +228,9 @@ fn clauses_of(
         }
     }
     for function in &program.functions {
+        if crate::ast::loop_invariants::is_check(function) {
+            continue;
+        }
         // A generic call or a borrowed argument takes more than literals.
         let literal = function.type_parameters.is_empty()
             && function

@@ -35,19 +35,20 @@ impl Parser {
 
     /// Bounded While-Loops v1: `while <condition> { <body> }`. The condition
     /// excludes record literals exactly like `if` conditions; the body is an
-    /// ordinary block whose discarded value is checked by the verifier.
-    pub(super) fn while_statement(&mut self) -> Result<Statement, Diagnostic> {
+    /// ordinary block whose discarded value is checked by the verifier. The
+    /// checks of its invariants at entry go to `statements`.
+    pub(super) fn while_statement(
+        &mut self,
+        statements: &mut Vec<Statement>,
+    ) -> Result<Statement, Diagnostic> {
         if self.at_loop() {
             return self.loop_statement();
         }
         let start = self.keyword("while")?.span;
-        let condition = self.expression_with_record_literals(0, false)?;
-        let measure = self
-            .at_keyword("decreases")
-            .then(|| self.decreases_clause())
-            .transpose()?;
+        let mut condition = self.expression_with_record_literals(0, false)?;
+        let clauses = self.loop_clauses()?;
         let mut body = self.loop_body("`while` body")?;
-        Self::measure_body(&mut body, measure);
+        Self::check_invariants(clauses, &mut condition, &mut body, statements);
         let span = start.merge(body.span);
         Ok(Statement::While {
             condition: Box::new(condition),

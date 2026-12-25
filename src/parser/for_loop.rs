@@ -429,6 +429,7 @@ impl Parser {
     /// A loop body discards its value, so its final expression is optional and
     /// normalizes to the `0` agents previously wrote by hand.
     pub(super) fn loop_body(&mut self, description: &str) -> Result<Expr, Diagnostic> {
+        self.refuse_loop_clause()?;
         let start = self
             .expect(&TokenKind::LBrace, &format!("`{{` before {description}"))?
             .span;

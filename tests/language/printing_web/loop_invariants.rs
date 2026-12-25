@@ -1,0 +1,219 @@
+//! `invariant` after a `while` condition and after `loop` (#3073).
+
+use super::{default_fails, default_prints};
+use semaprax::ast::loop_invariants::{clauses, is_check};
+use semaprax::{doc, format, graph, lexer, parse, properties, verify};
+use std::path::Path;
+
+const HOLDS: &str = r#"class Counter { n: i64,
+    fn up(self, k: i64) -> i64 {
+        let mut i = 0;
+        let mut at = self.n;
+        while i < k invariant at >= self.n && i >= 0 { at += 2; i += 1; }
+        at
+    }
+}
+
+fn sum(n: i64) -> i64
+    requires n >= 0 && n <= 1000
+    ensures result == n * (n - 1) / 2
+{
+    let mut i = 0;
+    let mut s = 0;
+    while i < n
+        invariant s == i * (i - 1) / 2
+        decreases n - i
+        invariant i <= n
+    {
+        s += i;
+        i += 1;
+    }
+    s
+}
+
+fn grid(n: i64) -> i64 {
+    let mut cells = 0;
+    let mut row = 0;
+    while row < n invariant cells == row * n {
+        let mut column = 0;
+        while column < n invariant cells == row * n + column {
+            cells += 1;
+            column += 1;
+            if column == 1 { continue; }
+        }
+        row += 1;
+    }
+    cells
+}
+
+fn grow() -> usize {
+    let mut v = [1];
+    let mut text = "a";
+    loop
+        invariant v[0] == 1
+        invariant text != ""
+    {
+        v.push(2);
+        text += "b";
+        if v.len() == 4 { break; }
+    }
+    // The word is an ordinary name elsewhere.
+    let invariant = v.len();
+    let loops = if invariant > 0 { let mut k = 0; while k < 2 invariant k >= 0 { k += 1; } k } else { 0 };
+    println("{loops} {text}");
+    invariant
+}
+
+fn main() {
+    println(sum(5));
+    println(grid(3));
+    println(grow());
+    println(Counter { n: 1 }.up(3));
+}
+"#;
+
+#[test]
+fn invariants_hold_on_every_engine() {
+    default_prints(HOLDS, 0, "10\n9\n2 abbb\n4\n7\n");
+}
+
+#[test]
+fn a_false_invariant_names_the_clause_and_the_step() {
+    let program = |head: &str| {
+        format!(
+            "fn f(n: i64) -> i64 {{ let mut i = 0; {head} {{ i += 1; if i == n {{ break; }} if i == 2 {{ continue; }} }} i }}\nfn main() {{ println(f(4)); }}\n"
+        )
+    };
+    let failure = "semaprax.contract.v1 1";
+    let pass = "  contract: invariant i < 2 after a pass in auto:main.f\n";
+    for head in [
+        "while i < 9 invariant i >= 0 invariant i < 2",
+        "while i < 9 decreases 9 - i invariant i < 2",
+        "loop invariant i < 2",
+        "while true invariant i < 2",
+    ] {
+        default_fails(&program(head), [pass; 2], failure);
+    }
+    let entry = "  contract: invariant i == 1 at entry in auto:main.f\n";
+    for head in [
+        "while i < 9 invariant i == 1",
+        "loop invariant i >= 0 invariant i == 1",
+        "while i > 9 invariant i == 1",
+    ] {
+        default_fails(&program(head), [entry; 2], failure);
+    }
+}
+
+#[test]
+fn canonical_text_keeps_the_clauses() {
+    let path = Path::new("printing.spx");
+    let program = parse(HOLDS, path).unwrap();
+    let text = format::canonical(&program);
+    for line in [
+        "    while i < n invariant s == i * (i - 1) / 2 invariant i <= n decreases n - i {\n",
+        "        while column < n invariant cells == row * n + column {\n",
+        "    while true invariant v[0] == 1 invariant text != \"\" {\n",
+        " while k < 2 invariant k >= 0 { ",
+        "invariant at >= self.n && i >= 0 {\n",
+    ] {
+        assert!(text.contains(line), "{line}\n{text}");
+    }
+    assert!(!text.contains("loop_invariant"), "{text}");
+    let again = parse(&text, path).unwrap();
+    assert_eq!(format::canonical(&again), text);
+    assert_eq!(
+        graph::to_json(&again).unwrap(),
+        graph::to_json(&program).unwrap()
+    );
+    // One check at entry and one after a pass for each of 8 clauses.
+    let checks = program.functions.iter().filter(|f| is_check(f)).count();
+    assert_eq!((checks, clauses(&program).len()), (16, 16));
+    let errors = verify::verify(&program);
+    assert!(
+        errors
+            .iter()
+            .all(|error| !error.severity.is_error() && !error.message.contains("loop_invariant")),
+        "{errors:?}"
+    );
+    let comments = lexer::Comments::default();
+    let entries = doc::document(&program, &comments).entries;
+    assert!(entries.iter().all(|entry| !entry.id.starts_with("loop:")));
+}
+
+#[test]
+fn comments_stay_with_their_statements() {
+    let source = "module app.notes;\n\npermit { process.stdout.write }\n\n@id(\"app.main\")\nfn main() -> i64\n    uses { process.stdout.write }\n{\n    let mut i = 0;\n    // Up to three.\n    while i < 3 invariant i >= 0 {\n        // One more.\n        i += 1;\n    }\n    println(\"{i}\");\n    0\n}\n";
+    let (program, comments) =
+        semaprax::parse_with_comments(source, Path::new("notes.spx")).unwrap();
+    assert_eq!(
+        format::comments::canonical_with_comments(&program, &comments),
+        source
+    );
+}
+
+#[test]
+fn a_clause_that_does_not_fit_is_refused() {
+    let head = |clause: &str| {
+        format!("fn seen(n: i64) -> bool {{ println(n); true }}\nfn main() {{ let mut i = 0; while i < 3 {clause} {{ i += 1; }} println(i); }}\n")
+    };
+    for (clause, code, text) in [
+        (
+            "invariant i",
+            "SPX-T205",
+            "argument `invariant` to `loop_invariant_1_entry` expects bool",
+        ),
+        (
+            "invariant seen(i)",
+            "SPX-C102",
+            "a loop invariant of `main` calls effectful function `seen`",
+        ),
+        ("invariant { i = 2; true }", "SPX-P106", "changes nothing"),
+        (
+            "decreases 3 - i decreases i",
+            "SPX-P106",
+            "one `decreases` clause",
+        ),
+    ] {
+        let source = head(clause);
+        let errors = match parse(&source, Path::new("refused.spx")) {
+            Ok(program) => verify::verify(&program),
+            Err(error) => vec![error],
+        };
+        assert!(
+            errors
+                .iter()
+                .any(|error| error.code == code && error.message.contains(text)),
+            "{clause}: {errors:?}"
+        );
+    }
+    let error = parse(
+        "@id(\"loop:app.f#1.pass\")\nfn main() { println(1); }",
+        Path::new("refused.spx"),
+    );
+    assert_eq!(error.unwrap_err().code, "SPX-P103");
+    let source = "fn main() { for i in 0..3 invariant i >= 0 { println(i); } }";
+    let error = parse(source, Path::new("refused.spx")).unwrap_err();
+    assert!(
+        error.message.contains("a `for` takes no `invariant`"),
+        "{error:?}"
+    );
+}
+
+#[test]
+fn a_property_report_lists_the_functions_of_the_author() {
+    let directory =
+        std::env::temp_dir().join(format!("semaprax-invariants-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let path = directory.join("sum.spx");
+    std::fs::write(&path, "module app.sum;\n\n@id(\"app.sum\")\nfn sum(n: i64) -> i64\n    requires n >= 0 && n <= 9\n{\n    let mut i = 0;\n    while i < n invariant i < 5 { i += 1; }\n    i\n}\n\n@id(\"app.main\")\nfn main() -> i64\n{\n    sum(3)\n}\n").unwrap();
+    let report = properties::generate(&path, &properties::PropertyTestOptions::default()).unwrap();
+    std::fs::remove_dir_all(&directory).unwrap();
+    assert!(!report.contains("loop_invariant"), "{report}");
+    let report: serde_json::Value = serde_json::from_str(&report).unwrap();
+    assert_eq!(report["summary"]["functions_total"], 2);
+    assert_eq!(report["functions"][0]["stable_id"], "app.sum");
+    assert_eq!(
+        report["functions"][0]["runtime_reasons"][0],
+        "callee_requires_violated"
+    );
+}

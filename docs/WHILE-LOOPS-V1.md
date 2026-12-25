@@ -54,6 +54,54 @@ identically to pre-feature output.
    Wasm `block`/`loop`/`br_if`); interpreted programs run under the existing
    fuel budget and fail closed with the existing exhausted-budget outcome.
 
+## Invariants
+
+`invariant <bool>` after the condition states what holds before the loop and after
+every pass. Several are allowed, before or after one
+[`decreases`](PROPERTY-TESTS-V1.md#decreases-clauses), and `loop` takes both:
+
+```semaprax
+module demo.invariant;
+
+@id("demo.sum")
+fn sum(n: i64) -> i64
+    requires n >= 0 && n <= 1000
+    ensures result == n * (n - 1) / 2
+{
+    let mut i = 0;
+    let mut s = 0;
+    while i < n
+        invariant s == i * (i - 1) / 2
+        invariant i <= n
+        decreases n - i
+    {
+        s += i;
+        i += 1;
+    }
+    s
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    sum(5)
+}
+```
+
+- The clauses are checked in front of the loop and after each pass, also one that
+  `continue` ended, on every engine. `break` and `return` leave without a check.
+- A false one is a contract failure, `semaprax.contract.v1/1`, as of a false
+  `requires`. `run` and a native program name the clause and the step:
+  `contract: invariant s >= 0 after a pass in demo.sum`, or `at entry`.
+- A clause takes what a `requires` takes and the locals of the function. It calls no
+  function with an effect (`SPX-C102`), assigns nothing and does not leave the loop
+  (`SPX-P106`).
+- `fmt` prints the invariants first, then `decreases`, in the line of the loop.
+- `for` and `while let` take no clause. `invariant` stays an ordinary name elsewhere.
+- In the graph each clause has two functions with the identities
+  `loop:<function>#<number>.entry` and `.pass`, whose `requires` is the clause.
+  `doc`, `properties` and a verdict list only the functions of the author.
+
 ## Admitted profile (v1 only)
 
 Loop conditions and bodies may contain only Copy-scalar operations:

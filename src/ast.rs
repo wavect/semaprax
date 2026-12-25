@@ -17,6 +17,9 @@ mod drop_original;
 #[doc(hidden)]
 pub mod expression_statement;
 #[doc(hidden)]
+#[path = "ast/loop_invariants.rs"]
+pub mod loop_invariants;
+#[doc(hidden)]
 #[path = "ast/measure.rs"]
 pub mod measure;
 #[path = "ast/session_protocol.rs"]

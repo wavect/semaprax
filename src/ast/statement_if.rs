@@ -18,6 +18,11 @@ pub enum LetSyntax {
     /// The `decreases` clause of a function or `while`: the first statement of
     /// the body binds the measure as `i64` to a name no source can read.
     Decreases,
+    /// The check of a loop `invariant` in front of the loop.
+    InvariantEntry,
+    /// The same check after a pass: in front of the condition of a `while`, or
+    /// of the body where the condition is `true`.
+    InvariantPass,
 }
 
 /// A recorded reason. It grants no authority and never reaches checked HIR.

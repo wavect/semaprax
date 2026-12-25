@@ -31,6 +31,7 @@ impl Parser {
         path: String,
         earlier: &super::text_spellings::split::Provided,
     ) -> Result<Self, Diagnostic> {
+        let tokens = super::loop_invariants::normalize(tokens);
         let tokens = super::result_names::normalize(super::known_forms::declarations(tokens));
         let file = tokens.clone();
         let (tokens, lowered) = super::field_changes::methods::normalize(tokens, &path)?;

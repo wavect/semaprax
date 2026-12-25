@@ -337,7 +337,11 @@ fn build_report<'a>(
     let mut used_cases = 0usize;
     let mut step_stop = false;
 
+    let authored = |function: &Function| !crate::ast::loop_invariants::is_check(function);
     for (index, function) in program.functions.iter().enumerate() {
+        if !authored(function) {
+            continue;
+        }
         if step_stop || entries.len() >= options.max_functions {
             break;
         }
@@ -362,8 +366,8 @@ fn build_report<'a>(
         }
     }
 
-    summary.functions_total = program.functions.len();
-    let omitted_functions = program.functions.len() - entries.len();
+    summary.functions_total = program.functions.iter().filter(|f| authored(*f)).count();
+    let omitted_functions = summary.functions_total - entries.len();
     let mut reasons: Vec<&'static str> = Vec::new();
     if omitted_functions > 0 {
         reasons.push(if step_stop {

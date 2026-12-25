@@ -23,6 +23,9 @@ pub(crate) fn bounded(text: &str, limit: usize) -> String {
     format!("{} [{} bytes omitted]", &text[..end], text.len() - end)
 }
 
+/// The phase of a false loop invariant.
+const LOOP_INVARIANT: &str = "invariant";
+
 /// The two lines shared by single-file and Project reports.
 pub(crate) fn lines<'a>(
     phase: &str,
@@ -30,6 +33,15 @@ pub(crate) fn lines<'a>(
     function: &str,
     arguments: impl Iterator<Item = (&'a str, &'a str)>,
 ) -> String {
+    if let Some(check) = semaprax::ast::loop_invariants::check(function) {
+        // A loop check: its clause, and when it was false.
+        return format!(
+            "  contract: {LOOP_INVARIANT} {} {} in {}\n",
+            bounded(clause, MAX_TEXT_BYTES),
+            check.step.text(),
+            check.function
+        );
+    }
     let mut listed = arguments
         .map(|(name, value)| format!("{name} = {value}"))
         .collect::<Vec<_>>()

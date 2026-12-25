@@ -6,7 +6,7 @@
 /// unchanged. The generated C `main` prints the same sentence without a
 /// place (`native_scalar_runtime/public_failure.c`, `spx_failure_meaning`).
 pub(crate) fn failure_sentence(domain: &str, code: u64, detail: &str) -> String {
-    let meaning = status_meaning(domain, code);
+    let meaning = meaning_with(domain, code, detail);
     let Some(what) = (meaning.strip_prefix(" (")).and_then(|rest| rest.strip_suffix(')')) else {
         return String::new();
     };
@@ -16,12 +16,22 @@ pub(crate) fn failure_sentence(domain: &str, code: u64, detail: &str) -> String 
     format!("error: {what}{place}\n")
 }
 
+/// [`status_meaning`], but a loop check, a `requires` of the compiler, as what
+/// the author wrote.
+pub(crate) fn meaning_with(domain: &str, code: u64, detail: &str) -> &'static str {
+    let invariant = |line: &str| line.starts_with("  contract: invariant ");
+    if (domain, code) == ("semaprax.contract.v1", 1) && detail.lines().any(invariant) {
+        return " (a loop `invariant` was false)";
+    }
+    status_meaning(domain, code)
+}
+
 /// The sentence and the reading of a failed single-file run. Its output limit
 /// is the profile's own (`source_command::OUTPUT_BYTES`), which the shared
 /// table below does not state.
 pub(crate) fn single_file_meaning(domain: &str, code: u64, detail: &str) -> (String, String) {
     let sentence = failure_sentence(domain, code, detail);
-    let meaning = status_meaning(domain, code);
+    let meaning = meaning_with(domain, code, detail);
     if (domain, code) != ("semaprax.command-output.v1", 1) {
         return (sentence, meaning.to_owned());
     }

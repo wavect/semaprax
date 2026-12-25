@@ -67,11 +67,12 @@ stmt: audit? 'let' 'mut'? binder (':' type)? '=' expr ';'
   | audit (expr ';' | 'unsafe' block)
   | expr (assign expr)? ';'
   | 'return' expr? ';'
-  | 'while' cond ('decreases' expr)? block
+  | 'while' cond loopclauses block
   | 'for' ('own' | 'borrow')? forbinder ('at' IDENT)? 'in' ('own' | 'borrow')? forsource block
-  | 'loop' block
+  | 'loop' loopclauses block
   | blocklike ';'?
   | ';'
+loopclauses: ('invariant' expr)* ('decreases' expr ('invariant' expr)*)?
 tail: expr | 'return' expr?
 binder: IDENT | '(' IDENT (',' IDENT)* ','? ')'
 forbinder: binder | IDENT ',' IDENT | '(' IDENT ',' '(' IDENT ',' IDENT ')' ')'

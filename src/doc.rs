@@ -157,7 +157,8 @@ fn placed(program: &Program, placement: &Placement) -> Document {
     for implementation in &program.implementations {
         entries.push(implementation_entry(implementation, placement));
     }
-    for function in &program.functions {
+    let written = |function: &&Function| !crate::ast::loop_invariants::is_check(function);
+    for function in program.functions.iter().filter(written) {
         let mut entry = function_entry(function, placement, "function");
         entry.facts.extend(follows_facts_for_function(function));
         entries.push(entry);

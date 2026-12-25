@@ -133,7 +133,9 @@ fn in_statement(statement: &mut Statement, see: See<'_>) {
                 LetSyntax::StatementIf(_)
                 | LetSyntax::BranchTail
                 | LetSyntax::ExpressionStatement
-                | LetSyntax::RangeFor => true,
+                | LetSyntax::RangeFor
+                | LetSyntax::InvariantEntry
+                | LetSyntax::InvariantPass => true,
             };
             see(name, left_out);
         }

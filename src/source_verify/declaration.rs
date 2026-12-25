@@ -363,6 +363,11 @@ fn verify_with_table<'p>(
     ) {
         return Err(funding.abort(diagnostics, stop));
     }
+    crate::source_verify::loop_invariants::check_loop_invariants(
+        program,
+        &functions,
+        &mut diagnostics,
+    );
     crate::source_verify::record_invariants::check_record_invariants(
         program,
         &functions,

@@ -53,6 +53,7 @@ mod list_chains;
 mod list_syntax;
 mod list_values;
 mod lookahead;
+mod loop_invariants;
 mod map_rows;
 mod map_syntax;
 mod match_expression;
@@ -230,6 +231,7 @@ impl Parser {
             agents,
             functions,
         })?;
+        self.declare_invariants(&mut program);
         implied_output::declare(&mut program);
         self.discards.file_is_read();
         self.repeated_writes(&mut program);
@@ -387,6 +389,7 @@ impl Parser {
             TokenKind::String(value) => value.clone(),
             _ => return Err(self.error_previous("SPX-P103", "@id expects a string literal")),
         };
+        self.refuse_check_identity(&id)?;
         self.expect(&TokenKind::RParen, "`)` after stable id")?;
         Ok(Some(id))
     }

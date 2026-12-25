@@ -539,7 +539,12 @@ impl Parser {
                 // The three statements of a range `for` stay together, and a
                 // reason stays with its call.
                 Statement::Let {
-                    syntax: LetSyntax::RangeFor | LetSyntax::Decreases | LetSyntax::Audited(_),
+                    syntax:
+                        LetSyntax::RangeFor
+                        | LetSyntax::Decreases
+                        | LetSyntax::InvariantEntry
+                        | LetSyntax::InvariantPass
+                        | LetSyntax::Audited(_),
                     ..
                 } => continue,
                 Statement::Let { value, .. } | Statement::Assign { value, .. } => value,

@@ -22,7 +22,19 @@ pub(super) fn emit_contract_status<O: COutput>(
 ) {
     let mut format = String::new();
     let mut values = String::new();
-    for (index, param) in function.params.iter().enumerate() {
+    // The label of a loop check has the clause and the step.
+    let check = crate::ast::loop_invariants::check(function.id.as_str());
+    let (phase, owner) = match check {
+        Some(check) => ("invariant", check.function),
+        None => (phase, function.id.as_str()),
+    };
+    let shown = if check.is_some() {
+        0
+    } else {
+        function.params.len()
+    };
+    let params = &function.params[..shown];
+    for (index, param) in params.iter().enumerate() {
         if index != 0 {
             format.push_str(", ");
         }
@@ -65,7 +77,7 @@ pub(super) fn emit_contract_status<O: COutput>(
     }
     // Rendered values take at most 32 bytes each. A list that can outgrow the
     // detail is cut with an ellipsis, so the failure keeps its own status.
-    let refusal = if format.len() + 32 * function.params.len() < MAX_ARGUMENT_BYTES {
+    let refusal = if format.len() + 32 * params.len() < MAX_ARGUMENT_BYTES {
         "spx_runtime_invariant_failure(\"contract argument formatting overflow\");".to_owned()
     } else {
         let end = MAX_ARGUMENT_BYTES - 1;
@@ -82,7 +94,7 @@ pub(super) fn emit_contract_status<O: COutput>(
     emitter.line(&format!("if (spx_contract_arguments_written < 0 || (size_t)spx_contract_arguments_written >= sizeof spx_contract_arguments) {refusal}"));
     emitter.line(&format!(
         "spx_status = spx_rt_contract_with_arguments(spx_ctx, {code}, \"{phase}\", \"{}\", \"{}\", spx_contract_arguments);",
-        c_string(function.id.as_str()),
+        c_string(owner),
         c_string(expression)
     ));
 }

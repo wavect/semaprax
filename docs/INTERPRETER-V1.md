@@ -145,7 +145,10 @@ offset, a refused conversion.
 - `operands` are the values the operation had already received. Nothing is
   evaluated again. They follow the rule of contract arguments: a scalar is
   shown, while text and data appear as kind and length. The line is absent
-  when the evaluator did not keep the operands.
+  when the evaluator did not keep the operands. Programs declaring a type
+  named `Secret` or the stable identity `std.auth.secret` omit runtime fault
+  operands throughout the evaluation because scalar projections can cross
+  calls. The fault status and location remain available.
 - When compiler-owned work inside a block failed, only the function is named.
 
 Project `run` and `test` print the same lines, with the path of the module

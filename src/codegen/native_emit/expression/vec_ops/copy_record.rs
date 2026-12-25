@@ -131,6 +131,12 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                     self.line(&format!("if ({} > SPX_VEC_MAX_CAPACITY / UINT64_C({width})) {{ spx_status = spx_vec_failure(spx_ctx, UINT32_C(3)); {jump} }}",values[1].code));
                     self.line(&format!("spx_status = spx_vec_reserve_exact(spx_ctx, UINT32_C(1), &{source}, {} * UINT64_C({width}), &{destination});",values[1].code));
                 }
+                VecOp::Pop => {
+                    self.line(&format!(
+                        "(void)spx_copy_vec_check(spx_ctx, &{source}, UINT64_C({width}));"
+                    ));
+                    self.line(&format!("spx_status = spx_vec_pop(spx_ctx, UINT32_C(1), &{source}, UINT64_C({width}), &{destination});"));
+                }
                 VecOp::Clear => self.line(&format!(
                     "spx_status = spx_vec_clear(spx_ctx, UINT32_C(1), &{source}, &{destination});"
                 )),

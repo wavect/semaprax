@@ -1084,13 +1084,11 @@ mod lexical_exits;
 /// state, so its body gave a text of outside away in every pass. Every `for`
 /// form now refuses that as a `while` loop does, and a body that leaves the
 /// bindings of outside as it found them stays admitted.
-/// The text is made by a built-in call, which the parser never copies; a name
-/// spelled as `string` is covered in `string_plus.rs`.
 #[test]
 fn a_for_body_may_not_give_an_outer_text_away() {
     let file = |body: &str| {
         format!(
-            "module test.for_drift;\n\n@id(\"d.take\")\nfn take(text: string) -> i64\n{{\n    string_len(text)\n}}\n\n@id(\"app.main\")\nfn main() -> i64\n{{\n    let mut i = 0;\n    let s = string_from_i64(123);\n    let xs: Vec<i64> = [1, 2];\n    let mut kept: Vec<string> = vec_with_capacity<string>(4usize);\n    let mut sums: Vec<i64> = vec_with_capacity<i64>(4usize);\n{body}\n    i + string_len(s) + i64_from_usize(vec_len<string>(kept)) + i64_from_usize(vec_len<i64>(sums))\n}}\n"
+            "module test.for_drift;\n\n@id(\"d.take\")\nfn take(text: string) -> i64\n{{\n    string_len(text)\n}}\n\n@id(\"app.main\")\nfn main() -> i64\n{{\n    let mut i = 0;\n    let s = \"abc\";\n    let xs: Vec<i64> = [1, 2];\n    let mut kept: Vec<string> = vec_with_capacity<string>(4usize);\n    let mut sums: Vec<i64> = vec_with_capacity<i64>(4usize);\n{body}\n    i + string_len(s) + i64_from_usize(vec_len<string>(kept)) + i64_from_usize(vec_len<i64>(sums))\n}}\n"
         )
     };
     for body in [

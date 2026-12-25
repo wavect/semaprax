@@ -294,6 +294,8 @@ pub(super) fn module_imports(program: &ResolvedProgram) -> Vec<(&'static str, u3
         ("host.leaf_iter_drop", base + ITER_DROP),
         ("host.leaf_read", base + IMPORT_COUNT),
         ("host.leaf_update", field_update::import_index(program)),
+        ("host.leaf_row_len", row_import(program, 0)),
+        ("host.leaf_cell", row_import(program, 1)),
     ]
 }
 
@@ -718,12 +720,7 @@ impl Emitter<'_> {
                         .get(&expr.id)
                         .ok_or_else(|| error("owned-leaf clone scratch is absent"))?,
                 };
-                self.emit_pointer(scratch);
-                self.output.push(0x41);
-                write_i64(self.output, 0xa5);
-                self.output.push(0x41);
-                write_i64(self.output, 64);
-                self.output.extend([0xfc, 0x0b, 0x00]);
+                self.fill(scratch, 0xa5, 64);
                 self.get_scalar(&borrowed);
                 self.leaf_metadata(&descriptor);
                 self.get_scalar(&index);
@@ -740,7 +737,7 @@ impl Emitter<'_> {
                 self.leaf_validate_words(scratch, &descriptor)?;
                 self.leaf_store_words(&result, scratch, &descriptor)?;
             }
-            VecOp::ReserveOwned | VecOp::SortOwned | VecOp::SortBy | VecOp::Clear => {
+            VecOp::ReserveOwned | VecOp::SortOwned | VecOp::SortBy | VecOp::Clear | VecOp::Pop => {
                 let _ = self.emit_expr(&args[0])?;
                 let additional = if op == VecOp::ReserveOwned {
                     let value = self.emit_expr(&args[1])?;
@@ -751,9 +748,13 @@ impl Emitter<'_> {
                 };
                 let owner = self.leaf_owner_epoch(expr, args)?;
                 self.get_scalar(&owner);
-                if op == VecOp::Clear {
+                if matches!(op, VecOp::Clear | VecOp::Pop) {
                     self.output.push(0x41);
                     write_i64(self.output, descriptor.tag);
+                    if op == VecOp::Pop {
+                        self.output.push(0x42);
+                        write_i64(self.output, 1);
+                    }
                     let function = self.vec_function(op);
                     self.output.push(0x10);
                     write_u32(self.output, function);
@@ -777,6 +778,8 @@ impl Emitter<'_> {
                 // allocation failure lane in the canonical cleanup plan.
                 if op == VecOp::ReserveOwned {
                     self.emit_vec_failure_if(expr, STATUS_VEC_ALLOCATION_FAILURE)?;
+                } else if op == VecOp::Pop {
+                    self.emit_vec_failure_if(expr, STATUS_VEC_GET_OUT_OF_BOUNDS)?;
                 } else {
                     self.trap_if();
                 }
@@ -812,8 +815,9 @@ impl Emitter<'_> {
                 self.get_scalar(&borrowed);
                 self.leaf_metadata(&descriptor);
                 self.get_scalar(&row);
+                let length = self.module_function("leaf_row_len", row_import(self.program, 0));
                 self.output.push(0x10);
-                write_u32(self.output, row_import(self.program, 0));
+                write_u32(self.output, length);
                 if let Some(column) = &column {
                     self.output.push(0x5a); // column >= row length
                     self.emit_vec_failure_if(expr, STATUS_VEC_GET_OUT_OF_BOUNDS)?;
@@ -821,8 +825,9 @@ impl Emitter<'_> {
                     self.leaf_metadata(&descriptor);
                     self.get_scalar(&row);
                     self.get_scalar(column);
+                    let cell = self.module_function("leaf_cell", row_import(self.program, 1));
                     self.output.push(0x10);
-                    write_u32(self.output, row_import(self.program, 1));
+                    write_u32(self.output, cell);
                     self.store_vec_element_bits(&result, &expr.ty)?;
                 } else {
                     self.output.push(0x21);

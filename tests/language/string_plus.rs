@@ -117,17 +117,13 @@ fn string_plus_stays_closed_for_numbers_other_operators_and_contracts() {
     assert!(codes(contract).iter().any(|code| code == "SPX-T250"));
 }
 
-/// Concatenation consumes named operands exactly as the call does, so an
-/// operand that is read again is the copy canonical text prints (it was
-/// `SPX-O101` before texts given away and read again were copied).
+/// Concatenation consumes named operands exactly as the call does.
 #[test]
 fn string_plus_consumes_its_operands() {
     let source = body(
         "    let a = \"x\";\n    let b = \"y\";\n    let c = a + b;\n    string_len(c) + string_len(a)",
     );
-    assert!(codes(&source).is_empty(), "{:?}", codes(&source));
-    assert!(format::canonical(&program(&source))
-        .contains("let c = string_concat(string_from_str(string_as_str(a)), b);"));
+    assert_eq!(codes(&source), ["SPX-O101"]);
 }
 
 /// Joining consumes the left text, so operands that read it are bound first.
@@ -197,16 +193,15 @@ fn text_joined_with_a_reading_of_itself_agrees_on_every_engine() {
     );
 }
 
-/// A bare second use is the copy that canonical text prints (it was
-/// `SPX-O101` before texts given away and read again were copied), and an
-/// operand that assigns the text keeps its place after the join.
+/// A bare second use would need a copy that nobody wrote, and an operand that
+/// assigns the text keeps its place after the join.
 #[test]
 fn text_joined_with_itself_still_needs_a_written_copy() {
     for join in ["s = s + s;", "s += s;", "s += s + s.to_string();"] {
         let source = body(&format!(
             "    let mut s = \"ab\";\n    {join}\n    string_len(s)"
         ));
-        assert!(codes(&source).is_empty(), "{join}: {:?}", codes(&source));
+        assert_eq!(codes(&source)[0], "SPX-O101", "{join}");
     }
     let copy = "string_from_str(string_as_str(s))";
     for join in ["s += s;", "s = s + s;"] {
@@ -239,64 +234,4 @@ fn a_value_named_loop_is_indexed_only_when_declared() {
     let source = body("    let loop = [1, 2];\n    loop {\n        break;\n    }\n    loop[1]");
     assert!(codes(&source).is_empty());
     assert!(format::canonical(&program(&source)).contains("while true"));
-}
-
-/// A text that is given away and read again is copied at the earlier use, and
-/// canonical text prints the copy. Each source here was refused before.
-#[test]
-fn a_text_given_away_and_read_again_is_copied() {
-    const COPY: &str = "string_from_str(string_as_str(";
-    let file = |main: &str| {
-        format!(
-            "module test.reused;\n\n@id(\"t.rec\")\nrecord Named {{ @id(\"t.rec.name\") name: string, @id(\"t.rec.n\") n: i64, }}\n\n@id(\"t.take\")\nfn take(text: string) -> i64\n{{\n    string_len(text)\n}}\n\n@id(\"t.pair\")\nfn pair(text: string) -> Named\n{{\n    Named {{ name: text, n: string_len(text) }}\n}}\n\n@id(\"t.join\")\nfn join(sep: string, n: i64) -> string\n{{\n    let mut out = \"\";\n    let mut i = 0;\n    while i < n {{ out = out + sep; i += 1; }}\n    out\n}}\n\n@id(\"app.main\")\nfn main() -> i64\n{{\n{main}\n}}\n"
-        )
-    };
-    // (body of main, copies in the whole file)
-    for (main, copies) in [
-        // Two calls: the first passes a copy, the last the text.
-        ("    let name = \"bob\";\n    take(name) + take(name)", 3),
-        // Swap: each move is followed by the replacement of the name.
-        ("    let mut a = \"left\";\n    let mut b = \"right\";\n    let tmp = a;\n    a = b;\n    b = tmp;\n    take(a) + take(b)", 4),
-        // A `let` that moves, then the append of the original.
-        ("    let mut msg = \"a\";\n    let view = msg;\n    msg = msg + \"b\";\n    take(view) + take(msg)", 3),
-        // A vector push followed by the replacement, in a loop over a text.
-        ("    let text = \"a,b\";\n    let mut current = \"\";\n    let mut parts: Vec<string> = vec_with_capacity<string>(4usize);\n    for c in text {\n        if c == ',' { parts = vec_push<string>(parts, current); current = \"\"; } else { current = current + string_from_char(c); }\n    }\n    parts = vec_push<string>(parts, current);\n    i64_from_usize(vec_len<string>(parts))", 3),
-        // Every `for` form is a loop: a use in its body is followed by itself.
-        ("    let name = \"bob\";\n    let xs: Vec<i64> = [1, 2];\n    let mut n = 0;\n    for x in xs { n += take(name) + x; }\n    n", 3),
-        ("    let name = \"bob\";\n    let rows: Vec<Named> = [pair(\"a\"), pair(\"b\")];\n    let mut n = 0;\n    for borrow row in rows { n += take(name) + row.n; }\n    n", 3),
-    ] {
-        let source = file(main);
-        let parsed = program(&source);
-        assert!(verify::verify(&parsed).is_empty(), "{source}");
-        let canonical = format::canonical(&parsed);
-        assert_eq!(canonical.matches(COPY).count(), copies, "{canonical}");
-        // The explicit form parses to itself.
-        let again = parse(&canonical, Path::new("reused.spx")).unwrap();
-        assert_eq!(format::canonical(&again), canonical);
-    }
-}
-
-/// Forms that were accepted keep their text: no copy is added.
-#[test]
-fn an_accepted_use_of_a_text_gains_no_copy() {
-    for main in [
-        // The last use gives the text itself.
-        "    let name = \"bob\";\n    take(name)",
-        // One use on each path.
-        "    let name = \"bob\";\n    if string_len(name) > 2 { take(name) } else { take(name) + 1 }",
-        // An append replaces the text in one statement, also in a loop.
-        "    let mut out = \"\";\n    let mut i = 0;\n    while i < 3 { out = out + \"x\"; i += 1; }\n    take(out)",
-        // A use before a `return` is the last one on its path.
-        "    let name = \"bob\";\n    if string_len(name) > 5 { return take(name); }\n    take(name)",
-        // A traversal that gives nothing away is left as written.
-        "    let name = \"bob\";\n    let xs: Vec<i64> = [1, 2];\n    let mut n = 0;\n    for x in xs { n += x; }\n    n + take(name)",
-    ] {
-        let source = format!(
-            "module test.kept;\n\n@id(\"t.take\")\nfn take(text: string) -> i64\n{{\n    string_len(text)\n}}\n\n@id(\"app.main\")\nfn main() -> i64\n{{\n{main}\n}}\n"
-        );
-        let parsed = program(&source);
-        assert!(verify::verify(&parsed).is_empty(), "{source}");
-        let canonical = format::canonical(&parsed);
-        assert!(!canonical.contains("string_from_str(string_as_str("), "{canonical}");
-    }
 }

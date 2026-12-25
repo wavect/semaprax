@@ -365,7 +365,7 @@ fn module(items: &str, body: &str) -> String {
 #[test]
 fn inferred_spellings_change_no_check() {
     let owned = "@id(\"a.f\") fn f(n: borrow Vec<i64>) -> i64 { n[0] }";
-    let assigned = "@id(\"a.f\") fn f(n: own Vec<i64>) -> i64 { n = [1]; 0 }";
+    let assigned = "@id(\"a.f\") fn f(n: borrow Vec<i64>) -> i64 { n = [1]; 0 }";
     for (items, body, code) in [
         // `usize` arithmetic is not turned into `i64` arithmetic.
         (
@@ -382,8 +382,8 @@ fn inferred_spellings_change_no_check() {
             "let s = \"a\"; f(s, s)",
             "SPX-T265",
         ),
-        // Only a scalar parameter is copied.
-        (assigned, "f([1])", "SPX-U101"),
+        // A borrowed parameter is not copied.
+        (assigned, "let v = [1]; f(v)", "SPX-U101"),
     ] {
         let errors = semaprax::check(&module(items, body), "refused.spx").unwrap_err();
         assert!(
@@ -401,6 +401,42 @@ fn inferred_types_follow_each_scope_and_the_owner_outlives_the_call() {
     let body = "let s = \"ab\"; f(1, true) + f(1, false) * 10 + length(string_as_str(s)) * 100 + length(\"abc\") * 1000 + length(text()) * 10000 + length(string_as_str(text())) * 100000 + use_record(make()) * 1000000 + str_len_bytes(string_as_str(string_trim(s))) * 0";
     let source = module(items, body);
     returns(&source, "1443272");
+}
+
+/// A body that assigns an `own` collection or a `string` parameter means the
+/// function with a `let mut` of a second name.
+#[test]
+fn an_owned_parameter_is_assigned_like_its_mutable_copy() {
+    let functions = |parameters: [&str; 4]| {
+        let [s, c, v, q] = parameters;
+        let copy = |parameter: &str, name: &str| {
+            if parameter == name {
+                String::new()
+            } else {
+                format!("let mut {name} = {parameter}; ")
+            }
+        };
+        format!(
+            "@id(\"a.p\") record P {{ @id(\"a.p.x\") x: i64, @id(\"a.p.t\") t: string, }}\n\
+             @id(\"a.f\") fn f({s}: string) -> string {{ {}s = s + \"x\"; s }}\n\
+             @id(\"a.m\") fn m({c}: own Map<string, i64>, k: string) -> Map<string, i64> {{ {}c[k] = 3; c }}\n\
+             @id(\"a.g\") fn g({v}: own Vec<i64>) -> Vec<i64> {{ {}for i in 0..3 {{ v.push(i); }} v.sort(); v[0] = 9; v }}\n\
+             @id(\"a.q\") fn grown({q}: own Vec<P>, n: i64) -> Vec<P> {{ {}if n > 0 {{ q.push(P {{ x: n, t: \"a\" }}); }} q }}",
+            copy(s, "s"),
+            copy(c, "c"),
+            copy(v, "v"),
+            copy(q, "q"),
+        )
+    };
+    let body = "let l: Vec<i64> = [5]; let w = g(l); let e: Map<string, i64> = map_new(4usize); let d = m(e, \"k\"); let r: Vec<P> = []; w[0] + i64_from_usize(vec_len(w)) * 10 + d[\"k\"] * 100 + i64_from_usize(vec_len(grown(r, 2))) * 1000 + string_len(f(\"a\")) * 10000";
+    let short = module(&functions(["s", "c", "v", "q"]), body);
+    returns(&short, "21349");
+    returns(&module(&functions(["a", "b", "d", "e"]), body), "21349");
+    let program = semaprax::parse(&short, Path::new("owned.spx")).unwrap();
+    let canonical = semaprax::format::canonical(&program);
+    assert!(!canonical.contains("v = vec_push<i64>(v,"), "{canonical}");
+    let again = semaprax::parse(&canonical, Path::new("owned.spx")).unwrap();
+    assert_eq!(semaprax::format::canonical(&again), canonical);
 }
 
 #[test]
@@ -535,4 +571,34 @@ fn a_choice_without_one_type_stays_as_written() {
             "{body}: {errors:?}"
         );
     }
+}
+
+/// A literal is a `usize` in every parameter of a compiler function that takes
+/// one (#3036).
+#[test]
+fn compiler_functions_count_their_literals() {
+    let items = "@id(\"s.b\") fn bytes(view: borrow Slice<u8>) -> i64 { let part = byte_range(view, 1, 2); let first = match byte_get(part, 0) { Some(b) => i64_from_u8(b), None => 0, }; first }";
+    let body = "let text = \"abc\"; let view = string_as_str(text); let mut v: Vec<i64> = [7]; v = vec_reserve_exact<i64>(v, 8); let at = match str_byte_at(view, 2) { Some(b) => i64_from_u8(b), None => 0, }; let zero = bytes_zeroed(3); bytes(str_as_bytes(view)) * 1000 + at * 10 + v[0] - i64_from_usize(byte_len(bytes_as_slice(zero)))";
+    let source = module(items, body);
+    let canonical = explicit(&source);
+    for part in [
+        "byte_range(view, 1usize, 2usize)",
+        "byte_get(part, 0usize)",
+        "vec_reserve_exact<i64>(v, 8usize)",
+        "str_byte_at(view, 2usize)",
+        "bytes_zeroed(3usize)",
+    ] {
+        assert!(canonical.contains(part), "{part}\n{canonical}");
+    }
+    returns(&source, "98994");
+
+    let argument = |call: &str| {
+        format!(
+            "module test.a;\npermit {{ process.args.read }}\n@id(\"app.main\")\nfn main() -> i64\n{{\n    let first: string = {call};\n    string_len(first)\n}}\n"
+        )
+    };
+    assert_eq!(
+        explicit(&argument("arg_utf8(0)")),
+        explicit(&argument("arg_utf8(0usize)"))
+    );
 }

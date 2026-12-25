@@ -16,15 +16,28 @@
 //! so are loop headers and map reads (`short_forms`), the fields of
 //! `string_format` (`printed_fields`), `v.push(x);` and loop bodies without a
 //! value (`grown`).
+//! Last come `x += 1`, `a + b`, `Some(x)`, `v.len()` and their kin
+//! (`small_forms`), `println("{x}")` (`captured_fields`) and the lines of a
+//! line that is too long (`laid_out`).
 
 use crate::ast::Program;
 use crate::lexer::Comments;
 
 /// `full`, the text of `program` with every function and every write, as the
 /// shortest text that is read as the same program: without each provided
-/// function that the parser brings in again, and with `println`, loop headers
-/// and map reads where the text spells one. `written` is the text with
-/// everything of a source, `None` when that source does not parse.
+/// function that the parser brings in again, with `println`, loop headers
+/// and map reads where the text spells one, with the small forms
+/// (`small_forms`) and with a line that is too long broken at its blocks
+/// (`laid_out`). `written` is the text with everything of a source, `None`
+/// when that source does not parse. The result is a function of `program`
+/// and `comments` alone: two files of one program are printed alike.
+///
+/// The parses of one file are bounded: two and one for each provided function
+/// that the file writes (`without_provided`), 54 for the forms (`shortest`),
+/// `small_forms::PARSES` for the small forms, fewer in a large file, and ten
+/// for each kind of them with a place that does not fit, as many
+/// for the lines with a template and one for the lines of the blocks, after
+/// one for all of these at once. A file whose forms all fit takes two.
 pub(crate) fn left_out(
     program: &Program,
     comments: &Comments,
@@ -32,6 +45,34 @@ pub(crate) fn left_out(
     written: impl Fn(&str) -> Option<String>,
 ) -> String {
     let (short, explicit) = without_provided(program, comments, full, &written);
+    let fits = |candidate: &str| written(candidate).as_deref() == Some(explicit.as_str());
+    let short = shortest(short, &fits);
+    // Then the small forms, and last the lines of the blocks, with the `0`
+    // that a loop body on lines of its own may leave out (`grown`).
+    let lines = |short: &str| {
+        super::laid_out::spelled(short).map(|laid| super::grown::spelled(&laid).unwrap_or(laid))
+    };
+    // One parse where all of it fits: the text the steps below end with then.
+    let every = super::small_forms::every(&short);
+    if every != short {
+        let laid = lines(&every).unwrap_or(every);
+        if fits(&laid) {
+            return laid;
+        }
+    }
+    let short = super::small_forms::spelled(&short, &written, &explicit).unwrap_or(short);
+    let short = super::small_forms::templates(&short, &written, &explicit).unwrap_or(short);
+    let laid = lines(&short);
+    match laid {
+        Some(laid) if fits(&laid) => laid,
+        _ => short,
+    }
+}
+
+/// `short` with the forms that `printed_fields`, `short_forms`, `grown` and
+/// `printed_lines` write back: the first of at most 54 texts (three starts,
+/// six forms of each, three spellings of the lines) that `fits`.
+fn shortest(short: String, fits: &impl Fn(&str) -> bool) -> String {
     // The loops and map reads first, as a line may print one. Then the lines,
     // with `println(name)` for a copied name before the copy spelled.
     // Before both, the fields of `string_format`: a text with them written
@@ -65,7 +106,7 @@ pub(crate) fn left_out(
             if candidate == short || tried.contains(&candidate) {
                 continue;
             }
-            if written(&candidate).as_deref() == Some(explicit.as_str()) {
+            if fits(&candidate) {
                 return candidate;
             }
             tried.push(candidate);

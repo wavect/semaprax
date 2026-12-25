@@ -95,3 +95,17 @@ fn sealed_index_cannot_clear_sticky_refusal_or_admit_mutated_hir() {
         expected
     );
 }
+#[test]
+fn a_receipt_gives_the_wasm_bytes_of_a_fresh_validation() {
+    let program = program();
+    let expected = crate::wasm::emit_resolved_module(&program).unwrap();
+    for receipt in [
+        OrdinaryValidatedProgram::validate(&program).unwrap(),
+        OrdinaryValidatedProgram::validate_staged(&program).unwrap(),
+    ] {
+        assert_eq!(
+            crate::wasm::emit_validated_module(&receipt).unwrap(),
+            expected
+        );
+    }
+}

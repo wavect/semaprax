@@ -28,7 +28,7 @@ fn string_join(parts: borrow Vec<string>, separator: borrow str) -> string
 "#;
 
 /// Whether the last bytes of `text` are `suffix`. An empty suffix ends every
-/// text.
+/// text. No slice is taken, since `from` may stand inside a character.
 const ENDS_WITH_SOURCE: &str = r#"
 @id("MODULE.string_ends_with")
 fn string_ends_with(text: borrow str, suffix: borrow str) -> bool
@@ -36,11 +36,12 @@ fn string_ends_with(text: borrow str, suffix: borrow str) -> bool
     let whole = string_from_str(text);
     let end = string_from_str(suffix);
     let from = string_len(whole) - string_len(end);
-    from >= 0 && string_slice(whole, from, string_len(whole)) == end
+    from >= 0 && string_find(whole, end, from) == from
 }
 "#;
 
 /// `text` `count` times; zero times is `""`.
+pub(in crate::parser) const REPEAT: &str = "string_repeat";
 const REPEAT_SOURCE: &str = r#"
 @id("MODULE.string_repeat")
 fn string_repeat(text: borrow str, count: i64) -> string
@@ -100,7 +101,7 @@ fn string_pad_right(text: borrow str, width: i64, fill: borrow str) -> string
 pub(super) const FUNCTIONS: [Function; 5] = [
     (JOIN, "join", JOIN_SOURCE),
     (ENDS_WITH, "ends_with", ENDS_WITH_SOURCE),
-    ("string_repeat", "", REPEAT_SOURCE),
+    (REPEAT, "repeat", REPEAT_SOURCE),
     ("string_pad_left", "", PAD_LEFT_SOURCE),
     ("string_pad_right", "", PAD_RIGHT_SOURCE),
 ];

@@ -161,7 +161,7 @@ test results, or any authority.
 ## Contract verdict
 
 ```sh
-semaprax check <project> --contract-verdict [--json]
+semaprax check <file|project> --contract-verdict [--include-dependencies] [--json]
 ```
 
 This command composes existing routes over one held Project revision and
@@ -169,6 +169,22 @@ writes nothing: the Project check, every `requires`, `ensures` and record
 invariant clause of the project sources, property sampling, the tests and
 `lock --verify`. It adds no solver. Types, effects and ownership are checked
 statically, and a clause counts as proved only in the narrow cases below.
+
+A single file needs no manifest: the command accepts what `check <file>`
+accepts, runs the file's `test_` functions and, only to observe its contracts, a `main`
+without effects, samples its functions
+and laws, and has no lock (`"lock": "not_applicable"`, `source_path` in place of
+`project_revision`). For a Project it accepts what `check <project>` accepts.
+The clauses of a dependency's sources are listed and judged only with
+`--include-dependencies`, those of functions that nothing calls too, unless the
+dependencies are too large to check in full. Sampling for this verdict checks the postconditions of callees, unlike
+`properties`. A part that cannot run, such as tests or the sampling
+of one source, is reported with its reason on the clauses that needed it.
+
+What stays out of reach: an input that `check` refuses. A single file with
+imports (`SPX-G172`) or without `main` (`SPX-T105`) is judged as part of its
+Project. A Project whose profile refuses a signature (`SPX-G174`) does not
+pass `check` either; a module of it that stands alone can be judged as a file.
 
 | Clause status | Meaning |
 | --- | --- |
@@ -206,16 +222,20 @@ Record invariants, generic functions and clauses of law sources are not judged.
 
 ### Decided from the body (`body_interval`)
 
-An `ensures` clause that compares `result`, a parameter or a written value with
-another one is also judged from the body. The function must take and return
-`i64` or `bool`, declare no effect, and use only `let`, assignment, `if` and the
-operators: no call, loop, early exit, record or text.
+An `ensures` clause made of comparisons of `result`, parameters and written
+values, joined by `!`, `&&` and `||`, is also judged from the body. The function must take and return
+`i64`, `i32`, `u8`, `usize` or `bool`, declare no effect, and use only `let`, assignment, `if`, the
+operators, the checked conversions between those integer types and calls of
+functions that take and return the same types without an
+effect: no recursion, generic call, loop, early exit, record or text. A function
+that calls itself, directly or through others, is left alone, and so are its
+callers.
 
 Each value gets an interval. `requires` narrows the parameters where it compares
 them, a branch narrows by its condition, and the values of two branches are
 joined. `+`, `-`, `*`, `/`, `%` and negation follow the checked arithmetic: an
 operation that can overflow or divide by zero for some value of its operands
-gives every `i64`, never a wrapped value. Nothing else is remembered about how
+gives every value of its type, never a wrapped value. Nothing else is remembered about how
 values relate, so `ensures result >= value` for `{ value }` stays at run time.
 
 A clause is proved when it holds for every value of the intervals, which means
@@ -223,10 +243,51 @@ whenever the body returns; a body that fails returns nothing. It is refuted only
 when it holds for none of them and the function, run on the ends of the
 parameter intervals and on -1, 0 and 1, met `requires` and made it false. The
 row is then a `counterexample` whose evidence starts `refuted from the body:`
-and names the arguments. When `requires` admits no value here, nothing is
+and names the arguments, each
+moved toward zero and toward the integers written in the function while the
+refutation still holds. When `requires` admits no value here, nothing is
 claimed.
 
-A row proved this way has the member `derivation`: the interval of each named
+The evidence of a counterexample ends with the call to paste into a test, as in
+`to reproduce, call \`average(-5, 2)\``. It is left out when an argument has no
+literal (a record or variant with a field that is not a scalar, a generic one, a
+view or an infinite float) and for a method, a
+law, a record invariant or a function with a type parameter or a borrowed
+parameter.
+
+Plain `check`, `check --lint`, their `--sarif` form and the language server
+report the refutations from the body and the
+`ensures` that a property sample breaks, each a call that was run, as
+`SPX-S114` warnings on the clause beside `verified`; the exit status
+is unchanged without `--fatal-warnings`. No test or `main` runs for this and no
+path is walked. Nothing runs for a file without the word
+`requires` or `ensures`, or for a Project unless a listed function states a
+clause or calls lead from one to a `requires`, in a dependency too. The concrete runs of one file or Project stop after 2,000,000
+evaluated expressions, so a file without the warning may still have a clause
+that `--contract-verdict` refutes. `check`, `--lint`, the SARIF form and the
+language server read them from what loading the Project checked.
+
+A call is read through the contract of the callee, not its body. A callee
+checks its `ensures` when it returns, so the value of a call meets them. The
+decision is sound on that condition alone, and the guard of a callee clause is
+itself only a run-time check unless the clause is proved. So there are two
+cases:
+
+- The caller's clause follows from the callee clauses that are proved here. It
+  is `proved_statically` with reasoning `body_interval`.
+- It needs a callee clause that is not proved. It is **not** counted as proved:
+  its status stays what tests and samples show, its `reasoning` is
+  `body_interval_assuming_callees`, and `rests_on` lists the callee clauses,
+  as `["aff.id ensures[0]"]`. Such a clause cannot fail unless one of those
+  guards fails first.
+
+A caller is also run on the ends of its parameter intervals and on -1, 0 and 1.
+When a run that meets its `requires` calls a function with arguments that the
+callee's `requires` refuses, that `requires` row of the callee is a
+`counterexample`, and the evidence names the caller and both argument lists.
+The ranges alone never report this.
+
+A row decided this way has the member `derivation`: the interval of each named
 value at the clause, as decimal strings, `{"result":["0","9"]}`. Parameters have
 the values they were called with.
 
@@ -238,3 +299,48 @@ Generic and method clauses are listed too. A Project that fails its check
 prints its diagnostics and no verdict. `--json` prints one
 `semaprax.project-contract-verdict.v1` object. The owning gate is
 `project::developer_loop::verdict`.
+
+### Path by path (`body_paths`)
+
+What the intervals leave open is tried path by path. An `ensures` clause is
+`proved_statically` when no path through the body that meets `requires` and
+returns can make it false or fail while evaluating it. A path knows what its
+own conditions, completed operations, types and proved callee clauses say, as
+differences between values, so `clamp` bounds and `result == left + right`
+are decided, and `high - low` is positive where the path has `low < high`.
+A remainder is smaller than its divisor, and a product with a constant is
+divisible by it.
+Fields of record parameters, constructed records and record
+results are values of their own; record invariants are not assumed. `match`
+follows its arms, patterns and guards, over numbers, bools, variants and
+records. A callee may take records, vectors and views that it cannot share.
+Lengths of byte views and vectors are followed through `bytes_zeroed`,
+`bytes_copy`, the `as_slice` views, `vec_with_capacity` and `vec_push`;
+`byte_get` and `vec_get` give an unknown element. A function left open is
+walked once more: after each statement, the paths that bind the same values
+are taken together, and the one path keeps only what all of them say (several
+arms of a `match` that give the same `bool`). That walk also reads the body of
+a callee that states no `ensures`, such as a predicate or a named constant, or
+that has no loop and calls only conversions and vector and byte operations, in
+place of its call, two deep; a clause may call such a one if it states no
+`requires` either. More than 64 paths, field
+assignment, other vector and byte operations, `for` over values, `?`,
+recursion and effects decide nothing.
+
+A `while`, and a range `for`, which is one, is followed without a written
+invariant. For each value of the `bool`s
+that the loop assigns, the head of the loop is described by upper bounds on the
+difference between an assigned number, or the length of an assigned vector, and
+zero, an unchanged value or another assigned one. The bounds start as the entry
+has them; what an iteration does not keep is weakened at most three times and
+then dropped, until an iteration from the described head stays inside it. What
+remains holds on entry and after every iteration, so it holds where the
+condition turns false. `continue` returns to the head; a state at `break` joins
+those at the end of the loop, and a `return`, in a loop or not, is one more way
+for the body to end. A clause about a sum or product of an unbounded number of
+iterations is not decided.
+
+The work is bounded. It counts terms compared, facts scanned and path entries
+carried: at most 40,000,000 for a function and 200,000,000 for all functions of
+a file, taken callees first. A clause past either stays undecided, the same way
+on every machine.

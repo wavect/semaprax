@@ -15,7 +15,7 @@
 //!
 //! The case functions change the letters `a` to `z` and `A` to `Z` only; every
 //! other scalar is copied. `string_from_f64` prints the nearest number of six
-//! decimals, a tie away from zero, by a function that the compiler provides as source
+//! decimals, a tie to the even digit, by a function that the compiler provides as source
 //! (`decimals`), so every backend prints the same bytes. A call is rewritten
 //! only where the source spells the type of its argument and the file
 //! introduces no such name.
@@ -26,25 +26,36 @@ use crate::ast::{BinaryOp, Expr, ExprKind, LetSyntax, Span, Statement, Type};
 use super::{string_plus::Text, Parser};
 
 mod arithmetic;
+mod captured_fields;
 pub(super) mod char_classes;
 pub(super) mod characters;
 mod clash;
 mod command_line;
 mod decimals;
+pub(super) mod filled;
+mod first_forms;
+mod generated_names;
 mod grown;
 pub(super) mod joined;
+mod laid_out;
 pub(super) mod left_out;
 pub(super) mod lists;
+mod match_forms;
+mod method_forms;
 mod number;
 mod printed_fields;
 mod printed_lines;
+mod read_numbers;
 pub(super) mod replace;
-mod short_forms;
 mod roots;
+mod short_forms;
+mod small_forms;
 pub(super) mod split;
 pub(super) mod statistics;
+mod text_forms;
 mod transcendental;
 mod trigonometric;
+pub(super) mod words;
 
 const EPRINTLN: &str = "eprintln";
 /// A text without the newline of `println`, on either channel.
@@ -145,21 +156,32 @@ impl Parser {
         if name == super::env_text::NAME {
             return self.env_get_or(args, span);
         }
+        match name {
+            EPRINTLN => return self.println(args, span, "stderr_write"),
+            PRINT => return self.printed(args, span, super::println::STDOUT, false),
+            EPRINT => return self.printed(args, span, "stderr_write", false),
+            _ => {}
+        }
+        if super::method_calls::free::WORDS.contains(&name) {
+            return self.free_function(name, args, span);
+        }
         let [argument] = args else {
             return None;
         };
         match name {
-            EPRINTLN => self.println(args, span, "stderr_write"),
-            PRINT => self.printed(args, span, super::println::STDOUT, false),
-            EPRINT => self.printed(args, span, "stderr_write", false),
             UPPER | LOWER => self.case_text(name == UPPER, argument, span),
             FROM_F64 => self.float_text(argument, span),
+            word if read_numbers::WORDS.contains(&word) => self.number_of(word, argument, span),
+            // The view of a `str` is that `str`.
+            "string_as_str" if self.certain_text(argument) == Some(Text::View) => {
+                Some(argument.clone())
+            }
             _ => None,
         }
     }
 
     /// The operands of `string_format` with the `{:…}` fields of its template
-    /// (`format_fields`) and each `f64` value as text.
+    /// (`format_fields`) and each `f64` or `char` value as text.
     pub(super) fn float_values(&mut self, name: &str, args: &mut [Expr]) {
         if name != FORMAT || !self.in_function_body {
             return;
@@ -170,7 +192,8 @@ impl Parser {
         }
         for argument in args.iter_mut().skip(1) {
             let span = argument.span;
-            if let Some(text) = self.float_text(argument, span) {
+            let text = self.float_text(argument, span);
+            if let Some(text) = text.or_else(|| self.char_text(argument)) {
                 *argument = text;
             }
         }
@@ -243,6 +266,12 @@ impl Parser {
         // The value is a call, so the canonical text spells a `string` too.
         let whole = at.call(super::string_plus::CONCAT, vec![at.var(&out), at.text("")]);
         Some(at.block(statements, whole))
+    }
+
+    /// A `char` as the text that `string_format` writes for it.
+    pub(super) fn char_text(&self, argument: &Expr) -> Option<Expr> {
+        (self.scalar_type(argument) == Some(Type::Char))
+            .then(|| At(argument.span).call("string_from_char", vec![argument.clone()]))
     }
 
     pub(super) fn float_text(&mut self, argument: &Expr, span: Span) -> Option<Expr> {

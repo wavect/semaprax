@@ -160,6 +160,8 @@ fn a_radix_reads_every_i64_and_no_other_text() {
         ("", 10, "none"),
         ("-", 10, "none"),
         ("--1", 10, "none"),
+        ("1-", 36, "none"),
+        ("é-1", 36, "none"),
         ("+1", 10, "none"),
         ("1é", 16, "none"),
         ("-99999999999999999999999", 10, "none"),
@@ -204,7 +206,7 @@ fn a_refused_spelling_names_the_form() {
         ("let a = v.sort();", "the statement `v.sort();`"),
         ("let a = vec_sum(v);", "vec_sum_i64(v)"),
         ("let a = vec_contains(v, 1);", "`v.contains(x)`"),
-        ("let a = min(n, 1);", "i64_min(a, b)"),
+        ("let a = min('a', 'b');", "i64_min(a, b)"),
         ("let a = pow(n, 2);", "i64_pow(base, exponent)"),
         (
             "let a = string_index_of(\"a\", \"b\");",
@@ -214,7 +216,7 @@ fn a_refused_spelling_names_the_form() {
             "let a = i64_from_str_radix(\"a\", 16);",
             "string_to_i64_radix(text, 16)",
         ),
-        ("let a = 'a'.to_string();", "string_from_char(x)"),
+        ("let a = 'a'.toString();", "string_from_char(x)"),
     ] {
         let help = help(line);
         assert!(help.contains(form), "{line}: {help}");

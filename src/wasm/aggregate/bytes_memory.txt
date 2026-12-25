@@ -1,0 +1,131 @@
+;; `Bytes` that a program makes or changes, in the entries and blocks of
+;; `text_memory.txt`. A copy shares its block with the original like that of a
+;; text, so a write first gives the entry a block of its own. Its carrier, and the
+;; counts that the limits use, stay.
+
+const MAX_BUFFER 131072
+;; Bit 62 of a selector, and the bits below bit 63 and below bit 62.
+const WIDE_BIT 4611686018427387904
+const BELOW_63 9223372036854775807
+const BELOW_62 4611686018427387903
+
+fn bytes_zeroed count:i64 = i64 | length:i32 made:i64
+  local.get count i64.const MAX_BUFFER i64.gt_u
+  if - local.get count call host.bytes_zeroed return end
+  local.get count i32.wrap_i64 local.tee length
+  call fresh local.tee made i64.eqz
+  if - local.get count call host.bytes_zeroed return end
+  ;; A block that was in use before keeps its old bytes.
+  i32.const MADE i32.load 0 i32.const 0 local.get length memory.fill
+  local.get made
+
+;; The same bytes in a block that nothing else uses. Without room for one, they
+;; move to the host. Those of the host are alone.
+fn bytes_alone carrier:i64 = i64 | slot:i32 place:i32 next:i32 length:i32 made:i64
+  local.get carrier call entry local.tee slot i32.eqz
+  if - local.get carrier return end
+  local.get slot i32.load 8 local.tee place i32.load 4 i32.const 1 i32.eq
+  if - local.get carrier return end
+  local.get carrier i32.wrap_i64 local.tee length call block local.tee next i32.eqz
+  if -
+    ;; They count once towards the limits while they move.
+    i32.const ENTRIES i32.const ENTRIES i32.load 0 i32.const 1 i32.sub i32.store 0
+    i32.const BYTES i32.const BYTES i32.load 0 local.get length i32.sub i32.store 0
+    local.get carrier call host.copy local.set made
+    i32.const ENTRIES i32.const ENTRIES i32.load 0 i32.const 1 i32.add i32.store 0
+    i32.const BYTES i32.const BYTES i32.load 0 local.get length i32.add i32.store 0
+    local.get carrier call drop
+    local.get made return
+  end
+  local.get next i32.const 1 i32.store 4
+  local.get next local.get length i32.store 8
+  local.get next i32.const 16 i32.add local.get slot i32.load 12 local.get length memory.copy
+  local.get slot local.get next i32.store 8
+  local.get slot local.get next i32.const 16 i32.add i32.store 12
+  local.get place call release
+  local.get carrier
+
+;; The generated code checked the index. The host refuses any other.
+fn bytes_set carrier:i64 index:i64 value:i32 = i64 | slot:i32
+  local.get carrier i64.const 28 i64.shr_u i32.wrap_i64 i32.const TABLE_MASK i32.load 0 i32.and
+  i32.const TABLE_AT i32.load 0 i32.add
+  local.tee slot i64.load 0 local.get carrier i64.eq
+  local.get index local.get carrier i64.const 4294967295 i64.and i64.lt_u i32.and
+  if -
+    local.get slot i32.load 8 i32.load 4 i32.const 1 i32.eq
+    if -
+      local.get slot i32.load 12 local.get index i32.wrap_i64 i32.add
+      local.get value i32.store8 0
+      local.get carrier return
+    end
+    local.get carrier call bytes_alone local.tee carrier call entry local.tee slot
+    if -
+      local.get slot i32.load 12 local.get index i32.wrap_i64 i32.add
+      local.get value i32.store8 0
+      local.get carrier return
+    end
+  end
+  local.get carrier local.get index local.get value call host.bytes_set
+
+;; Where `width` bytes from `index` on start, or 0 if the module does not hold them.
+fn bytes_place carrier:i64 index:i64 width:i64 = i32 | slot:i32 length:i64
+  local.get carrier call entry local.tee slot i32.eqz
+  if - i32.const 0 return end
+  local.get carrier i64.const 4294967295 i64.and local.set length
+  local.get index local.get length i64.gt_u
+  local.get length local.get index i64.sub local.get width i64.lt_u i32.or
+  if - i32.const 0 return end
+  local.get slot i32.load 12 local.get index i32.wrap_i64 i32.add
+
+fn bytes_set5 carrier:i64 index:i64 a:i32 b:i32 c:i32 d:i32 e:i32 = i64 | at:i32
+  local.get carrier call bytes_alone local.tee carrier
+  local.get index i64.const 5 call bytes_place local.tee at i32.eqz
+  if -
+    local.get carrier local.get index local.get a local.get b local.get c local.get d
+    local.get e call host.bytes_set5 return
+  end
+  local.get at local.get a i32.store8 0
+  local.get at local.get b i32.store8 1
+  local.get at local.get c i32.store8 2
+  local.get at local.get d i32.store8 3
+  local.get at local.get e i32.store8 4
+  local.get carrier
+
+;; Copies `width` bytes of `source` from `start` on, with zeros after its end, and
+;; gives whether it did.
+fn bytes_spread carrier:i64 index:i64 source:i64 start:i64 width:i64 = i32 | to:i32 from:i32 left:i64
+  local.get carrier local.get index local.get width call bytes_place local.tee to i32.eqz
+  local.get source call address local.tee from i32.eqz i32.or
+  if - i32.const 0 return end
+  local.get to i32.const 0 local.get width i32.wrap_i64 memory.fill
+  local.get source i64.const 4294967295 i64.and local.set left
+  local.get start local.get left i64.lt_u
+  if -
+    local.get to local.get from local.get start i32.wrap_i64 i32.add
+    local.get left local.get start i64.sub local.tee left
+    local.get width local.get left local.get width i64.lt_u select
+    i32.wrap_i64 memory.copy
+  end
+  i32.const 1
+
+;; Without bit 63 the selector asks for the one byte.
+fn bytes_set1_or5 carrier:i64 index:i64 one:i32 source:i64 selector:i64 = i64
+  local.get selector i64.const -1 i64.gt_s
+  if - local.get carrier local.get index local.get one call bytes_set return end
+  local.get carrier call bytes_alone local.tee carrier
+  local.get index local.get source local.get selector i64.const BELOW_63 i64.and
+  i64.const 5 call bytes_spread
+  if - local.get carrier return end
+  local.get carrier local.get index local.get one local.get source local.get selector
+  call host.bytes_set1_or5
+
+fn bytes_set1_or6_or48 carrier:i64 index:i64 one:i32 source:i64 selector:i64 = i64
+  local.get selector i64.const -1 i64.gt_s
+  if - local.get carrier local.get index local.get one call bytes_set return end
+  local.get carrier call bytes_alone local.tee carrier
+  local.get index local.get source local.get selector i64.const BELOW_62 i64.and
+  i64.const 48 i64.const 6 local.get selector i64.const WIDE_BIT i64.and i64.eqz i32.eqz select
+  call bytes_spread
+  if - local.get carrier return end
+  local.get carrier local.get index local.get one local.get source local.get selector
+  call host.bytes_set1_or6_or48

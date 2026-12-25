@@ -11,6 +11,7 @@ pub(super) fn emit_runtime(
     let typed = crate::map_ops::resolved_program_uses(program);
     if legacy || typed {
         output.push_str(include_str!("map_ring.c"));
+        output.push_str(include_str!("map_chunks.c"));
         text_allocation::emit_map_runtime(output, strings);
     }
     if legacy {
@@ -18,6 +19,14 @@ pub(super) fn emit_runtime(
     }
     if typed {
         output.push_str(include_str!("map_runtime.c"));
+    }
+}
+/// The infix of the helpers that take a key as its bytes, which the key operand
+/// `arguments[1]` then holds as an address and a length.
+pub(super) fn key_form(arguments: &[CValue]) -> &'static str {
+    match arguments.get(1) {
+        Some(key) if key.ty == ResolvedType::Str => "_text",
+        _ => "",
     }
 }
 fn atom_member(ty: &ResolvedType) -> Result<&'static str, Diagnostic> {
@@ -66,6 +75,12 @@ impl<O: COutput> CEmitter<'_, O> {
         self.require_type(result_type, &result, "typed collection result")?;
         let mut arguments = Vec::new();
         for (index, arg) in args.iter().enumerate() {
+            if index == 1 && op.keyed() && params[1].ty == ResolvedType::String {
+                if let Some(key) = self.emit_key_in_place(args)? {
+                    arguments.push(key);
+                    continue;
+                }
+            }
             let value = self.emit_expr(arg)?;
             self.require_type(&value.ty, &params[index].ty, "typed collection operand")?;
             arguments.push(if params[index].ownership == hir::OwnershipMode::Own {
@@ -98,6 +113,14 @@ impl<O: COutput> CEmitter<'_, O> {
             ))
         };
         let owner = || arguments[0].code.as_str();
+        let text = key_form(&arguments);
+        let key = || -> Result<String, Diagnostic> {
+            if text.is_empty() {
+                atom(1)
+            } else {
+                Ok(arguments[1].code.clone())
+            }
+        };
         match op {
             MapOp::New | MapOp::SetNew => {
                 let value_tag = if op.is_set() { 3 } else { tag(&types[1])? };
@@ -111,18 +134,18 @@ impl<O: COutput> CEmitter<'_, O> {
             }
             MapOp::Len | MapOp::SetLen => self.line(&format!("{temporary} = {}->len;", owner())),
             MapOp::Has | MapOp::SetHas => self.line(&format!(
-                "{temporary} = spx_collection_find_v2({}, {}, NULL);",
+                "{temporary} = spx_collection_find{text}_v2({}, {});",
                 owner(),
-                atom(1)?
+                key()?
             )),
             MapOp::GetOr | MapOp::KeyAt | MapOp::ValueAt | MapOp::SetKeyAt => {
                 let out_atom = format!("{temporary}_atom");
                 self.line(&format!("spx_map_atom_v2 {out_atom} = {{0}};"));
                 if op == MapOp::GetOr {
                     self.line(&format!(
-                        "{out_atom} = spx_collection_get_v2({}, {}, {});",
+                        "{out_atom} = spx_collection_get{text}_v2({}, {}, {});",
                         owner(),
-                        atom(1)?,
+                        key()?,
                         atom(2)?
                     ));
                     if *result_type == ResolvedType::String {
@@ -159,8 +182,8 @@ impl<O: COutput> CEmitter<'_, O> {
                 }
                 if matches!(op, MapOp::Remove | MapOp::SetRemove) {
                     self.line(&format!(
-                        "{temporary} = spx_collection_remove_v2({source}, {});",
-                        atom(1)?
+                        "{temporary} = spx_collection_remove{text}_v2({source}, {});",
+                        key()?
                     ));
                 } else {
                     let value = if op == MapOp::SetInsert {
@@ -168,7 +191,7 @@ impl<O: COutput> CEmitter<'_, O> {
                     } else {
                         atom(2)?
                     };
-                    self.line(&format!("spx_status = spx_collection_put_v2(spx_ctx, {source}, {}, {value}, {}, &{temporary});",atom(1)?,if op==MapOp::Add{"true"}else{"false"}));
+                    self.line(&format!("spx_status = spx_collection_put{text}_v2(spx_ctx, {source}, {}, {value}, {}, &{temporary});",key()?,if op==MapOp::Add{"true"}else{"false"}));
                     self.emit_operation_failure_check()?;
                 }
                 self.line(&format!("{flag} = false;"));

@@ -93,6 +93,8 @@ impl<'a, O: COutput> CEmitter<'a, O> {
         matches!(ty, ResolvedType::Bytes)
             || is_native_owned_vec_type(self.program, ty)
             || crate::map_ops::is_collection(ty)
+            || crate::cleanup::is_owned_bounded_box_type(ty)
+            || crate::iterator_ops::is_iter(ty)
             || (matches!(ty, ResolvedType::String) && self.bytes_plan.is_some())
     }
 

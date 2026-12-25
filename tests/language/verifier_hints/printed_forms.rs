@@ -112,7 +112,7 @@ fn main_of(body: &str) -> String {
 #[test]
 fn a_for_over_a_value_without_a_name_names_the_form() {
     let call = only(
-        &main_of("    let mut t = 0;\n    for x in mk() { t += x; }\n    t"),
+        &main_of("    let mut t = 0;\n    for x in { mk() } { t += x; }\n    t"),
         "SPX-T284",
     );
     assert_eq!(
@@ -218,12 +218,12 @@ fn an_i64_against_a_usize_names_the_conversions() {
     assert!(fixed.is_empty(), "{fixed:?}");
 }
 
-/// An exit inside an assigned value names the `let` that admits it, and the
-/// form verifies.
+/// An exit inside an operand names the `let` that admits it, and the form
+/// verifies.
 #[test]
 fn an_exit_inside_an_assigned_value_names_the_let_form() {
     let source = main_of(
-        "    let mut limit = 10;\n    let text = \"7\";\n    limit = match string_to_i64(text) \
+        "    let mut limit = 10;\n    let text = \"7\";\n    limit = 1 + match string_to_i64(text) \
          { Some(n) => n, None => { eprintln(\"bad\"); return 2; }, };\n    limit",
     );
     let error = semaprax::parse(&source, std::path::Path::new("forms.spx")).unwrap_err();

@@ -290,7 +290,7 @@ fn admission_is_additive_and_source_rejections_remain_authoritative() {
     }
     for (source, expected) in [
         ("module negative; @id(\"main\") fn main() -> i64 { let mut bytes = bytes_zeroed(1usize); bytes = bytes_zeroed(2usize); 0 }", "SPX-U105"),
-        ("module negative; @id(\"main\") fn main() -> i64 { let text = string_from_i64(1); while string_len({ let moved = text; moved }) > 1 { 0 } 0 }", "SPX-T252"),
+        ("module negative; @id(\"main\") fn main() -> i64 { let text = \"x\"; while string_len({ let moved = text; moved }) > 1 { 0 } 0 }", "SPX-T252"),
     ] {
         let errors = semaprax::check(source, "negative.spx").unwrap_err();
         assert!(errors.iter().any(|error| error.code == expected));

@@ -188,7 +188,7 @@ fn expression_reads(root: &ResolvedExpr) -> BTreeSet<ExpressionId> {
                 .iter()
                 .map(|argument| argument.id.clone()),
         );
-        pending.extend(crate::interpreter::trace_child_expressions(expression));
+        crate::interpreter::push_trace_child_expressions(expression, &mut pending);
     }
     reads
 }

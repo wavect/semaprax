@@ -407,12 +407,12 @@ fn missing_trailing_comma_names_the_rule_for_fields_and_arms() {
     );
 
     let arm = rejection(
-        "module habit.comma;\n@id(\"app.main\")\nfn main() -> i64\n{\n    let x = 1;\n    match x { 0 => 0, _ => 1 }\n}\n",
+        "module habit.comma;\n@id(\"app.main\")\nfn main() -> i64\n{\n    let x = 1;\n    match x { 0 => 0 _ => 1, }\n}\n",
     );
     assert_eq!(arm.code, "SPX-P106");
     assert_eq!(arm.message, "expected `,` after match arm");
     assert!(
-        help(&arm).contains("every match arm ends with `,`, including the last"),
+        help(&arm).contains("every match arm ends with `,`; the last one"),
         "{arm}"
     );
 }
@@ -539,7 +539,7 @@ fn operators_and_statements_from_other_languages_name_the_admitted_form() {
             "SPX-P201",
             "`fn(x: i64) -> i64 { x + 1 }`",
         ),
-        ("    let a = [1.5, 2.5];\n    0", "SPX-T262", "`Vec`"),
+        ("    let a = [1.5, 2];\n    0", "SPX-T262", "`Vec`"),
         (
             "    let s = format!(\"{}\", 1);\n    0",
             "SPX-P106",
@@ -604,7 +604,7 @@ fn path_imports_show_the_declaration_import_form() {
 #[test]
 fn tuple_variant_cases_show_the_named_field_form() {
     let diagnostic = rejection(
-        "module habit.variant;\n@id(\"habit.shape\")\nvariant Shape {\n    @id(\"habit.shape.circle\")\n    Circle(i64),\n}\n@id(\"app.main\")\nfn main() -> i64\n{\n    0\n}\n",
+        "module habit.variant;\n@id(\"habit.shape\")\nvariant Shape {\n    @id(\"habit.shape.circle\")\n    Circle(radius: i64),\n}\n@id(\"app.main\")\nfn main() -> i64\n{\n    0\n}\n",
     );
     assert_eq!(diagnostic.code, "SPX-P106");
     assert!(

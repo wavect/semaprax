@@ -59,7 +59,11 @@ impl Parser {
             TokenKind::Pipe | TokenKind::OrOr => {
                 Diagnostic::error("SPX-P201", "expected an expression", token.span)
                     .at_path(&self.path)
-                    .with_help(super::hints::CLOSURE_HELP)
+                    .with_help(if self.follows_sort() {
+                        super::hints::SORT_HELP
+                    } else {
+                        super::hints::CLOSURE_HELP
+                    })
             }
             _ if self.follows_increment(token) => {
                 Diagnostic::error("SPX-P201", "expected an expression", token.span)
@@ -73,6 +77,15 @@ impl Parser {
 }
 
 impl Parser {
+    /// The rejected token opens the argument of `v.sort_by(` or a relative.
+    fn follows_sort(&self) -> bool {
+        self.cursor.checked_sub(3).is_some_and(|name| {
+            matches!(&self.tokens[name].kind, TokenKind::Ident(word)
+                if matches!(word.as_str(), "sort_by" | "sort_by_key" | "sorted_by" | "sortBy"))
+                && self.tokens[name + 1].kind == TokenKind::LParen
+        })
+    }
+
     /// The rejected token completes `x++` (a second `+`) or `x--` (the token
     /// after two `-`). The parser has already consumed the rejected token.
     fn follows_increment(&self, token: &Token) -> bool {

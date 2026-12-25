@@ -1,11 +1,12 @@
 //! Closed typed collection semantics, with copied scalar/String entries.
+use super::sorted_rows::{Probe, SortedRows};
 use super::*;
 use crate::map_ops::MapOp;
 #[derive(Debug, PartialEq)]
 pub(super) struct MapValue {
     pub(super) ty: ResolvedType,
     capacity: usize,
-    entries: std::collections::VecDeque<(Value, Value)>,
+    entries: SortedRows<(Value, Value)>,
     next_probe: Probe,
 }
 fn compare(a: &Value, b: &Value) -> Result<std::cmp::Ordering, Flow> {
@@ -16,52 +17,10 @@ fn compare(a: &Value, b: &Value) -> Result<std::cmp::Ordering, Flow> {
         _ => return Err(Flow::Guard("invalid typed collection key")),
     })
 }
-// Only the first comparison is predicted. Even a stale hint after removal
-// selects a valid index in the current slice, never a cached key or answer.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) enum Probe {
-    First,
-    Middle,
-    Last,
-}
-
-impl Probe {
-    pub(super) fn after_insert(index: usize, len: usize) -> Self {
-        if index + 1 == len {
-            Self::Last
-        } else if index == 0 {
-            Self::First
-        } else {
-            Self::Middle
-        }
-    }
-
-    pub(super) fn search(
-        mut self,
-        mut high: usize,
-        compare_at: impl Fn(usize) -> Result<std::cmp::Ordering, Flow>,
-    ) -> Result<Result<usize, usize>, Flow> {
-        let mut low = 0;
-        while low < high {
-            let at = match self {
-                Self::First => low,
-                Self::Last => high - 1,
-                Self::Middle => low + (high - low) / 2,
-            };
-            self = Self::Middle;
-            match compare_at(at)? {
-                std::cmp::Ordering::Equal => return Ok(Ok(at)),
-                std::cmp::Ordering::Less => low = at + 1,
-                std::cmp::Ordering::Greater => high = at,
-            }
-        }
-        Ok(Err(low))
-    }
-}
-
 impl MapValue {
     fn find(&self, key: &Value) -> Result<Result<usize, usize>, Flow> {
-        Probe::Middle.search(self.entries.len(), |i| compare(&self.entries[i].0, key))
+        self.entries
+            .search(Probe::Middle, |entry| compare(&entry.0, key))
     }
 }
 fn failure(code: u32) -> Flow {
@@ -102,14 +61,12 @@ impl Evaluator<'_> {
             return self.evaluate_string_op(legacy, args, environment, depth);
         }
         self.charge()?;
-        let (params, result) = op
-            .operand_signature(types)
-            .ok_or(Flow::Guard("invalid typed collection signature"))?;
-        let mut values = Vec::new();
-        for (index, arg) in args.iter().enumerate() {
-            if crate::map_ops::is_typed_collection(&arg.ty)
-                && params[index].ownership == hir::OwnershipMode::Borrow
-            {
+        let creates = matches!(op, MapOp::New | MapOp::SetNew);
+        // An update takes the collection it reopens; every other use borrows it.
+        let borrows = !creates && !op.reopens();
+        let mut values = Vec::with_capacity(args.len());
+        for arg in args {
+            if borrows && crate::map_ops::is_typed_collection(&arg.ty) {
                 if let ResolvedExprKind::Place(place) = &arg.kind {
                     values.push(
                         self.lookup_place(environment, place)?
@@ -120,7 +77,10 @@ impl Evaluator<'_> {
             }
             values.push(self.evaluate(arg, environment, depth)?);
         }
-        if matches!(op, MapOp::New | MapOp::SetNew) {
+        if creates {
+            let (_, result) = op
+                .operand_signature(types)
+                .ok_or(Flow::Guard("invalid typed collection signature"))?;
             let [Value::Usize(capacity)] = values.as_slice() else {
                 return Err(Flow::Guard("invalid collection capacity"));
             };
@@ -130,27 +90,28 @@ impl Evaluator<'_> {
             return Ok(Value::Collection(Arc::new(MapValue {
                 ty: result,
                 capacity: *capacity as usize,
-                entries: std::collections::VecDeque::new(),
+                entries: SortedRows::new(),
                 next_probe: Probe::Middle,
             })));
         }
         if op.reopens() {
             let mut values = values.into_iter();
-            let Some(Value::Collection(map)) = values.next() else {
+            let Some(Value::Collection(mut owner)) = values.next() else {
                 return Err(Flow::Guard("missing owned collection"));
             };
             let key = values.next().ok_or(Flow::Guard("missing collection key"))?;
-            let mut map =
-                Arc::try_unwrap(map).map_err(|_| Flow::Guard("aliased owned collection"))?;
+            // The sole owner is updated in place, so an update has no carrier to
+            // allocate.
+            let map = Arc::get_mut(&mut owner).ok_or(Flow::Guard("aliased owned collection"))?;
             if matches!(op, MapOp::Remove | MapOp::SetRemove) {
                 if let Ok(i) = map.find(&key)? {
                     map.entries.remove(i);
                 }
-                return Ok(Value::Collection(Arc::new(map)));
+                return Ok(Value::Collection(owner));
             }
             let position = map
-                .next_probe
-                .search(map.entries.len(), |i| compare(&map.entries[i].0, &key))?;
+                .entries
+                .search(map.next_probe, |entry| compare(&entry.0, &key))?;
             let mut value = if op == MapOp::SetInsert {
                 Value::Bool(true)
             } else {
@@ -159,14 +120,16 @@ impl Evaluator<'_> {
                     .ok_or(Flow::Guard("missing collection value"))?
             };
             if let Ok(i) = position {
+                let Some((_, held)) = map.entries.get_mut(i) else {
+                    return Err(Flow::Guard("missing collection entry"));
+                };
                 if op == MapOp::Add {
-                    let (Value::Int(old), Value::Int(increment)) = (&map.entries[i].1, &value)
-                    else {
+                    let (Value::Int(old), Value::Int(increment)) = (&*held, &value) else {
                         return Err(Flow::Guard("invalid collection addition"));
                     };
                     value = Value::Int(old.checked_add(*increment).ok_or_else(|| failure(4))?);
                 }
-                map.entries[i].1 = self.collection_atom_copy(&value)?;
+                *held = self.collection_atom_copy(&value)?;
             } else if let Err(i) = position {
                 if map.entries.len() == map.capacity {
                     return Err(failure(1));
@@ -174,12 +137,11 @@ impl Evaluator<'_> {
                 let key = self.collection_atom_copy(&key)?;
                 let value = self.collection_atom_copy(&value)?;
                 map.entries
-                    .try_reserve(1)
-                    .map_err(|_| super::string_operations::no_memory())?;
-                map.entries.insert(i, (key, value));
+                    .insert(i, (key, value))
+                    .ok_or_else(super::string_operations::no_memory)?;
                 map.next_probe = Probe::after_insert(i, map.entries.len());
             }
-            return Ok(Value::Collection(Arc::new(map)));
+            return Ok(Value::Collection(owner));
         }
         let Some(Value::Collection(map)) = values.first() else {
             return Err(Flow::Guard("missing borrowed collection"));
@@ -191,7 +153,8 @@ impl Evaluator<'_> {
                 let value = map
                     .find(&values[1])?
                     .ok()
-                    .map(|i| &map.entries[i].1)
+                    .and_then(|i| map.entries.get(i))
+                    .map(|entry| &entry.1)
                     .unwrap_or(&values[2]);
                 self.collection_atom_copy(value)
             }

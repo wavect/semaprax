@@ -201,7 +201,7 @@ fn a_refused_view_or_value_names_the_fix() {
 
     for (value, message, fix) in [
         (
-            "string_format(\"{}\", c)",
+            "string_format(\"{}\", if true { c } else { c })",
             "this one is char",
             "string_from_char(c)",
         ),
@@ -232,17 +232,17 @@ fn a_refused_view_or_value_names_the_fix() {
         assert!(refusal.help.as_deref().unwrap().contains(fix), "{refusal}");
     }
 
-    // A field without an identity of its own cannot be read in place.
+    // Without an identity a record of a list has no field to read in place.
     let bare = main_with(
         "process.stdout.write",
-        "@id(\"t.bare\")\nrecord Bare {\n    item: string,\n}\n",
-        "    let row = Bare { item: \"a\" };\n    println(row.item);\n    0",
+        "@id(\"t.bare\")\nrecord Bare {\n    item: string,\n    marks: Vec<i64>,\n}\n",
+        "    let row = Bare { item: \"a\", marks: vec_of<i64>(1) };\n    println(row.item);\n    0",
     );
     let found = errors(&bare);
     let refusal = found.iter().find(|item| item.code == "SPX-T266");
     let help = refusal.and_then(|item| item.help.as_deref()).unwrap();
     assert!(
-        help.contains("`@id(\"your.record.item\") item: string`"),
+        help.contains("`let row = …; string_as_str(row.item)`"),
         "{help}"
     );
 
@@ -537,4 +537,47 @@ fn pow_of_an_f64_is_powf() {
         .as_deref()
         .unwrap()
         .contains("f64_powi(x, exponent)"));
+}
+
+/// A text field is read in place without a written identity of its record or
+/// of the field (#3036): on the interpreter, in native C11 and in the web
+/// package, and as before with the identities.
+#[test]
+fn a_text_field_without_an_identity_is_read_in_place() {
+    let named = main_with(
+        "process.stdout.write",
+        "@id(\"t.inner\")\nrecord Inner {\n    @id(\"t.inner.text\")\n    text: string,\n}\n\
+         @id(\"t.sale\")\nrecord Sale {\n    @id(\"t.sale.item\")\n    item: string,\n    \
+         @id(\"t.sale.inner\")\n    inner: Inner,\n    @id(\"t.sale.count\")\n    count: i64,\n}\n\
+         @id(\"t.show\")\nfn show(sale: borrow Sale) -> i64\n    uses { process.stdout.write }\n{\n    \
+         println(sale.item);\n    str_len_bytes(string_as_str(sale.inner.text)) + sale.count\n}\n",
+        "    let sale = Sale { item: \"tea\", inner: Inner { text: \"é\" }, count: 2 };\n    \
+         let mut n = 0;\n    for i in 0..3 {\n        println(sale.item);\n        \
+         n += str_len_bytes(string_as_str(sale.inner.text));\n    }\n    n += show(sale);\n    \
+         let gone: string = sale.item;\n    println(gone);\n    n",
+    );
+    let mut bare = named.clone();
+    for id in [
+        "inner",
+        "inner.text",
+        "sale",
+        "sale.item",
+        "sale.inner",
+        "sale.count",
+    ] {
+        let line = format!("@id(\"t.{id}\")\n");
+        assert_eq!(bare.matches(&line).count(), 1, "{bare}");
+        bare = bare.replace(&line, "");
+    }
+    for source in [&named, &bare] {
+        assert!(errors(source).is_empty(), "{:?}\n{source}", errors(source));
+        super::default_prints(source, 10, "tea\ntea\ntea\ntea\ntea\n");
+    }
+    // The view still guards its owner: the field does not leave under it.
+    let moved = bare.replace("println(gone);", "println(gone);\n    println(sale.item);");
+    assert!(
+        errors(&moved).iter().any(|item| item.code == "SPX-O109"),
+        "{:?}",
+        errors(&moved)
+    );
 }

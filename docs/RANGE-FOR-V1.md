@@ -68,6 +68,9 @@ that declares `range` or `reversed` keeps its own function.
 | `for x in v.iter()` | `for x in v` |
 | `for (i, x) in v.enumerate()`, `v.iter().enumerate()`, `for i, x in enumerate(v)` | each element with its position, a `usize` |
 | `for x in v.rev()`, `v.iter().rev()`, `reversed(v)` | the elements, the last one first |
+| `for (i, (a, b)) in pairs.enumerate()` with `pairs: Vec<(string, i64)>` | each row, its parts named, with its position |
+| `for (a, b) in v.zip(w)`, `for a, b in zip(v, w)` | the elements of both at one position, up to the end of the shorter one |
+| `for (i, (a, b)) in v.zip(w).enumerate()` | the same with the position |
 
 `v` is a name whose type the source spells. Scalars are copied and texts are
 lent as `str`. The length is read once. The body does not assign `v`:
@@ -75,8 +78,29 @@ lent as `str`. The length is read once. The body does not assign `v`:
 Collect the changes in a second vector. Rows of a record vector are lent
 (`for borrow row at i in rows`) and have no reverse form.
 
+`v` and `w` of a `zip` are named vectors of scalars or texts, and the body assigns
+neither. A nested pattern over any other source is `SPX-P106`.
+
 The canonical text of these headers is the generated `while`. `fmt` prints the
 header again where a parse of it gives that text byte for byte.
+
+## A call as the source
+
+```text
+for line in string_lines(text) { … }     let _if1: Vec<string> = string_lines(text);
+                                         for line in _if1 { … }
+```
+
+A loop reads its source in place, so a call, or a list literal such as `[1, 2]`,
+gets a name in front of the loop, which `fmt` prints. The file has to declare the
+type: a function of the same file or a provided one such as `string_lines` and
+`text.split(",")` that returns a `Vec` or a `Map`. The call runs once.
+
+A call takes the methods of the table above: `for (i, w) in
+text.split(",").enumerate()`, `for w in text.split(",").rev()`. A block that ends
+in such a call is a source too, and so is an `if` whose branches all end in one of
+the same type. An imported function, and a block that ends in a name, still need
+`let items: Vec<T> = …;`.
 
 ## What a loop yields
 
@@ -128,8 +152,8 @@ while _if1 < _if2 { let name = vec_str_at(names, _if1); _if1 = _if1 + 1usize; bo
 
 `names` must be a parameter or local whose type the source spells: an
 annotation, `vec_of<string>(…)`, or a function of the same file. A vector from an
-imported function needs `let names: Vec<string> = split(line, comma);`. Other
-sources, such as a direct call, keep `SPX-T284` with help that shows this form.
+imported function needs `let names: Vec<string> = split(line, comma);`; as a
+direct source it keeps `SPX-T284` with help that shows this form.
 Loops over the same vector may nest. A body that assigns `names`, as
 `names.push(x);` and `names.sort();` do, is `SPX-T284`. Use `string_from_str(name)` for an owned copy. The length is read once. The owning
 gate is `owned_leaf_vec::loop_calls` in the `owned_data` harness.

@@ -237,6 +237,9 @@ fn every_byte_and_bytes_vec_operation_is_classified() {
         "StrAt",
         "UniqueBy",
         "UpdateField",
+        "Cell",
+        "RowLen",
+        "Pop",
     ]
     .into_iter()
     .map(str::to_owned)

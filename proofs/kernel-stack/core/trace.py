@@ -16,6 +16,11 @@ from artifacts import need  # noqa: E402
 def expose(raw):
     # Decode the entire pristine envelope before locating the export section.
     artifacts.decode(raw)
+    return with_depth(raw)
+
+
+def with_depth(raw):
+    """Add the export `depth`. The caller has decoded the module."""
     reader = artifacts.Reader(raw)
     reader.take(8)
     for tag in (1, 2, 3, 6):
@@ -67,10 +72,12 @@ def validate(raw):
         status = result["status"]
         if slot == 6:
             need(
-                args == [18]
-                and depth == 257
-                and status["domain_id"] == "semaprax.runtime.v1",
-                "depth refusal",
+                (args == [18] and depth == 257)
+                if status["domain_id"] == "semaprax.runtime.v1"
+                else status["domain_id"] == "semaprax.contract.v1"
+                and args == [status["code"]]
+                and 1 <= depth <= 256,
+                "depth or contract refusal",
             )
         else:
             codes = ((1,), (2,), (3,), (4, 5), (6, 7), (8,))

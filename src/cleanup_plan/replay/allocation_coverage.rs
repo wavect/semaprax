@@ -253,7 +253,8 @@ fn call(
                 | S::I64Min
                 | S::I64Max
                 | S::I64Abs
-                | S::I64FromChar => Ok(()),
+                | S::I64FromChar
+                | S::FileStatus => Ok(()),
             };
         }
         if let Some(operation) = crate::byte_ops::by_id(callee.as_str()) {
@@ -301,6 +302,7 @@ fn call(
                 | V::Capacity
                 | V::Set
                 | V::Clear
+                | V::Pop
                 | V::Replace
                 | V::StrAt
                 | V::UpdateField => Ok(()),

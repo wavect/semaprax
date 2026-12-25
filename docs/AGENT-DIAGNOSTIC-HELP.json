@@ -225,7 +225,7 @@
           "wrote": "tuple of unknown element types"
         },
         {
-          "fix": "Arm commas; last field/case comma optional",
+          "fix": "Arm commas; last arm/field/case comma optional",
           "wrote": "missing arm comma"
         },
         {
@@ -374,7 +374,7 @@
         },
         {
           "fix": "{}, {:.2}, {:>6}, {:<4}, {:05}: string_format(\"{:.2} {:>6} {:<4}{:05}\", 19.987, 42, 7, 7)",
-          "wrote": "{:x}, {0}, {name}, {:8.3} in string_format"
+          "wrote": "{:x}, {0}, {:?}, {:8.3} in string_format"
         }
       ]
     },
@@ -550,8 +550,8 @@
       "code": "SPX-T269",
       "rows": [
         {
-          "fix": "println may repeat when main prints, also in a loop body; otherwise write once per path; stdout+stderr ≤65536 bytes; v28 direct appends ≤1 MiB",
-          "wrote": "writes in a loop condition, a call cycle or a file whose main does not print"
+          "fix": "println may repeat when main prints, also in a loop or recursion; otherwise write once per path; stdout+stderr ≤65536 bytes; v28 direct appends ≤1 MiB",
+          "wrote": "writes in a loop condition, or repeated in a file whose main does not print"
         }
       ]
     },

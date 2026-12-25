@@ -38,6 +38,7 @@ mod generic_function_component_v9;
 mod generic_record_component_v7;
 mod host_output;
 mod http_io;
+mod input_web;
 pub mod internal_strings;
 mod legacy_web_output;
 mod line_command_io;
@@ -56,6 +57,7 @@ mod owned_data_exports;
 mod owned_data_public;
 mod owned_vec_web;
 pub(crate) mod partition_package;
+mod print_calls;
 mod printing_web;
 pub(crate) mod process_io;
 mod public_generic_provider;
@@ -803,6 +805,8 @@ struct LocalLayout<'a> {
     /// Module-local helper indexes used only by the additive borrowed-text
     /// profile. Legacy modules leave this absent and retain exact bytes.
     text_intrinsics: Option<TextIntrinsicIndexes>,
+    /// The print statements of a module without texts.
+    prints: Option<&'a print_calls::Prints>,
 }
 
 #[derive(Clone, Copy)]
@@ -921,6 +925,16 @@ pub fn emit_module_with_byte_exports(
 /// hold HIR and keeps all backend lowering independent of source-level names.
 pub fn emit_resolved_module(program: &ResolvedProgram) -> Result<Vec<u8>, Diagnostic> {
     emit_resolved_module_internal(program, &[], &[])
+}
+
+/// The bytes of [`emit_resolved_module`] for a program that another target
+/// already validated completely. The receipt borrows the program, so it cannot
+/// have changed since.
+pub(crate) fn emit_validated_module(
+    validated: &crate::call_index::OrdinaryValidatedProgram<'_>,
+) -> Result<Vec<u8>, Diagnostic> {
+    let static_text = validated.static_text();
+    emit_for_runtime(validated.program(), &[], &[], false, static_text)
 }
 
 /// Emit the closed Core Wasm artifact for one already replayed
@@ -1129,20 +1143,27 @@ fn emit_resolved_module_internal(
     scalar_exports: &[scalar_exports::ScalarExportPlan],
     text_exports: &[text_exports::TextExportPlan],
 ) -> Result<Vec<u8>, Diagnostic> {
-    emit_for_runtime(program, scalar_exports, text_exports, false)
+    emit_for_runtime(program, scalar_exports, text_exports, false, None)
 }
 
+/// `checked` is the answer of a complete validation of this very borrow, or
+/// `None` where this function must validate the program itself.
 fn emit_for_runtime(
     program: &ResolvedProgram,
     scalar_exports: &[scalar_exports::ScalarExportPlan],
     text_exports: &[text_exports::TextExportPlan],
     web_package: bool,
+    checked: Option<bool>,
 ) -> Result<Vec<u8>, Diagnostic> {
+    let validate = || match checked {
+        Some(static_utf8) => Ok(static_utf8),
+        None => hir::validate_with_static_text(program),
+    };
     let _scope = crate::program_scope::enter(program);
     aggregate::string_runtime::refuse_unimplemented_collections(program)?;
     let has_public_profile = !scalar_exports.is_empty() || !text_exports.is_empty();
     if aggregate::map_collections::uses(program) {
-        let static_utf8 = hir::validate_with_static_text(program)?;
+        let static_utf8 = validate()?;
         if static_utf8 && has_public_profile {
             return Err(Diagnostic::io(
                 "SPX-W119",
@@ -1174,7 +1195,9 @@ fn emit_for_runtime(
         };
     }
     aggregate::conversions::validate_public_profile(program, has_public_profile)?;
-    if crate::list_ops::resolved_program_uses_list(program) {
+    let uses_list = crate::list_ops::resolved_program_uses_list(program);
+    if uses_list && (!web_package || has_public_profile || aggregate::list_ops::is_closed(program))
+    {
         return aggregate::list_ops::emit_closed_list(program, has_public_profile);
     }
     if !scalar_exports.is_empty() && !text_exports.is_empty() {
@@ -1194,7 +1217,7 @@ fn emit_for_runtime(
             "Native Rust imports are unavailable for WebAssembly targets",
         ));
     }
-    let static_utf8 = hir::validate_with_static_text(program)?;
+    let static_utf8 = validate()?;
     if static_utf8 && has_public_profile {
         return Err(Diagnostic::io(
             "SPX-W119",
@@ -1220,6 +1243,7 @@ fn emit_for_runtime(
         || has_authored_aggregate
         || !concrete_variants.is_empty()
         || uses_aggregate_operations(program)
+        || uses_list
     {
         if has_public_profile {
             if !scalar_exports.is_empty()
@@ -1243,6 +1267,9 @@ fn emit_for_runtime(
         return aggregate::emit_with_static_text(program, static_utf8, web_package);
     }
     let owned_plans = owned::plan(program)?;
+    if !has_public_profile && owned_plans.is_empty() && reads_borrowed_text(program) {
+        return aggregate::emit_with_static_text(program, static_utf8, web_package);
+    }
     if has_public_profile && !owned_plans.is_empty() {
         return Err(Diagnostic::io(
             "SPX-W115",
@@ -1258,6 +1285,27 @@ fn emit_for_runtime(
             "string values are outside aggregate and resource WebAssembly lowering",
         ));
     }
+    emit_scalar_module(
+        program,
+        scalar_exports,
+        text_exports,
+        owned_plans,
+        uses_strings,
+        None,
+    )
+}
+
+/// The module of a program that [`emit_for_runtime`] or [`print_calls`] found to
+/// need no aggregate lowering. `prints` adds the two print imports.
+fn emit_scalar_module(
+    program: &ResolvedProgram,
+    scalar_exports: &[scalar_exports::ScalarExportPlan],
+    text_exports: &[text_exports::TextExportPlan],
+    owned_plans: Vec<owned::OwnedPlan>,
+    uses_strings: bool,
+    prints: Option<&print_calls::Prints>,
+) -> Result<Vec<u8>, Diagnostic> {
+    let has_public_profile = !scalar_exports.is_empty() || !text_exports.is_empty();
     let uses_string_ops = program_uses_string_ops(program);
     let uses_string_ops_v2 = program_uses_string_ops_v2(program);
     let uses_numeric_text = program_uses_numeric_text(program);
@@ -1284,6 +1332,11 @@ fn emit_for_runtime(
         }
         + if uses_numeric_text {
             STRING_NUMERIC_TEXT_IMPORT_COUNT
+        } else {
+            0
+        }
+        + if prints.is_some() {
+            print_calls::IMPORT_COUNT
         } else {
             0
         };
@@ -1328,6 +1381,13 @@ fn emit_for_runtime(
         &mut types,
         &mut type_indexes,
     );
+    let print_type = prints.map(|_| {
+        intern_type(
+            print_calls::Prints::signature(),
+            &mut types,
+            &mut type_indexes,
+        )
+    });
     let string_import_types = if uses_strings {
         Some((
             string_import_base,
@@ -1732,6 +1792,11 @@ fn emit_for_runtime(
     }
     function_import(&mut imports, "env", "spx_neg", unary_checked);
     function_import(&mut imports, "env", "spx_contract_fail", contract_fail);
+    if let Some(print_type) = print_type {
+        for name in print_calls::IMPORT_NAMES {
+            function_import(&mut imports, "env", name, print_type);
+        }
+    }
     if let Some((base, [string_new, string_eq, string_clone])) = string_import_types {
         let _ = base;
         function_import(&mut imports, "env", "spx_string_new", string_new);
@@ -1912,7 +1977,7 @@ fn emit_for_runtime(
             + text_exports.len()
             + usize::from(main_index.is_some())) as u32,
     );
-    for (function, _) in &executable_functions {
+    for (position, (function, _)) in executable_functions.iter().enumerate() {
         let mut body = crate::bounded_output::CappedVec::new();
         let result_local = function.params.len() as u32;
         let mut value_indexes: HashMap<_, _> = function
@@ -1936,6 +2001,7 @@ fn emit_for_runtime(
             string_ops_v2_base,
             string_numeric_text_base,
             text_intrinsics,
+            prints,
         };
         for contract in &function.requires {
             collect_locals(contract, function.params.len() as u32, &mut layout)?;
@@ -1998,7 +2064,10 @@ fn emit_for_runtime(
             write_u32(&mut body, 1);
             body.push(wasm_type(ty)?);
         }
-        let units = crate::hir::call_units::call_units(&program.declarations, function);
+        let units = prints.map_or_else(
+            || crate::hir::call_units::call_units(&program.declarations, function),
+            |prints| prints.units[position],
+        );
         scalar_call_admission::emit_admission(&mut body, depth_global_index, units);
         let self_tail = hir::self_tail::sites(function);
         if !self_tail.is_empty() {
@@ -2148,6 +2217,15 @@ fn has_authored_aggregate(program: &ResolvedProgram) -> bool {
     })
 }
 
+/// Without public text exports the scalar lowering has no `str` operations.
+fn reads_borrowed_text(program: &ResolvedProgram) -> bool {
+    let instances = program.function_instances.iter().map(|item| &item.function);
+    !aggregate_uses_strings(program)
+        && (program.functions.iter().chain(instances))
+            .flat_map(|function| &function.params)
+            .any(|param| param.ty == ResolvedType::Str)
+}
+
 /// Operations that only the aggregate lowering has.
 fn uses_aggregate_operations(program: &ResolvedProgram) -> bool {
     program_uses_byte_data(program)
@@ -2183,24 +2261,34 @@ pub fn build_web(program: &Program, output: &Path) -> Result<(), Diagnostic> {
             .unwrap_or_else(|| Diagnostic::io("SPX-W100", "HIR resolution failed"))
     })?;
     let writes_output = aggregate::text_output::writes(&resolved);
+    if let Some(calls) = writes_output
+        .then(|| print_calls::prepare(&resolved))
+        .flatten()
+    {
+        let runtime = numeric_conversions::runtime(&calls.program);
+        let runtime = live_entries::raise(runtime, &calls.program, false);
+        let runtime = print_calls::splice(&printing_web::splice(&runtime));
+        let page = printing_web::page(browser_html());
+        return publish_web(program, output, &calls.module, runtime, &page, "", "");
+    }
     let owned_plans = owned::plan(&resolved)?;
-    if writes_output && !aggregate::text_output::web_admits(&resolved, !owned_plans.is_empty()) {
+    let hosted = aggregate::text_output::web_admits(&resolved);
+    if writes_output && !hosted {
         return Err(aggregate::text_output::refusal(&resolved).expect("the program writes output"));
     }
-    let only_text = !writes_output && uses_scalar_strings(&resolved)?;
-    if only_text && !owned_plans.is_empty() {
-        return Err(Diagnostic::io(
-            "SPX-W116",
-            "string values are outside aggregate and resource WebAssembly lowering",
-        )
-        .with_help(
-            "move the functions with resource parameters to their own file; for one `i64` or `bool` text function, build with `--target web --profile text-toolkit-v1 --export <id>`",
-        ));
+    let needs = aggregate::web_input::Needs::of(&resolved);
+    let reads_input = needs.has_imports();
+    if reads_input && !hosted {
+        return Err(needs.refusal());
     }
-    let wasm_bytes = if writes_output || only_text {
+    let only_text = !writes_output && !reads_input && uses_scalar_strings(&resolved)?;
+    if !owned_plans.is_empty() && (writes_output || reads_input || needs.files || only_text) {
+        return Err(owned::beside_refusal(&resolved, &owned_plans));
+    }
+    let wasm_bytes = if writes_output || reads_input || only_text {
         aggregate::text_output::emit_web(&resolved)?
     } else {
-        emit_for_runtime(&resolved, &[], &[], true)?
+        emit_for_runtime(&resolved, &[], &[], true, None)?
     };
     let uses_owned_vec = web_import_inventory::admit(&wasm_bytes, !owned_plans.is_empty())?;
     let runtime_exports = owned_plans
@@ -2212,13 +2300,51 @@ pub fn build_web(program: &Program, output: &Path) -> Result<(), Diagnostic> {
     if uses_owned_vec {
         runtime = owned_vec_web::splice(&runtime);
     }
+    if web_import_inventory::uses_owners(&wasm_bytes) {
+        runtime = owned_vec_web::splice_owners(&runtime);
+    }
+    if web_import_inventory::uses_box(&wasm_bytes) {
+        runtime = owned_vec_web::splice_box(&runtime);
+    }
     runtime = live_entries::raise(runtime, &resolved, uses_owned_vec);
     let mut page = browser_html().to_owned();
     if writes_output {
         runtime = printing_web::splice(&runtime);
         page = printing_web::page(&page);
     }
+    if reads_input || needs.files {
+        runtime = input_web::splice(&runtime, needs, writes_output);
+    }
+    if needs.clock {
+        page = input_web::page(&page);
+    }
     let runtime = aggregate::read_windows::splice(runtime, &resolved);
+    let owned_manifest = owned_plans
+        .iter()
+        .map(|plan| plan.manifest_json(&resolved.functions[plan.function_index]))
+        .collect::<Vec<_>>()
+        .join(",");
+    publish_web(
+        program,
+        output,
+        &wasm_bytes,
+        runtime,
+        &page,
+        &runtime_exports,
+        &owned_manifest,
+    )
+}
+
+/// Write the default Web package of one module and its runtime text.
+fn publish_web(
+    program: &Program,
+    output: &Path,
+    wasm_bytes: &[u8],
+    runtime: String,
+    page: &str,
+    runtime_exports: &str,
+    owned_manifest: &str,
+) -> Result<(), Diagnostic> {
     let runtime = runtime
         .replace(
             "__SEMAPRAX_OWNED_EXPORTS__",
@@ -2228,14 +2354,9 @@ pub fn build_web(program: &Program, output: &Path) -> Result<(), Diagnostic> {
             "__SEMAPRAX_WASM_SHA256__",
             &format!(
                 "{:x}",
-                crate::digest_hex::LowerHex(Sha256::digest(&wasm_bytes))
+                crate::digest_hex::LowerHex(Sha256::digest(wasm_bytes))
             ),
         );
-    let owned_manifest = owned_plans
-        .iter()
-        .map(|plan| plan.manifest_json(&resolved.functions[plan.function_index]))
-        .collect::<Vec<_>>()
-        .join(",");
     let manifest = format!(
         "{{\"schema\":\"semaprax.web.v3\",\"module\":{},\"graph_revision\":{},\"wasm\":\"app.wasm\",\"entry\":\"semaprax_main\",\"capabilities\":{},\"owned_abi\":{{\"schema\":\"semaprax.wasm-owned.v1\",\"functions\":[{}]}}}}\n",
         quote_json(&program.module),
@@ -2246,7 +2367,7 @@ pub fn build_web(program: &Program, output: &Path) -> Result<(), Diagnostic> {
     legacy_web_output::publish(
         output,
         &[
-            ("app.wasm", &wasm_bytes, "SPX-I302", "WebAssembly module"),
+            ("app.wasm", wasm_bytes, "SPX-I302", "WebAssembly module"),
             (
                 "semaprax.js",
                 runtime.as_bytes(),
@@ -2450,6 +2571,24 @@ impl ProjectWebBuild {
 
 impl PreparedProjectWeb {
     pub(crate) fn publish(self, output: &Path) -> Result<(), Diagnostic> {
+        self.publish_package(PROJECT_WEB_PACKAGE, output)
+    }
+
+    /// Publish the same package with a `package.json` that npm can install.
+    pub(crate) fn publish_npm(mut self, package: &str, output: &Path) -> Result<(), Diagnostic> {
+        let row = |package: &str| {
+            format!(
+                "{{\"path\":\"package.json\",\"sha256\":\"{:x}\"}}",
+                crate::digest_hex::LowerHex(Sha256::digest(package.as_bytes()))
+            )
+        };
+        self.manifest = self
+            .manifest
+            .replace(&row(PROJECT_WEB_PACKAGE), &row(package));
+        self.publish_package(package, output)
+    }
+
+    fn publish_package(self, package: &str, output: &Path) -> Result<(), Diagnostic> {
         let index = scalar_browser_html();
         let artifacts: [(&str, &[u8]); 7] = [
             ("app.wasm", &self.wasm_bytes),
@@ -2457,7 +2596,7 @@ impl PreparedProjectWeb {
             ("semaprax.bindings.js", self.bindings.as_bytes()),
             ("semaprax.bindings.d.ts", self.declarations.as_bytes()),
             ("semaprax.scalar-exports.json", self.manifest.as_bytes()),
-            ("package.json", PROJECT_WEB_PACKAGE.as_bytes()),
+            ("package.json", package.as_bytes()),
             ("index.html", index.as_bytes()),
         ];
         publish_scalar_package(output, &artifacts)
@@ -3939,9 +4078,17 @@ fn browser_html() -> &'static str {
       <output id="result" aria-live="polite">Loading…</output>
     </main>
     <script type="module">
-      import { instantiate } from "./semaprax.js";
-      const { instance } = await instantiate();
-      document.querySelector("#result").value = instance.exports.semaprax_main().toString();
+      import { instantiate, semanticStatus } from "./semaprax.js";
+      const result = document.querySelector("#result");
+      try {
+        const { instance } = await instantiate();
+        result.value = instance.exports.semaprax_main().toString();
+      } catch (error) {
+        console.error(error);
+        const status = semanticStatus(error);
+        const code = status === null ? "" : ` (${status.domain_id} code ${status.code})`;
+        result.value = `Failed: ${error.message}${code}`;
+      }
     </script>
   </body>
 </html>

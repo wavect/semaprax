@@ -225,6 +225,51 @@ the option. A run that fails or exhausts its budget still prints the profile of
 the steps it used; a program that never starts prints none. Steps are not time
 on any backend. `--native`, `--caps` and `--profile` are refused.
 
+## Provided text functions
+
+`string_split`, `string_lines`, `string_words`, `string_chars`, `string_count`,
+`string_replace`, `string_join`, `string_ends_with`, `string_repeat`,
+`string_pad_left`, `string_pad_right`, `string_trim_start`, `string_trim_end`,
+`string_trim_chars`, `vec_index_of_string`, `vec_reverse_string`, `vec_sum_i64`
+and `vec_sum_f64` are SEMAPRAX source that the compiler adds to a file. The
+interpreter runs a call of one as a single operation and charges the steps and
+the stage semantic work that the source would use.
+
+The source stays the authority. A call that would fail, or that the remaining
+step budget or stage work does not cover, runs the source from its first step,
+so the status, its position and `steps_used` are those of the source. So does
+every call while something watches single steps: a trace, a contract trace, a
+step profile, cancellation, or a materialization budget. Before the first use in
+an evaluation, the operation and the source run on fixed arguments, uncounted;
+if value, steps or work differ, that function keeps its source.
+
+`string_to_i64_radix`, the generic `vec_reverse<T>`, `vec_copied_i64` and its kind, and the decimal, number,
+statistics and mathematics functions always run their source.
+
+## Scalar functions
+
+A function whose parameters, result, bindings and calls are all `i64`, `i32`,
+`u8`, `usize`, `char`, `f64` or `bool` runs in a second form: instructions over
+registers, lowered once in an evaluation. It covers arithmetic, comparisons,
+`&&`, `||`, `!`, `if`, `while`, `for` over a range, `break`, `continue`,
+`return`, calls of such functions, `requires` and `ensures`, the bit operators
+`&`, `|` and `^`, and checked conversions. A function with anything else keeps
+the walk over its resolved source, and so do all functions that call it.
+
+The form gives the value, `steps_used` and stage semantic work of the source. It
+answers only calls that succeed. Where the source would fail, find a clause
+false, or pass the step budget, the stage work or the call-depth limit, the form
+gives up and the source runs from the first step of that call; such a function
+has no effect, so nothing has to be undone. Every status, position and operand is
+therefore that of the source. A trace, a contract trace, a step profile,
+cancellation, a `decreases` check, a decision of a test, or a metered command
+keeps every function on its source.
+
+One outcome can differ, and only in one direction. The form needs no machine
+stack for calls. Where the source would end with `call_depth_exceeded` because
+the machine stack ran out before 256 frames, the form can succeed. It never
+refuses a call that the source admits. The 256-frame limit is the same.
+
 ## Admission model
 
 The separate opt-in [Internal String Interpreter v1](INTERPRETER-INTERNAL-STRINGS-V1.md)
@@ -374,11 +419,12 @@ Outcomes:
   backends report;
 - `{"kind":"fuel_exhausted"}` when the step budget is consumed before the
   evaluation finishes; each expression node, statement, and contract clause
-  consumes exactly one step (library default 1,000,000), exhaustion pins
+  consumes exactly one step (library default 1,000,000; `run` and `test` have
+  10,000,000), exhaustion pins
   `steps_used == budget`, and exhausted evaluations are fail-closed capacity
   facts, never language statuses. For a person, `run` without `--json` repeats
   an effect-free evaluation with a larger budget (20,000,000 steps, or four
-  times the given one, up to 160,000,000) and names the steps it needs. Runs
+  times a given one of at least that, up to 160,000,000) and names the steps it needs. Runs
   with effects are not repeated and name only the budget;
 - `{"kind":"call_depth_exceeded"}` at the fixed call-depth ceiling of 256
   SPX frames. A [self tail call](SELF-TAIL-CALLS-V1.md) reuses its frame, and a

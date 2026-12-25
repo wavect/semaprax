@@ -622,3 +622,153 @@ static void *fixture_shift(void *dst, const void *src, size_t bytes) {{
     }
     fixture.cleanup();
 }
+
+/// 2,200 keys in a scattered order, removals that join chunks and a refill from
+/// the end. The value comes from an independent reference map.
+pub(super) const CHUNKS: &str = r#"module test.map_chunks;
+
+@id("map.chunks")
+fn chunks() -> i64 {
+    let mut m = map_new<i64, i64>(2200usize);
+    let mut i = 0;
+    while i < 2200 {
+        m = map_set<i64, i64>(m, (i * 1237) % 2200, i);
+        i = i + 1;
+        0
+    }
+    i = 0;
+    while i < 2200 {
+        if i % 5 != 0 || i < 700 { m = map_remove<i64, i64>(m, i); }
+        i = i + 1;
+        0
+    }
+    i = 2199;
+    while i >= 0 {
+        if i % 3 == 0 { m = map_add<i64, i64>(m, i, 1); }
+        i = i - 1;
+        0
+    }
+    let mut sum = 0;
+    let mut rank = 0usize;
+    while rank < map_len<i64, i64>(m) {
+        let key = map_key_at<i64, i64>(m, rank);
+        if map_get_or<i64, i64>(m, key, -1) != map_value_at<i64, i64>(m, rank) { return -1; }
+        sum = (sum * 31 + key * 7 + map_value_at<i64, i64>(m, rank)) % 1000000007;
+        rank = rank + 1usize;
+        0
+    }
+    sum
+}
+
+@id("app.main")
+fn main() -> i64 { chunks() }
+"#;
+pub(super) const CHUNKS_ANSWER: i64 = 448_961_184;
+
+/// Keys that differ only in zero bytes, or only after eight bytes.
+const LEADS: &str = r#"module test.map_leads;
+
+@id("map.leads")
+fn leads() -> i64 {
+    let mut m = map_new<string, i64>(9usize);
+    m = map_add(m, "abcdefghi", 8);
+    m = map_add(m, "\u{ff}", 9);
+    m = map_add(m, "abcdefgh\u{0}", 7);
+    m = map_add(m, "a\u{0}", 4);
+    m = map_add(m, "", 1);
+    m = map_add(m, "abcdefgh", 6);
+    m = map_add(m, "a", 3);
+    m = map_add(m, "\u{0}", 2);
+    m = map_add(m, "abc", 5);
+    m = map_add(m, "a\u{0}", 0);
+    let mut digits = 0;
+    for rank in 0..9 {
+        let key = map_key_at(m, usize_from_i64(rank));
+        digits = digits * 10 + map_get_or(m, key, 0);
+        0
+    }
+    if map_has(m, "a\u{0}\u{0}") || map_has(m, "abcdefg") { -1 } else { digits }
+}
+
+@id("app.main")
+fn main() -> i64 { leads() }
+"#;
+
+#[test]
+fn native_text_keys_sort_by_all_their_bytes() {
+    native_balances_owners(LEADS, &[("map.leads", "ok|123456789")]);
+}
+
+/// Keys that are views, literals, digits and slices, before a value that can fail.
+const KEYS: &str = r#"module test.map_keys;
+
+@id("map.part")
+fn part(n: i64) -> i64 { 100 / n }
+
+@id("map.count")
+fn count(text: borrow str, last: i64) -> i64 {
+    let mut m = map_new<string, i64>(64usize);
+    let mut names = map_new<string, string>(64usize);
+    let mut seen = set_new<string>(64usize);
+    for k in 0..last {
+        if k == 3 { continue; }
+        m = map_add(m, string_from_str(text), part(9 - k));
+        m = map_add(m, "x", 1);
+        m = map_set(m, string_from_i64(k * 1000000000 - 5), k);
+        m = map_add(m, string_slice(text, k, k + 2), 2);
+        names = map_set<string, string>(names, string_from_str(text), "last");
+        seen = set_insert<string>(seen, "\u{e9}");
+        if map_has(m, "y") || map_has<string, string>(names, "") { break; }
+    }
+    m = map_remove(m, "x");
+    seen = set_remove<string>(seen, "none");
+    let shown = map_get_or<string, string>(names, string_from_str(text), "none");
+    let has = if set_has<string>(seen, "\u{e9}") { 1 } else { 0 };
+    map_get_or(m, string_from_str(text), 0) * 1000 + i64_from_usize(map_len<string, i64>(m)) * 10
+        + string_len(shown) + has
+}
+
+@id("map.keys")
+fn keys() -> i64 { count("a longer key", 6) }
+
+@id("map.keys-fail")
+fn keys_fail() -> i64 { count("a longer key", 10) }
+
+@id("app.main")
+fn main() -> i64 { keys() }
+"#;
+
+#[test]
+fn native_map_keys_are_read_where_they_are() {
+    let program = parse(KEYS, Path::new("map-keys.spx")).unwrap();
+    let generated = codegen::emit_c(&program).unwrap();
+    assert!(!generated.contains("= spx_string_slice_v1(spx_ctx, "));
+    assert!(!generated.contains(" = spx_string_from_i64("));
+    for call in [
+        ("spx_status = spx_map_add_text_v1(", 4),
+        ("spx_status = spx_collection_put_text_v2(", 2),
+        (" = spx_map_find_text_v1(", 1),
+        (" = spx_collection_find_text_v2(", 2),
+    ] {
+        assert_eq!(generated.matches(call.0).count(), call.1, "{}", call.0);
+    }
+    native_balances_owners(
+        KEYS,
+        &[
+            ("map.keys", "ok|82115"),
+            ("map.keys-fail", "semaprax.arithmetic.v1|4"),
+        ],
+    );
+}
+
+#[test]
+fn map_chunks_split_and_join_the_same_on_the_interpreter_and_native() {
+    let result =
+        interpreter::interpret(CHUNKS, "map.chunks", &[], &InterpreterOptions::default()).unwrap();
+    let envelope: Value = serde_json::from_str(&result.envelope).unwrap();
+    let outcome = &envelope["payload"]["outcome"];
+    assert_eq!(outcome["kind"], "returned", "{}", result.envelope);
+    assert_eq!(outcome["value"], CHUNKS_ANSWER.to_string());
+    let expected = format!("ok|{CHUNKS_ANSWER}");
+    native_balances_owners(CHUNKS, &[("map.chunks", &expected)]);
+}

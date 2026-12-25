@@ -203,3 +203,144 @@ fn a_declared_println_keeps_its_meaning() {
     assert!(errors(own).is_empty(), "{:?}", errors(own));
     assert!(format::canonical(&program(own)).contains("println(\"abc\") - 3"));
 }
+
+/// A template with values is a line of `string_format` (#3036).
+const TEMPLATE: &str = r#"module test.template;
+
+@id("sale")
+record Sale {
+    @id("sale.item")
+    item: string,
+    @id("sale.count")
+    count: i64,
+}
+
+@id("main")
+fn main() -> i64
+{
+    let sale = Sale { item: "tea", count: 3 };
+    let name = "ab";
+    let x = 1.5;
+    let parts = ["u", "v"];
+    println("{} {:>4} {:.2} {{}}", name, sale.count, x);
+    println("{}|{}", sale.item, parts.len());
+    print("{} {} ", parts[0], name);
+    println("{}", if sale.count > 2 { "many" } else { "few" });
+    println("{} is text");
+    for c in "é" {
+        println("{}|{:>3}|", c, c);
+    }
+    eprint("{}: ", name);
+    eprintln("{} of {}", sale.count, 7);
+    println(name);
+    0
+}
+"#;
+
+#[test]
+fn a_line_takes_a_template_and_values() {
+    assert!(errors(TEMPLATE).is_empty(), "{:?}", errors(TEMPLATE));
+    let copy = "string_from_str(string_as_str(name))";
+    let written = TEMPLATE
+        .replace(
+            "println(\"{} {:>4} {:.2} {{}}\", name, sale.count, x)",
+            &format!("println(string_format(\"{{}} {{:>4}} {{:.2}} {{{{}}}}\", {copy}, sale.count, x))"),
+        )
+        .replace(
+            "println(\"{}|{}\", sale.item, parts.len())",
+            "println(string_format(\"{}|{}\", { let _v = string_as_str(sale.item); string_from_str(_v) }, parts.len()))",
+        )
+        .replace(
+            "print(\"{} {} \", parts[0], name)",
+            &format!("print(string_format(\"{{}} {{}} \", parts[0], {copy}))"),
+        )
+        .replace(
+            "println(\"{}\", if sale.count > 2 { \"many\" } else { \"few\" })",
+            "println(string_format(\"{}\", if sale.count > 2 { \"many\" } else { \"few\" }))",
+        )
+        .replace(
+            "println(\"{}|{:>3}|\", c, c)",
+            "println(string_format(\"{}|{:>3}|\", string_from_char(c), string_from_char(c)))",
+        )
+        .replace(
+            "eprint(\"{}: \", name)",
+            &format!("eprint(string_format(\"{{}}: \", {copy}))"),
+        )
+        .replace(
+            "eprintln(\"{} of {}\", sale.count, 7)",
+            "eprintln(string_format(\"{} of {}\", sale.count, 7))",
+        );
+    assert_eq!(written.matches("string_format(").count(), 7, "{written}");
+    let text = format::canonical(&program(TEMPLATE));
+    assert_eq!(format::canonical(&program(&text)), text);
+    for native in [false, true] {
+        if native && !crate::backend_tools::command_available("clang") {
+            continue;
+        }
+        for source in [TEMPLATE, written.as_str(), text.as_str()] {
+            let output = crate::probes::run_cli(source, "template", native);
+            assert_eq!(output.status.code(), Some(0), "{output:?}");
+            assert_eq!(
+                String::from_utf8_lossy(&output.stdout),
+                "ab    3 1.50 {}\ntea|2\nu ab many\n{} is text\né|  é|\nab\n"
+            );
+            assert_eq!(String::from_utf8_lossy(&output.stderr), "ab: 3 of 7\n");
+        }
+    }
+    // The template is a literal with a field, and its values are counted.
+    for (statement, code) in [
+        ("println(name, 1);", "SPX-T203"),
+        ("println(\"total:\", 1);", "SPX-T203"),
+        ("println(\"{} {}\", 1);", "SPX-T204"),
+    ] {
+        let body = format!("    let name = \"ab\";\n    {statement}\n    0");
+        let found = errors(&main_with("process.stdout.write", &body));
+        assert_eq!(found[0].code, code, "{statement}: {found:?}");
+    }
+}
+
+/// Each kind of field in a line whose file writes no `string_format`: a value
+/// brings in the provided functions that its field means.
+#[test]
+fn a_template_brings_in_what_its_fields_mean() {
+    for (call, value, expected) in [
+        ("println", "\"[{:.2}]\", x / 3.0", "[-0.42]\n"),
+        ("println", "\"[{:.0}]\", x", "[-1]\n"),
+        ("println", "\"[{}]\", x", "[-1.250000]\n"),
+        ("println", "\"[{:>6}]\", n", "[    42]\n"),
+        ("println", "\"[{:<6}]\", word", "[ab    ]\n"),
+        ("println", "\"[{:<8.1}]\", y", "[2.5     ]\n"),
+        ("println", "\"[{:>8.1}]\", y", "[     2.5]\n"),
+        ("println", "\"[{:06}]\", n", "[000042]\n"),
+        ("println", "\"[{:07.2}]\", x", "[-001.25]\n"),
+        ("print", "\"[{:.2}]\", y", "[2.50]"),
+        ("eprintln", "\"[{:.2}]\", y", ""),
+        ("eprint", "\"[{:.2}]\", y", ""),
+    ] {
+        let body = format!(
+            "    let x = -1.25;\n    let y = 2.5;\n    let n = 42;\n    let word = \"ab\";\n    \
+             {call}({value});\n    0"
+        );
+        let source = main_with("process.stderr.write, process.stdout.write", &body);
+        assert!(!source.contains("string_format"), "{source}");
+        assert!(
+            errors(&source).is_empty(),
+            "{:?}\n{source}",
+            errors(&source)
+        );
+        let text = format::canonical(&program(&source));
+        assert_eq!(format::canonical(&program(&text)), text);
+        for native in [false, true] {
+            if native && !crate::backend_tools::command_available("clang") {
+                continue;
+            }
+            let output = crate::probes::run_cli(&source, "field", native);
+            assert_eq!(output.status.code(), Some(0), "{output:?}");
+            assert_eq!(
+                String::from_utf8_lossy(&output.stdout),
+                expected,
+                "{source}"
+            );
+        }
+    }
+}

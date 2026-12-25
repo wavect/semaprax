@@ -177,6 +177,112 @@ fn record_field_rename_migrates_cross_file_places_updates_contracts_and_nested_p
     assert_eq!(fixture.bytes(), disk);
 }
 
+/// Literal keys, reads by name and rows of a loop follow the field.
+#[test]
+fn record_field_rename_migrates_literal_keys_and_row_reads() {
+    let rows = r#"
+@id("members.row") record Row { @id("members.row.label") label:string, @id("members.row.rank") rank:i64, }
+@id("members.row-rank") fn row_rank(row:borrow Row)->i64 {row.rank}
+@id("members.row-sum") fn row_sum(rows:borrow Vec<Row>)->i64 {let mut sum = 0; for borrow row in rows {sum = sum + row.rank + row_rank(row); 0} sum}
+@id("members.row-sort") fn row_sort(rows:own Vec<Row>)->Vec<Row> {vec_sort_by<Row>(rows, "label:asc,rank:desc")}
+@id("members.row-set") fn row_set(rows:own Vec<Row>)->Vec<Row> {vec_update_field<Row>(rows, 0usize, 1, "rank")}
+@id("members.row-first") fn row_first(rows:borrow Vec<Row>)->i64 {vec_field<Row>(rows, 0usize, "rank")}
+@id("members.row-text") fn row_text()->i64 {if str"rank" == str"label" {1} else {0}}
+"#;
+    let fixture = Fixture::new();
+    let core = format!("{CORE}{rows}");
+    fixture.write("core", &core);
+    let base = fixture.candidate();
+    let candidate = apply(&base, rename("members.row.rank", "level")).unwrap();
+    let expected = core
+        .replace(") rank:i64", ") level:i64")
+        .replace("row.rank}", "row.level}")
+        .replace("row.rank +", "row.level +")
+        .replace(",rank:desc", ",level:desc")
+        .replace("\"rank\")", "\"level\")");
+    assert_eq!(source(&candidate, "core"), canonical(&expected, "core"));
+    preserved(&base, &candidate);
+}
+
+/// A loop that consumes an iterator, a closure, a function named as a value
+/// and a call through a parameter hold uses of the field.
+#[test]
+fn record_field_rename_migrates_consuming_loops_and_function_values() {
+    let values = r#"
+@id("members.step") fn step(value:i64)->i64 {value + 1}
+@id("members.fold") fn fold(values:own Iter<i64>, scale:Pair, change:fn(i64)->i64)->i64 {let mut sum = 0; for own item in values {sum = sum + change(item + scale.value); 0} sum}
+@id("members.fold-use") fn fold_use(pair:Pair)->i64 {let mut values = vec_with_capacity<i64>(2usize); values = vec_push<i64>(values, pair.value); let offset = pair.value; let named = fold(vec_into_iter<i64>(values), pair, step); named + fold(vec_into_iter<i64>(vec_with_capacity<i64>(0usize)), Pair {value:1, count:2}, fn(value:i64)->i64 {value + offset})}
+"#;
+    let fixture = Fixture::new();
+    let core = format!("{CORE}{values}");
+    fixture.write("core", &core);
+    let base = fixture.candidate();
+    let candidate = apply(&base, rename("members.pair.value", "amount")).unwrap();
+    let expected = values
+        .replace("scale.value", "scale.amount")
+        .replace("pair.value", "pair.amount")
+        .replace("Pair {value:", "Pair {amount:");
+    let text = source(&candidate, "core");
+    let expected = canonical(&format!("module members.core;\n{expected}"), "core");
+    let (_, expected) = expected.split_once("@id").unwrap();
+    assert!(text.ends_with(expected), "{text}");
+    preserved(&base, &candidate);
+}
+
+/// The bytes of a text field, a text of a list and a map of counts.
+#[test]
+fn record_field_rename_migrates_text_views() {
+    let texts = r#"
+@id("members.tag") record Tag { @id("members.tag.text") text:string, @id("members.tag.size") size:i64, }
+@id("members.tag-bytes") fn tag_bytes(tag:borrow Tag)->usize {let bytes = str_as_bytes(string_as_str(tag.text)); byte_len(bytes)}
+@id("members.tag-list") fn tag_list(tag:borrow Tag, texts:borrow Vec<string>)->bool {let first = vec_str_at(texts, 0usize); let bytes = str_as_bytes(vec_str_at(texts, 1usize)); byte_len(bytes) == 1usize && str_starts_with(first, string_as_str(tag.text))}
+@id("members.tag-count") fn tag_count(counts:borrow Map<string, i64>)->usize {map_len<string, i64>(counts)}
+"#;
+    let fixture = Fixture::new();
+    let core = format!("{CORE}{texts}");
+    fixture.write("core", &core);
+    let base = fixture.candidate();
+    let candidate = apply(&base, rename("members.tag.text", "label")).unwrap();
+    let expected = core
+        .replace(") text:string", ") label:string")
+        .replace("tag.text", "tag.label")
+        .replace("tag.label\")", "tag.text\")");
+    assert_eq!(source(&candidate, "core"), canonical(&expected, "core"));
+    preserved(&base, &candidate);
+}
+
+/// The clauses of an invariant and the checks around it follow the field.
+#[test]
+fn record_field_rename_migrates_invariant_clauses() {
+    let records = r#"
+@id("members.range") record Range { @id("members.range.low") low:i64, @id("members.range.high") high:i64, } requires low <= high requires positive(low)
+@id("members.named") record Named { @id("members.named.text") text:i64, @id("members.named.size") size:i64, } requires size > 0
+@id("members.positive") fn positive(low:i64)->bool {low > 0}
+@id("members.range-use") fn range_use(low:i64)->i64 requires low > 0 {let mut range = Range {low:low, high:low + 5}; range.low = low + 1; let next = range with {low:low + 2}; next.low + range.high}
+@id("members.named-use") fn named_use(named:Named)->i64 {named.size}
+"#;
+    let fixture = Fixture::new();
+    let core = format!("{CORE}{records}");
+    fixture.write("core", &core);
+    let base = fixture.candidate();
+    let candidate = apply(&base, rename("members.range.low", "first")).unwrap();
+    let expected = core
+        .replace(") low:i64, @id", ") first:i64, @id")
+        .replace("requires low <= high", "requires first <= high")
+        .replace("Range {low:", "Range {first:")
+        .replace("range.low", "range.first")
+        .replace("with {low:", "with {first:")
+        .replace("next.low", "next.first")
+        .replace("requires positive(low)", "requires positive(first)");
+    assert_eq!(source(&candidate, "core"), canonical(&expected, "core"));
+    preserved(&base, &candidate);
+    // No function builds this record, so its clause has no checked call.
+    let candidate = apply(&base, rename("members.named.size", "count")).unwrap();
+    let text = source(&candidate, "core");
+    assert!(text.contains("requires count > 0"), "{text}");
+    assert!(text.contains("count: i64") && text.contains("named.count"));
+}
+
 #[test]
 fn variant_case_rename_changes_only_the_selected_owner_in_provider_and_alias_consumers() {
     let fixture = Fixture::new();
@@ -514,7 +620,13 @@ fn existing_v5_catalog_apply_and_static_test_plan_support_members_without_wideni
     assert_eq!(rename_schema["additionalProperties"], false);
     assert_eq!(
         rename_schema["properties"]["member_kind"]["enum"],
-        json!(["record_field", "variant_case", "variant_field"])
+        json!([
+            "record_field",
+            "variant_case",
+            "variant_field",
+            "class_field",
+            "method"
+        ])
     );
     assert!(!rename_schema["required"]
         .as_array()

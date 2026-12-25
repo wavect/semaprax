@@ -321,10 +321,7 @@ fn borrowed_reads_leave_strings_available_but_concat_consumption_is_sticky() {
         builtin("core.string.concat", vec![place("value"), string("!")]),
         builtin("core.string.len", vec![place("value")]),
     );
-    // A text that is given away and read again is copied by the parser, and
-    // the candidate holds the explicit copy (`docs/STRING-PLUS-V1.md`).
-    let (copied, _) = replace(&base, "strings.measure", invalid).unwrap();
-    assert!(source(&copied).contains("string_concat(string_from_str(string_as_str(value)), \"!\")"));
+    code(replace(&base, "strings.measure", invalid), "SPX-O101");
     assert_eq!(fixture.bytes(), disk);
 }
 

@@ -4,19 +4,22 @@
 // limits, and a module makes no text before `open` publishes them. The same holds
 // for the maps of `map_memory.txt`, of which `takeMap` moves one to the host, and
 // for the vectors of `vec_memory.txt` and `leaf_memory.txt`, which the host reads,
-// ends and makes too.
+// ends and makes too. Of the writes that `output_memory.txt` gathers, `takeOutput`
+// gives those of one channel.
 function createTextMemory() {
   const BASE = 262144;
-  const ENTRY_COUNT = 2048;
-  const TOKEN_BIT = 0x40000000, ENTRY_MASK = ENTRY_COUNT - 1, MAX_PAGES = 8475;
+  const VEC_COUNT = 4096, KEEPS_LEAVES = true;
+  const TOKEN_BIT = 0x40000000, ENTRY_COUNT = 2048, MAX_PAGES = 8475;
   const MOST_PAGES = BASE + 188;
-  const FREE = BASE + 32, MAP_TABLE = BASE + 192, VEC_TABLE = MAP_TABLE + 256 * 16 + 32,
-    TABLE = VEC_TABLE + 4096 * 16, ARENA = TABLE + ENTRY_COUNT * 16;
+  const FREE = BASE + 32, MAP_TABLE = BASE + 192, TABLE_AT = MAP_TABLE + 256 * 16 + 32 + 384,
+    VEC_TABLE = TABLE_AT + 16, TABLE = VEC_TABLE + VEC_COUNT * 16, ARENA = TABLE + ENTRY_COUNT * 16;
   const [MAX_ENTRIES, MAX_BYTES, HOST_ENTRIES, HOST_BYTES, ENTRIES, BYTES, , BUMP] =
     Array.from({ length: 8 }, (_, word) => BASE + word * 4);
   // The most and the host's number of maps, their text bytes and their entries,
   // then the module's.
   const MAP_LIMITS = BASE + 136, MAP_COUNTS = BASE + 160;
+  // The block and the used bytes of stdout and of stderr, then the bytes of the call.
+  const OUTPUT = BASE + 32;
   const VEC_KNOWN = BASE + 176, VEC_FREE = BASE + 180, VEC_USED = BASE + 184;
   // What `spx_vec_sort_by_v1` bound to vectors of records; a block names one by its
   // number here, from 1 on.
@@ -29,10 +32,12 @@ function createTextMemory() {
   };
   const load = at => words().getUint32(at, true);
   const store = (at, value) => words().setUint32(at, value, true);
+  // Where the entry for a token is in the present table of the module.
+  const place = token => load(TABLE_AT) + (token * 16 & load(TABLE_AT + 4));
   // An entry starts with the carrier: its length, then its root.
   const slot = ({ token, length }) => {
     if (memory === null || (token & TOKEN_BIT) === 0) return 0;
-    const at = TABLE + (token & ENTRY_MASK) * 16;
+    const at = place(token);
     return load(at + 4) === token + 0x80000000 && load(at) === length ? at : 0;
   };
   const free = block => {
@@ -78,7 +83,10 @@ function createTextMemory() {
   // The fields of an element of a vector that holds texts: the place of each with
   // the host, in the order of the module.
   const LEAF_TAG = 11;
+  // A row is one word, whatever its scalars are.
+  const isTable = shape => (shape & 0xf0n) === 0xb0n;
   const places = shape => {
+    if (isTable(shape)) return [0];
     const list = [];
     for (let raw = BigInt.asUintN(64, shape); raw !== 0n; raw >>= 8n) list.push(Number(raw & 15n));
     return list;
@@ -86,7 +94,7 @@ function createTextMemory() {
   // Where a live module vector is.
   const vector = handle => {
     if (memory === null || typeof handle !== "bigint") return null;
-    const at = VEC_TABLE + Number(handle & 4095n) * 16, block = load(at + 8);
+    const at = VEC_TABLE + Number(handle & BigInt(VEC_COUNT - 1)) * 16, block = load(at + 8);
     const other = BigInt.asUintN(64, words().getBigInt64(at, true) ^ handle), tag = Number(other >> 56n);
     return block === 0 || BigInt.asUintN(56, other) !== 0n || tag < 1 || tag > 8 && tag !== LEAF_TAG ? null : { at, block, tag };
   };
@@ -98,7 +106,11 @@ function createTextMemory() {
       if (!(found instanceof WebAssembly.Memory) || found.buffer.byteLength < ARENA) return;
       memory = found;
       view = new DataView(memory.buffer);
-      if (load(BUMP) === 0) store(BUMP, ARENA);
+      if (load(BUMP) === 0) {
+        store(BUMP, ARENA);
+        store(TABLE_AT, TABLE);
+        store(TABLE_AT + 4, ENTRY_COUNT * 16 - 16);
+      }
       mostPages = Math.max(memory.buffer.byteLength / 65536, Math.floor(maxMemoryBytes / 65536));
       store(MOST_PAGES, mostPages);
       store(MAX_BYTES, maxBytes);
@@ -117,7 +129,7 @@ function createTextMemory() {
     unused(token) {
       if (memory === null || token < TOKEN_BIT) return token;
       store(MAX_ENTRIES, 0);
-      while (token <= 0x7fffffff && load(TABLE + (token & ENTRY_MASK) * 16 + 4) === token + 0x80000000) token++;
+      while (token <= 0x7fffffff && load(place(token) + 4) === token + 0x80000000) token++;
       return token;
     },
     resolve(carrier) {
@@ -134,6 +146,20 @@ function createTextMemory() {
       store(BYTES, load(BYTES) - carrier.length);
       free(load(at + 8));
       return true;
+    },
+    // A view of what the module gathered for channel 0 or 1 and nobody took yet.
+    // It holds until the module runs again.
+    takeOutput(channel) {
+      const at = OUTPUT + channel * 8, length = memory === null ? 0 : load(at + 4);
+      if (length === 0) return new Uint8Array(0);
+      const from = load(at) + 16;
+      whole(from, length);
+      store(at + 4, 0);
+      return new Uint8Array(memory.buffer, from, length);
+    },
+    // Forgets what a call gathered. The blocks stay for the next one.
+    clearOutput() {
+      if (memory !== null) [4, 12, 16].forEach(word => store(OUTPUT + word, 0));
     },
     limitMaps(...most) {
       if (memory !== null) most.forEach((value, index) => store(MAP_LIMITS + index * 4, value));
@@ -223,18 +249,19 @@ function createTextMemory() {
       const found = vector(handle);
       if (found === null) return;
       free(found.block);
-      words().setBigInt64(found.at, handle + 4096n, true);
+      words().setBigInt64(found.at, handle + BigInt(VEC_COUNT), true);
       store(found.at + 8, 0);
       store(found.at + 12, load(VEC_FREE));
       store(VEC_FREE, found.at);
     },
-    // Makes a module vector and gives its handle, or 0 if there is no room.
+    // Makes a module vector and gives its handle, or 0 if there is no room. A module
+    // without the functions of `leaf_memory.txt` cannot end the texts of a vector.
     putVector({ tag, capacity, values, copyShape, copyIdentity, identity, shape }) {
-      if (memory === null || tag > 8 && (tag !== LEAF_TAG || (shape & 0xf0n) === 0xb0n)) return 0n;
+      if (memory === null || tag > 8 && (!KEEPS_LEAVES || tag !== LEAF_TAG || isTable(shape))) return 0n;
       const order = tag === LEAF_TAG ? places(shape) : null;
       const size = order === null ? Number(capacity) * 8 : 16 + Number(capacity) * order.length * 8;
       const known = load(VEC_FREE), used = load(VEC_USED), at = known === 0 ? VEC_TABLE + used : known;
-      if (known === 0 && used === 4096 * 16) return 0n;
+      if (known === 0 && used === VEC_COUNT * 16) return 0n;
       expect(at >= VEC_TABLE && at < ARENA && at % 16 === 0);
       const block = claim(size);
       if (block === 0) return 0n;

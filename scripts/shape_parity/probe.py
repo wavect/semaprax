@@ -14,9 +14,12 @@ host ledger of owned values must be empty after each run.
 
     probe.py --binary path/to/semaprax --out results-dir [--depth 2|3]
              [--sample N] [--seed S] [--web-every N] [--positions all|rotate]
-             [--kinds i64,bool,string,point,bytes,vec]
+             [--kinds i64,bool,f64,string,option_string,point,row,bytes,vec,
+                      vec_string,box,list,iter,map,set,bag,
+                      view,view_text,str_copy,closure]
 
 The run is resumable: a program whose id is in `results.jsonl` is skipped.
+`--ids file` reruns the listed ids of the same plan, for a later binary.
 Programs run one at a time.
 """
 import argparse
@@ -38,6 +41,14 @@ record Point {
     x: i64,
     @id("p.point.y")
     y: i64,
+}
+
+@id("p.row")
+record Row {
+    @id("p.row.name")
+    name: string,
+    @id("p.row.n")
+    n: i64,
 }
 
 @id("p.shape")
@@ -153,7 +164,239 @@ fn digest(v: own Vec<i64>) -> i64
 }
 ''', ["vec_of<i64>({v}, 1)", "vec_of<i64>(9)", "vec_of<i64>({v} + 2, {v}, 3)"],
         "vec_of<i64>(100 / ({v} - 4))"),
+    "f64": ("f64", '''@id("p.pass")
+fn pass(v: f64) -> f64
+{
+    v
 }
+''', '''@id("p.digest")
+fn digest(v: f64) -> i64
+{
+    let high = if v > 2.0 { 4 } else { 0 };
+    let low = if v > 1.0 { 2 } else { 0 };
+    high + low
+}
+''', ["2.5", "0.5 + 1.0", "0.25"], None),
+    "option_string": ("Option<string>", '''@id("p.pass")
+fn pass(v: own Option<string>) -> Option<string>
+{
+    v
+}
+''', '''@id("p.digest")
+fn digest(v: own Option<string>) -> i64
+{
+    match v { Some(text) => string_len(text), None => 9, }
+}
+''', ["Option<string>::Some {{ value: string_from_i64({v} * 100) }}", "Option<string>::None {{}}",
+        "Option<string>::Some {{ value: \"lit\" }}"],
+        "Option<string>::Some {{ value: string_from_i64(100 / ({v} - 4)) }}"),
+    "vec_string": ("Vec<string>", '''@id("p.pass")
+fn pass(v: own Vec<string>) -> Vec<string>
+{
+    v
+}
+''', '''@id("p.digest")
+fn digest(v: own Vec<string>) -> i64
+{
+    let mut total = 0;
+    for name in v {
+        total = total + 1;
+    }
+    total
+}
+''', ["string_split(\"a b c\", \" \")", "string_lines(\"x\")",
+        "string_split(string_from_i64({v} * 101), \"0\")"],
+        "string_split(string_from_i64(100 / ({v} - 4)), \"0\")"),
+    "row": ("Row", '''@id("p.pass")
+fn pass(v: own Row) -> Row
+{
+    v
+}
+''', '''@id("p.digest")
+fn digest(v: own Row) -> i64
+{
+    string_len(v.name) + v.n
+}
+''', ["Row {{ name: string_from_i64({v} * 100), n: {v} }}", "Row {{ name: \"lit\", n: 1 }}",
+        "Row {{ name: string_concat(\"n\", string_from_i64({v})), n: 2 }}"],
+        "Row {{ name: string_from_i64(100 / ({v} - 4)), n: 3 }}"),
+    "box": ("Box<i64>", '''@id("p.pass")
+fn pass(v: own Box<i64>) -> Box<i64>
+{
+    v
+}
+''', '''@id("p.digest")
+fn digest(v: own Box<i64>) -> i64
+{
+    box_into_inner<i64>(v)
+}
+''', ["box_new<i64>({v} + 1)", "box_new<i64>(7)", "box_new<i64>({v} * 2)"], "box_new<i64>(100 / ({v} - 4))"),
+    "list": ("List<i64>", '''@id("p.pass")
+fn pass(v: List<i64>) -> List<i64>
+{
+    v
+}
+''', '''@id("p.digest")
+fn digest(v: List<i64>) -> i64
+{
+    match list_uncons(v) {
+        ListStep::Nil {} => 0 - 1,
+        ListStep::Cons {{ head, tail }} => head,
+    }
+}
+'''.replace("{{", "{").replace("}}", "}"), ["list_cons({v} + 1, list_nil())", "list_nil()", "list_cons(7, list_cons({v}, list_nil()))"],
+        "list_cons(100 / ({v} - 4), list_nil())"),
+    "iter": ("Iter<i64>", '''@id("p.pass")
+fn pass(v: own Iter<i64>) -> Iter<i64>
+{
+    v
+}
+''', '''@id("p.digest")
+fn digest(v: own Iter<i64>) -> i64
+{
+    match own iter_next<i64>(v) { IterStep::Done {} => 0, IterStep::Yield { item, rest } => item, }
+}
+''', ["vec_into_iter<i64>(vec_of<i64>({v}, 1))", "vec_into_iter<i64>(vec_of<i64>(9))",
+        "vec_into_iter<i64>(vec_of<i64>({v} + 2, {v}, 3))"], "vec_into_iter<i64>(vec_of<i64>(100 / ({v} - 4)))"),
+}
+
+# The kinds added on 2026-12-25. A sixth item is a statement that opens `subject`.
+TYPES.update({'map': ('Map<string, i64>',
+         '@id("p.pass")\nfn pass(v: own Map<string, i64>) -> Map<string, i64>\n{\n    v\n}\n',
+         '@id("p.digest")\n'
+         'fn digest(v: own Map<string, i64>) -> i64\n'
+         '{\n'
+         '    map_get_or(v, "a", 0) * 10 + i64_from_usize(map_len(v))\n'
+         '}\n',
+         ['map_set(map_new<string, i64>(4usize), "a", {v})',
+          'map_new<string, i64>(2usize)',
+          'map_add(map_set(map_new<string, i64>(4usize), "b", 1), "a", {v} + 1)'],
+         'map_set(map_new<string, i64>(4usize), "a", 100 / ({v} - 4))'),
+ 'set': ('Set<i64>',
+         '@id("p.pass")\nfn pass(v: own Set<i64>) -> Set<i64>\n{\n    v\n}\n',
+         '@id("p.digest")\n'
+         'fn digest(v: own Set<i64>) -> i64\n'
+         '{\n'
+         '    let seen = if set_has<i64>(v, 7) { 100 } else { 0 };\n'
+         '    seen + i64_from_usize(set_len<i64>(v))\n'
+         '}\n',
+         ['set_insert<i64>(set_new<i64>(4usize), {v})',
+          'set_new<i64>(2usize)',
+          'set_insert<i64>(set_insert<i64>(set_new<i64>(4usize), 7), {v} + 1)'],
+         'set_insert<i64>(set_new<i64>(4usize), 100 / ({v} - 4))'),
+ 'bag': ('Bag',
+         '@id("p.bag")\n'
+         'record Bag {\n'
+         '    @id("p.bag.items")\n'
+         '    items: Vec<i64>,\n'
+         '    @id("p.bag.n")\n'
+         '    n: i64,\n'
+         '}\n'
+         '\n'
+         '@id("p.pass")\n'
+         'fn pass(v: own Bag) -> Bag\n'
+         '{\n'
+         '    v\n'
+         '}\n',
+         '@id("p.digest")\nfn digest(v: own Bag) -> i64\n{\n    vec_get<i64>(v.items, 0usize) * 10 + v.n\n}\n',
+         ['Bag {{ items: vec_of<i64>({v}, 1), n: {v} }}',
+          'Bag {{ items: vec_of<i64>(9), n: 1 }}',
+          'Bag {{ items: vec_of<i64>({v} + 2, {v}, 3), n: 2 }}'],
+         'Bag {{ items: vec_of<i64>(100 / ({v} - 4)), n: 3 }}'),
+ 'view': ('i64',
+          '@id("p.rows")\n'
+          'fn rows_of(n: i64) -> Vec<Row>\n'
+          '{\n'
+          '    let rows = vec_with_capacity<Row>(4usize);\n'
+          '    let one = vec_push<Row>(rows, Row { name: string_from_i64(n * 100), n: n });\n'
+          '    vec_push<Row>(one, Row { name: "lit", n: 7 })\n'
+          '}\n'
+          '\n'
+          '@id("p.len")\n'
+          'fn len(text: borrow str) -> i64\n'
+          '{\n'
+          '    str_len_bytes(text)\n'
+          '}\n'
+          '\n'
+          '@id("p.pass")\n'
+          'fn pass(v: i64) -> i64\n'
+          '{\n'
+          '    v\n'
+          '}\n',
+          '@id("p.digest")\nfn digest(v: i64) -> i64\n{\n    v\n}\n',
+          ['rows[0usize].n + {v}', 'len(rows[1usize].name)', 'len(rows[0usize].name) * 10 + rows[1usize].n'],
+          'rows[2usize].n + {v}',
+          '    let rows: Vec<Row> = rows_of(n);\n'),
+ 'view_text': ('string',
+               '@id("p.rows")\n'
+               'fn rows_of(n: i64) -> Vec<Row>\n'
+               '{\n'
+               '    let rows = vec_with_capacity<Row>(4usize);\n'
+               '    let one = vec_push<Row>(rows, Row { name: string_from_i64(n * 100), n: n });\n'
+               '    vec_push<Row>(one, Row { name: "lit", n: 7 })\n'
+               '}\n'
+               '\n'
+               '@id("p.keep")\n'
+               'fn keep(text: string) -> string\n'
+               '{\n'
+               '    text\n'
+               '}\n'
+               '\n'
+               '@id("p.name_of")\n'
+               'fn name_of(v: own Row) -> string\n'
+               '{\n'
+               '    v.name\n'
+               '}\n'
+               '\n'
+               '@id("p.pass")\n'
+               'fn pass(v: string) -> string\n'
+               '{\n'
+               '    v\n'
+               '}\n',
+               '@id("p.digest")\nfn digest(v: string) -> i64\n{\n    string_len(v)\n}\n',
+               ['{{ let c: string = rows[0usize].name; c }}',
+                'keep(rows[1usize].name)',
+                'name_of(Row {{ name: rows[0usize].name, n: {v} }})'],
+               'keep(rows[2usize].name)',
+               '    let rows: Vec<Row> = rows_of(n);\n'),
+ 'str_copy': ('string',
+              '@id("p.keep")\n'
+              'fn keep(text: string) -> string\n'
+              '{\n'
+              '    text\n'
+              '}\n'
+              '\n'
+              '@id("p.name_of")\n'
+              'fn name_of(v: own Row) -> string\n'
+              '{\n'
+              '    v.name\n'
+              '}\n'
+              '\n'
+              '@id("p.pass")\n'
+              'fn pass(v: string) -> string\n'
+              '{\n'
+              '    v\n'
+              '}\n',
+              '@id("p.digest")\nfn digest(v: string) -> i64\n{\n    string_len(v)\n}\n',
+              ['{{ let c: string = str"abc"; c }}', 'keep(str"de")', 'name_of(Row {{ name: str"f", n: {v} }})'],
+              'keep(string_from_i64(100 / ({v} - 4)))'),
+ 'closure': ('i64',
+             '@id("p.apply")\n'
+             'fn apply(f: fn(i64) -> i64, n: i64) -> i64\n'
+             '{\n'
+             '    f(n)\n'
+             '}\n'
+             '\n'
+             '@id("p.pass")\n'
+             'fn pass(v: i64) -> i64\n'
+             '{\n'
+             '    v\n'
+             '}\n',
+             '@id("p.digest")\nfn digest(v: i64) -> i64\n{\n    v\n}\n',
+             ['apply(|x| x * 3 + {v}, 5)',
+              'apply(|x| if x > 2 {{ x }} else {{ 0 }}, {v})',
+              'apply(|x| x + 1, {v})'],
+             'apply(|x| 100 / (x - 4), {v})')})
 
 SHAPES = [
     "match_option", "match_option_none", "match_result", "match_owned", "match_variant",
@@ -174,7 +417,7 @@ class Builder:
         self.own_type = position in ("tail", "let", "return")
 
     def leaf(self, v):
-        _, _, _, leaves, faulting = TYPES[self.kind]
+        _, _, _, leaves, faulting = TYPES[self.kind][:5]
         self.leaves += 1
         if self.fault and faulting and self.leaves == 2:
             return faulting.format(v=v)
@@ -235,7 +478,8 @@ class Builder:
         raise ValueError(kind)
 
     def source(self):
-        name, passer, digest, _, _ = TYPES[self.kind]
+        name, passer, digest, _, _ = TYPES[self.kind][:5]
+        setup = TYPES[self.kind][5] if len(TYPES[self.kind]) > 5 else ""
         result = name if self.own_type else "i64"
         wrap = (lambda e: f"Ok({e})") if self.tries else (lambda e: e)
         if self.position == "tail":
@@ -262,7 +506,7 @@ class Builder:
             else:
                 lines.append(f"    let r{index} = {call};")
         total = " + ".join(f"r{index} * {index + 1}" for index in range(len(INPUTS)))
-        return (f"{PREAMBLE}\n{passer}\n{digest}\n@id(\"p.subject\")\nfn subject(n: i64) -> {declared}\n{{\n{body}\n}}\n\n"
+        return (f"{PREAMBLE}\n{passer}\n{digest}\n@id(\"p.subject\")\nfn subject(n: i64) -> {declared}\n{{\n{setup}{body}\n}}\n\n"
                 f"@id(\"app.main\")\nfn main() -> i64\n{{\n" + "\n".join(lines) + f"\n    {total}\n}}\n")
 
 
@@ -275,14 +519,20 @@ for(let repeat=0;repeat<3;repeat++){
   let observed;
   try{observed=`ok|${instance.exports.semaprax_main()}`}
   catch(error){const status=semanticStatus(error);if(status===null)throw error;observed=`fault|${status.domain_id}|${status.code}`}
-  if(globalThis.live!==0)observed+=`|live owners ${globalThis.live}`;
+  const live=globalThis.live+(globalThis.texts?globalThis.texts.entries():0)+(globalThis.tables??[]).reduce((sum,table)=>sum+table.size,0);
+  if(live!==0)observed+=`|live owners ${live}`;
   if(first===undefined)first=observed;else if(first!==observed)throw Error(`unstable ${first} ${observed}`);
 }
 process.stdout.write(first);
 """
 
-# The host ledger of owned values: counted so that a leak shows after one run.
+# The host ledgers of owned values, counted so that a leak shows after one run:
+# byte entries, and where the runtime has it the text memory.
 LEDGER = [("entries.set(token, owned);", "globalThis.live++;"), ("entries.delete(decoded.token);", "globalThis.live--;")]
+TEXTS = ("const texts = createTextMemory();", "globalThis.texts = texts;")
+# Tables of the runtime whose size after a run is the number of owners left.
+TABLES = ["const collections = new Map();", "const vectors = new Map();", "const iterators = new Map();",
+          "const boxes = new Map();"]
 
 
 def run(arguments, cwd, limit=120):
@@ -337,6 +587,7 @@ def main():
     parser.add_argument("--web-every", type=int, default=10)
     parser.add_argument("--positions", default="rotate")
     parser.add_argument("--kinds", default=",".join(TYPES))
+    parser.add_argument("--ids", help="a file of program ids; only those of the plan run")
     parser.add_argument("--print", help="kind:position:shape,shape[:fault] prints one program")
     options = parser.parse_args()
     if options.print:
@@ -349,6 +600,10 @@ def main():
     if os.path.exists(log):
         with open(log) as handle:
             done = {json.loads(line)["id"] for line in handle}
+    only = None
+    if options.ids:
+        with open(options.ids) as handle:
+            only = {line.strip() for line in handle if line.strip()}
     work = os.path.join(options.out, "work")
     os.makedirs(work, exist_ok=True)
     accepted = 0
@@ -356,7 +611,7 @@ def main():
         for kind, position, shapes, fault in plan(options.depth, options.sample, options.seed, options.positions,
                                                  options.kinds.split(",")):
             label = f"{kind}:{position}:{','.join(shapes)}" + (":fault" if fault else "")
-            if label in done:
+            if label in done or (only is not None and label not in only):
                 continue
             source = Builder(kind, position, shapes, fault).source()
             name = "p" + hashlib.sha256(label.encode()).hexdigest()[:10] + ".spx"
@@ -394,6 +649,12 @@ def main():
                                 text = text.replace(statement, f"{statement} {count}")
                         else:
                             record.update(ledger="absent")
+                        for table in TABLES:
+                            if text.count(table) == 1:
+                                name = table.split()[1]
+                                text = text.replace(table, f"{table} (globalThis.tables ??= []).push({name});")
+                        if text.count(TEXTS[0]) == 1:
+                            text = text.replace(TEXTS[0], f"{TEXTS[0]} {TEXTS[1]}")
                         with open(os.path.join(package, "observed.mjs"), "w") as out:
                             out.write(text)
                         with open(os.path.join(package, "probe.mjs"), "w") as out:

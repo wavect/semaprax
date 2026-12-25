@@ -365,9 +365,7 @@ fn literals_do_not_widen_ownership_borrow_or_scalar_default_admission() {
             call("literal.consume-text", vec![place("message")]),
         ),
     );
-    // The first call passes a copy that the candidate source spells out.
-    let (copied, _) = replace(&base, "literal.public", moved).unwrap();
-    assert!(source(&copied).contains("consume_text(string_from_str(string_as_str(message)))"));
+    code(replace(&base, "literal.public", moved), "SPX-O101");
     code(
         apply(
             &base,

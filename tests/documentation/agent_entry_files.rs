@@ -150,7 +150,7 @@ fn label(score: i64) -> string\n\
     match score { 0 => \"none\", n if n < 50 => \"low\", _ => \"high\", }\n\
 }\n\
 \n\
-fn main() -> i64\n\
+fn main()\n\
 {\n\
     let mut scores: Vec<i64> = [];\n\
     let mut next = 20;\n\
@@ -161,29 +161,28 @@ fn main() -> i64\n\
     let mut total = 0;\n\
     for score in scores {\n\
         total += score;\n\
-        println(string_format(\"{} is {}\", score, label(score)));\n\
+        println(\"{score} is {}\", label(score));\n\
     }\n\
-    println(string_format(\"total {}\", total));\n\
-    0\n\
+    println(\"total {total}\");\n\
 }\n\
 ```\n\
 \n\
-A single file may leave out the `module` line, the `@id` of a function and the effect lines of `println` and `eprintln`; `fmt` writes the header, the `@id` of `main` and the effects. A record in a `Vec` and a text field read in place need an `@id`; a project needs every one. Arguments, files, standard input and the clock need `permit { process.args.read }` once in the file; `fmt` writes the `uses` lines. `run` prints the value of `main` as a last line and exits 0 only in a file whose one effect is `println`; with `eprintln` or any declared effect the value is the exit status and is not printed.\n\
+A single file may leave out the `module` line, the `@id` of a function and the effect lines of `println` and `eprintln`; `fmt` writes the header, the `@id` of `main` and the effects. A record in a `Vec`, and one that holds a list, needs its `@id`s; a project needs every one. Arguments, files, standard input and the clock need `permit { process.args.read }` once in the file; `fmt` writes the `uses` lines. `fn main()` exits 0; `return 2;` needs `-> i64` and a final value, the exit status. Only in a file whose one effect is `println`, `run` prints that value (`0`) as a last line and exits 0.\n\
 \n\
 ## First hour\n\
 \n\
 - A `let` takes the type of its value: `let words = text.split(\",\");`, `let names = [\"a\", \"b\"];`. Spell it for `[]` and other lists: `let mut v: Vec<i64> = [];`, `let w: Vec<f64> = [1.5];`.\n\
 - Lists: `v.push(x);` grows it up to 8,192 elements, `v.len()`, `v[i]` by `usize` or `i64`. `Vec<Vec<i64>>`: `vec_cell<Vec<i64>>(grid, r, c)`, `vec_row_len<Vec<i64>>(grid, r)`; a row is no value. Sort: `vec_sort_by<Row>(rows, \"price:asc\")`.\n\
 - Maps: `let mut m: Map<string, i64> = map_new<string, i64>(16usize);`, `m.insert(k, 1);`, `m = map_add(m, k, 1);`, `m.get_or(k, 0)`, `m.len()`, `for (k, n) in m { … }` in key order. Values are scalars or `string`, never records.\n\
-- `semaprax run file.spx -- in.txt` passes arguments: `args_len()`, `arg_utf8(0usize)`, a `str`, and `arg_i64(0usize)`, an `Option<i64>`, under `process.args.read`; `file_read_text(str\"in.txt\")` under `fs.read`; `stdin_text()` under `process.stdin.read`.\n\
+- `semaprax run file.spx -- in.txt` passes arguments: `args_len()`, `arg_utf8(0)`, a `str`, and `arg_i64(0)`, an `Option<i64>`, under `process.args.read`; `file_read_text(str\"in.txt\")` under `fs.read`; `stdin_text()` under `process.stdin.read`.\n\
 - A `str` is copied where a `let`, field, parameter or `string_format` takes a `string`; elsewhere: `string_from_str(s)`.\n\
 - `for borrow row in rows` visits records; pass fields, not the row.\n\
-- A record or list parameter says `own` or `borrow`: `fn show(user: borrow User)`; copy its text with `string_from_str(string_as_str(user.name))`.\n\
+- A record or list parameter says `own` or `borrow`: `fn show(user: borrow User)`; copy its text with `string_from_str(user.name)`.\n\
 - A call that takes `string` consumes it: declare `text: borrow str` and pass `string_as_str(text)` to keep it.\n\
-- Text: `text.split(\",\")`, `string_lines(text)`, `parts.join(\"+\")`, `text.replace(\"a\", \"x\")`, `string_to_upper(text)`, `c.is_digit()` in `for c in text`, `string_format(\"{:.2}|{:>6}|{:05}\", 19.987, 42, 7)`; `string_to_f64(\"2.5\")` is an `Option<f64>`. Floats: `x.exp()`, `x.ln()`, `x.powf(2.0)`, `f64_pow(x, 3.0)`.\n\
+- Text: `text.split(\",\")`, `string_lines(text)`, `text.words()`, `text.count(\",\")`, `parts.join(\"+\")`, `text.replace(\"a\", \"x\")`, `string_to_upper(text)`, `c.is_digit()` in `for c in text`, `string_format(\"{:.2}|{:>6}|{:05}\", 19.987, 42, 7)`; `string_to_f64(\"2.5\")` is an `Option<f64>`. Floats: `x.exp()`, `x.ln()`, `x.powf(2.0)`, `f64_pow(x, 3.0)`.\n\
 - `Option` and `Result` hold scalars and `string`; such a parameter is `own Result<i64, string>`, read with `match own r { Ok(v) => …, Err(e) => e, }`. Use `?` before the function owns a `string`.\n\
-- A `match` arm cannot yield or return a `Result` or `Option`: write `if let Some(n) = string_to_i64(text) { return Ok(n); }` and end the function with `Err(\"bad number\")`. For a scalar, `let n = match o { Some(n) => n, None => { return -1; }, };` exits early.\n\
-- Generic bodies only pass `T` on: no operator on `T`, no `Vec<T>` parameter; write `max_i64` instead.\n\
+- `let Some(n) = string_to_i64(text) else { return Err(\"bad number\"); };` exits early. In a loop no `match` takes a `Result` or `Option` that holds a `string`: put it into a function and call that.\n\
+- Generic bodies only pass `T` on: no operator on `T`, no `Vec<T>` parameter. `max(a, b)`, `min(a, b)`, `abs(x)` take numbers.\n\
 - A test is `fn test_<name>() -> i64` with `assert(c);`, ending in `0`: `semaprax test file.spx`. `@given_env(\"N\", \"v\")` answers `env_get_or(\"N\", \"none\")` in tests only.\n\
 - There is no shadowing: every `let` of a function has its own name. `decreases n` after `requires` names what shrinks in a recursion.\n\
 \n\

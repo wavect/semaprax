@@ -4,6 +4,10 @@
 //! stack: head:i64, length:u32, tail:i32. A root entry resets the bump cursor
 //! to its start, page one of a Web module; memory grows as needed, and cells are never modified after
 //! construction. Thus a copied list and an exposed tail safely share nodes.
+//!
+//! That heap needs the memory for itself. In a Web package whose program has
+//! anything beside its lists, the cells live in blocks of the module memory that
+//! `list_memory.txt` describes.
 
 use super::*;
 use crate::list_ops::{self, ListOp};
@@ -12,41 +16,103 @@ use crate::list_ops::{self, ListOp};
 pub(super) const HEAP_START: u32 = 65_536;
 const CELL_BYTES: i64 = 16;
 
+/// Whether `program` has nothing beside its lists and scalars.
+pub(in crate::wasm) fn is_closed(program: &ResolvedProgram) -> bool {
+    outside_closed_profile(program, false).is_none()
+}
+
 pub(in crate::wasm) fn emit_closed_list(
     program: &ResolvedProgram,
     has_public_adapter: bool,
 ) -> Result<Vec<u8>, Diagnostic> {
     crate::hir::validate(program)?;
-    let closed = !has_public_adapter
-        && program.permits.is_empty()
-        && program.agents.is_empty()
-        && program.interfaces.is_empty()
-        && program.function_templates.is_empty()
-        && program.function_instances.is_empty()
-        && program
-            .functions
-            .iter()
-            .all(|function| function.effects.is_empty())
-        && program.types.iter().all(|item| {
-            program
-                .declarations
-                .declaration(&item.id)
-                .is_some_and(|indexed| {
-                    indexed.identity_origin == crate::hir::IdentityOrigin::CompilerOwned
-                })
-        })
-        && !crate::wasm::program_uses_byte_data(program)
-        && !crate::wasm::program_uses_vec(program)
-        && !crate::wasm::program_uses_box(program)
-        && !crate::wasm::program_uses_strings(program)
-        && !crate::hir::closure::requires_runtime_closures(program);
-    if !closed {
+    require_closed(program, has_public_adapter)?;
+    super::emit_profile(program, false, false)
+}
+
+/// Refuse a list where its heap would share the memory with other values.
+pub(super) fn require_closed(
+    program: &ResolvedProgram,
+    has_public_adapter: bool,
+) -> Result<(), Diagnostic> {
+    if let Some(other) = outside_closed_profile(program, has_public_adapter) {
         return Err(Diagnostic::io(
             "SPX-W130",
             "immutable List requires the closed pure Core Wasm profile",
-        ));
+        )
+        .with_help(format!(
+            "this module has {other}, and a `List` beside that builds only for `--target web` without `--export`; use that target, keep the items in a `Vec<i64>`, which builds beside it, or run the program with `semaprax run` or build a native target"
+        )));
     }
-    super::emit_profile(program, false, false)
+    Ok(())
+}
+
+/// Where the emitter finds the function of `list_memory.txt` that makes a cell.
+pub(super) fn cell_id() -> DeclarationId {
+    DeclarationId::new("core.list.wasm.cell.v1")
+}
+
+/// The function that frees the cells of the call before.
+pub(super) fn reset_id() -> DeclarationId {
+    DeclarationId::new("core.list.wasm.reset.v1")
+}
+
+/// Whether the module makes its cells in [`cell_id`].
+pub(super) fn has_cells(indexes: &HashMap<FunctionExecutionId, u32>) -> bool {
+    indexes.contains_key(&FunctionExecutionId::Monomorphic(cell_id()))
+}
+
+/// What `program` has that the closed `List` profile lacks, if anything.
+fn outside_closed_profile(program: &ResolvedProgram, has_public_adapter: bool) -> Option<String> {
+    let authored = program.types.iter().find(|item| {
+        !program
+            .declarations
+            .declaration(&item.id)
+            .is_some_and(|indexed| {
+                indexed.identity_origin == crate::hir::IdentityOrigin::CompilerOwned
+            })
+    });
+    let fixed = [
+        (has_public_adapter, "an `--export` profile"),
+        (!program.permits.is_empty(), "a permit"),
+        (!program.agents.is_empty(), "an agent"),
+        (!program.interfaces.is_empty(), "an interface"),
+        (
+            !program.function_templates.is_empty() || !program.function_instances.is_empty(),
+            "a generic function",
+        ),
+        (
+            program
+                .functions
+                .iter()
+                .any(|function| !function.effects.is_empty()),
+            "a function with effects",
+        ),
+    ];
+    if let Some((_, other)) = fixed.iter().find(|(present, _)| *present) {
+        return Some((*other).to_owned());
+    }
+    if let Some(item) = authored {
+        return Some(format!("the type `{}`", item.name));
+    }
+    let values = [
+        (
+            crate::wasm::program_uses_byte_data(program),
+            "`Bytes` or byte slices",
+        ),
+        (crate::wasm::program_uses_vec(program), "a `Vec`"),
+        (crate::wasm::program_uses_box(program), "a `Box`"),
+        (map_collections::uses(program), "a `Map` or `Set`"),
+        (crate::wasm::program_uses_strings(program), "text values"),
+        (
+            crate::hir::closure::requires_runtime_closures(program),
+            "a closure",
+        ),
+    ];
+    values
+        .iter()
+        .find(|(present, _)| *present)
+        .map(|(_, other)| (*other).to_owned())
 }
 
 /// The bump cursor of a program with lists, whose heap starts at `start`.
@@ -86,9 +152,6 @@ impl Emitter<'_> {
             &op.resolved_return_type(),
             "immutable List result",
         )?;
-        let heap = self
-            .list_heap_global
-            .ok_or_else(|| Diagnostic::io("SPX-W130", "immutable List heap is unavailable"))?;
         match op {
             ListOp::Nil => {
                 let local = self.plan.expr_scalar(expr)?;
@@ -99,9 +162,47 @@ impl Emitter<'_> {
                     ty: expr.ty.clone(),
                 })
             }
-            ListOp::Cons => self.emit_list_cons(expr, args, heap),
+            ListOp::Cons if has_cells(self.function_indexes) => self.emit_list_cell(expr, args),
+            ListOp::Cons => {
+                let heap = self.list_heap_global.ok_or_else(|| {
+                    Diagnostic::io("SPX-W130", "immutable List heap is unavailable")
+                })?;
+                self.emit_list_cons(expr, args, heap)
+            }
             ListOp::Uncons => self.emit_list_uncons(expr, args),
         }
+    }
+
+    fn emit_list_cell(
+        &mut self,
+        expr: &ResolvedExpr,
+        args: &[ResolvedExpr],
+    ) -> Result<Value, Diagnostic> {
+        let cell = *self
+            .function_indexes
+            .get(&FunctionExecutionId::Monomorphic(cell_id()))
+            .ok_or_else(|| error("immutable List cell function is missing"))?;
+        let head = self.emit_expr(&args[0])?;
+        self.require_scalar(&head, &ResolvedType::I64, "immutable List head")?;
+        let tail = self.emit_expr(&args[1])?;
+        self.require_scalar(&tail, &list_ops::resolved_list(), "immutable List tail")?;
+        let local = self.plan.expr_scalar(expr)?;
+        self.get_scalar(&head);
+        self.get_scalar(&tail);
+        self.output.push(0x10);
+        write_u32(self.output, cell);
+        self.output.push(0x22); // local.tee
+        write_u32(self.output, local);
+        self.output.extend([0x41, 0x7f, 0x46]); // i32.const -1, i32.eq
+        self.emit_vec_failure_if(expr, STATUS_LIST_LENGTH_LIMIT)?;
+        self.output.push(0x20);
+        write_u32(self.output, local);
+        self.output.push(0x45); // i32.eqz
+        self.emit_vec_failure_if(expr, STATUS_LIST_MEMORY_LIMIT)?;
+        Ok(Value::Scalar {
+            local,
+            ty: expr.ty.clone(),
+        })
     }
 
     fn emit_list_cons(
@@ -207,10 +308,7 @@ impl Emitter<'_> {
             return Err(error("immutable ListStep payload is not canonical"));
         }
         let pointer = self.plan.expr_pointer(expr)?;
-        self.emit_pointer(pointer);
-        self.output.extend([0x41, 0x00, 0x41]);
-        write_i64(self.output, i64::from(layout.size));
-        self.output.extend([0xfc, 0x0b, 0x00]); // memory.fill
+        self.fill(pointer, 0, layout.size);
         self.get_scalar(&list);
         self.output.extend([0x04, 0x40]);
         self.emit_pointer(pointer);

@@ -146,7 +146,7 @@ fn distant_names_get_the_declare_or_import_hint_instead_of_a_guess() {
 #[test]
 fn bundled_standard_library_function_names_the_dependency_route() {
     let diagnostic = only(
-        "module habit.std;\n@id(\"app.main\")\nfn main() -> i64\n{\n    abs(-3)\n}\n",
+        "module habit.std;\n@id(\"app.main\")\nfn main() -> i64\n{\n    abs(true)\n}\n",
         "SPX-T203",
     );
     assert_eq!(diagnostic.message, "unknown function `abs`");
@@ -166,7 +166,7 @@ fn bundled_standard_library_function_names_the_dependency_route() {
 
     // An exact standard-library name outranks a near local name (`main`).
     let min = only(
-        "module habit.std;\n@id(\"app.main\")\nfn main() -> i64\n{\n    min(1, 2)\n}\n",
+        "module habit.std;\n@id(\"app.main\")\nfn main() -> i64\n{\n    min(true, false)\n}\n",
         "SPX-T203",
     );
     assert!(help(&min).contains("from std.core as min;"), "{min}");
@@ -673,7 +673,7 @@ fn integer_and_mixed_type_mistakes_name_the_types_and_the_conversion() {
 
 #[test]
 fn reusing_a_moved_string_names_the_borrow_route() {
-    let source = "module habit.mv;\n@id(\"app.main\")\nfn main() -> i64\n{\n    let a = string_from_i64(1);\n    let b = string_concat(a, \"y\");\n    let c = string_concat(a, \"z\");\n    0\n}\n";
+    let source = "module habit.mv;\n@id(\"app.main\")\nfn main() -> i64\n{\n    let a = \"x\";\n    let b = string_concat(a, \"y\");\n    let c = string_concat(a, \"z\");\n    0\n}\n";
     let diagnostic = only(source, "SPX-O101");
     assert_eq!(
         diagnostic.message,
@@ -691,7 +691,7 @@ fn reusing_a_moved_string_names_the_borrow_route() {
 
 #[test]
 fn conditionally_moved_string_names_the_same_borrow_route() {
-    let source = "module habit.mv;\n@id(\"app.main\") fn main(flag: bool) -> i64 { let text = string_from_i64(1); let result = if flag { let joined = string_concat(text, \"y\"); 1 } else { 0 }; string_len(text) + result }\n";
+    let source = "module habit.mv;\n@id(\"app.main\") fn main(flag: bool) -> i64 { let text = \"x\"; let result = if flag { let joined = string_concat(text, \"y\"); 1 } else { 0 }; string_len(text) + result }\n";
     let diagnostic = only(source, "SPX-O107");
     assert_eq!(
         diagnostic.message,
@@ -1317,8 +1317,8 @@ fn foreign_methods_on_text_vectors_and_maps_name_the_form_to_write() {
     for (declarations, body, expected) in [
         (
             "",
-            "    let text = \"a b\";\n    let parts = text.split_whitespace();\n    0",
-            "let fields = string_split(text, \" \");",
+            "    let text = \"a b\";\n    let parts = text.splitWhitespace();\n    0",
+            "write `string_words(text)`",
         ),
         (
             "",
@@ -1328,7 +1328,7 @@ fn foreign_methods_on_text_vectors_and_maps_name_the_form_to_write() {
         (
             ITEM,
             "    let mut items: Vec<Item> = [Item { price: 2 }, Item { price: 1 }];\n    items.sort_by(fn(a: Item, b: Item) -> bool { a.price < b.price });\n    0",
-            "vec_sort_by<Item>(v, \"field:asc\")",
+            "write `items.sort_by(\"price:asc\");`",
         ),
         (
             "",

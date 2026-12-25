@@ -62,7 +62,8 @@ const PRINTLN_MESSAGE: &str = "`println` takes one `string` or `str` whose type 
 /// `println(x)` that did not normalize: its argument is not visibly a text.
 const PRINTLN_HELP: &str = "`println` prints one `string` or `str` whose type this file spells: \
                             `let text: string = …;` then `println(text);`; print a number with \
-                            `println(string_from_i64(n));`";
+                            `println(string_from_i64(n));`, and several values with a \
+                            template: `println(\"{} of {}\", a, b);`";
 
 /// Compiler-bundled standard-library functions are discoverable without a
 /// checkout through `semaprax help library <name>`. Keep this lookup bound to the
@@ -880,12 +881,11 @@ pub(super) fn generic_scalar_argument_help(name: &str, arguments: &[Type]) -> Op
 
 /// A borrowed-view operation applied to something other than a plain binding.
 pub(super) fn view_place_help(operation: &str, argument: &Expr) -> String {
-    // Most often the field has no identity of its own.
     if let ("string_as_str", ExprKind::Project { field, .. }) = (operation, &argument.kind) {
         return format!(
-            "a text field is read in place only where its record and the field itself have an \
-             identity: write `@id(\"your.record.{field}\") {field}: string` in the record, \
-             and read it from a record that a `let` or a parameter names"
+            "a text field is read in place from a record that a `let` or a parameter names: \
+             `let row = …; string_as_str(row.{field})`. A record that holds a `Vec` needs \
+             an `@id`, and so does each of its fields"
         );
     }
     let (source, binding) = match (operation, &argument.kind) {
@@ -1199,7 +1199,7 @@ fn authoring_repair_help(code: &str, message: &str) -> Option<&'static str> {
             "a write that repeats is `stdout_append` or `stderr_append`, which `println(text);` becomes in a program whose `main` prints; where the profile has no appends, build the output within its bounds and publish it once after the loop",
         ),
         "SPX-T269" if message == "transcript-write executable closure is cyclic" => Some(
-            "keep transcript writers out of cyclic call closures; construct output within the selected profile's bounds and publish once from an acyclic caller",
+            "a function that calls itself may repeat `stdout_append` or `stderr_append`, which `println(text);` becomes in a program whose `main` prints; where the profile has no appends, build the output within its bounds and publish it once from an acyclic caller",
         ),
         _ => None,
     }

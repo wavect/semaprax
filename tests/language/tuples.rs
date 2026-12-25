@@ -364,8 +364,7 @@ fn strings_can_be_swapped() {
     ] {
         owned_engines_return(&split_main(statements), expected);
     }
-    let moved =
-        split_main("let mut a = string_from_i64(12); let t = a + \"x\"; a = t; string_len(a)");
+    let moved = split_main("let mut a = \"ab\"; let t = a + \"x\"; a = t; string_len(a)");
     let errors = verify::verify(&program(&moved));
     let refusal = errors
         .iter()

@@ -289,7 +289,7 @@ module test.string_parameter_move;
 fn consume(value: string) -> i64 { string_len(value) }
 @id("app.main")
 fn main() -> i64 {
-    let value = string_from_i64(12345);
+    let value = "owned";
     let length = consume(value);
     length + string_len(value)
 }

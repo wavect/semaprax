@@ -42,7 +42,6 @@ underscore-prefixed local. Both are separate opt-in routes.
 | `SPX-LINT019` | A function or a `permit` declares an effect that nothing needs. | Remove the effect from `uses` or `permit`. See [unneeded effects](#an-effect-that-nothing-needs). |
 | `SPX-LINT020` | A `requires` clause of the called function refuses a literal argument. | Pass a value that meets the clause. See [refused arguments](#an-argument-that-a-contract-refuses). |
 | `SPX-LINT021` | A value is replaced before it is read, both branches of an `if` are equal, or an `else if` repeats an earlier condition. | Correct one of the two places. See [lost and repeated code](#code-that-is-lost-or-repeated). |
-| `SPX-LINT022` | The parser copied a text, because a name gives it away and is read again later. | Declare the parameter of the called function `borrow str`, or give the text away at its last use. See [String Plus v1](STRING-PLUS-V1.md#a-text-that-is-given-away-and-read-again). |
 
 The first rule checks parser-marked [scalar expression statements](SCALAR-EXPRESSION-STATEMENTS-V1.md)
 in function bodies. It recognizes scalar literals and plain scalar variable
@@ -456,8 +455,14 @@ following `lint` value indicates six additional findings.
 By default, verified source with warnings exits 0. The optional
 `--fatal-warnings` switch changes the exit code to 1 if any compiler
 warning or lint finding exists, including omitted findings. Reports stay
-byte-identical. The `verified` status records source verification. Check the
-exit code separately for the warning policy. Compilation failures still exit
+byte-identical. The `verified` status records source verification. A clause
+that a run of the body or a property sample refutes is an `SPX-S114` warning there and under plain
+`check` ([which clauses](CONTRACTS-AND-TESTS-FACTS-V1.md)); it is not counted in
+`lint.total` and fails `--fatal-warnings`. Check the
+exit code separately for the warning policy. The sample behind that warning
+is best-effort, within 250,000 evaluation steps for a source and 1,000,000 for
+a Project, shared among the functions that state an `ensures`; the full check
+is `check --contract-verdict`. Compilation failures still exit
 1. Invalid arguments or input selection exit 2.
 
 ## SARIF output

@@ -461,7 +461,10 @@ impl HirValidator<'_> {
                             let named_view = matches!(&input.kind, ResolvedExprKind::Place(place) if place.projections.is_empty())
                                 || matches!(input.kind, ResolvedExprKind::VecFieldRead { .. });
                             let owner_view = matches!(&input.kind, ResolvedExprKind::BorrowPlace { operation, place }
-                                if operation.as_str() == crate::byte_ops::STRING_AS_STR_ID && place.projections.is_empty())
+                                if operation.as_str() == crate::byte_ops::STRING_AS_STR_ID
+                                    && (place.projections.is_empty()
+                                        || crate::hir::projected_string_view::path_admitted(
+                                            &self.program.declarations, &place.projections)))
                                 || crate::vec_ops::string_slot::inspect(input).is_some();
                             if input.ty != ResolvedType::Str
                                 || input.ownership != OwnershipMode::Borrow
@@ -504,8 +507,13 @@ impl HirValidator<'_> {
                             args.iter()
                                 .enumerate()
                                 .rev()
-                                .filter(|(index, _)| {
-                                    *index != 0
+                                .filter(|(index, argument)| {
+                                    // A field read by position evaluates its index.
+                                    (*index != 0
+                                        || matches!(
+                                            argument.kind,
+                                            ResolvedExprKind::VecFieldRead { .. }
+                                        ))
                                         && !(matches!(
                                             operation,
                                             crate::byte_ops::ByteOp::Set1Or5

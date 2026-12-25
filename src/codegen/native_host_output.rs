@@ -32,6 +32,39 @@ pub(super) fn emit_source_command_runtime(output: &mut impl COutput) {
     output.push_str(SOURCE_WRITE_RUNTIME_C);
 }
 
+/// [`emit_source_command_runtime`] for a process that says after a failure
+/// report how much output it had staged: the text of
+/// `source_command::unpublished_output`.
+pub(super) fn emit_reporting_source_command_runtime(output: &mut impl COutput) {
+    emit_language_command_runtime(output);
+    output.push_str(&UNPUBLISHED_C.replace("{reason}", crate::source_command::UNPUBLISHED_REASON));
+    output.push_str(&SOURCE_WRITE_RUNTIME_C.replacen(
+        "        exit(1);\n",
+        "        spx_source_command_unpublished_v1(\n            (const struct spx_command_output_staging_v1 *)spx_ctx->target_state);\n        exit(1);\n",
+        1,
+    ));
+}
+
+const UNPUBLISHED_C: &str = r#"static __attribute__((unused)) uint64_t spx_source_command_lines_v1(const uint8_t *bytes, uint64_t length) {
+    uint64_t lines = UINT64_C(0);
+    for (uint64_t at = UINT64_C(0); at < length; ++at) {
+        if (bytes[at] == (uint8_t)'\n' || at + UINT64_C(1) == length) ++lines;
+    }
+    return lines;
+}
+
+static __attribute__((unused)) void spx_source_command_unpublished_v1(const struct spx_command_output_staging_v1 *staged) {
+    uint64_t bytes = staged->stdout_length + staged->stderr_length;
+    if (bytes == UINT64_C(0)) return;
+    uint64_t lines = spx_source_command_lines_v1(staged->stdout_bytes, staged->stdout_length) +
+        spx_source_command_lines_v1(staged->stderr_bytes, staged->stderr_length);
+    fprintf(stderr, "  not published: %llu line%s (%llu byte%s) of output; {reason}\n",
+        (unsigned long long)lines, lines == UINT64_C(1) ? "" : "s",
+        (unsigned long long)bytes, bytes == UINT64_C(1) ? "" : "s");
+}
+
+"#;
+
 const SHAPE_C: &str = "spx_slice_u8_require_shape(value);";
 const EPOCH_C: &str = "spx_slice_u8_require_text_view_valid(value);";
 const CAPACITY_C: &str = "#define SPX_COMMAND_OUTPUT_CAPACITY_V1 UINT64_C(65536)\n";

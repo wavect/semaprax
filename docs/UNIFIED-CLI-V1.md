@@ -24,11 +24,11 @@ semaprax review <project> <transaction.json> [--evidence]
 
 The first form remains the byte-preserved Bounded Semantic Review v1 workflow.
 The additive Project form authenticates the selected Project for the complete
-invocation, opens one process-local `SemanticWorkspaceService`, and passes the
+invocation, derives one process-local `SemanticWorkspaceSnapshot`, and passes the
 transaction file's exact bytes to `validate_transaction`. The transaction must
 therefore be the canonical, revision-bound closed Universal Semantic
 Transaction v1 envelope; stale, malformed, noncanonical, unsupported, and
-oversize inputs retain the transaction kernel diagnostics, while the service's
+oversize inputs retain the transaction kernel diagnostics, while the snapshot's
 active-generation precheck owns stale revision `SPX-G530`.
 
 Ordinary success prints the exact `SemanticTransactionArtifacts::review()`

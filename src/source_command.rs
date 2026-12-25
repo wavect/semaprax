@@ -29,10 +29,54 @@ pub(crate) const EFFECTS: [&str; 4] = [
 /// The exit status range `main` may return.
 pub const EXIT_STATUS_RANGE: std::ops::RangeInclusive<i64> = 0..=255;
 
+/// The most bytes a single-file run reads: its arguments and standard input
+/// together. The profile's own limit, on the interpreter and in native C11;
+/// the Project command profiles keep `command_io_ops::MAX_INPUT_BYTES`.
+pub const INPUT_BYTES: usize = 16_777_216;
+
+/// The most bytes a single-file run writes to stdout and stderr together, on
+/// the interpreter, in native C11 and in its Web package. The Project command
+/// profiles and the text-toolkit-v1 module keep `command_io_ops::MAX_OUTPUT_BYTES`.
+pub const OUTPUT_BYTES: usize = 16_777_216;
+
 /// What both engines print, before status 2, when standard input does not fit
-/// the 65,536 bytes it shares with the arguments or cannot be read.
+/// the [`INPUT_BYTES`] it shares with the arguments or cannot be read.
 pub const STDIN_REFUSAL: &str =
-    "SEMAPRAX single-file command: stdin and arguments must be at most 65536 bytes together";
+    "SEMAPRAX single-file command: stdin and arguments must be at most 16777216 bytes together";
+
+/// What both engines print, before status 2, for arguments over the limit.
+pub const ARGUMENTS_REFUSAL: &str =
+    "SEMAPRAX single-file command arguments must be UTF-8 and at most 16777216 bytes";
+
+/// The plain sentence of `semaprax.command-output.v1/1` in a single-file run.
+pub const OUTPUT_MEANING: &str =
+    "one run may write at most 16777216 bytes to stdout and stderr together";
+
+/// Why the staged output of a failed run is not shown
+/// (`docs/BOUNDED-STDOUT-TRANSCRIPT-V1.md`, success-only publication).
+pub(crate) const UNPUBLISHED_REASON: &str = "a failed run publishes no output";
+
+/// The line that follows the failure report of a run which had staged output,
+/// or `None` when it had staged nothing. Native C11 prints the same text
+/// (`src/codegen/native_source_command.rs`).
+pub fn unpublished_output(stdout: &[u8], stderr: &[u8]) -> Option<String> {
+    let bytes = stdout.len() + stderr.len();
+    if bytes == 0 {
+        return None;
+    }
+    // Text after the last line break is a line too.
+    let lines = [stdout, stderr].map(|channel| {
+        channel.iter().filter(|byte| **byte == b'\n').count()
+            + usize::from(channel.last().is_some_and(|byte| *byte != b'\n'))
+    });
+    let lines = lines[0] + lines[1];
+    let plural = |count: usize| if count == 1 { "" } else { "s" };
+    Some(format!(
+        "  not published: {lines} line{} ({bytes} byte{}) of output; {UNPUBLISHED_REASON}",
+        plural(lines),
+        plural(bytes)
+    ))
+}
 
 /// The route that works, for a single file whose host operations fall outside
 /// the command-line profile.

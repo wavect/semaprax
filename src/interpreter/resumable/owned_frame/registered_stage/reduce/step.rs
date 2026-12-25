@@ -403,7 +403,7 @@ pub(crate) fn consume_owned_step_v2(
     let Some(Value::Variant(root)) = ready.root.as_mut() else {
         unreachable!()
     };
-    let mut fields = BTreeMap::new();
+    let mut fields = crate::interpreter::FieldMap::new();
     for (source, target) in &mapping.fields {
         fields.insert(
             target.clone(),

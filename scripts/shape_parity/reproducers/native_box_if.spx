@@ -1,0 +1,13 @@
+module app.native_box_if;
+
+@id("o.boxed")
+fn boxed(n: i64) -> Box<i64>
+{
+    if n > 4 { box_new<i64>(n) } else { box_new<i64>(7) }
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    box_into_inner<i64>(boxed(8)) * 10 + box_into_inner<i64>(boxed(1))
+}

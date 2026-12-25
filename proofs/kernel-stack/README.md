@@ -18,7 +18,8 @@ and a [structural proof](core/SIMULATION.md) for all functions and branch arms.
    contracting the innermost binder. [Source](Source.lean) constructs
    `Kernel0.Steps` from a closed expression to its value or a
    `Kernel0.FaultRedex`. The existing small-step relation has no numeric
-   status. The refined evaluation carries the arithmetic code.
+   status. The refined evaluation carries the arithmetic code or the
+   failed kind of contract.
 3. [Lower](Lower.lean) compiles the table and proves simulation.
    A successful evaluation pushes one value above the original operand
    stack. A call consumes arguments in reverse stack order and enters
@@ -41,7 +42,7 @@ and a [structural proof](core/SIMULATION.md) for all functions and branch arms.
 6. [Scalar Wasm execution](core/README.md) starts from the raw module
    and checks the final depth and every import event. The source,
    symbolic stack, decoded machine and Node must agree on the return
-   value or exact arithmetic fault.
+   value or exact fault.
 7. [Decoded instruction simulation](core/SIMULATION.md) applies to any
    function table satisfying the structural relation. It follows
    source evaluation through calls, including a possible refusal at
@@ -112,9 +113,9 @@ the positive cases and changed inputs by ordinary kernel reduction.
 The proof inventory disallows extra axioms beyond `propext`,
 `Classical.choice` and `Quot.sound`.
 
-The replay profile requires an ASCII scalar module with explicit stable
-IDs, a zero-argument `app.main` returning `i64` and no contracts, effects
-or ownership. The renderer supports initial let chains in each function
+The replay profile requires an ASCII scalar module with a zero-argument function named `main` returning `i64` and no effects or
+ownership. The entry can have any stable ID. A function without `@id` has the
+identity `auto:<module>.<name>`, and the renderer prints no line for it. The renderer supports initial let chains in each function
 with distinct local and parameter names, and a restricted identifier
 and integer spelling grammar. Arbitrarily nested lets are covered by
 the symbolic theorem. Input source is bounded to 64 KiB, the Wasm file
@@ -126,21 +127,22 @@ is outside the arithmetic theorem and fails admission.
 The model lowers every call to a call. The compiler now lowers a
 [direct self tail call](../../docs/SELF-TAIL-CALLS-V1.md) to a loop,
 so replay refuses such a module. The next section covers the source meaning
-of that loop.
+of that loop. [One file at a time](#one-file-at-a-time) covers modules with loops.
 
 ## Self tail calls
 
 [SelfTail](SelfTail.lean) models the loop that replaces a direct self tail
 call. `selfTail` states, for every Kernel-0 program, function, argument list
 and finite result, that the loop has the result exactly when the ordinary
-function body has it. The result is a value or the first arithmetic fault.
+function body has it. The result is a value or the first fault.
 `selfTailCall` carries this to a call expression. `assign_simultaneous` proves
 that popping the evaluated arguments into the parameters, last one first, sets
 all parameters at once.
 
 This file is a theorem about the model. It does not read a Wasm or C file, and
-replay still refuses a module with such a call. It covers `i64` and `bool`
-without `requires`, `match` and `return`, and says nothing about depth limits
+replay still refuses a module with such a call. The function itself must have
+no contract (`Bare`), but functions that it calls can have one. The file covers
+`i64` and `bool` without `match` and `return`, and says nothing about depth limits
 or endless loops. The file is not part of the replay receipts. Check it alone:
 
 ```sh
@@ -152,6 +154,39 @@ cat proofs/kernel0-lean/Kernel0.lean proofs/wasm-arithmetic/Host.lean \
 
 The last three lines must name no axiom except `propext`, `Quot.sound` and
 `Classical.choice`.
+
+## Contracts
+
+A function can have any number of `requires` and `ensures` clauses. The model
+of a function, `Fun` in [Eval](Eval.lean), holds them as `bool` expressions
+beside the body. A postcondition reads the result through index 0, and the
+parameters follow.
+
+1. `Checks` evaluates clauses in source order. The first false clause stops the
+   call with `Fault.contract 1` for `requires` and `Fault.contract 2` for
+   `ensures`. A fault inside a clause is the arithmetic fault of that clause.
+   `Enter` runs the preconditions, the body and the postconditions, in the
+   callee, after the depth guard. A clause can call functions.
+2. `kernel` in [Source](Source.lean) translates such a program into the
+   unchanged Kernel-0. A false clause becomes a division by zero, because
+   Kernel-0 has no other way to stop. The small-step theorem is about this
+   translation. `kernelPlain` proves that a function without clauses
+   translates to itself.
+3. The structural relation, simulation, rank bound, totality, writer and
+   resource theorems hold for functions with clauses, in both builds. Calls in
+   clauses count for the rank. The compiler emits a clause as its condition and
+   a conditional call of `spx_contract_fail` with 1 or 2.
+4. The status is part of each theorem. An observation of a false clause is the
+   domain `semaprax.contract.v1` with the same code.
+
+Contracts need no new assumption about the host. `spx_contract_fail` was in the
+model for the depth limit and always throws. The model now also accepts the
+codes 1 and 2. The corpus has [a successful program](cases/contracts.spx)
+with another entry ID, [a false precondition](cases/requires.spx) and
+[a false postcondition](cases/ensures.spx).
+
+The theorems do not say that a contract is true. They say that the module
+checks it where the source does and stops with the same status.
 
 ## Inline arithmetic
 
@@ -169,12 +204,297 @@ negate inside the module and calls the import only for a fault.
    source, never with a trap, and change no live binding.
 4. [Allocate](core/Allocate.lean) and [Build](core/Build.lean) take the way and
    place the scratch locals after all bindings, in functions with `i64`
-   arithmetic only. `Build.image P main true` is the image of a plain build.
+   arithmetic in the body or a clause only. `Build.image P main true` is the image of a plain build.
 
 The simulation, totality, writer and resource theorems hold for both images.
 Their statements have one more implicit argument, `inline`, and no new
 assumption. The symbolic stack model, its byte encoder and the receipts of
 `--certify` cover the certified form only.
+
+## Plan: printing
+
+Nothing in this section is proved. It is the plan for a program that writes text
+with `print` and `println`. Module facts are from builds of
+`println("Hello, world!")` (957 bytes) and `println(string_from_i64(n))`.
+
+### What changes in the module
+
+One use of text changes the lowering of the whole module, not one instruction.
+
+| | Scalar module (proved) | Module with text |
+| --- | --- | --- |
+| Function result | On the operand stack | Written with `i64.store` to an address in the first parameter. The function returns an `i32` status |
+| Fault | The import throws at once | A status, `br` to one exit, cleanup, then the entry wrapper turns the status into a throwing import call |
+| Contract codes | 1 and 2 | 9 and 10 |
+| Globals | Depth | Frame pointer from 131,072 down, depth, depth failure flag |
+| Memory | None | One, exported as `__spx_byte_memory`, with a data segment at 196,608 |
+| Imports | 7 | 12 for a literal, 19 with `string_from_i64` |
+| New instructions | | `block`, `br`, `unreachable`, `drop`, `i32.sub`, `i64.load`, `i64.store`, width conversions and more comparisons |
+
+So the simulation, the writer and the static checks need a second layout. The
+source evaluation, the call ranks and the arithmetic blocks carry over.
+
+### The model
+
+1. **Source.** Values gain text, a list of bytes that is valid UTF-8, of at most
+   16,777,216 bytes. Expressions gain a literal, concatenation,
+   `string_from_i64` and a write to standard output or standard error. `Eval`
+   gains an input and an output list of written bytes, because order matters.
+   Faults gain "output over budget" (`semaprax.command-output.v1`, 1) and "text
+   too long" (`semaprax.runtime.v1`, 3). Kernel-0 has no text and no
+   effects. Its small-step theorem would hold for the scalar part only, or
+   Kernel-0 needs an extension.
+2. **Memory.** A total function from addresses below the fixed size to bytes, with
+   `load` and `store` that trap out of range. The proof needs that a store
+   changes only its 8 bytes, that a frame lies between the frame pointer and its
+   caller's frame, and that no store reaches the data segment.
+3. **Text carriers.** Text is an `i64`: the length in the low 32 bits and a root
+   in the high 32 bits. A root below 2³⁰ is an address. A root with bit 31
+   set is a token of the host's table. The relation between a source text and a
+   carrier says that the root resolves to exactly these bytes.
+4. **Ownership.** Each token is dropped exactly once, also on a fault. The
+   cleanup flags are locals, so this is an invariant over locals and the
+   table. Without it the proof cannot exclude the limit of live entries.
+5. **Observation.** Outcome, depth, import events and the written bytes of both
+   streams. After a fault both streams are empty.
+
+### Host functions that become assumptions
+
+This is the cost. Each arithmetic import has a specification that all replays
+compare with Node. The functions below would be assumed in the same way: a Lean
+function states the behavior, and nothing proves that the JavaScript has it.
+`T` is the table from tokens to bytes, `next` the next token, `M` the memory and
+`W` the bytes written so far. `bytes c` resolves the carrier `c` in `T` or `M`.
+It is undefined for an unknown token, another length or a range outside the
+memory, and the import then throws an error that is no language status.
+
+| Import | Assumed behavior |
+| --- | --- |
+| `spx_bytes_copy c` | If `bytes c = b`: `T[next] := b`, returns the carrier of `next` and the length of `b`, `next := next + 1` |
+| `spx_bytes_as_slice c` | If `bytes c` is defined: returns `c`, no change |
+| `spx_bytes_drop c` | If `c` is a token of `T` with its length: removes it. Returns nothing |
+| `spx_output_write_v1 c f` | If `bytes c = b` and the length of `W` and `b` together is at most 16,777,216: appends `b` to `W` for stream `f mod 2`, returns 0. If it is more: returns 72, no change |
+| `spx_string_from_i64_v1 n` | Allocates the decimal digits of the signed `n`, with `-` for a negative number and no leading zero |
+| `spx_string_concat_v1 a b` | If `bytes a` and `bytes b` are valid UTF-8: returns 0 if their lengths add up to more than 16,777,216, otherwise allocates `bytes a ++ bytes b`. Both inputs stay in `T` |
+| `spx_format_step_v1 op a b` | For format strings: 0 copies `a`, 1 joins `a` and `b`, 2 and 3 allocate the signed and unsigned digits of `a`. Returns 0 if there is no room |
+
+Four more assumptions are about the host as a whole:
+
+1. **Room.** An allocation succeeds if `T` has fewer entries than its limit (16,
+   and 64 in a module with format strings, both can be set lower), tokens are
+   below 2³¹, and the engine has memory. The entry limit and the token limit can
+   be proved from the source for a program with bounded calls. Free memory cannot,
+   so the theorem has to say "or the call ends with
+   `semaprax.allocation.v1`, 1".
+2. **No interference.** Between two imports nothing else changes `M` or `T`. The
+   exported memory makes this a claim about the caller.
+3. **Publication.** The wrapper of `semaprax_main` in the JavaScript clears `W`
+   before the call and publishes it only if the call returns. This code is
+   outside the module, so "the user sees these bytes" rests on it.
+4. **Decimal digits** are those of the JavaScript `BigInt.toString`. The
+   interpreter and the native build have their own conversion.
+
+The first four imports and assumptions 1 to 3 are enough for literals. The other
+imports of such a module are never called, and the proof can show that
+from the instructions.
+
+### Order of work
+
+1. Memory, the second function layout and the status exit for scalar programs
+   only, with no new assumption. This is most of the work.
+2. Literals: four imports, assumptions 1 to 3. This proves "Hello, world!".
+3. `string_from_i64` and concatenation: two imports, assumption 4.
+4. Format strings: `spx_format_step_v1` and its helper functions.
+
+## Printing literals and numbers in the scalar layout
+
+The compiler has this module shape (`src/wasm/print_calls.rs`). A module whose
+only texts are printed keeps the scalar layout and calls two imports with the
+literal in a constant. The second function layout of the plan above is then not
+needed for such a program.
+
+[One file at a time](#one-file-at-a-time) covers such modules. There is no theorem about
+all printing programs, and `replay.py`, the codec and the total proof refuse a
+program that prints.
+
+### Which programs qualify
+
+The compiler decides for the whole program. All of these must hold, otherwise it
+emits the module with texts.
+
+1. Every value has a scalar type, apart from the arguments of print statements.
+   There is no declared record or variant, no import and no used generic
+   function. All calls are of functions of the program or scalar conversions.
+2. Each print is a statement: `print`, `println` or their standard error forms.
+   Its value is not used.
+3. Each argument is built from literals, `string_from_i64`, `+`, and
+   `string_format` with `{}` on `i64`.
+4. The only permits are for writes to standard output and standard error.
+5. All literals together have at most 65,536 bytes.
+6. The build is the default Web package.
+
+### Module shape
+
+Only these parts differ from the scalar module.
+
+| Section | Content |
+| --- | --- |
+| Type | One more signature, `(i64, i32) -> ()`, directly after the signature of `spx_contract_fail` |
+| Import | `env.spx_print_literal_v1`, index 7, and `env.spx_print_i64_v1`, index 8. Both are always there |
+| Function | Unchanged, but the first defined function has index 9 |
+| Code | See below. No memory, data segment or second export |
+
+A print statement is these instructions, in this order:
+
+1. For each number, from left to right: its expression, then `local.set` of a
+   local of its own.
+2. For each piece, from left to right. Neighbouring literals are one piece, and
+   an empty literal is none.
+   - Literal: for each 8 bytes and for the rest, `i64.const word`,
+     `i32.const count`, `call 7`. The first byte is in the lowest bits of the
+     word, and unused bits are 0. The count is 1 to 8, plus 16 for standard error.
+   - Number: `local.get`, `i32.const stream`, `call 8`. The stream is 0 for
+     standard output and 1 for standard error.
+3. `i64.const 0` and `local.set` for the byte count, which nothing reads.
+
+So a print is a `let` for each number and a `let` of a call that returns 0. A
+print inside an argument writes its bytes first, as with a text. The pieces are
+not observable: the output of a failed call is dropped, and the budget counts
+the same bytes. The call depth counts the frames of the program as written.
+
+### Assumptions about printing
+
+These are assumptions, not proved facts. The proof is about the calls that
+the module makes and their arguments. Nothing proves that the JavaScript behaves
+like this. The tests compare it with the interpreter.
+
+`W0` and `W1` are the bytes staged for standard output and standard error since
+`semaprax_main` was called.
+
+1. **Literal.** `spx_print_literal_v1(word, count)` with `n = count mod 16` from 1
+   to 8 and `s = count / 16` equal to 0 or 1: if the lengths of `W0` and `W1` and
+   `n` add up to at most 16,777,216, it appends the lowest `n` bytes of `word` to
+   `Ws`, the lowest byte first, and returns.
+2. **Number.** `spx_print_i64_v1(value, s)` with `s` equal to 0 or 1 does the same
+   with the decimal digits of the signed `value`: ASCII, with `-` for a negative
+   number, without a leading zero. These are the digits of `BigInt.toString`.
+3. **Budget.** If the bytes do not fit, both throw `semaprax.command-output.v1`,
+   code 1, and the throw ends the call of `semaprax_main`.
+4. **Nothing else.** Neither import changes another part of the state, calls the
+   module or ends in another way. In particular the engine has memory for the
+   staged bytes.
+5. **Publication.** The wrapper of `semaprax_main` in the JavaScript empties `W0`
+   and `W1` before the call. After a return `output()` gives exactly their bytes,
+   after a throw it gives none.
+
+Assumptions 1 to 4 are of the same kind as those about the seven present
+imports. Assumption 5 is new: this code is outside the module. The assumptions
+of the plan about tokens, drops and memory access are not needed.
+
+## One file at a time
+
+[print](print/) is a second proof beside the general one. It covers programs with
+statements: prints of literals and `i64`, assignments, `while` and `for` over a range,
+`break`, `continue`, `return`, and self tail calls, which the module runs as a loop. The
+values are still `i64` and `bool`. A module has seven imports, or nine when it prints.
+
+### What is proved
+
+[Say](print/Say.lean) gives a program a meaning: the result and the bytes written on
+each stream, in order. The numbers of a print are evaluated before its bytes are
+written. [Page](print/Page.lean) compares the tokens of the source text with the
+program. [Heard](print/Heard.lean) decodes a module and executes it, with the print
+imports as assumed above.
+
+For all programs:
+
+- `quiet_eval`: when a program has no assignment, loop or early exit, `quiet` gives it
+  as a Kernel-0 program in which each print only evaluates its numbers. Both have
+  the same result, and `source_steps` gives the small-step result.
+- `say_more` and `perform_more`: more fuel changes neither a result nor its output.
+- `perform_reset`: the depth that an earlier call left has no influence.
+
+For one file, `Heard` is proved for the module of a build with `--certify` and for the
+one of a plain build:
+
+- the tokens of the source file are those of the program, apart from a `permit` or
+  `uses` line that the source leaves out and the compiler adds,
+- for every larger fuel the source has the stated result, and the decoded module
+  returns it or ends with its status, from every initial depth,
+- the bytes that the module writes on each stream are those of the source, and
+  the output read by a caller is empty after a fault.
+
+`main` has no input, so this covers every run of the file. These are the limits:
+
+- It is an evaluation of that file in Lean, not a simulation theorem.
+- For a program with an assignment, a loop or an early exit, `say` is itself the
+  definition of the meaning. Nothing connects it with the rules of Kernel-0. For the
+  others `kernel` says that `quiet_eval` applies.
+- That the compiler reads two texts with the same tokens alike is assumed, and so is
+  the list of tokens in `Page.lean`. A function identity and a text literal are one token.
+- That the module is valid Wasm is checked by the engine in Node. The decoder is
+  strict about sections and instructions, but the model checks types only of the
+  values that a run meets.
+- The fuel is 4096. With 2 GB for Lean a run can have about a hundred turns of a loop
+  with ten operations. A longer run is refused.
+
+### Check a file
+
+```sh
+"$PY" -I -B proofs/kernel-stack/print/replay.py \
+  --compiler "$SPX" --lean "$LEAN" --node "$NODE" --scratch "$SCRATCH" \
+  --source /absolute/path/example.spx
+"$PY" -B proofs/kernel-stack/print/test_print.py -v
+```
+
+Without `--source` it checks [the cases](print/cases), and also that a module with one
+changed letter writes something else, that a print with count 0 has no result, and
+that a source with one more token is not the program. There is no stored receipt.
+It refuses, among others:
+
+1. A graph with a value outside `i64` and `bool`, except in the exact expression that
+   the compiler makes from a print statement: the text, its views and the write.
+   No expression can read the count that a print returns.
+2. A literal with other characters than printable ASCII, tab, newline and carriage
+   return.
+3. JavaScript that differs from the pinned text of such a package, and a run in
+   Node with another result, output or list of import calls.
+4. A source with parentheses that the order of the operators does not need, a function
+   with `decreases`, and a permit that the compiler adds to an existing line.
+
+### What it brings
+
+Run with `semaprax-168a195c3` on 305 distinct valid files of the probe rounds; several
+are versions of one program. 36 have only constructs of the model, and 25 of these
+are proved. The other 11:
+
+| Reason | Files |
+| --- | ---: |
+| Run too long for 2 GB, or for a limit of 100 seconds for each Lean file in this count | 5 |
+| Source text: `decreases` (2), `assert_eq`, extra parentheses, an added permit | 5 |
+| Ends at the call depth limit, which the source meaning does not have | 1 |
+
+The other 269 files use other types or library functions. The plan for them:
+
+Counted by script over `graph` output of 163 valid single-file probe programs from
+seven probe rounds. "Inside" means that every construct has a model.
+
+| Proof covers | Inside, of 163 | Share |
+| --- | ---: | ---: |
+| `replay.py` | 2 | 1.2% |
+| Literals, scalar layout | 4 | 2.5% |
+| Literals and numbers, scalar layout | 9 | 5.5% |
+| Second layout, with the same source forms | 9 | 5.5% |
+| Second layout and text values | 12 | 7.4% |
+| Second layout, text values and records | 24 | 14.7% |
+
+Two of the 9 programs use recursion that is not a tail call. The theorem about
+finite evaluations covers them, but the receipt check refuses a call cycle, so it
+would certify 7.
+
+The second layout brings nothing more until values other than `i64` and `bool`
+are modeled. It is needed for all of those, so the scalar layout postpones it and
+does not replace it.
 
 ## Limits
 

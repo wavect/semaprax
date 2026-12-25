@@ -19,6 +19,9 @@ is certainly a `string` or a `str`:
   initialized with one of these;
 - the item of `for name in names` over a `Vec<string>`, and `string_as_str(s)`.
 
+A `char` beside a text is the text of that character: `s += c;` is
+`s = string_concat(s, string_from_char(c));`. It was `SPX-T250`.
+
 No previously accepted program changes meaning. A numeric or boolean literal
 beside a string, every other arithmetic operator, and operands whose type the
 source does not spell keep `SPX-T250`. Contracts also keep it, because joining
@@ -37,43 +40,8 @@ prints the bindings:
 | --- | --- |
 | `s += s.to_string();` | `let _if1 = string_from_str(string_as_str(s)); s = string_concat(s, _if1);` |
 
-`s += s;` is `s = string_concat(string_from_str(string_as_str(s)), s);` by the
-rule of the next section.
-
-## A text that is given away and read again
-
-A `string` has one owner. Where a name gives its text away and the same name
-is read later, the parser passes a copy at the earlier use, and canonical text
-prints it:
-
-| Written | Normalized to |
-| --- | --- |
-| `greet(name)` and later `greet(name)` | `greet(string_from_str(string_as_str(name)))`, then `greet(name)` |
-| `let tmp = a; a = b; b = tmp;` | `let tmp = string_from_str(string_as_str(a)); a = string_from_str(string_as_str(b)); b = tmp;` |
-| `while … { out = out + sep; }` | `out = string_concat(out, string_from_str(string_as_str(sep)));` |
-
-The rule is narrow on purpose:
-
-- The name is bound once in its function and the source spells it as
-  `string`: a `string` parameter, a `let` with that type, with a string
-  literal, or with a call of a function of the file that returns `string`.
-- The use gives the text away: the whole argument for a `string` parameter of
-  a function of the file, an operand of `string_concat` (so of `+`), the value
-  of `vec_push`, a record field (so a tuple element), or the value of a `let`
-  or of an assignment.
-- The name is read later on some path, or a later statement replaces it. The
-  last use gives the text itself. `text = text + "x";` gives and replaces in
-  one statement and is left as written.
-- In a loop, `while` and every `for` form alike, a use of a name bound
-  outside the loop is followed by itself: each pass passes a copy.
-  `return`, `break` and `continue` end what follows.
-- Never for another type, in a closure, for a method or an imported function,
-  or for a view such as `items[0]` or a field: those keep `SPX-O101`,
-  `SPX-T252` and their help.
-
-Every program that gains a copy was refused before, so no accepted program
-changes. `check --lint` reports each copy as `SPX-LINT022` and names
-`borrow str` on the called function as the form without a copy.
+`s += s;` stays `SPX-O101`: it needs a copy, so write `s += s.to_string();`. The help
+names the copy as the function call, `string_from_str(string_as_str(s))`.
 Numbers need an explicit conversion such as `string_from_i64(n)`.
 
 A `str` operand is only lent, so the parser copies it into the `string` that
@@ -243,14 +211,16 @@ function.
   of them. NaN is `NaN` and the infinities are `inf` and `-inf`, without
   decimals. No value fails.
 - The text is the decimal number nearest to the exact value of the `f64`, and of
-  two that are as near the one away from zero.
+  two that are as near the one whose last digit is even.
   [`f64_round_to`](NUMERIC-FUNCTIONS-V1.md) has the same rule, in the same
   function `f64_scaled_round`. A negative value that
-  rounds to zero prints `0.000000`, without a sign. From 2^53 on an `f64` has no
+  rounds to zero prints `-0.000000`, and so does `-0.0`, as in those languages. From 2^53 on an `f64` has no
   fraction, and every decimal is `0`.
 - An `f64` value of `string_format` is printed the same way:
   `string_format("mean={}", mean)` is
   `string_format("mean={}", string_from_f64(mean))`.
+- A `char` value of `string_format` whose type the source spells is
+  `string_from_char(c)`.
 - A field of a `string_format` template in a function body may have a precision
   and a width. The parser replaces the field with `{}` and the value with the
   call or the block that prints it, so every engine prints the same bytes and
@@ -265,12 +235,15 @@ function.
 
   A longer text stays whole, and a width applies to `NaN` and `inf` as to digits.
   The rounding is that of `string_from_f64` with 10^N in place of 1000000.0: a
-  tie goes away from zero, so `2.5` with `{:.0}` is `3`. `0.125` with `{:.2}` is `0.13`, where C and
-  Rust round the exact tie to the even `0.12`. Only a tie differs from them:
+  tie goes to the even digit, as in Python, C, Rust and Go, so `2.5` with `{:.0}` is `2`,
+  `3.5` is `4` and `0.125` with `{:.2}` is `0.12`. Only an exact tie does:
   `2.675` is `2.67`, `0.615` is `0.61` and `1.005` is `1.00`, because the `f64`
-  that each of them names is a little smaller. A value that rounds to zero has no
-  sign. A precision on a value of another type is refused. Every other field,
-  such as `{:?}`, `{name}` or `{:8}`, is `SPX-T204`, whose help lists these.
+  that each of them names is a little smaller. A negative value keeps
+  its sign: `-0.004` with `{:.2}` is `-0.00`. A precision on a value of another type is refused. Every other field,
+  such as `{:?}`, `{0}` or `{:8}`, is `SPX-T204`, whose help lists these.
+- A field may [hold its value](PRINTLN-V1.md): `string_format("{n} {x:.2}")` is
+  `string_format("{} {:.2}", n, x)`. A `string` name is consumed as behind the
+  template; the calls that print copy it.
 - A file that introduces one of the names keeps its meaning. A call whose
   argument type the source does not spell keeps `SPX-T203`, and the help names
   the typed binding.

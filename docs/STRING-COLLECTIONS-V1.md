@@ -147,6 +147,14 @@ let after = shown == 0 || c < previous_count || c == previous_count && i > previ
 | Native C11 | Executes all nine in length-delimited String profiles; a map is one `spx_map_v1 *` carrier with sorted owned keys and binary search. |
 | Core Wasm | Emission includes collection imports. The aggregate Web host and the private text toolkit share sorted ring storage. |
 
+The reference interpreter runs `m = map_add(m, key, n);`, `m = map_set(m, key, n);`
+and `m[key] = m.get_or(key, d) + n;` as one operation when the key and the numbers
+are literals, names or fields of a row, `rows[i].name` with a named `i` or `row.name`
+in a `for borrow` loop. It takes the steps of the source. Where the source would
+fail, reach the step budget or be recorded step by step, and in a function with
+`return`, `break` or `continue`, the source runs instead. The first run of each
+such place is always the source, and is compared with the operation.
+
 ## Evidence
 
 `tests/language/string_collections_v1.rs` round-trips the corpus through the

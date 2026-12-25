@@ -30,6 +30,9 @@ pub(super) fn emit_runtime(output: &mut impl COutput, program: &ResolvedProgram)
     if crate::string_ops::program_uses_op(program, crate::string_ops::StringOp::FileReadText) {
         output.push_str(FILE_TEXT_C);
     }
+    if crate::string_ops::program_uses_op(program, crate::string_ops::StringOp::FileStatus) {
+        output.push_str(FILE_STATUS_C);
+    }
 }
 
 const FILES_C: &str = r#"
@@ -219,6 +222,24 @@ const FILE_TEXT_C: &str = r#"static __attribute__((unused)) spx_status_token spx
 
 "#;
 
+/// `file_status` on declared files: the count and the answer of the read it
+/// stands for, as a value. It is 4 when that read would be one too many.
+const FILE_STATUS_C: &str = r#"static __attribute__((unused)) int64_t spx_host_file_status_v1(
+    struct spx_context *ctx, spx_str_v1 path
+) {
+    struct spx_declared_state_v1 *state = spx_declared_state_of_v1(ctx);
+    const struct spx_declared_file_v1 *file = NULL;
+    if (state->operations >= UINT64_C(63)) {
+        if (state->operations < UINT64_C(64)) state->operations += UINT64_C(1);
+        return INT64_C(4);
+    }
+    uint32_t code = spx_declared_admit_v1(state, UINT64_C(0), path.data, path.len, path.len);
+    if (code == UINT32_C(0)) code = spx_declared_read_v1(state, path.data, path.len, UINT64_C(65536), &file);
+    return (int64_t)code;
+}
+
+"#;
+
 /// `static` lets the test's own function keep its generated name.
 pub(super) fn emit_root(output: &mut impl COutput, root_symbol: &str) {
     writeln!(
@@ -346,12 +367,7 @@ const MAIN_C: &str = r#"    if (!spx_environment_input_is_valid_v1(&input, &envi
             printf("failed %s %u\n", failure->domain_id, (unsigned)failure->code);
         }
     } else {
-        const struct spx_command_output_staging_v1 *staged = &state.environment.command.output;
-        printf("returned %lld\nstdout", (long long)result);
-        spx_declared_hex_v1(staged->stdout_bytes, staged->stdout_length);
-        fputs("\nstderr", stdout);
-        spx_declared_hex_v1(staged->stderr_bytes, staged->stderr_length);
-        fputs("\n", stdout);
+        printf("returned %lld\n", (long long)result);
         for (uint32_t index = UINT32_C(0); index < state.file_count; ++index) {
             if (!state.files[index].written) continue;
             fputs("file", stdout);
@@ -360,7 +376,13 @@ const MAIN_C: &str = r#"    if (!spx_environment_input_is_valid_v1(&input, &envi
             fputs("\n", stdout);
         }
     }
-    fputs("end\n", stdout);
+    /* After a failure the reader keeps only the size of these. */
+    const struct spx_command_output_staging_v1 *staged = &state.environment.command.output;
+    fputs("stdout", stdout);
+    spx_declared_hex_v1(staged->stdout_bytes, staged->stdout_length);
+    fputs("\nstderr", stdout);
+    spx_declared_hex_v1(staged->stderr_bytes, staged->stderr_length);
+    fputs("\nend\n", stdout);
     return fflush(stdout) == 0 ? 0 : 1;
 }
 "#;

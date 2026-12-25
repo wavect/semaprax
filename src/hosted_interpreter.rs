@@ -440,6 +440,8 @@ pub struct HostedSourceCommand {
     pub evaluation: crate::interpreter::ResolvedEvaluation,
     pub stdout: Vec<u8>,
     pub stderr: Vec<u8>,
+    /// The number of lines and bytes a failed run had staged, as one line.
+    pub unpublished: Option<String>,
 }
 
 /// The host's own clock for `clock_read`: milliseconds since 1970, or `None`
@@ -487,7 +489,7 @@ pub fn execute_source_command_at(
 
 /// [`execute_source_command_at`] with the snapshot of standard input that a
 /// program permitting `process.stdin.read` reads once with `stdin_read`.
-/// Arguments and snapshot share one budget of 65,536 bytes.
+/// Arguments and snapshot share one budget, `source_command::INPUT_BYTES`.
 pub fn execute_source_command_with_stdin(
     program: &ResolvedProgram,
     entry_id: &str,
@@ -504,5 +506,6 @@ pub fn execute_source_command_with_stdin(
         evaluation: settled.evaluation,
         stdout: settled.stdout,
         stderr: settled.stderr,
+        unpublished: settled.unpublished,
     })
 }

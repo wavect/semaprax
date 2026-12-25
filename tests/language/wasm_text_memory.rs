@@ -199,6 +199,61 @@ fn removed() -> i64
     check
 }
 
+// A map finds its keys by their hash. The multiples of a large Fibonacci number all
+// have nearly the same one, so that no search may rely on it.
+@id("text.hashed")
+fn hashed() -> i64
+{
+    let mut check = 7;
+    for step in [1, 1548008755920, 4294967296] {
+        let mut counts = map_new<i64, i64>(3000usize);
+        let mut seed = 7;
+        for i in 0..4000 {
+            seed = (seed * 1103 + 12345) % 1000003;
+            counts = map_set<i64, i64>(counts, (seed % 900 - 450) * step, i);
+            if i % 3 == 0 { counts = map_remove<i64, i64>(counts, (seed % 700 - 350) * step); }
+            0
+        }
+        check = (check * 31 + i64_from_usize(map_len<i64, i64>(counts))) % 1000003;
+        for i in 0 - 460..460 {
+            check = (check * 31 + map_get_or<i64, i64>(counts, i * step, 5000)) % 1000003;
+            check = check + if map_has<i64, i64>(counts, i * step) { 1 } else { 0 };
+            0
+        }
+        for i in 0usize..map_len<i64, i64>(counts) {
+            check = (check * 31 + map_value_at<i64, i64>(counts, i)) % 1000003;
+            0
+        }
+        0
+    }
+    check
+}
+
+// Text keys of every short length and of some long ones that differ in one byte.
+@id("text.lengths")
+fn lengths() -> i64
+{
+    let mut counts = map_new<string, i64>(3000usize);
+    let mut key = "";
+    for i in 0..40 {
+        for d in 0..10 {
+            let start = string_slice(key, 0, i);
+            counts = map_add(counts, string_concat(start, string_from_i64(d)), i * d + 1);
+            let end = string_slice(key, 0, i);
+            counts = map_add(counts, string_concat(string_from_i64(d), end), i + d);
+            0
+        }
+        key = string_concat(key, "x");
+        0
+    }
+    let mut check = i64_from_usize(map_len(counts));
+    for i in 0usize..map_len(counts) {
+        check = (check * 31 + map_value_at(counts, i) + hash(string_as_str(map_key_at(counts, i)))) % 1000003;
+        0
+    }
+    check * 1000 + map_get_or(counts, "xxxxxxxxxxxx7", 0) + map_get_or(counts, "xxxxxxxxxxxy7", 0)
+}
+
 @id("text.full")
 fn full() -> i64
 {
@@ -244,6 +299,65 @@ fn words() -> i64
     check
 }
 
+// The first and last scalar of each length, one text each and all joined.
+@id("text.characters")
+fn characters() -> i64
+{
+    let mut text = "";
+    let mut total = 0;
+    for i in 0..60 {
+        for c in "\u{0}\u{7f}\u{80}\u{7ff}\u{800}\u{d7ff}\u{e000}\u{ffff}\u{10000}\u{10ffff}" {
+            let one = string_from_char(c);
+            total = (total * 7 + hash(string_as_str(one)) + i) % 1000003;
+            text = string_concat(text, string_from_char(c));
+            0
+        }
+        0
+    }
+    total * 10000000 + hash(string_as_str(text))
+}
+
+// Each pair differs at its start, past the first eight bytes, at its end or not.
+@id("text.reads")
+fn reads() -> i64
+{
+    let texts: Vec<string> = [
+        "", "a", "é€\u{1F600}", " \t\u{b}abcdefgh\n ", "abcdefgh", "abcdefghi", "abcdefgé",
+        "abcdefghabcdefghabcdefghi", "abcdefghabcdefghabcdefghj", "bcdefgh", " \r\n ",
+    ];
+    let mut check = 7;
+    for item in texts {
+        let left = string_from_str(item);
+        let trimmed = string_trim(left);
+        check = (check * 31 + string_len_chars(left) * 100 + string_len(trimmed)) % 1000003;
+        for at in 0..string_len(left) {
+            check = (check * 31 + string_byte_at(left, at)) % 1000003;
+        }
+        for other in texts {
+            let right = string_from_str(other);
+            let starts = if string_starts_with(left, right) { 1 } else { 0 };
+            let holds = if string_contains(left, right) { 2 } else { 0 };
+            let same = if left == right { 4 } else { 0 };
+            check = (check * 31 + starts + holds + same + 10 * string_compare(left, right)) % 1000003;
+        }
+    }
+    check
+}
+
+@id("text.past")
+fn past() -> i64
+{
+    let text = string_concat("abc", string_from_i64(1));
+    string_byte_at(text, 3) + string_byte_at(text, 4)
+}
+
+@id("text.before")
+fn before() -> i64
+{
+    let text = string_concat("abc", string_from_i64(1));
+    string_byte_at(text, string_find(text, "z", 0))
+}
+
 "#;
 
 /// Function, observation, and the most host calls for texts and maps one call may make.
@@ -259,10 +373,16 @@ const CASES: &[Case] = &[
     ("grown", "ok|1203671048576", 20),
     ("counted", "ok|209436", 0),
     ("removed", "ok|670871", 0),
+    ("hashed", "ok|509256", 0),
+    ("lengths", "ok|731800085", 0),
     // The host takes the map over and gives the status.
     ("full", "semaprax.map.v1|1", 2),
     ("over", "semaprax.map.v1|4", 2),
     ("words", "ok|626734", 0),
+    ("characters", "ok|8598070809801", 0),
+    ("reads", "ok|235303", 0),
+    ("past", "semaprax.text.v1|1", 0),
+    ("before", "semaprax.text.v1|1", 0),
 ];
 
 pub(super) fn program(source: &str, name: &str) -> (String, semaprax::ast::Program) {
@@ -428,8 +548,8 @@ const once = pages();
 instance.exports.semaprax_main();
 console.log(before, once, pages() === once);
 "#;
-    assert_eq!(node(SOURCE, "numbers", script), "26 26 true\n");
-    assert_eq!(node(SOURCE, "grown", script), "26 90 true\n");
+    assert_eq!(node(SOURCE, "numbers", script), "10 10 true\n");
+    assert_eq!(node(SOURCE, "grown", script), "10 74 true\n");
 }
 
 /// A program that prints keeps its texts, maps and vectors like any other. Only
@@ -492,7 +612,46 @@ console.log(JSON.stringify(calls));
 "#;
     assert_eq!(
         node_beside(source, &program, "printed", script),
-        ": 1\n0: 100\n1: 100\n2: 100\nand: 300\ncat: 300\ndog: 300\nthe: 600\n1801\n\
-         {\"spx_output_write_v1\":9}\n"
+        ": 1\n0: 100\n1: 100\n2: 100\nand: 300\ncat: 300\ndog: 300\nthe: 600\n1801\n{}\n"
     );
+}
+
+/// An engine may call out for `memory.fill`, which cost more than the read of a
+/// byte that it prepared. Stores clear so few bytes.
+#[test]
+fn a_byte_read_clears_its_result_with_stores() {
+    let source = r#"module test.byte_reads;
+@id("reads.commas")
+fn commas(text: borrow str) -> i64
+{
+    let view = str_as_bytes(text);
+    let mut count = 0;
+    for byte in view {
+        if byte == 44u8 { count = count + 1; }
+        0
+    }
+    count
+}
+@id("app.main")
+fn main() -> i64
+{
+    let text = "a,b,c";
+    commas(string_as_str(text))
+}
+"#;
+    let program = semaprax::check(source, "byte-reads.spx").unwrap();
+    let module = semaprax::wasm::emit_module(&program).unwrap();
+    let mut stores = 0;
+    for payload in wasmparser::Parser::new(0).parse_all(&module) {
+        if let wasmparser::Payload::CodeSectionEntry(body) = payload.unwrap() {
+            for operator in body.get_operators_reader().unwrap() {
+                match operator.unwrap() {
+                    wasmparser::Operator::MemoryFill { .. } => panic!("a small memory.fill"),
+                    wasmparser::Operator::I64Store { .. } => stores += 1,
+                    _ => {}
+                }
+            }
+        }
+    }
+    assert!(stores > 0);
 }

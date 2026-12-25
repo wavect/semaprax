@@ -6,15 +6,19 @@
 //! test or a property sample), as not evaluated, or as violated. The verdict
 //! is never positive when a part was skipped.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{json, Value};
 
 use super::{ProjectContractFailure, ProjectExecutionOptions, ProjectExecutionOutcome};
 use super::{ProjectRevision, ProjectTestCase};
-use crate::ast::{Expr, TypeDeclarationKind};
+use crate::ast::{Expr, ParamMode, Program, TypeDeclarationKind};
 use crate::diagnostic::{terminal_field, Diagnostic};
 use crate::interpreter::observation;
+use crate::properties::LawSample;
+
+mod source;
+pub use source::{sampled_counterexamples, source_contract_verdict};
 
 pub const PROJECT_CONTRACT_VERDICT_SCHEMA: &str = "semaprax.project-contract-verdict.v1";
 
@@ -23,9 +27,12 @@ pub const PROJECT_CONTRACT_VERDICT_SCHEMA: &str = "semaprax.project-contract-ver
 pub struct ProjectDecidedClause {
     pub reasoning: &'static str,
     /// The interval of each value that the clause names, when the body decides.
-    pub derivation: Vec<(String, i64, i64)>,
+    pub derivation: Vec<(String, i128, i128)>,
     /// Arguments that make the clause false; `None` for a proved clause.
     pub witness: Option<String>,
+    /// Callee clauses, checked only at run time, that the decision assumes.
+    /// Such a clause is not counted as proved.
+    pub rests_on: Vec<String>,
 }
 
 /// Decided clauses, by source path and the first and last byte of the clause.
@@ -69,13 +76,26 @@ struct Clause {
     proof: Option<ProjectDecidedClause>,
     violated: Option<String>,
     evaluated: Vec<String>,
+    /// Byte offset of the clause in its source.
+    at: usize,
+    /// Why no run evaluated the clause, when that is known.
+    unran: Option<String>,
+    /// The function's name, when a test can call it with literals.
+    call: Option<String>,
 }
 
 impl Clause {
+    /// A decision that rests on nothing unproved.
+    fn proved(&self) -> Option<&ProjectDecidedClause> {
+        self.proof
+            .as_ref()
+            .filter(|proof| proof.rests_on.is_empty())
+    }
+
     fn status(&self) -> &'static str {
         if self.violated.is_some() {
             "counterexample"
-        } else if self.proof.is_some() {
+        } else if self.proved().is_some() {
             "proved_statically"
         } else if self.evaluated.is_empty() {
             "not_checked"
@@ -85,24 +105,38 @@ impl Clause {
     }
 
     fn evidence(&self) -> String {
-        if let (None, Some(proof)) = (&self.violated, &self.proof) {
-            let reasoning = proof.reasoning;
-            if reasoning != "body_interval" {
-                return format!("holds for every value ({reasoning}), so it says nothing");
+        if let Some(violated) = &self.violated {
+            return violated.clone();
+        }
+        let ran = if self.evaluated.is_empty() {
+            match &self.unran {
+                Some(reason) => format!("not run: {reason}"),
+                None => "no test or sample evaluated it".to_owned(),
             }
-            let ranges: Vec<_> = proof
-                .derivation
-                .iter()
-                .map(|(name, low, high)| format!("{name} in [{low}, {high}]"))
-                .collect();
-            let ranges = ranges.join(", ");
+        } else {
+            self.evaluated.join("; ")
+        };
+        let Some(proof) = &self.proof else {
+            return ran;
+        };
+        let reasoning = proof.reasoning;
+        if !reasoning.starts_with("body_") {
+            return format!("holds for every value ({reasoning}), so it says nothing");
+        }
+        let ranges: Vec<_> = proof
+            .derivation
+            .iter()
+            .map(|(name, low, high)| format!("{name} in [{low}, {high}]"))
+            .collect();
+        let ranges = ranges.join(", ");
+        if reasoning == "body_paths" {
+            return format!("holds whenever the body returns ({reasoning})");
+        }
+        if proof.rests_on.is_empty() {
             return format!("holds whenever the body returns ({reasoning}): {ranges}");
         }
-        match &self.violated {
-            Some(violated) => violated.clone(),
-            None if self.evaluated.is_empty() => "never evaluated by this command".to_owned(),
-            None => self.evaluated.join(", "),
-        }
+        let rests = proof.rests_on.join(", ");
+        format!("{ran}; the body gives it if {rests} holds ({reasoning}): {ranges}")
     }
 }
 
@@ -118,56 +152,83 @@ fn clauses(
         }
         let (program, _) = crate::parse_with_comments(source.source(), source.path())
             .map_err(|error| vec![error])?;
-        let mut add = |owner: &str, phase: &'static str, list: &[Expr]| {
-            for (index, clause) in list.iter().enumerate() {
-                let place = (source.path().to_owned(), clause.span.start, clause.span.end);
-                let decision = decided.get(&place);
-                let refuted = decision.and_then(|decision| decision.witness.as_ref());
-                found.push(Clause {
-                    owner: owner.to_owned(),
-                    phase,
-                    index,
-                    path: source.path().to_owned(),
-                    line: clause.span.line,
-                    text: crate::format::expr(clause, 0),
-                    source: source
-                        .source()
-                        .get(clause.span.start..clause.span.end)
-                        .unwrap_or_default()
-                        .trim()
-                        .to_owned(),
-                    proof: decision
-                        .filter(|decision| decision.witness.is_none())
-                        .cloned(),
-                    violated: refuted.map(|witness| format!("refuted from the body: {witness}")),
-                    evaluated: Vec::new(),
-                });
-            }
-        };
-        for declaration in &program.types {
-            add(
-                &format!("{}#invariant", declaration.stable_id),
-                "invariant",
-                declaration.invariants(),
-            );
-            if let TypeDeclarationKind::Class { methods, .. } = &declaration.kind {
-                for method in methods {
-                    add(&method.stable_id, "requires", &method.requires);
-                    add(&method.stable_id, "ensures", &method.ensures);
-                }
-            }
+        clauses_of(
+            source.path(),
+            source.source(),
+            &program,
+            decided,
+            &mut found,
+        );
+    }
+    Ok(found)
+}
+
+/// The clauses of one source.
+fn clauses_of(
+    path: &str,
+    source: &str,
+    program: &Program,
+    decided: &ProjectDecidedClauses,
+    found: &mut Vec<Clause>,
+) {
+    let mut add = |owner: &str, call: Option<&str>, phase: &'static str, list: &[Expr]| {
+        for (index, clause) in list.iter().enumerate() {
+            let place = (path.to_owned(), clause.span.start, clause.span.end);
+            let decision = decided.get(&place);
+            let refuted = decision.and_then(|decision| decision.witness.as_ref());
+            found.push(Clause {
+                owner: owner.to_owned(),
+                phase,
+                index,
+                path: path.to_owned(),
+                line: clause.span.line,
+                text: crate::format::expr(clause, 0),
+                source: source
+                    .get(clause.span.start..clause.span.end)
+                    .unwrap_or_default()
+                    .trim()
+                    .to_owned(),
+                proof: decision
+                    .filter(|decision| decision.witness.is_none())
+                    .cloned(),
+                violated: refuted.map(|witness| format!("refuted from the body: {witness}")),
+                evaluated: Vec::new(),
+                at: clause.span.start,
+                unran: None,
+                call: call.map(str::to_owned),
+            });
         }
-        for function in &program.functions {
-            add(&function.stable_id, "requires", &function.requires);
-            if function.is_law() {
-                let proposition = std::slice::from_ref(function.proposition());
-                add(&function.stable_id, "ensures", proposition);
-            } else {
-                add(&function.stable_id, "ensures", &function.ensures);
+    };
+    for declaration in &program.types {
+        add(
+            &format!("{}#invariant", declaration.stable_id),
+            None,
+            "invariant",
+            declaration.invariants(),
+        );
+        if let TypeDeclarationKind::Class { methods, .. } = &declaration.kind {
+            for method in methods {
+                add(&method.stable_id, None, "requires", &method.requires);
+                add(&method.stable_id, None, "ensures", &method.ensures);
             }
         }
     }
-    Ok(found)
+    for function in &program.functions {
+        // A generic call or a borrowed argument takes more than literals.
+        let literal = function.type_parameters.is_empty()
+            && function
+                .params
+                .iter()
+                .all(|param| matches!(param.mode, ParamMode::Value | ParamMode::Own));
+        let call = (literal && !function.is_law()).then_some(function.name.as_str());
+        add(&function.stable_id, call, "requires", &function.requires);
+        if function.is_law() {
+            let proposition = std::slice::from_ref(function.proposition());
+            add(&function.stable_id, call, "ensures", proposition);
+        } else {
+            add(&function.stable_id, call, "ensures", &function.ensures);
+        }
+    }
 }
 
 struct Tests {
@@ -177,6 +238,54 @@ struct Tests {
     diagnostic: Option<&'static str>,
 }
 
+/// The failing call written for a test, or nothing when a value has no
+/// literal, such as a record or an infinite float.
+fn reproduce(function: Option<&str>, values: &[&str]) -> String {
+    let Some(function) = function else {
+        return String::new();
+    };
+    let mut literals = Vec::new();
+    for value in values {
+        let special = value.starts_with('<')
+            || value.starts_with("inf")
+            || value.starts_with("-inf")
+            || value.starts_with("NaN")
+            || value.starts_with('"') && value.contains("\\u");
+        if special {
+            return String::new();
+        }
+        // A float literal with an exponent needs a point: `1.0e300`.
+        let digits = value.strip_prefix('-').unwrap_or(value);
+        let whole = digits.len()
+            - digits
+                .trim_start_matches(|c: char| c.is_ascii_digit())
+                .len();
+        literals.push(if whole != 0 && digits[whole..].starts_with('e') {
+            let at = value.len() - digits.len() + whole;
+            format!("{}.0{}", &value[..at], &value[at..])
+        } else {
+            (*value).to_owned()
+        });
+    }
+    let literals = literals.join(", ");
+    format!("; to reproduce, call `{function}({literals})`")
+}
+
+/// A sampled value as a report shows it. The sample report carries a float as
+/// the hex digits of its bits.
+fn sampled_value(ty: &str, value: &str) -> String {
+    let float = match ty {
+        "f32" => u32::from_str_radix(value, 16)
+            .ok()
+            .map(|bits| format!("{:?}f32", f32::from_bits(bits))),
+        "f64" => u64::from_str_radix(value, 16)
+            .ok()
+            .map(|bits| format!("{:?}", f64::from_bits(bits))),
+        _ => None,
+    };
+    float.unwrap_or_else(|| value.to_owned())
+}
+
 fn violated(clauses: &mut [Clause], failure: &ProjectContractFailure) {
     let arguments = failure
         .arguments
@@ -184,6 +293,7 @@ fn violated(clauses: &mut [Clause], failure: &ProjectContractFailure) {
         .map(|argument| format!("{} = {}", argument.name, argument.value))
         .collect::<Vec<_>>()
         .join(", ");
+    let values: Vec<_> = failure.arguments.iter().map(|a| a.value.as_str()).collect();
     let owned = |clause: &Clause| {
         clause.owner == failure.function_id
             && (clause.phase == failure.phase
@@ -195,7 +305,8 @@ fn violated(clauses: &mut [Clause], failure: &ProjectContractFailure) {
         .any(|clause| owned(clause) && clause.source == failure.clause);
     for clause in clauses.iter_mut().filter(|clause| owned(clause)) {
         if !exact || clause.source == failure.clause {
-            clause.violated = Some(format!("violated in the tests with {arguments}"));
+            let call = reproduce(clause.call.as_deref(), &values);
+            clause.violated = Some(format!("violated in the tests with {arguments}{call}"));
         }
     }
 }
@@ -241,68 +352,94 @@ fn run_tests(revision: &ProjectRevision, clauses: &mut [Clause]) -> Tests {
     }
 }
 
-/// Property sampling per source. A function it cannot evaluate, such as one
-/// calling another module, stays with what the tests showed.
+/// Property sampling of one source. A function it cannot evaluate, such as one
+/// calling another module, stays with what the tests showed. Returns the
+/// number of functions sampled.
+fn sample_source(source: &str, path: &str, clauses: &mut [Clause]) -> usize {
+    let report = crate::properties::sample_checked_source(source, std::path::Path::new(path));
+    judge_samples(report.ok(), path, clauses)
+}
+
+/// Record what the property report of the source at `path` says of its clauses.
+fn judge_samples(report: Option<String>, path: &str, clauses: &mut [Clause]) -> usize {
+    let report = report.and_then(|report| serde_json::from_str::<Value>(&report).ok());
+    let Some(report) = report else {
+        for clause in clauses.iter_mut().filter(|clause| clause.path == path) {
+            clause.unran = Some("its source cannot be sampled".to_owned());
+        }
+        return 0;
+    };
+    let mut rows = BTreeMap::new();
+    let mut sampled = 0;
+    for row in report["functions"].as_array().into_iter().flatten() {
+        if row["outcome"] == "analyzed" {
+            sampled += 1;
+            rows.insert(row["stable_id"].as_str().unwrap_or_default(), row);
+        }
+    }
+    for clause in clauses.iter_mut() {
+        let Some(row) = rows.get(clause.owner.as_str()) else {
+            continue;
+        };
+        // Sampling only keeps inputs that meet `requires`.
+        if clause.phase != "ensures" {
+            continue;
+        }
+        let counterexample = &row["counterexample"];
+        if counterexample.is_null() {
+            let held = row["discharged_cases"].as_u64().unwrap_or_default();
+            if held != 0 {
+                clause
+                    .evaluated
+                    .push(format!("held on {held} sampled inputs"));
+            }
+        } else if counterexample["index"] == clause.index && clause.violated.is_none() {
+            let types: BTreeMap<&str, &str> = row["signature"]["params"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|param| Some((param["name"].as_str()?, param["type"].as_str()?)))
+                .collect();
+            let (names, values): (Vec<_>, Vec<_>) = counterexample["arguments"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|argument| {
+                    let name = argument["name"].as_str().unwrap_or_default();
+                    let value = argument["value"].as_str().unwrap_or_default();
+                    let ty = types.get(name).copied().unwrap_or_default();
+                    (name, sampled_value(ty, value))
+                })
+                .unzip();
+            let arguments = names
+                .iter()
+                .zip(&values)
+                .map(|(name, value)| format!("{name} = {value}"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let values: Vec<_> = values.iter().map(String::as_str).collect();
+            let call = reproduce(clause.call.as_deref(), &values);
+            clause.violated = Some(format!("property sample with {arguments}{call}"));
+        }
+    }
+    sampled
+}
+
 fn sample(revision: &ProjectRevision, clauses: &mut [Clause]) -> Result<usize, Vec<Diagnostic>> {
     let mut sampled = 0;
     for source in revision.sources() {
         if source.source_graph_schema() == "semaprax.native-law.v1" {
             continue;
         }
-        let report = crate::properties::sample_checked_source(
-            source.source(),
-            std::path::Path::new(source.path()),
-        )
-        .map_err(|error| vec![error])?;
-        let report: Value = serde_json::from_str(&report).map_err(|_| {
-            vec![Diagnostic::io(
-                "SPX-F105",
-                "invalid internal property report",
-            )]
-        })?;
-        let mut rows = BTreeMap::new();
-        for row in report["functions"].as_array().into_iter().flatten() {
-            if row["outcome"] == "analyzed" {
-                sampled += 1;
-                rows.insert(row["stable_id"].as_str().unwrap_or_default(), row);
-            }
-        }
-        for clause in clauses.iter_mut() {
-            let Some(row) = rows.get(clause.owner.as_str()) else {
-                continue;
-            };
-            // Sampling only keeps inputs that meet `requires`.
-            if clause.phase != "ensures" {
-                continue;
-            }
-            let counterexample = &row["counterexample"];
-            if counterexample.is_null() {
-                let held = row["discharged_cases"].as_u64().unwrap_or_default();
-                if held != 0 {
-                    clause
-                        .evaluated
-                        .push(format!("held on {held} sampled inputs"));
-                }
-            } else if counterexample["index"] == clause.index && clause.violated.is_none() {
-                let arguments = counterexample["arguments"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .map(|argument| {
-                        format!(
-                            "{} = {}",
-                            argument["name"].as_str().unwrap_or_default(),
-                            argument["value"].as_str().unwrap_or_default()
-                        )
-                    })
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                clause.violated = Some(format!("property sample with {arguments}"));
-            }
-        }
+        sampled += sample_source(source.source(), source.path(), clauses);
     }
     // A law may call another module, which the sample of one source leaves out.
-    for law in revision.sample_laws()? {
+    sampled_laws(revision.sample_laws()?, clauses);
+    Ok(sampled)
+}
+
+fn sampled_laws(laws: Vec<LawSample>, clauses: &mut [Clause]) {
+    for law in laws {
         let open = clauses.iter_mut().find(|clause| {
             clause.owner == law.stable_id()
                 && clause.phase == "ensures"
@@ -319,7 +456,6 @@ fn sample(revision: &ProjectRevision, clauses: &mut [Clause]) -> Result<usize, V
             Some(_) => {}
         }
     }
-    Ok(sampled)
 }
 
 impl ProjectRevision {
@@ -329,48 +465,76 @@ impl ProjectRevision {
         &self,
         lock: ProjectLockStatus,
         decided: &ProjectDecidedClauses,
+        unjudged: &BTreeSet<String>,
     ) -> Result<ProjectContractVerdict, Vec<Diagnostic>> {
         self.check()?;
         let mut clauses = clauses(self, decided)?;
+        for clause in &mut clauses {
+            if unjudged.contains(&clause.path) {
+                clause.unran = Some(
+                    "no test or sample evaluated this dependency; \
+                     --include-dependencies judges its clauses"
+                        .to_owned(),
+                );
+            }
+        }
         let tests = run_tests(self, &mut clauses);
         let sampled = sample(self, &mut clauses)?;
-        let count = |status: &str| clauses.iter().filter(|c| c.status() == status).count();
-        let (proved, run_time, not_checked, counterexamples) = (
-            count("proved_statically"),
-            count("run_time"),
-            count("not_checked"),
-            count("counterexample"),
-        );
-        let verdict = if counterexamples != 0 {
-            "counterexample"
-        } else if tests.status == "failed" || lock == ProjectLockStatus::Mismatch {
-            "failed"
-        } else if lock == ProjectLockStatus::Missing
-            || tests.status == "skipped"
-            || tests.skipped_cases != 0
-            || not_checked != 0
-        {
-            "incomplete"
-        } else if clauses.is_empty() {
-            "no_contracts"
-        } else if proved == clauses.len() {
-            "proved"
-        } else {
-            "not_proved"
-        };
-        let statically = if proved == 0 {
-            "no contract clause is proved statically"
-        } else {
-            "contract clauses as counted below"
-        };
-        let mut text = format!(
+        Ok(render(
+            &clauses,
+            &tests,
+            sampled,
+            Some(lock),
+            ("project_revision", self.project_revision()),
+        ))
+    }
+}
+
+/// The report over judged clauses. A single source has no lock.
+fn render(
+    clauses: &[Clause],
+    tests: &Tests,
+    sampled: usize,
+    lock: Option<ProjectLockStatus>,
+    subject: (&str, &str),
+) -> ProjectContractVerdict {
+    let count = |status: &str| clauses.iter().filter(|c| c.status() == status).count();
+    let (proved, run_time, not_checked, counterexamples) = (
+        count("proved_statically"),
+        count("run_time"),
+        count("not_checked"),
+        count("counterexample"),
+    );
+    let verdict = if counterexamples != 0 {
+        "counterexample"
+    } else if tests.status == "failed" || lock == Some(ProjectLockStatus::Mismatch) {
+        "failed"
+    } else if lock == Some(ProjectLockStatus::Missing)
+        || tests.status == "skipped"
+        || tests.skipped_cases != 0
+        || not_checked != 0
+    {
+        "incomplete"
+    } else if clauses.is_empty() {
+        "no_contracts"
+    } else if proved == clauses.len() {
+        "proved"
+    } else {
+        "not_proved"
+    };
+    let statically = if proved == 0 {
+        "no contract clause is proved statically"
+    } else {
+        "contract clauses as counted below"
+    };
+    let mut text = format!(
             "contract verdict: {verdict}\n\
              checked statically: types, effects and ownership; {statically}\n\
              semaprax.lock: {}\n\
              tests: {} ({} named cases, {} skipped){}\n\
              properties: {sampled} functions sampled\n\
              clauses: {proved} proved statically, {run_time} sampled, not proved, {not_checked} not checked, {counterexamples} with a counterexample\n",
-            lock.text(),
+            lock.map_or("not applicable to a single file", ProjectLockStatus::text),
             tests.status,
             tests.named_cases,
             tests.skipped_cases,
@@ -378,69 +542,72 @@ impl ProjectRevision {
                 .diagnostic
                 .map_or_else(String::new, |code| format!(" {code}")),
         );
-        let rows: Vec<Value> = clauses
-            .iter()
-            .map(|clause| {
-                let status = clause.status();
-                text.push_str(&format!(
-                    "{} {} {}[{}] {}:{} `{}`: {}\n",
-                    // A run-time guard and samples are not a proof.
-                    match status {
-                        "run_time" => "sampled, not proved:".to_owned(),
-                        "proved_statically" => "proved statically:".to_owned(),
-                        _ => status.replace('_', " "),
-                    },
-                    terminal_field(&clause.owner),
-                    clause.phase,
-                    clause.index,
-                    terminal_field(&clause.path),
-                    clause.line,
-                    terminal_field(&clause.text),
-                    terminal_field(&clause.evidence()),
-                ));
-                json!({
-                    "function": clause.owner, "phase": clause.phase, "index": clause.index,
-                    "path": clause.path, "line": clause.line, "text": clause.text,
-                    "status": status, "evidence": clause.evidence(),
-                    "reasoning": clause.proof.as_ref().filter(|_| status == "proved_statically")
-                        .map(|proof| proof.reasoning),
-                    "derivation": clause.proof.as_ref().filter(|_| status == "proved_statically")
-                        .filter(|proof| !proof.derivation.is_empty())
-                        .map(|proof| {
-                            let ranges = proof.derivation.iter().map(|(name, low, high)| {
-                                (name.clone(), json!([low.to_string(), high.to_string()]))
-                            });
-                            Value::Object(ranges.collect())
-                        }),
-                })
+    let rows: Vec<Value> = clauses
+        .iter()
+        .map(|clause| {
+            let status = clause.status();
+            text.push_str(&format!(
+                "{} {} {}[{}] {}:{} `{}`: {}\n",
+                // A run-time guard and samples are not a proof.
+                match status {
+                    "run_time" => "sampled, not proved:".to_owned(),
+                    "proved_statically" => "proved statically:".to_owned(),
+                    _ => status.replace('_', " "),
+                },
+                terminal_field(&clause.owner),
+                clause.phase,
+                clause.index,
+                terminal_field(&clause.path),
+                clause.line,
+                terminal_field(&clause.text),
+                terminal_field(&clause.evidence()),
+            ));
+            json!({
+                "function": clause.owner, "phase": clause.phase, "index": clause.index,
+                "path": clause.path, "line": clause.line, "text": clause.text,
+                "status": status, "evidence": clause.evidence(),
+                "reasoning": clause.proof.as_ref().filter(|_| status != "counterexample")
+                    .map(|proof| proof.reasoning),
+                "rests_on": clause.proof.as_ref().filter(|_| status != "counterexample")
+                    .filter(|proof| !proof.rests_on.is_empty())
+                    .map(|proof| &proof.rests_on),
+                "derivation": clause.proof.as_ref().filter(|_| status != "counterexample")
+                    .filter(|proof| !proof.derivation.is_empty())
+                    .map(|proof| {
+                        let ranges = proof.derivation.iter().map(|(name, low, high)| {
+                            (name.clone(), json!([low.to_string(), high.to_string()]))
+                        });
+                        Value::Object(ranges.collect())
+                    }),
             })
-            .collect();
-        let json = json!({
-            "schema": PROJECT_CONTRACT_VERDICT_SCHEMA,
-            "project_revision": self.project_revision(),
-            "verdict": verdict,
-            "statically_checked": ["types", "effects", "ownership"],
-            "lock": match lock {
-                ProjectLockStatus::Verified => "verified",
-                ProjectLockStatus::Missing => "skipped",
-                ProjectLockStatus::Mismatch => "mismatch",
-            },
-            "tests": {
-                "status": tests.status, "named_cases": tests.named_cases,
-                "skipped_cases": tests.skipped_cases, "diagnostic": tests.diagnostic,
-            },
-            "properties": {"sampled_functions": sampled},
-            "counts": {
-                "proved_statically": proved, "run_time": run_time,
-                "not_checked": not_checked, "counterexample": counterexamples,
-            },
-            "clauses": rows,
         })
-        .to_string();
-        Ok(ProjectContractVerdict {
-            passed: matches!(verdict, "proved" | "not_proved" | "no_contracts"),
-            json,
-            text,
-        })
+        .collect();
+    let json = json!({
+        "schema": PROJECT_CONTRACT_VERDICT_SCHEMA,
+        (subject.0): subject.1,
+        "verdict": verdict,
+        "statically_checked": ["types", "effects", "ownership"],
+        "lock": match lock {
+            Some(ProjectLockStatus::Verified) => "verified",
+            Some(ProjectLockStatus::Missing) => "skipped",
+            Some(ProjectLockStatus::Mismatch) => "mismatch",
+            None => "not_applicable",
+        },
+        "tests": {
+            "status": tests.status, "named_cases": tests.named_cases,
+            "skipped_cases": tests.skipped_cases, "diagnostic": tests.diagnostic,
+        },
+        "properties": {"sampled_functions": sampled},
+        "counts": {
+            "proved_statically": proved, "run_time": run_time,
+            "not_checked": not_checked, "counterexample": counterexamples,
+        },
+        "clauses": rows,
+    })
+    .to_string();
+    ProjectContractVerdict {
+        passed: matches!(verdict, "proved" | "not_proved" | "no_contracts"),
+        json,
+        text,
     }
 }

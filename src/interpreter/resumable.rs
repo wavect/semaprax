@@ -1315,7 +1315,7 @@ pub(super) fn value_of_channel(
             if canonical.len() != fields.len() {
                 return None;
             }
-            let mut built = std::collections::BTreeMap::new();
+            let mut built = crate::interpreter::FieldMap::new();
             for (field, argument) in canonical.iter().zip(fields) {
                 built.insert(field.id.clone(), scalar_of(&field.ty, argument)?);
             }
@@ -1347,7 +1347,7 @@ pub(super) fn value_of_channel(
             if canonical.len() != fields.len() {
                 return None;
             }
-            let mut built = std::collections::BTreeMap::new();
+            let mut built = crate::interpreter::FieldMap::new();
             for (field, argument) in canonical.iter().zip(fields) {
                 built.insert(field.id.clone(), scalar_of(&field.ty, argument)?);
             }

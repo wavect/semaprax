@@ -440,7 +440,7 @@ fn shapes_outside_owned_string_loops_v2_stay_refused() {
     // A `string` parameter consumes its argument: passing a string declared
     // before the loop would move it on the first iteration.
     let found = diagnostics(&format!(
-        "{HELPERS}@id(\"app.main\")\nfn main() -> i64\n{{\n    let text = string_from_i64(7);\n    let mut i = 0;\n    while i < 2 {{\n        i = i + weight(text);\n        0\n    }}\n    i\n}}\n"
+        "{HELPERS}@id(\"app.main\")\nfn main() -> i64\n{{\n    let text = \"x\";\n    let mut i = 0;\n    while i < 2 {{\n        i = i + weight(text);\n        0\n    }}\n    i\n}}\n"
     ));
     assert_eq!(found.len(), 1, "{found:?}");
     assert_eq!(found[0].code, "SPX-T252");
@@ -511,7 +511,7 @@ fn loop_matches_refuse_owned_scrutinees_and_outer_argument_moves() {
         "{found:?}"
     );
     let source = format!(
-        "{HELPERS}@id(\"app.main\")\nfn main() -> i64\n{{\n    let text = string_from_i64(7);\n    let mut i = 0;\n    while i < 2 {{\n        i = i + match i {{ 0 => weight(text), _ => 1, }};\n        0\n    }}\n    i\n}}\n"
+        "{HELPERS}@id(\"app.main\")\nfn main() -> i64\n{{\n    let text = \"x\";\n    let mut i = 0;\n    while i < 2 {{\n        i = i + match i {{ 0 => weight(text), _ => 1, }};\n        0\n    }}\n    i\n}}\n"
     );
     let found = diagnostics(&source);
     assert!(

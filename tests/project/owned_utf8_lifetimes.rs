@@ -174,7 +174,7 @@ fn loop_string_admission_and_v10_scalar_helper_rejection_remain_closed() {
     semaprax::hir::validate(&semaprax::hir::resolve(&admitted).unwrap()).unwrap();
     let consuming = r#"module rejected.string_loop;
 @id("s.main") fn main() -> i64 {
-    let text = string_from_i64(123456789);
+    let text = "iteration";
     let mut i = 0;
     while i < string_len({ let moved = text; moved }) { i = i + 1; 0 }
     i

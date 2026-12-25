@@ -1,6 +1,7 @@
 //! Mechanical separation of recursively retained expression families.
 //! Charging stays in Evaluator::evaluate; these borrowed helpers introduce no
 //! evaluation strategy, carriers, allocation, fuel, or cleanup reorder.
+use super::call_operation::{self, CallOperation};
 use super::*;
 
 impl Evaluator<'_> {
@@ -14,7 +15,12 @@ impl Evaluator<'_> {
             ResolvedExprKind::Binary {
                 op, left, right, ..
             } => {
-                let lhs = self.evaluate(left, environment, depth)?;
+                // The text of a row that is compared stays in the row.
+                let lhs = if vec_field::is_text(left) {
+                    self.evaluate_view(left, std::slice::from_ref(&**right), environment, depth)?
+                } else {
+                    self.evaluate(left, environment, depth)?
+                };
                 match op {
                     BinaryOp::And => match lhs {
                         Value::Bool(false) => Ok(Value::Bool(false)),
@@ -39,7 +45,11 @@ impl Evaluator<'_> {
                         _ => Err(Flow::Guard("ill-typed disjunction operand")),
                     },
                     _ => {
-                        let rhs = self.evaluate(right, environment, depth)?;
+                        let rhs = if vec_field::is_text(right) {
+                            self.evaluate_view(right, &[], environment, depth)?
+                        } else {
+                            self.evaluate(right, environment, depth)?
+                        };
                         test_decision::compared(expression, *op, &lhs, &rhs, depth);
                         self.combine_completed(expression, lhs, rhs, environment)
                     }
@@ -88,30 +98,32 @@ impl Evaluator<'_> {
                 type_arguments,
                 args,
             } => {
-                let vec_intrinsic = owned_vec::is_intrinsic_call(callee, instance, type_arguments);
-                let box_intrinsic = owned_box::is_intrinsic_call(callee, instance, type_arguments);
-                if !vec_intrinsic
-                    && !(instance.is_none()
-                        && crate::iterator_ops::by_id(callee.as_str()).is_some())
-                    && !(instance.is_none() && crate::map_ops::by_id(callee.as_str()).is_some())
-                    && !box_intrinsic
-                    && instance.is_some() != !type_arguments.is_empty()
-                {
+                let operation = call_operation::of(callee.as_str());
+                let complete = instance.is_none()
+                    && match operation {
+                        Some(CallOperation::Vec(_) | CallOperation::Box(_)) => {
+                            type_arguments.len() == 1
+                        }
+                        Some(CallOperation::Iterator(_) | CallOperation::Map(_)) => true,
+                        _ => false,
+                    };
+                if !complete && instance.is_some() != !type_arguments.is_empty() {
                     return Err(Flow::Guard("generic call identity is incomplete"));
                 }
-                if let Some(op) = crate::map_ops::by_id(callee.as_str()) {
+                if let Some(CallOperation::Map(op)) = operation {
                     return self.evaluate_typed_map(op, type_arguments, args, environment, depth);
                 }
-                if let Some(op) = crate::string_ops::by_id(callee.as_str()) {
+                if let Some(CallOperation::String(op)) = operation {
                     // Compiler-owned string operations evaluate in place;
                     // their byte semantics match the native and Wasm backends.
                     return self.evaluate_string_op(op, args, environment, depth);
                 }
-                if let Some(op) = crate::str_ops::by_id(callee.as_str()) {
+                if let Some(CallOperation::Str(op)) = operation {
                     self.charge()?;
                     let mut values = Vec::with_capacity(args.len());
-                    for argument in args {
-                        values.push(self.evaluate(argument, environment, depth)?);
+                    for (index, argument) in args.iter().enumerate() {
+                        let later = &args[index + 1..];
+                        values.push(self.evaluate_view(argument, later, environment, depth)?);
                     }
                     return match op {
                         crate::str_ops::StrOp::ByteAt => match values.as_slice() {
@@ -156,7 +168,7 @@ impl Evaluator<'_> {
                         }
                     };
                 }
-                if let Some(op) = crate::byte_ops::by_id(callee.as_str()) {
+                if let Some(CallOperation::Byte(op)) = operation {
                     byte_partition::refuse_ordinary_operation(op)?;
                     self.charge()?;
                     let mut values = Vec::with_capacity(args.len());
@@ -235,12 +247,12 @@ impl Evaluator<'_> {
                             let (case, fields) = match decoded {
                                 Some(value) => (
                                     Id::OptionSome,
-                                    BTreeMap::from([(
+                                    FieldMap::from([(
                                         DeclarationId::compiler(Id::OptionSomeValue),
                                         Value::Usize(value),
                                     )]),
                                 ),
-                                None => (Id::OptionNone, BTreeMap::new()),
+                                None => (Id::OptionNone, FieldMap::new()),
                             };
                             Ok(Value::Variant(Arc::new(OwnedVariantValue {
                                 ty: expression.ty.clone(),
@@ -258,16 +270,16 @@ impl Evaluator<'_> {
                         _ => Err(Flow::Guard("ill-typed borrowed byte operation operand")),
                     };
                 }
-                if let Some(op) = crate::iterator_ops::by_id(callee.as_str()) {
+                if let Some(CallOperation::Iterator(op)) = operation {
                     return self.evaluate_iterator_op(op, type_arguments, args, environment, depth);
                 }
-                if let Some(op) = crate::list_ops::by_id(callee.as_str()) {
+                if let Some(CallOperation::List(op)) = operation {
                     return self.evaluate_list_op(op, type_arguments, args, environment, depth);
                 }
-                if let Some(slot) = crate::vec_ops::string_slot::inspect(expression) {
-                    return self.evaluate_string_slot(expression, slot, environment, depth);
-                }
-                if let Some(op) = crate::vec_ops::by_id(callee.as_str()) {
+                if let Some(CallOperation::Vec(op)) = operation {
+                    if let Some(slot) = crate::vec_ops::string_slot::inspect(expression) {
+                        return self.evaluate_string_slot(expression, slot, environment, depth);
+                    }
                     return self.evaluate_vec_op(
                         expression,
                         op,
@@ -278,10 +290,10 @@ impl Evaluator<'_> {
                         depth,
                     );
                 }
-                if let Some(op) = crate::box_ops::by_id(callee.as_str()) {
+                if let Some(CallOperation::Box(op)) = operation {
                     return self.evaluate_box_op(op, type_arguments, args, environment, depth);
                 }
-                if crate::host_io_ops::by_id(callee.as_str()).is_some() {
+                if operation == Some(CallOperation::HostIo) {
                     self.charge()?;
                     let [argument] = args.as_slice() else {
                         return Err(Flow::Guard("invalid stdout_write arity"));
@@ -294,6 +306,10 @@ impl Evaluator<'_> {
                         command_journal::JournalCall::StdoutWrite(value.bytes().to_vec())
                     })?;
                     let stderr_length = self.stderr_transcript.as_ref().map_or(0, Vec::len);
+                    let output_limit = match &self.command_input {
+                        Some(input) if input.single_file => crate::source_command::OUTPUT_BYTES,
+                        _ => crate::host_io_ops::MAX_STDOUT_TRANSCRIPT_BYTES as usize,
+                    };
                     let transcript = self
                         .stdout_transcript
                         .as_mut()
@@ -302,9 +318,10 @@ impl Evaluator<'_> {
                         .len()
                         .checked_add(value.bytes().len())
                         .ok_or(Flow::Guard("stdout transcript length overflowed"))?;
-                    if next.checked_add(stderr_length).is_none_or(|combined| {
-                        combined > crate::host_io_ops::MAX_STDOUT_TRANSCRIPT_BYTES as usize
-                    }) {
+                    if next
+                        .checked_add(stderr_length)
+                        .is_none_or(|combined| combined > output_limit)
+                    {
                         return Err(Flow::Failure(normalize_command_output(
                             crate::command_io_ops::OUTPUT_CAPACITY_EXCEEDED,
                         )));
@@ -382,7 +399,23 @@ impl Evaluator<'_> {
                 let base = environment.len();
                 let temporary_base = lexical_temporary::checkpoint(environment);
                 let mut interrupted = None;
-                'statements: for statement in statements {
+                let mut resume = 0;
+                let mut untested = None;
+                'statements: for (index, statement) in statements.iter().enumerate() {
+                    if index < resume {
+                        continue;
+                    }
+                    if untested.is_some() {
+                        self.settle_map_update(&mut untested, index, environment);
+                    }
+                    if map_update::starts(statements, index) {
+                        if let Some(next) =
+                            self.update_map(statements, tail, index, &mut untested, environment)
+                        {
+                            resume = next;
+                            continue;
+                        }
+                    }
                     match statement {
                         ResolvedStatement::Let { binding, value, .. } => {
                             match self.resolve_let_value(&binding.id, value, environment, depth) {
@@ -466,6 +499,9 @@ impl Evaluator<'_> {
                             }
                         }
                     }
+                }
+                if interrupted.is_none() && untested.is_some() {
+                    self.settle_map_update(&mut untested, statements.len(), environment);
                 }
                 let outcome = match interrupted {
                     Some(flow) => Err(flow),

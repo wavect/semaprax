@@ -147,9 +147,17 @@ r.is_ok()                match r.ok { true => true, _ => false, }
   `Some(n) => n, None => { return Err(…); }` on an `Option` of a scalar and on
   `string_to_i64(text)`, in a function that returns such a record. Anywhere
   else, as in an argument, such an arm keeps `SPX-T258`. A `Result` of a
-  scalar and a `string` is not such a record: its `?` and its arm that leaves
-  keep the refusals they have in any function (`SPX-T218`, `SPX-T258`), and
-  `Ok([a, b])` needs a local with the type of the list (`SPX-T262`).
+  number and a `string` (`i64`, `f64`, `bool`, `usize`) is not such a record,
+  and in a function that returns one with a `string` error its text passes
+  on: `number(part)?` and `match number(text) { Ok(n) => …, Err(e) => … }`
+  at the end of a block are three reads of the outcome in front of the
+  statement (`match borrow` for the flag and the number, `match own` for the
+  text) and a plain `if`. The `?` may stand inside the statement,
+  `out.push(number(part)?);` or `number(a)? + number(b)?`, where only names
+  and literals are evaluated before it; behind a call or an operator of the
+  same statement it is refused (`SPX-P106`: write `let n = number(text)?;`
+  first), since the parts of a statement run from left to right.
+  `Ok([a, b])` and `Ok([])` take the type of the list from the result.
 - A statement has a name that no text spells. After an `if` that the rewrite
   builds, every statement takes the name that it has in the printed text, so
   the graph of the source is the graph of what `fmt` prints.

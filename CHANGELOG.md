@@ -326,6 +326,11 @@
   `map_get_or` and `map_has` read a `str` key without a copy. Step counts, statuses
   and `--max-bytes` are unchanged. See
   [String Collections](docs/STRING-COLLECTIONS-V1.md#backends).
+## A recursive function that prints (#3036, 2026-12-25)
+
+- A function that calls itself, directly or through others, may print on all
+  engines when `main` prints. It was refused with `SPX-T269`. The output budget of
+  the run bounds it, as it does for a loop.
 
 ## Many texts in a Web package (#3036, 2026-12-25)
 

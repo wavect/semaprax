@@ -1392,8 +1392,8 @@ mod tests {
             t269,
             concat!(
                 "SPX-T269\n",
-                "wrote: writes in a loop condition, a call cycle or a file whose main does not print\n",
-                "fix: println may repeat when main prints, also in a loop body; otherwise write once per path; stdout+stderr ≤65536 bytes; v28 direct appends ≤1 MiB\n",
+                "wrote: writes in a loop condition, or repeated in a file whose main does not print\n",
+                "fix: println may repeat when main prints, also in a loop or recursion; otherwise write once per path; stdout+stderr ≤65536 bytes; v28 direct appends ≤1 MiB\n",
             )
         );
         for (code, expected) in [

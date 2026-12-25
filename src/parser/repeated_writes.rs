@@ -3,8 +3,8 @@
 //! `stderr_write` (`docs/PRINTLN-V1.md`).
 //!
 //! `stdout_write` cannot fail because one path executes it once. When a
-//! program whose `main` prints writes twice on a path or inside a loop, its
-//! writes become the existing status-bearing appends, which share one runtime
+//! program whose `main` prints writes twice on a path, inside a loop or in a
+//! function that calls itself, its writes become the existing status-bearing appends, which share one runtime
 //! budget. Every program this rewrites was refused with `SPX-T269` before, so
 //! no accepted program changes. A loop needs a named byte view; the rewrite
 //! names it.
@@ -25,7 +25,8 @@ use super::Parser;
 struct Writes {
     stdout: usize,
     stderr: usize,
-    /// A write in a loop body, or in a function called from one.
+    /// A write in a loop body, or in a function called from one or on a call
+    /// cycle.
     looped: bool,
 }
 
@@ -70,6 +71,9 @@ struct Census<'a> {
     functions: BTreeMap<Callee<'a>, Vec<&'a Function>>,
     /// `None` while a function is being counted, so a call cycle ends.
     known: BTreeMap<Callee<'a>, Option<Writes>>,
+    /// Functions called while they are being counted. The first function
+    /// counted of a call cycle is one, and its count holds the whole cycle.
+    cycles: BTreeSet<Callee<'a>>,
     /// Open calls, bounded by [`MAX_CALLS`].
     calls: usize,
 }
@@ -89,6 +93,11 @@ impl<'a> Census<'a> {
             return Writes::default();
         };
         if let Some(known) = self.known.get(&name) {
+            // Methods of one name in several classes may call each other
+            // without a cycle; the capacity analysis tells them apart.
+            if known.is_none() && functions.len() == 1 {
+                self.cycles.insert(name);
+            }
             return known.unwrap_or_default();
         }
         if self.calls == MAX_CALLS {
@@ -102,6 +111,7 @@ impl<'a> Census<'a> {
             writes = writes.or(self.expression(&function.body, false));
         }
         self.calls -= 1;
+        writes.looped |= writes.any() && self.cycles.contains(&name);
         self.known.insert(name, Some(writes));
         writes
     }
@@ -191,6 +201,7 @@ fn repeats(program: &Program, appended: bool, printed: bool) -> bool {
     let mut census = Census {
         functions,
         known: BTreeMap::new(),
+        cycles: BTreeSet::new(),
         calls: 0,
     };
     if !census.function((false, "main")).any() {

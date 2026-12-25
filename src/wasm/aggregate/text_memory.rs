@@ -160,12 +160,17 @@ const VEC_TEXTS: (&str, &str) = (
     "release, output: toolkitOutput, texts })",
 );
 
-/// Whether `program` has texts or maps, or changes `Bytes`, which the functions
-/// for texts hold too.
-fn uses_texts(program: &ResolvedProgram) -> bool {
+/// Whether `program` makes texts, maps or `Bytes`, whose functions share those for
+/// texts.
+fn makes_texts(program: &ResolvedProgram) -> bool {
     string_runtime::program_uses_runtime(program)
         || map_collections::uses(program)
         || program_uses_owned_buffer(program)
+}
+
+/// The same, or has vectors whose elements may hold texts.
+fn uses_texts(program: &ResolvedProgram) -> bool {
+    makes_texts(program) || holds_leaves(program)
 }
 
 /// Whether the texts, maps and vectors of `program` may live in module memory.
@@ -180,13 +185,13 @@ pub(super) fn holds_vectors(program: &ResolvedProgram) -> bool {
     selected(program) && super::super::program_uses_vec(program)
 }
 
-/// Whether the module keeps vectors whose elements hold texts.
+/// Whether the module keeps vectors whose elements hold texts or are vectors.
 fn holds_leaves(program: &ResolvedProgram) -> bool {
-    uses_texts(program) && super::super::vec_ops::program_uses_owned_leaf_vec(program)
+    super::super::vec_ops::program_uses_owned_leaf_vec(program)
 }
 
 fn entry_count(program: &ResolvedProgram) -> u32 {
-    if holds_leaves(program) {
+    if holds_leaves(program) && makes_texts(program) {
         LEAF_ENTRY_COUNT
     } else {
         ENTRY_COUNT
@@ -296,6 +301,8 @@ fn leaf_function_id(name: &str) -> Option<FunctionExecutionId> {
         "leaf_into_iter" => "core.vec.wasm.leaf-into-iter.v1",
         "leaf_iter_next" => "core.vec.wasm.leaf-iter-next.v1",
         "leaf_iter_drop" => "core.vec.wasm.leaf-iter-drop.v1",
+        "leaf_row_len" => "core.vec.wasm.leaf-row-len.v1",
+        "leaf_cell" => "core.vec.wasm.leaf-cell.v1",
         "sort_by" => "core.vec.wasm.sort-by.v1",
         "leaf_clear" => return Some(vec_function_id(VecOp::Clear)),
         "leaf_drop" => return Some(compiler_function(CompilerDeclaration::VecDrop)),
@@ -435,6 +442,7 @@ impl TextMemory {
                     "leaf_read" => vec_field::uses(program),
                     "leaf_update" => crate::vec_ops::field_update::uses(program),
                     "leaf_clear" => extended,
+                    "leaf_row_len" | "leaf_cell" => crate::vec_ops::nested::resolved_uses(program),
                     _ => true,
                 }));
                 constants.extend(more);

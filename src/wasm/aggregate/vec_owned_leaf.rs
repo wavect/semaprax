@@ -294,6 +294,8 @@ pub(super) fn module_imports(program: &ResolvedProgram) -> Vec<(&'static str, u3
         ("host.leaf_iter_drop", base + ITER_DROP),
         ("host.leaf_read", base + IMPORT_COUNT),
         ("host.leaf_update", field_update::import_index(program)),
+        ("host.leaf_row_len", row_import(program, 0)),
+        ("host.leaf_cell", row_import(program, 1)),
     ]
 }
 
@@ -807,8 +809,9 @@ impl Emitter<'_> {
                 self.get_scalar(&borrowed);
                 self.leaf_metadata(&descriptor);
                 self.get_scalar(&row);
+                let length = self.module_function("leaf_row_len", row_import(self.program, 0));
                 self.output.push(0x10);
-                write_u32(self.output, row_import(self.program, 0));
+                write_u32(self.output, length);
                 if let Some(column) = &column {
                     self.output.push(0x5a); // column >= row length
                     self.emit_vec_failure_if(expr, STATUS_VEC_GET_OUT_OF_BOUNDS)?;
@@ -816,8 +819,9 @@ impl Emitter<'_> {
                     self.leaf_metadata(&descriptor);
                     self.get_scalar(&row);
                     self.get_scalar(column);
+                    let cell = self.module_function("leaf_cell", row_import(self.program, 1));
                     self.output.push(0x10);
-                    write_u32(self.output, row_import(self.program, 1));
+                    write_u32(self.output, cell);
                     self.store_vec_element_bits(&result, &expr.ty)?;
                 } else {
                     self.output.push(0x21);

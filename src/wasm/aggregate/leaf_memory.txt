@@ -1,15 +1,18 @@
 ;; Vectors whose elements hold texts, beside the vectors of `vec_memory.txt`: of
-;; `string`, `Bytes`, or records with one or two such fields and scalars.
+;; `string`, `Bytes`, or records with one or two such fields and scalars. And
+;; vectors of vectors of scalars, whose rows are vectors like any other.
 ;;
 ;; Such a vector has the element tag 11. Before its elements come the identity of
 ;; the element type and its shape, which has one byte for each field, the low one
 ;; first: a type code of 9 for `Bytes`, 10 for `string` or less for a scalar in
 ;; the high four bits, and the field's place with the host in the low ones. An
 ;; element is one word for each field in this order. A word that owns a text is
-;; its carrier or 0, and the text may live here or with the host.
+;; its carrier or 0, and the text may live here or with the host. The type code of
+;; a row is 11, the second byte of the shape is the tag of its scalars, and its
+;; word is the handle, of a vector here or at the host.
 ;;
-;; The host has every vector of vectors, and the older vectors of records with
-;; two `Bytes` and a scalar, whose tag is 10.
+;; The host has the older vectors of records with two `Bytes` and a scalar, whose
+;; tag is 10, and every row of a vector of vectors that it has.
 ;;
 ;; An iterator that takes such a vector is the same entry with the tag 12. Its
 ;; block has the place of the next element where a vector has its descriptor.
@@ -17,6 +20,7 @@
 const LEAF_TAG 11
 const ITER_TAG 12
 const OWNED_CODES 144
+const ROW_CODE 176
 const MOST_TEXTS 1048576
 const MOST_BYTES 8192
 
@@ -40,12 +44,14 @@ fn leaf_entry handle:i64 tag:i32 identity:i64 shape:i64 = i32 | slot:i32 place:i
 
 ;; Whether the host admits this many elements, by the scalars and the texts of
 ;; them all: MOST_ELEMENTS and MOST_TEXTS, or MOST_BYTES of both where a field is
-;; a `Bytes`.
+;; a `Bytes` or a row.
 fn leaf_fits shape:i64 capacity:i64 = i32 | scalars:i64 texts:i64 most:i64 words:i64
   i64.const MOST_TEXTS local.set most
   i64.const MOST_ELEMENTS local.set words
+  local.get shape call leaf_fields local.set shape
   loop -
     local.get shape i64.const 240 i64.and i64.const OWNED_CODES i64.eq
+    local.get shape i64.const 240 i64.and i64.const ROW_CODE i64.eq i32.or
     if -
       i64.const MOST_BYTES local.set most
       i64.const MOST_BYTES local.set words
@@ -60,12 +66,10 @@ fn leaf_fits shape:i64 capacity:i64 = i32 | scalars:i64 texts:i64 most:i64 words
   local.get capacity local.get scalars i64.mul local.get words i64.gt_u
   local.get capacity local.get texts i64.mul local.get most i64.gt_u i32.or i32.eqz
 
-;; Whether the module may keep such elements: neither rows nor tag 10.
-fn leaf_kept shape:i64 = i32 | bytes:i32 fields:i32 code:i64
+;; Whether the module may keep such elements, whose tag is not 10.
+fn leaf_kept shape:i64 = i32 | bytes:i32 fields:i32
   loop -
-    local.get shape i64.const 240 i64.and local.tee code i64.const 176 i64.eq
-    if - i32.const 0 return end
-    local.get bytes local.get code i64.const 144 i64.eq i32.add local.set bytes
+    local.get bytes local.get shape i64.const 240 i64.and i64.const OWNED_CODES i64.eq i32.add local.set bytes
     local.get fields i32.const 1 i32.add local.set fields
     local.get shape i64.const 8 i64.shr_u local.tee shape i64.eqz i32.eqz br_if 0
   end
@@ -106,6 +110,7 @@ fn leaf_write at:i32 shape:i64 a:i64 b:i64 c:i64 d:i64 e:i64 f:i64 g:i64 h:i64 =
 
 ;; Ends `count` elements from `at` on.
 fn leaf_free at:i32 count:i32 shape:i64 = - | rest:i64 word:i64
+  local.get shape call leaf_fields local.set shape
   loop -
     local.get count i32.eqz
     if - return end
@@ -115,7 +120,10 @@ fn leaf_free at:i32 count:i32 shape:i64 = - | rest:i64 word:i64
       local.get rest i64.const 255 i64.and i64.const OWNED_CODES i64.ge_u
       if -
         local.get at i64.load 0 local.tee word i64.eqz i32.eqz
-        if - local.get word call drop end
+        if -
+          local.get rest i64.const ROW_CODE i64.eq
+          if - local.get word call vec_drop else local.get word call drop end
+        end
       end
       local.get at i32.const 8 i32.add local.set at
       local.get rest i64.const 8 i64.shr_u local.tee rest i64.eqz i32.eqz br_if 0
@@ -189,7 +197,55 @@ fn leaf_read handle:i64 identity:i64 shape:i64 index:i64 position:i64 out:i32 = 
   local.get at local.get position i32.wrap_i64 i32.const 3 i32.shl i32.add i64.load 0 i64.store 0
   i32.const 0
 
-;; Eight words: the element with copies of its texts, then 0.
+;; A copy of a vector, which may live here or at the host, or 0.
+fn vec_copy handle:i64 tag:i32 = i64 | slot:i32 place:i32 length:i64 at:i64 made:i64
+  local.get handle call vec_slot local.tee slot i64.load 0
+  local.get handle local.get tag call vec_key i64.eq
+  if -
+    local.get tag local.get slot i32.load 8 local.tee place i32.load 8
+    local.get place i32.load 8 i32.const 3 i32.shl call vec_make local.tee made i64.eqz i32.eqz
+    if -
+      local.get made call vec_slot local.get slot i32.load 12 i32.store 12
+      local.get made call vec_slot i32.load 8 i32.const 16 i32.add
+      local.get place i32.const 16 i32.add
+      local.get slot i32.load 12 i32.const 3 i32.shl memory.copy
+      local.get made return
+    end
+  end
+  local.get tag local.get handle local.get tag call vec_capacity call vec_with_capacity local.tee made i64.eqz
+  if - i64.const 0 return end
+  local.get handle local.get tag call vec_len local.set length
+  loop -
+    local.get at local.get length i64.lt_u i32.eqz
+    if - local.get made return end
+    local.get made local.get tag local.get handle local.get tag local.get at call vec_get
+    call vec_push local.set made
+    local.get at i64.const 1 i64.add local.set at
+    br 0
+  end
+  local.get made
+
+;; The length of a row, whose index the caller checked. The host answers a wrong
+;; one.
+fn leaf_row_len handle:i64 identity:i64 shape:i64 index:i64 = i64 | slot:i32 at:i32
+  local.get handle local.get identity local.get shape call leaf_at local.tee slot
+  if - local.get slot local.get shape local.get index call leaf_element local.set at end
+  local.get at i32.eqz
+  if - local.get handle local.get identity local.get shape local.get index call host.leaf_row_len return end
+  local.get at i64.load 0 local.get shape i32.wrap_i64 i32.const 8 i32.shr_u call vec_len
+
+fn leaf_cell handle:i64 identity:i64 shape:i64 index:i64 column:i64 = i64 | slot:i32 at:i32
+  local.get handle local.get identity local.get shape call leaf_at local.tee slot
+  if - local.get slot local.get shape local.get index call leaf_element local.set at end
+  local.get at i32.eqz
+  if -
+    local.get handle local.get identity local.get shape local.get index local.get column
+    call host.leaf_cell return
+  end
+  local.get at i64.load 0 local.get shape i32.wrap_i64 i32.const 8 i32.shr_u local.get column call vec_get
+
+;; Eight words: the element with copies of its texts or its row, then 0. Gives 1
+;; if there is no room for a copy of the row.
 fn leaf_clone handle:i64 identity:i64 shape:i64 index:i64 out:i32 = i32 | slot:i32 at:i32 word:i64
   local.get handle local.get identity local.get shape call leaf_at local.tee slot i32.eqz
   if -
@@ -206,6 +262,13 @@ fn leaf_clone handle:i64 identity:i64 shape:i64 index:i64 out:i32 = i32 | slot:i
   local.get out i64.const 0 i64.store 40
   local.get out i64.const 0 i64.store 48
   local.get out i64.const 0 i64.store 56
+  local.get shape i64.const 240 i64.and i64.const ROW_CODE i64.eq
+  if -
+    local.get at i64.load 0 local.get shape i32.wrap_i64 i32.const 8 i32.shr_u call vec_copy local.tee word i64.eqz
+    if - i32.const 1 return end
+    local.get out local.get word i64.store 0
+    i32.const 0 return
+  end
   loop -
     local.get at i64.load 0 local.set word
     local.get shape i64.const 255 i64.and i64.const OWNED_CODES i64.ge_u

@@ -82,14 +82,27 @@ function createOwnedVecImports({ decode, resolve, allocate, release, output, tex
     if (value === undefined || value.shape !== shape || value.identity !== identity) invariant("element identity");
     return value;
   };
+  // The host reads the rows of a table, so it owns those of its tables.
+  const adopt = word => {
+    if (vectors.has(word)) return;
+    const cells = seen(word);
+    if (cells === undefined) invariant("handle");
+    forget(word);
+    vectors.set(word, cells);
+  };
   const renew = (handle, value) => {
+    const moves = !vectors.has(handle);
     forget(handle);
-    return keep(value);
+    const next = keep(value);
+    if (moves && value.shape !== undefined && fields(value.shape).list[0].code === 11 && vectors.has(next)) {
+      for (const [word] of value.values) adopt(word);
+    }
+    return next;
   };
   const inside = (index, value) => typeof index === "bigint" && index >= 0n && index < BigInt(value.values.length);
   const dropRow = (row, shape) => {
     for (const { code, slot } of fields(shape).list) {
-      if (code === 11) vectors.delete(row[slot]);
+      if (code === 11) forget(row[slot]);
       else if (code >= 9 && row[slot] !== 0n) release(row[slot]);
     }
   };
@@ -109,10 +122,8 @@ function createOwnedVecImports({ decode, resolve, allocate, release, output, tex
       const { code, slot, cell } = list[position];
       if (code >= 9 && word !== 0n) {
         if (code === 11) {
-          const cells = vector(word, cell);
-          // The host reads the rows of a table, so it owns them.
-          forget(word);
-          vectors.set(word, cells);
+          vector(word, cell);
+          adopt(word);
         }
         else bytesOf(word);
         if (seen.has(word)) invariant("distinct owner");

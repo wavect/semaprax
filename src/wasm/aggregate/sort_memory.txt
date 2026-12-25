@@ -8,8 +8,13 @@
 
 ;; The bytes of one element: a word for each field.
 fn leaf_stride shape:i64 = i32
-  i32.const 71 local.get shape i64.clz i32.wrap_i64 i32.sub i32.const -8 i32.and
+  i32.const 71 local.get shape call leaf_fields i64.clz i32.wrap_i64 i32.sub i32.const -8 i32.and
 
+;; The shape without the type of the numbers in a row, which is no field.
+fn leaf_fields shape:i64 = i64
+  local.get shape i64.const 255 i64.and
+  local.get shape
+  local.get shape i64.const 240 i64.and i64.const 176 i64.eq select
 
 ;; -1, 0 or 1. Shifted up, 32 bits compare like 64.
 fn sort_words p:i64 q:i64 code:i32 = i32

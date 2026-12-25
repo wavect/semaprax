@@ -255,7 +255,7 @@ What remains shows in other programs, here with their counts:
 
 | Still at the host | Host calls | In |
 | --- | --- | --- |
-| Vector of vectors | `vec_leaf_new` 1, `vec_leaf_push` 20, `vec_leaf_clone_at` 20, `vec_len` 40, `vec_capacity` 20, `vec_drop` 1 | A table of 20 rows, each copied out once |
+| Vectors beyond the first 4,096 alive, rows of a vector of vectors among them | One for each operation | 967 for 4,200 rows |
 | Record with exactly two `Bytes` and a scalar in a vector | One for each operation | Not measured |
 | `Bytes` copied from a range of others, and writes to them | One for each operation | Not measured |
 | Noting the fields of records of scalars that are sorted by a field | `vec_sort_by` 1 for each new vector | 210 for 210 vectors |

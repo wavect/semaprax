@@ -1243,6 +1243,9 @@ fn emit_for_runtime(
         return aggregate::emit_with_static_text(program, static_utf8, web_package);
     }
     let owned_plans = owned::plan(program)?;
+    if !has_public_profile && owned_plans.is_empty() && reads_borrowed_text(program) {
+        return aggregate::emit_with_static_text(program, static_utf8);
+    }
     if has_public_profile && !owned_plans.is_empty() {
         return Err(Diagnostic::io(
             "SPX-W115",
@@ -2148,6 +2151,15 @@ fn has_authored_aggregate(program: &ResolvedProgram) -> bool {
     })
 }
 
+/// Without public text exports the scalar lowering has no `str` operations.
+fn reads_borrowed_text(program: &ResolvedProgram) -> bool {
+    let instances = program.function_instances.iter().map(|item| &item.function);
+    !aggregate_uses_strings(program)
+        && (program.functions.iter().chain(instances))
+            .flat_map(|function| &function.params)
+            .any(|param| param.ty == ResolvedType::Str)
+}
+
 /// Operations that only the aggregate lowering has.
 fn uses_aggregate_operations(program: &ResolvedProgram) -> bool {
     program_uses_byte_data(program)
@@ -2453,6 +2465,24 @@ impl ProjectWebBuild {
 
 impl PreparedProjectWeb {
     pub(crate) fn publish(self, output: &Path) -> Result<(), Diagnostic> {
+        self.publish_package(PROJECT_WEB_PACKAGE, output)
+    }
+
+    /// Publish the same package with a `package.json` that npm can install.
+    pub(crate) fn publish_npm(mut self, package: &str, output: &Path) -> Result<(), Diagnostic> {
+        let row = |package: &str| {
+            format!(
+                "{{\"path\":\"package.json\",\"sha256\":\"{:x}\"}}",
+                crate::digest_hex::LowerHex(Sha256::digest(package.as_bytes()))
+            )
+        };
+        self.manifest = self
+            .manifest
+            .replace(&row(PROJECT_WEB_PACKAGE), &row(package));
+        self.publish_package(package, output)
+    }
+
+    fn publish_package(self, package: &str, output: &Path) -> Result<(), Diagnostic> {
         let index = scalar_browser_html();
         let artifacts: [(&str, &[u8]); 7] = [
             ("app.wasm", &self.wasm_bytes),
@@ -2460,7 +2490,7 @@ impl PreparedProjectWeb {
             ("semaprax.bindings.js", self.bindings.as_bytes()),
             ("semaprax.bindings.d.ts", self.declarations.as_bytes()),
             ("semaprax.scalar-exports.json", self.manifest.as_bytes()),
-            ("package.json", PROJECT_WEB_PACKAGE.as_bytes()),
+            ("package.json", package.as_bytes()),
             ("index.html", index.as_bytes()),
         ];
         publish_scalar_package(output, &artifacts)

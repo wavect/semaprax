@@ -28,6 +28,17 @@ pub(super) fn reject_unsupported_profiles(program: &ResolvedProgram) -> Result<(
     Ok(())
 }
 
+/// One wording for the scalar and the aggregate lane.
+pub(in crate::wasm) fn host_command_refusal() -> Diagnostic {
+    Diagnostic::io(
+        "SPX-W114",
+        "this WebAssembly package cannot read arguments, standard input, the environment or files, or use the network or processes",
+    )
+    .with_help(
+        "run the file with `semaprax run <file>`; for WebAssembly, name the function in `command` of a Project `semaprax.toml` with a command `profile` such as `language-command-io.v1`, and build that Project with `--target web`",
+    )
+}
+
 /// Refuse command input, files, network and processes in a module without the
 /// imports and globals of the command lane. Output has its own refusal.
 pub(super) fn reject_host_commands(program: &ResolvedProgram) -> Result<(), Diagnostic> {
@@ -35,13 +46,17 @@ pub(super) fn reject_host_commands(program: &ResolvedProgram) -> Result<(), Diag
         let mut pending = vec![&function.body];
         pending.extend(function.requires.iter().chain(&function.ensures));
         while let Some(expression) = pending.pop() {
-            if matches!(expression.kind, ResolvedExprKind::HostCommandCall(_))
-                && super::text_output::written_bytes(expression).is_none()
-            {
-                return Err(Diagnostic::io(
-                    "SPX-W114",
-                    "command I/O operations require the Language Command I/O v1 WebAssembly lane",
-                ));
+            let refused = match &expression.kind {
+                ResolvedExprKind::HostCommandCall(_) => {
+                    super::text_output::written_bytes(expression).is_none()
+                }
+                ResolvedExprKind::Call { callee, .. } => {
+                    crate::stdin_stream_ops::pure_by_id(callee.as_str()).is_some()
+                }
+                _ => false,
+            };
+            if refused {
+                return Err(host_command_refusal());
             }
             crate::hir::push_resolved_expression_children_in_authored_order(
                 expression,

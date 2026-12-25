@@ -200,7 +200,7 @@ impl<O: COutput> CEmitter<'_, O> {
 /// String Collections v1 helpers over the length-delimited String header.
 pub(super) const RUNTIME_C: &str = r#"#define SPX_MAP_STATUS_DOMAIN_V1 "semaprax.map.v1"
 #define SPX_MAP_MAX_CAPACITY_V1 UINT64_C(1048576)
-typedef struct spx_map_entry_v1 { char *key; uint64_t lead; int64_t value; } spx_map_entry_v1;
+typedef struct spx_map_entry_v1 { char *key; int64_t value; } spx_map_entry_v1;
 typedef struct spx_map_v1 {
     uint64_t len;
     uint64_t capacity;
@@ -229,15 +229,11 @@ static __attribute__((unused)) int spx_string_order_v1(const char *a, const char
 static __attribute__((unused)) int64_t spx_string_compare_v1(const char *a, const char *b) {
     return (int64_t)spx_string_order_v1(a, b);
 }
-static inline int spx_map_entry_order_v1(const void *entry, const void *key) {
-    const spx_map_entry_v1 *held = entry;
-    return spx_map_text_order(held->key, held->lead, key);
-}
 static __attribute__((unused)) bool spx_map_search_v1(
     const spx_map_v1 *map, const spx_map_text_key *key, spx_map_place *place_out, bool updating
 ) {
-    return spx_rows_search(&map->rows, sizeof(spx_map_entry_v1), map->len, updating ? map->edge : 0,
-        false, spx_map_entry_order_v1, key, place_out);
+    return spx_rows_text_search(&map->rows, sizeof(spx_map_entry_v1), map->len,
+        updating ? map->edge : 0, key, place_out);
 }
 static __attribute__((unused)) spx_map_entry_v1 *spx_map_place_v1(
     const spx_map_v1 *map, spx_map_place place
@@ -249,7 +245,7 @@ static __attribute__((unused)) spx_map_entry_v1 *spx_map_place_v1(
 static __attribute__((unused)) bool spx_map_find_text_v1(
     const spx_map_v1 *map, const char *key, uint64_t len
 ) {
-    const spx_map_text_key wanted = spx_map_text_key_of(key, len);
+    const spx_map_text_key wanted = {key, len};
     spx_map_place place;
     return spx_map_search_v1(map, &wanted, &place, false);
 }
@@ -273,7 +269,7 @@ static __attribute__((unused)) spx_status_token spx_map_add_text_v1(
     struct spx_context *spx_ctx, spx_map_v1 *map, const char *key, uint64_t len, int64_t value,
     bool replace, spx_map_v1 **result_out
 ) {
-    const spx_map_text_key wanted = spx_map_text_key_of(key, len);
+    const spx_map_text_key wanted = {key, len};
     spx_map_place place;
     if (spx_map_search_v1(map, &wanted, &place, true)) {
         spx_map_entry_v1 *entry = spx_map_place_v1(map, place);
@@ -289,13 +285,14 @@ static __attribute__((unused)) spx_status_token spx_map_add_text_v1(
     char *copy = spx_string_from_literal(key, len);
     const int edge = spx_rows_edge(&map->rows, map->len, place);
     spx_map_entry_v1 *entry = copy == NULL ? NULL :
-        spx_rows_insert(&map->rows, sizeof(spx_map_entry_v1), map->capacity, map->len, place);
+        spx_rows_insert(
+            &map->rows, sizeof(spx_map_entry_v1), map->capacity, map->len, place, &wanted);
     if (entry == NULL) {
         if (copy != NULL) spx_string_drop(copy);
         return spx_string_memory_failure_v1(spx_ctx);
     }
     map->edge = edge;
-    *entry = (spx_map_entry_v1){copy, wanted.lead, value};
+    *entry = (spx_map_entry_v1){copy, value};
     map->len += UINT64_C(1);
     *result_out = map;
     return SPX_STATUS_SUCCESS;
@@ -310,7 +307,7 @@ static __attribute__((unused)) spx_status_token spx_map_add_v1(
 static __attribute__((unused)) int64_t spx_map_get_or_text_v1(
     const spx_map_v1 *map, const char *key, uint64_t len, int64_t fallback
 ) {
-    const spx_map_text_key wanted = spx_map_text_key_of(key, len);
+    const spx_map_text_key wanted = {key, len};
     spx_map_place place;
     return spx_map_search_v1(map, &wanted, &place, false) ? spx_map_place_v1(map, place)->value
                                                          : fallback;
@@ -351,7 +348,7 @@ const REMOVE_RUNTIME_C: &str = r#"
 static __attribute__((unused)) spx_map_v1 *spx_map_remove_text_v2(
     spx_map_v1 *map, const char *key, uint64_t len
 ) {
-    const spx_map_text_key wanted = spx_map_text_key_of(key, len);
+    const spx_map_text_key wanted = {key, len};
     spx_map_place place;
     if (!spx_map_search_v1(map, &wanted, &place, false)) return map;
     spx_string_drop(spx_map_place_v1(map, place)->key);

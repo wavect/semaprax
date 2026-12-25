@@ -623,6 +623,40 @@ static void *fixture_shift(void *dst, const void *src, size_t bytes) {{
     fixture.cleanup();
 }
 
+/// Both maps with text keys, and removal from each.
+const TEXT_KEYS: &str = r#"module test.map_text_keys;
+
+@id("app.main")
+fn main() -> i64 {
+    let mut counts = map_new<string, i64>(2usize);
+    counts = map_set(counts, "a", 1);
+    counts = map_remove(counts, "a");
+    let mut texts = map_new<string, string>(2usize);
+    texts = map_set<string, string>(texts, "a", "b");
+    texts = map_remove<string, string>(texts, "a");
+    i64_from_usize(map_len(counts)) + i64_from_usize(map_len<string, string>(texts))
+}
+"#;
+
+#[test]
+fn native_maps_with_text_keys_agree_with_a_sorted_array_also_without_memory() {
+    if Command::new("clang").arg("--version").output().is_err() {
+        return;
+    }
+    let program = parse(TEXT_KEYS, Path::new("map-text-keys.spx")).unwrap();
+    let probe = format!(
+        "{}\n{}\n{}",
+        include_str!("map_collections_v2/failing_memory.c"),
+        codegen::emit_c(&program).unwrap(),
+        include_str!("map_collections_v2/text_model.c")
+    );
+    let mut fixture = Fixture::new(TEXT_KEYS);
+    for optimization in ["-O0", "-O2"] {
+        assert_eq!(fixture.native(&probe, optimization), "");
+    }
+    fixture.cleanup();
+}
+
 /// 2,200 keys in a scattered order, removals that join chunks and a refill from
 /// the end. The value comes from an independent reference map.
 pub(super) const CHUNKS: &str = r#"module test.map_chunks;

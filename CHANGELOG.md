@@ -15,6 +15,8 @@
 - The text an arm takes out of an `Option<string>` is lent as a view:
   `match name(true) { Some(text) => width(text), None => 0, }` and a `let`
   from such a `match` were `SPX-T205` for a `width(text: borrow str)`.
+- `None => [],` in a `match` that is the result of a function returning a
+  `Vec<T>` is the empty vector; it was `SPX-T211`.
 - `fmt` writes the copy of a text that is given away and read again,
   `take(string_from_str(name))`; it had printed `take(name)`.
 

@@ -145,6 +145,8 @@ impl Parser {
     fn empty_literal(&mut self, start: Span) -> Result<Expr, Diagnostic> {
         let returned = self.cursor >= 2
             && matches!(&self.tokens[self.cursor - 2].kind, TokenKind::Ident(word) if word == "return");
+        // `None => [],` is the whole value of its arm.
+        let arm = self.cursor >= 2 && self.tokens[self.cursor - 2].kind == TokenKind::FatArrow;
         let array = self.byte_array_literal(start)?;
         let expected = if returned {
             self.return_type.as_ref().and_then(vec_element).cloned()
@@ -155,7 +157,7 @@ impl Parser {
         let ends = matches!(
             self.current().kind,
             TokenKind::Semicolon | TokenKind::RBrace
-        );
+        ) || arm && self.at(&TokenKind::Comma);
         if let Some(element) = expected.filter(|_| ends && self.in_function_body) {
             let empty = match self.roomy_rows(&element, array.span) {
                 Some(rows) => rows,

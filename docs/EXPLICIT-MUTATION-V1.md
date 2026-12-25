@@ -70,7 +70,8 @@ at compile time, not given approximate semantics:
 
 A `let mut` local may also be replaced whole when its type is:
 
-- a record with at least one field, all of them Copy scalars; or
+- a record with at least one field, each a Copy scalar or a variant without
+  type parameters whose every payload field is a Copy scalar; or
 - a variant whose every payload field is a Copy scalar, including
   payload-free variants, `Option<i64>` and `Result<bool, i64>`.
 
@@ -125,6 +126,11 @@ writing the type for `T`: a `string` has one owner, so a body that uses `x` afte
 it moved is refused for that call, at the place in the body, and the help names
 the call. A type that needs `own`, such as `Vec<i64>` or a record with a text,
 is refused with `SPX-T225`.
+
+A function over values of `T`, or over a `Vec<T>` that it owns, may use `+`, `-`,
+`*`, `/`, `%`, the orderings and negation on `T`. The body is then checked for the
+types that calls use: `largest<bool>` with `a > b` is refused with `SPX-T208` at
+the operator. Both operands are a `T`; `a > 0` is refused for every call.
 
 Its locals may have any Copy scalar type. Validation checks the generic body,
 and then the complete function for each admitted type argument. A guard

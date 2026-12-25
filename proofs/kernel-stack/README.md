@@ -1,12 +1,54 @@
 # Kernel-0 lowering and complete Wasm files
 
-The general result covers every **finite evaluation derivation** of the
+There are two results of different strength. For Kernel-0 programs (`i64` and `bool`),
+also [with prints of literals and numbers](#every-program-with-prints), there are
+theorems about all programs, and a check that a file is the module they speak of.
+Programs with assignments, loops, early exits or self tail calls have only [proofs of
+one file at a time](#one-file-at-a-time): Lean evaluates that file and its module and
+compares them. For these statements the source evaluator `say` is itself the
+definition of the meaning; nothing connects it with another semantics of the
+language. It also defines which bytes a print writes. Neither result proves the Rust
+compiler correct. Both rest on these assumptions, which are not proved:
+
+1. The arithmetic and contract imports in the JavaScript behave as in the
+   [arithmetic model](../wasm-arithmetic/Host.lean), and the print imports as listed in
+   [Assumptions about printing](#assumptions-about-printing).
+2. The Wasm engine accepts the module and executes it as the [machine
+   model](core/Machine.lean) says, with enough memory and stack.
+3. The compiler reads the source text as the program that the text spells in the
+   Lean model. The per-file proofs compare tokens, the others the whole canonical text.
+4. The Lean kernel is right. The axioms are `propext`, `Classical.choice` and
+   `Quot.sound`.
+
+The general result for Kernel-0 covers every **finite evaluation derivation** of the
 [Kernel-0 syntax](../../docs/SEMANTIC-KERNEL-V1.md). It quantifies over
 the function table, binding environment, expression and initial operand
 stack. A separate validator checks concrete source and module bytes
 against that same model. [`Bridge.Certified`](core/Certified.lean)
 requires [symbolic agreement](Agreement.lean), [independent execution](core/Joint.lean)
 and a [structural proof](core/SIMULATION.md) for all functions and branch arms.
+
+## How far this is from a proved compiler
+
+[#2528](https://github.com/wavect/semaprax/issues/2528) asks for a proof about all
+programs that the compiler accepts, on each target it claims. This is the state:
+
+| Obligation | Proved | Missing |
+| --- | --- | --- |
+| Source semantics | `i64`, `bool`, calls, contracts and prints of literals and numbers. For assignments and loops the evaluator `say` is the definition | Records, variants, text values, arrays, ownership, generics, effects, agents. The language has no formal semantics as a whole |
+| Lowering | A Lean lowering for these programs without assignments and loops, right for each of them | The Rust code. Each module is compared with the Lean lowering or run in Lean |
+| Failure status | Arithmetic codes 1 to 8 and contract codes 1 and 2. A refused call depth is excluded by ranks or named as the other outcome | Output over 16,777,216 bytes, the statuses of allocation, text and host calls |
+| Memory | [Literal tables](../wasm-literals/README.md) that nothing writes to | Loads, stores, frames, allocation, cleanup |
+| Runtime and engine | Nothing. They are the assumptions above | A model of the JavaScript, and an engine with its own proof |
+| Core Wasm | The rows above | All other modules, among them those with several exports |
+| Darwin arm64 | Single linked functions, in the `darwin` directories beside this one | A lowering for more than one function shape, clang and the C runtime |
+| Linux and Windows | Nothing | All |
+
+A general theorem with loops is finite work: locals that change in the simulation, a
+lowering with labels, and an induction over the turns. Text values are finite work too
+([plan](#plan-printing)). A semantics of the whole language and a proof of the Rust
+code, clang and the engines are research without a known end. Until then each file
+needs its own check.
 
 ## What is proved
 
@@ -86,6 +128,15 @@ Omit `--verify` for a fresh local receipt on stdout. Binary hashes and
 tool names are part of the receipt. A locally rebuilt tool can change
 the receipt even when every program has identical semantics.
 
+The receipts of the [writer](codec/README.md), the [total check](total/README.md) and
+the recursive programs pin each other. For another compiler write all of them again,
+one Lean process after the other:
+
+```sh
+"$PY" -B proofs/kernel-stack/refresh.py \
+  --compiler "$SPX" --lean "$LEAN" --node "$NODE" --scratch "$SCRATCH"
+```
+
 For one local input add `--source /absolute/path/example.spx` and omit
 the corpus receipt. Optionally add `--artifact /absolute/path/app.wasm`
 to require exact equality with a separately held file. Replay always
@@ -127,7 +178,7 @@ is outside the arithmetic theorem and fails admission.
 The model lowers every call to a call. The compiler now lowers a
 [direct self tail call](../../docs/SELF-TAIL-CALLS-V1.md) to a loop,
 so replay refuses such a module. The next section covers the source meaning
-of that loop.
+of that loop. [One file at a time](#one-file-at-a-time) covers modules with loops.
 
 ## Self tail calls
 
@@ -308,11 +359,14 @@ from the instructions.
 
 ## Printing literals and numbers in the scalar layout
 
-The compiler has this module shape (`src/wasm/print_calls.rs`). The proof does
-not have it yet: `render` and the certifier refuse a program that prints. A
-module whose only texts are printed keeps the scalar layout and calls two
-imports with the literal in a constant. The second function layout of the plan
-above is then not needed for such a program.
+The compiler has this module shape (`src/wasm/print_calls.rs`). A module whose
+only texts are printed keeps the scalar layout and calls two imports with the
+literal in a constant. The second function layout of the plan above is then not
+needed for such a program.
+
+[One file at a time](#one-file-at-a-time) and [Every program with
+prints](#every-program-with-prints) cover such modules. The scalar `replay.py`, the
+codec and the total proof refuse a program that prints.
 
 ### Which programs qualify
 
@@ -361,7 +415,7 @@ the same bytes. The call depth counts the frames of the program as written.
 
 ### Assumptions about printing
 
-These are assumptions, not proved facts. The proof can be about the calls that
+These are assumptions, not proved facts. The proof is about the calls that
 the module makes and their arguments. Nothing proves that the JavaScript behaves
 like this. The tests compare it with the interpreter.
 
@@ -388,39 +442,141 @@ Assumptions 1 to 4 are of the same kind as those about the seven present
 imports. Assumption 5 is new: this code is outside the module. The assumptions
 of the plan about tokens, drops and memory access are not needed.
 
-### What the proof adds
+## One file at a time
 
-1. **Source.** `Expr` stays that of Kernel-0. A print is a new kind of entry in
-   the function table, with a stream and pieces. A piece is a literal or a
-   parameter. A print statement is `letIn` of a call to it. The
-   translation into Kernel-0 gives that entry the body `0`, so the
-   small-step theorem stays. `Eval` gets the list of written bytes as one more
-   result, and `Fault` gets `output`.
-2. **Observation.** It gets the bytes of both streams, empty after a fault. The
-   trace check compares them with `output()` in Node.
-3. **Lowering and simulation.** One new case: the pieces, then the constant 0.
-4. **Decoder and writer.** Import count 7 or 9.
+[print](print/) is a second proof beside that of Kernel-0. This part covers programs with
+statements: prints of literals and `i64`, assignments, `while` and `for` over a range,
+`break`, `continue`, `return`, and self tail calls, which the module runs as a loop. The
+values are still `i64` and `bool`. A module has seven imports, or nine when it prints.
 
-### What the certifier has to check
+### What is proved
 
-1. The graph has only `i64` and `bool` values, except in the exact expression that
-   the compiler makes from a print statement: the text, its two views and the
-   write. The hidden names `_if1`, `_if2` and so on occur nowhere else.
-2. `render` gives the canonical source, now with the `permit` and `uses` lines, the
-   print statements and the escapes in literals. The canonical form has `println`
-   exactly for a text that ends in a newline literal. A first version can refuse
-   literals that are not ASCII.
-3. The writer gives exactly the bytes of the module.
-4. The JavaScript is the pinned template of a package with these two imports.
+[Say](print/Say.lean) gives a program a meaning: the result and the bytes written on
+each stream, in order. The numbers of a print are evaluated before its bytes are
+written. [Page](print/Page.lean) compares the tokens of the source text with the
+program. [Heard](print/Heard.lean) decodes a module and executes it, with the print
+imports as assumed above.
+
+For all programs:
+
+- `quiet_eval`: when a program has no assignment, loop or early exit, `quiet` gives it
+  as a Kernel-0 program in which each print only evaluates its numbers. Both have
+  the same result, and `source_steps` gives the small-step result.
+- `say_more` and `perform_more`: more fuel changes neither a result nor its output.
+- `perform_reset`: the depth that an earlier call left has no influence.
+
+For one file, `Heard` is proved for the module of a build with `--certify` and for the
+one of a plain build:
+
+- the tokens of the source file are those of the program, apart from a `permit` or
+  `uses` line that the source leaves out and the compiler adds,
+- for every larger fuel the source has the stated result, and the decoded module
+  returns it or ends with its status, from every initial depth,
+- the bytes that the module writes on each stream are those of the source, and
+  the output read by a caller is empty after a fault.
+
+`main` has no input, so this covers every run of the file. These are the limits:
+
+- It is an evaluation of that file in Lean, not a simulation theorem. The next section
+  has one for a part of these programs.
+- For a program with an assignment, a loop or an early exit, `say` is itself the
+  definition of the meaning. Nothing connects it with the rules of Kernel-0. For the
+  others `kernel` says that `quiet_eval` applies.
+- That the compiler reads two texts with the same tokens alike is assumed, and so is
+  the list of tokens in `Page.lean`. A function identity and a text literal are one token.
+- That the module is valid Wasm is checked by the engine in Node. The decoder is
+  strict about sections and instructions, but the model checks types only of the
+  values that a run meets.
+- The fuel is 4096. With 2 GB for Lean a run can have about a hundred turns of a loop
+  with ten operations. A longer run is refused.
+
+### Every program with prints
+
+`every_program` in [Every](print/Every.lean) is about all programs without assignments,
+loops, early exits and recursion. They can have prints, contracts, calls, `let` and
+`if`. Its one premise is `isImage P main inline true file = true`: the decoded file
+equals `image P main inline`. [Speak](print/Speak.lean) defines `image`, a lowering
+written in Lean, and refuses a program that is not typed or whose calls can nest more
+than 256 deep. The conclusion for each such program and file:
+
+- The source comes to an end, with a result and output of `say` for all larger fuel.
+- The result is that of Kernel-0 for the program without its output, by `Eval` and by
+  small steps.
+- The module comes to an end from every initial depth and for all larger fuel, returns
+  that value or ends with that status, and writes the same bytes on each stream. This
+  needs an output within the budget of the imports.
+
+Neither program nor module is run for this. [Follow](print/Follow.lean) proves the
+simulation by induction on the fuel of `say`, for a certified and for a plain build.
+It takes the arithmetic from the scalar proof. `every_finite` is the same with
+recursion, apart from the end: if `say` has a result, the module agrees or refuses a
+call that is too deep.
+
+What the theorems do not say:
+
+- The compiler's lowering is Rust, not a Lean function. That it gives `image` is checked
+  for each file by computing both, and proved for none in advance. Another choice of
+  locals or instructions in the compiler makes the check fail, even if it is right.
+- The premise is about the program that `reify.py` reads from the graph. The check of
+  the source tokens is a separate one for each file.
+- A self tail call is outside, since the module has a loop for it. Assignments,
+  loops and early exits need a state that keeps mutable locals, a lowering with
+  labels, and an induction in which each turn takes fuel. There is no such proof.
+
+The fuel is no obstacle. It only cuts off an evaluation, and both sides are stated for
+all sufficiently large values.
+
+### Check a file
+
+```sh
+"$PY" -I -B proofs/kernel-stack/print/replay.py \
+  --compiler "$SPX" --lean "$LEAN" --node "$NODE" --scratch "$SCRATCH" \
+  --source /absolute/path/example.spx
+"$PY" -B proofs/kernel-stack/print/test_print.py -v
+```
+
+It also applies the theorem of the last section when it fits. With `--unrun` it applies
+only that theorem, and refuses a file that has none. This is for a run that is too long
+for Lean. Without `--source` it checks [the cases](print/cases), and also that a module with one
+changed letter writes something else, that a print with count 0 has no result, and
+that a source with one more token is not the program. There is no stored receipt.
+It refuses, among others:
+
+1. A graph with a value outside `i64` and `bool`, except in the exact expression that
+   the compiler makes from a print statement: the text, its views and the write.
+   No expression can read the count that a print returns.
+2. A literal with other characters than printable ASCII, tab, newline and carriage
+   return.
+3. JavaScript that differs from the pinned text of such a package, and a run in
+   Node with another result, output or list of import calls.
+4. A source with parentheses that the order of the operators does not need, a function
+   with `decreases`, and a permit that the compiler adds to an existing line.
 
 ### What it brings
+
+Run with `semaprax-168a195c3` on 305 distinct valid files of the probe rounds; several
+are versions of one program. 36 have only constructs of the model, and 25 of these
+are proved. The other 11:
+
+| Reason | Files |
+| --- | ---: |
+| Run too long for 2 GB, or for a limit of 100 seconds for each Lean file in this count | 5 |
+| Source text: `decreases` (2), `assert_eq`, extra parentheses, an added permit | 5 |
+| Ends at the call depth limit, which the source meaning does not have | 1 |
+
+The theorems about every program apply to 24 of the 36: `every_program` to 19 and
+`every_finite` to 5. The two modules of each are equal to `image`. With `--unrun`, 19 of
+the 24 pass (`semaprax-1feb358a5`), among them two whose run is too long and the one
+that ends at the depth limit. The other five stop at the source text.
+
+The other 269 files use other types or library functions. The plan for them:
 
 Counted by script over `graph` output of 163 valid single-file probe programs from
 seven probe rounds. "Inside" means that every construct has a model.
 
 | Proof covers | Inside, of 163 | Share |
 | --- | ---: | ---: |
-| Today | 2 | 1.2% |
+| `replay.py` | 2 | 1.2% |
 | Literals, scalar layout | 4 | 2.5% |
 | Literals and numbers, scalar layout | 9 | 5.5% |
 | Second layout, with the same source forms | 9 | 5.5% |

@@ -79,7 +79,8 @@ impl<O: COutput> CEmitter<'_, O> {
                 ) {
                     return Err(backend_error(
                         "file_read_text requires the native single-file command profile",
-                    ));
+                    )
+                    .with_help(crate::source_command::PROFILE_HELP));
                 }
                 format!(
                     "spx_host_file_read_text_v1(spx_ctx, {}, &{temporary})",
@@ -97,7 +98,8 @@ impl<O: COutput> CEmitter<'_, O> {
                 ) {
                     return Err(backend_error(
                         "file_status requires the native single-file command profile",
-                    ));
+                    )
+                    .with_help(crate::source_command::PROFILE_HELP));
                 }
                 // The answer is the value: no status is recorded and nothing fails.
                 let path = argument(0);

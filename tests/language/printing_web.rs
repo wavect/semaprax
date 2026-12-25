@@ -1078,6 +1078,10 @@ mod classes;
 mod everyday;
 #[path = "printing_web/exponential.rs"]
 mod exponential;
+#[path = "printing_web/field_vectors.rs"]
+mod field_vectors;
+#[path = "printing_web/first_tries.rs"]
+mod first_tries;
 #[path = "printing_web/growing_push.rs"]
 mod growing_push;
 #[path = "printing_web/implied_output.rs"]
@@ -1092,6 +1096,8 @@ mod loops;
 mod number;
 #[path = "printing_web/open_lists.rs"]
 mod open_lists;
+#[path = "printing_web/remainders.rs"]
+mod remainders;
 #[path = "printing_web/split.rs"]
 mod split;
 #[path = "printing_web/statistics.rs"]

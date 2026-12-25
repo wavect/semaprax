@@ -161,6 +161,23 @@ fn function_regions(program: &Program, len: usize) -> Option<Vec<(usize, usize)>
     Some(regions)
 }
 
+thread_local! {
+    static KEEP_ALL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Run `build` with every bundled-dependency function kept, for a review that
+/// judges the functions that no call reaches too.
+pub(crate) fn keeping_all<T>(build: impl FnOnce() -> T) -> T {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            KEEP_ALL.set(self.0);
+        }
+    }
+    let _restore = Restore(KEEP_ALL.replace(true));
+    build()
+}
+
 /// Remove from every bundled-dependency module the functions no retained
 /// declaration anywhere in the workspace can name. Deterministic: the result
 /// is a pure function of the workspace's sorted source bytes, and every
@@ -170,7 +187,7 @@ pub(super) fn prune(
     programs: &mut [Program],
     sources: &[WorkspaceSource],
 ) -> PrunedDependencyFunctions {
-    if programs.len() != sources.len() {
+    if programs.len() != sources.len() || KEEP_ALL.get() {
         return PrunedDependencyFunctions::default();
     }
     // A declaration named by any `use` is part of the workspace's authorized

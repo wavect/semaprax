@@ -13,13 +13,15 @@ testattr: '@' @TESTINPUTS '(' (STRING (',' STRING)* ','?)? ')'
 decl: id? testattr* 'pub'? item
 item: function | law | record | variant | class | resource | const | interface | protocol | session | impl | agent | alias
 
-function: 'fn' IDENT typarams? '(' params? ')' ('->' type)? clause* ('decreases' expr clause*)? body
+function: 'fn' IDENT typarams? '(' params? ')' (clause* decreases? body | '->' type clause* decreases? valbody)
+decreases: 'decreases' expr clause*
 law: 'law' IDENT '(' mparams? ')' ('requires' expr)* block
 params: param (',' param)* ','?
 param: IDENT (':' mode? type)?
 mode: 'own' | 'borrow' | 'shared'
 clause: 'uses' effects | 'yields' type '->' type | 'follows' 'session' 'protocol' STRING | 'requires' expr | 'ensures' expr
 body: block | '=' expr ';'
+valbody: valblock | '=' expr ';'
 typarams: '<' IDENT (',' IDENT)* '>'
 
 record: ('record' | 'struct') IDENT typarams? '{' fields '}' ('requires' expr)* ';'?
@@ -56,26 +58,34 @@ types: type (',' type)* ','?
 typeargs: '<' types '>'
 
 block: '{' stmt* tail? '}'
+# A block that stands for a value ends in one, or leaves.
+valblock: '{' stmt* (tail | leave) '}'
+leave: ('return' expr? | 'break' | 'continue') ';'
 stmt: audit? 'let' 'mut'? binder (':' type)? '=' expr ';'
   | audit? 'let' 'mut'? binder ':' path '<' types '>=' expr ';'
+  | 'let' ('Some' | 'Ok') '(' IDENT ')' '=' expr 'else' block ';'
   | audit (expr ';' | 'unsafe' block)
   | expr (assign expr)? ';'
   | 'return' expr? ';'
   | 'while' cond ('decreases' expr)? block
-  | 'for' ('own' | 'borrow')? binder ('at' IDENT)? 'in' ('own' | 'borrow')? cond ('.' '.' '='? cond)? block
+  | 'for' ('own' | 'borrow')? forbinder ('at' IDENT)? 'in' ('own' | 'borrow')? forsource block
   | 'loop' block
   | blocklike ';'?
   | ';'
 tail: expr | 'return' expr?
 binder: IDENT | '(' IDENT (',' IDENT)* ','? ')'
+forbinder: binder | IDENT ',' IDENT | '(' IDENT ',' '(' IDENT ',' IDENT ')' ')'
+forsource: cond ('.' '.' '='? cond)? | '(' expr '.' '.' '='? expr ')' ('.' IDENT '(' expr? ')')*
 assign: '=' | '+' '=' | '-' '=' | '*' '=' | '/' '=' | '%' '=' | '&' '=' | '|' '=' | '^' '=' | '<' '<=' | '>' '>='
 blocklike: block | if | match
 if: 'if' cond block (elif)* ('else' block)?
+valif: 'if' cond valblock (velif)* 'else' valblock
+velif: 'else' 'if' cond valblock | ('elif' | 'elseif') cond valblock
 elif: 'else' 'if' cond block | ('elif' | 'elseif') cond block
 cond: expr | 'let' pattern '=' expr
 
 match: 'match' ('own' | 'borrow' | 'shared')? expr '{' (arm (','? arm)* ','?)? '}'
-arm: pattern ('if' expr)? '=>' (expr | 'return' expr? | stmtarm)
+arm: pattern ('if' expr)? '=>' (expr | block | 'return' expr? | stmtarm)
 stmtarm: expr assign expr
 pattern: onepat ('|' onepat)*
 onepat: '-'? literal ('.' '.' '='? '-'? literal)? | path typeargs? ('::' IDENT)? (('{' (fpat (',' fpat)* ','?)? '}') | '(' (pattern (',' pattern)* ','?)? ')')? | '(' (pattern (',' pattern)* ','?)? ')'
@@ -84,9 +94,9 @@ fpat: IDENT (':' pattern)? | '.' '.'
 expr: operand (binop operand)*
 binop: @BINOP
 operand: ('-' | '!' | '~')* primary postfix* ('as' type postfix*)*
-primary: literal | IDENT | '(' (expr (',' expr)* ','?)? ')' | '[' (expr (',' expr)* ','? | expr ';' expr)? ']' | blocklike | closure | '?' IDENT? | 'break' | 'continue' | 'return' expr? | 'yield' expr
+primary: literal | IDENT | '(' (expr (',' expr)* ','?)? ')' | '[' (expr (',' expr)* ','? | expr ';' expr)? ']' | valblock | valif | match | closure | '?' IDENT? | 'break' | 'continue' | 'return' expr? | 'yield' expr
 literal: INT | FLOAT | STRING | CHAR | 'true' | 'false' | 'b' CHAR | 'str' STRING
-closure: ('|' (cparam (',' cparam)* ','?)? '|' | '||') ('->' type)? expr
+closure: ('|' (cparam (',' cparam)* ','?)? '|' | '||') ('->' type)? (expr | block)
   | ('own' | 'mut')? 'fn' '(' (cparam (',' cparam)* ','?)? ')' ('->' type)? block
 cparam: IDENT (':' mode? type)?
 postfix: '[' expr ']' | '::' IDENT | typeargs | '(' (expr (',' expr)* ','?)? ')' | '.' (IDENT | INT) | '?' | 'with' '{' inits '}' | '{' inits '}'

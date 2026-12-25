@@ -208,6 +208,9 @@ impl Parser {
         self.expect(&TokenKind::Eq, "`=` after `if let` pattern")?;
         let scrutinee = self.expression_with_record_literals(0, false)?;
         self.declare_payload(&pattern, &scrutinee);
+        if let Some((name, ty)) = self.noted_payload(&pattern, &scrutinee) {
+            self.declare_parameters(std::iter::once((name.as_str(), &ty)));
+        }
         Ok((pattern, scrutinee))
     }
 
@@ -266,7 +269,7 @@ impl Parser {
     }
 
     /// The payload of a function of this file declared `-> Option<scalar>`.
-    fn option_result(&self, name: &str) -> Option<Type> {
+    pub(super) fn option_result(&self, name: &str) -> Option<Type> {
         let at = self.strings.returns(&self.tokens, name, "Option")?;
         let kind = |index: usize| self.tokens.get(index).map(|token| &token.kind);
         match (kind(at + 1), kind(at + 2), kind(at + 3)) {

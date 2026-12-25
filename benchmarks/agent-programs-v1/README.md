@@ -401,6 +401,7 @@ Sources: [AILANG](../../docs/AILANG-SEVENTH-REVIEW.md),
   and then builds the joined text. Going from 300,000 to 600,000 appends raised
   the time from 5.5 to 26.6 seconds.
   Fixed after this measurement: 200,000 appends went from 28.4 to 0.3 seconds.
+  `text = text + a + b` still copied and is fixed since 2026-12-25.
 - **Each compiler process verifies its own integer printer.** The source digest
   uses the canonical formatter, which first replays embedded renderer programs.
   This takes about 55 ms of CPU time in every `check`, build and run of a program

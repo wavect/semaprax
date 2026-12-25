@@ -16,8 +16,9 @@ NAMED = {
     "IDENT": r"[A-Za-z_][A-Za-z0-9_]*",
     "FLOAT": r"[0-9]+\.[0-9]+([eE][+-]?[0-9]+)?(f32|f64)?",
     "INT": r"(0x[0-9a-fA-F_]+|0o[0-7_]+|0b[01_]+|[0-9][0-9_]*)(usize|i32|u8)?",
-    "STRING": r'"(\\.|[^"\\\n])*"',
-    "CHAR": r"'(\\u\{[0-9a-fA-F]+\}|\\.|[^'\\\n])'",
+    # The escapes of the lexer and no other; a text may span lines.
+    "STRING": r'"(\\[nrt"\'\\]|\\u\{[0-9a-fA-F]{1,6}\}|[^"\\])*"',
+    "CHAR": r"'(\\u\{[0-9a-fA-F]{1,6}\}|\\[nrt0'\\]|[^'\\\n])'",
 }
 META = re.compile(r"'(?:[^']+)'|[A-Za-z_]+|[()|?*:]")
 
@@ -286,8 +287,10 @@ def gbnf(grammar):
         r"IDENT ::= [A-Za-z_] [A-Za-z0-9_]*",
         r'FLOAT ::= [0-9]+ "." [0-9]+ ([eE] [+-]? [0-9]+)? ("f32" | "f64")?',
         r'INT ::= ("0x" [0-9a-fA-F_]+ | "0o" [0-7_]+ | "0b" [01_]+ | [0-9] [0-9_]*) ("usize" | "i32" | "u8")?',
-        r'STRING ::= "\"" ([^"\\\n] | "\\" [^\n])* "\""',
-        r"""CHAR ::= "'" ([^'\\\n] | "\\u{" [0-9a-fA-F]+ "}" | "\\" [^\n]) "'" """.strip(),
+        r"HEX ::= [0-9a-fA-F]",
+        r'UNICODE ::= "\\u{" HEX HEX? HEX? HEX? HEX? HEX? "}"',
+        r"""STRING ::= "\"" ([^"\\] | "\\" [nrt"'\\] | UNICODE)* "\"" """.strip(),
+        r"""CHAR ::= "'" ([^'\\\n] | UNICODE | "\\" [nrt0'\\]) "'" """.strip(),
     ]
     return "\n".join(lines) + "\n"
 

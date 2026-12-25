@@ -212,7 +212,7 @@ pub(crate) fn stage_owned_authorize_v2(
                     ty: f.return_type.clone(),
                     variant: variant.clone(),
                     case: case.clone(),
-                    fields: BTreeMap::new(),
+                    fields: crate::interpreter::FieldMap::new(),
                 }))
             });
             let Value::Variant(decision) = decision else {
@@ -393,7 +393,7 @@ impl OwnedEffectDecisionReleaseV8 {
         let metadata = binding.lifecycle().owned_wait_outcome_v8();
         let outcome = Value::Record(Arc::new(OwnedRecordValue {
             record: metadata.id.clone(),
-            fields: BTreeMap::from([
+            fields: crate::interpreter::FieldMap::from([
                 (metadata.bytes_field.clone(), bytes),
                 (metadata.status_field.clone(), Value::Int(0)),
             ]),

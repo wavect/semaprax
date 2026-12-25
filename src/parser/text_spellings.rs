@@ -32,6 +32,8 @@ pub(super) mod characters;
 mod clash;
 mod command_line;
 mod decimals;
+pub(super) mod filled;
+mod first_forms;
 mod generated_names;
 mod grown;
 pub(super) mod joined;
@@ -159,6 +161,9 @@ impl Parser {
             PRINT => return self.printed(args, span, super::println::STDOUT, false),
             EPRINT => return self.printed(args, span, "stderr_write", false),
             _ => {}
+        }
+        if super::method_calls::free::WORDS.contains(&name) {
+            return self.free_function(name, args, span);
         }
         let [argument] = args else {
             return None;

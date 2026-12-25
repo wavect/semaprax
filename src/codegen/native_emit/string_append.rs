@@ -64,27 +64,62 @@ static __attribute__((unused)) char *spx_string_append(char *left, const char *r
 }
 "#;
 
+/// Only for programs that append several pieces at once.
+const PIECES_RUNTIME_C: &str = r#"struct spx_piece_v1 { const char *data; uint64_t size; };
+/* spx_string_append of all pieces, with one request at most. */
+static __attribute__((unused)) char *spx_string_append_pieces_v1(
+    char *left, const struct spx_piece_v1 *pieces, uint64_t count
+) {
+    uint64_t size = UINT64_C(0), at = spx_string_length_v10(left);
+    for (uint64_t k = UINT64_C(0); k < count; ++k) size += pieces[k].size;
+    if (size > UINT64_MAX - at || at + size > (uint64_t)SIZE_MAX - UINT64_C(64))
+        spx_runtime_invariant_failure("string length overflow");
+    const uint64_t fixed = (uint64_t)offsetof(struct spx_string_v10, data) + UINT64_C(1);
+    const uint64_t joined = at + size;
+    struct spx_string_v10 *owner = spx_string_header_v10(left);
+    if ((owner->len & SPX_STRING_GROWN_V1) == UINT64_C(0) ||
+        fixed + joined > spx_string_room_v1(fixed + at)) {
+        owner = (struct spx_string_v10 *)malloc((size_t)spx_string_room_v1(fixed + joined));
+        if (owner == NULL) spx_runtime_invariant_failure("string allocation failed");
+        if (at != UINT64_C(0)) memcpy(owner->data, left, (size_t)at);
+    }
+    for (uint64_t k = UINT64_C(0); k < count; ++k) {
+        if (pieces[k].size != UINT64_C(0))
+            memcpy(owner->data + at, pieces[k].data, (size_t)pieces[k].size);
+        at += pieces[k].size;
+    }
+    owner->data[joined] = '\0';
+    owner->len = SPX_STRING_GROWN_V1 | joined;
+    if (owner->data != left) spx_string_drop(left);
+    return owner->data;
+}
+"#;
+
 /// Only for programs that append `string_from_char`, for which no text is made.
 const CHAR_RUNTIME_C: &str = r#"static __attribute__((unused)) uint64_t spx_scalar_size_v1(uint32_t scalar) {
     return UINT64_C(1) + (uint64_t)(scalar >= UINT32_C(0x80)) +
         (uint64_t)(scalar >= UINT32_C(0x800)) + (uint64_t)(scalar >= UINT32_C(0x10000));
 }
-/* spx_string_append of the UTF-8 bytes of one scalar value. */
-static __attribute__((unused)) char *spx_string_append_char(char *left, uint32_t scalar) {
+/* The UTF-8 bytes of one scalar value. The result is their number. */
+static __attribute__((unused)) uint64_t spx_append_scalar_v1(char encoded[4], uint32_t scalar) {
     static const uint8_t lead[5] = { 0, 0, UINT8_C(0xc0), UINT8_C(0xe0), UINT8_C(0xf0) };
-    char encoded[4];
     const uint64_t size = spx_scalar_size_v1(scalar);
     for (uint64_t at = size - UINT64_C(1); at != UINT64_C(0); --at) {
         encoded[at] = (char)(uint8_t)(UINT32_C(0x80) | (scalar & UINT32_C(0x3f)));
         scalar >>= 6;
     }
     encoded[0] = (char)(uint8_t)((uint32_t)lead[size] | scalar);
+    return size;
+}
+static __attribute__((unused)) char *spx_string_append_char(char *left, uint32_t scalar) {
+    char encoded[4];
+    const uint64_t size = spx_append_scalar_v1(encoded, scalar);
     return spx_string_append_bytes(left, encoded, size);
 }
 "#;
 
 /// Only for programs that append the digits of a number.
-const DIGITS_RUNTIME_C: &str = r#"/* Digits at the end of text. The result is where they start. */
+pub(super) const DIGITS_RUNTIME_C: &str = r#"/* Digits at the end of text. The result is where they start. */
 static __attribute__((unused)) uint64_t spx_append_usize_v1(char text[20], uint64_t value) {
     uint64_t start = UINT64_C(20);
     do {
@@ -107,15 +142,33 @@ pub(super) enum Piece {
     Scalar(String),
     /// Two C expressions: the address and the number of the bytes.
     Bytes { data: String, size: String },
+    /// Pieces that are appended at once.
+    Joined(Vec<Held>),
+}
+
+/// A piece that waits for those after it.
+pub(super) struct Held {
+    data: String,
+    size: String,
+    /// The slot of a text that only this append reads.
+    owner: Option<String>,
+    /// Whether `size` can be more than a few bytes.
+    long: bool,
 }
 
 impl StringRuntimeSelection {
     /// Profiles with their own allocation accounting keep the exact runtime.
-    const fn appends_in_place(self) -> bool {
+    pub(super) const fn appends_in_place(self) -> bool {
         self.length_delimited
             && !self.resource_strings
             && !self.selected_final_utf8
             && !self.reserved_bytes
+    }
+
+    /// Whether formats and map keys read their texts without a copy. The other
+    /// profiles account for each allocation.
+    pub(super) const fn reads_in_place(self) -> bool {
+        self.allocation_status && self.appends_in_place()
     }
 }
 
@@ -131,6 +184,85 @@ fn text_call(piece: &ResolvedExpr) -> Option<(crate::string_ops::StringOp, &[Res
             crate::string_ops::by_id(callee.as_str()).map(|op| (op, args.as_slice()))
         }
         _ => None,
+    }
+}
+
+/// The pieces of `a + b + …` in order, each with the call and the index that it
+/// is an argument of.
+fn joined_pieces<'e>(
+    piece: &'e ResolvedExpr,
+    call: &'e ExpressionId,
+    index: usize,
+    pieces: &mut Vec<(&'e ResolvedExpr, &'e ExpressionId, usize)>,
+) {
+    match text_call(piece) {
+        Some((crate::string_ops::StringOp::Concat, [left, right])) => {
+            joined_pieces(left, &piece.id, 0, pieces);
+            joined_pieces(right, &piece.id, 1, pieces);
+        }
+        _ => pieces.push((piece, call, index)),
+    }
+}
+
+/// The C sum of the sizes of `held`.
+fn joined_size(held: &[Held]) -> String {
+    let sizes: Vec<&str> = held.iter().map(|piece| piece.size.as_str()).collect();
+    sizes.join(" + ")
+}
+
+/// Whether `expression` is evaluated without a way to leave, to move an owner or
+/// to change a name.
+fn is_quiet(expression: &ResolvedExpr) -> bool {
+    use crate::string_ops::StringOp;
+    match &expression.kind {
+        ResolvedExprKind::Int(_)
+        | ResolvedExprKind::Int32(_)
+        | ResolvedExprKind::Char(_)
+        | ResolvedExprKind::Uint8(_)
+        | ResolvedExprKind::Usize(_)
+        | ResolvedExprKind::Bool(_)
+        | ResolvedExprKind::String(_)
+        | ResolvedExprKind::BorrowedUtf8Literal(_)
+        | ResolvedExprKind::Place(_) => true,
+        ResolvedExprKind::BorrowPlace { operation, .. } => {
+            crate::byte_ops::by_id(operation.as_str()) == Some(crate::byte_ops::ByteOp::StringAsStr)
+        }
+        _ => matches!(text_call(expression),
+            Some((StringOp::FromChar | StringOp::FromStr | StringOp::FromI64 | StringOp::FromUsize, [value]))
+                if is_quiet(value)),
+    }
+}
+
+/// Whether evaluating `expression` leaves every named owner and view in place.
+/// Statements, branches, closures and calls that take an owner do not count.
+fn keeps_owners(expression: &ResolvedExpr) -> bool {
+    match &expression.kind {
+        ResolvedExprKind::Unary { value, .. } => keeps_owners(value),
+        ResolvedExprKind::Binary { left, right, .. } => keeps_owners(left) && keeps_owners(right),
+        ResolvedExprKind::VecFieldRead { args, .. } => args.iter().all(keeps_owners),
+        ResolvedExprKind::Call { args, .. } => {
+            let text = matches!(
+                text_call(expression),
+                Some((op, _)) if op != crate::string_ops::StringOp::Take && !op.reopens_map()
+            );
+            args.iter().all(|argument| {
+                keeps_owners(argument)
+                    && (text
+                        || argument.ownership == hir::OwnershipMode::Borrow
+                        || matches!(
+                            argument.ty,
+                            ResolvedType::I64
+                                | ResolvedType::I32
+                                | ResolvedType::U8
+                                | ResolvedType::Usize
+                                | ResolvedType::Bool
+                                | ResolvedType::Char
+                                | ResolvedType::F64
+                                | ResolvedType::F32
+                        ))
+            })
+        }
+        _ => is_quiet(expression),
     }
 }
 
@@ -225,6 +357,7 @@ struct Used {
     appends: bool,
     characters: bool,
     digits: bool,
+    pieces: bool,
 }
 
 fn used(program: &ResolvedProgram, strings: StringRuntimeSelection) -> Used {
@@ -246,14 +379,50 @@ fn used(program: &ResolvedProgram, strings: StringRuntimeSelection) -> Used {
             if !sites.contains(&expr.id) {
                 return;
             }
-            match args.get(1).and_then(text_call) {
-                Some((StringOp::FromChar, _)) => used.characters = true,
-                Some((StringOp::FromI64 | StringOp::FromUsize, _)) => used.digits = true,
-                _ => {}
+            let Some(piece) = args.get(1) else {
+                return;
+            };
+            let mut pieces = Vec::new();
+            joined_pieces(piece, &expr.id, 1, &mut pieces);
+            used.pieces |= pieces.len() > 1;
+            for (piece, ..) in pieces {
+                match text_call(piece) {
+                    Some((StringOp::FromChar, _)) => used.characters = true,
+                    Some((StringOp::FromI64 | StringOp::FromUsize, _)) => used.digits = true,
+                    _ => {}
+                }
             }
         });
     }
     used
+}
+
+/// Whether [`emit_owner_runtime`] gives [`DIGITS_RUNTIME_C`].
+pub(super) fn emits_digits(program: &ResolvedProgram, strings: StringRuntimeSelection) -> bool {
+    used(program, strings).digits || has_number_key(program, strings)
+}
+
+/// Whether a map operation reads the digits of a number as its key.
+fn has_number_key(program: &ResolvedProgram, strings: StringRuntimeSelection) -> bool {
+    use crate::string_ops::StringOp;
+    let mut found = false;
+    if strings.reads_in_place() {
+        for function in string_runtime_functions(program, strings.include_instances) {
+            hir::function_value::walk(function, |expr| {
+                let ResolvedExprKind::Call { callee, args, .. } = &expr.kind else {
+                    return;
+                };
+                let keyed = crate::map_ops::by_id(callee.as_str()).is_some_and(|op| op.keyed())
+                    || crate::string_ops::by_id(callee.as_str()).is_some_and(StringOp::keyed_map);
+                found |= keyed
+                    && matches!(
+                        args.get(1).and_then(text_call),
+                        Some((StringOp::FromI64 | StringOp::FromUsize, _))
+                    );
+            });
+        }
+    }
+    found
 }
 
 /// The ordinary owned-text runtime, extended only for programs that append.
@@ -271,11 +440,14 @@ pub(super) fn emit_owner_runtime<O: COutput>(
         if used.characters {
             output.push_str(CHAR_RUNTIME_C);
         }
-        if used.digits {
-            output.push_str(DIGITS_RUNTIME_C);
+        if used.pieces {
+            output.push_str(&text_allocation::constructors(strings, PIECES_RUNTIME_C));
         }
     } else {
         output.push_str(&runtime);
+    }
+    if used.digits || has_number_key(program, strings) {
+        output.push_str(DIGITS_RUNTIME_C);
     }
 }
 
@@ -308,28 +480,35 @@ impl<O: COutput> CEmitter<'_, O> {
         right: &str,
     ) -> Result<(), Diagnostic> {
         let size = format!("spx_string_length_v10({right})");
-        self.emit_text_size_check(left, &size, Some(right))
+        self.emit_text_size_check(left, &size, &[right])
     }
 
-    /// The same for `size` more bytes, which `piece` holds if there is one.
+    /// The same for `size` more bytes, for which `owners` are released as well.
     fn emit_text_size_check(
         &mut self,
         left: &str,
         size: &str,
-        piece: Option<&str>,
+        owners: &[&str],
     ) -> Result<(), Diagnostic> {
+        let size = format!("spx_string_length_v10({left}) + {size}");
+        let mut released = vec![left];
+        released.extend(owners);
+        self.emit_text_limit(&size, &released)
+    }
+
+    /// Release `owners` and leave if `size` is over the longest text.
+    fn emit_text_limit(&mut self, size: &str, owners: &[&str]) -> Result<(), Diagnostic> {
         let strings = self.output_profile.string_runtime();
         if !strings.length_delimited || strings.resource_strings || strings.selected_final_utf8 {
             return Ok(());
         }
         self.line(&format!(
-            "if (spx_string_length_v10({left}) + {size} > UINT64_C({})) {{",
+            "if ({size} > UINT64_C({})) {{",
             crate::string_ops::MAX_TEXT_BYTES
         ));
         self.indent += 1;
-        self.string_drop(left);
-        if let Some(piece) = piece {
-            self.string_drop(piece);
+        for owner in owners {
+            self.string_drop(owner);
         }
         self.line(&format!(
             "if (!spx_status_record_adapter(spx_ctx, \"{}\", UINT32_C({}), SPX_STATUS_CLASS_ADAPTER, SPX_RETRYABILITY_FALSE, &spx_status)) spx_runtime_invariant_failure(\"text limit status could not be recorded\");",
@@ -349,7 +528,7 @@ impl<O: COutput> CEmitter<'_, O> {
         right: &str,
     ) -> Result<(), Diagnostic> {
         let call = format!("spx_string_append({left}, {right})");
-        self.emit_append_call(temporary, left, &call, Some(right))
+        self.emit_append_call(temporary, left, &call, &[right])
     }
 
     fn emit_append_call(
@@ -357,15 +536,15 @@ impl<O: COutput> CEmitter<'_, O> {
         temporary: &str,
         left: &str,
         call: &str,
-        piece: Option<&str>,
+        owners: &[&str],
     ) -> Result<(), Diagnostic> {
         self.line(&format!("{temporary} = {call};"));
         if let Some(leave) = self.text_memory_leave()? {
             self.line(&format!("if ({temporary} == NULL) {{"));
             self.indent += 1;
             self.string_drop(left);
-            if let Some(piece) = piece {
-                self.string_drop(piece);
+            for owner in owners {
+                self.string_drop(owner);
             }
             self.line(&leave);
             self.indent -= 1;
@@ -377,23 +556,186 @@ impl<O: COutput> CEmitter<'_, O> {
             self.line(&format!("{left}_live = false;"));
             self.line(&format!("{left} = NULL;"));
         }
-        if let Some(piece) = piece {
-            self.string_drop(piece);
+        for owner in owners {
+            self.string_drop(owner);
         }
         Ok(())
     }
 
-    /// Evaluate `piece`, which the append `expression` adds to its text, if its
-    /// bytes can be read where they are: a literal, a named text, a view, a slice,
-    /// a character or a number. The slots that the plan holds for a text of its
-    /// own then stay empty.
+    /// Evaluate `piece`, which the append `expression` adds to the text `left`, if
+    /// it needs no text of its own. The slots that the plan holds for one then stay
+    /// empty.
     pub(super) fn emit_appended_piece(
         &mut self,
         piece: &ResolvedExpr,
+        left: &str,
         expression: &ExpressionId,
     ) -> Result<Option<Piece>, Diagnostic> {
-        use crate::string_ops::StringOp;
         if !self.string_appends.contains(expression) {
+            return Ok(None);
+        }
+        let mut pieces = Vec::new();
+        joined_pieces(piece, expression, 1, &mut pieces);
+        if pieces.len() == 1 {
+            return self.emit_piece_in_place(piece);
+        }
+        // A piece that is read where it is must stay there until the last one is
+        // ready. A text of its own must meet no way to leave, because the plan
+        // expects it in the slot of the inner join by then.
+        let mut own = BTreeSet::new();
+        for (at, (piece, ..)) in pieces.iter().enumerate() {
+            let later = &pieces[at + 1..];
+            let kept = match self.reads_in_place(piece) {
+                Some(named) => !named || later.iter().all(|(piece, ..)| keeps_owners(piece)),
+                None => false,
+            };
+            if !kept {
+                if !own.is_empty() || !later.iter().all(|(piece, ..)| is_quiet(piece)) {
+                    return Ok(None);
+                }
+                own.insert(piece.id.clone());
+            }
+        }
+        let mut held = Vec::with_capacity(pieces.len());
+        self.emit_joined(piece, (expression, 1), left, &own, true, &mut held)?;
+        Ok(Some(Piece::Joined(held)))
+    }
+
+    /// Evaluate the pieces of `piece` in order into `held`. `last` says that no
+    /// piece follows which can leave.
+    fn emit_joined(
+        &mut self,
+        piece: &ResolvedExpr,
+        (call, index): (&ExpressionId, usize),
+        left: &str,
+        own: &BTreeSet<ExpressionId>,
+        last: bool,
+        held: &mut Vec<Held>,
+    ) -> Result<(), Diagnostic> {
+        if let Some((crate::string_ops::StringOp::Concat, [first, second])) = text_call(piece) {
+            let from = held.len();
+            let mut rest = Vec::new();
+            joined_pieces(second, &piece.id, 1, &mut rest);
+            let quiet = last && rest.iter().all(|(piece, ..)| is_quiet(piece));
+            self.emit_joined(first, (&piece.id, 0), left, own, quiet, held)?;
+            self.emit_joined(second, (&piece.id, 1), left, own, last, held)?;
+            // This join is refused before a later piece is evaluated.
+            if !last && held[from..].iter().any(|piece| piece.long) {
+                let size = joined_size(&held[from..]);
+                let previous = self.active_expression.replace(piece.id.clone());
+                let checked = self.emit_text_limit(&size, &[left]);
+                self.active_expression = previous;
+                checked?;
+            }
+            return Ok(());
+        }
+        if own.contains(&piece.id) {
+            let value = self.emit_expr(piece)?;
+            self.require_type(&value.ty, &ResolvedType::String, "appended text")?;
+            let value =
+                self.stage_bytes_call_argument(call, index, piece, hir::OwnershipMode::Own, value)?;
+            held.push(Held {
+                size: format!("spx_string_length_v10({})", value.code),
+                data: value.code.clone(),
+                owner: Some(value.code),
+                long: true,
+            });
+            return Ok(());
+        }
+        let long = self.reads_in_place(piece) == Some(true);
+        let (data, size) = match self.emit_piece_in_place(piece)? {
+            Some(Piece::Bytes { data, size }) => (data, size),
+            Some(Piece::Scalar(scalar)) => {
+                let text = format!("spx_internal_{}", self.next_local);
+                let size = format!("spx_internal_{}", self.next_local + 1);
+                self.next_local += 2;
+                self.line(&format!("char {text}[4];"));
+                self.line(&format!(
+                    "const uint64_t {size} = spx_append_scalar_v1({text}, {scalar});"
+                ));
+                (text, size)
+            }
+            _ => return Err(backend_error("appended piece needs a text of its own")),
+        };
+        held.push(Held {
+            data,
+            size,
+            owner: None,
+            long,
+        });
+        Ok(())
+    }
+
+    /// Whether `emit_piece_in_place` serves `piece`, and if so whether its bytes
+    /// belong to an owner that a later piece could end.
+    fn reads_in_place(&self, piece: &ResolvedExpr) -> Option<bool> {
+        use crate::string_ops::StringOp;
+        match &piece.kind {
+            ResolvedExprKind::String(_) => Some(false),
+            ResolvedExprKind::Place(_)
+                if piece.ty == ResolvedType::String
+                    && piece.ownership == hir::OwnershipMode::Own
+                    && !self.string_owner_moves.contains(&piece.id)
+                    && !self.string_condition_reads.contains(&piece.id) =>
+            {
+                Some(true)
+            }
+            _ => match text_call(piece)? {
+                (StringOp::FromChar | StringOp::FromI64 | StringOp::FromUsize, [_]) => Some(false),
+                (StringOp::FromStr, [_]) | (StringOp::Slice, [_, _, _]) => Some(true),
+                _ => None,
+            },
+        }
+    }
+
+    /// The key `args[1]` of a map operation without a text of its own: a view whose
+    /// C code is the address and the number of its bytes. `None` if it needs one.
+    pub(super) fn emit_key_in_place(
+        &mut self,
+        args: &[ResolvedExpr],
+    ) -> Result<Option<CValue>, Diagnostic> {
+        if !self.output_profile.string_runtime().reads_in_place() {
+            return Ok(None);
+        }
+        let Some((key, later)) = args.get(1..).and_then(<[ResolvedExpr]>::split_first) else {
+            return Ok(None);
+        };
+        let bytes = self.emit_borrowed_text(key, later)?;
+        Ok(bytes.map(|(data, size)| CValue {
+            code: format!("{data}, {size}"),
+            ty: ResolvedType::Str,
+        }))
+    }
+
+    /// Evaluate the text `piece` without a copy, as the address and the number of
+    /// its bytes, if they stay where they are while `later` is evaluated.
+    pub(super) fn emit_borrowed_text(
+        &mut self,
+        piece: &ResolvedExpr,
+        later: &[ResolvedExpr],
+    ) -> Result<Option<(String, String)>, Diagnostic> {
+        let stays = match self.reads_in_place(piece) {
+            Some(named) => !named || later.iter().all(keeps_owners),
+            None => false,
+        };
+        let scalar = matches!(
+            text_call(piece),
+            Some((crate::string_ops::StringOp::FromChar, _))
+        );
+        if !stays || scalar {
+            return Ok(None);
+        }
+        match self.emit_piece_in_place(piece)? {
+            Some(Piece::Bytes { data, size }) => Ok(Some((data, size))),
+            _ => Err(backend_error("borrowed text needs a text of its own")),
+        }
+    }
+
+    /// Evaluate `piece` if its bytes can be read where they are: a literal, a named
+    /// text, a view, a slice, a character or a number.
+    fn emit_piece_in_place(&mut self, piece: &ResolvedExpr) -> Result<Option<Piece>, Diagnostic> {
+        use crate::string_ops::StringOp;
+        if self.reads_in_place(piece).is_none() {
             return Ok(None);
         }
         match &piece.kind {
@@ -403,12 +745,7 @@ impl<O: COutput> CEmitter<'_, O> {
                     size: format!("UINT64_C({})", value.len()),
                 }));
             }
-            ResolvedExprKind::Place(place)
-                if piece.ty == ResolvedType::String
-                    && piece.ownership == hir::OwnershipMode::Own
-                    && !self.string_owner_moves.contains(&piece.id)
-                    && !self.string_condition_reads.contains(&piece.id) =>
-            {
+            ResolvedExprKind::Place(place) => {
                 let value = self.emit_place(place)?;
                 self.require_type(&value.ty, &ResolvedType::String, "appended text")?;
                 return Ok(Some(Piece::Bytes {
@@ -501,8 +838,26 @@ impl<O: COutput> CEmitter<'_, O> {
                 size.clone(),
                 format!("spx_string_append_bytes({left}, {data}, {size})"),
             ),
+            Piece::Joined(held) => {
+                let owners: Vec<&str> = (held.iter())
+                    .filter_map(|piece| piece.owner.as_deref())
+                    .collect();
+                self.emit_text_size_check(left, &joined_size(held), &owners)?;
+                let pieces = format!("spx_internal_{}", self.next_local);
+                self.next_local += 1;
+                self.line(&format!("const struct spx_piece_v1 {pieces}[] = {{"));
+                for piece in held {
+                    self.line(&format!("    {{ {}, {} }},", piece.data, piece.size));
+                }
+                self.line("};");
+                let call = format!(
+                    "spx_string_append_pieces_v1({left}, {pieces}, UINT64_C({}))",
+                    held.len()
+                );
+                return self.emit_append_call(temporary, left, &call, &owners);
+            }
         };
-        self.emit_text_size_check(left, &size, None)?;
-        self.emit_append_call(temporary, left, &call, None)
+        self.emit_text_size_check(left, &size, &[])?;
+        self.emit_append_call(temporary, left, &call, &[])
     }
 }

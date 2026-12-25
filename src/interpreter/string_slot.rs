@@ -50,14 +50,14 @@ impl Evaluator<'_> {
         };
         environment.slot_views = true;
         Ok(if slot.bytes {
-            Value::BorrowedSlice(BorrowedSliceValue {
+            Value::BorrowedSlice(Arc::new(BorrowedSliceValue {
                 invocation_root: root,
                 backing: Some(backing),
                 lease: None,
                 partition: None,
                 start: 0,
                 end: length,
-            })
+            }))
         } else {
             Value::BorrowedStr(BorrowedStrValue {
                 invocation_root: root,
@@ -135,6 +135,7 @@ impl Evaluator<'_> {
         .or_else(|| {
             self.closure_functions
                 .values()
+                .map(|function| &**function)
                 .find(|function| *function as *const ResolvedFunction as usize == address)
         })
         .ok_or(Flow::Guard("String-slot execution identity is not held"))?;

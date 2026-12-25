@@ -12,6 +12,7 @@
 use crate::ast::{BinaryOp, Expr, ExprKind, Span, Type};
 use crate::vec_ops::LEN_NAME;
 
+pub(super) mod free;
 mod growing_push;
 mod last;
 pub(super) mod taken;
@@ -50,6 +51,10 @@ impl Parser {
         args: &[Expr],
         span: Span,
     ) -> Option<Expr> {
+        // The text field of a record is read where it is.
+        if let Some(view) = self.text_field_view(receiver) {
+            return self.known_method(&view, method, args, span);
+        }
         self.open_method(receiver, method, args, span);
         if let Some(value) = self.popped_or(receiver, method, args, span) {
             return Some(value);
@@ -91,6 +96,9 @@ impl Parser {
         if named(receiver) && args.is_empty() && method == "pop" {
             return self.pop_value(receiver, span);
         }
+        if let Some(value) = self.field_vector_method(receiver, method, args, span) {
+            return Some(value);
+        }
         if let Some(read) = self.map_method(receiver, method, args, span) {
             return Some(read);
         }
@@ -114,6 +122,11 @@ impl Parser {
             .or_else(|| self.list_method(receiver, method, args, span))
         {
             return Some(known);
+        }
+        if let ("to_string", []) = (method, args) {
+            if let Some(text) = self.shown_scalar(receiver, span) {
+                return Some(text);
+            }
         }
         let owned = match self.certain_text(receiver) {
             Some(text) => text == Text::Owned,
@@ -151,6 +164,21 @@ impl Parser {
                 let name = super::text_spellings::replace::REPLACE;
                 self.strings.text_methods.read(name, span);
                 let args = vec![receiver.clone(), from.clone(), to.clone()];
+                Some(call(name, Vec::new(), args, span))
+            }
+            ("repeat", [count]) => {
+                let name = super::text_spellings::joined::REPEAT;
+                self.strings.text_methods.read(name, span);
+                let count = match self.scalar_type(count) {
+                    Some(Type::Usize) => call(
+                        "i64_from_usize",
+                        Vec::new(),
+                        vec![count.clone()],
+                        count.span,
+                    ),
+                    _ => count.clone(),
+                };
+                let args = vec![receiver.clone(), count];
                 Some(call(name, Vec::new(), args, span))
             }
             ("lines", []) => {

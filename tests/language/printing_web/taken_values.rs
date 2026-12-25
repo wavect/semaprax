@@ -169,6 +169,41 @@ fn a_number_a_map_and_a_row_come_from_their_values() {
     assert!(!kept.contains("i64_from_text"), "{kept}");
 }
 
+/// The type after `as` is no name of the file, so `f64(text)` keeps its
+/// meaning next to a cast (#3036).
+#[test]
+fn a_cast_leaves_the_function_of_its_type() {
+    let source = r#"module m;
+
+permit { process.stdout.write }
+
+@id("m.item")
+record Item {
+    @id("m.item.name") name: string,
+    @id("m.item.count") count: i64,
+    @id("m.item.price") price: f64,
+}
+
+@id("m.main")
+fn main() -> i64
+    uses { process.stdout.write }
+{
+    let mut items: Vec<Item> = [];
+    for line in ["bolt,3,2.5", "nut,4,0.25"] {
+        let parts = line.split(",");
+        let count = i64(parts[1]);
+        let price = f64(parts[2]);
+        items.push(Item { name: parts[0], count: count, price: price });
+    }
+    let mut total = 0.0;
+    for item in items { total += item.count as f64 * item.price; }
+    println("{} {:.2} {}", items.len(), total, total as i64 + int("1"));
+    0
+}
+"#;
+    default_prints(&canonical(source), 0, "2 8.50 9\n");
+}
+
 #[test]
 fn only_the_last_arm_may_end_without_a_comma() {
     let text = canonical(&in_main("let x = 1;\n    match x { 0 => 0, _ => 1 }"));

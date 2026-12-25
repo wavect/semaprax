@@ -640,9 +640,73 @@ pub fn formatted(source: &str, path: impl AsRef<Path>) -> Result<String, Diagnos
     let (path, alone) = (path.as_ref(), ProjectRecords::default());
     let (program, comments, full) = written(source, path, &alone)?;
     let again = |text: &str| written(text, path, &alone).ok().map(|(_, _, full)| full);
-    Ok(parser::file_defaults::left_out(
-        &program, &comments, full, again,
-    ))
+    let text = parser::file_defaults::left_out(&program, &comments, full.clone(), again);
+    // Every shorter text was read back as `full`. `full` itself was read
+    // back only where the source is that text.
+    if text == full && text != source {
+        read_back(&program, &full, path, &alone)?;
+    }
+    Ok(text)
+}
+
+/// Refuses a text with everything that is not read back as itself, so that
+/// no format route writes a file that does not parse or is another program:
+/// with the refusal the checker has for the source, or with the place in the
+/// function whose text is not read.
+fn read_back(
+    program: &Program,
+    full: &str,
+    path: &Path,
+    records: &ProjectRecords,
+) -> Result<(), Diagnostic> {
+    let outcome = written(full, path, records);
+    if matches!(&outcome, Ok((_, _, again)) if again == full) {
+        return Ok(());
+    }
+    let shown = path.display().to_string();
+    let refused = verify::verify(program)
+        .into_iter()
+        .find(|item| item.severity.is_error());
+    if let Some(refused) = refused {
+        return Err(refused.at_path(shown));
+    }
+    let (line, reason) = match outcome {
+        Err(error) => (error.span.map(|span| span.line), error.message.to_string()),
+        Ok(_) => (None, "it is read as another program".to_owned()),
+    };
+    // The function whose text holds that line: the last `fn name(` before it.
+    let function = line.and_then(|line| {
+        let name = full
+            .lines()
+            .take(line)
+            .filter_map(|text| text.strip_prefix("fn "))
+            .last()?
+            .split(['(', '<'])
+            .next()?;
+        program
+            .functions
+            .iter()
+            .find(|function| function.name == name)
+    });
+    let (place, span) = match function {
+        Some(function) => (format!("function `{}`", function.name), function.name_span),
+        None => (
+            "this file".to_owned(),
+            ast::Span {
+                start: 0,
+                end: 0,
+                line: 1,
+                column: 1,
+            },
+        ),
+    };
+    let message = format!("`fmt` has no text for {place} that is read back as it: {reason}");
+    Err(Diagnostic::error("SPX-P106", message, span)
+        .at_path(shown)
+        .with_help(
+            "the file is unchanged. Run `semaprax check` on it; where that passes, write the \
+             statements of this function in another way",
+        ))
 }
 
 /// The text `semaprax fmt` prints for a source of a Project: [`formatted`]
@@ -659,7 +723,12 @@ pub fn formatted_among(
     path: impl AsRef<Path>,
     records: &ProjectRecords,
 ) -> Result<String, Diagnostic> {
-    written(source, path.as_ref(), records).map(|(_, _, full)| full)
+    let path = path.as_ref();
+    let (program, _, full) = written(source, path, records)?;
+    if full != source {
+        read_back(&program, &full, path, records)?;
+    }
+    Ok(full)
 }
 
 /// [`formatted`] with every function of the program in the text.

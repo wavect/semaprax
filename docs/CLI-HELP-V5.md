@@ -58,6 +58,10 @@ is silently truncated. An entry larger than a page refuses with its exact
 `help library` selector. Empty matches, malformed queries and out-of-range
 offsets refuse. The fixed page limit is not a runtime-language capacity.
 
+The first page (`:0`) opens with the matching rows of `help language builtins`,
+the functions that need no dependency, within a third of the page. A word that
+only they contain is a match.
+
 Search uses the existing catalog, not a competing semantic index. No selector
 reads a user project, compiles source, writes files or gains a capability.
 Focused tests cover deterministic route output, malformed selectors, complete

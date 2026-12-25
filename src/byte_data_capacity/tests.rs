@@ -350,6 +350,73 @@ fn stdin_is_readable_at_most_once_per_executable_path() {
 }
 
 #[test]
+fn a_call_cycle_may_append_and_never_write() {
+    let cycle = |output| {
+        [
+            body("a", call("a.b", "b")),
+            body(
+                "b",
+                CapacityFlow::Alternative(vec![
+                    CapacityFlow::Empty,
+                    CapacityFlow::Sequence(vec![output, call("b.a", "a"), call("b.b", "b")]),
+                ]),
+            ),
+            body("leaf", stderr_append("leaf.err")),
+            body(
+                "main",
+                CapacityFlow::Sequence(vec![call("main.a", "a"), call("main.leaf", "leaf")]),
+            ),
+        ]
+    };
+    let cyclic = "transcript-write executable closure is cyclic";
+    if std::any::type_name::<CapacityFlow>().contains("::before::") {
+        // The retained earlier receiver refuses every cycle with output.
+        rejects(
+            &cycle(stdout_append("out")),
+            CapacityDiagnostic::Transcript,
+            cyclic,
+        );
+        return;
+    }
+    let program = analyze(&cycle(stdout_append("out"))).unwrap();
+    // A call into the cycle counts as one append on each channel it reaches.
+    for (function, stdout, stderr) in [("a", 1, 0), ("b", 3, 0), ("leaf", 0, 1), ("main", 1, 1)] {
+        let summary = program.function(function).unwrap();
+        assert_eq!(summary.stdout_append_sites, stdout, "{function}");
+        assert_eq!(summary.stderr_append_sites, stderr, "{function}");
+        assert_eq!(summary.transcript_bytes, MAX_COMBINED_TRANSCRIPT_BYTES);
+    }
+
+    // A write in the cycle, below it or on the path of its caller is refused.
+    rejects(
+        &cycle(stdout("out", TranscriptSource::Fixed(1))),
+        CapacityDiagnostic::Transcript,
+        cyclic,
+    );
+    let mut below = cycle(stdout_append("out"));
+    below[2] = body("leaf", stdout("leaf.out", TranscriptSource::Fixed(1)));
+    rejects(
+        &below,
+        CapacityDiagnostic::Transcript,
+        "legacy transcript writes and runtime-bounded appends cannot share an executable path",
+    );
+    below[0] = body(
+        "a",
+        CapacityFlow::Sequence(vec![call("a.b", "b"), call("a.leaf", "leaf")]),
+    );
+    rejects(&below, CapacityDiagnostic::Transcript, cyclic);
+
+    // A loop condition cannot reach the cycle.
+    let mut condition = cycle(stdout_append("out"));
+    condition[3] = body("main", repeat(call("main.a", "a"), CapacityFlow::Empty));
+    rejects(
+        &condition,
+        CapacityDiagnostic::Transcript,
+        "transcript output is reachable from a while condition",
+    );
+}
+
+#[test]
 fn bytes_copy_and_stdin_cannot_appear_under_a_loop() {
     // The retained earlier receiver names every such allocation `bytes_copy`.
     let earlier = std::any::type_name::<CapacityFlow>().contains("::before::");

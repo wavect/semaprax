@@ -40,11 +40,7 @@ impl Parser {
 
     /// The `{` of `record name { … }` in this file.
     pub(super) fn record_opens(&self, name: &str) -> Option<usize> {
-        (2..self.tokens.len()).find(|index| {
-            self.tokens[*index].kind == TokenKind::LBrace
-                && self.ident_at(index - 1) == Some(name)
-                && self.ident_at(index - 2) == Some("record")
-        })
+        self.strings.record(name)
     }
 
     /// The fields that the record `name` of this file, or one it imports from
@@ -80,6 +76,17 @@ impl Parser {
         let ty = self.ty().ok();
         self.cursor = cursor;
         ty
+    }
+
+    /// [`Self::list_field`] of a record without type parameters.
+    pub(super) fn plain_list_field(&mut self, name: &str, field: &str) -> Option<Type> {
+        let plain = match self.record_opens(name) {
+            Some(open) => open
+                .checked_sub(1)
+                .is_some_and(|before| self.ident_at(before) == Some(name)),
+            None => true,
+        };
+        plain.then(|| self.list_field(name, field)).flatten()
     }
 
     /// The name of the record that a name or a path of record fields holds.

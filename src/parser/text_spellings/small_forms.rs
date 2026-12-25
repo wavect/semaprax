@@ -45,8 +45,10 @@ const BYTES: usize = 1_000_000;
 /// The parses that the largest file may still take here.
 const LEAST: usize = 8;
 
-/// The parses in which one kind may tell its places apart.
-const ROUNDS: usize = 6;
+/// The most parses that `side_by_side` gives the places of one kind, beside
+/// the last one that checks them together: 256 places of one declaration are
+/// told apart, and more stay long.
+const ROUNDS: usize = 9;
 
 /// A place of a text and what may stand there.
 pub(super) struct Edit {
@@ -613,7 +615,16 @@ fn literals(text: &str) -> Vec<Edit> {
 /// A kind: the places of `text` where a shorter spelling may stand.
 type Kind = fn(&str) -> Vec<Edit>;
 
-const KINDS: [Kind; 38] = [
+const KINDS: [Kind; 62] = [
+    super::first_forms::popped,
+    super::first_forms::pushes,
+    super::first_forms::list_names,
+    super::first_forms::zipped,
+    super::first_forms::cell_writes,
+    super::first_forms::cells,
+    super::first_forms::filled,
+    super::first_forms::plain_calls,
+    super::first_forms::loop_ends,
     super::generated_names::environment,
     super::generated_names::tuples,
     super::generated_names::map_writes,
@@ -652,6 +663,21 @@ const KINDS: [Kind; 38] = [
     super::text_forms::signed_sizes,
     super::text_forms::sorts,
     super::method_forms::returns,
+    super::generated_names::loop_values,
+    super::first_forms::plain_sums,
+    super::first_forms::element_writes,
+    super::first_forms::empty_lists,
+    super::first_forms::plain_loops,
+    super::first_forms::casts,
+    super::first_forms::literal_repeats,
+    super::first_forms::sizes,
+    super::first_forms::else_ifs,
+    super::first_forms::constants,
+    super::first_forms::element_fields,
+    super::first_forms::place_sums,
+    super::first_forms::plain_values,
+    super::first_forms::tuple_values,
+    super::first_forms::tuple_types,
 ];
 
 /// The byte check: the text with everything of a candidate, and the text it
@@ -709,12 +735,7 @@ fn by_halves(text: &str, edits: &[Edit], left: &mut usize, check: &Check<'_>) ->
 /// [`ROUNDS`] parses, and a last parse checks all that is kept together.
 /// `None` where the declarations cannot be told apart: a candidate that does
 /// not parse, another number of declarations, or two with one first line.
-fn side_by_side(
-    text: &str,
-    edits: &[Edit],
-    left: &mut usize,
-    check: &Check<'_>,
-) -> Option<Vec<bool>> {
+fn side_by_side(text: &str, edits: &[Edit], check: &Check<'_>) -> Option<Vec<bool>> {
     const BETWEEN: &str = "\n\n";
     let wanted: Vec<&str> = check.explicit.split(BETWEEN).collect();
     // The declaration of the text with everything that holds a place: the
@@ -743,7 +764,11 @@ fn side_by_side(
     }
     let mut kept = vec![false; edits.len()];
     let mut settled = false;
-    let mut rounds = ROUNDS;
+    // A declaration with n places is settled in the bits of n and one round;
+    // the parses follow the places found, not the size of the file, so no
+    // place stays long for want of a parse.
+    let most = open.iter().map(|ranges| ranges[0].len()).max().unwrap_or(0);
+    let mut rounds = ((usize::BITS - most.leading_zeros()) as usize + 1).min(ROUNDS);
     loop {
         let tried: Vec<(usize, std::ops::Range<usize>)> = open
             .iter_mut()
@@ -758,14 +783,6 @@ fn side_by_side(
             break;
         }
         rounds -= 1;
-        if *left == 0 {
-            return Some(if settled {
-                kept
-            } else {
-                vec![false; edits.len()]
-            });
-        }
-        *left -= 1;
         for (_, range) in &tried {
             kept[range.clone()].fill(true);
         }
@@ -789,25 +806,20 @@ fn side_by_side(
             }
         }
     }
-    if !settled && kept.contains(&true) {
-        if *left == 0 {
-            return None;
-        }
-        *left -= 1;
-        if !check.fits(&applied(text, edits, &kept)) {
-            return None;
-        }
+    if !settled && kept.contains(&true) && !check.fits(&applied(text, edits, &kept)) {
+        return None;
     }
     Some(kept)
 }
 
-/// `text` with the places of `kind` that fit. All of them together do not.
-fn places(text: &mut String, kind: Kind, left: &mut usize, check: &Check<'_>) {
+/// `text` with the places of `kind` that fit. With `failed`, all of them
+/// together are known not to.
+fn places(text: &mut String, kind: Kind, failed: bool, left: &mut usize, check: &Check<'_>) {
     let edits = kind(text);
-    if edits.len() < 2 {
+    if edits.len() < 1 + usize::from(failed) {
         return;
     }
-    let kept = match side_by_side(text, &edits, left, check) {
+    let kept = match side_by_side(text, &edits, check) {
         Some(kept) => kept,
         None => by_halves(text, &edits, left, check),
     };
@@ -827,10 +839,10 @@ fn grouped(text: &mut String, kinds: &[Kind], failed: bool, left: &mut usize, ch
     if all == *text {
         return;
     }
-    if !failed {
-        if *left == 0 {
-            return;
-        }
+    // Without a parse left the kinds are still told apart, each by its
+    // places (`side_by_side`).
+    let checked = !failed && *left > 0;
+    if checked {
         *left -= 1;
         if check.fits(&all) {
             *text = all;
@@ -838,7 +850,7 @@ fn grouped(text: &mut String, kinds: &[Kind], failed: bool, left: &mut usize, ch
         }
     }
     if let [kind] = kinds {
-        places(text, *kind, left, check);
+        places(text, *kind, failed || checked, left, check);
         return;
     }
     let (first, second) = kinds.split_at(kinds.len() / 2);
@@ -855,6 +867,16 @@ pub(super) fn spelled(
     explicit: &str,
 ) -> Option<String> {
     chosen(short, &KINDS, &Check { written, explicit })
+}
+
+/// `short` with every small form and every line of a template, not checked:
+/// what `spelled` and then `templates` give where all of it fits.
+pub(super) fn every(short: &str) -> String {
+    let lines: Kind = super::captured_fields::lines;
+    KINDS
+        .iter()
+        .chain([&lines])
+        .fold(short.to_owned(), |all, kind| inner(&all, *kind))
 }
 
 /// `short` with every line of a template (`captured_fields`) that fits. A

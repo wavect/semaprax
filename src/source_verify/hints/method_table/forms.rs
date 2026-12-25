@@ -25,7 +25,11 @@ const HOST_OBJECT: &str = "there is no such object; the host is reached through 
 const IMPLIED: [&str; 2] = ["process.stdout.write", "process.stderr.write"];
 
 /// What `read` says of the expression at `span`, if the program has one.
-fn at<T>(program: &dyn ProgramSource, span: Span, read: impl Fn(&Expr) -> Option<T>) -> Option<T> {
+pub(super) fn at<T>(
+    program: &dyn ProgramSource,
+    span: Span,
+    read: impl Fn(&Expr) -> Option<T>,
+) -> Option<T> {
     let mut found = None;
     for function in program.functions().iter() {
         if function.span.start > span.start || function.span.end < span.end {

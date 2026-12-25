@@ -44,14 +44,27 @@ impl Parser {
         taken: bool,
         span: Span,
     ) -> Option<Expr> {
-        let owns = self.element_owns(element)?;
-        let types = vec![element.clone()];
-        let length = call(LEN_NAME, types.clone(), vec![list.clone()], span);
+        let length = call(LEN_NAME, vec![element.clone()], vec![list.clone()], span);
         let one = Expr {
             kind: ExprKind::Usize(1),
             span,
         };
         let index = lazy_run::pair(length, BinaryOp::Sub, one);
+        self.element_at(list, element, index, taken, span)
+    }
+
+    /// The element of `list` at `index`, a copy or for a text that is not
+    /// `taken` a view.
+    pub(in crate::parser) fn element_at(
+        &self,
+        list: &Expr,
+        element: &Type,
+        index: Expr,
+        taken: bool,
+        span: Span,
+    ) -> Option<Expr> {
+        let owns = self.element_owns(element)?;
+        let types = vec![element.clone()];
         let args = vec![list.clone(), index];
         match (owns, taken) {
             (false, _) => Some(call(GET_NAME, types, args, span)),

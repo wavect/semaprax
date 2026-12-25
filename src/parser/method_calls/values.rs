@@ -3,11 +3,11 @@
 
 use crate::ast::{BinaryOp, Expr, ExprKind, Span, Statement, Type};
 use crate::lexer::TokenKind;
-use crate::vec_ops::{PUSH_NAME, SORT_NAME, SORT_OWNED_NAME};
+use crate::vec_ops::{CLEAR_NAME, PUSH_NAME, SORT_NAME, SORT_OWNED_NAME};
 
 use super::super::casts::is_scalar;
 use super::super::text_spellings::{lists, statistics};
-use super::super::Parser;
+use super::super::{string_plus::Text, Parser};
 use super::{call, named};
 
 impl Parser {
@@ -72,7 +72,7 @@ impl Parser {
         Some(call(name, Vec::new(), values, span))
     }
 
-    /// `contains`, `index_of`, `sum`, `reverse` and the methods of
+    /// `contains`, `index_of`, `sum`, `reverse`, `clone` and the methods of
     /// `statistics`, such as `mean`, of a named vector whose
     /// element type the source spells. `v.reverse();` stays refused: only a
     /// compiler-owned function gives a vector back to its name.
@@ -87,7 +87,7 @@ impl Parser {
             || !matches!(
                 (method, args.len()),
                 ("contains" | "index_of" | "quantile", 1)
-                    | ("sum" | "reverse" | "mean" | "median", 0)
+                    | ("sum" | "reverse" | "clone" | "mean" | "median", 0)
                     | ("variance" | "stddev" | "min" | "max", 0)
             )
         {
@@ -98,6 +98,7 @@ impl Parser {
         let name = match method {
             "contains" | "index_of" => lists::index_of(&element)?,
             "sum" => lists::sum(&element)?,
+            "clone" => lists::copied(&element)?,
             _ if method != "reverse" => statistics::named(method, args.len(), &element)?,
             _ if self.is_whole_statement() => return None,
             _ if element == Type::String => lists::REVERSE_STRING,
@@ -153,9 +154,12 @@ impl Parser {
 
     /// The statements `name.push(value);` as `name = vec_push<T>(name, value);`,
     /// after a reserve when the vector is full (`growing_push`),
-    /// `name.pop();` as `name = vec_pop<T>(name);`,
+    /// `name.pop();` as `name = vec_pop<T>(name);`, `name.clear();` as
+    /// `name = vec_clear<T>(name);`, `name.sort_by("key:asc");` as
+    /// `name = vec_sort_by<T>(name, "key:asc");`
     /// and `name.sort();` as `name = vec_sort<T>(name);`, for texts
-    /// `vec_sort_owned<string>`. Any other value, and any other receiver, is
+    /// `vec_sort_owned<string>`. `text.push(c);` and `text.push_str(more);` are
+    /// `text += c;` and `text += more;`. Any other value, and any other receiver, is
     /// returned unchanged.
     pub(in crate::parser) fn push_statement(
         &mut self,
@@ -177,9 +181,25 @@ impl Parser {
         };
         if !matches!(
             (method.as_str(), args.len()),
-            ("push", 1) | ("sort" | "pop", 0)
+            ("push" | "push_str" | "sort_by", 1) | ("sort" | "pop" | "clear", 0)
         ) {
             return Err(value);
+        }
+        if let ("push" | "push_str", [more]) = (method.as_str(), args.as_slice()) {
+            if self.certain_text(receiver) == Some(Text::Owned) {
+                let one = self.scalar_type(more) == Some(Type::Char);
+                if one != (method == "push") {
+                    return Err(value);
+                }
+                let joined = self.operation((**receiver).clone(), BinaryOp::Add, more.clone());
+                return Ok(Statement::Assign {
+                    name: name.clone(),
+                    name_span: receiver.span,
+                    field: None,
+                    value: joined,
+                    span: value.span.merge(end),
+                });
+            }
         }
         let Some(element) = self.list_element(receiver) else {
             return Err(value);
@@ -188,6 +208,17 @@ impl Parser {
             "push" => PUSH_NAME,
             "pop" if element == Type::Bytes => return Err(value),
             "pop" => crate::vec_ops::pop::NAME,
+            "clear" => CLEAR_NAME,
+            "sort_by" => {
+                let row = matches!(&element, Type::Named { arguments, .. } if arguments.is_empty());
+                // Any other key keeps its refusal, which names the form.
+                let literal = matches!(args[0].kind, ExprKind::String(_));
+                if !row || !literal {
+                    return Err(value);
+                }
+                crate::vec_ops::sort_keys::NAME
+            }
+            "push_str" => return Err(value),
             _ if element == Type::String => SORT_OWNED_NAME,
             _ if is_scalar(&element) => SORT_NAME,
             _ => return Err(value),

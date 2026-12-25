@@ -255,7 +255,8 @@ write per path keeps `stdout_write` and its graph. The rule covers `println`,
 Nothing is published early because the
 [success-only rule](BOUNDED-STDOUT-TRANSCRIPT-V1.md#semantic-transcript) is
 unchanged: output is staged until `main`, its contracts and its cleanup
-succeed. A failed run exits with 1 and prints one line about the failure to
+succeed. All output of a run therefore appears together at its end, also after a
+long run, and an interrupted run shows none. A failed run exits with 1 and prints one line about the failure to
 stderr. The interpreter adds
 [where it failed](INTERPRETER-V1.md#locate-a-run-time-fault).
 
@@ -277,13 +278,19 @@ single files now admit them too.
 
 Still refused:
 
-- a write in a loop condition or in a call cycle, also through a call
-  (`SPX-T269`);
+- a write in a loop condition, also through a call (`SPX-T269`);
 - a method in a loop body when the receiver's class holds more than Copy
   scalars ([rule](WHILE-LOOPS-V1.md#class-methods), `SPX-T252`);
 - `stdout_write` next to an authored `stdout_append` on one path (`SPX-T269`);
 - repeated writes in a file whose `main` does not print, and in a
   `source-command.v1` Project. `source-command.resource-output.v1` admits them.
+
+A function that calls itself, directly or through others, repeats its writes, so
+they become appends too. The budget of the run bounds them, and the limit of
+256 nested calls bounds the recursion. Methods of one name in several classes are
+told apart by the class of the receiver: a parameter, a `let`, a constructor, a
+field or a call result. Where it comes from something else, such as a loop item or
+a `match` binding, a recursion through that call stays `SPX-T269`.
 
 ## Engines
 

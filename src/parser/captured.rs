@@ -415,12 +415,20 @@ pub(super) fn normalize(
     path: &str,
 ) -> Result<(Vec<Token>, Written), Diagnostic> {
     let mut written = Written::default();
-    let found: Vec<usize> = (0..tokens.len())
-        .filter(|at| {
-            matches!(&tokens[*at].kind, TokenKind::String(text) if text.contains('{'))
-                && called(&tokens, *at).is_some_and(|name| !own(&tokens, name))
-        })
-        .collect();
+    // A file is read for a name once, however many templates go to it.
+    let found: Vec<usize> = {
+        let mut owned: std::collections::BTreeMap<&str, bool> = Default::default();
+        let template =
+            |at: &usize| matches!(&tokens[*at].kind, TokenKind::String(text) if text.contains('{'));
+        (0..tokens.len())
+            .filter(|at| {
+                template(at)
+                    && called(&tokens, *at).is_some_and(|name| {
+                        !*owned.entry(name).or_insert_with(|| own(&tokens, name))
+                    })
+            })
+            .collect()
+    };
     if found.is_empty() {
         return Ok((tokens, written));
     }

@@ -175,6 +175,11 @@ impl Parser {
         if std::ptr::eq(source, values) || !self.at(&TokenKind::LBrace) {
             return Ok(None);
         }
+        if matches!(source.kind, ExprKind::Project { .. }) {
+            return self
+                .visited(statements, start, items, source.clone(), &methods)
+                .map(Some);
+        }
         if self.computed_type(source).is_none() {
             return Ok(None);
         }
@@ -187,7 +192,11 @@ impl Parser {
     /// name of its vector or map, bound in `statements`, where the source
     /// declares that type. A loop reads its source in place, so the value needs
     /// a name that outlives it.
-    pub(super) fn named_source(&mut self, statements: &mut Vec<Statement>, values: Expr) -> Expr {
+    pub(in crate::parser) fn named_source(
+        &mut self,
+        statements: &mut Vec<Statement>,
+        values: Expr,
+    ) -> Expr {
         let Some(ty) = self.computed_type(&values) else {
             return values;
         };
@@ -258,7 +267,13 @@ impl Parser {
                 .map_for(statements, start, &visited, map, &list)
                 .map(|()| Source::Loop);
         }
-        let Some(element) = self.list_element(&list) else {
+        let field = matches!(list.kind, ExprKind::Project { .. });
+        let element = if field {
+            self.read_field_element(&list)
+        } else {
+            self.list_element(&list)
+        };
+        let Some(element) = element else {
             return Ok(Source::Other);
         };
         let read = element == Type::String || is_scalar(&element);
@@ -318,40 +333,7 @@ impl Parser {
             return Ok(false);
         };
         let row = self.discard_name();
-        let shown: Vec<Type> = parts
-            .iter()
-            .map(|(_, ty)| match ty {
-                Type::String => Type::Str,
-                ty => ty.clone(),
-            })
-            .collect();
-        let named = items.iter().zip(&shown);
-        self.declare_parameters(named.map(|(item, ty)| (item.0.as_str(), ty)));
-        let mut body = self.loop_body("`for` body")?;
-        let named = items.iter().zip(&parts).filter(|(item, _)| item.0 != "_");
-        let bound = named.map(|(item, (field, _))| Statement::Let {
-            syntax: LetSyntax::Authored,
-            name: item.0.clone(),
-            name_span: item.1,
-            mutable: false,
-            declared: None,
-            value: Expr {
-                kind: ExprKind::Project {
-                    base: Box::new(Expr {
-                        kind: ExprKind::Var(row.clone()),
-                        span: item.1,
-                    }),
-                    field: (*field).to_owned(),
-                    field_span: item.1,
-                },
-                span: item.1,
-            },
-            span: item.1,
-        });
-        let bound: Vec<Statement> = bound.collect();
-        if let ExprKind::Block { statements, .. } = &mut body.kind {
-            statements.splice(0..0, bound);
-        }
+        let body = self.tuple_row_body(&row, items, &parts)?;
         let span = start.merge(body.span);
         statements.push(Statement::ForBorrow {
             item: row,
@@ -505,7 +487,7 @@ impl Parser {
 
     /// The loop over the positions of `list`: upwards with the position in
     /// `index`, downwards without one.
-    fn indexed(
+    pub(super) fn indexed(
         &mut self,
         statements: &mut Vec<Statement>,
         start: Span,
@@ -534,11 +516,26 @@ impl Parser {
             })
         };
         let place = vec![list.clone(), form.var(&counter)];
-        let read = if text {
-            call(crate::vec_ops::string_slot::NAME, Vec::new(), place)
+        // The view of an element lends a vector that a name holds, so the text
+        // of a field is copied and the copy is lent.
+        let copy = (text && item.0 != "_" && !matches!(list.kind, ExprKind::Var(_)))
+            .then(|| self.discard_name());
+        let read = if let Some(copy) = &copy {
+            call("string_as_str", Vec::new(), vec![form.var(copy)])
+        } else if text {
+            call(crate::vec_ops::string_slot::NAME, Vec::new(), place.clone())
         } else {
-            call(crate::vec_ops::GET_NAME, vec![element.clone()], place)
+            call(
+                crate::vec_ops::GET_NAME,
+                vec![element.clone()],
+                place.clone(),
+            )
         };
+        let copied = copy.map(|copy| {
+            let string_at = crate::parser::text_spellings::lists::STRING_AT;
+            self.strings.text_methods.read(string_at, list.span);
+            form.bind(&copy, list.span, false, call(string_at, Vec::new(), place))
+        });
         let length = call(crate::vec_ops::LEN_NAME, vec![element], vec![list.clone()]);
         let one = form.at(ExprKind::Usize(1));
         let zero = form.at(ExprKind::Usize(0));
@@ -548,6 +545,7 @@ impl Parser {
             if index.0 != "_" {
                 head.push(form.bind(&index.0, index.1, false, form.var(&counter)));
             }
+            head.extend(copied);
             head.extend(read);
             head.push(form.assign(&counter, binary(BinaryOp::Add, form.var(&counter), one)));
             statements.push(form.bind(&counter, list.span, true, zero));
@@ -555,6 +553,7 @@ impl Parser {
             binary(BinaryOp::Lt, form.var(&counter), form.var(&limit))
         } else {
             head.push(form.assign(&counter, binary(BinaryOp::Sub, form.var(&counter), one)));
+            head.extend(copied);
             head.extend(read);
             statements.push(form.bind(&counter, list.span, true, length));
             binary(BinaryOp::Gt, form.var(&counter), zero)

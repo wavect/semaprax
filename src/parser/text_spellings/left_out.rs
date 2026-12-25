@@ -34,9 +34,10 @@ use crate::lexer::Comments;
 ///
 /// The parses of one file are bounded: two and one for each provided function
 /// that the file writes (`without_provided`), 54 for the forms (`shortest`),
-/// `small_forms::PARSES` for the small forms, fewer in a large file, as many
-/// for the lines with a template and one for the lines of the blocks. A file
-/// whose forms all fit takes four.
+/// `small_forms::PARSES` for the small forms, fewer in a large file, and ten
+/// for each kind of them with a place that does not fit, as many
+/// for the lines with a template and one for the lines of the blocks, after
+/// one for all of these at once. A file whose forms all fit takes two.
 pub(crate) fn left_out(
     program: &Program,
     comments: &Comments,
@@ -48,10 +49,20 @@ pub(crate) fn left_out(
     let short = shortest(short, &fits);
     // Then the small forms, and last the lines of the blocks, with the `0`
     // that a loop body on lines of its own may leave out (`grown`).
+    let lines = |short: &str| {
+        super::laid_out::spelled(short).map(|laid| super::grown::spelled(&laid).unwrap_or(laid))
+    };
+    // One parse where all of it fits: the text the steps below end with then.
+    let every = super::small_forms::every(&short);
+    if every != short {
+        let laid = lines(&every).unwrap_or(every);
+        if fits(&laid) {
+            return laid;
+        }
+    }
     let short = super::small_forms::spelled(&short, &written, &explicit).unwrap_or(short);
     let short = super::small_forms::templates(&short, &written, &explicit).unwrap_or(short);
-    let laid =
-        super::laid_out::spelled(&short).map(|laid| super::grown::spelled(&laid).unwrap_or(laid));
+    let laid = lines(&short);
     match laid {
         Some(laid) if fits(&laid) => laid,
         _ => short,

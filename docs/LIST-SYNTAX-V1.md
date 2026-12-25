@@ -12,8 +12,10 @@ the explicit form.
 | Written | Normalized to |
 | --- | --- |
 | `[a, b]` | `vec_of<T>(a, b)` |
+| `vec![a, b]`, `vec![0; n]` | `[a, b]`, `[0; n]` |
 | `v[i]` | `vec_get<T>(v, i)` |
 | `v[i]` with `v: Vec<string>` | `vec_str_at(v, i)`, a borrowed `str` |
+| `a == b`, `a != b` of two lists | `vec_equal_i64(a, b)`, `!vec_equal_i64(a, b)` ([Equal lists](#equal-lists)) |
 | `v[i] = x;` | `v = vec_set<T>(v, i, x);` |
 | `rows[i].n` where the record `Sale` owns a text or bytes | `vec_field<Sale>(rows, i, "n")` ([Fields of a row](#fields-of-a-row)) |
 | `grid[r][c]` with `grid: Vec<Vec<T>>` | `vec_cell<Vec<T>>(grid, r, c)` ([Nested Vec](NESTED-VEC-V1.md)) |
@@ -112,9 +114,31 @@ or an imported one. A view of a text lends a vector that a name holds, so
 function `vec_string_at(day.names, i)`
 ([provided functions](TEXT-TOOLKIT-V1.md#more-provided-functions)).
 
-`day.hours[i] = x` is refused: a record that owns a vector is assigned neither
-whole nor in that field (`SPX-U105`, `SPX-U109`). Keep the vector in a `let mut`
-name while it changes and build the record afterwards.
+A field also stands where a name of a vector could:
+
+| Written | Read as |
+| --- | --- |
+| `Day { hours: [] }`, `Day { hours: [1, 2] }` | the list with the element type of the field |
+| `day.hours.len()`, `day.hours.is_empty()` | `vec_len<i64>(day.hours)`, the same `== 0usize` |
+| `day.names.join(", ")` | `string_join(day.names, ", ")` |
+| `for x in day.hours { … }` over scalars, also `.rev()` and `for (i, x) in day.hours.enumerate()` | the loop over the positions with `vec_get<i64>(day.hours, i)` |
+| `for n in day.names { … }` | the same with a copy of each text; `n` is a `str` that views the copy |
+
+`day.hours[i] = x`, `day.hours.sort()` and `day with { hours: … }` are refused: a
+record that owns a vector is assigned neither whole nor in that field (`SPX-U105`,
+`SPX-U109`, `SPX-T203`, `SPX-T268`). The vector changes under its own name, and the
+record is built again:
+
+```
+let mut items: Vec<i64> = day.hours;
+items.sort();
+let next = Day { hours: items, names: day.names };
+```
+
+A vector of records in a field is read by index, `day.sales[i].name`, or lent to a
+function that loops over it. A function that borrows a vector of scalars is not
+called with a field in a loop (`SPX-T252`): call it before the loop, or give the
+vector a name. A record that holds a vector has an `@id`, and so has each field.
 
 ## Changing a row or an element
 
@@ -139,6 +163,35 @@ replace the row with `vec_replace`. As the only statement of a match arm,
 `Vec<u8>`; write `vec_of<u8>(…)` there. An empty `[]` is a byte array unless
 its place declares a `Vec<T>` or a later use shows one.
 
+## A list of equal elements
+
+| Written | Meaning |
+| --- | --- |
+| `[0; 25]`, `[0.0; n]`, `[true; n]`, `['.'; n]` | `vec_filled_i64(0, 25usize)` and so on by element type |
+| `[""; n]` | `vec_filled_string("", usize_from_i64(n))`, `n` copies of the text |
+| `[[0; width]; height]` | `vec_filled_rows_i64(0, …, …)`, a `Vec<Vec<i64>>` |
+
+These are [provided functions](TEXT-TOOLKIT-V1.md#split-and-lines). The value is
+evaluated once, before the count. The count is a `usize`, or an `i64` that
+`usize_from_i64` converts: a negative one fails with `semaprax.convert.v1` code 1.
+A count beyond the capacity of a `Vec` fails as `vec_with_capacity` does.
+`let v: Vec<usize> = [0; 3];` makes the literal a `usize`. An element of another
+type, such as a record or a tuple, is `SPX-T262`: push it in a loop.
+
+## Equal lists
+
+In a function body `a == b` compares two vectors of `i64`, `usize`, `u8`, `f64`,
+`bool`, `char` or `string` whose element type the source spells: a name, a
+literal, a field such as `day.hours`, or a call of the file. Equal lists have the
+same length and equal elements in the same order. It is a call of a
+[provided function](TEXT-TOOLKIT-V1.md#more-provided-functions) that borrows both, so
+`a` and `b` keep their values, and stops at the first difference. A `NaN` equals
+nothing. A literal needs the element type of the other side, so a `Vec<usize>` is
+compared with `[1usize, 2usize]`. `v == []` is `vec_len<T>(v) == 0usize`. `assert_eq(a, b)` in a test compares the same way.
+
+Lists of records, of bytes or of lists stay `SPX-T207`, and so does a comparison in a
+contract. Every such program was refused before.
+
 ## An empty list
 
 `let mut out = [];` takes the type of the first later use that shows one, and
@@ -157,6 +210,10 @@ second binding of the name is not read. Where a method needs the type and no use
 shows it, the list is refused (`SPX-T262`) with the declaration to write. Every
 such program was refused before.
 
+`let mut rows: Vec<Vec<i64>> = [];` with a later `rows.push(row)` begins with room
+for the 8,192 rows that a vector of vectors may have, because no reserve makes room
+in one: it is `vec_with_capacity<Vec<i64>>(8192usize)`. The push was `SPX-T281`.
+
 ## Rules of the functions
 
 Bounds, failure status, ownership, capacity and evaluation order are those of
@@ -170,6 +227,7 @@ certainly computes in `i64` is converted as a whole by the checked function, and
 | --- | --- |
 | `v[i]`, `v[i] = x;`, `names[i]` | the read or write at `usize_from_i64(i)` |
 | `v[i - 1]` | the read at `usize_from_i64(i - 1)` |
+| `v[m[key]]` for a `Map<string, i64>` | the read at `usize_from_i64(m[key])` |
 | `grid[r][c]` | `vec_cell<Vec<T>>(grid, usize_from_i64(r), usize_from_i64(c))` |
 
 The arithmetic stays in `i64` with its own overflow check. A value below zero
@@ -196,13 +254,20 @@ results already did.
 | Written | Code | Write |
 | --- | --- | --- |
 | `[1.5, 2]`, `["a", 1]`, `[f(x)]` of an imported `f`, without a declared type | `SPX-T262` | `let v: Vec<T> = […];` or `vec_of<T>(…)` |
+| `v.iter().map(\|x\| x * 2).collect()`, `v.filter(\|x\| …)`, `[x * 2 for x in v]` | `SPX-P201`, `SPX-P106` | `let mut out: Vec<i64> = []; for x in v { out.push(x * 2); }` |
 | a list literal in a contract | `SPX-T262` | contracts do not allocate |
 | `n[i]` on any other name, `f(x)[i]` | `SPX-P106` | bind it: `let v: Vec<T> = …;` |
+| `s[1]`, `s[0..3]` on a text: a character in Python, a byte in Go | `SPX-P106` | `let chars = s.chars();` and `chars[1]`, `string_byte_at(s, 1)`, `string_slice(s, 0, 3)` |
 | `v[i]` and `v[i] = x` on `Vec<Bytes>` | `SPX-P106` | a record around the bytes: `chunks[i].data` |
 | `v[f(x)] += y` | `SPX-P106` | `let at = f(x); v[at] += y;` |
 | `v[i] = x` on `Vec<string>` as the only statement of a match arm | `SPX-P106` | put it in a block |
 | `r.items[i] = x` | `SPX-P106` | change the vector under its own name first |
 | `rows[i]` whole, or an unknown field of it, where the row owns a text or bytes | `SPX-T281` | `rows[i].field`, or `vec_clone_at<Sale>(rows, i)` |
 | `rows[i].name = x` for a `string` or `Bytes` field | `SPX-P106` | `rows = vec_replace<Sale>(rows, i, Sale { … });` |
+
+The stages of an iterator stay refused by decision. The loop is one line longer, names
+the element type that the closure would have to infer, and works in every place;
+the rewrite of a chain would need that type, a name for the source and a rule for
+`return` and `?` inside the closure.
 
 The owning gate is `language::list_syntax`.

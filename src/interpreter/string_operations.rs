@@ -2,6 +2,7 @@
 use super::sorted_rows::{Probe, SortedRows};
 use super::string_reads::text_failure;
 use super::*;
+use crate::string_ops::StringOp;
 
 impl Evaluator<'_> {
     /// All dynamic values are staged before the first render operation. Once
@@ -143,6 +144,17 @@ impl Evaluator<'_> {
                     );
                     continue;
                 }
+            }
+            if index == 1 && matches!(op, StringOp::MapHas | StringOp::MapGetOr) {
+                if let Some(key) = self.evaluate_uncopied(argument, &args[2..], environment, depth)
+                {
+                    values.push(key?);
+                    continue;
+                }
+            }
+            if op == StringOp::FromStr {
+                values.push(self.evaluate_view(argument, &[], environment, depth)?);
+                continue;
             }
             if index == 1 && environment.control.is_none() {
                 if let Some(view) = map_update::viewed_key(op, args) {

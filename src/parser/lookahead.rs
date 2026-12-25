@@ -112,12 +112,63 @@ fn value_names(tokens: &[Token]) -> HashSet<&str> {
 impl Parser {
     /// Whether the `{` after `Type::Case` opens a payload: it does when the
     /// next token closes it or names a field with `:`.
-    pub(super) fn at_variant_payload(&self) -> bool {
+    pub(super) fn at_variant_payload(&self, type_name: &str, case_name: &str) -> bool {
         let kind = |offset: usize| self.tokens.get(self.cursor + offset).map(|t| &t.kind);
-        kind(0) == Some(&TokenKind::LBrace)
-            && (kind(1) == Some(&TokenKind::RBrace)
-                || (matches!(kind(1), Some(TokenKind::Ident(_)))
-                    && kind(2) == Some(&TokenKind::Colon)))
+        if kind(0) != Some(&TokenKind::LBrace) {
+            return false;
+        }
+        let Some(TokenKind::Ident(field)) = kind(1) else {
+            return kind(1) == Some(&TokenKind::RBrace);
+        };
+        match kind(2) {
+            // `Tree::Node { left, key: k }`: the field shorthand (#3058). No
+            // block begins with a name and a comma.
+            Some(TokenKind::Colon | TokenKind::Comma) => true,
+            // `Wrap::One { value }` is a payload where the case declares the
+            // field; `if x == E::A { y } else { z }` keeps its block.
+            Some(TokenKind::RBrace) => self.case_declares(type_name, case_name, field),
+            _ => false,
+        }
+    }
+
+    /// Whether `variant type_name { case_name { field: … } }` is in this file.
+    fn case_declares(&self, type_name: &str, case_name: &str, field: &str) -> bool {
+        let word = |at: usize| match self.tokens.get(at).map(|token| &token.kind) {
+            Some(TokenKind::Ident(word)) => Some(word.as_str()),
+            _ => None,
+        };
+        let is = |at: usize, kind: &TokenKind| self.tokens.get(at).map(|t| &t.kind) == Some(kind);
+        let Some(owner) = (1..self.tokens.len()).find(|at| {
+            word(*at) == Some(type_name)
+                && word(at - 1) == Some("variant")
+                && is(at + 1, &TokenKind::LBrace)
+        }) else {
+            return false;
+        };
+        let mut depth = 0usize;
+        let mut inside = false;
+        for at in owner + 1..self.tokens.len() {
+            match &self.tokens[at].kind {
+                TokenKind::LBrace => {
+                    inside = depth == 1 && word(at - 1) == Some(case_name);
+                    depth += 1;
+                }
+                TokenKind::RBrace => {
+                    depth -= 1;
+                    inside = false;
+                    if depth == 0 {
+                        return false;
+                    }
+                }
+                TokenKind::Ident(name)
+                    if inside && name == field && is(at + 1, &TokenKind::Colon) =>
+                {
+                    return true;
+                }
+                _ => {}
+            }
+        }
+        false
     }
 
     pub(super) fn looks_like_generic_variant_qualifier(&self) -> bool {

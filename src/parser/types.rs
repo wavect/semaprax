@@ -188,6 +188,12 @@ impl Parser {
             Some(Type::Usize | Type::I32 | Type::U8) => {
                 "write `Map<i64, V>` and convert each key, as in `m[n as i64]`"
             }
+            // A list as the value: the lists are rows (#3058).
+            _ if matches!(arguments.get(1), Some(Type::Named { name, .. }) if name == "Vec") => {
+                "keep the lists as the rows of a `Vec<Vec<T>>` and the place of each in a \
+                 `Map<string, i64>`: `m[key] = rows.len() as i64; rows.push([1]);`, then \
+                 `rows[m[key]].push(2);` and `rows[m[key]].len()`"
+            }
             _ if matches!(arguments.get(1), Some(Type::Named { .. })) => {
                 "keep the values in a `Vec<T>` and the place of each in a `Map<string, i64>`: \
                  `m[key] = v.len() as i64; v.push(value);`, then `v[m[key]].price`"

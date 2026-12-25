@@ -1082,7 +1082,7 @@ impl Parser {
                 // A payload-free case may omit `{}`; `fmt` writes it back. A
                 // `{` opens a payload only before `}` or `field:`, so
                 // `if x == E::A { 1 } else { 2 }` keeps its block.
-                let (fields, end) = if self.at_variant_payload() {
+                let (fields, end) = if self.at_variant_payload(&type_name, &case_name) {
                     self.bump();
                     let fields = self.field_initializers("variant payload field")?;
                     let end = self
@@ -1596,8 +1596,17 @@ impl Parser {
         let mut fields = Vec::new();
         while !self.at(&TokenKind::RBrace) {
             let (name, name_span) = self.ident(description)?;
-            self.expect(&TokenKind::Colon, "`:` after variant payload field")?;
-            let value = self.expression(0)?;
+            // `Tree::Node { left, key: k }`: a name alone is its own value,
+            // as in a record.
+            let value = if self.at(&TokenKind::Comma) || self.at(&TokenKind::RBrace) {
+                Expr {
+                    kind: ExprKind::Var(name.clone()),
+                    span: name_span,
+                }
+            } else {
+                self.expect(&TokenKind::Colon, "`:` after variant payload field")?;
+                self.expression(0)?
+            };
             fields.push(FieldInitializer {
                 name,
                 name_span,

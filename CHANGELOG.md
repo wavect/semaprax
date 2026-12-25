@@ -31,6 +31,38 @@
 - `org.teams[i].members[j].rank -= 1;` and `= x;` run. Before, `SPX-P106`. Not
   built and not tested.
 
+## First attempts, fourth round (#3058, 2026-12-25)
+
+- A variant value takes the field shorthand of a record: `Tree::Node { left:
+  insert(left, k), key, right }`. Before: `SPX-P106`. `fmt` prints `key: key`.
+  Not built and not tested.
+- A list without a name has the methods of a named one: `[3, 1].contains(3)`
+  on a list written in place, `row.scores.sum()` on a list in a field, and
+  `v.iter().sum()`, `v.iter().count()` behind `iter()`. `v.iter().max()` and
+  `.min()` are an `Option`, `None` for an empty list, so
+  `[3, 1].iter().max().unwrap_or(0)` reads it; `v.max()` still requires an
+  element. Before: `SPX-T203`. Not built and not tested.
+- `v.iter().sum() as f64` converts: the result of a method of a list is known
+  to `as` behind `iter()` and for a list in place too. Before: `SPX-P106`.
+  `println(row.scores)` prints a list that is a field (before: `SPX-T205`),
+  and `let w = row.scores;` gives `w` the type of the field. Not built and not
+  tested.
+- `while let Chain::Cons { head, tail } = at { …; at = tail; }` over a chain of
+  nodes ran before; the program of the issue stopped at the field shorthand
+  in the same body, and then at the name `List`, which the prelude owns
+  (`SPX-S113`, whose help says to rename). A test pins both.
+- The arms of a `match` build a `Result<f64, string>` or an `Option` with an
+  `f64` beside a text: the selection of #2990 had no zero for `f64`. An arm
+  that is `if c { Ok(a) } else { Err(b) }` is selected as two arms with `c`
+  as the guard of the first, so `Expr::Var { name } => if name == "x" { Ok(x)
+  } else { Err("unknown " + name) }` on a tree with a text runs. Before:
+  `SPX-T258`. `Ok(v) => println(v)` prints an `f64` that the result of a
+  function of the file holds (before: `SPX-T205`). Not built and not tested.
+- `Map<string, Vec<i64>>` stays refused (`SPX-T274`); its help now shows the
+  rows form, `rows[m[key]].push(2);`. A test runs the forms that this help,
+  the help of a map of records and the help of `items: Vec<Json>` in the
+  variant `Json` show. Not built and not tested.
+
 ## Lists of cases at their ends, in tuples and in arms (#3055, 2026-12-25)
 
 - `stack.pop()` where a value stands, `let t = stack.pop();`,

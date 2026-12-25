@@ -190,8 +190,16 @@ impl Parser {
         // A list is written as its literal: `[1, 2]`.
         for argument in args.iter_mut().skip(1) {
             let span = argument.span;
+            // Also a list in a field, which the function borrows (#3058).
+            let field = self.field_type(argument);
             let name = self
                 .list_element(argument)
+                .or_else(|| {
+                    field
+                        .as_ref()
+                        .and_then(super::list_syntax::vec_element)
+                        .cloned()
+                })
                 .and_then(|element| lists::text(&element));
             if let Some(name) = name {
                 let list = std::mem::replace(argument, At(span).int(0));
@@ -298,7 +306,11 @@ impl Parser {
 
     /// An `f64` as the shortest text that reads back as the same value.
     pub(super) fn float_text(&self, argument: &Expr, span: Span) -> Option<Expr> {
-        (self.written_scalar(argument) == Some(Type::F64)).then(|| {
+        // Also the `f64` that `Ok(v)` binds from a call of this file (#3058).
+        let shown = self
+            .written_scalar(argument)
+            .or_else(|| self.noted_scalar(argument));
+        (shown == Some(Type::F64)).then(|| {
             self.strings.text_methods.read(shortest::SHORTEST, span);
             At(span).call(shortest::SHORTEST, vec![argument.clone()])
         })

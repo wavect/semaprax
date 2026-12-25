@@ -424,6 +424,14 @@ pub(super) fn assert_native_settlement(source: &str, cases: &[(&str, &str, bool)
     fixture.cleanup();
 }
 
+/// The #3021 survey built the whole file for the default Web package.
+/// The narrower Core Wasm export list below skips the vector and row cases.
+#[test]
+fn owned_text_loop_exits_default_web() {
+    // vectors() + records() + view()
+    super::printing_web::default_prints(SOURCE, 32175 + 2 + 1, "");
+}
+
 #[test]
 fn owned_text_loop_exits_core_wasm() {
     assert_core_wasm(SOURCE, CASES);

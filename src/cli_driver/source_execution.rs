@@ -2,6 +2,9 @@
 
 use super::*;
 
+#[path = "source_execution/web_refusal.rs"]
+mod web_refusal;
+
 #[path = "source_execution/failure_site.rs"]
 mod failure_site;
 
@@ -1322,6 +1325,8 @@ pub(super) fn report_all(errors: &[Diagnostic], json: bool) {
     if errors.is_empty() {
         return;
     }
+    let shown = web_refusal::explain(errors);
+    let errors = shown.as_ref();
     if json {
         let stdout = std::io::stdout();
         let mut stream = stdout.lock();

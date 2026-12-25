@@ -142,6 +142,84 @@ fn an_owned_loop_with_continue_and_no_path_to_its_end_runs_everywhere() {
     same_everywhere(LOOPS, "2423280");
 }
 
+/// The three byte-iterator inputs from the #3021 survey. The feasibility
+/// and composition inputs differ only in the name of the module.
+#[test]
+fn the_survey_byte_iterators_resume_before_break() {
+    let one = r#"module lexical.graph.overlay;
+@id("app.main") fn main()->i64 {
+ let a=vec_push<Bytes>(vec_with_capacity<Bytes>(2usize),bytes_zeroed(1usize));
+ let values=vec_push<Bytes>(a,bytes_zeroed(2usize));
+ let mut seen=0;
+ for own item in vec_into_iter<Bytes>(values) {
+  seen=seen+1;
+  if seen==1 {continue;} else {0}
+  break;
+ }
+ return seen;
+}"#;
+    let two = r#"module lexical.iterator.closed;
+@id("app.main") fn main()->i64 ensures result==33 {
+ let a=vec_push<Bytes>(vec_with_capacity<Bytes>(4usize),bytes_zeroed(1usize));
+ let b=vec_push<Bytes>(a,bytes_zeroed(2usize));
+ let c=vec_push<Bytes>(b,bytes_zeroed(3usize));
+ let values=vec_push<Bytes>(c,bytes_zeroed(4usize));
+ let mut seen=0;let mut total=0;
+ for own item in vec_into_iter<Bytes>(values) {
+  let width=byte_len(bytes_as_slice(item));
+  seen=seen+1;
+  if seen==1 {continue;} else {0}
+  if width==2usize {continue;} else {0}
+  total=total+3;
+  break;
+ }
+ return total+seen*10;
+}"#;
+    same_everywhere(one, "2");
+    same_everywhere(two, "33");
+    same_everywhere(
+        &two.replace("lexical.iterator.closed", "iterator.feasibility"),
+        "33",
+    );
+}
+
+/// The original #3021 case selects one of two existing owners. Each row
+/// owns a text and the unselected iterator also has to be dropped.
+#[test]
+fn an_if_selects_either_owned_iterator_over_rows() {
+    let source = r#"module gap.iter;
+
+@id("gap.q")
+record Q
+{
+    @id("gap.q.n")
+    n: i64,
+
+    @id("gap.q.t")
+    t: string,
+}
+
+@id("gap.pick")
+fn pick(b: bool, p: own Iter<Q>, q: own Iter<Q>) -> i64
+{
+    let mut total = 0;
+    let rest = if b { p } else { q };
+    for own item in rest { total += item.n; }
+    total
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    let a = vec_push<Q>(vec_with_capacity<Q>(1usize), Q { n: 1, t: "a" });
+    let b = vec_push<Q>(vec_with_capacity<Q>(1usize), Q { n: 2, t: "b" });
+    pick(true, vec_into_iter<Q>(a), vec_into_iter<Q>(b))
+}
+"#;
+    same_everywhere(source, "1");
+    same_everywhere(&source.replace("pick(true,", "pick(false,"), "2");
+}
+
 /// Functions that `main` does not reach, in forms that no build lowers.
 const UNREACHED: &str = r#"module app.unused;
 @id("app.host") interface Host permits {} {

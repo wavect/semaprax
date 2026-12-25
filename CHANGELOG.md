@@ -1,3 +1,13 @@
+## A text `match` that leaves, and one parse for the small forms (2026-12-25)
+
+- A `match` over texts with an arm that leaves, `"stop" => { break; }`, is the statement
+  `if` that its text with everything is read as, where an item or the end of a loop body
+  follows it. It was `SPX-T312`, and `fmt` needed two runs to settle such a file. As the
+  last item of an `if` branch it is still refused.
+- `fmt` tries every small form, template line and line of a block with one parse before it
+  searches, and the parser reads a file for its records and for its own `println` once
+  instead of at every list, `push` and template.
+
 ## Popped values and numbers from texts (#3036, 2026-12-25)
 
 - `v.pop()` stands where any value does: `v.pop() + v.pop()`, `f(v.pop())`,

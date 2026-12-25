@@ -274,11 +274,15 @@ impl Parser {
     /// text omits the `;`, so an item that could continue this value `if`
     /// (`-x;`, `(x);`) keeps the generic discard rather than change meaning.
     fn at_exit_guard_terminator(&mut self, expression: &Expr) -> bool {
-        if !self.at(&TokenKind::Semicolon) {
-            return false;
-        }
-        let terminator = self.cursor;
-        self.cursor += 1;
+        self.at(&TokenKind::Semicolon)
+            && self.separate_from(self.cursor + 1)
+            && expression.contains_lexical_exit()
+    }
+
+    /// Whether the token at `index` begins a block item of its own: it neither
+    /// closes the block nor continues a value before it.
+    pub(super) fn separate_from(&mut self, index: usize) -> bool {
+        let here = std::mem::replace(&mut self.cursor, index);
         let separate = !matches!(
             self.current().kind,
             TokenKind::RBrace
@@ -289,8 +293,19 @@ impl Parser {
                 | TokenKind::ColonColon
         ) && self.binary_op().is_none()
             && !self.at_keyword("with");
-        self.cursor = terminator;
-        separate && expression.contains_lexical_exit()
+        self.cursor = here;
+        separate
+    }
+
+    /// The value chain `if … { … } else { … }` of a discarded `match` over
+    /// texts with an arm that leaves, as the statement `if` that its canonical
+    /// text is read as: every branch keeps its value. `end` is its `;`.
+    pub(super) fn exit_chain(&mut self, value: Expr, end: Option<Span>) -> Statement {
+        let syntax = LetSyntax::StatementIf(StatementIfSyntax {
+            branches: vec![BranchTail::Retained],
+            alternative: Some(BranchTail::Retained),
+        });
+        self.discard(value.span, value, end, syntax)
     }
 
     fn open_branch(&mut self, description: &str) -> Result<Span, Diagnostic> {

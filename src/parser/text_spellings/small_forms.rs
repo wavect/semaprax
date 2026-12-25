@@ -857,6 +857,16 @@ pub(super) fn spelled(
     chosen(short, &KINDS, &Check { written, explicit })
 }
 
+/// `short` with every small form and every line of a template, not checked:
+/// what `spelled` and then `templates` give where all of it fits.
+pub(super) fn every(short: &str) -> String {
+    let lines: Kind = super::captured_fields::lines;
+    KINDS
+        .iter()
+        .chain([&lines])
+        .fold(short.to_owned(), |all, kind| inner(&all, *kind))
+}
+
 /// `short` with every line of a template (`captured_fields`) that fits. A
 /// text that a template takes and a line would copy keeps its call, and does
 /// not cost the other forms their parses.

@@ -1,6 +1,7 @@
 //! Items and expressions of the language itself. No source declares them, so
 //! they have no rename site; the arguments and operands inside them may.
 use super::*;
+use crate::ast::loop_invariants;
 
 /// An operation the compiler declares. The command operations include clock,
 /// process, environment, file and network ones.

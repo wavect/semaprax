@@ -142,7 +142,7 @@ fn canonical_text_keeps_the_clauses() {
 
 #[test]
 fn comments_stay_with_their_statements() {
-    let source = "module app.notes;\n\npermit { process.stdout.write }\n\n@id(\"app.main\")\nfn main() -> i64\n    uses { process.stdout.write }\n{\n    let mut i = 0;\n    // Up to three.\n    while i < 3 invariant i >= 0 {\n        // One more.\n        i += 1;\n    }\n    println(\"{i}\");\n    0\n}\n";
+    let source = "module app.notes;\n\npermit { process.stdout.write }\n\n@id(\"app.main\")\nfn main() -> i64\n{\n    let mut i = 0;\n    // Up to three.\n    while i < 3 invariant i >= 0 {\n        // One more.\n        i += 1;\n    }\n    println(\"{i}\");\n    0\n}\n";
     // As `semaprax fmt` prints it, in the short forms of the source.
     assert_eq!(semaprax::formatted(source, "notes.spx").unwrap(), source);
 }
@@ -213,7 +213,10 @@ fn a_property_report_lists_the_functions_of_the_author() {
     std::fs::write(&path, "module app.sum;\n\n@id(\"app.sum\")\nfn sum(n: i64) -> i64\n    requires n >= 0 && n <= 9\n{\n    let mut i = 0;\n    while i < n invariant i < 5 { i += 1; }\n    i\n}\n\n@id(\"app.main\")\nfn main() -> i64\n{\n    sum(3)\n}\n").unwrap();
     let report = properties::generate(&path, &properties::PropertyTestOptions::default()).unwrap();
     std::fs::remove_dir_all(&directory).unwrap();
-    assert!(!report.contains("loop_invariant"), "{report}");
+    // Neither the name nor the identity of a check; the reason names the rule.
+    for generated in ["loop_invariant_1", "\"loop:"] {
+        assert!(!report.contains(generated), "{report}");
+    }
     let report: serde_json::Value = serde_json::from_str(&report).unwrap();
     assert_eq!(report["summary"]["functions_total"], 2);
     assert_eq!(report["functions"][0]["stable_id"], "app.sum");

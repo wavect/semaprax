@@ -558,12 +558,7 @@ fn program_uses_strings(program: &ResolvedProgram, include_instances: bool) -> b
                 if fields.iter().any(|field| string_collections::owns_text(&field.ty))
         )
     }) || string_runtime_functions(program, include_instances).any(|function| {
-        // An outcome names its text in no declaration of the program.
-        function
-            .params
-            .iter()
-            .any(|param| crate::hir::variant_owns_string(program, &param.ty))
-            || function_uses_strings(function)
+        function_uses_strings(function) || owned_carrier::outcome_owns_text(program, function)
     })
 }
 

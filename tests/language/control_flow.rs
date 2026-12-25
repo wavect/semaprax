@@ -304,7 +304,7 @@ fn bad_condition() -> i64 { if 1 { 1 } else { 2 } }
 @id("flow.bad_branch")
 fn bad_branch() -> i64 { if true { 1 } else { false } }
 @id("flow.bad_local")
-fn bad_local() -> i64 { let result = 1; result }
+fn bad_local() -> i64 ensures result > 0 { let result = 1; result }
 @id("app.main")
 fn main() -> i64 { 42 }
 "#;

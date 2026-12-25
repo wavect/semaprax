@@ -11,7 +11,7 @@ fn source_diagnostics(source: &str) -> Vec<Diagnostic> {
 fn reserved_result_local_has_a_stable_rename_hint_and_oracle_parity() {
     for preceding in ["", "let seed = 0; "] {
         let source = format!(
-            "module test.reserved_result;\n@id(\"app.main\") fn main() -> i64 {{ {preceding}let result = 3; result }}\n"
+            "module test.reserved_result;\n@id(\"app.main\") fn main() -> i64 ensures true {{ {preceding}let result = 3; result }}\n"
         );
         let diagnostics = source_diagnostics(&source);
         assert_eq!(

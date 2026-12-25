@@ -31,9 +31,10 @@ impl Parser {
         path: String,
         earlier: &super::text_spellings::split::Provided,
     ) -> Result<Self, Diagnostic> {
+        let tokens = super::result_names::normalize(super::known_forms::declarations(tokens));
         let file = tokens.clone();
         let tokens = super::case_values::plain_lists(tokens);
-        let tokens = super::list_chains::normalize(tokens);
+        let tokens = super::list_chains::normalize(super::known_forms::calls(tokens));
         let open = super::open_lists::OpenLists::of(&tokens);
         let (tokens, provided) = super::text_spellings::split::provide(tokens, &path);
         let tokens = super::class_functions::normalize(tokens);

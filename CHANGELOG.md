@@ -1,3 +1,10 @@
+## The C and Wasm facts of a candidate share one validation (#3034, 2026-12-25)
+
+- A Project candidate records the C11 and Wasm bytes of its entry and test
+  program. Each target validated the program again, although the first
+  validation still borrowed it. The Wasm target now uses that receipt. A
+  program that native code refuses has none, and Wasm validates it itself.
+
 ## A linked program without Agents is validated once (#3034, 2026-12-25)
 
 - Linking an owned-data program ends with a complete validation. The Project

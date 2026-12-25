@@ -177,25 +177,22 @@ else {{ if(value!=INT64_MAX) return 92; const struct spx_normalized_status *stat
                     let (domain, code) = observation.split_once('|').unwrap();
                     (domain, code, "0")
                 };
-                let host = Path::new(env!("CARGO_MANIFEST_DIR"))
-                    .join("tests/owned_data/owned_leaf_vec/host.js");
-                let output = Command::new("node")
-                    .arg(host)
-                    .arg(path)
-                    .args([code, value, "scalar-view", domain])
-                    .output()
-                    .unwrap();
-                assert!(
-                    output.status.success(),
-                    "{id}: {}",
-                    String::from_utf8_lossy(&output.stderr)
-                );
+                crate::probes::assert_scalar_view(&path, code, value, domain, id);
             }
             wasm::build_web(&selected, &web).unwrap();
             std::fs::write(web.join("package.json"), "{\"type\":\"module\"}").unwrap();
+            // The staged call holds the original text and its argument copy
+            // until the conversion fails. Reusing the exact peak catches leaks.
+            let entries = if *id == "scalar.staged_failure" { 2 } else { 1 };
             let runner = fixture.write("runner.mjs", format!(r#"import {{ readFile }} from 'node:fs/promises';
 import {{ instantiateBytes, semanticStatus }} from './web/semaprax.js';
-const {{instance}}=await instantiateBytes(await readFile(new URL('./web/app.wasm',import.meta.url)),{{maxOwnedByteEntries:1}});
+const moduleBytes=await readFile(new URL('./web/app.wasm',import.meta.url));
+if ({entries} > 1) {{
+  const {{instance:short}}=await instantiateBytes(moduleBytes,{{maxOwnedByteEntries:{entries}-1}});
+  const {{throws}}=await import('node:assert/strict');
+  throws(()=>short.exports.semaprax_main(), /owned Bytes live entry limit exceeded/);
+}}
+const {{instance}}=await instantiateBytes(moduleBytes,{{maxOwnedByteEntries:{entries}}});
 for(let repeat=0;repeat<2;repeat++) {{
   let result;
   try {{ result='ok|'+instance.exports.semaprax_main(); }}

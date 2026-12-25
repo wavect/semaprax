@@ -392,6 +392,15 @@ const env = {
   spx_bytes_set5:()=>{throw Error('unexpected five-byte write')},
   spx_bytes_set1_or5:()=>{throw Error('unexpected one-or-five write')},
   spx_bytes_set1_or6_or48:()=>{throw Error('unexpected one-or-six-or-forty-eight write')},
+  spx_string_to_i64_v2:(carrier,offset)=>{
+    const text=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(read(carrier));
+    const output=view(offset,16);
+    const parsed=/^-?[0-9]+$/.test(text)?BigInt(text):null;
+    const valid=parsed!==null&&BigInt.asIntN(64,parsed)===parsed;
+    output.setBigInt64(0,valid?1n:0n,true);
+    output.setBigInt64(8,valid?parsed:0n,true);
+    return 0;
+  },
   spx_string_from_utf8_v1:(carrier,offset)=>{
     const bytes=read(carrier),output=view(offset,8);
     if(!validUtf8(bytes))return 21;

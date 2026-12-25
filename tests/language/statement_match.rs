@@ -415,7 +415,15 @@ fn statement_match_settles_later_valueless_arms_and_string_literals() {
         canonical.contains("if name == \"a\" { total = total + 10; 0 }"),
         "{canonical}"
     );
-    super::copy_try_engines::engines_return(LATER, "later arms", 20);
+    super::copy_try_engines::interpreter_and_native_return(LATER, "later arms", 20);
+    if crate::backend_tools::command_available("node") {
+        let bytes = semaprax::wasm::emit_module(&sugar).unwrap();
+        assert_eq!(bytes, semaprax::wasm::emit_module(&sugar).unwrap());
+        let dir = crate::temp_dir::TempDir::new("statement-match-text");
+        let path = dir.join("later.wasm");
+        std::fs::write(&path, bytes).unwrap();
+        crate::probes::assert_scalar_view(&path, "0", "20", "ok", "later arms");
+    }
 }
 
 /// A `match` item in which every arm has a value, written without its `;`

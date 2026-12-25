@@ -3170,6 +3170,7 @@ fn emit_function_profile(
         control_depth: 0,
         lexical_loops: Vec::new(),
         vec_views: Vec::new(),
+        cannot_fail: crate::wasm::ranges::cannot_fail(function),
         lexical_resume: None,
         iterator_true_match: None,
         status_exit_extra_depth: 1,
@@ -3404,6 +3405,8 @@ struct Emitter<'a> {
     lexical_loops: Vec<lexical_control::LoopLabel<'a>>,
     /// The vectors that the loops around this place have looked up.
     vec_views: Vec<vec_view::View>,
+    /// Operations without a check, see `ranges`.
+    cannot_fail: std::collections::HashSet<ExpressionId>,
     lexical_resume: Option<crate::cleanup_plan::BlockId>,
     iterator_true_match: Option<ExpressionId>,
     status_exit_extra_depth: u32,

@@ -426,6 +426,7 @@ pub(super) trait OrdinaryShape<'program> {
             FinishRecord(&'a DeclarationId, usize),
         }
 
+        #[cfg(target_pointer_width = "64")]
         const { assert!(std::mem::size_of::<Frame<'static>>() == 40) };
 
         let mut frames = vec![Frame::Enter(ty)];
@@ -721,6 +722,7 @@ impl InventoryBuilder<'_> {
             AddUpdateBase(&'a ResolvedExpr),
         }
 
+        #[cfg(target_pointer_width = "64")]
         const { assert!(std::mem::size_of::<Frame<'static>>() == 24) };
 
         let mut frames = if self.physical.is_some() {

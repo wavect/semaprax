@@ -9,7 +9,7 @@ const WEB_TEXTS: &str = include_str!("../wasm/aggregate/text_memory.js");
 const WEB_HOST: &str = include_str!("../wasm/browser_runtime.js");
 const TOOLKIT: &str = include_str!("../wasm/internal_strings/runtime/collections.js");
 const NATIVE_REASONS: &str = include_str!("../codegen/native_scalar_runtime/public_failure.c");
-const REASONS: &str = include_str!("../cli_driver/source_execution.rs");
+const REASONS: &str = include_str!("../cli_driver/source_execution/status_meaning.rs");
 const HELP: &str = include_str!("../parser/map_syntax.rs");
 const CONTRACT: &str = include_str!("../prelude_map.rs");
 

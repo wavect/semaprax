@@ -44,7 +44,6 @@ name = "semaprax"
 path = "src/lib.rs"
 
 [dependencies]
-argon2 = "=0.6.0"
 zeroize = "=1.9.2"
 hmac = "=0.13.0"
 same-file = "=1.0.6"
@@ -52,10 +51,6 @@ serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.157"
 sha2 = "=0.11.1"
 ed25519-dalek = { version = "=3.0.0", default-features = false, features = ["alloc"] }
-rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
-sigstore-verify = { version = "=0.18.0", default-features = false, features = ["aws-lc-rs"] }
-x509-cert = { version = "=0.3.1", default-features = false }
-webpki-roots = "=1.0.12"
 wasmparser = { version = "=0.264.0", default-features = false, features = ["component-model", "features", "validate"] }
 wasm-encoder = { version = "=0.263.0", default-features = false, features = ["std", "component-model"] }
 
@@ -93,9 +88,14 @@ unstable-wit-component-harness = []
 unstable-rust-source-lowering = []
 
 [target.'cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))'.dependencies]
+argon2 = "=0.6.0"
 fs2 = "=0.4.3"
 getrandom = "=0.4.3"
 reqwest = { version = "=0.13.5", default-features = false, features = ["blocking", "http2", "rustls-no-provider"] }
+rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
+sigstore-verify = { version = "=0.18.0", default-features = false, features = ["aws-lc-rs"] }
+webpki-roots = "=1.0.12"
+x509-cert = { version = "=0.3.1", default-features = false }
 
 [target.'cfg(unix)'.dependencies]
 libc = "=0.2.191"

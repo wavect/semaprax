@@ -84,7 +84,7 @@ fn the_aggregate_arm_help_example_verifies_as_printed() {
 #[test]
 fn a_data_parameter_without_a_mode_is_borrowed_when_only_read() {
     let written = diagnostics(
-        "module habit.modes;
+        r#"module habit.modes;
 @id("a.total")
 fn total(xs: Vec<i64>) -> i64
 {
@@ -98,7 +98,7 @@ fn main() -> i64
     let xs: Vec<i64> = [1, 2, 3];
     total(xs) + total(xs)
 }
-",
+"#,
     );
     assert!(written.is_empty(), "{written:?}");
 }

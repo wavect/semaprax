@@ -1028,6 +1028,7 @@ impl Parser {
                 self.unary_atom(token, allow_record_literals)
             }
             TokenKind::LParen => self.parenthesized_atom(token.span),
+            TokenKind::LBrace if self.at_map_literal() => self.map_literal(token.span),
             TokenKind::LBrace => self.block_after_open(token.span),
             TokenKind::Pipe | TokenKind::OrOr => self.short_closure(token),
             TokenKind::Question => Ok(self.hole_atom(token.span)),

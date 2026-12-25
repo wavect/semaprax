@@ -70,6 +70,14 @@ pub(in crate::parser) fn text(element: &Type) -> Option<&'static str> {
         Type::Bool => "vec_text_bool",
         Type::Char => "vec_text_char",
         Type::String => "vec_text_string",
+        Type::Named { name, arguments } if name == "Vec" => match arguments.as_slice() {
+            [Type::I64] => "vec_text_rows_i64",
+            [Type::Usize] => "vec_text_rows_usize",
+            [Type::F64] => "vec_text_rows_f64",
+            [Type::Bool] => "vec_text_rows_bool",
+            [Type::Char] => "vec_text_rows_char",
+            _ => return None,
+        },
         _ => return None,
     })
 }
@@ -189,6 +197,28 @@ macro_rules! text_source {
     };
 }
 
+/// `[[1, 2], [3]]`: each row as `text_source` writes it.
+macro_rules! text_rows_source {
+    ($element:literal) => {
+        concat!(
+            "\n@id(\"MODULE.vec_text_rows_",
+            $element,
+            "\")\nfn vec_text_rows_",
+            $element,
+            "(rows: borrow Vec<Vec<",
+            $element,
+            ">>) -> string\n{\n    let mut text = \"[\";\n    for row in rows {\n        \
+             if string_len(text) > 1 {\n            text = text + \", \";\n        }\n        \
+             text = text + \"[\";\n        let mut first = true;\n        \
+             for value in row {\n            \
+             if !first {\n                text = text + \", \";\n            }\n            \
+             first = false;\n            \
+             text = text + string_format(\"{}\", value);\n        }\n        \
+             text = text + \"]\";\n    }\n    text + \"]\"\n}\n"
+        )
+    };
+}
+
 /// `["a", "b"]`: a text stands in quotes, as in a literal, so that `["a, b"]`
 /// is one element.
 const TEXT_STRING_SOURCE: &str = r#"
@@ -298,7 +328,7 @@ fn vec_string_at(values: borrow Vec<string>, index: usize) -> string
 "#;
 
 /// Name, the methods that `method_calls` reads for it, and source.
-pub(super) const FUNCTIONS: [Function; 27] = [
+pub(super) const FUNCTIONS: [Function; 32] = [
     (REVERSE, "reverse", REVERSE_SOURCE),
     (REVERSE_STRING, "reverse", REVERSE_STRING_SOURCE),
     ("vec_index_of_i64", FIND, index_of_source!("i64")),
@@ -334,6 +364,11 @@ pub(super) const FUNCTIONS: [Function; 27] = [
     ("vec_text_bool", "", text_source!("bool")),
     ("vec_text_char", "", text_source!("char")),
     ("vec_text_string", "", TEXT_STRING_SOURCE),
+    ("vec_text_rows_i64", "", text_rows_source!("i64")),
+    ("vec_text_rows_usize", "", text_rows_source!("usize")),
+    ("vec_text_rows_f64", "", text_rows_source!("f64")),
+    ("vec_text_rows_bool", "", text_rows_source!("bool")),
+    ("vec_text_rows_char", "", text_rows_source!("char")),
 ];
 
 const FIND: &str = "index_of|contains";

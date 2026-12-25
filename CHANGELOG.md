@@ -1,3 +1,12 @@
+## Collections as other languages begin them (#3056, 2026-12-25)
+
+- `let mut m: Map<string, i64> = {};`, `{"a": 1, "b": 2}`, `Map::new()`,
+  `HashMap::new()`, `Vec::new()` and `String::new()`.
+- `m.get(key).unwrap_or(fallback)` is `map_get_or(m, key, fallback)`.
+- `is_some()`, `is_none()`, `is_ok()` and `is_err()` on a call, a name or a map
+  entry whose `Option` or `Result` the source shows; a named owner stays usable.
+- A `Vec<Vec<T>>` of scalars prints as its literal.
+
 ## First attempts that ran into a refusal (#3054, 2026-12-25)
 
 - A list of scalars or texts prints as its literal: `println([1, 2])`,

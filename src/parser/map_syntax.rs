@@ -19,6 +19,7 @@ use crate::map_ops::{by_name, MapOp};
 
 use super::{for_loop::binary, Parser};
 
+mod literals;
 mod methods;
 
 /// The key and value types of a `Map`.
@@ -151,6 +152,17 @@ impl Parser {
                 let declared = self.strings.declared(name, self.cursor)?;
                 entry(declared).map(|_| declared.clone())
             }
+            // `{"a": 1}`: the map that the block builds.
+            ExprKind::Block { statements, tail } => {
+                let ExprKind::Var(built) = &tail.kind else {
+                    return None;
+                };
+                let value = statements.iter().find_map(|statement| match statement {
+                    Statement::Let { name, value, .. } if name == built => Some(value),
+                    _ => None,
+                })?;
+                self.map_type(value)
+            }
             ExprKind::Call {
                 name,
                 type_arguments,
@@ -217,7 +229,7 @@ impl Parser {
     /// Copy a `str` view that stands where the map takes a `string`, and make a
     /// `char` there the text of that one character. A `+` is left alone: its
     /// other side may be a text whose type is not read yet.
-    fn own_entry(&mut self, operand: &mut Expr, ty: &Type) {
+    pub(super) fn own_entry(&mut self, operand: &mut Expr, ty: &Type) {
         if *ty != Type::String {
             return;
         }

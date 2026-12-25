@@ -30,23 +30,91 @@ fn fields(count: usize) -> Option<&'static [&'static str]> {
     }
 }
 
-/// `vec![…]` is the list `[…]`. No name `vec` stands before `![`.
+/// `vec![…]` is the list `[…]`. No name `vec` stands before `![`. An empty
+/// collection of other languages is the one of this language: `Vec::new()` is
+/// `[]`, `Map::new()` and the whole value `{}` are `map_new()`, and
+/// `String::new()` is `""`.
 pub(super) fn plain_lists(tokens: Vec<Token>) -> Vec<Token> {
-    let macros: BTreeSet<usize> = (0..tokens.len())
+    let declared: BTreeSet<&str> = (1..tokens.len())
         .filter(|at| {
-            word(&tokens, *at) == Some("vec")
-                && is(&tokens, at + 1, &TokenKind::Bang)
-                && is(&tokens, at + 2, &TokenKind::LBracket)
+            matches!(
+                word(&tokens, at - 1),
+                Some("record" | "class" | "variant" | "resource")
+            )
         })
-        .flat_map(|at| [at, at + 1])
+        .filter_map(|at| word(&tokens, at))
         .collect();
-    if macros.is_empty() {
+    let mut dropped = BTreeSet::new();
+    let mut changed: Vec<(usize, TokenKind)> = Vec::new();
+    for at in 0..tokens.len() {
+        let is = |offset: usize, kind: &TokenKind| is(&tokens, at + offset, kind);
+        if is(0, &TokenKind::Eq)
+            && is(1, &TokenKind::LBrace)
+            && is(2, &TokenKind::RBrace)
+            && is(3, &TokenKind::Semicolon)
+        {
+            // Three tokens stand for two, so the `=` stays and the braces hold
+            // the call: the name shares the place of the `{`.
+            changed.push((at + 1, TokenKind::Ident("map_new".to_owned())));
+            changed.push((at + 2, TokenKind::RParen));
+            continue;
+        }
+        let Some(name) = word(&tokens, at) else {
+            continue;
+        };
+        if name == "vec" && is(1, &TokenKind::Bang) && is(2, &TokenKind::LBracket) {
+            dropped.extend([at, at + 1]);
+            continue;
+        }
+        if !matches!(name, "Vec" | "Map" | "HashMap" | "BTreeMap" | "String")
+            || declared.contains(name)
+            || !is(1, &TokenKind::ColonColon)
+            || word(&tokens, at + 2) != Some("new")
+            || !is(3, &TokenKind::LParen)
+            || !is(4, &TokenKind::RParen)
+        {
+            continue;
+        }
+        match name {
+            "Vec" => {
+                dropped.extend([at, at + 1, at + 2]);
+                changed.push((at + 3, TokenKind::LBracket));
+                changed.push((at + 4, TokenKind::RBracket));
+            }
+            "String" => {
+                dropped.extend([at + 1, at + 2, at + 3, at + 4]);
+                changed.push((at, TokenKind::String(String::new())));
+            }
+            _ => {
+                dropped.extend([at + 1, at + 2]);
+                changed.push((at, TokenKind::Ident("map_new".to_owned())));
+            }
+        }
+    }
+    if dropped.is_empty() && changed.is_empty() {
         return tokens;
     }
-    let kept = tokens.into_iter().enumerate();
-    kept.filter(|(at, _)| !macros.contains(at))
-        .map(|(_, token)| token)
-        .collect()
+    let mut kept = Vec::with_capacity(tokens.len() + 1);
+    for (at, mut token) in tokens.into_iter().enumerate() {
+        if dropped.contains(&at) {
+            continue;
+        }
+        if let Some((_, kind)) = changed.iter().find(|(place, _)| *place == at) {
+            token.kind = kind.clone();
+        }
+        let braces = token.kind == TokenKind::RParen
+            && kept.last().is_some_and(
+                |last: &Token| matches!(&last.kind, TokenKind::Ident(name) if name == "map_new"),
+            );
+        if braces {
+            kept.push(Token {
+                kind: TokenKind::LParen,
+                span: token.span,
+            });
+        }
+        kept.push(token);
+    }
+    kept
 }
 
 /// The `)` of the `(` at `open`, and the start of each part between its commas.

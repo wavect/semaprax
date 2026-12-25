@@ -34,6 +34,10 @@ outside this profile.
 
 ## An `Option` with a fallback
 
+`value.is_some()`, `is_none()`, `is_ok()` and `is_err()` are a `match` that gives
+a `bool`, on a call or name whose `Option` or `Result` the source shows. A named
+value that owns data is lent and stays usable.
+
 `option.unwrap_or(fallback)` is `match option { Some(n) => n, None => fallback, }`:
 `string_to_i64(word).unwrap_or(0)`. The source must show an `Option` of a scalar:
 `string_to_i64`, `string_to_f64`, a function of the file that declares that result,

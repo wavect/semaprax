@@ -23,6 +23,9 @@ arguments for such a map and gets the declared `<K, V>` for every other one.
 | `map_contains(m, key)`, `map_contains_key(m, key)` | `map_has(m, key)` |
 | `map_len(m)` and every other `map_*` call without type arguments | the same call |
 | `let m: Map<K, V> = map_new(n);` | `map_new(n)` |
+| `let m: Map<K, V> = {};`, `Map::new()`, `HashMap::new()` | `map_new()` |
+| `{"a": 1, "b": 2}` | a block that builds the map with one `map_set` for each entry; the first entry shows the types, and a later entry replaces one with the same key |
+| `m.get(key).unwrap_or(fallback)` | `map_get_or(m, key, fallback)` |
 | `map_new()` | `map_new(65536usize)`; storage grows with the entries, so the room costs nothing |
 | `let mut m = map_new(n);` and then `m.insert(7, "x");` | `let mut m: Map<i64, string> = map_new(n);` ([rule](LIST-SYNTAX-V1.md#an-empty-list)) |
 | `map_set(m, key, value);`, `map_insert(m, key, value);` | `m = map_set(m, key, value);` |

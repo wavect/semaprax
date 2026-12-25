@@ -551,3 +551,49 @@ fn a_literal_and_a_call_show_their_types() {
     canonical(&source);
     default_prints(&source, 0, "3.0\n6.25\n0.5\nAZé1azé1\n");
 }
+
+/// `{}`, `Map::new()`, `Vec::new()`, `String::new()` and `{"a": 1}`.
+#[test]
+fn collections_begin_as_other_languages_write_them() {
+    let source = printing(
+        "    let mut counts: Map<string, i64> = {};\n    \
+         for w in \"the cat the dog\".split(\" \") { counts[w] = counts.get(w).unwrap_or(0) + 1; }\n    \
+         println(\"{counts[\\\"the\\\"]} {counts.len()}\");\n    \
+         let ages = {\"ann\": 31, \"bob\": 27, \"ann\": 32};\n    \
+         println(ages[\"ann\"]);\n    println(ages.get(\"cy\").unwrap_or(-1));\n    \
+         let names = {1: \"one\", 2: \"two\"};\n    println(names[2]);\n    \
+         let mut seen: Map<i64, bool> = Map::new();\n    seen[4] = true;\n    println(seen[4]);\n    \
+         let mut list: Vec<i64> = Vec::new();\n    list.push(3);\n    println(list);\n    \
+         let mut text = String::new();\n    text += \"ab\";\n    println(text);\n    0",
+    );
+    let text = canonical(&source);
+    assert!(!text.contains("::new"), "{text}");
+    default_prints(&source, 0, "2 3\n32\n-1\ntwo\ntrue\n[3]\nab\n");
+}
+
+/// `is_some` and its relatives read a call, a name and a map entry.
+#[test]
+fn an_outcome_is_tested_where_it_stands() {
+    let source = main_with(
+        "@id(\"p.find\")\nfn find(v: borrow Vec<i64>, k: i64) -> Option<usize>\n{\n    \
+         for (i, x) in v.iter().enumerate() { if x == k { return Some(i); } }\n    None\n}\n\
+         @id(\"p.word\")\nfn word(n: i64) -> Result<string, string>\n{\n    \
+         if n > 0 { Ok(\"yes\") } else { Err(\"no\") }\n}\n",
+        "    let v = [4, 5];\n    println(find(v, 5).is_some());\n    println(find(v, 9).is_none());\n    \
+         println(word(1).is_ok());\n    let w = word(0);\n    println(w.is_err());\n    \
+         println(match own w { Ok(t) => t, Err(e) => e });\n    let m = {\"a\": 1};\n    \
+         println(m.get(\"b\").is_none());\n    0",
+    );
+    canonical(&source);
+    default_prints(&source, 0, "true\ntrue\ntrue\ntrue\nno\ntrue\n");
+}
+
+#[test]
+fn a_nested_list_prints_as_its_literal() {
+    let source = printing(
+        "    let grid = [[1, 2], [3]];\n    println(grid);\n    \
+         let parts: Vec<Vec<f64>> = [[], [1.5]];\n    println(\"{parts}\");\n    0",
+    );
+    canonical(&source);
+    default_prints(&source, 0, "[[1, 2], [3]]\n[[], [1.5]]\n");
+}

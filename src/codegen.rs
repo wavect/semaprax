@@ -242,12 +242,13 @@ pub(crate) fn emit_hir_c_with_source_resource_command(
         crate::command_io_ops::CommandOperationProfile::SourceResourceV1,
     )?;
     reject_native_rust_for_native(program)?;
-    emit_hir_c_with_labels(
+    let source = emit_hir_c_with_labels(
         program,
         &HashMap::new(),
         NativeOutputProfile::SourceResourceCommand,
         None,
-    )
+    )?;
+    native_source_resource_command::state_limits(source)
 }
 
 /// Resolve source and emit the closed native Useful Data Command process.

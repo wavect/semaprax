@@ -83,12 +83,13 @@ pub fn emit_hir_c_with_selected_file_resource_command(
         ));
     }
     super::reject_native_rust_for_native(program)?;
-    super::emit_hir_c_with_labels(
+    let source = super::emit_hir_c_with_labels(
         program,
         &std::collections::HashMap::new(),
         super::NativeOutputProfile::SourceSelectedFileResourceCommand,
         None,
-    )
+    )?;
+    super::native_source_resource_command::state_limits(source)
 }
 
 pub(super) fn emit_resource_runtime(output: &mut impl COutput) {

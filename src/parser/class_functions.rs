@@ -22,25 +22,26 @@ use super::Parser;
 use crate::lexer::{Token, TokenKind};
 
 /// A class and its functions.
-struct Class {
-    name: String,
-    close: usize,
-    functions: Vec<Function>,
+pub(super) struct Class {
+    pub(super) name: String,
+    pub(super) open: usize,
+    pub(super) close: usize,
+    pub(super) functions: Vec<Function>,
 }
 
-struct Function {
-    name: String,
+pub(super) struct Function {
+    pub(super) name: String,
     /// The first token, that of its attribute if it has one.
-    start: usize,
+    pub(super) start: usize,
     /// The `fn`.
-    keyword: usize,
+    pub(super) keyword: usize,
     /// The token after its `}`.
-    end: usize,
-    receiver: bool,
+    pub(super) end: usize,
+    pub(super) receiver: bool,
 }
 
 /// The class whose `class` is at `at`, unless it has type parameters.
-fn class(tokens: &[Token], at: usize) -> Option<Class> {
+pub(super) fn class(tokens: &[Token], at: usize) -> Option<Class> {
     if word(tokens, at) != Some("class") {
         return None;
     }
@@ -50,6 +51,11 @@ fn class(tokens: &[Token], at: usize) -> Option<Class> {
     }
     let open =
         (at + 2..tokens.len().min(at + 12)).find(|index| is(tokens, *index, &TokenKind::LBrace))?;
+    members(tokens, name, open)
+}
+
+/// What the `{` at `open` holds for `name`.
+pub(super) fn members(tokens: &[Token], name: String, open: usize) -> Option<Class> {
     let close = closing(tokens, open)?;
     let mut functions = Vec::new();
     let mut start = open + 1;
@@ -85,6 +91,7 @@ fn class(tokens: &[Token], at: usize) -> Option<Class> {
     }
     Some(Class {
         name,
+        open,
         close,
         functions,
     })

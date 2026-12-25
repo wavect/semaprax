@@ -689,6 +689,7 @@ pub(super) fn write(tokens: &mut Vec<Token>, edits: &[Edit]) -> bool {
                 && token.span.start < token.span.end
                 && if edit.parameter {
                     matches!(tokens.get(at + 1), Some(next) if next.kind == TokenKind::Colon)
+                        || matches!(&token.kind, TokenKind::Ident(word) if word == "self")
                 } else {
                     matches!(&token.kind, TokenKind::Ident(word) if word == "match")
                 }
@@ -696,7 +697,10 @@ pub(super) fn write(tokens: &mut Vec<Token>, edits: &[Edit]) -> bool {
         let Some(mut after) = after else {
             continue;
         };
-        after += usize::from(edit.parameter);
+        // The `self` of a method has no type to stand before.
+        let receiver = matches!(&tokens[after].kind, TokenKind::Ident(word) if word == "self")
+            && !matches!(tokens.get(after + 1), Some(next) if next.kind == TokenKind::Colon);
+        after += usize::from(edit.parameter && !receiver);
         // A mode the file already writes stays.
         if matches!(tokens.get(after + 1).map(|token| &token.kind),
             Some(TokenKind::Ident(word)) if word == "own" || word == "borrow")

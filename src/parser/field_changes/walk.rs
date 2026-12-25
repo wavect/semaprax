@@ -58,6 +58,32 @@ pub(super) fn rewrite(
     Ok(walk.output)
 }
 
+/// Whether the block at `open` is an operand, an argument or a condition.
+fn value(file: &File<'_>, open: usize) -> bool {
+    let Some(before) = open.checked_sub(1) else {
+        return false;
+    };
+    !file.starts(open)
+        && match &file.tokens[before].kind {
+            TokenKind::Ident(word) => {
+                matches!(word.as_str(), "if" | "while" | "match" | "in" | "return")
+            }
+            TokenKind::RParen
+            | TokenKind::RBracket
+            | TokenKind::RBrace
+            | TokenKind::Gt
+            | TokenKind::Pipe
+            | TokenKind::OrOr
+            | TokenKind::Question
+            | TokenKind::Int(_)
+            | TokenKind::Usize(_)
+            | TokenKind::Float(_)
+            | TokenKind::Char(_)
+            | TokenKind::String(_) => false,
+            _ => true,
+        }
+}
+
 impl Walk<'_, '_> {
     fn push(&mut self, kind: TokenKind, span: Span) {
         self.output.push(Token { kind, span });
@@ -249,7 +275,9 @@ impl Walk<'_, '_> {
                     at = close + 1;
                     continue;
                 }
-                if last || file.leaves(at, close) {
+                // The next value of the same statement sees what this one changed.
+                let goes_on = value(file, at) && self.uses.range(close..end).next().is_some();
+                if last && !goes_on || file.leaves(at, close) {
                     found.push((at, close));
                     at = close + 1;
                     continue;

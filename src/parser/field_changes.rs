@@ -31,6 +31,7 @@ use super::let_exit::{before, Layout};
 use crate::diagnostic::Diagnostic;
 use crate::lexer::{Token, TokenKind};
 
+pub(super) mod methods;
 mod uses;
 mod walk;
 
@@ -54,6 +55,8 @@ struct File<'a> {
     records: BTreeMap<&'a str, Vec<Field<'a>>>,
     /// The result type of each function that the file declares once.
     results: BTreeMap<&'a str, Option<&'a [Token]>>,
+    /// The result type of each method, by its class; only for `methods`.
+    methods: BTreeMap<(&'a str, &'a str), Option<&'a [Token]>>,
 }
 
 /// A name that owns a record whose fields may move.
@@ -161,12 +164,18 @@ fn argument<'a>(ty: &'a [Token], names: &[&str]) -> Option<&'a [Token]> {
 }
 
 impl<'a> File<'a> {
+    /// `None` where no record owns data.
     fn new(tokens: &'a [Token]) -> Option<Self> {
+        Self::of(tokens).filter(|file| file.records.keys().any(|name| file.owns(name)))
+    }
+
+    fn of(tokens: &'a [Token]) -> Option<Self> {
         let mut file = Self {
             tokens,
             layout: Layout::new(tokens)?,
             records: BTreeMap::new(),
             results: BTreeMap::new(),
+            methods: BTreeMap::new(),
         };
         for at in 2..tokens.len() {
             if file.word(at - 2) == Some("record") && file.is(at, &TokenKind::LBrace) {
@@ -174,9 +183,6 @@ impl<'a> File<'a> {
                     file.records.insert(name, fields);
                 }
             }
-        }
-        if !file.records.keys().any(|name| file.owns(name)) {
-            return None;
         }
         for at in 1..tokens.len() {
             if file.word(at - 1) != Some("fn") {
@@ -321,6 +327,11 @@ impl<'a> File<'a> {
     fn value_type(&self, start: usize, end: usize, depth: usize) -> Option<&'a [Token]> {
         let name = self.word(start)?;
         let depth = depth.checked_sub(1)?;
+        if !self.methods.is_empty() {
+            if let Some(ty) = self.typed(start, end, depth) {
+                return Some(ty);
+            }
+        }
         let named = || self.name_type(name, start, depth);
         if end == start + 1 {
             return named();
@@ -362,6 +373,12 @@ impl<'a> File<'a> {
             }
             if word != Some(name) {
                 continue;
+            }
+            if self.word(found - 1) == Some("for") && self.word(found + 1) == Some("in") {
+                match self.row_type(found, at, depth) {
+                    Some(ty) => return Some(ty),
+                    None => continue,
+                }
             }
             let typed = self.is(found + 1, &TokenKind::Colon);
             if matches!(self.word(found - 1), Some("let" | "mut")) {
@@ -438,14 +455,8 @@ impl<'a> File<'a> {
         })
     }
 
-    /// Each `name: own T` of the function whose name is at `at`.
-    fn owned_parameters(&self, at: usize, found: &mut Vec<Binding<'a>>) {
-        let Some(open) = self.parameters(at) else {
-            return;
-        };
-        let Some(close) = self.layout.partner[open] else {
-            return;
-        };
+    /// The `{` of the function whose parameters end at `close`.
+    fn body(&self, close: usize) -> Option<usize> {
         let mut body = close + 1;
         while !self.is(body, &TokenKind::LBrace) || self.word(body - 1) == Some("uses") {
             if body + 1 >= self.tokens.len()
@@ -454,10 +465,24 @@ impl<'a> File<'a> {
                     .iter()
                     .any(|kind| self.is(body, kind))
             {
-                return;
+                return None;
             }
             body = self.next(body);
         }
+        Some(body)
+    }
+
+    /// Each `name: own T` of the function whose name is at `at`.
+    fn owned_parameters(&self, at: usize, found: &mut Vec<Binding<'a>>) {
+        let Some(open) = self.parameters(at) else {
+            return;
+        };
+        let Some(close) = self.layout.partner[open] else {
+            return;
+        };
+        let Some(body) = self.body(close) else {
+            return;
+        };
         let Some(until) = self.layout.partner[body] else {
             return;
         };

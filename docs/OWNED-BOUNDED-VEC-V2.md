@@ -62,6 +62,26 @@ host must retain the existing scalar tag meanings, transfer payload handles
 only after success, reject copying tag 9, and recursively drop initialized
 Bytes handles. A host providing only unversioned imports fails to link.
 
+## A vector of a variant
+
+A `Vec` stores a declared variant without type parameters whose every payload
+is a Copy scalar (#3055). It uses the rows of words of a vector of flat Copy
+records: one row is the case and then one word for each payload of each case,
+in the order of the declaration, at most 8 words, so at most 7 payloads over
+all cases. The variant needs no written `@id`. The element limit is the scalar
+limit of a vector divided by the width of the row, as for a record.
+
+`vec_with_capacity`, `vec_push`, `vec_pop`, `vec_len`, `vec_capacity`,
+`vec_get`, `vec_set`, `vec_reserve_exact` and `vec_clear` apply, with the
+statuses of `semaprax.vec.v1`, and so do `v.push(x)`, `v[i]`, `v[i] = x`,
+`match v[i] { … }`, `for x in v` and a list literal of cases. A variant has no
+order and no field to choose by: `vec_sort`, `vec_sort_by`, `vec_unique_by` and
+the update of one field are refused with `SPX-T281`. A variant with a `string`,
+a `Bytes`, a record, a node of a recursive variant or a type argument, and
+`Option` and `Result`, are not stored; the help of `SPX-T281` names the record
+to store instead. The interpreter keeps the value; native C11 writes and reads
+the row by case; the web package moves the tag and the bytes of every payload.
+
 ## Evidence and remaining scope
 
 The focused selectors are `owned_bytes_vec` in the library harness,

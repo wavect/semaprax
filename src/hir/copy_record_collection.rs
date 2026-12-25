@@ -128,9 +128,9 @@ pub(crate) fn variant_cases<'a>(
     Some(cases)
 }
 
-/// Whether a vector stores a variant (#3055). While it is `false` every query
-/// about a variant row answers as before the rows existed.
-pub(crate) const VARIANT_ROWS: bool = false;
+/// Whether a vector stores a variant (#3055). With `false` every query about
+/// a variant row answers as before the rows existed.
+pub(crate) const VARIANT_ROWS: bool = true;
 
 /// What a vector of this profile stores: a flat Copy record or a variant of
 /// Copy scalars.

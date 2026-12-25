@@ -1044,6 +1044,11 @@ qualification is pending
 `for item in items { sum += item.price; }` reads a `Vec` of records in place;
 `item.name` of a `string` field is a `str` view. The record needs its own `@id`.
 
+A `Vec` stores a variant whose cases carry only Copy scalars, at most 7 values
+over all cases: `let shapes = [Shape::Circle { r: 1.0 }, Shape::Rect { w: 2.0,
+h: 3.5 }];`, `shapes.push(x);`, `shapes[i] = x;`, `match shapes[i] { … }`,
+`for s in shapes { … }`. It is not sorted or made unique.
+
 `for borrow row at index in rows { body }` is that scoped row view, `at index`
 optional (qualification pending): `help language detail:record-traversal` and
 `help language author:record-traversal`.

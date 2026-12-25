@@ -372,9 +372,10 @@ impl ProjectCandidate {
                     "constraints":["explicit_source_owner_and_member_chain", "new_identifier_max_128_bytes", "different_display_name", "unambiguous_owner_member_namespace", "preserve_stable_identity_and_member_order", "preserve_import_aliases", "migrate_authenticated_member_occurrences", "full_candidate_revalidation"],
                 }));
             } else {
+                let owner = super::type_rename::owner_constraint(&self.revision, target)?;
                 operations.push(json!({
                     "kind":"rename_declaration", "required_fields":["kind","target","name"],
-                    "constraints":["source_record_or_variant_owner", "new_identifier_max_128_bytes", "different_display_name", "unambiguous_type_namespace", "preserve_stable_identity_and_member_identities", "preserve_import_aliases", "migrate_authenticated_type_occurrences", "full_candidate_revalidation"],
+                    "constraints":[owner, "new_identifier_max_128_bytes", "different_display_name", "unambiguous_type_namespace", "preserve_stable_identity_and_member_identities", "preserve_import_aliases", "migrate_authenticated_type_occurrences", "full_candidate_revalidation"],
                 }));
             }
         }

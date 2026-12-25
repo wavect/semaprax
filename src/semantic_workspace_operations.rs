@@ -80,6 +80,7 @@ enum DeclarationSubject {
     RecordField,
     VariantCase,
     VariantField,
+    Class,
 }
 
 impl DeclarationSubject {
@@ -106,6 +107,7 @@ impl DeclarationSubject {
             Self::RecordField => "record_field",
             Self::VariantCase => "variant_case",
             Self::VariantField => "variant_field",
+            Self::Class => "class",
         }
     }
 }
@@ -1736,10 +1738,11 @@ fn validate_candidate_namespaces(
     for declaration in &sidecar.declarations {
         let category = match declaration.kind {
             "function" | "function_template" => 0_u8,
-            "resource" | "record" | "variant" => 1,
+            "resource" | "record" | "variant" | "class" => 1,
             "interface" => 2,
-            "record_field" | "variant_field" => 3,
+            "record_field" | "variant_field" | "class_field" => 3,
             "variant_case" => 4,
+            "method" => 5,
             _ => return Err(replay()),
         };
         let final_name = operations

@@ -424,16 +424,19 @@ impl Pass<'_> {
             "vec_cell" => vec![None, Some(Type::Usize), Some(Type::Usize)],
             "vec_push" => vec![None, element],
             "vec_with_capacity" | "map_new" => vec![Some(Type::Usize)],
-            _ => crate::string_ops::by_name(name).map_or_else(Vec::new, |op| {
-                let params = op.param_types().iter();
-                params
-                    .map(|ty| match ty {
-                        crate::hir::ResolvedType::I64 => Some(Type::I64),
-                        crate::hir::ResolvedType::Usize => Some(Type::Usize),
-                        _ => None,
-                    })
-                    .collect()
-            }),
+            _ => crate::string_ops::by_name(name).map_or_else(
+                || callees::sizes(name, types),
+                |op| {
+                    let params = op.param_types().iter();
+                    params
+                        .map(|ty| match ty {
+                            crate::hir::ResolvedType::I64 => Some(Type::I64),
+                            crate::hir::ResolvedType::Usize => Some(Type::Usize),
+                            _ => None,
+                        })
+                        .collect()
+                },
+            ),
         }
     }
 

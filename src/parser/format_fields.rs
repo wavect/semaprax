@@ -143,7 +143,10 @@ impl Parser {
                 Some(text) => text,
                 None => at.call(
                     crate::literal_format::NAME,
-                    vec![at.text("{}"), argument.clone()],
+                    vec![
+                        at.text("{}"),
+                        self.char_text(argument).unwrap_or_else(|| argument.clone()),
+                    ],
                 ),
             },
         };

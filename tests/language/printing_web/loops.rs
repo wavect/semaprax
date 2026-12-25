@@ -431,7 +431,7 @@ fn fmt_keeps_loop_headers_and_map_reads() {
         "for k in m {",
         "for x in m.values() {",
         "= m.get(\"b\");",
-        "= m.get(string_concat(\"b\", \"c\"));",
+        "= m.get(\"b\" + \"c\");",
         "m[\"b\"] * 2",
     ] {
         assert!(short.contains(form), "{form}\n{short}");
@@ -470,4 +470,56 @@ fn fmt_keeps_growing_pushes_and_loop_bodies_without_a_value() {
     assert_eq!(formatted(&short, path).unwrap(), short);
     assert_eq!(formatted(&full, path).unwrap(), short);
     assert_eq!(format::canonical(&parse(&short, path).unwrap()), full);
+}
+
+/// A call or a list literal is a source where the file declares what it is: a
+/// name for it stands before the loop (#3036).
+#[test]
+fn a_loop_reads_the_result_of_a_call() {
+    everywhere(
+        "    let text = \"a b\\nc\";\n    for line in string_lines(text) {\n        \
+         for word in line.split(\" \") { println(word); }\n    }\n    \
+         for i in [4, 5] { println(string_from_i64(i)); }\n    \
+         for word in [\"x\"] { println(word); }\n    0",
+        "a\nb\nc\n4\n5\nx\n",
+    );
+
+    let head = "module app.main;\n\n@id(\"app.row\")\nrecord Row {\n    @id(\"app.row.n\")\n    n: i64,\n}\n\n\
+        @id(\"app.rows\")\nfn rows() -> Vec<Row>\n{\n    [Row { n: 1 }, Row { n: 2 }]\n}\n\n\
+        @id(\"app.counts\")\nfn counts() -> Map<string, i64>\n{\n    map_set(map_new(4), \"k\", 40)\n}\n\n";
+    let program = |body: &str| {
+        let source = format!(
+            "{head}@id(\"app.main\")\nfn main() -> i64\n{{\n    let mut t = 0;\n    {body}\n    t\n}}\n"
+        );
+        let program = parse(&source, Path::new("loops.spx")).unwrap();
+        let errors: Vec<_> = verify::verify(&program)
+            .into_iter()
+            .filter(|item| item.severity.is_error())
+            .collect();
+        assert!(errors.is_empty(), "{errors:?}\n{source}");
+        (format::canonical(&program), source)
+    };
+    let (short, source) = program(
+        "for row in rows() { t += row.n; }\n    for (_k, v) in counts() { t += v; }\n    \
+         for k in counts() { t += string_len(k) * 100; }",
+    );
+    assert_eq!(
+        format::canonical(&parse(&short, Path::new("loops.spx")).unwrap()),
+        short
+    );
+    assert!(short.contains(": Vec<Row> = rows();"), "{short}");
+    assert!(short.contains(": Map<string, i64> = counts();"), "{short}");
+    let (long, _) = program(
+        "let a: Vec<Row> = rows();\n    for row in a { t += row.n; }\n    \
+         let b: Map<string, i64> = counts();\n    for (_k, v) in b { t += v; }\n    \
+         let c: Map<string, i64> = counts();\n    for k in c { t += string_len(k) * 100; }",
+    );
+    assert_eq!(
+        short.matches("while ").count(),
+        long.matches("while ").count()
+    );
+    for native in engines() {
+        let (code, stdout, stderr) = run(&source, native);
+        assert_eq!((code, stdout.as_str()), (Some(0), "143\n"), "{stderr}");
+    }
 }

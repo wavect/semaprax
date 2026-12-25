@@ -265,13 +265,15 @@ fn main() -> i64
 - `for i in 0..n { total += i; }` counts in `i64`; write
   `0usize..vec_len<T>(v)` for `usize`. Bounds are evaluated once; `a..=b`
   includes `b`. `+=`, `-=`, `*=`, `/=`, `%=` assign
-  ([Range For](RANGE-FOR-V1.md)).
+  ([Range For](RANGE-FOR-V1.md)). `for line in string_lines(text) { … }` reads
+  a call or a list literal whose type the file declares.
 - `for ch in text { … }` visits each `char` of a `string` or `borrow str` name
   without consuming it. Read `string_len(text)` before the loop, not in it
   ([Text For](TEXT-FOR-V1.md)).
 - `loop { … break; }`, `if let Some(v) = o { … } else { … }`, patterns `0..=9` (own arm, no `|`)
   and literals `0xff`, `1_000` work. `if let` mixes with `else if` and admits
-  exits; for `while let` write `loop { if let Some(v) = o { … } else { break; } }`
+  exits; for `while let` write `loop { if let Some(v) = o { … } else { break; } }`.
+  `let Some(n) = arg_i64(0) else { return 2; };` goes on with `n`, also with `Ok`
   ([Pattern Sugar](PATTERN-SUGAR-V1.md)). `const LIMIT: i64 = 10;` is a module
   constant without calls ([Declaration Sugar](DECLARATION-SUGAR-V1.md)). `match name
   { "a" | "b" => 1, _ => 0, }` matches text, `apply(|x| x * 3, 5)` takes its
@@ -726,7 +728,8 @@ fn main() -> i64
 | `string_from_usize` | `(value: usize) -> string` canonical decimal |
 | `string_slice` | `(s: string, start: i64, end: i64) -> string` UTF-8 byte boundaries |
 | `string_find` | `(s: string, needle: string, from: i64) -> i64` first byte offset >= `from`, or `-1` |
-| `string_split(s, sep)`, `string_lines(s)` | `Vec<string>`; `s.split(x)`, `s.lines()` |
+| `string_split(s, sep)`, `string_lines(s)`, `string_words(s)` | `Vec<string>`; `s.split(x)`, `s.lines()`, `s.words()` at runs of whitespace |
+| `string_count(s, part)` | `i64`; `s.count(x)`, without overlap |
 | `string_join(v, sep)`, `string_ends_with`, `string_repeat`, `string_replace`, `string_pad_left`/`_right`, `char_is_{digit,alpha,alnum,whitespace,upper,lower}(c)` | provided |
 | `string_to_i64`, `string_to_f64` | `(s: string) -> Option<i64>` optional `-`, then digits only / `Option<f64>` |
 | `string_trim` | `(s: string) -> string` trims ASCII whitespace |
@@ -795,7 +798,7 @@ other effect is written once, as `permit { … }` below `module`; `fmt` prints t
 | --- | --- |
 | `process.args.read` | `args_len()`, a `usize`; `arg_utf8(i)`, a `str`; `arg_i64(i)`, an `Option<i64>` |
 | `process.stdin.read` | `stdin_text()`, all of standard input as `string`; `stdin_read()`, as `Bytes` |
-| `fs.read` | `file_read_text(path)`, a UTF-8 file as `string` |
+| `fs.read` | `file_read_text(path)`, a UTF-8 file as `string`; `file_status(path)`, 0 when it can be read; `file_read_text_or(path, fallback)` |
 | `clock.read` | `clock_read()`, milliseconds since 1970 |
 
 ```semaprax
@@ -806,8 +809,8 @@ permit { fs.read, process.args.read, process.stdin.read }
 @id("app.lines.text")
 fn text() -> string
 {
-    if args_len() == 1usize {
-        return file_read_text(arg_utf8(0usize));
+    if args_len() == 1 {
+        return file_read_text(arg_utf8(0));
     }
     stdin_text()
 }
@@ -815,7 +818,7 @@ fn text() -> string
 @id("app.lines.main")
 fn main() -> i64
 {
-    if args_len() > 1usize {
+    if args_len() > 1 {
         eprintln("usage: lines [file]");
         return 2;
     }
@@ -845,15 +848,17 @@ numbers` on stderr, exit 1; two arguments: usage, exit 2.
 - A number: `match string_to_i64(text) { Some(n) => …, None => …, }`, and
   `arg_i64(0usize)` for an argument, `None` when it is missing or no number;
   `let n = match … { Some(n) => n, None => { eprintln("bad"); return 2; }, };`
-  leaves in an arm. An exit inside an assigned value is `SPX-T312`: bind first.
+  leaves in an arm, and so does `limit = match …;`. An exit inside an argument or
+  another value is `SPX-T312`: bind first.
 - Lengths and indexes are `usize`: `usize_from_i64(n)`, `i64_from_usize(k)`,
   `1usize` (`SPX-T208`).
 - A flag: `let arg: string = arg_utf8(i);` then `arg == "--upper"`,
   `arg.starts_with("--")`.
-- Limits of one run: stdin and arguments 65,536 bytes together (exit 2); stdout
-  and stderr 65,536 bytes together; a file 1 MiB, its path relative and below
+- Limits of one run: stdin and arguments 16 MiB together (exit 2); stdout and
+  stderr 16 MiB together (65,536 bytes on the web); a file 1 MiB, its path relative and below
   the current directory. A failed run writes nothing to stdout, names the
-  reason on stderr and exits 1; a missing file is such a failure.
+  reason on stderr and exits 1; a missing file is such a failure unless
+  `file_status(path)` was asked first (2: no such file).
 - `run` neither writes files nor reads the environment: redirect stdout, pass
   values as arguments. `env_get_or("NAME", "fallback")` under
   `process.environment.read` answers in `semaprax test` only (`SPX-F102`,

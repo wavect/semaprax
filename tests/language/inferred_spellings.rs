@@ -536,3 +536,33 @@ fn a_choice_without_one_type_stays_as_written() {
         );
     }
 }
+
+/// A literal is a `usize` in every parameter of a compiler function that takes
+/// one (#3036).
+#[test]
+fn compiler_functions_count_their_literals() {
+    let items = "@id(\"s.b\") fn bytes(view: borrow Slice<u8>) -> i64 { let part = byte_range(view, 1, 2); let first = match byte_get(part, 0) { Some(b) => i64_from_u8(b), None => 0, }; first }";
+    let body = "let text = \"abc\"; let view = string_as_str(text); let mut v: Vec<i64> = [7]; v = vec_reserve_exact<i64>(v, 8); let at = match str_byte_at(view, 2) { Some(b) => i64_from_u8(b), None => 0, }; let zero = bytes_zeroed(3); bytes(str_as_bytes(view)) * 1000 + at * 10 + v[0] - i64_from_usize(byte_len(bytes_as_slice(zero)))";
+    let source = module(items, body);
+    let canonical = explicit(&source);
+    for part in [
+        "byte_range(view, 1usize, 2usize)",
+        "byte_get(part, 0usize)",
+        "vec_reserve_exact<i64>(v, 8usize)",
+        "str_byte_at(view, 2usize)",
+        "bytes_zeroed(3usize)",
+    ] {
+        assert!(canonical.contains(part), "{part}\n{canonical}");
+    }
+    returns(&source, "98994");
+
+    let argument = |call: &str| {
+        format!(
+            "module test.a;\npermit {{ process.args.read }}\n@id(\"app.main\")\nfn main() -> i64\n{{\n    let first: string = {call};\n    string_len(first)\n}}\n"
+        )
+    };
+    assert_eq!(
+        explicit(&argument("arg_utf8(0)")),
+        explicit(&argument("arg_utf8(0usize)"))
+    );
+}

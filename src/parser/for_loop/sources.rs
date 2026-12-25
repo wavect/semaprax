@@ -4,6 +4,7 @@
 //!
 //! ```text
 //! for x in v.iter()                       for x in v
+//! for x in string_lines(t)                let _v: Vec<string> = string_lines(t); for x in _v
 //! for (i, x) in v.enumerate()             let mut c = 0usize; let n = vec_len<T>(v);
 //!                                         while c < n { let i = c; let x = v[c]; c = c + 1usize; … }
 //! for x in v.rev()                        let mut c = vec_len<T>(v);
@@ -107,6 +108,40 @@ impl Parser {
             chain.end += 4;
         }
         Some(chain)
+    }
+
+    /// A call or a list literal as the name of its vector or map, bound in
+    /// `statements`, where the source declares that type. A loop reads its
+    /// source in place, so the value needs a name that outlives it.
+    pub(super) fn named_source(&mut self, statements: &mut Vec<Statement>, values: Expr) -> Expr {
+        if !matches!(
+            values.kind,
+            ExprKind::Call { .. } | ExprKind::VecConstructor { .. }
+        ) {
+            return values;
+        }
+        let vector = self.list_element(&values).map(|element| Type::Named {
+            name: "Vec".to_owned(),
+            arguments: vec![element],
+        });
+        let Some(ty) = vector.or_else(|| self.map_type(&values)) else {
+            return values;
+        };
+        let name = self.bind(values, statements);
+        if let (
+            Some(Statement::Let {
+                name,
+                declared,
+                value,
+                ..
+            }),
+            ty,
+        ) = (statements.last_mut(), ty)
+        {
+            self.declare_local(name, Some(&ty), value);
+            *declared = Some(ty);
+        }
+        name
     }
 
     /// The whole loop when its header is one of these forms, with the cursor

@@ -26,6 +26,9 @@ pub struct ProjectDecidedClause {
     pub derivation: Vec<(String, i64, i64)>,
     /// Arguments that make the clause false; `None` for a proved clause.
     pub witness: Option<String>,
+    /// Callee clauses, checked only at run time, that the decision assumes.
+    /// Such a clause is not counted as proved.
+    pub rests_on: Vec<String>,
 }
 
 /// Decided clauses, by source path and the first and last byte of the clause.
@@ -72,10 +75,17 @@ struct Clause {
 }
 
 impl Clause {
+    /// A decision that rests on nothing unproved.
+    fn proved(&self) -> Option<&ProjectDecidedClause> {
+        self.proof
+            .as_ref()
+            .filter(|proof| proof.rests_on.is_empty())
+    }
+
     fn status(&self) -> &'static str {
         if self.violated.is_some() {
             "counterexample"
-        } else if self.proof.is_some() {
+        } else if self.proved().is_some() {
             "proved_statically"
         } else if self.evaluated.is_empty() {
             "not_checked"
@@ -85,24 +95,32 @@ impl Clause {
     }
 
     fn evidence(&self) -> String {
-        if let (None, Some(proof)) = (&self.violated, &self.proof) {
-            let reasoning = proof.reasoning;
-            if reasoning != "body_interval" {
-                return format!("holds for every value ({reasoning}), so it says nothing");
-            }
-            let ranges: Vec<_> = proof
-                .derivation
-                .iter()
-                .map(|(name, low, high)| format!("{name} in [{low}, {high}]"))
-                .collect();
-            let ranges = ranges.join(", ");
+        if let Some(violated) = &self.violated {
+            return violated.clone();
+        }
+        let ran = if self.evaluated.is_empty() {
+            "no test or sample evaluated it".to_owned()
+        } else {
+            self.evaluated.join("; ")
+        };
+        let Some(proof) = &self.proof else {
+            return ran;
+        };
+        let reasoning = proof.reasoning;
+        if !reasoning.starts_with("body_interval") {
+            return format!("holds for every value ({reasoning}), so it says nothing");
+        }
+        let ranges: Vec<_> = proof
+            .derivation
+            .iter()
+            .map(|(name, low, high)| format!("{name} in [{low}, {high}]"))
+            .collect();
+        let ranges = ranges.join(", ");
+        if proof.rests_on.is_empty() {
             return format!("holds whenever the body returns ({reasoning}): {ranges}");
         }
-        match &self.violated {
-            Some(violated) => violated.clone(),
-            None if self.evaluated.is_empty() => "never evaluated by this command".to_owned(),
-            None => self.evaluated.join(", "),
-        }
+        let rests = proof.rests_on.join(", ");
+        format!("{ran}; the body gives it if {rests} holds ({reasoning}): {ranges}")
     }
 }
 
@@ -402,9 +420,12 @@ impl ProjectRevision {
                     "function": clause.owner, "phase": clause.phase, "index": clause.index,
                     "path": clause.path, "line": clause.line, "text": clause.text,
                     "status": status, "evidence": clause.evidence(),
-                    "reasoning": clause.proof.as_ref().filter(|_| status == "proved_statically")
+                    "reasoning": clause.proof.as_ref().filter(|_| status != "counterexample")
                         .map(|proof| proof.reasoning),
-                    "derivation": clause.proof.as_ref().filter(|_| status == "proved_statically")
+                    "rests_on": clause.proof.as_ref().filter(|_| status != "counterexample")
+                        .filter(|proof| !proof.rests_on.is_empty())
+                        .map(|proof| &proof.rests_on),
+                    "derivation": clause.proof.as_ref().filter(|_| status != "counterexample")
                         .filter(|proof| !proof.derivation.is_empty())
                         .map(|proof| {
                             let ranges = proof.derivation.iter().map(|(name, low, high)| {

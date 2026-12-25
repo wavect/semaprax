@@ -820,10 +820,7 @@ impl Emitter<'_> {
             ))
             .ok_or_else(|| error("array byte Option has no payload"))?;
         let pointer = self.plan.expr_pointer(expr)?;
-        self.emit_pointer(pointer);
-        self.output.extend([0x41, 0x00, 0x41]);
-        write_i64(self.output, i64::from(layout.size));
-        self.output.extend([0xfc, 0x0b, 0x00]);
+        self.fill(pointer, 0, layout.size);
         self.emit_pointer(pointer);
         self.output.push(0x41);
         write_i64(self.output, i64::from(none.tag));

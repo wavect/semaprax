@@ -51,7 +51,7 @@ pub(super) fn help(owned: bool, method: &str) -> String {
     let replacement = if owned {
         match method {
             "byte_len" => "string_len(s)",
-            "char_count" | "len_chars" | "count" => "string_len_chars(s)",
+            "char_count" | "len_chars" => "string_len_chars(s)",
             "is_empty" | "empty" => "string_is_empty(s)",
             "contains" | "includes" => "string_contains(s, needle)",
             "starts_with" | "startsWith" | "startswith" | "has_prefix" => {

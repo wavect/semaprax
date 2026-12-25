@@ -210,6 +210,69 @@ fn fmt_keeps_the_lines_a_program_prints() {
     assert_eq!(format::canonical(&parse(&short, path).unwrap()), explicit);
 }
 
+/// `fmt` keeps the small forms and breaks a line of more than 100
+/// characters at its blocks (`small_forms`, `laid_out`), whatever the file
+/// wrote.
+#[test]
+fn fmt_keeps_the_small_forms() {
+    let path = Path::new("printing.spx");
+    let source = printing(
+        "    let mut total = 0;\n    let found: Option<i64> = Some(4);\n    \
+         if let Some(x) = found { total += x; }\n    let v: Vec<i64> = [1, 2];\n    \
+         total += v[0usize] * i64_from_usize(v.len());\n    \
+         let name = if total > 5 { \"big\" } else { \"small\" };\n    \
+         if total > 100 { println(\"huge\"); }\n    println(name + \"!\");\n    total",
+    );
+    let explicit = round_trips(&source);
+    for spelled in [
+        "Option<i64>::Some { value: 4 }",
+        "let _if1 = match found { Option::Some { value: x } => { total = total + x; 0 }, _ => { 0 }, };",
+        "total = total + vec_get<i64>(v, 0usize) * i64_from_usize(vec_len<i64>(v));",
+    ] {
+        assert!(explicit.contains(spelled), "{spelled}\n{explicit}");
+    }
+    let short = semaprax::formatted(&source, path).unwrap();
+    let body = "{\n    let mut total = 0;\n    let found: Option<i64> = Some(4);\n    \
+        if let Some(x) = found { total += x; }\n    \
+        let v: Vec<i64> = [1, 2];\n    total += v[0usize] * i64_from_usize(v.len());\n    \
+        let name = if total > 5 { \"big\" } else { \"small\" };\n    \
+        if total > 100 { println(\"huge\"); }\n    \
+        println(name + \"!\");\n    total\n}\n";
+    assert!(short.ends_with(body), "{short}");
+    // One text for the program: the same from the text with everything.
+    assert_eq!(semaprax::formatted(&short, path).unwrap(), short);
+    assert_eq!(semaprax::formatted(&explicit, path).unwrap(), short);
+    assert_eq!(format::canonical(&parse(&short, path).unwrap()), explicit);
+    // A `+` of numbers is no `string_concat`, and a sum behind the name is
+    // not `+=`: `fmt` leaves both.
+    // A value under a generated name goes back into the write it belongs to.
+    let map = printing(
+        "    let mut m: Map<string, i64> = map_new(8usize);\n    m[\"a\"] = 5;\n    \
+         m[\"a\"] = m[\"a\"] - 3;\n    m[\"a\"]",
+    );
+    let written = semaprax::formatted(&map, path).unwrap();
+    assert!(round_trips(&map).contains("let _if1 = m[\"a\"] - 3;"));
+    assert!(
+        written.contains("    m.insert(\"a\", 5);\n    m[\"a\"] = m[\"a\"] - 3;\n"),
+        "{written}"
+    );
+    assert!(!written.contains("_if"), "{written}");
+    // A long line takes a line for each statement and arm; what fits stays.
+    let long = printing(
+        "    let r: Result<i64, string> = Ok(3);\n    \
+         match own r { Ok(a) => { if a == 0 { println(\"zero\"); return 1; } \
+         println(string_format(\"{}\", 10 / a)); 0 }, \
+         Err(e) => { println(string_format(\"failed: {}\", e)); 2 }, }",
+    );
+    let laid = semaprax::formatted(&long, path).unwrap();
+    assert!(laid.lines().all(|line| line.len() <= 100), "{laid}");
+    assert!(laid.contains("\n    match own r {\n        Ok(a) => {\n"), "{laid}");
+    assert_eq!(semaprax::formatted(&laid, path).unwrap(), laid);
+    let plain = printing("    let mut n = 1;\n    n = n + 2 + 3;\n    n = 4 + n;\n    n");
+    let kept = semaprax::formatted(&plain, path).unwrap();
+    assert!(kept.contains("    n = n + 2 + 3;\n    n = 4 + n;\n"), "{kept}");
+}
+
 /// `fmt` keeps the fields of `string_format` and `string_from_f64`.
 #[test]
 fn fmt_keeps_format_fields() {
@@ -347,7 +410,12 @@ fn a_failed_run_publishes_no_line() {
     let full = format!("{}\n", "x".repeat(1023)).repeat(64);
     assert_eq!(full.len(), 65_536);
     prints(&lines(64), 0, &format!("{full}0\n"));
-    fails(&lines(65), OVER_BUDGET, OVER_BUDGET);
+    // The budget of a single file is its own 16 MiB (#3036): one line more
+    // than fits. NOT RUN where it was written.
+    assert_eq!(semaprax::source_command::OUTPUT_BYTES, 16_384 * 1024);
+    fails(&lines(16_385), OVER_BUDGET, OVER_BUDGET);
+    let (_, _, stderr) = run(&lines(16_385), false);
+    assert!(stderr.contains("at most 16777216 bytes"), "{stderr}");
 }
 
 pub(super) const HELPERS: &str = r#"@id("p.each")
@@ -469,7 +537,7 @@ fn functions_called_from_a_loop_share_the_budget() {
     let full = format!("<{line}>\n").repeat(64);
     assert_eq!(full.len(), 65_536);
     prints(&lines(64), 0, &format!("{full}0\n"));
-    fails(&lines(65), OVER_BUDGET, OVER_BUDGET);
+    fails(&lines(16_385), OVER_BUDGET, OVER_BUDGET);
     fails(
         &main_with(
             "process.stdout.write",
@@ -494,20 +562,17 @@ fn one_text_over_the_budget_is_the_same_failure() {
     let exact = printing(&format!("{}{write}", text(64)));
     assert!(round_trips(&exact).contains("stdout_write("));
     prints(&exact, 0, &format!("{}0\n", "x".repeat(65_536)));
+    // A text holds at most the 16 MiB that one run may write, so one text is
+    // over the budget only by the newline of `println` (#3036).
     fails(
-        &printing(&format!("{}{write}", text(65))),
-        OVER_BUDGET,
-        OVER_BUDGET,
-    );
-    fails(
-        &printing(&format!("{}    println(text);\n    0", text(64))),
+        &printing(&format!("{}    println(text);\n    0", text(16_384))),
         OVER_BUDGET,
         OVER_BUDGET,
     );
     let command = main_with(
         "process.args.read, process.stderr.write",
         "",
-        &format!("{}{}", text(65), write.replace("stdout", "stderr")),
+        &format!("{}    eprintln(text);\n    0", text(16_384)),
     );
     for native in engines() {
         let (code, stdout, stderr) = run(&command, native);

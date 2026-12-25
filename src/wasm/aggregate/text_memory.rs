@@ -19,6 +19,7 @@ use crate::string_ops::StringOp;
 use crate::vec_ops::VecOp;
 
 const SOURCE: &str = include_str!("text_memory.txt");
+const BYTES: &str = include_str!("bytes_memory.txt");
 const MAPS: &str = include_str!("map_memory.txt");
 const VECTORS: &str = include_str!("vec_memory.txt");
 const LEAVES: &str = include_str!("leaf_memory.txt");
@@ -35,8 +36,9 @@ const RUNTIME: &str = include_str!("text_memory.js");
 pub(super) const RUNTIME_START: &str = "function createTextMemory(";
 /// The base in [`RUNTIME`], for a module without read windows.
 const RUNTIME_BASE: &str = "  const BASE = 262144;\n";
-/// The same for the size of the table of texts.
-const RUNTIME_ENTRIES: &str = "  const ENTRY_COUNT = 2048;\n";
+/// The same for the size of the table of texts, and for whether the module has
+/// the functions of [`LEAVES`].
+const RUNTIME_ENTRIES: &str = "  const ENTRY_COUNT = 2048, KEEPS_LEAVES = true;\n";
 /// Most memory pages of a module with texts, as in [`RUNTIME`]: 16 MiB for texts
 /// and maps, 512 MiB for vectors, and the tables. The option `maxMemoryBytes` of
 /// `instantiateBytes` lowers it. A page that nothing reached takes no memory.
@@ -117,7 +119,7 @@ const MAP_EDITS: [(&str, &str); 6] = [
     ),
     (
         "  const collectionOut = (output, tag, atom) =>",
-        "  // Moves a map of the module here, under the same token.\n  const collectionAdopt = token => {\n    const taken = texts.takeMap(token, maxCollectionBytes);\n    if (taken === null) return undefined;\n    const { kind, capacity, edge, bytes, rows } = taken;\n    const map = { keyTag: kind & 255, valueTag: (kind >>> 8) & 255, legacy: (kind & 65536) !== 0, capacity, entries: rows, order: null, head: 0, size: rows.length, edge };\n    collections.set(token, map);\n    collectionBytes += bytes;\n    return map;\n  };\n  const collectionNoted = operation => (...values) => {\n    try { return operation(...values); }\n    finally { texts.noteMaps(collections.size, collectionBytes, 0); }\n  };\n  const collectionOut = (output, tag, atom) =>",
+        "  // Moves a map of the module here, under the same token.\n  const collectionAdopt = token => {\n    const taken = texts.takeMap(token, maxCollectionBytes);\n    if (taken === null) return undefined;\n    const { kind, capacity, edge, bytes, rows } = taken;\n    const map = { keyTag: kind & 255, valueTag: (kind >>> 8) & 255, legacy: (kind & 65536) !== 0, capacity, entries: rows, order: null, head: 0, size: rows.length, edge, chunks: null, starts: null };\n    collections.set(token, map);\n    collectionBytes += bytes;\n    return map;\n  };\n  const collectionNoted = operation => (...values) => {\n    try { return operation(...values); }\n    finally { texts.noteMaps(collections.size, collectionBytes, 0); }\n  };\n  const collectionOut = (output, tag, atom) =>",
     ),
     (
         "    spx_collection_checked_v2: collectionChecked,\n    spx_collection_drop_v2: collectionDrop,\n",
@@ -159,9 +161,17 @@ const VEC_TEXTS: (&str, &str) = (
     "release, output: toolkitOutput, texts })",
 );
 
-/// Whether `program` has texts or maps, which bring the functions for texts.
+/// Whether `program` makes texts, maps or `Bytes`, whose functions share those for
+/// texts.
+fn makes_texts(program: &ResolvedProgram) -> bool {
+    string_runtime::program_uses_runtime(program)
+        || map_collections::uses(program)
+        || program_uses_owned_buffer(program)
+}
+
+/// The same, or has vectors whose elements may hold texts.
 fn uses_texts(program: &ResolvedProgram) -> bool {
-    string_runtime::program_uses_runtime(program) || map_collections::uses(program)
+    makes_texts(program) || holds_leaves(program)
 }
 
 /// Whether the texts, maps and vectors of `program` may live in module memory.
@@ -171,13 +181,18 @@ fn selected(program: &ResolvedProgram) -> bool {
         && !crate::list_ops::resolved_program_uses_list(program)
 }
 
-/// Whether the module keeps vectors whose elements hold texts.
+/// Whether vectors of `program` may live in module memory.
+pub(super) fn holds_vectors(program: &ResolvedProgram) -> bool {
+    selected(program) && super::super::program_uses_vec(program)
+}
+
+/// Whether the module keeps vectors whose elements hold texts or are vectors.
 fn holds_leaves(program: &ResolvedProgram) -> bool {
-    uses_texts(program) && super::super::vec_ops::program_uses_owned_leaf_vec(program)
+    super::super::vec_ops::program_uses_owned_leaf_vec(program)
 }
 
 fn entry_count(program: &ResolvedProgram) -> u32 {
-    if holds_leaves(program) {
+    if holds_leaves(program) && makes_texts(program) {
         LEAF_ENTRY_COUNT
     } else {
         ENTRY_COUNT
@@ -222,7 +237,11 @@ pub(super) fn splice(runtime: String, program: &ResolvedProgram) -> String {
     text.push_str(RUNTIME);
     let base = format!("  const BASE = {};\n", base(program));
     replace(&mut text, RUNTIME_BASE, &base);
-    let entries = format!("  const ENTRY_COUNT = {};\n", entry_count(program));
+    let entries = format!(
+        "  const ENTRY_COUNT = {}, KEEPS_LEAVES = {};\n",
+        entry_count(program),
+        holds_leaves(program)
+    );
     replace(&mut text, RUNTIME_ENTRIES, &entries);
     text
 }
@@ -238,8 +257,13 @@ fn replaces(name: &str) -> Option<FunctionExecutionId> {
     if let Some(operation) = vec_operation(name) {
         return Some(vec_function_id(operation));
     }
-    if name.starts_with("leaf_") || name == "sort_by" {
+    if name.starts_with("leaf_") || matches!(name, "sort_by" | "unique_by") {
         return leaf_function_id(name);
+    }
+    if let Some(operation) = bytes_operation(name) {
+        return Some(compiler_function(CompilerDeclaration::ByteOperation(
+            operation,
+        )));
     }
     let operation = match name {
         "drop" => return Some(compiler_function(CompilerDeclaration::StringDrop)),
@@ -253,6 +277,11 @@ fn replaces(name: &str) -> Option<FunctionExecutionId> {
         "map_checked" => return Some(map_collections::CHECKED_ID),
         "map_drop" => return Some(map_collections::DROP_ID),
         "vec_drop" => return Some(compiler_function(CompilerDeclaration::VecDrop)),
+        "vec_view" => {
+            return Some(FunctionExecutionId::Monomorphic(DeclarationId::new(
+                "core.vec.wasm.view.v1",
+            )))
+        }
         _ => text_operation(name)?,
     };
     Some(FunctionExecutionId::Monomorphic(operation.resolved_id()))
@@ -262,8 +291,8 @@ fn vec_function_id(operation: VecOp) -> FunctionExecutionId {
     compiler_function(CompilerDeclaration::VecOperation(operation))
 }
 
-/// The functions of [`LEAVES`] and [`SORT`] that take the place of an import. The
-/// last two take that of the operations for every vector, which they call.
+/// The functions of [`LEAVES`] and [`SORT`] that take the place of an import. Two
+/// of them take that of the operations for every vector, which they call.
 fn leaf_function_id(name: &str) -> Option<FunctionExecutionId> {
     let id = match name {
         "leaf_new" => "core.vec.wasm.leaf-new.v1",
@@ -277,7 +306,10 @@ fn leaf_function_id(name: &str) -> Option<FunctionExecutionId> {
         "leaf_into_iter" => "core.vec.wasm.leaf-into-iter.v1",
         "leaf_iter_next" => "core.vec.wasm.leaf-iter-next.v1",
         "leaf_iter_drop" => "core.vec.wasm.leaf-iter-drop.v1",
+        "leaf_row_len" => "core.vec.wasm.leaf-row-len.v1",
+        "leaf_cell" => "core.vec.wasm.leaf-cell.v1",
         "sort_by" => "core.vec.wasm.sort-by.v1",
+        "unique_by" => "core.vec.wasm.unique-by.v1",
         "leaf_clear" => return Some(vec_function_id(VecOp::Clear)),
         "leaf_drop" => return Some(compiler_function(CompilerDeclaration::VecDrop)),
         _ => return None,
@@ -315,15 +347,34 @@ fn vec_import_offset(operation: VecOp) -> u32 {
     }
 }
 
+/// An operation that makes or changes `Bytes`.
+fn bytes_operation(name: &str) -> Option<ByteOp> {
+    Some(match name {
+        "bytes_zeroed" => ByteOp::Zeroed,
+        "bytes_set" => ByteOp::Set,
+        "bytes_set5" => ByteOp::Set5,
+        "bytes_set1_or5" => ByteOp::Set1Or5,
+        "bytes_set1_or6_or48" => ByteOp::Set1Or6Or48,
+        _ => return None,
+    })
+}
+
 fn text_operation(name: &str) -> Option<StringOp> {
     Some(match name {
         "from_i64" => StringOp::FromI64,
         "from_usize" => StringOp::FromUsize,
+        "from_char" => StringOp::FromChar,
         "concat" => StringOp::Concat,
         "slice" => StringOp::Slice,
         "find" => StringOp::Find,
         "to_i64" => StringOp::ToI64,
         "from_str" => StringOp::FromStr,
+        "trim" => StringOp::Trim,
+        "byte_at" => StringOp::ByteAt,
+        "starts_with" => StringOp::StartsWith,
+        "contains" => StringOp::Contains,
+        "len_chars" => StringOp::LenChars,
+        "text_compare" => StringOp::Compare,
         _ => return None,
     })
 }
@@ -362,6 +413,11 @@ impl TextMemory {
         let base = base(program);
         let toolkit = text_toolkit::selected(program);
         let (mut functions, mut constants) = parse(SOURCE, base);
+        if program_uses_owned_buffer(program) {
+            let (bytes, more) = parse(BYTES, base);
+            functions.extend(bytes);
+            constants.extend(more);
+        }
         if map_collections::uses(program) {
             let (maps, more) = parse(MAPS, base);
             functions.extend(maps);
@@ -370,16 +426,19 @@ impl TextMemory {
         // The module imports a checked operation only if the program uses it, and
         // the others only with the text runtime.
         let texts = string_runtime::program_uses_runtime(program);
+        let orders = texts && string_runtime::program_uses_ordering(program);
         functions.retain(|function| {
             text_operation(function.name).is_none_or(|operation| {
                 if text_toolkit::admitted(operation) {
                     toolkit.contains(&operation)
+                } else if operation == StringOp::Compare {
+                    orders
                 } else {
                     texts
                 }
             })
         });
-        // Without texts and maps the functions for texts have no use, and without
+        // Without any of these the functions for texts have no use, and without
         // byte data no imports either.
         if !uses_texts(program) {
             functions.retain(|function| matches!(function.name, "block" | "release"));
@@ -399,6 +458,7 @@ impl TextMemory {
                     "leaf_read" => vec_field::uses(program),
                     "leaf_update" => crate::vec_ops::field_update::uses(program),
                     "leaf_clear" => extended,
+                    "leaf_row_len" | "leaf_cell" => crate::vec_ops::nested::resolved_uses(program),
                     _ => true,
                 }));
                 constants.extend(more);
@@ -406,11 +466,13 @@ impl TextMemory {
             }
             let sorts = crate::vec_ops::resolved_program_uses_sort(program);
             let keys = vec_owned_leaf::binds_record_keys(program);
+            let unique = crate::vec_ops::field_unique::uses(program);
             if sorts || keys || holds_leaves(program) {
                 functions.extend(parse(SORT, base).0.into_iter().filter(|function| {
                     match function.name {
                         "vec_sort" => sorts,
                         "sort_by" => keys,
+                        "unique_by" => unique,
                         _ => true,
                     }
                 }));
@@ -425,6 +487,7 @@ impl TextMemory {
                 if keys {
                     let sort = vec_owned_leaf::sort_keys::import_index(program);
                     leaf_imports.push(("host.sort_by", sort));
+                    leaf_imports.push(("host.unique_by", sort + 1));
                 }
             }
         }
@@ -462,6 +525,11 @@ impl TextMemory {
             ("next.view", BYTE_AS_SLICE_IMPORT),
             ("next.byte", BYTE_GET_IMPORT),
             ("host.vec_drop", self.vec_base + 5),
+            ("host.bytes_zeroed", BYTE_ZEROED_IMPORT),
+            ("host.bytes_set", BYTE_SET_IMPORT),
+            ("host.bytes_set5", BYTE_SET5_IMPORT),
+            ("host.bytes_set1_or5", BYTE_SET1_OR5_IMPORT),
+            ("host.bytes_set1_or6_or48", BYTE_SET1_OR6_OR48_IMPORT),
         ]);
         for (name, operation) in [
             ("host.vec_with_capacity", VecOp::WithCapacity),
@@ -480,10 +548,17 @@ impl TextMemory {
             ("host.concat", "concat"),
             ("host.from_i64", "from_i64"),
             ("host.from_usize", "from_usize"),
+            ("host.from_char", "from_char"),
             ("host.slice", "slice"),
             ("host.find", "find"),
             ("host.to_i64", "to_i64"),
             ("host.from_str", "from_str"),
+            ("host.trim", "trim"),
+            ("host.byte_at", "byte_at"),
+            ("host.starts_with", "starts_with"),
+            ("host.contains", "contains"),
+            ("host.len_chars", "len_chars"),
+            ("host.compare", "text_compare"),
             ("host.map_checked", "map_checked"),
             ("host.map_drop", "map_drop"),
             ("next.view", "view"),
@@ -711,12 +786,12 @@ fn instruction(name: &str) -> (&'static [u8], Immediate) {
 }
 
 impl Emitter<'_> {
-    /// Drops an owned text.
+    /// Drops an owned text or `Bytes`.
     pub(super) fn text_drop_function(&self) -> u32 {
         self.replaced("drop").unwrap_or(BYTE_DROP_IMPORT)
     }
 
-    /// Copies a text or a text literal into an owned text.
+    /// Copies a text, `Bytes` or a text literal.
     pub(super) fn text_copy_function(&self) -> u32 {
         self.replaced("copy").unwrap_or(BYTE_COPY_IMPORT)
     }
@@ -727,6 +802,11 @@ impl Emitter<'_> {
             .get(&vec_function_id(operation))
             .copied()
             .unwrap_or_else(|| vec_import_base(self.program) + vec_import_offset(operation))
+    }
+
+    /// Where a loop finds the elements of a vector, if the module keeps any.
+    pub(super) fn vec_view_function(&self) -> Option<u32> {
+        self.replaced("vec_view")
     }
 
     pub(super) fn vec_drop_function(&self) -> u32 {

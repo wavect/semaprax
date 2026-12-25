@@ -5,9 +5,9 @@
   `[[0; 3]; 2]`, `max`/`min`/`abs`, `i64(text)`, `s += x + y` and a loop body without its
   `0`, each where a parse gives the same text with everything. A 870-byte program had
   6,076 bytes after `fmt`.
-- The provided functions of `[[0; 3]; 2]` stand with the rows before the lists they call,
-  so a written `vec_filled_rows_i64(…)` brings `vec_filled_i64` in. Without it `fmt` kept
-  eight provided functions in that program.
+- `[[0; 3]; 2]` no longer brings in `vec_filled_i64`, which its rows never call. The text
+  with everything had that function and a written `vec_filled_rows_i64(…)` did not, so
+  `fmt` kept eight provided functions in that program.
 
 ## `fmt` keeps a loop over a value (2026-12-25)
 

@@ -92,26 +92,6 @@ pub(in crate::parser) fn rows(name: &str) -> Option<&'static str> {
 pub(super) const FUNCTIONS: [Function; 11] = [
     (FITS, "", FITS_SOURCE),
     (
-        "vec_filled_rows_i64",
-        "",
-        filled_rows!("vec_filled_rows_i64", "i64"),
-    ),
-    (
-        "vec_filled_rows_f64",
-        "",
-        filled_rows!("vec_filled_rows_f64", "f64"),
-    ),
-    (
-        "vec_filled_rows_bool",
-        "",
-        filled_rows!("vec_filled_rows_bool", "bool"),
-    ),
-    (
-        "vec_filled_rows_char",
-        "",
-        filled_rows!("vec_filled_rows_char", "char"),
-    ),
-    (
         "vec_filled_i64",
         "",
         filled!("vec_filled_i64", "i64", "i64", "value"),
@@ -145,5 +125,25 @@ pub(super) const FUNCTIONS: [Function; 11] = [
             "string",
             "string_from_str(value)"
         ),
+    ),
+    (
+        "vec_filled_rows_i64",
+        "",
+        filled_rows!("vec_filled_rows_i64", "i64"),
+    ),
+    (
+        "vec_filled_rows_f64",
+        "",
+        filled_rows!("vec_filled_rows_f64", "f64"),
+    ),
+    (
+        "vec_filled_rows_bool",
+        "",
+        filled_rows!("vec_filled_rows_bool", "bool"),
+    ),
+    (
+        "vec_filled_rows_char",
+        "",
+        filled_rows!("vec_filled_rows_char", "char"),
     ),
 ];

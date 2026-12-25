@@ -242,6 +242,15 @@ impl Methods {
             }
         }
     }
+
+    /// The call at `call` is gone: what stood there became part of another
+    /// call, as the list of `[[0; w]; h]` became the rows. A function that
+    /// only this call asked for is not brought in.
+    pub(in crate::parser) fn unread(&self, name: &str, call: Span) {
+        if let Ok(mut calls) = self.0.lock() {
+            calls.retain(|(known, at)| *known != name || *at != call);
+        }
+    }
 }
 
 /// Which provided names and methods the tokens hold as words, from one walk.

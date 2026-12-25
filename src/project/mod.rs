@@ -380,12 +380,12 @@ pub use exact_program_context::{
     MAX_EXACT_PROGRAM_CONTEXT_V2_BYTES,
 };
 pub use execution::{
-    verify_execution_envelope, AffectedTests, ProjectContractArgument, ProjectContractFailure,
-    source_contract_verdict, ProjectContractVerdict, ProjectDecidedClause, ProjectDecidedClauses, ProjectExecution,
-    ProjectExecutionOptions, ProjectExecutionOutcome, ProjectExecutionRole, ProjectLockStatus,
-    ProjectRuntimeFault, ProjectTestCase, ProjectTestComparison, ProjectTestDecision,
-    SkippedTestCase, DEFAULT_COVERAGE_BYTES, PROJECT_CONTRACT_VERDICT_SCHEMA,
-    PROJECT_EXECUTION_SCHEMA, TEST_CASE_PREFIX,
+    sampled_counterexamples, source_contract_verdict, verify_execution_envelope, AffectedTests,
+    ProjectContractArgument, ProjectContractFailure, ProjectContractVerdict, ProjectDecidedClause,
+    ProjectDecidedClauses, ProjectExecution, ProjectExecutionOptions, ProjectExecutionOutcome,
+    ProjectExecutionRole, ProjectLockStatus, ProjectRuntimeFault, ProjectTestCase,
+    ProjectTestComparison, ProjectTestDecision, SkippedTestCase, DEFAULT_COVERAGE_BYTES,
+    PROJECT_CONTRACT_VERDICT_SCHEMA, PROJECT_EXECUTION_SCHEMA, TEST_CASE_PREFIX,
 };
 pub use flat_owned_record::{
     derive_flat_owned_record_api_descriptor, render_flat_owned_record_c_header,

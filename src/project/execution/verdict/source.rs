@@ -13,6 +13,27 @@ use crate::declared_inputs::{self, CommandSteps, TestOutcome};
 use crate::hir::ResolvedProgram;
 use crate::interpreter::{observation, ContractFailureDetail, FailureDetail};
 
+/// The `ensures` clauses of one checked source that a property sample breaks,
+/// by the byte where the clause starts, with what the verdict says of it. Each
+/// is a call that was run, so it needs no verdict to be believed. Sampling is
+/// hermetic and bounded.
+pub fn sampled_counterexamples(path: &str, source: &str) -> Vec<(usize, String)> {
+    let Ok(program) = crate::parse(source, path) else {
+        return Vec::new();
+    };
+    let mut clauses = Vec::new();
+    let decided = ProjectDecidedClauses::new();
+    clauses_of(path, source, &program, &decided, &mut clauses);
+    if clauses.iter().all(|clause| clause.phase != "ensures") {
+        return Vec::new();
+    }
+    sample_source(source, path, &mut clauses);
+    clauses
+        .into_iter()
+        .filter_map(|clause| Some((clause.at, clause.violated?)))
+        .collect()
+}
+
 /// Judge the contracts of one checked source. `program` and `resolved` come
 /// from `source`, and `decided` holds what its bodies and clauses decide.
 pub fn source_contract_verdict(

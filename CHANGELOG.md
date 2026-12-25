@@ -9,6 +9,9 @@
   `byte_value(byte) - 48` keeps what is known of `byte`.
 - `--include-dependencies` judges the dependency functions that the Project
   never calls too. Before, their clauses were listed as not checked.
+- `SPX-S114` also reports an `ensures` that only a property sample breaks,
+  such as `result > x` of a function that returns `x`, as
+  `--contract-verdict` already did.
 - A Project without a contract is warned (`SPX-S114`) when its calls break a
   `requires` of a dependency.
 

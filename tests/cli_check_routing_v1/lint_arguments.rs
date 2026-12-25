@@ -305,3 +305,28 @@ fn main() -> i64
     assert!(text.contains("4 proved statically"), "{text}");
     fs::remove_dir_all(root).unwrap();
 }
+
+/// Every run of `same` breaks its clause, which no interval says.
+#[test]
+fn check_warns_of_a_counterexample_that_only_a_sample_finds() {
+    let root = fixture();
+    let source = r#"fn same(x: i64) -> i64
+    ensures result > x
+{
+    x
+}
+fn main() {
+    println("{same(8)}");
+}
+"#;
+    fs::write(root.join("same.spx"), source).unwrap();
+    let result = cli(&root, &["same.spx", "--json"]);
+    assert!(result.status.success(), "{result:?}");
+    let text = String::from_utf8(result.stdout).unwrap();
+    assert!(
+        text.contains("SPX-S114")
+            && text.contains("property sample with x = 0; to reproduce, call `same(0)`"),
+        "{text}"
+    );
+    fs::remove_dir_all(root).unwrap();
+}

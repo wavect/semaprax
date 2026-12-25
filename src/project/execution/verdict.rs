@@ -18,7 +18,7 @@ use crate::interpreter::observation;
 use crate::properties::LawSample;
 
 mod source;
-pub use source::source_contract_verdict;
+pub use source::{sampled_counterexamples, source_contract_verdict};
 
 pub const PROJECT_CONTRACT_VERDICT_SCHEMA: &str = "semaprax.project-contract-verdict.v1";
 

@@ -3,8 +3,8 @@ use super::super::report_workspace;
 use super::*;
 use semaprax::ast::TypeDeclarationKind;
 use semaprax::project::{
-    with_authenticated_project_reporting, ProjectDecidedClause, ProjectDecidedClauses,
-    ProjectManifest, ProjectRevision, ProjectSource,
+    sampled_counterexamples, with_authenticated_project_reporting, ProjectDecidedClause,
+    ProjectDecidedClauses, ProjectManifest, ProjectRevision, ProjectSource,
 };
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -111,6 +111,7 @@ pub(in super::super) fn file_clauses(
 fn refutation_warnings(
     modules: Vec<CheckedModule<'_>>,
     chosen: impl Fn(&str) -> bool,
+    sampled: Vec<(String, usize, String)>,
 ) -> Vec<Diagnostic> {
     let functions: Vec<_> = modules
         .iter()
@@ -132,7 +133,16 @@ fn refutation_warnings(
             })
         })
         .collect();
-    body::refutations(&functions, chosen)
+    let mut refuted = body::refutations(&functions, chosen);
+    // A sample finds what no body reading does, such as `result > x` of `x`.
+    for (path, start, witness) in sampled {
+        let mut from = spans.range((path.clone(), start, 0)..);
+        let place = from.next().map(|(place, _)| place.clone());
+        if let Some(place) = place.filter(|place| place.0 == path && place.1 == start) {
+            refuted.entry(place).or_insert(witness);
+        }
+    }
+    refuted
         .into_iter()
         .filter_map(|(place, witness)| {
             let span = *spans.get(&place)?;
@@ -151,6 +161,19 @@ fn states_contracts(source: &str) -> bool {
     source.contains("requires") || source.contains("ensures")
 }
 
+/// The sampled counterexamples of the source at `path`.
+fn samples(path: &str, source: &str) -> impl Iterator<Item = (String, usize, String)> {
+    let found = if source.contains("ensures") {
+        sampled_counterexamples(path, source)
+    } else {
+        Vec::new()
+    };
+    let path = path.to_owned();
+    found
+        .into_iter()
+        .map(move |(start, witness)| (path.clone(), start, witness))
+}
+
 /// [`refutation_warnings`] of one checked file with the text `source`.
 pub(in super::super) fn file_refutations(
     path: &str,
@@ -162,7 +185,7 @@ pub(in super::super) fn file_refutations(
     }
     let mut module = CheckedModule::from(program);
     module.path = path;
-    refutation_warnings(vec![module], |_| true)
+    refutation_warnings(vec![module], |_| true, samples(path, source).collect())
 }
 
 /// Every function of a source, methods included.
@@ -252,7 +275,13 @@ pub(in super::super) fn project_refutations(
     }
     let checked = revision.checked_modules()?;
     let chosen = |path: &str| listed(revision.manifest(), path);
-    Ok(refutation_warnings(checked.modules(), chosen))
+    let sampled = revision
+        .sources()
+        .iter()
+        .filter(|source| chosen(source.path()))
+        .flat_map(|source| samples(source.path(), source.source()))
+        .collect();
+    Ok(refutation_warnings(checked.modules(), chosen, sampled))
 }
 
 /// The clauses of the chosen modules that are decided without running them.

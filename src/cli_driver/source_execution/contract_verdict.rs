@@ -2,10 +2,12 @@
 //! samples and, for a Project, `lock --verify` without writing anything.
 use super::{checked_with_text, cli, lint, project, report, report_workspace};
 use semaprax::hir;
-use semaprax::project::{source_contract_verdict, ProjectContractVerdict};
+use semaprax::project::{
+    source_contract_verdict, CheckedModule, ProjectContractVerdict, ProjectDecidedClauses,
+};
 use semaprax::proof_export::contract::{
     certified_sources, certify_contracts, replay_contract_certificates, CertificateClause,
-    CertifiedSource, CONTRACT_CERTIFICATE_FILE, CONTRACT_CERTIFICATE_PREMISES,
+    CertifiedSource, ProvedClause, CONTRACT_CERTIFICATE_FILE, CONTRACT_CERTIFICATE_PREMISES,
     CONTRACT_CERTIFICATE_SCOPE, MAX_CONTRACT_CERTIFICATE_BYTES,
 };
 use std::collections::BTreeSet;
@@ -94,7 +96,19 @@ fn emit(args: &[String]) -> Result<(), u8> {
             eprintln!("check requires <file|project> --emit-certificate");
             2u8
         })?;
-    let file = with_checked(&request.path, |functions, _| certify_contracts(functions))?;
+    let (file, left_out) = with_checked(&request.path, true, |functions, proved, _| {
+        certify_contracts(functions, proved)
+    })?;
+    for left in &left_out {
+        eprintln!(
+            "no certificate: {} {}[{}], proved by {}: {}",
+            left.proved.function,
+            left.proved.phase,
+            left.proved.clause,
+            left.proved.rule,
+            left.reason
+        );
+    }
     let mut out = std::io::stdout().lock();
     write!(out, "{file}")
         .and_then(|()| out.flush())
@@ -122,7 +136,7 @@ fn replay_only(args: &[String]) -> Result<(), u8> {
         eprintln!("{message}");
         1u8
     })?;
-    let outcome = with_checked(&request.path, |functions, unlisted| {
+    let outcome = with_checked(&request.path, false, |functions, _, unlisted| {
         replay_contract_certificates(&file, functions).map(|mut replayed| {
             let listed = |clause: &CertificateClause| !unlisted.contains(clause.function.as_str());
             replayed.without.retain(listed);
@@ -140,6 +154,7 @@ fn replay_only(args: &[String]) -> Result<(), u8> {
                 "function": clause.function,
                 "clause": clause.clause,
                 "text": clause.text,
+                "assumes": clause.assumes,
             })
         })
         .collect()
@@ -169,7 +184,9 @@ fn replay_only(args: &[String]) -> Result<(), u8> {
                     clause.function,
                     clause.clause,
                     semaprax::diagnostic::terminal_field(&clause.text)
-                )
+                )?;
+                let mut assumes = clause.assumes.iter();
+                assumes.try_for_each(|premise| writeln!(out, "  assumes: {premise}"))
             })
             .and_then(|()| {
                 writeln!(out, "scope: {CONTRACT_CERTIFICATE_SCOPE}")?;
@@ -189,7 +206,7 @@ fn stored(path: &Path) -> Result<String, String> {
     let shown = semaprax::diagnostic::terminal_field(&path.to_string_lossy()).to_string();
     match std::fs::symlink_metadata(path) {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return Ok(certify_contracts(&[]));
+            return Ok(certify_contracts(&[], &[]).0);
         }
         Ok(found) if found.is_file() && found.len() <= MAX_CONTRACT_CERTIFICATE_BYTES as u64 => {}
         _ => return Err(format!("{shown} must be a plain file of at most 1 MiB")),
@@ -197,11 +214,44 @@ fn stored(path: &Path) -> Result<String, String> {
     std::fs::read_to_string(path).map_err(|error| format!("{shown} is not readable: {error}"))
 }
 
-/// Every checked function of the input with its source text, and the ids of
-/// those in sources that the Project's manifest does not list.
+/// The clauses of `modules` that `decided` calls proved: not refuted, and
+/// resting on no unproved clause.
+fn proved_of(modules: &[CheckedModule<'_>], decided: &ProjectDecidedClauses) -> Vec<ProvedClause> {
+    let mut proved = Vec::new();
+    for module in modules {
+        for &function in &module.functions {
+            let phases = [
+                ("requires", &function.requires),
+                ("ensures", &function.ensures),
+            ];
+            for (phase, clauses) in phases {
+                for (index, clause) in clauses.iter().enumerate() {
+                    let place = (module.path.to_owned(), clause.span.start, clause.span.end);
+                    let Some(decision) = decided.get(&place) else {
+                        continue;
+                    };
+                    if decision.witness.is_none() && decision.rests_on.is_empty() {
+                        proved.push(ProvedClause {
+                            function: function.id.as_str().to_owned(),
+                            phase,
+                            clause: index,
+                            rule: decision.reasoning,
+                        });
+                    }
+                }
+            }
+        }
+    }
+    proved
+}
+
+/// Every checked function of the input with its source text; with `judge`,
+/// the clauses proved of them; and the ids of the functions in sources that
+/// the Project's manifest does not list.
 fn with_checked<T>(
     path: &Path,
-    work: impl FnOnce(&[CertifiedSource<'_>], &BTreeSet<&str>) -> T,
+    judge: bool,
+    work: impl FnOnce(&[CertifiedSource<'_>], &[ProvedClause], &BTreeSet<&str>) -> T,
 ) -> Result<T, u8> {
     if !cli::project::is_project_manifest(path) {
         let (program, text) = checked_with_text(path, false)?;
@@ -214,7 +264,15 @@ fn with_checked<T>(
                 function,
             })
             .collect();
-        return Ok(work(&functions, &BTreeSet::new()));
+        let proved = if judge {
+            let name = path.to_string_lossy();
+            let mut module = CheckedModule::from(&resolved);
+            module.path = &name;
+            proved_of(&[module], &lint::file_clauses(&name, &resolved))
+        } else {
+            Vec::new()
+        };
+        return Ok(work(&functions, &proved, &BTreeSet::new()));
     }
     project::with_authenticated_project_reporting(
         path,
@@ -231,7 +289,12 @@ fn with_checked<T>(
                 .map(|function| function.id.as_str())
                 .collect();
             let functions = certified_sources(revision.sources(), &modules);
-            Ok(work(&functions, &unlisted))
+            let proved = if judge {
+                proved_of(&modules, &lint::proved_clauses(&revision, true)?)
+            } else {
+                Vec::new()
+            };
+            Ok(work(&functions, &proved, &unlisted))
         },
         |errors| cli::manifest_hint::hint_missing_manifest(errors, path),
     )

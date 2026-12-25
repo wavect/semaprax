@@ -304,9 +304,11 @@ impl Rule {
             Self::Name => {
                 Diagnostic::warning("SPX-LINT023", "a new name looks like a constant", span)
             }
-            Self::Kept => {
-                Diagnostic::warning("SPX-LINT022", "a text is copied where it is given away", span)
-            }
+            Self::Kept => Diagnostic::warning(
+                "SPX-LINT022",
+                "a text is copied where it is given away",
+                span,
+            ),
             Self::Read => {
                 Diagnostic::warning("SPX-LINT002", "an underscore-prefixed local is read", span)
                     .with_help("if the value is intentional, rename the binding and its uses")

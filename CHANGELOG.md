@@ -1,3 +1,15 @@
+## Rows and texts written and read by index (2026-12-25)
+
+- `rows[i].n = x;` and `rows[i].n += x;` change one scalar field of a row, and
+  `v[i] += x;` one scalar element. They are `vec_update_field`, `vec_set` with
+  `with` for Copy rows, and `vec_set`; they were `SPX-P106`
+  ([rule](docs/LIST-SYNTAX-V1.md#changing-a-row-or-an-element)).
+- `day.names[i]` reads a text of a `Vec<string>` in a record field as a copy,
+  through the provided function `vec_string_at`.
+- The help for an index of a `Vec<Bytes>` named `vec_clone_at<Bytes>` and
+  `vec_replace<Bytes>`, which are refused. It names a record around the bytes.
+- `SPX-T320` says that the record and its fields need an `@id`.
+
 ## `day.sales[i].name`, and rows of a record from another file (2026-12-25)
 
 - A vector in a record field is indexed: `day.hours[i]`, `day.sales[i].name`,

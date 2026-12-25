@@ -256,7 +256,9 @@ impl Parser {
                 block.trailing_if = None;
                 continue;
             }
-            if self.map_assignment(&mut block.statements)? {
+            if self.map_assignment(&mut block.statements)?
+                || self.row_assignment(&mut block.statements)?
+            {
                 block.trailing_if = None;
                 continue;
             }

@@ -1,4 +1,4 @@
-//! `vec_reverse`, `vec_index_of_*` and `vec_sum_*`, provided functions of
+//! `vec_reverse`, `vec_index_of_*`, `vec_sum_*` and `vec_string_at`, provided functions of
 //! `split` (`docs/TEXT-TOOLKIT-V1.md`, provided functions).
 //!
 //! A type parameter of a function stands for a value or an owned vector, never
@@ -11,6 +11,9 @@ use super::split::Function;
 
 pub(in crate::parser) const REVERSE: &str = "vec_reverse";
 pub(in crate::parser) const REVERSE_STRING: &str = "vec_reverse_string";
+
+/// `day.names[i]`: a copy, because a view lends a vector that a name holds.
+pub(in crate::parser) const STRING_AT: &str = "vec_string_at";
 
 /// The function that finds a value in a vector of `element`.
 pub(in crate::parser) fn index_of(element: &Type) -> Option<&'static str> {
@@ -139,8 +142,16 @@ fn vec_sum_f64(values: borrow Vec<f64>) -> f64
 }
 "#;
 
+const STRING_AT_SOURCE: &str = r#"
+@id("MODULE.vec_string_at")
+fn vec_string_at(values: borrow Vec<string>, index: usize) -> string
+{
+    vec_clone_at<string>(values, index)
+}
+"#;
+
 /// Name, the methods that `method_calls` reads for it, and source.
-pub(super) const FUNCTIONS: [Function; 8] = [
+pub(super) const FUNCTIONS: [Function; 9] = [
     (REVERSE, "reverse", REVERSE_SOURCE),
     (REVERSE_STRING, "reverse", REVERSE_STRING_SOURCE),
     ("vec_index_of_i64", FIND, index_of_source!("i64")),
@@ -149,6 +160,7 @@ pub(super) const FUNCTIONS: [Function; 8] = [
     ("vec_index_of_string", FIND, INDEX_OF_STRING_SOURCE),
     ("vec_sum_i64", "sum", SUM_I64_SOURCE),
     ("vec_sum_f64", "sum", SUM_F64_SOURCE),
+    (STRING_AT, "", STRING_AT_SOURCE),
 ];
 
 const FIND: &str = "index_of|contains";

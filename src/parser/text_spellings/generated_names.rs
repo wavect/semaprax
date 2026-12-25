@@ -4,6 +4,8 @@
 //! ```text
 //! let _if1 = min_max(v); let low = _if1.first; let high = _if1.second;   let (low, high) = min_max(v);
 //! let _if1 = m["a"] - 3; m = map_set<string, i64>(m, "a", _if1);         m["a"] = m["a"] - 3;
+//! let _if1 = vec_field<Sale>(rows, i, "n") + 1;                          rows[i].n = vec_field<Sale>(rows, i, "n") + 1;
+//!     rows = vec_update_field<Sale>(rows, i, _if1, "n");
 //! let _if1 = f(x); let _if2 = match _if1 { Some(n) => 0, _ => 1, };      if let Some(n) = f(x) { Ok(n) } else { Err("bad") }
 //!     if _if2 == 0 { Ok(match _if1 { Some(n) => n, _ => 0, }) } else { Err("bad") }
 //! { let mut _if1 = "world"; let _if2 = env_len(); … string_concat(_if1, "") }   env_get_or("NAME", "world")
@@ -93,6 +95,49 @@ pub(super) fn map_writes(text: &str) -> Vec<Edit> {
             };
             (first == map && element == name && text.as_bytes().get(close) == Some(&b';'))
                 .then(|| (close, format!("{map}[{key}] = {value}")))
+        })();
+        if let Some((close, written)) = read {
+            found.push(edit(start, close, written));
+        }
+    }
+    apart(found)
+}
+
+/// `rows[i].count = value;` for the value under a name and the update of the
+/// row with it (`row_writes` of the parser).
+pub(super) fn row_writes(text: &str) -> Vec<Edit> {
+    let mut found = Vec::new();
+    for (start, _) in text.match_indices(LET) {
+        let Some((name, value, end)) = bound(text, start) else {
+            continue;
+        };
+        let mut cursor = Cursor {
+            text,
+            at: after_blanks(text, end + 1),
+        };
+        let read = (|| {
+            let rows = cursor.name()?;
+            cursor.eat(" = ")?;
+            let owned = text[cursor.at..].starts_with("vec_update_field<");
+            if !owned && !text[cursor.at..].starts_with("vec_set<") {
+                return None;
+            }
+            let call = if owned { "vec_update_field" } else { "vec_set" };
+            let (given, close) = generic(text, cursor.at, call)?;
+            let (index, field, value) = match given[..] {
+                [first, index, element, field] if owned && first == rows && element == name => {
+                    (index, field.strip_prefix('"')?.strip_suffix('"')?, value)
+                }
+                [first, index, element] if !owned && first == rows && element == name => {
+                    let copied = value.strip_prefix("vec_get<")?;
+                    let (_, update) = copied.split_once(&format!(">({rows}, {index}) with {{ "))?;
+                    let (field, value) = update.strip_suffix(" }")?.split_once(": ")?;
+                    (index, field, value)
+                }
+                _ => return None,
+            };
+            (text.as_bytes().get(close) == Some(&b';'))
+                .then(|| (close, format!("{rows}[{index}].{field} = {value}")))
         })();
         if let Some((close, written)) = read {
             found.push(edit(start, close, written));

@@ -279,7 +279,7 @@ impl Parser {
     }
 
     /// Whether tokens `from..` up to the cursor use `name`, or assign it.
-    fn uses(&self, from: usize, name: &str, assigned: bool) -> bool {
+    pub(super) fn uses(&self, from: usize, name: &str, assigned: bool) -> bool {
         (from..self.cursor).any(|index| {
             matches!(&self.tokens[index].kind, TokenKind::Ident(word) if word == name)
                 && (!assigned || self.tokens[index + 1].kind == TokenKind::Eq)

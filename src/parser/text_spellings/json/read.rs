@@ -225,7 +225,7 @@ fn json_must(text: borrow str) -> Json
 {
     let value = match json_parse(text) { Ok(value) => value, Err(error) => {
         let from = string_find(error, " at byte ", 0) + 9;
-        json_is_valid_json(string_to_i64(string_slice(error, from, string_find(error, " (line", from))).unwrap_or(0), false);
+        let valid = json_is_valid_json(string_to_i64(string_slice(error, from, string_find(error, " (line", from))).unwrap_or(0), false);
         return json_null();
     } };
     value

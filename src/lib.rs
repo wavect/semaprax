@@ -646,7 +646,7 @@ pub fn formatted(source: &str, path: impl AsRef<Path>) -> Result<String, Diagnos
     let (path, alone) = (path.as_ref(), ProjectRecords::default());
     let (program, comments, full) = written(source, path, &alone)?;
     let again = |text: &str| written(text, path, &alone).ok().map(|(_, _, full)| full);
-    let text = parser::file_defaults::left_out(&program, &comments, full.clone(), again);
+    let text = parser::file_defaults::left_out(&program, &comments, full.clone(), again, source);
     // Every shorter text was read back as `full`. `full` itself was read
     // back only where the source is that text.
     if text == full && text != source {

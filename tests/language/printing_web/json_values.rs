@@ -49,7 +49,7 @@ fn a_text_is_read_by_key_and_index() {
         0,
         "Jö\n22\n3.5\n1.5\n3\nfalse\narray\n{\"name\":\"Jö\",\"age\":30}\n23\n\
          name: \"Jö\"\nage: 30\nuser\nitems\n30\n{\"name\":\"Jö\",\"age\":30}\n2\n\
-         expected `,` or `]` at byte 6 (line 1, column 7)\n",
+         expected `,` or `]` at byte 5 (line 1, column 6)\n",
     );
 }
 

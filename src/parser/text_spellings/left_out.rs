@@ -43,8 +43,13 @@ pub(crate) fn left_out(
     comments: &Comments,
     full: String,
     written: impl Fn(&str) -> Option<String>,
+    source: &str,
 ) -> String {
-    let (short, explicit) = without_provided(program, comments, full, &written);
+    let candidate = without_json(program, source, comments, &full, &written);
+    let (short, explicit) = match candidate {
+        Some(text) => (text, full),
+        None => without_provided(program, comments, full, &written),
+    };
     let fits = |candidate: &str| written(candidate).as_deref() == Some(explicit.as_str());
     let short = shortest(short, &fits);
     // Then the small forms, and last the lines of the blocks, with the `0`
@@ -195,4 +200,47 @@ fn without_provided(
         }
     }
     (shortest.unwrap_or_else(|| full.clone()), full)
+}
+
+/// A lowered match reads fields of ResultOfJsonOrString or OptionOfJson.
+/// Dropping their declarations alone makes that spelling invalid. Instead
+/// propose the file's functions before the lowering, with the original match
+/// and prelude types. Require exact agreement including generated names,
+/// comments and declaration order before omitting any supplied source.
+fn without_json(
+    program: &Program,
+    source: &str,
+    comments: &Comments,
+    full: &str,
+    written: &impl Fn(&str) -> Option<String>,
+) -> Option<String> {
+    if !program
+        .functions
+        .iter()
+        .any(|f| super::json::holds(&f.name))
+    {
+        return None;
+    }
+    let mut parser =
+        crate::parser::Parser::new(source, std::path::Path::new(&program.path)).ok()?;
+    let mut early = parser.before_inference().ok()?;
+    crate::write_main_identity(&mut early);
+    let out: Vec<_> = early
+        .functions
+        .iter()
+        .map(|f| super::split::provides(&f.name))
+        .collect();
+    without(&early, comments, &out, full, written).or_else(|| {
+        // A literal or a builder may have no lowered match in its own code.
+        let mut shorter = program.clone();
+        shorter
+            .types
+            .retain(|ty| !matches!(ty.name.as_str(), "ResultOfJsonOrString" | "OptionOfJson"));
+        let out: Vec<_> = shorter
+            .functions
+            .iter()
+            .map(|f| super::split::provides(&f.name))
+            .collect();
+        without(&shorter, comments, &out, full, written)
+    })
 }

@@ -264,9 +264,8 @@ path is walked. Nothing runs for a file without the word
 `requires` or `ensures`, or for a Project unless a listed function states a
 clause or calls lead from one to a `requires`, in a dependency too. The concrete runs of one file or Project stop after 2,000,000
 evaluated expressions, so a file without the warning may still have a clause
-that `--contract-verdict` refutes. Plain `check` and `--lint` read them from what
-loading the Project checked; the SARIF form and the language server check a
-Project that states a contract a second time to find them.
+that `--contract-verdict` refutes. `check`, `--lint`, the SARIF form and the
+language server read them from what loading the Project checked.
 
 A call is read through the contract of the callee, not its body. A callee
 checks its `ensures` when it returns, so the value of a call meets them. The

@@ -23,8 +23,7 @@ thread_local! {
 
 /// Run `load`, and show `observe` the manifest, the ordinary sources as paths
 /// and texts, and the checked modules of each Project that `load` builds on
-/// this thread. The modules are those of [`ProjectRevision::checked_modules`],
-/// without their instances.
+/// this thread. The modules are those of [`ProjectRevision::checked_modules`].
 pub fn observing_checked_modules<T>(
     observe: impl FnMut(&ProjectManifest, &[(&str, &str)], Vec<CheckedModule<'_>>) + 'static,
     load: impl FnOnce() -> T,
@@ -55,7 +54,7 @@ pub(super) fn observe<'a>(
         .map(|module| CheckedModule {
             path: module.path(),
             functions: module.functions().into_iter().collect(),
-            instances: Vec::new(),
+            instances: module.function_instances().iter().collect(),
             types: module.types().into_iter().collect(),
         })
         .collect();

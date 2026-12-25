@@ -186,44 +186,51 @@ fn project_report(manifest: &Path, only: Option<&Path>, lint: bool, fatal: bool)
         .map_or_else(PathBuf::new, Path::to_path_buf);
     let root = root.canonicalize().unwrap_or(root);
     let only = only.and_then(|path| path.canonicalize().ok());
-    let checked = semaprax::project::with_authenticated_project_reporting(
-        manifest,
-        |snapshot| {
-            snapshot.check()?;
-            let sources: Vec<_> = snapshot
-                .sources()
-                .iter()
-                .map(|source| (source.path().to_owned(), source.source().to_owned()))
-                .collect();
-            let chosen = |path: &str| {
-                only.as_ref().is_none_or(|only| {
-                    snapshot.root().join(path).canonicalize().ok().as_ref() == Some(only)
-                })
-            };
-            let revision = snapshot.retain_revision();
-            let mut refuted = lint::project_refutations(&revision)?;
-            let rows = if lint {
-                refuted.retain(|warning| warning.path.as_deref().is_none_or(chosen));
-                refuted.extend(lint::project_warnings(&revision, chosen, usize::MAX)?.0);
-                refuted
-            } else {
-                let mut rows = cli::project_lock::contract_warnings(snapshot);
-                rows.extend(refuted);
-                rows
-            };
+    let chosen = {
+        let root = root.clone();
+        move |path: &str| {
+            only.as_ref()
+                .is_none_or(|only| root.join(path).canonicalize().ok().as_ref() == Some(only))
+        }
+    };
+    let linted = lint.then(|| (Box::new(chosen) as lint::Chosen, usize::MAX));
+    let (checked, observed) = lint::observing(linted, || {
+        semaprax::project::with_authenticated_project_reporting(
+            manifest,
+            |snapshot| {
+                snapshot.check()?;
+                let sources: Vec<_> = snapshot
+                    .sources()
+                    .iter()
+                    .map(|source| (source.path().to_owned(), source.source().to_owned()))
+                    .collect();
+                let rows = if lint {
+                    Vec::new()
+                } else {
+                    cli::project_lock::contract_warnings(snapshot)
+                };
+                Ok((sources, rows))
+            },
+            |errors| cli::manifest_hint::hint_missing_manifest(errors, manifest),
+        )
+    });
+    let checked = checked
+        .map_err(|failure| failure.into_legacy_unfunded())
+        .and_then(|(sources, mut rows)| {
+            if let Some(read) = observed {
+                rows.extend(read?.rows);
+            }
             Ok((sources, rows))
-        },
-        |errors| cli::manifest_hint::hint_missing_manifest(errors, manifest),
-    );
+        });
     let mut report = Report::default();
     let (mut sources, mut rows) = match checked {
         Ok((sources, rows)) => {
             report.failed = fatal && !rows.is_empty();
             (sources.into_iter().collect::<BTreeMap<_, _>>(), rows)
         }
-        Err(failure) => {
+        Err(errors) => {
             report.failed = true;
-            (BTreeMap::new(), failure.into_legacy_unfunded())
+            (BTreeMap::new(), errors)
         }
     };
     // Only the sources that a row names, so that other files cannot change the

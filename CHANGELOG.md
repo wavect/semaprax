@@ -18,8 +18,9 @@
 - The sample behind that warning takes at most 250,000 steps for a source and
   1,000,000 for a Project, in equal shares for the functions with an `ensures`.
   `--contract-verdict` and `properties` sample as before.
-- Plain `check` and `--lint` of a Project find that warning in what the load
-  checked, and resolve nothing a second time for it.
+- Project `check`, `--lint`, the SARIF form and the language server find that
+  warning in what the load checked, and resolve nothing a second time for it.
+  SARIF with `--lint` and the language server read the lint warnings there too.
 - A Project without a contract is warned (`SPX-S114`) when its calls break a
   `requires` of a dependency.
 

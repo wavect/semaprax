@@ -439,3 +439,59 @@ fn push_cannot_reuse_a_list_moved_to_its_operand() {
     let found = errors(source);
     assert!(found.iter().any(|d| d.code == "SPX-O101"), "{found:?}");
 }
+
+/// #3081. Exercise both arms with observable mutations. The saved programs
+/// included empty loops and uncalled functions, which hid the changed values.
+#[test]
+fn branch_updates_keep_rows_and_nested_lists_live() {
+    let source = r#"record Row { n: i64, name: string }
+record Inner { tags: Vec<i64> }
+record Shop { n: i64, rows: Vec<Row>, inner: Inner }
+variant Shape { Box { w: i64, h: i64 }, Dot }
+
+fn show(v: Vec<i64>) {
+    println("{} {}", v, if v[1] != 1 { v[0] *= 2; 1 } else { 1 });
+    println(v[0]);
+}
+fn change(s: own Shop, k: i64, choice: Option<i64>) {
+    s.n = if k > 0 {
+        s.rows[1].n += 1;
+        match choice {
+            Some(n) => { s.rows[0].n -= 1; n },
+            None => 5,
+        }
+    } else { 1 };
+    for i in (1..3).rev() {
+        if s.inner.tags.contains(i) { s.inner.tags[0] += 1; }
+    }
+    let code = match k { 1 | 3 => 7, 1..=4 => 8, _ => 9, };
+    println("{} {} {} {} {}", s.n, s.rows[0].n, s.rows[1].n, s.inner.tags[0], code);
+}
+fn item(v: Vec<i64>, shape: Shape) {
+    let row = [3, 1, match shape {
+        Shape::Box { w, h } => {
+            v[2] += 1;
+            if w == 0 { h } else { v[1] += 1; w }
+        },
+        Shape::Dot => 1,
+    }];
+    println("{} {} {}", row[2], v[1], v[2]);
+}
+fn shop() -> Shop {
+    Shop { n: 0, rows: [Row { n: 2, name: "a" }, Row { n: 5, name: "b" }],
+           inner: Inner { tags: [0, 1, 2] } }
+}
+fn main() {
+    show([1, 2]);
+    change(shop(), 3, Some(4));
+    change(shop(), 2, None);
+    item([0, 1, 2], Shape::Box { w: 6, h: 7 });
+    item([0, 1, 2], Shape::Box { w: 0, h: 7 });
+}
+"#;
+    prints(
+        source,
+        0,
+        "[1, 2] 1\n2\n4 1 6 2 7\n5 2 6 2 8\n6 2 3\n7 1 3\n",
+    );
+}

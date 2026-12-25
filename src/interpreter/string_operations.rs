@@ -2,6 +2,7 @@
 use super::sorted_rows::{Probe, SortedRows};
 use super::string_reads::text_failure;
 use super::*;
+use crate::string_ops::StringOp;
 
 impl Evaluator<'_> {
     /// All dynamic values are staged before the first render operation. Once
@@ -38,6 +39,7 @@ impl Evaluator<'_> {
         let mut result = self.materialize_utf8_copy("")?;
         let mut fields = staged.into_iter();
         for piece in pieces {
+            let digits;
             let (part, materialize_part) = match piece {
                 crate::literal_format::Piece::Literal(text) => (text, true),
                 crate::literal_format::Piece::Field => match fields
@@ -45,9 +47,18 @@ impl Evaluator<'_> {
                     .expect("format field count checked before staging")
                 {
                     Value::String(text) => (text.into(), false),
-                    Value::Int(number) => (number.to_string().into(), true),
-                    Value::Uint8(number) => (number.to_string().into(), true),
-                    Value::Usize(number) => (number.to_string().into(), true),
+                    Value::Int(number) => {
+                        digits = Digits::of(number.into());
+                        (digits.as_str().into(), true)
+                    }
+                    Value::Uint8(number) => {
+                        digits = Digits::of(number.into());
+                        (digits.as_str().into(), true)
+                    }
+                    Value::Usize(number) => {
+                        digits = Digits::of(number.into());
+                        (digits.as_str().into(), true)
+                    }
                     Value::Bool(boolean) => ((if boolean { "true" } else { "false" }).into(), true),
                     _ => return Err(Flow::Guard("ill-typed checked literal format value")),
                 },
@@ -134,6 +145,30 @@ impl Evaluator<'_> {
                     continue;
                 }
             }
+            if index == 1 && matches!(op, StringOp::MapHas | StringOp::MapGetOr) {
+                if let Some(key) = self.evaluate_uncopied(argument, &args[2..], environment, depth)
+                {
+                    values.push(key?);
+                    continue;
+                }
+            }
+            if op == StringOp::FromStr {
+                values.push(self.evaluate_view(argument, &[], environment, depth)?);
+                continue;
+            }
+            if index == 1 && environment.control.is_none() {
+                if let Some(view) = map_update::viewed_key(op, args) {
+                    self.begin_expression(argument, depth)?;
+                    self.charge()?;
+                    let key = self.evaluate(view, environment, depth)?;
+                    let Value::BorrowedStr(text) = &key else {
+                        return Err(Flow::Guard("ill-typed borrowed string operand"));
+                    };
+                    self.charge_utf8_materialization(text.bytes.as_ref().len())?;
+                    values.push(key);
+                    continue;
+                }
+            }
             values.push(self.evaluate(argument, environment, depth)?);
         }
         if op == crate::string_ops::StringOp::FileReadText {
@@ -201,13 +236,13 @@ impl Evaluator<'_> {
             },
             crate::string_ops::StringOp::FromI64 => match values.first() {
                 Some(Value::Int(value)) => Ok(Value::String(
-                    self.materialize_utf8_copy(&value.to_string())?,
+                    self.materialize_utf8_copy(Digits::of((*value).into()).as_str())?,
                 )),
                 _ => Err(Flow::Guard("ill-typed string operation operand")),
             },
             crate::string_ops::StringOp::FromUsize => match values.first() {
                 Some(Value::Usize(value)) => Ok(Value::String(
-                    self.materialize_utf8_copy(&value.to_string())?,
+                    self.materialize_utf8_copy(Digits::of((*value).into()).as_str())?,
                 )),
                 _ => Err(Flow::Guard("ill-typed string operation operand")),
             },
@@ -240,6 +275,16 @@ impl Evaluator<'_> {
     }
 }
 
+/// The key of a lookup: its own text, or the view that it would copy.
+fn read_key(key: &Value) -> Result<&str, Flow> {
+    match key {
+        Value::String(key) => Ok(key),
+        Value::BorrowedStr(key) => std::str::from_utf8(key.bytes.as_ref())
+            .map_err(|_| Flow::Guard("ill-typed borrowed string operand")),
+        _ => Err(Flow::Guard("ill-typed map key operand")),
+    }
+}
+
 /// String Collections v1 map carrier: entries in ascending bytewise key
 /// order, at most `capacity` of them.
 #[derive(Debug, PartialEq)]
@@ -259,6 +304,35 @@ impl StringMapValue {
             Ok::<_, std::convert::Infallible>(entry.as_bytes().cmp(key.as_bytes()))
         });
         found
+    }
+
+    /// Where an update finds `key`, or where it belongs.
+    pub(super) fn position(&self, key: &str) -> Result<usize, usize> {
+        self.search(self.next_probe, key)
+    }
+
+    pub(super) fn held(&self, index: usize) -> Option<i64> {
+        self.entries.get(index).map(|(_, value)| *value)
+    }
+
+    pub(super) fn replace(&mut self, index: usize, value: i64) -> Option<()> {
+        self.entries.get_mut(index)?.1 = value;
+        Some(())
+    }
+
+    pub(super) fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    pub(super) fn is_full(&self) -> bool {
+        self.entries.len() >= self.capacity
+    }
+
+    /// Insert at a position of [`Self::position`]. `None` leaves the map as it was.
+    pub(super) fn insert(&mut self, index: usize, key: String, value: i64) -> Option<()> {
+        self.entries.insert(index, (key, value))?;
+        self.next_probe = Probe::after_insert(index, self.entries.len());
+        Some(())
     }
 }
 
@@ -286,7 +360,7 @@ impl Evaluator<'_> {
                 StringOp::MapAdd | StringOp::MapSet,
                 [Value::Map(_), Value::String(_), Value::Int(_)],
             ) => {
-                let Value::Map(map) = std::mem::replace(&mut values[0], Value::Moved) else {
+                let Value::Map(mut owner) = std::mem::replace(&mut values[0], Value::Moved) else {
                     return Err(Flow::Guard("ill-typed map operand"));
                 };
                 let Value::String(key) = &values[1] else {
@@ -295,9 +369,9 @@ impl Evaluator<'_> {
                 let Value::Int(value) = values[2] else {
                     return Err(Flow::Guard("ill-typed map operand"));
                 };
-                let mut map =
-                    Arc::try_unwrap(map).map_err(|_| Flow::Guard("aliased owned map carrier"))?;
-                match map.search(map.next_probe, key) {
+                let map =
+                    Arc::get_mut(&mut owner).ok_or(Flow::Guard("aliased owned map carrier"))?;
+                match map.position(key) {
                     Ok(index) => {
                         let Some((_, entry)) = map.entries.get_mut(index) else {
                             return Err(Flow::Guard("missing map entry"));
@@ -311,41 +385,36 @@ impl Evaluator<'_> {
                         };
                     }
                     Err(index) => {
-                        if map.entries.len() >= map.capacity {
+                        if map.is_full() {
                             return Err(map_failure(crate::string_ops::MAP_FULL_CODE));
                         }
                         let key = self.materialize_utf8_copy(key)?;
-                        map.entries
-                            .insert(index, (key, value))
-                            .ok_or_else(no_memory)?;
-                        map.next_probe = Probe::after_insert(index, map.entries.len());
+                        map.insert(index, key, value).ok_or_else(no_memory)?;
                     }
                 }
-                Ok(Value::Map(Arc::new(map)))
+                Ok(Value::Map(owner))
             }
             (StringOp::MapRemove, [Value::Map(_), Value::String(_)]) => {
-                let Value::Map(map) = std::mem::replace(&mut values[0], Value::Moved) else {
+                let Value::Map(mut owner) = std::mem::replace(&mut values[0], Value::Moved) else {
                     return Err(Flow::Guard("ill-typed map removal operand"));
                 };
                 let Value::String(key) = &values[1] else {
                     return Err(Flow::Guard("ill-typed map removal operand"));
                 };
-                let mut map =
-                    Arc::try_unwrap(map).map_err(|_| Flow::Guard("aliased owned map carrier"))?;
+                let map =
+                    Arc::get_mut(&mut owner).ok_or(Flow::Guard("aliased owned map carrier"))?;
                 if let Some(index) = map.find(key) {
                     map.entries.remove(index);
                 }
-                Ok(Value::Map(Arc::new(map)))
+                Ok(Value::Map(owner))
             }
-            (StringOp::MapGetOr, [Value::Map(map), Value::String(key), Value::Int(fallback)]) => {
-                Ok(Value::Int(
-                    map.find(key)
-                        .and_then(|index| map.entries.get(index))
-                        .map_or(*fallback, |(_, value)| *value),
-                ))
-            }
-            (StringOp::MapHas, [Value::Map(map), Value::String(key)]) => {
-                Ok(Value::Bool(map.find(key).is_some()))
+            (StringOp::MapGetOr, [Value::Map(map), key, Value::Int(fallback)]) => Ok(Value::Int(
+                map.find(read_key(key)?)
+                    .and_then(|index| map.held(index))
+                    .unwrap_or(*fallback),
+            )),
+            (StringOp::MapHas, [Value::Map(map), key]) => {
+                Ok(Value::Bool(map.find(read_key(key)?).is_some()))
             }
             (StringOp::MapLen, [Value::Map(map)]) => Ok(Value::Usize(map.entries.len() as u64)),
             (StringOp::MapKeyAt, [Value::Map(map), Value::Usize(index)]) => {
@@ -531,6 +600,37 @@ fn text_with_room(length: usize) -> Result<String, Flow> {
     Ok(text)
 }
 
+/// The decimal text of a number, written without an allocation: only the text
+/// that takes the digits needs memory, and that one can report its absence.
+struct Digits {
+    bytes: [u8; 20],
+    start: usize,
+}
+
+impl Digits {
+    fn of(number: i128) -> Self {
+        let mut digits = Self {
+            bytes: [b'0'; 20],
+            start: 20,
+        };
+        let mut rest = number.unsigned_abs();
+        while rest > 0 || digits.start == 20 {
+            digits.start -= 1;
+            digits.bytes[digits.start] = b'0' + (rest % 10) as u8;
+            rest /= 10;
+        }
+        if number < 0 {
+            digits.start -= 1;
+            digits.bytes[digits.start] = b'-';
+        }
+        digits
+    }
+
+    fn as_str(&self) -> &str {
+        std::str::from_utf8(&self.bytes[self.start..]).expect("decimal digits are ASCII")
+    }
+}
+
 /// The parts in one new text, or the status without memory for it.
 pub(super) fn joined_text(parts: &[&str]) -> Result<String, Flow> {
     let mut text = text_with_room(parts.iter().map(|part| part.len()).sum())?;
@@ -561,6 +661,14 @@ mod take_tests;
 #[cfg(test)]
 mod memory_tests {
     use super::*;
+
+    #[test]
+    fn digits_are_the_decimal_text_of_both_number_ranges() {
+        let ends = [i64::MIN.into(), i64::MAX.into(), u64::MAX.into()];
+        for number in [0_i128, 7, 10, -1].into_iter().chain(ends) {
+            assert_eq!(Digits::of(number).as_str(), number.to_string());
+        }
+    }
 
     #[test]
     fn a_text_without_memory_is_the_status_of_native_code() {

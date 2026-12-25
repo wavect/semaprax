@@ -96,6 +96,7 @@ impl<O: COutput> CEmitter<'_, O> {
             )));
         }
         let argument = |index: usize| arguments[index].code.as_str();
+        let text = super::map_collections::key_form(arguments);
         let fallible = match op {
             StringOp::Compare => {
                 self.line(&format!(
@@ -111,7 +112,7 @@ impl<O: COutput> CEmitter<'_, O> {
             }
             StringOp::MapHas => {
                 self.line(&format!(
-                    "{temporary} = spx_map_find_v1({}, {}, NULL);",
+                    "{temporary} = spx_map_find{text}_v1({}, {});",
                     argument(0),
                     argument(1)
                 ));
@@ -119,7 +120,7 @@ impl<O: COutput> CEmitter<'_, O> {
             }
             StringOp::MapGetOr => {
                 self.line(&format!(
-                    "{temporary} = spx_map_get_or_v1({}, {}, {});",
+                    "{temporary} = spx_map_get_or{text}_v1({}, {}, {});",
                     argument(0),
                     argument(1),
                     argument(2)
@@ -149,7 +150,7 @@ impl<O: COutput> CEmitter<'_, O> {
                     ));
                 }
                 self.line(&format!(
-                    "{temporary} = spx_map_remove_v2({source}, {});",
+                    "{temporary} = spx_map_remove{text}_v2({source}, {});",
                     argument(1)
                 ));
                 self.line(&format!("{source_flag} = false;"));
@@ -168,7 +169,7 @@ impl<O: COutput> CEmitter<'_, O> {
                     ));
                 }
                 self.line(&format!(
-                    "spx_status = spx_map_add_v1(spx_ctx, {source}, {}, {}, {}, &{temporary});",
+                    "spx_status = spx_map_add{text}_v1(spx_ctx, {source}, {}, {}, {}, &{temporary});",
                     argument(1),
                     argument(2),
                     if op == StringOp::MapSet {
@@ -199,7 +200,7 @@ impl<O: COutput> CEmitter<'_, O> {
 /// String Collections v1 helpers over the length-delimited String header.
 pub(super) const RUNTIME_C: &str = r#"#define SPX_MAP_STATUS_DOMAIN_V1 "semaprax.map.v1"
 #define SPX_MAP_MAX_CAPACITY_V1 UINT64_C(1048576)
-typedef struct spx_map_entry_v1 { char *key; int64_t value; } spx_map_entry_v1;
+typedef struct spx_map_entry_v1 { char *key; uint64_t lead; int64_t value; } spx_map_entry_v1;
 typedef struct spx_map_v1 {
     uint64_t len;
     uint64_t capacity;
@@ -228,19 +229,32 @@ static __attribute__((unused)) int spx_string_order_v1(const char *a, const char
 static __attribute__((unused)) int64_t spx_string_compare_v1(const char *a, const char *b) {
     return (int64_t)spx_string_order_v1(a, b);
 }
-static __attribute__((unused)) int spx_map_entry_order_v1(const void *entry, const void *key) {
-    return spx_string_order_v1(((const spx_map_entry_v1 *)entry)->key, key);
+static inline int spx_map_entry_order_v1(const void *entry, const void *key) {
+    const spx_map_entry_v1 *held = entry;
+    return spx_map_text_order(held->key, held->lead, key);
 }
 static __attribute__((unused)) bool spx_map_search_v1(
-    const spx_map_v1 *map, const char *key, uint64_t *index_out, bool updating
+    const spx_map_v1 *map, const spx_map_text_key *key, spx_map_place *place_out, bool updating
 ) {
     return spx_rows_search(&map->rows, sizeof(spx_map_entry_v1), map->len, updating ? map->edge : 0,
-        spx_map_entry_order_v1, key, index_out);
+        false, spx_map_entry_order_v1, key, place_out);
 }
-static __attribute__((unused)) bool spx_map_find_v1(
-    const spx_map_v1 *map, const char *key, uint64_t *index_out
+static __attribute__((unused)) spx_map_entry_v1 *spx_map_place_v1(
+    const spx_map_v1 *map, spx_map_place place
 ) {
-    return spx_map_search_v1(map, key, index_out, false);
+    return spx_rows_entry(&map->rows, sizeof(spx_map_entry_v1), place);
+}
+/* The helpers with `text` in their name take the bytes of a key where they are;
+ * the others take an owned text. No key is consumed. */
+static __attribute__((unused)) bool spx_map_find_text_v1(
+    const spx_map_v1 *map, const char *key, uint64_t len
+) {
+    const spx_map_text_key wanted = spx_map_text_key_of(key, len);
+    spx_map_place place;
+    return spx_map_search_v1(map, &wanted, &place, false);
+}
+static __attribute__((unused)) bool spx_map_find_v1(const spx_map_v1 *map, const char *key) {
+    return spx_map_find_text_v1(map, key, spx_string_length_v10(key));
 }
 static __attribute__((unused)) spx_status_token spx_map_new_v1(
     struct spx_context *spx_ctx, uint64_t capacity, spx_map_v1 **result_out
@@ -255,38 +269,56 @@ static __attribute__((unused)) spx_status_token spx_map_new_v1(
     *result_out = map;
     return SPX_STATUS_SUCCESS;
 }
-static __attribute__((unused)) spx_status_token spx_map_add_v1(
-    struct spx_context *spx_ctx, spx_map_v1 *map, const char *key, int64_t value,
+static __attribute__((unused)) spx_status_token spx_map_add_text_v1(
+    struct spx_context *spx_ctx, spx_map_v1 *map, const char *key, uint64_t len, int64_t value,
     bool replace, spx_map_v1 **result_out
 ) {
-    uint64_t index = UINT64_C(0);
-    if (spx_map_search_v1(map, key, &index, true)) {
-        int64_t current = spx_map_rank_v1(map, index)->value;
+    const spx_map_text_key wanted = spx_map_text_key_of(key, len);
+    spx_map_place place;
+    if (spx_map_search_v1(map, &wanted, &place, true)) {
+        spx_map_entry_v1 *entry = spx_map_place_v1(map, place);
+        int64_t current = entry->value;
         if (!replace && ((value > INT64_C(0) && current > INT64_MAX - value) ||
                 (value < INT64_C(0) && current < INT64_MIN - value)))
             return spx_map_failure_v1(spx_ctx, UINT32_C(4));
-        spx_map_rank_v1(map, index)->value = replace ? value : current + value;
+        entry->value = replace ? value : current + value;
         *result_out = map;
         return SPX_STATUS_SUCCESS;
     }
     if (map->len == map->capacity) return spx_map_failure_v1(spx_ctx, UINT32_C(1));
-    char *copy = spx_string_from_literal(key, spx_string_length_v10(key));
-    if (copy == NULL ||
-        !spx_rows_insert(&map->rows, sizeof(spx_map_entry_v1), map->capacity, map->len, index)) {
+    char *copy = spx_string_from_literal(key, len);
+    const int edge = spx_rows_edge(&map->rows, map->len, place);
+    spx_map_entry_v1 *entry = copy == NULL ? NULL :
+        spx_rows_insert(&map->rows, sizeof(spx_map_entry_v1), map->capacity, map->len, place);
+    if (entry == NULL) {
         if (copy != NULL) spx_string_drop(copy);
         return spx_string_memory_failure_v1(spx_ctx);
     }
-    map->edge = index == map->len ? 1 : index == 0 ? -1 : 0;
-    *spx_map_rank_v1(map, index) = (spx_map_entry_v1){copy, value};
+    map->edge = edge;
+    *entry = (spx_map_entry_v1){copy, wanted.lead, value};
     map->len += UINT64_C(1);
     *result_out = map;
     return SPX_STATUS_SUCCESS;
 }
+static __attribute__((unused)) spx_status_token spx_map_add_v1(
+    struct spx_context *spx_ctx, spx_map_v1 *map, const char *key, int64_t value,
+    bool replace, spx_map_v1 **result_out
+) {
+    return spx_map_add_text_v1(
+        spx_ctx, map, key, spx_string_length_v10(key), value, replace, result_out);
+}
+static __attribute__((unused)) int64_t spx_map_get_or_text_v1(
+    const spx_map_v1 *map, const char *key, uint64_t len, int64_t fallback
+) {
+    const spx_map_text_key wanted = spx_map_text_key_of(key, len);
+    spx_map_place place;
+    return spx_map_search_v1(map, &wanted, &place, false) ? spx_map_place_v1(map, place)->value
+                                                         : fallback;
+}
 static __attribute__((unused)) int64_t spx_map_get_or_v1(
     const spx_map_v1 *map, const char *key, int64_t fallback
 ) {
-    uint64_t index = UINT64_C(0);
-    return spx_map_find_v1(map, key, &index) ? spx_map_rank_v1(map, index)->value : fallback;
+    return spx_map_get_or_text_v1(map, key, spx_string_length_v10(key), fallback);
 }
 static __attribute__((unused)) spx_status_token spx_map_key_at_v1(
     struct spx_context *spx_ctx, const spx_map_v1 *map, uint64_t index, char **result_out
@@ -316,12 +348,18 @@ static __attribute__((unused)) void spx_map_drop_v1(spx_map_v1 *map) {
 
 /// Emit the removal helper only for profiles with removal support.
 const REMOVE_RUNTIME_C: &str = r#"
-static __attribute__((unused)) spx_map_v1 *spx_map_remove_v2(spx_map_v1 *map, const char *key) {
-    uint64_t index = UINT64_C(0);
-    if (!spx_map_find_v1(map, key, &index)) return map;
-    spx_string_drop(spx_map_rank_v1(map, index)->key);
-    spx_rows_erase(&map->rows, sizeof(spx_map_entry_v1), map->len, index);
+static __attribute__((unused)) spx_map_v1 *spx_map_remove_text_v2(
+    spx_map_v1 *map, const char *key, uint64_t len
+) {
+    const spx_map_text_key wanted = spx_map_text_key_of(key, len);
+    spx_map_place place;
+    if (!spx_map_search_v1(map, &wanted, &place, false)) return map;
+    spx_string_drop(spx_map_place_v1(map, place)->key);
+    spx_rows_erase(&map->rows, sizeof(spx_map_entry_v1), map->len, place);
     map->len -= UINT64_C(1);
     return map;
+}
+static __attribute__((unused)) spx_map_v1 *spx_map_remove_v2(spx_map_v1 *map, const char *key) {
+    return spx_map_remove_text_v2(map, key, spx_string_length_v10(key));
 }
 "#;

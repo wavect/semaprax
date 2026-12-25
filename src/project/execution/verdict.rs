@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 
 use super::{ProjectContractFailure, ProjectExecutionOptions, ProjectExecutionOutcome};
 use super::{ProjectRevision, ProjectTestCase};
-use crate::ast::{Expr, Program, TypeDeclarationKind};
+use crate::ast::{Expr, ParamMode, Program, TypeDeclarationKind};
 use crate::diagnostic::{terminal_field, Diagnostic};
 use crate::interpreter::observation;
 use crate::properties::LawSample;
@@ -80,6 +80,8 @@ struct Clause {
     at: usize,
     /// Why no run evaluated the clause, when that is known.
     unran: Option<String>,
+    /// The function's name, when a test can call it with literals.
+    call: Option<String>,
 }
 
 impl Clause {
@@ -169,7 +171,7 @@ fn clauses_of(
     decided: &ProjectDecidedClauses,
     found: &mut Vec<Clause>,
 ) {
-    let mut add = |owner: &str, phase: &'static str, list: &[Expr]| {
+    let mut add = |owner: &str, call: Option<&str>, phase: &'static str, list: &[Expr]| {
         for (index, clause) in list.iter().enumerate() {
             let place = (path.to_owned(), clause.span.start, clause.span.end);
             let decision = decided.get(&place);
@@ -193,29 +195,38 @@ fn clauses_of(
                 evaluated: Vec::new(),
                 at: clause.span.start,
                 unran: None,
+                call: call.map(str::to_owned),
             });
         }
     };
     for declaration in &program.types {
         add(
             &format!("{}#invariant", declaration.stable_id),
+            None,
             "invariant",
             declaration.invariants(),
         );
         if let TypeDeclarationKind::Class { methods, .. } = &declaration.kind {
             for method in methods {
-                add(&method.stable_id, "requires", &method.requires);
-                add(&method.stable_id, "ensures", &method.ensures);
+                add(&method.stable_id, None, "requires", &method.requires);
+                add(&method.stable_id, None, "ensures", &method.ensures);
             }
         }
     }
     for function in &program.functions {
-        add(&function.stable_id, "requires", &function.requires);
+        // A generic call or a borrowed argument takes more than literals.
+        let literal = function.type_parameters.is_empty()
+            && function
+                .params
+                .iter()
+                .all(|param| matches!(param.mode, ParamMode::Value | ParamMode::Own));
+        let call = (literal && !function.is_law()).then_some(function.name.as_str());
+        add(&function.stable_id, call, "requires", &function.requires);
         if function.is_law() {
             let proposition = std::slice::from_ref(function.proposition());
-            add(&function.stable_id, "ensures", proposition);
+            add(&function.stable_id, call, "ensures", proposition);
         } else {
-            add(&function.stable_id, "ensures", &function.ensures);
+            add(&function.stable_id, call, "ensures", &function.ensures);
         }
     }
 }
@@ -227,6 +238,54 @@ struct Tests {
     diagnostic: Option<&'static str>,
 }
 
+/// The failing call written for a test, or nothing when a value has no
+/// literal, such as a record or an infinite float.
+fn reproduce(function: Option<&str>, values: &[&str]) -> String {
+    let Some(function) = function else {
+        return String::new();
+    };
+    let mut literals = Vec::new();
+    for value in values {
+        let special = value.starts_with('<')
+            || value.starts_with("inf")
+            || value.starts_with("-inf")
+            || value.starts_with("NaN")
+            || value.starts_with('"') && value.contains("\\u");
+        if special {
+            return String::new();
+        }
+        // A float literal with an exponent needs a point: `1.0e300`.
+        let digits = value.strip_prefix('-').unwrap_or(value);
+        let whole = digits.len()
+            - digits
+                .trim_start_matches(|c: char| c.is_ascii_digit())
+                .len();
+        literals.push(if whole != 0 && digits[whole..].starts_with('e') {
+            let at = value.len() - digits.len() + whole;
+            format!("{}.0{}", &value[..at], &value[at..])
+        } else {
+            (*value).to_owned()
+        });
+    }
+    let literals = literals.join(", ");
+    format!("; to reproduce, call `{function}({literals})`")
+}
+
+/// A sampled value as a report shows it. The sample report carries a float as
+/// the hex digits of its bits.
+fn sampled_value(ty: &str, value: &str) -> String {
+    let float = match ty {
+        "f32" => u32::from_str_radix(value, 16)
+            .ok()
+            .map(|bits| format!("{:?}f32", f32::from_bits(bits))),
+        "f64" => u64::from_str_radix(value, 16)
+            .ok()
+            .map(|bits| format!("{:?}", f64::from_bits(bits))),
+        _ => None,
+    };
+    float.unwrap_or_else(|| value.to_owned())
+}
+
 fn violated(clauses: &mut [Clause], failure: &ProjectContractFailure) {
     let arguments = failure
         .arguments
@@ -234,6 +293,7 @@ fn violated(clauses: &mut [Clause], failure: &ProjectContractFailure) {
         .map(|argument| format!("{} = {}", argument.name, argument.value))
         .collect::<Vec<_>>()
         .join(", ");
+    let values: Vec<_> = failure.arguments.iter().map(|a| a.value.as_str()).collect();
     let owned = |clause: &Clause| {
         clause.owner == failure.function_id
             && (clause.phase == failure.phase
@@ -245,7 +305,8 @@ fn violated(clauses: &mut [Clause], failure: &ProjectContractFailure) {
         .any(|clause| owned(clause) && clause.source == failure.clause);
     for clause in clauses.iter_mut().filter(|clause| owned(clause)) {
         if !exact || clause.source == failure.clause {
-            clause.violated = Some(format!("violated in the tests with {arguments}"));
+            let call = reproduce(clause.call.as_deref(), &values);
+            clause.violated = Some(format!("violated in the tests with {arguments}{call}"));
         }
     }
 }
@@ -329,20 +390,32 @@ fn sample_source(source: &str, path: &str, clauses: &mut [Clause]) -> usize {
                     .push(format!("held on {held} sampled inputs"));
             }
         } else if counterexample["index"] == clause.index && clause.violated.is_none() {
-            let arguments = counterexample["arguments"]
+            let types: BTreeMap<&str, &str> = row["signature"]["params"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|param| Some((param["name"].as_str()?, param["type"].as_str()?)))
+                .collect();
+            let (names, values): (Vec<_>, Vec<_>) = counterexample["arguments"]
                 .as_array()
                 .into_iter()
                 .flatten()
                 .map(|argument| {
-                    format!(
-                        "{} = {}",
-                        argument["name"].as_str().unwrap_or_default(),
-                        argument["value"].as_str().unwrap_or_default()
-                    )
+                    let name = argument["name"].as_str().unwrap_or_default();
+                    let value = argument["value"].as_str().unwrap_or_default();
+                    let ty = types.get(name).copied().unwrap_or_default();
+                    (name, sampled_value(ty, value))
                 })
+                .unzip();
+            let arguments = names
+                .iter()
+                .zip(&values)
+                .map(|(name, value)| format!("{name} = {value}"))
                 .collect::<Vec<_>>()
                 .join(", ");
-            clause.violated = Some(format!("property sample with {arguments}"));
+            let values: Vec<_> = values.iter().map(String::as_str).collect();
+            let call = reproduce(clause.call.as_deref(), &values);
+            clause.violated = Some(format!("property sample with {arguments}{call}"));
         }
     }
     sampled

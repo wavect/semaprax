@@ -1,0 +1,19 @@
+module broken;
+
+permit { process.stdout.write }
+
+@id("broken.half")
+fn half(n: i64) -> i64
+    uses { process.stdout.write }
+    ensures result * 2 == n
+{
+    print("half");
+    n / 2
+}
+
+@id("broken.main")
+fn main() -> i64
+    uses { process.stdout.write }
+{
+    half(6) + half(5)
+}

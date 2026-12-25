@@ -145,7 +145,7 @@ fn every_artifact_route_fails_closed_without_creating_output() {
         assert_eq!(inline[0].code, "SPX-W120");
         assert_eq!(
             inline[0].message,
-            "public-generic-wasm-provider.v1 has no Core Wasm provider emitter yet"
+            "public-generic-wasm-provider.v1 has a compiler API for its Core Wasm provider, but no Web package yet"
         );
         let npm_inline = snapshot.build_npm_inline(16 * 1024 * 1024).unwrap_err();
         assert_eq!(npm_inline[0].code, "SPX-W120");

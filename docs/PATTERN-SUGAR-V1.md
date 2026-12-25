@@ -13,11 +13,20 @@ admits. Canonical text prints the explicit form.
 | `if let P = v { a } else { b }` | `match v { P => { a }, _ => { b }, }` |
 | statement `match v { P => { a; }, Q => x += 1, R => (), }` | `match v { P => { a; 0 }, Q => { x = x + 1; 0 }, R => 0, };` |
 | `match v { P => Ok(a), _ => Err("no"), }` where `Result<i64, string>` is declared | a selecting `match` and a plain `if` that builds the value |
+| `Red` for a case without payload of a variant of the file | `Light::Red {}` |
 | pattern `a..=b`, `a..b` | a fresh binding guarded by both bounds |
 | `0xff`, `0o17`, `0b1010`, `1_000` | the decimal integer, with the same suffixes |
 
 ## Rules
 
+- `match light { Red => 3, Green => 2, }` names cases where the source shows that
+  the matched value has the type of that variant: a parameter, a typed or
+  constructed local, or a call. A match on any other value keeps `Red` as the
+  name of the whole value. As a value, `Red` is the case where nothing in scope
+  and no function has the name and one variant of the file has the case
+  (`SPX-T202` otherwise). Cases with a payload keep `Shape::Circle { r: 1 }`.
+- `0 <= r < 4` is `SPX-P106`, and the help writes `0 <= r && r < 4`. It was
+  `SPX-T208`. `a < b == on` and `(a < b) == on` keep their one meaning.
 - `loop` is a loop only before `{`. It has no value; `break` leaves it.
   A variable named `loop` keeps its other uses, such as `loop[2]`.
 - A statement `if let` may omit `else` and its branch values; a branch value of
@@ -35,12 +44,13 @@ admits. Canonical text prints the explicit form.
   that `match` followed by `;`: the arms are unchanged and agree on a type as
   before. A name, a keyword other than `as` and `with`, or a literal must
   follow; before an operator or the end of the block it stays a value.
-- An arm that is a block may leave out its `,`, also the last one:
+- The last arm may leave out its `,`, and so may an arm that is a block:
   `Some(n) => { total += n; }` and the next arm on the next line. The
   canonical text has the `,`, and every other arm needs it (`SPX-P106`).
 - A `match` that begins a statement may have arms without a value: a block
   that ends in a statement or is empty, one assignment (`x = v`, `x += v`,
-  `p.f = v`, `v[i] = n`), or `()`. Such an arm yields `0`. In the same `match`
+  `p.f = v`, `v[i] = n`), `()`, a statement `if`, or a `match` that has such an
+  arm itself. Such an arm yields `0`. In the same `match`
   an arm that does end with a value keeps an integer literal or an exit; any
   other value is discarded as `{ value; 0 }`. The `;` after the closing `}` is
   optional. Patterns, guards, exhaustiveness (`SPX-M101`, `SPX-T257`) and

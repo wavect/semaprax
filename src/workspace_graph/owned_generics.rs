@@ -896,7 +896,7 @@ impl super::WorkspaceGraphBuild {
             .map(|function| function.id.as_str().to_owned())
             .collect::<Vec<_>>();
         let mut linked = self.linked_owned_data_api_program_with_roots(test_module, &roots)?;
-        self.attach_project_agents(&mut linked)?;
+        self.attach_agents_to_checked(&mut linked)?;
         Ok(linked)
     }
 
@@ -924,7 +924,7 @@ impl super::WorkspaceGraphBuild {
             .collect::<Vec<_>>();
         let mut linked = self.linked_owned_data_api_program_with_roots(test_module, &roots)?;
         hir::validate_stream_text_program(&linked, None).map_err(|error| vec![error])?;
-        self.attach_project_agents(&mut linked)?;
+        self.attach_agents_to_checked(&mut linked)?;
         Ok(linked)
     }
 
@@ -952,7 +952,7 @@ impl super::WorkspaceGraphBuild {
             .collect::<Vec<_>>();
         let mut linked = self.linked_owned_data_api_program_with_roots(test_module, &roots)?;
         hir::validate_stream_data_program(&linked, None).map_err(|error| vec![error])?;
-        self.attach_project_agents(&mut linked)?;
+        self.attach_agents_to_checked(&mut linked)?;
         Ok(linked)
     }
     pub(super) fn linked_stream_record_test_program(
@@ -979,7 +979,7 @@ impl super::WorkspaceGraphBuild {
             .collect::<Vec<_>>();
         let mut linked = self.linked_owned_data_api_program_with_roots(test_module, &roots)?;
         hir::validate_stream_record_program(&linked, None).map_err(|error| vec![error])?;
-        self.attach_project_agents(&mut linked)?;
+        self.attach_agents_to_checked(&mut linked)?;
         Ok(linked)
     }
 
@@ -1007,7 +1007,7 @@ impl super::WorkspaceGraphBuild {
             .collect::<Vec<_>>();
         let mut linked = self.linked_owned_data_api_program_with_roots(test_module, &roots)?;
         hir::validate_stream_owned_program(&linked, None).map_err(|error| vec![error])?;
-        self.attach_project_agents(&mut linked)?;
+        self.attach_agents_to_checked(&mut linked)?;
         Ok(linked)
     }
 
@@ -1036,7 +1036,7 @@ impl super::WorkspaceGraphBuild {
         let mut linked = self.linked_owned_data_api_program_with_roots(test_module, &roots)?;
         hir::validate_stream_collection_record_program(&linked, None)
             .map_err(|error| vec![error])?;
-        self.attach_project_agents(&mut linked)?;
+        self.attach_agents_to_checked(&mut linked)?;
         Ok(linked)
     }
 
@@ -1064,7 +1064,7 @@ impl super::WorkspaceGraphBuild {
             .collect::<Vec<_>>();
         let mut linked = self.linked_owned_data_api_program_with_roots(test_module, &roots)?;
         hir::validate_stream_nested_outcome_program(&linked, None).map_err(|error| vec![error])?;
-        self.attach_project_agents(&mut linked)?;
+        self.attach_agents_to_checked(&mut linked)?;
         Ok(linked)
     }
 
@@ -1100,8 +1100,7 @@ impl super::WorkspaceGraphBuild {
     ) -> Result<hir::ResolvedProgram, Vec<Diagnostic>> {
         let mut program =
             self.linked_owned_data_with_type_roots(entry_module, functions.iter().copied(), types)?;
-        self.attach_project_agents(&mut program)?;
-        hir::validate(&program).map_err(|error| vec![error])?;
+        self.attach_agents_to_checked(&mut program)?;
         Ok(program)
     }
 

@@ -9,6 +9,7 @@ from unittest.mock import patch
 import modules
 from positions import Index
 import project
+import project_rename
 from projection import digest
 from session import Document, Server
 from wire import compact, decode
@@ -185,6 +186,113 @@ class ProjectTests(unittest.TestCase):
         escaped = A.replace(b"calc.add", rb"calc.\u{61}dd")
         found = project._decode(MANIFEST, 0, raw(fixture((escaped,))))
         self.assertEqual(found.identities[0]["target"], "calc.add")
+
+    def test_methods_records_and_laws_join_the_calls_and_block_a_rename(self):
+        law = b'module l;\n@id("law.one")\nlaw contract "m.low" requires (n: i64)\n    n > 0\n    evidence smt_proved;\n'
+        text = b"""module m;
+@id("m.low") fn low(n: i64) -> bool { n < 9 }
+@id("m.box")
+class Box {
+    @id("m.box.get") fn get(self: Box) -> i64 { 1 }
+}
+@id("m.bag")
+class Bag {
+    @id("m.bag.get") fn get(self: Bag, box: Box) -> i64 { box.get() }
+}
+@id("m.seat")
+record Seat { @id("m.seat.n") n: i64, }
+    requires low(n)
+"""
+
+        def row(ident, name, head, stop, **more):
+            start = text.index(head)
+            at = text.index(name.encode(), start)
+            return dict(
+                doc=1,
+                id=ident,
+                name=name,
+                start=start,
+                end=text.index(stop, start) + len(stop),
+                name_start=at,
+                name_end=at + len(name),
+                **more,
+            )
+
+        def call(target, caller, name, needle):
+            at = text.index(needle) + needle.index(name.encode())
+            names = dict(target=target, caller=caller, name=name)
+            return dict(doc=1, start=at, end=at + len(name), **names)
+
+        def identity(doc, kind, target, source):
+            at = source.index(b'"%s"' % target.encode())
+            place = dict(start=at, end=at + len(target) + 2)
+            return dict(doc=doc, kind=kind, target=target, **place)
+
+        targets = ("m.low", "m.box.get", "m.bag.get")
+        report = dict(
+            fixture(),
+            sources=[
+                dict(path=path, source=source.decode(), sha256=digest(source))
+                for path, source in (("LAWS.spx", law), ("m.spx", text))
+            ],
+            projection=dict(
+                functions=[
+                    row("m.low", "low", b"fn low", b"}"),
+                    row("m.box.get", "get", b"fn get(self: Box", b"}", owner="m.box"),
+                    row("m.bag.get", "get", b"fn get(self: Bag", b"}", owner="m.bag"),
+                ],
+                imports=[],
+                calls=[
+                    call("m.box.get", "m.bag.get", "get", b"box.get()"),
+                    call("m.low", "m.seat", "low", b"requires low"),
+                ],
+                identities=[identity(0, "law_subject", "m.low", law)]
+                + [identity(1, "declaration_id", id, text) for id in targets],
+                records=[row("m.seat", "Seat", b"record Seat", b"low(n)")],
+            ),
+        )
+        snapshot = project._decode(MANIFEST, 0, raw(report))
+        uris = [(ROOT / path).as_uri() for path in ("LAWS.spx", "m.spx")]
+
+        def ask(method, uri, source, needle, **more):
+            place = Index(source, "utf-8").position(source.index(needle))
+            params = dict(more, position=place)
+            return snapshot.answer({}, "utf-8", uri, method, params)
+
+        [low] = ask("textDocument/prepareCallHierarchy", uris[0], law, b'"m.low"')
+        params = dict(item=low)
+        method = "callHierarchy/incomingCalls"
+        [caller] = snapshot.answer({}, "utf-8", uris[1], method, params)
+        self.assertEqual((caller["from"]["name"], caller["from"]["kind"]), ("Seat", 23))
+        [box] = ask(
+            "textDocument/prepareCallHierarchy", uris[1], text, b"get(self: Box"
+        )
+        self.assertEqual(box["kind"], 6)
+        found = ask(
+            "textDocument/references",
+            uris[1],
+            text,
+            b"get(self: Box",
+            context=dict(includeDeclaration=True),
+        )
+        self.assertEqual(len(found), 2)
+        with self.assertRaises(ValueError):
+            project_rename._inventory(snapshot)
+
+        def bad(change):
+            other = deepcopy(report)
+            change(other["projection"])
+            with self.assertRaises((ValueError, KeyError)):
+                project._decode(MANIFEST, 0, raw(other))
+
+        bad(lambda data: data.pop("records"))
+        bad(lambda data: data["records"].clear())
+        bad(lambda data: data["functions"][1].update(owner="m.bag"))
+        bad(lambda data: data["identities"][0].update(target="m.none"))
+        bad(lambda data: data["identities"][0].update(doc=1))
+        bad(
+            lambda data: data["identities"].pop(0) and data["calls"][0].update(name="g")
+        )
 
     def test_reject_unsafe_paths_stale_digests_malformations_and_crossed_tokens(self):
         def bad(report):

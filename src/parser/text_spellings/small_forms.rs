@@ -18,21 +18,35 @@
 //! `generated_names` holds the kinds that read a form with a generated name:
 //! a tuple, a write into a map, an `if let` with a value, `env_get_or`.
 //! `method_forms` holds `text.split(",")` and its kin, `a..=b`, the arm of a
-//! `match` without a value and the early `return`.
+//! `match` without a value and the early `return`; `match_forms` holds the
+//! `match` that gives a variant or assigns; `text_forms` holds what a
+//! text that is read, an index and a number between two types take.
 //!
 //! Each kind reads the text of a program and names the places where a shorter
 //! spelling may stand. It decides nothing and knows no type: the caller keeps
 //! a place only when a parse of the result prints the text it was made from,
 //! byte for byte. What is kept is a function of that text alone, so two files
 //! of one program are printed alike. All places are tried at once; when that
-//! does not fit, each kind is tried by itself and then by halves, so one `+`
-//! that the parser reads as arithmetic does not lose the others. One file
-//! takes at most [`PARSES`] parses here.
+//! does not fit, the kinds are tried by halves, and a kind that does not fit
+//! by the halves of its places, so one `+` that the parser reads as
+//! arithmetic does not lose the others. The declarations of a file are
+//! searched side by side: one parse answers for each of them. One file takes
+//! at most [`PARSES`] parses here, and a large file fewer.
 
 use super::printed_lines::Cursor;
 
 /// The parses one file may take here.
 pub(super) const PARSES: usize = 40;
+
+/// The bytes of candidates that one file may have parsed here: a file larger
+/// than `BYTES / PARSES` takes fewer parses, and no file fewer than [`LEAST`].
+const BYTES: usize = 1_000_000;
+
+/// The parses that the largest file may still take here.
+const LEAST: usize = 8;
+
+/// The parses in which one kind may tell its places apart.
+const ROUNDS: usize = 6;
 
 /// A place of a text and what may stand there.
 pub(super) struct Edit {
@@ -78,11 +92,11 @@ pub(super) fn rewritten(text: &str, edits: &[Edit]) -> String {
 }
 
 /// `text` with every place of `kind`.
-fn inner(text: &str, kind: fn(&str) -> Vec<Edit>) -> String {
+fn inner(text: &str, kind: Kind) -> String {
     rewritten(text, &kind(text))
 }
 
-fn is_word(byte: u8) -> bool {
+pub(super) fn is_word(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || byte == b'_'
 }
 
@@ -151,8 +165,10 @@ pub(super) fn scan(
     while let Some(offset) = text[from..].find(key) {
         let start = from + offset;
         let before = start.checked_sub(1).map(|at| text.as_bytes()[at]);
-        let inside =
-            whole && before.is_some_and(|byte| is_word(byte) || byte == b':' || byte == b'.');
+        // The `.` of a method stands before a name; the `..` of a range does not.
+        let range = text[..start].ends_with("..");
+        let inside = whole
+            && before.is_some_and(|byte| is_word(byte) || byte == b':' || (byte == b'.' && !range));
         match (!inside).then(|| read(text, start)).flatten() {
             Some((end, written)) if end > start => {
                 found.push(edit(start, end, written));
@@ -494,7 +510,7 @@ fn indexed(text: &str) -> Vec<Edit> {
 
 /// The name, with its fields, that the statement at `start` assigns to, and
 /// where the value begins.
-fn assigned(text: &str, start: usize) -> Option<(&str, usize)> {
+pub(super) fn assigned(text: &str, start: usize) -> Option<(&str, usize)> {
     let rest = &text[start..];
     let length = rest
         .bytes()
@@ -594,10 +610,14 @@ fn literals(text: &str) -> Vec<Edit> {
     found
 }
 
-const KINDS: [fn(&str) -> Vec<Edit>; 24] = [
+/// A kind: the places of `text` where a shorter spelling may stand.
+type Kind = fn(&str) -> Vec<Edit>;
+
+const KINDS: [Kind; 38] = [
     super::generated_names::environment,
     super::generated_names::tuples,
     super::generated_names::map_writes,
+    super::generated_names::row_writes,
     super::generated_names::valued_if_lets,
     cases,
     arguments_owned,
@@ -617,51 +637,264 @@ const KINDS: [fn(&str) -> Vec<Edit>; 24] = [
     literals,
     super::method_forms::methods,
     super::method_forms::inclusive_ranges,
+    super::match_forms::variant_matches,
+    super::match_forms::assigned_matches,
     super::method_forms::arm_values,
+    super::match_forms::bare_arms,
+    super::match_forms::match_ends,
+    super::text_forms::named_literals,
+    super::text_forms::owned_texts,
+    super::text_forms::text_elements,
+    super::text_forms::plain_indexes,
+    super::text_forms::text_lengths,
+    super::text_forms::text_holds,
+    super::text_forms::floats,
+    super::text_forms::signed_sizes,
+    super::text_forms::sorts,
     super::method_forms::returns,
 ];
 
-/// `short` with every small form that `fits` admits, or `None` where none is.
-pub(super) fn spelled(short: &str, fits: &dyn Fn(&str) -> bool) -> Option<String> {
+/// The byte check: the text with everything of a candidate, and the text it
+/// has to equal.
+struct Check<'a> {
+    written: &'a dyn Fn(&str) -> Option<String>,
+    explicit: &'a str,
+}
+
+impl Check<'_> {
+    fn fits(&self, candidate: &str) -> bool {
+        (self.written)(candidate).as_deref() == Some(self.explicit)
+    }
+}
+
+/// The parses that the small forms of a text of `length` bytes may take: the
+/// most for a small file, and fewer as the file grows, so the bytes parsed
+/// for one file stay bounded.
+fn parses(length: usize) -> usize {
+    (BYTES / length.max(1)).clamp(LEAST, PARSES)
+}
+
+/// The places of `edits` that fit, by halves: its two halves, and where a
+/// half does not fit, the halves of that. All of them together do not fit.
+fn by_halves(text: &str, edits: &[Edit], left: &mut usize, check: &Check<'_>) -> Vec<bool> {
+    let mut kept = vec![false; edits.len()];
+    let middle = edits.len() / 2;
+    let mut open = vec![middle..edits.len(), 0..middle];
+    while let Some(range) = open.pop() {
+        if range.is_empty() {
+            continue;
+        }
+        if *left == 0 {
+            break;
+        }
+        *left -= 1;
+        kept[range.clone()].fill(true);
+        if check.fits(&applied(text, edits, &kept)) {
+            continue;
+        }
+        kept[range.clone()].fill(false);
+        if range.len() > 1 {
+            let middle = range.start + range.len() / 2;
+            open.push(middle..range.end);
+            open.push(range.start..middle);
+        }
+    }
+    kept
+}
+
+/// The places of `edits` that fit, the declarations of the file side by
+/// side: one parse answers for every declaration at once, as a declaration
+/// whose text with everything is the one wanted holds no place that does not
+/// fit. Each declaration goes by halves as in `by_halves`, for at most
+/// [`ROUNDS`] parses, and a last parse checks all that is kept together.
+/// `None` where the declarations cannot be told apart: a candidate that does
+/// not parse, another number of declarations, or two with one first line.
+fn side_by_side(
+    text: &str,
+    edits: &[Edit],
+    left: &mut usize,
+    check: &Check<'_>,
+) -> Option<Vec<bool>> {
+    const BETWEEN: &str = "\n\n";
+    let wanted: Vec<&str> = check.explicit.split(BETWEEN).collect();
+    // The declaration of the text with everything that holds a place: the
+    // one that begins with the same line.
+    let home = |from: usize| {
+        let begin = text[..from]
+            .rfind(BETWEEN)
+            .map_or(0, |at| at + BETWEEN.len());
+        let first = text[begin..].split('\n').next()?;
+        let mut same = (0..wanted.len()).filter(|at| wanted[*at].split('\n').next() == Some(first));
+        let found = same.next()?;
+        same.next().is_none().then_some(found)
+    };
+    let homes: Vec<usize> = edits
+        .iter()
+        .map(|place| home(place.from))
+        .collect::<Option<_>>()?;
+    let mut open = Vec::new();
+    let mut from = 0;
+    while from < edits.len() {
+        let to = (from..edits.len())
+            .find(|at| homes[*at] != homes[from])
+            .unwrap_or(edits.len());
+        open.push(vec![from..to]);
+        from = to;
+    }
+    let mut kept = vec![false; edits.len()];
+    let mut settled = false;
+    let mut rounds = ROUNDS;
+    loop {
+        let tried: Vec<(usize, std::ops::Range<usize>)> = open
+            .iter_mut()
+            .enumerate()
+            .filter_map(|(stack, ranges)| ranges.pop().map(|range| (stack, range)))
+            .collect();
+        if tried.is_empty() {
+            break;
+        }
+        if rounds == 0 {
+            settled = false;
+            break;
+        }
+        rounds -= 1;
+        if *left == 0 {
+            return Some(if settled {
+                kept
+            } else {
+                vec![false; edits.len()]
+            });
+        }
+        *left -= 1;
+        for (_, range) in &tried {
+            kept[range.clone()].fill(true);
+        }
+        let printed = (check.written)(&applied(text, edits, &kept))?;
+        let printed: Vec<&str> = printed.split(BETWEEN).collect();
+        if printed.len() != wanted.len() {
+            return None;
+        }
+        settled = true;
+        for (stack, range) in tried {
+            let home = homes[range.start];
+            if printed[home] == wanted[home] {
+                continue;
+            }
+            settled = false;
+            kept[range.clone()].fill(false);
+            if range.len() > 1 {
+                let middle = range.start + range.len() / 2;
+                open[stack].push(middle..range.end);
+                open[stack].push(range.start..middle);
+            }
+        }
+    }
+    if !settled && kept.contains(&true) {
+        if *left == 0 {
+            return None;
+        }
+        *left -= 1;
+        if !check.fits(&applied(text, edits, &kept)) {
+            return None;
+        }
+    }
+    Some(kept)
+}
+
+/// `text` with the places of `kind` that fit. All of them together do not.
+fn places(text: &mut String, kind: Kind, left: &mut usize, check: &Check<'_>) {
+    let edits = kind(text);
+    if edits.len() < 2 {
+        return;
+    }
+    let kept = match side_by_side(text, &edits, left, check) {
+        Some(kept) => kept,
+        None => by_halves(text, &edits, left, check),
+    };
+    if kept.contains(&true) {
+        *text = applied(text, &edits, &kept);
+    }
+}
+
+/// `text` with the kinds of `kinds` that fit, each on the text that the kinds
+/// before it left: all of them, or else each half of them. `failed` says that
+/// all of them are known not to fit.
+fn grouped(text: &mut String, kinds: &[Kind], failed: bool, left: &mut usize, check: &Check<'_>) {
+    let mut all = text.clone();
+    for kind in kinds {
+        all = inner(&all, *kind);
+    }
+    if all == *text {
+        return;
+    }
+    if !failed {
+        if *left == 0 {
+            return;
+        }
+        *left -= 1;
+        if check.fits(&all) {
+            *text = all;
+            return;
+        }
+    }
+    if let [kind] = kinds {
+        places(text, *kind, left, check);
+        return;
+    }
+    let (first, second) = kinds.split_at(kinds.len() / 2);
+    grouped(text, first, false, left, check);
+    grouped(text, second, false, left, check);
+}
+
+/// `short` with every small form that fits, or `None` where none is. A form
+/// fits where `written`, the text with everything of a source, gives
+/// `explicit` for the text with the form.
+pub(super) fn spelled(
+    short: &str,
+    written: &dyn Fn(&str) -> Option<String>,
+    explicit: &str,
+) -> Option<String> {
+    chosen(short, &KINDS, &Check { written, explicit })
+}
+
+/// `short` with every small form and every line of a template, not checked:
+/// what `spelled` and then `templates` give where all of it fits.
+pub(super) fn every(short: &str) -> String {
+    let lines: Kind = super::captured_fields::lines;
+    KINDS
+        .iter()
+        .chain([&lines])
+        .fold(short.to_owned(), |all, kind| inner(&all, *kind))
+}
+
+/// `short` with every line of a template (`captured_fields`) that fits. A
+/// text that a template takes and a line would copy keeps its call, and does
+/// not cost the other forms their parses.
+pub(super) fn templates(
+    short: &str,
+    written: &dyn Fn(&str) -> Option<String>,
+    explicit: &str,
+) -> Option<String> {
+    chosen(
+        short,
+        &[super::captured_fields::lines],
+        &Check { written, explicit },
+    )
+}
+
+fn chosen(short: &str, kinds: &[Kind], check: &Check<'_>) -> Option<String> {
     let mut all = short.to_owned();
-    for kind in KINDS {
-        all = inner(&all, kind);
+    for kind in kinds {
+        all = inner(&all, *kind);
     }
     if all == short {
         return None;
     }
-    let mut left = PARSES - 1;
-    if fits(&all) {
+    if check.fits(&all) {
         return Some(all);
     }
-    // One kind after the other, each on the text that the kinds before left.
+    let mut left = parses(short.len()) - 1;
     let mut text = short.to_owned();
-    for kind in KINDS {
-        let edits = kind(&text);
-        let mut kept = vec![false; edits.len()];
-        let mut open = vec![0..edits.len()];
-        while let Some(range) = open.pop() {
-            if range.is_empty() {
-                continue;
-            }
-            if left == 0 {
-                break;
-            }
-            left -= 1;
-            kept[range.clone()].fill(true);
-            if fits(&applied(&text, &edits, &kept)) {
-                continue;
-            }
-            kept[range.clone()].fill(false);
-            if range.len() > 1 {
-                let middle = range.start + range.len() / 2;
-                open.push(middle..range.end);
-                open.push(range.start..middle);
-            }
-        }
-        if kept.contains(&true) {
-            text = applied(&text, &edits, &kept);
-        }
-    }
+    grouped(&mut text, kinds, true, &mut left, check);
     (text != short).then_some(text)
 }

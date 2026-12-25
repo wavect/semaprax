@@ -11,6 +11,10 @@
 //!                                    let m = n * 2;
 //!                                    println(m);
 //!                                    0
+//! match parse(0usize) { Some(n) => { println(n); 0 }, None => { eprintln("bad"); return 2; }, }
+//!                                    let n = match parse(0usize) { Some(n) => n, None => { eprintln("bad"); return 2; }, };
+//!                                    println(n);
+//!                                    0
 //! ```
 //!
 //! These are kinds of `small_forms`, which holds the rule: a kind names
@@ -19,9 +23,11 @@
 //! alone, and only for the pairs of [`METHODS`], each of which the parser
 //! reads as its function. The `if` that ends a function goes back to the early
 //! `return` where its `else` holds statements, which the parser reads as that
-//! `if`.
+//! `if`; so does the `match` that ends one, to the `let` of the name its arm
+//! binds, where the other arm returns.
 
 use super::laid_out::{blocks, pieces};
+use super::match_forms::names;
 use super::small_forms::{apart, arguments, edit, is_name, scan, starts, top_words, Edit};
 
 /// A function and the method that the parser reads as it.
@@ -126,8 +132,97 @@ fn early(line: &str) -> Option<Vec<String>> {
     head.push_str(&format!(" return {value}; }}"));
     let mut lines = vec![head];
     lines.extend(between.iter().map(|statement| (*statement).to_owned()));
-    lines.extend(early(last).unwrap_or_else(|| vec![(*last).to_owned()]));
+    lines.extend(tail(last));
     Some(lines)
+}
+
+/// The pattern of a `match` arm and what the arm gives.
+pub(super) fn arm(text: &str) -> Option<(&str, &str)> {
+    text.trim_end_matches(',').trim_end().split_once(" => ")
+}
+
+/// The statements of `text` where all of it is one block of them.
+pub(super) fn block(text: &str) -> Option<Vec<&str>> {
+    let whole = blocks(text)[..] == [(0, text.len().checked_sub(1)?)];
+    let (found, arms) = pieces(text.get(1..text.len() - 1)?);
+    (whole && !arms).then_some(found)
+}
+
+/// The name that a pattern such as `Some(n)` binds.
+fn binding(pattern: &str) -> Option<&str> {
+    let (head, name) = pattern.strip_suffix(')')?.split_once('(')?;
+    let named = !head.is_empty()
+        && head
+            .bytes()
+            .all(|byte| byte.is_ascii_alphabetic() || byte == b'_' || byte == b':');
+    (named && is_name(name)).then_some(name)
+}
+
+/// The lines of `match h { Some(n) => { r; s }, None => { …; return x; }, }`
+/// with `let n = match h { Some(n) => n, None => { …; return x; }, };` first,
+/// where the arm that binds holds statements.
+fn bound(line: &str) -> Option<Vec<String>> {
+    let found = blocks(line);
+    let &[(open, close)] = found.as_slice() else {
+        return None;
+    };
+    let (arms, are_arms) = pieces(&line[open + 1..close]);
+    let &[first, second] = arms.as_slice() else {
+        return None;
+    };
+    if !line.starts_with("match ") || close + 1 != line.len() || !are_arms {
+        return None;
+    }
+    for (at, (kept, other)) in [(first, second), (second, first)].into_iter().enumerate() {
+        let ((pattern, body), (_, leaves)) = (arm(kept)?, arm(other)?);
+        let (Some(name), Some(rest), Some(leaves)) = (binding(pattern), block(body), block(leaves))
+        else {
+            continue;
+        };
+        let Some((last, before)) = rest.split_last() else {
+            continue;
+        };
+        let returns = leaves
+            .last()
+            .is_some_and(|statement| statement.starts_with("return "));
+        if last.ends_with(';') || !returns {
+            continue;
+        }
+        let mut lines: Vec<String> = before
+            .iter()
+            .map(|statement| (*statement).to_owned())
+            .collect();
+        lines.extend(tail(last));
+        if lines.len() < 2 {
+            continue;
+        }
+        let value = format!("{pattern} => {name},");
+        let arms = if at == 0 {
+            format!("{value} {second}")
+        } else {
+            format!("{first} {value}")
+        };
+        // `limit = n;` as the first statement, with no other use of `n`,
+        // is the assignment of the `match`.
+        let target = lines[0]
+            .strip_suffix(&format!(" = {name};"))
+            .filter(|target| is_name(target) && !lines[1..].iter().any(|rest| names(rest, name)))
+            .map(str::to_owned);
+        let head = &line[..=open];
+        match target {
+            Some(target) => lines[0] = format!("{target} = {head} {arms} }};"),
+            None => lines.insert(0, format!("let {name} = {head} {arms} }};")),
+        }
+        return Some(lines);
+    }
+    None
+}
+
+/// The lines of the statement that ends a function.
+fn tail(line: &str) -> Vec<String> {
+    early(line)
+        .or_else(|| bound(line))
+        .unwrap_or_else(|| vec![line.to_owned()])
 }
 
 /// `piece` behind `indent`; a loop whose body ends in the value `0` takes a
@@ -159,7 +254,8 @@ pub(super) fn returns(text: &str) -> Vec<Edit> {
     let mut lines = text.split('\n').peekable();
     while let Some(line) = lines.next() {
         let last = lines.peek() == Some(&"}");
-        if let Some(pieces) = line.strip_prefix(INDENT).filter(|_| last).and_then(early) {
+        let line_in = line.strip_prefix(INDENT).filter(|_| last);
+        if let Some(pieces) = line_in.and_then(|line| early(line).or_else(|| bound(line))) {
             let mut output = Vec::new();
             for piece in &pieces {
                 lined(piece, INDENT, &mut output);

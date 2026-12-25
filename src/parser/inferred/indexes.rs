@@ -11,6 +11,7 @@
 //! binding, a parameter or a result declares keeps asking for `as usize`.
 
 use crate::ast::{Expr, ExprKind, Type};
+use crate::parser::text_spellings::lists::STRING_AT;
 
 use super::{call, literal_only, take, Pass};
 
@@ -26,11 +27,17 @@ impl Pass<'_> {
     /// rule it had: `v[-1]` stays refused.
     pub(super) fn indexes(&self, name: &str, args: &mut [Expr]) {
         let count = match name {
-            "vec_get" | "vec_str_at" | "vec_field" | "vec_set" => 1,
+            "vec_get" | "vec_str_at" | "vec_field" | "vec_set" | "vec_update_field"
+            | "vec_replace" | STRING_AT => 1,
             "vec_cell" => 2,
             _ => return,
         };
-        if !self.builtin(name) || !self.builtin(CONVERSION) {
+        // `day.names[i]` calls a function that the parser puts in the file.
+        let provided = name == STRING_AT
+            && self
+                .signature(name)
+                .is_some_and(|known| matches!(known.params[..], [_, (_, Type::Usize)]));
+        if !(provided || self.builtin(name)) || !self.builtin(CONVERSION) {
             return;
         }
         for index in args.iter_mut().skip(1).take(count) {

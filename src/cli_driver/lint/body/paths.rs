@@ -8,19 +8,36 @@
 //! path only from its own conditions, from operations that it completed, from
 //! the types, and from `ensures` clauses of callees that are proved. A record
 //! is a value whose fields are values; nothing here assigns a field, and no
-//! record reaches a call. More than
+//! callee may take a shared argument. A variant value is its case and its
+//! fields; `match` follows the arms. `ops` follows vector and byte lengths,
+//! and `loops` finds what holds at the head of a `while` or a range `for`, with
+//! `break`, `continue` and `return`.
+//! More than
 //! `PATHS` paths, or anything outside the class, decides nothing.
-use super::{apply, conversion, judged, literal, Callees, Range};
-use semaprax::ast::{BinaryOp as B, UnaryOp};
+use super::{apply, conversion, literal, Callees, Range};
+use semaprax::ast::{BinaryOp as B, LexicalExitKind, UnaryOp};
 use semaprax::hir::{
-    DeclarationId, PlaceProjection, ResolvedExpr, ResolvedExprKind as E, ResolvedFunction,
+    ControlTarget, DeclarationId, ExpressionId, LoopLatchKind, OwnershipMode, PlaceProjection,
+    ResolvedExpr, ResolvedExprKind as E, ResolvedFieldInitializer, ResolvedFunction, ResolvedParam,
     ResolvedStatement as S, ResolvedType, ValueId,
 };
+use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
+
+#[path = "paths/loops.rs"]
+mod loops;
+#[path = "paths/matching.rs"]
+mod matching;
+#[path = "paths/ops.rs"]
+mod ops;
 
 const PATHS: usize = 64;
 /// Expressions walked for one function, over all paths.
-const STEPS: usize = 4_000;
+const STEPS: usize = 40_000;
+/// Terms compared, facts scanned and path entries carried for one function,
+/// and for all functions of one file. Past either, nothing more is decided.
+const FUNCTION_WORK: u64 = 40_000_000;
+pub(super) const FILE_WORK: u64 = 200_000_000;
 /// Wider than every type, so that exact intervals stay exact.
 const WIDE: Range = Range {
     low: i128::MIN,
@@ -51,6 +68,12 @@ enum Term {
     Call(String, Vec<Value>),
     Record(Vec<(DeclarationId, Value)>),
     Field(Value, DeclarationId),
+    Case(DeclarationId, Vec<(DeclarationId, Value)>),
+    /// What a vector or byte operation gave for these arguments.
+    Made(String, Vec<Value>),
+    Length(Value),
+    /// An assigned name at the head of the loop with this condition.
+    Head(usize, ValueId),
 }
 
 #[derive(Clone)]
@@ -61,18 +84,38 @@ struct Path {
     /// The operations that this path completed, so they cannot fail again in
     /// the same type, named by its least and greatest value.
     completed: BTreeSet<(u8, Value, Value, i128, i128)>,
+    /// The variant case that a `match` found a value to be.
+    cases: BTreeMap<Value, DeclarationId>,
+    /// The variant cases that a `match` found a value not to be.
+    ruled_out: BTreeSet<(Value, DeclarationId)>,
 }
 
 struct Walk<'c, 'a> {
     callees: &'c Callees<'a>,
     terms: Vec<Term>,
     steps: usize,
+    work: &'c Cell<u64>,
+    /// The types of the assigned names.
+    types: BTreeMap<ValueId, ResolvedType>,
+    /// The paths that reached `break` or `continue`, waiting for their loop.
+    exits: Vec<(ExpressionId, LexicalExitKind, Path)>,
+    /// The paths that reached `return`, with what they return.
+    returns: Paths,
 }
 
 type Paths = Vec<(Path, Value)>;
 
 impl Walk<'_, '_> {
+    /// Spend `units` of work; `None` when there is none left.
+    fn charge(&self, units: usize) -> Option<()> {
+        let left = self.work.get().saturating_sub(units as u64);
+        self.work.set(left);
+        (left > 0).then_some(())
+    }
+
     fn name(&mut self, term: Term) -> Value {
+        // `eval` stops when this finds nothing left.
+        let _ = self.charge(self.terms.len());
         let at = match self.terms.iter().position(|known| *known == term) {
             Some(at) => at,
             None => {
@@ -87,7 +130,8 @@ impl Walk<'_, '_> {
     }
 
     /// The least distances from `from` to every name, `None` when the facts
-    /// contradict each other.
+    /// contradict each other. With no work left nothing is known, which is
+    /// not a contradiction.
     fn distances(&self, path: &Path, from: Option<usize>) -> Option<Vec<Option<i128>>> {
         let names = self.terms.len() + 1;
         let start = if from.is_some() { None } else { Some(0i128) };
@@ -96,6 +140,9 @@ impl Walk<'_, '_> {
             distance[from] = Some(0);
         }
         for _ in 0..=names {
+            if self.charge(names + path.facts.len()).is_none() {
+                return Some(vec![None; names]);
+            }
             let mut changed = false;
             for &(left, right, most) in &path.facts {
                 if let Some(at) = distance[right] {
@@ -113,9 +160,11 @@ impl Walk<'_, '_> {
         None
     }
 
-    /// One field of a record value.
+    /// One field of a record or variant value.
     fn field(&mut self, of: Value, field: &DeclarationId) -> Value {
-        if let Some(Term::Record(fields)) = of.name.checked_sub(1).map(|at| &self.terms[at]) {
+        if let Some(Term::Record(fields) | Term::Case(_, fields)) =
+            of.name.checked_sub(1).map(|at| &self.terms[at])
+        {
             if let Some((_, value)) = fields.iter().find(|(known, _)| known == field) {
                 return *value;
             }
@@ -211,6 +260,7 @@ fn settled(walk: &Walk, path: Path, value: Value) -> Paths {
 /// that may fail ends the walk instead of ending a path.
 fn eval(walk: &mut Walk, expr: &ResolvedExpr, path: Path, clause: bool) -> Option<Paths> {
     walk.steps = walk.steps.checked_sub(1)?;
+    walk.charge(1 + path.env.len() + path.facts.len())?;
     // `None` for a type that no operation here reads as a number.
     let every = Range::of(&expr.ty);
     let found: Paths = match &expr.kind {
@@ -236,27 +286,18 @@ fn eval(walk: &mut Walk, expr: &ResolvedExpr, path: Path, clause: bool) -> Optio
                 Vec::new()
             }
         }
-        // A constructor may fail its invariant, so no clause may hold one.
-        E::ConstructRecord { fields, .. } if !clause => {
-            let mut open: Vec<(Path, Vec<(DeclarationId, Value)>)> = vec![(path, Vec::new())];
-            for field in fields {
-                let mut next = Vec::new();
-                for (path, values) in open {
-                    for (path, value) in eval(walk, &field.value, path, clause)? {
-                        let mut values = values.clone();
-                        values.push((field.field.clone(), value));
-                        next.push((path, values));
-                    }
-                    if next.len() > PATHS {
-                        return None;
-                    }
-                }
-                open = next;
-            }
-            open.into_iter()
-                .map(|(path, values)| (path, walk.name(Term::Record(values))))
-                .collect()
-        }
+        // A record may fail its invariant, so no clause may construct one.
+        E::ConstructRecord { fields, .. } if !clause => parts(walk, fields, path, clause)?
+            .into_iter()
+            .map(|(path, values)| (path, walk.name(Term::Record(values))))
+            .collect(),
+        E::ConstructVariant { case, fields, .. } => parts(walk, fields, path, clause)?
+            .into_iter()
+            .map(|(path, values)| (path, walk.name(Term::Case(case.clone(), values))))
+            .collect(),
+        E::Match {
+            scrutinee, arms, ..
+        } => matching::arms(walk, scrutinee, arms, path, clause)?,
         E::Unary { op, value } => {
             let mut found = Vec::new();
             for (mut path, value) in eval(walk, value, path, clause)? {
@@ -344,9 +385,66 @@ fn eval(walk: &mut Walk, expr: &ResolvedExpr, path: Path, clause: bool) -> Optio
             }
             found
         }
+        // The path does not go on; `loops` takes it up.
+        E::LexicalExit {
+            kind: kind @ (LexicalExitKind::Break | LexicalExitKind::Continue),
+            target: ControlTarget::Loop { site, .. },
+            value: None,
+        } => {
+            walk.exits.push((site.clone(), *kind, path));
+            if walk.exits.len() > PATHS {
+                return None;
+            }
+            Vec::new()
+        }
+        // `prove` takes it up with the paths that reach the end.
+        E::LexicalExit {
+            kind: LexicalExitKind::Return,
+            value: Some(value),
+            ..
+        } => {
+            let returned = eval(walk, value, path, clause)?;
+            walk.returns.extend(returned);
+            if walk.returns.len() > PATHS {
+                return None;
+            }
+            Vec::new()
+        }
         E::Block { statements, tail } => {
             let mut open = vec![path];
             for statement in statements {
+                // A latch that runs a step of its own is not followed.
+                if let S::While {
+                    condition, body, ..
+                }
+                | S::LexicalWhile {
+                    condition,
+                    body,
+                    latch: LoopLatchKind::Condition,
+                    ..
+                } = statement
+                {
+                    if clause {
+                        return None;
+                    }
+                    let mut next = Vec::new();
+                    for path in open {
+                        next.extend(loops::run(walk, condition, body, path)?);
+                        if next.len() > PATHS {
+                            return None;
+                        }
+                    }
+                    open = next;
+                    continue;
+                }
+                if let S::Assign {
+                    binding,
+                    field: None,
+                    ..
+                } = statement
+                {
+                    walk.types.insert(binding.id.clone(), binding.ty.clone());
+                }
                 let (name, value) = match statement {
                     S::Let { binding, value, .. }
                     | S::Assign {
@@ -380,6 +478,20 @@ fn eval(walk: &mut Walk, expr: &ResolvedExpr, path: Path, clause: bool) -> Optio
                 }
             }
             found
+        }
+        // A view has the elements of what it views.
+        E::BorrowPlace { place, .. } => {
+            let mut value = *path.env.get(&place.root)?;
+            for projection in &place.projections {
+                let PlaceProjection::Field(field) = projection else {
+                    return None;
+                };
+                value = walk.field(value, field);
+            }
+            vec![(path, value)]
+        }
+        E::Call { callee, args, .. } if ops::known(callee.as_str()) => {
+            ops::call(walk, callee.as_str(), args, every, path, clause)?
         }
         E::Call {
             callee,
@@ -421,7 +533,7 @@ fn eval(walk: &mut Walk, expr: &ResolvedExpr, path: Path, clause: bool) -> Optio
                 } else if clause {
                     return None;
                 } else {
-                    found.extend(returned(walk, path, callee.as_str(), values, every?)?);
+                    found.extend(returned(walk, path, callee.as_str(), values, every)?);
                     if found.len() > PATHS {
                         return None;
                     }
@@ -441,6 +553,33 @@ fn eval(walk: &mut Walk, expr: &ResolvedExpr, path: Path, clause: bool) -> Optio
         found
     };
     (found.len() <= PATHS).then_some(found)
+}
+
+type Parts = Vec<(Path, Vec<(DeclarationId, Value)>)>;
+
+/// The paths through the fields of a constructor, in authored order.
+fn parts(
+    walk: &mut Walk,
+    fields: &[ResolvedFieldInitializer],
+    path: Path,
+    clause: bool,
+) -> Option<Parts> {
+    let mut open: Parts = vec![(path, Vec::new())];
+    for field in fields {
+        let mut next = Vec::new();
+        for (path, values) in open {
+            for (path, value) in eval(walk, &field.value, path, clause)? {
+                let mut values = values.clone();
+                values.push((field.field.clone(), value));
+                next.push((path, values));
+            }
+            if next.len() > PATHS {
+                return None;
+            }
+        }
+        open = next;
+    }
+    Some(open)
 }
 
 /// One checked operation.
@@ -526,16 +665,25 @@ fn returned(
     mut path: Path,
     callee: &str,
     args: Vec<Value>,
-    every: Range,
+    every: Option<Range>,
 ) -> Option<Paths> {
     let callees = walk.callees;
     let row = callees.get(callee)?;
     let function = row.function;
-    if !judged(function) || function.params.len() != args.len() {
+    // An argument that the callee may only read or own is the same value after
+    // the call; a shared one may not be.
+    let shared = |param: &ResolvedParam| param.ownership == OwnershipMode::Shared;
+    if !function.effects.is_empty()
+        || function.yields.is_some()
+        || function.params.iter().any(shared)
+        || function.params.len() != args.len()
+    {
         return None;
     }
     let result = walk.name(Term::Call(callee.to_owned(), args.clone()));
-    within(&mut path, result, every);
+    if let Some(every) = every {
+        within(&mut path, result, every);
+    }
     let caller = path.env.clone();
     for (param, value) in function.params.iter().zip(&args) {
         path.env.insert(param.id.clone(), *value);
@@ -570,24 +718,43 @@ fn returned(
 }
 
 /// The places of the `ensures` clauses of `function` that hold on every path.
-pub(super) fn prove(function: &ResolvedFunction, callees: &Callees) -> Vec<(usize, usize)> {
-    proved(function, callees).unwrap_or_default()
+/// `file` is the work left for the file of `function`.
+pub(super) fn prove(
+    function: &ResolvedFunction,
+    callees: &Callees,
+    file: &mut u64,
+) -> Vec<(usize, usize)> {
+    let allowed = (*file).min(FUNCTION_WORK);
+    let work = Cell::new(allowed);
+    let found = proved(function, callees, &work).unwrap_or_default();
+    *file -= allowed - work.get();
+    found
 }
 
-fn proved(function: &ResolvedFunction, callees: &Callees) -> Option<Vec<(usize, usize)>> {
+fn proved(
+    function: &ResolvedFunction,
+    callees: &Callees,
+    work: &Cell<u64>,
+) -> Option<Vec<(usize, usize)>> {
     // Parameters and results of any type: a value is read only by its fields.
     if !function.effects.is_empty() || function.yields.is_some() || function.ensures.is_empty() {
         return None;
     }
-    let mut walk = Walk {
+    let walk = &mut Walk {
         callees,
         terms: Vec::new(),
         steps: STEPS,
+        work,
+        types: BTreeMap::new(),
+        exits: Vec::new(),
+        returns: Vec::new(),
     };
     let mut entry = Path {
         env: BTreeMap::new(),
         facts: Vec::new(),
         completed: BTreeSet::new(),
+        cases: BTreeMap::new(),
+        ruled_out: BTreeSet::new(),
     };
     for (index, param) in function.params.iter().enumerate() {
         let value = walk.name(Term::Parameter(index));
@@ -601,7 +768,7 @@ fn proved(function: &ResolvedFunction, callees: &Callees) -> Option<Vec<(usize, 
     for clause in &function.requires {
         let mut next = Vec::new();
         for path in open {
-            for (path, truth) in eval(&mut walk, clause, path, false)? {
+            for (path, truth) in eval(walk, clause, path, false)? {
                 if truth.offset == 1 {
                     next.push(path);
                 }
@@ -614,10 +781,14 @@ fn proved(function: &ResolvedFunction, callees: &Callees) -> Option<Vec<(usize, 
     }
     let mut returns = Vec::new();
     for path in open {
-        returns.extend(eval(&mut walk, &function.body, path, false)?);
+        returns.extend(eval(walk, &function.body, path, false)?);
         if returns.len() > PATHS {
             return None;
         }
+    }
+    returns.append(&mut walk.returns);
+    if returns.len() > PATHS {
+        return None;
     }
     // When nothing meets `requires` and returns, nothing is claimed.
     if returns.is_empty() {
@@ -631,7 +802,7 @@ fn proved(function: &ResolvedFunction, callees: &Callees) -> Option<Vec<(usize, 
             path.env = params.clone();
             path.env.insert(function.result_id.clone(), *result);
             walk.steps = STEPS;
-            eval(&mut walk, clause, path, true)
+            eval(walk, clause, path, true)
                 .is_some_and(|ends| ends.iter().all(|(_, truth)| truth.offset == 1))
         });
         if holds {

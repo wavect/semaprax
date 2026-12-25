@@ -33,6 +33,10 @@ such as `{:.2}` or `{:>6}` and for `string_from_f64(x)`: `fmt` keeps the
 field, and the text of the program has the block that pads and the call of the
 provided function `f64_fixed_text` that prints an `f64`.
 
+A line of a template is `println("{n} of {}", v.len())` in `fmt` of a single
+file: a name or a field of one stands in the braces, and every other value behind
+the template. `string_format` outside such a line keeps its values behind it.
+
 `fmt` of a single file also keeps the small forms: `x += 1`, `a + b` for
 `string_concat`, `Some(x)`, `None`, `Ok(x)` and `Err(e)`, `v.len()`,
 `m.len()`, `m.get_or(k, 0)`, `m.insert(k, x)`, `[1, 2]`, `v[i]`,
@@ -57,8 +61,28 @@ that the parser reads as another program stay a function call. A `for` over
 is a statement ends without the `0` that the text of the program gives it.
 The `if` that ends a function and holds the rest of it in its `else` is
 printed as the early `return` it was: `if c { …; return 2; }` and then the
-statements, where the `else` holds more than a value. A `return` inside the
-arm of a `match` whose value a `let` binds stays the nested `match`.
+statements, where the `else` holds more than a value. The `match` that ends
+a function and holds the rest of it in the arm that binds a name, while its
+other arm returns, is printed as `let n = match … { Some(n) => n, None => {
+…; return 2; }, };` and then the statements.
+
+A text that is read is printed without `string_from_str(…)`, and
+`parts[1]` stands for `vec_str_at(parts, 1usize)`, `v[1]` for `v[1usize]`,
+`v[n - 1]` for `v[usize_from_i64(n - 1)]`, `string_len(word)` for
+`str_len_bytes(word)`, `line.contains(p)` for `str_contains(line, p)`,
+`n as f64` for `f64_from_i64(n)`, `v.len()` for `i64_from_usize(v.len())`,
+`v.sort();` for `v = vec_sort_owned<T>(v);`, and a literal for the generated
+name that held it. Each is kept only where the parser puts the long spelling
+back, so an owned text, a size that is meant as an `i64` and an index that is
+a `usize` by itself stay as they are written.
+
+A `match` whose arms give a variant each is printed as that `match`, for the
+generated names that hold its subject and the number of its variant. A
+statement `match` whose arms write one name or leave is printed as
+`limit = match … { Some(n) => n, None => { …; return 2; }, };`, an arm that
+is one write as `None => bad += 1,`, and a statement `match` has no `;`
+behind it. A line of more than 100 characters without a block is broken at
+the elements of its list, one line each with a `,` behind it.
 
 In the sources of a Project `fmt <dir>` prints the text of the program, the
 only one a Project admits.
@@ -95,6 +119,7 @@ Names that start with `_` are generated.
 | `let (a, b) = pair;` | `let _if6 = pair; let a = _if6.first; let b = _if6.second;` | 0.13.0 | [tuples](TUPLES-V1.md) |
 | `(x, x) = (n, x);` | `let _if6 = n; let _if7 = x; x = _if6; x = _if7;` | 0.13.0 | [tuples](TUPLES-V1.md) |
 | `let r: Vec<i64> = [1, 2];` | `let r: Vec<i64> = vec_of<i64>(1, 2);` | 0.13.0 | [list](LIST-SYNTAX-V1.md) |
+| `let r = string_to_i64(t).unwrap_or(0);` | `let r = match string_to_i64(t) { Option::Some { value: _if6 } => _if6, Option::None {} => 0, };` | 0.13.0 | [prelude](PRELUDE-SHORTHAND-V1.md) |
 | `let r = v[0];` | `let r = vec_get<i64>(v, 0usize);` | 0.13.0 | [list](LIST-SYNTAX-V1.md) |
 | `v[0] = n;` | `v = vec_set<i64>(v, 0usize, n);` | 0.13.0 | [list](LIST-SYNTAX-V1.md) |
 | `let r = names[0];` | `let r = vec_str_at(names, 0usize);` | 0.13.0 | [list](LIST-SYNTAX-V1.md) |
@@ -147,6 +172,7 @@ Names that start with `_` are generated.
 | `let r: string = t;` | `let r: string = string_from_str(t);` | 0.13.0 | [string plus](STRING-PLUS-V1.md) |
 | `let r: string = names[0];` | `let r: string = string_from_str(vec_str_at(names, 0usize));` | 0.13.0 | [string plus](STRING-PLUS-V1.md) |
 | `s = t;` | `s = string_from_str(t);` | 0.13.0 | [string plus](STRING-PLUS-V1.md) |
+| `let r = string_format("{n} {t}");` | `let r = string_format("{} {}", n, string_from_str(t));` | 0.13.0 | [value in a field](PRINTLN-V1.md) |
 | `let r = string_format("{}", t);` | `let r = string_format("{}", string_from_str(t));` | 0.13.0 | [string plus](STRING-PLUS-V1.md) |
 | `let r: Vec<string> = [t, "a"];` | `let r: Vec<string> = vec_of<string>(string_from_str(t), "a");` | 0.13.0 | [string plus](STRING-PLUS-V1.md) |
 | `let r = string_format("{}", if n > 0 { t } else { "a" });` | `let r = string_format("{}", if n > 0 { string_from_str(t) } else { "a" });` | 0.13.0 | [string plus](STRING-PLUS-V1.md) |

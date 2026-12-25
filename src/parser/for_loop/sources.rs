@@ -187,7 +187,11 @@ impl Parser {
     /// name of its vector or map, bound in `statements`, where the source
     /// declares that type. A loop reads its source in place, so the value needs
     /// a name that outlives it.
-    pub(super) fn named_source(&mut self, statements: &mut Vec<Statement>, values: Expr) -> Expr {
+    pub(in crate::parser) fn named_source(
+        &mut self,
+        statements: &mut Vec<Statement>,
+        values: Expr,
+    ) -> Expr {
         let Some(ty) = self.computed_type(&values) else {
             return values;
         };
@@ -295,6 +299,40 @@ impl Parser {
                 .map(|()| Source::Loop),
             _ => Ok(Source::Other),
         }
+    }
+
+    /// `for (a, b) in pairs { … }` over the vector of tuples `list`, with the
+    /// cursor at the `{` of its body: each row is lent, and the names are its
+    /// fields, a text as a `str`.
+    pub(super) fn tuple_rows(
+        &mut self,
+        statements: &mut Vec<Statement>,
+        start: Span,
+        items: &[Item],
+        list: &Expr,
+    ) -> Result<bool, Diagnostic> {
+        if !matches!(list.kind, ExprKind::Var(_)) {
+            return Ok(false);
+        }
+        let Some(Type::Named { name, arguments }) = self.list_element(list) else {
+            return Ok(false);
+        };
+        let parts = super::super::tuples::parts(&name).filter(|_| arguments.is_empty());
+        let Some(parts) = parts.filter(|parts| parts.len() == items.len()) else {
+            return Ok(false);
+        };
+        let row = self.discard_name();
+        let body = self.tuple_row_body(&row, items, &parts)?;
+        let span = start.merge(body.span);
+        statements.push(Statement::ForBorrow {
+            item: row,
+            item_span: start,
+            index: None,
+            values: Box::new(list.clone()),
+            body: Box::new(body),
+            span,
+        });
+        Ok(true)
     }
 
     /// Whether the cursor is at `range(…)`, `reversed(range(…))`, or `(a..b)`

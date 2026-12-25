@@ -1,10 +1,14 @@
 //! Function result staging and the single postcondition/publication epilogue.
+use super::provided_text::ProvidedText;
+use super::scalar_form::{ScalarForm, ScalarRuns};
 use super::*;
 
 /// Addresses of the running function's self tail calls, when it has any.
 pub(super) type SelfTailSites = Option<Arc<[usize]>>;
-/// How many frames one activation takes, and its self tail calls.
-type FrameFacts = (u32, SelfTailSites);
+/// How many frames one activation takes, its self tail calls, the operation of a
+/// function that the compiler provides, with whether it was compared with the
+/// source, and the form of a function of scalars.
+type FrameFacts = (u32, SelfTailSites, Option<(ProvidedText, bool)>, ScalarForm);
 
 #[derive(Default)]
 pub(super) struct FrameFactCache {
@@ -12,21 +16,45 @@ pub(super) struct FrameFactCache {
     known: HashMap<usize, FrameFacts>,
     /// Frames the active calls take beyond one each.
     pub(super) extra: usize,
+    pub(super) scalar: ScalarRuns,
+    /// By the address of the field that a vector read names.
+    pub(super) field_reads: HashMap<usize, Arc<vec_field::FieldRead>>,
+    /// Vector operations that the declarations admit for an element, by the
+    /// address of the element.
+    pub(super) vec_operations: HashMap<usize, (crate::vec_ops::VecOp, ResolvedType)>,
 }
 
 impl Evaluator<'_> {
+    pub(super) fn call_frame_inner(
+        &mut self,
+        function: &ResolvedFunction,
+        values: Vec<(ValueId, Value)>,
+        depth: usize,
+    ) -> Result<Value, Flow> {
+        let (_, sites, provided, form) = self.frame_facts(function);
+        if let Some(provided) = provided {
+            if let Some(value) = self.provided_text(provided, function, &values, depth) {
+                return Ok(value);
+            }
+        }
+        if let Some(value) = self.scalar_form(form, function, &values, depth) {
+            return Ok(value);
+        }
+        self.source_frames(function, values, depth, &sites)
+    }
+
     /// Runs one frame. A self tail call restarts it with new parameters, so it
     /// takes no further call depth but repeats every charge and precondition.
-    pub(super) fn call_frame_inner(
+    pub(super) fn source_frames(
         &mut self,
         function: &ResolvedFunction,
         mut values: Vec<(ValueId, Value)>,
         depth: usize,
+        sites: &SelfTailSites,
     ) -> Result<Value, Flow> {
-        let sites = self.frame_facts(function).1;
         let mut entry = depth == 0;
         loop {
-            match self.call_frame_iteration(function, values, depth, entry, &sites) {
+            match self.call_frame_iteration(function, values, depth, entry, sites) {
                 Err(Flow::Lexical(lexical_control::ExitFlow::SelfTail(next))) => {
                     values = next;
                     entry = false;
@@ -49,9 +77,31 @@ impl Evaluator<'_> {
                         .map(|site| site as *const ResolvedExpr as usize)
                         .collect()
                 });
-                (hir::call_units::call_units(declarations, function), sites)
+                (
+                    hir::call_units::call_units(declarations, function),
+                    sites,
+                    ProvidedText::of(function).map(|operation| (operation, false)),
+                    ScalarForm::of(function),
+                )
             })
             .clone()
+    }
+
+    /// Keep the operation of `function` when it agrees with the source.
+    pub(super) fn settle_provided_text(&mut self, function: &ResolvedFunction, agrees: bool) {
+        let address = function as *const ResolvedFunction as usize;
+        if let Some((_, _, provided, _)) = self.frame_facts.known.get_mut(&address) {
+            *provided = provided
+                .filter(|_| agrees)
+                .map(|(operation, _)| (operation, true));
+        }
+    }
+
+    pub(super) fn settle_scalar_form(&mut self, function: &ResolvedFunction, form: ScalarForm) {
+        let address = function as *const ResolvedFunction as usize;
+        if let Some(facts) = self.frame_facts.known.get_mut(&address) {
+            facts.3 = form;
+        }
     }
 
     fn call_frame_iteration(

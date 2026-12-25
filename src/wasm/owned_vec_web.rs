@@ -10,7 +10,7 @@
 //! a `Box` that owns `Bytes`.
 
 /// Imports `createOwnedVecImports` supplies, in its declaration order.
-pub(super) const IMPORT_NAMES: [&str; 34] = [
+pub(super) const IMPORT_NAMES: [&str; 35] = [
     "spx_vec_with_capacity_v2",
     "spx_vec_push_v2",
     "spx_vec_len_v2",
@@ -32,6 +32,7 @@ pub(super) const IMPORT_NAMES: [&str; 34] = [
     "spx_vec_leaf_iter_drop_v1",
     "spx_vec_leaf_row_len_v1",
     "spx_vec_leaf_cell_v1",
+    "spx_vec_pop_v1",
     "spx_vec_sort_v3",
     "spx_vec_sort_by_v1",
     "spx_vec_unique_by_v1",

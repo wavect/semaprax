@@ -397,6 +397,11 @@ impl Parser {
                      radius: i64, },`; a case without data is `Empty {},`",
                 );
             }
+            if noun == "match arm" {
+                return diagnostic.with_help(
+                    "every match arm ends with `,`; the last one and a block may leave it out",
+                );
+            }
             if self.at(&TokenKind::RBrace) {
                 return diagnostic.with_help(format!(
                     "every {noun} ends with `,`, including the last one before `}}`"

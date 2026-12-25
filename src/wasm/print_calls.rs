@@ -387,26 +387,39 @@ impl Rewriter<'_> {
 }
 
 /// The stream and the text when `value` is what the compiler makes of a print:
-/// a text, a view of it, the bytes of the view, and one write of them.
+/// a text, a view of it, the bytes of the view, and one write of them. In a loop
+/// the bytes have a name of their own.
 fn printed(value: &ResolvedExpr) -> Option<(bool, ResolvedExpr)> {
     let ResolvedExprKind::Block { statements, tail } = &value.kind else {
         return None;
     };
-    let [ResolvedStatement::Let {
-        binding: owner,
-        mutable: false,
-        value: text,
-        ..
-    }, ResolvedStatement::Let {
-        binding: view,
-        mutable: false,
-        value: borrowed,
-        ..
-    }] = statements.as_slice()
-    else {
-        return None;
+    let mut names = Vec::new();
+    for statement in statements {
+        let ResolvedStatement::Let {
+            binding,
+            mutable: false,
+            value,
+            ..
+        } = statement
+        else {
+            return None;
+        };
+        names.push((binding, value));
+    }
+    let (stderr, written) = aggregate::text_output::stream(tail)?;
+    let (owner, text, view, borrowed, bytes) = match names[..] {
+        [(owner, text), (view, borrowed)] => (owner, text, view, borrowed, written),
+        [(owner, text), (view, borrowed), (named, bytes)] => {
+            let ResolvedExprKind::Place(place) = &written.kind else {
+                return None;
+            };
+            if !place.projections.is_empty() || place.root != named.id {
+                return None;
+            }
+            (owner, text, view, borrowed, bytes)
+        }
+        _ => return None,
     };
-    let (stderr, bytes) = aggregate::text_output::stream(tail)?;
     let views = |expression: &ResolvedExpr, operation: &str, root: &ValueId| match &expression.kind
     {
         ResolvedExprKind::BorrowPlace {

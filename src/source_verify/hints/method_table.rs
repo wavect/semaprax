@@ -463,7 +463,7 @@ const TABLE: &[(Receiver, &[&str], &str)] = &[
     (
         Receiver::Text,
         &["repeat", "repeated", "times"],
-        "write `string_repeat(text, count)`",
+        "write `string_repeat(text, count)`; `text.repeat(count)` is the same call on a named text",
     ),
     (
         Receiver::Text,

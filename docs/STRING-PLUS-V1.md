@@ -19,6 +19,9 @@ is certainly a `string` or a `str`:
   initialized with one of these;
 - the item of `for name in names` over a `Vec<string>`, and `string_as_str(s)`.
 
+A `char` beside a text is the text of that character: `s += c;` is
+`s = string_concat(s, string_from_char(c));`. It was `SPX-T250`.
+
 No previously accepted program changes meaning. A numeric or boolean literal
 beside a string, every other arithmetic operator, and operands whose type the
 source does not spell keep `SPX-T250`. Contracts also keep it, because joining
@@ -237,7 +240,10 @@ function.
   `2.675` is `2.67`, `0.615` is `0.61` and `1.005` is `1.00`, because the `f64`
   that each of them names is a little smaller. A negative value keeps
   its sign: `-0.004` with `{:.2}` is `-0.00`. A precision on a value of another type is refused. Every other field,
-  such as `{:?}`, `{name}` or `{:8}`, is `SPX-T204`, whose help lists these.
+  such as `{:?}`, `{0}` or `{:8}`, is `SPX-T204`, whose help lists these.
+- A field may [hold its value](PRINTLN-V1.md): `string_format("{n} {x:.2}")` is
+  `string_format("{} {:.2}", n, x)`. A `string` name is consumed as behind the
+  template; the calls that print copy it.
 - A file that introduces one of the names keeps its meaning. A call whose
   argument type the source does not spell keeps `SPX-T203`, and the help names
   the typed binding.

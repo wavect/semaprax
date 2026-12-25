@@ -182,6 +182,7 @@ failure inside one is reported at the call. Every text parameter is a
 | `string_chars(text)` | every Unicode scalar as a `Vec<char>` | 268 |
 | `vec_reverse<T>(values: own Vec<T>)`, `vec_reverse_string(values: own Vec<string>)` | the elements in the other order; `T` is a Copy scalar | 477, 354 |
 | `vec_index_of_i64(values, wanted)`, also `_f64`, `_char` and `_string` | the first index of `wanted` as an `i64`, or `-1` | 316 to 333 |
+| `vec_string_at(values, index)` | a copy of one text of a borrowed `Vec<string>`; `day.names[i]` means it | 151 |
 | `vec_sum_i64(values)`, `vec_sum_f64(values)` | the sum from the first element on; `0` for none | 183, 185 |
 | `string_pad_left(text, width, fill)` | `fill` in front as often as it fits into `width` characters | 525 |
 | `string_pad_right(text, width, fill)` | `fill` behind, counted the same way | 470 |
@@ -207,6 +208,13 @@ module name adds its length once.
 - To read a number, `string_to_i64(text)` is the compiler-owned function: an
   `Option<i64>` that is `None` unless the text is an optional `-` and digits.
   The help for `text.parse()`, `parse_int(text)` and their kin names it.
+- `i64(text)` and `f64(text)`, also `int(text)` and `float(text)`, are the number
+  itself, as `string_to_i64(text).unwrap()` is. They mean the provided functions
+  `i64_from_text` and `f64_from_text`. A text without a number fails with
+  `semaprax.contract.v1` code 1 in `text_is_number`; use
+  `string_to_i64(text).unwrap_or(0)` or a `match` where one may come. Given a
+  number whose type the source shows, the same words convert it as `x as i64`
+  does. A function of the file with one of these names is called instead.
 - `string_to_f64(text)` reads an optional `-`, digits, and optionally a point
   with 1 to 54 digits. The digits before the point are an `i64`. The value is
   the nearest `f64`, the even one of two equally near, which is what the same
@@ -521,7 +529,8 @@ This is the rule for `semaprax run <file>` on the interpreter and with
   index, key or slice out of range, a push over capacity, a refused
   conversion, a failed host operation, or recursion past the frame limit. It
   writes nothing to stdout, names the failure on stderr and ends with status 1
-  on both engines.
+  on both engines. Stderr also says
+  [how much output was not published](PRINTLN-V1.md).
 - A printed value has no range: `main` returning 300 prints `300` and the
   status is 0, because the value is not the status there.
 - The value of a command-line program must be in `0..=255`. Any other value

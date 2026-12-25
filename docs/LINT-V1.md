@@ -455,7 +455,10 @@ following `lint` value indicates six additional findings.
 By default, verified source with warnings exits 0. The optional
 `--fatal-warnings` switch changes the exit code to 1 if any compiler
 warning or lint finding exists, including omitted findings. Reports stay
-byte-identical. The `verified` status records source verification. Check the
+byte-identical. The `verified` status records source verification. A clause
+that a run of the body refutes is an `SPX-S114` warning there and under plain
+`check` ([which clauses](CONTRACTS-AND-TESTS-FACTS-V1.md)); it is not counted in
+`lint.total` and fails `--fatal-warnings`. Check the
 exit code separately for the warning policy. Compilation failures still exit
 1. Invalid arguments or input selection exit 2.
 

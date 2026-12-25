@@ -49,7 +49,7 @@ def answer(
         path = decl["uri"]
         return dict(
             name=decl["text"],
-            kind=12,
+            kind=decl.get("symbol", 12),
             uri=path,
             range=index(path).range(decl["full_start"], decl["full_end"]),
             selectionRange=location(decl),

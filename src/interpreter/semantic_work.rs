@@ -27,6 +27,16 @@ impl SemanticMeter {
         }
     }
 
+    /// Counts `units` charges at once, or none when one of them would fail.
+    pub(super) fn take(&mut self, units: u64) -> bool {
+        let used = self.used.saturating_add(units);
+        if self.exhausted || self.limit.is_some_and(|limit| used > limit) {
+            return false;
+        }
+        self.used = used;
+        true
+    }
+
     pub(super) const fn used(self) -> u64 {
         self.used
     }

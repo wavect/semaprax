@@ -44,7 +44,7 @@ pub(super) fn emit_runtime(
     strings: StringRuntimeSelection,
 ) {
     let allocates = strings.command_carriers
-        || owned_carrier::needs_string_runtime(program, strings.include_instances)
+        || owned_carrier::needs_string_runtime(program, strings)
         || owned_carrier::uses_bytes(program);
     if strings.allocation_status && allocates {
         output.push_str(RUNTIME_C);

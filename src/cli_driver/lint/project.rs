@@ -102,6 +102,80 @@ pub(in super::super) fn file_clauses(
     decided_clauses(vec![module], |_| true)
 }
 
+/// The clauses that a run refutes, as warnings in path and byte order.
+fn refutation_warnings(
+    modules: Vec<CheckedModule<'_>>,
+    chosen: impl Fn(&str) -> bool,
+) -> Vec<Diagnostic> {
+    let functions: Vec<_> = modules
+        .iter()
+        .flat_map(|module| {
+            let path = module.path;
+            module
+                .functions
+                .iter()
+                .map(move |function| (path, *function))
+        })
+        .collect();
+    let spans: std::collections::BTreeMap<_, _> = functions
+        .iter()
+        .flat_map(|&(path, function)| {
+            let clauses = function.requires.iter().chain(&function.ensures);
+            clauses.map(move |clause| {
+                let place = (path.to_owned(), clause.span.start, clause.span.end);
+                (place, clause.span)
+            })
+        })
+        .collect();
+    body::refutations(&functions, chosen)
+        .into_iter()
+        .filter_map(|(place, witness)| {
+            let span = *spans.get(&place)?;
+            let message = format!("a run refutes this contract clause: {witness}");
+            let help = "fix the body, the clause or the `requires`; a test that makes \
+                        the call in the message fails";
+            let warning = Diagnostic::warning("SPX-S114", message, span).with_help(help);
+            Some(warning.at_path(&place.0))
+        })
+        .collect()
+}
+
+/// Whether the source may state a `requires` or `ensures` clause. Without one
+/// there is nothing to refute, so nothing is judged or run.
+fn states_contracts(source: &str) -> bool {
+    source.contains("requires") || source.contains("ensures")
+}
+
+/// [`refutation_warnings`] of one checked file with the text `source`.
+pub(in super::super) fn file_refutations(
+    path: &str,
+    source: &str,
+    program: &hir::ResolvedProgram,
+) -> Vec<Diagnostic> {
+    if !states_contracts(source) {
+        return Vec::new();
+    }
+    let mut module = CheckedModule::from(program);
+    module.path = path;
+    refutation_warnings(vec![module], |_| true)
+}
+
+/// [`refutation_warnings`] of the sources of a checked Project. A Project
+/// without a contract is not checked a second time.
+pub(in super::super) fn project_refutations(
+    revision: &ProjectRevision,
+) -> Result<Vec<Diagnostic>, Vec<Diagnostic>> {
+    let stated = revision.sources().iter().any(|source| {
+        listed(revision.manifest(), source.path()) && states_contracts(source.source())
+    });
+    if !stated {
+        return Ok(Vec::new());
+    }
+    let checked = revision.checked_modules()?;
+    let chosen = |path: &str| listed(revision.manifest(), path);
+    Ok(refutation_warnings(checked.modules(), chosen))
+}
+
 /// The clauses of the chosen modules that are decided without running them.
 /// The callees of a chosen function may be in any of `modules`.
 pub(in super::super) fn decided_clauses(
@@ -227,17 +301,25 @@ pub(super) fn run(manifest: &Path, only: Option<&Path>, json: bool, fatal: bool)
             let revision = snapshot.retain_revision();
             let chosen = |path: &str| sources.iter().any(|source| source.path() == path);
             let (shown, totals, unfollowed) = self::warnings(&revision, chosen, MAX_SHOWN)?;
+            let mut refuted = project_refutations(&revision)?;
+            if only.is_some() {
+                refuted.retain(|warning| {
+                    let path = warning.path.as_deref();
+                    sources.iter().any(|source| Some(source.path()) == path)
+                });
+            }
             Ok(Some((
                 snapshot.project_revision().to_owned(),
                 shown,
                 totals,
                 unfollowed,
+                refuted,
             )))
         },
         |errors| cli::manifest_hint::hint_missing_manifest(errors, manifest),
     )
     .map_err(|failure| report_workspace(&failure, json))?;
-    let Some((revision, shown, totals, unfollowed)) = checked else {
+    let Some((revision, shown, totals, unfollowed, refuted)) = checked else {
         // The file belongs to no Project, so its imports have no meaning here.
         let (path, _) = only.unwrap_or((manifest, None));
         let program = load(path).map_err(|errors| report(&errors, json))?;
@@ -246,6 +328,7 @@ pub(super) fn run(manifest: &Path, only: Option<&Path>, json: bool, fatal: bool)
             json,
         ));
     };
+    report_all(&refuted, json);
     report_all(&shown, json);
     let shown = shown.len();
     let total: usize = totals.iter().map(|(_, count)| count).sum();
@@ -278,7 +361,7 @@ pub(super) fn run(manifest: &Path, only: Option<&Path>, json: bool, fatal: bool)
             println!("{}", unfollowed_line(unfollowed));
         }
     }
-    if fatal && total != 0 {
+    if fatal && (total != 0 || !refuted.is_empty()) {
         return Err(1);
     }
     Ok(())

@@ -60,6 +60,7 @@ pub(crate) fn project_operation_sidecar(
     programs: &[Program],
     sources: &[WorkspaceSource],
     modules: &[super::WorkspaceGraphProjectionModule],
+    fingerprints: bool,
 ) -> Result<WorkspaceOperationSidecar, Vec<Diagnostic>> {
     let authored = super::index_authored(programs)?;
     constructor::reserve_module_views(modules.len())?;
@@ -73,7 +74,7 @@ pub(crate) fn project_operation_sidecar(
             function_templates: module.function_templates(),
         })
         .collect::<Vec<_>>();
-    build_sidecar(programs, sources, &modules, &authored, false)
+    build_sidecar(programs, sources, &modules, &authored, fingerprints)
 }
 
 fn build_sidecar(

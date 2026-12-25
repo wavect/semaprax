@@ -26,11 +26,18 @@ parser to compiler-owned functions. Canonical text prints the function.
 | `v.sum()` for `i64` or `f64` | `vec_sum_i64(v)`, by element type, likewise |
 | `v.mean()`, `v.median()`, `v.quantile(q)`, `v.variance()`, `v.stddev()` for `f64`; `v.min()`, `v.max()` for `i64` or `f64` | `vec_mean_f64(v)` and so on, the [statistics](NUMERIC-FUNCTIONS-V1.md#statistics-of-a-vector) |
 | `v.reverse()` as a value | `vec_reverse<T>(v)`, for texts `vec_reverse_string(v)`, likewise; it takes `v` |
+| `s.repeat(n)` on a `string` or `str` | `string_repeat(s, n)`, likewise; `n` is an `i64` or a `usize` |
+| `s.push(c);` for a `char`, `s.push_str(t);` | `s += c;`, `s += t;` ([String Plus](STRING-PLUS-V1.md)) |
+| `n.to_string()` for `i64`, `usize` and `char` | `string_from_i64(n)`, `string_from_usize(n)`, `string_from_char(n)` |
+| `v.clear();` | `v = vec_clear<T>(v);` |
+| `v.sort_by("n:desc");` for a flat record | `v = vec_sort_by<T>(v, "n:desc");` |
 | `v.sort();` for Copy scalars and texts | `v = vec_sort<T>(v);`, for texts `v = vec_sort_owned<string>(v);` |
 | `s.replace(a, b)`, also `replace_all`, `replaceAll`, on a `string` or `str` | `string_replace(s, a, b)`, a [provided function](TEXT-TOOLKIT-V1.md#replace-and-character-classes) |
 | `c.is_digit()`, `c.is_alpha()`, `c.is_alnum()`, `c.is_whitespace()`, `c.is_upper()`, `c.is_lower()` on a `char` literal, a name declared `char` or the item of `for c in text` | `char_is_digit(c)` and its five siblings, likewise; `is_ascii_digit`, `isdigit`, `is_alphabetic`, `isalpha`, `isspace` and their kin mean the same |
 | `v.len()` | `vec_len<T>(v)`, a `usize` |
 | `v.is_empty()` | `vec_len<T>(v) == 0usize` |
+| `v.last()` for Copy elements and texts | `vec_get<T>(v, vec_len<T>(v) - 1usize)`, for a text the view `vec_str_at(v, …)` |
+| `v.pop();`, `let x = v.pop();`, `x = v.pop();` | `v = vec_pop<T>(v);`, after the read of the last element; anywhere else a value that does the same ([rule](VEC-POP-V1.md)) |
 | `v.push(x);` | `v = vec_push<T>(v, x);`, after a reserve when `v` is full (see "Push grows") |
 | `m.len()` | `map_len<K, V>(m)`, a `usize` |
 | `m.get(k)`, `m.get_or(k, d)`, `m.contains_key(k)`, `m.is_empty()`, `m.insert(k, x);`, `m.remove(k);` | see [Map Syntax](MAP-SYNTAX-V1.md) |
@@ -67,6 +74,21 @@ fn main() -> i64
 ```
 
 This returns `20`.
+
+## Functions of other languages
+
+| Written | Meaning |
+| --- | --- |
+| `max(a, b)`, `min(a, b)`, also with more arguments | `a.max(b)`, `a.min(b)`, then the next argument |
+| `abs(x)` | `x.abs()` |
+| `max(v)`, `min(v)`, `sum(v)` on a named vector | `v.max()`, `v.min()`, `v.sum()` |
+| `len(v)` on a named vector or map | `v.len()` |
+| `str(n)` | `n.to_string()` |
+
+The source shows the type of the arguments; otherwise the call stays `SPX-T203`. A
+function or a name of the file with that word keeps its own meaning, also one that
+`use function … as max;` brings in. `len(s)` of a text and `str(x)` of an `f64` stay
+refused, because languages differ in what they count and how many digits they print.
 
 ## When a receiver is known
 
@@ -143,6 +165,7 @@ explicit form.
 | a Copy scalar (`i64`, `i32`, `u8`, `usize`, `f64`, `f32`, `bool`, `char`) | `vec_reserve_exact<T>` |
 | a record of this file whose fields are Copy scalars | `vec_reserve_exact<T>` |
 | `string`, or a record of this file whose fields are Copy scalars and `string` | `vec_reserve_owned<T>` |
+| a tuple of those, where `v` was a list literal and the file reserves for no such tuple | as for a record |
 | anything else (`Vec<…>`, `Bytes`, a record declared in another file) | none: the statement is `v = vec_push<T>(v, x);` |
 
 `v` grows only where the nearest `let` of the name is a `let mut`; any other
